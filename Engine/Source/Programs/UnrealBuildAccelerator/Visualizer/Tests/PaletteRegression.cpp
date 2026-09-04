@@ -89,8 +89,9 @@ int wmain()
 			}
 			for (int shift : {0, 8, 16})
 				Check(abs(int((PaletteBackend::Color(p.recv) >> shift) & 255) - int((PaletteBackend::Color(p.success) >> shift) & 255)) <= 8, "read shading remains a quiet nearby completed-bar color");
-			Check(fabs(Hue(PaletteBackend::Color(p.send), false) - Hue(PaletteBackend::Color(p.success), false)) >= 60, "write tails have a distinct blue hue against green execution bars");
-			if (dark) Check(Contrast(PaletteBackend::Color(p.send), PaletteBackend::Color(p.success)) >= 1.7, "dark write tails also have a clear luminance boundary");
+			Check(fabs(Hue(PaletteBackend::Color(p.send), false) - Hue(PaletteBackend::Color(p.success), false)) <= 10, "write tails stay in the same green hue family as execution bars");
+			Check(Luminance(PaletteBackend::Color(p.recv)) < Luminance(PaletteBackend::Color(p.success)) && Luminance(PaletteBackend::Color(p.success)) < Luminance(PaletteBackend::Color(p.send)), "read shading is darker and write shading is brighter than execution in both themes");
+			Check(Contrast(PaletteBackend::Color(p.send), PaletteBackend::Color(p.success)) >= 1.2, "brighter write shading has a visible luminance boundary without a conflicting hue");
 		}
 		if (dark)
 		{

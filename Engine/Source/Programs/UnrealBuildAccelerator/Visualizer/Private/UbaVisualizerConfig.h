@@ -67,6 +67,7 @@ namespace uba
 		bool useGDI = false;
 		bool ActiveWorkView = false;
 		bool AnimateActiveWork = true;
+		bool FilterCompactView = false;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1

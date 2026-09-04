@@ -58,7 +58,7 @@ namespace uba
 		tip(TCV("File paths in errors"), TCV("Hover to underline a path; click to open it, or right-click to copy its path. Missing local files can still be copied."));
 		tip(TCV("First error"), TCV("Errors can open automatically on the first failure. Toggle Pop up the first error directly in the three-dot menu."));
 		section(TCV("Find and replay"));
-		tip(TCV("Type in Overview"), TCV("Filter process descriptions and breadcrumbs, or work entries. Backspace edits the filter; Esc clears it. Close pinned details first."));
+		tip(TCV("Type in Overview"), TCV("Filter process descriptions and breadcrumbs, or work entries. Space separates terms; every term must match. Backspace edits; Esc clears. Compact view below the filter hides empty lanes and session details, including matches in collapsed helpers. Close pinned details first."));
 		tip(TCV("Click the bottom timeline"), TCV("Seek within a recorded or locally readable trace. Network streams cannot seek."));
 		tip(TCV("Space"), TCV("Pause or resume playback. For a completed trace, use the three-dot menu > Replay from start."));
 		tip(mac ? TCV("+ / -") : TCV("Keypad + / -"), TCV("Increase or decrease replay speed. The three-dot menu has replay and jump-to-end actions directly."));

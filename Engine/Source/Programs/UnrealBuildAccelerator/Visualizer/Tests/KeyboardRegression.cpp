@@ -85,6 +85,17 @@ int wmain()
 	int redraws = view.redraws; view.WinProc(nullptr, WM_CHAR, 'F', 1);
 	Check(view.m_filterString == TC("F") && view.redraws == redraws + 1, "normal text still updates the process filter");
 	Check(view.m_scrollPosX == -120 && view.m_scrollPosY == -300 && !view.scrollbarUpdates, "printable text cannot fall through into scrolling either");
+	view.m_traceView.finished = false;
+	view.WinProc(nullptr, WM_KEYDOWN, VK_SPACE, 1); view.WinProc(nullptr, WM_CHAR, ' ', 1);
+	Check(view.m_filterString == TC("F ") && !view.m_paused, "Space adds a filter separator without pausing");
+	view.WinProc(nullptr, WM_CHAR, 'c', 1); view.WinProc(nullptr, WM_CHAR, 'p', 1); view.WinProc(nullptr, WM_CHAR, 'p', 1);
+	Check(view.m_filterString == TC("F cpp"), "typing continues after the separator");
+	view.WinProc(nullptr, WM_KEYDOWN, VK_BACK, 1); view.WinProc(nullptr, WM_CHAR, 8, 1);
+	Check(view.m_filterString == TC("F cp"), "Backspace edits multi-term filters once");
+	view.WinProc(nullptr, WM_KEYDOWN, VK_ESCAPE, 1); view.WinProc(nullptr, WM_CHAR, 27, 1);
+	Check(view.m_filterString.empty(), "Esc clears the entire filter");
+	view.WinProc(nullptr, WM_KEYDOWN, VK_SPACE, 1); view.WinProc(nullptr, WM_CHAR, ' ', 1);
+	Check(view.m_filterString.empty() && view.m_paused, "Space still pauses when no filter is active");
 	puts("PASS: actual Ctrl+C/Ctrl+A key+character sequences, repeat, exact clipboard dispatch, zoom/scroll/selection stability, control characters and filtering");
 	return 0;
 }

@@ -4,6 +4,8 @@
 
 #include "UbaVisualizerBackend.h"
 
+#pragma comment(lib, "Msimg32.lib")
+
 namespace uba
 {
 	class VisualizerWin;
@@ -96,6 +98,28 @@ namespace uba
 			{
 				SetBrush(b);
 				PatBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, PATCOPY);
+			}
+
+			void FillRectF(float left, float top, float right, float bottom, BrushHandle brush, float opacity = 1.0f) override
+			{
+				RECT rect{int(left), int(top), int(right), int(bottom)};
+				if (opacity <= 0 || rect.right <= rect.left || rect.bottom <= rect.top) return;
+				if (opacity >= 1) { FillRect(rect, brush); return; }
+				// Stretch a single solid pixel; allocation is independent of the panel size.
+				HDC source = CreateCompatibleDC(hdc);
+				HBITMAP pixel = CreateCompatibleBitmap(hdc, 1, 1);
+				if (!source || !pixel)
+				{
+					if (source) DeleteDC(source);
+					if (pixel) DeleteObject(pixel);
+					FillRect(rect, brush);
+					return;
+				}
+				auto previous = SelectObject(source, pixel);
+				RECT one{0, 0, 1, 1}; ::FillRect(source, &one, HBRUSH(brush));
+				BLENDFUNCTION blend{AC_SRC_OVER, 0, BYTE(opacity * 255), 0};
+				AlphaBlend(hdc, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, source, 0, 0, 1, 1, blend);
+				SelectObject(source, previous); DeleteObject(pixel); DeleteDC(source);
 			}
 
 			virtual void Rectangle(int left, int top, int right, int bottom) override

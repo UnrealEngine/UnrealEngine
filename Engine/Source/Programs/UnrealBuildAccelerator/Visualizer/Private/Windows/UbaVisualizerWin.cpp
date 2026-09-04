@@ -1211,6 +1211,7 @@ namespace uba
 				return 0;
 			}
 			if (m_buttonSelected == Button_Help) { SetFocus(hWnd); ShowHelp(); return 0; }
+			if (m_buttonSelected == Button_FilterCompact) { SetFocus(hWnd); ToggleFilterCompactView(); m_settingsDirty = true; return 0; }
 			if (m_buttonSelected == Button_Layers) { ShowLayersMenu(); return 0; }
 			if (m_buttonSelected == Button_TraceMore) { auto r = m_traceMoreRect; SendMessage(hWnd, WM_SHOWMENU, 3, MAKELPARAM(r.left, r.bottom)); return 0; }
 			if (m_buttonSelected == Button_Options) { auto r = GetSummaryButtonRect(Button_Options); OpenMenu(VisualizerMenuKind::Options, {r.left, r.bottom}); return 0; }
@@ -1638,7 +1639,7 @@ namespace uba
 				ShowLayersMenu();
 				break;
 			}
-			if (wParam == VK_SPACE)
+			if (wParam == VK_SPACE && m_filterString.empty())
 				Pause(!m_paused);
 			if (wParam == VK_ADD)
 				SetReplaySpeed(Max(1u, m_replay) + 1);
@@ -1650,13 +1651,13 @@ namespace uba
 				m_tooltipScroll = 0;
 				Unselect();
 				m_filterString.clear();
-				Redraw(false);
+				FilterChanged();
 			}
 			if (wParam == VK_BACK)
 				if (!m_filterString.empty())
 				{
 					m_filterString.resize(m_filterString.size() -1);
-					Redraw(true);
+					FilterChanged();
 				}
 			break;
 		}
@@ -1669,10 +1670,10 @@ namespace uba
 			// TranslateMessage emits control characters even when WM_KEYDOWN handled
 			// the shortcut. In particular Ctrl+C's ETX (3) must never fall through
 			// into WM_VSCROLL, where the same value means SB_PAGEDOWN.
-			if (!m_selectionPinned && c > 32)
+			if (!m_selectionPinned && !m_contextMenuOpen && (c > 32 || (c == 32 && !m_filterString.empty())))
 			{
 				m_filterString += c;
-				Redraw(true);
+				FilterChanged();
 			}
 			return 0;
 		}

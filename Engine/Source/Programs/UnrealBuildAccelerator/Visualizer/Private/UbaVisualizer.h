@@ -31,6 +31,15 @@ namespace uba
 		StringBuffer<128> GetWorldTime(float seconds);
 		bool ActiveProcessesShouldFillHeight() const;
 		bool IsCompactView() const;
+		bool IsFilterCompactView() const;
+		void FilterChanged();
+		void ToggleFilterCompactView();
+		const Vector<TString>& GetFilterTerms() const;
+		bool MatchesFilter(const TraceView::Process& process) const;
+		bool MatchesFilter(const TraceView::WorkRecord& work) const;
+		u32 GetSessionFilterMatchCount(u32 sessionIndex) const;
+		int PaintSessionFilterCount(VisualizerBackend::PaintContext& context, u32 sessionIndex, int top, int right);
+		void PaintFilterPanel(VisualizerBackend::PaintContext& context, u32 visibleBoxes);
 		bool IsActiveWorkView() const;
 		u32 GetVisibleErrorCount() const;
 		u32 GetVisibleProgressDone() const;
@@ -197,6 +206,7 @@ namespace uba
 		static constexpr u32 Button_Help = VisualizerFlag_Count + 2;
 		static constexpr u32 Button_TracePin = VisualizerFlag_Count + 3;
 		static constexpr u32 Button_TraceMore = VisualizerFlag_Count + 4;
+		static constexpr u32 Button_FilterCompact = VisualizerFlag_Count + 5;
 		enum SummaryAlert { Alert_Throttling = 1, Alert_Killing = 2, Alert_RecentKill = 4 };
 
 		struct Stats
@@ -506,6 +516,10 @@ namespace uba
 		TString m_hyperLinkSelected;
 
 		TString m_filterString;
+		mutable TString m_filterTermsString;
+		mutable Vector<TString> m_filterTerms;
+		RECT m_filterCompactRect = {};
+		RECT m_filterPanelRect = {};
 		bool m_selectionPinned = false;
 		int m_tooltipScroll = 0;
 		POINT m_tooltipAnchor = {};

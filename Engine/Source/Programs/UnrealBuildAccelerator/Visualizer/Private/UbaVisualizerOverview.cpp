@@ -434,18 +434,20 @@ namespace uba
 		context.FillRect({23, cy - 3, 29, cy + 3}, m_sessionStatusBrush[disconnected ? 0 : 1]);
 		// A dedicated, fixed-size info target; the rest of the header never opens a hover report.
 		PaintSessionInfoButton(context, index, top);
+		const int contentRight = PaintSessionFilterCount(context, index, top, m_clientWidth - 8);
 		int x = GetSessionInfoRect(top).right + 8;
 		auto text = [&](StringView value, COLORREF color)
 		{
-			if (x >= m_clientWidth - 8)
+			if (x >= contentRight)
 				return;
 			context.SetTextColor(color);
-			RECT clip{x, top + 4, m_clientWidth - 8, r.bottom};
+			RECT clip{x, top + 4, contentRight, r.bottom};
 			context.Text(x, top + 4, value, &clip);
 			x += context.GetTextSize(value).cx + 20;
 		};
 		auto metric = [&](StringView value, COLORREF color)
 		{
+			if (x + 9 >= contentRight) return;
 			// Keep the numbers neutral. A tiny series key preserves graph correlation.
 			context.SetPen(color == m_cpuColor ? m_cpuPen : color == m_memColor ? m_memPen : color == m_recvColor ? m_recvPen : m_sendPen);
 			context.Line(x, cy, x + 4, cy);
@@ -463,23 +465,23 @@ namespace uba
 			const int unit = Max(6, (m_defaultFont.height + 1) / 2);
 			auto column = [&](StringView columnValue, COLORREF color, int width)
 			{
-				if (x < m_clientWidth - 8 && columnValue.count)
+				if (x < contentRight && columnValue.count)
 				{
 					context.SetTextColor(color);
-					RECT clip{x, top + 4, Min(m_clientWidth - 8, x + width - 5), r.bottom};
+					RECT clip{x, top + 4, Min(contentRight, x + width - 5), r.bottom};
 					if (clip.right > clip.left) context.Text(x, top + 4, columnValue, &clip);
 				}
 				x += width;
 			};
 			auto metricColumn = [&](StringView columnValue, COLORREF color, int width)
 			{
-				if (x < m_clientWidth - 8)
+				if (x < contentRight)
 				{
 					context.SetPen(color == m_cpuColor ? m_cpuPen : color == m_memColor ? m_memPen : color == m_recvColor ? m_recvPen : m_sendPen);
 					context.Line(x, cy, x + 4, cy);
 					int textX = x + 9;
 					context.SetTextColor(m_mutedColor);
-					RECT clip{textX, top + 4, Min(m_clientWidth - 8, x + width - 5), r.bottom};
+					RECT clip{textX, top + 4, Min(contentRight, x + width - 5), r.bottom};
 					if (clip.right > clip.left) context.Text(textX, top + 4, columnValue, &clip);
 				}
 				x += width;

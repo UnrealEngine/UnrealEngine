@@ -844,6 +844,7 @@ namespace uba
 			UpdateSelection();
 			if (HandleTraceControl()) { if (!m_traceView.finished) [m_view startTimer]; return; }
 			if (m_buttonSelected == Button_Help) { ShowHelp(); return; }
+			if (m_buttonSelected == Button_FilterCompact) { ToggleFilterCompactView(); m_settingsDirty = true; return; }
 			if (pinHovered && (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected))
 			{
 				m_tooltipAnchor = {int(x), int(y)}; m_selectionPinned = true; Redraw(false); return;
@@ -1119,24 +1120,24 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 		return;
 	}
 	if (command || control) { [super keyDown:event]; return; }
-	if (event.keyCode == 49) { _visualizer->SetPlaybackPaused(!_visualizer->m_paused); [self startTimer]; [self setNeedsDisplay:YES]; return; }
+	if (event.keyCode == 49 && _visualizer->m_filterString.empty()) { _visualizer->SetPlaybackPaused(!_visualizer->m_paused); [self startTimer]; [self setNeedsDisplay:YES]; return; }
 	if ([event.characters isEqualToString:@"+"] || [event.characters isEqualToString:@"-"])
 	{
 		_visualizer->SetReplaySpeed(Max(1u, _visualizer->m_replay) + ([event.characters isEqualToString:@"+"] ? 1 : -1));
 		[self setNeedsDisplay:YES]; return;
 	}
-	if (event.keyCode == 53) { _visualizer->m_filterString.clear(); _visualizer->Unselect(); [self setNeedsDisplay:YES]; return; }
+	if (event.keyCode == 53) { _visualizer->m_filterString.clear(); _visualizer->FilterChanged(); return; }
 	if (event.keyCode == 51 && !_visualizer->m_filterString.empty())
 	{
 		auto& text = _visualizer->m_filterString;
 		size_t last = text.size() - 1;
 		while (last && (u8(text[last]) & 0xc0) == 0x80) --last;
-		text.resize(last); [self setNeedsDisplay:YES]; return;
+		text.resize(last); _visualizer->FilterChanged(); return;
 	}
 	NSString* characters = event.characters;
-	if (characters.length && [characters characterAtIndex:0] > 32 && [characters characterAtIndex:0] < 0xf700)
+	if (characters.length && ([characters characterAtIndex:0] > 32 || ([characters characterAtIndex:0] == 32 && !_visualizer->m_filterString.empty())) && [characters characterAtIndex:0] < 0xf700)
 	{
-		_visualizer->m_filterString += characters.UTF8String; [self setNeedsDisplay:YES]; return;
+		_visualizer->m_filterString += characters.UTF8String; _visualizer->FilterChanged(); return;
 	}
 	[super keyDown:event];
 }

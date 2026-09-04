@@ -56,6 +56,7 @@ namespace uba
 		config.GetValueAsBool(useGDI, TC("UseGDI"));
 		bool hasPanelMode = config.GetValueAsBool(ActiveWorkView, TC("ActiveWorkView"));
 		config.GetValueAsBool(AnimateActiveWork, TC("AnimateActiveWork"));
+		config.GetValueAsBool(FilterCompactView, TC("FilterCompactView"));
 		if (!hasPanelMode && showActiveProcesses && !showTitleBars && !showDetailedData && !showCpuMemStats && !showNetworkStats && !showDriveStats && !showProcessBars)
 		{
 			// Migrate the old checkbox preset once; future switches leave all layers alone.
@@ -105,6 +106,7 @@ namespace uba
 		config.AddValue(TC("UseGDI"), useGDI);
 		config.AddValue(TC("ActiveWorkView"), ActiveWorkView);
 		config.AddValue(TC("AnimateActiveWork"), AnimateActiveWork);
+		config.AddValue(TC("FilterCompactView"), FilterCompactView);
 
 		return config.SaveToFile(logger, filename.c_str());
 	}

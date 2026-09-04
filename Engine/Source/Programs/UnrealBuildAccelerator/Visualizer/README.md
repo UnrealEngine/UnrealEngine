@@ -58,6 +58,22 @@ No existing IDE/plugin integration is switched to the new executable automatical
   height, over the status/rulers changes UI text size, and over active processes
   changes their maximum height. Existing drag/pan, type-to-filter, Backspace,
   timeline seek, Space pause, and numeric-keypad replay-speed controls remain.
+- In Overview, type to filter boxes. Space separates case-insensitive terms:
+  `world cpp` requires both terms anywhere in a process description/breadcrumbs
+  or worker description/entries. Backspace edits; Esc clears. Space pauses playback
+  when the filter is empty.
+- While filtering in the normal overview, each session header shows its total
+  matches, including collapsed helpers and matches outside the viewport. The
+  coordinator count includes worker matches when Workers is enabled. The
+  translucent filter panel labels its own count **visible**, keeps long queries
+  within the window, and provides the compact checkbox and Esc hint together.
+- **Compact view** below the filter is saved as `FilterCompactView` and defaults
+  off. During a search it removes empty lanes, session headers, graphs and details,
+  and includes matching processes from collapsed/disconnected sessions even when
+  the process/finished-process layers are hidden. Worker matches remain available
+  when the Workers layer is enabled. Timeline positions and process details remain
+  available. Clearing the filter restores the overview and its collapse/layer
+  settings; the compact-filter preference is retained for the next search.
 - Replay keeps a trace-position/wall-time anchor: changing speed affects only
   future time, pause/resume preserves speed, and seeking preserves both the rate
   and paused state. Slowing down stops at 1x (Space pauses). Reading and drawing
@@ -146,7 +162,7 @@ supplies them. Some details still require recording with `-UbaDetailedTrace`.
   layouts, grayscale antialiasing and no pixel snapping; the overview retains its
   crisp pixel-fitted/atlas path. This reduces integer stepping, without promising
   perfectly uniform glyph coverage on every monitor or DPI.
-- Read sections use a nearby green; write sections use a distinct blue against the
+- Read sections use a darker green; write sections use a brighter green against the
   completed green bar in both themes. They represent aggregate timing fractions, not separate
   timestamped events. Muted greens, slate blues, and subdued cache colors keep
   dense traces quiet. Graph series retain distinct colors; session metric text is
@@ -443,8 +459,8 @@ embedding application; macOS adaptations have not been compiled here.
 ### Brighter dark theme and corrected light theme
 
 Dark mode lifts the canvas/header surfaces, process labels, secondary text and
-graph strokes. Completed bars use brighter greens, reads a nearby green and writes
-a distinct blue. Selection colors keep enough contrast for their text rather than
+graph strokes. Read, execution and write sections use successively brighter greens.
+Selection colors keep enough contrast for their text rather than
 simply increasing every fill's brightness.
 
 Light mode uses an off-white canvas, white tooltips, dark ink, and dedicated light

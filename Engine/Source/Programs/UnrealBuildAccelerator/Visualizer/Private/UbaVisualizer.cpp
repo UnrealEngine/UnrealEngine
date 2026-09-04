@@ -254,13 +254,13 @@ namespace uba
 			m_processBrushes[0].returned = CreateBrush(85, 100, 117);
 			m_processBrushes[1].returned = CreateBrush(100, 113, 130);
 
-			// Reads stay quiet; blue write tails contrast with the green execution fill.
-			m_processBrushes[0].recv = CreateBrush(51, 107, 77);
-			m_processBrushes[1].recv = CreateBrush(61, 116, 85);
-			m_processBrushes[0].success = CreateBrush(55, 114, 82);
-			m_processBrushes[1].success = CreateBrush(65, 122, 90);
-			m_processBrushes[0].send = CreateBrush(33, 67, 99);
-			m_processBrushes[1].send = CreateBrush(40, 78, 112);
+			// Keep the original brightness order: darker reads, execution, brighter writes.
+			m_processBrushes[0].recv = CreateBrush(44, 94, 68);
+			m_processBrushes[1].recv = CreateBrush(51, 103, 74);
+			m_processBrushes[0].success = CreateBrush(48, 101, 73);
+			m_processBrushes[1].success = CreateBrush(55, 110, 79);
+			m_processBrushes[0].send = CreateBrush(53, 119, 83);
+			m_processBrushes[1].send = CreateBrush(59, 125, 88);
 			m_processBrushes[0].cacheFetchTest = CreateBrush(90, 96, 132);
 			m_processBrushes[1].cacheFetchTest = CreateBrush(103, 111, 150);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(113, 88, 129);
@@ -321,8 +321,8 @@ namespace uba
 			m_processBrushes[1].recv = CreateBrush(139, 199, 157);
 			m_processBrushes[0].success = CreateBrush(171, 219, 183);
 			m_processBrushes[1].success = CreateBrush(143, 205, 162);
-			m_processBrushes[0].send = CreateBrush(175, 216, 248);
-			m_processBrushes[1].send = CreateBrush(153, 201, 239);
+			m_processBrushes[0].send = CreateBrush(201, 238, 211);
+			m_processBrushes[1].send = CreateBrush(199, 232, 207);
 			m_processBrushes[0].cacheFetchTest = CreateBrush(195, 202, 233);
 			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 181, 220);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(216, 195, 231);
@@ -500,8 +500,174 @@ namespace uba
 		return StringBuffer<128>(DateToText(double(m_traceView.traceSystemStartTimeUs) / 1'000'000.0 + double(seconds)).str);
 	}
 
+	const Vector<TString>& Visualizer::GetFilterTerms() const
+	{
+		if (m_filterTermsString == m_filterString) return m_filterTerms;
+		m_filterTermsString = m_filterString;
+		m_filterTerms.clear();
+		for (size_t start = 0; start < m_filterString.size();)
+		{
+			while (start < m_filterString.size() && (m_filterString[start] == ' ' || m_filterString[start] == '\t')) ++start;
+			if (start == m_filterString.size()) break;
+			size_t end = start;
+			while (end < m_filterString.size() && m_filterString[end] != ' ' && m_filterString[end] != '\t') ++end;
+			m_filterTerms.emplace_back(m_filterString.substr(start, end - start));
+			start = end;
+		}
+		return m_filterTerms;
+	}
+
+	bool Visualizer::MatchesFilter(const TraceView::Process& process) const
+	{
+		for (const auto& term : GetFilterTerms())
+			if (!Contains(process.description.c_str(), term.c_str()) && !Contains(process.breadcrumbs.c_str(), term.c_str()))
+				return false;
+		return true;
+	}
+
+	bool Visualizer::MatchesFilter(const TraceView::WorkRecord& work) const
+	{
+		for (const auto& term : GetFilterTerms())
+		{
+			bool found = work.description && Contains(work.description, term.c_str());
+			if (!found)
+				for (const auto& entry : work.entries)
+					if (entry.text && Contains(entry.text, term.c_str())) { found = true; break; }
+			if (!found) return false;
+		}
+		return true;
+	}
+
+	bool Visualizer::IsFilterCompactView() const
+	{
+		return m_config.FilterCompactView && !m_filterString.empty() && !IsActiveWorkView();
+	}
+
+	u32 Visualizer::GetSessionFilterMatchCount(u32 sessionIndex) const
+	{
+		u32 count = 0;
+		for (const auto& processor : m_traceView.sessions[sessionIndex].processors)
+			for (const auto& process : processor.processes)
+				count += MatchesFilter(process) ? 1 : 0;
+		if (sessionIndex == 0 && m_config.showWorkers)
+			for (const auto& track : m_traceView.workTracks)
+				for (const auto& work : track.records)
+					count += work.start != work.stop && MatchesFilter(work) ? 1 : 0;
+		return count;
+	}
+
+	int Visualizer::PaintSessionFilterCount(PaintContext& context, u32 sessionIndex, int top, int right)
+	{
+		if (m_filterString.empty()) return right;
+		u32 count = GetSessionFilterMatchCount(sessionIndex);
+		StringBuffer<64> label;
+		label.Appendf(TC("%u %s"), count, count == 1 ? TC("match") : TC("matches"));
+		context.SetFont(m_defaultFont);
+		int width = Max(int(context.GetTextSize(label).cx), int(context.GetTextSize(TCV("0 matches")).cx)) + 16;
+		RECT badge{Max(0, right - width), top + 2, right, top + m_sessionStepY - 2};
+		context.FillRect(badge, count ? m_summaryHealthyBrush : m_traceButtonBrush);
+		context.SetTextColor(count ? m_textColor : m_mutedColor);
+		context.TextInBar(badge.left + 8, badge, label, &badge);
+		return badge.left - 8;
+	}
+
+	void Visualizer::PaintFilterPanel(PaintContext& context, u32 visibleBoxes)
+	{
+		const int padding = 16;
+		const int rowHeight = m_defaultFont.height + 8;
+		const int queryHeight = m_summaryFont.height + 16;
+		context.SetFont(m_summaryFont);
+		int queryWidth = context.GetTextSize(ToView(m_filterString)).cx;
+		int width = Min(Max(340, queryWidth + padding * 2 + 24), Min(560, m_clientWidth - 24));
+		int height = padding * 2 + rowHeight * 2 + queryHeight + 12;
+		int left = (m_clientWidth - width) / 2;
+		int top = Max(8, (m_clientHeight - height) / 2);
+		m_filterPanelRect = {left, top, left + width, top + height};
+		// One translucent surface keeps the timeline visible without sacrificing text contrast.
+		context.FillRectF(float(left), float(top), float(left + width), float(top + height), m_tooltipBackgroundBrush, .88f);
+		context.SetPen(m_separatorPen);
+		context.Rectangle(left, top, left + width, top + height);
+		int contentLeft = left + padding, contentRight = left + width - padding;
+		int y = top + padding;
+		context.SetFont(m_defaultFont);
+		context.SetTextColor(m_mutedColor);
+		context.Text(contentLeft, y, TCV("FILTER"), nullptr);
+		StringBuffer<64> count;
+		count.Appendf(TC("%u visible"), visibleBoxes);
+		int countWidth = context.GetTextSize(count).cx;
+		context.Text(contentRight - countWidth, y, count, nullptr);
+
+		y += rowHeight + 4;
+		RECT query{contentLeft, y, contentRight, y + queryHeight};
+		context.FillRectF(float(query.left), float(query.top), float(query.right), float(query.bottom), m_backgroundBrush, .55f);
+		context.SetPen(m_checkboxPen);
+		// Small magnifier drawn with native geometry, independent of icon fonts.
+		int cx = contentLeft + 13, cy = y + queryHeight / 2 - 2;
+		POINT ring[] = {{cx-3,cy-5},{cx+3,cy-5},{cx+5,cy-3},{cx+5,cy+3},{cx+3,cy+5},{cx-3,cy+5},{cx-5,cy+3},{cx-5,cy-3},{cx-3,cy-5}};
+		for (u32 i = 1; i < sizeof_array(ring); ++i) context.Line(ring[i-1].x, ring[i-1].y, ring[i].x, ring[i].y);
+		context.Line(cx + 4, cy + 4, cx + 8, cy + 8);
+		context.SetFont(m_summaryFont);
+		context.SetTextColor(m_textColor);
+		query.left += 30; query.right -= 8;
+		// Keep the newly typed end visible for long filters.
+		context.TextInBar(Min(int(query.left), int(query.right) - queryWidth), query, ToView(m_filterString), &query);
+
+		y += queryHeight + 12;
+		context.SetFont(m_defaultFont);
+		int side = Max(12, m_defaultFont.height);
+		int labelWidth = context.GetTextSize(TCV("Compact view")).cx;
+		m_filterCompactRect = {contentLeft - 4, y - 4, contentLeft + side + 8 + labelWidth + 4, y + rowHeight};
+		if (m_buttonSelected == Button_FilterCompact)
+			context.FillRectF(float(m_filterCompactRect.left), float(m_filterCompactRect.top), float(m_filterCompactRect.right), float(m_filterCompactRect.bottom), m_traceButtonSelectedBrush, .65f);
+		context.SetPen(m_config.FilterCompactView ? m_textPen : m_checkboxPen);
+		if (m_config.FilterCompactView) context.FillRect({contentLeft, y, contentLeft + side, y + side}, m_summaryHealthyBrush);
+		context.Rectangle(contentLeft, y, contentLeft + side, y + side);
+		if (m_config.FilterCompactView)
+		{
+			context.Line(contentLeft + 3, y + side / 2, contentLeft + side / 2, y + side - 3);
+			context.Line(contentLeft + side / 2, y + side - 3, contentLeft + side - 3, y + 3);
+		}
+		context.SetTextColor(m_textColor);
+		context.Text(contentLeft + side + 8, y, TCV("Compact view"), nullptr);
+		context.SetTextColor(m_mutedColor);
+		int hintWidth = context.GetTextSize(TCV("Esc clears")).cx;
+		if (contentRight - hintWidth > m_filterCompactRect.right + 12)
+			context.Text(contentRight - hintWidth, y, TCV("Esc clears"), nullptr);
+		context.SetTextColor(m_textColor);
+	}
+
+	void Visualizer::FilterChanged()
+	{
+		Unselect();
+		m_filterCompactRect = {};
+		m_filterPanelRect = {};
+		if (m_config.FilterCompactView)
+		{
+			m_scrollPosY = 0;
+			RecalculateLayout();
+		}
+		Redraw(true);
+	}
+
+	void Visualizer::ToggleFilterCompactView()
+	{
+		m_config.FilterCompactView = !m_config.FilterCompactView;
+		m_scrollPosY = 0;
+		Unselect();
+		RecalculateLayout();
+		Redraw(true);
+	}
+
 	void Visualizer::HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos)
 	{
+		const bool compactFilter = IsFilterCompactView();
+		if (!m_filterString.empty() && pos.x >= m_filterCompactRect.left && pos.x < m_filterCompactRect.right && pos.y >= m_filterCompactRect.top && pos.y < m_filterCompactRect.bottom)
+		{
+			outResult.buttonSelected = Button_FilterCompact;
+			return;
+		}
+		if (!m_filterString.empty() && pos.x >= m_filterPanelRect.left && pos.x < m_filterPanelRect.right && pos.y >= m_filterPanelRect.top && pos.y < m_filterPanelRect.bottom)
+			return;
 		if (HitTestTraceControls(outResult, pos)) return;
 		if (IsCompactView() || IsActiveWorkView() || m_traceView.sessions.empty())
 			for (u32 button : {Button_Layers, Button_Options, Button_Help})
@@ -624,7 +790,7 @@ namespace uba
 		if (pos.y >= posY)
 			outResult.section = 1;
 
-		if (m_config.showActiveProcessGraph)
+		if (!compactFilter && m_config.showActiveProcessGraph)
 		{
 			if (pos.y > posY && pos.y < posY + GraphHeight)
 			{
@@ -652,7 +818,7 @@ namespace uba
 
 		TraceView::ProcessLocation& outLocation = outResult.processLocation;
 
-		if (m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
+		if (!compactFilter && m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
 		{
 			PaintActiveProcesses(context, posY, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
 				{
@@ -699,15 +865,15 @@ namespace uba
 			{
 				if (!hasUpdates && session.processors.empty())
 					continue;
-				if (!m_config.showFinishedProcesses && session.disconnectTime != ~u64(0))
+				if (!compactFilter && !m_config.showFinishedProcesses && session.disconnectTime != ~u64(0))
 					continue;
 			}
 
 			u32 sessionIndex = sortedSessions[sessionIt].index;
-			if (!isFirst)
+			if (!compactFilter && !isFirst)
 				posY += 3;
 
-			if (m_config.showTitleBars)
+			if (!compactFilter && m_config.showTitleBars)
 			{
 				if (pos.y >= posY && pos.y < posY + m_sessionStepY)
 				{
@@ -730,7 +896,7 @@ namespace uba
 				posY += m_sessionStepY;
 			}
 
-			if (IsSessionCollapsed(sessionIndex))
+			if (!compactFilter && IsSessionCollapsed(sessionIndex))
 			{
 				for (auto& processor : session.processors)
 					if (!processor.processes.empty())
@@ -738,7 +904,7 @@ namespace uba
 				continue;
 			}
 
-			bool showGraph = m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats;
+			bool showGraph = !compactFilter && (m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats);
 			if (showGraph && !session.updates.empty())
 			{
 				if (pos.y >= posY && pos.y < posY + GraphHeight) outResult.section = 4;
@@ -824,7 +990,7 @@ namespace uba
 				posY += GraphHeight;
 			}
 
-			if (m_config.showDetailedData)
+			if (!compactFilter && m_config.showDetailedData)
 			{
 				auto drawText = [&](const StringBufferBase& text, RECT& rect, u32* outWidth)
 					{
@@ -834,12 +1000,17 @@ namespace uba
 				PaintDetailedStats(context, posY, progressRect, session, sessionIt != 0, playTime, drawText);
 			}
 
-			if (m_config.showProcessBars)
+			if (compactFilter || m_config.showProcessBars)
 			{
 				u32 processorIndex = 0;
 				for (auto& processor : session.processors)
 				{
-					bool drawProcessorIndex = m_config.showFinishedProcesses;
+					bool drawProcessorIndex = compactFilter || m_config.showFinishedProcesses;
+					if (compactFilter && !std::any_of(processor.processes.begin(), processor.processes.end(), [&](const TraceView::Process& p) { return MatchesFilter(p); }))
+					{
+						++processorIndex;
+						continue;
+					}
 
 					if (pos.y < progressRect.bottom && posY + processStepY >= progressRect.top && posY <= progressRect.bottom && pos.y >= posY-1 && pos.y < posY-1 + processStepY)
 					{
@@ -864,7 +1035,7 @@ namespace uba
 							bool done = stopTime != ~u64(0);
 							if (!done)
 								stopTime = playTime;
-							else if (!m_config.showFinishedProcesses)
+							else if (!compactFilter && !m_config.showFinishedProcesses)
 								continue;
 
 							drawProcessorIndex = true;
@@ -876,7 +1047,7 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
-							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()) && !Contains(process.breadcrumbs.c_str(), m_filterString.c_str()))
+							if (!MatchesFilter(process))
 								continue;
 
 							rect.right = Max(int(rect.right), left + 1);
@@ -895,7 +1066,7 @@ namespace uba
 					}
 
 					if (!processor.processes.empty())
-						lastStop = Max(lastStop, processor.processes.rbegin()->stop);
+						lastStop = Max(lastStop, processor.processes.back().stop);
 
 					if (drawProcessorIndex)
 						posY += processStepY;
@@ -907,7 +1078,7 @@ namespace uba
 			{
 				for (auto& processor : session.processors)
 					if (!processor.processes.empty())
-						lastStop = Max(lastStop, processor.processes.rbegin()->stop);
+						lastStop = Max(lastStop, processor.processes.back().stop);
 			}
 
 			if (m_config.showWorkers && isFirst)
@@ -915,6 +1086,11 @@ namespace uba
 				int trackIndex = 0;
 				for (auto& workTrack : m_traceView.workTracks)
 				{
+					if (compactFilter && !std::any_of(workTrack.records.begin(), workTrack.records.end(), [&](const TraceView::WorkRecord& w) { return w.start != w.stop && MatchesFilter(w); }))
+					{
+						++trackIndex;
+						continue;
+					}
 					if (pos.y < progressRect.bottom && posY + processStepY >= progressRect.top && posY <= progressRect.bottom && pos.y >= posY-1 && pos.y < posY-1 + processStepY)
 					{
 						u32 workIndex = 0;
@@ -928,15 +1104,8 @@ namespace uba
 							if (left >= progressRect.right)
 								break;
 
-							if (!m_filterString.empty())
-							{
-								bool keep = Contains(work.description, m_filterString.c_str());
-								if (!keep)
-									for (auto& en : work.entries)
-										keep |= Contains(en.text, m_filterString.c_str());
-								if (!keep)
-									continue;
-							}
+							if (!MatchesFilter(work))
+								continue;
 
 							if (left < progressRect.left)
 								left = progressRect.left;
@@ -978,6 +1147,9 @@ namespace uba
 
 	void Visualizer::PaintAll(PaintContext& context, const RECT& clientRect)
 	{
+		const bool compactFilter = IsFilterCompactView();
+		m_filterCompactRect = {};
+		m_filterPanelRect = {};
 		m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_errorCountRect = {};
 		m_tooltipTextRuns.clear(); m_tooltipTextReport = nullptr;
 		const int GraphHeight = GetGraphHeight();
@@ -1194,7 +1366,7 @@ namespace uba
 		if (IsCompactView())
 			context.PushClip({0, progressRect.top, m_clientWidth, Max(int(progressRect.top), int(progressRect.bottom))});
 
-		if (m_config.showActiveProcessGraph)
+		if (!compactFilter && m_config.showActiveProcessGraph)
 		{
 			if (posY + GraphHeight > progressRect.top && posY < progressRect.bottom)
 			{
@@ -1269,7 +1441,7 @@ namespace uba
 			posY += GraphHeight;
 		}
 
-		if (m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
+		if (!compactFilter && m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
 		{
 			auto drawBox = [&](u64 start, u64 stop, int height, bool selected, bool inProgress)
 				{
@@ -1377,15 +1549,15 @@ namespace uba
 				if (!hasUpdates && session.processors.empty())
 					continue;
 
-				if (!m_config.showFinishedProcesses && session.disconnectTime != ~u64(0))
+				if (!compactFilter && !m_config.showFinishedProcesses && session.disconnectTime != ~u64(0))
 					continue;
 			}
 
 			processLocation.sessionIndex = sortedSessions[sessionIt].index;
-			if (!isFirst)
+			if (!compactFilter && !isFirst)
 				posY += 3;
 
-			if (m_config.showTitleBars)
+			if (!compactFilter && m_config.showTitleBars)
 			{
 				if (IsCompactView())
 				{
@@ -1442,14 +1614,14 @@ namespace uba
 					SIZE textSize = context.GetTextSize(text);
 					if (textSize.cx)
 						session.fullNameWidth = u32(textSize.cx);
-					rect.right = GetSessionInfoRect(posY).left - 4;
+					rect.right = PaintSessionFilterCount(context, processLocation.sessionIndex, posY, GetSessionInfoRect(posY).left - 4);
 					context.Text(5, posY+2, text, &rect);
 					PaintSessionInfoButton(context, processLocation.sessionIndex, posY);
 				}
 				posY += m_sessionStepY;
 			}
 
-			if (IsSessionCollapsed(processLocation.sessionIndex))
+			if (!compactFilter && IsSessionCollapsed(processLocation.sessionIndex))
 			{
 				for (auto& processor : session.processors)
 					if (!processor.processes.empty())
@@ -1457,7 +1629,7 @@ namespace uba
 				continue;
 			}
 
-			bool showGraph = m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats;
+			bool showGraph = !compactFilter && (m_config.showNetworkStats || m_config.showCpuMemStats || m_config.showDriveStats);
 			if (showGraph && hasUpdates)
 			{
 				if (posY + GraphHeight > progressRect.top && posY < progressRect.bottom)
@@ -1567,7 +1739,7 @@ namespace uba
 				posY += GraphHeight;
 			}
 
-			if (m_config.showDetailedData)
+			if (!compactFilter && m_config.showDetailedData)
 			{
 				auto drawText = [&](const StringBufferBase& text, RECT& rect, u32* outWidth)
 					{
@@ -1598,12 +1770,17 @@ namespace uba
 
 			bool shouldDrawText = m_processFont.height >= (TStrcmp(m_backend.GetName(), TC("D2D")) == 0 ? 10 : 5);
 
-			if (m_config.showProcessBars)
+			if (compactFilter || m_config.showProcessBars)
 			{
 				processLocation.processorIndex = 0;
 				for (auto& processor : session.processors)
 				{
-					bool drawProcessorIndex = m_config.showFinishedProcesses;
+					bool drawProcessorIndex = compactFilter || m_config.showFinishedProcesses;
+					if (compactFilter && !std::any_of(processor.processes.begin(), processor.processes.end(), [&](const TraceView::Process& p) { return MatchesFilter(p); }))
+					{
+						++processLocation.processorIndex;
+						continue;
+					}
 
 					if (posY + m_sessionStepY >= progressRect.top && posY < progressRect.bottom)
 					{
@@ -1629,7 +1806,7 @@ namespace uba
 							bool done = stop != ~u64(0);
 							if (!done)
 								stop = playTime;
-							else if (!m_config.showFinishedProcesses)
+							else if (!compactFilter && !m_config.showFinishedProcesses)
 								continue;
 
 							drawProcessorIndex = true;
@@ -1643,7 +1820,7 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
-							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()) && !Contains(process.breadcrumbs.c_str(), m_filterString.c_str()))
+							if (!MatchesFilter(process))
 								continue;
 							++visibleBoxes;
 
@@ -1674,7 +1851,7 @@ namespace uba
 							}
 						}
 
-						if (drawProcessorIndex && (!IsCompactView() || shouldDrawText))
+						if (!compactFilter && drawProcessorIndex && (!IsCompactView() || shouldDrawText))
 						{
 							RECT rect;
 							rect.left = 5;
@@ -1692,7 +1869,7 @@ namespace uba
 						}
 					}
 
-					lastStop = Max(lastStop, processor.processes.rbegin()->stop);
+					if (!processor.processes.empty()) lastStop = Max(lastStop, processor.processes.back().stop);
 
 					++processLocation.processorIndex;
 
@@ -1704,7 +1881,7 @@ namespace uba
 			{
 				for (auto& processor : session.processors)
 					if (!processor.processes.empty())
-						lastStop = Max(lastStop, processor.processes.rbegin()->stop);
+						lastStop = Max(lastStop, processor.processes.back().stop);
 			}
 
 			if (m_config.showWorkers && isFirst)
@@ -1712,11 +1889,16 @@ namespace uba
 				u32 trackIndex = 0;
 				for (auto& workTrack : m_traceView.workTracks)
 				{
+					if (compactFilter && !std::any_of(workTrack.records.begin(), workTrack.records.end(), [&](const TraceView::WorkRecord& w) { return w.start != w.stop && MatchesFilter(w); }))
+					{
+						++trackIndex;
+						continue;
+					}
 					if (posY + m_sessionStepY >= progressRect.top && posY <= progressRect.bottom)
 					{
 						const int rectBottom = posY + boxHeight - 1;
 
-						if (shouldDrawText)
+						if (!compactFilter && shouldDrawText)
 						{
 							RECT rect;
 							rect.left = 5;
@@ -1751,15 +1933,8 @@ namespace uba
 							if (left >= progressRect.right)
 								break;
 
-							if (!m_filterString.empty())
-							{
-								bool keep = Contains(work.description, m_filterString.c_str());
-								if (!keep)
-									for (auto& en : work.entries)
-										keep |= Contains(en.text, m_filterString.c_str());
-								if (!keep)
-									continue;
-							}
+							if (!MatchesFilter(work))
+								continue;
 
 							BrushHandle brush;
 
@@ -1848,7 +2023,7 @@ namespace uba
 		if (IsCompactView())
 			context.PopClip();
 
-		if (true)
+		if (!compactFilter)
 		{
 			Font& activeFont = context.GetFont();
 			for (auto& kv : m_traceView.tables)
@@ -1892,14 +2067,7 @@ namespace uba
 			PaintTimeline(context);
 
 		if (!m_filterString.empty())
-		{
-			StringBuffer<> str[2];
-			str[0].Append(TCV("Box Filter: ")).Append(m_filterString);
-			str[1].Appendf(TC("Box Count: %u"), visibleBoxes);
-
-			context.SetFont(m_popupFont);
-			DrawCenteredText(context, str, 2, m_tooltipBackgroundBrush);
-		}
+			PaintFilterPanel(context, visibleBoxes);
 
 		if (m_config.showCursorLine && m_mouseOverWindow && !m_contextMenuOpen)
 		{
