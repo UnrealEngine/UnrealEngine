@@ -1625,13 +1625,14 @@ FConsoleVariable<T>* FindOrCreateTypedPlatformCVar(FConsoleVariableExtendedData<
 	TSharedPtr<IConsoleVariable> PlatformCVar = CVar->PlatformValues.FindRef(PlatformKey);
 	if (!PlatformCVar.IsValid())
 	{
-		PlatformCVar = TSharedPtr<IConsoleVariable>(new FConsoleVariable(CVar->GetDefaultTypedValue(), TEXT("Platform CVar copy"), (EConsoleVariableFlags)(CVar->GetFlags() & ~ECVF_SetByMask), CVar));
+		FConsoleVariable<T>* NewPlatformCVar = new FConsoleVariable(CVar->GetDefaultTypedValue(), TEXT("Platform CVar copy"), (EConsoleVariableFlags)(CVar->GetFlags() & ~ECVF_SetByMask), CVar);
+		PlatformCVar = TSharedPtr<IConsoleVariable>(NewPlatformCVar);
 		
 		// cache it
 		CVar->PlatformValues.Add(PlatformKey, PlatformCVar);
 
 		// let the manager know, in case it had any cached platform values that were read in before the main cvar was created
-		GetManager().OnCreatedPlatformCVar(CVar, PlatformCVar, PlatformKey);
+		GetManager().OnCreatedPlatformCVar(CVar, NewPlatformCVar, PlatformKey);
 	}
 
 	return static_cast<FConsoleVariable<T>*>(PlatformCVar.Get());
@@ -2910,7 +2911,7 @@ static inline FString MakeUnknownCVarKey(const FString& CVarName, FName Platform
 	return FString::Printf(TEXT("%s@%s"), *CVarName, *PlatformKey.ToString());
 }
 
-void FConsoleManager::OnCreatedPlatformCVar(IConsoleVariable* MainVariable, TSharedPtr<IConsoleVariable> PlatformVariable, FName PlatformKey)
+void FConsoleManager::OnCreatedPlatformCVar(IConsoleVariable* MainVariable, FConsoleVariableBase* PlatformVariable, FName PlatformKey)
 {
 	FString UnknownCVarKey = MakeUnknownCVarKey(FindConsoleObjectName(MainVariable), PlatformKey);
 
@@ -2923,7 +2924,7 @@ void FConsoleManager::OnCreatedPlatformCVar(IConsoleVariable* MainVariable, TSha
 	{
 		for (TTuple<FString, EConsoleVariableFlags>* Value : LoadedValues)
 		{
-			PlatformVariable->Set(*Value->Key, Value->Value);
+			PlatformVariable->SetOtherPlatformValue(*Value->Key, Value->Value, NAME_None);
 
 			UE_LOGF(LogConsoleManager, Verbose, "Setting delayed platform cvar value, %ls = %ls, at priority %ls", *UnknownCVarKey, *Value->Key, GetConsoleVariableSetByName(Value->Value));
 		}

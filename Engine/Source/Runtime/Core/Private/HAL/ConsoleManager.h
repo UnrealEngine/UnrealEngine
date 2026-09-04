@@ -4,6 +4,8 @@
 
 #include "HAL/IConsoleManager.h"
 
+class FConsoleVariableBase;
+
 class FConsoleManager : public IConsoleManager
 {
 public:
@@ -89,7 +91,7 @@ public:
 	void DumpObjects(const TCHAR* Params, FOutputDevice& InAr, bool bDisplayCommands) const;
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-	void OnCreatedPlatformCVar(IConsoleVariable* MainVariable, TSharedPtr<IConsoleVariable> PlatformVariable, FName PlatformKey);
+	void OnCreatedPlatformCVar(IConsoleVariable* MainVariable, FConsoleVariableBase* PlatformVariable, FName PlatformKey);
 #endif
 
 private:
