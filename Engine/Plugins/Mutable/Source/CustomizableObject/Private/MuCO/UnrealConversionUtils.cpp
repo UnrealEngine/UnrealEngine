@@ -1158,7 +1158,8 @@ namespace UnrealConversionUtils
 		{
 			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
 
-			if (FoundIndex)
+			// Skip morphs that are empty, possibly because have not passed the realtime morph filter.
+			if (FoundIndex && CompressedMorphs[MorphIndex].PackedDeltaHeaders.Num())
 			{
 				CompressedMorphsToInit[*FoundIndex] = &CompressedMorphs[MorphIndex];
 				MorphTargetMinimumValues[*FoundIndex] = MutableMesh.Morph.MinimumValuePerMorph[MorphIndex]; 
