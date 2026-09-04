@@ -109,6 +109,59 @@ So **`NotInstalled` with `AttemptedDownload:true` is a broken invariant.** If yo
 the question is: how did the install report success/complete without leaving the
 requested package referenced and visible at the moment the gated load read the gate?
 
+## Bulk data must be pinned with its package data (`InstallOnDemand` only)
+
+An on-demand container is either `StreamOnDemand` or `InstallOnDemand`
+(`EOnDemandContainerFlags`), and that distinction decides whether a package's *bulk data*
+needs pinning at all.
+
+**`StreamOnDemand` — bulk data resolves itself.** Chunks are fetched from IAS at read time,
+so a later read of a package's bulk data satisfies itself when it happens. Nothing has to be
+installed up front alongside the package data.
+
+**`InstallOnDemand` — bulk data must be pinned by the install.** Here a chunk is only
+readable while it is referenced in the install cache (the resident-vs-referenced distinction
+above). So an install request that pins a package's package-data chunk **must also pin that
+package's bulk-data chunks in the same container** — otherwise the package loads but its
+bulk data does not.
+
+**Why it has to happen up front, at install time.** A package's bulk data is not read during
+the package load. It is read *later and independently*, through `FBulkData` / the I/O
+dispatcher, by consumers that are not part of the async-loading path and carry no download
+context and no install handle. The clearest case is render-asset LOD streaming
+(`FStaticMeshStreamIn_IO` / `FSkeletalMeshStreamIn_IO` streaming mesh LODs, and texture mip
+streaming): the streamer issues a raw chunk read for the bulk data whenever it decides it
+wants a higher-detail LOD, with no knowledge of on-demand pinning. That consumer has no
+opportunity to pin the chunk itself, so the pin must already be in place from the install
+that made the package loadable. This is why the installer resolves each package's `BulkData`
+and `MemoryMappedBulkData` chunk ids in addition to its package-data chunk and references
+them all under the same content handle.
+
+**The invariant.** For a package in an `InstallOnDemand` container, its package data and its
+bulk data share a single pin lifetime: if the package is loadable, its bulk data must be
+readable, and when the pin is released both become unreadable together.
+
+**The failure signature when this breaks.** A bulk-data read of an unreferenced
+`InstallOnDemand` chunk fails `EIoErrorCode::NotInstalled` — the same gate as the package
+case, but reached through the bulk-data path rather than the package loader, so it surfaces
+differently: `IOnDemandDevelopmentExtension::GetUnreferencedIoChunkStatus` reports it as an
+unreferenced I/O chunk with chunk type `BulkData`, and the render-asset streamer reports a
+stream-in failure "due to IO error" rather than `AsyncLoadNotInstalled`. Worse, the streaming
+manager treats such a failure as *transient* and marks the mounted state dirty so it retries;
+that only converges if something re-pins the chunk, so an unpinned bulk-data chunk produces
+an unbounded retry loop and heavy log spam instead of a single error. Because this path is
+not the package loader, there is no `ChunkMissingError` / "failed to resolve" line and IAS
+fetch-error counters stay at zero — the bytes may be perfectly resident.
+
+**Recognizing it (a third class).** This is distinct from the two classes above: not the
+package-loader pin-visibility class (`AsyncLoadNotInstalled` on the requested package) and
+not the dangling-dependency class (`ChunkMissingError` / `Missing`). The fingerprint is:
+no async-load failure at all, but repeating render-asset "stream in failed due to IO error"
+for the same asset, an unreferenced I/O chunk of type `BulkData` for a package that itself
+loaded fine, zero IAS fetch errors, and no chunk-missing errors. When you see that, the
+question is not delivery or the cook — it is **which install was supposed to pin this
+package's bulk data and didn't**.
+
 ## Safe vs unsafe loads of on-demand content
 
 The rule underneath all of this: **an on-demand package must be pinned before (or as part
