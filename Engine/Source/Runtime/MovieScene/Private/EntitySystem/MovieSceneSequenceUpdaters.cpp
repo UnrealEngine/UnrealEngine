@@ -972,10 +972,11 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 					FMovieSceneEvaluationFieldEntitySet& SubSequenceCachedConditionalEntries = CachedPerTickConditionalEntities.Add(SequenceIDFromRoot);
 					SubSequenceInstance.Ledger.UpdateEntities(Linker, Params, SubComponentField, EntitiesScratch, SubSequenceCachedConditionalEntries, CachedConditionResults);
 
-					// Convert sub entity range into root space
-					// 
-					// Sometimes the bounds can be unset if the lower bound does not map to any valid time in the root sequence.
-					//   If this happens, we rely in the intersection with SubSequenceIt.Range() to clamp to the bounds of the current sub sequence range
+					// Convert sub entity range into root space.
+					//
+					// A bound may have no root-space equivalent, since a constant (stepped) time-warp key skips
+					// over a span of sub times that the root never reaches. Those bounds are clamped to the
+					// current time, so the cached range only covers the frame that was just gathered.
 					FMovieSceneInverseSequenceTransform Inv = SubContext.GetSequenceToRootSequenceTransform();
 
 					TRange<FFrameNumber> SubCachedRange = TRange<FFrameNumber>::All();
@@ -986,6 +987,10 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 						{
 							SubCachedRange.SetLowerBound(TRangeBound<FFrameNumber>::Inclusive(LowerBoundRootSpace.GetValue().CeilToFrame()));
 						}
+						else
+						{
+							SubCachedRange.SetLowerBound(TRangeBound<FFrameNumber>::Inclusive(ImportTime));
+						}
 					}
 
 					if (!SubEntityRange.GetUpperBound().IsOpen())
@@ -994,6 +999,11 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 						if (UpperBoundRootSpace)
 						{
 							SubCachedRange.SetUpperBound(TRangeBound<FFrameNumber>::Exclusive(UpperBoundRootSpace.GetValue().FloorToFrame()));
+						}
+						else
+						{
+							// Inclusive so the range still contains ImportTime when both bounds are clamped
+							SubCachedRange.SetUpperBound(TRangeBound<FFrameNumber>::Inclusive(ImportTime));
 						}
 					}
 
