@@ -30,7 +30,8 @@ public:
 	 */
 	inline bool IsOutOfDate(const UEdGraphNode* InOwningNode) const
 	{
-		return CachedText.IsEmpty() || (InOwningNode && InOwningNode->GetGraph() && InOwningNode->GetSchema()->IsCacheVisualizationOutOfDate(CacheRefreshID));
+		const UEdGraphSchema* Schema = (InOwningNode && InOwningNode->GetGraph()) ? InOwningNode->GetSchema() : nullptr;
+		return IsOutOfDate(Schema);
 	}
 
 	/**
@@ -51,13 +52,8 @@ public:
 	 */
 	inline void SetCachedText(FText const& InText, const UEdGraphNode* InOwningNode) const
 	{
-		UpdateCacheIternal(InText);
-
-		if (InOwningNode && InOwningNode->GetGraph())
-		{
-			// Update the CacheRefreshID, whenever these values do not match the cached value is out of date
-			CacheRefreshID = InOwningNode->GetSchema()->GetCurrentVisualizationCacheID();
-		}
+		const UEdGraphSchema* Schema = (InOwningNode && InOwningNode->GetGraph()) ? InOwningNode->GetSchema() : nullptr;
+		SetCachedText(InText, Schema);
 	}
 
 	/**
