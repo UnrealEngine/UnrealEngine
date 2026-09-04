@@ -453,6 +453,12 @@ namespace iPhonePackager
 		public static bool bMaintainExistingRequirementsWhenCodeSigning = false;
 
 		/// <summary>
+		/// Should the frameworks embedded in the application bundle be signed as well as the application itself?  When
+		/// this is disabled, whatever signature they were built or downloaded with is left alone.
+		/// </summary>
+		public static bool bSignEmbeddedFrameworks = true;
+
+		/// <summary>
 		/// The code signing identity to use when signing via RPC
 		/// </summary>
 		public static string CodeSigningIdentity;

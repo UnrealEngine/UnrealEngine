@@ -15,6 +15,28 @@ using System.Linq;
 
 namespace iPhonePackager
 {
+	/// <summary>
+	/// A code bundle nested inside of the application bundle (an embedded framework), which gets signed on its own
+	/// before the application bundle that contains it is signed
+	/// </summary>
+	public class NestedCodeBundle
+	{
+		/// <summary>
+		/// Path of the bundle relative to the root of the application bundle (e.g., "Frameworks/Foo.framework")
+		/// </summary>
+		public string BundlePath;
+
+		/// <summary>
+		/// The canonical hash of the code directory of the bundle's signature
+		/// </summary>
+		public byte[] CodeDirectoryHash;
+
+		/// <summary>
+		/// The requirement that the bundle's signature satisfies, in text form
+		/// </summary>
+		public string RequirementText;
+	}
+
 	public class CodeSignatureBuilder
 	{
 		/// <summary>
@@ -576,7 +598,33 @@ namespace iPhonePackager
 			return Result;
 		}
 
-		protected virtual byte[] CreateCodeResourcesDirectory(string CFBundleExecutable)
+		/// <summary>
+		/// Returns true if the given file (path relative to the root of the bundle being signed) belongs to one of the
+		/// nested code bundles of that bundle, and is therefore covered by the signature of the nested bundle instead of
+		/// being hashed as a resource of the containing bundle
+		/// </summary>
+		private static bool IsInsideNestedCodeBundle(string Filename, List<NestedCodeBundle> NestedBundles)
+		{
+			if (NestedBundles != null)
+			{
+				foreach (NestedCodeBundle NestedBundle in NestedBundles)
+				{
+					if (Filename.StartsWith(NestedBundle.BundlePath + "/"))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// Creates the contents of the _CodeSignature/CodeResources file for a bundle, which holds a hash of every
+		/// resource in that bundle.  Any nested code bundles are referenced by the hash of their own signature rather
+		/// than by hashing the individual files inside of them.  The caller is responsible for writing the result out.
+		/// </summary>
+		protected virtual byte[] BuildCodeResourcesDirectory(FileOperations.FileSystemAdapter BundleFileSystem, string CFBundleExecutable, List<NestedCodeBundle> NestedBundles)
 		{
 			// Create a rules dict that includes (by wildcard) everything but Info.plist and the rules file
 			Dictionary<string, object> Rules1 = new Dictionary<string, object>();
@@ -615,7 +663,7 @@ namespace iPhonePackager
 			TrueExclusionList2.Add("_CodeSignature/CodeResources", null);
 
 			// Hash each file
-			IEnumerable<string> FileList = FileSystem.GetAllPayloadFiles();
+			IEnumerable<string> FileList = BundleFileSystem.GetAllPayloadFiles();
 			SHA1CryptoServiceProvider Hash1Provider = new SHA1CryptoServiceProvider();
 			SHA256CryptoServiceProvider Hash2Provider = new SHA256CryptoServiceProvider();
 
@@ -623,25 +671,47 @@ namespace iPhonePackager
 			Utilities.PListHelper HashedFileEntries2 = new Utilities.PListHelper();
 			foreach (string Filename in FileList)
 			{
+				// The contents of a nested code bundle are covered by the signature of that bundle instead
+				if (IsInsideNestedCodeBundle(Filename, NestedBundles))
+				{
+					continue;
+				}
+
 				if (!TrueExclusionList1.ContainsKey(Filename))
 				{
-					System.IO.Stream Stream = FileSystem.OpenRead(Filename);
+					System.IO.Stream Stream = BundleFileSystem.OpenRead(Filename);
 					byte[] HashData = Hash1Provider.ComputeHash(Stream);
-					FileSystem.CloseFile(Stream);
+					BundleFileSystem.CloseFile(Stream);
 					HashedFileEntries1.AddKeyValuePair(Filename, HashData);
 				}
 				if (!TrueExclusionList2.ContainsKey(Filename))
 				{
-					System.IO.Stream Stream = FileSystem.OpenRead(Filename);
+					System.IO.Stream Stream = BundleFileSystem.OpenRead(Filename);
 					byte[] Hash1Data = Hash1Provider.ComputeHash(Stream);
-					FileSystem.CloseFile(Stream);
-					Stream = FileSystem.OpenRead(Filename);
+					BundleFileSystem.CloseFile(Stream);
+					Stream = BundleFileSystem.OpenRead(Filename);
 					byte[] Hash2Data = Hash2Provider.ComputeHash(Stream);
-					FileSystem.CloseFile(Stream);
+					BundleFileSystem.CloseFile(Stream);
 					Utilities.PListHelper HashEntries = new Utilities.PListHelper();
 					HashEntries.AddKeyValuePair("hash", Hash1Data);
 					HashEntries.AddKeyValuePair("hash2", Hash2Data);
 					HashedFileEntries2.AddKeyValuePair(Filename, HashEntries);
+				}
+			}
+
+			// Add an entry for each nested code bundle, which records the hash of its code directory (and the
+			// requirement that its signature has to satisfy) instead of the hashes of the files inside of it
+			if (NestedBundles != null)
+			{
+				foreach (NestedCodeBundle NestedBundle in NestedBundles)
+				{
+					Utilities.PListHelper NestedEntries = new Utilities.PListHelper();
+					NestedEntries.AddKeyValuePair("cdhash", NestedBundle.CodeDirectoryHash);
+					if (!String.IsNullOrEmpty(NestedBundle.RequirementText))
+					{
+						NestedEntries.AddKeyValuePair("requirement", NestedBundle.RequirementText);
+					}
+					HashedFileEntries2.AddKeyValuePair(NestedBundle.BundlePath, NestedEntries);
 				}
 			}
 
@@ -652,12 +722,7 @@ namespace iPhonePackager
 			CodeResources.AddKeyValuePair("rules", Rules1);
 			CodeResources.AddKeyValuePair("rules2", Rules2);
 
-			// Write the CodeResources file out
-			string CodeResourcesAsString = CodeResources.SaveToString();
-			byte[] CodeResourcesAsBytes = Encoding.UTF8.GetBytes(CodeResourcesAsString);
-			FileSystem.WriteAllBytes("_CodeSignature/CodeResources", CodeResourcesAsBytes);
-
-			return CodeResourcesAsBytes;
+			return Encoding.UTF8.GetBytes(CodeResources.SaveToString());
 		}
 
 		protected virtual Utilities.PListHelper LoadInfoPList()
@@ -750,6 +815,9 @@ namespace iPhonePackager
 		///	 [Executable] (file name derived from CFBundleExecutable in the Info.plist, e.g., UnrealGame)
 		///	 _CodeSignature/CodeResources
 		///	 [ResourceRules] (file name derived from CFBundleResourceSpecification, e.g., CustomResourceRules.plist)
+		///   And, for each embedded framework:
+		///	 Frameworks/[Name].framework/[Executable]
+		///	 Frameworks/[Name].framework/_CodeSignature/CodeResources
 		/// </summary>
 		public void PerformSigning()
 		{
@@ -775,15 +843,197 @@ namespace iPhonePackager
 			FileSystem.WriteAllBytes("Info.plist", RawInfoPList);
 			Program.Log(" ... Writing updated Info.plist");
 
+			// Create the entitlements blob (which also tells us which team to sign as)
+			string TeamIdentifier = Provision.ApplicationIdentifierPrefix;
+			string EntitlementsText = BuildEntitlementString(CFBundleIdentifier, out TeamIdentifier);
+
+			// Sign the embedded frameworks before the application itself, since the code resources of the application
+			// reference the signature of each one of them
+			List<NestedCodeBundle> NestedBundles = SignNestedCodeBundles(TeamIdentifier, SigningTime);
+
 			// Create the code resources file and load it
-			byte[] ResourceDirBytes = CreateCodeResourcesDirectory(CFBundleExecutable);
+			byte[] ResourceDirBytes = BuildCodeResourcesDirectory(FileSystem, CFBundleExecutable, null);// NestedBundles);
+			FileSystem.WriteAllBytes("_CodeSignature/CodeResources", ResourceDirBytes);
 
 			// Open the executable
 			Program.Log("Opening source executable...");
 			byte[] SourceExeData = FileSystem.ReadAllBytes(CFBundleExecutable);
 
+			// Sign it and save the patched and signed executable
+			byte[] CodeDirectoryHash;
+			byte[] FinalExeData = SignMachOImage(SourceExeData, CFBundleIdentifier, TeamIdentifier, RawInfoPList, ResourceDirBytes, EntitlementsText, true, SigningTime, out CodeDirectoryHash);
+
+			Program.Log("Saving signed executable... ({0:0.00} s elapsed so far)", (DateTime.Now - SigningTime).TotalSeconds);
+			FileSystem.WriteAllBytes(CFBundleExecutable, FinalExeData);
+
+			Program.Log("Finished code signing, which took {0:0.00} s", (DateTime.Now - SigningTime).TotalSeconds);
+		}
+
+		/// <summary>
+		/// Finds the nested code bundles of the application bundle, returning their paths relative to the root of the
+		/// application bundle (e.g., "Frameworks/Foo.framework")
+		/// </summary>
+		protected virtual List<string> FindNestedCodeBundlePaths()
+		{
+			HashSet<string> PayloadFiles = new HashSet<string>(FileSystem.GetAllPayloadFiles());
+
+			// Everything living inside of a .framework directory in the Frameworks directory belongs to that framework
+			SortedSet<string> BundlePaths = new SortedSet<string>(StringComparer.Ordinal);
+			foreach (string Filename in PayloadFiles)
+			{
+				string[] PathParts = Filename.Split('/');
+				if ((PathParts.Length > 2) && (PathParts[0] == "Frameworks") && PathParts[1].EndsWith(".framework", StringComparison.InvariantCultureIgnoreCase))
+				{
+					BundlePaths.Add(PathParts[0] + "/" + PathParts[1]);
+				}
+			}
+
+			List<string> Result = new List<string>();
+			foreach (string BundlePath in BundlePaths)
+			{
+				// A directory without an Info.plist is not a bundle at all (a stray directory, or a Mac style framework
+				// where the Info.plist lives under Versions), so leave its files to be hashed as plain resources
+				if (PayloadFiles.Contains(BundlePath + "/Info.plist"))
+				{
+					Result.Add(BundlePath);
+				}
+				else
+				{
+					Program.Warning("Not signing '{0}', it has no Info.plist and so is not a code bundle.  The files inside of it will be hashed as resources of the application instead.", BundlePath);
+				}
+			}
+
+			return Result;
+		}
+
+		/// <summary>
+		/// Signs each of the frameworks embedded in the application bundle, returning the information that the
+		/// application bundle needs in order to reference their signatures.
+		///
+		/// Nested code has to be signed before the bundle that contains it, since the code resources of the containing
+		/// bundle hold the hash of the code directory of each nested bundle.
+		/// </summary>
+		protected virtual List<NestedCodeBundle> SignNestedCodeBundles(string TeamIdentifier, DateTime SigningTime)
+		{
+			List<NestedCodeBundle> Result = new List<NestedCodeBundle>();
+
+			if (!Config.bSignEmbeddedFrameworks)
+			{
+				return Result;
+			}
+
+			foreach (string BundlePath in FindNestedCodeBundlePaths())
+			{
+				FileOperations.SubdirectoryFileSystem BundleFileSystem = new FileOperations.SubdirectoryFileSystem(FileSystem, BundlePath);
+
+				// Read the bundle's own Info.plist, which names both the bundle and its binary
+				byte[] RawBundleInfoPList = null;
+				string BundleExecutable = null;
+				string BundleIdentifier = null;
+				try
+				{
+					RawBundleInfoPList = BundleFileSystem.ReadAllBytes("Info.plist");
+
+					Utilities.PListHelper BundleInfo = new Utilities.PListHelper(Encoding.UTF8.GetString(RawBundleInfoPList));
+					if (!BundleInfo.GetString("CFBundleExecutable", out BundleExecutable) || !BundleInfo.GetString("CFBundleIdentifier", out BundleIdentifier))
+					{
+						throw new InvalidDataException("Info.plist must contain the keys CFBundleExecutable and CFBundleIdentifier");
+					}
+				}
+				catch (Exception ex)
+				{
+					Program.Warning("Not signing '{0}', it does not look like a code bundle ({1}).  The files inside of it will be hashed as resources of the application instead.", BundlePath, ex.Message);
+					continue;
+				}
+
+				Program.Log("Signing embedded framework '{0}' (identifier '{1}')...", BundlePath, BundleIdentifier);
+
+				// Sign the framework binary before writing anything out, so that a framework we cannot sign is left
+				// exactly as it was rather than ending up with a signature that no longer matches its contents.
+				// Embedded frameworks are signed without any entitlements, those only ever live in the signature of the
+				// main executable of the application.
+				byte[] BundleResourceDirBytes = null;
+				byte[] SignedBundleExeData = null;
+				byte[] CodeDirectoryHash = null;
+				try
+				{
+					BundleResourceDirBytes = BuildCodeResourcesDirectory(BundleFileSystem, BundleExecutable, null);
+
+					SignedBundleExeData = SignMachOImage(
+						BundleFileSystem.ReadAllBytes(BundleExecutable),
+						BundleIdentifier,
+						TeamIdentifier,
+						RawBundleInfoPList,
+						BundleResourceDirBytes,
+						null,
+						false,
+						SigningTime,
+						out CodeDirectoryHash);
+				}
+				catch (Exception ex)
+				{
+					Program.Warning("Failed to sign '{0}' ({1}).  It has been left as it was, which may prevent the application from launching on device.", BundlePath, ex.Message);
+					continue;
+				}
+
+				BundleFileSystem.WriteAllBytes("_CodeSignature/CodeResources", BundleResourceDirBytes);
+				BundleFileSystem.WriteAllBytes(BundleExecutable, SignedBundleExeData);
+				BundleFileSystem.SetFileExecutable(BundleExecutable);
+
+				NestedCodeBundle SignedBundle = new NestedCodeBundle();
+				SignedBundle.BundlePath = BundlePath;
+				SignedBundle.CodeDirectoryHash = CodeDirectoryHash;
+				SignedBundle.RequirementText = CreateRequirementText(BundleIdentifier);
+				Result.Add(SignedBundle);
+			}
+
+			return Result;
+		}
+
+		/// <summary>
+		/// Creates the text form of the designated requirement of a bundle signed with the current certificate, in the
+		/// same form that Apple's codesign records it in the code resources of the containing bundle
+		/// </summary>
+		protected string CreateRequirementText(string BundleIdentifier)
+		{
+			// This mirrors the requirements blob that gets embedded in the signature itself (see
+			// RequirementBlob.InitializeFromCert); 1.2.840.113635.100.6.2.1 is the marker of the Apple Worldwide
+			// Developer Relations certificate that signed the leaf certificate
+			return String.Format("identifier \"{0}\" and anchor apple generic and certificate leaf[subject.CN] = \"{1}\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+				EscapeRequirementString(BundleIdentifier),
+				EscapeRequirementString(RequirementBlob.GetCommonNameFromCert(SigningCert)));
+		}
+
+		/// <summary>
+		/// Escapes a string so that it can be used as a quoted string inside of a requirement expression
+		/// </summary>
+		private static string EscapeRequirementString(string Value)
+		{
+			return Value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+		}
+
+		/// <summary>
+		/// Signs one Mach-O image (either a thin binary or every architecture of a fat binary), returning the signed
+		/// image.  Nothing is written out, the caller decides where the result goes.
+		/// </summary>
+		/// <param name="SourceExeData">The contents of the binary to sign</param>
+		/// <param name="BundleIdentifier">The identifier of the bundle the binary belongs to</param>
+		/// <param name="TeamIdentifier">The team to sign as</param>
+		/// <param name="RawInfoPList">The contents of the Info.plist of the bundle the binary belongs to</param>
+		/// <param name="ResourceDirBytes">The contents of the _CodeSignature/CodeResources of that bundle</param>
+		/// <param name="EntitlementsText">The entitlements to embed, or null for a binary that has none (any embedded framework)</param>
+		/// <param name="bIsMainExecutable">Whether this is the main executable of the application or a library loaded by it</param>
+		/// <param name="SigningTime">The time to record in the signature</param>
+		/// <param name="CodeDirectoryHash">Receives the canonical hash of the code directory, as referenced by the code resources of a containing bundle</param>
+		protected byte[] SignMachOImage(byte[] SourceExeData, string BundleIdentifier, string TeamIdentifier, byte[] RawInfoPList, byte[] ResourceDirBytes, string EntitlementsText, bool bIsMainExecutable, DateTime SigningTime, out byte[] CodeDirectoryHash)
+		{
+			CodeDirectoryHash = null;
+
 			FatBinaryFile FatBinary = new FatBinaryFile();
 			FatBinary.LoadFromBytes(SourceExeData);
+
+			// The hash of the code directory of each architecture that gets signed, in the order they appear in the file
+			List<byte[]> SliceCodeDirectoryHashes = new List<byte[]>();
 
 			//@TODO: Verify it's an executable (not an object file, etc...)
 			ulong CurrentStreamOffset = 0;
@@ -889,14 +1139,18 @@ namespace iPhonePackager
 					ExecSegLimit = TextSegmentLC.FileSize;
 				}
 
-				// Create the entitlements blob
-				string TeamIdentifier = Provision.ApplicationIdentifierPrefix;
-				string EntitlementsText = BuildEntitlementString(CFBundleIdentifier, out TeamIdentifier);
-				EntitlementsBlob FinalEntitlementsBlob = EntitlementsBlob.Create(EntitlementsText);
-				EntitlementsDerBlob FinalEntitlementsDerBlob = EntitlementsDerBlob.Create(EntitlementsText);
+				// Create the entitlements blobs (embedded frameworks have no entitlements of their own)
+				EntitlementsBlob FinalEntitlementsBlob = null;
+				EntitlementsDerBlob FinalEntitlementsDerBlob = null;
+				if (EntitlementsText != null)
+				{
+					FinalEntitlementsBlob = EntitlementsBlob.Create(EntitlementsText);
+					FinalEntitlementsDerBlob = EntitlementsDerBlob.Create(EntitlementsText);
+				}
 
 				// Create the code directory blob
-				CodeDirectoryBlob FinalCodeDirectoryBlob = CodeDirectoryBlob.Create(CFBundleIdentifier, TeamIdentifier, SignedFileLength, ExecSegBase, ExecSegLimit);
+				UInt64 ExecSegFlags = bIsMainExecutable ? CodeDirectoryBlob.ExecSegFlagsMainBinary : 0;
+				CodeDirectoryBlob FinalCodeDirectoryBlob = CodeDirectoryBlob.Create(BundleIdentifier, TeamIdentifier, SignedFileLength, ExecSegBase, ExecSegLimit, ExecSegFlags);
 
 				// Create or preserve the requirements blob
 				RequirementsBlob FinalRequirementsBlob = null;
@@ -919,7 +1173,7 @@ namespace iPhonePackager
 						}
 					}
 					FinalRequirementsBlob = RequirementsBlob.CreateEmpty();
-					FinalRequirementsBlob.Add(0x00003, RequirementBlob.CreateFromCertificate(SigningCert, CFBundleIdentifier, OldExpression));
+					FinalRequirementsBlob.Add(0x00003, RequirementBlob.CreateFromCertificate(SigningCert, BundleIdentifier, OldExpression));
 				}
 
 				// Create the code signature blob (which actually signs the code directory)
@@ -929,8 +1183,11 @@ namespace iPhonePackager
 				CodeSigningTableBlob CodeSignPayload = CodeSigningTableBlob.Create();
 				CodeSignPayload.Add(0x00000, FinalCodeDirectoryBlob);
 				CodeSignPayload.Add(0x00002, FinalRequirementsBlob);
-				CodeSignPayload.Add(0x00005, FinalEntitlementsBlob);
-				CodeSignPayload.Add(0x00007, FinalEntitlementsDerBlob);
+				if (FinalEntitlementsBlob != null)
+				{
+					CodeSignPayload.Add(0x00005, FinalEntitlementsBlob);
+					CodeSignPayload.Add(0x00007, FinalEntitlementsDerBlob);
+				}
 				CodeSignPayload.Add(0x10000, CodeSignatureBlob);
 
 
@@ -970,9 +1227,17 @@ namespace iPhonePackager
 				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdRequirementsSlot, FinalRequirementsBlob.GetBlobBytes());
 				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdResourceDirSlot, ResourceDirBytes);
 				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdApplicationSlot);
-				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdEntitlementSlot, FinalEntitlementsBlob.GetBlobBytes());
 				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdUnknown6Slot);
-				FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdDerEntitlementSlot, FinalEntitlementsDerBlob.GetBlobBytes());
+				if (FinalEntitlementsBlob != null)
+				{
+					FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdEntitlementSlot, FinalEntitlementsBlob.GetBlobBytes());
+					FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdDerEntitlementSlot, FinalEntitlementsDerBlob.GetBlobBytes());
+				}
+				else
+				{
+					FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdEntitlementSlot);
+					FinalCodeDirectoryBlob.GenerateSpecialSlotHash(CodeDirectoryBlob.cdDerEntitlementSlot);
+				}
 
 				// Fill out the regular hashes
 				FinalCodeDirectoryBlob.ComputeImageHashes(OutputExeStream.ToArray());
@@ -980,6 +1245,8 @@ namespace iPhonePackager
 				// And compute the final signature
 				Program.Log("... Final signature step ({0:0.00} s elapsed so far)", (DateTime.Now - SigningTime).TotalSeconds);
 				CodeSignatureBlob.SignCodeDirectory(SigningCert, SigningTime, FinalCodeDirectoryBlob);
+
+				SliceCodeDirectoryHashes.Add(ComputeCanonicalCodeDirectoryHash(FinalCodeDirectoryBlob));
 
 				// Generate the signing blob and place it in the output (verifying it didn't change in size)
 				byte[] FinalPayload = CodeSignPayload.GetBlobBytes();
@@ -1028,11 +1295,39 @@ namespace iPhonePackager
 			// resize to the finale size
 			Array.Resize(ref FinalExeData, (int)CurrentStreamOffset); //@todo: Extend the file system interface so we don't have to copy 20 MB just to truncate a few hundred bytes
 
-			// Save the patched and signed executable
-			Program.Log("Saving signed executable... ({0:0.00} s elapsed so far)", (DateTime.Now - SigningTime).TotalSeconds);
-			FileSystem.WriteAllBytes(CFBundleExecutable, FinalExeData);
+			// A fat binary has one code directory per architecture, but a containing bundle only records one hash: the
+			// one of the architecture that the code will actually run as, which is arm64 on the platforms IPP targets
+			CodeDirectoryHash = SliceCodeDirectoryHashes[0];
+			if (FatBinary.bIsFatBinary)
+			{
+				for (int Index = 0; Index < FatBinary.Archs.Count; ++Index)
+				{
+					if (FatBinary.Archs[Index].CpuType == FatBinaryFile.CPU_TYPE_ARM64)
+					{
+						CodeDirectoryHash = SliceCodeDirectoryHashes[Index];
+						break;
+					}
+				}
+			}
 
-			Program.Log("Finished code signing, which took {0:0.00} s", (DateTime.Now - SigningTime).TotalSeconds);
+			return FinalExeData;
+		}
+
+		/// <summary>
+		/// Computes the canonical hash of a code directory, which is how a bundle refers to the signature of the code
+		/// bundles nested inside of it.  This is the hash of the code directory blob (the data that the CMS signature
+		/// signs), truncated to the length of a SHA1 hash regardless of the hash type of the code directory itself.
+		/// </summary>
+		protected static byte[] ComputeCanonicalCodeDirectoryHash(CodeDirectoryBlob CodeDirectory)
+		{
+			const int CanonicalHashLength = 20;
+
+			byte[] FullHash = new SHA256CryptoServiceProvider().ComputeHash(CodeDirectory.GetBlobBytes());
+
+			byte[] Result = new byte[CanonicalHashLength];
+			Array.Copy(FullHash, Result, CanonicalHashLength);
+
+			return Result;
 		}
 	}
 }
