@@ -425,9 +425,6 @@ private:
 	static TArray<GestureInput> GestureInputStack;
 	static TArray<GestureInput> PendingDiscreteGestureReleases;
 
-	// Cumulative pinch scale ratio for native gesture value conversion.
-	float CumulativePinchScale = 1.0f;
-
 	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 	const TSharedPtr< ICursor > Cursor;
 

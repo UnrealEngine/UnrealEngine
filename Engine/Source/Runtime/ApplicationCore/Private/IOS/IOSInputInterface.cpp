@@ -253,27 +253,31 @@ void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<Gestu
 	}
 	PendingDiscreteGestureReleases.Reset();
 
-	for (const GestureInput& Gesture : InGestureInputStack)
+	// Several pinch samples can land in one frame; logs add, so fold the total into the last.
+	// The end sample lands after finger-up, where the total would be dropped, so count updates only.
+	double PinchAxisTotal = 0.0;
+	int32 LastPinchIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < InGestureInputStack.Num(); ++Index)
 	{
+		const GestureInput& Gesture = InGestureInputStack[Index];
+		if (Gesture.Type == EGestureEvent::Magnify && !Gesture.bIsStart && !Gesture.bIsEnd)
+		{
+			PinchAxisTotal += UE::Input::PinchSpanRatioToAxisValue(Gesture.Delta.X);
+			LastPinchIndex = Index;
+		}
+	}
+
+	for (int32 GestureIndex = 0; GestureIndex < InGestureInputStack.Num(); ++GestureIndex)
+	{
+		const GestureInput& Gesture = InGestureInputStack[GestureIndex];
+
 		// Convert gesture values to match software gesture output.
 		FVector2D ConvertedDelta = Gesture.Delta;
 
 		switch (Gesture.Type)
 		{
 		case EGestureEvent::Magnify:
-			if (Gesture.bIsStart)
-			{
-				CumulativePinchScale = static_cast<float>(Gesture.Delta.X);
-			}
-			else
-			{
-				CumulativePinchScale *= static_cast<float>(Gesture.Delta.X);
-			}
-			ConvertedDelta = FVector2D(CumulativePinchScale, 0.0);
-			if (Gesture.bIsEnd)
-			{
-				CumulativePinchScale = 1.0f;
-			}
+			ConvertedDelta = FVector2D(GestureIndex == LastPinchIndex ? PinchAxisTotal : 0.0, 0.0);
 			break;
 
 		default:

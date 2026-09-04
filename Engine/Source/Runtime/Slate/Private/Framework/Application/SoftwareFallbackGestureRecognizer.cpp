@@ -17,6 +17,9 @@ float  FSoftwareFallbackGestureRecognizer::RotationSlopDegrees = 10.0f;
 
 namespace
 {
+	// Below a pixel the span is degenerate rather than pinched, and its log would swamp a real sample.
+	constexpr double MinPinchSpanPixels = 1.0;
+
 	// Angle (degrees, [0,360)) of the vector from B to A. Matches FGestureRecognizer's convention.
 	double AngleBetweenDegrees(const FVector2D& A, const FVector2D& B)
 	{
@@ -177,13 +180,12 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 			TwoFingerIndexA = ActiveIndices[0];
 			TwoFingerIndexB = ActiveIndices[1];
 			PinchAnchorDistance = FVector2D::Distance(TouchPoints[TwoFingerIndexA].CurrentLocation, TouchPoints[TwoFingerIndexB].CurrentLocation);
-			PinchCumulativeScale = 1.0;
 			bPinchBegun = true;
 			RotateLastAngleDegrees = AngleBetweenDegrees(TouchPoints[TwoFingerIndexA].CurrentLocation, TouchPoints[TwoFingerIndexB].CurrentLocation);
 			RotateCumulativeDegrees = 0.0;
 			bRotateBegun = false;
 
-			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Started, FVector2D(PinchCumulativeScale, 0.0));
+			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Started, FVector2D::ZeroVector);
 		}
 		else
 		{
@@ -199,15 +201,16 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 			const FVector2D LocationA = TouchPoints[TwoFingerIndexA].CurrentLocation;
 			const FVector2D LocationB = TouchPoints[TwoFingerIndexB].CurrentLocation;
 
-			// Pinch: accumulate scale relative to the pinch start (re-anchoring each frame telescopes to
-			// CurrentDistance/StartDistance), matching the device cumulative-scale conversion.
+			// Pinch: report this frame's span change as a log ratio, matching the device paths.
 			const double CurrentDistance = FVector2D::Distance(LocationA, LocationB);
-			if (PinchAnchorDistance > UE_DOUBLE_SMALL_NUMBER)
+			double PinchAxisValue = 0.0;
+			// Both ends need a real span; 0.0 is the neutral sample in log space.
+			if (PinchAnchorDistance > MinPinchSpanPixels && CurrentDistance > MinPinchSpanPixels)
 			{
-				PinchCumulativeScale *= (CurrentDistance / PinchAnchorDistance);
+				PinchAxisValue = UE::Input::PinchSpanRatioToAxisValue(CurrentDistance / PinchAnchorDistance);
 			}
 			PinchAnchorDistance = CurrentDistance;
-			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Update, FVector2D(PinchCumulativeScale, 0.0));
+			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Update, FVector2D(PinchAxisValue, 0.0));
 
 			// Rotate: accumulate signed degrees, beginning only once the slop is exceeded.
 			const double CurrentAngle = AngleBetweenDegrees(LocationA, LocationB);
@@ -232,7 +235,7 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 		// Dropped below two fingers: end the two-finger gestures.
 		if (bPinchBegun)
 		{
-			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Ended, FVector2D(PinchCumulativeScale, 0.0));
+			EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Magnify, EGesturePhase::Ended, FVector2D::ZeroVector);
 		}
 		if (bRotateBegun)
 		{
@@ -241,7 +244,6 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 		bTwoFingerActive = false;
 		bPinchBegun = false;
 		bRotateBegun = false;
-		PinchCumulativeScale = 1.0;
 		TwoFingerIndexA = INDEX_NONE;
 		TwoFingerIndexB = INDEX_NONE;
 		// Don't start a single-finger gesture from the leftover finger; wait for a full lift. A pan

@@ -1400,7 +1400,7 @@ void UPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePa
 			}
 		}
 
-		if ( (KeyState->SampleCountAccumulator > 0) || Key.ShouldUpdateAxisWithoutSamples() )
+		if ( (KeyState->SampleCountAccumulator > 0) || Key.ShouldUpdateAxisWithoutSamples() || Key.ShouldZeroAxisWithoutSamples() )
 		{
 			if (KeyState->PairSampledAxes)
 			{
@@ -1421,7 +1421,8 @@ void UPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePa
 
 			// if we had no samples, we'll assume the state hasn't changed
 			// except for some axes, where no samples means the mouse stopped moving
-			if (KeyState->SampleCountAccumulator == 0)
+			// gesture axes only zero: a paused pinch is still held, so reporting a release would be a lie
+			if (KeyState->SampleCountAccumulator == 0 && !Key.ShouldZeroAxisWithoutSamples())
 			{
 				KeyState->EventCounts[IE_Released].Add(++EventCount);
 				if (!bKeyHasEvents)

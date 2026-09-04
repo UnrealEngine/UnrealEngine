@@ -92,7 +92,6 @@ private:
 	bool bPinchBegun = false;
 	bool bRotateBegun = false;
 	double PinchAnchorDistance = 0.0;
-	double PinchCumulativeScale = 1.0;
 	double RotateLastAngleDegrees = 0.0;
 	double RotateCumulativeDegrees = 0.0;
 

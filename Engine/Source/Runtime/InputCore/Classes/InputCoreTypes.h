@@ -83,6 +83,7 @@ struct FKey
 	INPUTCORE_API bool IsVirtual() const;
 	INPUTCORE_API bool IsBindableInBlueprints() const;
 	INPUTCORE_API bool ShouldUpdateAxisWithoutSamples() const;
+	INPUTCORE_API bool ShouldZeroAxisWithoutSamples() const;
 	INPUTCORE_API bool IsBindableToActions() const;
 	INPUTCORE_API bool IsDeprecated() const;
 	INPUTCORE_API bool IsGesture() const;
@@ -172,6 +173,10 @@ struct FKeyDetails
 		// to create experiences and screens displayed to the end user which are consistent with the platform's UI.
 		Virtual					 = 1 << 13,
 
+		// Like UpdateAxisWithoutSamples, but a sample-less frame is not treated as a release. For delta
+		// axes such as pinch, where the input can pause while the interaction is still ongoing.
+		ZeroAxisWithoutSamples	 = 1 << 14,
+
 		NoFlags                  = 0,
 	};
 
@@ -190,6 +195,7 @@ struct FKeyDetails
 	inline bool IsDigital() const { return !IsAnalog(); }
 	inline bool IsBindableInBlueprints() const { return bIsBindableInBlueprints != 0; }
 	inline bool ShouldUpdateAxisWithoutSamples() const { return bShouldUpdateAxisWithoutSamples != 0; }
+	inline bool ShouldZeroAxisWithoutSamples() const { return bShouldZeroAxisWithoutSamples != 0; }
 	inline bool IsBindableToActions() const { return bIsBindableToActions != 0; }
 	inline bool IsGesture() const { return bIsGesture != 0; }
 	inline bool IsDeprecated() const { return bIsDeprecated != 0; }
@@ -240,6 +246,7 @@ private:
 	uint8 bIsMouseButton : 1;
 	uint8 bIsBindableInBlueprints : 1;
 	uint8 bShouldUpdateAxisWithoutSamples : 1;
+	uint8 bShouldZeroAxisWithoutSamples : 1;
 	uint8 bIsBindableToActions : 1;
 	uint8 bIsDeprecated : 1;
 	uint8 bIsVirtual : 1;

@@ -7,16 +7,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.ViewConfiguration;
 
 /**
  * Manages Android gesture recognition and forwards events to C++ via JNI.
- * Wraps GestureDetector, ScaleGestureDetector, and a custom RotationGestureDetector.
+ * Wraps GestureDetector plus the custom PinchGestureDetector and RotationGestureDetector.
  */
 public class GestureManager implements
 		GestureDetector.OnGestureListener,
-		ScaleGestureDetector.OnScaleGestureListener,
+		PinchGestureDetector.OnPinchGestureListener,
 		RotationGestureDetector.OnRotationGestureListener
 {
 	private static final Logger Log = new Logger("UE", "GestureManager");
@@ -39,7 +38,7 @@ public class GestureManager implements
 	private static native void nativeGestureEnd(int deviceId, int gestureType, float deltaX, float deltaY);
 
 	private final GestureDetector gestureDetector;
-	private final ScaleGestureDetector scaleGestureDetector;
+	private final PinchGestureDetector pinchGestureDetector;
 	private final RotationGestureDetector rotationGestureDetector;
 
 	private final Handler longPressHandler;
@@ -65,9 +64,6 @@ public class GestureManager implements
 	/** A long press is queued on longPressHandler and can still be cancelled. */
 	private boolean bLongPressPending = false;
 
-	/** ScaleGestureDetector ended the pinch only because the pointer set changed, so the next begin continues it. */
-	private boolean bScaleReconfiguring = false;
-
 	/** Android device ID of the most recent MotionEvent, forwarded to C++ for input device mapping. */
 	private int lastDeviceId = 0;
 
@@ -77,9 +73,6 @@ public class GestureManager implements
 	/** Masked action of the most recent MotionEvent. */
 	private int lastAction = MotionEvent.ACTION_CANCEL;
 
-	/** Lets onScaleEnd tell a change in the pointer set from the real end of a pinch. */
-	private int remainingPointerCount = 0;
-
 	public GestureManager(Context context)
 	{
 		gestureDetector = new GestureDetector(context, this);
@@ -88,8 +81,7 @@ public class GestureManager implements
 		// press fires, so time the long press here instead.
 		gestureDetector.setIsLongpressEnabled(false);
 
-		scaleGestureDetector = new ScaleGestureDetector(context, this);
-		scaleGestureDetector.setQuickScaleEnabled(false);
+		pinchGestureDetector = new PinchGestureDetector(context, this);
 		rotationGestureDetector = new RotationGestureDetector(this);
 
 		longPressTimeoutMs = ViewConfiguration.getLongPressTimeout();
@@ -114,27 +106,16 @@ public class GestureManager implements
 		lastPointerCount = event.getPointerCount();
 		lastAction = event.getActionMasked();
 
-		// ACTION_POINTER_UP still reports the departing pointer, so discount it.
-		remainingPointerCount = (lastAction == MotionEvent.ACTION_POINTER_UP) ? lastPointerCount - 1 : lastPointerCount;
-
 		updateTouchStreamState(event);
 
-		// Two-finger detectors first so they get priority. Both ScaleGestureDetector
-		// and RotationGestureDetector can fire simultaneously (matching iOS behavior).
-		scaleGestureDetector.onTouchEvent(event);
-
-		// A swallowed onScaleEnd with no re-begin behind it means the pinch really did finish.
-		if (bScaleReconfiguring && !scaleGestureDetector.isInProgress())
-		{
-			bScaleReconfiguring = false;
-			nativeGestureEnd(lastDeviceId, GESTURE_MAGNIFY, 1.0f, 0.0f);
-		}
-
+		// Two-finger detectors first so they get priority. Both the pinch and rotation
+		// detectors can fire simultaneously (matching iOS behavior).
+		pinchGestureDetector.onTouchEvent(event);
 		rotationGestureDetector.onTouchEvent(event);
 
 		// Only feed GestureDetector (single-finger: tap, pan, fling) when
 		// no two-finger gesture is active, to prevent it from interfering with pinch/rotate.
-		if (!scaleGestureDetector.isInProgress() && !rotationGestureDetector.isInProgress())
+		if (!pinchGestureDetector.isInProgress() && !rotationGestureDetector.isInProgress())
 		{
 			gestureDetector.onTouchEvent(event);
 		}
@@ -383,46 +364,26 @@ public class GestureManager implements
 		// Unused: long press is timed on longPressHandler instead, see the constructor.
 	}
 
-	// --- ScaleGestureDetector.OnScaleGestureListener ---
+	// --- PinchGestureDetector.OnPinchGestureListener ---
 
 	@Override
-	public boolean onScaleBegin(ScaleGestureDetector detector)
+	public boolean onPinchBegin(PinchGestureDetector detector)
 	{
-		float scaleFactor = detector.getScaleFactor();
-
-		if (bScaleReconfiguring)
-		{
-			bScaleReconfiguring = false;
-			nativeGestureUpdate(lastDeviceId, GESTURE_MAGNIFY, scaleFactor, 0.0f);
-			return true;
-		}
-
-		nativeGestureBegin(lastDeviceId, GESTURE_MAGNIFY, scaleFactor, 0.0f);
+		nativeGestureBegin(lastDeviceId, GESTURE_MAGNIFY, detector.getScaleFactor(), 0.0f);
 		return true;
 	}
 
 	@Override
-	public boolean onScale(ScaleGestureDetector detector)
+	public boolean onPinch(PinchGestureDetector detector)
 	{
-		float scaleFactor = detector.getScaleFactor();
-		nativeGestureUpdate(lastDeviceId, GESTURE_MAGNIFY, scaleFactor, 0.0f);
+		nativeGestureUpdate(lastDeviceId, GESTURE_MAGNIFY, detector.getScaleFactor(), 0.0f);
 		return true;
 	}
 
 	@Override
-	public void onScaleEnd(ScaleGestureDetector detector)
+	public void onPinchEnd(PinchGestureDetector detector)
 	{
-		// ScaleGestureDetector ends and restarts the pinch whenever a finger joins or leaves, which
-		// would discard the accumulated scale; swallow that pair while two fingers remain.
-		if (remainingPointerCount >= 2
-			&& (lastAction == MotionEvent.ACTION_POINTER_DOWN || lastAction == MotionEvent.ACTION_POINTER_UP))
-		{
-			bScaleReconfiguring = true;
-			return;
-		}
-
-		float scaleFactor = detector.getScaleFactor();
-		nativeGestureEnd(lastDeviceId, GESTURE_MAGNIFY, scaleFactor, 0.0f);
+		nativeGestureEnd(lastDeviceId, GESTURE_MAGNIFY, detector.getScaleFactor(), 0.0f);
 	}
 
 	// --- RotationGestureDetector.OnRotationGestureListener ---

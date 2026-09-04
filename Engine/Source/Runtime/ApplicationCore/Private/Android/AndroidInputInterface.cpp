@@ -1692,8 +1692,29 @@ void FAndroidInputInterface::ProcessGestures(const TArray<GestureInput>& InGestu
 	}
 	PendingDiscreteGestureReleases.Reset();
 
-	for (const GestureInput& Gesture : InGestureInputStack)
+	// Several pinch samples can land in one frame; logs add, so fold each device's total into its last.
+	// Updates only, since the begin and end carry no span change; keyed on the resolved device, as IDs collapse.
+	// A frame straddling two gestures merges them, which downstream cannot tell apart in any case.
+	TMap<FInputDeviceId, double> PinchAxisTotals;
+	TMap<FInputDeviceId, int32> LastPinchIndices;
+	for (int32 Index = 0; Index < InGestureInputStack.Num(); ++Index)
 	{
+		const GestureInput& Gesture = InGestureInputStack[Index];
+		if (Gesture.GestureType == EGestureEvent::Magnify && Gesture.Phase == EGesturePhase::Update)
+		{
+			const FInputDeviceId PinchDeviceId = ResolveDeviceId(Gesture.DeviceId);
+			if (PinchDeviceId != INPUTDEVICEID_NONE)
+			{
+				PinchAxisTotals.FindOrAdd(PinchDeviceId) += UE::Input::PinchSpanRatioToAxisValue(Gesture.Delta.X);
+				LastPinchIndices.FindOrAdd(PinchDeviceId) = Index;
+			}
+		}
+	}
+
+	for (int32 GestureIndex = 0; GestureIndex < InGestureInputStack.Num(); ++GestureIndex)
+	{
+		const GestureInput& Gesture = InGestureInputStack[GestureIndex];
+
 		FInputDeviceId InputDeviceId = ResolveDeviceId(Gesture.DeviceId);
 		if (InputDeviceId == INPUTDEVICEID_NONE)
 		{
@@ -1707,22 +1728,13 @@ void FAndroidInputInterface::ProcessGestures(const TArray<GestureInput>& InGestu
 		switch (Gesture.GestureType)
 		{
 		case EGestureEvent::Magnify:
-			if (Gesture.Phase == EGesturePhase::Started)
-			{
-				CumulativePinchScale = static_cast<float>(Gesture.Delta.X);
-			}
-			else
-			{
-				CumulativePinchScale *= static_cast<float>(Gesture.Delta.X);
-			}
-
-			ConvertedDelta = FVector2D(CumulativePinchScale, 0.0);
-			
-			if (Gesture.Phase == EGesturePhase::Ended) // reset cumulative scale at end
-			{
-				CumulativePinchScale = 1.0f;
-			}
+		{
+			// A frame holding only a begin or end for this device has no total to carry.
+			const int32* LastIndex = LastPinchIndices.Find(InputDeviceId);
+			const bool bCarriesTotal = LastIndex && (*LastIndex == GestureIndex);
+			ConvertedDelta = FVector2D(bCarriesTotal ? PinchAxisTotals[InputDeviceId] : 0.0, 0.0);
 			break;
+		}
 
 		case EGestureEvent::Flick:
 		{

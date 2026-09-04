@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
+#include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/Optional.h"
@@ -167,6 +168,23 @@ enum class EGestureEvent : uint8
 	Flick,
 	Count
 };
+
+namespace UE::Input
+{
+	/**
+	 * Pinch is multiplicative; a log keeps it usable as the zero-centred Axis1D that Magnify feeds.
+	 * Intended for a single sample's ratio rather than one accumulated over the gesture.
+	 */
+	inline double PinchSpanRatioToAxisValue(double SpanRatio)
+	{
+		// A collapsed span carries no usable ratio, and its log would swamp a real sample.
+		if (SpanRatio <= 0.0)
+		{
+			return 0.0;
+		}
+		return FMath::Loge(SpanRatio);
+	}
+}
 
 
 /** Defines the minimum and maximum dimensions that a window can take on. */
