@@ -69,6 +69,9 @@ private:
 	/** Selector owning the closest drag hit for a ray, or null when nothing is under it. */
 	ISelector* FindSelectorDragHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const;
 
+	/** Empties every other selector, so at most one selector holds a selection at a time. */
+	void ClearSelectionExcept(ISelector* KeepSelector);
+
 	/** World-space axis the selection restricts translation to, when exactly one target asks for a single axis. */
 	TOptional<FVector> GetSelectionConstraintAxis() const;
 

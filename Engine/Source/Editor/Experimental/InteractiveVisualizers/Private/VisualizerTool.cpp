@@ -454,6 +454,16 @@ FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 	});
 
 	UE_LOGF(LogVisualizerTool, Verbose, "IsHitByClick: hitter=%p", HittingSelector);
+
+	// A press that hits nothing is never captured: nobody can drop the selection. Clear it.
+	if (HittingSelector == nullptr && !TransformGizmo->IsVisible())
+	{
+		ClearSelectionExcept(nullptr);
+		
+		bTransformGizmoDirty = true;
+		GetToolManager()->PostInvalidation();
+	}
+
 	return HittingSelector ? FInputRayHit(0.0) : FInputRayHit();
 }
 
@@ -487,11 +497,11 @@ void UVisualizerTool::OnClicked(const FInputDeviceRay& InClickPos)
 
 	UE_LOGF(LogVisualizerTool, Verbose, "OnClickUp: handler=%p", HandlingSelector);
 
-	if (HandlingSelector)
-	{
-		UpdateGizmo(/* bSilent = */ true);
-		GetToolManager()->PostInvalidation();
-	}
+	// Ensure previously selected handles are deselected
+	ClearSelectionExcept(HandlingSelector);
+
+	UpdateGizmo(/* bSilent = */ true);
+	GetToolManager()->PostInvalidation();
 }
 
 void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
@@ -545,6 +555,17 @@ UE::InteractiveVisualizers::ISelector* UVisualizerTool::FindSelectorDragHit(cons
 
 	OutHit = BestHit;
 	return BestSelector;
+}
+
+void UVisualizerTool::ClearSelectionExcept(ISelector* KeepSelector)
+{
+	ForEachSelector([KeepSelector](ISelector* Selector)
+	{
+		if (Selector != KeepSelector)
+		{
+			Selector->Clear();
+		}
+	});
 }
 
 TOptional<FVector> UVisualizerTool::GetSelectionConstraintAxis() const
@@ -601,6 +622,9 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 	{
 		return;
 	}
+
+	// Only the current handle should be selected
+	ClearSelectionExcept(HandlingSelector);
 
 	UpdateGizmo(/* bSilent = */ true);
 

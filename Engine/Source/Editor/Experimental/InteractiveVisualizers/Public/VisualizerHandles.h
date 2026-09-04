@@ -198,7 +198,6 @@ public:
 			return true;
 		}
 
-		// UVisualizerTool never calls Clear(), so a missed click is the only chance to drop a stale selection.
 		SelectedHandle = ClickedHandle;
 		return SelectedHandle.IsSet();
 	}
