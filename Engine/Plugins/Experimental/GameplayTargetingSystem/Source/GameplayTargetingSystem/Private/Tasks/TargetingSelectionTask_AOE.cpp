@@ -100,7 +100,7 @@ void UTargetingSelectionTask_AOE::ExecuteImmediateTrace(const FTargetingRequestH
 		}
 		else
 		{
-			const FCollisionShape CollisionShape = GetCollisionShape();
+			const FCollisionShape CollisionShape = GetCollisionShape(TargetingHandle);
 			FCollisionQueryParams OverlapParams(TEXT("UTargetingSelectionTask_AOE"), SCENE_QUERY_STAT_ONLY(UTargetingSelectionTask_AOE_Shape), false);
 			InitCollisionParams(TargetingHandle, OverlapParams);
 
@@ -144,7 +144,7 @@ void UTargetingSelectionTask_AOE::DebugDrawBoundingVolume(const FTargetingReques
 	const UWorld* World = GetSourceContextWorld(TargetingHandle);
 	const FVector SourceLocation = OverlapDatum ? OverlapDatum->Pos : GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
 	const FQuat SourceRotation = OverlapDatum ? OverlapDatum->Rot : GetSourceRotation(TargetingHandle) * GetSourceRotationOffset(TargetingHandle).Quaternion();
-	const FCollisionShape CollisionShape = GetCollisionShape();
+	const FCollisionShape CollisionShape = GetCollisionShape(TargetingHandle);
 
 	const bool bPersistentLines = false;
 	const float LifeTime = UTargetingSubsystem::GetOverrideTargetingLifeTime();
@@ -206,7 +206,7 @@ void UTargetingSelectionTask_AOE::ExecuteAsyncTrace(const FTargetingRequestHandl
 		const FVector SourceLocation = GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
 		const FQuat SourceRotation = GetSourceRotation(TargetingHandle) * GetSourceRotationOffset(TargetingHandle).Quaternion();
 
-		FCollisionShape CollisionShape = GetCollisionShape();
+		FCollisionShape CollisionShape = GetCollisionShape(TargetingHandle);
 		FCollisionQueryParams OverlapParams(TEXT("UTargetingSelectionTask_AOE"), SCENE_QUERY_STAT_ONLY(UTargetingSelectionTask_AOE_Shape), false);
 		InitCollisionParams(TargetingHandle, OverlapParams);
 
@@ -263,6 +263,7 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 	{
 		FTargetingDefaultResultsSet& TargetingResults = FTargetingDefaultResultsSet::FindOrAdd(TargetingHandle);
 		const FVector SourceLocation = GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
+		const FVector HalfExtent = GetHalfExtent(TargetingHandle);
 		for (const FOverlapResult& OverlapResult : Overlaps)
 		{
 			FVector OverlapLocation;
@@ -274,7 +275,7 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 			// cylinders use box overlaps, so a radius check is necessary to constrain it to the bounds of a cylinder
 			if (ShapeType == ETargetingAOEShape::Cylinder)
 			{
-				const float CylinderRadius = HalfExtentX.GetValue();
+				const float CylinderRadius = HalfExtent.X;
 				const float RadiusSquared = (CylinderRadius * CylinderRadius);
 				const float DistanceSquared = FVector::DistSquared2D(OverlapLocation, SourceLocation);
 				if (DistanceSquared > RadiusSquared)
@@ -383,15 +384,23 @@ FRotator UTargetingSelectionTask_AOE::GetSourceRotationOffset_Implementation(con
 	return DefaultSourceRotationOffset;
 }
 
-FCollisionShape UTargetingSelectionTask_AOE::GetCollisionShape() const
+FVector UTargetingSelectionTask_AOE::GetHalfExtent_Implementation(const FTargetingRequestHandle& TargetingHandle) const
+{
+	return FVector(HalfExtentX.GetValue(), HalfExtentY.GetValue(), HalfExtentZ.GetValue());
+}
+
+FCollisionShape UTargetingSelectionTask_AOE::GetCollisionShape(const FTargetingRequestHandle& TargetingHandle) const
 {
 	switch (ShapeType)
 	{
 	case ETargetingAOEShape::Box:
-		return FCollisionShape::MakeBox(FVector(HalfExtentX.GetValue(), HalfExtentY.GetValue(), HalfExtentZ.GetValue()));
+		return FCollisionShape::MakeBox(GetHalfExtent(TargetingHandle));
 
 	case ETargetingAOEShape::Cylinder:
-		return FCollisionShape::MakeBox(FVector(HalfExtentX.GetValue(), HalfExtentX.GetValue(), HalfExtentZ.GetValue()));
+		{
+			const FVector CylinderHalfExtent = GetHalfExtent(TargetingHandle);
+			return FCollisionShape::MakeBox(FVector(CylinderHalfExtent.X, CylinderHalfExtent.X, CylinderHalfExtent.Z));
+		}
 
 	case ETargetingAOEShape::Sphere:
 		return FCollisionShape::MakeSphere(Radius.GetValue());

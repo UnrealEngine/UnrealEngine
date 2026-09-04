@@ -83,8 +83,16 @@ public:
 	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
 	UE_API FRotator GetSourceRotationOffset(const FTargetingRequestHandle& TargetingHandle) const;
 
+	/**
+	 * Native Event to get the half extent used by the Box and Cylinder shape types. For Cylinder, X is the radius
+	 * and Z is the height (Y is ignored). Defaults to the authored HalfExtentX/Y/Z properties. Override to derive
+	 * the extent per request, for example from the source actor in the targeting context.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
+	UE_API FVector GetHalfExtent(const FTargetingRequestHandle& TargetingHandle) const;
+
 	/** Helper method to build the Collision Shape */
-	UE_API FCollisionShape GetCollisionShape() const;
+	UE_API FCollisionShape GetCollisionShape(const FTargetingRequestHandle& TargetingHandle) const;
 
 	bool GetUseRelativeOffset() const { return bUseRelativeOffset; }
 
