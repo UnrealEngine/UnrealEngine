@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
+#include "MovieSceneSequenceID.h"
+#include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "LODPose.h"
 #include "Misc/FrameTime.h"
 #include "UObject/ObjectKey.h"
@@ -17,6 +19,21 @@ namespace UE::MovieScene { struct FInstanceHandle; }
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation
 {
+// Names the sequence a set of bake times is expressed in.
+//
+// A sub-sequence only has a live instance while the playhead is inside the section that plays it, so
+// the sequence is named by ID and paired with the root, which always exists. That lets a bake run
+// with the playhead parked anywhere.
+struct FBakeSequenceRef
+{
+	FRootInstanceHandle RootInstanceHandle;
+	FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Root;
+
+	bool IsValid() const
+	{
+		return RootInstanceHandle.IsValid();
+	}
+};
 
 // Filter for controlling which mixer entries are included during bake evaluation.
 struct FBakeFilter
@@ -61,21 +78,35 @@ struct FBakeResult
 };
 
 // Evaluate the mixer at a single time, capturing results through the bake target system.
-// Temporarily swaps the track's target, sets a bake filter on the mixer system,
-// then re-evaluates the ECS and restores original state.
+// Temporarily swaps the track's target, sets a bake filter on the mixer system, then re-evaluates the
+// ECS and restores original state.
+// Time is in the space of the sequence SequenceRef names. A time the root never reaches yields a
+// default-constructed result, so check IsValid() before using the pose.
 MOVIESCENEANIMMIXER_API FBakeResult EvaluateAtTime(
 	UMovieSceneEntitySystemLinker* Linker,
-	FInstanceHandle InstanceHandle,
+	const FBakeSequenceRef& SequenceRef,
+	UMovieSceneAnimationMixerTrack* MixerTrack,
+	FFrameTime Time,
+	const FBakeFilter& Filter = {});
+
+// As EvaluateAtTime, but a Time before the part of the sequence its parent section plays bakes the
+// first instant that does play. For anchoring an accumulated-offset seed when a trimmed sub-section
+// leaves the start of a section unplayed. Prefer EvaluateAtTime where a substituted pose would be
+// silently wrong.
+MOVIESCENEANIMMIXER_API FBakeResult EvaluateAtFirstPlayedTime(
+	UMovieSceneEntitySystemLinker* Linker,
+	const FBakeSequenceRef& SequenceRef,
 	UMovieSceneAnimationMixerTrack* MixerTrack,
 	FFrameTime Time,
 	const FBakeFilter& Filter = {});
 
 // Evaluate the mixer at regular intervals from StartTime (inclusive) for NumSamples.
-// More efficient than calling EvaluateAtTime in a loop because save/restore only
-// happens once around the entire batch.
+// More efficient than calling EvaluateAtTime in a loop because save/restore only happens once around
+// the entire batch. The result array always has one entry per sample; samples the root never reaches
+// come back default-constructed.
 MOVIESCENEANIMMIXER_API TArray<FBakeResult> EvaluateRange(
 	UMovieSceneEntitySystemLinker* Linker,
-	FInstanceHandle InstanceHandle,
+	const FBakeSequenceRef& SequenceRef,
 	UMovieSceneAnimationMixerTrack* MixerTrack,
 	FFrameTime StartTime,
 	FFrameTime FrameStep,

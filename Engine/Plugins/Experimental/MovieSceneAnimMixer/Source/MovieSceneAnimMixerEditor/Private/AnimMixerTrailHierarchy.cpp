@@ -3,6 +3,8 @@
 #include "AnimMixerTrailHierarchy.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
+#include "AnimMixerBakeHelper.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "MixerRootMotionTrail.h"
 #include "MixerTrailKeyTool.h"
@@ -492,7 +494,7 @@ void FAnimMixerTrailHierarchy::EvaluateAndSetTransforms()
 	{
 		return;
 	}
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = GetFocusedBakeSequence(SequencerPtr);
 
 	// Add must-have times: range endpoints and current scrub position
 	TSet<FFrameNumber> MustHaveTimes;
@@ -549,7 +551,7 @@ void FAnimMixerTrailHierarchy::EvaluateAndSetTransforms()
 				FFrameNumber Frame = CurrentFramesInfo.CurrentFrameTimes.CalculateFrame(Index);
 
 				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
-				FBakeResult Result = EvaluateAtTime(Linker, RootInstanceHandle, MixerTrack, FFrameTime(Frame));
+				FBakeResult Result = EvaluateAtTime(Linker, BakeSequence, MixerTrack, FFrameTime(Frame));
 				CalcTransforms->Transforms[Index] = Result.RootMotionTransform;
 			}
 		}
@@ -616,7 +618,7 @@ void FAnimMixerTrailHierarchy::SynchronousRebakeIfNeeded()
 	{
 		return;
 	}
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = GetFocusedBakeSequence(SequencerPtr);
 
 	// Suppress change detection during the bake so the entity system flushes
 	// inside EvaluateAtTime don't trigger SyncTrailsWithSequencer → InvalidateAllTrails
@@ -657,7 +659,7 @@ void FAnimMixerTrailHierarchy::SynchronousRebakeIfNeeded()
 		// Batch bake: one scope for all samples (N+1 flushes instead of 2N)
 		using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 		TArray<FBakeResult> Results = EvaluateRange(
-			Linker, RootInstanceHandle, MixerTrack,
+			Linker, BakeSequence, MixerTrack,
 			FFrameTime(FrameTimes.StartFrame), FFrameTime(FrameTimes.FrameStep),
 			FrameTimes.NumFrames);
 

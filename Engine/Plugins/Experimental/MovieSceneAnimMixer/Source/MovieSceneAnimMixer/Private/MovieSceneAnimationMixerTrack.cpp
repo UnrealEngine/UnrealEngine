@@ -1731,7 +1731,7 @@ bool UMovieSceneAnimationMixerTrack::HasDirtyAccumulatedOffsetCache() const
 
 void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 	UMovieSceneEntitySystemLinker* Linker,
-	UE::MovieScene::FInstanceHandle InstanceHandle)
+	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef)
 {
 	if (UMovieSceneRootMotionTargetDecoration* Decoration = FindDecoration<UMovieSceneRootMotionTargetDecoration>())
 	{
@@ -1743,6 +1743,8 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 			}
 
 			RootMotionSection->bAccumulatedOffsetCacheDirty = false;
+
+			using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 
 			// Bake each qualifying section's raw anim-space root at its start;
 			// the runtime conversion rebases per-frame motion relative to it.
@@ -1778,15 +1780,19 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 					continue;
 				}
 
-				FFrameTime SectionStart(Section->GetInclusiveStartFrame());
+				const FFrameTime SectionStart(Section->GetInclusiveStartFrame());
 
-				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 				FBakeFilter Filter;
 				Filter.IncludeOnlySections.Add(FObjectKey(Section));
 				Filter.bSkipRootMotionConversion = true;
 
-				FBakeResult Result = EvaluateAtTime(
-					Linker, InstanceHandle, this, SectionStart, Filter);
+				// Without a usable pose there is nothing to anchor to, and an identity seed would send
+				// every later delta down the non-accumulating path.
+				FBakeResult Result = EvaluateAtFirstPlayedTime(Linker, SequenceRef, this, SectionStart, Filter);
+				if (!Result.IsValid())
+				{
+					continue;
+				}
 
 				Settings->InitialRootTransform = Result.RootMotionTransform;
 
@@ -1797,22 +1803,19 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 				{
 					const FFrameRate TickResolution = GetTypedOuter<UMovieScene>()->GetTickResolution();
 					TOptional<FFrameTime> FirstLoopBoundary = Settings->GetFirstLoopBoundary(TickResolution);
-					if (FirstLoopBoundary.IsSet())
-					{
-						FBakeResult LoopResult = EvaluateAtTime(
-							Linker, InstanceHandle, this, FirstLoopBoundary.GetValue(), Filter);
-						Settings->LoopStartRootTransform = LoopResult.RootMotionTransform;
-					}
-					else
-					{
-						Settings->LoopStartRootTransform = Result.RootMotionTransform;
-					}
+					FBakeResult LoopResult = FirstLoopBoundary.IsSet()
+						? EvaluateAtTime(Linker, SequenceRef, this, FirstLoopBoundary.GetValue(), Filter)
+						: FBakeResult();
+
+					Settings->LoopStartRootTransform = LoopResult.IsValid()
+						? LoopResult.RootMotionTransform
+						: Result.RootMotionTransform;
 				}
 
 				Settings->bInitialRootTransformValid = true;
 			}
 
-			RootMotionSection->RebuildAccumulatedOffsetCache(Linker, InstanceHandle, this);
+			RootMotionSection->RebuildAccumulatedOffsetCache(Linker, SequenceRef, this);
 
 			// Remember the state this rebuild ran against, for the signature check.
 			RootMotionSection->CacheBuiltEvalDisabledSig = ComputeEvalDisabledSig(this);

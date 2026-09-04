@@ -3,6 +3,8 @@
 #include "AnimationMixerTrackEditMode.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
+#include "AnimMixerBakeHelper.h"
 #include "AnimMixerTrailHierarchy.h"
 #include "AnimMixerBoneMatching.h"
 #include "DataRegistry.h"
@@ -895,9 +897,9 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 		return CachedPose;
 	}
 
-	UE::MovieScene::FRootInstanceHandle RootHandle = Sequencer->GetEvaluationTemplate().GetRootInstanceHandle();
-
 	using namespace UE::MovieScene::AnimMixerBakeEvaluation;
+
+	const auto BakeSequence = UE::Sequencer::GetFocusedBakeSequence(Sequencer);
 
 	FBakeFilter SoloFilter;
 	SoloFilter.IncludeOnlySections.Add(FObjectKey(Section));
@@ -910,7 +912,7 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 	UE::UAF::FDataHandle RefPoseHandle =
 		UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(SkelMeshComp);
 
-	FBakeResult PoseResult = EvaluateAtTime(Linker, RootHandle, MixerTrack, FFrameTime(CurrentFrame), SoloFilter);
+	FBakeResult PoseResult = EvaluateAtTime(Linker, BakeSequence, MixerTrack, FFrameTime(CurrentFrame), SoloFilter);
 
 	if (!PoseResult.IsValid())
 	{

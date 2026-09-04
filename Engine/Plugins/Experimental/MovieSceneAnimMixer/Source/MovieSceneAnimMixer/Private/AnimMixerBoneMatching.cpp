@@ -227,7 +227,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	AnimMixerBakeEvaluation::FBakeResult UnderlyingResult =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
-			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
+			Context.Linker, Context.SequenceRef, Context.MixerTrack,
 			MatchTime, UnderlyingFilter);
 
 	// Root motion extraction zeroes the root bone, so compose the bone's bone-relative
@@ -247,7 +247,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	AnimMixerBakeEvaluation::FBakeResult SectionResult =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
-			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
+			Context.Linker, Context.SequenceRef, Context.MixerTrack,
 			MatchTime, SectionFilter);
 
 	FTransform SectionBoneRelToRoot = ExtractBoneComponentSpaceTransform(SectionResult.Pose, Settings.BoneName);

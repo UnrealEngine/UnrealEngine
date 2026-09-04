@@ -164,7 +164,10 @@ private:
 	// Find the skeletal mesh component bound to a section's track in the sequencer
 	USkeletalMeshComponent* FindSkelMeshForSection(UMovieSceneSection* Section) const;
 
-	// Cached skeleton pose for a single section, invalidated when scrub time or data changes
+public:
+	// Cached skeleton pose for a single section, invalidated when scrub time or data changes.
+	// Public alongside GetOrEvaluateSectionPose below so tests can drive the pose evaluation
+	// directly; Render is the only production caller and needs a live scene view.
 	struct FCachedSectionPose
 	{
 		FFrameNumber CachedAtFrame;
@@ -184,6 +187,7 @@ private:
 		USkeletalMeshComponent* SkelMeshComp,
 		FFrameNumber CurrentFrame);
 
+private:
 	TWeakPtr<ISequencer> WeakSequencer;
 	TWeakPtr<UE::Sequencer::FAnimMixerTrailHierarchy> WeakTrailHierarchy;
 	TArray<UE::Sequencer::FMixerSelectedRootData> SelectedRootData;
