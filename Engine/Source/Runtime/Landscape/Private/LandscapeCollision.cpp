@@ -1720,12 +1720,12 @@ void ULandscapeHeightfieldCollisionComponent::MarkAreaForSnapFoliageInstances(co
 	for (FBox& ExistingBox : DeferredSnapFoliageInstanceBoxes)
 	{
 		// If the new box is fully included in the other box, then it's not needed at all
-		if (InBox.IsInsideOrOn(ExistingBox))
+		if (ExistingBox.IsInsideOrOn(InBox))
 		{
 			return;
 		}
 		// And if the existing box is fully included within the new one, then we can replace the existing one with the new one
-		if (ExistingBox.IsInsideOrOn(InBox))
+		if (InBox.IsInsideOrOn(ExistingBox))
 		{
 			ExistingBox = InBox;
 			return;
@@ -1755,7 +1755,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(ESnapFoliageI
 	}
 	else if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::ForceAll))
 	{
-		SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
+		SnapFoliageInstances(GetBounds().GetBox());
 		DeferredSnapFoliageInstanceBoxes.Empty();
 	}
 }
@@ -1767,6 +1767,20 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 	bool bAtLeastOneInstanceWithinBox = false;
 	
 	UWorld* ComponentWorld = GetWorld();
+	if (ComponentWorld == nullptr)
+	{
+		return;
+	}
+
+	const FVector ZUnitAxis = GetOwner()->GetRootComponent()->GetComponentTransform().GetUnitAxis(EAxis::Z);
+	const float TraceExtentSize = static_cast<float>(Bounds.SphereRadius) * 2.f + 10.f; // extend a little                      
+	const FVector TraceVector = ZUnitAxis * TraceExtentSize;
+
+	// Instances are projected along ZUnitAxis, so perform the bounds test in a space where Z is that axis : the world-aligned  
+	//  box becomes its AABB in that space (i.e. expanded when the landscape is rotated), which keeps the test conservative.     
+	const FMatrix WorldToTraceSpace = FRotationMatrix::MakeFromZ(ZUnitAxis).Inverse();
+	const FBox TraceSpaceInstanceBox = InInstanceBox.TransformBy(WorldToTraceSpace);
+
 	for (TActorIterator<AInstancedFoliageActor> It(ComponentWorld); It; ++It)
 	{
 		AInstancedFoliageActor* IFA = *It;
@@ -1776,15 +1790,11 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 			continue;
 		}
 			
-		IFA->ForEachFoliageInfo([this, IFA, BaseId, &InInstanceBox, &bAtLeastOneInstanceWithinBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
+		IFA->ForEachFoliageInfo([this, IFA, BaseId, &ZUnitAxis, &TraceVector, &WorldToTraceSpace, &TraceSpaceInstanceBox, &bAtLeastOneInstanceWithinBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
 		{
 			const auto* InstanceSet = MeshInfo.ComponentHash.Find(BaseId);
 			if (InstanceSet)
 			{
-				const FVector ZUnitAxis = GetOwner()->GetRootComponent()->GetComponentTransform().GetUnitAxis(EAxis::Z);
-				const float TraceExtentSize = static_cast<float>(Bounds.SphereRadius) * 2.f + 10.f; // extend a little
-				const FVector TraceVector = ZUnitAxis * TraceExtentSize;
-
 				TArray<int32> InstancesToRemove;
 				TSet<UHierarchicalInstancedStaticMeshComponent*> AffectedFoliageComponents;
 
@@ -1798,7 +1808,8 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 						? Instance.GetInstanceWorldTransform().TransformPosition(FVector(0, 0, -Instance.ZOffset))
 						: Instance.Location;
 
-					if (InInstanceBox.IsInside(InstanceLocation))
+					// Project along XY to see if the instance is a candidate for the bounding box 
+					if (TraceSpaceInstanceBox.IsInsideXY(WorldToTraceSpace.TransformPosition(InstanceLocation)))
 					{
 						bAtLeastOneInstanceWithinBox = true;
 
@@ -1820,6 +1831,8 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 							if (Hit.Component == this)
 							{
 								bFoundHit = true;
+								HitLocation = Hit.Location;
+
 								if ((InstanceLocation - Hit.Location).SizeSquared() > KINDA_SMALL_NUMBER)
 								{
 									IFA->Modify();
@@ -1828,8 +1841,6 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 
 									// Remove instance location from the hash. Do not need to update ComponentHash as we re-add below.
 									MeshInfo.InstanceHash->RemoveInstance(Instance.Location, InstanceIndex);
-
-									HitLocation = Hit.Location;
 
 									// Update the instance editor data
 									Instance.Location = Hit.Location;
@@ -1888,7 +1899,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 		});
 	}
 
-	UE_CVLOG_BOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InInstanceBox, bAtLeastOneInstanceWithinBox ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstances"));
+	UE_CVLOG_WIREBOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InInstanceBox, bAtLeastOneInstanceWithinBox ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstances"));
 }
 #endif // WITH_EDITORONLY_DATA
 

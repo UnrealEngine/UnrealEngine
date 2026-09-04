@@ -446,28 +446,30 @@ struct FHeightmapAccessor
 
 				if (bHasAttachedFoliage)
 				{
-					TArray<ULandscapeHeightfieldCollisionComponent*> CollisionComponents;
-					TArray<FBox> PreUpdateLocalBoxes;
-					CollisionComponents.Reserve(Components.Num());
-					PreUpdateLocalBoxes.Reserve(Components.Num());
-
-					for (ULandscapeComponent* Component : Components)
+					if (ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy())
 					{
-						if (ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent())
+						TArray<ULandscapeHeightfieldCollisionComponent*> CollisionComponents;
+						TArray<FBox> PreUpdateLocalBoxes;
+						CollisionComponents.Reserve(Components.Num());
+						PreUpdateLocalBoxes.Reserve(Components.Num());
+
+						for (ULandscapeComponent* Component : Components)
 						{
-							CollisionComponents.Add(CollisionComponent);
-							PreUpdateLocalBoxes.Add(FBox(
-								FVector(static_cast<float>(X1), static_cast<float>(Y1), Component->CachedLocalBox.Min.Z),
-								FVector(static_cast<float>(X2), static_cast<float>(Y2), Component->CachedLocalBox.Max.Z)));
+							if (ULandscapeHeightfieldCollisionComponent* CollisionComponent = Component->GetCollisionComponent())
+							{
+								CollisionComponents.Add(CollisionComponent);
+								PreUpdateLocalBoxes.Add(FBox(
+									FVector(static_cast<float>(X1), static_cast<float>(Y1), Component->CachedLocalBox.Min.Z),
+									FVector(static_cast<float>(X2), static_cast<float>(Y2), Component->CachedLocalBox.Max.Z)));
+							}
 						}
-					}
 
-					const FMatrix44d LandscapeToWorld = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().ToMatrixWithScale();
-
-					for (int32 Index = 0; Index < CollisionComponents.Num(); ++Index)
-					{
-						CollisionComponents[Index]->MarkAreaForSnapFoliageInstances(
-							PreUpdateLocalBoxes[Index].TransformBy(LandscapeToWorld).ExpandBy(1.0f));
+						const FMatrix44d LandscapeToWorld = LandscapeProxy->LandscapeActorToWorld().ToMatrixWithScale();
+						for (int32 Index = 0; Index < CollisionComponents.Num(); ++Index)
+						{
+							CollisionComponents[Index]->MarkAreaForSnapFoliageInstances(
+								PreUpdateLocalBoxes[Index].TransformBy(LandscapeToWorld).ExpandBy(1.0f));
+						}
 					}
 				}
 			}
