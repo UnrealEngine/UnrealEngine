@@ -58,6 +58,13 @@ static FAutoConsoleVariableRef CVarPSOPrecacheD3D12DriverCacheAware(
 	TEXT("This is not implemented for all GPU vendors and can result in performance issues or cache misses if the heuristics the engine uses does not match the graphics driver's behavior that decides whether a PSO is in the cache or not."),
 	ECVF_ReadOnly);
 
+static float GD3D12DeleteQueueMaxEOPTimeDeltaInSeconds = 0.1f;
+static FAutoConsoleVariableRef CVarD3D12DeleteQueueMaxEOPTimeDeltaInSeconds(
+	TEXT("D3D12.DeleteQueueMaxEOPTimeDelta"),
+	GD3D12DeleteQueueMaxEOPTimeDeltaInSeconds,
+	TEXT("Processing of the deletion queue on the RHI thread will stall for any queued EOP tasks older than this time delta to complete. This limits how far the RHI thread can get ahead of other threads. The default is 0.1 seconds.\n")
+	TEXT("A value of 0 seconds disables stalling the RHI thread."));
+
 FD3D12DynamicRHI* FD3D12DynamicRHI::SingleD3DRHI = nullptr;
 bool FD3D12DynamicRHI::bFormatAliasedTexturesMustBeCreatedUsingCommonLayout = false;
 
@@ -540,6 +547,29 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 		for (FD3D12Device* const Device : Adapter->GetDevices())
 		{
 			Device->GetDefaultCommandContext().ClearState(FD3D12ContextCommon::EClearStateMode::TransientOnly);
+		}
+	}
+
+	// Wait for any old live EOP tasks to catch up before we continue
+	// This allows the submission and interrupt threads to keep up with the RHI thread for frames with very large amounts of work submitted (mostly for editor workflows)
+	if (GD3D12DeleteQueueMaxEOPTimeDeltaInSeconds > 0.0)
+	{
+		const double Now = FPlatformTime::Seconds();
+
+		if (EopTask)
+		{
+			EopTaskQueue.Add(TPair<FGraphEventRef, double>(EopTask, Now));
+		}
+
+		while (!EopTaskQueue.IsEmpty())
+		{
+			if ((Now - EopTaskQueue[0].Value) < GD3D12DeleteQueueMaxEOPTimeDeltaInSeconds)
+			{
+				break;
+			}
+
+			ProcessInterruptQueueUntil(EopTaskQueue[0].Key);
+			EopTaskQueue.RemoveAt(0);
 		}
 	}
 }
