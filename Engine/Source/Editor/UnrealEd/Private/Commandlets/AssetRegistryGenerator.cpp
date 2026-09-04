@@ -3025,6 +3025,21 @@ void FAssetRegistryGenerator::StoreUpdateAssetRegistryData(FName PackageName, UE
 		// Generated packages pass in their own AssetPackageData
 		*AssetPackageData = MoveTemp(*Message.OverrideAssetPackageData);
 	}
+	if (AssetPackageData->Extension == EPackageExtension::Unspecified)
+	{
+		if (FPackageName::IsVersePackage(WriteToString<256>(PackageName)))
+		{
+			// Verse packages are generated in memory during cook, so the global AssetRegistry has no AssetPackageData
+			// to copy an extension from. They are always .uasset.
+			AssetPackageData->Extension = EPackageExtension::Asset;
+		}
+		else if (bCookSucceeded)
+		{
+			AssetPackageData->Extension = (Message.PackageFlags & PKG_ContainsMap) != 0
+				? EPackageExtension::Map : EPackageExtension::Asset;
+		}
+		// In the package-not-cooked case, our failure to specify the extension is not important.
+	}
 	AssetPackageData->DiskSize = Message.DiskSize;
 	// AssetPackageData->CookedHash is assigned during CookByTheBookFinished
 

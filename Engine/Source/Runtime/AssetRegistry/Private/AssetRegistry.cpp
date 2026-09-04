@@ -1136,6 +1136,7 @@ void FAssetRegistryImpl::ReadScriptPackages()
 				if (Package && FPackageName::IsScriptPackage(Package->GetName()))
 				{
 					FAssetPackageData* ScriptPackageData = State.CreateOrGetAssetPackageData(Package->GetFName());
+					ScriptPackageData->Extension = EPackageExtension::Asset;
 #if WITH_EDITORONLY_DATA
 					// Get the hash off the script package, it is updated when script is changed so we need to refresh it every run
 					ScriptPackageData->SetPackageSavedHash(Package->GetSavedHash());
@@ -7943,6 +7944,7 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 						if (Package)
 						{
 							FAssetPackageData* ScriptPackageData = State.CreateOrGetAssetPackageData(DependencyPackageName);
+							ScriptPackageData->Extension = EPackageExtension::Asset;
 #if WITH_EDITORONLY_DATA
 							ScriptPackageData->SetPackageSavedHash(Package->GetSavedHash());
 #endif
@@ -9819,7 +9821,6 @@ void UAssetRegistryImpl::GetInheritanceContextWithRequiredLock(UE::AssetRegistry
 #if WITH_EDITOR
 void UAssetRegistryImpl::OnGetExtraObjectTags(FAssetRegistryTagsContext Context)
 {
-	{
 	// Adding metadata tags from disk is only necessary for cooked assets; uncooked assets still have the metadata and add them elsewhere
 	// in UObject::GetAssetRegistryTags. Adding the tags from disk into uncooked assets would make the tags impossible to remove when
 	// the uncooked assets are resaved.
@@ -9830,7 +9831,6 @@ void UAssetRegistryImpl::OnGetExtraObjectTags(FAssetRegistryTagsContext Context)
 		TSet<FName>& MetaDataTags = UObject::GetMetaDataTagsForAssetRegistry();
 		for (const FName MetaDataTag : MetaDataTags)
 		{
-				auto OutTagsContainsTagPredicate = [MetaDataTag](const UObject::FAssetRegistryTag& Tag) { return Tag.Name == MetaDataTag; };
 			if (!Context.ContainsTag(MetaDataTag))
 			{
 				FAssetTagValueRef TagValue = AssetData.TagsAndValues.FindTag(MetaDataTag);
@@ -9841,7 +9841,6 @@ void UAssetRegistryImpl::OnGetExtraObjectTags(FAssetRegistryTagsContext Context)
 			}
 		}
 	}
-}
 }
 
 bool UAssetRegistryImpl::IsDirAlreadyWatchedByRootWatchers(const FString& Directory) const

@@ -1924,12 +1924,8 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 			{
 				TStringBuilder<256> PackageDependencyName(InPlace, PackageDependency.AssetId.PackageName);
 
-				// TODO : This is a special case for world splitter. If the package is a level, ignore it. A level can contain another level. 
-				// But they are already included in the generated package so there is no need to add them as runtime dependencies. It would trigger 
-				// a recook of those levels which is unnecessary. We should find a better way to do this. One solution would be to have the world splitter
-				// find the correct dependencies directly so I don't need any special case here.
-				
-				// If it's a script package, add it directly. Calling GetLocalFullPath to check if it's a map will trigger a warning.
+				// If it's a script package add it directly. DoesPackageExistOnDisk returns false for script packages,
+				// but we still want to record the dependency so we can add native class dependencies.
 				if (FPackageName::IsScriptPackage(PackageDependencyName))
 				{
 					OutDependencies.Add(PackageDependency);
@@ -1945,6 +1941,11 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 				EPackageExtension Extension = FPackagePath::ParseExtension(ExtensionStr);
 				if (Extension == EPackageExtension::Map)
 				{
+					// TODO: This is a special case for world splitter. If the package is a level, ignore it. A level
+					// can contain another level. But they are already included in the generated package so there is
+					// no need to add them as runtime dependencies. It would trigger a recook of those levels which is
+					// unnecessary. We should find a better way to do this. One solution would be to have the world
+					// splitter find the correct dependencies directly so we don't need any special case here.
 					continue;
 				}
 
