@@ -432,9 +432,9 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		.OnXCommitted_Static(&SetPropertyValue<FVector::FReal>, PropertyHandle_Location_X)
 		.OnYCommitted_Static(&SetPropertyValue<FVector::FReal>, PropertyHandle_Location_Y)
 		.OnZCommitted_Static(&SetPropertyValue<FVector::FReal>, PropertyHandle_Location_Z)
-		.OnXChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Location_X->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
-		.OnYChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Location_Y->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
-		.OnZChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Location_Z->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
+		.OnXChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Location_X->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
+		.OnYChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Location_Y->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
+		.OnZChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Location_Z->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
 		.AllowSpin(true)
 	];
 
@@ -468,7 +468,7 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		.Pitch_Static(&GetOptionalPropertyValue<FRotator::FReal>, PropertyHandle_Rotation_Pitch)
 		.Yaw_Static(&GetOptionalPropertyValue<FRotator::FReal>, PropertyHandle_Rotation_Yaw)
 		.OnYawCommitted_Static(&SetPropertyValue<FRotator::FReal>, PropertyHandle_Rotation_Yaw) // not allowed to roll or pitch landscape
-		.OnYawChanged_Lambda([=](FRotator::FReal NewValue){ ensure(PropertyHandle_Rotation_Yaw->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
+		.OnYawChanged_Lambda([=](FRotator::FReal NewValue){ PropertyHandle_Rotation_Yaw->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
 		.AllowSpin(true)
 	];
 
@@ -504,9 +504,9 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		.OnXCommitted_Static(&SetScale, PropertyHandle_Scale_X)
 		.OnYCommitted_Static(&SetScale, PropertyHandle_Scale_Y)
 		.OnZCommitted_Static(&SetScale, PropertyHandle_Scale_Z)
-		.OnXChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Scale_X->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
-		.OnYChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Scale_Y->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
-		.OnZChanged_Lambda([=](FVector::FReal NewValue) { ensure(PropertyHandle_Scale_Z->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange) == FPropertyAccess::Success); })
+		.OnXChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Scale_X->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
+		.OnYChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Scale_Y->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
+		.OnZChanged_Lambda([=](FVector::FReal NewValue) { PropertyHandle_Scale_Z->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange); })
 		.AllowSpin(true)
 	];
 
@@ -806,19 +806,20 @@ void FLandscapeEditorDetailCustomization_NewLandscape::SetScale(FVector::FReal N
 		}
 	}
 
-	ensure(PropertyHandle->SetValue(NewValue) == FPropertyAccess::Success);
-
-	// Make X and Y scale match
-	FName PropertyName = PropertyHandle->GetProperty()->GetFName();
-	if (PropertyName == "X")
+	if (PropertyHandle->SetValue(NewValue) == FPropertyAccess::Success)
 	{
-		TSharedRef<IPropertyHandle> PropertyHandle_Y = PropertyHandle->GetParentHandle()->GetChildHandle("Y").ToSharedRef();
-		ensure(PropertyHandle_Y->SetValue(NewValue) == FPropertyAccess::Success);
-	}
-	else if (PropertyName == "Y")
-	{
-		TSharedRef<IPropertyHandle> PropertyHandle_X = PropertyHandle->GetParentHandle()->GetChildHandle("X").ToSharedRef();
-		ensure(PropertyHandle_X->SetValue(NewValue) == FPropertyAccess::Success);
+		// Make X and Y scale match
+		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		if (PropertyName == "X")
+		{
+			TSharedRef<IPropertyHandle> PropertyHandle_Y = PropertyHandle->GetParentHandle()->GetChildHandle("Y").ToSharedRef();
+			ensure(PropertyHandle_Y->SetValue(NewValue) == FPropertyAccess::Success);
+		}
+		else if (PropertyName == "Y")
+		{
+			TSharedRef<IPropertyHandle> PropertyHandle_X = PropertyHandle->GetParentHandle()->GetChildHandle("X").ToSharedRef();
+			ensure(PropertyHandle_X->SetValue(NewValue) == FPropertyAccess::Success);
+		}
 	}
 }
 
@@ -837,7 +838,7 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_NewLandscape::GetSection
 
 void FLandscapeEditorDetailCustomization_NewLandscape::OnChangeSectionSize(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_NewLandscape::GetSectionSize(TSharedRef<IPropertyHandle> PropertyHandle)
@@ -875,7 +876,7 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_NewLandscape::GetSection
 
 void FLandscapeEditorDetailCustomization_NewLandscape::OnChangeSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_NewLandscape::GetSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle)
@@ -1518,7 +1519,7 @@ FSlateColor FLandscapeEditorDetailCustomization_NewLandscape::GetHeightmapErrorC
 void FLandscapeEditorDetailCustomization_NewLandscape::SetImportHeightmapFilenameString(const FText& NewValue, ETextCommit::Type CommitInfo, TSharedRef<IPropertyHandle> PropertyHandle_HeightmapFilename)
 {
 	FString HeightmapFilename = NewValue.ToString();
-	ensure(PropertyHandle_HeightmapFilename->SetValue(HeightmapFilename) == FPropertyAccess::Success);
+	PropertyHandle_HeightmapFilename->SetValue(HeightmapFilename);
 }
 
 void FLandscapeEditorDetailCustomization_NewLandscape::OnImportHeightmapFilenameChanged()
@@ -1542,12 +1543,13 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnImportHeightmapFilena
 	if (OptionalFilename.IsSet())
 	{
 		const FString& Filename = OptionalFilename.GetValue();
-		ensure(PropertyHandle_HeightmapFilename->SetValue(Filename) == FPropertyAccess::Success);
-		LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		if (PropertyHandle_HeightmapFilename->SetValue(Filename) == FPropertyAccess::Success)
+		{
+			LandscapeEdMode->UISettings->LastImportPath = FPaths::GetPath(Filename);
+		}
 	}
 
 	return FReply::Handled();
-
 }
 
 TSharedRef<SWidget> FLandscapeEditorDetailCustomization_NewLandscape::GetImportLandscapeResolutionMenu()
