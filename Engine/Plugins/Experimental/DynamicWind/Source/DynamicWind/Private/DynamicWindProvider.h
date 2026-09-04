@@ -66,6 +66,7 @@ private:
 	#endif
 		
 		FDynamicWindSkeletonData Data;
+		TArray<FDynamicWindBoneData> PendingBoneData;
 	};
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
@@ -75,7 +76,6 @@ private:
 
 	TMap<FSkeletonKey, FSkeletonEntry> SkeletonLookup;
 	FSpanAllocator BoneDataAllocator;
-	TUniquePtr<FBoneDataUploader> BoneDataUploader;
 	FBoneDataBuffer BoneDataBuffer;
 
 	FDynamicWindParameters WindParameters = {};
