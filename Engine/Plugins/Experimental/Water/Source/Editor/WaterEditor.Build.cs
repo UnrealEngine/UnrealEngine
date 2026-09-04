@@ -45,5 +45,7 @@ public class WaterEditor : ModuleRules
 			new string[] {
 				"LevelEditor",
 			});
+
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

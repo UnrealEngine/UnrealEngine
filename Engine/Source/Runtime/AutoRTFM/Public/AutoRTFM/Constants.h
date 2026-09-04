@@ -52,9 +52,8 @@ extern "C"
 		// [[clang::autortfm(disable)]]
 		// Do not generate AutoRTFM instrumentation for the function.
 		// Calls to the function from AutoRTFM-enabled functions is a compile-time error.
-		// WARNING: If you change this constant, then make sure to also update
-		//          UEBuildModule.AddModuleToCompileEnvironment() in
-		//          Engine\Source\Programs\UnrealBuildTool\Configuration\UEBuildModule.cs
+		// WARNING: If you change this constant, then make sure to also update UEBuildModule's
+		//          constructor in Engine\Source\Programs\UnrealBuildTool\Build\UEBuildModule.cs
 		autortfm_mode_disable = 1,
 
 		// [[clang::autortfm(infer)]]

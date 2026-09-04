@@ -71,6 +71,8 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 			}
+
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }

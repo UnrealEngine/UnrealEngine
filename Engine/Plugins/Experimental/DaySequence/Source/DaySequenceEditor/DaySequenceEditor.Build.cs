@@ -69,5 +69,7 @@ public class DaySequenceEditor : ModuleRules
 				"PropertyEditor"
 			}
 			);
+
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

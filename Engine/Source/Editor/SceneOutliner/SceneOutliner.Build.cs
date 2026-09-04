@@ -43,5 +43,7 @@ public class SceneOutliner : ModuleRules
 				"LevelEditor",
 			}
 		);
+
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

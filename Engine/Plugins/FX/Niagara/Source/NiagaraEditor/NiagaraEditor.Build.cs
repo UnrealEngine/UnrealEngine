@@ -113,5 +113,7 @@ public class NiagaraEditor : ModuleRules
                 "WorkspaceMenuStructure",
                 }
             );
+
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

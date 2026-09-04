@@ -64,5 +64,7 @@ public class WorldPartitionEditor : ModuleRules
 			new string[] {
 			}
 		);
+
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }
