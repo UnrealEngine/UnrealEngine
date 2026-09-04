@@ -4,6 +4,7 @@
 
 #include "GlobalRenderResources.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneUniformBuffer.h"
 #include "ShaderParameterMacros.h"
 #include "HairStrandsInterface.h"
@@ -33,7 +34,9 @@ static bool InternalIsEnabled(FScene& InScene)
 		IsHairStrandsEnabled(EHairStrandsShaderType::All, InScene.GetShaderPlatform());
 }
 
-FRenderCurveSceneExtension::FRenderCurveSceneExtension(FScene& InScene) : ISceneExtension(InScene)
+FRenderCurveSceneExtension::FRenderCurveSceneExtension(FScene& InScene)
+	: ISceneExtension(InScene)
+	, Datas(InScene.PrimitiveData)
 {
 
 }
@@ -75,22 +78,23 @@ void FRenderCurveSceneExtension::SetEnabled(bool bEnabled)
 		if (bEnabled)
 		{
 			Buffers = MakeUnique<FBuffers>();
+			// Entries persist across a disable (the data array frees them with their primitive ids); repack the survivors.
+			bDirtyData = Datas.Num() > 0;
 		}
 		else
 		{
 			Buffers = nullptr;
-			Datas.Reset();
 			bDirtyData = false;
 		}
 	}
 }
 
-static FRDGBufferRef UploadUniqueCurveResource(FRDGBuilder& GraphBuilder, const TSparseArray<FRenderCurveSceneExtension::FData>& InDatas, TRefCountPtr<FRDGPooledBuffer>& InClusterDataBuffer, uint32& OutTotalClusterCount, uint32& OutClusterStideInBytes)
+static FRDGBufferRef UploadUniqueCurveResource(FRDGBuilder& GraphBuilder, const FScenePrimitiveData::TReadViewSparse<FRenderCurveSceneExtension::FData>& InDatas, TRefCountPtr<FRDGPooledBuffer>& InClusterDataBuffer, uint32& OutTotalClusterCount, uint32& OutClusterStideInBytes)
 {
 	TArray<FRenderCurveResourceData*> UniqueResources;
 	UniqueResources.SetNum(0);
 	uint64 TotalSizeResourceToUploadInBytes = 0;
-	for (auto& Data : InDatas)
+	for (const auto& Data : InDatas)
 	{
 		if (FRenderCurveResourceData* Resource = Data.CurveResourceData)
 		{
@@ -151,17 +155,18 @@ void FRenderCurveSceneExtension::FinishBufferUpload(FRDGBuilder& GraphBuilder,	F
 		return;
 	}
 
+	const auto DatasView = Datas.GetReadView();
+
 	bool bUploadResource = false;
 	if (bDirtyData)
 	{
 		check(!Uploader.IsValid());
 		Uploader = MakeUnique<FUploader>();
 		uint32 CurrentIndex = 0;
-		for (auto& Data : Datas)
+		for (const FData& Data : DatasView)
 		{
 			const uint32 ClusterOffset = 0u; // TODO upload the offset at which the cluster are uploaded
-			const int32 PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
-			Uploader->InstanceDataUploader.Add(Data.Pack(ClusterOffset), CurrentIndex/*PersistentIndex*/);
+			Uploader->InstanceDataUploader.Add(Data.Pack(ClusterOffset), CurrentIndex);
 			++CurrentIndex;
 		}
 		bUploadResource = true;
@@ -170,7 +175,8 @@ void FRenderCurveSceneExtension::FinishBufferUpload(FRDGBuilder& GraphBuilder,	F
 
 	FRDGBufferRef RenderCurveInstanceDataBuffer = nullptr;
 
-	const uint32 MinDataSize = Datas.GetMaxIndex() + 1;
+	// The scatter destinations are compact indices in [0, Num), see the upload loop above.
+	const uint32 MinDataSize = FMath::Max(1, Datas.Num());
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
@@ -209,7 +215,7 @@ void FRenderCurveSceneExtension::FinishBufferUpload(FRDGBuilder& GraphBuilder,	F
 	FRDGBufferRef ClusterDataBuffer = nullptr;
 	if (bUploadResource)
 	{
-		ClusterDataBuffer = UploadUniqueCurveResource(GraphBuilder, Datas, Buffers->ClusterDataBuffer, Header.TotalClusterCount, Header.ClusterStideInBytes);
+		ClusterDataBuffer = UploadUniqueCurveResource(GraphBuilder, DatasView, Buffers->ClusterDataBuffer, Header.TotalClusterCount, Header.ClusterStideInBytes);
 	}
 	else
 	{
@@ -263,35 +269,32 @@ void FRenderCurveSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuil
 		return;
 	}
 
-	// Remove and free transform data for removed primitives
-	// NOTE: Using the ID list instead of the primitive list since we're in an async task
-	for (const auto& PersistentIndex : ChangeSet.RemovedPrimitiveIds)
+	// Entries for removed primitives are freed with their persistent ids by the data array; only the repack needs triggering.
+	FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+	if (PrimitiveData.GetIdView(PrimitiveData.MakeFilter()
+		.OnlyDeleted()
+		.All(SceneData->Datas)).AreAnyValid())
 	{
-		if (SceneData->Datas.IsValidIndex(PersistentIndex.Index))
-		{
-			FRenderCurveSceneExtension::FData& Data = SceneData->Datas[PersistentIndex.Index];	
-			SceneData->Datas.RemoveAt(PersistentIndex.Index);
-			SceneData->bDirtyData = true;
-		}
+		SceneData->bDirtyData = true;
 	}
 }
 
 void FRenderCurveSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
-	for (auto PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
-	{
-		if (!PrimitiveSceneInfo->Proxy)
-		{
-			continue;
-		}
+	FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
+	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	auto DatasRW = SceneData->Datas.GetWriteView();
 
-		if (FRenderCurveResourceData* CurveResourceData = PrimitiveSceneInfo->Proxy->GetRenderCurveResourceData())
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+	{
+		FPrimitiveSceneProxy* Proxy = Proxies[ScenePrimitiveId];
+		if (FRenderCurveResourceData* CurveResourceData = Proxy->GetRenderCurveResourceData())
 		{
-			const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 			FData NewHeader;
-			NewHeader.PrimitiveSceneInfo = PrimitiveSceneInfo;
+			NewHeader.PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 			NewHeader.CurveResourceData = CurveResourceData;
-			SceneData->Datas.EmplaceAt(PersistentIndex, NewHeader);
+			DatasRW[ScenePrimitiveId] = NewHeader;
 			SceneData->bDirtyData = true;
 		}
 	}

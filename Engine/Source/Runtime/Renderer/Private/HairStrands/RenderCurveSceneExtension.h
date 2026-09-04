@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SpanAllocator.h"
 #include "RendererPrivateUtils.h"
 
@@ -100,7 +101,7 @@ private:
 	bool bIsEnabled = true;
 	bool bDirtyData = false;
 	FHeader Header;
-	TSparseArray<FData> Datas;
+	FScenePrimitiveData::TDataArraySparse<FData> Datas;
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 };
