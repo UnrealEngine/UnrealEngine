@@ -975,7 +975,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			{
 				TaggedMetaData.SetCallback([Index](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 					{
-						MetaData.Emplace(TEXT("MipIdx"), LexToString(Index));
+						MetaData.Emplace(TEXT("LodIdx"), LexToString(Index));
 					});
 			}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING

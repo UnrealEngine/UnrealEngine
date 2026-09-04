@@ -1119,7 +1119,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 				{
 					TaggedMetaData.SetCallback([Idx](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 						{
-							MetaData.Emplace(TEXT("MipIdx"), LexToString(Idx));
+							MetaData.Emplace(TEXT("LodIdx"), LexToString(Idx));
 						});
 				}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
