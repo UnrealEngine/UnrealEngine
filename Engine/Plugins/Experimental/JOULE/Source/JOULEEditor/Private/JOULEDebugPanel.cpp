@@ -14,7 +14,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SComboBox.h"
@@ -53,10 +52,6 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 	TSharedRef<SWidget> SettingsDrawer = SNew(SScrollBox)
 		+ SScrollBox::Slot()
 		[ ConfigView->GetWidget().ToSharedRef() ];
-
-	TSharedRef<SWidgetSwitcher> DrawerBody = SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([this]() { return ActiveDrawer == EJoulePanelDrawer::Settings ? 1 : 0; })
-		+ SWidgetSwitcher::Slot()[ SettingsDrawer ];
 
 	ChildSlot
 	[
@@ -140,7 +135,7 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 							]
 						]
 						+ SVerticalBox::Slot().FillHeight(1.0f)
-						[ DrawerBody ]
+						[ SettingsDrawer ]
 					]
 				]
 			]

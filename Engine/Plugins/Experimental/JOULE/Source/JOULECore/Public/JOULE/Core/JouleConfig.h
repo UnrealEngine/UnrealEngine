@@ -475,15 +475,28 @@ struct FJOULEProjectionConfig
 };
 
 USTRUCT()
+struct FJOULEFieldConfig
+{
+	GENERATED_BODY()
+
+	/** Grow the lattice by a fixed amount, helps keep near-surface projection well defined for a given distance */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	bool bDilate = true;
+
+	/** Radius to grow the lattice by */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	double DilateDistance = 100.0;
+
+	/** UV-wise weld tolerance before DOFs are considered the connected */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	double DilateUVWeldTolerance = 0.01;
+};
+
+USTRUCT()
 struct FJOULEConfig
 {
 	GENERATED_BODY()
 
-	/**
-	 * The EDITOR's settings instance: what the debug panel's Settings tab edits and what its actions start
-	 * from. No build reads it and no build writes it -- a build carries its own config by reference (see
-	 * FBuildContext), which is what lets builds run concurrently.
-	 */
 	static JOULECORE_API FJOULEConfig Default;
 
 	/** Set preview configuration */
@@ -551,6 +564,10 @@ struct FJOULEConfig
 	/** Projection baking */
 	UPROPERTY(EditAnywhere, Category = "Config")
 	FJOULEProjectionConfig Projection;
+
+	/** The volumetric field export */
+	UPROPERTY(EditAnywhere, Category = "Config")
+	FJOULEFieldConfig Field;
 };
 
 namespace JOULE

@@ -83,10 +83,11 @@ namespace JOULE
 			TArray<FChartStat> Charts;
 
 			/** Stage timings, in milliseconds */
-			double CutMs        = 0.0;
+			double ReduceMs     = 0.0;
+			double SolveMs      = 0.0;
 			double ProjectionMs = 0.0;
-			double TotalMs      = 0.0;
 			double TransferMs   = 0.0;
+			double TotalMs      = 0.0;
 		};
 
 		struct FTransfer

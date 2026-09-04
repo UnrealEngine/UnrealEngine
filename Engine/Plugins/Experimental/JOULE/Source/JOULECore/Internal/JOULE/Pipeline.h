@@ -52,6 +52,9 @@ namespace JOULE
 
 		/** The atlas charts the viz stream registered, in atlas chart order */
 		std::vector<FAtlasChartRef> AtlasCharts;
+
+		/** Wall seconds RepairAndReduce took; everything after it is the recursive solve */
+		double ReduceSeconds = 0.0;
 	};
 
 	void RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh, int32 Res);

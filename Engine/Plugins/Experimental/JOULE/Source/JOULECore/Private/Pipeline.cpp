@@ -8,12 +8,14 @@
 #include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
 #include "JOULECore/Internal/JOULE/Partition/GenusPartition.h"
 #include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
+#include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "JOULECore/Internal/JOULE/Topology/Tutte.h"
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformTime.h"
 
 #include <string>
 #include <utility>
@@ -180,7 +182,11 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 		Rec->Emit(Events::MeshRes("src", Mesh.NumVerts(), Mesh.NumFaces()));
 	}
 
+	const double ReduceStart = FPlatformTime::Seconds();
 	RepairAndReduce(Ctx, Mesh, Params.Res);
+	const double ReduceSeconds = FPlatformTime::Seconds() - ReduceStart;
+
+	Mesh.Field.SourceBoundaryEdges = BoundaryEdgePositions(Mesh);
 
 	if (Rec)
 	{
@@ -191,7 +197,10 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 
 	if (MeshIsDiskWeak(Mesh))
 	{
-		return RunChart(Ctx, Mesh, Params, 0, Rec);
+		FCutPipelineResult Out = RunChart(Ctx, Mesh, Params, 0, Rec);
+		Out.ReduceSeconds = ReduceSeconds;
+
+		return Out;
 	}
 
 	std::vector<FMesh> Charts;
@@ -254,10 +263,14 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 			Mesh = std::move(Charts[0]);
 		}
 
-		return RunChart(Ctx, Mesh, Params, 0, Rec);
+		FCutPipelineResult Out = RunChart(Ctx, Mesh, Params, 0, Rec);
+		Out.ReduceSeconds = ReduceSeconds;
+
+		return Out;
 	}
 
 	FCutPipelineResult Out;
+	Out.ReduceSeconds = ReduceSeconds;
 	std::vector<MatX> AtlasVs;
 	std::vector<MatX> AtlasRests;
 	std::vector<MatXi> AtlasFs;

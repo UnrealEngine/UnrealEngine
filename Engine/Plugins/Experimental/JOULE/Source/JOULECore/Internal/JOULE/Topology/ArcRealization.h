@@ -582,4 +582,44 @@ namespace JOULE
 
 		return Segments;
 	}
+
+	inline bool EdgeOnRecordedCutFace(const FMesh& Mesh, const FCutSet& Cuts, const FUEdge& Edge,
+	                                  const Vec3& PMin, double Scale, int32 Res)
+	{
+		const Vec3 A = Mesh.VRest.row(Edge.U).transpose();
+		const Vec3 B = Mesh.VRest.row(Edge.V).transpose();
+		const Vec3 Mid = 0.5 * (A + B);
+		const double RootW = Res / Scale;
+
+		for (const FCutFace& Face : Cuts.All())
+		{
+			const double W = RootW / static_cast<double>(1 << Face.Depth);
+			const int32 Axis = Face.Axis;
+			const double Plane = PMin(Axis) + Face.I[Axis] * W;
+			const double Eps = GHandoverEpsFrac * W;
+
+			if (std::abs(A(Axis) - Plane) > Eps || std::abs(B(Axis) - Plane) > Eps)
+			{
+				continue;
+			}
+
+			bool bInside = true;
+			for (const int32 Other : {(Axis + 1) % 3, (Axis + 2) % 3})
+			{
+				const double Lo = PMin(Other) + Face.I[Other] * W;
+				if (Mid(Other) < Lo - Eps || Mid(Other) > Lo + W + Eps)
+				{
+					bInside = false;
+					break;
+				}
+			}
+
+			if (bInside)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 }

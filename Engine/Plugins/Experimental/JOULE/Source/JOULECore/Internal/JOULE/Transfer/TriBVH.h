@@ -18,13 +18,16 @@ namespace JOULE
 
 	struct FCentroidLess
 	{
-		const std::vector<Vec3>& Centroids;
-		int32 Axis;
-
 		bool operator()(int32 A, int32 B) const
 		{
 			return Centroids[A][Axis] < Centroids[B][Axis];
 		}
+
+		/** Per-face centroid */
+		const std::vector<Vec3>& Centroids;
+
+		/** Split axis */
+		int32 Axis;
 	};
 
 	struct FTriBVH
@@ -37,11 +40,20 @@ namespace JOULE
 			const int32 FaceCount = static_cast<int32>(InFaces.rows());
 			Tris.resize(FaceCount);
 			Centroids.resize(FaceCount);
+			TriMin.resize(FaceCount);
+			TriMax.resize(FaceCount);
 			for (int32 Tri = 0; Tri < FaceCount; ++Tri)
 			{
 				Tris[Tri] = Tri;
+				const Vec3 A = InPts.row(InFaces(Tri, 0)).transpose();
+				const Vec3 B = InPts.row(InFaces(Tri, 1)).transpose();
+				const Vec3 C = InPts.row(InFaces(Tri, 2)).transpose();
 				Centroids[Tri] = (InPts.row(InFaces(Tri, 0)) + InPts.row(InFaces(Tri, 1))
 				                  + InPts.row(InFaces(Tri, 2))).transpose() / 3.0;
+
+				// Per-triangle box once; every node level above unions these instead of re-reading three rows
+				TriMin[Tri] = A.cwiseMin(B).cwiseMin(C);
+				TriMax[Tri] = A.cwiseMax(B).cwiseMax(C);
 			}
 
 			Nodes.clear();
@@ -51,6 +63,11 @@ namespace JOULE
 			{
 				BuildNode(0, FaceCount);
 			}
+
+			TriMin.clear();
+			TriMin.shrink_to_fit();
+			TriMax.clear();
+			TriMax.shrink_to_fit();
 		}
 
 		int32 BuildNode(int32 Start, int32 Count)
@@ -61,15 +78,15 @@ namespace JOULE
 			const double Big = std::numeric_limits<double>::max();
 			Vec3 BoxMin(Big, Big, Big);
 			Vec3 BoxMax(-Big, -Big, -Big);
+			Vec3 CentroidMin(Big, Big, Big);
+			Vec3 CentroidMax(-Big, -Big, -Big);
 			for (int32 i = Start; i < Start + Count; ++i)
 			{
 				const int32 Tri = Tris[i];
-				for (int32 Corner = 0; Corner < 3; ++Corner)
-				{
-					const Vec3 P = Pts->row((*Faces)(Tri, Corner)).transpose();
-					BoxMin = BoxMin.cwiseMin(P);
-					BoxMax = BoxMax.cwiseMax(P);
-				}
+				BoxMin = BoxMin.cwiseMin(TriMin[Tri]);
+				BoxMax = BoxMax.cwiseMax(TriMax[Tri]);
+				CentroidMin = CentroidMin.cwiseMin(Centroids[Tri]);
+				CentroidMax = CentroidMax.cwiseMax(Centroids[Tri]);
 			}
 
 			FNode Node;
@@ -80,14 +97,6 @@ namespace JOULE
 
 			if (Count > GBvhLeafFaces)
 			{
-				Vec3 CentroidMin(Big, Big, Big);
-				Vec3 CentroidMax(-Big, -Big, -Big);
-				for (int32 i = Start; i < Start + Count; ++i)
-				{
-					CentroidMin = CentroidMin.cwiseMin(Centroids[Tris[i]]);
-					CentroidMax = CentroidMax.cwiseMax(Centroids[Tris[i]]);
-				}
-
 				const Vec3 Extent = CentroidMax - CentroidMin;
 				const int32 Axis = (Extent[0] >= Extent[1] && Extent[0] >= Extent[2]) ? 0 : (Extent[1] >= Extent[2] ? 1 : 2);
 
@@ -184,12 +193,17 @@ namespace JOULE
 			return BestFace >= 0;
 		}
 
-		bool AnyWithin(const Vec3& P, double BoundSq) const
+		template <typename FAccept>
+		bool ClosestWhere(const Vec3& P, const FAccept& Accept, int32& OutFace, Vec3& OutBary, double& OutDistSq) const
 		{
 			if (Nodes.empty())
 			{
 				return false;
 			}
+
+			double BestDistSq = std::numeric_limits<double>::max();
+			int32 BestFace = -1;
+			Vec3 BestBary(0, 0, 0);
 
 			int32 Stack[GBvhStackMax];
 			int32 StackTop = 0;
@@ -199,7 +213,7 @@ namespace JOULE
 			{
 				--StackTop;
 				const FNode& Node = Nodes[Stack[StackTop]];
-				if (AabbDistSq(P, Node.BoxMin, Node.BoxMax) > BoundSq)
+				if (AabbDistSq(P, Node.BoxMin, Node.BoxMax) >= BestDistSq)
 				{
 					continue;
 				}
@@ -209,6 +223,11 @@ namespace JOULE
 					for (int32 i = Node.Start; i < Node.Start + Node.Count; ++i)
 					{
 						const int32 Tri = Tris[i];
+						if (!Accept(Tri))
+						{
+							continue;
+						}
+
 						const Vec3 A = Pts->row((*Faces)(Tri, 0)).transpose();
 						const Vec3 B = Pts->row((*Faces)(Tri, 1)).transpose();
 						const Vec3 C = Pts->row((*Faces)(Tri, 2)).transpose();
@@ -216,30 +235,64 @@ namespace JOULE
 						Vec3 Foot;
 						Vec3 Bary;
 						ClosestOnTriangle(P, A, B, C, Foot, Bary);
+						const double DistSq = (P - Foot).squaredNorm();
 
-						if ((P - Foot).squaredNorm() <= BoundSq)
+						if (DistSq < BestDistSq)
 						{
-							return true;
+							BestDistSq = DistSq;
+							BestFace = Tri;
+							BestBary = Bary;
 						}
 					}
 				}
 				else if (StackTop + 2 <= GBvhStackMax)
 				{
-					Stack[StackTop++] = Node.Left;
-					Stack[StackTop++] = Node.Right;
+					// Farther child below, nearer child on top
+					const double LeftDistSq = AabbDistSq(P, Nodes[Node.Left].BoxMin, Nodes[Node.Left].BoxMax);
+					const double RightDistSq = AabbDistSq(P, Nodes[Node.Right].BoxMin, Nodes[Node.Right].BoxMax);
+					if (LeftDistSq <= RightDistSq)
+					{
+						Stack[StackTop++] = Node.Right;
+						Stack[StackTop++] = Node.Left;
+					}
+					else
+					{
+						Stack[StackTop++] = Node.Left;
+						Stack[StackTop++] = Node.Right;
+					}
 				}
 			}
 
-			return false;
+			OutFace = BestFace;
+			OutBary = BestBary;
+			OutDistSq = BestDistSq;
+
+			return BestFace >= 0;
 		}
-		
+
+		bool ClosestNear(const Vec3& P, int32& OutFace, Vec3& OutBary, double& OutDistSq) const
+		{
+			return ClosestWhere(P, [](int32) { return true; }, OutFace, OutBary, OutDistSq);
+		}
+
 		struct FNode
 		{
+			/** Box lower corner */
 			Vec3 BoxMin;
+
+			/** Box upper corner */
 			Vec3 BoxMax;
+
+			/** Left child, -1 on a leaf */
 			int32 Left  = -1;
+
+			/** Right child, -1 on a leaf */
 			int32 Right = -1;
+
+			/** First face in Tris */
 			int32 Start = 0;
+
+			/** Faces in the leaf, 0 on an internal node */
 			int32 Count = 0;
 		};
 
@@ -257,5 +310,11 @@ namespace JOULE
 
 		/** Per-face centroid */
 		std::vector<Vec3> Centroids;
+
+		/** Per-triangle box minima, alive only during Build */
+		std::vector<Vec3> TriMin;
+
+		/** Per-triangle box maxima, alive only during Build */
+		std::vector<Vec3> TriMax;
 	};
 }

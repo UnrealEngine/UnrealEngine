@@ -21,6 +21,7 @@
 #include "JOULECore/Internal/JOULE/Solve/HoistCover.h"
 #include "JOULECore/Internal/JOULE/Solve/HoistDump.h"
 #include "JOULECore/Internal/JOULE/Solve/LeafClip.h"
+#include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "Misc/Paths.h"
 
 #include <algorithm>
@@ -347,6 +348,7 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 
 			FMesh IslandMesh;
 			IslandMesh = std::move(LeafIsland.Mesh);
+			CarrySourceBoundary(IslandMesh, Cur.Sub);
 			
 			// TODO: Redundant
 			AddLeafBoundaryCuts(IslandMesh, Cur.Sub, Region);
@@ -477,6 +479,7 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 
 			ClipToLeafRegion(Ctx, Cur.Sub, LeafIdx, HoistedLeaves, Gone, Kept);
 			AddLeafBoundaryCuts(Kept.Mesh, Cur.Sub, HoistedLeaves);
+			CarrySourceBoundary(Kept.Mesh, Cur.Sub);
 
 			FMesh& Dst = (Cur.Chart < 0) ? Mesh : Res.Islands[Cur.Chart].Mesh;
 

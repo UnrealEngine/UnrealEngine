@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
 #include <limits>
@@ -506,6 +507,34 @@ namespace JOULE
 		}
 
 		return Keep;
+	}
+
+	inline void CarrySourceBoundary(FMesh& Piece, const FMesh& Source)
+	{
+		Piece.Field.SourceBoundaryEdges = Source.Field.SourceBoundaryEdges;
+	}
+
+	inline std::vector<std::array<Vec3, 2>> BoundaryEdgePositions(const FMesh& Mesh)
+	{
+		std::map<FUEdge, int32> Count;
+		for (int32 Face = 0; Face < Mesh.NumFaces(); ++Face)
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				++Count[MakeUEdge(Mesh.F(Face, Corner), Mesh.F(Face, (Corner + 1) % 3))];
+			}
+		}
+
+		std::vector<std::array<Vec3, 2>> Out;
+		for (const std::pair<const FUEdge, int32>& Entry : Count)
+		{
+			if (Entry.second == 1)
+			{
+				Out.push_back({Mesh.VRest.row(Entry.first.U).transpose(), Mesh.VRest.row(Entry.first.V).transpose()});
+			}
+		}
+
+		return Out;
 	}
 
 	inline void GenusTearAlongArc(FMesh& Mesh, const std::set<FUEdge>& Cut, const MatXi& Vc, std::map<int32, int32>* OutCopyOf = nullptr)

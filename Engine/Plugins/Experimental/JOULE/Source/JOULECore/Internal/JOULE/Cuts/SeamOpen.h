@@ -403,6 +403,11 @@ namespace JOULE
 			{
 				for (const FUEdge& Edge : Arc)
 				{
+					if (EdgeOnRecordedCutFace(Mesh, Mesh.Field.Cuts, Edge, PMin, Scale, Res))
+					{
+						continue;
+					}
+
 					Mesh.Field.OffGridCutSegments.push_back({Mesh.VRest.row(Edge.U).transpose(), Mesh.VRest.row(Edge.V).transpose()});
 				}
 			}

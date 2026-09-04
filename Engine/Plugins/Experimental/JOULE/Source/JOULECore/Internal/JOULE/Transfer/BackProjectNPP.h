@@ -8,11 +8,13 @@
 
 namespace JOULE
 {
-	void BackTransfer(
+	void BackProjectNPP(
 		const FBuildContext& Ctx,
-		const FJOULEMesh& Orig, FMesh& Final,
+		const FJOULEMesh& Orig, const FMesh& Final,
 		const FCutPipelineResult& Res,
-	    FJOULEResult& Out,
-	    bool bValidate
+		FJOULEResult& Out,
+		bool bValidate,
+		const FVector3d& DenormCenter = FVector3d::ZeroVector,
+		double DenormInvScale = 1.0
 	);
 }

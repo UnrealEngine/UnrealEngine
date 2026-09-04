@@ -78,6 +78,9 @@ namespace JOULE
 		/** All mesh-space (non-grid) cuts */
 		std::vector<std::array<Vec3, 2>> OffGridCutSegments;
 
+		/** The coarse mesh's boundary edges right after RepairAndReduce */
+		std::vector<std::array<Vec3, 2>> SourceBoundaryEdges;
+
 		/** Vertex -> voxel ijk (per-vertex grid snap) */
 		std::map<int32, std::array<int32, 3>> VoxOverride;
 

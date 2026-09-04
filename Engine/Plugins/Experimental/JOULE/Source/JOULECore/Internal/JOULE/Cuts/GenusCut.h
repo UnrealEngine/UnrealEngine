@@ -183,6 +183,11 @@ namespace JOULE
 			// Keep track of mesh-space cuts
 			for (const FUEdge& Edge : BridgeEdges)
 			{
+				if (EdgeOnRecordedCutFace(Mesh, Mesh.Field.Cuts, Edge, PMin, Scale, Res))
+				{
+					continue;
+				}
+
 				Mesh.Field.OffGridCutSegments.push_back({Mesh.VRest.row(Edge.U).transpose(), Mesh.VRest.row(Edge.V).transpose()});
 			}
 

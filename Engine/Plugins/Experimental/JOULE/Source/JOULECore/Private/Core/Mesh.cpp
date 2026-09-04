@@ -405,6 +405,7 @@ JOULE::FMesh JOULE::ExtractSubmesh(const FMesh& Mesh, const std::vector<int32>& 
 	Sub.Field.Lattice = Mesh.Field.Lattice;
 	Sub.Field.bGridFrozen = true;
 	Sub.Field.Build = Mesh.Field.Build;
+	Sub.Field.SourceBoundaryEdges = Mesh.Field.SourceBoundaryEdges;
 
 	if (Mesh.Field.Lattice)
 	{
