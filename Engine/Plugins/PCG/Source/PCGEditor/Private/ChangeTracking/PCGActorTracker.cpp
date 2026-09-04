@@ -109,13 +109,6 @@ FPCGActorTracker::FPCGActorTracker(FPCGTrackingManager* InOwner)
 
 FPCGActorTracker::~FPCGActorTracker()
 {
-	// Those trackers are held by the Subsystem that gets cleaned up late when the engine shuts down.
-	// If the engine is closing, just early out
-	if (IsEngineExitRequested())
-	{
-		return;
-	}
-
 	if (GEngine)
 	{
 		GEngine->OnLevelActorAdded().RemoveAll(this);
