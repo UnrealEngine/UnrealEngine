@@ -23,6 +23,10 @@ struct FPropsInfo
 	// Prop mesh to preview
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
+	
+	// Prop that decide character position, which will be used to change pelvis transform
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+    bool PropIsPelvisOffsetAnchors = false;
 
 	// Source skeletal mesh bone to attach prop to
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))

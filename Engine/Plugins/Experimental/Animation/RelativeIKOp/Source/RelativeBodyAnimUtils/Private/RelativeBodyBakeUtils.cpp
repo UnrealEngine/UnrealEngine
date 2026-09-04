@@ -753,7 +753,8 @@ void AppendPropToBakeData(
 	// Emit prop-body edges (one edge per pre-existing body node)
 	for (int32 BodyNodeIdx = 0; BodyNodeIdx < NumBodyNodes; ++BodyNodeIdx)
 	{
-		AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
+		int32 NewEdgeIdx = AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
+		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx].bPelvisOffsetAnchor = PropInfo.PropIsPelvisOffsetAnchors;
 	}
 }
 

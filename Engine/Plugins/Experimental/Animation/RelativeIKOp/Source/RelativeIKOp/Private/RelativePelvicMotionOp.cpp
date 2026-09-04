@@ -1090,10 +1090,10 @@ bool FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()
 		if (EdgeNodeA.bPelvisOffsetAnchor || EdgeNodeB.bPelvisOffsetAnchor)
 		{
 			bAnyAnchors = true;
-			continue;
+			break;
 		}
 
-		const int32 NodeIdxA = EdgeNodeA.NodeIndex;
+		/*const int32 NodeIdxA = EdgeNodeA.NodeIndex;
 		ensure(BakeGraphData.Nodes.IsValidIndex(NodeIdxA));
 		
 		// TODO: Look at body nodes as well (probably particularly floor constraints to start)
@@ -1108,7 +1108,7 @@ bool FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()
 		const bool bAffectPelvis = Settings.CheckPropBones.ContainsByPredicate([&BoneName](const FPinBoneSettings& Pin) { return Pin.SourceBone.BoneName == BoneName; });
 
 		EdgeNodeB.bPelvisOffsetAnchor = bAffectPelvis;
-		bAnyAnchors |= bAffectPelvis;
+		bAnyAnchors |= bAffectPelvis;*/
 	}
 	
 	return bAnyAnchors;
