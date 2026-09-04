@@ -11,6 +11,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialog/SCustomDialog.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -414,7 +415,7 @@ void ConvertStaticMeshAssetsToSkeletalMeshesInteractive(
 		return;
 	}
 
-	UStaticMeshToSkeletalMeshConvertOptions* Options = NewObject<UStaticMeshToSkeletalMeshConvertOptions>();
+	TStrongObjectPtr<UStaticMeshToSkeletalMeshConvertOptions> Options(NewObject<UStaticMeshToSkeletalMeshConvertOptions>());
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	
 	// If the object paths don't resolve properly, the details view will still show something, which will be invalidated
@@ -434,7 +435,7 @@ void ConvertStaticMeshAssetsToSkeletalMeshesInteractive(
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	DetailsView->SetObject(Options, /*bForceRefresh*/true);
+	DetailsView->SetObject(Options.Get(), /*bForceRefresh*/true);
 
 	TSharedRef<SCustomDialog> OptionsDialog = SNew(SCustomDialog)
 		.Title(LOCTEXT("OptionsDialogTitle", "Static Mesh Conversion Options"))
@@ -449,7 +450,7 @@ void ConvertStaticMeshAssetsToSkeletalMeshesInteractive(
 	.Buttons({
 		SCustomDialog::FButton(LOCTEXT("DialogButtonConvert", "Convert"), FSimpleDelegate::CreateLambda([Options, MeshesToConvert]()
 		{
-			DoConversion(Options, MeshesToConvert);
+			DoConversion(Options.Get(), MeshesToConvert);
 		})),
 		SCustomDialog::FButton(LOCTEXT("DialogButtonCancel", "Cancel"))
 	});
