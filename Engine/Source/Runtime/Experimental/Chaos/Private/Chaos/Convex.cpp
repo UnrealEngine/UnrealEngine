@@ -27,7 +27,7 @@ namespace Chaos
 
 	FImplicitObjectPtr FConvex::DeepCopyGeometryWithScale(const FVec3& Scale) const
 	{
-		return FImplicitObjectPtr(new TImplicitObjectScaled<FConvex>(new FConvex(*this), Scale));
+		return FImplicitObjectPtr(new TImplicitObjectScaled<FConvex>(FConvexPtr(new FConvex(*this)), Scale));
 	}
 
 	bool FConvex::Raycast(const FVec3& StartPoint, const FVec3& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex) const
