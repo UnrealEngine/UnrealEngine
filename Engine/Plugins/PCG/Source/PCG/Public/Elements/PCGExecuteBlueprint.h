@@ -51,6 +51,7 @@ public:
 	PCG_API virtual bool OnlyExposePreconfiguredSettings() const override;
 #endif
 	virtual bool UseSeed() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ExecutesArbitraryCode; }
 	PCG_API virtual bool HasDynamicPins() const override;
 	PCG_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 

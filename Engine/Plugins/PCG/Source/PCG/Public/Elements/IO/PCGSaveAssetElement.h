@@ -56,6 +56,10 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif // WITH_EDITOR
 
+	// UPCGAssetExporter::Export hard-fails outside the editor.
+	virtual bool IsEditorOnlySettings() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::WritesAssets | EPCGNodeCapabilities::EditorOnly; }
+
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return Pins; }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 

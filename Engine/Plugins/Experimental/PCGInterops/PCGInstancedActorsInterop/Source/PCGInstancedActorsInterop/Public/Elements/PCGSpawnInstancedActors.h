@@ -28,6 +28,10 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 #endif
 
+	// Instanced actors cannot be created or removed at runtime.
+	virtual bool IsEditorOnlySettings() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors | EPCGNodeCapabilities::EditorOnly; }
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return DefaultPointInputPinProperties(); }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;

@@ -2,6 +2,8 @@
 
 #include "Elements/PCGIndirectionElement.h"
 
+#include "PCGNode.h"
+#include "PCGNodeFiltering.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "Elements/PCGExecuteBlueprint.h" // Blueprint element class
@@ -258,6 +260,17 @@ bool FPCGIndirectionElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	if(UPCGSettings* InnerSettings = Context->InnerSettings)
 	{
+		// The proxied element is only known once the settings are resolved (they can be overridden at execution time),
+		// so node filtering must be enforced here rather than per-class at compile time.
+		PCGNodeFiltering::FPCGNodeDenialInfo DenialInfo;
+		if (!PCGNodeFiltering::IsNodeAllowed(InnerSettings->GetClass(), Context->Node ? Context->Node->GetGraph() : nullptr, &DenialInfo))
+		{
+			Context->bShouldActAsPassthrough = true;
+			PCGE_LOG_C(Error, GraphAndLog, Context, FText::Format(LOCTEXT("ProxyTargetDenied", "The proxied settings '{0}' are not allowed to execute here. {1}"), FText::FromName(InnerSettings->GetClass()->GetFName()), DenialInfo.GetDescription()));
+
+			return true;
+		}
+
 		if (Settings->ProxyInterfaceMode == EPCGProxyInterfaceMode::ByNativeElement)
 		{
 			if (!Settings->SettingsClass || !InnerSettings->GetClass()->IsChildOf(Settings->SettingsClass))

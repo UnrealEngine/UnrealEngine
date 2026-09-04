@@ -1185,7 +1185,7 @@ EPCGNodeCapabilities UPCGSettings::GetNodeCapabilities() const
 	switch (GetType())
 	{
 	case EPCGSettingsType::Spawner:
-		Capabilities |= EPCGNodeCapabilities::GeneratesArtifacts;
+		Capabilities |= EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors;
 		break;
 	case EPCGSettingsType::Blueprint:
 		Capabilities |= EPCGNodeCapabilities::ExecutesArbitraryCode;

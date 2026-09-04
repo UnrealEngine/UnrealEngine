@@ -23,6 +23,8 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 #endif
 
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors; }
+
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface

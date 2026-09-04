@@ -27,6 +27,8 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 #endif
 
+	virtual bool IsEditorOnlySettings() const override { return true; }
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return {}; }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return UPCGSettings::DefaultPointOutputPinProperties(); }

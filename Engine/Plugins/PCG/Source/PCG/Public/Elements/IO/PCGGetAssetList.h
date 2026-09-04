@@ -37,6 +37,8 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif // WITH_EDITOR
 
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ReadsExternalData; }
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return TArray<FPCGPinProperties>(); }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;

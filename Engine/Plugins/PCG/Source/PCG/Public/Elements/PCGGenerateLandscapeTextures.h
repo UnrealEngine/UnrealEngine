@@ -43,6 +43,7 @@ public:
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::RequiresGPU; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

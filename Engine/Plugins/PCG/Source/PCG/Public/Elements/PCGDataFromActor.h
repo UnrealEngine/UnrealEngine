@@ -44,6 +44,7 @@ public:
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
 	virtual bool HasDynamicPins() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::AccessesActors; }
 	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 	UE_API virtual FString GetAdditionalTitleInformation() const override;

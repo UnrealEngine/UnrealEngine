@@ -31,6 +31,7 @@ public:
 #endif
 
 	virtual FString GetAdditionalTitleInformation() const override;
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ReadsExternalData; }
 
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

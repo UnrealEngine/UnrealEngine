@@ -30,6 +30,8 @@ public:
 #endif // WITH_EDITOR
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	virtual bool IsEditorOnlySettings() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::AccessesActors | EPCGNodeCapabilities::EditorOnly; }
 	//~End UPCGSettings interface
 
 protected:

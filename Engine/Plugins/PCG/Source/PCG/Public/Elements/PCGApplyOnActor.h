@@ -28,6 +28,7 @@ public:
 	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 #endif
 	virtual bool HasDynamicPins() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::AccessesActors; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

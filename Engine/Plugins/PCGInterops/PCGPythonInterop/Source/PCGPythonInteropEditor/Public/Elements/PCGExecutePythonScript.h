@@ -47,6 +47,9 @@ public:
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 #endif // WITH_EDITOR
 
+	virtual bool IsEditorOnlySettings() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ExecutesArbitraryCode | EPCGNodeCapabilities::EditorOnly; }
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;

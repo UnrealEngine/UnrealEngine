@@ -146,6 +146,8 @@ public:
 	virtual EPCGSettingsType GetType() const override;
 #endif
 
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors; }
+
 protected:
 #if WITH_EDITOR	
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;

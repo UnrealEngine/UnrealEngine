@@ -168,6 +168,8 @@ class UPCGComputeGraphSettings : public UPCGSettings
 public:
 	UPCGComputeGraphSettings();
 
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::RequiresGPU; }
+
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
 

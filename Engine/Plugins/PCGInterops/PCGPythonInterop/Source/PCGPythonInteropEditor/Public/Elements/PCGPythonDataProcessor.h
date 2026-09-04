@@ -35,6 +35,8 @@ public:
 #endif // WITH_EDITOR
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
+	virtual bool IsEditorOnlySettings() const override { return true; }
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ExecutesArbitraryCode | EPCGNodeCapabilities::EditorOnly; }
 	//~End UPCGSettings interface
 
 	//~Begin IPCGDynamicPinsProvider interface

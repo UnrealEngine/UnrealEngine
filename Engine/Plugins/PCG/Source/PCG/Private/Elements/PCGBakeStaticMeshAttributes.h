@@ -33,6 +33,8 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Generic; }
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
+	// Requires the renderer even though it is outside the compute pipeline.
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::RequiresGPU; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return TArray<FPCGPinProperties>(); }

@@ -77,6 +77,8 @@ public:
 
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
+	// Runs user-authored shader code.
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::ExecutesArbitraryCode | EPCGNodeCapabilities::RequiresGPU; }
 
 protected:
 #if WITH_EDITOR

@@ -40,6 +40,8 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Sampler; }
 #endif
 	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const override;
+	// Requires the renderer even though it is outside the compute pipeline.
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::RequiresGPU; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

@@ -22,7 +22,9 @@ public:
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGDebugSettings", "NodeTitle", "Debug"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Debug; }
 #endif
-	
+
+	// The execution body is fully editor-gated.
+	virtual bool IsEditorOnlySettings() const override { return true; }
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
