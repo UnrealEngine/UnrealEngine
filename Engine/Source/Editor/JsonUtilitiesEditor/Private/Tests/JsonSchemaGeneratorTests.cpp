@@ -1606,6 +1606,49 @@ void FJsonSchemaGeneratorSpec::Define()
 						}
 					}
 				});
+
+			It(
+				"Should not read a param default from a meta-data key matching the param's name",
+				[this]() -> void
+				{
+					UFunction* FunctionPtr =
+						UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestReservedMetadataFunc");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
+					if (TestTrue("Schema", Schema.IsValid()))
+					{
+						TestBasics(*this, Schema, "", "TestReservedMetadataFuncDesc");
+						const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+						TestTrue("Input", Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema));
+						if (InputSchema)
+						{
+							// A param sharing its name with a function meta-data key must not inherit that
+							// key's value, so tooltip has no declared default and stays required.
+							TestRequired(*this, *InputSchema, TArray<FString>({ "tooltip" }));
+							const TSharedPtr<FJsonObject>* Properties = nullptr;
+							TestTrue("Input", InputSchema->Get()->TryGetObjectField(TEXT("properties"), Properties));
+							if (Properties)
+							{
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("tooltip"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedTooltipDesc");
+									}
+								}
+
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("category"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedCategoryDesc", FString("cat"));
+									}
+								}
+							}
+						}
+					}
+				});
 		});
 
 	Describe("MakeSchemaTitle should be the single source of truth for the schema `title` convention.", [this]() -> void

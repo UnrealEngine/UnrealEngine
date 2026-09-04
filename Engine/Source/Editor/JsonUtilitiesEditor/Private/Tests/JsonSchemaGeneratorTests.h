@@ -356,6 +356,19 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	}
 	
 	/**
+	 * TestReservedMetadataFuncDesc
+	 * @param Tooltip TestReservedTooltipDesc
+	 * @param Category TestReservedCategoryDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category="Main")
+	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Category = "cat")
+	{
+		// Both parameter names match a meta-data key this function carries in its own right: Tooltip
+		// from the doc comment above, Category from the UFUNCTION specifier. Neither may be read as
+		// the parameter's declared default, so Tooltip stays required and Category reports "cat".
+	}
+
+	/**
 	 * TestIllegalFuncDesc
 	 * @return TestIllegalFuncReturnValueDesc
 	 */

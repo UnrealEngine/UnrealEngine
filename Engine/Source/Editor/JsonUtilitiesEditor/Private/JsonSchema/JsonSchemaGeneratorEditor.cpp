@@ -311,6 +311,58 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		}
 	}	
 
+	// Meta-data keys the tool-chain populates on the function itself, never as a parameter default.
+	// UEdGraphSchema_K2::FindFunctionParameterDefaultValue accepts the bare parameter name as a
+	// default-value key (the meta=(ParamName="value") form), and key look-up is FName-based and so
+	// case-insensitive, so a parameter named "tooltip" or "category" otherwise inherits the owning
+	// function's ToolTip or Category as its declared default.
+	bool IsReservedFunctionMetadataKey(const FName Key)
+	{
+		return Key == FBlueprintMetadata::MD_Tooltip ||
+			Key == FBlueprintMetadata::MD_FunctionCategory ||
+			Key == FBlueprintMetadata::MD_FunctionKeywords ||
+			Key == FBlueprintMetadata::MD_DisplayName ||
+			Key == FBlueprintMetadata::MD_ReturnDisplayName ||
+			Key == FBlueprintMetadata::MD_CompactNodeTitle ||
+			Key == FBlueprintMetadata::MD_DeprecationMessage;
+	}
+
+	FString MakeCppDefaultMetadataKey(const FProperty* Param)
+	{
+		return FString(TEXT("CPP_Default_")) + Param->GetName();
+	}
+
+	// UEdGraphSchema_K2::FindFunctionParameterDefaultValue, restricted to the CPP_Default_ key when
+	// the parameter's name collides with a reserved function meta-data key.
+	bool FindSchemaParameterDefaultValue(
+		const UFunction* Function, const FProperty* Param, FString& OutString)
+	{
+		if (!IsReservedFunctionMetadataKey(Param->GetFName()))
+		{
+			return UEdGraphSchema_K2::FindFunctionParameterDefaultValue(Function, Param, OutString);
+		}
+
+		const FString* CppDefaultValue = Function->FindMetaData(*MakeCppDefaultMetadataKey(Param));
+		if (!CppDefaultValue)
+		{
+			return false;
+		}
+		OutString = *CppDefaultValue;
+		return true;
+	}
+
+	// Whether the function declares any default at all for Param, including one whose value is the
+	// empty string, which FindSchemaParameterDefaultValue cannot distinguish from "no value".
+	bool HasSchemaParameterDefaultMetadata(const UFunction* Function, const FProperty* Param)
+	{
+		if (Function->HasMetaData(*MakeCppDefaultMetadataKey(Param)))
+		{
+			return true;
+		}
+		return !IsReservedFunctionMetadataKey(Param->GetFName()) &&
+			Function->HasMetaData(Param->GetFName());
+	}
+
 	void SetFunctionPropertyDefaultInPropertyMetadata(
 		const UFunction* PropertyOwnerFunction, const FProperty* Property, 
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutPropertyMetadata)
@@ -325,19 +377,17 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		
 		FString ParameterDefaultString;
 		const bool bHasDefaultValue =
-			UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
+			FindSchemaParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
 
 		// String-like param whose declared default is the empty string. Two signals qualify: a
-		// default-value meta-data slot exists on the function but FindFunctionParameterDefaultValue
-		// could not extract a value from it, or FindFunctionParameterDefaultValue returned true
+		// default-value meta-data slot exists on the function but FindSchemaParameterDefaultValue
+		// could not extract a value from it, or FindSchemaParameterDefaultValue returned true
 		// with an empty ParameterDefaultString. Both cases need "default": "" emitted on the
 		// property so it stays out of "required[]".
 		const bool bHasEmptyStringDefault =
 			(Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>()) &&
 			(
-				(!bHasDefaultValue &&
-					(PropertyOwnerFunction->HasMetaData(Property->GetFName()) ||
-						PropertyOwnerFunction->HasMetaData(*(FString(TEXT("CPP_Default_")) + Property->GetName()))))
+				(!bHasDefaultValue && HasSchemaParameterDefaultMetadata(PropertyOwnerFunction, Property))
 				|| (bHasDefaultValue && ParameterDefaultString.IsEmpty())
 			);
 
