@@ -138,7 +138,7 @@ void UPCGDataBinding::ReleaseTransientResources()
 	StringTable.Empty();
 
 	{
-		FScopeLock Lock(&CullingCellStorageLock);
+		PCG::TScopeLock Lock(CullingCellStorageLock);
 		CullingCellStorageCache.Empty();
 	}
 }
@@ -484,14 +484,14 @@ FIntVector UPCGDataBinding::GetMaxNumCullingCells(int32 InCullingCellExtent) con
 
 TOptional<FPCGCullingCellStorage> UPCGDataBinding::FindCachedCullingCellStorage(const UPCGSettings* InSettings) const
 {
-	FScopeLock Lock(&CullingCellStorageLock);
+	PCG::TScopeLock Lock(CullingCellStorageLock);
 	const FPCGCullingCellStorage* Found = CullingCellStorageCache.Find(InSettings);
 	return Found ? TOptional<FPCGCullingCellStorage>(*Found) : TOptional<FPCGCullingCellStorage>();
 }
 
 void UPCGDataBinding::CacheCullingCellStorage(const UPCGSettings* InSettings, const FPCGCullingCellStorage& InStorage)
 {
-	FScopeLock Lock(&CullingCellStorageLock);
+	PCG::TScopeLock Lock(CullingCellStorageLock);
 	CullingCellStorageCache.Add(InSettings, InStorage);
 }
 

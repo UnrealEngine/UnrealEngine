@@ -103,12 +103,13 @@ namespace PCGComputeHelpers
 
 		if (ShouldUseHashedCullingCells(InBinding, InCullingCellExtent))
 		{
-			// Sized at load factor 0.5 (expected entries x 2). Any capacity works (slot = key mod size); the cap keeps 6-uint-per-slot buffers within int32.
+			// Any capacity works (slot = key mod size); the cap keeps 6-uint-per-slot buffers within int32.
+			constexpr double TargetLoadFactorInverse = 2.0; // Sizes the table to twice the expected entries, a 0.5 target load.
 			const double NumValues = FMath::Max(1, InNumValues);
 			// No lower floor: the 64 slot minimum below is the real guard, and tiny values are useful to force saturation when testing.
 			const double ExpectedCellsPerColumn = FMath::Max(0.0f, CVarCullingCellsExpectedCellsPerColumn.GetValueOnAnyThread());
 			const double ExpectedEntries = static_cast<double>(Storage.NumCells.X) * Storage.NumCells.Y * ExpectedCellsPerColumn * NumValues;
-			Storage.HashTableSize = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(ExpectedEntries * 2.0), 64, MAX_int32 / 6));
+			Storage.HashTableSize = static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(ExpectedEntries * TargetLoadFactorInverse), 64, MAX_int32 / PCGComputeConstants::MaxCounterSlotStride));
 		}
 
 		InBinding->CacheCullingCellStorage(InSettings, Storage);
@@ -122,6 +123,9 @@ namespace PCGComputeHelpers
 			return;
 		}
 
+		// Universal linear-probing degradation threshold; probe chains lengthen sharply beyond this occupancy.
+		constexpr float UnsafeHashTableLoadFactor = 0.7f;
+
 		const float LoadFactor = static_cast<float>(InNumOccupiedSlots) / InHashTableSize;
 
 		UE_LOGF(LogPCG, Verbose, "Culling cell hash table load: %d / %d slots (%.0f%%).", InNumOccupiedSlots, InHashTableSize, LoadFactor * 100.0f);
@@ -132,7 +136,7 @@ namespace PCGComputeHelpers
 				NSLOCTEXT("PCGComputeCommon", "CellHashTableSaturated", "Culling cell hash table saturated ({0} slots), instances were dropped. Increase pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn or the culling cell size."),
 				FText::AsNumber(InHashTableSize)));
 		}
-		else if (LoadFactor >= 0.7f)
+		else if (LoadFactor >= UnsafeHashTableLoadFactor)
 		{
 			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(
 				NSLOCTEXT("PCGComputeCommon", "CellHashTableLoadUnsafe", "Culling cell hash table reached an unsafe load factor ({0} of {1} slots occupied). Instances may be dropped. Increase pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn or the culling cell size."),

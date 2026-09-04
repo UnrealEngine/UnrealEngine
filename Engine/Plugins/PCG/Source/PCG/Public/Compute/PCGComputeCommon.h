@@ -96,6 +96,9 @@ namespace PCGComputeConstants
 {
 	constexpr int32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
 	constexpr uint32 THREAD_GROUP_SIZE = 64;
+
+	/** Largest per-counter-slot stride (in uints) of any buffer sized from FPCGCullingCellStorage::GetNumCounterSlots (min/max positions use 6). */
+	constexpr int32 MaxCounterSlotStride = 6;
 }
 
 /** How culling cell data is stored on the GPU for one spawner: a dense (value, cell) grid or a sparse hash table. */
@@ -116,8 +119,8 @@ struct FPCGCullingCellStorage
 	int32 GetNumCounterSlots(int32 InNumValues) const
 	{
 		const int64 NumSlots = FMath::Max(1, InNumValues) * NumCellsTotal;
-		ensureMsgf(IsHashed() || NumSlots <= MAX_int32 / 6, TEXT("Dense culling cell slot count (%lld) exceeds the addressable cap, kernels index the uncapped range. Increase the culling cell size."), NumSlots);
-		return IsHashed() ? HashTableSize : static_cast<int32>(FMath::Clamp<int64>(NumSlots, 1, MAX_int32 / 6));
+		ensureMsgf(IsHashed() || NumSlots <= MAX_int32 / PCGComputeConstants::MaxCounterSlotStride, TEXT("Dense culling cell slot count (%lld) exceeds the addressable cap, kernels index the uncapped range. Increase the culling cell size."), NumSlots);
+		return IsHashed() ? HashTableSize : static_cast<int32>(FMath::Clamp<int64>(NumSlots, 1, MAX_int32 / PCGComputeConstants::MaxCounterSlotStride));
 	}
 };
 

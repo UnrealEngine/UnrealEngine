@@ -265,7 +265,7 @@ private:
 
 	/** Per-spawner culling cell storage sizing, guarded by CullingCellStorageLock (desc computation can run off the game thread). */
 	TMap<TObjectPtr<const UPCGSettings>, FPCGCullingCellStorage> CullingCellStorageCache;
-	mutable FCriticalSection CullingCellStorageLock;
+	mutable PCG::FLock CullingCellStorageLock;
 
 	// Deprecated section
 public:

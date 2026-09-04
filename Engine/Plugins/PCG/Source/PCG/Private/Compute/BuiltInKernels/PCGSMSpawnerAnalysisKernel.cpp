@@ -11,6 +11,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSMSpawnerAnalysisKernel)
 
+// GetNumCounterSlots caps slot counts against the largest stride; these are the strides it must cover.
+static_assert(PCGSMSpawnerAnalysisConstants::PositionStride <= PCGComputeConstants::MaxCounterSlotStride);
+static_assert(PCGSMSpawnerAnalysisConstants::HashedCounterStride <= PCGComputeConstants::MaxCounterSlotStride);
+
 FPCGCullingCellStorage UPCGSMSpawnerAnalysisKernel::GetCullingCellStorage(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
 {
 	return PCGComputeHelpers::GetOrComputeCullingCellStorage(InBinding, GetSettings(), GetCullingCellExtent(), GetNumValues(InBinding, InInputDesc));
