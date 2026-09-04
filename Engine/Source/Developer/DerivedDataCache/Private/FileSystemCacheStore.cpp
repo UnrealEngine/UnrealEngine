@@ -889,6 +889,9 @@ struct FFileSystemCacheStoreParams
 	/** If true, always update file timestamps on access, even when read-only. */
 	bool bTouch = false;
 
+	/** If true, warn that the FileSystem cache store is deprecated. */
+	bool bDeprecationWarning = true;
+
 	void Parse(const TCHAR* Name, const TCHAR* Config);
 };
 
@@ -3202,6 +3205,8 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("Touch="), bTouch);
 	bTouch = bTouch || FParse::Param(FCommandLine::Get(), TEXT("DDCTOUCH"));
 
+	FParse::Bool(Config, TEXT("DeprecationWarning="), bDeprecationWarning);
+
 	bSkipSpeedTest = bSkipSpeedTest || FParse::Param(FCommandLine::Get(), TEXT("DDCSkipSpeedTest"));
 
 	bDeleteUnused = !bReadOnly;
@@ -3229,6 +3234,9 @@ bool CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheSt
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
+	UE_CLOGFMT(Params.bDeprecationWarning, LogDerivedDataCache, Warning,
+		"{Store}: The FileSystem cache store is deprecated and will be removed in a future release. "
+		"Migrate to Unreal Zen Storage (Type=Zen).", Params.CacheName);
 	return FFileSystemCacheStore::TryCreate(Params, Owner);
 }
 
