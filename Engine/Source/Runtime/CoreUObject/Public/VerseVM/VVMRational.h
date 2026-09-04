@@ -46,6 +46,8 @@ struct AUTORTFM_DISABLE VRational : VHeapValue
 		return *new (Context.AllocateFastCell(sizeof(VRational))) VRational(Context, InNumerator, InDenominator);
 	}
 
+	static VRational& NewInlined(FAllocationContext Context, VInt InNumerator, VInt InDenominator);
+
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	uint32 GetTypeHashImpl();
@@ -56,7 +58,12 @@ struct AUTORTFM_DISABLE VRational : VHeapValue
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
+	struct FInlineConstructionTag
+	{
+	};
+
 	COREUOBJECT_API VRational(FAllocationContext Context, VInt InNumerator, VInt InDenominator);
+	VRational(FInlineConstructionTag, FAllocationContext Context, VInt InNumerator, VInt InDenominator);
 };
 
 } // namespace Verse

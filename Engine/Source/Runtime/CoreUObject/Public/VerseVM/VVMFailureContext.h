@@ -145,7 +145,7 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 		}
 	}
 
-	VFailureContext(
+	V_PGO_FORCEINLINE VFailureContext(
 		FAllocationContext Context,
 		VTask* Task,
 		VFailureContext* Parent,

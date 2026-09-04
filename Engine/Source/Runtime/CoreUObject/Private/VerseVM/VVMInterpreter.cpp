@@ -23,6 +23,7 @@
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMPlaceholderInline.h"
+#include "VerseVM/Inline/VVMRationalInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
@@ -1974,7 +1975,7 @@ class AUTORTFM_DISABLE FInterpreter
 				FAIL();
 			}
 
-			DEF(Op.Dest, VRational::New(Context, LeftSource.AsInt(), RightSource.AsInt()).StaticCast<VCell>());
+			DEF(Op.Dest, VRational::NewInlined(Context, LeftSource.AsInt(), RightSource.AsInt()).StaticCast<VCell>());
 		}
 		else if (LeftSource.IsFloat() && RightSource.IsFloat())
 		{
@@ -5821,7 +5822,8 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VFunction* Function = Callee.DynamicCast<VFunction>())
 		{
-			FOpResult Result = CallFunction(
+			FOpResult Result;
+			V_PGO_CALLSITE_FORCEINLINE Result = CallFunction(
 				Op,
 				*Function,
 				Function->Self.Follow(),

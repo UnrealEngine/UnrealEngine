@@ -7,6 +7,7 @@
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
+#include "VerseVM/Inline/VVMRationalInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
@@ -19,38 +20,8 @@ DEFINE_DERIVED_VCPPCLASSINFO(VRational);
 TGlobalTrivialEmergentTypePtr<&VRational::StaticCppClassInfo> VRational::GlobalTrivialEmergentType;
 
 VRational::VRational(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
-	: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+	: VRational(FInlineConstructionTag{}, Context, InNumerator, InDenominator)
 {
-	checkSlow(!InDenominator.IsZero());
-
-	VInt NewNumerator = InNumerator;
-	VInt NewDenominator = InDenominator;
-
-	// Reduce
-	{
-		VInt A = InNumerator;
-		VInt B = InDenominator;
-
-		while (!B.IsZero())
-		{
-			VInt Remainder = VInt::Mod(Context, A, B);
-			A = B;
-			B = Remainder;
-		}
-
-		NewNumerator = VInt::Div(Context, InNumerator, A);
-		NewDenominator = VInt::Div(Context, InDenominator, A);
-	}
-
-	// Normalize
-	if (NewDenominator.IsNegative())
-	{
-		NewNumerator = VInt::Neg(Context, NewNumerator);
-		NewDenominator = VInt::Neg(Context, NewDenominator);
-	}
-
-	Numerator.Set(Context, NewNumerator);
-	Denominator.Set(Context, NewDenominator);
 }
 
 VRational& VRational::Add(FAllocationContext Context, VRational& Lhs, VRational& Rhs)
