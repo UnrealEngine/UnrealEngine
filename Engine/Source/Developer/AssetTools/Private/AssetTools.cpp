@@ -125,6 +125,7 @@
 
 #include "AssetHeaderPatcher.h"
 #include "Algo/Copy.h"
+#include "Algo/Transform.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTools)
 
@@ -537,7 +538,7 @@ namespace UE::AssetTools::Private
 					WritableFolder->AddDenyListItem(Owner, TempWritableRootPath);
 				}
 
-				WritableFolder->UnregisterOwner(TemporalyPermittedByMigration);
+				WritableFolder->UnregisterOwner(TemporarilyPermittedByMigration);
 			}
 
 			void AddTemporaryWriteFolderPermission(const FStringView InWritableRootPath)
@@ -552,7 +553,7 @@ namespace UE::AssetTools::Private
 				// No need to add a permission if the list is empty since everything is permitted (except the deny list)
 				if (WritableFolder->HasAllowListEntries())
 				{
-					WritableFolder->AddAllowListItem(TemporalyPermittedByMigration, TempWritableRootPath);
+					WritableFolder->AddAllowListItem(TemporarilyPermittedByMigration, TempWritableRootPath);
 				}
 			}
 
@@ -561,7 +562,7 @@ namespace UE::AssetTools::Private
 			FString TempWritableRootPath;
 			FPermissionListOwners DenyList;
 
-			static const inline TCHAR* TemporalyPermittedByMigration = TEXT("TemporalyPermittedByMigration");
+			static const inline TCHAR* TemporarilyPermittedByMigration = TEXT("TemporarilyPermittedByMigration");
 		};
 
 		static FString GetMountPointRootPath(const FString& DestinationFolder)
@@ -1222,12 +1223,32 @@ namespace UE::AssetTools::Private
 			TArray<UObject*> ReferenceToNull;
 
 
+			TSet<FName> MovedPackageNames;
+			Algo::Transform(PackageMigrationContext.TemporarilyMovedPackages, MovedPackageNames,
+				[](const FPackageMigrationContext::FScopedTemporarilyMovedPackage& MovedPackage)
+				{
+					return FName(*MovedPackage.OriginalName);
+				});
+
 			// We do the clean pass of the packages in two loop because the PurgeObject can affect the ability to get the main object from another package.
 			for (UPackage* Package : ExistingPackageToClean)
 			{
 				if (UObject* Asset = FPackageMigrationImpl::FindAssetInPackage(Package))
 				{
-					AssetRegistry.AssetDeleted(Asset);
+					// The migration names its temporary packages after the destination package. That name can
+					// collide with a real asset of this project, and AssetDeleted would then remove the real asset.
+					// DoesPackageExist covers a real asset already saved on disk. MovedPackageNames covers one the
+					// user has not saved yet
+					const FString PackageName = Package->GetName();
+					if (!FPackageName::DoesPackageExist(PackageName) && !MovedPackageNames.Contains(Package->GetFName()))
+					{
+						AssetRegistry.AssetDeleted(Asset);
+
+						// AssetDeleted puts the package name in CachedEmptyPackages, and only a file event takes that
+						// entry back out. No file of this project answers to the name of an instanced package
+						AssetRegistry.RemoveEmptyPackage(Package->GetFName());
+					}
+
 					ReferenceToNull.Add(Asset);
 				}
 			}
@@ -1267,7 +1288,7 @@ namespace UE::AssetTools::Private
 
 		static void RestoreInTheWayPackages(FPackageMigrationContext& PackageMigrationContext)
 		{
-			PackageMigrationContext.TemporalyMovedPackages.Empty();
+			PackageMigrationContext.TemporarilyMovedPackages.Empty();
 
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}

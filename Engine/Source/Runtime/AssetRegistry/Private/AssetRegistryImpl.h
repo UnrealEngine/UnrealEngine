@@ -366,10 +366,12 @@ public:
 	void ApplyObjectRedirectsToGatheredAssetDatas();
 #endif
 
-	/** Adds an asset to the empty package list which contains packages that have no assets left in them */
+	/** Adds a package to the empty package list which contains packages that have no assets left in them */
 	void AddEmptyPackage(FName PackageName);
-	/** Removes an asset from the empty package list because it is no longer empty */
+	/** Removes a package from the empty package list because it is no longer empty */
 	bool RemoveEmptyPackage(FName PackageName);
+	/** Removes every package under the given mount points from the empty package list */
+	void RemoveEmptyPackagesUnderMountPoints(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints);
 	/** Adds a path to the cached paths tree. Returns true if the path was added and did not already exist */
 	bool AddAssetPath(Impl::FEventContext& EventContext, FName PathToAdd);
 	/** Removes a path to the cached paths tree. Returns true if successful. */

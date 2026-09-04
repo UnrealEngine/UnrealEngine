@@ -1225,6 +1225,8 @@ public:
 
 	/** Returns the set of empty package names fast iteration */
 	virtual TSet<FName> GetCachedEmptyPackagesCopy() const = 0;
+	/** Drops a package from the empty package names. Returns true when the package was in the set. */
+	virtual bool RemoveEmptyPackage(FName PackageName) = 0;
 
 	/** Return whether the given TagName occurs in the tags of any asset in the AssetRegistry */
 	virtual bool ContainsTag(FName TagName) const = 0;

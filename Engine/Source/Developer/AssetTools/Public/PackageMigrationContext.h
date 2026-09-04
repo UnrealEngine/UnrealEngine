@@ -157,12 +157,12 @@ private:
 	~FPackageMigrationContext() = default;
 
 	// Helper to move existing package out of the way during the migration
-	struct FScopedTemporalyMovedPackage
+	struct FScopedTemporarilyMovedPackage
 	{
 	public:
-		UE_API FScopedTemporalyMovedPackage(UPackage* InPackageToMove);
+		UE_API FScopedTemporarilyMovedPackage(UPackage* InPackageToMove);
 
-		UE_API ~FScopedTemporalyMovedPackage();
+		UE_API ~FScopedTemporarilyMovedPackage();
 
 		TObjectPtr<UPackage> PackageToMove = nullptr;
 		FString OriginalName;
@@ -182,7 +182,7 @@ private:
 	FScopedMountPoint DestinationMountPoint;
 
 	// Helper for the package that were moved because they were in the way of migrated packages
-	TArray<FScopedTemporalyMovedPackage> TemporalyMovedPackages;
+	TArray<FScopedTemporarilyMovedPackage> TemporarilyMovedPackages;
 
 	// The package that have been moved during the migration
 	TArray<TObjectPtr<UPackage>> PackagesThatWhereMoved;

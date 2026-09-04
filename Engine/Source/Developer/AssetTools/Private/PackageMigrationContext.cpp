@@ -63,7 +63,7 @@ void FPackageMigrationContext::MoveInTheWayPackage(UPackage* Package)
 
 	checkf(CurrentStep < EPackageMigrationStep::InTheWayPackagesMoved, TEXT("The migration should not move existing pacakges after the broadcast of the in the way pacakge moved"));
 
-	TemporalyMovedPackages.Emplace(Package);
+	TemporarilyMovedPackages.Emplace(Package);
 	PackagesThatWhereMoved.Add(Package);
 }
 
@@ -76,7 +76,7 @@ void FPackageMigrationContext::AddReferencedObjects(FReferenceCollector& Collect
 {
 	Collector.AddReferencedObjects(PackagesThatWhereMoved);
 
-	for (FScopedTemporalyMovedPackage& MovedPackage : TemporalyMovedPackages)
+	for (FScopedTemporarilyMovedPackage& MovedPackage : TemporarilyMovedPackages)
 	{
 		Collector.AddReferencedObject(MovedPackage.PackageToMove);
 	}
@@ -153,7 +153,7 @@ FPackageMigrationContext::FScopedMountPoint::~FScopedMountPoint()
 	}
 }
 
-FPackageMigrationContext::FScopedTemporalyMovedPackage::FScopedTemporalyMovedPackage(UPackage* InPackageToMove)
+FPackageMigrationContext::FScopedTemporarilyMovedPackage::FScopedTemporarilyMovedPackage(UPackage* InPackageToMove)
 	: PackageToMove(InPackageToMove)
 	, OriginalName(PackageToMove->GetName())
 {
@@ -161,7 +161,7 @@ FPackageMigrationContext::FScopedTemporalyMovedPackage::FScopedTemporalyMovedPac
 	verify(PackageToMove->Rename(*MakeUniqueObjectName(nullptr, UPackage::StaticClass(), *FString::Printf(TEXT("%s_MOVEDFORMIGRATION"), *PackageToMove->GetName())).ToString(), nullptr, PkgRenameFlags));
 }
 
-FPackageMigrationContext::FScopedTemporalyMovedPackage::~FScopedTemporalyMovedPackage()
+FPackageMigrationContext::FScopedTemporarilyMovedPackage::~FScopedTemporarilyMovedPackage()
 {
 	const ERenameFlags PkgRenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses | REN_AllowPackageLinkerMismatch;
 	verify(PackageToMove->Rename(*OriginalName, nullptr, PkgRenameFlags));

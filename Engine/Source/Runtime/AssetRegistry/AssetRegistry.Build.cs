@@ -21,8 +21,18 @@ public class AssetRegistry : ModuleRules
 
 		if (Target.bBuildEditor == true)
 		{
-			PrivateIncludePathModuleNames.AddRange(new string[] { "DirectoryWatcher", "TargetPlatform" });
+			PrivateIncludePathModuleNames.Add("TargetPlatform");
 			DynamicallyLoadedModuleNames.AddRange(new string[] { "DirectoryWatcher", "TargetPlatform" });
+
+			if (Target.WithAutomationTests)
+			{
+				// Tests/AssetRegistryTestHelpers.h is public and includes DirectoryWatcherModule.h
+				PublicIncludePathModuleNames.Add("DirectoryWatcher");
+			}
+			else
+			{
+				PrivateIncludePathModuleNames.Add("DirectoryWatcher");
+			}
 		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

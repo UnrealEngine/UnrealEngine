@@ -6755,6 +6755,12 @@ TSet<FName> UAssetRegistryImpl::GetCachedEmptyPackagesCopy() const
 	return GuardedData.GetCachedEmptyPackages();
 }
 
+bool UAssetRegistryImpl::RemoveEmptyPackage(FName PackageName)
+{
+	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
+	return GuardedData.RemoveEmptyPackage(PackageName);
+}
+
 bool UAssetRegistryImpl::ContainsTag(FName TagName) const
 {
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
@@ -8157,6 +8163,36 @@ bool FAssetRegistryImpl::RemoveEmptyPackage(FName PackageName)
 	return CachedEmptyPackages.Remove(PackageName) > 0;
 }
 
+void FAssetRegistryImpl::RemoveEmptyPackagesUnderMountPoints(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints)
+{
+	if (CachedEmptyPackages.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FString, TInlineAllocator<4>> MountPointRootsWithTrailingSlash;
+	MountPointRootsWithTrailingSlash.Reserve(MountPoints.Num());
+	Algo::Transform(MountPoints, MountPointRootsWithTrailingSlash,
+		[](const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
+		{
+			return UE::AssetRegistry::CreateStandardLongPackageNameDirectory(MountPoint->GetLongPackageName());
+		});
+
+	for (TSet<FName>::TIterator It = CachedEmptyPackages.CreateIterator(); It; ++It)
+	{
+		TStringBuilder<256> PackageName(InPlace, *It);
+		FStringView PackageNameView{PackageName};
+		for (const FString& MountPointRoot : MountPointRootsWithTrailingSlash)
+		{
+			if (PackageNameView.StartsWith(MountPointRoot))
+			{
+				It.RemoveCurrent();
+				break;
+			}
+		}
+	}
+}
+
 bool FAssetRegistryImpl::AddAssetPath(Impl::FEventContext& EventContext, FName PathToAdd)
 {
 	return CachedPathTree.CachePath(PathToAdd, [this, &EventContext](FName AddedPath)
@@ -9510,6 +9546,10 @@ void FAssetRegistryImpl::OnMultipleMountPointsDismounted(UAssetRegistryImpl& UAR
 void FAssetRegistryImpl::UnloadMountPoints(Impl::FEventContext& EventContext,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints)
 {
+	// A CachedEmptyPackages entry records a package the editor has emptied but not saved. An entry left
+	// under an unmounted root would hide that package when the root is mounted again
+	RemoveEmptyPackagesUnderMountPoints(MountPoints);
+
 	// Collect the list of paths from given list of roots
 	TSet<FName> AssetPathsToRemoveAssetsFrom;
 	TArray<FName> MountPointRootNoTrailingSlashFNames;
