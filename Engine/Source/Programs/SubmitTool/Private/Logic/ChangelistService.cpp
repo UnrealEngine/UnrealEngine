@@ -1301,8 +1301,8 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 				}
 				else if (OnShelfReady)
 				{
-					// User declined the refresh - proceed with the existing shelf
-					OnShelfReady(true);
+					// User declined: the shelf still does not match the files open in the CL
+					OnShelfReady(bIsShelfReady);
 				}
 			}
 			else if (OnShelfReady)
