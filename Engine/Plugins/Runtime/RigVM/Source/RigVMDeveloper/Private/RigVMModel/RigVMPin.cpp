@@ -81,6 +81,15 @@ void URigVMPin::PostLoad()
 {
 	Super::PostLoad();
 
+	// sub pins are subobjects and carry their own type information
+	for (const TObjectPtr<URigVMPin>& SubPin : SubPins)
+	{
+		if (SubPin)
+		{
+			SubPin->ConditionalPostLoad();
+		}
+	}
+
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RigVMPinDefaultValueObjectPtr)
 	{
 		if (IsUObject() && DefaultValueObject == nullptr)
