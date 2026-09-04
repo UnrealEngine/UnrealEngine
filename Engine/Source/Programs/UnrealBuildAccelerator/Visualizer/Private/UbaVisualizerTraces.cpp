@@ -36,7 +36,7 @@ namespace uba
 				tab->label.erase(0, begin);
 			}
 		}
-		tab->finished = m_traceView.finished;
+		tab->finished |= m_traceView.finished; // Replaying a completed recording does not make its producer live again.
 		tab->errors = GetVisibleErrorCount();
 		RefreshTraceTabs(false);
 	}
@@ -45,6 +45,12 @@ namespace uba
 	{
 		Vector<TString> live;
 		{ SCOPED_FUTEX(m_activeTracesLock, lock); live = m_activeTraces; }
+		for (auto it = m_dismissedTraceKeys.begin(); it != m_dismissedTraceKeys.end();)
+		{
+			bool listed = false;
+			for (auto& name : live) if (*it == TraceKey(name, false)) { listed = true; break; }
+			if (!listed) it = m_dismissedTraceKeys.erase(it); else ++it;
+		}
 		bool changed = false;
 		StringBuffer<128> filter;
 		if (!m_config.ShowAllTraces)
@@ -65,7 +71,7 @@ namespace uba
 		for (auto& name : live)
 		{
 			TString key = TraceKey(name, false);
-			if (FindTraceTab(key)) continue;
+			if (FindTraceTab(key) || std::find(m_dismissedTraceKeys.begin(), m_dismissedTraceKeys.end(), key) != m_dismissedTraceKeys.end()) continue;
 			auto& tab = *m_traceTabs.insert(m_traceTabs.begin() + inserted++, TraceTab{});
 			tab.key = std::move(key); tab.name = tab.label = name; tab.live = true; changed = true;
 			if (!foundNew && ToView(name).EndsWith(filter.data)) { m_pendingAutoTraceKey = tab.key; foundNew = true; }
@@ -100,21 +106,23 @@ namespace uba
 		return changed;
 	}
 
-	bool Visualizer::ActivateTraceTab(StringView key)
+	bool Visualizer::ActivateTraceTab(StringView key, bool requireLive)
 	{
 		auto* tab = FindTraceTab(key);
 		if (!tab) return false;
+		if (requireLive && (tab->file || tab->finished)) return false;
 		if (tab->key == m_currentTraceKey) return true;
 		TString name = tab->name; bool file = tab->file;
 		// Keep the old view intact if an unpinned producer disappears between the
 		// channel poll and click. A lightweight reader validates it before switching.
 		auto data = tab->retained;
-		if (!data)
+		if (!data || requireLive)
 		{
 			TraceReader reader(m_logger); TraceView view;
 			auto clear = MakeGuard([&]() { view.Clear(); });
-			bool ok = file ? reader.ReadFile(view, name.c_str(), true) : reader.StartReadNamed(view, name.c_str(), true, true);
+			bool ok = data ? reader.StartReadRetained(view, data, false) : file ? reader.ReadFile(view, name.c_str(), true) : reader.StartReadNamed(view, name.c_str(), true, !requireLive);
 			if (!ok || view.version < TraceReadCompatibilityVersion || view.version > TraceVersion) return false;
+			if (requireLive && view.finished) return false;
 			data = reader.RetainData(!file && !view.finished);
 			if (!data) return false;
 		}
@@ -133,6 +141,9 @@ namespace uba
 	{
 		auto* tab = FindTraceTab(key);
 		if (!tab) return false;
+		// Keep an owned key: callers can pass m_currentTraceKey, which changes on activation.
+		TString releasedKey;
+		if (tab->retained && (tab->finished || tab->file || !tab->live || (tab->key == m_currentTraceKey && m_traceView.finished))) releasedKey = tab->key;
 		if (tab->retained) tab->retained.reset();
 		else
 		{
@@ -147,7 +158,32 @@ namespace uba
 			}
 			if (!tab->retained) return false;
 		}
-		RefreshTraceTabs();
+		if (!releasedKey.empty())
+		{
+			RefreshTraceTabs(false);
+			if (releasedKey == m_currentTraceKey)
+			{
+				Vector<TString> candidates;
+				{ SCOPED_FUTEX(m_activeTracesLock, lock); candidates = m_activeTraces; }
+				for (auto& name : candidates)
+				{
+					TString nextKey = TraceKey(name, false);
+					if (nextKey == releasedKey) continue;
+					// Explicit unpin overrides replay/menu holds. Validate the producer,
+					// since a stale channel entry can already be finished or unavailable.
+					if (ActivateTraceTab(nextKey, true)) { m_pendingAutoTraceKey.clear(); break; }
+				}
+			}
+			if (releasedKey != m_currentTraceKey)
+			{
+				m_dismissedTraceKeys.push_back(releasedKey);
+				for (auto it = m_traceTabs.begin(); it != m_traceTabs.end(); ++it)
+					if (it->key == releasedKey) { m_traceTabs.erase(it); break; }
+				m_traceButtons.clear(); m_traceMoreRect = {};
+				m_traceButtonSelected = ~0u; m_tracePinSelected = false;
+			}
+		}
+		RefreshTraceTabs(releasedKey.empty());
 		Unselect(); RecalculateLayout(); Redraw(false);
 		return true;
 	}

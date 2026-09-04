@@ -2878,8 +2878,8 @@ namespace uba
 		if (auto* tab = FindTraceTab(m_currentTraceKey))
 		{
 			u32 errors = GetVisibleErrorCount();
-			if (tab->finished != m_traceView.finished || tab->errors != errors) changed = true;
-			tab->finished = m_traceView.finished; tab->errors = errors;
+			if ((!tab->finished && m_traceView.finished) || tab->errors != errors) changed = true;
+			tab->finished |= m_traceView.finished; tab->errors = errors;
 		}
 		// Reuse the existing update cadence to expire transient alerts, even with
 		// auto-scroll disabled and no newly recorded trace events.

@@ -71,9 +71,45 @@ static u32 SubmenuCount(const Vector<VisualizerMenuItem>& menu)
 	return count;
 }
 
+static void CheckCompletedUnpin(const tchar* file)
+{
+	for (bool savedFile : {false, true})
+	{
+		TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
+		config.ShowAllTraces = true; config.AutoShowFirstError = false;
+		Visualizer v(config, logger, backend);
+		Trace completed(g_nullLogWriter), older(g_nullLogWriter), newest(g_nullLogWriter), ended(g_nullLogWriter);
+		Start(completed, TC("UnpinCompleted")); Start(older, TC("UnpinOlder")); Start(newest, TC("UnpinNewest")); Start(ended, TC("UnpinEnded"));
+		v.m_activeTraces = {ended.GetNamedTrace(), newest.GetNamedTrace(), older.GetNamedTrace(), completed.GetNamedTrace()};
+		v.RefreshTraceTabs(false);
+		Check(v.ActivateTraceTab(Key(completed)) && v.ToggleTracePin(v.m_currentTraceKey), "pin completed-unpin fixture");
+		completed.ProcessExited(1, 0); completed.StopWrite(nullptr); v.UpdateTrace();
+		Check(v.m_traceView.finished, "fixture has completed while its channel entry remains listed");
+		// Another stale channel entry must be skipped even though it was never selected.
+		Check(v.ToggleTracePin(Key(ended)), "retain never-selected producer so its completed recording can still be opened");
+		ended.ProcessExited(1, 0); ended.StopWrite(nullptr);
+		v.m_activeTraces.insert(v.m_activeTraces.begin(), TC("MissingUnpinProducer"));
+		if (savedFile) { v.m_fileName.Clear().Append(file); Check(v.NewTrace(0, false) && v.ToggleTracePin(v.m_currentTraceKey), "pin completed file"); }
+		TString released = v.m_currentTraceKey;
+		Check(v.NewTrace(1, true) && v.Seek(0), "replay completed pin before releasing it");
+		v.m_selectionPinned = true; v.m_menuOpen = true; v.OpenMenu(VisualizerMenuKind::Options, {0, 0});
+		v.m_pendingAutoTraceKey = Key(older);
+		Check(v.ToggleTracePin(v.m_currentTraceKey), "unpin selected completed recording");
+		Check(v.m_currentTraceKey == Key(newest) && !v.FindTraceTab(released), "unpin immediately removes completed tab and selects newest running producer despite holds");
+		Check(!v.m_holdTraceForReplay && !v.m_paused && v.m_pendingAutoTraceKey.empty(), "unpin handoff resumes live viewing and clears stale pending selection");
+		v.RefreshTraceTabs();
+		Check(!v.FindTraceTab(released) && v.m_currentTraceKey == Key(newest), "stale channel snapshot does not rediscover the dismissed trace");
+		older.ProcessExited(1, 0); older.StopWrite(nullptr);
+		Check(v.ToggleTracePin(v.m_currentTraceKey), "pin last active trace");
+		newest.ProcessExited(1, 0); newest.StopWrite(nullptr); v.UpdateTrace();
+		Check(v.ToggleTracePin(v.m_currentTraceKey) && v.m_currentTraceKey == Key(newest), "unpin keeps completed view when no running replacement exists");
+	}
+}
+
 int wmain(int argc, wchar_t** argv)
 {
 	Check(argc > 1, "pass file fixture");
+	CheckCompletedUnpin(argv[1]);
 	TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
 	config.ShowAllTraces = true; config.showStatus = false; config.AutoShowFirstError = false;
 	Visualizer v(config, logger, backend); auto& context = backend.context;

@@ -837,6 +837,9 @@ defer automatic switching; polling existing traces does not
 undo a manual selection. Unpinned, finished background traces are removed. Pins are not
 persisted across visualizer restarts; Save trace remains the permanent export.
 Replay and seek reuse retained data instead of requiring the original producer.
+Unpinning a completed selected trace immediately removes its tab and opens the
+newest running trace, including when replaying or viewing a saved file. If no
+running trace can be opened, the completed view remains available.
 
 Inactive pins do not parse events, hold GPU caches or run a new update timer.
 Trace discovery remains on the existing listener cadence; tab state and selection

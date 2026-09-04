@@ -66,7 +66,7 @@ namespace uba
 		TraceTab* FindTraceTab(StringView key);
 		void RegisterCurrentTrace();
 		bool RefreshTraceTabs(bool autoSwitch = true);
-		bool ActivateTraceTab(StringView key);
+		bool ActivateTraceTab(StringView key, bool requireLive = false);
 		bool ToggleTracePin(StringView key);
 		bool HandleTraceControl();
 		RECT GetTraceControlsRect() const;
@@ -288,6 +288,7 @@ namespace uba
 
 		struct TraceButton { RECT rect; u32 tabIndex; RECT pinRect = {}; };
 		Vector<TraceTab> m_traceTabs; // UI thread only; listener only updates m_activeTraces.
+		Vector<TString> m_dismissedTraceKeys; // Completed unpins awaiting removal from the channel snapshot.
 		TString m_currentTraceKey;
 		TString m_pendingAutoTraceKey;
 		Vector<TString> m_traceMenuKeys; // Snapshot for an open native trace chooser.
