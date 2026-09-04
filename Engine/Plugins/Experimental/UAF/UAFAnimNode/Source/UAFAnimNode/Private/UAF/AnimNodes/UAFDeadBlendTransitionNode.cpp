@@ -66,7 +66,15 @@ namespace UE::UAF
 
 		FUAFTimedTransitionNode::PreUpdate(Context);
 
-		const float TargetWeight = DeadBlendTransitionNode::Private::bShowExtrapolations ? 0.0f : 
+		// Completing clears the post anim op and drops the source, leaving the target to pass through
+		// until a parent prunes this node. Carrying on below would put the extrapolation back and break
+		// that, which matters wherever the parent is not a transition container and so never prunes.
+		if (IsComplete())
+		{
+			return;
+		}
+
+		const float TargetWeight = DeadBlendTransitionNode::Private::bShowExtrapolations ? 0.0f :
 			Duration > 0.0f && !IsComplete() ? 1.0f - TimeRemaining / Duration : 1.0f;
 
 		if (UpdateStage == 0)
