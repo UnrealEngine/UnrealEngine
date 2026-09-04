@@ -67,43 +67,24 @@ namespace UE::Chaos::ClothAsset::Private
 		return Checksum;
 	}
 
-	bool ArePropertiesPreserved(const TArray<TSharedRef<const FManagedArrayCollection>>& Collections0, const TArray<TSharedRef<const FManagedArrayCollection>>& Collections1, bool& bNeedsReset)
+	// Per-LOD wrapper; the facade helper compares one collection pair
+	bool ArePropertiesPreserved(const TArray<TSharedRef<const FManagedArrayCollection>>& CollectionsA, const TArray<TSharedRef<const FManagedArrayCollection>>& CollectionsB, bool& bOutNeedsReset)
 	{
-		using namespace ::Chaos::Softs;
-		bNeedsReset = false;
-		if (Collections0.Num() != Collections1.Num())
+		bOutNeedsReset = false;
+		if (CollectionsA.Num() != CollectionsB.Num())
 		{
 			return false;
 		}
-		for (int32 LODIndex = 0; LODIndex < Collections0.Num(); ++LODIndex)
+		for (int32 LODIndex = 0; LODIndex < CollectionsA.Num(); ++LODIndex)
 		{
-			FCollectionPropertyConstFacade Property0(Collections0[LODIndex].ToSharedPtr());
-			FCollectionPropertyConstFacade Property1(Collections1[LODIndex].ToSharedPtr());
-			if (Property0.Num() != Property1.Num())
+			bool bLODNeedsReset = false;
+			const ::Chaos::Softs::FCollectionPropertyConstFacade PropertyA(CollectionsA[LODIndex].ToSharedPtr());
+			const ::Chaos::Softs::FCollectionPropertyConstFacade PropertyB(CollectionsB[LODIndex].ToSharedPtr());
+			if (!::Chaos::Softs::FCollectionPropertyConstFacade::ArePropertiesPreserved(PropertyA, PropertyB, bLODNeedsReset))
 			{
 				return false;
 			}
-			for (int32 PropertyIndex = 0; PropertyIndex < Property0.Num(); ++PropertyIndex)
-			{
-				if (Property0.GetKeyName(PropertyIndex) != Property1.GetKeyName(PropertyIndex))
-				{
-					return false;
-				}
-				if (Property0.IsIntrinsic(PropertyIndex) || Property1.IsIntrinsic(PropertyIndex))
-				{
-					if (!FCollectionPropertyConstFacade::AreValuesEqual(Property0, Property1, PropertyIndex))
-					{
-						return false;  // Intrinsic property change needs full rebuild
-					}
-				}
-				if (!Property0.IsAnimatable(PropertyIndex) || !Property1.IsAnimatable(PropertyIndex))
-				{
-					if (!FCollectionPropertyConstFacade::AreValuesEqual(Property0, Property1, PropertyIndex))
-					{
-						bNeedsReset = true;  // Non animatable property change needs hard reset
-					}
-				}
-			}
+			bOutNeedsReset |= bLODNeedsReset;  // Keep scanning: a later LOD can still fail the layout match
 		}
 		return true;
 	}

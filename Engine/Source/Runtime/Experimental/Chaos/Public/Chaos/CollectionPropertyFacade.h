@@ -320,6 +320,9 @@ namespace Chaos::Softs
 			return AreValuesEqual(Facade, KeyIndex, Other, KeyIndex);
 		}
 
+		/** Return true when the property layouts match with no intrinsic value change; sets bOutNeedsReset on non-animatable value changes. */
+		static CHAOS_API bool ArePropertiesPreserved(const FCollectionPropertyConstFacade& Facade, const FCollectionPropertyConstFacade& Other, bool& bOutNeedsReset);
+
 	protected:
 		// No init constructor for FCollectionPropertyFacade
 		CHAOS_API FCollectionPropertyConstFacade(const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection, ENoInit);

@@ -563,4 +563,35 @@ namespace Chaos::Softs
 			}
 		}
 	}
+
+	bool FCollectionPropertyConstFacade::ArePropertiesPreserved(const FCollectionPropertyConstFacade& Facade, const FCollectionPropertyConstFacade& Other, bool& bOutNeedsReset)
+	{
+		bOutNeedsReset = false;
+		if (Facade.Num() != Other.Num())
+		{
+			return false;
+		}
+		for (int32 PropertyIndex = 0; PropertyIndex < Facade.Num(); ++PropertyIndex)
+		{
+			if (Facade.GetKeyName(PropertyIndex) != Other.GetKeyName(PropertyIndex))
+			{
+				return false;
+			}
+			if (Facade.IsIntrinsic(PropertyIndex) || Other.IsIntrinsic(PropertyIndex))
+			{
+				if (!AreValuesEqual(Facade, Other, PropertyIndex))
+				{
+					return false;  // Intrinsic property change needs full rebuild
+				}
+			}
+			if (!Facade.IsAnimatable(PropertyIndex) || !Other.IsAnimatable(PropertyIndex))
+			{
+				if (!AreValuesEqual(Facade, Other, PropertyIndex))
+				{
+					bOutNeedsReset = true;  // Non animatable property change needs hard reset
+				}
+			}
+		}
+		return true;
+	}
 }  // End namespace Chaos::Softs
