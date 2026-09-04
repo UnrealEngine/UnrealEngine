@@ -65,19 +65,19 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
 
     useEffect(() => {
         // query phase data
-        if (!handler.queryLoading && !!phase.testSession) {
+        if (!handler.queryLoading && !handler.subQueryLoading) {
             setLoadingPhaseSession(true);
-            handler.queryPhaseSessions([phase], phase.testSession.streamId).then(() => {
-                if (!comparisonContext.isEnable) {
-                    // if no phase session associated with this phase in history, it should be a preflight.
+            handler.queryPhaseSessions([phase], phase.streamId).then(() => {
+                if (!phase.testSession && !comparisonContext.isEnable) {
+                    // if no test session associated with this phase in history, it should be a preflight.
                     // we are going to prefill the commitId in the comparison context with the preflight base commit id.
-                    comparisonContext.commitId = !phase.session ? phase.commitId : undefined;
+                    comparisonContext.commitId = phase.commitId;
                 }
                 setComparison(comparisonContext.isEnable);
                 setLoadingPhaseSession(false);
             });
         }
-    }, [phase, phase.testSession, handler.queryLoading]);
+    }, [phase, handler.subQueryLoading, handler.queryLoading]);
 
     return <Stack style={{overflow: 'hidden'}} grow>
                 <Stack style={{margin: 3, overflow: 'hidden', height: comparison? '47%' : 'auto'}} grow>
@@ -88,7 +88,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
                     }
                     { !loadingPhaseSession && !handler.queryLoading && !!phase.test && <PhaseHistoryPane
                             test={phase.test}
-                            streamId={phase.testSession?.streamId ?? handler.stream}
+                            streamId={phase.streamId}
                             meta={phase.testMetadata}
                             sessionId={phase.session?.id}
                             phaseKey={phase.key}
@@ -105,7 +105,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
                     <Stack style={{margin: 3, overflow: 'hidden', height: '53%'}} grow>
                         <PhaseComparisonPane
                             test={phase.test}
-                            streamId={phase.testSession?.streamId ?? handler.stream}
+                            streamId={phase.streamId}
                             meta={phase.testMetadata}
                             focusedSessionId={phase.session?.id}
                             phaseKey={phase.key}
@@ -292,6 +292,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const [focusPhase, setFocusPhase] = useState<string>();
     const [jobArtifacts, setJobArtifacts] = useState<GetArtifactResponse>();
     const selectedPhase = useRef<TestPhaseStatus>();
+    const sessionDetailsRef = useRef<TestSessionDetails>();
     const failureCursor = useRef<CircularList<string>>();
     const interruptedCursor = useRef<CircularList<string>>();
     const warningCursor = useRef<CircularList<string>>();
@@ -324,8 +325,11 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
 
     useEffect(() => {
         return () => {
-            // on unmount
+            // on unmount (view closed): defer stream selection until now so opening the view doesn't trigger a full stream query
             comparisonContext.reset();
+            if (!handler.filterState.stream && sessionDetailsRef.current) {
+                handler.selectStream(sessionDetailsRef.current.streamId);
+            }
         }
     }, [])
 
@@ -339,10 +343,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     useEffect(() => {
         handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
             if (fetchedSessionDetails) {
-                if(!handler.filterState.stream) {
-                    // Select stream only if none selected.
-                    handler.selectStream(fetchedSessionDetails.streamId);
-                }
+                sessionDetailsRef.current = fetchedSessionDetails;
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
                 updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);

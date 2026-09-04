@@ -517,7 +517,7 @@ class TestIssueContext extends PollBase {
     }
 
     openPhaseView(phase: TestPhaseStatus) {
-        this._dataHandler.setSearchParam('session', phase.testSession!.testDataId!);
+        this._dataHandler.setSearchParam('session', phase.testDataId);
         this._dataHandler.setSearchParam('phase', phase.key);
     }
 

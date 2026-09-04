@@ -367,9 +367,9 @@ export abstract class TestPhaseStatus implements IPhaseFilter {
         this._sessionDetails = sessionDetails;
     }
 
-    associateSession(phaseSessions?: PhaseSessionResult[]) {
-        if (!this.testSession) return;
-        this.session = phaseSessions?.find(s => s.sessionId === this.testSession!.id);
+    associateSession(phaseSessions?: PhaseSessionResult[], testSessionId?: string) {
+        if (!testSessionId) return;
+        this.session = phaseSessions?.find(s => s.sessionId === testSessionId);
     }
 
     isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[], errorFingerprints?: string[]) {
@@ -391,6 +391,14 @@ export abstract class TestPhaseStatus implements IPhaseFilter {
 
     get commitId() {
         return this._sessionDetails.commitId;
+    }
+
+    get streamId() {
+        return this._sessionDetails.streamId;
+    }
+
+    get testDataId() {
+        return this._sessionDetails.testDataId;
     }
 
     get testSession() {
@@ -500,6 +508,7 @@ export class TestSessionDetails {
     commitOrder: number;
     jobId: string;
     stepId: string;
+    testDataId: string;
     streamId: string;
     devices: Map<string, DeviceRef>;
     phases: TestPhaseStatus[];
@@ -1433,9 +1442,8 @@ export class TestDataHandler {
             return;
         }
 
-        if (!state.stream && !!this.search.get('session')) {
-            // detect straight-to-session-view to then replace history instead of adding to it
-            // as in the case selectStream is called only because we want to load the stream related test data for comparison
+        if (!state.stream) {
+            // replace history only if the stream was never part of the link
             this.queueHistoryReplace();
         }
 
@@ -1886,7 +1894,7 @@ export class TestDataHandler {
                 if (sessionDetails) {
                     this.testTestData.set(testDataId, sessionDetails)
                     // only this test's sessions are needed here
-                    this.queryTestSessions(sessionDetails.test!, sessionDetails.streamId, sessionDetails.streamId !== this.stream).then(() => {
+                    this.queryTestSessions(sessionDetails.test!, sessionDetails.streamId, !!this.stream && sessionDetails.streamId !== this.stream).then(() => {
                         const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
                         sessionDetails.setSession(session);
                     });
@@ -1933,15 +1941,29 @@ export class TestDataHandler {
             return;
         }
 
-        const testStatus = this.testStatus.get(streamId)?.tests.get(test);
+        let testStatus = this.testStatus.get(streamId)?.tests.get(test);
         const phaseKeys = Array.from(new Set(phases.map(phase => phase.key)));
 
         const associatePhaseSessions = () => {
-            if (testStatus) {
+            const status = testStatus;
+            if (status) {
+                const sessionsByTestDataId = new Map<string, TestSessionResult>();
                 phases.forEach(phase => {
                     if (!phase.session) {
+                        let testSessionId = phase.testSession?.id;
+                        if (!testSessionId && phase.testMetadata && phase.testDataId) {
+                            // testSession may still be racing in the background, fall back to a testDataId lookup
+                            testSessionId = sessionsByTestDataId.get(phase.testDataId)?.id;
+                            if (!testSessionId) {
+                                const session = status.sessions.get(phase.testMetadata)?.history.find(h => h.testDataId === phase.testDataId);
+                                if (!!session) {
+                                    sessionsByTestDataId.set(session.testDataId!, session);
+                                    testSessionId = session.id;
+                                }
+                            }
+                        }
                         /// associate the corresponding phase session with the phase status
-                        phase.associateSession(testStatus.getPhaseSessions(phase.key, phase.testMetadata));
+                        phase.associateSession(status.getPhaseSessions(phase.key, phase.testMetadata), testSessionId);
                         /// associate the corresponding phase reference
                         phase.phaseRef = test.phases?.get(phase.key);
                     }
@@ -1950,7 +1972,7 @@ export class TestDataHandler {
         }
 
         // Check if all phases already have sessions
-        if (!testStatus || phases.every(phase => testStatus.hasPhaseSession(phase.key, phase.testMetadata))) {
+        if (testStatus && phases.every(phase => testStatus!.hasPhaseSession(phase.key, phase.testMetadata))) {
             associatePhaseSessions();
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
             return;
@@ -1958,8 +1980,12 @@ export class TestDataHandler {
 
         isSubQuery? this.setSubPhaseQueryLoading(true): this.setPhaseQueryLoading(true);
 
-        // testStatus above is already this test's meta status
         await this.queryTestSessions(test, streamId, isSubQuery);
+        testStatus = this.testStatus.get(streamId)?.tests.get(test);
+        if (!testStatus) {
+            isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
+            return;
+        }
 
         const queryWeeks = this.sessionQueryWeeks;
 

@@ -625,6 +625,7 @@ export class TestDataV2 implements TestVersionFetcher {
         result.preflightCommitId = testData.preflightCommitId;
         result.tags = testDetails.tags;
         result.commandline = testDetails.summary.commandline;
+        result.testDataId = testData.id;
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));

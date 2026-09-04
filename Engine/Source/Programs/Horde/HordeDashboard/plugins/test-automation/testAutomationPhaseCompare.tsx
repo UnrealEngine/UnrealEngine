@@ -73,7 +73,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
     }, [meta]);
 
     const onClickSwap = useCallback(() => {
-        const compareTestDataId = comparisonContext.phaseStatus?.testSession?.testDataId;
+        const compareTestDataId = comparisonContext.phaseStatus?.testDataId;
         if (!!compareTestDataId && !!streamId && !!meta && !!focusedSessionId) {
             comparisonContext.setMetaKey(meta.getValues().join('/').toLowerCase());
             const testSessionId = handler.getStatusStream(streamId)?.tests.get(test)?.getPhaseSessions(phaseKey, meta)?.find(p => p.id === focusedSessionId)?.sessionId;
@@ -107,9 +107,9 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
     useEffect(() => {
         if (comparisonContext.isLoadingPhase) return;
         // handle loading target stream
-        if (!options.length && comparisonContext.streamId && streamId !== comparisonContext.streamId) {
+        if (!options.length && comparisonContext.streamId) {
             comparisonContext.setLoadingPhase(true);
-            handler.query(comparisonContext.streamId, true)
+            handler.queryTestSessions(test, comparisonContext.streamId, true)
                 .then(() => {
                     // Try to find a matching test session result to load
                     const testMetaStatus = handler.getStatusStream(comparisonContext.streamId!)?.tests.get(test);
@@ -222,7 +222,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                         const errorFingerPrint = selectedMetaHistory[focusedIndex].errorFingerprint;
                         if (!!errorFingerPrint) {
                             // get previous error
-                            const previousErrorIndex = selectedMetaHistory.findIndex(s => s.errorFingerprint !== errorFingerPrint);
+                            const previousErrorIndex = focusedIndex + selectedMetaHistory.slice(focusedIndex).findIndex(s => s.errorFingerprint !== errorFingerPrint);
                             if (previousErrorIndex > focusedIndex) {
                                 comparisonContext.setTestSesssionId(selectedMetaHistory[previousErrorIndex].sessionId)
                                 comparisonContext.setPhaseStatus(undefined);
