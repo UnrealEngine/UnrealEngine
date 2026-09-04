@@ -43,42 +43,13 @@ void FLateUpdateManager::Apply_RenderThread(FSceneInterface* Scene, const FTrans
 	const FTransform NewCameraTransform = NewRelativeTransform * PipelinedUpdateStatesRendering.ParentToWorld;
 	const FMatrix LateUpdateTransform = (OldCameraTransform.Inverse() * NewCameraTransform).ToMatrixWithScale();
 
-	bool bIndicesHaveChanged = false;
-
-	// Apply delta to the cached scene proxies
-	// Also check whether any primitive indices have changed, in case the scene has been modified in the meantime.
-	for (auto& PrimitivePair : PipelinedUpdateStatesRendering.Primitives)
+	// Apply the delta to the scene proxy currently registered for each cached component id.
+	for (const FPrimitiveComponentId PrimitiveId : PipelinedUpdateStatesRendering.Primitives)
 	{
-		FPrimitiveSceneInfo* RetrievedSceneInfo = Scene->GetPrimitiveSceneInfo(PrimitivePair.Value);
-		FPrimitiveSceneInfo* CachedSceneInfo = PrimitivePair.Key;
-
-		// If the retrieved scene info is different than our cached scene info then the scene has changed in the meantime
-		// and we need to search through the entire scene to make sure it still exists.
-		if (CachedSceneInfo != RetrievedSceneInfo)
+		if (FPrimitiveSceneInfo* SceneInfo = Scene->GetPrimitiveSceneInfo(PrimitiveId))
 		{
-			bIndicesHaveChanged = true;
-			break; // No need to continue here, as we are going to brute force the scene primitives below anyway.
-		}
-		else if (CachedSceneInfo->Proxy)
-		{
-			CachedSceneInfo->Proxy->ApplyLateUpdateTransform(RHICmdList, LateUpdateTransform);
-			PrimitivePair.Value = -1; // Set the cached index to -1 to indicate that this primitive was already processed
-		}
-	}
-
-	// Indices have changed, so we need to scan the entire scene for primitives that might still exist
-	if (bIndicesHaveChanged)
-	{
-		int32 Index = 0;
-		FPrimitiveSceneInfo* RetrievedSceneInfo;
-		RetrievedSceneInfo = Scene->GetPrimitiveSceneInfo(Index++);
-		while(RetrievedSceneInfo)
-		{
-			if (RetrievedSceneInfo->Proxy && PipelinedUpdateStatesRendering.Primitives.Contains(RetrievedSceneInfo) && PipelinedUpdateStatesRendering.Primitives[RetrievedSceneInfo] >= 0)
-			{
-				RetrievedSceneInfo->Proxy->ApplyLateUpdateTransform(RHICmdList, LateUpdateTransform);
-			}
-			RetrievedSceneInfo = Scene->GetPrimitiveSceneInfo(Index++);
+			check(SceneInfo->Proxy);
+			SceneInfo->Proxy->ApplyLateUpdateTransform(RHICmdList, LateUpdateTransform);
 		}
 	}
 }
@@ -86,15 +57,9 @@ void FLateUpdateManager::Apply_RenderThread(FSceneInterface* Scene, const FTrans
 void FLateUpdateManager::CacheSceneInfo(USceneComponent* Component)
 {
 	ensureMsgf(!Component->IsUsingAbsoluteLocation() && !Component->IsUsingAbsoluteRotation(), TEXT("SceneComponents that use absolute location or rotation are not supported by the LateUpdateManager"));
-	// If a scene proxy is present, cache it
-	UPrimitiveComponent* PrimitiveComponent = dynamic_cast<UPrimitiveComponent*>(Component);
-	if (PrimitiveComponent && PrimitiveComponent->SceneProxy)
+	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveComponent->SceneProxy->GetPrimitiveSceneInfo();
-		if (PrimitiveSceneInfo && PrimitiveSceneInfo->IsIndexValid())
-		{
-			PipelinedUpdateStatesGame.Primitives.Emplace(PrimitiveSceneInfo, PrimitiveSceneInfo->GetIndex());
-		}
+		PipelinedUpdateStatesGame.Primitives.Add(PrimitiveComponent->GetPrimitiveSceneId());
 	}
 }
 

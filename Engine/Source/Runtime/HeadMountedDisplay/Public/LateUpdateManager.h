@@ -2,10 +2,10 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "PrimitiveComponentId.h"
 
 class USceneComponent;
 class FSceneInterface;
-class FPrimitiveSceneInfo;
 
 /**
 * Utility class for applying an offset to a hierarchy of components in the renderer thread.
@@ -29,7 +29,7 @@ private:
 
 	/** A utility method that calls CacheSceneInfo on ParentComponent and all of its descendants */
 	HEADMOUNTEDDISPLAY_API void GatherLateUpdatePrimitives(USceneComponent* ParentComponent);
-	/** Generates a LateUpdatePrimitiveInfo for the given component if it has a SceneProxy and appends it to the current LateUpdatePrimitives array */
+	/** If the Component is a UPrimitiveComponent, its FPrimitiveComponentId is added to the PipelinedUpdateStatesGame.Primitives array */
 	HEADMOUNTEDDISPLAY_API void CacheSceneInfo(USceneComponent* Component);
 
 	struct FLateUpdateState
@@ -42,7 +42,7 @@ private:
 		/** Parent world transform used to reconstruct new world transforms for late update scene proxies */
 		FTransform ParentToWorld;
 		/** Primitives that need late update before rendering */
-		TMap<FPrimitiveSceneInfo*, int32> Primitives;
+		TSet<FPrimitiveComponentId> Primitives;
 		/** Late Update Info Stale, if this is found true do not late update */
 		bool bSkip;
 	};
