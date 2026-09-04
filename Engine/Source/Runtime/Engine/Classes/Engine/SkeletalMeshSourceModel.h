@@ -47,6 +47,12 @@ struct FSkeletalMeshSourceModel :
 	
 #if WITH_EDITOR
 	/**
+	 * Returns \c true if this source model's bulk data sub-object has been created. Every accessor below requires it.
+	 * A source model can come back from a load without one, in which case Initialize must be called on it before it is used for anything.
+	 */
+	ENGINE_API bool IsInitialized() const;
+
+	/**
 	 * Returns \c true if there is mesh description data available on this bulk data object.
 	 * This says nothing about the validity of the actual mesh description data, only that it exists.
 	 * It's can be used as a quick way to verify without unpacking the bulk data into an accessible 
