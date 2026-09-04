@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 
+#if WITH_EDITORONLY_DATA
 namespace UE::EntityPacking
 {
 	// Note on interactions between these cvars: EnableOnSave and StatsOnlyOnSave are each independently
@@ -71,3 +72,4 @@ namespace UE::EntityPacking
 		return bStatsOnlyOnSave;
 	}
 }
+#endif // WITH_EDITORONLY_DATA

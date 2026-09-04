@@ -20,6 +20,7 @@
 // instance-edited prefab child would be packed and reconstructed with CDO-default state, silently discarding
 // the edit. SceneGraphUtil's prefab-instance detection (IsPrefabInstanceRoot etc.) would be the natural way
 // to exclude those, but isn't wired up yet.
+#if WITH_EDITORONLY_DATA
 namespace UE::EntityPacking
 {
 	namespace Private
@@ -78,7 +79,6 @@ namespace UE::EntityPacking
 				return {};
 			}
 
-#if WITH_EDITORONLY_DATA
 			if (Child->GetSaveOwnedEntitiesAsExternalFiles())
 			{
 				// "no external package": this flag controls whether Child's own owned entities are saved as
@@ -86,7 +86,6 @@ namespace UE::EntityPacking
 				// above) - re-checked defensively in case that invariant changes.
 				return {};
 			}
-#endif
 
 			return FPackingCandidate{ Child, TransformComponent, MeshAsset, MeshComponent->GetFName(), TransformComponent->GetFName() };
 		}
@@ -225,7 +224,6 @@ namespace UE::EntityPacking
 
 	static void PackEntitiesForSave(TNotNull<verse::entity*> Owner, FObjectPreSaveRootContext ObjectSaveContext, FPackForSaveParams Params)
 	{
-#if WITH_EDITOR
 		verse::entity* const OwnerPtr = Owner;
 
 		if (Owner->GetSaveOwnedEntitiesAsExternalFiles())
@@ -312,12 +310,10 @@ namespace UE::EntityPacking
 			NumPackedEntities,
 			Params.bStatsOnly ? TEXT("stats-only, no changes applied") : TEXT("packed"),
 			NumRemovedEntities > 0 ? *FString::Printf(TEXT(", %d entities removed from OwnedEntities for this save"), NumRemovedEntities) : TEXT(""));
-#endif // WITH_EDITOR
 	}
 
 	static void RestoreEntitiesAfterSave(TNotNull<verse::entity*> Owner, FObjectPostSaveRootContext ObjectSaveContext)
 	{
-#if WITH_EDITOR
 		verse::entity* const OwnerPtr = Owner;
 
 		if (TArray<TStrongObjectPtr<verse::entity>>* Removed = Private::GPendingRestore.Find(OwnerPtr))
@@ -337,7 +333,6 @@ namespace UE::EntityPacking
 			}
 			Private::GPendingRestore.Remove(OwnerPtr);
 		}
-#endif // WITH_EDITOR
 	}
 
 	static void UnpackEntitiesAfterLoad(TNotNull<verse::entity*> Owner, bool bValidate)
@@ -443,3 +438,4 @@ namespace UE::EntityPacking
 		GetUnpackEntitiesAfterLoadDelegate().Unbind();
 	}
 }
+#endif // WITH_EDITORONLY_DATA

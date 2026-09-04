@@ -53,15 +53,20 @@ void FEntityLevelModule::StartupModule()
 		return FTypedElementHandle();
 	});
 
+	#endif
+
+	#if WITH_EDITORONLY_DATA
 	UE::EntityPacking::RegisterPackedEntityPacking();
 	#endif
 }
 
 void FEntityLevelModule::ShutdownModule()
 {
-	#if WITH_EDITOR
+	#if WITH_EDITORONLY_DATA
 	UE::EntityPacking::UnregisterPackedEntityPacking();
+	#endif
 
+	#if WITH_EDITOR
 	// Passing nullptr here clears our handler
 	UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter(nullptr);
 	#endif

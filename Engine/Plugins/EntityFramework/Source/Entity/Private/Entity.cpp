@@ -119,6 +119,7 @@ namespace UE::EntityConfig
 };
 #endif
 
+#if WITH_EDITORONLY_DATA
 namespace UE::EntityPacking
 {
 	static FPackEntitiesForSaveDelegate PackEntitiesForSaveDelegate;
@@ -140,6 +141,7 @@ namespace UE::EntityPacking
 		return UnpackEntitiesAfterLoadDelegate;
 	}
 }
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 namespace UE::Entity::TEDS::Private
@@ -1575,6 +1577,7 @@ void entity::Serialize(FArchive& Ar)
 	#endif // WITH_EDITOR
 	}
 
+#if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading() && Ar.IsPersistent())
 	{
 		// ValidateUnpackOnLoad is a modifier of the real unpack, not an alternative to it: it verifies each
@@ -1587,6 +1590,7 @@ void entity::Serialize(FArchive& Ar)
 			UE::EntityPacking::GetUnpackEntitiesAfterLoadDelegate().ExecuteIfBound(this, UE::EntityPacking::ShouldValidateUnpackOnLoad());
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 void entity::PostLoad()

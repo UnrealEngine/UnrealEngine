@@ -101,6 +101,7 @@ namespace UE::EntityPackage
 };
 #endif
 
+#if WITH_EDITORONLY_DATA
 namespace UE::EntityPacking
 {
 	/**
@@ -129,6 +130,7 @@ namespace UE::EntityPacking
 	ENTITY_API FRestoreEntitiesAfterSaveDelegate& GetRestoreEntitiesAfterSaveDelegate();
 	ENTITY_API FUnpackEntitiesAfterLoadDelegate& GetUnpackEntitiesAfterLoadDelegate();
 }
+#endif // WITH_EDITORONLY_DATA
 
 /**
  * Temporary base class to declare serializable member variables that are not yet possible to declare in verse or implement native UObject interfaces
@@ -191,6 +193,7 @@ private:
 	UPROPERTY(Instanced, ExperimentalOverridableLogic, ExperimentalExternalObjects, ForcePostConstructLink)
 	TArray<TObjectPtr<UObject>> OwnedEntities;
 
+#if WITH_EDITORONLY_DATA
 protected:
 	/**
 	 * Disk-only, ISM-like packed representation of groups of sibling owned entities. Populated from a subset
@@ -198,6 +201,7 @@ protected:
 	 * UE::EntityPacking above and PackedEntityPacking (EntityLevel module) for the code that builds/consumes this.
 	 * Unlike Components/OwnedEntities this holds plain structs (no UObject lifetime concerns), so it doesn't
 	 * need the FEntitySerializedDataAccess friend-accessor treatment.
+	 * Editor-only: packing never runs during a cook, so cooked packages never carry packed groups.
 	 */
 	UPROPERTY(ExperimentalAlwaysOverriden)
 	TArray<FPackedEntityGroup> PackedEntities;
@@ -205,6 +209,7 @@ protected:
 public:
 	static inline FName GetPackedEntitiesPropertyFName() { return GET_MEMBER_NAME_CHECKED(UBaseEntity, PackedEntities); }
 	static inline FString GetPackedEntitiesPropertyName() { return GetPackedEntitiesPropertyFName().ToString(); }
+#endif // WITH_EDITORONLY_DATA
 };
 
 /**
@@ -283,6 +288,7 @@ public:
 	ENTITY_API void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	ENTITY_API void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Read/write access to PackedEntities for the UE::EntityPacking delegate implementations (EntityLevel module),
 	 * which can't reach the protected UBaseEntity::PackedEntities member directly since they're free functions,
@@ -291,6 +297,7 @@ public:
 	const TArray<FPackedEntityGroup>& GetPackedEntities() const { return PackedEntities; }
 	void AddPackedEntityGroup(FPackedEntityGroup&& Group) { PackedEntities.Add(MoveTemp(Group)); }
 	void ResetPackedEntities() { PackedEntities.Reset(); }
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Minimal, notification-free registration of an already-constructed owned entity/component into this

@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
+#if WITH_EDITORONLY_DATA
 namespace UE::EntityPacking
 {
 	/** Entity.PackedEntities.EnableOnSave - Enables packing candidate owned entities into PackedEntities at interactive editor save time (never during cooking). Disabled by default. */
@@ -19,3 +22,4 @@ namespace UE::EntityPacking
 	/** Entity.PackedEntities.StatsOnlyOnSave - At save time, analyzes and logs packing candidates without writing PackedEntities or mutating OwnedEntities. Disabled by default. */
 	bool IsStatsOnlyOnSaveEnabled();
 }
+#endif // WITH_EDITORONLY_DATA
