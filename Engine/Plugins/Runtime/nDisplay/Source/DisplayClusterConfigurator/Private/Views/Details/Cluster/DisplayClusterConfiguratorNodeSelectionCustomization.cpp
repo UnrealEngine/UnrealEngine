@@ -177,8 +177,20 @@ void FDisplayClusterConfiguratorNodeSelection::ResetOptions()
 	}
 	else if (UDisplayClusterConfigurationData* ConfigData = GetConfigData())
 	{
+		// [UE-386933] The cluster can be missing in a partially restored transaction. The per-entry
+		// guards below only cover the map values, not the object that owns the map.
+		if (!ConfigData->Cluster)
+		{
+			return;
+		}
+
 		for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
 		{
+			if (!IsValid(Node.Value) || Node.Key.IsEmpty())
+			{
+				continue;
+			}
+
 			if (OperationMode == ClusterNodes)
 			{
 				Options.Add(MakeShared<FString>(Node.Value->GetName()));
@@ -186,6 +198,11 @@ void FDisplayClusterConfiguratorNodeSelection::ResetOptions()
 			}
 			for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 			{
+				if (!IsValid(Viewport.Value) || Viewport.Key.IsEmpty())
+				{
+					continue;
+				}
+
 				Options.Add(MakeShared<FString>(Viewport.Value->GetName()));
 			}
 		}

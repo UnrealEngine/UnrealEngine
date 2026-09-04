@@ -453,11 +453,24 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 
 		for (auto NewNodeIt = ConfigData->Cluster->Nodes.CreateConstIterator(); NewNodeIt; ++NewNodeIt)
 		{
-			TObjectPtr<UDisplayClusterConfigurationClusterNode>* CurrentNodePtr = CurrentConfigData->Cluster->Nodes.Find(NewNodeIt->Key);
-
-			// Add the node if it doesn't exist
-			if (!CurrentNodePtr)
+			if (!IsValid(NewNodeIt->Value) || NewNodeIt->Key.IsEmpty())
 			{
+				UE_LOGF(LogDisplayClusterGame, Warning,
+					"Cluster node '%ls' in the external config was skipped, so its settings were not applied: %ls. "
+					"Recompile and save the nDisplay config to clear this.",
+					*NewNodeIt->Key,
+					!IsValid(NewNodeIt->Value) ? TEXT("the node object could not be resolved") : TEXT("the key is empty"));
+
+				continue;
+			}
+
+			// [UE-386933] Find() succeeding only proves the key is present, not that it resolves. Treat a
+			// key whose node object is gone as missing, so Emplace() below replaces the dead entry rather
+			// than the code falling through and dereferencing it.
+			TObjectPtr<UDisplayClusterConfigurationClusterNode>* CurrentNodePtr = CurrentConfigData->Cluster->Nodes.Find(NewNodeIt->Key);
+			if (!CurrentNodePtr || !IsValid(*CurrentNodePtr))
+			{
+				// Add the node if it doesn't exist.
 				CurrentConfigData->Cluster->Nodes.Emplace(
 					NewNodeIt->Key,
 					DuplicateObject(NewNodeIt->Value, CurrentConfigData->Cluster, NewNodeIt->Value->GetFName())
@@ -495,11 +508,25 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 				// Go over viewport and override the current ones (or add new ones that didn't exist)
 				for (auto NewViewportIt = NewNode->Viewports.CreateConstIterator(); NewViewportIt; ++NewViewportIt)
 				{
-					TObjectPtr<UDisplayClusterConfigurationViewport>* CurrentViewportPtr = CurrentNode->Viewports.Find(NewViewportIt->Key);
-
-					// Add the viewport if it doesn't exist
-					if (!CurrentViewportPtr)
+					// [UE-386933] A key can outlive its viewport object, same as the node guard above.
+					// There is nothing to copy from an entry like that.
+					if (!IsValid(NewViewportIt->Value) || NewViewportIt->Key.IsEmpty())
 					{
+						UE_LOGF(LogDisplayClusterGame, Warning,
+							"Viewport '%ls' on cluster node '%ls' in the external config was skipped, so its "
+							"settings were not applied: %ls. Recompile and save the nDisplay config to clear this.",
+							*NewViewportIt->Key, *NewNodeIt->Key,
+							!IsValid(NewViewportIt->Value) ? TEXT("the viewport object could not be resolved") : TEXT("the key is empty"));
+
+						continue;
+					}
+
+					// [UE-386933] Same as the node lookup above: a present key may not resolve, so treat
+					// it as missing and let Add() replace the dead entry.
+					TObjectPtr<UDisplayClusterConfigurationViewport>* CurrentViewportPtr = CurrentNode->Viewports.Find(NewViewportIt->Key);
+					if (!CurrentViewportPtr || !IsValid(*CurrentViewportPtr))
+					{
+						// Add the viewport if it doesn't exist.
 						CurrentNode->Viewports.Add(
 							NewViewportIt->Key,
 							DuplicateObject(NewViewportIt->Value, CurrentNode, NewViewportIt->Value->GetFName())
@@ -1595,11 +1622,16 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 	for (const UDisplayClusterConfigurationClusterNode* Node : Nodes)
 	{
-		check(Node != nullptr);
+		// [UE-386933] GenerateValueArray() above copies every value, including keys whose node object no
+		// longer resolves, so skip those rather than asserting on them.
+		if (!IsValid(Node))
+		{
+			continue;
+		}
 
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportItem : Node->Viewports)
 		{
-			if (ViewportItem.Value)
+			if (IsValid(ViewportItem.Value))
 			{
 				ViewportItem.Value->RenderSettings.Replace.bAllowReplace = bReplace;
 			}
