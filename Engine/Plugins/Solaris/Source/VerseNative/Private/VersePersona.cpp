@@ -312,11 +312,15 @@ static TSharedPtr<FJsonObject> ToJson(FCustomToJson CustomToJson, FProperty* Pro
 	{
 		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 		Object->SetStringField(TypeString, IntegerString);
-		FVerseIntConstraints Constraints = GetIntConstraints(Int64Property);
-		int64 ClampMin = Constraints.ClampMin.Get(INT64_MIN);
-		Object->SetField(MinimumString, MakeShared<FJsonValueNumberString>(ToString(ClampMin)));
-		int64 ClampMax = Constraints.ClampMax.Get(INT64_MAX);
-		Object->SetField(MaximumString, MakeShared<FJsonValueNumberString>(ToString(ClampMax)));
+		const FVerseIntConstraints Constraints = GetIntConstraints(Int64Property);
+		if (Constraints.ClampMin)
+		{
+			Object->SetField(MinimumString, MakeShared<FJsonValueNumberString>(ToString(*Constraints.ClampMin)));
+		}
+		if (Constraints.ClampMax)
+		{
+			Object->SetField(MaximumString, MakeShared<FJsonValueNumberString>(ToString(*Constraints.ClampMax)));
+		}
 		return ::MoveTemp(Object);
 	}
 	if (const FVerseStringProperty* VerseStringProperty = CastField<FVerseStringProperty>(Property))
