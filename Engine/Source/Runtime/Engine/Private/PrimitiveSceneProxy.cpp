@@ -1898,11 +1898,7 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 	// Visible in ray tracing. 
 	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::None;
 
-	if (IsRayTracingStaticRelevant())
-	{
-		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
-	}
-	else
+	if (!IsRayTracingStaticRelevant())
 	{
 		// Fully dynamic (no caching)
 		ResultFlags |= ERayTracingPrimitiveFlags::Dynamic;
