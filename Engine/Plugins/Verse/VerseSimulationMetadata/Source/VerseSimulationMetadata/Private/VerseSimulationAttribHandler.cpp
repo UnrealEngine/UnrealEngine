@@ -256,7 +256,6 @@ namespace
 		else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 		{
 #if WITH_EDITOR
-			static IConsoleVariable* CVarEditInlineSubobjectProperties = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EditInlineSubobjectProperties"));
 			ObjectProperty->SetMetaData(TEXT("GetAllowedClasses"), TEXT("/Script/VerseSimulationMetadata.VerseSimulationAttribConfig:GetAllowedClassesForClassPicker"));
 			ObjectProperty->SetPropertyFlags(CPF_NoClear);
 			// If the base level verse class derives directly from UObject it was not imported from a native class and should always be inlined. Otherwise we control inlining via the native class's EditInlineNew flag.
@@ -266,23 +265,12 @@ namespace
 				{
 					if (UEClass == UObject::StaticClass() || UEClass->HasAllClassFlags(CLASS_EditInlineNew))
 					{
-						if (CVarEditInlineSubobjectProperties && CVarEditInlineSubobjectProperties->GetBool())
+						// When this CVar is used, the PropertyNode SupportsDynamicInstancing is set
+						// via the UClass ShouldUseDynamicSubobjectInstancing
+						// Once this CVar is stable, we can remove the MetaData path
+						if (!Verse::CVarUseDynamicSubobjectInstancing->GetBool())
 						{
-							// Verse messages aren't editinline because they have a details customization and we often set the key explicitly.
-							if (ObjectProperty->PropertyClass != verse::message::StaticClass())
-							{
-							    ObjectProperty->SetMetaData(MetaData_EditInline, TEXT("true"));
-							}
-						}
-						else
-						{
-							// When this CVar is used, the PropertyNode SupportsDynamicInstancing is set
-							// via the UClass ShouldUseDynamicSubobjectInstancing
-							// Once this CVar is stable, we can remove the MetaData path
-							if (!Verse::CVarUseDynamicSubobjectInstancing->GetBool())
-							{
-								ObjectProperty->SetMetaData(TEXT("SupportsDynamicInstance"), TEXT("true"));
-							}
+							ObjectProperty->SetMetaData(TEXT("SupportsDynamicInstance"), TEXT("true"));
 						}
 						
 						if (UEClass->IsChildOf<UVerseAsset>())

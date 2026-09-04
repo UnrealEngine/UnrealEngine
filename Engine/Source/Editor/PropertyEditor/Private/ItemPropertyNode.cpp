@@ -198,71 +198,23 @@ void FItemPropertyNode::InitExpansionFlags(void)
 						|| CastField<FSetProperty>(MyProperty)
 						|| CastField<FMapProperty>(MyProperty)
 						|| CastField<FOptionalProperty>(MyProperty);
-						
-	auto IsDynamicInstanced = [this, MyProperty]()
+	
+	if (HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing))
 	{
-		if (!HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing))
-		{
-			return false;
-		}
-		// Handle dynamic instancing
-		// The property will instance the object under it only if that object is within this object's outer
-		// otherwise the object will be a reference
-		// The Property tree needs to dead end the generation of PropertyNodes for references to objects otherwise initializing
-		// the child nodes amounts to effectively enumerating all paths to a given property on the referenced object which can have considerable
-		// performance and memory issues
-		FObjectProperty* ObjectProperty = CastField<FObjectProperty>(MyProperty);
-		if (!ObjectProperty)
-		{
-			return false;
-		}
-		
-		// Walk up the PropertyNode tree to find the nearest ObjectNode, this will be the outer we check against
-		const FObjectPropertyNode* ParentObjectNode = FindObjectItemParent();
-		if (!ParentObjectNode)
-		{
-			return false;
-		}
-		
-		FReadAddressList ObjectAddresses;
-		if( !GetReadAddress(!!HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), ObjectAddresses, false ) )
-		{
-			return false;
-		}
-		
-		if (ParentObjectNode->GetNumObjects() != ObjectAddresses.Num())
-		{
-			// Cannot establish a one-to-one mapping of objects, so it is not possible to determine if the object is dynamic instanced
-			return false;
-		}
-		
-		// We've got some addresses, and we know they're all NULL or non-NULL.
-		// Have a peek at them and check if they are instanced.  They must all be instanced otherwise we dead-end the node expansion
-		for (int32 i = 0; i < ObjectAddresses.Num(); i++)
-		{
-			const UObject* Outer = ParentObjectNode->GetUObject(i);
-			UObject* Obj = ObjectProperty->GetObjectPropertyValue(ObjectAddresses.GetAddress(i));
-			if(Outer != nullptr && Obj != nullptr)
-			{
-				if (!Obj->IsInOuter(Outer))
-				{
-					return false;
-				}
-			}
-			else
-			{
-				return false;
-			}
-		}
-		
-		return true;
-	};
+		const bool bIsDynamicInstanced = IsDynamicInstanced();
+		SetNodeFlags(EPropertyNodeFlags::DynamicInstance, bIsDynamicInstanced);
 
-	const bool bIsDynamicInstanced = IsDynamicInstanced();
-	if (bIsDynamicInstanced)
-	{
-		SetNodeFlags(EPropertyNodeFlags::DynamicInstance, true);
-		bExpandableType = true;
+		IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride"));
+		if (TedsUiOverrideCVar && TedsUiOverrideCVar->GetBool())
+		{
+			// Only edit inline dynamic instance properties, references should not be edit inlined.
+			SetNodeFlags(EPropertyNodeFlags::EditInlineNew, bIsDynamicInstanced);
+		}
+		else
+		{
+			// To preserve legacy behavior, if the TEDS UI property editor override is not enabled all nodes that support dynamic instancing are edit inlined
+			SetNodeFlags(EPropertyNodeFlags::EditInlineNew, true);
+		}
 	}
 
 	if (bExpandableType
@@ -271,6 +223,10 @@ void FItemPropertyNode::InitExpansionFlags(void)
 		|| (MyProperty->ArrayDim > 1 && ArrayIndex == -1))
 	{
 		SetNodeFlags(EPropertyNodeFlags::CanBeExpanded, true);
+	}
+	else
+	{
+		SetNodeFlags(EPropertyNodeFlags::CanBeExpanded, false);
 	}
 }
 /**
@@ -560,6 +516,19 @@ void FItemPropertyNode::InitChildNodes()
 	}
 }
 
+EPropertyDataValidationResult FItemPropertyNode::EnsureDataIsValid()
+{
+	// If the dynamic instance state changed (e.g we swapped from a reference to an instance or vice-versa), we need to rebuild since
+	// our edit inline value has also changed as a result
+	if (RefreshDynamicInstanceState())
+	{
+		RebuildChildren();
+		return EPropertyDataValidationResult::EditInlineNewValueChanged;
+	}
+	
+	return FPropertyNode::EnsureDataIsValid();
+}
+
 UE::Editor::DataStorage::RowHandle FItemPropertyNode::CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -589,6 +558,84 @@ UE::Editor::DataStorage::RowHandle FItemPropertyNode::CreateRowHandle(UE::Editor
 	}
 	
 	return InvalidRowHandle;
+}
+
+bool FItemPropertyNode::IsDynamicInstanced() const
+{
+	if (!HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing))
+	{
+		return false;
+	}
+	
+	// Handle dynamic instancing
+	// The property will instance the object under it only if that object is within this object's outer
+	// otherwise the object will be a reference
+	// The Property tree needs to dead end the generation of PropertyNodes for references to objects otherwise initializing
+	// the child nodes amounts to effectively enumerating all paths to a given property on the referenced object which can have considerable
+	// performance and memory issues
+	const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(GetProperty());
+	if (!ObjectProperty)
+	{
+		return false;
+	}
+		
+	// Walk up the PropertyNode tree to find the nearest ObjectNode, this will be the outer we check against
+	const FObjectPropertyNode* ParentObjectNode = FindObjectItemParent();
+	if (!ParentObjectNode)
+	{
+		return false;
+	}
+		
+	FReadAddressList ObjectAddresses;
+	if( !GetReadAddress(!!HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), ObjectAddresses, false ) )
+	{
+		return false;
+	}
+		
+	if (ParentObjectNode->GetNumObjects() != ObjectAddresses.Num())
+	{
+		// Cannot establish a one-to-one mapping of objects, so it is not possible to determine if the object is dynamic instanced
+		return false;
+	}
+		
+	// We've got some addresses, and we know they're all NULL or non-NULL.
+	// Have a peek at them and check if they are instanced.  They must all be instanced otherwise we dead-end the node expansion
+	for (int32 i = 0; i < ObjectAddresses.Num(); i++)
+	{
+		const UObject* Outer = ParentObjectNode->GetUObject(i);
+		UObject* Obj = ObjectProperty->GetObjectPropertyValue(ObjectAddresses.GetAddress(i));
+		if(Outer != nullptr && Obj != nullptr)
+		{
+			if (!Obj->IsInOuter(Outer))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			return false;
+		}
+	}
+		
+	return true;
+}
+
+bool FItemPropertyNode::RefreshDynamicInstanceState()
+{
+	if (!HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing))
+	{
+		return false;
+	}
+	
+	// If the state has not changed, there is nothing to do
+	if (HasNodeFlags(EPropertyNodeFlags::DynamicInstance) == IsDynamicInstanced())
+	{
+		return false;
+	}
+	
+	// If the state did change, we need to update our edit inline state (and other node flags) which can affect expansion state
+	InitExpansionFlags();
+	return true;
 }
 
 void FItemPropertyNode::SetFavorite(bool IsFavorite)

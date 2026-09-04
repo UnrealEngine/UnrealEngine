@@ -42,8 +42,6 @@ TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing(TEXT("verse.UseDyna
 TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors(TEXT("verse.EnableAssetClassRedirectors"), false, TEXT("If true, asset class aliases will be added to the list of redirectors for their package."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarFullyQualifyModulesInManifest(TEXT("verse.FullyQualifyModulesInManifest"), true, TEXT("If true, modules in the manifest will be fully qualified."), ECVF_Default);
 /** Fallback to legacy behaviour */
-TAutoConsoleVariable<bool> CVarEditInlineSubobjectProperties(TEXT("verse.EditInlineSubobjectProperties"), true, TEXT("If true, ObjectProperties of Verse classes will all be tagged with EditInline."), ECVF_Default);
-
 TAutoConsoleVariable<bool> CVarForceCompileFramework(TEXT("verse.ForceCompileFramework"), WITH_VERSE_VM, TEXT("When true, compile framework packages from source instead of loading cooked packages."), ECVF_Default);
 
 TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError(TEXT("verse.Diagnostics.BreakOnVerseRuntimeError"), false, TEXT("If set to `true`, will break into the debugger on encountering a Verse runtime error."));

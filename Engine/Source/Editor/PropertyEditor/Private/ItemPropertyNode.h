@@ -62,8 +62,18 @@ protected:
 	 */
 	virtual void InitChildNodes() override;
 	
+	virtual EPropertyDataValidationResult EnsureDataIsValid() override;
+	
 	virtual UE::Editor::DataStorage::RowHandle CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const override;
 
+	/** Check whether the property is a dynamic instance (if it supports dynamic instancing) */
+	bool IsDynamicInstanced() const;
+
+	/** Refresh the dynamic instance state of the property, and re-calculate any downstream flags on the node
+	 * @return true if the state changed, false if it is the same
+	 */
+
+	bool RefreshDynamicInstanceState();
 
 private:
 	/** Display name override to use instead of the property name */

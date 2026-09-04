@@ -47,7 +47,15 @@ namespace UE::Editor::PropertyEditor
 	static FAutoConsoleVariableRef CvarPropertyEditorTedsUiOverride(
 		TEXT("TEDS.UI.PropertyEditorOverride"),
 		bPropertyEditorTedsUiOverride,
-		TEXT("Allow TEDS UI to override property editor value widgets in the details panel."));
+		TEXT("Allow TEDS UI to override property editor value widgets in the details panel."),
+		// Every open details panel has already baked the old value into its widgets and node flags, so rebuild them.
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+			{
+				PropertyEditorModule->NotifyCustomizationModuleChanged();
+			}
+		}));
 }
 
 void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPropertyEditor> InPropertyEditor )
