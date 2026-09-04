@@ -145,67 +145,37 @@ struct FIoPlatformReadRequest
 		DirectRead
 	};
 
-	struct FScatterGather
-	{
-		FIoFileBlockLink		FileBlockLink;
-		uint32					FileId;
-		std::atomic_uint16_t	RemainingBlocks{0};
-	};
-
-	struct FDirectRead
-	{
-		uint64					FileOffset = MAX_uint64;
-	};
-
 	FIoPlatformReadRequest(
 		FIoFileReadRequestCompleted&& InOnCompleted,
 		FIoBuffer& InDst,
 		uint64 InDstSize,
 		void* InUserData,
-		uint32 InFileId)
+		uint32 InFileId,
+		EType InType)
 			: OnCompleted(MoveTemp(InOnCompleted))
-			, ScatterGather()
 			, Dst(InDst)
 			, DstSize(InDstSize)
 			, UserData(InUserData)
-			, Type(EType::ScatterGather)
+			, FileId(InFileId)
+			, Type(InType)
 	{
-		ScatterGather.FileId = InFileId;
-	}
-
-	FIoPlatformReadRequest(
-		FIoFileReadRequestCompleted&& InOnCompleted,
-		FIoBuffer& InDst,
-		uint64 InDstSize,
-		uint64 InFileOffset,
-		void* InUserData)
-			: OnCompleted(MoveTemp(InOnCompleted))
-			, DirectRead()
-			, Dst(InDst)
-			, DstSize(InDstSize)
-			, UserData(InUserData)
-			, Type(EType::DirectRead)
-	{
-		DirectRead.FileOffset = InFileOffset;
 	}
 
 	bool IsScatterGather() const { return Type == EType::ScatterGather; }
 	bool IsDirectRead() const { return Type == EType::DirectRead; }
 
 	FIoFileReadRequestCompleted	OnCompleted;
-	union
-	{
-		FScatterGather			ScatterGather;
-		FDirectRead				DirectRead;
-	};
+	FIoFileBlockLink			FileBlockLink;
 	FIoPlatformReadRequest*		Next = nullptr;
 	FIoBuffer&					Dst;	
 	uint64						DstSize = 0;
 	void*						UserData = nullptr;
+	uint32						FileId;
 	uint32						RefCount = 1;
 	uint32						FailedBlockId = MAX_uint32;
 	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Ok};
 	EType						Type = EType::ScatterGather;
+	std::atomic_uint16_t		RemainingBlocks{0};
 };
 
 using FIoPlatformReadRequestAllocator	= TSingleThreadedSlabAllocator<FIoPlatformReadRequest, 1024>;
@@ -443,8 +413,8 @@ public:
 											FIoFileReadRequestCompleted&& OnCompleted,
 											FIoBuffer& Dst,
 											uint64 DstSize,
-											uint64 FileOffset,
-											void* UserData);
+											void* UserData,
+											uint32 FileId);
 	bool								TryCancelReadRequest(FIoPlatformReadRequest& ReadRequest, bool& bAnyBlockCancelled);
 	bool								TryCancelAllReadRequests(FIoFileHandle FileHandle);
 	void								Destroy(FIoPlatformReadRequest& ReadRequest);
@@ -455,16 +425,17 @@ public:
 	void								AddFileBlockRequest(FIoPlatformReadRequest& ReadRequest, FIoFileBlockRequest& FileBlockRequest);
 	void								AddFileBlockRequest(FIoPlatformReadRequest& ReadRequest, FIoBlockKey FileBlockKey);
 	FIoEncodedBlockRequest&				GetOrCreateEncodedBlockRequest(FIoBlockKey BlockKey, bool& bCreated);
+	FIoEncodedBlockRequest&				CreateEncodedBlockRequest();
 	void								Remove(FIoEncodedBlockRequest& Request);
 	void								Destroy(FIoFileBlockRequest& Request);
 	void								Destroy(FIoEncodedBlockRequest& Request);
-	void								Destroy(FIoFileBlockLink* Link);
+	void								DestroyBlockLinkChain(FIoFileBlockLink& LinkHead);
 
 	inline void							Lock() { Mutex.Lock(); }
 	inline void							Unlock() { Mutex.Unlock(); }
 
 private:
-	void								AddToLink(FIoFileBlockLink* Link, FIoBlockKey FileBlockKey);
+	void								AddToLink(FIoFileBlockLink& LinkHead, FIoBlockKey FileBlockKey);
 	using FFileBlockLookup				= TMap<FIoBlockKey, FIoFileBlockRequest*>;
 	using FEncodedBlockLookup			= TMap<FIoBlockKey, FIoEncodedBlockRequest*>;
 
@@ -507,7 +478,6 @@ public:
 	// IPlatformIoDispatcher
 	virtual FIoStatus					Initialize() override final;
 	virtual FIoFileReadRequest			ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
-	virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual bool						Tick() override { ensure(!bMultithreaded); return false; }
 	virtual void						UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) override;
 	virtual void						CancelRequest(FIoFileReadRequest Request) override;

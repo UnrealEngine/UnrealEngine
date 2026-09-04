@@ -100,7 +100,7 @@ public:
 	{
 		uint64						BlockFileOffset			= 0;
 		uint32						BlockCompressedSize		= 0;
-		uint32						BlockUncompresedSize	= 0;
+		uint32						BlockUncompressedSize	= 0;
 		uint64						ScatterOffset			= 0;
 		uint64						ScatterSize				= 0;
 		uint64						DestinationOffset		= 0;
@@ -170,7 +170,7 @@ public:
 		{
 			.BlockFileOffset		= BlockFileOffset,
 			.BlockCompressedSize	= BlockCompressedSize,
-			.BlockUncompresedSize	= BlockUncompresedSize,
+			.BlockUncompressedSize	= BlockUncompresedSize,
 			.ScatterOffset			= ScatterOffset,
 			.ScatterSize			= ScatterSize,
 			.DestinationOffset		= DestinationOffset,
@@ -231,8 +231,6 @@ public:
 	[[nodiscard]] virtual FIoStatus						CloseFile(FIoFileHandle FileHandle) = 0;
 	/** Issue a scatter-gather request. */
 	[[nodiscard]] virtual FIoFileReadRequest			ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
-	/** Issue a direct read request. Returns an invalid file handle if direct read is not supported for the specifid file. */ 
-	[[nodiscard]] virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
 	/** Tick the dispatcher. Only used when multithreading is disabled. */ 
 	virtual bool										Tick() = 0;
 	/** Update priority for an inflight I/O request. */ 

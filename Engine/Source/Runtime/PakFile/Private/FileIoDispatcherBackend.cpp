@@ -986,43 +986,6 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 		FContainerPartition& Partition						= Container.GetPartition(FirstBlock.GetOffset(), FirstBlockOffsetInPartition);
 		ResolvedRequest.FileHandle							= Partition.FileHandle;
 
-		// On some platforms we can read directly into the destination buffer
-		{
-			Container.ActiveReadCount.fetch_add(1, std::memory_order_relaxed);
-			ResolvedRequest.PlatformRequest = FPlatformIoDispatcher::Get().ReadDirect(
-				FIoDirectReadRequestParams
-				{
-					.FileHandle = Partition.FileHandle,
-					.Dst		= Dst,
-					.Offset		= FirstBlockOffsetInPartition + RequestStartOffsetInBlock,
-					.Size		= ResolvedRequest.Size,
-					.UserData	= DispatcherRequest
-				},
-				[this](FIoFileReadResult&& Result)
-				{
-					FIoRequestImpl* DispatcherRequest = reinterpret_cast<FIoRequestImpl*>(Result.UserData);
-					if (Result.ErrorCode != EIoErrorCode::Ok)
-					{
-						DispatcherRequest->SetFailed();
-					}
-
-					{
-						UE::TUniqueLock Lock(Mutex);
-						CompletedDispatcherRequests.AddTail(DispatcherRequest);
-					}
-					BackendContext->WakeUpDispatcherThreadDelegate.Execute();
-				});
-
-			if (ResolvedRequest.PlatformRequest.IsValid())
-			{
-				continue;
-			}
-			else
-			{
-				Container.ActiveReadCount.fetch_sub(1, std::memory_order_relaxed);
-			}
-		}
-
 		FIoScatterGatherRequestParams ScatterGather(Partition.FileHandle, Dst, ResolvedRequest.Size, DispatcherRequest, DispatcherRequest->Priority);
 
 		// Scatter offsets
