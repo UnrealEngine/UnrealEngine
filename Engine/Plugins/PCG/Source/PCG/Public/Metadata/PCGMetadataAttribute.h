@@ -689,7 +689,7 @@ protected:
 
 	using FCopyFunctor = TFunction<void(void* /*DestData*/, const void* /*SrcData*/, const int32 /*Count*/)>;
 	UE_API void CopyInternal(FPCGMetadataAttributeBase* NewAttribute, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true, FCopyFunctor CopyFunctor = {}) const;
-
+	
 private:
 	void Init();
 
@@ -730,5 +730,8 @@ public:
 	FName Name = NAME_None;
 	PCGMetadataAttributeKey AttributeId = -1;
 };
+
+extern template TArray<TArray<int32>> FPCGMetadataAttributeBase::AttributePartition<TArray<int32>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
+extern template TArray<TBitArray<>> FPCGMetadataAttributeBase::AttributePartition<TBitArray<>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
 
 #undef UE_API
