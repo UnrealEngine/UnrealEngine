@@ -6,6 +6,7 @@
 #include "Mass/ArchetypeTypes.h"
 #include "Mass/TestableEnsures.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/MemoryOps.h"
 #include "Async/UniqueLock.h"
 
 //-----------------------------------------------------------------------------
@@ -301,7 +302,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			for (uint32 Index = 0, NumPages = PageCount.load(std::memory_order_acquire); Index < NumPages; ++Index)
 			{
-				FMemory::Free(EntityPages[Index].load(std::memory_order_relaxed));
+				FEntityData* Page = EntityPages[Index].load(std::memory_order_relaxed);
+				// FEntityData holds a shared archetype reference, so the slots need destructing, not just freeing.
+				// Destructing the never-constructed ones is defined: AddPage memzeroes the page; DebugAssumptionsSelfTest pins zeroed-equals-default.
+				DestructItems(Page, MaxEntitiesPerPage);
+				FMemory::Free(Page);
 				EntityPages[Index].store(nullptr, std::memory_order_relaxed);
 			}
 			FMemory::Free(EntityPages);
