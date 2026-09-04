@@ -14,6 +14,22 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSkeletalMesh)
 
 
+void FMutableMeshContext::AddPendingRenderStateDirtyLODs(uint32 LODMask)
+{
+	PendingRenderStateDirtyLODs |= LODMask;
+}
+
+bool FMutableMeshContext::HasPendingRenderStateDirtyLODs() const
+{
+	return PendingRenderStateDirtyLODs != 0;
+}
+
+void FMutableMeshContext::ClearPendingRenderStateDirtyLODs()
+{
+	PendingRenderStateDirtyLODs = 0;
+}
+
+
 void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const int32 ComponentIndex, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
 {
 	UCustomizableObject& CustomizableObject = *InOperationData->Object;
