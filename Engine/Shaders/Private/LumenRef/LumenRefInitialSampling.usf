@@ -4,9 +4,6 @@
 	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
-#define ALLOW_SSS_MATERIAL_OVERRIDE 0
-#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
-
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "LumenRef.ush"
@@ -45,7 +42,7 @@ RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 RWTexture2D<float3> RWPathRadiance;
 RWTexture2D<float3> RWPathThroughput;
-RWTexture2D<uint> RWPathWorldCacheEntryIndex;
+RWTexture2D<uint> RWPathWorldCacheEntryIndexAndFlags;
 
 uint LumenRefFrameIndex;
 uint LumenRefMaxBounces;
@@ -96,10 +93,16 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 		float3 PathRadiance = 0.0;
 		float3 PathThroughput = 1.0;
-		uint PathWorldCacheEntryIndex = WORLD_CACHE_MAX_ENTRY_INDEX;
+
+		FPathWorldCacheEntryAndFlags PathWorldCacheEntryAndFlags;
+		PathWorldCacheEntryAndFlags.WorldCacheEntryIndex = WORLD_CACHE_MAX_ENTRY_INDEX;
+		PathWorldCacheEntryAndFlags.bDiffuse = true;
+		PathWorldCacheEntryAndFlags.bSeparateSubsurface = false;
 
 		if (Material.DeviceZ != 0.0 && Material.IsValid())
 		{
+			PathWorldCacheEntryAndFlags.bSeparateSubsurface = Material.bNeedsSeparateSubsurfaceLightAccumulation;
+
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
@@ -117,6 +120,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 			while (BounceIndex < LumenRefMaxBounces && Luminance(PathThroughput) > 0.01)
 			{
 				FMaterialSample MaterialSample = SampleMaterial(RandSequence, PathState.Material.GBuffer, PathState.ViewDirection, DebugContext);
+
+				if (BounceIndex == 0)
+				{
+					PathWorldCacheEntryAndFlags.bDiffuse = MaterialSample.bDiffuse;
+				}
 
 				FRayDesc Ray;
 				Ray.Origin = PathState.TranslatedWorldPosition;
@@ -240,7 +248,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 					if (bTerminatePathAndSampleWorldCache)
 					{
-						PathWorldCacheEntryIndex = MarkWorldCache(Ray.Origin, RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, /*Jitter*/ 0.0);
+						PathWorldCacheEntryAndFlags.WorldCacheEntryIndex = MarkWorldCache(Ray.Origin, RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, /*Jitter*/ 0.0);
 					}
 					else
 					{
@@ -332,7 +340,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("WorldCacheEntry    : "));
-			Print(DebugContext, PathWorldCacheEntryIndex, FontValue, 8, 3);
+			Print(DebugContext, PathWorldCacheEntryAndFlags.WorldCacheEntryIndex, FontValue, 8, 3);
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("Radiance           : "));
 			Print(DebugContext, PathRadiance, FontValue, 8, 3);
@@ -342,7 +350,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 		RWPathRadiance[ScreenCoord] = PathRadiance;
 		RWPathThroughput[ScreenCoord] = PathThroughput;
-		RWPathWorldCacheEntryIndex[ScreenCoord] = PathWorldCacheEntryIndex;
+		RWPathWorldCacheEntryIndexAndFlags[ScreenCoord] = PackPathWorldCacheEntryIndexAndFlags(PathWorldCacheEntryAndFlags);
 
 		#if DEBUG_MODE
 		AddTextBackground(DebugContext, FontBackground);

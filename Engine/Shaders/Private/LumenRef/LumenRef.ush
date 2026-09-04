@@ -12,6 +12,31 @@
 #define DEBUG_MODE_INDIRECT_LIGHTING_OPAQUE	2
 #define DEBUG_MODE_WORLD_CACHE				3
 
+struct FPathWorldCacheEntryAndFlags
+{
+	uint WorldCacheEntryIndex;
+	bool bDiffuse;
+	bool bSeparateSubsurface;
+};
+
+uint PackPathWorldCacheEntryIndexAndFlags(FPathWorldCacheEntryAndFlags PathWorldCacheEntryAndFlags)
+{
+	uint Packed = 0;
+	BitFieldSetU32(Packed, PathWorldCacheEntryAndFlags.WorldCacheEntryIndex, 30, 0);
+	BitFieldSetU32(Packed, PathWorldCacheEntryAndFlags.bDiffuse ? 1u : 0u, 1, 30);
+	BitFieldSetU32(Packed, PathWorldCacheEntryAndFlags.bSeparateSubsurface ? 1u : 0u, 1, 31);
+	return Packed;
+}
+
+FPathWorldCacheEntryAndFlags UnpackPathWorldCacheEntryAndFlags(uint Packed)
+{
+	FPathWorldCacheEntryAndFlags PathWorldCacheEntryAndFlags;
+	PathWorldCacheEntryAndFlags.WorldCacheEntryIndex = BitFieldExtractU32(Packed, 30, 0);
+	PathWorldCacheEntryAndFlags.bDiffuse = BitFieldExtractU32(Packed, 1, 30) ? true : false;
+	PathWorldCacheEntryAndFlags.bSeparateSubsurface = BitFieldExtractU32(Packed, 1, 31) ? true : false;
+	return PathWorldCacheEntryAndFlags;
+}
+
 #if DEBUG_MODE
 	#include "../ShaderPrint.ush"
 	#define FontValue FontWhite

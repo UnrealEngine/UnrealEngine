@@ -83,6 +83,7 @@ struct FMaterialSample
 	float3 WorldRayDirection;
 	float3 Weight;
 	bool bBackface; // Whether ray is traced from the backface
+	bool bDiffuse;	// Whether diffuse or specular was sampled
 };
 
 FMaterialSample InitMaterialSample()
@@ -91,6 +92,7 @@ FMaterialSample InitMaterialSample()
 	MaterialSample.WorldRayDirection = float3(0, 0, 1);
 	MaterialSample.Weight = 1.0;
 	MaterialSample.bBackface = false;
+	MaterialSample.bDiffuse = true;
 	return MaterialSample;
 }
 
@@ -128,6 +130,7 @@ FMaterialSample SampleSpecularLobe(float3 ViewDirection, float2 E, float3 WorldN
 	FMaterialSample MaterialSample = InitMaterialSample();
 	MaterialSample.WorldRayDirection = WorldRayDirection;
 	MaterialSample.Weight = F * SpecularWeight * LobeWeight;
+	MaterialSample.bDiffuse = false;
 	return MaterialSample;
 }
 
@@ -172,6 +175,7 @@ FMaterialSample SampleSpecularLobeAniso(float3 ViewDirection, float2 E, float3 W
 	FMaterialSample MaterialSample = InitMaterialSample();
 	MaterialSample.WorldRayDirection = WorldRayDirection;
 	MaterialSample.Weight = F * SpecularWeight * LobeWeight;
+	MaterialSample.bDiffuse = false;
 	return MaterialSample;
 }
 
@@ -185,6 +189,7 @@ FMaterialSample SampleDiffuseLobe(float2 E, float3 WorldNormal, float3 DiffuseCo
 	FMaterialSample MaterialSample = InitMaterialSample();
 	MaterialSample.WorldRayDirection = WorldRayDirection;
 	MaterialSample.Weight = DiffuseColor * LobeWeight;
+	MaterialSample.bDiffuse = true;
 	return MaterialSample;
 }
 
