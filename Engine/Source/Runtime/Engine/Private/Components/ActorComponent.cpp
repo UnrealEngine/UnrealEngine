@@ -2654,7 +2654,9 @@ void UActorComponent::DoDeferredRenderUpdates_Concurrent()
 	checkf(IsValidChecked(this), TEXT("%s"), *GetFullName());
 
 	FScopeCycleCounterUObject ContextScope(this);
-	FScopeCycleCounterUObject AdditionalScope(STATS ? AdditionalStatObject() : nullptr);
+#if STATS
+	FScopeCycleCounterUObject AdditionalScope(AdditionalStatObject());
+#endif
 
 	if(!IsRegistered())
 	{
