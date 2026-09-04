@@ -62,7 +62,7 @@ class FPreviewElement : public ICustomSlateElement
 {
 public:
 	FPreviewElement();
-	virtual ~FPreviewElement() = default;
+	virtual ~FPreviewElement();
 
 	/**
 	 * Sets up the canvas for rendering
