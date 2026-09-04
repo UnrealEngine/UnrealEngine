@@ -29,6 +29,16 @@
 
 class IRigVMRuntimeAssetInterface;
 
+// Where an override on a rig's variables starts its property path. A blueprint rig declares them as
+// UPROPERTYs on its generated class, so the path starts at the variable; a blueprint-independent rig
+// keeps them in the 'Variables' property bag, so the path steps through that first. Either way the
+// path is rooted on a real on-disk owner, never on the transient hash-named UPropertyBag.
+namespace RigVMVariableOverrides
+{
+	static const inline FString BagRootPath = TEXT("Variables->");
+	static const inline FString NoRootPath = TEXT("");
+}
+
 USTRUCT()
 struct FRigVMUserDefinedTypesInfo
 {
@@ -157,6 +167,15 @@ public:
 	
 	/** The memory where the variables are stored (for the BP-based host, the memory is this, for the BP-independent, it would be the raw ptr of the property bag) */
 	UE_API uint8* GetVariablesMemory();
+
+	/**
+	 * Where an override on this host's variables is rooted. Build paths as GetOverrideRootPath() +
+	 * <path relative to the variables>. Unlike GetVariablesStruct()/GetVariablesMemory() these address
+	 * the host itself rather than the property bag. See RigVMVariableOverrides.
+	 */
+	UStruct* GetOverrideOwnerStruct() const { return GetClass(); }
+	uint8* GetOverrideSubjectMemory() { return reinterpret_cast<uint8*>(this); }
+	UE_API const FString& GetOverrideRootPath() const;
 
 	/** Returns a variable given its name */
 	UE_API FRigVMExternalVariable GetVariableByName(const FName& InVariableName) const;

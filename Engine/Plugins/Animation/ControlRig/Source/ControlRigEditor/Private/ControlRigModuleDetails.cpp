@@ -1074,6 +1074,16 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 	}
 
 	FString PropertyPathString(PathBuilder);
+
+	// The path above was built against the struct that declares the variables; an override reaches them
+	// from the asset, so every comparison below has to be made with the root prefix on top.
+	if (const FRigModuleInstance* PathModuleInstance = PerModuleInfos.IsValidIndex(0) ? PerModuleInfos[0].GetModule() : nullptr)
+	{
+		if (const UControlRig* PathModuleRig = PathModuleInstance->GetRig())
+		{
+			PropertyPathString = PathModuleRig->GetOverrideRootPath() + PropertyPathString;
+		}
+	}
 	
 	// we need to shorten the path if we already have data on something above this.
 	bool bFoundValueWithShorterPath = true;
@@ -1109,13 +1119,21 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 	
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+		const FRigModuleReference* ModuleReference = Blueprint->GetModularRigModel().FindModule(Info.ModuleName);
+		const FRigModuleInstance* ModuleInstance = Info.GetModule();
+		UControlRig* ModuleRig = ModuleInstance ? ModuleInstance->GetRig() : nullptr;
+		if (ModuleReference == nullptr || ModuleRig == nullptr)
 		{
-			if (UControlRig* ModuleRig = ModuleInstance->GetRig())
-			{
-				FControlRigOverrideValue ConfigValue = FControlRigOverrideValue(PropertyPathString, ModuleRig->GetVariablesStruct(), ModuleRig->GetVariablesMemory());
-				ModuleValues.Add(ModuleInstance->Name, ConfigValue);
-			}
+			continue;
+		}
+
+		// Root the override on the asset, since that is what the model stores, but read the value off the
+		// live module rig where the user changed it - SetFromSubject re-resolves the path there.
+		const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+		FControlRigOverrideValue ConfigValue(PropertyPathString, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
+		if (ConfigValue.SetFromSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct()))
+		{
+			ModuleValues.Add(ModuleInstance->Name, ConfigValue);
 		}
 	}
 
