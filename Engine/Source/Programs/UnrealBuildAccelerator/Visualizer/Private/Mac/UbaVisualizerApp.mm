@@ -611,6 +611,7 @@ namespace uba
 		}
 		void MarkSettingsDirty() override { m_settingsDirty = true; if (m_config.AutoSaveSettings) SaveSettings(); }
 		void ExecutePlatformMenuCommand(u32 command) override { MenuClicked(int(command)); SaveSettings(); }
+		bool HasFocus() const override { return [m_view.window isKeyWindow]; }
 
 		void MenuClicked(int id)
 		{

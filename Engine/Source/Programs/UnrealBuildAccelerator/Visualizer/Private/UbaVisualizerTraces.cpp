@@ -79,9 +79,12 @@ namespace uba
 		auto* current = FindTraceTab(m_currentTraceKey);
 		// Pins hold both the recording and focus; pinned details and open menus
 		// also keep their trace context until the user dismisses them.
+		// An error card pins its selection automatically. It only holds the trace
+		// while this visualizer has focus; a real trace pin always holds it.
+		bool selectionHoldsTrace = m_selectionPinned && (!m_errorsSelected || HasFocus());
 		auto* pending = FindTraceTab(m_pendingAutoTraceKey);
 		if (pending && !pending->live) { m_pendingAutoTraceKey.clear(); pending = nullptr; }
-		if (autoSwitch && !(current && current->retained) && !m_selectionPinned && !m_holdTraceForReplay && !m_client && !m_menuOpen && !m_contextMenuOpen)
+		if (autoSwitch && !(current && current->retained) && !selectionHoldsTrace && !m_holdTraceForReplay && !m_client && !m_menuOpen && !m_contextMenuOpen)
 		{
 			if (pending)
 			{

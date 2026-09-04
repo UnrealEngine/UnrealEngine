@@ -48,6 +48,7 @@ namespace uba
 		virtual void GetFontMetrics(int& outFh, int& outOffset, int height) override;
 		virtual void Redraw(bool now) override;
 		virtual void StopUpdate() override;
+		bool HasFocus() const override;
 		virtual void SchedulePanelAnimation(bool animate) override;
 		void UpdateTheme();
 

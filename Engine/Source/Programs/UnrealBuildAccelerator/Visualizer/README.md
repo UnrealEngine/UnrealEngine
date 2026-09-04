@@ -836,6 +836,8 @@ focused when new builds arrive. Pinned details, explicit replay and open menus
 defer automatic switching; polling existing traces does not
 undo a manual selection. Unpinned, finished background traces are removed. Pins are not
 persisted across visualizer restarts; Save trace remains the permanent export.
+An error card holds an unpinned trace only while the visualizer has focus. When
+unfocused, new traces replace the old error card; a pinned trace still keeps focus.
 Replay and seek reuse retained data instead of requiring the original producer.
 Unpinning a completed selected trace immediately removes its tab and opens the
 newest running trace, including when replaying or viewing a saved file. If no

@@ -99,6 +99,12 @@ namespace uba
 
 	void VisualizerWin::ExecutePlatformMenuCommand(u32 command) { SendMessage(m_hwnd, WM_EXECUTEMENU, command, 0); }
 
+	bool VisualizerWin::HasFocus() const
+	{
+		HWND focused = GetFocus();
+		return m_hwnd && GetForegroundWindow() == GetAncestor(m_hwnd, GA_ROOT) && (focused == m_hwnd || IsChild(m_hwnd, focused));
+	}
+
 	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
 	{
 		if (!config.useGDI)

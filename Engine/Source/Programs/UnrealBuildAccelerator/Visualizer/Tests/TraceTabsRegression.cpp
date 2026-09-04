@@ -106,10 +106,43 @@ static void CheckCompletedUnpin(const tchar* file)
 	}
 }
 
+static void CheckErrorCardFocus()
+{
+	struct FocusView : Visualizer
+	{
+		using Visualizer::Visualizer;
+		bool focused = false;
+		bool HasFocus() const override { return focused; }
+	};
+	for (bool focused : {false, true})
+	for (bool pinned : {false, true})
+	{
+		TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
+		config.ShowAllTraces = true; config.AutoShowFirstError = true;
+		FocusView v(config, logger, backend); v.focused = focused;
+		Trace failed(g_nullLogWriter), next(g_nullLogWriter);
+		Start(failed, TC("ErrorCardFocus"));
+		v.m_activeTraces = {failed.GetNamedTrace()}; v.RefreshTraceTabs();
+		if (pinned) Check(v.ToggleTracePin(v.m_currentTraceKey), "pin trace before its first error");
+		failed.ProcessExited(1, 1); failed.ProgressUpdate(42, 1, 1); failed.StopWrite(nullptr); v.UpdateTrace();
+		Check(v.m_errorsSelected && v.m_selectionPinned, "real first error automatically opens the pinned error card");
+		Start(next, TC("ErrorCardNext"));
+		v.m_activeTraces = {next.GetNamedTrace()}; v.RefreshTraceTabs();
+		if (pinned || focused)
+			Check(v.m_currentTraceKey == Key(failed) && v.m_errorsSelected, "trace pins and focused error cards preserve the inspected build");
+		else
+			Check(v.m_currentTraceKey == Key(next) && !v.m_errorsSelected && !v.m_selectionPinned, "unfocused unpinned error card yields to the new trace and clears old details");
+		v.focused = false; v.RefreshTraceTabs();
+		Check(v.m_currentTraceKey == (pinned ? Key(failed) : Key(next)), "losing focus releases a deferred error-card hold but never a trace pin");
+		next.ProcessExited(1, 0); next.StopWrite(nullptr);
+	}
+}
+
 int wmain(int argc, wchar_t** argv)
 {
 	Check(argc > 1, "pass file fixture");
 	CheckCompletedUnpin(argv[1]);
+	CheckErrorCardFocus();
 	TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
 	config.ShowAllTraces = true; config.showStatus = false; config.AutoShowFirstError = false;
 	Visualizer v(config, logger, backend); auto& context = backend.context;
