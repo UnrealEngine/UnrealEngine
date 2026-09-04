@@ -85,7 +85,8 @@ const FBlackboardEntry* UBlackboardData::GetKey(FBlackboard::FKey KeyID) const
 	{
 		if ((int32)KeyID >= (int32)FirstKeyID)
 		{
-			return &Keys[(int32)KeyID - (int32)FirstKeyID];
+			const int32 KeyIndex = (int32)KeyID - (int32)FirstKeyID;
+			return Keys.IsValidIndex(KeyIndex) ? &Keys[KeyIndex] : nullptr;
 		}
 		else if (Parent)
 		{
