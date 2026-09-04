@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/UEOps.h"
 #include "Templates/NonNullPointer.h"
 #include "Templates/UnrealTemplate.h" // Forward
 #include "VersePropertyStateTracking.h"
@@ -35,7 +36,48 @@ struct TVal
 	{
 		return Value;
 	}
-	
+
+	/**
+	 * Forwards comparisons to the wrapped value, both against another TVal and against anything the
+	 * wrapped value is directly comparable with.
+	 *
+	 * These are needed because the conversion to ValueType cannot reach a comparison operator that
+	 * is itself a template - deduction binds the operator's parameters to TVal before any
+	 * user-defined conversion can apply, for example wrapped types whose operators come from UEOps.
+	 */
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpEquals(const TVal<OtherType>& Rhs) const -> decltype(Get() == Rhs.Get())
+	{
+		return Get() == Rhs.Get();
+	}
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpEquals(const OtherType& Rhs) const -> decltype(Get() == Rhs)
+	{
+		return Get() == Rhs;
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpLessThan(const TVal<OtherType>& Rhs) const -> decltype(Get() < Rhs.Get())
+	{
+		return Get() < Rhs.Get();
+	}
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpLessThan(const OtherType& Rhs) const -> decltype(Get() < Rhs)
+	{
+		return Get() < Rhs;
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpGreaterThan(const TVal<OtherType>& Rhs) const -> decltype(Get() > Rhs.Get())
+	{
+		return Get() > Rhs.Get();
+	}
+	template <typename OtherType>
+	[[nodiscard]] auto UEOpGreaterThan(const OtherType& Rhs) const -> decltype(Get() > Rhs)
+	{
+		return Get() > Rhs;
+	}
+
 	// The = operator is deleted to prevent mutation of TVal. If you are initializing a TVal on a
 	// newly allocated object that is not yet accessible from Verse, you may use the Init functions.
 	void operator=(const TVal&) = delete;
