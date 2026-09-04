@@ -346,6 +346,13 @@ public:
 		{
 			Reference->Release();
 		}
+		else
+		{
+			// Without this, static analysis carries the -1 out of the destructor as a possible
+			// value for any pointer released through it, and reports later use of that pointer as a
+			// dereference of a fixed address. Only a null reference reaches this outside of TOptional.
+			CA_ASSUME(!Reference);
+		}
 	}
 
 	TRefCountPtr& operator=(ReferencedType* InReference)
