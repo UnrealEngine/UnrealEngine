@@ -1725,16 +1725,6 @@ void FCellMeshes::RemeshForNoise(FDynamicMesh3& Mesh, EEdgeRefineFlags EdgeFlags
 	Remesh.bPreventNormalFlips = true;
 	FMeshConstraints Constraints;
 
-	FMeshBoundaryLoops Boundary(&Mesh);
-	int LoopCount = Boundary.GetLoopCount();
-	if (!ensureMsgf(LoopCount == 1, TEXT("Expected to remesh a patch with a single boundary but found %d boundary loops"), LoopCount))
-	{
-		if (LoopCount == 0)
-		{
-			return;
-		}
-	}
-
 	for (int VID : Mesh.VertexIndicesItr())
 	{
 		FVertexConstraint FullyConstrain(true, false, VID);
@@ -1742,8 +1732,9 @@ void FCellMeshes::RemeshForNoise(FDynamicMesh3& Mesh, EEdgeRefineFlags EdgeFlags
 	}
 
 
+	// Constrain the boundary edges
 	FEdgeConstraint EdgeConstraint(EdgeFlags);
-	for (int EID : Boundary[0].Edges)
+	for (int EID : Mesh.BoundaryEdgeIndicesItr())
 	{
 		Constraints.SetOrUpdateEdgeConstraint(EID, EdgeConstraint);
 	}
@@ -2119,18 +2110,18 @@ void FCellMeshes::CreateMeshesForBoundedPlanesWithNoise(int NumCells, const FPla
 			// UVs will be set below, after noise is added
 			// UnsetVertexColor will be set below
 
-			FPolygon2f Polygon;
+			FPolygon2d Polygon;
 			for (int BoundaryVertex : PlaneBoundary)
 			{
 				PlaneVertInfo.Position = FVector3d(Cells.PlaneBoundaryVertices[BoundaryVertex]);
-				Polygon.AppendVertex((FVector2f)PlaneFrame.ToPlaneUV(PlaneVertInfo.Position));
+				Polygon.AppendVertex(PlaneFrame.ToPlaneUV(PlaneVertInfo.Position));
 				Mesh.AppendVertex(PlaneVertInfo);
 			}
 
 			// we do a CDT here to give a slightly better start to remeshing; we could try simple ear clipping instead
-			FGeneralPolygon2f GeneralPolygon(Polygon);
-			FConstrainedDelaunay2f Triangulation;
-			Triangulation.FillRule = FConstrainedDelaunay2f::EFillRule::NonZero;
+			FGeneralPolygon2d GeneralPolygon(Polygon);
+			FConstrainedDelaunay2d Triangulation;
+			Triangulation.FillRule = FConstrainedDelaunay2d::EFillRule::NonZero;
 			Triangulation.Add(GeneralPolygon);
 			Triangulation.Triangulate();
 			if (Triangulation.Triangles.Num() == 0) // fall back to ear clipping if the triangulation came back empty
