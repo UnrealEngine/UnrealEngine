@@ -690,6 +690,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASClusterCounts)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
@@ -1310,6 +1311,12 @@ namespace Nanite
 			{
 				ReadbackData.ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.PageAllocationResultsReadbackBuffer"));
 			}
+
+			BLASClusterCountReadbackDatas.SetNum(MaxReadbackBuffers);
+			for (auto& ReadbackData : BLASClusterCountReadbackDatas)
+			{
+				ReadbackData.ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.BLASClusterCountReadbackBuffer"));
+			}
 		}
 
 		StreamOutReadbackBuffers.SetNum(MaxReadbackBuffers);
@@ -1357,6 +1364,16 @@ namespace Nanite
 		CLASReadbackBuffersWriteIndex = 0;
 		CLASReadbackBuffersNumPending = 0;
 
+		for (auto& ReadbackData : BLASClusterCountReadbackDatas)
+		{
+			delete ReadbackData.ReadbackBuffer;
+			ReadbackData.ReadbackBuffer = nullptr;
+		}
+
+		BLASClusterCountReadbackDatas.Empty();
+		BLASClusterCountReadbackBuffersWriteIndex = 0;
+		BLASClusterCountReadbackBuffersNumPending = 0;
+
 		for (auto& ReadbackData : PageAllocationReadbackDatas)
 		{
 			delete ReadbackData.ReadbackBuffer;
@@ -1398,6 +1415,7 @@ namespace Nanite
 			Data = new FInternalData;
 
 			Data->RuntimeResourceID = PrimitiveInfo.ResourceID;
+			Data->GeometryGeneration = NextGeometryGeneration++;
 			Data->HierarchyOffset = PrimitiveInfo.HierarchyOffset;
 			Data->AssemblyTransformOffset = PrimitiveInfo.AssemblyTransformOffset;
 			Data->NumClusters = MeshInfo.NumClusters;
@@ -1414,6 +1432,7 @@ namespace Nanite
 
 			Data->NumResidentClusters = 0;
 			Data->NumResidentClustersUpdate = MeshInfo.NumResidentClusters;
+			Data->BLASClusterCapacities.SetNumZeroed(Data->GetNumBLAS());
 
 			Data->PrimitiveId = INDEX_NONE;
 
@@ -2568,6 +2587,11 @@ namespace Nanite
 
 		// Every reservation is owned by an installed page, and PageDataMap was just emptied.
 		CLASNumReservedBlocksInFlight = 0;
+
+		for (FBLASClusterCountReadbackData& ReadbackData : BLASClusterCountReadbackDatas)
+		{
+			ReadbackData.Requests.Reset();
+		}
 	}
 
 	uint32 FRayTracingManager::GetRequestedCLASBlockSize() const
@@ -3784,8 +3808,92 @@ namespace Nanite
 #endif // DO_CHECK
 	}
 
+	void FRayTracingManager::ProcessBLASClusterCountReadbacks()
+	{
+		while (BLASClusterCountReadbackBuffersNumPending > 0)
+		{
+			const uint32 Index = (BLASClusterCountReadbackBuffersWriteIndex + MaxReadbackBuffers - BLASClusterCountReadbackBuffersNumPending) % MaxReadbackBuffers;
+			FBLASClusterCountReadbackData& ReadbackData = BLASClusterCountReadbackDatas[Index];
+			if (!ReadbackData.ReadbackBuffer->IsReady())
+			{
+				break;
+			}
+
+			--BLASClusterCountReadbackBuffersNumPending;
+
+			const uint32 NumRequests = ReadbackData.Requests.Num();
+			if (NumRequests > 0)
+			{
+				const uint32* Counts = static_cast<const uint32*>(ReadbackData.ReadbackBuffer->Lock(NumRequests * sizeof(uint32)));
+
+				for (uint32 RequestIndex = 0; RequestIndex < NumRequests; ++RequestIndex)
+				{
+					const FBLASClusterCountRequestSnapshot& Request = ReadbackData.Requests[RequestIndex];
+					const uint32* GeometryId = ResourceToRayTracingIdMap.Find(Request.RuntimeResourceID);
+					if (GeometryId == nullptr || !Geometries.IsValidIndex(*GeometryId))
+					{
+						continue;
+					}
+
+					FInternalData* Data = Geometries[*GeometryId];
+					if (Data == nullptr || Data->GeometryGeneration != Request.GeometryGeneration)
+					{
+						continue;
+					}
+
+					const uint32 BLASIndex = Request.BLASIndex;
+					if (!ensure(BLASIndex < uint32(Data->BLASClusterCapacities.Num())))
+					{
+						continue;
+					}
+
+					const uint32 ObservedClusters = Counts[RequestIndex];
+
+					if (ObservedClusters == NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED)
+					{
+						// The request was not seeded into the traversal (cache hit), so this is not a measurement.
+						continue;
+					}
+
+					Data->BLASClusterCapacities[BLASIndex] = FMath::Clamp(ObservedClusters, 0u, Data->NumResidentClustersUpdate);
+				}
+
+				ReadbackData.ReadbackBuffer->Unlock();
+			}
+
+			ReadbackData.ReadbackBuffer->ResetReady();
+			ReadbackData.Requests.Reset();
+		}
+	}
+
+	void FRayTracingManager::EnqueueBLASClusterCountReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef BLASClusterCountBuffer, TArray<FBLASClusterCountRequestSnapshot> Requests)
+	{
+		checkf(Requests.Num() > 0, TEXT("Readback should be skipped if there were no requests."));
+
+		if (BLASClusterCountReadbackBuffersNumPending >= MaxReadbackBuffers)
+		{
+			return;
+		}
+
+		FBLASClusterCountReadbackData& ReadbackData = BLASClusterCountReadbackDatas[BLASClusterCountReadbackBuffersWriteIndex];
+		check(!ReadbackData.ReadbackBuffer->IsReady());
+
+		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::BLASClusterCountReadback"), BLASClusterCountBuffer,
+			[ReadbackBuffer = ReadbackData.ReadbackBuffer, BLASClusterCountBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				ReadbackBuffer->EnqueueCopy(RHICmdList, BLASClusterCountBuffer->GetRHI(), 0u);
+			});
+
+		ReadbackData.Requests = MoveTemp(Requests);
+
+		BLASClusterCountReadbackBuffersWriteIndex = (BLASClusterCountReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+		++BLASClusterCountReadbackBuffersNumPending;
+	}
+
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)
 	{
+		ProcessBLASClusterCountReadbacks();
+
 		bHasAssemblyGeometries = false;
 
 		if (Geometries.IsEmpty())
@@ -3797,12 +3905,18 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		auto GetMaxEmittedClusters = [](const FInternalData& Data) -> uint32
+		auto GetMaxEmittedClusters = [](const FInternalData& Data, uint32 BLASIndex) -> uint32
 			{
-				// One BLAS per part (base + one per assembly transform); conservatively bound each part by the
-				// full resident cluster count. Must match the per-part CLAS address slices reserved below.
-				// TODO: Investigate a more conservative NumCLAS for assemblies.
-				return Data.GetNumBLAS() * Data.NumResidentClustersUpdate;
+				if (BLASIndex == 0)
+				{
+					return Data.NumResidentClustersUpdate;
+				}
+				else
+				{
+					const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[BLASIndex];
+					const uint32 Headroom = FMath::Max(8u, ExpectedNumberOfClusters / 4u);
+					return ExpectedNumberOfClusters + Headroom;
+				}
 			};
 
 		uint32 MaxCLASPerBLASCount = 0;
@@ -3815,9 +3929,14 @@ namespace Nanite
 		{
 			check(Data->NumResidentClustersUpdate > 0);
 
-			const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
+			uint32 MaxEmittedClusters = 0;
+			for (uint32 BLASIndex = 0; BLASIndex < Data->GetNumBLAS(); ++BLASIndex)
+			{
+				const uint32 MaxClusters = GetMaxEmittedClusters(*Data, BLASIndex);
 
-			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, Data->NumResidentClustersUpdate);
+				MaxEmittedClusters += MaxClusters;
+				MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxClusters);
+			}
 			MaxTotalCLASCount += MaxEmittedClusters;
 
 			// One BLAS build slot (and one cut request) per assembly part.
@@ -3854,6 +3973,7 @@ namespace Nanite
 				
 		FRDGBufferRef RequestBuffer = nullptr;
 		uint32 NumRequests = 0;
+		TArray<FBLASClusterCountRequestSnapshot> ReadbackRequests;
 
 		{
 			// One cut request per assembly part.
@@ -3861,6 +3981,7 @@ namespace Nanite
 			FRDGUploadData<FGeometryClusterCutRequest> UploadData(GraphBuilder, TotalBLAS);
 
 			uint32 BaseAddressIndex = 0;
+			ReadbackRequests.Reserve(TotalBLAS);
 
 			for (FInternalData* Data : Geometries)
 			{
@@ -3868,19 +3989,27 @@ namespace Nanite
 
 				for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
 				{
-					// Each part reserves NumResidentClustersUpdate CLAS address slots.
-					// Summed over all parts this matches the per-geometry MaxEmittedClusters bound used to size CLASAddressesBuffer,
-					// so a part's clusters never overrun into another part's or geometry's address slice.
+					const uint32 MaxClusters = GetMaxEmittedClusters(*Data, BLASIndex);
+
+					// Each part reserves its measured capacity. The summed capacities match CLASAddressesBuffer,
+					// so a part's clusters never overrun another part's or geometry's address slice.
 					FGeometryClusterCutRequest& Request = UploadData[NumRequests];
 					Request.HierarchyOffset = Data->HierarchyOffset;
 					Request.BaseAddressIndex = BaseAddressIndex;
 					Request.BLASDataIndex = Data->BLASDataOffset + BLASIndex;
 					Request.BaseBLASDataIndex = Data->BLASDataOffset;
 					Request.RuntimeResourceID = Data->RuntimeResourceID;
-					Request.MaxClusters = Data->NumResidentClustersUpdate;
+					Request.MaxClusters = MaxClusters;
+					check(MaxClusters > 0);
 					Request.NumBLAS = NumBLAS;
 
-					BaseAddressIndex += Data->NumResidentClustersUpdate;
+					ReadbackRequests.Add(FBLASClusterCountRequestSnapshot{
+						Data->RuntimeResourceID,
+						Data->GeometryGeneration,
+						BLASIndex,
+						MaxClusters});
+
+					BaseAddressIndex += MaxClusters;
 					++NumRequests;
 				}
 			}
@@ -4015,6 +4144,7 @@ namespace Nanite
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
+			PassParameters->RWBLASClusterCounts = GraphBuilder.CreateUAV(BLASClusterCountBuffer);
 
 			PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
 
@@ -4116,6 +4246,8 @@ namespace Nanite
 				);
 			}
 		}
+
+		EnqueueBLASClusterCountReadback(GraphBuilder, BLASClusterCountBuffer, MoveTemp(ReadbackRequests));
 
 		// The cut is complete, so hand out compacted build slots to the requests that actually emitted clusters.
 		// Requests with no clusters get no build slot, and therefore no BLAS build, staging allocation or cache request.

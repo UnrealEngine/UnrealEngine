@@ -128,6 +128,16 @@ namespace Nanite
 			bool bUpdateClusterBuildOpSize = true;
 		};
 
+		// Identifies which per-part capacity a readback entry belongs to.
+		// The cut request layout is rebuilt every frame, so results are matched by geometry identity instead of request index.
+		struct FBLASClusterCountRequestSnapshot
+		{
+			uint32 RuntimeResourceID = 0;
+			uint32 GeometryGeneration = 0;
+			uint32 BLASIndex = 0;
+			uint32 MaxClusters = 0;
+		};
+
 		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
 		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
 
@@ -167,6 +177,8 @@ namespace Nanite
 		void ProcessPagesPendingRemove(FRDGBuilder& GraphBuilder);
 		void ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder);
 		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
+		void ProcessBLASClusterCountReadbacks();
+		void EnqueueBLASClusterCountReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef BLASClusterCountBuffer, TArray<FBLASClusterCountRequestSnapshot> Requests);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
 		void UpdateRayTracingQualityScale();
 		void ReclaimCLASIfNeeded(FRDGBuilder& GraphBuilder);
@@ -185,6 +197,7 @@ namespace Nanite
 		{
 			TSet<FPrimitiveSceneInfo*> Primitives;
 			uint32 RuntimeResourceID;
+			uint32 GeometryGeneration = 0;
 			uint32 HierarchyOffset;
 			uint32 AssemblyTransformOffset;
 			uint32 NumClusters;
@@ -197,6 +210,8 @@ namespace Nanite
 
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;
+
+			TArray<uint32> BLASClusterCapacities;
 
 			uint32 PrimitiveId;
 
@@ -357,6 +372,16 @@ namespace Nanite
 		uint32 CLASReadbackBuffersNumPending = 0;
 		bool bPendingCLASAllocatorReadback = false;
 
+		struct FBLASClusterCountReadbackData
+		{
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+			TArray<FBLASClusterCountRequestSnapshot> Requests;
+		};
+
+		TArray<FBLASClusterCountReadbackData> BLASClusterCountReadbackDatas;
+		uint32 BLASClusterCountReadbackBuffersWriteIndex = 0;
+		uint32 BLASClusterCountReadbackBuffersNumPending = 0;
+
 		struct FPageAllocationReadbackData
 		{
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
@@ -387,6 +412,7 @@ namespace Nanite
 		TArray<FPendingBuild> PendingBuilds;
 
 		uint32 MaxAppendInstances = 0;
+		uint32 NextGeometryGeneration = 1;
 
 		FRDGBufferRef StatsBufferRDG = nullptr;
 		FRDGBufferUAVRef StatsBufferUAV = nullptr;
