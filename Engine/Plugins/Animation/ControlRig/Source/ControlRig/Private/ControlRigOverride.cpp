@@ -2,8 +2,12 @@
 
 #include "ControlRigOverride.h"
 #include "ControlRig.h"
+#include "ControlRigAssetReference.h"
+#include "ModularRigModel.h"
 #include "RigVMCore/RigVMMemoryCommon.h"
 #include "ControlRigObjectVersion.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITOR
 #include "PropertyPath.h"
@@ -14,6 +18,36 @@
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigOverride)
+
+namespace UE::ControlRig::Private
+{
+	/** Module owning the overrides currently being loaded, if any. */
+	thread_local const FControlRigAssetSoftReference* GModuleBeingSerialized = nullptr;
+
+	/**
+	 * Recovers the module reference owning a container part way through loading.
+	 * The reflected offset inverts the arithmetic the serializer used to reach the container.
+	 */
+	static const FRigModuleReference* FindOwningModuleReference(const FArchive& Ar, const FControlRigOverrideContainer* InContainer)
+	{
+		const FArchiveSerializedPropertyChain* Chain = Ar.GetSerializedPropertyChain();
+		if (Chain == nullptr || Chain->GetNumProperties() == 0)
+		{
+			return nullptr;
+		}
+
+		const FProperty* ContainerProperty = Chain->GetPropertyFromStack(0);
+		if (ContainerProperty == nullptr ||
+			ContainerProperty->GetOwnerStruct() != FRigModuleReference::StaticStruct() ||
+			ContainerProperty->GetFName() != GET_MEMBER_NAME_CHECKED(FRigModuleReference, ConfigOverrides))
+		{
+			return nullptr;
+		}
+
+		const uint8* ContainerAddress = reinterpret_cast<const uint8*>(InContainer);
+		return reinterpret_cast<const FRigModuleReference*>(ContainerAddress - ContainerProperty->GetOffset_ForInternal());
+	}
+}
 
 TAutoConsoleVariable<bool> CVarControlRigEnableOverrides(TEXT("ControlRig.Overrides"), false, TEXT("Enables overrides for use in Control Rig"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
@@ -140,10 +174,27 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			OwnerStructPath.FixupCoreRedirects();
 			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
 			Ar << TempPath;
-			if (!OwnerStruct || !UE::IsSavingPackage())
+
+			// A transient bag cannot be loaded, and its name changes whenever the module's variables do.
+			const bool bOwnerIsTransient = OwnerStructPath.GetLongPackageFName() == GetTransientPackage()->GetFName();
+
+			if (!bOwnerIsTransient && (!OwnerStruct || !UE::IsSavingPackage()))
 			{
 				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
 				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
+			}
+			if (!OwnerStruct && bOwnerIsTransient)
+			{
+				// Match by name against the variables the module has now.
+				if (const FControlRigAssetSoftReference* Module = UE::ControlRig::Private::GModuleBeingSerialized)
+				{
+					OwnerStruct = Module->LoadStrongReference(/*bForceLoad=*/true).GetVariablesStruct();
+					if (OwnerStruct)
+					{
+						UE_LOGF(LogControlRig, Verbose, "Recovered override for path '%ls' against '%ls'. The owner stored with it, '%ls', no longer exists.",
+							*TempPath.Get(TEXT("Unknown path")), *OwnerStruct->GetPathName(), *OwnerStructPath.ToString());
+					}
+				}
 			}
 			if (!OwnerStruct)
 			{
@@ -1625,6 +1676,20 @@ void FControlRigOverrideContainer::SetFromSubject(const void* InSubjectPtr, cons
 bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
+
+	// The variables the values below resolve against only exist once the module itself is loaded.
+	const FRigModuleReference* OwnerModule = Ar.IsLoading()
+		? UE::ControlRig::Private::FindOwningModuleReference(Ar, this)
+		: nullptr;
+	if (OwnerModule)
+	{
+		// Loading a package counts as async loading, where the unforced path declines to load.
+		(void)OwnerModule->ControlRigAssetReference.LoadSynchronous(/*bForceLoad=*/true);
+	}
+
+	TGuardValue<const FControlRigAssetSoftReference*> ModuleBeingSerializedGuard(
+		UE::ControlRig::Private::GModuleBeingSerialized,
+		OwnerModule ? &OwnerModule->ControlRigAssetReference : nullptr);
 
 	if (!Ar.IsLoading())
 	{
