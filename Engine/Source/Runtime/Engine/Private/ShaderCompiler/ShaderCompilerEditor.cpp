@@ -658,12 +658,28 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 			check(PipelineJob);
 
 			FShaderPipeline* ShaderPipeline = new FShaderPipeline(PipelineJob->Key.ShaderPipeline);
+			bool bAllStagesCompiled = true;
 			for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
 			{
 				SingleJob = PipelineJob->StageJobs[Index]->GetSingleShaderJob();
 				FShader* Shader = ProcessCompiledJob(SingleJob, PipelineJob->Key.ShaderPipeline, ShaderPlatformsProcessed, SharedPipelines);
+				if (!Shader)
+				{
+					// A stage which produced no shader leaves the pipeline unusable, so drop it rather than adding a null stage.
+					// Reachable when errors aren't fatal (r.AreShaderErrorsFatal) or when the compile step was skipped entirely
+					// (r.ShaderCompiler.PreprocessOnly), in which case there are no errors to report above at all.
+					bAllStagesCompiled = false;
+					break;
+				}
 				ShaderPipeline->AddShader(Shader, SingleJob->Key.PermutationId);
 			}
+
+			if (!bAllStagesCompiled)
+			{
+				delete ShaderPipeline;
+				continue;
+			}
+
 			ShaderPipeline->Validate(PipelineJob->Key.ShaderPipeline);
 
 			EShaderPlatform Platform = (EShaderPlatform)PipelineJob->StageJobs[0]->GetSingleShaderJob()->Input.Target.Platform;

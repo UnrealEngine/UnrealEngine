@@ -4685,6 +4685,7 @@ const TCHAR* LexToString(EShaderCompileJobCompletionMethod Method)
 	case EShaderCompileJobCompletionMethod::DdcHit: return TEXT("DdcHit");
 	case EShaderCompileJobCompletionMethod::Duplicate: return TEXT("Duplicate");
 	case EShaderCompileJobCompletionMethod::PreprocessFailure: return TEXT("PreprocessFailure");
+	case EShaderCompileJobCompletionMethod::Skipped: return TEXT("Skipped");
 	case EShaderCompileJobCompletionMethod::LocalExecution: return TEXT("LocalExecution");
 	case EShaderCompileJobCompletionMethod::DistributedExecution: return TEXT("DistributedExecution");
 	default: return TEXT("(unknown)");

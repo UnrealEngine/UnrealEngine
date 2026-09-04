@@ -35,6 +35,14 @@ static TAutoConsoleVariable<bool> CVarShaderCompilerDebugValidateJobCache(
 	TEXT("Enables debug mode for job cache which will fully execute all jobs and validate that job outputs with matching input hashes match."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarShaderCompilerPreprocessOnly(
+	TEXT("r.ShaderCompiler.PreprocessOnly"),
+	false,
+	TEXT("If true, jobs are preprocessed but never compiled; each one completes as soon as preprocessing is done, with no output.\n")
+	TEXT("Intended for profiling and stress testing the preprocessor in isolation. Shader maps depending on these jobs will be incomplete,\n")
+	TEXT("so this must not be enabled for a cook or anything else that consumes the results."),
+	ECVF_Default);
+
 int32 GShaderCompilerMaxJobCacheMemoryPercent = 5;
 static FAutoConsoleVariableRef CVarShaderCompilerMaxJobCacheMemoryPercent(
 	TEXT("r.ShaderCompiler.MaxJobCacheMemoryPercent"),
@@ -150,6 +158,11 @@ namespace ShaderCompiler
 	bool IsJobCacheDebugValidateEnabled()
 	{
 		return CVarShaderCompilerDebugValidateJobCache.GetValueOnAnyThread();
+	}
+
+	bool IsPreprocessOnlyEnabled()
+	{
+		return CVarShaderCompilerPreprocessOnly.GetValueOnAnyThread();
 	}
 } // namespace ShaderCompiler
 
@@ -1554,20 +1567,26 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 						return;
 					}
 
-					const bool bSubmitJob = PreprocessShader(Job);
+					const bool bPreprocessSucceeded = PreprocessShader(Job);
 					Job->UpdateInputHash();
 					Job->UpdateStatus(EShaderCompileJobStatus::Ready);
 
-					if (bSubmitJob)
+					// preprocess-only mode stops here for jobs which preprocessed cleanly; they take the same path as a
+					// preprocessing failure (the job finishes with no output and is never added to the cache or DDC), just
+					// with a completion method which distinguishes "we chose not to compile this" from "we couldn't"
+					const bool bSkipCompilation = !bPreprocessSucceeded || ShaderCompiler::IsPreprocessOnlyEnabled();
+
+					if (!bSkipCompilation)
 					{
 						SubmitJob(Job);
 					}
-					else // if preprocessing ran and failed, finish the job immediately
+					else // finish the job immediately without submitting it for compilation
 					{
 						JobLock.WriteLock();
 						Unlink(*Job); // from PendingSubmitJobTaskJobs
 						JobLock.WriteUnlock();
-						ProcessFinishedJob(Job, EShaderCompileJobStatus::Completed, EShaderCompileJobCompletionMethod::PreprocessFailure);
+						ProcessFinishedJob(Job, EShaderCompileJobStatus::Completed,
+							bPreprocessSucceeded ? EShaderCompileJobCompletionMethod::Skipped : EShaderCompileJobCompletionMethod::PreprocessFailure);
 					}
 
 					OnSubmitJobComplete();

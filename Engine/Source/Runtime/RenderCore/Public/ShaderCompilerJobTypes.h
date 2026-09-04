@@ -108,6 +108,8 @@ enum class EShaderCompileJobCompletionMethod
 	Duplicate,
 	/* Job never reached the compile step because preprocessing failed */
 	PreprocessFailure,
+	/* Job was preprocessed successfully but the compile step was intentionally skipped (see r.ShaderCompiler.PreprocessOnly) */
+	Skipped,
 	/* Job was executed by a local shader compilation mechanism (local shader compile thread or local fallback) */
 	LocalExecution,
 	/* Job was executed by a distributed shader compilation mechanism (note that this could still have executed on the local machine, but coordinated by a distributed compiler) */
@@ -148,7 +150,8 @@ public:
 			(LocalCompletionMethod == EShaderCompileJobCompletionMethod::Duplicate ||
 			LocalCompletionMethod == EShaderCompileJobCompletionMethod::CacheHit ||
 			LocalCompletionMethod == EShaderCompileJobCompletionMethod::DdcHit ||
-			LocalCompletionMethod == EShaderCompileJobCompletionMethod::PreprocessFailure);
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::PreprocessFailure ||
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::Skipped);
 	}
 
 	/* Returns true if the owning job's diagnostic messages should be reported. Jobs which shared the results of

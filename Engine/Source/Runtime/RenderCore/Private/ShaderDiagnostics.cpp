@@ -190,7 +190,13 @@ FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJo
 			// and would just be unnecessary noise anyways (same errors repeated multiple times)
 			continue;
 		}
-		if (!Job->bSucceeded)
+		// a job whose compile step was skipped by request didn't fail, so its (empty) output must not be treated as a
+		// compilation error; any diagnostics it does have came from preprocessing and are reported as warnings below
+		const bool bFailed =
+			!Job->bSucceeded &&
+			Job->JobStatusPtr->GetCompletionMethod() != EShaderCompileJobCompletionMethod::Skipped;
+
+		if (bFailed)
 		{
 			AddAndProcessErrorsForJob(*Job);
 		}

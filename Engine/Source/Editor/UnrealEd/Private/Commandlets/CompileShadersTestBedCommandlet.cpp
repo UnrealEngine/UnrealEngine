@@ -6,6 +6,7 @@
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -48,7 +49,20 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeGlobalShaders             (Skip the compilation of global shaders.)")
 		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeDefaultMaterials          (Skip the compilation of default material shaders.)")
 		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeMaterials                 (Skip the compilation of non default material shaders.)")
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -PreprocessOnly                   (Preprocess every job but skip compilation entirely; for profiling the preprocessor in isolation. Produces no shader code and writes nothing to the DDC.)")
 		return 0;
+	}
+
+	// Preprocess-only mode: jobs complete as soon as preprocessing is done and never reach a compiler, so every shader map
+	// they belong to ends up incomplete. Genuine preprocessing failures are still reported (and still fatal) as usual.
+	const bool bPreprocessOnly = Switches.Contains(TEXT("PreprocessOnly"));
+	if (bPreprocessOnly)
+	{
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Preprocess-only mode: jobs will be preprocessed but not compiled.");
+
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ShaderCompiler.PreprocessOnly"));
+		checkf(CVar, TEXT("Console variable r.ShaderCompiler.PreprocessOnly not found."));
+		CVar->Set(true, ECVF_SetByCommandline);
 	}
 
 	IAssetRegistry& AssetRegistry = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
@@ -184,7 +198,8 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 					const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
 					CompileGlobalShaderMap(ShaderPlatform, Platform, false);
 					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, true /* bBlockOnGlobalShaderCompilation */);
-					check(GGlobalShaderMap[ShaderPlatform]->IsComplete(Platform));
+					// the global shader map can never complete when compilation is skipped, since none of its jobs produce any shaders
+					check(bPreprocessOnly || GGlobalShaderMap[ShaderPlatform]->IsComplete(Platform));
 				}
 			}
 			else

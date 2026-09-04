@@ -50,6 +50,7 @@ namespace ShaderCompiler
 {
 	FString GetTargetPlatformName(const ITargetPlatform* TargetPlatform);
 	bool IsJobCacheDebugValidateEnabled();
+	bool IsPreprocessOnlyEnabled();
 	bool IsRemoteCompilingAllowed();
 	bool IsDumpShaderDebugInfoAlwaysEnabled();
 }

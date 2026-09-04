@@ -2273,43 +2273,50 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 					MaterialsToUpdate.Add(Material, nullptr);
 
-					if (Material->IsDefaultMaterial())
+					// When compilation is skipped no shader map can ever complete, so every material "fails" with nothing to
+					// report; the material has no shaders rather than having failed to produce them. A job which genuinely
+					// failed to preprocess in this mode still has diagnostics, and is still reported (and fatal) as usual.
+					const bool bSkippedNotFailed = ShaderCompiler::IsPreprocessOnlyEnabled() && ErrorInfo.UniqueErrors.IsEmpty();
+					if (!bSkippedNotFailed)
 					{
-						FString ErrorString = FString::Printf(TEXT("Failed to compile default material %s!\n"), *Material->GetBaseMaterialPathName());
-
-						// Log the errors unsuppressed before the fatal error, so it's always obvious from the log what the compile error was
-						for (const FString& UniqueError : ErrorInfo.UniqueErrors)
+						if (Material->IsDefaultMaterial())
 						{
-							ErrorString += FString::Printf(TEXT("%s\n\n"), *UniqueError);
+							FString ErrorString = FString::Printf(TEXT("Failed to compile default material %s!\n"), *Material->GetBaseMaterialPathName());
+
+							// Log the errors unsuppressed before the fatal error, so it's always obvious from the log what the compile error was
+							for (const FString& UniqueError : ErrorInfo.UniqueErrors)
+							{
+								ErrorString += FString::Printf(TEXT("%s\n\n"), *UniqueError);
+							}
+
+							if (AreShaderErrorsFatal())
+							{
+								// Assert if a default material could not be compiled, since there will be nothing for other failed materials to fall back on.
+								UE_LOGF(LogShaderCompilers, Fatal, "\n%ls", *ErrorString);
+							}
+							else
+							{
+								UE_LOGF(LogShaderCompilers, Error, "\n%ls", *ErrorString);
+							}
 						}
 
-						if (AreShaderErrorsFatal())
+						FString ErrorString = FString::Printf(TEXT("Failed to compile Material %s for platform %s, Default Material will be used in game.\n"),
+							*Material->GetDebugName(), *LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform()).ToString());
+
+						for (const FString& UniqueError : ErrorInfo.UniqueErrors)
 						{
-							// Assert if a default material could not be compiled, since there will be nothing for other failed materials to fall back on.
-							UE_LOGF(LogShaderCompilers, Fatal, "\n%ls", *ErrorString);
+							ErrorString += FString::Printf(TEXT("%s\n"), *UniqueError);
+						}
+
+						// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
+						if (ShouldMaterialLogErrorOnFailure())
+						{
+							UE_LOGFMT(LogShaderCompilers, Error, "{DiagnosticMessage}", ErrorString);
 						}
 						else
 						{
-							UE_LOGF(LogShaderCompilers, Error, "\n%ls", *ErrorString);
+							UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
 						}
-					}
-					
-					FString ErrorString = FString::Printf(TEXT("Failed to compile Material %s for platform %s, Default Material will be used in game.\n"),
-						*Material->GetDebugName(), *LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform()).ToString());
-
-					for (const FString& UniqueError : ErrorInfo.UniqueErrors)
-					{
-						ErrorString += FString::Printf(TEXT("%s\n"), *UniqueError);
-					}
-
-					// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
-					if (ShouldMaterialLogErrorOnFailure())
-					{
-						UE_LOGFMT(LogShaderCompilers, Error, "{DiagnosticMessage}", ErrorString);
-					}
-					else
-					{
-						UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
 					}
 				}
 
