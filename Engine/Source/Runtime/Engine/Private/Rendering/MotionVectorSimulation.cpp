@@ -9,7 +9,8 @@ int32 GMotionVectorSimulation = 0;
 static FAutoConsoleVariableRef CVarEnabled(
 	TEXT("r.MotionVectorSimulation"),
 	GMotionVectorSimulation,
-	TEXT("Controls whether to allow simulated motion vectors on scene components, geometry caches and skinned meshes on camera cut frames.")
+	TEXT("Controls whether to allow simulated motion vectors on scene components, geometry caches and skinned meshes on camera cut frames."),
+	ECVF_RenderThreadSafe
 	);
 
 FMotionVectorSimulation::FMotionVectorSimulation()
