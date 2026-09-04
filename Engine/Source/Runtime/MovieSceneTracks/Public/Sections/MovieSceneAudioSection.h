@@ -135,6 +135,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void SetPlayUntilFinished(bool bInPlayUntilFinished);
 
+	/** Seconds to fade out over when the owning sequence finishes or is stopped. 0 means stop immediately. */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
+	float GetEarlyExitFadeOutDuration() const { return EarlyExitFadeOutDuration; }
+
+	/** Sets the seconds to fade out over when the owning sequence finishes or is stopped. */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
+	MOVIESCENETRACKS_API void SetEarlyExitFadeOutDuration(float InEarlyExitFadeOutDuration);
+
 	/**
 	 * Returns the section frame at which a deterministic-duration one-shot sound naturally finishes,
 	 * accounting for StartFrameOffset. Returns unset for procedural, looping, or duration-unknown sounds,
@@ -371,6 +379,14 @@ private:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (EditCondition = "IsPlayUntilFinishedEditable()"))
 	bool bPlayUntilFinished = false;
+
+	/**
+	 * Seconds to fade the sound out over when the owning sequence finishes or is stopped.
+	 * 0 stops the sound immediately. This does not apply when the section ends while the sequence
+	 * keeps playing -- use the section's ease-out for that.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Fade Out on Sequence Stop/End", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0", Units = "s"))
+	float EarlyExitFadeOutDuration = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "Audio")
 	bool bSuppressSubtitles;

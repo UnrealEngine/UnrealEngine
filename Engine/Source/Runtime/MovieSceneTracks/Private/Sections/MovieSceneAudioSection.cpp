@@ -463,6 +463,19 @@ void UMovieSceneAudioSection::SetPlayUntilFinished(bool bInPlayUntilFinished)
 	MarkAsChanged();
 }
 
+void UMovieSceneAudioSection::SetEarlyExitFadeOutDuration(float InEarlyExitFadeOutDuration)
+{
+	const float ClampedDuration = FMath::Max(0.f, InEarlyExitFadeOutDuration);
+	if (EarlyExitFadeOutDuration == ClampedDuration)
+	{
+		return;
+	}
+
+	Modify();
+	EarlyExitFadeOutDuration = ClampedDuration;
+	MarkAsChanged();
+}
+
 TOptional<FFrameNumber> UMovieSceneAudioSection::ComputeDeterministicSoundEndFrame() const
 {
 	if (!Sound || !Sound->IsOneShot() || Sound->IsProcedurallyGenerated() || !HasStartFrame())

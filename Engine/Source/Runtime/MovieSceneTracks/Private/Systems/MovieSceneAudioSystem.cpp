@@ -7,9 +7,13 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "EntitySystem/MovieSceneInstanceRegistry.h"
+#include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStorageID.inl"
+#include "Evaluation/PreAnimatedState/MovieSceneRestoreStateParams.h"
 #include "GameFramework/WorldSettings.h"
 #include "IMovieScenePlayer.h"
 #include "MovieScene.h"
@@ -104,6 +108,26 @@ static bool IsSeekingStatus(EMovieScenePlayerStatus::Type Status)
         || Status == EMovieScenePlayerStatus::Jumping;
 };
 
+/*
+  * True when the state being restored belongs to a sequence instance that is finishing or is stopped. 
+  * A section that simply ends while the sequence keeps playing does not finish the instance returns false there 
+*/
+static bool IsTerminalInstanceFinishing(const FRestoreStateParams& Params)
+{
+	if (!Params.Linker)
+	{
+		return false;
+	}
+
+	const FInstanceRegistry* InstanceRegistry = Params.Linker->GetInstanceRegistry();
+	if (!InstanceRegistry || !InstanceRegistry->IsHandleValid(Params.TerminalInstanceHandle))
+	{
+		return false;
+	}
+
+	return InstanceRegistry->GetInstance(Params.TerminalInstanceHandle).HasFinished();
+}
+
 enum class EPreAnimatedAudioStateType
 {
 	/** Pre-animated state manages the lifespan of the audio component */
@@ -147,10 +171,30 @@ struct FPreAnimatedAudioStateTraits : BaseTraits
 					AudioComponent->Stop();
 					break;
 				case EPreAnimatedAudioStateType::AudioComponentLifespan:
-					AudioComponent->DestroyComponent();
-					// NOTE: if not destroyed here, it will be via ULevel::ClearLevelComponents.
+				{
+					float EarlyExitFadeOutDuration = 0.f;
+					if (AudioComponent->IsPlaying() && IsTerminalInstanceFinishing(Params))
+					{
+						if (const UMovieSceneAudioSystem* AudioSystem = Params.Linker->FindSystem<UMovieSceneAudioSystem>())
+						{
+							EarlyExitFadeOutDuration = AudioSystem->GetEarlyExitFadeOutDurationForComponent(AudioComponent);
+						}
+					}
+
+					if (EarlyExitFadeOutDuration > 0.f)
+					{
+						UE_LOGF(LogMovieScene, Verbose, "Fading out audio component '%ls' over %.3fs on sequence stop.", *AudioComponent->GetPathName(), EarlyExitFadeOutDuration);
+						AudioComponent->bAutoDestroy = true;
+						AudioComponent->FadeOut(EarlyExitFadeOutDuration, 0.f, EAudioFaderCurve::Linear);
+					}
+					else
+					{
+						AudioComponent->DestroyComponent();
+						// NOTE: if not destroyed here, it will be via ULevel::ClearLevelComponents.
+					}
 					break;
-			}			
+				}
+			}
 		}
 	}
 };
@@ -1200,6 +1244,11 @@ void UMovieSceneAudioSystem::OnUnlink()
 			UAudioComponent* AudioComponent = AudioComponentForSection.Value.AudioComponent.Get();
 			if (AudioComponent)
 			{
+				if (AudioComponent->GetPlayState() == EAudioComponentPlayState::FadingOut && AudioComponent->bAutoDestroy)
+				{
+					continue;
+				}
+
 				UObject* Actor = AudioComponentsForActor.Key.ResolveObjectPtr();
 				UObject* Section = AudioComponentForSection.Key.Value.ResolveObjectPtr();
 				bool bIsCurrentlyLooping = AudioComponent->GetSound() && AudioComponent->GetSound()->IsLooping() && AudioComponent->IsPlaying();
@@ -1628,6 +1677,32 @@ void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKe
 			Data->bAudioComponentHasBeenPlayed = false;
 		}
 	}
+}
+
+float UMovieSceneAudioSystem::GetEarlyExitFadeOutDurationForComponent(const UAudioComponent* InAudioComponent) const
+{
+	if (!InAudioComponent)
+	{
+		return 0.f;
+	}
+
+	for (const TPair<FObjectKey, FAudioComponentBySectionKey>& AudioComponentsForActor : AudioComponentsByActorKey)
+	{
+		for (const TPair<FInstanceObjectKey, FAudioComponentEvaluationData>& AudioComponentForSection : AudioComponentsForActor.Value)
+		{
+			if (AudioComponentForSection.Value.AudioComponent.Get() != InAudioComponent)
+			{
+				continue;
+			}
+
+			if (const UMovieSceneAudioSection* Section = AudioComponentForSection.Value.OwningSection.Get())
+			{
+				return Section->GetEarlyExitFadeOutDuration();
+			}
+		}
+	}
+
+	return 0.f;
 }
 
 void UMovieSceneAudioSystem::InvalidateLifespanTracking()

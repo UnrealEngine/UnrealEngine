@@ -131,6 +131,12 @@ public:
 	void StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, bool bIsRecordingAudio);
 
 	/**
+	 * Look up the early exit fade-out duration configured on the section that owns the given audio component.
+	 * Returns 0 when the component is not tracked here or its owning section has gone away.
+	 */
+	float GetEarlyExitFadeOutDurationForComponent(const UAudioComponent* InAudioComponent) const;
+
+	/**
 	 * Reset shared accumulation data required every evaluation frame
 	 */
 	void ResetSharedData();
