@@ -822,16 +822,18 @@ the shared renderer is used on Mac but native Mac validation remains pending.
 
 Multiple build traces share the primary header row, immediately before
 View, the three-dot menu and ?. There is no additional tab row or reduction in process
-canvas height. Narrow windows show fewer tabs with a +N chooser listing every trace;
+canvas height. Tabs shrink and ellipsize before a +N chooser lists every trace;
 the number counts hidden tabs, and the list marks the current trace and pins. Optional
 header metrics yield to the trace controls. With just one trace, only its pin
-is shown. Each tab has an independent pin target and an active underline.
+is shown. Each tab has an independent pin target and an active underline. New traces
+are inserted at the front without reordering existing tabs. The chooser uses the
+visualizer context menu and follows the same order from top to bottom.
 
 Pinning retains the raw trace mapping, including subsequent events while another
 build is selected. Pinned traces survive the producer ending and remain available
-until unpinned or the visualizer exits. Newly discovered builds become selected,
-even if the previous trace was pinned. Pinning retains history, not focus. Explicit
-replay and open menus defer automatic switching; polling existing traces does not
+until unpinned or the visualizer exits. Pinning the selected trace also keeps it
+focused when new builds arrive. Pinned details, explicit replay and open menus
+defer automatic switching; polling existing traces does not
 undo a manual selection. Unpinned, finished background traces are removed. Pins are not
 persisted across visualizer restarts; Save trace remains the permanent export.
 Replay and seek reuse retained data instead of requiring the original producer.
@@ -839,7 +841,7 @@ Replay and seek reuse retained data instead of requiring the original producer.
 Inactive pins do not parse events, hold GPU caches or run a new update timer.
 Trace discovery remains on the existing listener cadence; tab state and selection
 are updated on the UI thread. Tab hit regions use indices, not per-frame string
-copies, and painting needs no text measurement. Shared layout/retention logic is
+copies. Ellipsized labels are measured only when tab width or font changes. Shared layout/retention logic is
 used on Windows and Mac; Mac listener notifications are asynchronous and coalesced
 to avoid blocking the UI thread when it joins the listener.
 
@@ -859,9 +861,9 @@ only its applicable controls. The three-dot menu is flat: trace/playback,
 appearance and preferences all take one click. Context menus contain only actions
 for the hovered item (graph presets, process text/copy, or helper controls), not
 nested copies of the header menus. Both frontends use the same command model.
-Pinned trace icons are solid; unpinned outlines are quieter. Header buttons and
-trace labels no longer show hover tooltips; only the pins have a compact padded
-hint. Native menus suppress transient cards while keeping pinned details available.
+Pinned trace icons are solid; unpinned outlines are quieter. Hovering a trace tab
+shows its full name; pins show a compact action hint. Other header buttons have no
+hover tooltip. Menus suppress transient cards while keeping pinned details available.
 
 Error messages recognize embedded absolute source and artifact paths, including
 whyinclude's file=, compile-primary= and recursive JSON report paths. Multiple paths

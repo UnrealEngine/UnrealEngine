@@ -194,14 +194,14 @@ namespace uba
 				else if (item.text.empty()) gap();
 				else add(ToView(item.text), item.command, item.checked, item.enabled);
 			}
-			if (kind != VisualizerMenuKind::Options)
+			if (kind != VisualizerMenuKind::Options && kind != VisualizerMenuKind::Traces)
 			{
 				zoom(TCV("Interface text size"), 0);
 				zoom(TCV("Process horizontal scale"), 0, ContextMenuZoomKind::Horizontal);
 				zoom(TCV("Process zoom"), IsActiveWorkView() ? 1 : 2);
 				if (!IsActiveWorkView()) zoom(TCV("Graph height"), 4);
 			}
-			zoom(TCV("This menu"), 0, ContextMenuZoomKind::Menu);
+			if (kind != VisualizerMenuKind::Traces) zoom(TCV("This menu"), 0, ContextMenuZoomKind::Menu);
 		}
 		m_contextMenuOpen = true;
 		Redraw(false);

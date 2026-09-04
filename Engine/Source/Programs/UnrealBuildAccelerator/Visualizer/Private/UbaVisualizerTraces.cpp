@@ -26,7 +26,7 @@ namespace uba
 		auto* tab = FindTraceTab(m_currentTraceKey);
 		if (!tab)
 		{
-			tab = &m_traceTabs.emplace_back();
+			tab = &*m_traceTabs.insert(m_traceTabs.begin(), TraceTab{});
 			tab->key = m_currentTraceKey; tab->name.assign(name.data, name.count); tab->file = file;
 			tab->label = tab->name;
 			if (file)
@@ -39,9 +39,6 @@ namespace uba
 		tab->finished = m_traceView.finished;
 		tab->errors = GetVisibleErrorCount();
 		RefreshTraceTabs(false);
-		// Switching to an off-page trace should reveal its tab.
-		for (u32 i = 0; i < m_traceTabs.size(); ++i)
-			if (m_traceTabs[i].key == m_currentTraceKey && (i < m_firstTraceTab || i >= m_firstTraceTab + Max(1u, m_visibleTraceTabs))) m_firstTraceTab = i;
 	}
 
 	bool Visualizer::RefreshTraceTabs(bool autoSwitch)
@@ -62,20 +59,23 @@ namespace uba
 			if (tab.live != active) { tab.live = active; changed = true; }
 			if (!active && tab.key != m_currentTraceKey) tab.finished = true;
 		}
+		// Preserve existing order, including pins and completed traces. A batch of
+		// new arrivals goes at the front in the channel's newest-first order.
+		u32 inserted = 0;
 		for (auto& name : live)
 		{
 			TString key = TraceKey(name, false);
 			if (FindTraceTab(key)) continue;
-			auto& tab = m_traceTabs.emplace_back();
+			auto& tab = *m_traceTabs.insert(m_traceTabs.begin() + inserted++, TraceTab{});
 			tab.key = std::move(key); tab.name = tab.label = name; tab.live = true; changed = true;
 			if (!foundNew && ToView(name).EndsWith(filter.data)) { m_pendingAutoTraceKey = tab.key; foundNew = true; }
 		}
 		auto* current = FindTraceTab(m_currentTraceKey);
-		// Newly announced builds take focus even when the previous trace is pinned.
-		// Explicit replay remains a hold so its clock cannot jump to another build.
+		// Pins hold both the recording and focus; pinned details and open menus
+		// also keep their trace context until the user dismisses them.
 		auto* pending = FindTraceTab(m_pendingAutoTraceKey);
 		if (pending && !pending->live) { m_pendingAutoTraceKey.clear(); pending = nullptr; }
-		if (autoSwitch && !m_holdTraceForReplay && !m_client && !m_menuOpen)
+		if (autoSwitch && !(current && current->retained) && !m_selectionPinned && !m_holdTraceForReplay && !m_client && !m_menuOpen && !m_contextMenuOpen)
 		{
 			if (pending)
 			{
@@ -212,18 +212,23 @@ namespace uba
 		context.SetFont(m_defaultFont);
 		int side = Max(22, m_defaultFont.height + 10);
 		int available = Max(1, int(area.right - area.left));
-		u32 capacity = Max(1u, u32(available / 150));
+		// Compress down to a status dot, ellipsis and pin before hiding any tabs.
+		int minWidth = side + 22 + m_traceEllipsisWidth;
+		u32 capacity = Max(1u, u32((available + 4) / (minWidth + 4)));
 		bool overflow = m_traceTabs.size() > capacity;
 		int moreWidth = Max(40, m_defaultFont.height * 3 + 8);
 		if (overflow) available = Max(1, available - moreWidth - 4);
-		capacity = Min(u32(m_traceTabs.size()), Max(1u, u32(available / 150)));
+		capacity = Min(u32(m_traceTabs.size()), Max(1u, u32((available + 4) / (minWidth + 4))));
 		m_firstTraceTab = Min(m_firstTraceTab, u32(m_traceTabs.size()) - capacity);
 		// The chooser replaces manual paging: always keep the selected tab visible,
 		// including after shrinking the window or enlarging the interface font.
 		for (u32 i = 0; i < m_traceTabs.size(); ++i)
-			if (m_traceTabs[i].key == m_currentTraceKey && (i < m_firstTraceTab || i >= m_firstTraceTab + capacity))
-				m_firstTraceTab = Min(i, u32(m_traceTabs.size()) - capacity);
-		int width = Min(240, available / int(capacity) - 4), x = area.left;
+			if (m_traceTabs[i].key == m_currentTraceKey)
+			{
+				if (i < m_firstTraceTab) m_firstTraceTab = i;
+				else if (i >= m_firstTraceTab + capacity) m_firstTraceTab = i - capacity + 1;
+			}
+		int width = Min(240, (available + 4) / int(capacity) - 4), x = area.left;
 		for (u32 i = m_firstTraceTab; i < m_traceTabs.size() && m_visibleTraceTabs < capacity; ++i)
 		{
 			auto& tab = m_traceTabs[i];
@@ -235,7 +240,25 @@ namespace uba
 			context.Text(r.left + 6, r.top + 3, TCV("\u2022"), &r);
 			RECT label{r.left + 18, r.top, pin.left - 4, r.bottom};
 			context.SetTextColor(current ? m_textColor : m_mutedColor);
-			context.TextInBar(label.left, r, tab.label, &label);
+			int labelWidth = Max(0, int(label.right - label.left));
+			if (tab.labelWidth != labelWidth || tab.labelFontHeight != m_defaultFont.height)
+			{
+				tab.labelWidth = labelWidth; tab.labelFontHeight = m_defaultFont.height;
+				tab.displayLabel = tab.label;
+				if (context.GetTextSize(tab.label).cx > labelWidth)
+				{
+					u32 low = 0, high = u32(tab.label.size());
+					while (low < high)
+					{
+						u32 count = (low + high + 1) / 2;
+						TString candidate = tab.label.substr(0, count) + TC("...");
+						if (context.GetTextSize(candidate).cx <= labelWidth) low = count;
+						else high = count - 1;
+					}
+					tab.displayLabel = tab.label.substr(0, low) + TC("...");
+				}
+			}
+			context.TextInBar(label.left, r, tab.displayLabel, &label);
 			PaintTracePin(context, pin, tab.retained != nullptr, hover && m_tracePinSelected);
 			if (current) { context.SetPen(m_cursorPen); context.Line(r.left + 4, r.bottom - 1, r.right - 4, r.bottom - 1); }
 			m_traceButtons.push_back({r, i, pin});

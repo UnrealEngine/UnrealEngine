@@ -2055,15 +2055,16 @@ namespace uba
 			logger.Info(TC("%s %s"), TC("Show"), tooltip[m_buttonSelected]);
 			logger.DrawAtCursor();
 		}
-		else if (m_buttonSelected == Button_TracePin || (m_tracePinSelected && m_traceButtonSelected < m_traceButtons.size()))
+		else if (m_buttonSelected == Button_TracePin || m_traceButtonSelected < m_traceButtons.size())
 		{
 			auto* tab = FindTraceTab(m_buttonSelected == Button_TracePin ? m_currentTraceKey : m_traceTabs[m_traceButtons[m_traceButtonSelected].tabIndex].key);
 			if (tab)
 			{
 				context.SetFont(m_tooltipFont);
 				context.SetTextColor(m_textColor);
-				StringView text = tab->retained ? TCV("Unpin trace") : TCV("Pin trace to keep it after the build ends");
-				RECT anchor = m_buttonSelected == Button_TracePin ? GetTracePinRect() : m_traceButtons[m_traceButtonSelected].pinRect;
+				bool pin = m_buttonSelected == Button_TracePin || m_tracePinSelected;
+				StringView text = pin ? (tab->retained ? TCV("Unpin trace") : TCV("Pin trace to keep it after the build ends")) : ToView(tab->name);
+				RECT anchor = m_buttonSelected == Button_TracePin ? GetTracePinRect() : m_traceButtons[m_traceButtonSelected].rect;
 				int width = Min(int(context.GetTextSize(text).cx) + 16, Max(1, m_clientWidth - 12));
 				int left = Max(6, Min(int(anchor.left), m_clientWidth - width - 6));
 				RECT r{left, anchor.bottom + 6, left + width, anchor.bottom + m_tooltipFont.height + 18};
@@ -3012,6 +3013,8 @@ namespace uba
 		UpdateFont(m_defaultFont, m_config.fontSize, true);
 		// Measure on font changes, never during paint or hit testing.
 		m_viewButtonWidth = Max(30, m_backend.GetFontTextWidth(m_defaultFont, TCV("View")) + 12);
+		m_traceEllipsisWidth = m_backend.GetFontTextWidth(m_defaultFont, TCV("..."));
+		for (auto& tab : m_traceTabs) tab.labelWidth = -1;
 		UpdateFont(m_summaryFont, Max(18, int(m_config.fontSize) + 3), false);
 		m_laneGutterDigits = 0;
 		UpdateFont(m_panelFont, m_config.fontSize, false, true);

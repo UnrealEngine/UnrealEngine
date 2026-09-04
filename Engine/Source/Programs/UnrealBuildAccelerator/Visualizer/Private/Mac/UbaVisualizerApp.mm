@@ -24,23 +24,6 @@ namespace uba { class VisualizerMac; }
 - (void)panelTick:(NSTimer*)timer;
 @end
 
-static NSMenu* CreateNativeMenu(const uba::Vector<uba::VisualizerMenuItem>& items, id target)
-{
-	NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
-	menu.autoenablesItems = NO;
-	menu.delegate = target;
-	for (auto& entry : items)
-	{
-		if (entry.text.empty()) { [menu addItem:[NSMenuItem separatorItem]]; continue; }
-		NSString* title = [NSString stringWithUTF8String:entry.text.c_str()];
-		NSMenuItem* item = [menu addItemWithTitle:title action:(entry.children.empty() ? @selector(onMenuItem:) : nullptr) keyEquivalent:@""];
-		item.target = target; item.tag = entry.command; item.enabled = entry.enabled;
-		item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
-		if (!entry.children.empty()) [menu setSubmenu:CreateNativeMenu(entry.children, target) forItem:item];
-	}
-	return menu;
-}
-
 namespace uba
 {
 	struct MessageBoxLogWriter : public LogWriter
@@ -1224,7 +1207,8 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	}
 	if (_visualizer->m_buttonSelected == uba::Visualizer::Button_TraceMore)
 	{
-		[NSMenu popUpContextMenu:CreateNativeMenu(uba::BuildVisualizerMenu(*_visualizer, uba::VisualizerMenuKind::Traces), self) withEvent:event forView:self];
+		auto r = _visualizer->m_traceMoreRect;
+		_visualizer->OpenMenu(uba::VisualizerMenuKind::Traces, {r.left, r.bottom});
 		return;
 	}
 	_visualizer->MouseDown(p.x, p.y, false, event.clickCount >= 2);

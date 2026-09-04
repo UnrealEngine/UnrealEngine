@@ -57,6 +57,8 @@ namespace uba
 		struct TraceTab
 		{
 			TString key, name, label;
+			TString displayLabel;
+			int labelWidth = -1, labelFontHeight = 0;
 			bool file = false, live = false, finished = false;
 			u32 errors = 0;
 			std::shared_ptr<TraceReader::RetainedData> retained;
@@ -367,6 +369,7 @@ namespace uba
 
 		Font m_defaultFont;
 		int m_viewButtonWidth = 36;
+		int m_traceEllipsisWidth = 0;
 		bool m_menuOpen = false;
 		struct ContextMenuRow
 		{

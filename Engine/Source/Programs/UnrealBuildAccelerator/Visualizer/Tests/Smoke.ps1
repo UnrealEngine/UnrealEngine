@@ -193,26 +193,14 @@ try {
     if ($CheckLayers -or $CheckTraceChooser -or $CheckOptions) {
         $clientRect = New-Object VisualizerWindow+Rect
         [void][VisualizerWindow]::GetClientRect($handle, [ref]$clientRect)
-        # View/Options are rendered inside the Visualizer; only the trace chooser remains native.
+        # All header menus are rendered synchronously inside the Visualizer.
 		$click = [IntPtr](($clientRect.Right - 80) -bor (28 -shl 16))
         $kind = if ($CheckTraceChooser) { 3 } elseif ($CheckOptions) { 2 } else { 1 }
-        [void][VisualizerWindow]::PostMessage($handle, 0x0404, [IntPtr]$kind, $click)
+        [void][VisualizerWindow]::SendMessage($handle, 0x0404, [IntPtr]$kind, $click)
         try {
-            if ($CheckTraceChooser) {
-                $menuDeadline = [DateTime]::UtcNow.AddSeconds(3)
-                do {
-                    Start-Sleep -Milliseconds 50
-                    $popup = [VisualizerWindow]::FindPopup($app.Id)
-                } while ($popup -eq 0 -and [DateTime]::UtcNow -lt $menuDeadline)
-                $layersVerified = $popup -ne 0 -and [VisualizerWindow]::VerifyTraceChooser($popup)
-                if ($layersVerified) { CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png')) $popup }
-            }
-            else {
-                Start-Sleep -Milliseconds 200
-                $layersVerified = [VisualizerWindow]::FindPopup($app.Id) -eq 0
-                CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png'))
-            }
-            if (!$layersVerified) { throw 'Custom View/options or native trace chooser validation failed' }
+            $layersVerified = [VisualizerWindow]::FindPopup($app.Id) -eq 0
+            CaptureWindow ([IO.Path]::ChangeExtension($Output, '.layers-menu.png'))
+            if (!$layersVerified) { throw 'Custom View/options/trace chooser validation failed' }
             CaptureWindow ([IO.Path]::ChangeExtension($Output, '.menu-background.png'))
         }
         finally {

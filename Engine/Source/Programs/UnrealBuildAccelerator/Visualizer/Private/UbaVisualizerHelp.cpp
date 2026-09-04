@@ -50,7 +50,7 @@ namespace uba
 		tip(TCV("Expand / collapse all"), TCV("Expand all helpers and Collapse all helpers are directly in View and the helper context menu. They do not affect the main session. Automatic/new-helper collapse options are alongside them."));
 		section(TCV("Inspect, select and copy"));
 		tip(TCV("Trace tabs"), TCV("New builds are selected automatically, except during explicit replay. Click a tab to revisit a build. +N opens the full trace list when space is tight; its number counts hidden tabs. A single trace only shows its pin."));
-		tip(TCV("Pin a trace"), TCV("Use the pin beside the header controls, or the pin inside a tab. Pinned traces stay available after their build exits. Unpin to release them. Pins last until this visualizer closes; Save trace writes a permanent file."));
+		tip(TCV("Pin a trace"), TCV("Use the pin beside the header controls, or the pin inside a tab. The selected pinned trace keeps focus when new builds start. Pinned traces stay available after their build exits. Unpin to release them. Pins last until this visualizer closes; Save trace writes a permanent file."));
 		tip(TCV("Hover"), TCV("Inspect a process, graph sample, Info button or error count. Double-click the same target to pin its details; a single left-button drag remains available for panning."));
 		tip(TCV("Pinned details"), TCV("The accent outline and Pinned label confirm it is locked. Scroll moves inside the card; Ctrl + scroll or the context menu's - / + buttons change and remember its font size."));
 		tip(TCV("Drag text / Shift-click"), TCV("Select text or extend the selection. Right-click for copy commands."));

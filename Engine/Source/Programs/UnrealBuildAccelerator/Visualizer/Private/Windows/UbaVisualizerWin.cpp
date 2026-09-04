@@ -50,27 +50,6 @@ namespace uba
 	extern bool g_isInAssertMessageBox;
 #endif
 
-	static HMENU CreateNativeMenu(const Vector<VisualizerMenuItem>& items)
-	{
-		HMENU menu = CreatePopupMenu();
-		for (auto& item : items)
-		{
-			if (item.text.empty()) { AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); continue; }
-			UINT flags = MF_STRING | (item.checked ? MF_CHECKED : 0) | (item.enabled ? 0 : MF_GRAYED);
-			if (!item.children.empty()) AppendMenuW(menu, flags | MF_POPUP, UINT_PTR(CreateNativeMenu(item.children)), item.text.c_str());
-			else
-			{
-				AppendMenuW(menu, flags, item.command, item.text.c_str());
-				if (item.radio)
-				{
-					MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE; info.fType = MFT_RADIOCHECK;
-					SetMenuItemInfoW(menu, item.command, FALSE, &info);
-				}
-			}
-		}
-		return menu;
-	}
-
 	bool VisualizerWin::OpenSourceFile(const SourceLocation& source)
 	{
 		if (!IsSourceFilePath(source.path)) return false;
@@ -1412,32 +1391,19 @@ namespace uba
 				OpenContextMenu(point);
 				break;
 			}
-			if (Msg == WM_SHOWMENU && wParam != 3)
+			if (Msg == WM_SHOWMENU)
 			{
-				OpenMenu(wParam == 1 ? VisualizerMenuKind::View : VisualizerMenuKind::Options, point);
+				OpenMenu(wParam == 1 ? VisualizerMenuKind::View : wParam == 3 ? VisualizerMenuKind::Traces : VisualizerMenuKind::Options, point);
 				break;
 			}
-			HMENU hMenu = nullptr;
 			u32 command = u32(wParam);
-			if (Msg != WM_EXECUTEMENU)
-			{
-				auto kind = wParam == 1 ? VisualizerMenuKind::View : wParam == 3 ? VisualizerMenuKind::Traces : VisualizerMenuKind::Options;
-				hMenu = CreateNativeMenu(BuildVisualizerMenu(*this, kind));
-				POINT screenPoint = ToPixels(point);
-				ClientToScreen(hWnd, &screenPoint);
-				m_showPopup = true;
-				m_menuOpen = true;
-				Redraw(true);
-				command = u32(TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPoint.x, screenPoint.y, 0, hWnd, NULL));
-				m_menuOpen = false;
-			}
 			if (command >= Popup_TraceFirst && command - Popup_TraceFirst < m_traceMenuKeys.size())
 			{
 				TString key = m_traceMenuKeys[command - Popup_TraceFirst];
 				m_pendingAutoTraceKey.clear();
 				if (ActivateTraceTab(key) && !m_traceView.finished) SetTimer(hWnd, 0, 200, NULL);
 			}
-			if (command == Popup_Help) { if (hMenu) DestroyMenu(hMenu); m_showPopup = false; ShowHelp(); return 0; }
+			if (command == Popup_Help) { ShowHelp(); return 0; }
 			if (command >= Popup_GraphCompact && command <= Popup_GraphTall)
 			{
 				SetGraphHeight(int(GraphHeightPresets[command - Popup_GraphCompact]));
@@ -1626,8 +1592,6 @@ namespace uba
 			}
 
 			RecalculateLayout();
-			if (hMenu) DestroyMenu(hMenu);
-			m_showPopup = false;
 			if (m_settingsDirty && m_config.AutoSaveSettings)
 				SaveSettings();
 			UnselectAndRedraw();

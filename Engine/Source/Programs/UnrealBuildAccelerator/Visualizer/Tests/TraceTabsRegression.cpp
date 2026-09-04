@@ -207,10 +207,21 @@ int wmain(int argc, wchar_t** argv)
 	std::weak_ptr<TraceReader::RetainedData> retainedA = v.FindTraceTab(ka)->retained;
 	Start(b, TC("B")); TString kb = Key(b);
 	v.m_activeTraces = {b.GetNamedTrace(), a.GetNamedTrace()}; v.RefreshTraceTabs(); v.PaintTraceTabs(context);
-	Check(v.m_currentTraceKey == kb && v.FindTraceTab(ka)->retained, "new trace takes focus even when previous trace is pinned");
+	Check(v.m_currentTraceKey == ka && v.FindTraceTab(ka)->retained, "new trace preserves pinned focus");
+	Check(v.m_traceTabs[0].key == kb && v.m_traceTabs[1].key == ka, "new trace goes at the front");
+	v.m_activeTraces = {a.GetNamedTrace(), b.GetNamedTrace()}; v.RefreshTraceTabs();
+	Check(v.m_traceTabs[0].key == kb && v.m_traceTabs[1].key == ka && v.m_currentTraceKey == ka, "channel reordering leaves tab order and pinned focus intact");
 	Check(v.m_traceTabs.size() == 2 && v.m_traceButtons.size() == 2, "two live traces have two inline tabs");
 	Check(v.GetSummaryHeight() == overviewHeight && v.GetPanelHeaderHeight() == panelHeight, "trace tabs consume no vertical canvas space");
 	Check(v.GetTracePinRect().right == 0, "multiple traces use their own pins instead of another header pin");
+	v.Unselect(); v.m_traceButtonSelected = 0; context.labels.clear();
+	v.PaintAll(context, {0, 0, 1330, 800});
+	Check(context.labels.back() == v.m_traceTabs[v.m_traceButtons[0].tabIndex].name, "hovering a tab shows its full trace name");
+	v.m_tracePinSelected = true; context.labels.clear(); v.PaintAll(context, {0, 0, 1330, 800});
+	Check(context.labels.back() == TC("Pin trace to keep it after the build ends"), "tab pin keeps its action tooltip");
+	v.m_tracePinSelected = false; v.m_menuOpen = true; context.labels.clear(); v.PaintAll(context, {0, 0, 1330, 800});
+	Check(context.labels.back() != v.m_traceTabs[v.m_traceButtons[0].tabIndex].name, "open menus suppress tab name tooltips");
+	v.m_menuOpen = false; v.Unselect();
 	Check(v.ActivateTraceTab(ka), "manually revisit first build"); v.PaintTraceTabs(context);
 	for (auto button : v.m_traceButtons) if (v.m_traceTabs[button.tabIndex].key == kb) { Click(v, {button.rect.left + 20, (button.rect.top + button.rect.bottom) / 2}); break; }
 	Check(v.m_currentTraceKey == kb, "tab body switches current trace");
@@ -226,10 +237,14 @@ int wmain(int argc, wchar_t** argv)
 	Check(v.ToggleTracePin(ka) && !v.FindTraceTab(ka) && retainedA.expired(), "unpin inactive completed trace removes tab and frees retained mapping");
 
 	Start(c, TC("C")); TString kc = Key(c);
-	v.m_menuOpen = true;
+	v.OpenMenu(VisualizerMenuKind::Traces, {900, 40});
+	auto menuKeys = v.m_traceMenuKeys;
 	v.m_activeTraces = {c.GetNamedTrace(), b.GetNamedTrace()}; v.RefreshTraceTabs();
 	Check(v.m_currentTraceKey == kb, "new trace cannot change the context of an open menu");
-	v.m_menuOpen = false; v.RefreshTraceTabs();
+	Check(v.m_contextMenuOpen && v.m_traceMenuKeys == menuKeys, "custom trace chooser keeps its command snapshot during arrivals");
+	v.CloseContextMenu(false); v.m_selectionPinned = true; v.RefreshTraceTabs();
+	Check(v.m_currentTraceKey == kb, "pinned details also prevent new-trace focus changes");
+	v.m_selectionPinned = false; v.RefreshTraceTabs();
 	Check(v.m_currentTraceKey == kc, "new trace selects when menu is closed");
 	Check(v.ActivateTraceTab(kb), "manually select older live trace");
 	v.RefreshTraceTabs(); v.PaintTraceTabs(context);
@@ -242,6 +257,7 @@ int wmain(int argc, wchar_t** argv)
 	v.ToggleTracePin(kb);
 	Check(v.m_currentTraceKey == kc && !v.FindTraceTab(kb), "unpin selected completed build resumes automatic live selection");
 	v.PaintTraceTabs(context); Check(v.m_traceButtons.empty(), "last remaining trace hides tabs again");
+	Check(v.ToggleTracePin(kc), "unpin current trace before testing replay hold independently");
 	Trace d(g_nullLogWriter); Check(v.NewTrace(1, true), "explicitly pause/replay current build");
 	Start(d, TC("D")); TString kd = Key(d);
 	v.m_activeTraces = {d.GetNamedTrace(), c.GetNamedTrace()}; v.RefreshTraceTabs();
@@ -260,8 +276,24 @@ int wmain(int argc, wchar_t** argv)
 	Check(v.m_trace.m_retainedData == fileData && v.m_traceView.progressProcessesDone == fileDone, "retained file reads full original contents");
 	Check(v.NewTrace(1, true) && v.Seek(0) && v.m_trace.m_retainedData == fileData, "file replay/seek reuses retained source");
 	v.NewTrace(0, false);
+	// Long labels fit by shrinking; overflow begins only at the minimum width.
+	for (u32 i = 0; i < 2; ++i) v.m_activeTraces.emplace_back(StringBuffer<>().Appendf(TC("NonexistentTrace_%u"), i).data);
+	v.RefreshTraceTabs(false); v.m_clientWidth = 1330; v.PaintTraceTabs(context);
+	Check(v.m_traceButtons.size() == v.m_traceTabs.size() && v.m_traceMoreRect.right == 0, "tabs shrink below 150 pixels before showing overflow");
+	bool ellipsis = false;
+	for (auto& button : v.m_traceButtons)
+	{
+		auto& tab = v.m_traceTabs[button.tabIndex];
+		ellipsis |= ToView(tab.displayLabel).EndsWith(TC("..."));
+		Check(context.GetTextSize(tab.displayLabel).cx <= tab.labelWidth, "ellipsized labels fit before the pin");
+	}
+	Check(ellipsis, "narrow tabs visibly use ellipses");
+	Vector<TString> previousOrder; for (auto& tab : v.m_traceTabs) previousOrder.push_back(tab.key);
 	for (u32 i = 0; i < 12; ++i) v.m_activeTraces.emplace_back(StringBuffer<>().Appendf(TC("NonexistentTrace_%u"), i).data);
 	v.RefreshTraceTabs(false);
+	Check(v.m_traceTabs.size() == previousOrder.size() + 10, "batch discovery ignores existing traces");
+	for (u32 i = 0; i < previousOrder.size(); ++i) Check(v.m_traceTabs[i + 10].key == previousOrder[i], "batch insertion preserves the existing order");
+	for (u32 i = 0; i < 10; ++i) Check(v.m_traceTabs[i].label == StringBuffer<>().Appendf(TC("NonexistentTrace_%u"), i + 2).data, "batch insertion preserves channel order at the front");
 	TString oldKey = v.m_currentTraceKey;
 	Check(!v.ActivateTraceTab(TCV("named:NonexistentTrace_0")) && v.m_currentTraceKey == oldKey && v.m_traceView.progressProcessesDone == fileDone, "failed attachment preserves current view");
 	for (int windowWidth : {450, 656, 850, 1330, 1920})
@@ -269,8 +301,9 @@ int wmain(int argc, wchar_t** argv)
 		v.m_clientWidth = windowWidth; int height = v.GetSummaryHeight(); v.m_firstTraceTab = 0;
 		for (u32 page = 0; page < v.m_traceTabs.size(); ++page)
 		{
+			v.PaintTraceTabs(context);
 			int measurements = context.measurements; v.PaintTraceTabs(context);
-			Check(context.measurements == measurements, "tab paint needs no text measurement");
+			Check(context.measurements == measurements, "unchanged tab paint reuses measured ellipsized labels");
 			Check(v.GetSummaryHeight() == height, "overflow does not change header height");
 			auto area = v.GetTraceControlsRect();
 			Check(area.right < v.GetSummaryButtonRect(Visualizer::Button_Layers).left, "trace controls do not overlap Layers/Options/Help");
@@ -296,10 +329,19 @@ int wmain(int argc, wchar_t** argv)
 				Check((chooser[i].text.find(TC("[Pinned]")) != TString::npos) == bool(v.m_traceTabs[i].retained), "chooser labels pins");
 			}
 			Check(selected == 1, "exactly one selected trace in chooser");
+			v.OpenMenu(VisualizerMenuKind::Traces, Center(v.m_traceMoreRect)); v.PaintContextMenu(context);
+			Check(v.m_contextMenuOpen && v.m_contextMenuZoomRows.empty() && v.m_contextMenuRows.size() == chooser.size(), "trace chooser uses the visualizer menu without unrelated zoom controls");
+			for (u32 i = 0; i < chooser.size(); ++i)
+			{
+				auto& row = v.m_contextMenuRows[i];
+				Check(row.text == chooser[i].text && v.m_traceMenuKeys[i] == v.m_traceTabs[i].key, "custom menu follows left-to-right tab order");
+				if (i) Check(row.rect.top > v.m_contextMenuRows[i - 1].rect.top, "trace chooser lays entries top-down");
+			}
+			v.CloseContextMenu(false);
 			v.m_firstTraceTab = page;
 		}
 	}
 	c.ProcessExited(1, 0); c.StopWrite(nullptr);
-	puts("PASS: compact shared menus, solid pins, automatic new-trace selection, manual/replay/menu holds, retained live/file data, +N chooser and measurement-free tab layout");
+	puts("PASS: pinned focus, stable front insertion, ellipsized shrinking tabs, custom ordered trace chooser, replay/menu holds and retained live/file data");
 	return 0;
 }
