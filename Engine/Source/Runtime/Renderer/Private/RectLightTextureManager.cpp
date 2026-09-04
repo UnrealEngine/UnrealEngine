@@ -620,6 +620,11 @@ static void AddSlotsPass(
 	// If compiler support quad pass, use it to generate first MIP during atlas copy
 	const bool bUseQuadPassing = SupportWaveQuadPassing(ShaderMap->GetPlatform());
 
+	// The shader declares OutAtlasTextureMip1 based on the compile time PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS define, which does not
+	// always agree with the runtime bUseQuadPassing check (e.g. PCD3D_SM5). Always bind a UAV so the parameter is never left unset.
+	FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), OutAtlas->Desc.Format, FClearValueBinding::Black, TexCreate_UAV), TEXT("RectLight.DummyAtlasMIP"));
+	FRDGTextureUAVRef DummyTextureUAV = GraphBuilder.CreateUAV(DummyTexture);
+
 	// Batch new slots into several passes
 	const uint32 SlotCountPerPass = 8u;
 	const uint32 PassCount = FMath::DivideAndRoundUp(uint32(Slots.Num()), SlotCountPerPass);
@@ -674,10 +679,7 @@ static void AddSlotsPass(
 		Parameters->VS.SlotBuffer = GraphBuilder.CreateSRV(SlotBuffer, PF_R16G16B16A16_UINT);
 		Parameters->VS.ScaleOffsetBuffer = GraphBuilder.CreateSRV(ScaleOffsetBuffer, PF_A32B32G32R32F);
 		Parameters->VS.bHasScaleOffset   = true;
-		if (bUseQuadPassing)
-		{
-			Parameters->OutAtlasTextureMip1 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutAtlas, 1));
-		}
+		Parameters->OutAtlasTextureMip1 = bUseQuadPassing ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutAtlas, 1)) : DummyTextureUAV;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutAtlas, ERenderTargetLoadAction::ELoad, 0);
 
 		TShaderMapRef<FRectLightAtlasVS> VertexShader(ShaderMap);
