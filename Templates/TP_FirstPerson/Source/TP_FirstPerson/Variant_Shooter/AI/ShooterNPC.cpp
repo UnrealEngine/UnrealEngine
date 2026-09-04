@@ -63,6 +63,10 @@ void AShooterNPC::AttachWeaponMeshes(AShooterWeapon* WeaponToAttach)
 	// attach the weapon meshes
 	WeaponToAttach->GetFirstPersonMesh()->AttachToComponent(GetFirstPersonMesh(), AttachmentRule, FirstPersonWeaponSocket);
 	WeaponToAttach->GetThirdPersonMesh()->AttachToComponent(GetMesh(), AttachmentRule, ThirdPersonWeaponSocket);
+
+	// set the character mesh AnimInstances
+	GetFirstPersonMesh()->SetAnimInstanceClass(WeaponToAttach->GetFirstPersonAnimInstanceClass());
+	GetMesh()->SetAnimInstanceClass(WeaponToAttach->GetThirdPersonAnimInstanceClass());
 }
 
 void AShooterNPC::PlayFiringMontage(UAnimMontage* Montage)
