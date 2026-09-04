@@ -461,6 +461,7 @@ void FSlateCachedElementData::Empty()
 	CachedElementLists.Empty();
 	CachedBatches.Empty();
 	CachedClipStates.Empty();
+	ReleaseRetiredClipStates();
 	ListsWithNewData.Empty();
 }
 
@@ -510,8 +511,37 @@ FSlateCachedClipState& FSlateCachedElementData::FindOrAddCachedClipState(const F
 	return CachedClipStates.Emplace_GetRef(FSlateCachedClipState(*RefClipState));
 }
 
+void FSlateCachedElementData::RetireCachedClipState(const FSlateCachedClipState& ClipState)
+{
+	RetiredClipStates.Add(ClipState);
+}
+
+void FSlateCachedElementData::ReleaseRetiredClipStates()
+{
+	if (RetiredClipStates.IsEmpty())
+	{
+		return;
+	}
+
+	FSlateCachedFastPathRenderingData* RetiredRenderingData = new FSlateCachedFastPathRenderingData;
+	RetiredRenderingData->CachedClipStates.Append(MoveTemp(RetiredClipStates));
+
+	if (FSlateApplicationBase::IsInitialized())
+	{
+		if (FSlateRenderer* SlateRenderer = FSlateApplicationBase::Get().GetRenderer())
+		{
+			SlateRenderer->DestroyCachedFastPathRenderingData(RetiredRenderingData);
+			return;
+		}
+	}
+
+	delete RetiredRenderingData;
+}
+
 void FSlateCachedElementData::CleanupUnusedClipStates()
 {
+	ReleaseRetiredClipStates();
+
 	for(int32 CachedStateIdx = 0; CachedStateIdx < CachedClipStates.Num();)
 	{
 		const FSlateCachedClipState& CachedState = CachedClipStates[CachedStateIdx];
@@ -710,7 +740,7 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 
 		// Paint pushes a widget's bounds clip around the whole of its OnPaint, so everything this list holds
 		// was drawn under a single clip state. Point it all at the state matching the widget's new position.
-		const FSlateClippingState* OldClipStatePtr = nullptr;
+		TArray<const FSlateClippingState*, TInlineAllocator<4>> OldClipStatePtrs;
 		const FSlateClippingState* NewClipStatePtr = nullptr;
 
 		if (List->CachedRenderingData && NewClipState.IsSet() && OwningData)
@@ -723,21 +753,25 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 					continue;
 				}
 
-				OldClipStatePtr = &CachedClipState.ClippingState.Get();
+				if (!OldClipStatePtrs.Contains(&CachedClipState.ClippingState.Get()))
+				{
+					OldClipStatePtrs.Add(&CachedClipState.ClippingState.Get());
+					OwningData->RetireCachedClipState(CachedClipState);
+				}
 				CachedClipState = OwningData->FindOrAddCachedClipState(&NewClipState.GetValue());
 				NewClipStatePtr = &CachedClipState.ClippingState.Get();
 			}
 		}
 
 		// Update all draw elements by applying the new render transform delta.
-		VisitTupleElements([&Delta, OldClipStatePtr, NewClipStatePtr](auto& Container)
+		VisitTupleElements([&Delta, &OldClipStatePtrs, NewClipStatePtr](auto& Container)
 		{
 			for (auto& Element : Container)
 			{
 				// Post-multiply: the window-space delta is applied after the element's existing accumulated transform.
 				Element.SetRenderTransform(Concatenate(Element.GetRenderTransform(), Delta));
 
-				if (NewClipStatePtr && Element.GetClippingHandle().GetCachedClipState() == OldClipStatePtr)
+				if (NewClipStatePtr && OldClipStatePtrs.Contains(Element.GetClippingHandle().GetCachedClipState()))
 				{
 					Element.SetCachedClippingState(NewClipStatePtr);
 				}

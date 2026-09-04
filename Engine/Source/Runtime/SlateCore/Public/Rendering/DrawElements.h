@@ -202,6 +202,7 @@ struct FSlateCachedElementData
 	void RemoveCachedRenderBatches(const TArray<int32>& CachedRenderBatchIndices);
 
 	FSlateCachedClipState& FindOrAddCachedClipState(const FSlateClippingState* RefClipState);
+	void RetireCachedClipState(const FSlateCachedClipState& ClipState);
 	void CleanupUnusedClipStates();
 
 	const TSparseArray<FSlateRenderBatch>& GetCachedBatches() const { return CachedBatches; }
@@ -219,6 +220,8 @@ private:
 	/** Removes a cache node completely from the cache */
 	void RemoveList(FSlateCachedElementsHandle& CacheHandle);
 
+	void ReleaseRetiredClipStates();
+
 private:
 
 	/** List of cached batches to submit for drawing */
@@ -232,6 +235,9 @@ private:
 
 	/** List of clip states used later when rendering */
 	TArray<FSlateCachedClipState> CachedClipStates;
+
+	/** Clip states the render transform fast path stopped using. In-flight render batches still point at them, so they are released on the render thread instead of being freed by CleanupUnusedClipStates. */
+	TArray<FSlateCachedClipState> RetiredClipStates;
 };
 
 /**
