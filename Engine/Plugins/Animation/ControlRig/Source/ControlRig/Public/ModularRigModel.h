@@ -161,9 +161,6 @@ public:
 	UE_API void PatchModelsOnLoad();
 
 private:
-
-	// Re-roots overrides recorded against this module's property bag onto the asset itself.
-	UE_API void ConvertOverridesRootedOnPropertyBag();
 	const FModularRigModel* Model = nullptr;
 
 	friend class UModularRigController;
