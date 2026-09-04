@@ -6,6 +6,7 @@
 #include "Async/UniqueLock.h"
 #include "AtomicFlags.h"
 #include "Containers/AnsiString.h"
+#include "Containers/StaticArray.h"
 #include "CVarUtilities.h"
 #include "DownlinkBandwidthManager.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
@@ -268,6 +269,14 @@ static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	GIaxHttpMaxInflight,
 	TEXT("Number of requests to issue at once"),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+/* Note this is only used when the http sort mode is favoring IAS (GIaxHttpSortRequestsByType < 0) */
+int32 GIaxHttpMinInflightIAD = 0;
+static FAutoConsoleVariableRef CVar_IaxHttpMinInflightIAD(
+	TEXT("iax.HttpMinInflightIAD"),
+	GIaxHttpMinInflightIAD,
+	TEXT("Gives IAD priority for a number of http download slots while it has pending work. Not a reservation. 0 = disabled (default).")
 );
 
 /** Experimental */
@@ -1107,6 +1116,10 @@ void FTraceContext::TracePackageName(const FIoChunkId& ChunkId)
 #endif // UE_TRACE_HTTP_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
+// Per-type inflight counts, indexed by EHttpRequestType.
+using FInflightCountsByType = TStaticArray<int32, (int32)EHttpRequestType::NUM_SOURCES>;
+
+////////////////////////////////////////////////////////////////////////////////
 class FHttpQueue
 {
 public:
@@ -1119,8 +1132,9 @@ public:
 	/**
 	* Returns one or more requests. Multiple requests will returned as a linked list (FHttpRequest::Next)
 	* and will all be for the same chunk.
+	* InflightCountByType is optional and used to prioritise IAD requests if necessary.
 	*/
-	FHttpRequest*	Dequeue();
+	FHttpRequest*	Dequeue(const FInflightCountsByType* InflightCountByType = nullptr);
 
 	/**
 	 * Walk every chunk-bound request in the queue under the lock, calling the
@@ -1483,7 +1497,7 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 	Request->Flags.Add(EHttpRequestFlags::HttpQueued);
 }
 
-FHttpRequest* FHttpQueue::Dequeue()
+FHttpRequest* FHttpQueue::Dequeue(const FInflightCountsByType* InflightCountByType)
 {
 	TUniqueLock Lock(Mutex);
 
@@ -1500,7 +1514,38 @@ FHttpRequest* FHttpQueue::Dequeue()
 	}
 
 	FHttpRequest* Next = nullptr;
-	Heap.HeapPop(Next, HttpRequestSortPredicate, EAllowShrinking::No);
+
+	// Favor the highest priority IAD request if there are not enough in flight to honor iax.HttpMinInflightIAD, when IAS is otherwise given top priority
+	if (InflightCountByType != nullptr
+		&& GIaxHttpSortRequestsByType < 0
+		&& (*InflightCountByType)[(int32)EHttpRequestType::Installed] < GIaxHttpMinInflightIAD)
+	{
+		int32 BestIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < Heap.Num(); ++Index) // O(n); type-aware heap walk could prune this, but this is relatively cheap even at thousands of entries
+		{
+			if (Heap[Index]->GetHttpRequestType() != EHttpRequestType::Installed)
+			{
+				continue;
+			}
+
+			if (BestIndex == INDEX_NONE || HttpRequestSortPredicate(*Heap[Index], *Heap[BestIndex]))
+			{
+				BestIndex = Index;
+			}
+		}
+
+		if (BestIndex != INDEX_NONE)
+		{
+			Next = Heap[BestIndex];
+			Heap.HeapRemoveAt(BestIndex, HttpRequestSortPredicate);
+		}
+	}
+
+	if (Next == nullptr)
+	{
+		Heap.HeapPop(Next, HttpRequestSortPredicate, EAllowShrinking::No);
+	}
+
 	if (Heap.IsEmpty())
 	{
 		Heap.Empty(ContainerSlackSize);
@@ -1736,7 +1781,8 @@ private:
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
 	void							WaitOnRemainingHttpRequests();
-	FHttpRequest*					DequeueHttpRequests();
+
+	FHttpRequest*					DequeueHttpRequests(const FInflightCountsByType& InflightCountByType);
 	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse);
 	void							CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, const FResponseBody& Data, uint32 StatusCode, bool bCached);
 	void							CompleteRequest(FHttpRequest& Request, const FIoBuffer& Body, uint32 StatusCode, bool bCached)
@@ -2608,7 +2654,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 	const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
 	int32		NumConcurrentRequests = 0;
 
-	FHttpRequest* NextHttpRequest = DequeueHttpRequests();
+	FInflightCountsByType NumConcurrentRequestsByType(InPlace, 0);
+	FHttpRequest* NextHttpRequest = DequeueHttpRequests(NumConcurrentRequestsByType);
 	if (NextHttpRequest == nullptr)
 	{
 		return false;
@@ -2637,7 +2684,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				CompleteRequest(*HttpRequest, HttpRequest->Buffer, 0, false);
 
 				check(NextHttpRequest == nullptr);
-				NextHttpRequest = DequeueHttpRequests();
+				NextHttpRequest = DequeueHttpRequests(NumConcurrentRequestsByType);
 				continue;
 			}
 
@@ -2673,6 +2720,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 #endif // UE_ALLOW_ERROR_SIMULATION
 
 			NumConcurrentRequests++;
+			NumConcurrentRequestsByType[(int32)HttpRequest->GetHttpRequestType()]++;
 			EMultiEndpointRequestFlags Flags = EnumHasAnyFlags(HttpRequest->Options.GetFlags(), EIoHttpFlags::ResponseHeaders)
 				? EMultiEndpointRequestFlags::ResponseHeaders
 				: EMultiEndpointRequestFlags::None;
@@ -2680,7 +2728,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			// Note that the requests issued here must be completed before this method can return so the capturing of locals is safe.
 			TRACE_REQUEST_STARTED(HttpRequest, Url.ToString());
 			FMultiEndpointHttpClient::FHttpTicketId TicketId = HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, MoveTemp(Ranges), MoveTemp(Headers), Flags,
-				[this, HttpRequest, &NumConcurrentRequests, HostGroup = MoveTemp(HostGroup)]
+				[this, HttpRequest, &NumConcurrentRequests, &NumConcurrentRequestsByType, HostGroup = MoveTemp(HostGroup)]
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
 					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, HostGroup);
@@ -2693,6 +2741,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 						HttpResponse.CDNCacheStatus,
 						HttpResponse.IsCanceled());
 					NumConcurrentRequests--;
+					NumConcurrentRequestsByType[(int32)HttpRequest->GetHttpRequestType()]--;
 
 					CompleteCancellationToken(HttpRequest);
 					UpdateHostGroup(HostGroup, HttpResponse);
@@ -2718,7 +2767,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			}
 
 			check(NextHttpRequest == nullptr);
-			NextHttpRequest = DequeueHttpRequests();
+			NextHttpRequest = DequeueHttpRequests(NumConcurrentRequestsByType);
 		} // Inner
 
 		{
@@ -2728,7 +2777,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::TickHttp);
 			while (NextHttpRequest == nullptr && HttpClient->Tick(GIasHttpPollTimeoutMs, GetHttpRateLimitKiBPerSecond()))
 			{
-				NextHttpRequest = DequeueHttpRequests();
+				NextHttpRequest = DequeueHttpRequests(NumConcurrentRequestsByType);
 			}
 		}
 	} // Outer
@@ -2780,7 +2829,7 @@ void FHttpDispatcher::WaitOnRemainingHttpRequests()
 	}
 }
 
-FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
+FHttpRequest* FHttpDispatcher::DequeueHttpRequests(const FInflightCountsByType& InflightCountByType)
 {
 	// Return nullptr to break the process loop if we need to re-create the HTTP client or we are shutting down
 	if (bRecreateHttpClient.load(std::memory_order_relaxed) || bStopRequested.load(std::memory_order_relaxed))
@@ -2788,7 +2837,7 @@ FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
 		return nullptr;
 	}
 
-	if (FHttpRequest* Requests = HttpQueue.Dequeue())
+	if (FHttpRequest* Requests = HttpQueue.Dequeue(&InflightCountByType))
 	{
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 		return Requests;
