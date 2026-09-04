@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable } from "mobx";
-import { MetadataRef, TestAudit, TestDataHandler, TestNameRef, TestRecipeRef } from "./testData";
+import { MetadataRef, TestAudit, TestDataHandler, TestNameRef, TestRecipeRef, TestSessionResult } from "./testData";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { getUsersInfo } from "./api";
 import { GetUserResponse } from "horde/backend/Api";
@@ -47,11 +47,12 @@ export enum TestCadence {
 
 export const cadenceOrders: Map<TestCadence, number> = new Map([
     [TestCadence.Incremental, 0],
-    [TestCadence.Daily, 1],
-    [TestCadence.Weekly, 2],
-    [TestCadence.Limited, 3],
-    [TestCadence.NotRun, 4],
-    [TestCadence.NA, 5],
+    [TestCadence.Hourly, 1],
+    [TestCadence.Daily, 2],
+    [TestCadence.Weekly, 3],
+    [TestCadence.Limited, 4],
+    [TestCadence.NotRun, 5],
+    [TestCadence.NA, 6],
 ]);
 
 export const cadenceColors: Map<TestCadence, string> = new Map([
@@ -68,6 +69,25 @@ export const booleanColors: Map<boolean, string> = new Map([
     [true, "#cbc82248"],
     [false, "#67676748"],
 ]);
+
+export const minCadenceSampleCount = 3;
+
+export function computeCadence(dedupedHistory: TestSessionResult[]): TestCadence {
+    const runCount = dedupedHistory.length;
+    if (runCount === 0) return TestCadence.NotRun;
+    if (runCount < minCadenceSampleCount) return TestCadence.Limited;
+
+    // history (and the dedupe pass over it) is ordered descending — oldest entry is last
+    const oldestRunTime = dedupedHistory[dedupedHistory.length - 1].start.getTime();
+    const rangeDayCount = (Date.now() - oldestRunTime) / (1000 * 60 * 60 * 24);
+    const cadenceRate = rangeDayCount > 0 ? runCount / rangeDayCount : Infinity;
+
+    if (cadenceRate > 24) return TestCadence.Incremental;      // more than 24 runs / 1 day
+    if (cadenceRate > 3) return TestCadence.Hourly;            // more than 3 runs / 1 day
+    if (cadenceRate > 0.4) return TestCadence.Daily;           // more than 3 runs / 7 days
+    if (cadenceRate > 0.14) return TestCadence.Weekly;         // more than 1 run / 7 days
+    return TestCadence.Limited;
+}
 
 class LazyString {
     constructor(getter: () => string | undefined) {

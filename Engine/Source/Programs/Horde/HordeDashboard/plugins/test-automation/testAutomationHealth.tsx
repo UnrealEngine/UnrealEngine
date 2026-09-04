@@ -11,7 +11,7 @@ import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
-import { booleanColors, cadenceColors, cadenceOrders, healthColors, healthStars, TestCadence, TestHealth, TestHealthExplain, TestHealthItem, TestHealthTiming, UsersInfoCache } from "./testHealthData";
+import { booleanColors, cadenceColors, cadenceOrders, computeCadence, healthColors, healthStars, TestCadence, TestHealth, TestHealthExplain, TestHealthItem, TestHealthTiming, UsersInfoCache } from "./testHealthData";
 import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
@@ -475,33 +475,13 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         // Compute Cadence
         let cadenceValue = TestCadence.NA;
         if (!!handler.filterState.weeks) {
-            const highestRunCount = status.sessions.get(metaRefs.reduce((pmeta, meta) => {
+            const bestMeta = metaRefs.reduce((pmeta, meta) => {
                 const pCount = !!pmeta? status.sessions.get(pmeta)?.history.length ?? 0 : 0;
                 const cCount = status.sessions.get(meta)?.history.length ?? 0;
                 return cCount >= pCount ? meta : pmeta;
-            }, undefined)!)?.history.filter((s, i, history) => history.findIndex(h => h.commitId === s.commitId) === i).length ?? 0;
-
-            if (highestRunCount > 0) {
-                const rangeDayCount = handler.filterState.weeks * 7;
-                const cadenceRate = highestRunCount / rangeDayCount;
-                if (cadenceRate > 24) {
-                    /** more than 24 runs / 1 day */
-                    cadenceValue = TestCadence.Incremental;
-                } else if (cadenceRate > 3) {
-                    /** more than 3 runs / 1 day */
-                    cadenceValue = TestCadence.Hourly;
-                } else if (cadenceRate > 0.4) {
-                    /** more than 3 runs / 7 days */
-                    cadenceValue = TestCadence.Daily;
-                } else if (cadenceRate > 0.14) {
-                    /** more than 1 run / 7 days */
-                    cadenceValue = TestCadence.Weekly;
-                } else {
-                    cadenceValue = TestCadence.Limited;
-                }
-            } else {
-                cadenceValue = TestCadence.NotRun;
-            }
+            }, undefined);
+            const dedupedHistory = status.sessions.get(bestMeta!)?.history.filter((s, i, history) => history.findIndex(h => h.commitId === s.commitId) === i) ?? [];
+            cadenceValue = computeCadence(dedupedHistory);
         }
 
         // Compute Health Heuristic
