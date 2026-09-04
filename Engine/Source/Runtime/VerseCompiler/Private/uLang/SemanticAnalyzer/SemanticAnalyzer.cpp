@@ -4413,6 +4413,26 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // True when asset reflection generated this definition rather than the creator writing it.
+    // A module counts as the creator's if they declare any part of it themselves.
+    bool IsGeneratedAssetDefinition(const CDefinition& Definition)
+    {
+        if (const CModule* Module = Definition.AsNullable<CModule>())
+        {
+            for (const CModulePart* Part : Module->GetParts())
+            {
+                if (!Part->GetPackage()->_bTreatModulesAsImplicit)
+                {
+                    return false;
+                }
+            }
+            return Module->HasParts();
+        }
+        const CAstPackage* Package = Definition._EnclosingScope.GetPackage();
+        return Package && Package->_bTreatModulesAsImplicit;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void CollectConflictingDefinitions(
         TArrayG<const CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
         const CDefinition& Definition,
@@ -4435,6 +4455,7 @@ private:
         const bool bIsImplicitModuleDefinition = DefinitionModule && !DefinitionModule->IsExplicitDefinition();
         const bool bDefinitionIsInExternalPackage = IsDefinitionInExternalPackage(Definition);
         const bool bDefinitionIsInTreatModulesAsImplicitPackage = IsDefinitionInTreatModulesAsImplicitPackage(Definition);
+        const bool bDefinitionIsGeneratedAsset = IsGeneratedAssetDefinition(Definition);
 
         for (const SResolvedDefinition& ExistingResolvedDefn : ResolvedDefns)
         {
@@ -4499,6 +4520,13 @@ private:
             const CFunctionType* FunctionOfType2 = DefinitionAsFunctionOfType(*ExistingResolvedDefn._Definition);
             if (ParamType && FunctionOfType2 && !bClosed && !FunctionOfType2->IsClosed() &&
                 SemanticTypeUtils::AreDomainsDistinct(ParamType, &FunctionOfType2->GetParamsType(), _Context._Package->_UploadedAtFNVersion))
+            {
+                continue;
+            }
+
+            // Before 42.20 a generated name yielded to an authored one, in any scope.
+            if (!VerseFN::UploadedAtFNVersion::DisallowGeneratedAssetNameConflicts(_Context._Package->_UploadedAtFNVersion)
+                && IsGeneratedAssetDefinition(*ExistingResolvedDefn._Definition) != bDefinitionIsGeneratedAsset)
             {
                 continue;
             }

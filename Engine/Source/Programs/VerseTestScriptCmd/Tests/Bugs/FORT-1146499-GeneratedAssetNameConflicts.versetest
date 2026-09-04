@@ -1,0 +1,58 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Regression for FORT-1146499: an asset-manifest package shares its Verse path with the content
+# package, so a generated definition can collide with an authored one at the same scope. Projects
+# uploaded before 42.20 published with that collision and must keep cooking.
+
+# An asset named after one of the project's Verse source folders.
+assert_valid:
+  vpackage(Assets, /A, ?PackageType:=Assets, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4210):
+    snippet:
+      LikeFav<public> := class {}
+  vpackage(P1, /A, ?Scope:=InternalUser, ?Dependencies:=("Assets/Assets"), ?UploadedAtFNVersion:=4210):
+    vmodule(LikeFav):
+      snippet:
+        Bar<public> := int
+
+# A folder of assets named after one of the project's definitions.
+assert_valid:
+  vpackage(Assets, /A, ?PackageType:=Assets, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4210):
+    snippet:
+      LikeFav := module:
+        Thing<public> := class {}
+  vpackage(P1, /A, ?Scope:=InternalUser, ?Dependencies:=("Assets/Assets"), ?UploadedAtFNVersion:=4210):
+    snippet:
+      LikeFav<public> := class {}
+
+# Uploaded at the cutoff, the collision is reported.
+assert_semantic_error(3532):
+  vpackage(Assets, /A, ?PackageType:=Assets, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4220):
+    snippet:
+      LikeFav<public> := class {}
+  vpackage(P1, /A, ?Scope:=InternalUser, ?Dependencies:=("Assets/Assets"), ?UploadedAtFNVersion:=4220):
+    vmodule(LikeFav):
+      snippet:
+        Bar<public> := int
+
+# A collision entirely within the project's own code is reported whatever it was uploaded at.
+assert_semantic_error(3532):
+  vpackage(P0, /A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4210):
+    snippet:
+      LikeFav<public> := class {}
+    vmodule(LikeFav):
+      snippet:
+        Bar<public> := int
+
+# A module the author contributes a part to counts as authored, even when the asset manifest also
+# contributes one, so a collision with their own definition is still reported.
+assert_semantic_error(3532):
+  vpackage(Assets, /A, ?PackageType:=Assets, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4210):
+    snippet:
+      LikeFav := module:
+        Thing<public> := class {}
+  vpackage(P1, /A, ?Scope:=InternalUser, ?Dependencies:=("Assets/Assets"), ?UploadedAtFNVersion:=4210):
+    vmodule(LikeFav):
+      snippet:
+        Bar<public> := int
+    snippet:
+      LikeFav<public> := class {}
