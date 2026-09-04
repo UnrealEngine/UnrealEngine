@@ -131,10 +131,25 @@ namespace UE::Editor::GizmoMath
 		const FVector PlanePointTopLeft = PlaneOrigin + PlaneUp;
 		const FVector PlanePointTopRight = PlaneOrigin + PlaneSide + PlaneUp;
 
-		FVector2d PlanePointBottomLeft2D = InView->WorldToPixel(PlanePointBottomLeft);
-		FVector2d PlanePointBottomRight2D = InView->WorldToPixel(PlanePointBottomRight);
-		FVector2d PlanePointTopLeft2D = InView->WorldToPixel(PlanePointTopLeft);
-		FVector2d PlanePointTopRight2D = InView->WorldToPixel(PlanePointTopRight);
+		FVector2d PlanePointBottomLeft2D;
+		FVector2d PlanePointBottomRight2D;
+		FVector2d PlanePointTopLeft2D;
+		FVector2d PlanePointTopRight2D;
+		
+		auto ProjectCorner = [InView](const FVector& InWorldPoint, FVector2d& OutPixel)
+			{
+				// ScreenToPixel reports invalid W, unlike WorldToPixel's (-1, -1) sentinel; a corner very
+				// close to the camera plane can also project to a non-finite pixel coordinate.
+				return InView->ScreenToPixel(InView->WorldToScreen(InWorldPoint), OutPixel) && !OutPixel.ContainsNaN();
+			};
+		
+		if (!ProjectCorner(PlanePointBottomLeft, PlanePointBottomLeft2D)
+			|| !ProjectCorner(PlanePointBottomRight, PlanePointBottomRight2D)
+			|| !ProjectCorner(PlanePointTopLeft, PlanePointTopLeft2D)
+			|| !ProjectCorner(PlanePointTopRight, PlanePointTopRight2D))
+		{
+			return false; // At least one corner of the unit square has an invalid W
+		}
 
 		// Create the homography matrix (PlanePointRight, PlanePointTop, 0 -> Screen)
 		{
@@ -159,7 +174,8 @@ namespace UE::Editor::GizmoMath
 			// Accounts for colinear points
 			const double SignedArea = BottomRightToBottomLeft2D.X * TopLeftToBottomLeft2D.Y - BottomRightToBottomLeft2D.Y * TopLeftToBottomLeft2D.X;
 
-			if (FMath::IsNearlyZero(SignedArea) || BottomRightToBottomLeft2D.IsNearlyZero() || TopLeftToBottomLeft2D.IsNearlyZero())
+			// Note IsNearlyZero is false for NaN, so test that explicitly rather than relying on it
+			if (!FMath::IsFinite(SignedArea) || FMath::IsNearlyZero(SignedArea) || BottomRightToBottomLeft2D.IsNearlyZero() || TopLeftToBottomLeft2D.IsNearlyZero())
 			{
 				return false; // Degenerate projection, plane is edge-on
 			}
@@ -198,8 +214,11 @@ namespace UE::Editor::GizmoMath
 			return false; // Failed to compute the screen to plane matrix
 		}
 
+		// Note TMatrix3::Inverse() only ensure()s a non-zero determinant before dividing by it, so an
+		// ill-conditioned matrix yields inf/NaN entries here. IsNearlyZero is false for NaN, so test
+		// for finiteness explicitly - otherwise the garbage is reported to callers as a success.
 		const FVector PointOnPlane = PlaneToScreen.Inverse() * FVector(InScreenPoint.X, InScreenPoint.Y, 1.0);
-		if (PointOnPlane.IsNearlyZero())
+		if (PointOnPlane.ContainsNaN() || PointOnPlane.IsNearlyZero())
 		{
 			return false;
 		}
@@ -210,7 +229,7 @@ namespace UE::Editor::GizmoMath
 		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, OutResult.PlaneUp, OutResult.PlaneSide);
 
 		OutResult.DirectionToProjectedPoint = (PointOnPlane.X * OutResult.PlaneSide) + (PointOnPlane.Y * OutResult.PlaneUp);
-		if (OutResult.DirectionToProjectedPoint.IsNearlyZero())
+		if (OutResult.DirectionToProjectedPoint.ContainsNaN() || OutResult.DirectionToProjectedPoint.IsNearlyZero())
 		{
 			return false;
 		}
@@ -320,7 +339,7 @@ namespace UE::Editor::GizmoMath
 		}
 
 		const FVector PointOnPlane = PlaneToScreen.Inverse() * FVector(InScreenPoint.X, InScreenPoint.Y, 1.0f);
-		if (PointOnPlane.IsNearlyZero())
+		if (PointOnPlane.ContainsNaN() || PointOnPlane.IsNearlyZero())
 		{
 			return false;
 		}
