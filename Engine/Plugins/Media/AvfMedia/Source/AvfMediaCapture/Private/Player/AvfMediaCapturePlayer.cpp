@@ -8,6 +8,10 @@
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
+#if PLATFORM_MAC && WITH_EDITOR
+#include "Editor/EditorPerformanceSettings.h"
+#endif
+
 inline FString FStringFromAppleFourCharWordCode(uint32 Word)
 {
 	char TypeCode[5];
@@ -638,7 +642,8 @@ void FAvfMediaCapturePlayer::CaptureSystemNotification(NSNotification* Notificat
 	}
 	else if (NotificationName == NSApplicationWillResignActiveNotification)
 	{
-		ThrottleDuration = 1.0;
+		const UEditorPerformanceSettings* PerformanceSettings = GetDefault<UEditorPerformanceSettings>();
+		ThrottleDuration = PerformanceSettings->bThrottleCPUWhenNotForeground ? 1.0 : 0.0;
 	}
 #endif
 }
