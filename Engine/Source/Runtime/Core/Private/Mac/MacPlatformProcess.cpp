@@ -937,16 +937,73 @@ void FMacPlatformProcess::TerminateProc( FProcHandle& ProcessHandle, bool KillTr
 
 		if (KillTree)
 		{
-			FProcEnumerator ProcEnumerator;
-
-			while (ProcEnumerator.MoveNext())
+			// Collect every descendant, not just direct children, so intermediate wrappers
+			// (e.g. Editor > RunUAT.sh > AutomationTool > UnrealBuildTool) cannot orphan their children.
+			TArray<pid_t> ToKill;
+			ToKill.Add(ProcessID);
+			if (kill(ProcessID, SIGSTOP) == -1 && errno != ESRCH)
 			{
-				auto Current = ProcEnumerator.GetCurrent();
-				if (Current.GetParentPID() == ProcessID)
+				const int ErrNo = errno;
+				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to root pid %d failed (%d, %ls)", ProcessID, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+			}
+
+			// Two passes: the first finds the initial tree, the second catches anything forked
+			// after the first scan but before its parent was stopped.
+			// ESRCH is expected throughout, as processes can exit at any point during this.
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				TArray<TPair<pid_t, pid_t>> AllProcs;	// (pid, parent pid)
 				{
-					kill(Current.GetPID(), SIGTERM);
+					FProcEnumerator ProcEnumerator;
+					while (ProcEnumerator.MoveNext())
+					{
+						FProcEnumInfo Current = ProcEnumerator.GetCurrent();
+						AllProcs.Emplace(static_cast<pid_t>(Current.GetPID()), static_cast<pid_t>(Current.GetParentPID()));
+					}
+				}
+
+				// BFS out from everything already queued, stopping each process as it is discovered
+				// so it cannot fork again before we signal it.
+				for (int32 QueueIdx = 0; QueueIdx < ToKill.Num(); ++QueueIdx)
+				{
+					const pid_t CurrentPid = ToKill[QueueIdx];
+					for (const TPair<pid_t, pid_t>& Proc : AllProcs)
+					{
+						if (Proc.Value == CurrentPid && !ToKill.Contains(Proc.Key))
+						{
+							ToKill.Add(Proc.Key);
+							if (kill(Proc.Key, SIGSTOP) == -1 && errno != ESRCH)
+							{
+								const int ErrNo = errno;
+								UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to pid %d failed (%d, %ls)", Proc.Key, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+							}
+						}
+					}
 				}
 			}
+
+			// SIGTERM the whole set before any SIGCONT so the batch is torn down together.
+			for (int32 Index = ToKill.Num() - 1; Index >= 0; --Index)
+			{
+				if (kill(ToKill[Index], SIGTERM) == -1 && errno != ESRCH)
+				{
+					const int ErrNo = errno;
+					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGTERM to pid %d failed (%d, %ls)", ToKill[Index], ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				}
+			}
+
+			// Resume so the queued SIGTERM is delivered and each process can exit gracefully.
+			for (int32 Index = ToKill.Num() - 1; Index >= 0; --Index)
+			{
+				if (kill(ToKill[Index], SIGCONT) == -1 && errno != ESRCH)
+				{
+					const int ErrNo = errno;
+					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGCONT to pid %d failed (%d, %ls)", ToKill[Index], ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				}
+			}
+
+			UE_LOGF(LogHAL, Verbose, "TerminateProc KillTree: signalled %d process(es) under pid %d", ToKill.Num(), ProcessID);
+			return;
 		}
 
 		int KillResult = kill(ProcessID, SIGTERM);	// graceful
