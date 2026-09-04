@@ -24,9 +24,6 @@ namespace UE::AIAssistant
 {
 	namespace
 	{
-		bool bAgentUndoPerAgentStack = false;
-		FAutoConsoleVariableRef CVarAgentUndoPerAgentStack(TEXT("ai.assistant.agent_undo.per_agent_undo_stack"), bAgentUndoPerAgentStack, TEXT("Read when the assistant's staging backend is created (assistant panel initialization and each page reload) and fixed for that backend's lifetime: set at startup or at runtime; a runtime change takes effect the next time the assistant page loads, not mid-session. When true, agent tool-call edits are captured in an isolated per-agent undo buffer with reinstancing-safe records and a safe reject; they never enter the editor's own undo queue. When false (default), agent edits are ordinary transactions on the editor's global undo buffer so the user can Ctrl+Z them (interleaved with their own edits) - the crash-exposed path: a user undo across a step that a Blueprint reinstance poisoned can crash, the same ambient risk as manual editing; the programmatic 'reject' is guarded (flush + detect + refuse)."));
-
 		TOptional<TArray<FAssistantAssetRef>> GetDroppedAssets(const FDragDropEvent& DragDropEvent)
 		{
 			TArray<FAssetData> AssetData;
@@ -112,9 +109,7 @@ namespace UE::AIAssistant
 			}
 			if (bEnableAgentUndoQueue)
 			{
-				// Default (CVar false) is the single global undo stack (native editor undo); the isolated per-agent stack is opt-in.
-				const EAgentUndoMode UndoMode = bAgentUndoPerAgentStack ? EAgentUndoMode::PerAgentStack : EAgentUndoMode::GlobalStack;
-				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend, UndoMode);
+				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend);
 			}
 			return StagingBackend;
 		};

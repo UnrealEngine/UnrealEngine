@@ -51,13 +51,8 @@ public:
 	 *
 	 * @param InInnerBackend File-level backend to wrap; may be null when no
 	 *        file-level staging is enabled.
-	 * @param InMode Undo capture/revert strategy for the wrapped undo manager.
-	 *        Defaults to the safe per-agent stack; production passes the
-	 *        CVar-derived mode explicitly.
 	 */
-	explicit FAgentUndoStagingBackend(
-		TSharedPtr<IAgentStagingBackend> InInnerBackend,
-		EAgentUndoMode InMode = EAgentUndoMode::PerAgentStack);
+	explicit FAgentUndoStagingBackend(TSharedPtr<IAgentStagingBackend> InInnerBackend);
 	virtual ~FAgentUndoStagingBackend() override;
 
 	/** @return The undo manager owning the capture windows and queues. */

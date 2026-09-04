@@ -129,10 +129,9 @@ private:
 };
 
 FAgentUndoStagingBackend::FAgentUndoStagingBackend(
-	TSharedPtr<IAgentStagingBackend> InInnerBackend,
-	EAgentUndoMode InMode)
+	TSharedPtr<IAgentStagingBackend> InInnerBackend)
 	: InnerBackend(MoveTemp(InInnerBackend))
-	, UndoManager(MakeUnique<FAgentUndoManager>(InMode))
+	, UndoManager(MakeUnique<FAgentUndoManager>())
 {
 	// Raw capture is safe: this backend owns the manager, the manager clears
 	// the callback in its own destructor, and it is declared last so any
