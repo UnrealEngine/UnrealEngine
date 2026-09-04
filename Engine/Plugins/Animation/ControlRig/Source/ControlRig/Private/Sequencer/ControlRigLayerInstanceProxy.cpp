@@ -407,79 +407,93 @@ void FControlRigLayerInstanceProxy::ResetCounter(FAnimInstanceProxy* InAnimInsta
 	FAnimInstanceProxy::ResetCounterInputProxy(InAnimInstanceProxy);
 }
 //////////////////////////////////////////////////////////////////////////////////////////////////
+FAnimInstanceProxy* FAnimNode_ControlRigInputPose::GetInputProxy() const
+{
+	// InputProxy, and the root node that InputPose links to, both belong to InputAnimInstance. The
+	// proxy is deleted by UAnimInstance::BeginDestroy, which cannot run before the instance is
+	// unreachable or garbage, and the weak pointer stops resolving at that point. Nothing tells this
+	// node when the source instance goes away, so gate every use on the weak pointer instead. A
+	// Blueprint recompile of the source Animation Blueprint reaches exactly this state.
+	return InputAnimInstance.IsValid() ? InputProxy : nullptr;
+}
+
 void FAnimNode_ControlRigInputPose::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
-	if (InputProxy && InputProxy->GetAnimInstanceObject())
+	FAnimInstanceProxy* Proxy = GetInputProxy();
+	if (Proxy && Proxy->GetAnimInstanceObject())
 	{
-		FAnimationInitializeContext InputContext(InputProxy);
+		FAnimationInitializeContext InputContext(Proxy);
 		if (InputPose.GetLinkNode())
 		{
 			InputPose.Initialize(InputContext);
 		}
- 		else 
+ 		else
  		{
-			FControlRigLayerInstanceProxy::InitializeCustomProxy(InputProxy, InputAnimInstance);
+			FControlRigLayerInstanceProxy::InitializeCustomProxy(Proxy, InputAnimInstance.Get());
  		}
 	}
 }
 
 void FAnimNode_ControlRigInputPose::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
-	if (InputProxy && InputProxy->GetAnimInstanceObject())
+	FAnimInstanceProxy* Proxy = GetInputProxy();
+	if (Proxy && Proxy->GetAnimInstanceObject())
 	{
-		FAnimationCacheBonesContext InputContext(InputProxy);
+		FAnimationCacheBonesContext InputContext(Proxy);
 		if (InputPose.GetLinkNode())
 		{
 			InputPose.CacheBones(InputContext);
 		}
 		else
 		{
-			FControlRigLayerInstanceProxy::CacheBonesCustomProxy(InputProxy);
+			FControlRigLayerInstanceProxy::CacheBonesCustomProxy(Proxy);
 		}
 	}
 }
 
 void FAnimNode_ControlRigInputPose::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
-	if (InputProxy && InputProxy->GetAnimInstanceObject())
+	FAnimInstanceProxy* Proxy = GetInputProxy();
+	if (Proxy && Proxy->GetAnimInstanceObject())
 	{
-		FAnimationUpdateContext InputContext = Context.WithOtherProxy(InputProxy);
+		FAnimationUpdateContext InputContext = Context.WithOtherProxy(Proxy);
 		if (FAnimNode_Base* InputNode = InputPose.GetLinkNode())
 		{
-			InputProxy->UpdateAnimation_WithRoot(InputContext, InputNode, TEXT("AnimGraph"));
+			Proxy->UpdateAnimation_WithRoot(InputContext, InputNode, TEXT("AnimGraph"));
 		}
-		else if(InputProxy->HasRootNode())
+		else if(Proxy->HasRootNode())
 		{
-			InputProxy->UpdateAnimationNode(InputContext);
+			Proxy->UpdateAnimationNode(InputContext);
 		}
 		else
 		{
-			FControlRigLayerInstanceProxy::UpdateCustomProxy(InputProxy, InputContext);
+			FControlRigLayerInstanceProxy::UpdateCustomProxy(Proxy, InputContext);
 		}
 	}
 }
 
 void FAnimNode_ControlRigInputPose::Evaluate_AnyThread(FPoseContext& Output)
 {
-	if (InputProxy && InputProxy->GetAnimInstanceObject())
+	FAnimInstanceProxy* Proxy = GetInputProxy();
+	if (Proxy && Proxy->GetAnimInstanceObject())
 	{
-		FBoneContainer& RequiredBones = InputProxy->GetRequiredBones();
+		FBoneContainer& RequiredBones = Proxy->GetRequiredBones();
 		if (RequiredBones.IsValid())
 		{
-			FPoseContext InnerOutput(InputProxy, Output.ExpectsAdditivePose());
-			
+			FPoseContext InnerOutput(Proxy, Output.ExpectsAdditivePose());
+
 			// if no linked node, just use Evaluate of proxy
 			if (FAnimNode_Base* InputNode = InputPose.GetLinkNode())
 			{
-				InputProxy->EvaluateAnimation_WithRoot(InnerOutput, InputNode);
+				Proxy->EvaluateAnimation_WithRoot(InnerOutput, InputNode);
 			}
-			else if(InputProxy->HasRootNode())
+			else if(Proxy->HasRootNode())
 			{
-				InputProxy->EvaluateAnimationNode(InnerOutput);
+				Proxy->EvaluateAnimationNode(InnerOutput);
 			}
 			else
 			{
-				FControlRigLayerInstanceProxy::EvaluateCustomProxy(InputProxy, InnerOutput);
+				FControlRigLayerInstanceProxy::EvaluateCustomProxy(Proxy, InnerOutput);
 			}
 
 			Output.Pose.MoveBonesFrom(InnerOutput.Pose);
@@ -497,7 +511,8 @@ void FAnimNode_ControlRigInputPose::GatherDebugData(FNodeDebugData& DebugData)
 	FString DebugLine = DebugData.GetNodeName(this);
 	DebugData.AddDebugItem(DebugLine);
 
-	if (InputProxy && InputProxy->GetAnimInstanceObject())
+	FAnimInstanceProxy* Proxy = GetInputProxy();
+	if (Proxy && Proxy->GetAnimInstanceObject())
 	{
 		if (InputPose.GetLinkNode())
 		{
@@ -505,7 +520,7 @@ void FAnimNode_ControlRigInputPose::GatherDebugData(FNodeDebugData& DebugData)
 		}
 		else
 		{
-			FControlRigLayerInstanceProxy::GatherCustomProxyDebugData(InputProxy, DebugData);
+			FControlRigLayerInstanceProxy::GatherCustomProxyDebugData(Proxy, DebugData);
 		}
 	}
 }
@@ -519,7 +534,7 @@ void FAnimNode_ControlRigInputPose::Link(UAnimInstance* InInputInstance, FAnimIn
 		InputAnimInstance = InInputInstance;
 		InputProxy = InInputProxy;
 		InputPose.SetLinkNode(InputProxy->GetRootNode());
-		
+
 		// reset counter, so that input proxy can restart
 		FControlRigLayerInstanceProxy::ResetCounter(InputProxy);
 	}
@@ -528,7 +543,7 @@ void FAnimNode_ControlRigInputPose::Link(UAnimInstance* InInputInstance, FAnimIn
 void FAnimNode_ControlRigInputPose::Unlink()
 {
 	InputProxy = nullptr;
-	InputAnimInstance = nullptr;
+	InputAnimInstance.Reset();
 	InputPose.SetLinkNode(nullptr);
 }
 
