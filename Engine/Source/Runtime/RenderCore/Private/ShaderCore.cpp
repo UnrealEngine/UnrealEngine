@@ -4863,6 +4863,23 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 	}
 }
 
+void FShaderCompileJob::RemapWorkerErrors(TArray<FShaderCompilerError>& InOutErrors, bool bSecondary) const
+{
+	if (Input.Environment.CompilerFlags.Contains(CFLAG_DisableSourceStripping))
+	{
+		return;
+	}
+
+	// A worker naming an output this job does not have is a protocol disagreement, not something to assert on:
+	// the request crossed a process boundary, and leaving the errors unmapped degrades the message rather than
+	// taking down the host.
+	const FShaderPreprocessOutput* ErrorSource = bSecondary ? SecondaryPreprocessOutput.Get() : &PreprocessOutput;
+	if (ErrorSource)
+	{
+		ErrorSource->RemapErrors(InOutErrors);
+	}
+}
+
 void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 {
 	const IShaderFormat* ShaderFormat = nullptr;

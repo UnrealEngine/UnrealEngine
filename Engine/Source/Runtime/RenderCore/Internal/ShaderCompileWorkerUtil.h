@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ShaderCompilerCore.h"
 #include "ShaderCompilerJobTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -96,6 +97,63 @@ struct FExternalizedSharedInputCache
 	 * the dispatch thread when the controller manages shared input files.
 	 */
 	TFunction<TSharedPtr<void>(const FString& VirtualPath)> CreateEnvironmentReleaseHandle;
+};
+
+/**
+ * Leads every message of the compile error remapping exchange, so a reader handed an unexpected payload rejects it
+ * up front instead of allocating from garbage lengths behind it.
+ */
+inline constexpr uint32 ShaderErrorRemapMagic = 'SREM';
+
+/**
+ * Ceiling on either message of the exchange. A distributed build controller routes these through a fixed 64KB
+ * buffer, so this claims nearly all of it and leaves the same 4KB the transport itself reserves for framing.
+ * The worker must have room for a whole response: the transport copies the reply into the worker's buffer
+ * without checking its capacity in shipping builds.
+ */
+inline constexpr int32 MaxShaderErrorRemapMessageSize = 60 * 1024;
+
+/**
+ * A worker's request for the original source locations of a failed job's errors. Workers compile stripped
+ * preprocessed source, so their diagnostics name the filename sentinel and a stripped line number, and the data
+ * mapping those back to real files is held only by the host's copy of the job.
+ */
+struct FShaderErrorRemapRequest
+{
+	/** Input hash of the single job that produced the errors; the host matches it against its in-flight jobs. */
+	FShaderCompilerInputHash JobInputHash;
+
+	/** True when the errors came from the job's secondary output, which was preprocessed and stripped separately. */
+	bool bSecondaryOutput = false;
+
+	TArray<FShaderCompilerError> Errors;
+
+	/**
+	 * Serializes the request, dropping trailing errors until it fits the message ceiling and leaving Errors
+	 * truncated to what was written so it still lines up with the response. Returns false if not even one error
+	 * fits, in which case nothing should be sent.
+	 */
+	RENDERCORE_API bool Write(TArray<uint8>& OutBytes);
+
+	/** Returns false for a payload that is not a request or that is truncated. */
+	RENDERCORE_API bool Read(FArchive& Ar);
+};
+
+/** Display strings for the errors of the corresponding request, in the same order, naming original source locations. */
+struct FShaderErrorRemapResponse
+{
+	TArray<FString> ErrorStrings;
+
+	/**
+	 * Serializes the response, dropping trailing strings until it fits MaxSize. Remapping expands the text it
+	 * rewrites, replacing the filename sentinel with a real source path, so a response can overrun the ceiling
+	 * where the request it answers did not. Dropping from the end keeps the strings that remain aligned with
+	 * the request, leaving the worker to report only as many errors as came back.
+	 */
+	RENDERCORE_API bool Write(TArray<uint8>& OutBytes, int32 MaxSize);
+
+	/** Returns false for a payload that is not a response or that is truncated. */
+	RENDERCORE_API bool Read(FArchive& Ar);
 };
 
 struct FSCWErrorCode

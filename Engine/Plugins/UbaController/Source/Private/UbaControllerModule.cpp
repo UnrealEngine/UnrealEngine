@@ -10,6 +10,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "CoreMinimal.h"
 
@@ -238,6 +239,18 @@ void FUbaControllerModule::InitializeController()
 
 		bControllerInitialized = true;
 	}
+}
+
+void FUbaControllerModule::SetTaskMessageHandler(FTaskMessageHandler Handler)
+{
+	FWriteScopeLock HandlerLock(TaskMessageHandlerLock);
+	TaskMessageHandler = MoveTemp(Handler);
+}
+
+int32 FUbaControllerModule::HandleTaskMessage(TConstArrayView<uint8> Request, TArrayView<uint8> Response) const
+{
+	FReadScopeLock HandlerLock(TaskMessageHandlerLock);
+	return TaskMessageHandler ? TaskMessageHandler(Request, Response) : 0;
 }
 
 bool FUbaControllerModule::SupportsLocalWorkers()

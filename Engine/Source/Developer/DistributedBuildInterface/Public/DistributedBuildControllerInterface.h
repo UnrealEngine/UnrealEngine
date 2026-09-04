@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
 #include "Modules/ModuleInterface.h"
@@ -30,6 +31,11 @@ struct FOutputDataValidationContext
 // invoked by HandleUbaJobFinished instead of the default format and size check. Return true
 // if the output is semantically valid for the producing task type.
 using FOutputDataValidator = TFunction<bool(const FOutputDataValidationContext& Context)>;
+
+// Handler invoked on the host when a running task sends a message back through the controller's transport. The
+// contents are opaque to the controller. Returns the number of bytes written into Response, or 0 when the message
+// could not be handled, in which case the task carries on without a reply.
+using FTaskMessageHandler = TFunction<int32(TConstArrayView<uint8> Request, TArrayView<uint8> Response)>;
 
 struct FDistributedBuildTaskResult
 {
@@ -160,6 +166,11 @@ public:
 	// bookkeeping it does to make outputs visible to subsequent tasks. Must be called before InitializeController, and
 	// is ignored by controllers which have no such bookkeeping.
 	virtual void AddTransientOutputFolder(const FString& InFolder) { /*dummy*/ }
+
+	// Registers the handler for messages sent by tasks while they run, letting a task ask the dispatcher for
+	// something only the host knows. Ignored by controllers with no back-channel to a running task, whose tasks
+	// then never receive a reply.
+	virtual void SetTaskMessageHandler(FTaskMessageHandler Handler) { /*dummy*/ }
 
 	virtual void InitializeController() = 0;
 	

@@ -3,6 +3,7 @@
 
 #include "Containers/Queue.h"
 #include "DistributedBuildControllerInterface.h"
+#include "HAL/CriticalSection.h"
 
 class FUbaJobProcessor;
 struct FTaskCommandData;
@@ -56,6 +57,14 @@ public:
 		TransientOutputFolders.AddUnique(InFolder);
 	}
 
+	virtual void SetTaskMessageHandler(FTaskMessageHandler Handler) override final;
+
+	/**
+	 * Runs the registered handler for a message sent by a running task. Returns the number of bytes written into
+	 * Response, or 0 when no handler is registered or it could not handle the message.
+	 */
+	int32 HandleTaskMessage(TConstArrayView<uint8> Request, TArrayView<uint8> Response) const;
+
 	const TArray<FString>& GetTransientOutputFolders() const { return TransientOutputFolders; }
 
 	inline int32 GetMaxNumLocalWorkers() const
@@ -79,6 +88,14 @@ private:
 	FString WorkingDirectory;
 	FString DebugInfoPath;
 	TArray<FString> TransientOutputFolders;
+
+	/**
+	 * Handler for messages from running tasks, and the lock ordering its teardown: unregistering takes the lock
+	 * exclusively, so it cannot return while a call is still running and a handler is free to capture state that
+	 * dies with the registrant.
+	 */
+	mutable FRWLock TaskMessageHandlerLock;
+	FTaskMessageHandler TaskMessageHandler;
 
 	TAtomic<int32> NextFileID;
 	TAtomic<int32> NextTaskID;

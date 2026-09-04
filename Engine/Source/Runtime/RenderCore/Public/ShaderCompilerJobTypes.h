@@ -464,6 +464,14 @@ public:
 
 	RENDERCORE_API FStringView GetFinalSourceView() const;
 
+	/**
+	 * Remaps diagnostics reported against this job's stripped preprocessed source back to original source
+	 * locations, for errors produced by a worker process, which is not sent the remapping data. Leaves them
+	 * untouched for a job whose source was not stripped. Pass bSecondary for errors from SecondaryOutput,
+	 * whose source was preprocessed and stripped separately.
+	 */
+	RENDERCORE_API void RemapWorkerErrors(TArray<FShaderCompilerError>& InOutErrors, bool bSecondary) const;
+
 	virtual RENDERCORE_API void AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation = nullptr) const override final;
 
 	FShaderCompileJob() : FShaderCommonCompileJob(Type, 0u, 0u, EShaderCompileJobPriority::Num)

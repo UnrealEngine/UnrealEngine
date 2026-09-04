@@ -24,6 +24,7 @@
 #include "Math/Interval.h"
 #include "Misc/ScopeRWLock.h"
 #include "IAssetCompilingManager.h"
+#include "Containers/ArrayView.h"
 #include "Containers/HashTable.h"
 #include "Containers/List.h"
 #include "Containers/Deque.h"
@@ -438,6 +439,13 @@ class FShaderCompileDistributedThreadRunnable_Interface : public FShaderCompileT
 
 	TSparseArray<TUniquePtr<class FDistributedShaderCompilerTask>> DispatchedTasks;
 
+	/**
+	 * Guards structural changes to DispatchedTasks against the task message handler, which walks it from a thread
+	 * owned by the distributed build controller. Taken only across the add, the removal, and the walk; never held
+	 * while a completed task's output is processed.
+	 */
+	mutable FRWLock DispatchedTasksLock;
+
 public:
 	/** Initialization constructor. */
 	FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompilingManager* InManager, class IDistributedBuildController& InController);
@@ -463,6 +471,13 @@ protected:
 private:
 
 	void DispatchShaderCompileJobsBatch(TConstArrayView<FShaderCommonCompileJobPtr> JobsToSerialize);
+
+	/**
+	 * Answers a worker's request to remap the compile errors of one of its jobs back to original source locations,
+	 * which only the host can do since the remapping data is not sent to workers. Returns the number of bytes
+	 * written into Response, or 0 if the request was malformed or names a job no longer in flight.
+	 */
+	int32 HandleErrorRemapRequest(TConstArrayView<uint8> Request, TArrayView<uint8> Response) const;
 
 	virtual const TCHAR* GetThreadName() const override;
 

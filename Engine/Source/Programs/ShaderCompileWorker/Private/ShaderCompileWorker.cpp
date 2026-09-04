@@ -6,6 +6,7 @@
 
 #include "RequiredProgramMainCPPInclude.h"
 #include "HAL/ExceptionHandling.h"
+#include "Serialization/MemoryReader.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "SocketSubsystem.h"
 
@@ -125,6 +126,94 @@ static void WriteUbaLogLine(const FString& Line)
 #endif
 }
 
+#if PLATFORM_WINDOWS
+
+// Asks the host to map a failed job's errors back to original source locations, which the worker cannot do itself:
+// it compiles stripped preprocessed source and is not sent the data describing how it was stripped. The result can
+// cover fewer errors than were asked about, and is empty when the round trip is unavailable or the host declined.
+static TArray<FString> RequestRemappedErrorStrings(const FShaderCompileJob& Job, TConstArrayView<FShaderCompilerError> Errors, bool bSecondaryOutput)
+{
+	using UbaSendCustomMessageFunc = uint32(const void* Send, uint32 SendSize, void* Recv, uint32 RecvCapacity);
+	static UbaSendCustomMessageFunc* SendCustomMessage = []() -> UbaSendCustomMessageFunc*
+		{
+			HMODULE UbaDetoursModule = GetUbaModule();
+			return UbaDetoursModule ? (UbaSendCustomMessageFunc*)(void*)GetProcAddress(UbaDetoursModule, "UbaSendCustomMessage") : nullptr;
+		}();
+
+	if (!SendCustomMessage)
+	{
+		return {};
+	}
+
+	FShaderErrorRemapRequest RemapRequest;
+	RemapRequest.JobInputHash = Job.Input.Hash;
+	RemapRequest.bSecondaryOutput = bSecondaryOutput;
+	RemapRequest.Errors.Append(Errors);
+
+	TArray<uint8> RequestBytes;
+	if (!RemapRequest.Write(RequestBytes))
+	{
+		return {};
+	}
+
+	// One byte past the ceiling, since the transport requires the reply to be strictly smaller than the buffer.
+	TArray<uint8> ResponseBytes;
+	ResponseBytes.SetNumUninitialized(MaxShaderErrorRemapMessageSize + 1);
+	const uint32 ResponseSize = SendCustomMessage(RequestBytes.GetData(), uint32(RequestBytes.Num()), ResponseBytes.GetData(), uint32(ResponseBytes.Num()));
+	if (ResponseSize == 0)
+	{
+		return {};
+	}
+
+	FMemoryReaderView ResponseReader(TConstArrayView<uint8>(ResponseBytes.GetData(), int32(ResponseSize)));
+	FShaderErrorRemapResponse RemapResponse;
+	if (!RemapResponse.Read(ResponseReader) || RemapResponse.ErrorStrings.Num() > Errors.Num())
+	{
+		return {};
+	}
+
+	return MoveTemp(RemapResponse.ErrorStrings);
+}
+
+#else
+
+static TArray<FString> RequestRemappedErrorStrings(const FShaderCompileJob&, TConstArrayView<FShaderCompilerError>, bool)
+{
+	// The custom message back-channel is only exported by the Windows UBA detours.
+	return {};
+}
+
+#endif
+
+// Writes one of a failed job's outputs to the UBA process log, preferring error text mapped to original source.
+static void WriteJobErrorsForUba(const FShaderCompileJob& Job, const FShaderCompilerOutput& Output, bool bSecondaryOutput)
+{
+	constexpr int32 MaxReportedErrors = 5;
+	const int32 NumRequested = FMath::Min(Output.Errors.Num(), MaxReportedErrors);
+	const TConstArrayView<FShaderCompilerError> RequestedErrors(Output.Errors.GetData(), NumRequested);
+
+	const TArray<FString> RemappedErrorStrings = RequestRemappedErrorStrings(Job, RequestedErrors, bSecondaryOutput);
+
+	// Reporting stops at whatever the host managed to map, since a list mixing real source locations with the
+	// filename sentinel is harder to read than a shorter one. The trailing count covers everything left out,
+	// whether by the reporting limit or by the size of the exchange.
+	const int32 NumReported = RemappedErrorStrings.IsEmpty() ? NumRequested : RemappedErrorStrings.Num();
+
+	// Secondary errors come from a separate compile of the same shader, so they are marked to stop them reading
+	// as duplicates of the primary ones.
+	const TCHAR* LinePrefix = bSecondaryOutput ? TEXT("  (secondary compile) ") : TEXT("  ");
+	for (int32 ErrorIndex = 0; ErrorIndex < NumReported; ++ErrorIndex)
+	{
+		const FString ErrorString = RemappedErrorStrings.IsValidIndex(ErrorIndex) ? RemappedErrorStrings[ErrorIndex] : RequestedErrors[ErrorIndex].GetErrorString();
+		WriteUbaLogLine(FString::Printf(TEXT("%s%s"), LinePrefix, *ErrorString));
+	}
+
+	if (Output.Errors.Num() > NumReported)
+	{
+		WriteUbaLogLine(FString::Printf(TEXT("%s(%d more)"), LinePrefix, Output.Errors.Num() - NumReported));
+	}
+}
+
 // Reports a job's compile failures to the UBA process log. Returns 1 if the job failed to compile (any stage for
 // pipeline jobs), 0 if it succeeded.
 static uint32 ReportJobResultForUba(const FShaderCommonCompileJob& Job)
@@ -139,15 +228,10 @@ static uint32 ReportJobResultForUba(const FShaderCommonCompileJob& Job)
 		++NumFailedCompilations;
 		WriteUbaLogLine(FString::Printf(TEXT("Error: %s failed to compile:"), *SingleJob.Input.GenerateShaderName()));
 
-		constexpr int32 MaxReportedErrors = 5;
-		const int32 NumToReport = FMath::Min(SingleJob.Output.Errors.Num(), MaxReportedErrors);
-		for (int32 ErrorIndex = 0; ErrorIndex < NumToReport; ++ErrorIndex)
+		WriteJobErrorsForUba(SingleJob, SingleJob.Output, false);
+		if (SingleJob.SecondaryOutput)
 		{
-			WriteUbaLogLine(FString::Printf(TEXT("  %s"), *SingleJob.Output.Errors[ErrorIndex].GetErrorString()));
-		}
-		if (SingleJob.Output.Errors.Num() > NumToReport)
-		{
-			WriteUbaLogLine(FString::Printf(TEXT("  (%d more errors)"), SingleJob.Output.Errors.Num() - NumToReport));
+			WriteJobErrorsForUba(SingleJob, *SingleJob.SecondaryOutput, true);
 		}
 	});
 

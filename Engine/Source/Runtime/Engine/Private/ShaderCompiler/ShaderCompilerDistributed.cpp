@@ -71,10 +71,19 @@ FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThre
 				return CachedController.CreateSharedInputReleaseHandle(VirtualPath);
 			};
 	}
+
+	InController.SetTaskMessageHandler([this](TConstArrayView<uint8> Request, TArrayView<uint8> Response)
+		{
+			return HandleErrorRemapRequest(Request, Response);
+		});
 }
 
 FShaderCompileDistributedThreadRunnable_Interface::~FShaderCompileDistributedThreadRunnable_Interface()
 {
+	// Workers dispatched by this runnable can outlive it (see the heartbeat failure path in CompilingLoop), so
+	// unregister rather than let one call into a handler capturing a destroyed object. Unregistering blocks until
+	// any call already running has returned.
+	CachedController.SetTaskMessageHandler(nullptr);
 }
 
 static void BuildCompactTaskDescriptionForJob(const FShaderCommonCompileJob& Job, FStringBuilderBase& JobDescription)
@@ -299,14 +308,17 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 
 	TaskCommandData.Description = BuildCompactTaskDescription(JobsToSerialize);
 	
-	DispatchedTasks.Add(
-		MakeUnique<FDistributedShaderCompilerTask>(
-			CachedController.EnqueueTask(TaskCommandData),
-			JobsToSerialize,
-			MoveTemp(InputFilePath),
-			MoveTemp(OutputFilePath)
-		)
-	);
+	{
+		FWriteScopeLock DispatchedTasksWriteLock(DispatchedTasksLock);
+		DispatchedTasks.Add(
+			MakeUnique<FDistributedShaderCompilerTask>(
+				CachedController.EnqueueTask(TaskCommandData),
+				JobsToSerialize,
+				MoveTemp(InputFilePath),
+				MoveTemp(OutputFilePath)
+			)
+		);
+	}
 
 	FDistributedBuildStats Stats;
 	if (CachedController.PollStats(Stats))
@@ -663,7 +675,10 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			}
 		}
 
-		Iter.RemoveCurrent();
+		{
+			FWriteScopeLock DispatchedTasksWriteLock(DispatchedTasksLock);
+			Iter.RemoveCurrent();
+		}
 	}
 
 	// Yield for a short while to stop this thread continuously polling the disk.
@@ -673,7 +688,13 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	if (!WorkerStateHeartbeat(bHasAnyJobs ? WorkerStateHasher.Finalize().Hash : 0))
 	{
 		ReportShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
-		TransferJobsToLocalWorker(MoveTemp(DispatchedTasks));
+
+		TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>> TasksToTransfer;
+		{
+			FWriteScopeLock DispatchedTasksWriteLock(DispatchedTasksLock);
+			TasksToTransfer = MoveTemp(DispatchedTasks);
+		}
+		TransferJobsToLocalWorker(MoveTemp(TasksToTransfer));
 
 		UE_LOGF(LogShaderCompilers, Warning, "Shutting down distributed shader compiling thread due to heartbeat failure");
 
@@ -684,8 +705,74 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	return Manager->AllJobs.GetNumOutstandingJobs() > 0;
 }
 
+int32 FShaderCompileDistributedThreadRunnable_Interface::HandleErrorRemapRequest(TConstArrayView<uint8> Request, TArrayView<uint8> Response) const
+{
+	FMemoryReaderView RequestReader(Request);
+
+	FShaderErrorRemapRequest RemapRequest;
+	if (!RemapRequest.Read(RequestReader))
+	{
+		return 0;
+	}
+
+	bool bRemapped = false;
+	{
+		FReadScopeLock DispatchedTasksReadLock(DispatchedTasksLock);
+
+		// Linear probe over every in-flight job. It can be slow, but it only ever runs while a failed job's errors
+		// are being reported, which is rare, so it is preferable to the constant overhead of maintaining an
+		// additional lookup table on the dispatch path.
+		for (auto Iter = DispatchedTasks.CreateConstIterator(); Iter && !bRemapped; ++Iter)
+		{
+			const FDistributedShaderCompilerTask* Task = Iter->Get();
+			for (const FShaderCommonCompileJobPtr& Job : Task->ShaderJobs)
+			{
+				// A stage's own input hash identifies it whether or not it belongs to a pipeline, unlike the
+				// dispatched job's hash, which for a pipeline combines all of its stages.
+				const FShaderCompileJob* MatchingJob = nullptr;
+				Job->ForEachSingleShaderJob([&MatchingJob, &RemapRequest](FShaderCompileJob& SingleJob)
+					{
+						if (SingleJob.Input.Hash == RemapRequest.JobInputHash)
+						{
+							MatchingJob = &SingleJob;
+						}
+					});
+
+				if (MatchingJob)
+				{
+					MatchingJob->RemapWorkerErrors(RemapRequest.Errors, RemapRequest.bSecondaryOutput);
+					bRemapped = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if (!bRemapped)
+	{
+		return 0;
+	}
+
+	FShaderErrorRemapResponse RemapResponse;
+	RemapResponse.ErrorStrings.Reserve(RemapRequest.Errors.Num());
+	for (const FShaderCompilerError& Error : RemapRequest.Errors)
+	{
+		RemapResponse.ErrorStrings.Add(Error.GetErrorString());
+	}
+
+	TArray<uint8> ResponseBytes;
+	if (!RemapResponse.Write(ResponseBytes, FMath::Min(Response.Num(), MaxShaderErrorRemapMessageSize)))
+	{
+		return 0;
+	}
+
+	FMemory::Memcpy(Response.GetData(), ResponseBytes.GetData(), ResponseBytes.Num());
+	return ResponseBytes.Num();
+}
+
 void FShaderCompileDistributedThreadRunnable_Interface::ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const
 {
+	FReadScopeLock DispatchedTasksReadLock(DispatchedTasksLock);
 	for (auto Iter = DispatchedTasks.CreateConstIterator(); Iter; ++Iter)
 	{
 		const FDistributedShaderCompilerTask* Task = Iter->Get();

@@ -759,6 +759,20 @@ void FUbaJobProcessor::StartUba()
 	UbaServer = NetworkServer_Create(LogWriter);
 	UbaStorageServer = StorageServer_Create2(*UbaServer, *Config, LogWriter);
 	UbaSessionServer = SessionServer_Create2(*UbaStorageServer, *UbaServer, *Config, LogWriter);
+
+	// Back-channel a running task uses to ask the dispatcher for something only the host knows (see
+	// IDistributedBuildController::SetTaskMessageHandler). The service belongs to the session, so a session
+	// restart re-registers it here against the new server. Sizes are bounded by the fixed buffer UBA routes
+	// these messages through, so they always fit an int32.
+	SessionServer_RegisterCustomService(UbaSessionServer,
+		[](uba::ProcessHandle*, const void* Recv, uba::u32 RecvSize, void* Send, uba::u32 SendCapacity, void* UserData) -> uba::u32
+		{
+			const FUbaJobProcessor& Processor = *static_cast<const FUbaJobProcessor*>(UserData);
+			const TConstArrayView<uint8> Request(static_cast<const uint8*>(Recv), static_cast<int32>(RecvSize));
+			const TArrayView<uint8> Response(static_cast<uint8*>(Send), static_cast<int32>(SendCapacity));
+			return static_cast<uba::u32>(Processor.ControllerModule.HandleTaskMessage(Request, Response));
+		}, this);
+
 	UbaScheduler = Scheduler_Create2(*UbaSessionServer, *Config);
 
 	Config_Destroy(Config);
@@ -773,7 +787,6 @@ void FUbaJobProcessor::StartUba()
 	}
 
 	CalculateKnownInputs();
-	UpdateMaxLocalParallelJobs();
 
 	// Virtual file registrations die with their session; bumping the generation makes every surviving entry stale
 	// so it registers with this session before use.
@@ -888,6 +901,10 @@ uint32 FUbaJobProcessor::Run()
 
 	while (!bForceStop)
 	{
+		// The core budget can shrink while a session is alive (e.g. the cook director lowering the per-process limit
+		// when it launches cook workers), so it is re-read every loop rather than only when a session starts.
+		UpdateMaxLocalParallelJobs();
+
 		const double ElapsedSeconds = (FPlatformTime::Seconds() - LastTimeSinceHadJobs);
 
 		uint32 NumUbaQueuedJobs = 0;

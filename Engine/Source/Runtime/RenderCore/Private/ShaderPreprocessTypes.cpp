@@ -385,7 +385,12 @@ void FShaderPreprocessOutput::StripCode(bool bCopyOriginalPreprocessdSource)
 
 void FShaderPreprocessOutput::RemapErrors(FShaderCompilerOutput& Output) const
 {
-	for (FShaderCompilerError& Error : Output.Errors)
+	RemapErrors(Output.Errors);
+}
+
+void FShaderPreprocessOutput::RemapErrors(TArray<FShaderCompilerError>& InOutErrors) const
+{
+	for (FShaderCompilerError& Error : InOutErrors)
 	{
 		Remapper.Remap(Error);
 	}

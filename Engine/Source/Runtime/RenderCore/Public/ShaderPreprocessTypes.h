@@ -270,6 +270,7 @@ private:
 	}
 
 	void RemapErrors(FShaderCompilerOutput& Output) const;
+	void RemapErrors(TArray<FShaderCompilerError>& InOutErrors) const;
 
 	// Output of preprocessing; should be set by IShaderFormat::PreprocessShader
 	FShaderSource PreprocessedSource;

@@ -35,6 +35,85 @@ static TAutoConsoleVariable<bool> CVarShadersPropagateLocalWorkerOOMs(
 	TEXT("This is useful when running in environment with hard memory limits, where it does not matter which process in particular caused us to violate the memory limit."),
 	ECVF_Default);
 
+bool FShaderErrorRemapRequest::Write(TArray<uint8>& OutBytes)
+{
+	while (!Errors.IsEmpty())
+	{
+		OutBytes.Reset();
+
+		FMemoryWriter Ar(OutBytes);
+		uint32 Magic = ShaderErrorRemapMagic;
+		Ar << Magic;
+		Ar << JobInputHash;
+		Ar << bSecondaryOutput;
+		Ar << Errors;
+
+		if (OutBytes.Num() <= MaxShaderErrorRemapMessageSize)
+		{
+			return true;
+		}
+
+		// If they did not all fit, retry with one fewer. This only runs for a job that has already failed, over
+		// the handful of errors worth reporting, so the cost of the repeated passes is not a practical concern.
+		Errors.Pop();
+	}
+
+	return false;
+}
+
+bool FShaderErrorRemapResponse::Write(TArray<uint8>& OutBytes, int32 MaxSize)
+{
+	while (!ErrorStrings.IsEmpty())
+	{
+		OutBytes.Reset();
+
+		FMemoryWriter Ar(OutBytes);
+		uint32 Magic = ShaderErrorRemapMagic;
+		Ar << Magic;
+		Ar << ErrorStrings;
+
+		if (OutBytes.Num() <= MaxSize)
+		{
+			return true;
+		}
+
+		// If they did not all fit, retry with one fewer.
+		ErrorStrings.Pop();
+	}
+
+	return false;
+}
+
+bool FShaderErrorRemapRequest::Read(FArchive& Ar)
+{
+	uint32 Magic = 0;
+	Ar << Magic;
+	if (Magic != ShaderErrorRemapMagic)
+	{
+		return false;
+	}
+
+	Ar << JobInputHash;
+	Ar << bSecondaryOutput;
+	Ar << Errors;
+
+	return !Ar.IsError();
+}
+
+bool FShaderErrorRemapResponse::Read(FArchive& Ar)
+{
+	uint32 Magic = 0;
+	Ar << Magic;
+	if (Magic != ShaderErrorRemapMagic)
+	{
+		return false;
+	}
+
+	Ar << ErrorStrings;
+
+	return !Ar.IsError();
+}
+
 static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 CurrentFilePos = 0, int64 ExpectedFileSize = 0, bool bIsErrorFatal = true)
 {
 	static FThreadSafeBool bModalReported;
