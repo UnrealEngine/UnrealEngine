@@ -19,6 +19,7 @@
 #include "PVWindSettings.h"
 #include "RenderUtils.h"
 #include "Selection.h"
+#include "SkeletalMeshTypes.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "UDynamicMesh.h"
@@ -1113,7 +1114,11 @@ namespace PV::Export::Internal
 	bool ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh, FDynamicMesh3& Mesh, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ConvertToDefaultSkeletalMesh);
- 
+
+		//The calls below rebuild SkeletalMesh, which throws away the render data that any component still using this
+		//asset points at. This scope detaches those components before the rebuild and reattaches them after, to avoid a crash.
+		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+
 		TObjectPtr<UDynamicMesh> DynamicMesh = NewObject<UDynamicMesh>();
 		DynamicMesh->SetMesh(MoveTemp(Mesh));
 		
