@@ -61,7 +61,7 @@ static FAutoConsoleVariableRef CVarHairStrandsSkyAOThreshold(TEXT("r.HairStrands
 static FAutoConsoleVariableRef CVarHairStrandsSkyLightingDistanceThreshold(TEXT("r.HairStrands.SkyLighting.DistanceThreshold"), GHairStrandsSkyLightingDistanceThreshold, TEXT("Max distance for occlusion search."), ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static int32 GHairStrandsSkyLighting_IntegrationType = 2;
-static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_IntegrationType(TEXT("r.HairStrands.SkyLighting.IntegrationType"), GHairStrandsSkyLighting_IntegrationType, TEXT("Hair env. lighting integration type (0:Adhoc, 1:Uniform."), ECVF_Scalability | ECVF_RenderThreadSafe);
+static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_IntegrationType(TEXT("r.HairStrands.SkyLighting.IntegrationType"), GHairStrandsSkyLighting_IntegrationType, TEXT("Hair env. lighting integration type (1:Uniform, 2: Spherical Harmonic"), ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static int32 GHairStrandsSkyLighting_ScreenTraceOcclusion = 0;
 static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_ScreenTraceOcclusion(TEXT("r.HairStrands.SkyLighting.ScreenTraceOcclusion"), GHairStrandsSkyLighting_ScreenTraceOcclusion, TEXT("Enable screen trace occlusion for during hair env. lighting integration"), ECVF_Scalability | ECVF_RenderThreadSafe);
@@ -84,9 +84,8 @@ enum class EHairLightingSourceType : uint8
 enum class EHairLightingIntegrationType : uint8
 {
 	SceneColor = 0,
-	AdHoc = 1,
-	Uniform = 2,
-	SH = 3,
+	Uniform = 1,
+	SH = 2,
 	Count
 };
 
@@ -326,7 +325,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 		return;
 	}
 
-	EHairLightingIntegrationType IntegrationType = EHairLightingIntegrationType::AdHoc;
+	EHairLightingIntegrationType IntegrationType = EHairLightingIntegrationType::SH;
 	if (LightingType == EHairLightingSourceType::SceneColor)
 	{
 		check(SceneColorTexture != nullptr);
@@ -334,9 +333,9 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	}
 	else
 	{
-		switch (GHairStrandsSkyLighting_IntegrationType)
+		const uint32 ClampedIntegrationType = FMath::Clamp(GHairStrandsSkyLighting_IntegrationType, 1, 2);
+		switch (ClampedIntegrationType)
 		{
-			case 0: IntegrationType = EHairLightingIntegrationType::AdHoc; break;
 			case 1: IntegrationType = EHairLightingIntegrationType::Uniform; break;
 			case 2: IntegrationType = EHairLightingIntegrationType::SH; break;
 		}

@@ -149,17 +149,8 @@ FBxDFSample SampleDefaultLitBxDF(uint TermMask, FGBufferData GBuffer, float3 V, 
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
-#if 1
 {
 	float4 L = UniformSampleSphere(E.xy);
-
-	FDirectLighting Lighting;
-	const float OpaqueVisibility = 1;	// No occlusion...
-	const float Area = 0;				// This is used for faking area light sources by increasing the roughness of the surface. Disabled = 0.
-	const float Backlit = 1; 			// This is used for suppressing the R & TT terms when when the lighting direction comes from behind. Disabled = 1.
-	Lighting.Diffuse = 1; 				// Integrate over the entire sphere, and will reweight this with HairShading() during the composition. This is not correct, but give plausible result.
-	Lighting.Transmission = 0;
-	Lighting.Specular = 0;
 
 	FBxDFSample BxDFSample;
 	BxDFSample.L = L.xyz;
@@ -169,40 +160,6 @@ FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4
 
 	return BxDFSample;
 }
-#else
-{
-	TermMask &= SHADING_TERM_HAIR_R | SHADING_TERM_HAIR_TT | SHADING_TERM_HAIR_TRT;
-
-	float Backlit = GBuffer.CustomData.z;
-
-	float3 T = GBuffer.WorldNormal;
-
-	// TODO: should have a unique term bit mask instead?
-	uint HairComponents = 0;
-	HairComponents |= (TermMask & SHADING_TERM_HAIR_R) ? HAIR_COMPONENT_R : 0;
-	HairComponents |= (TermMask & SHADING_TERM_HAIR_TT) ? HAIR_COMPONENT_TT : 0;
-	HairComponents |= (TermMask & SHADING_TERM_HAIR_TRT) ? HAIR_COMPONENT_TRT : 0;
-
-	FBxDFSample BxDFSample = (FBxDFSample)0;
-	SampleHair(
-		GBuffer.Roughness,
-		GBuffer.BaseColor,
-		GBuffer.Specular,
-		Backlit,
-		V,
-		T,
-		E.xy,
-		E.zw,
-		HairComponents,
-		/* out */ BxDFSample.L,
-		/* out */ BxDFSample.Weight);
-
-	BxDFSample.PDF = 1.0; // TODO Guillaume: not used.
-	BxDFSample.Term = TermMask; // TODO
-
-	return BxDFSample;
-}
-#endif
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
