@@ -493,7 +493,7 @@ const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext:
         return <span>No data selected</span>;
     }
 
-    const ensureTrailingSlash = (url: string): string => url.endsWith('/') ? url : `${url}/`;
+    const ensureTrailingSlash = (url?: string): string => !url ? "" : url.endsWith('/') ? url : `${url}/`;
 
     // Each metric column gets wrapped so its cells colour against the aggregate verdict across
     // applicable reference points. decorateWithReference is a no-op for columns no reference
@@ -507,6 +507,13 @@ const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext:
             key: "hordeLink",
             label: "Horde Step",
             render: (_, row, cell) => {
+                // Rows without Horde job linkage (hordeUrlStr/jobId null) are out-of-band
+                // emissions — not produced by a Horde step. Degrade to a plain marker instead
+                // of building a broken link (which previously threw and blanked the whole table).
+                if (!row.hordeUrlStr || !row.jobId) {
+                    cell.text("—").style("width", "140px")
+                    return
+                }
                 const url = `${ensureTrailingSlash(row.hordeUrlStr)}job/${row.jobId}${row.stepId ? `?step=${row.stepId}` : ""}`;
                 cell.append("a")
                     .attr("href", url)
