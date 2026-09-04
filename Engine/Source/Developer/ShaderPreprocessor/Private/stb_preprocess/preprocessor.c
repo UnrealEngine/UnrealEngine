@@ -2617,6 +2617,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			int require_identifier = 0;
 			int stringify = 0;
 			int token_paste_after_text = 0;
+			int paste_literal = 0;	// '##' whose right operand is an ordinary token rather than a parameter
 			expansion_part e;
 			const char* end;
 			start = p;
@@ -2653,6 +2654,12 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 					end = p;
 					if (p[1] == '#')
 					{
+						// '##' needs a token on its left as well as on its right. There is one if this part
+						// has text ahead of the paste, or if an earlier part was already emitted for it to
+						// paste onto; a body that opens with '##' has neither.
+						if (arrlen(m->expansion) == 0 && preprocessor_skip_whitespace_simple(start) == p)
+							goto expected_token_paste_left_operand;
+
 						require_identifier = 1;
 						token_paste_after_text = 1;
 						p = preprocessor_skip_whitespace_simple(p + 2);
@@ -2678,9 +2685,23 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			}
 			if (char_is_end_of_line(*p) && found_parameter < 0)
 			{
+				// A '#' that ends the body has no parameter to stringify. The check below reports this when
+				// some other token follows, but a '#' as the final character lands here instead and used to
+				// be kept as ordinary trailing text. Only function-like bodies reach this loop, so an
+				// object-like macro whose body is a bare '#' is unaffected.
+				if (require_identifier)
+					goto expected_parameter_name;
+
 				e.argument_index = -1;
 				while (start < p && char_is_whitespace(*start))
 					++start;
+
+				// Likewise a '##' with nothing after it has no right operand to paste onto. The remaining
+				// text is empty only when the body ended at the paste; both a##x and a## x leave a token
+				// here, and pasting onto a literal token like that is legal.
+				if (token_paste_before_text && start == p)
+					goto expected_token_paste_operand;
+
 				e.text = arena_alloc_padded_string(&c->macro_arena, start, p - start);
 				e.text_length = (uint32)(p - start + 2);
 				// always trim final space
@@ -2704,9 +2725,20 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 				s = scan_pp_identifier(p);
 				len = s - p;
 				found_parameter = ((int)(size_t)stringhash_get(&parameters, p, len)) - 1;
-				p = s;
-				if (found_parameter < 0)
-					goto expected_parameter_name;
+				if (found_parameter < 0 && !stringify)
+				{
+					// '#' can only stringify a parameter, but '##' fuses any two tokens, so an ordinary
+					// token on the right is fine -- a##b##c and pre##_##a both reach here. Emit the text up
+					// to the paste as a part with no argument and leave the token for the next iteration,
+					// which fuses it on because token_paste_before_text is set below.
+					paste_literal = 1;
+				}
+				else
+				{
+					p = s;
+					if (found_parameter < 0)
+						goto expected_parameter_name;
+				}
 			}
 
 			while (char_is_whitespace(*start) && start < end)
@@ -2739,6 +2771,13 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			}
 
 			arrput(m->expansion, e);
+
+			if (paste_literal)
+			{
+				// p still sits on the right operand; the part built from it has to fuse onto this one
+				token_paste_before_text = 1;
+				continue;
+			}
 
 			// check if the argument is followed by ##
 			p = preprocessor_skip_whitespace_simple(p);
@@ -2774,6 +2813,20 @@ invalid_char_error:
 expected_parameter_name:
 {
 	do_error(ps, "Expected a parameter name to follow # character in definition of macro '%s'.", m->symbol_name);
+
+	goto error_exit;
+}
+
+expected_token_paste_operand:
+{
+	do_error(ps, "Expected a token to follow '##' in definition of macro '%s'.", m->symbol_name);
+
+	goto error_exit;
+}
+
+expected_token_paste_left_operand:
+{
+	do_error(ps, "Expected a token to precede '##' in definition of macro '%s'.", m->symbol_name);
 
 	goto error_exit;
 }
@@ -3195,6 +3248,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				if (!char_is_pp_identifier_first(*p))
 				{
 					do_error(cs, "expected macro name after keyword 'defined'");
+					return;
 				}
 				// rewind the output and copy the next identifier to the output temporarily
 				q = identifier;
@@ -3552,6 +3606,20 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 		if (md->num_parameters == 0)
 		{
+			if (!md->is_variadic)
+			{
+				// The parameter loop above never ran, so nothing has skipped the whitespace between '(' and
+				// ')' yet. F( ) and a multi-line F(\n) are both valid invocations of a macro declared F().
+				// The skipped text isn't reproduced in the output, so only the source line advances here;
+				// preprocess_string emits the newlines when it next resynchronises.
+				int close_newlines = 0;
+				const char* close = preprocessor_skip_whitespace(p, &close_newlines);
+				if (*close == ')')
+				{
+					cs->src_line_number += close_newlines;
+					p = close;
+				}
+			}
 			STB_COMMON_ASSERT(*p == ')' || md->is_variadic);
 			s = p;
 		}
@@ -3669,6 +3737,11 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			memcpy(tmp + off, md->expansion[i].text, md->expansion[i].text_length);
 
 			an = md->expansion[i].argument_index;
+
+			// a part with no argument is literal text left behind by pasting two ordinary tokens together;
+			// its text was copied above and there is nothing to substitute after it
+			if (an < 0)
+				continue;
 
 			// sanity check added to satisfy static analysis; this shouldn't be possible
 			if (arguments == NULL || an >= arrlen(arguments))
@@ -3882,7 +3955,7 @@ static int evaluate_if(parse_state* cs, const char* p, const char* directive, in
 	return result;
 }
 
-static const char* parse_pp_identifier_in_directive(parse_state* ps, const char* text, char* identifier, size_t identifier_buffer_length, char* directive, size_t* idlen)
+static const char* parse_pp_identifier_in_directive(parse_state* ps, const char* text, char* identifier, size_t identifier_buffer_length, const char* directive, size_t* idlen)
 {
 	size_t i;
 	const char* p = preprocessor_skip_whitespace_simple(text);
@@ -4347,8 +4420,13 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), "undef", &idlen);
 			if (identifier[0] == 0)
+			{
+				// the name failed to parse and has already been reported; carrying on would look the empty
+				// name up in the macro table and report a second, misleading diagnostic against it
 				if (alloc)
 					arrfree(alloc);
+				return;
+			}
 
 			md = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, idlen);
 

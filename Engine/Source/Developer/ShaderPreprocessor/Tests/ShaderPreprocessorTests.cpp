@@ -402,6 +402,305 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionElifErrorReporting"
 	}
 }
 
+// pp_set_warning_mode is global state, so put the mode back when the scope ends. There is no getter, so the
+// previous mode has to be named explicitly.
+struct FWarningModeScope
+{
+	int Code;
+	int PreviousMode;
+
+	FWarningModeScope(int InCode, int Mode, int InPreviousMode)
+		: Code(InCode)
+		, PreviousMode(InPreviousMode)
+	{
+		pp_set_warning_mode(Code, Mode);
+	}
+
+	~FWarningModeScope()
+	{
+		pp_set_warning_mode(Code, PreviousMode);
+	}
+};
+
+// A macro declared with an empty parameter list takes nothing, but the invocation still has to step over
+// whatever sits between the parentheses. Anything other than an immediate ')' used to leave it unconsumed.
+TEST_CASE("Shaders::ShaderPreprocessor::ZeroParameterMacroInvocation", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#define NOARGS() replaced\n"
+		"int a = NOARGS();\n"
+		"int b = NOARGS( );\n"
+		"int L1 = __LINE__;\n"
+		"int c = NOARGS(\n"
+		"\n\n\n);\n"
+		"int L2 = __LINE__;\n")); // Make sure line count stays in sync
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	CHECK(NormalizedContains(Normalized, "int a = replaced;"));
+	CHECK(NormalizedContains(Normalized, "int b = replaced;"));
+	// the newline inside the parentheses is consumed with them, so the expansion lands on one line
+	CHECK(NormalizedContains(Normalized, "int c = replaced;"));
+	// every parenthesis in the source belongs to the macro; none should survive into the output
+	CHECK(ResultContains(Result, ")") == false);
+	CHECK(ResultContains(Result, "int L1 = 4;"));
+	CHECK(ResultContains(Result, "int L2 = 10;"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::UndefWithUnparseableName", "[EditorContext][EngineFilter]")
+{
+	{
+		// The follow-on "not a defined macro name" report is suppressed by default, which is what hid the
+		// duplicate; enable it so the test can see that a failed parse doesn't also produce it.
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "undef 123\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Invalid character '1' after '#undef'"));
+		CHECK(HasDiagnosticContaining(Result, "not a defined macro name") == false);
+	}
+
+	{
+		// a well-formed #undef of a macro that was never defined still reports, with the warning enabled
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "undef NEVER_DEFINED\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "not a defined macro name"));
+	}
+
+	{
+		// and a well-formed #undef of a macro that exists reports nothing
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define GONE 1\n"
+			"#" "undef GONE\n"
+			"int x = GONE;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "int x = GONE;"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::DefinedWithInvalidOperand", "[EditorContext][EngineFilter]")
+{
+	{
+		// used to report, then consume the ')' anyway and report a second time from the closing-paren check
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if defined()\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "expected macro name after keyword 'defined'"));
+	}
+
+	{
+		// no operand at all: the unconditional copy used to take the NUL and read past the buffer
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if defined\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "expected macro name after keyword 'defined'"));
+	}
+
+	{
+		// the well-formed spellings still evaluate
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define PRESENT 1\n"
+			"#" "if defined(PRESENT) && defined ABSENT\n"
+			"int wrong = 1;\n"
+			"#" "elif defined(PRESENT)\n"
+			"int right = 1;\n"
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "int right = 1;"));
+		CHECK(ResultContains(Result, "int wrong") == false);
+	}
+}
+
+// '#' in a function-like macro body must be followed by one of that macro's parameters. A '#' as the very
+// last character of the body used to be kept as ordinary text instead of reporting.
+TEST_CASE("Shaders::ShaderPreprocessor::StringifyWithoutParameter", "[EditorContext][EngineFilter]")
+{
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define F(a) #\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a parameter name to follow # character in definition of macro 'F'"));
+	}
+
+	{
+		// the same body with a trailing space took the other path and already reported; it still must
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define F(a) # \n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a parameter name to follow # character in definition of macro 'F'"));
+	}
+
+	{
+		// '#' followed by an identifier that isn't a parameter of this macro
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define G(a) #b\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a parameter name to follow # character in definition of macro 'G'"));
+	}
+
+	{
+		// an object-like body is just tokens, so a bare '#' there is legal and must still be accepted
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define H #\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+	}
+
+	{
+		// and a real stringify still works
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define S(a) #a\n"
+			"const char* s = S(hello);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "\"hello\""));
+	}
+}
+
+// '##' pastes the tokens on either side of it, so it needs one on each side. A '##' ending the body used to
+// be accepted, silently producing a paste with nothing to paste onto.
+TEST_CASE("Shaders::ShaderPreprocessor::TokenPasteWithoutOperand", "[EditorContext][EngineFilter]")
+{
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define P(a) a##\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a token to follow '##' in definition of macro 'P'"));
+	}
+
+	{
+		// trailing whitespace after the paste is still nothing to paste onto
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define P(a) a## \n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a token to follow '##' in definition of macro 'P'"));
+	}
+
+	{
+		// pasting a parameter onto a literal token is legal, and the two must really fuse
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define Q(a) a##_suffix\n"
+			"int Q(x);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "x_suffix"));
+	}
+
+	{
+		// as is pasting two parameters together
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define R(a,b) a##b\n"
+			"int R(x,y);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "xy"));
+	}
+
+	{
+		// a body that opens with '##' has nothing on the left to paste onto
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define L(a) ##a\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a token to precede '##' in definition of macro 'L'"));
+	}
+
+	{
+		// the body's leading whitespace is skipped before parsing, so this is the same case
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define L(a)    ##a\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a token to precede '##' in definition of macro 'L'"));
+	}
+
+	{
+		// a literal token ahead of the paste is a valid left operand, and the two must really fuse
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define M(a) pre##a\n"
+			"int M(x);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "prex"));
+	}
+}
+
+// '##' fuses any two tokens, so only '#' requires a parameter as its operand. Chains whose right operand is
+// an ordinary token used to be rejected with "Expected a parameter name to follow #".
+TEST_CASE("Shaders::ShaderPreprocessor::TokenPasteChainOntoLiteral", "[EditorContext][EngineFilter]")
+{
+	{
+		// the trailing operand is an ordinary token, not a parameter
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define C(a) a##b##c\n"
+			"int C(x);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "xbc"));
+	}
+
+	{
+		// two literals fused ahead of a parameter, a common spelling of a prefixing macro
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define P(a) pre##_##a\n"
+			"int P(x);\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "pre_x"));
+	}
+
+	{
+		// a paste between two literals in a macro that takes no parameters at all
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define Z() a##b\n"
+			"int Z();\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "ab"));
+	}
+
+	{
+		// '#' still requires a parameter; only '##' accepts an ordinary token
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define S(a) a## #b\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Expected a parameter name to follow # character in definition of macro 'S'"));
+	}
+}
+
 TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][EngineFilter]")
 {
 	{
