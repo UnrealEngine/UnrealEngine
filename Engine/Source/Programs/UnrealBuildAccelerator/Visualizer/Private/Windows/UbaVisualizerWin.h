@@ -51,6 +51,12 @@ namespace uba
 		virtual void SchedulePanelAnimation(bool animate) override;
 		void UpdateTheme();
 
+		// Layout, hit testing and m_clientWidth/Height are in DIPs (96 dpi units); backends scale to the window's pixel size
+		bool UpdateDpi(u32 dpi);
+		void UpdateClientSize();
+		POINT ToDip(POINT pixels) const;
+		POINT ToPixels(POINT dips) const;
+
 		// IUnknown interface
 		virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override;
 		virtual ULONG STDMETHODCALLTYPE AddRef(void) override;
@@ -68,6 +74,11 @@ namespace uba
 		Atomic<bool> m_looping = false;
 		HWND m_hwnd = 0;
 		HWND m_parentHwnd = 0;
+
+		u32 m_dpi = 96;
+		float m_dpiScale = 1.0f;
+		int m_clientPixelWidth = 0;
+		int m_clientPixelHeight = 0;
 
 		int m_contentWidthWhenThumbTrack = 0;
 

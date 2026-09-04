@@ -337,16 +337,43 @@ namespace uba
 
 	void VisualizerWin::ThreadLoop()
 	{
-		if (m_config.parent)
+		HWND parentHwnd = (HWND)(uintptr_t)m_config.parent;
+		bool isAWTHost = parentHwnd && IsAWTHost(parentHwnd);
+		DPI_AWARENESS_CONTEXT previousDpiContext = nullptr;
+		if (parentHwnd && !isAWTHost)
 		{
-			SetProcessDpiAwareness(PROCESS_SYSTEM_DPI_AWARE);
+			// Cross-process WS_CHILD windows must match the host's awareness before creation.
+			// Keep this context for the UI thread so layout and host sizing use the same units.
+			DPI_AWARENESS_CONTEXT hostDpiContext = GetWindowDpiAwarenessContext(parentHwnd);
+			if (!hostDpiContext || !(previousDpiContext = SetThreadDpiAwarenessContext(hostDpiContext)))
+			{
+				m_looping = false;
+				m_logger.Error(L"Failed to adopt DPI awareness of parentHwnd 0x%llx", m_config.parent);
+				return;
+			}
 		}
+		auto restoreDpiContext = MakeGuard([&]() { if (previousDpiContext) SetThreadDpiAwarenessContext(previousDpiContext); });
 
 		HINSTANCE hInstance = GetModuleHandle(NULL);
 		int winPosX = m_config.x;
 		int winPosY = m_config.y;
-		int winWidth = m_config.width;
-		int winHeight = m_config.height;
+
+		UINT monitorDpiX = USER_DEFAULT_SCREEN_DPI, monitorDpiY = USER_DEFAULT_SCREEN_DPI;
+		if (!m_config.placementInPixels)
+		{
+			// The DPI-unaware build saw the desktop scaled by 96 / system dpi, so its saved position is virtualized
+			if (HMONITOR primary = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY))
+				GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &monitorDpiX, &monitorDpiY);
+			winPosX = MulDiv(winPosX, int(monitorDpiY), USER_DEFAULT_SCREEN_DPI);
+			winPosY = MulDiv(winPosY, int(monitorDpiY), USER_DEFAULT_SCREEN_DPI);
+		}
+
+		// Saved size is in DIPs so it means the same on every monitor; position is in pixels
+		if (HMONITOR monitor = MonitorFromPoint({ winPosX, winPosY }, MONITOR_DEFAULTTOPRIMARY))
+			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &monitorDpiX, &monitorDpiY);
+		UpdateDpi(parentHwnd && !isAWTHost ? GetDpiForWindow(parentHwnd) : monitorDpiY);
+		int winWidth = int(float(m_config.width) * m_dpiScale);
+		int winHeight = int(float(m_config.height) * m_dpiScale);
 
 		RECT rectCombined;
 		SetRectEmpty(&rectCombined);
@@ -407,6 +434,7 @@ namespace uba
 
 		HWND hwnd = CreateWindowEx(exStyle, windowClassName, title.data, windowStyle, winPosX, winPosY, winWidth, winHeight, NULL, NULL, hInstance, this);
 		m_hwnd = hwnd;
+		UpdateDpi(GetDpiForWindow(hwnd));
 
 		if (hwnd)
 			ImmAssociateContextEx(hwnd, NULL, IACE_CHILDREN);
@@ -435,11 +463,7 @@ namespace uba
 		dragDropRes = ::RegisterDragDrop(hwnd, this);
 		UBA_ASSERT(SUCCEEDED(dragDropRes));
 
-
-		RECT r;
-		GetClientRect(m_hwnd, &r);
-		m_clientWidth = r.right;
-		m_clientHeight = r.bottom;
+		UpdateClientSize();
 
 		m_backend.Init(m_hwnd);
 
@@ -458,9 +482,9 @@ namespace uba
 		{
 			exitCloak.Execute();
 
-			m_parentHwnd = (HWND)(uintptr_t)m_config.parent;
+			m_parentHwnd = parentHwnd;
 
-			if (IsAWTHost(m_parentHwnd))
+			if (isAWTHost)
 			{
 				// AWT host  use OWNED top-level window.
 				LONG curExStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
@@ -476,6 +500,10 @@ namespace uba
 				if (!SetParent(hwnd, m_parentHwnd) && GetLastError() != ERROR_SUCCESS)
 					m_logger.Error(L"SetParent failed using parentHwnd 0x%llx", m_parentHwnd);
 			}
+
+			// Parenting can move the window to a monitor with a different DPI.
+			UpdateDpi(GetDpiForWindow(hwnd));
+			UpdateClientSize();
 
 			UpdateWindow(m_hwnd);
 			UpdateScrollbars(true);
@@ -567,8 +595,9 @@ namespace uba
 
 		m_config.x = rect.left;
 		m_config.y = rect.top;
-		m_config.width = rect.right - rect.left;
-		m_config.height = rect.bottom - rect.top;
+		m_config.width = u32(float(rect.right - rect.left) / m_dpiScale + 0.5f);
+		m_config.height = u32(float(rect.bottom - rect.top) / m_dpiScale + 0.5f);
+		m_config.placementInPixels = true;
 		SaveConfig();
 		m_settingsDirty = false;
 	}
@@ -662,7 +691,7 @@ namespace uba
 		POINT pos;
 		GetCursorPos(&pos);
 		ScreenToClient(m_hwnd, &pos);
-		return Visualizer::UpdateSelection(pos);
+		return Visualizer::UpdateSelection(ToDip(pos));
 	}
 
 	void VisualizerWin::UpdateScrollbars(bool redraw)
@@ -732,6 +761,38 @@ namespace uba
 		BOOL useDarkMode = m_config.DarkMode;
 		u32 attribute = 20; // DWMWA_USE_IMMERSIVE_DARK_MODE
 		DwmSetWindowAttribute(m_hwnd, attribute, &useDarkMode, sizeof(useDarkMode));
+	}
+
+	bool VisualizerWin::UpdateDpi(u32 dpi)
+	{
+		if (!dpi)
+			dpi = USER_DEFAULT_SCREEN_DPI;
+		if (dpi == m_dpi)
+			return false;
+		m_dpi = dpi;
+		m_dpiScale = float(dpi) / float(USER_DEFAULT_SCREEN_DPI);
+		return true;
+	}
+
+	void VisualizerWin::UpdateClientSize()
+	{
+		RECT r;
+		GetClientRect(m_hwnd, &r);
+		m_clientPixelWidth = r.right;
+		m_clientPixelHeight = r.bottom;
+		// Round up so content reaches the last pixel row/column
+		m_clientWidth = int(ceilf(float(r.right) / m_dpiScale));
+		m_clientHeight = int(ceilf(float(r.bottom) / m_dpiScale));
+	}
+
+	POINT VisualizerWin::ToDip(POINT pixels) const
+	{
+		return { int(float(pixels.x) / m_dpiScale), int(float(pixels.y) / m_dpiScale) };
+	}
+
+	POINT VisualizerWin::ToPixels(POINT dips) const
+	{
+		return { int(float(dips.x) * m_dpiScale), int(float(dips.y) * m_dpiScale) };
 	}
 
 	HRESULT VisualizerWin::QueryInterface(REFIID riid, void** ppvObject)
@@ -926,20 +987,36 @@ namespace uba
 		}
 		case WM_SIZE:
 		{
-			int height = HIWORD(lParam);
-			if (m_contentHeight && m_contentHeight + int(m_scrollPosY) < height)
-				m_scrollPosY = float(Min(0, height - m_contentHeight));
-			int width = LOWORD(lParam);
-			if (m_contentWidth && m_contentWidth + int(m_scrollPosX) < width)
-				m_scrollPosX = float(Min(0, width - m_contentWidth));
-			RECT r;
-			GetClientRect(m_hwnd, &r);
-			m_clientWidth = r.right;
-			m_clientHeight = r.bottom;
-			m_backend.Resize(m_clientWidth, m_clientHeight);
+			UpdateClientSize();
+			if (m_contentHeight && m_contentHeight + int(m_scrollPosY) < m_clientHeight)
+				m_scrollPosY = float(Min(0, m_clientHeight - m_contentHeight));
+			if (m_contentWidth && m_contentWidth + int(m_scrollPosX) < m_clientWidth)
+				m_scrollPosX = float(Min(0, m_clientWidth - m_contentWidth));
+			m_backend.Resize(m_clientPixelWidth, m_clientPixelHeight);
 			if (IsActiveWorkView()) SyncActiveWorkView(GetTime(), false);
 			UpdateScrollbars(true);
 			break;
+		}
+		case WM_DPICHANGED:
+		{
+			// Cached text bitmaps were rasterized at the old DPI
+			if (UpdateDpi(HIWORD(wParam)))
+				DirtyBitmaps(true);
+			const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
+			SetWindowPos(m_hwnd, NULL, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, SWP_NOZORDER | SWP_NOACTIVATE);
+			UpdateClientSize();
+			UpdateScrollbars(true);
+			Redraw(false);
+			return 0;
+		}
+		case WM_DPICHANGED_AFTERPARENT:
+		{
+			if (UpdateDpi(GetDpiForWindow(m_hwnd)))
+				DirtyBitmaps(true);
+			UpdateClientSize();
+			UpdateScrollbars(true);
+			Redraw(false);
+			return 0;
 		}
 		case WM_SETTINGCHANGE:
 		{
@@ -989,6 +1066,7 @@ namespace uba
 			if (m_dragToScrollCounter > 0) break;
 			POINTS p = MAKEPOINTS(lParam); POINT point{p.x, p.y};
 			ScreenToClient(hWnd, &point);
+			point = ToDip(point);
 			bool control = (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0;
 			bool shift = (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
 			m_settingsDirty |= HandleScroll(point, 0, float(GET_WHEEL_DELTA_WPARAM(wParam)), control, shift);
@@ -1009,6 +1087,7 @@ namespace uba
 			if (m_dragToScrollCounter > 0) break;
 			POINTS p = MAKEPOINTS(lParam); POINT point{p.x, p.y};
 			ScreenToClient(hWnd, &point);
+			point = ToDip(point);
 			m_settingsDirty |= HandleScroll(point, -float(GET_WHEEL_DELTA_WPARAM(wParam)), 0, false, false);
 			return 0;
 		}
@@ -1026,7 +1105,7 @@ namespace uba
 			//m_logger.Info(TC("Section: %u"), m_activeSection);
 
 			POINTS p = MAKEPOINTS(lParam);
-			POINT pos{ p.x, p.y };
+			POINT pos = ToDip({ p.x, p.y });
 			if (m_contextMenuOpen)
 			{
 				if (UpdateContextMenuHover(pos)) Redraw(false);
@@ -1035,7 +1114,8 @@ namespace uba
 			bool tooltipChanged = UpdateTooltipInteraction(pos);
 			if (m_dragToScrollCounter > 0)
 			{
-				if (!m_dragToScrollMoved && (std::abs(pos.x - m_mouseAnchor.x) >= GetSystemMetrics(SM_CXDRAG) || std::abs(pos.y - m_mouseAnchor.y) >= GetSystemMetrics(SM_CYDRAG)))
+				// Positions are DIPs, so take the drag threshold at 96 dpi
+				if (!m_dragToScrollMoved && (std::abs(pos.x - m_mouseAnchor.x) >= GetSystemMetricsForDpi(SM_CXDRAG, USER_DEFAULT_SCREEN_DPI) || std::abs(pos.y - m_mouseAnchor.y) >= GetSystemMetricsForDpi(SM_CYDRAG, USER_DEFAULT_SCREEN_DPI)))
 				{
 					m_dragToScrollMoved = true;
 					m_autoScroll = false;
@@ -1106,7 +1186,7 @@ namespace uba
 		{
 			if (m_selectionPinned) break;
 			POINTS p = MAKEPOINTS(lParam);
-			StartDragToScroll(POINT{ p.x, p.y });
+			StartDragToScroll(ToDip({ p.x, p.y }));
 			break;
 		}
 
@@ -1115,25 +1195,26 @@ namespace uba
 			if (m_contextMenuOpen)
 			{
 				POINTS p = MAKEPOINTS(lParam);
-				HandleContextMenuClick({p.x, p.y});
+				HandleContextMenuClick(ToDip({p.x, p.y}));
 				break;
 			}
 			// A collapse changes what is under a stationary cursor. Hit-test again before acting.
 			if (!m_selectionPinned)
 			{
 				POINTS p = MAKEPOINTS(lParam);
-				Visualizer::UpdateSelection({p.x, p.y});
+				Visualizer::UpdateSelection(ToDip({p.x, p.y}));
 			}
 			if (m_selectionPinned)
 			{
 				POINTS p = MAKEPOINTS(lParam);
+				POINT point = ToDip({p.x, p.y});
 				Redraw(true); // Refresh link rectangles after a just-received scroll/resize.
-				if (BeginTooltipSelection({p.x, p.y}, (GetKeyState(VK_SHIFT) & 0x8000) != 0))
+				if (BeginTooltipSelection(point, (GetKeyState(VK_SHIFT) & 0x8000) != 0))
 				{
 					SetFocus(hWnd); SetCapture(hWnd);
 					break;
 				}
-				if (HandlePinnedTooltipClick({p.x, p.y})) break;
+				if (HandlePinnedTooltipClick(point)) break;
 				m_selectionPinned = false;
 				m_tooltipScroll = 0;
 				UnselectAndRedraw();
@@ -1155,7 +1236,7 @@ namespace uba
 				RECT r = { centerHrz, centerVrt, centerHrz, centerVrt };
 				InflateRect(&r, 180, 40);
 				POINTS p = MAKEPOINTS(lParam);
-				if (PtInRect(&r, { p.x, p.y }))
+				if (PtInRect(&r, ToDip({ p.x, p.y })))
 				{
 					OPENFILENAME ofn;
 					tchar szFile[MAX_PATH] = TC("");
@@ -1225,7 +1306,7 @@ namespace uba
 			else
 			{
 				POINTS p = MAKEPOINTS(lParam);
-				StartDragToScroll(POINT{ p.x, p.y });
+				StartDragToScroll(ToDip({ p.x, p.y }));
 			}
 			break;
 		}
@@ -1235,12 +1316,12 @@ namespace uba
 			if (m_contextMenuOpen)
 			{
 				POINTS p = MAKEPOINTS(lParam);
-				HandleContextMenuClick({p.x, p.y});
+				HandleContextMenuClick(ToDip({p.x, p.y}));
 				break;
 			}
 			if (m_selectionPinned) break;
 			POINTS p = MAKEPOINTS(lParam);
-			POINT point{p.x, p.y};
+			POINT point = ToDip({p.x, p.y});
 			Visualizer::UpdateSelection(point);
 			if (m_errorsSelected || m_processSelected || m_workSelected || m_sessionInfoSelected || m_statsSelected || m_activeProcessGraphSelected)
 			{
@@ -1267,7 +1348,7 @@ namespace uba
 				POINT pt;
 				GetCursorPos(&pt);
 				ScreenToClient(hWnd, &pt);
-				useHand = PtInRect(&r, { pt.x, pt.y });
+				useHand = PtInRect(&r, ToDip(pt));
 			}
 			else if (m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected)
 			{
@@ -1283,6 +1364,7 @@ namespace uba
 			if (m_selectionPinned)
 			{
 				POINT point; GetCursorPos(&point); ScreenToClient(hWnd, &point);
+				point = ToDip(point);
 				if (PtInRect(&m_tooltipScrollbarTrack, point))
 				{
 					SetCursor(arrow);
@@ -1302,7 +1384,7 @@ namespace uba
 		{
 			if (m_contextMenuOpen) break;
 			POINTS p = MAKEPOINTS(lParam);
-			if (EndTooltipSelection({p.x, p.y})) { ReleaseCapture(); break; }
+			if (EndTooltipSelection(ToDip({p.x, p.y}))) { ReleaseCapture(); break; }
 			if (!(m_buttonSelected != ~0u || m_timelineSelected != 0))
 			{
 				StopDragToScroll();
@@ -1318,11 +1400,13 @@ namespace uba
 		case WM_SHOWMENU:
 		case WM_RBUTTONUP:
 		{
+			// WM_SHOWMENU carries a layout (DIP) point, WM_RBUTTONUP a pixel one
 			POINT point;
 			point.x = LOWORD(lParam);
 			point.y = HIWORD(lParam);
 			if (Msg == WM_RBUTTONUP)
 			{
+				point = ToDip(point);
 				if (m_selectionPinned) Redraw(true);
 				else Visualizer::UpdateSelection(point);
 				OpenContextMenu(point);
@@ -1339,11 +1423,12 @@ namespace uba
 			{
 				auto kind = wParam == 1 ? VisualizerMenuKind::View : wParam == 3 ? VisualizerMenuKind::Traces : VisualizerMenuKind::Options;
 				hMenu = CreateNativeMenu(BuildVisualizerMenu(*this, kind));
-				ClientToScreen(hWnd, &point);
+				POINT screenPoint = ToPixels(point);
+				ClientToScreen(hWnd, &screenPoint);
 				m_showPopup = true;
 				m_menuOpen = true;
 				Redraw(true);
-				command = u32(TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hWnd, NULL));
+				command = u32(TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPoint.x, screenPoint.y, 0, hWnd, NULL));
 				m_menuOpen = false;
 			}
 			if (command >= Popup_TraceFirst && command - Popup_TraceFirst < m_traceMenuKeys.size())
@@ -1372,6 +1457,7 @@ namespace uba
 			case Popup_PinDetails:
 				GetCursorPos(&m_tooltipAnchor);
 				ScreenToClient(m_hwnd, &m_tooltipAnchor);
+				m_tooltipAnchor = ToDip(m_tooltipAnchor);
 				m_selectionPinned = true;
 				Redraw(false);
 				break;
@@ -1722,7 +1808,6 @@ namespace uba
 			LPCREATESTRUCT pcs = (LPCREATESTRUCT)lParam;
 			thisPtr = (VisualizerWin*)pcs->lpCreateParams;
 			SetWindowLongPtr(hWnd, GWLP_USERDATA, (LONG_PTR)thisPtr);
-			//EnableNonClientDpiScaling(hWnd);
 		}
 		else
 			thisPtr = (VisualizerWin*)GetWindowLongPtr(hWnd, GWLP_USERDATA);

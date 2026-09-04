@@ -44,12 +44,21 @@ namespace uba
 					GLYPHMETRICS glyph{};
 					if (GetGlyphOutlineW(hdc, str.data[i], GGO_METRICS, &glyph, 0, nullptr, &identity) == GDI_ERROR || !glyph.gmBlackBoxY)
 						continue;
-					int top = metrics.tmAscent - glyph.gmptGlyphOrigin.y;
+					int top = -glyph.gmptGlyphOrigin.y;
 					inkTop = Min(inkTop, top);
 					inkBottom = Max(inkBottom, top + int(glyph.gmBlackBoxY));
 				}
-				if (inkTop == INT_MAX) { inkTop = 0; inkBottom = metrics.tmHeight; }
-				Text(x, CenteredTextY(bar, inkTop, inkBottom), str, &visible);
+				int y = CenteredTextY(bar, 0, metrics.tmHeight);
+				if (inkTop != INT_MAX)
+				{
+					// GLYPHMETRICS are device pixels; TEXTMETRIC and the bar are logical DIPs.
+					// Keep fractional bounds until the final origin to avoid rounding each edge twice.
+					float scale = owner.m_owner.m_dpiScale;
+					float top = float(metrics.tmAscent) + float(inkTop) / scale;
+					float height = float(inkBottom - inkTop) / scale;
+					y = bar.top + int(roundf((float(bar.bottom - bar.top) - height) * 0.5f - top));
+				}
+				Text(x, y, str, &visible);
 			}
 
 			virtual void SetFont(const Font& font, bool underlined) override
@@ -131,13 +140,13 @@ namespace uba
 				{
 					if (!process.bitmap)
 					{
-						if (owner.m_lastBitmapOffset + textHeight > BitmapCacheHeight)
+						if (owner.m_lastBitmapOffset + textHeight > owner.m_bitmapCacheHeight)
 						{
 							if (owner.m_lastBitmap)
 								owner.m_textBitmaps.push_back(owner.m_lastBitmap);
 
 							owner.m_lastBitmapOffset = 0;
-							owner.m_lastBitmap = CreateCompatibleBitmap(hdc, 256, BitmapCacheHeight);
+							owner.m_lastBitmap = CreateCompatibleBitmap(hdc, owner.m_bitmapCacheWidth, BitmapCacheHeight);
 						}
 						process.bitmap = owner.m_lastBitmap;
 						process.bitmapOffset = owner.m_lastBitmapOffset;
@@ -194,7 +203,7 @@ namespace uba
 				POINT p;
 				GetCursorPos(&p);
 				ScreenToClient(hwnd, &p);
-				return p;
+				return owner.m_owner.ToDip(p);
 			}
 
 			PaintContextGDI(VisualizerBackendGDI& o, HWND hw, HDC dc, SIZE cs, HDC tdc = 0) : owner(o), hwnd(hw), hdc(dc), clientSize(cs), textDC(tdc) {}
@@ -231,7 +240,7 @@ namespace uba
 			m_textBitmaps.clear();
 			DeleteObject(m_lastBitmap);
 			m_lastBitmap = 0;
-			m_lastBitmapOffset = BitmapCacheHeight;
+			m_lastBitmapOffset = m_bitmapCacheHeight;
 			m_owner.InitBrushes();
 		}
 
@@ -239,31 +248,53 @@ namespace uba
 		{
 		}
 
+		// Text caches are allocated in pixels but addressed in DIPs
+		void UpdateCacheSize(float scale)
+		{
+			m_cacheScale = scale;
+			m_bitmapCacheWidth = int(256.0f * scale + 0.5f);
+			m_bitmapCacheHeight = int(float(BitmapCacheHeight) / scale);
+			m_lastBitmapOffset = m_bitmapCacheHeight;
+		}
+
 		virtual void Paint(const Function<void(PaintContext& context, RECT rect)>& func) override
 		{
 			HWND hwnd = m_owner.m_hwnd;
 			int clientWidth = m_owner.m_clientWidth;
 			int clientHeight = m_owner.m_clientHeight;
+			int pixelWidth = m_owner.m_clientPixelWidth;
+			int pixelHeight = m_owner.m_clientPixelHeight;
+			float scale = m_owner.m_dpiScale;
+
+			if (m_cacheScale != scale)
+				UpdateCacheSize(scale);
 
 			HDC hdc = GetDC(hwnd);
 
 			HDC memDC = CreateCompatibleDC(hdc);
 
-			if (m_cachedBitmapSize.cx != clientWidth || m_cachedBitmapSize.cy != clientHeight)
+			if (m_cachedBitmapSize.cx != pixelWidth || m_cachedBitmapSize.cy != pixelHeight)
 			{
 				if (m_cachedBitmap)
 					DeleteObject(m_cachedBitmap);
-				m_cachedBitmap = CreateCompatibleBitmap(hdc, clientWidth, clientHeight);
-				m_cachedBitmapSize = { clientWidth, clientHeight };
+				m_cachedBitmap = CreateCompatibleBitmap(hdc, pixelWidth, pixelHeight);
+				m_cachedBitmapSize = { pixelWidth, pixelHeight };
 			}
 			HGDIOBJ oldBmp = SelectObject(memDC, m_cachedBitmap);
 
-			RECT rect = { 0, 0, clientWidth, clientHeight };
-			FillRect(memDC, &rect, (HBRUSH)m_owner.m_backgroundBrush);
+			RECT pixelRect = { 0, 0, pixelWidth, pixelHeight };
+			FillRect(memDC, &pixelRect, (HBRUSH)m_owner.m_backgroundBrush);
 			SetBkColor(memDC, m_owner.m_canvasColor);
 			SetBkMode(memDC, TRANSPARENT);
 
+			// Paint in DIPs and let GDI scale to pixels. The text cache DC gets the same transform so cache blits stay 1:1
+			XFORM xform = { scale, 0.0f, 0.0f, scale, 0.0f, 0.0f };
+			SetGraphicsMode(memDC, GM_ADVANCED);
+			SetWorldTransform(memDC, &xform);
+
 			HDC textDC = CreateCompatibleDC(memDC);
+			SetGraphicsMode(textDC, GM_ADVANCED);
+			SetWorldTransform(textDC, &xform);
 			SetTextColor(textDC, m_owner.m_textColor);
 			SelectObject(textDC, m_owner.m_processFont.handle);
 			SelectObject(textDC, GetStockObject(NULL_BRUSH));
@@ -273,14 +304,16 @@ namespace uba
 			HBITMAP oldBmp2 = (HBITMAP)SelectObject(textDC, nullBmp);
 
 			VisualizerBackendGDI::PaintContextGDI context(*this, hwnd, memDC, { clientWidth, clientHeight }, textDC);
-			
+
+			RECT rect = { 0, 0, clientWidth, clientHeight };
 			func(context, rect);
 
 			SelectObject(textDC, oldBmp2);
 			DeleteObject(nullBmp);
 			DeleteDC(textDC);
 
-			BitBlt(hdc, 0, 0, rect.right - rect.left, rect.bottom - rect.top, memDC, 0, 0, SRCCOPY);
+			ModifyWorldTransform(memDC, NULL, MWT_IDENTITY);
+			BitBlt(hdc, 0, 0, pixelWidth, pixelHeight, memDC, 0, 0, SRCCOPY);
 
 			SelectObject(memDC, oldBmp);
 			DeleteDC(memDC);
@@ -345,6 +378,9 @@ namespace uba
 		SIZE m_cachedBitmapSize = { INT_MIN, INT_MIN };
 
 		HBITMAP m_lastBitmap = 0;
+		float m_cacheScale = 0.0f;
+		int m_bitmapCacheWidth = 256;
+		int m_bitmapCacheHeight = BitmapCacheHeight;
 		int m_lastBitmapOffset = BitmapCacheHeight;
 		Vector<HBITMAP> m_textBitmaps;
 	};

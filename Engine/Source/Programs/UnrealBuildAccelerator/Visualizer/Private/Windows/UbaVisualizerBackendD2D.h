@@ -311,7 +311,7 @@ namespace uba
 				POINT p;
 				GetCursorPos(&p);
 				ScreenToClient(owner.m_owner.m_hwnd, &p);
-				return p;
+				return owner.m_owner.ToDip(p);
 			}
 
 			VisualizerBackendD2D& owner;
@@ -476,11 +476,39 @@ namespace uba
 				m_d2dRenderTarget->Resize(D2D1::SizeU(width, height));
 		}
 
+		// Drawing is in DIPs; the render target's DPI maps them to the window's pixels
+		void UpdateDpi()
+		{
+			m_dpi = m_owner.m_dpi;
+			float dpi = float(m_dpi);
+			m_d2dRenderTarget->SetDpi(dpi, dpi);
+
+			// Cached layouts are GDI-compatible at a fixed pixels-per-DIP
+			float pixelsPerDip = dpi / 96.0f;
+			if (m_textPixelsPerDip != pixelsPerDip)
+			{
+				for (auto& font : m_textLayouts)
+					for (auto& layout : font.second)
+						layout.second.layout->Release();
+				m_textLayouts.clear();
+				for (auto& font : m_smoothTextLayouts)
+					for (auto& item : font.second) item.second.layout->Release();
+				m_smoothTextLayouts.clear();
+				m_textPixelsPerDip = pixelsPerDip;
+			}
+
+			// Clamp the text cache height to the device's max bitmap size (lower on RDP / software fallbacks). It's in pixels,
+			// but the cache is sized in DIPs and inherits our DPI, so convert it - else a scaled display requests >16k px.
+			int maxCacheHeightDip = int(float(m_d2dRenderTarget->GetMaximumBitmapSize()) * 96.0f / dpi);
+			m_bitmapCacheHeight = Min<int>(BitmapCacheHeight, maxCacheHeightDip);
+			m_lastBitmapOffset = m_bitmapCacheHeight;
+		}
+
 		virtual void Paint(const Function<void(PaintContext& context, RECT rect)>& func) override
 		{
 			if (!m_d2dRenderTarget)
 			{
-				D2D1_SIZE_U size = D2D1::SizeU(m_owner.m_clientWidth, m_owner.m_clientHeight);
+				D2D1_SIZE_U size = D2D1::SizeU(m_owner.m_clientPixelWidth, m_owner.m_clientPixelHeight);
 				auto prop = D2D1::RenderTargetProperties();
 				auto hwndProp = D2D1::HwndRenderTargetProperties((HWND)m_owner.m_hwnd, size);
 				if (m_d2dFactory->CreateHwndRenderTarget(prop, hwndProp, &m_d2dRenderTarget) != S_OK)
@@ -488,26 +516,10 @@ namespace uba
 				m_d2dRenderTarget->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
 				if (m_textRenderingParams)
 					m_d2dRenderTarget->SetTextRenderingParams(m_textRenderingParams);
-
-				// Clamp the text cache height to the device's max bitmap size (lower on RDP / software fallbacks). It's in pixels,
-				// but the cache is sized in DIPs and inherits our DPI, so convert it - else a DPI-aware (embedded) session requests >16k px.
-				float dpiX, dpiY;
-				m_d2dRenderTarget->GetDpi(&dpiX, &dpiY);
-				if (m_textPixelsPerDip != dpiY / 96.0f)
-				{
-					for (auto& font : m_textLayouts)
-						for (auto& layout : font.second)
-							layout.second.layout->Release();
-					m_textLayouts.clear();
-					for (auto& font : m_smoothTextLayouts)
-						for (auto& item : font.second) item.second.layout->Release();
-					m_smoothTextLayouts.clear();
-					m_textPixelsPerDip = dpiY / 96.0f;
-				}
-				int maxCacheHeightDip = int(float(m_d2dRenderTarget->GetMaximumBitmapSize()) * 96.0f / dpiY);
-				m_bitmapCacheHeight = Min<int>(BitmapCacheHeight, maxCacheHeightDip);
-				m_lastBitmapOffset = m_bitmapCacheHeight;
+				UpdateDpi();
 			}
+			else if (m_dpi != m_owner.m_dpi)
+				UpdateDpi();
 
 			if (m_dirty)
 			{
@@ -666,6 +678,7 @@ namespace uba
 		int m_lastBitmapOffset = BitmapCacheHeight;
 		Vector<ID2D1BitmapRenderTarget*> m_textBitmaps;
 
+		u32 m_dpi = 0;
 		struct GraphPath { ID2D1PathGeometry* geometry = nullptr; Vector<POINT> points; };
 		UnorderedMap<u32, GraphPath> m_graphPaths;
 		Map<IDWriteTextFormat*, UnorderedMap<TString, CachedTextLayout>> m_textLayouts;

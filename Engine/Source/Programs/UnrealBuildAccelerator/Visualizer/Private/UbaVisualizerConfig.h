@@ -52,8 +52,9 @@ namespace uba
 
 		int x = 100;
 		int y = 100;
-		u32 width = 1500;
-		u32 height = 1000;
+		u32 width = 1500; // DIPs
+		u32 height = 1000; // DIPs
+		bool placementInPixels = false; // false = saved by the DPI-unaware build, x/y are virtualized
 		u32 fontSize = 13;
 		u32 tooltipFontSize = 13;
 		u32 menuFontSize = 13;

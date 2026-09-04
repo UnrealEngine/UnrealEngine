@@ -245,7 +245,10 @@ namespace uba
 			if (fieldX >= textRight || (optional && fieldX + width > textRight)) return;
 			context.SetTextColor(color);
 			RECT clip{fieldX, fieldTop, textRight, fieldBottom};
-			context.TextInBar(fieldX, clip, text, &clip);
+			// Shared baseline for the row; centering each string's own ink lifts the ones with descenders
+			const Font& font = context.GetFont();
+			int y = fieldTop + (fieldBottom - fieldTop - font.height) / 2 + font.offset;
+			context.Text(fieldX, y, text, &clip);
 			fieldX += width + 18;
 		};
 		bool errorsFirst = errors && !narrow && fieldX + preferredInfoWidth > textRight;
