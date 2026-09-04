@@ -505,11 +505,23 @@ bool FCommonAnalogCursor::HandleKeyDownEventInternal(FSlateApplication& SlateApp
 				}
 			}
 
+			// Never turn the accept key into a UI click in Game mode - it is a gameplay bind there (FORT-1048576)
+			if (bIsVirtualAccept && ShouldSuppressGameModeAcceptClick())
+			{
+				return false;
+			}
+
 			// There is no awareness on a mouse event of whether it's real or not, so mark that here.
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 			InputSubsystem.SetIsGamepadSimulatedClick(bIsVirtualAccept);
 			bool bReturnValue = FAnalogCursor::HandleKeyDownEvent(SlateApp, InKeyEvent);
 			InputSubsystem.SetIsGamepadSimulatedClick(false);
+
+			// Track the press so its release always pairs, even if the relevance gate closes meanwhile
+			if (bIsVirtualAccept && !InKeyEvent.IsRepeat() && SlateApp.GetUser(InKeyEvent))
+			{
+				bSyntheticMouseDown = true;
+			}
 
 			return bReturnValue;
 		}
@@ -526,6 +538,8 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 	// Otherwise, use our new KeysConsumedOnPress tracking.
 	const bool bReleaseIsConsumable = !CVarShouldConsumeKeyReleaseBasedOnPress.GetValueOnGameThread() || bKeyPressWasConsumedByUs;
 
+	bool bOwedSyntheticMouseUp = false;
+
 	// Always clear our accept-down tracking when the virtual accept key goes up, regardless of input
 	// relevance or our previous belief about whether the key was down. If we gate this on bVirtualAcceptDown
 	// being true, any path that silently cleared it (e.g. SetVirtualPointerVisibility) makes us miss the
@@ -535,6 +549,21 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 		bVirtualAcceptDown = false;
 		HoldElapsedTime = 0.f;
 		UpdateVirtualPointerVisualState();
+
+		// Preprocessors see every local player's keys, so only our own user's release may consume our press
+		const bool bIsOwnerUserEvent = FAnalogCursor::IsRelevantInput(InKeyEvent);
+		bOwedSyntheticMouseUp = bIsOwnerUserEvent && bSyntheticMouseDown && !InKeyEvent.IsRepeat();
+		if (bIsOwnerUserEvent)
+		{
+			bSyntheticMouseDown = false;
+		}
+
+		// A lost key-up can leave both flags set, so flush the older mouse release before the touch path returns
+		if (bOwedSyntheticMouseUp && bSyntheticTouchDown && !InKeyEvent.IsRepeat())
+		{
+			ReleaseSyntheticMouseButton(SlateApp);
+			bOwedSyntheticMouseUp = false;
+		}
 
 		// always pair the synthetic touch release, or a mid-hold input method flip leaks the Touch10 capture
 		if (bSyntheticTouchDown && !InKeyEvent.IsRepeat())
@@ -586,11 +615,15 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
 
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
+
+		// Mirror the press-side gate; skipping the branch still lets an owed release pair below (FORT-1048576)
+		const bool bGameModeBlocksClick = bIsVirtualAccept && ShouldSuppressGameModeAcceptClick();
+
 		if (bReleaseIsConsumable && bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
 		{
 			return true;
 		}
-		else if (bReleaseIsConsumable && (!bIsVirtualAccept || ShouldVirtualAcceptSimulateMouseButton(InKeyEvent, IE_Released)))
+		else if (bReleaseIsConsumable && !bGameModeBlocksClick && (!bIsVirtualAccept || ShouldVirtualAcceptSimulateMouseButton(InKeyEvent, IE_Released)))
 		{
 						// If virtually accepting the focused widget, and cursor is not within the current cliprect or window, we can not rely on the hittest grid as the cursor and widget position may not updated correctly.
 			// For instance, when attemptign to forward mouse input to animating or offscreen widgets. As a workaround, directly forard the pointer down event to the focused widget path.
@@ -607,7 +640,43 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 			return FAnalogCursor::HandleKeyUpEvent(SlateApp, InKeyEvent);
 		}
 	}
+
+	// The gate rejected the release of a press we synthesized, so pair it here or LeftMouseButton stays latched down (FORT-1048576)
+	if (bOwedSyntheticMouseUp)
+	{
+		ReleaseSyntheticMouseButton(SlateApp);
+	}
+
 	return false;
+}
+
+bool FCommonAnalogCursor::ShouldSuppressGameModeAcceptClick() const
+{
+	return !IsUsingVirtualPointer() && ActionRouter.GetActiveInputMode() == ECommonInputMode::Game;
+}
+
+void FCommonAnalogCursor::ReleaseSyntheticMouseButton(FSlateApplication& SlateApp)
+{
+	// A vanished user destroyed its pointer state with it, so there is nothing left to release
+	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
+	{
+		const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser->GetUserIndex();
+		FPointerEvent MouseEvent(
+			SlateUser->GetUserIndex(),
+			FSlateApplication::CursorPointerIndex,
+			SlateUser->GetCursorPosition(),
+			SlateUser->GetPreviousCursorPosition(),
+			bIsPrimaryUser ? SlateApp.GetPressedMouseButtons() : FTouchKeySet::EmptySet,
+			EKeys::LeftMouseButton,
+			0,
+			bIsPrimaryUser ? SlateApp.GetModifierKeys() : FModifierKeysState());
+
+		// Flag the release like the press so it stays classified as a gamepad click (UE-384853)
+		UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+		InputSubsystem.SetIsGamepadSimulatedClick(true);
+		SlateApp.ProcessMouseButtonUpEvent(MouseEvent);
+		InputSubsystem.SetIsGamepadSimulatedClick(false);
+	}
 }
 
 bool FCommonAnalogCursor::CanReleaseMouseCapture() const
@@ -752,7 +821,8 @@ bool FCommonAnalogCursor::ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent
 
 void FCommonAnalogCursor::OnVirtualAcceptHoldCanceled()
 {
-	if (ActiveKeyUpEvent.IsSet() && ActiveKeyUpEvent->GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && ShouldVirtualAcceptSimulateMouseButton(ActiveKeyUpEvent.GetValue(), IE_Pressed))
+	// Same gate as the press path, or a cancelled hold still injects a click into gameplay (FORT-1048576)
+	if (ActiveKeyUpEvent.IsSet() && ActiveKeyUpEvent->GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && !ShouldSuppressGameModeAcceptClick() && ShouldVirtualAcceptSimulateMouseButton(ActiveKeyUpEvent.GetValue(), IE_Pressed))
 	{
 		UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 		InputSubsystem.SetIsGamepadSimulatedClick(true);

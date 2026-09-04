@@ -141,6 +141,12 @@ private:
 	UE_API void OnDefaultVirtualPointerClassLoaded();
 	UE_API void UpdateVirtualPointerVisualState();
 
+	/** True when the accept key must stay a gameplay bind instead of becoming a UI click. */
+	UE_API bool ShouldSuppressGameModeAcceptClick() const;
+
+	/** Sends the mouse release that pairs a press we synthesized. */
+	UE_API void ReleaseSyntheticMouseButton(FSlateApplication& SlateApp);
+
 	/** Applies the current opacity to the given cursor widget. Safe to call repeatedly. */
 	UE_API void ApplyVirtualPointerAppearance(UUserWidget* CursorWidget);
 
@@ -185,6 +191,9 @@ private:
 	float HoldElapsedTime = 0.f;
 	/** outstanding synthetic touch press whose release must always pair. */
 	bool bSyntheticTouchDown = false;
+
+	/** outstanding synthetic mouse press whose release must always pair. */
+	bool bSyntheticMouseDown = false;
 
 	/** virtual-accept press was let through to the game: its release must also pass through. */
 	bool bVirtualAcceptPassThrough = false;
