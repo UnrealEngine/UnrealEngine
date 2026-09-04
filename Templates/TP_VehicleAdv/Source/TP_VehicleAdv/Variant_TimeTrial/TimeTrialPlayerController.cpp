@@ -67,6 +67,9 @@ void ATimeTrialPlayerController::SetupInputComponent()
 				// add the controls to the player screen
 				MobileControlsWidget->AddToPlayerScreen(0);
 
+				// hide the controls until the race starts
+				MobileControlsWidget->SetVisibility(ESlateVisibility::Collapsed);
+
 			} else {
 
 				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
@@ -153,6 +156,12 @@ void ATimeTrialPlayerController::StartRace()
 	if (GetPawn())
 	{
 		GetPawn()->EnableInput(this);
+	}
+
+	// show the mobile controls
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->SetVisibility(ESlateVisibility::Visible);
 	}
 }
 
