@@ -2288,32 +2288,12 @@ UDisplayClusterConfigurationViewport* FDisplayClusterLightCardEditorViewportClie
 	{
 		const FString PrimitiveComponentName = PrimitiveComponent->GetName();
 		UDisplayClusterConfigurationData* Config = RootActorProxy->GetConfigData();
-
-		// [UE-386933] GetConfigData() can return null and its cluster can be missing. The value guards
-		// below only cover the map entries, not the objects that own the maps. UpdatePreviewActor
-		// already null-checks this same call on this same proxy.
-		if (!Config || !Config->Cluster)
-		{
-			return nullptr;
-		}
-
+		
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodePair : Config->Cluster->Nodes)
 		{
-			// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-			if (NodePair.Key.IsEmpty() || !NodePair.Value)
-			{
-				continue;
-			}
-
 			const UDisplayClusterConfigurationClusterNode* Node = NodePair.Value;
 			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportPair : Node->Viewports)
 			{
-				// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies.
-				if (ViewportPair.Key.IsEmpty() || !ViewportPair.Value)
-				{
-					continue;
-				}
-
 				UDisplayClusterConfigurationViewport* CfgViewport = ViewportPair.Value;
 
 				FString ComponentName;

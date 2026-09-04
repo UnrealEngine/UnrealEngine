@@ -354,7 +354,7 @@ namespace JSON500
 			// Xforms
 			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationSceneComponentXform>>& Comp : Config->Scene->Xforms)
 			{
-				FDisplayClusterConfigurationJsonSceneComponentXform_500 CfgComp;
+				FDisplayClusterConfigurationJsonSceneComponentScreen_500 CfgComp;
 
 				// General
 				CfgComp.ParentId = Comp.Value->ParentId;
@@ -417,20 +417,6 @@ namespace JSON500
 			// Cluster nodes
 			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& CfgNode : Config->Cluster->Nodes)
 			{
-				if (!IsValid(CfgNode.Value))
-				{
-					// [UE-386933] Note this can leave PrimaryNode.Id or the failover lists naming a node
-					// that is not in the exported Nodes map. Those names are deliberately left alone: they
-					// record the user's intent and the node object may be recoverable, so warn rather than
-					// silently rewriting the config.
-					UE_LOGF(LogDisplayClusterConfiguration, Warning,
-						"Cluster node '%ls' could not be resolved and was omitted from the exported configuration. "
-						"The nDisplay config may need to be recompiled and saved.",
-						*CfgNode.Key);
-
-					continue;
-				}
-
 				FDisplayClusterConfigurationJsonClusterNode_500 Node;
 
 				// Base parameters
@@ -445,16 +431,6 @@ namespace JSON500
 				// Viewports
 				for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& CfgViewport : CfgNode.Value->Viewports)
 				{
-					if (!IsValid(CfgViewport.Value))
-					{
-						UE_LOGF(LogDisplayClusterConfiguration, Warning,
-							"Viewport '%ls' on cluster node '%ls' could not be resolved and was omitted from the "
-							"exported configuration. The nDisplay config may need to be recompiled and saved.",
-							*CfgViewport.Key, *CfgNode.Key);
-
-						continue;
-					}
-
 					FDisplayClusterConfigurationJsonViewport_500 Viewport;
 
 					// Base parameters

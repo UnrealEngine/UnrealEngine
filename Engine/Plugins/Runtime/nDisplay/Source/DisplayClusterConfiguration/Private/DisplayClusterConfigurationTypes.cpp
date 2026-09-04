@@ -68,9 +68,7 @@ UDisplayClusterConfigurationClusterNode* UDisplayClusterConfigurationData::GetNo
 
 UDisplayClusterConfigurationViewport* UDisplayClusterConfigurationData::GetViewport(const FString& NodeId, const FString& ViewportId) const
 {
-	// Go through this class's own accessor rather than Cluster->GetNode(), so the null-Cluster
-	// guard is shared with the other accessors instead of duplicated here.
-	UDisplayClusterConfigurationClusterNode* Node = GetNode(NodeId);
+	UDisplayClusterConfigurationClusterNode* Node = Cluster->GetNode(NodeId);
 	if (Node)
 	{
 		TObjectPtr<UDisplayClusterConfigurationViewport>* Viewport = Node->Viewports.Find(ViewportId);
@@ -106,15 +104,14 @@ bool UDisplayClusterConfigurationData::AssignPostprocess(const FString& NodeId, 
 {
 	if (Cluster && Cluster->Nodes.Contains(NodeId))
 	{
-		UDisplayClusterConfigurationClusterNode* ClusterNode = Cluster->Nodes[NodeId];
-		if (ClusterNode && !PostprocessId.IsEmpty())
+		if (!PostprocessId.IsEmpty())
 		{
 			FDisplayClusterConfigurationPostprocess PostprocessData;
 			PostprocessData.Type = Type;
 			PostprocessData.Parameters.Append(Parameters);
 			PostprocessData.Order = Order;
 
-			ClusterNode->Postprocess.Emplace(PostprocessId, PostprocessData);
+			Cluster->Nodes[NodeId]->Postprocess.Emplace(PostprocessId, PostprocessData);
 
 			return true;
 		}
@@ -127,11 +124,9 @@ bool UDisplayClusterConfigurationData::RemovePostprocess(const FString& NodeId, 
 {
 	if (Cluster && Cluster->Nodes.Contains(NodeId))
 	{
-		UDisplayClusterConfigurationClusterNode* ClusterNode = Cluster->Nodes[NodeId];
-		if (ClusterNode && ClusterNode->Postprocess.Contains(PostprocessId))
+		if (Cluster->Nodes[NodeId]->Postprocess.Contains(PostprocessId))
 		{
-			ClusterNode->Postprocess.Remove(PostprocessId);
-
+			Cluster->Nodes[NodeId]->Postprocess.Remove(PostprocessId);
 			return true;
 		}
 	}
@@ -636,28 +631,15 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 		Modify();
 		
 		// All viewport upscaling methods should match the global outer viewport upscaling method
-		if (Cluster)
+		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
 		{
-			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
+			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 			{
-				if (!IsValid(Node.Value))
-				{
-					continue;
-				}
-
-				for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
-				{
-					if (!IsValid(Viewport.Value))
-					{
-						continue;
-					}
-
-					Viewport.Value->Modify();
-
-					Viewport.Value->RenderSettings.UpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
-					Viewport.Value->RenderSettings.UpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
-					Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids.Empty();
-				}
+				Viewport.Value->Modify();
+				
+				Viewport.Value->RenderSettings.UpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
+				Viewport.Value->RenderSettings.UpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
+				Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids.Empty();
 			}
 		}
 	}
@@ -667,33 +649,19 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 		Modify();
 		
 		// A property in the upscaler settings property bag has changed. Propagate the global property bag values to the viewports, considering viewport overrides
-		if (Cluster)
+		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
 		{
-			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
+			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 			{
-				if (!IsValid(Node.Value))
-				{
-					continue;
-				}
-
-				for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
-				{
-					if (!IsValid(Viewport.Value))
-					{
-						continue;
-					}
-
-					Viewport.Value->Modify();
-
-					Viewport.Value->RenderSettings.UpscalerSettings.EditingData.MigrateToNewBagInstanceWithOverrides(
-						StageSettings.OuterViewportUpscalerSettings.EditingData,
-						Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids);
-				}
+				Viewport.Value->Modify();
+				
+				Viewport.Value->RenderSettings.UpscalerSettings.EditingData.MigrateToNewBagInstanceWithOverrides(
+					StageSettings.OuterViewportUpscalerSettings.EditingData,
+					Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids);
 			}
 		}
 	}
 	
-	// ToDo: should be Super::PostEditChangeChainProperty()
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif

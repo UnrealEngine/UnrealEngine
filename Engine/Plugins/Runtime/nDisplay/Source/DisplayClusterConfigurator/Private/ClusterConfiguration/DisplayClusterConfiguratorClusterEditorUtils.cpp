@@ -5,7 +5,6 @@
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfigurationTypes.h"
-#include "DisplayClusterConfiguratorLog.h"
 #include "DisplayClusterConfiguratorPropertyUtils.h"
 #include "DisplayClusterConfiguratorStyle.h"
 #include "ClusterConfiguration/SDisplayClusterConfiguratorNewClusterItemDialog.h"
@@ -102,19 +101,6 @@ UDisplayClusterConfigurationClusterNode* UE::DisplayClusterConfiguratorClusterEd
 	TSharedPtr<FScopedTransaction>& OutTransaction,
 	FString PresetHost)
 {
-	// [UE-386933] The cluster can be null or pending kill after an undo, and it is dereferenced
-	// throughout this function (GetUniqueNameForClusterNode, FindNextAvailablePositionForClusterNode,
-	// Cluster->Nodes.Num()). Bail before creating NodeTemplate, so this path has no template to clean
-	// up. Matches CreateNewViewportFromDialog.
-	if (!IsValid(Cluster))
-	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning,
-			TEXT("Cannot add a new cluster node: the cluster is null or pending kill. "
-				"Recompile and save the nDisplay config to clear this."));
-
-		return nullptr;
-	}
-
 	UDisplayClusterConfigurationClusterNode* NodeTemplate = NewObject<UDisplayClusterConfigurationClusterNode>(Toolkit->GetBlueprintObj(), NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
 	NodeTemplate->WindowRect = FDisplayClusterConfigurationRectangle(PresetRect);
 	NodeTemplate->Host = PresetHost;
@@ -192,26 +178,20 @@ UDisplayClusterConfigurationClusterNode* UE::DisplayClusterConfiguratorClusterEd
 
 		NewNode = AddClusterNodeToCluster(NodeTemplate, Cluster, ItemName);
 
-		// [UE-386933] AddClusterNodeToCluster() returns nullptr instead of asserting when the cluster
-		// cannot be used, and it logs why. Nothing below applies in that case. Guard here rather than
-		// returning early, so the NodeTemplate cleanup at the end of the function still runs.
-		if (NewNode)
+		// If the newly added cluster node is the only node in the cluster, it should be the primary node, so set it as the primary
+		if (Cluster->Nodes.Num() == 1)
 		{
-			// If the newly added cluster node is the only node in the cluster, it should be the primary node, so set it as the primary
-			if (Cluster->Nodes.Num() == 1)
-			{
-				SetClusterNodeAsPrimary(NewNode);
-			}
+			SetClusterNodeAsPrimary(NewNode);
+		}
 
-			if (bAddViewport)
-			{
-				const FString ViewportName = GetUniqueNameForViewport(DefaultNewViewportName, NewNode, true);
-				UDisplayClusterConfigurationViewport* NewViewport = NewObject<UDisplayClusterConfigurationViewport>(NewNode, NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
-				NewViewport->Region.W = NewNode->WindowRect.W;
-				NewViewport->Region.H = NewNode->WindowRect.H;
+		if (bAddViewport)
+		{
+			const FString ViewportName = GetUniqueNameForViewport(DefaultNewViewportName, NewNode, true);
+			UDisplayClusterConfigurationViewport* NewViewport = NewObject<UDisplayClusterConfigurationViewport>(NewNode, NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
+			NewViewport->Region.W = NewNode->WindowRect.W;
+			NewViewport->Region.H = NewNode->WindowRect.H;
 
-				AddViewportToClusterNode(NewViewport, NewNode, ViewportName);
-			}
+			NewViewport = AddViewportToClusterNode(NewViewport, NewNode, ViewportName);
 		}
 	}
 
@@ -228,39 +208,21 @@ UDisplayClusterConfigurationViewport* UE::DisplayClusterConfiguratorClusterEdito
 	const FDisplayClusterConfigurationRectangle& PresetRect,
 	TSharedPtr<FScopedTransaction>& OutTransaction)
 {
-	// [UE-386933] Bail before creating ViewportTemplate, so this path has no template to clean up.
-	// Every other exit from this function relies on the Rename/SetFlags(RF_Transient) epilogue below.
-	UDisplayClusterConfigurationCluster* Cluster = Toolkit->GetEditorData()->Cluster;
-	if (!IsValid(Cluster))
-	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning,
-			TEXT("Cannot add a new viewport: the cluster is null or pending kill. "
-				 "Recompile and save the nDisplay config to clear this."));
-
-		return nullptr;
-	}
-
 	UDisplayClusterConfigurationViewport* ViewportTemplate = NewObject<UDisplayClusterConfigurationViewport>(Toolkit->GetBlueprintObj(), NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
 	ViewportTemplate->Region = FDisplayClusterConfigurationRectangle(PresetRect);
+
+	UDisplayClusterConfigurationCluster* Cluster = Toolkit->GetEditorData()->Cluster;
 
 	TArray<FString> ParentItems;
 	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
 	{
-		// [UE-386933] A key can outlive its node object, and a viewport cannot be parented to one of
-		// those, so keep it out of the dialog's parent list.
-		if (IsValid(Node.Value) && !Node.Key.IsEmpty())
-		{
-			ParentItems.Add(Node.Key);
-		}
+		ParentItems.Add(Node.Key);
 	}
 
 	FString ClusterNodeName = "";
-	if (IsValid(ClusterNode))
+	if (const FString* Key = Cluster->Nodes.FindKey(ClusterNode))
 	{
-		if (const FString* Key = Cluster->Nodes.FindKey(ClusterNode))
-		{
-			ClusterNodeName = *Key;
-		}
+		ClusterNodeName = *Key;
 	}
 
 	const FString InitialName = ClusterNode ? 
@@ -323,11 +285,9 @@ UDisplayClusterConfigurationViewport* UE::DisplayClusterConfiguratorClusterEdito
 		const FString ParentItem = DialogContent->GetSelectedParentItem();
 		const FString ItemName = DialogContent->GetItemName();
 
-		// [UE-386933] Contains() would only prove the key is present, not that it resolves to a node, so
-		// look the value up directly. ParentNode can be nullptr from here on: rather than asserting, each
-		// use below is guarded, AddViewportToClusterNode() logs why the add failed, and the function
-		// returns nullptr, which every caller already handles.
-		UDisplayClusterConfigurationClusterNode* ParentNode = Cluster->Nodes.FindRef(ParentItem);
+		check(Cluster->Nodes.Contains(ParentItem));
+
+		UDisplayClusterConfigurationClusterNode* ParentNode = Cluster->Nodes[ParentItem];
 
 		if (bAutoposition)
 		{
@@ -339,16 +299,11 @@ UDisplayClusterConfigurationViewport* UE::DisplayClusterConfiguratorClusterEdito
 			ViewportTemplate->Region.Y = NewPosition.Y;
 		}
 
-		// [UE-386933] DuplicateObject() returns nullptr for a null source, and on failure. Check before
-		// dereferencing the copy; the guard below already covers the AddViewportToClusterNode() result.
 		NewViewport = DuplicateObject(ViewportTemplate, ParentNode);
-		if (NewViewport)
-		{
-			NewViewport->SetFlags(RF_Transactional);
-			NewViewport = AddViewportToClusterNode(NewViewport, ParentNode, ItemName);
-		}
+		NewViewport->SetFlags(RF_Transactional);
+		NewViewport = AddViewportToClusterNode(NewViewport, ParentNode, ItemName);
 
-		if (bExpandClusterNode && NewViewport)
+		if (bExpandClusterNode)
 		{
 			FIntRect ViewportRegion = NewViewport->Region.ToRect();
 			FIntRect ClusterWindowRect = FIntRect(0, 0, ParentNode->WindowRect.W, ParentNode->WindowRect.H);
@@ -568,13 +523,6 @@ FVector2D UE::DisplayClusterConfiguratorClusterEditorUtils::FindNextAvailablePos
 	TArray<FBox2D> ViewportBounds;
 	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportKeyPair : ClusterNode->Viewports)
 	{
-		// [UE-386933] A key can outlive its viewport object. Those occupy no space, so skip them rather
-		// than dereferencing null; the node pointer above is already guarded the same way.
-		if (!IsValid(ViewportKeyPair.Value) || ViewportKeyPair.Key.IsEmpty())
-		{
-			continue;
-		}
-
 		const FDisplayClusterConfigurationRectangle& Region = ViewportKeyPair.Value->Region;
 		ViewportBounds.Add(FBox2D(FVector2D(Region.X, Region.Y), FVector2D(Region.X + Region.W, Region.Y + Region.H)));
 	}
@@ -773,23 +721,8 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 		for (UDisplayClusterConfigurationClusterNode* ClusterNode : Factory.ClusterNodes)
 		{
 			UDisplayClusterConfigurationClusterNode* ClusterNodeCopy = DuplicateObject(ClusterNode, ClusterRoot);
-
-			// [UE-386933] DuplicateObject() returns nullptr for a null source, and on failure. Check
-			// before dereferencing the copy, and before reading ClusterNode->GetName() below.
-			if (!ClusterNodeCopy)
-			{
-				continue;
-			}
-
 			ClusterNodeCopy->SetFlags(RF_Transactional);
 			ClusterNodeCopy = AddClusterNodeToCluster(ClusterNodeCopy, ClusterRoot, ClusterNode->GetName());
-
-			// [UE-386933] AddClusterNodeToCluster() returns nullptr instead of asserting when the cluster
-			// cannot be used. Skip this node rather than adding null to CopiedObjects.
-			if (!ClusterNodeCopy)
-			{
-				continue;
-			}
 
 			// If the host string isn't empty, it means the user is pasting the cluster node into a particular host, so set the cluster node's host string.
 			if (!HostStr.IsEmpty())
@@ -835,14 +768,6 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 			
 			for (UDisplayClusterConfigurationViewport* Viewport : CopiedViewports)
 			{
-				// [UE-386933] GenerateValueArray() copies every value, including keys whose viewport object
-				// no longer resolves. There is no name to make unique for one of those, and RenameViewport()
-				// asserts on null.
-				if (!IsValid(Viewport))
-				{
-					continue;
-				}
-
 				RenameViewport(Viewport, *GetUniqueNameForViewport(*Viewport->GetName(), ClusterNodeCopy));
 			}
 
@@ -858,23 +783,9 @@ TArray<UObject*> UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterI
 	{
 		for (UDisplayClusterConfigurationViewport* Viewport : Factory.Viewports)
 		{
-			// [UE-386933] DuplicateObject() returns nullptr for a null source, and on failure. Check
-			// before dereferencing the copy, and before reading Viewport->GetName() below.
 			UDisplayClusterConfigurationViewport* ViewportCopy = DuplicateObject(Viewport, ClusterNode);
-			if (!ViewportCopy)
-			{
-				continue;
-			}
-
 			ViewportCopy->SetFlags(RF_Transactional);
-
-			// [UE-386933] AddViewportToClusterNode() returns nullptr instead of asserting when the parent
-			// node cannot be used. Skip this viewport rather than adding null to CopiedObjects.
 			ViewportCopy = AddViewportToClusterNode(ViewportCopy, ClusterNode, Viewport->GetName());
-			if (!ViewportCopy)
-			{
-				continue;
-			}
 
 			if (PasteLocation.IsSet())
 			{
