@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Math/Transform.h"
+#include "RelativeBodyAnimAttributes.h"
 
 #include "RelativeConstraintTypes.generated.h"
 
@@ -69,20 +70,25 @@ struct FRelativeConstraintComputeParams
 	// Half-point proportion relative to distance threshold (d = thresh*half => weight = 0.5)
 	double DistHalfPointLambda = 0.15;
 	
-	// Maximum distance from floor to start weighting by floor constraints
-	double FloorThreshold = 50.0;
-	// Multiplier on floor constraint weight
-	double FloorConstraintAmplifier = 10.0;
-	
 	// Feasibility length bias (+ bias towards original chain setup, - allow more chain stretching)
 	double FeasibilityLengthBias = 0.0;
 	
 	// Interpolation alpha for spring constraint (should always be 0.5 for now)
 	double RetargetSpringAlpha = 0.5;
 	
+	// Maximum distance from floor to start weighting by floor constraints
+	double FloorThreshold = 50.0;
+	// Multiplier on floor constraint weight
+	double FloorConstraintAmplifier = 10.0;
+	
 	// Dynamic floor info for floor constraint handling
 	FQuat FloorOrientation = FQuat::Identity;
 	FVector FloorOffset = FVector::ZeroVector;
+	
+	// Floor planting rate (towards predictor)
+	double FloorPlantingDeltaRate = 1.0;
+	// Floor planting weight multiplier (relative to floor weight)
+	double FloorPlantingWeightScale = 1.0;
 };
 
 // Settings for amplifying some weights to keep e.g. hands on props
@@ -244,6 +250,8 @@ struct FEdgeTargetFrameData
 {
 	// Runtime defined edge-weight
 	double Weight = 1.0;
+	// Runtime constraint-type (can override plane for floor planting) 
+	ERelativeBodyNodeConstraintType ConstraintType = ERelativeBodyNodeConstraintType::Full;
 	// Is this a baked edge
 	uint8 bIsBaked : 1 = false;
 };

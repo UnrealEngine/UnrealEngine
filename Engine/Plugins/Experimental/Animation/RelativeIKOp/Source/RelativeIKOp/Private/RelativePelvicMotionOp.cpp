@@ -261,12 +261,14 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			Settings.DistanceWeightMode,
 			Settings.DistanceThreshold,
 			Settings.DistHalfPointLambda,
-			Settings.FloorThreshold,
-			Settings.FloorConstraintScalar,
 			0.0,
 			0.5,
+			Settings.FloorThreshold,
+			Settings.FloorConstraintScalar,
 			FloorOrient,
-			FloorOffset
+			FloorOffset,
+			0.0,
+			0.0
 		};
 		
 		// Compute retarget local space pairs
@@ -843,6 +845,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
 	{
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
+		EdgeFrameData[EdgeIdx].ConstraintType = GraphData.Edges[EdgeIdx].ConstraintType;
 	}
 }
 

@@ -163,6 +163,9 @@ void FIKRetargetRelativeIKOp::Run(
 	// NOTE: baked pair data is already populated, but we compute runtime data later
 	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
 	const FRelativeBodyFrameData& PairData = (bUseBakedData) ? BakeFrameData : RuntimeFrameData;
+	
+	// TODO: Prune edges/nodes (at least for runtime graph), need bookkeeping for delta data
+	// Possibly build merged graph here (profile graph build cost vs. reduced edge count)
 
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
@@ -218,12 +221,14 @@ void FIKRetargetRelativeIKOp::Run(
 		Settings.DistanceWeightMode,
 		Settings.DistanceThreshold,
 		Settings.DistHalfPointLambda,
-		Settings.FloorThreshold,
-		Settings.FloorConstraintScalar,
 		Settings.FeasibilityLengthBias,
 		0.5,
+		Settings.FloorThreshold,
+		Settings.FloorConstraintScalar,
 		FloorOrient,
-		FloorOffset
+		FloorOffset,
+		Settings.FloorPlantPredictionRate,
+		Settings.FloorPlantWeightMultiplier
 	};
 	
 	// Compute retarget local space pairs
@@ -303,14 +308,7 @@ void FIKRetargetRelativeIKOp::Run(
 		// Apply pushout (stores in pose overlay)
 		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor);
 	}
-
-	if (!FMath::IsNearlyZero(Settings.FootPlantingBlend))
-	{
-		// Rescale floor-tangential net delta magnitude toward source's (reduces "swimming" while floor-planted).
-		// Internally skips mutating the pose overlay when Settings.bDryRun (delta bookkeeping still updates).
-		ApplyFootPlanting(TargetPoseOverlay, GraphData, Velocity, FloorOrient);
-	}
-
+	
 	// Update ik goals from pose overlay data (pure copy)
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
@@ -871,12 +869,13 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node runtime data
+	const FName FloorName = FName("Floor");
 	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		NodePinIndex[NodeIdx] = INDEX_NONE;
 		// TODO: More general special (global) bone handling
 		FName TargetBoneName = NAME_None;
-		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor");
+		const bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FloorName;
 		if (!bGlobalBone)
 		{
 			// Standard bone/mapping handling (get indices in source/target skel)
@@ -1003,11 +1002,18 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	}
 	
 	// TODO: This is in prep for a hybrid bake/runtime graph
-	// set baked for all edges
+	// set baked/constraint type for all edges
 	EdgeFrameData.Init({}, GraphData.Edges.Num());
 	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
 	{
+		const int32 EdgeNodeBIdx = 2*EdgeIdx+1;
+		const int32 NodeBIdx = GraphData.EdgeNodes[EdgeNodeBIdx].NodeIndex;
+		const bool bFloor = (GraphData.Nodes[NodeBIdx].BoneName == FloorName);
+		const bool bFullPlant = (bFloor && Settings.bRunPlanting);
+		const ERelativeBodyNodeConstraintType BaseConstraintType = EdgeFrameData[EdgeIdx].ConstraintType = GraphData.Edges[EdgeIdx].ConstraintType;
+		
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
+		EdgeFrameData[EdgeIdx].ConstraintType = (bFullPlant) ? ERelativeBodyNodeConstraintType::Full : BaseConstraintType;
 	}
 }
 
@@ -1414,86 +1420,6 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	}
 }
 
-void FIKRetargetRelativeIKOp::ApplyFootPlanting(FPoseOverlay& OutPoseOverlay, const FRelativeBodyGraphData& GraphData, const TArray<FVector>& SourceVelocity, const FQuat& FloorOrient)
-{
-	const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
-	const int32 NumTargets = NodeTargetContainer.NumTargets();
-
-	const FName FloorBoneName = FName("Floor");
-	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
-	{
-		const int32 TargetNodeIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
-		const int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
-		if (!OutPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx))
-		{
-			continue;
-		}
-
-		FTransform& UpdateTfm = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
-		const FVector CurrentLoc = UpdateTfm.GetLocation();
-		
-		double FloorWeight = 0.0;
-		double MaxOtherWeight = 0.0;
-		TConstArrayView<int32> EffectIndices = NodeTargetContainer.GetEffectIndices(TargetIdx);
-		for (int32 EdgeNodeIdx : EffectIndices)
-		{
-			const int32 EdgeNodeBIdx = 2*(EdgeNodeIdx / 2) + 1;
-			const int32 NodeBIdx = GraphData.EdgeNodes[EdgeNodeBIdx].NodeIndex;
-			const double EdgeWeight = FrameBoneConstraints[EdgeNodeBIdx].Weight;
-			const bool bFloorEdge = (GraphData.Nodes[NodeBIdx].BoneName == FloorBoneName);
-			if (bFloorEdge)
-			{
-				FloorWeight = FMath::Max(FloorWeight, EdgeWeight);
-			}
-			else
-			{
-				MaxOtherWeight = FMath::Max(MaxOtherWeight, EdgeWeight);
-			}
-		}
-		
-		if (FMath::IsNearlyZero(FloorWeight))
-		{
-			NodeDeltaData[TargetNodeIdx].PrevTargetLocation = CurrentLoc;
-			continue;
-		}
-
-		const FVector PrevLoc = NodeDeltaData[TargetNodeIdx].PrevTargetLocation;
-		const FVector FrameDelta = CurrentLoc - PrevLoc;
-
-		const FVector NormalDelta = FrameDelta.ProjectOnToNormal(FloorNormal);
-		const FVector InPlaneDelta = FrameDelta - NormalDelta;
-		const double DeltaLen = InPlaneDelta.Size();
-
-		// Direction is undefined at (near) zero magnitude - nothing to rescale
-		if (FMath::IsNearlyZero(DeltaLen))
-		{
-			NodeDeltaData[TargetNodeIdx].PrevTargetLocation = CurrentLoc;
-			continue;
-		}
-
-		const FVector SourceDelta = SourceVelocity.IsValidIndex(TargetNodeIdx) ? SourceVelocity[TargetNodeIdx] : FVector::ZeroVector;
-		const FVector SourceNormDelta = SourceDelta.ProjectOnToNormal(FloorNormal);
-		const FVector SourcePlaneDelta = SourceDelta - SourceNormDelta;
-		const double SourceDeltaLen = SourcePlaneDelta.Size();
-
-		const double RelativeWeight = FloorWeight / FMath::Max(FloorWeight, MaxOtherWeight);
-		const double PlaneAlpha = FMath::Clamp(FloorWeight * RelativeWeight * Settings.FootPlantingBlend, 0.0, Settings.FootPlantingMaxWeightAlpha);
-
-		const double DesiredTangentLen = FMath::Lerp(DeltaLen, SourceDeltaLen, PlaneAlpha);
-		const double LimitFrameDelta = FMath::Clamp(DesiredTangentLen - DeltaLen, -Settings.FootPlantingMaxCorrection, Settings.FootPlantingMaxCorrection);
-		const double RescaleFactor = (DeltaLen + LimitFrameDelta) / DeltaLen;
-
-		// Note this doesn't seem to work all that well, but at least tries to target same planar delta length as source
-		const FVector UpdateLoc = PrevLoc + NormalDelta + InPlaneDelta * RescaleFactor;
-		
-		NodeDeltaData[TargetNodeIdx].PrevTargetLocation = UpdateLoc;
-		if (!Settings.bDryRun)
-		{
-			UpdateTfm.SetLocation(UpdateLoc);
-		}
-	}
-}
-
 void FIKRetargetRelativeIKOp::LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals)
 {
 	OutTargetLocs.Reset(NodeTargetContainer.NumTargets());
@@ -1535,6 +1461,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 	// Match ComputePairConstraint bIgnoreSourceScale convention
 	const double ScaledDistThresh = (Settings.bIgnoreSourceScale) ? Settings.DistanceThreshold * SourceScale : Settings.DistanceThreshold;
 	
+	const FName FloorName = FName("Floor");
 	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
 	{
 		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
@@ -1561,7 +1488,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		}
 		
 		// Graph data protocol requires floor node always be B-side 
-		bool bIsFloorConstraint = (GraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
+		const bool bIsFloorConstraint = (GraphData.Nodes[NodeIdxB].BoneName == FloorName);
 
 		const int32 SourceBoneIdxA = NodeFrameData[NodeIdxA].SourceSkelIndex;
 		const int32 SourceBoneIdxB = NodeFrameData[NodeIdxB].SourceSkelIndex;

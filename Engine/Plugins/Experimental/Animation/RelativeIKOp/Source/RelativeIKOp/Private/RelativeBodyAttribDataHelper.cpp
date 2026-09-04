@@ -26,6 +26,12 @@ bool FRelativeBodyAttribDataLoader::LoadAttribData(FRelativeBodyGraphData& OutGr
 		return false;
 	}
 	
+	// Verify we've loaded compatible frame/graph data
+	if (FrameData->LocalPairPts.Num() != GraphData->EdgeNodes.Num())
+	{
+		return false;
+	}
+	
 	OutGraphData = *GraphData;
 	OutFrameData = *FrameData;
 	

@@ -193,6 +193,7 @@ void ComputePairConstraints(
 	
 	int32 NumEdges = Edges.Num();
 	
+	const FName FloorName = FName("Floor");
 	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
 	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
 	{
@@ -229,7 +230,7 @@ void ComputePairConstraints(
 		const double AttachScaleA = NodeDataA.BaseAttachScale + DeltaDataA.AccumDeltaScale;
 		const double AttachScaleB = NodeDataB.BaseAttachScale + DeltaDataB.AccumDeltaScale;
 		
-		bool bIsFloorConstraint = (NodeGraphDataB.BoneName == FName("Floor"));
+		bool bIsFloorConstraint = (NodeGraphDataB.BoneName == FloorName);
 		
 		// TODO: Allow selecting a subset of body pairs in retargeter
 		
@@ -262,7 +263,7 @@ void ComputePairConstraints(
 		bool bAmplifyPair = (!NodeDataA.bIsFixed && !NodeDataB.bIsFixed) && (NodeGraphDataA.bAttachBone || NodeGraphDataB.bAttachBone);
 		
 		// TODO: Properly handle constraint types here
-		ERelativeBodyNodeConstraintType ConstraintType = Edges[EdgeIdx].ConstraintType;
+		ERelativeBodyNodeConstraintType ConstraintType = SolverContext.EdgeData[EdgeIdx].ConstraintType;
 		// Floor constraints should always end up being FVector::UpVector in "bone" space
 		const FVector PlaneNormalB = FVector(Edges[EdgeIdx].PlaneNormal);
 		
@@ -318,8 +319,11 @@ void ComputePairConstraints(
 		FVector TargetDistVec = TargetVertPosB_B - TargetVertPosA_A;
 		// NOTE: We leave SourceVertDist unscaled (+/- "vector") so we can use it for target offset later
 		// TODO: More general solution is to compute local-space project (maybe complicated for InPlane case)
+		
 		double SourceVertDist = -1.0;
-		if (ConstraintType == ERelativeBodyNodeConstraintType::Full)
+		// Special handling for floor constraints runs through the plane-normal path regardless of constraint type
+		const bool bCalcAsFullConstraint = (ConstraintType == ERelativeBodyNodeConstraintType::Full && !bIsFloorConstraint);
+		if (bCalcAsFullConstraint)
 		{
 			SourceVertDist = SourceDistVec.Length();
 		}
@@ -328,19 +332,12 @@ void ComputePairConstraints(
 			FVector SourceCompNormB = ApplyBodyTransformNormal(SourceTfmB, PlaneNormalB);
 			double SourceNormDist = FVector::DotProduct(SourceDistVec, -SourceCompNormB);
 			
-			if (ConstraintType == ERelativeBodyNodeConstraintType::Normal)
-			{
-				// Scale floor constraints up by ground/gravity projection
-				const double GravityProj = FVector::DotProduct(SourceCompNormB, UpDir);
-				SourceVertDist = (bIsFloorConstraint) ? (SourceNormDist / GravityProj) : SourceNormDist;
-			}
-			// TODO: clean up and handle InPlane constraints (possibly soft InPlane/Normal combo)
-			// else if (ConstraintType == ERelativeIKNodeConstraintType::InPlane)
-			// {
-			// 	FVector SourcePlaneOffsetVec = -SourceNormDist * SourceCompNormB;
-			// 	FVector SourceInPlaneVec = SourceDistVec - SourcePlaneOffsetVec;
-			// 	SourceVertDist = SourceInPlaneVec.Length();
-			// }
+			// Get plane-normal dist for floor constraint regardless of its type
+			// Scale floor constraints up by ground/gravity projection
+			const double GravityProj = FVector::DotProduct(SourceCompNormB, UpDir);
+			SourceVertDist = (bIsFloorConstraint) ? (SourceNormDist / GravityProj) : SourceNormDist;
+			
+			// TODO: Possibly add inplane constraints (besides planting) at some point
 		}
 		
 		// TODO: Decide if -dist (planar projections) should be left alone since technically they are a weight issue
@@ -354,13 +351,13 @@ void ComputePairConstraints(
 		FVector TargetOffsetVec = FVector::ZeroVector;
 		FVector TargetRadialA = FVector::ZeroVector;
 		FVector TargetRadialB = FVector::ZeroVector;
-		if (ConstraintType == ERelativeBodyNodeConstraintType::Full)
+		if (bCalcAsFullConstraint)
 		{
 			TargetOffsetVec = TargetSpringVert_B - TargetSpringVert_A;
 			TargetRadialA = TargetSpringVert_A - TargetBonePos_A;
 			TargetRadialB = TargetSpringVert_B - TargetBonePos_B;
 		}
-		else if (ConstraintType == ERelativeBodyNodeConstraintType::Normal)
+		else
 		{
 			FVector TargetCompNormB = ApplyBodyTransformNormal(TargetTfmB, PlaneNormalB);
 			double TargetNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB);
@@ -380,6 +377,35 @@ void ComputePairConstraints(
 			WeightMultiplier = RadialDir * RadialDir;
 			if (bIsFloorConstraint)
 			{
+				TargetOffsetVec = FVector::ZeroVector;
+				// Apply horizontal floor planting prediction
+				if (ConstraintType == ERelativeBodyNodeConstraintType::Full)
+				{
+					const FVector& SourcePrevLoc = SolverContext.DeltaData[NodeIdxA].PrevSourceLocation;
+					const FVector& TargetPrevLoc = SolverContext.DeltaData[NodeIdxA].PrevTargetLocation;
+					
+					// Apply invsourcescale as part of predictor
+					// TODO: May want to apply (if exists) target/source effector chain ratio here, as well
+					const FVector SourceDelta = InvSourceScale * (SourceBoneTfmA.GetLocation() - SourcePrevLoc);
+					const FVector TargetPredPos = SourceDelta + TargetPrevLoc;
+					
+					const FVector TargetPredOffset = TargetPredPos - TargetBoneTfmA.GetLocation();
+					const FVector TargetPredPlaneOffset = FVector::VectorPlaneProject(TargetPredOffset, UpDir);
+					const FVector TargetPlantOffset = ConstraintParams.FloorPlantingDeltaRate * TargetPredPlaneOffset;
+					
+					// Have to fixup dist vec to include the horz offset to get the right drop-height
+					TargetDistVec = TargetDistVec - TargetPlantOffset;
+					// Use 3-D radial for A
+					TargetRadialA = FullRadialA;
+					
+					// TODO: Better display/differential floor weighting
+					const FVector PlaneVec = FVector::ForwardVector + FVector::RightVector;
+					const FVector WeightPlane = ConstraintParams.FloorPlantingWeightScale * PlaneVec;
+					// Hacky, but these are all exact cardinal directions so don't actually need to do the inner prods
+					WeightMultiplier = WeightPlane + UpDir;
+					TargetOffsetVec = TargetPlantOffset;
+				}
+				
 				// Compute distance to plane projection then scale up by gravity projection
 				const double GravityProj = FVector::DotProduct(TargetCompNormB, UpDir);
 				const double TargetFloorNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB) / GravityProj;	
@@ -395,7 +421,7 @@ void ComputePairConstraints(
 				// TODO: See above note (should all planar projections be left +/-)?
 				// Recompute source projection here (makes sure source weight is large for below-floor points)
 				double TargetWeight = GetDistanceWeight(ConstraintParams.DistanceMode, -TargetFloorOffset, ActualFloorThreshold, ConstraintParams.DistHalfPointLambda);
-				TargetOffsetVec = FMath::Lerp(FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight), FloorOffsetDist, SourceWeight) * UpDir;
+				TargetOffsetVec += FMath::Lerp(FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight), FloorOffsetDist, SourceWeight) * UpDir;
 				// TargetOffsetVec = FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight) * UpDir;
 				Weight = ConstraintParams.FloorConstraintAmplifier * FMath::Lerp(TargetWeight, 1.0, SourceWeight);
 			}
@@ -1017,24 +1043,30 @@ void UpdateConstraintNodeDeltas(
 	TArray<FNodeTargetDeltaData>& OutDeltaData = SolverContext.DeltaData;
 	
 	const TArray<FTransform>& SourcePose = SolverContext.SourcePose;
+	const FPoseOverlay& TargetPoseOverlay = SolverContext.TargetPose;
 	const TArray<FNodeTargetFrameData>& NodeFrameData = SolverContext.NodeData;
 	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
 	int32 NumTargets = TargetContainer.NumTargets();
 	
-	// Update source node velocities
+	// Update source/target node velocities
 	for (int32 NodeIdx=0; NodeIdx<NodeFrameData.Num(); ++NodeIdx)
 	{
 		int32 SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
-		if (!SourcePose.IsValidIndex(SourceBoneIdx))
+		int32 TargetBoneIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
+		if (SourcePose.IsValidIndex(SourceBoneIdx))
 		{
-			continue;
+			const FVector BoneLoc = SourcePose[SourceBoneIdx].GetLocation();
+			const FQuat BoneRot = SourcePose[SourceBoneIdx].GetRotation();
+			// Update pos for next frame here
+			OutDeltaData[NodeIdx].PrevSourceLocation = BoneLoc;
+			OutDeltaData[NodeIdx].PrevSourceRotation = BoneRot;
 		}
 		
-		const FVector BoneLoc = SourcePose[SourceBoneIdx].GetLocation();
-		const FQuat BoneRot = SourcePose[SourceBoneIdx].GetRotation();
-		// Update pos for next frame here
-		OutDeltaData[NodeIdx].PrevSourceLocation = BoneLoc;
-		OutDeltaData[NodeIdx].PrevSourceRotation = BoneRot;
+		if (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetBoneIdx))
+		{
+			const FVector BoneLoc = TargetPoseOverlay[TargetBoneIdx].GetLocation();
+			OutDeltaData[NodeIdx].PrevTargetLocation = BoneLoc;
+		}
 	}
 	
 	// Update target accumulators
