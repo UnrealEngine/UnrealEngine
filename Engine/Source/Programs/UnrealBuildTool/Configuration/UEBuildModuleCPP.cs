@@ -96,9 +96,17 @@ namespace UnrealBuildTool
 		public static bool bForceAddGeneratedCodeIncludePath;
 
 		/// <summary>
-		/// Paths containing *.gen.cpp files for this module.  If this is null then this module doesn't have any generated code.
+		/// A directory containing generated cpp files for this module, and the files a generator has declared it will write there.
+		/// Declared files are used whether or not they exist yet, since code generation runs alongside makefile generation.
 		/// </summary>
-		public List<string>? GeneratedCppDirectories;
+		/// <param name="Directory">The directory</param>
+		/// <param name="ExpectedFiles">Files the generator will write. Not exhaustive</param>
+		public record class GeneratedCppDirectory(DirectoryItem Directory, List<FileItem> ExpectedFiles);
+
+		/// <summary>
+		/// Directories containing *.gen.cpp files for this module.  If this is null then this module doesn't have any generated code.
+		/// </summary>
+		public List<GeneratedCppDirectory>? GeneratedCppDirectories;
 
 		/// <summary>
 		/// List of invalid include directives. These are buffered up and output before we start compiling.
@@ -761,12 +769,11 @@ namespace UnrealBuildTool
 			if (GeneratedCppDirectories != null && !CppCompileEnvironment.bHackHeaderGenerator)
 			{
 				Dictionary<string, FileItem> GeneratedFiles = new Dictionary<string, FileItem>();
-				foreach (string GeneratedDir in GeneratedCppDirectories)
+				foreach (GeneratedCppDirectory GeneratedDir in GeneratedCppDirectories)
 				{
-					string Prefix = Path.GetFileName(GeneratedDir) + '/'; // "UHT/" or "VNI/"
+					string Prefix = GeneratedDir.Directory.Name + '/'; // "UHT/" or "VNI/"
 
-					DirectoryItem DirItem = DirectoryItem.GetItemByPath(GeneratedDir);
-					foreach (FileItem File in DirItem.EnumerateFiles())
+					foreach (FileItem File in GeneratedDir.ExpectedFiles.Concat(GeneratedDir.Directory.EnumerateFiles()).Distinct())
 					{
 						string FileName = File.Name;
 						if (FileName.EndsWith(".gen.cpp", System.StringComparison.Ordinal))
