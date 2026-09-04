@@ -3603,14 +3603,8 @@ namespace PCGGraphExecutor
 			{
 				ExecSourceWithData = ExecutionState.GetOriginalSource();
 			}
-			else
+			else if (const IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource())
 			{
-				const IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
-				if (!ensure(OriginalSource))
-				{
-					return false;
-				}
-
 				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(InFromGrid);
 
 				// Get grid coords using the parent grid (InFromGrid).

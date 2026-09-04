@@ -195,7 +195,10 @@ IPCGGraphExecutionSource* FPCGComponentExecutionState::GetLocalSource(const FPCG
 
 	if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(GetSubsystem()))
 	{
-		return Subsystem->GetLocalComponent(GridDescriptor, CellCoords, CastChecked<UPCGComponent>(GetOriginalSource()));
+		if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(GetOriginalSource()))
+		{
+			return Subsystem->GetLocalComponent(GridDescriptor, CellCoords, OriginalComponent);
+		}
 	}
 
 	return nullptr;
