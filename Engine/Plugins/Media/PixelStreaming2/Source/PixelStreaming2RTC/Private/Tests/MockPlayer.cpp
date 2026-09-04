@@ -186,7 +186,7 @@ namespace UE::PixelStreaming2
 		for (uint64_t i = 0; i < RoomsList->Size(); i++)
 		{
 			EpicRtcStringInterface* RoomName = RoomsList->Get()[i];
-			Rooms.Add(FString{ RoomName->Get(), static_cast<int32>(RoomName->Length()) });
+			Rooms.Add(FString::ConstructFromPtrSize(RoomName->Get(), static_cast<int32>(RoomName->Length())));
 		}
 
 		if (Rooms.IsEmpty())

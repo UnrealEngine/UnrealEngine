@@ -1707,7 +1707,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 
 				FString MorphName = InProgram.ConstantStrings.IsValidIndex(Args.Name) 
 					? InProgram.ConstantStrings[Args.Name]
-					: FString(TEXT("[Name Not Found]"), ChildIndex);
+					: FString(TEXT("[Name Not Found]"));
 		
 				AddOpFunc(Address, Args.Factor, TEXT("Factor "), ChildIndex);
 				AddOpFunc(Address, Args.Base, FString::Printf(TEXT("%s : Base "), *MorphName), ChildIndex);

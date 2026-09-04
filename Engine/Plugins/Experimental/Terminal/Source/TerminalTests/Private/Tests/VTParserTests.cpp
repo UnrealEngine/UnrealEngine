@@ -800,7 +800,7 @@ void FVTParserSpec::Define()
 		It("DSR 5n: should report status OK", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[5n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			TestTrue(TEXT("response contains 0n"), Response.Contains(TEXT("0n")));
 		});
 
@@ -809,7 +809,7 @@ void FVTParserSpec::Define()
 			Buffer->Cursor.Row = 4;
 			Buffer->Cursor.Column = 9;
 			ParseString(*Parser, TEXT("\x1B[6n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			// Should report row 5, column 10 (1-based).
 			TestTrue(TEXT("response contains 5;10R"), Response.Contains(TEXT("5;10R")));
 		});
