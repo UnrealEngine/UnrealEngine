@@ -125,17 +125,23 @@ namespace Gauntlet
 			}
 			catch (ObjectDisposedException Ex)
 			{
-				throw new TestException("Response content was disposed before it could be read: {0}", Ex.ObjectName);
+				string ErrorMessage = "Response content was disposed before it could be read";
+				Log.Verbose("{ErrorMessage}: Message: {ExceptionMessage}", ErrorMessage, Ex.Message);
+				throw new TestException("{0}: Message: {1}", ErrorMessage, Ex.Message);
 			}
 			catch (InvalidOperationException Ex)
 			{
-				throw new TestException("Response content stream could not be read: {0}", Ex.Message);
+				string ErrorMessage = "Response content stream could not be read";
+				Log.Warning(KnownLogEvents.Gauntlet, "{ErrorMessage}: Message: {ExceptionMessage}, Stack trace: {StackTrace}",
+					ErrorMessage, Ex.Message, Ex.StackTrace);
+				throw new TestException("{0}: Message: {1}, Stack trace: {2}", ErrorMessage, Ex.Message, Ex.StackTrace);
 			}
 			catch (Exception Ex)
 			{
-				string ErrorMsg = string.Format("Failed to Get Response as String. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
-				Log.Error(ErrorMsg);
-				throw new TestException(ErrorMsg);
+				string ErrorMessage = "Failed to Get Response as String";
+				Log.Error(KnownLogEvents.Gauntlet, "{ErrorMessage}: Message: {ExceptionMessage}, Stack trace: {StackTrace}",
+					ErrorMessage, Ex.Message, Ex.StackTrace);
+				throw new TestException("{0}: Message: {1}, Stack trace: {2}", ErrorMessage, Ex.Message, Ex.StackTrace);
 			}
 		}
 
