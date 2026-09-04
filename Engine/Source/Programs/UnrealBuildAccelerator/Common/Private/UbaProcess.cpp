@@ -2002,7 +2002,8 @@ namespace uba
 
 	bool ProcessImpl::HandleRunSpecialProgram(BinaryReader& reader, BinaryWriter& writer)
 	{
-		m_session.RunSpecialProgram(*this, reader, writer);
+		bool success = m_session.RunSpecialProgram(*this, reader, writer);
+		writer.WriteBool(success);
 		return true;
 	}
 

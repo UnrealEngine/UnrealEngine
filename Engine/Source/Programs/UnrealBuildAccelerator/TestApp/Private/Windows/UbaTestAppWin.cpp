@@ -9,6 +9,8 @@
 #include <time.h>
 #include "../UbaTestAppVisibility.h"
 
+int RunLlvmDtLtoTest(int argc, wchar_t* argv[]);
+
 int LogError(const wchar_t* format, ...)
 {
 	va_list args;
@@ -192,6 +194,9 @@ static int VRunVerb(const wchar_t* arg)
 
 int wmain(int argc, wchar_t* argv[])
 {
+	if (argc > 1 && wcsncmp(argv[1], L"-dtlto", 6) == 0)
+		return RunLlvmDtLtoTest(argc, argv);
+
 	HMODULE detoursHandle = GetModuleHandleW(L"UbaDetours.dll");
 
 	using UbaRequestNextProcessFunc = bool(unsigned int prevExitCode, wchar_t* outArguments, unsigned int outArgumentsCapacity);

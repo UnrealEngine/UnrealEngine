@@ -4,6 +4,7 @@
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
+#include "UbaLlvmDtLto.h"
 #include "UbaNetworkServer.h"
 #include "UbaProcess.h"
 #include "UbaProcessStartInfoHolder.h"
@@ -3251,27 +3252,10 @@ namespace uba
 	bool SessionServer::RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
 	{
 		TString application = reader.ReadString();
-		TString cmdLine = reader.ReadLongString();
+		TString arguments = reader.ReadLongString();
 		TString workingDir = reader.ReadString();
 		UBA_ASSERT(StringView(application).Contains(TCV("UbaCli.exe")));
-
-		StringBuffer<> jsonFile;
-		ParseArguments(cmdLine.data(), cmdLine.size(), [&](const tchar* arg, u32 argLen)
-			{
-				StringView sv(arg, argLen);
-				if (sv.Contains(TCV(".json")))
-					jsonFile.Append(workingDir).EnsureEndsWithSlash().Append(sv);
-			});
-
-		if (jsonFile.IsEmpty())
-			return false;
-
-		ProcessImpl* rootProcess = &process;
-		while (rootProcess->m_parentProcess)
-			rootProcess = rootProcess->m_parentProcess;
-		auto& startInfo = rootProcess->GetStartInfo();
-		UBA_ASSERTF(m_outerScheduler, TC("No outer scheduler set"));
-		return m_outerScheduler->EnqueueFromSpecialJson(jsonFile.data, workingDir.c_str(), TC("UbaDistributor"), startInfo.rootsHandle, startInfo.userData);
+		return RunLlvmDtLto(*this, process, arguments.c_str(), workingDir.c_str());
 	}
 
 	void SessionServer::PrintSessionStats(Logger& logger)

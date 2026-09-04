@@ -3270,20 +3270,22 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	if (application.EndsWith(TCV("UbaCli.exe"))) // must test spawned application, not command line - mt.exe /out:"...UbaCli.exe.manifest.manifest.merged" is not a special program
 	{
-		{
-			RPC_MESSAGE(RunSpecialProgram, createProcess)
-			writer.WriteString(application);
-			writer.WriteLongString(commandLineWithoutApplication);
-			writer.WriteString(workingDir);
-			writer.Flush();
-		}
+		RPC_MESSAGE(RunSpecialProgram, createProcess)
+		writer.WriteString(application);
+		writer.WriteLongString(commandLineWithoutApplication);
+		writer.WriteString(workingDir);
+		BinaryReader reader = writer.Flush();
+		bool success = reader.ReadBool();
+		RPC_MESSAGE_END
+
 		Rpc_UpdateTables();
 
 		UBA_ASSERT(g_systemRoot.count);
 		StringBuffer<256> cmdExe;
 		cmdExe.Append(g_systemRoot).EnsureEndsWithSlash().Append(TCV("system32\\cmd.exe"));
+		StringBuffer<> commandLine(success ? TC("cmd.exe /d /c exit 0") : TC("cmd.exe /d /c exit 1"));
 		SuppressDetourScope _;
-		return True_CreateProcessW(cmdExe.data, (LPWSTR)TC("cmd.exe /c exit 0"), lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, workingDir.data, lpStartupInfo, lpProcessInformation);
+		return True_CreateProcessW(cmdExe.data, commandLine.data, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, workingDir.data, lpStartupInfo, lpProcessInformation);
 	}
 
 	// Need to turn into cmd.exe manually since we don't it to tamper with the path (remote execution will end up using the true path instead of virtualized)

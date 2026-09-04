@@ -148,7 +148,7 @@ namespace uba
 		bool IsEmpty(); // Returns true if scheduler is entirely empty.. as in no processes are left in the system
 
 		bool EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued = {}); // Enqueue actions from file. Example of format of file is at the end of this file
-		bool EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData = nullptr);
+		bool RunWithReleasedProcessWeight(Process& process, const Function<bool()>& run); // Run synchronous nested work while a local parent waits, restoring its weight on return. The caller must keep the parent alive and wait for all nested work before returning.
 
 		void SetProcessFinishedCallback(const Function<void(u32 processIndex, const ProcessHandle&)>& processFinished); // Set callback
 		void SetPredictedMemoryCallback(const Function<u64(void* userData)>& predictedMemory); // Set callback queried per process (via its userData) to obtain an up-to-date memory estimate in bytes (0 means unknown). Called from the scheduler thread while it holds internal locks, so it must return quickly and must not call back into the scheduler.
@@ -222,6 +222,7 @@ namespace uba
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
 		void RemoteSlotAvailable(OperatingSystem os, ProcessorArchitecture arch);
+		static void ProcessExitedCallback(void* userData, const ProcessHandle& handle, ProcessExitedResponse& response);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
 		u32 PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);

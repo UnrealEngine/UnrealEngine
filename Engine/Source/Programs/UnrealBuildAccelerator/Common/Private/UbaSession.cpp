@@ -1963,15 +1963,17 @@ namespace uba
 		return h;
 	}
 
-	bool Session::RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
+	bool Session::RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize, bool registerToDir)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
-		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize))
+		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize, !registerToDir))
 			return false;
 		// Keep outside RegisterVirtualFileInternal, which holds the FileMappingEntry lock the mappings provider takes
 		m_storage.InvalidateCachedFileInfo(fileNameKey);
+		if (!registerToDir)
+			return true;
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, sourceSize, 0, DefaultAttributes(), false, false);
 	}
 
@@ -2022,6 +2024,8 @@ namespace uba
 		m_storage.InvalidateCachedFileInfo(key);
 		m_storage.DeleteExternalFileMapping(key, filePath);
 
+		if (vsf.mappingHandle.IsValid())
+			FileMapping_Close(m_logger, vsf.mappingHandle, TC("VirtualFile"));
 		m_sharedMemory.CloseHandle(m_logger, vsf.memoryHandle, TC("VirtualFile"));
 		return true;
 	}
@@ -2662,7 +2666,8 @@ namespace uba
 
 	bool Session::IsInTemp(StringView path)
 	{
-		return path.StartsWith(m_tempPath);
+		return path.StartsWith(m_tempPath)
+			|| (path.count + 1 == m_tempPath.count && Equals(path.data, m_tempPath.data, path.count, CaseInsensitiveFs));
 	}
 
 	bool Session::ShouldWriteToDisk(StringView fileName)
@@ -4054,7 +4059,7 @@ namespace uba
 		logger.Info(TC(""));
 	}
 
-	bool Session::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
+	bool Session::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize, bool transient)
 	{
 		TimerScope ts(Stats().createMmapFromFile);
 
@@ -4064,7 +4069,10 @@ namespace uba
 		auto insres = m_virtualSourceFiles.try_emplace(sourceFileKey); 
 		if (insres.second)
 		{
-			FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
+			// Overlay inputs can retain producer write/delete handles after their contents are finalized.
+			// Map that backing file directly; the caller keeps its contents stable while it is registered.
+			u32 shareMode = FILE_SHARE_READ | (transient ? FILE_SHARE_WRITE | FILE_SHARE_DELETE : 0);
+			FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, shareMode, OPEN_EXISTING, DefaultAttributes());
 			if (fileHandle == InvalidFileHandle)
 				return m_logger.Error(TC("[RegisterVirtualFileInternal] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
 			auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
@@ -4086,7 +4094,7 @@ namespace uba
 
 		SharedMemoryHandle memoryHandle = m_sharedMemory.RegisterExternalMapping(virtualFile.mappingHandle);
 
-		return RegisterVirtualFileInternal(fileNameKey, filePath, memoryHandle, sourceSize, sourceOffset, false);
+		return RegisterVirtualFileInternal(fileNameKey, filePath, memoryHandle, sourceSize, sourceOffset, transient);
 	}
 
 	bool Session::CreateVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const void* memory, u64 memorySize, bool transient)

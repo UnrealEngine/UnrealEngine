@@ -589,6 +589,14 @@ namespace uba
 			return Super::IsThrowAway(fileName, isRunningRemote)
 				|| IsPlatform12ThrowAway(fileName); // Seems like these can collide when running distributed thinlto
 		}
+
+		virtual bool AllowStorageProxy(const StringView& file) const override
+		{
+			// Each ThinLTO index belongs to one backend. Object inputs can be imported by many backends.
+			if (file.EndsWith(TCV(".thinlto.bc")))
+				return false;
+			return Super::AllowStorageProxy(file);
+		}
 	};
 
 	class ApplicationRulesLldExePlatform2 : public ApplicationRules

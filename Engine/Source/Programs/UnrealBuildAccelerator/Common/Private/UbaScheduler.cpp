@@ -1914,11 +1914,7 @@ namespace uba
 			ProcessStartInfo si = *info;
 			si.userData = exitInfo;
 			//si.trackInputs = m_writeToCache && info->cacheBucketId && !m_cacheClients.empty() && info->rules->IsCacheable();
-			si.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
-				{
-					auto ei = (ExitProcessInfo*)userData;
-					ei->scheduler->ProcessExited(ei, handle);
-				};
+			si.exitedFunc = ProcessExitedCallback;
 			UBA_ASSERT(si.rules);
 
 			if (info->skipAsSuccessWhenScheduled)
@@ -3326,151 +3322,34 @@ namespace uba
 		return true;
 	}
 
-	bool Scheduler::EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData)
+	bool Scheduler::RunWithReleasedProcessWeight(Process& process, const Function<bool()>& run)
 	{
-		Logger& logger = m_session.GetLogger();
-		FileAccessor fa(logger, jsonFilename);
-		if (!fa.OpenMemoryRead())
-			return false;
+		const auto& info = process.GetStartInfo();
+		// Sessions may also run processes directly, whose userData belongs to the caller.
+		if (info.exitedFunc != ProcessExitedCallback) 
+			return run();
+		auto& exitInfo = *(ExitProcessInfo*)info.userData;
+		if (exitInfo.scheduler != this)
+			return run();
+		const float weight = exitInfo.weight;
 
-		auto data = (const char*)fa.GetData();
-		u64 dataLen = fa.GetSize();
-		auto i = data;
-		auto e = data + dataLen;
-		u32 scope = 0;
-		const char* stringStart = nullptr;
-		std::string lastString;
-		char lastChar = 0;
-
-		struct Command { TString application; TString arguments; };
-		Vector<Command> commands;
-
-		while (i != e)
-		{
-			if (!stringStart)
-			{
-				if (*i == '{')
-				{
-					++scope;
-				}
-				else if (*i == '}')
-				{
-					--scope;
-				}
-				else if (*i == '\"' && lastChar != '\\')
-				{
-					stringStart = i+1;
-				}
-			}
-			else
-			{
-				if (*i == '\"' && lastChar != '\\')
-				{
-					if (lastString == "command")
-					{
-						Command& command = commands.emplace_back();
-						StringBuffer<2048> args;
-						ParseArguments(stringStart, int(i - stringStart), [&](char* arg, u32 argLen)
-						{
-							// Strip out double backslash
-							char* readIt = arg;
-							char* writeIt = arg;
-							char last = 0;
-							while (true)
-							{
-								char c = *readIt;
-								*writeIt = c;
-								if (!(c == '\\' && last == '\\'))
-									++writeIt;
-								if (c == 0)
-									break;
-								++readIt;
-								last = c;
-							};
-							u32 newLen = u32(writeIt - arg);
-
-							if (command.application.empty())
-							{
-								command.application.assign(arg, arg + newLen);
-								return;
-							}
-							if (args.count)
-								args.Append(' ');
-							args.Append(arg, newLen);
-						});
-						command.arguments = args.ToString();
-					}
-					lastString.assign(stringStart, int(i - stringStart));
-					stringStart = nullptr;
-				}
-			}
-			lastChar = *i;
-			++i;
-		}
-		UBA_ASSERT(scope == 0);
-
-		float weight = 0;
-		if (userData)
-		{
-			auto& ei = *(ExitProcessInfo*)userData;
-			weight = ei.weight;
-		}
-
-		// Return weight while running these tasks
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 		m_activeLocalProcessWeight -= weight;
 		lock.Leave();
 
-		Event done(EventResetType_Manual);
-		struct Context
-		{
-			Logger& logger;
-			Event& done;
-			Atomic<u32> counter;
-		} context { logger, done, 0 };
+		m_updateThreadWakeup.Set();
+		bool res = run();
 
-		auto exitedFunc = [](void* userData, const ProcessHandle& ph, ProcessExitedResponse&)
-			{
-				auto& context = *(Context*)userData;
-				if (ph.GetExitCode() != 0 && ph.GetExecutionType() != ProcessExecutionType_Skipped)
-					for (auto& line : ph.GetLogLines())
-						context.logger.Log(LogEntryType_Error, line.text);
-
-				if (!--context.counter)
-					context.done.Set();
-			};
-
-		for (auto& command : commands)
-		{
-			StringBuffer<> application(command.application);
-			m_session.DevirtualizePath(application, rootsHandle);
-			//StringBuffer<> logFile;
-			//logFile.Appendf(L"%s_LOG_FILE_%u.log", description, context.counter.load());
-			++context.counter;
-			ProcessStartInfo si;
-			si.application = application.data;
-			si.workingDir = workingDir;
-			si.arguments = command.arguments.c_str();
-			si.description = description;
-			si.exitedFunc = exitedFunc;
-			si.userData = &context;
-			si.rootsHandle = rootsHandle;
-			//si.logFile = logFile.data;
-			EnqueueProcess({si});
-		}
-
-		m_session.ReenableRemoteExecution();
-
-		if (!done.IsSet(2*60*60*1000))
-			logger.Error(TC("Something went wrong waiting for %s"), description);
-
-		// Take back weight.. TODO: Should this wait for available weight before returning?
-		lock.Enter();
+		SCOPED_FUTEX(m_processEntriesLock, lock2);
 		m_activeLocalProcessWeight += weight;
-		lock.Leave();
 
-		return true;
+		return res;
 	}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+	void Scheduler::ProcessExitedCallback(void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
+	{
+		auto& info = *(ExitProcessInfo*)userData;
+		info.scheduler->ProcessExited(&info, handle);
+	}
+
 }

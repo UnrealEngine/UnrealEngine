@@ -1223,7 +1223,9 @@ namespace uba
 
 		enum : u32 { NewFileFlag = 0x40000000 };
 
-		if (dirKey != m_directoryForcedEmpty && !IsInInvisibleFolder(dirPath))
+		// Session-temp files are process-private, including when a startup overlay asks for
+		// their parent directory. Never enumerate their disk backing into the main table.
+		if (dirKey != m_directoryForcedEmpty && !IsInInvisibleFolder(dirPath) && !IsInTemp(dirPath))
 		{
 			StringBuffer<4> realPath;
 			if constexpr (IsWindows)
