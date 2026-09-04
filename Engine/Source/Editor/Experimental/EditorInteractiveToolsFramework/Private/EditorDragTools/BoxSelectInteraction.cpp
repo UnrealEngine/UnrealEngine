@@ -71,7 +71,11 @@ UBoxSelectInteraction::UBoxSelectInteraction()
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
-		ClickDragBehavior->SetBindings({ UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart() });
+		ClickDragBehavior->SetBindings({
+			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+			// Optional since not required to activate the drag selection
+			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftShift).Required(false)
+		});
 	}
 }
 
