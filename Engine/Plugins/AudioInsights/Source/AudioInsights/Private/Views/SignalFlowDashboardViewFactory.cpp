@@ -762,7 +762,17 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::ApplyPlotByText()
 	{
-		FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetFilteredPlots(GetSoundSourceIdsMatchingSearchText());
+		TSet<uint32> MatchingSoundSourceIds = GetSoundSourceIdsMatchingSearchText();
+
+		// ProcessEntries reapplies this on every entries update; skip the plot set rebroadcast when the matched set is unchanged.
+		if (LastAppliedPlotByTextIds.IsSet() && LastAppliedPlotByTextIds->Num() == MatchingSoundSourceIds.Num() && LastAppliedPlotByTextIds->Includes(MatchingSoundSourceIds))
+		{
+			return;
+		}
+
+		LastAppliedPlotByTextIds = MoveTemp(MatchingSoundSourceIds);
+
+		FAudioInsightsModule::GetChecked().GetPlotManager().RequestSetFilteredPlots(LastAppliedPlotByTextIds.GetValue());
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarShowSoundInWorldByTextButton()
@@ -1759,6 +1769,7 @@ namespace UE::Audio::Insights
 	void FSignalFlowDashboardViewFactory::HandleResetPlotByText()
 	{
 		bIsPlotByTextOn = false;
+		LastAppliedPlotByTextIds.Reset();
 	}
 
 	void FSignalFlowDashboardViewFactory::HandleResetShowSoundInWorldByText()
@@ -1993,6 +2004,12 @@ namespace UE::Audio::Insights
 		if (const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
 		{
 			BuildSelectionMenus(*DeviceData, Reason);
+		}
+
+		// Keep the "Plot by Text" set in sync as matching sound source nodes appear and expire, including while scrubbing the paused cache, mirroring the Sounds dashboard.
+		if (bIsPlotByTextOn && Reason == EProcessReason::EntriesUpdated && !SearchBoxFilterText.IsEmpty())
+		{
+			ApplyPlotByText();
 		}
 	}
 

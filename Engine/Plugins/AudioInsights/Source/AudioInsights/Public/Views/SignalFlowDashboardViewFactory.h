@@ -262,6 +262,8 @@ namespace UE::Audio::Insights
 		bool bIsPlotByTextOn = false;
 		bool bIsShowSoundInWorldByTextOn = false;
 
+		TOptional<TSet<uint32>> LastAppliedPlotByTextIds;
+
 #if WITH_EDITOR
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;
 #endif // WITH_EDITOR
