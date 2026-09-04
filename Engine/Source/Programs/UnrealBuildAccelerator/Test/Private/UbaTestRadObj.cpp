@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaTestObjectFile.h"
 #include "UbaApplicationRules.h"
 #include "UbaFileAccessor.h"
 #include "UbaObjectFile.h"
@@ -14,40 +15,6 @@ namespace uba
 
 	namespace
 	{
-		#pragma pack(push, 1)
-		struct TestCoffHeader
-		{
-			u16 machine = 0x8664;
-			u16 sectionCount = 3;
-			u32 timeStamp = 0;
-			u32 symbolTableOffset = 0;
-			u32 symbolCount = 0;
-			u16 optionalHeaderSize = 0;
-			u16 flags = 0;
-		};
-
-		struct TestCoffSection
-		{
-			u8 name[8] = {};
-			u32 virtualSize = 0;
-			u32 virtualOffset = 0;
-			u32 rawSize = 0;
-			u32 rawOffset = 0;
-			u32 relocationsOffset = 0;
-			u32 lineNumbersOffset = 0;
-			u16 relocationCount = 0;
-			u16 lineNumberCount = 0;
-			u32 flags = 0;
-		};
-
-		struct TestCoffRelocation
-		{
-			u32 applyOffset;
-			u32 symbolIndex;
-			u16 type;
-		};
-		#pragma pack(pop)
-
 		struct TestRadObjHeader
 		{
 			u64 magic;
@@ -88,25 +55,9 @@ namespace uba
 		struct TestDebugSEntry { u32 rawSectionOffset; u32 rawPayloadOffset; u32 rawPayloadSize; u32 kind; };
 		struct TestDebugSSummary { u32 moduleSymbolSize; u32 gsiCandidateCount; u32 procRefCount; u32 flags; };
 
-		static_assert(sizeof(TestCoffHeader) == 20);
-		static_assert(sizeof(TestCoffSection) == 40);
 		static_assert(sizeof(TestRadObjHeader) == 64);
 		static_assert(sizeof(TestRadObjSegment) == 24);
 		static_assert(sizeof(TestTypeIndex) == 40);
-
-		template <typename Type>
-		Type ReadTest(const u8* data)
-		{
-			Type value;
-			memcpy(&value, data, sizeof(value));
-			return value;
-		}
-
-		template <typename Type>
-		void WriteTest(Vector<u8>& data, u64 offset, const Type& value)
-		{
-			memcpy(data.data() + offset, &value, sizeof(value));
-		}
 
 		Vector<u8> MakeTestObj()
 		{
@@ -124,6 +75,7 @@ namespace uba
 			}
 
 			TestCoffHeader header;
+			header.sectionCount = 3;
 			WriteTest(data, 0, header);
 			TestCoffSection sections[3] = {};
 			memcpy(sections[0].name, ".text", 5);

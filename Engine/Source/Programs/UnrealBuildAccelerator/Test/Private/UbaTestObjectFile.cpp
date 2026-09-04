@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaTestObjectFile.h"
 #include "UbaHash.h"
 #include "UbaObjectFile.h"
 
@@ -10,36 +11,6 @@ namespace uba
 
 	namespace
 	{
-		#pragma pack(push, 1)
-		struct TestCoffHeader
-		{
-			u16 machine = 0x8664;
-			u16 sectionCount = 1;
-			u32 timeStamp = 0;
-			u32 symbolTableOffset = 0;
-			u32 symbolCount = 0;
-			u16 optionalHeaderSize = 0;
-			u16 flags = 0;
-		};
-
-		struct TestCoffSection
-		{
-			u8 name[8] = {};
-			u32 virtualSize = 0;
-			u32 virtualOffset = 0;
-			u32 rawSize = 0;
-			u32 rawOffset = 0;
-			u32 relocationsOffset = 0;
-			u32 lineNumbersOffset = 0;
-			u16 relocationCount = 0;
-			u16 lineNumberCount = 0;
-			u32 flags = 0;
-		};
-		#pragma pack(pop)
-
-		static_assert(sizeof(TestCoffHeader) == 20);
-		static_assert(sizeof(TestCoffSection) == 40);
-
 		Vector<u8> MakeDirectiveObj(const char* directives)
 		{
 			u32 directivesSize = u32(strlen(directives));
@@ -49,19 +20,20 @@ namespace uba
 			data.resize(symbolTableOffset + 4); // No symbols, just the size field of an empty string table
 
 			TestCoffHeader header;
+			header.sectionCount = 1;
 			header.symbolTableOffset = symbolTableOffset;
-			memcpy(data.data(), &header, sizeof(header));
+			WriteTest(data, 0, header);
 
 			TestCoffSection section;
 			memcpy(section.name, ".drectve", 8);
 			section.rawOffset = rawOffset;
 			section.rawSize = directivesSize;
 			section.flags = 0x00100A00; // IMAGE_SCN_LNK_INFO | IMAGE_SCN_LNK_REMOVE | IMAGE_SCN_ALIGN_1BYTES
-			memcpy(data.data() + sizeof(header), &section, sizeof(section));
+			WriteTest(data, sizeof(header), section);
 
 			memcpy(data.data() + rawOffset, directives, directivesSize);
 			u32 stringTableSize = 4;
-			memcpy(data.data() + symbolTableOffset, &stringTableSize, sizeof(stringTableSize));
+			WriteTest(data, symbolTableOffset, stringTableSize);
 			return data;
 		}
 
