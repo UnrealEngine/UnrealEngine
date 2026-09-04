@@ -1193,17 +1193,13 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 					return;
 				}
 
-				const RowHandle ComponentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
-				if (Context.IsRowAvailable(ComponentRow))
+				const verse::entity* Entity = Component->GetEntity();
+				const RowHandle EntityRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Entity));
+				if (Context.IsRowAvailable(EntityRow))
 				{
-					const RowHandle EntityRow = Context.GetParentRow(ComponentRow);
-					if (Context.IsRowAvailable(EntityRow))
-					{
-						Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
-					}
+					Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
 				}
 			})
-		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
 			.None<FEntityTag, FEntityComponentTag>()
 		.Compile());
