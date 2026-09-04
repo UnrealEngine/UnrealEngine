@@ -4,7 +4,6 @@
 #include "ModularRigController.h"
 #include "ModularRig.h"
 #include "AssetRegistry/AssetData.h"
-#include "StructUtils/PropertyBag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRigModel)
 
@@ -114,76 +113,10 @@ void FRigModuleReference::PatchModelsOnLoad()
 			ConfigOverrides.Reserve(ConfigValues_DEPRECATED.Num());
 			for(const TPair<FName, FString>& Pair : ConfigValues_DEPRECATED)
 			{
-				// Blueprint rigs only, so the variables are UPROPERTYs on the class and need no owner memory.
-				ConfigOverrides.Add(FControlRigOverrideValue(Pair.Key.ToString(), ClassPtr, nullptr, Pair.Value, Name));
+				ConfigOverrides.Add(FControlRigOverrideValue(Pair.Key.ToString(), ClassPtr, Pair.Value, Name));
 			}
 			ConfigValues_DEPRECATED.Reset();
 		}
-	}
-
-	ConvertOverridesRootedOnPropertyBag();
-}
-
-void FRigModuleReference::ConvertOverridesRootedOnPropertyBag()
-{
-	// An override written before the asset became the override root is rooted on the module's property
-	// bag instead. Re-root it so it stops depending on a struct that is transient and renamed whenever
-	// the variables change. Detected by shape rather than by an asset version: a converted record no
-	// longer matches, so this is self-terminating and costs an already-converted module one type check
-	// per override.
-	if (ConfigOverrides.IsEmpty())
-	{
-		return;
-	}
-
-	// Deliberately not a forced load: during async loading the unforced path declines, leaving an empty
-	// reference and an empty root path, and we skip. Conversion is opportunistic and idempotent, so a
-	// skipped pass just converts on a later load rather than forcing a load from inside PostLoad.
-	const FControlRigAssetStrongReference AssetReference = ControlRigAssetReference.LoadStrongReference();
-	const FString& OverrideRootPath = AssetReference.GetOverrideRootPath();
-	if (OverrideRootPath.IsEmpty())
-	{
-		// Either unresolved, or a blueprint module addressing its variables straight off the generated
-		// class - nothing to re-root either way.
-		return;
-	}
-
-	FControlRigOverrideContainer ConvertedOverrides;
-	ConvertedOverrides.SetUsesKeyForSubject(ConfigOverrides.UsesKeyForSubject());
-	ConvertedOverrides.Reserve(ConfigOverrides.Num());
-
-	bool bConvertedAny = false;
-	for (const FControlRigOverrideValue& Override : ConfigOverrides)
-	{
-		const FProperty* RootProperty = Override.GetRootProperty();
-		const UStruct* RootOwnerStruct = RootProperty ? RootProperty->GetOwnerStruct() : nullptr;
-		if (RootOwnerStruct == nullptr || !RootOwnerStruct->IsA<UPropertyBag>())
-		{
-			ConvertedOverrides.Add(Override);
-			continue;
-		}
-
-		const FControlRigOverrideValue ConvertedOverride(OverrideRootPath + Override.GetPath(),
-			AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(),
-			Override.ToString(), Override.GetSubjectKey());
-
-		if (ConvertedOverride.IsValid())
-		{
-			ConvertedOverrides.Add(ConvertedOverride);
-			bConvertedAny = true;
-		}
-		else
-		{
-			// Leave it rooted on the bag: it still resolves for this session, it just does not migrate.
-			UE_LOGF(LogControlRig, Warning, "Could not re-root override '%ls' onto '%ls'.",
-				*Override.GetPath(), *ControlRigAssetReference.GetPathName());
-			ConvertedOverrides.Add(Override);
-		}
-	}
-
-	if (bConvertedAny)
-	{
-		ConfigOverrides = ConvertedOverrides;
 	}
 }
 

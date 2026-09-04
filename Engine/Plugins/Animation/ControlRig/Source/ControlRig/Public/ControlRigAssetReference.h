@@ -60,18 +60,6 @@ public:
 	UE_API UObject* Get() const;
 	UE_API UStruct* GetVariablesStruct() const;
 	UE_API uint8* GetVariablesMemory() const;
-
-	/**
-	 * Where an override on this asset's variables is rooted: the struct the path resolves against, the
-	 * memory it walks, and the prefix that reaches the variables from there. Build paths as
-	 * GetOverrideRootPath() + <path relative to the variables>, so callers never have to know which
-	 * representation they hold. A blueprint rig reports its generated class, its CDO and no prefix; a
-	 * blueprint-independent rig reports the runtime asset's class, the asset and "Variables->" - never
-	 * the transient hash-named UPropertyBag behind the bag.
-	 */
-	UE_API const UStruct* GetOverrideOwnerStruct() const;
-	UE_API uint8* GetOverrideSubjectMemory() const;
-	UE_API const FString& GetOverrideRootPath() const;
 #if WITH_EDITORONLY_DATA
 	UE_API UObject* GetEditorAsset() const;
 #endif

@@ -521,20 +521,13 @@ UStruct* URigVMHost::GetVariablesStruct() const
 	return GetClass();
 }
 
-uint8* URigVMHost::GetVariablesMemory()
+uint8* URigVMHost::GetVariablesMemory() 
 {
 	if (GeneratedBy)
 	{
 		return Variables.GetMutableValue().GetMemory();
 	}
 	return (uint8*) this;
-}
-
-const FString& URigVMHost::GetOverrideRootPath() const
-{
-	// GeneratedBy is only set for a blueprint-independent host - the case where the variables live in
-	// the 'Variables' property bag rather than as UPROPERTYs on the class.
-	return GeneratedBy ? RigVMVariableOverrides::BagRootPath : RigVMVariableOverrides::NoRootPath;
 }
 
 FRigVMExternalVariable URigVMHost::GetVariableByName(const FName& InVariableName) const

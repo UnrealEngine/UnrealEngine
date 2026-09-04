@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularRig.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
@@ -685,7 +685,7 @@ void UModularRig::ExecuteQueue()
 					// put the variable defaults back
 					if(const FRigModuleReference* ModuleReference = GetModularRigModel().FindModule(ExecutionElement.ModuleName))
 					{
-						(void) ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct(), ModuleRig->GetFName());
+						(void) ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
 					}
 				}
 
@@ -1099,7 +1099,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		NewModuleRig->SetElementKeyRedirector(FRigElementKeyRedirector(InConnectionMap, Hierarchy));
 
 		UControlRig* ModuleRig = NewModule.GetRig();
-		InConfigValues.CopyToSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct(), ModuleRig->GetFName());
+		InConfigValues.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
 	}
 
 	return &NewModule;

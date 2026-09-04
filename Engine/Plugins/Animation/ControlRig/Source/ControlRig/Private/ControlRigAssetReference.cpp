@@ -315,39 +315,6 @@ UStruct* FControlRigAssetStrongReference::GetVariablesStruct() const
 	return nullptr;
 }
 
-const UStruct* FControlRigAssetStrongReference::GetOverrideOwnerStruct() const
-{
-	if (BlueprintRigClass)
-	{
-		return BlueprintRigClass.Get();
-	}
-	if (ControlRigAsset)
-	{
-		return ControlRigAsset->GetClass();
-	}
-
-	return nullptr;
-}
-
-uint8* FControlRigAssetStrongReference::GetOverrideSubjectMemory() const
-{
-	if (BlueprintRigClass)
-	{
-		return reinterpret_cast<uint8*>(BlueprintRigClass->GetDefaultObject<UControlRig>());
-	}
-	if (ControlRigAsset)
-	{
-		return reinterpret_cast<uint8*>(ControlRigAsset.Get());
-	}
-
-	return nullptr;
-}
-
-const FString& FControlRigAssetStrongReference::GetOverrideRootPath() const
-{
-	return ControlRigAsset ? RigVMVariableOverrides::BagRootPath : RigVMVariableOverrides::NoRootPath;
-}
-
 uint8* FControlRigAssetStrongReference::GetVariablesMemory() const
 {
 	if (BlueprintRigClass)
