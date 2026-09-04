@@ -9,6 +9,7 @@
 #include "Misc/CString.h"
 #include "ShaderSource.h"
 #include "TestHarness.h"
+#include "Tests/CheckScope.h"
 
 int TestEvaluate(const char* Expression, int& Result)
 {
@@ -104,6 +105,24 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpression", "[EditorContext]
 	CHECK(Result == CE_RESULT_ok);
 	CHECK(TestEvaluate("1 << 3 >> 2", Result) == 2);
 	CHECK(Result == CE_RESULT_ok);
+
+	// A floating-point literal is a syntax error wherever it appears. The lexer used to flag it without
+	// advancing past it, and relied on the parser giving up; it now consumes the whole pp-number, so the
+	// result must be the same clean syntax error regardless of what follows the literal.
+	TestEvaluate("0.5", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("0.", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("0.5 + 1", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("1 + 0.5", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("(0.5)", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("1 ? 0.5 : 2", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
+	TestEvaluate("0.5 || 1", Result);
+	CHECK(Result == CE_RESULT_syntax_error);
 }
 
 
@@ -309,6 +328,78 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionShiftOverflowReport
 	CHECK(Result.NumDiagnostics == 1);
 	CHECK(Result.Diagnostics[0].where->line_number == 1);
     CHECK(HasDiagnosticContaining(Result, "Overflow"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionFloatLiteralReporting", "[EditorContext][EngineFilter]")
+{
+	// need this dance of multiple assembled string literal fragments to avoid the C++ preprocessor parsing directives inside the literal
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "if 0.5\n"
+		"#" "error \"Unreachable\n\""
+		"#" "endif\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 1);
+	CHECK(Result.Diagnostics[0].where->line_number == 1);
+	CHECK(HasDiagnosticContaining(Result, "Syntax error"));
+}
+
+// #if and #elif share one evaluator, so an expression problem must produce the same class of diagnostic from
+// either directive, naming the directive it came from. #elif used to collapse every failure into a generic
+// syntax error.
+TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionElifErrorReporting", "[EditorContext][EngineFilter]")
+{
+	// need this dance of multiple assembled string literal fragments to avoid the C++ preprocessor parsing directives inside the literal
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 0\n"
+			"#" "elif 0xFFFFFFFF+1 == 2\n"
+			"#" "error \"Unreachable\n\""
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(Result.Diagnostics[0].where->line_number == 2);
+		CHECK(HasDiagnosticContaining(Result, "Overflow"));
+		CHECK(HasDiagnosticContaining(Result, "'#elif'"));
+	}
+
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 0\n"
+			"#" "elif 1/0\n"
+			"#" "error \"Unreachable\n\""
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(Result.Diagnostics[0].where->line_number == 2);
+		CHECK(HasDiagnosticContaining(Result, "Division by zero"));
+		CHECK(HasDiagnosticContaining(Result, "'#elif'"));
+	}
+
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 0\n"
+			"#" "elif 0.5\n"
+			"#" "error \"Unreachable\n\""
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(Result.Diagnostics[0].where->line_number == 2);
+		CHECK(HasDiagnosticContaining(Result, "Syntax error"));
+		CHECK(HasDiagnosticContaining(Result, "'#elif'"));
+	}
+
+	{
+		// and the #if side names its own directive; division by zero is the one kind the #if tests above don't cover
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "if 1/0\n"
+			"#" "error \"Unreachable\n\""
+			"#" "endif\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(Result.Diagnostics[0].where->line_number == 1);
+		CHECK(HasDiagnosticContaining(Result, "Division by zero"));
+		CHECK(HasDiagnosticContaining(Result, "'#if'"));
+	}
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::InvalidCharErrors", "[EditorContext][EngineFilter]")
@@ -1060,6 +1151,47 @@ TEST_CASE("Shaders::ShaderPreprocessor::CustomMacroEchoingItsInvocationText", "[
 		CHECK_FALSE(GCustomMacroHandler.bSawInternalMarker);
 		CHECK(NormalizedContains(Normalized, "int e3 = CustomRaw(NaniteRaster.MaxNodes);"));
 	}
+}
+
+// Registers some pre-defined macros to verify their handling
+struct FPredefinedMacroScope
+{
+	static constexpr int NumMacros = 4;
+
+	stb_arena MacroArena = { 0 };
+	macro_definition* Macros[NumMacros] = {};
+
+	FPredefinedMacroScope()
+	{
+        Macros[0] = pp_define(&MacroArena, "FOO 1");
+		Macros[1] = pp_define(&MacroArena, "BAR 2");
+        Macros[2] = pp_define(&MacroArena, "BAD1(a"); // should fail
+        Macros[3] = pp_define(&MacroArena, "BAD(a,b    a + b"); // should fail
+	}
+
+	~FPredefinedMacroScope()
+	{
+		stb_arena_free(&MacroArena);
+	}
+};
+
+TEST_CASE("Shaders::ShaderPreprocessor::TestBrokenPredfinedMacros", "[EditorContext][EngineFilter]")
+{
+    FCheckScope CheckScope("is malformed:"); // we want to catch these assertions
+    FPredefinedMacroScope PredefinedMacros;
+    // we expect these to be bad
+    CHECK(PredefinedMacros.Macros[2] == nullptr);
+    CHECK(PredefinedMacros.Macros[3] == nullptr);
+    CHECK(CheckScope.GetCount() == 2); // make sure we got two malformed define assertions
+    FShaderSource Source(ANSITEXTVIEW(
+        "int A = FOO;\n"
+        "int B = BAR;\n"
+    ));
+    FPreprocessTestResult Result = ExecutePreprocessTest(Source, PredefinedMacros.Macros, FPredefinedMacroScope::NumMacros);
+    CHECK(Result.NumDiagnostics == 0);
+    // make sure the well defined macros worked, even if the bad ones did not
+    CHECK(ResultContains(Result, "int A = 1;"));
+    CHECK(ResultContains(Result, "int B = 2;"));
 }
 
 #endif

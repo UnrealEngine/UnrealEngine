@@ -309,7 +309,13 @@ static void ce_next(ppcexp* c)
 			}
 			else if (p[1] == '.')
 			{
+				// A floating-point literal isn't valid here. Consume the whole pp-number so the lexer makes forward
+				// progress
 				c->result = CE_RESULT_syntax_error;
+				c->token_value = 0;
+				p += 2;
+				while (is_token_character((unsigned char)*p) || *p == '.')
+					++p;
 			}
 			else
 			{

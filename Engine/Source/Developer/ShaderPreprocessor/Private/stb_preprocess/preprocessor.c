@@ -1944,7 +1944,7 @@ static const char* preprocessor_skip_whitespace_in_directive(const char* s, int*
 		{
 			++s;
 			s += newline_char_count(s[0], s[1]);
-			++newline_count;
+			++*newline_count;
 		}
 		else
 			return s;
@@ -2132,7 +2132,7 @@ typedef struct
 } conditional_state;
 
 static void process_directive(parse_state* cs, conditional_state* cons);
-static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, char* in_macro, struct macro_definition** md);
+static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, const char* in_macro, struct macro_definition** md);
 
 enum
 {
@@ -2184,13 +2184,13 @@ static int parse_directive_after_hash(const char** ptr_p, int* newlines)
 	}
 }
 
-static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro);
+static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro);
 
 // preprocess_string recurses through maybe_expand_macro, and each level costs several KB of stack from the
 // inline argument buffers there, so bound the depth. This wrapper exists so the many early returns inside
 // preprocess_string_inner can't leak the count. Only macro expansion is counted here: file-level parsing of
 // an include chain is bounded by MAX_INCLUDE_NESTING in process_include instead.
-static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
+static void preprocess_string(parse_state* cs, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro)
 {
 	pp_context* c = cs->context;
 	ppbool counted = (in_macro_expansion != IN_MACRO_no && in_macro_expansion != IN_MACRO_include_guard_scan);
@@ -2212,7 +2212,7 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 		--c->macro_expansion_level;
 }
 
-static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
+static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro)
 {
 	pp_context* c = cs->context;
 	conditional_state cons;
@@ -2369,7 +2369,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, cha
 				}
 				else
 				{
-					int lines, hash;
+					int lines = 0, hash;
 					// scan and hash the directive name (p initialized to the character after the #)
 					const char* p = cs->src + 1;
 					hash = parse_directive_after_hash(&p, &lines);
@@ -2457,11 +2457,10 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 	struct macro_definition* m = (struct macro_definition*)stb_arena_alloc(&c->macro_arena, sizeof(*m));
 	const char* start = preprocessor_skip_whitespace_simple(def);
 	const char* p;
+	pphash parameters;				// only created for a function-like definition, hence the flag
+	ppbool parameters_created = 0;	// so the shared error exit knows whether there is a table to release
 
-	m->symbol_name = NULL;
-	m->disabled = 0;
-	m->predefined = 0;
-	m->expansion = NULL;
+	memset(m, 0, sizeof(*m));  // zero-initialize all fields
 
 	// parse identifier
 	p = start;
@@ -2513,7 +2512,6 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 	else
 	{
 		// function-like definition
-		pphash parameters;
 		int token_paste_before_text = 0;
 		state = STATE_function_like;
 		m->num_parameters = 0;
@@ -2524,6 +2522,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		// allocate the parameters dictionary so it can return -1 as the default
 
 		stringhash_create(&parameters, 64);	 // oversized so hash table is faster
+		parameters_created = 1;
 
 		p = preprocessor_skip_whitespace_simple(p + 1);	 // skip paren then following whitespace
 		// accept either ) or C Identifier or ...
@@ -2759,11 +2758,6 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 
 	return m;
 
-error_exit:
-{
-	return NULL;
-}
-
 invalid_char_error:
 {
 	char* error_messages[3] = {
@@ -2774,12 +2768,22 @@ invalid_char_error:
 
 	do_error_char_code(ps, PP_RESULT_invalid_char, error_messages[state], *p, m->symbol_name);
 
-	return NULL;
+	goto error_exit;
 }
 
 expected_parameter_name:
 {
 	do_error(ps, "Expected a parameter name to follow # character in definition of macro '%s'.", m->symbol_name);
+
+	goto error_exit;
+}
+
+error_exit:
+{
+	// The parameters table is created part-way through a function-like definition, and each error path
+	// above used to return without releasing it. The macro itself lives in the arena, so nothing else to free.
+	if (parameters_created)
+		stringhash_destroy(&parameters);
 
 	return NULL;
 }
@@ -3079,7 +3083,7 @@ static size_t drop_noexpand_sentinels_at_paste_junction(char* text, size_t lengt
 
 // if the identifier is a function-type macro but it is followed by EOF, then the parent needs to check
 // if it's followed by '('
-static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, char* in_macro, struct macro_definition** final_function_macro)
+static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro)
 {
 	pp_context* c = cs->context;
 	struct macro_definition* md;
@@ -3811,12 +3815,18 @@ static char* macro_expand_directive(parse_state* cs, const char* p, char* direct
 	return ncs.dest;
 }
 
-static int evaluate_if(parse_state* cs, const char* p, int* syntax_error)
+// Macro-expands and evaluates the condition of an #if or #elif. Any problem with the expression is reported
+// here, so both directives diagnose identically; 'directive' names which one for the messages. Returns the
+// truth of the condition. *stop_directive is set when the caller should abandon the directive: a fatal
+// diagnostic was raised, or processing had already stopped inside the expansion. A diagnostic downgraded to
+// a warning leaves it clear, and the condition then evaluates as false.
+static int evaluate_if(parse_state* cs, const char* p, const char* directive, int* stop_directive)
 {
 	char* dest = 0;
 	stbds_arrinline(dest, char, 1024);
 
 	int result = 0;
+	int result_code = CE_RESULT_ok;
 	parse_state ncs;
 	ncs = *cs;
 	ncs.src = p;
@@ -3826,7 +3836,7 @@ static int evaluate_if(parse_state* cs, const char* p, int* syntax_error)
 	ncs.dest = dest;
 	ncs.dest_will_be_rescanned = 0;	// condition text is evaluated, not rescanned
 
-	preprocess_string(&ncs, IN_MACRO_if_condition, "#if", NULL);
+	preprocess_string(&ncs, IN_MACRO_if_condition, directive, NULL);
 
 	// recursive descent evaluator
 	if (!cs->context->stop && ncs.dest != NULL)
@@ -3837,13 +3847,38 @@ static int evaluate_if(parse_state* cs, const char* p, int* syntax_error)
 			arrsetlen(ncs.dest, stripped);
 		}
 		arrput(ncs.dest, '\0');
-		result = evaluate_integer_constant_expression_as_condition(ncs.dest, syntax_error);
-	}
-	else
-	{
-		*syntax_error = 0;
+		result = evaluate_integer_constant_expression_as_condition(ncs.dest, &result_code);
 	}
 	arrfree(ncs.dest);
+
+	// if the expansion itself failed, result_code is still ok but the directive can't proceed
+	*stop_directive = cs->context->stop;
+
+	switch (result_code)
+	{
+		case CE_RESULT_ok:
+			break;
+
+		case CE_RESULT_division_by_zero:
+			*stop_directive = do_error_code(cs, PP_RESULT_conditional_expression_division_by_zero,
+											"Division by zero occurred when evaluating conditional expression of '%s'", directive);
+			result = 0;
+			break;
+
+		case CE_RESULT_overflow:
+			*stop_directive = do_error_code(cs, PP_RESULT_conditional_expression_overflow,
+											"Overflow occurred when evaluating conditional expression of '%s'", directive);
+			result = 0;
+			break;
+
+		case CE_RESULT_syntax_error:
+		default:  // a result code added to the evaluator later is still an error, not a silently true condition
+			*stop_directive = do_error_code(cs, PP_RESULT_syntax_error_conditional_expression,
+											"Syntax error occurred when evaluating conditional expression of '%s'", directive);
+			result = 0;
+			break;
+	}
+
 	return result;
 }
 
@@ -4019,7 +4054,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 	const char *p, *endptr;
 	const char* alloc = NULL;	 // all exit paths SHOULD do 'if (alloc) arrfree(alloc)', but we allow it to leak on error-handling returns
 	char buffer[2048 + SSE_READ_PADDING];
-	int dummy;	// uninitialized, should never get incremented by parse_directive_after_hash
+	int dummy = 0;
 
 	STB_COMMON_ASSERT(cs->src[cs->src_offset] == '#');
 	p = copy_line_without_comments(buffer, sizeof(buffer) - SSE_READ_PADDING, cs->src + cs->src_offset + 1, &cs->src_line_number, &endptr);
@@ -4353,8 +4388,9 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					{
 						char* best = 0;
 						int dist = 9999, i;
-						int min_dist = n > 5 ? 3 : n > 3 ? 2 : 1;
+						int min_dist;
 						n = (int)idlen;
+						min_dist = n > 5 ? 3 : n > 3 ? 2 : 1;  // scale the allowed edit distance to the identifier length; n was still the directive hash before this point
 						if (n > 1)
 						{
 							find_closest_match_init(&dist, &best, min_dist);
@@ -4479,37 +4515,15 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		case HASH_if:
 		{
 			ifdef_info ifinfo;
-			int result, result_code;
+			int result, stop_directive;
 
 			ifinfo.line = cs->src_line_number;
 			ifinfo.type = HASH_if;
 
 			p = preprocessor_skip_whitespace_simple(p);
-			result = evaluate_if(cs, p, &result_code);
-
-			if (result_code != CE_RESULT_ok)
-			{
-				char* err_msg = "";
-				int ce_result;
-				switch (result_code)
-				{
-				case CE_RESULT_division_by_zero:
-					err_msg = "Division by zero occurred when evaluating conditional expression";
-					ce_result = PP_RESULT_conditional_expression_division_by_zero;
-					break;
-				case CE_RESULT_overflow:
-					err_msg = "Overflow occurred when evaluating conditional expression";
-					ce_result = PP_RESULT_conditional_expression_overflow;
-					break;
-				case CE_RESULT_syntax_error:
-					err_msg = "Syntax error occurred when evaluating conditional expression";
-					ce_result = PP_RESULT_syntax_error_conditional_expression;
-					break;
-				}
-				
-				do_error_explicit(cs, ce_result, cs->src_line_number, err_msg);
+			result = evaluate_if(cs, p, "#if", &stop_directive);
+			if (stop_directive)
 				return;
-			}
 
 			arrpush(c->ifdef_stack, ifinfo);
 			++cons->conditional_compilation_nesting_level;
@@ -4525,7 +4539,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		handle_elif_after_disabled_block:
 		{
 			ifdef_info ifinfo;
-			int result, syntax_error;
+			int result, stop_directive;
 
 			ifinfo.line = cs->src_line_number;
 			ifinfo.type = HASH_elif;
@@ -4551,12 +4565,9 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			}
 
 			p = preprocessor_skip_whitespace_simple(p);
-			result = evaluate_if(cs, p, &syntax_error);
-			if (syntax_error)
-			{
-				do_error(cs, "Syntax error in conditional expression of '#elif'");
+			result = evaluate_if(cs, p, "#elif", &stop_directive);
+			if (stop_directive)
 				return;
-			}
 
 			arrlast(c->ifdef_stack) = ifinfo;
 
@@ -5130,13 +5141,21 @@ struct macro_definition* pp_define(struct stb_arena* a, const char* p)
 	pp_context c = {0};
 	parse_state ps = {0};
 	c.macro_arena = *a;
-	ps.filename = NULL;
+	ps.filename = "<predefined macro>";  // every diagnostic location records a filename, so give the pseudo file a name rather than NULL
 	ps.src_line_number = 0;
 	ps.parent = 0;
 	ps.context = &c;
 	ps.state_limit = PP_STATE_active_count;
 	m = create_macro_definition(&ps, p);
 	*a = c.macro_arena;
+
+	// Predefined macro strings come from the host application rather than from shader source, so a malformed one
+	// is a programming error rather than something to report to the shader author. Assert on it, and release the
+	// diagnostics either way: this signature has no channel to hand them back, and they used to simply leak.
+	STB_COMMON_ASSERTF(arrlen(c.diagnostics) == 0, "predefined macro definition '%s' is malformed: %s",
+					   p, arrlen(c.diagnostics) > 0 ? c.diagnostics[0].message : "");
+	preprocessor_file_free(NULL, c.diagnostics);
+
 	return m;
 }
 
@@ -5208,8 +5227,13 @@ char* preprocess_file(const char* filename,
 
 	memset(c.macro_bloom_filter, 0, sizeof(c.macro_bloom_filter));
 
-	for (i = 0; i < num_predefined_macros; ++i)
-		define_macro(&c.macro_map, predefined_macros[i]);
+    for (i = 0; i < num_predefined_macros; ++i)
+    {
+        if (predefined_macros[i] != NULL)
+        {
+            define_macro(&c.macro_map, predefined_macros[i]);
+        }
+    }
 
 	define_macro(&c.macro_map, &predefined_defined);
 	define_macro(&c.macro_map, &predefined_FILE);
