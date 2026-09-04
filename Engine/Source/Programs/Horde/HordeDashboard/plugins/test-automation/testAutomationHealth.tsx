@@ -16,7 +16,8 @@ import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
 import { downloadCsv } from "horde/base/utilities/csvDownload";
-import { testIssueColor, TestIssuesSplitPanel } from "./testAutomationIssue";
+import { TestIssuesSplitPanel } from "./testAutomationIssue";
+import { testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 
 /// Colors

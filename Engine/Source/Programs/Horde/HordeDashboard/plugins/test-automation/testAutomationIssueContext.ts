@@ -1,0 +1,719 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+import { mergeStyleSets } from "@fluentui/react";
+import { action, makeObservable, observable } from "mobx";
+import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
+import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
+import dashboard from "horde/backend/Dashboard";
+import { DomainNameColors } from "./testAutomationCommon";
+import { projectStore } from "horde/backend/ProjectStore";
+import { EventLevel } from "./testEventsModel";
+import { PollBase } from "horde/backend/PollBase";
+import { getHordeTheme } from "horde/styles/theme";
+import { getHordeStyling } from "horde/styles/Styles";
+
+export const issueListHeaderHeight = 42;
+const maxNumberOfErrorEvents = 5;
+const maxSizeOfErrorEvent = 300;
+export const maxDays = defaultQueryWeeks * 7;
+// pulse cadence, matching Build Health's step outcome table
+export const testIssueRefreshTime = 120000;
+
+export const sectionTitleBackground = () => dashboard.darktheme? "#67676722" : "#8f8f8f68";
+export const sectionTitleEdge = () => dashboard.darktheme ? getHordeStyling().modeColors.background + "cb" : "#c4c3c3cb";
+
+export const issueStyles = {
+    linkTag: {
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        borderLeft: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        padding: '2px 7px',
+        borderRadius: 3,
+        selectors: {
+            '&.highlighted' : {
+                backgroundColor : dashboard.darktheme ? "#ffffff31" : "#00000031"
+            }
+        }
+    },
+    linkTagSmall: {
+        borderLeft: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        padding: '2px 5px',
+        borderRadius: 3,
+        selectors: {
+            '.text' : {
+                display: 'inline-block',
+                maxWidth: 90,
+                overflow: 'hidden' as const,
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                verticalAlign: 'bottom'
+            },
+            '&:hover .text' : { maxWidth: 'none' }
+        }
+    },
+    linkTagSmallBottom: {
+        borderBottom: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#00000062"}`,
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        padding: '2px 5px',
+        borderRadius: 3
+    },
+    metaTag: {
+        backgroundColor: dashboard.darktheme ? "#00000048" : "#ffffff68",
+        padding: '4px 8px',
+        borderRadius: 10
+    },
+    mergeTag: {
+        border: `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        backgroundColor: dashboard.darktheme ? "#00000048" : "#ffffff48",
+        padding: '2px 5px',
+        borderRadius: 5
+    },
+    phaseTag: {
+        backgroundColor: "#67676748",
+        padding: '3px 5px',
+        borderRadius: 5
+    },
+    selectGutter: {
+        paddingLeft: 2,
+        borderRadius: '4px 0px 0px 4px',
+        borderLeft: `8px solid ${dashboard.darktheme ? '#ffffff44' : '#0000004c'}`
+    }
+}
+
+let _customClasses: any;
+export const getCustomClasses = () => {
+
+   const theme = getHordeTheme();
+   const { modeColors } = getHordeStyling();
+
+   const background = dashboard.darktheme ? modeColors.background : "#FAF9F9";
+
+   const customClasses = _customClasses ?? mergeStyleSets({
+      actionBar: {
+         backgroundColor: background,
+         fontSize: "12px !important",
+         ':hover': {
+            filter: dashboard.darktheme ? undefined : "brightness(95%)",
+         },
+         selectors: {
+            '.ms-Button': {
+               minWidth: 64,
+               height: 32
+            },
+            '.ms-Icon': {
+               fontSize: "12px !important"
+            },
+            '.ms-Button:hover': {
+               backgroundColor: dashboard.darktheme ? theme.palette.neutralLight : undefined
+            },
+            '.ms-CommandBar': {
+               backgroundColor: background
+            },
+            '.ms-Button--commandBar': {
+               backgroundColor: background
+            },
+         }
+      },
+      actionBarAlt: {
+         backgroundColor: background,
+         fontSize: "12px !important",
+         ':hover': {
+            filter: dashboard.darktheme ? undefined : "brightness(95%)",
+         },
+         selectors: {
+            '.ms-Button': {
+               minWidth: 64,
+               height: 32
+            },
+            '.ms-Icon': {
+               fontSize: "12px !important"
+            },
+            '.ms-Button:hover': {
+               backgroundColor: dashboard.darktheme ? theme.palette.neutralLight : undefined
+            },
+            '.ms-CommandBar': {
+               backgroundColor: background
+            },
+            '.ms-Button--commandBar': {
+               backgroundColor: dashboard.darktheme ? theme.palette.neutralLighter : theme.palette.neutralQuaternaryAlt
+            },
+         }
+      },
+      container: {
+         selectors: {
+            '.ms-List-cell:nth-child(even)': {
+               background: "rgb(230, 229, 229)",
+            },
+            '.ms-List-cell:nth-child(odd)': {
+               background: "#FFFFFF",
+            }
+         }
+      }
+
+   });
+
+   _customClasses = customClasses;
+   return customClasses;
+}
+
+export type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
+export const issueNavInfoKey = 'issueNavInfo';
+
+export class TestIssueContext extends PollBase {
+    constructor(handler: TestDataHandler, status: TestMetaStatus) {
+        super(testIssueRefreshTime);
+        this._dataHandler = handler;
+        this.testStatus = status;
+        this._unAcknowlegeIssues = [];
+        this._cached_summary = new Map();
+        this._projectStreamColors = new DomainNameColors();
+        makeObservable(this);
+        this.init();
+    }
+
+    // stop the pulse for good, PollBase.stop only clears the current timer
+    dispose() {
+        this._disposed = true;
+        this._forcedRefresh = false;
+        this._queuedRefresh = false;
+        this.stop();
+    }
+
+    // the only funnel into PollBase's timer, and it re-arms before it ever reaches poll
+    async update() {
+        if (this._disposed) return;
+        return super.update();
+    }
+
+    // a manual click refreshes even while paused, staged edits survive it
+    requestRefresh() {
+        if (this._disposed) return;
+        this._forcedRefresh = true;
+        this.forceUpdate();
+    }
+
+    // invalidate the caches, refetch, then re-read the latest sessions
+    async poll(): Promise<void> {
+        // consume before any early out, a dropped click must not force a later tick
+        const forced = this._forcedRefresh;
+        this._forcedRefresh = false;
+
+        // forceUpdate clears PollBase's in flight flag, so guard against interleaving resets
+        if (this.refreshing || this._disposed) {
+            return;
+        }
+
+        if ((this.isRefreshPaused && !forced) || !this.isKnownIssuesLoaded) {
+            // owed tick, resumeRefresh runs it as soon as the user is done
+            if (this.isRefreshPaused) this._queuedRefresh = true;
+            return;
+        }
+
+        this._queuedRefresh = false;
+
+        this.setRefreshing(true);
+        try {
+            // let it finish, bailing mid way would leave the history reset
+            await this._dataHandler.refreshTestSessions(this.testStatus.test);
+            if (this._disposed) return;
+            // phase outcomes only move when the test ran again, and this has to read before init snapshots it
+            const phaseIds = this.sessionsKey !== this._sessionsKey? this.phaseIds : undefined;
+            await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, this.stream);
+            if (this._disposed) return;
+            this.init();
+            this.setLastRefreshDate();
+        } finally {
+            this.setRefreshing(false);
+        }
+    }
+
+    init() {
+        this._latestSessions = this.testStatus.getMetadataLastSessions().map(([, session]) => session);
+        this._sessionsKey = this.sessionsKey;
+        this.gatherFromPhases();
+    }
+
+    // latest session per metadata, a re-run at the same commit counts as new
+    private get sessionsKey() {
+        return this.testStatus.getMetadataLastSessions().map(([, s]) => s.id).sort().join();
+    }
+
+    gatherFromPhases() {
+        if (this._disposed) return;
+        this._errorFingerprintsMap = new MapSet<string>();
+        this._phasesWithError = new Set<TestPhaseRef>();
+        if (!this.phases) {
+            this._dataHandler.queryTestPhases(this.testStatus).then(() => this.gatherFromPhases());
+        } else {
+            this._latestSessions.forEach(session => {
+                session.errorFingerprints?.forEach((phases, fingerprint) => {
+                    const phaseSet = this._errorFingerprintsMap.get(fingerprint);
+                    phases.forEach(key => {
+                        const phaseRef = this.phases?.get(key);
+                        if (!!phaseRef) {
+                            this._phasesWithError.add(phaseRef);
+                            phaseSet.add(phaseRef.id);
+                        } else {
+                            console.debug(`Missing phase ref for phase key: ${key}`);
+                        }
+                    });
+                });
+            });
+            this.setUpdated();
+        }
+    }
+
+    setSession(sessionId: string, meta: MetadataRef) {
+        this._selectedSession = this.testStatus.sessions.get(meta)?.history.find(s => s.id == sessionId)
+    }
+
+    walkAllLatestPhaseOutcomes(callback: (phaseChain: TestPhaseOutcomeChain, chainEntry: TestPhaseOutcomeEntry) => void, phaseIds: string[], streamId?: string) {
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(phaseIds, streamId);
+        outcomes?.forEach((outcomeChains, ) => {
+            outcomeChains.forEach(chain => {
+                chain.chain.forEach(entry => callback(chain, entry));
+            })
+        });
+    }
+
+    findFromLatestPhaseOutcomes(callback: (phaseChain: TestPhaseOutcomeChain, chainEntry: TestPhaseOutcomeEntry) => boolean, phaseIds: string[], streamId?: string) {
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(phaseIds, streamId);
+        let foundEntry: TestPhaseOutcomeEntry | undefined;
+        outcomes?.forEach((outcomeChains, ) => {
+            if (!!foundEntry) return;
+            outcomeChains.some(chain => {
+                chain.chain.some(entry => {
+                    if (callback(chain, entry)) foundEntry = entry;
+                    return !!foundEntry;
+                });
+                return !!foundEntry;
+            })
+        });
+        return foundEntry;
+    }
+
+    // Gather phase results for the issue's phases, picking chain entries and phases via the given predicates.
+    private async collectPhaseStatus(
+        issue: TestIssueType,
+        selectEntry: (entry: TestPhaseOutcomeEntry) => boolean,
+        selectPhase: (phase: TestPhaseStatus) => boolean
+    ) {
+        const phaseIds = new Set(issue.phases?.map(p => p.phaseId));
+        if (!phaseIds.size || !this.phases) return [];
+
+        const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(Array.from(phaseIds));
+
+        const testDataIds = new Set<string>();
+        outcomes.forEach(phaseMeta => {
+            phaseMeta.forEach(phase => {
+                phase.chain.forEach(entry => {
+                    if (!phase.meta || !entry || !selectEntry(entry)) return;
+                    const testDataId = entry.testDataId
+                        ?? this.testStatus.sessions.get(phase.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
+                    if (testDataId) {
+                        testDataIds.add(testDataId);
+                    }
+                });
+            });
+        });
+
+        const sessions = await Promise.all(
+            Array.from(testDataIds).map(testDataId => this._dataHandler.queryTestData(testDataId))
+        );
+
+        return sessions.flatMap(session => session?.phases
+                        .filter(p => selectPhase(p)
+                                        && !!this.phases?.get(p.key)
+                                        && phaseIds.has(this.phases.get(p.key)!.id)) ?? []);
+    }
+
+    async findAllPhaseStatus(issue: TestIssueType) {
+        const fingerprints = new Set(issue.errorFingerprints);
+        return this.collectPhaseStatus(issue,
+            entry => !!entry.errorFingerprint && fingerprints.has(entry.errorFingerprint),
+            p => !!p.errorFingerprint && fingerprints.has(p.errorFingerprint));
+    }
+
+    async findFirstPhaseStatus(issue: TestIssueType, fingerprints?: string[]) {
+        // find a phase that reported the same failure
+        fingerprints = !fingerprints? issue.errorFingerprints : fingerprints;
+        let phaseKey : string | undefined;
+        const testdataId = this._latestSessions.find(session => {
+            if (!session.errorFingerprints) return false;
+            phaseKey = session.errorFingerprints.entries()
+                        .find(([e,]) => fingerprints.indexOf(e) >= 0)?.[1]
+                            .find(key => {
+                                const phase = this.phases?.get(key);
+                                return !!phase && issue.matchPhase(phase.id);
+                            }
+                        );
+            return !!phaseKey;
+        })?.testDataId;
+        if (!!testdataId) {
+            // navigate to phase details
+             const details = await this._dataHandler.queryTestData(testdataId);
+             if (!details) return;
+            const phaseDetails = details.phases.find(p => p.key === phaseKey);
+            return phaseDetails;
+        }
+    }
+
+    async fetchErrorSummary(issue: TestIssueType, fingerprints?: string[]) {
+        const key = `${issue.key}${!fingerprints? '' : fingerprints.join()}`;
+        if (this._cached_summary.has(key)) {
+            return this._cached_summary.get(key)!;
+        }
+        const phaseDetails = await this.findFirstPhaseStatus(issue, fingerprints);
+        if (!phaseDetails) return;
+        const events = await phaseDetails.fetchEventStream();
+        if (!events) return;
+        // aggregate the message, stopping once the cap is reached
+        const messages: string[] = [];
+        for (const e of events) {
+            if (e.level !== EventLevel.Critical && e.level !== EventLevel.Error) continue;
+            messages.push(e.message.slice(0, maxSizeOfErrorEvent));
+            if (messages.length >= maxNumberOfErrorEvents) break;
+        }
+        const message = messages.join('\n');
+        this._cached_summary.set(key, message);
+        return message;
+    }
+
+    setKnownIssues(issues: TestIssueProxy[]) {
+        this._knownIssues = issues;
+        this.updateUnAcknowledgeIssues();
+    }
+
+    // pass onClash to adopt an issue somebody else already acknowledged instead of posting a duplicate
+    async acknowledgeIssue(issue: TestIssue, onClash?: (existing: TestIssueProxy, message: string) => void) {
+
+        if (!!onClash) {
+            const existing = await this.findAcknowledgedClash(issue);
+            if (!!existing) {
+                const kept = this.carryOverToAdopted(issue, existing);
+                let saveFailed = false;
+                if (existing.isDirty) {
+                    // keep the adopt itself succeeding, a rejected carry over only drops the staged fields
+                    saveFailed = !await existing.commit().catch(() => false);
+                    if (saveFailed) existing.revert();
+                }
+                // resync from storage, the clash query may have brought in more than the clash
+                this.setKnownIssues(testIssueHandler.getAllIssuesByTestId(this.testStatus.test.id));
+                onClash(existing, [
+                        `Already acknowledged as ${existing.displayName}.`,
+                        !kept.length? undefined : `Kept its ${kept.join(' and ')}.`,
+                        !saveFailed? undefined : "Failed to apply your changes to it."
+                    ].filter(part => !!part).join(' '));
+                return existing;
+            }
+        }
+
+        const newProxy = await testIssueHandler.post(issue, this.testStatus.test);
+        if(!!newProxy) {
+            this._knownIssues?.splice(0, 0, newProxy);
+            this.setUpdated();
+            this.removeUnAcknowledgeIssue(issue);
+        }
+        return newProxy;
+    }
+
+    // somebody may have acknowledged the same failure since the last pulse, a fingerprint scoped query is never cached
+    private async findAcknowledgedClash(issue: TestIssue) {
+
+        const phaseIds = (issue.phases ?? []).map(p => p.phaseId);
+        if (!issue.errorFingerprints.length || !phaseIds.length) return;
+
+        await testIssueHandler.query(undefined, undefined, issue.errorFingerprints);
+
+        // only a full cover is a duplicate, a partial one is a distinct issue the post still has to create
+        return testIssueHandler.getAllIssuesByTestId(this.testStatus.test.id).find(known =>
+                issue.errorFingerprints.every(fingerprint => known.matchFingerprint(fingerprint))
+                && phaseIds.every(phaseId => known.matchPhase(phaseId)));
+    }
+
+    // fill the blanks only, whoever acknowledged first keeps their edits. returns what was left alone
+    private carryOverToAdopted(issue: TestIssue, existing: TestIssueProxy) {
+
+        const kept: string[] = [];
+
+        if (!!issue.summary && issue.summary !== existing.summary) {
+            if (!existing.summary) { existing.summary = issue.summary } else { kept.push("summary") }
+        }
+        if (!!issue.notes && issue.notes !== existing.notes) {
+            if (!existing.notes) { existing.notes = issue.notes } else { kept.push("notes") }
+        }
+        if (!!issue.externalIssueKey && issue.externalIssueKey !== existing.externalIssueKey) {
+            if (!existing.externalIssueKey) {
+                existing.externalIssueKey = issue.externalIssueKey;
+            } else {
+                kept.push(`${dashboard.externalIssueService?.name ?? "external"} key ${existing.externalIssueKey}`);
+            }
+        }
+        if (!!issue.jobIssueIds?.length) {
+            const merged = new Set(existing.jobIssueIds ?? []);
+            issue.jobIssueIds.forEach(id => merged.add(id));
+            if (merged.size !== (existing.jobIssueIds?.length ?? 0)) existing.jobIssueIds = Array.from(merged);
+        }
+
+        return kept;
+    }
+
+    async disbandIssue(issue: TestIssueType): Promise<boolean> {
+        if (isTestIssueProxy(issue)) {
+            // unlink issue
+            if (!await issue.disband()) {
+                // keep the issue listed and drop the staged empty phases when the post is rejected
+                issue.revert();
+                return false;
+            }
+
+            if (!!issue.id) {
+                console.debug(`Test issue ${issue.displayName} id was not reset after disband`);
+            }
+            this.removeKnownIssue(issue as TestIssueProxy);
+        } else {
+            this.removeUnAcknowledgeIssue(issue as TestIssue);
+        }
+        return true;
+    }
+
+    private removeKnownIssue(issue: TestIssueProxy) {
+        const index = this._knownIssues?.indexOf(issue);
+        if (index !== undefined && index >= 0) {
+            this._knownIssues?.splice(index, 1);
+            this.updateUnAcknowledgeIssues();
+        }
+    }
+
+    private removeUnAcknowledgeIssue(issue: TestIssue) {
+        const index = this._unAcknowlegeIssues.indexOf(issue);
+        if (index >= 0) {
+            this._unAcknowlegeIssues?.splice(index, 1);
+            this.setUpdated();
+        }
+    }
+
+    updateUnAcknowledgeIssues() {
+        this._unAcknowlegeIssues = this.errorFingerprints.entries().map(([fingerprint, phases]) => {
+                const matchingKnownIssues = this._knownIssues?.filter(k => k.matchFingerprint(fingerprint));
+                if (!matchingKnownIssues) return;
+                const unMatchedPhases = phases.values().filter(pid => !matchingKnownIssues.some(k => k.matchPhase(pid))).toArray();
+                if (!unMatchedPhases.length) return;
+                if (!!this._unAcknowlegeIssues) {
+                    // look if previous un-acknowledge issue list does contain the fingerprint.
+                    const issue = this._unAcknowlegeIssues.find(i => i.isExactMatch(fingerprint, unMatchedPhases));
+                    if (!!issue) return issue;
+                }
+                const issue = new TestIssue([fingerprint]);
+                issue.phases = unMatchedPhases.map(phaseId => ({ testId: this.testStatus.test.id, phaseId: phaseId }));
+                return issue;
+            }).filter(i => !!i).toArray();
+        this.setUpdated();
+    }
+
+    openPhaseView(phase: TestPhaseStatus) {
+        this._dataHandler.setSearchParam('session', phase.testDataId);
+        this._dataHandler.setSearchParam('phase', phase.key);
+    }
+
+    getAllStreamsWithResult() {
+        return this._dataHandler.getStreamsWithTest(this.testStatus.test);
+    }
+
+    getAllProjectsWithResult() {
+        const streams = this.getAllStreamsWithResult();
+        const projects = new Set(
+            streams
+                .map(s => projectStore.projectByStreamId(s))
+                .filter(p => !!p)
+        );
+        const asArray = Array.from(projects);
+        this._projectStreamColors.setDomain(asArray.map(p => p.name).concat(streams.map(s => projectStore.streamById(s)?.name ?? s)));
+        return asArray;
+    }
+
+    getAllOtherMainStreams() {
+        const statusProject = projectStore.projectByStreamId(this._dataHandler.stream!);
+        return this.getAllProjectsWithResult()
+                .filter(p => p !== statusProject)
+                .map(p => p.streams!.find(s => s.name === 'Main')?.id ?? p.streams!.at(0)!.id);
+    }
+
+    setOnFilterChangeCallback(callback?: (testId: string, filters: string[]) => void) {
+        this._onFilterChangeCallback = callback;
+    }
+    triggerOnFilterChangeCallback(testId: string, filters: string[]) {
+        this._onFilterChangeCallback?.(testId, filters);
+    }
+
+    setOnDismissCallback(callback?: () => void) {
+        this._onDismissCallback = callback;
+    }
+    triggerOnDismissCallback() {
+        this._onDismissCallback?.();
+    }
+
+    get phases() { return this.testStatus.test.phases }
+
+    getExpectedPhaseRefs(issue: TestIssueType): TestPhaseRef[] {
+        const refs = this.phases;
+        return (issue.phases ?? []).map(p => refs?.values().find(ref => ref.id === p.phaseId)).filter(ref => !!ref);
+    }
+
+    // Phases still reproducing in the latest session; 0 = stale.
+    getPhaseCount(issue: TestIssueType): number {
+        const phaseIds = issue.errorFingerprints
+            .reduce((set, fingerprint) => this.errorFingerprints.has(fingerprint)? set.union(this.errorFingerprints.get(fingerprint)) : set, new Set<string>());
+        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
+    }
+
+    // Acked issues on this New issue's phase, stale now but reproduced within window (drifted fingerprint).
+    getRelatedStaleIssues(issue: TestIssueType): TestIssueProxy[] {
+        const phaseIds = new Set((issue.phases ?? []).map(p => p.phaseId));
+        if (!phaseIds.size) return [];
+
+        const seen = new Set<string>();
+        const related: TestIssueProxy[] = [];
+        const allOtherIssues = this.allIssues.filter(i => i !== issue);
+        phaseIds.forEach(phaseId => {
+            const recentFingerprints = new Set<string>();
+            testIssueHandler.getAllLatestPhaseOutcomes([phaseId]).get(phaseId)?.forEach(
+                chain => chain.chain.forEach(entry => { if (entry.errorFingerprint) recentFingerprints.add(entry.errorFingerprint); })
+            );
+            allOtherIssues.forEach(known => {
+                if (!known.phases?.some(p => p.phaseId === phaseId)) return;
+                if (seen.has(known.key)) return;
+                if (!known.errorFingerprints.some(f => recentFingerprints.has(f))) return;
+                seen.add(known.key);
+                related.push(known as TestIssueProxy);
+            });
+        });
+        return related;
+    }
+    get latestSessions() { return this._latestSessions }
+    get selectedSession() { return this._selectedSession }
+    get errorFingerprints() { return this._errorFingerprintsMap }
+    get phasesWithError() { return this._phasesWithError }
+    get knownIssues() { return this._knownIssues }
+    get unAcknowlegeIssues() { return this._unAcknowlegeIssues }
+    get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
+    get isKnownIssuesLoaded() { return !!this._knownIssues }
+    get duplicateIssueGroups(): TestIssueProxy[][] {
+        // a shared fingerprint with one issue's phases covering the other's, most likely two users acknowledging at once
+        const issues = this._knownIssues?.filter(known => !!known.errorFingerprints.length && !!known.phases?.length) ?? [];
+        const phaseSets = new Map(issues.map(known => [known, new Set(known.phases!.map(p => p.phaseId))]));
+
+        // union find, a chain of covering issues collapses into a single group
+        const parents = issues.map((_, index) => index);
+        const find = (index: number): number => {
+            while (parents[index] !== index) {
+                parents[index] = parents[parents[index]];
+                index = parents[index];
+            }
+            return index;
+        };
+
+        // only issues sharing a fingerprint can pair, so walk those buckets rather than every pair
+        const byFingerprint = new MapSet<number>();
+        issues.forEach((known, index) => known.errorFingerprints.forEach(f => byFingerprint.get(f).add(index)));
+
+        byFingerprint.entries().forEach(([, bucket]) => {
+            const indexes = Array.from(bucket);
+            for (let a = 0; a < indexes.length; a++) {
+                for (let b = a + 1; b < indexes.length; b++) {
+                    const [rootA, rootB] = [find(indexes[a]), find(indexes[b])];
+                    // already the same group, another fingerprint linked them
+                    if (rootA === rootB) continue;
+                    const setA = phaseSets.get(issues[indexes[a]])!;
+                    const setB = phaseSets.get(issues[indexes[b]])!;
+                    const [smaller, larger] = setA.size <= setB.size? [setA, setB] : [setB, setA];
+                    if (!smaller.isSubsetOf(larger)) continue;
+                    parents[rootB] = rootA;
+                }
+            }
+        });
+
+        const groups = new Map<number, TestIssueProxy[]>();
+        issues.forEach((known, index) => {
+            const root = find(index);
+            groups.set(root, [...(groups.get(root) ?? []), known]);
+        });
+        // widest first, the covering issue names the group and is the natural merge target
+        return groups.values()
+            .filter(group => group.length > 1)
+            .map(group => group.sort((a, b) => phaseSets.get(b)!.size - phaseSets.get(a)!.size))
+            .toArray();
+    }
+
+    get projectStreamColors() { return this._projectStreamColors }
+    get stream() { return this._dataHandler.stream }
+    get hasOnFilterChangeCallback() { return this._onFilterChangeCallback !== undefined }
+    // every phase of the test
+    get phaseIds() { return this.phases?.values().map(p => p.id).toArray() ?? [] }
+
+    // updated and setUpdated come from PollBase
+    subscribeUpdate() {
+        this.subscribe();
+    }
+
+    // not keyed on isDirty, a rejected save stays staged and would pause forever
+    get isRefreshPaused() {
+        return this.refreshPaused > 0;
+    }
+
+    @observable
+    refreshing: boolean = false;
+    @action
+    private setRefreshing(value: boolean) {
+        this.refreshing = value;
+    }
+
+    // only a completed refresh moves it, so it keeps growing while paused
+    @observable
+    lastRefreshDate: Date = new Date();
+    @action
+    private setLastRefreshDate() {
+        this.lastRefreshDate = new Date();
+    }
+
+    @observable
+    refreshPaused: number = 0;
+    @action
+    pauseRefresh() {
+        this.refreshPaused += 1;
+    }
+    @action
+    resumeRefresh() {
+        if (this.refreshPaused > 0) this.refreshPaused -= 1;
+        // run the owed pulse now the user is done
+        if (!this.isRefreshPaused && this._queuedRefresh) this.requestRefresh();
+    }
+
+    get phaseQueryLoading() { return this._dataHandler.phaseQueryLoading }
+    get testDataQueryLoading() { return this._dataHandler.testDataQueryLoading }
+    get queryLoading() { return this._dataHandler.queryLoading }
+    get subQueryLoading() { return this._dataHandler.subQueryLoading }
+
+    testStatus: TestMetaStatus;
+
+    private _dataHandler: TestDataHandler;
+    private _latestSessions: TestSessionResult[];
+    private _selectedSession?: TestSessionResult;
+    private _errorFingerprintsMap: MapSet<string>;
+    private _phasesWithError: Set<TestPhaseRef>;
+    private _unAcknowlegeIssues: TestIssue[];
+    private _knownIssues?: TestIssueProxy[];
+    private _onFilterChangeCallback?: (testId: string, filters: string[]) => void;
+    private _onDismissCallback?: () => void;
+
+    private _cached_summary: Map<string, string>;
+    private _projectStreamColors: DomainNameColors;
+    // latest sessions the phase outcomes were refreshed against
+    private _sessionsKey: string = "";
+    // lets a manual refresh through while paused
+    private _forcedRefresh: boolean = false;
+    // owed pulse, runs on resume
+    private _queuedRefresh: boolean = false;
+    // set once the view is gone
+    private _disposed: boolean = false;
+}

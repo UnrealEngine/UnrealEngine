@@ -8,7 +8,8 @@ import dashboard from "horde/backend/Dashboard";
 import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType, userNavData } from "./testAutomationCommon";
 import { getEventStyling } from "./testAutomationEvents";
 import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid";
-import { TestIssueDisplayNameSimple, TestIssueStatus, TestIssueSummarySimple, TestIssuesModal, testIssueColor } from "./testAutomationIssue";
+import { TestIssuesModal } from "./testAutomationIssue";
+import { TestIssueDisplayNameSimple, TestIssueStatus, TestIssueSummarySimple, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 
 type PhaseNavInfo = { key: string, testId: string };
