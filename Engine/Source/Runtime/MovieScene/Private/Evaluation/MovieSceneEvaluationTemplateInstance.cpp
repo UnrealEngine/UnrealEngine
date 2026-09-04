@@ -20,6 +20,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneEvaluationTemplateInstance)
 
+namespace UE::MovieScene
+{
+	// Defined in MovieSceneModule.cpp, which owns the tracker.
+	void TrackPlaybackClient(const TSharedRef<FSharedPlaybackState>& InSharedPlaybackState, IMovieScenePlaybackClient* InClient);
+}
+
 DECLARE_CYCLE_STAT(TEXT("Entire Evaluation Cost"), MovieSceneEval_EntireEvaluationCost, STATGROUP_MovieSceneEval);
 
 
@@ -475,7 +481,12 @@ void FMovieSceneRootEvaluationTemplateInstance::PlaybackContextChanged(IMovieSce
 		//   so we overwrite it with the latest value (which could be nullptr, but that's fine)
 		if (SharedPlaybackState->HasCapability<IMovieScenePlaybackClient>())
 		{
-			SharedPlaybackState->GetCapabilities().OverwriteCapabilityRaw(Player.GetPlaybackClient());
+			IMovieScenePlaybackClient* PlaybackClient = Player.GetPlaybackClient();
+			SharedPlaybackState->GetCapabilities().OverwriteCapabilityRaw(PlaybackClient);
+
+			// Record the replacement, so this install site is covered like the one in
+			// InitializeRootInstance. Short-lived: this state is torn down further down.
+			TrackPlaybackClient(SharedPlaybackState.ToSharedRef(), PlaybackClient);
 		}
 
 		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
