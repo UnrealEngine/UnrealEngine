@@ -154,8 +154,8 @@ namespace UE::Sanitizer::RaceDetector {
 	UE::FTimeout GracePeriodTimeout = UE::FTimeout::Never();
 	volatile uint32 GracePeriodEpoch = 0;
 
-	thread_local bool bIsResettingShadowThread = false;
-	volatile bool bIsResettingShadow = false;
+	using UE::Sanitizer::CommonBase::bIsResettingShadow;
+	using UE::Sanitizer::CommonBase::bIsResettingShadowThread;
 	volatile bool bIsDebuggerPresent = false;
 	volatile bool bDetailedLogGlobal = false;
 	volatile void* DetailedLogAddress = nullptr;
@@ -1174,8 +1174,6 @@ namespace UE::Sanitizer::RaceDetector {
 		HandleReports();
 	}
 	
-	namespace Platform { INSTRUMENTATION_FUNCTION_ATTRIBUTES extern void ThrottleMemoryAccessesDuringShadowReset(); }
-
 	/**
 	 * FMalloc proxy removes instrumentation for allocators 
 	 * and free the shadow range to avoid detecting races in freed
