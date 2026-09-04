@@ -49,6 +49,8 @@
 #include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerUtils.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SEverythingPicker.h"
@@ -602,10 +604,24 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 
 	void ReplaceAllPlaceholdersOfType(TNotNull<UClass*> PlaceholderClass, TNotNull<UClass*> PickedClass)
 	{
-		if (PlaceholderClass != PickedClass)
+		if (PlaceholderClass == PickedClass)
 		{
-			const TMap<UClass*, UClass*> OldClassToNewClass{ {PlaceholderClass, PickedClass} };
-			FBlueprintSupport::ReparentHierarchies(OldClassToNewClass);
+			return;
+		}
+
+		// ReparentHierarchies leaves a clean package clean, so dirty the affected packages after the call.
+		TSet<UPackage*> Packages;
+		ForEachObjectOfClass(PlaceholderClass, [&Packages](const UObject* Placeholder)
+		{
+			Packages.Add(Placeholder->GetPackage());
+		}, /*bIncludeDerivedClasses*/ true, RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
+
+		const TMap<UClass*, UClass*> OldClassToNewClass{ {PlaceholderClass, PickedClass} };
+		FBlueprintSupport::ReparentHierarchies(OldClassToNewClass);
+
+		for (UPackage* Package : Packages)
+		{
+			Package->MarkPackageDirty();
 		}
 	}
 
