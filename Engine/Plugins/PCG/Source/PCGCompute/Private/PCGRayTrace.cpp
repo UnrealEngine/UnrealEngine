@@ -57,6 +57,7 @@ class FPCGRayTraceCS : public FGlobalShader
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
+		OutEnvironment.SetDefine(TEXT("PCG_NUM_THREADS_PER_GROUP"), NumThreadsPerGroup);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("PCG_RAY_CULLED"), FString::FromInt(PCGRaytraceConstants::RAY_CULLED));
@@ -66,6 +67,9 @@ class FPCGRayTraceCS : public FGlobalShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
 	}
+
+public:
+	static constexpr int32 NumThreadsPerGroup = 32;
 };
 IMPLEMENT_GLOBAL_SHADER(FPCGRayTraceCS, "/PCGComputeShaders/PCGRayTrace.usf", "PCGRayTraceMainCS", SF_Compute);
 
@@ -107,6 +111,11 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 	if (!InParams.View->GetInlineRayTracingBindingDataBuffer())
 	{
 		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Inline ray tracing binding data buffer is not available.");
+		return;
+	}
+
+	if (InParams.NumRays <= 0)
+	{
 		return;
 	}
 
@@ -213,7 +222,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 				RHICmdList,
 				ComputeShader,
 				*ShaderParameters,
-				FIntVector(FMath::DivideAndRoundUp(NumRays, 32), 1, 1));
+				FComputeShaderUtils::GetGroupCountWrapped(NumRays, FPCGRayTraceCS::NumThreadsPerGroup));
 		});
 }
 #endif // RHI_RAYTRACING

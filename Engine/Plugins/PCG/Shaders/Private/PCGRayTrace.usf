@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
 #include "/Engine/Private/RayTracing/TraceRayInline.ush"
 #include "/Engine/Public/BindlessResources.ush"
@@ -141,15 +142,17 @@ void PCGRayTraceCommon(int InRayIndex, float3 InOrigin, float3 InDirection, floa
 	}
 }
 
-[numthreads(32, 1, 1)]
-void PCGRayTraceMainCS(uint DispatchThreadId : SV_DispatchThreadID)
+[numthreads(PCG_NUM_THREADS_PER_GROUP, 1, 1)]
+void PCGRayTraceMainCS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV_GroupIndex)
 {
-	const int RayIndex = DispatchThreadId;
+	const uint UnWrappedThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, PCG_NUM_THREADS_PER_GROUP);
 
-	if (RayIndex >= InNumRays)
+	if (UnWrappedThreadId >= (uint)InNumRays)
 	{
 		return;
 	}
+
+	const int RayIndex = (int)UnWrappedThreadId;
 
 	float3 Origin, Direction;
 	float Length;
