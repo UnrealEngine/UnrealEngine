@@ -17,6 +17,7 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterProjectionHelpers.h"
+#include "UObject/Package.h"
 
 bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FString& InFilePath, UDisplayClusterBlueprint* InBlueprint, const FDisplayClusterConfiguratorMPCDIImporterParams& InParams)
 {
@@ -40,6 +41,11 @@ bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FS
 
 	USCS_Node* OriginNode = nullptr;
 	UDisplayClusterCameraComponent* OriginComponent = Cast<UDisplayClusterCameraComponent>(FindBlueprintSceneComponent(InBlueprint, OriginComponentName, &OriginNode));
+
+	// [UE-386933] Set when a region could not be imported, so the whole operation reports failure like
+	// the file-not-found and unreadable-data paths above, instead of returning success having created
+	// nothing. FindOrCreateViewportForRegion() logs the reason for each region it skips.
+	bool bAnyRegionFailed = false;
 
 	FIPv4Address CurrentIPAddress = InParams.HostStartingIPAddress;
 	for (const TPair<FString, TMap<FString, FDisplayClusterWarpMPCDIAttributes>>& Buffer : MPCDIFile)
@@ -125,12 +131,22 @@ bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FS
 					}
 				}
 
-				UDisplayClusterConfigurationCluster* Cluster = InBlueprint->GetOrLoadConfig()->Cluster;
-				const bool bHasValidPrimaryNode = Cluster->Nodes.Contains(Cluster->PrimaryNode.Id);
-				if (!bHasValidPrimaryNode)
+				// [UE-386933] FindOrCreateViewportForRegion() validates the config data and its cluster for
+				// its own use, but this re-fetches them, so guard again rather than dereferencing the
+				// chain unchecked.
+				UDisplayClusterConfigurationData* const ConfigData = InBlueprint->GetOrLoadConfig();
+				UDisplayClusterConfigurationCluster* const Cluster = ConfigData ? ConfigData->Cluster : nullptr;
+				if (IsValid(Cluster))
 				{
-					Cluster->Modify();
-					Cluster->PrimaryNode.Id = GetClusterNodeNameForRegion(Region.Key);
+					// [UE-386933] Contains() would only prove the key is present, not that it resolves to a
+					// node, so look the value up. A primary id naming a key whose node object is gone counts
+					// as no primary, and is repaired below by pointing at the node just imported.
+					const bool bHasValidPrimaryNode = IsValid(Cluster->Nodes.FindRef(Cluster->PrimaryNode.Id));
+					if (!bHasValidPrimaryNode)
+					{
+						Cluster->Modify();
+						Cluster->PrimaryNode.Id = GetClusterNodeNameForRegion(Region.Key);
+					}
 				}
 
 				if (InParams.bIncrementHostIPAddress)
@@ -138,10 +154,14 @@ bool FDisplayClusterConfiguratorMPCDIImporter::ImportMPCDIIntoBlueprint(const FS
 					++CurrentIPAddress.Value;
 				}
 			}
+			else
+			{
+				bAnyRegionFailed = true;
+			}
 		}
 	}
 
-	return true;
+	return !bAnyRegionFailed;
 }
 
 USCS_Node* FDisplayClusterConfiguratorMPCDIImporter::FindOrCreateScreenNodeForRegion(UDisplayClusterBlueprint* InBlueprint, const FString& RegionId, bool& bOutFoundExistingScreen)
@@ -200,16 +220,45 @@ void FDisplayClusterConfiguratorMPCDIImporter::ConfigureScreenComponentFrom2DPro
 
 UDisplayClusterConfigurationViewport* FDisplayClusterConfiguratorMPCDIImporter::FindOrCreateViewportForRegion(UDisplayClusterBlueprint* InBlueprint, const FString& RegionId, bool& bOutFoundExistingViewport)
 {
+	// [UE-386933] The blueprint's cluster can be unresolvable, for example after an undo. There is
+	// nowhere to put a viewport in that state, so report it and let the caller skip this region.
+	const UDisplayClusterConfigurationData* const ConfigData = InBlueprint ? InBlueprint->GetOrLoadConfig() : nullptr;
+	if (!ConfigData || !IsValid(ConfigData->Cluster))
+	{
+		UE_LOGF(DisplayClusterConfiguratorLog, Error,
+			"Could not create a viewport for MPCDI region '%ls': the nDisplay config cluster of '%ls' could not be resolved. "
+			"Recompile and save the nDisplay config, then try again.",
+			*RegionId, InBlueprint ? *InBlueprint->GetName() : TEXT("<null blueprint>"));
+
+		return nullptr;
+	}
+	
 	UDisplayClusterConfigurationViewport* Viewport = nullptr;
 	bOutFoundExistingViewport = false;
 
 	const FString ViewportName = GetViewportNameForRegion(RegionId);
-	UDisplayClusterConfigurationCluster* Cluster = InBlueprint->GetOrLoadConfig()->Cluster;
+	UDisplayClusterConfigurationCluster* Cluster = ConfigData->Cluster;
 	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodePair : Cluster->Nodes)
 	{
-		if (NodePair.Value->Viewports.Contains(ViewportName))
+		// [UE-386933] A key can outlive its node object, and there are no viewports to search on one of
+		// those. Skip it and keep looking on the remaining nodes.
+		if (!IsValid(NodePair.Value) || NodePair.Key.IsEmpty())
 		{
-			Viewport = NodePair.Value->Viewports[ViewportName];
+			UE_LOGF(DisplayClusterConfiguratorLog, Warning,
+				"Cluster node '%ls' could not be resolved and was skipped while looking for viewport '%ls'. "
+				"Recompile and save the nDisplay config to clear this.",
+				*NodePair.Key, *ViewportName);
+
+			continue;
+		}
+
+		// [UE-386933] Contains() would only prove the key is present, not that it resolves to a viewport,
+		// so look the value up. A key whose viewport object is gone does not count as found: stopping on
+		// one would skip a live viewport of the same name on a later node.
+		UDisplayClusterConfigurationViewport* const ExistingViewport = NodePair.Value->Viewports.FindRef(ViewportName);
+		if (IsValid(ExistingViewport))
+		{
+			Viewport = ExistingViewport;
 			bOutFoundExistingViewport = true;
 			break;
 		}
@@ -217,12 +266,27 @@ UDisplayClusterConfigurationViewport* FDisplayClusterConfiguratorMPCDIImporter::
 
 	if (!Viewport)
 	{
+		bOutFoundExistingViewport = false;
+
 		const FString NodeName = GetClusterNodeNameForRegion(RegionId);
 		UDisplayClusterConfigurationClusterNode* ClusterNodeTemplate = NewObject<UDisplayClusterConfigurationClusterNode>(InBlueprint, NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
-		UDisplayClusterConfigurationClusterNode* NewClusterNode = UE::DisplayClusterConfiguratorClusterUtils::AddClusterNodeToCluster(ClusterNodeTemplate, Cluster, NodeName);
 
-		UDisplayClusterConfigurationViewport* ViewportTemplate = NewObject<UDisplayClusterConfigurationViewport>(InBlueprint, NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
-		Viewport = UE::DisplayClusterConfiguratorClusterUtils::AddViewportToClusterNode(ViewportTemplate, NewClusterNode, ViewportName);
+		// [UE-386933] AddClusterNodeToCluster() returns nullptr instead of asserting when the cluster
+		// cannot be used, so there is nothing to configure below in that case.
+		UDisplayClusterConfigurationClusterNode* NewClusterNode = UE::DisplayClusterConfiguratorClusterUtils::AddClusterNodeToCluster(ClusterNodeTemplate, Cluster, NodeName);
+		if (NewClusterNode)
+		{
+			UDisplayClusterConfigurationViewport* ViewportTemplate = NewObject<UDisplayClusterConfigurationViewport>(InBlueprint, NAME_None, RF_Transactional | RF_ArchetypeObject | RF_Public);
+			Viewport = UE::DisplayClusterConfiguratorClusterUtils::AddViewportToClusterNode(ViewportTemplate, NewClusterNode, ViewportName);
+		}
+		else
+		{
+			// [UE-386933] AddClusterNodeToCluster() only reparents the template to the transient package
+			// on success, so dispose of it here when it fails. Otherwise it is left as an RF_Public
+			// archetype object outered to the blueprint.
+			ClusterNodeTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty);
+			ClusterNodeTemplate->SetFlags(RF_Transient);
+		}
 	}
 
 	return Viewport;
