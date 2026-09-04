@@ -810,7 +810,7 @@ static FString RemoveBindingFromText(const TCHAR* Buffer)
 	}
 
 	// Copy only this struct's text
-	FString Text(StructLen, Buffer);
+	FString Text = FString::ConstructFromPtrSize(Buffer, StructLen);
 	int32 BindingIdx = Text.Find(BindingPropertyName);
 	if (BindingIdx == INDEX_NONE)
 	{
