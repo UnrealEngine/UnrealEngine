@@ -19,6 +19,8 @@ class FArrayProperty;
 class FField;
 class FInterfaceProperty;
 class FMapProperty;
+class FMulticastSparseDelegateProperty;
+class FOptionalProperty;
 class FProperty;
 class FSetProperty;
 
@@ -51,6 +53,20 @@ struct FParameterBinding : FMemberBinding
 {
 	friend uint32 GetTypeHash(FParameterBinding In) { return HashSkipOffset(In); };
 	inline bool operator==(FParameterBinding O) const { return EqSkipOffset(*this, O); }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FRefCountedItemRangeBinding : IItemRangeBinding
+{
+	int32	RefCount = 1;
+
+	using IItemRangeBinding::IItemRangeBinding;
+};
+
+struct FRefCountedCustomBinding : ICustomBinding
+{
+	int32	RefCount = 1;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -171,23 +187,24 @@ class FArrayPropertyBindings
 	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B64>	IntU64;
 	const FRangeBinding											Integers[2][4];
 
-	// Cached trivial ranges
-	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Trivials;
-	// Uncached non trivial ranges referencing an FProperty
-	TSet<IItemRangeBinding*>									NonTrivials;
+	// Cached trivial ranges shared per array shape, released when the last bound property unbinds
+	TMap<FArrayPropertyInfo, FRefCountedItemRangeBinding*>	Trivials;
 	// Cached large static array ranges keyed by packed (Num, Stride)
-	TMap<uint64, IItemRangeBinding*>							LargeStaticArrays;
-	TMap<FParameterBinding, FBindId>							OverridableBindings;
+	TMap<uint64, FRefCountedItemRangeBinding*>				LargeStaticArrays;
+	TMap<FBindId, FRefCountedCustomBinding*>				OverridableBindings;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
 
 	template<typename ScriptArray>
-	IItemRangeBinding* 				CreateTrivial(FArrayPropertyInfo Info);
+	FRefCountedItemRangeBinding*	CreateTrivial(FArrayPropertyInfo Info);
 	template<typename ScriptArray>
-	IItemRangeBinding* 				CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
+	IItemRangeBinding*				CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
 
 	FRangeBinding					RangeBindTrivial(FArrayPropertyInfo Info, uint64 InnerCastFlags);
 	FRangeBinding					RangeBindNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
+
+	FRangeBinding 					RangeBindLargeStaticArray(uint32 Num, uint32 Stride, bool bAddSchemaRef);
+	void		 					RangeUnbindLargeStaticArray(uint64 Key);
 
 public:
 	FArrayPropertyBindings()
@@ -195,86 +212,96 @@ public:
 			   {FRangeBinding(IntS8, SizeType),	FRangeBinding(IntS16, SizeType), FRangeBinding(IntS32, SizeType), FRangeBinding(IntS64, SizeType)}}
 	{}
 
-	~FArrayPropertyBindings()
-	{
-		for (TPair<FArrayPropertyInfo, IItemRangeBinding*>& Cached : Trivials)
-		{
-			FMemory::Free(Cached.Value);
-		}
-		for (IItemRangeBinding* NonTrivial : NonTrivials)
-		{
-			FMemory::Free(NonTrivial);
-		}
-		for (TPair<uint64, IItemRangeBinding*>& Cached : LargeStaticArrays)
-		{
-			FMemory::Free(Cached.Value);
-		}
-	}
+	~FArrayPropertyBindings();
 
 	FRangeBinding 					RangeBind(FArrayProperty* Property);
-	FRangeBinding 					RangeBindLargeStaticArray(uint32 Num, uint32 Stride);
+	FDualStructId 					BindStaticArray(FMemberBinding Element, uint32 ArrayDim, uint32 ElementSize);
+
+	void		 					RangeUnbind(FRangeMemberBinding RangeMember, FArrayProperty* Property);
+	void		 					UnbindBindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize);
+
 	FBindId 						BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding);
+	void 							UnbindOverridableArray(FBindId Id, FArrayProperty*);
+
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FSetBindings
 {
-	TMap<FParameterBinding, FBindId> Bindings;
+	// Cached bindings shared per element shape, released when the last bound property unbinds
+	TMap<FBindId, FRefCountedCustomBinding*>	Bindings;
 
 	template<EPropertyKind ItemKind>
-	void BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
+	FRefCountedCustomBinding* BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
 
-	void DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
+	FRefCountedCustomBinding* DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
 
 public:
-	FBindId Bind(FSetProperty* Property, FMemberBinding Elem);
+	~FSetBindings();
+
+	FBindId	Bind(FSetProperty* Property, FMemberBinding Elem);
+	void	Unbind(FBindId Id, FSetProperty* Property);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMapBindings
 {
-	TMap<FBindId, FBindId>			NormalBindings;
-	TMap<FBindId, FRangeBinding>	FrozenBindings;
+	struct FRefCountedMap
+	{
+		FRefCountedCustomBinding*	Binding;
+		FBindId						PairId;
+		bool						bDefaultsBound;
+	};
+
+	// Cached bindings shared per key/value shape, released when the last bound property unbinds
+	TMap<FBindId, FRefCountedMap>				NormalBindings;
+	TMap<FBindId, FRefCountedItemRangeBinding*>	FrozenBindings;
 
 	template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-	static IItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId);
+	static FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
 
 	template<EPropertyKind KeyKind>
-	IItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId);
+	FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
 
-	IItemRangeBinding* New(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId);
+	FRefCountedItemRangeBinding* New(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
 
 public:
-	FBindId BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+	~FMapBindings();
 
+	FBindId BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
 	FRangeBinding BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+
+	// Returns the pair id the dropped binding referenced so the caller can release it
+	FBindId UnbindNormal(FBindId CustomId);
+	void UnbindFreezable(FBindId PairId);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FPairBindings
 {
-	struct FPair
+	struct FRefCountedPair
 	{
-		FMemberBinding KV[2];
-		friend uint32 GetTypeHash(FPair In) { return HashCombineFast(HashSkipOffset(In.KV[0]), HashSkipOffset(In.KV[1])); };
-		inline bool operator==(const FPair& O) const { return EqSkipOffset(KV[0], O.KV[0]) && EqSkipOffset(KV[1], O.KV[1]); }
+		int32 RefCount; // Todo: multithreading
 	};
 
-	TMap<FPair, FBindId> Bindings;
+	// Cached pair schemas shared per key/value shape, released when the last bound map unbinds
+	TMap<FBindId, FRefCountedPair> Bindings;
 
-	FBindId BindImpl(FPair Pair);
+	FBindId BindImpl(FMemberBinding Key, FMemberBinding Value);
 
 public:
 	inline FMemberBinding Bind(FMemberBinding Key, FMemberBinding Value)
 	{
 		FMemberBinding Out(0);
-		Out.InnermostId = FInnerId(BindImpl(FPair{Key, Value}));
+		Out.InnermostId = FInnerId(BindImpl(Key, Value));
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
+
+	void Unbind(FBindId Id);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -299,13 +326,16 @@ class FOptionalBindings
 	TTrivialOptionalBinding<24> Trivial24;
 	TTrivialOptionalBinding<32> Trivial32;
 
-	TMap<FParameterBinding, FRangeBinding>	NormalBindings;
-	TMap<FParameterBinding, FRangeBinding>	IntrusiveBindings;
+	// Cached bindings shared per value shape, released when the last bound property unbinds
+	TMap<FParameterBinding, FRefCountedItemRangeBinding*>	Bindings;
 
-	const IItemRangeBinding* BindNew(FProperty* Inner);
+	IItemRangeBinding* BindNew(FProperty* Inner, bool& bOutAllocated);
 
 public:
+	~FOptionalBindings();
+
 	FRangeBinding Bind(FProperty* Inner, FMemberBinding Key);
+	void Unbind(FRangeMemberBinding Member, FProperty* Inner);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -315,12 +345,32 @@ class FInterfaceBindings
 	const FType ScriptInterface;
 	FStructDeclarationPtr Declaration;
 
-	TMap<FType, FBindId> BoundClasses;
+	// Cached bindings shared per interface class, released when the last bound property unbinds
+	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
 
 public:
 	FInterfaceBindings();
+	~FInterfaceBindings();
 
 	FBindId Bind(FInterfaceProperty* Property);
+	void Unbind(FBindId Id);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FSparseDelegateBindings
+{
+	FStructDeclarationPtr Declaration;
+
+	// Bind names are parametric over the owner, each binding lives and dies with its single owner
+	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
+
+public:
+	FSparseDelegateBindings();
+	~FSparseDelegateBindings();
+
+	FBindId Bind(FBindId Owner, FMulticastSparseDelegateProperty* Property);
+	void Unbind(FBindId Id);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -397,6 +447,7 @@ struct FPropertyBindingFactories
 	FPairBindings			Pairs;
 	FOptionalBindings		Optionals;
 	FInterfaceBindings		Interfaces;
+	FSparseDelegateBindings	SparseDelegates;
 	FStringBindings			Strings;
 	FFieldBindings			Fields;
 };

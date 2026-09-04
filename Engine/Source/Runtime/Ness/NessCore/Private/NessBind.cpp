@@ -167,6 +167,11 @@ FRangeMemberBinding GetInnerRange(FRangeMemberBinding In)
 	return { In.InnerTypes + 1, In.RangeBindings + 1, static_cast<uint16>(In.NumRanges - 1), In.InnermostId };
 }
 
+FStructMemberBinding GetInnerStruct(FRangeMemberBinding In)
+{
+	return { In.InnerTypes[0].AsStruct(), In.InnermostId.Get().AsStructBindId() };
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 void* FLeafRangeAllocator::Allocate(uint64 Num, SIZE_T LeafSize)

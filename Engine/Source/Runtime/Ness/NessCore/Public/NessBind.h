@@ -216,6 +216,7 @@ struct FStructMemberBinding
 };
 
 UE_API FRangeMemberBinding GetInnerRange(FRangeMemberBinding In); // @pre In.NumRanges > 1
+UE_API FStructMemberBinding GetInnerStruct(FRangeMemberBinding In); // @pre In.InnerTypes[0].IsStruct
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 

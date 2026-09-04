@@ -8,6 +8,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUeCoreBindings.h"
+#include "NessVisitMember.h"
 #include "NessDiff.h"
 #include "NessVisualize.h"
 #include "NessRestoreOverridableInternal.h"
@@ -811,7 +812,7 @@ bool FMulticastInlineDelegateBinding::Diff(const FMulticastScriptDelegate& A, co
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FMulticastSparseDelegateBinding final : ICustomBinding
+struct FMulticastSparseDelegateBinding final : FRefCountedCustomBinding
 {
 	explicit FMulticastSparseDelegateBinding(const USparseDelegateFunction* SignatureFunction)
 	: OwningClassName(SignatureFunction->OwningClassName)
@@ -895,21 +896,52 @@ struct FMulticastSparseDelegateBinding final : ICustomBinding
 	}
 };
 
-static FBindId BindSparseDelegate(FBindId Owner, FMulticastSparseDelegateProperty* Property)
-{
-	// Todo: Ownership / memory leak
-	ICustomBinding* Leak = new FMulticastSparseDelegateBinding(CastChecked<USparseDelegateFunction>(Property->SignatureFunction));
+FSparseDelegateBindings::FSparseDelegateBindings()
+: Declaration(DeclareMulticastDelegate())
+{}
 
+FSparseDelegateBindings::~FSparseDelegateBindings()
+{
+	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
+	{
+		delete Cached.Value;
+	}
+}
+
+FBindId FSparseDelegateBindings::Bind(FBindId Owner, FMulticastSparseDelegateProperty* Property)
+{
 	FType MulticastSparseDelegate = GUE.Names.Resolve(GUE.Structs.MulticastSparseDelegate);
 	FType OwnerParam = GUE.Names.Resolve(Owner);
 	FType PropertyParam = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.NameType(Property->GetFName())) };
 	FType UniqueBindName = GUE.Names.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
 	FBindId Id = GUE.Names.IndexBindId(UniqueBindName);
-	
-	static FStructDeclarationPtr Declaration = DeclareMulticastDelegate();
-	GUE.Customs.BindStruct(Id, *Leak, FStructDeclarationPtr(Declaration), {});
 
+	if (FRefCountedCustomBinding** Cached = Bindings.Find(Id))
+	{
+		++(*Cached)->RefCount;
+		return Id;
+	}
+
+	FRefCountedCustomBinding* New = new FMulticastSparseDelegateBinding(CastChecked<USparseDelegateFunction>(Property->SignatureFunction));
+	GUE.Customs.BindStruct(Id, *New, FStructDeclarationPtr(Declaration), {});
+	Bindings.Emplace(Id, New);
 	return Id;
+}
+
+void FSparseDelegateBindings::Unbind(FBindId Id)
+{
+	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	if (--Cached->RefCount == 0)
+	{
+		delete Cached;
+		GUE.Customs.DropStruct(Id);
+		Bindings.Remove(Id);
+	}
+}
+
+static FBindId BindSparseDelegate(FBindId Owner, FMulticastSparseDelegateProperty* Property)
+{
+	return GUE.Factories->SparseDelegates.Bind(Owner, Property);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1196,7 +1228,7 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FInterfaceBinding final : ICustomBinding
+struct FInterfaceBinding final : FRefCountedCustomBinding
 {
 	explicit FInterfaceBinding(UClass* Class) : InterfaceClass(Class) {}
 
@@ -1241,24 +1273,43 @@ FInterfaceBindings::FInterfaceBindings()
 , Declaration(Declare({GUE.Structs.ScriptInterface, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Object}, {FMemberSpec(GUE.Structs.ObjectPtr)}}))
 {}
 
+FInterfaceBindings::~FInterfaceBindings()
+{
+	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
+	{
+		delete Cached.Value;
+	}
+}
+
 FBindId FInterfaceBindings::Bind(FInterfaceProperty* Property)
 {
 	FType Class = IndexType(Property->InterfaceClass);
-	if (const FBindId* BindId = BoundClasses.Find(Class))
-	{
-		return *BindId;
-	}
-
 	FType UniqueBindName = GUE.Names.MakeParametricType(ScriptInterface, {Class});
 	FBindId BindId = GUE.Names.IndexBindId(UniqueBindName);
-	BoundClasses.Emplace(Class, BindId);
 
-	// Todo: Ownership / memory leak
-	ICustomBinding* Leak = new FInterfaceBinding(Property->InterfaceClass);
-	GUE.Customs.BindStruct(BindId, *Leak, FStructDeclarationPtr(Declaration), {});
+	if (FRefCountedCustomBinding** Cached = Bindings.Find(BindId))
+	{
+		++(*Cached)->RefCount;
+		return BindId;
+	}
+
+	FRefCountedCustomBinding* New = new FInterfaceBinding(Property->InterfaceClass);
+	GUE.Customs.BindStruct(BindId, *New, FStructDeclarationPtr(Declaration), {});
 	GUE.Defaults.BindZeroes(BindId, Property->GetElementSize(), Property->GetMinAlignment());
-
+	Bindings.Emplace(BindId, New);
 	return BindId;
+}
+
+void FInterfaceBindings::Unbind(FBindId Id)
+{
+	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	if (--Cached->RefCount == 0)
+	{
+		delete Cached;
+		GUE.Customs.DropStruct(Id);
+		GUE.Defaults.Drop(Id);
+		Bindings.Remove(Id);
+	}
 }
 
 static FBindId BindInterface(FInterfaceProperty* Property)
@@ -1444,12 +1495,12 @@ FArrayPropertyInfo::FArrayPropertyInfo(FArrayProperty* Property)
 
 // Cacheable FArrayProperty binding
 template<class ScriptArray>
-struct TTrivialArrayBinding : IItemRangeBinding
+struct TTrivialArrayBinding : FRefCountedItemRangeBinding
 {
 	const FArrayPropertyInfo Info;
 
 	TTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Typenames.TrivialArray)
-	: IItemRangeBinding(BindName)
+	: FRefCountedItemRangeBinding(BindName)
 	, Info(InFo) {}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
@@ -1546,13 +1597,13 @@ bool TLeafArrayBinding<Type, Width>::DiffLeaves(const void* RangeA, const void* 
 	return Diff(A.Num(), B.Num(), A.GetData(), B.GetData(), LeafSize);
 }
 
-struct FLargeStaticArrayBinding : IItemRangeBinding
+struct FLargeStaticArrayBinding : FRefCountedItemRangeBinding
 {
 	uint32 Num;
 	uint32 Stride;
 
 	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
-	: IItemRangeBinding(GUE.Typenames.StaticArray)
+	: FRefCountedItemRangeBinding(GUE.Typenames.StaticArray)
 	, Num(InNum)
 	, Stride(InStride)
 	{}
@@ -1561,11 +1612,26 @@ struct FLargeStaticArrayBinding : IItemRangeBinding
 	virtual void				MakeItems(FLoadRangeContext& Ctx) const override	{ Ctx.Items.Set(&Ctx.Request.GetRange<uint8>(), Num, Stride); }
 };
 
-struct FOverridableArrayPropertyBinding;
-inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
+inline FRefCountedCustomBinding* CreateOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
+
+FArrayPropertyBindings::~FArrayPropertyBindings()
+{
+	for (TPair<FArrayPropertyInfo, FRefCountedItemRangeBinding*>& Cached : Trivials)
+	{
+		FMemory::Free(Cached.Value);
+	}
+	for (TPair<uint64, FRefCountedItemRangeBinding*>& Cached : LargeStaticArrays)
+	{
+		FMemory::Free(Cached.Value);
+	}
+	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : OverridableBindings)
+	{
+		delete Cached.Value;
+	}
+}
 
 template<typename ScriptArray>
-IItemRangeBinding* FArrayPropertyBindings::CreateTrivial(FArrayPropertyInfo Info)
+FRefCountedItemRangeBinding* FArrayPropertyBindings::CreateTrivial(FArrayPropertyInfo Info)
 {
 	static_assert(std::is_trivially_destructible_v<TTrivialArrayBinding<ScriptArray>>);
 	return Trivials.Emplace(Info, new TTrivialArrayBinding<ScriptArray>(Info));
@@ -1576,7 +1642,6 @@ IItemRangeBinding* FArrayPropertyBindings::CreateNonTrivial(FArrayPropertyInfo I
 {
 	static_assert(std::is_trivially_destructible_v<TNonTrivialArrayBinding<ScriptArray>>);
 	IItemRangeBinding* Out = new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
-	NonTrivials.Add(Out);
 	return Out;
 }
 
@@ -1598,36 +1663,41 @@ FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, 
 			? DownCast(Bool) : (HasAny<CASTCLASS_FFloatProperty>(InnerCastFlags) ? DownCast(Float) : Double);
 		return FRangeBinding(Binding, SizeType);
 	}
-	else if (IItemRangeBinding** Cached = Trivials.Find(Info))
+	else if (FRefCountedItemRangeBinding** Cached = Trivials.Find(Info))
 	{
+		++(*Cached)->RefCount;
 		return FRangeBinding(**Cached, SizeType);
 	}
 
-	IItemRangeBinding* New = Info.bFreezable	? CreateTrivial<FFreezableScriptArray>(Info)
-												: CreateTrivial<FScriptArray>(Info);
+	FRefCountedItemRangeBinding* New = Info.bFreezable	? CreateTrivial<FFreezableScriptArray>(Info)
+														: CreateTrivial<FScriptArray>(Info);
 	return FRangeBinding(*New, SizeType);
 }
 
 FRangeBinding FArrayPropertyBindings::RangeBindNonTrivial(FArrayPropertyInfo Info, FProperty* Inner)
 {
-	// Todo: Ownership, try make the non-trivial case cacheable by making FProperty ctor/dtor extractable
+	// Todo: Ownership, Cache and share per shape instead of per property
+	// by making FProperty ctor/dtor extractable, currently unique
 	IItemRangeBinding* Out = Info.bFreezable
 		? CreateNonTrivial<FFreezableScriptArray>(Info, Inner)
 		: CreateNonTrivial<FScriptArray>(Info, Inner);
 	return FRangeBinding(*Out, ESizeType::S32);
 }
 
-FRangeBinding FArrayPropertyBindings::RangeBindLargeStaticArray(uint32 Num, uint32 Stride)
+FRangeBinding FArrayPropertyBindings::RangeBindLargeStaticArray(uint32 Num, uint32 Stride, bool bAddSchemaRef)
 {
 	uint64 Key = static_cast<uint64>(Num) << 32 | Stride;
-	if (IItemRangeBinding** Cached = LargeStaticArrays.Find(Key))
+	if (FRefCountedItemRangeBinding** Cached = LargeStaticArrays.Find(Key))
 	{
+		(*Cached)->RefCount += bAddSchemaRef;
 		return FRangeBinding(**Cached, ESizeType::U32);
 	}
 
-	// Todo: Ownership
+	// A cache miss implies no live wrapper schema references this shape yet
+	check(bAddSchemaRef);
 	static_assert(std::is_trivially_destructible_v<FLargeStaticArrayBinding>);
-	IItemRangeBinding* New = LargeStaticArrays.Emplace(Key, new FLargeStaticArrayBinding(Num, Stride));
+	FRefCountedItemRangeBinding* New = new FLargeStaticArrayBinding(Num, Stride);
+	LargeStaticArrays.Emplace(Key, New);
 	return FRangeBinding(*New, ESizeType::U32);
 }
 
@@ -1638,22 +1708,23 @@ FBindId FArrayPropertyBindings::BindOverridableArray(FArrayProperty* Property, F
 
 	check(Info.IsTrivial());
 
-	if (const FBindId* BindId = OverridableBindings.Find(FParameterBinding(InnerBinding)))
+	FBothType Param = InnerBinding.IndexParameterName(GUE.Names);
+	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
+	FBindId BindId = GUE.Names.IndexBindId(BindType);
+
+	if (FRefCountedCustomBinding** Cached = OverridableBindings.Find(BindId))
 	{
-		return *BindId;
+		++(*Cached)->RefCount;
+		return BindId;
 	}
 
-	FBothType Param = InnerBinding.IndexParameterName(GUE.Names);
-	FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
 	FType DeclType = Param.IsLowered()
 		? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.DeclType, 1))) }
-		: BindType;
-	FBindId BindId = GUE.Names.IndexBindId(BindType);
+	: BindType;
 	FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
 
-	CreateAndLeakOverridableArrayBinding(Property, InnerBinding, BindId, DeclId);
-
-	return OverridableBindings.Emplace(InnerBinding, BindId);
+	OverridableBindings.Emplace(BindId, CreateOverridableArrayBinding(Property, InnerBinding, BindId, DeclId));
+	return BindId;
 }
 
 FRangeBinding FArrayPropertyBindings::RangeBind(FArrayProperty* Property)
@@ -1665,6 +1736,65 @@ FRangeBinding FArrayPropertyBindings::RangeBind(FArrayProperty* Property)
 		return RangeBindTrivial(Info, Inner->GetCastFlags());
 	}
 	return RangeBindNonTrivial(Info, Inner);
+}
+
+void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArrayProperty* Property)
+{
+	// Todo: remove FProperty need
+
+	FProperty* Inner = Property->Inner;
+	uint64 InnerCastFlags = Inner->GetCastFlags();
+	FArrayPropertyInfo Info(Property);
+	if (!Info.IsTrivial())
+	{
+		// Non Trivials are unique and not shared, just free the binding
+		IItemRangeBinding* Binding = const_cast<IItemRangeBinding*>(&RangeMember.RangeBindings[0].AsItemBinding());
+		FMemory::Free(Binding);
+	}
+	// Shared leaf bindings are factory members and never released
+	else if (!HasAny<LeafMask>(Inner->GetCastFlags()) || Info.bFreezable)
+	{
+		FRefCountedItemRangeBinding*& Cached = Trivials.FindChecked(Info);
+		if (--Cached->RefCount == 0)
+		{
+			FMemory::Free(Cached);
+			Trivials.Remove(Info);
+		}
+	}
+}
+
+void FArrayPropertyBindings::UnbindBindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize)
+{
+	// if the array dim is bigger than the max member declaration 
+	// then the static array will be bound as a struct with one range binding
+	// otherwise it will be bound a regular struct with members which simply needs to be dropped
+	if (ArrayDim > FStructDeclaration::MaxMembers)
+	{
+		uint64 Key = static_cast<uint64>(ArrayDim) << 32 | ElementSize;
+		RangeUnbindLargeStaticArray(Key);
+	}
+	GUE.Schemas.DropStruct(StaticArrayId);
+}
+
+void FArrayPropertyBindings::RangeUnbindLargeStaticArray(uint64 Key)
+{
+	FRefCountedItemRangeBinding*& Cached = LargeStaticArrays.FindChecked(Key);
+	if (--Cached->RefCount == 0)
+	{
+		FMemory::Free(Cached);
+		LargeStaticArrays.Remove(Key);
+	}
+}
+
+void FArrayPropertyBindings::UnbindOverridableArray(FBindId Id, FArrayProperty*)
+{
+	FRefCountedCustomBinding*& Cached = OverridableBindings.FindChecked(Id);
+	if (--Cached->RefCount == 0)
+	{
+		delete Cached;
+		GUE.Customs.DropStruct(Id);
+		OverridableBindings.Remove(Id);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2423,7 +2553,7 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<EPropertyKind ElemKind>
-struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
+struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 {
 	using SetType = FScriptSet;
 	using LeafType = EquivalentLeafType<ElemKind>;
@@ -2715,69 +2845,92 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<EPropertyKind ItemKind>
-void FSetBindings::BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
+FSetBindings::~FSetBindings()
 {
-	// Todo: Ownership / memory leak
-	TSetPropertyBinding<ItemKind>* Leak = new TSetPropertyBinding<ItemKind>(Property, Elem);
-	GUE.Customs.BindStruct(Both.BindId, *Leak, Leak->DeclareCustom(Both.DeclId), {});
-	GUE.Defaults.BindZeroes(Both.BindId, Property->GetElementSize(), Property->GetMinAlignment());
+	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
+	{
+		delete Cached.Value;
+	}
 }
 
-void FSetBindings::DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
+template<EPropertyKind ItemKind>
+FRefCountedCustomBinding* FSetBindings::BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
+{
+	// Todo: captures Property->ElementProp for struct/range elements,
+	// should own a duplicate to survive the creating class
+	TSetPropertyBinding<ItemKind>* New = new TSetPropertyBinding<ItemKind>(Property, Elem);
+	GUE.Customs.BindStruct(Both.BindId, *New, New->DeclareCustom(Both.DeclId), {});
+	GUE.Defaults.BindZeroes(Both.BindId, Property->GetElementSize(), Property->GetMinAlignment());
+	return New;
+}
+
+FRefCountedCustomBinding* FSetBindings::DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
 {
 	switch (GetPropertyKind(Elem))
 	{
-	case EPropertyKind::Range:		BindNew<EPropertyKind::Range >(Property, Elem, Both); break;
-	case EPropertyKind::Struct:		BindNew<EPropertyKind::Struct>(Property, Elem, Both); break;
-	case EPropertyKind::Bool:		BindNew<EPropertyKind::Bool	 >(Property, Elem, Both); break;
-	case EPropertyKind::U8:			BindNew<EPropertyKind::U8	 >(Property, Elem, Both); break;
-	case EPropertyKind::U16:		BindNew<EPropertyKind::U16	 >(Property, Elem, Both); break;
-	case EPropertyKind::U32:		BindNew<EPropertyKind::U32	 >(Property, Elem, Both); break;
-	case EPropertyKind::U64:		BindNew<EPropertyKind::U64	 >(Property, Elem, Both); break;
-	case EPropertyKind::F32:		BindNew<EPropertyKind::F32	 >(Property, Elem, Both); break;
-	case EPropertyKind::F64:		BindNew<EPropertyKind::F64	 >(Property, Elem, Both); break;
-	default:						check(false); break;
+	case EPropertyKind::Range:		return BindNew<EPropertyKind::Range >(Property, Elem, Both);
+	case EPropertyKind::Struct:		return BindNew<EPropertyKind::Struct>(Property, Elem, Both);
+	case EPropertyKind::Bool:		return BindNew<EPropertyKind::Bool	>(Property, Elem, Both);
+	case EPropertyKind::U8:			return BindNew<EPropertyKind::U8	>(Property, Elem, Both);
+	case EPropertyKind::U16:		return BindNew<EPropertyKind::U16	>(Property, Elem, Both);
+	case EPropertyKind::U32:		return BindNew<EPropertyKind::U32	>(Property, Elem, Both);
+	case EPropertyKind::U64:		return BindNew<EPropertyKind::U64	>(Property, Elem, Both);
+	case EPropertyKind::F32:		return BindNew<EPropertyKind::F32	>(Property, Elem, Both);
+	case EPropertyKind::F64:		return BindNew<EPropertyKind::F64	>(Property, Elem, Both);
+	default:						check(false); return nullptr;
 	}
 }
 
 FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 {
 	check(Elem.Offset == 0);
-	if (const FBindId* BindId = Bindings.Find(FParameterBinding(Elem)))
-	{
-		return *BindId;
-	}
 
 	// Index custom delta binding struct name
 	FBothType Param = Elem.IndexParameterName(GUE.Names);
 	FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
+	FBindId BindId = GUE.Names.IndexBindId(BindType);
+
+	if (FRefCountedCustomBinding** Cached = Bindings.Find(BindId))
+	{
+		++(*Cached)->RefCount;
+		return BindId;
+	}
+
 	FType DeclType = Param.IsLowered()
 					 ? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
 					 : BindType;
-	FBindId BindId = GUE.Names.IndexBindId(BindType);
 	FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
 
-	DeltaBindNew(Property, Elem, {BindId, DeclId});
-	if (Elem.RangeBindings.Num())
+	Bindings.Emplace(BindId, DeltaBindNew(Property, Elem, {BindId, DeclId}));
+	return BindId;
+}
+
+void FSetBindings::Unbind(FBindId Id, FSetProperty*)
+{
+	// Element bindings need no recursive unbinding: set properties can't nest
+	// containers, and leaf/struct/string element bindings own no factory instances
+	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	if (--Cached->RefCount == 0)
 	{
-		Elem.RangeBindings = GUE.Factories->PersistentRanges.Clone(Elem.RangeBindings);
+		delete Cached;
+		GUE.Customs.DropStruct(Id);
+		GUE.Defaults.Drop(Id);
+		Bindings.Remove(Id);
 	}
-	return Bindings.Emplace(Elem, BindId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Flat TMap binding
 template<class ScriptMap, EPropertyKind KeyKind, EPropertyKind ValueKind>
-struct TMapPropertyItemBinding : IItemRangeBinding
+struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 {
 	const FScriptMapLayout							Layout;
 	const TInnerProperty<KeyKind>					InnerKey;
 	const TInnerProperty<ValueKind>					InnerValue;
-	
+
 	TMapPropertyItemBinding(FMapProperty* In)
-	: IItemRangeBinding(GUE.Typenames.Map)
+	: FRefCountedItemRangeBinding(GUE.Typenames.Map)
 	, Layout(In->MapLayout)
 	, InnerKey(In->KeyProp)
 	, InnerValue(In->ValueProp)
@@ -2873,7 +3026,7 @@ struct FMapMemberBindings
 };
 
 template <EPropertyKind KeyKind, EPropertyKind ValueKind>
-struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>, ICustomBinding
+struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>, FRefCountedCustomBinding
 {
 	using Super = TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>;
 	using Super::Layout;
@@ -3244,19 +3397,89 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-IItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId)
+FMapBindings::~FMapBindings()
 {
-	if (OutCustomId == nullptr) // Freezable maps aren't delta serialized
+	for (TPair<FBindId, FRefCountedMap>& Cached : NormalBindings)
 	{
-		// Todo: Ownership / memory leak
+		delete Cached.Value.Binding;
+	}
+	for (TPair<FBindId, FRefCountedItemRangeBinding*>& Cached : FrozenBindings)
+	{
+		FMemory::Free(Cached.Value);
+	}
+}
+
+template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+FRefCountedItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+{
+	if (BothMap == nullptr) // Freezable maps aren't delta serialized
+	{
+		static_assert(std::is_trivially_destructible_v<TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>>);
 		return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 	}
 
+	// Todo: captures Property->KeyProp/ValueProp for struct/range inners,
+	// should own duplicates to survive the creating class
+	TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
+
+	if (Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic))
+	{
+		auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
+		GUE.Customs.BindStruct(BothMap->BindId, *Binding, Binding->Declare(BothMap->DeclId), Inners);
+		Out = Binding;
+	}
+	else
+	{
+		Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
+		GUE.Customs.BindStruct(BothMap->BindId, *Out, Out->Declare(BothMap->DeclId), Inners);
+		GUE.Defaults.BindZeroes(BothMap->BindId, Property->GetElementSize(), Property->GetMinAlignment());
+	}
+
+	*OutCustom = Out;
+	return Out;
+}
+
+template<EPropertyKind KeyKind>
+FRefCountedItemRangeBinding* FMapBindings::New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+{
+	switch (GetPropertyKind(Members.Value))
+	{
+	case EPropertyKind::Range:		return New3<KeyKind, EPropertyKind::Range>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Struct:		return New3<KeyKind, EPropertyKind::Struct>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Bool:		return New3<KeyKind, EPropertyKind::Bool>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U8:			return New3<KeyKind, EPropertyKind::U8>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U16:		return New3<KeyKind, EPropertyKind::U16>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U32:		return New3<KeyKind, EPropertyKind::U32>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U64:		return New3<KeyKind, EPropertyKind::U64>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::F32:		return New3<KeyKind, EPropertyKind::F32>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::F64:		return New3<KeyKind, EPropertyKind::F64>(Property, Members, BothMap, Inners, OutCustom);
+	default:						check(false); return nullptr;
+	}
+}
+
+FRefCountedItemRangeBinding* FMapBindings::New(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+{
+	switch (GetPropertyKind(Members.Key))
+	{
+	case EPropertyKind::Range:		return New2<EPropertyKind::Range>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Struct:		return New2<EPropertyKind::Struct>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Bool:		return New2<EPropertyKind::Bool>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U8:			return New2<EPropertyKind::U8>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U16:		return New2<EPropertyKind::U16>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U32:		return New2<EPropertyKind::U32>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::U64:		return New2<EPropertyKind::U64>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::F32:		return New2<EPropertyKind::F32>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::F64:		return New2<EPropertyKind::F64>(Property, Members, BothMap, Inners, OutCustom);
+	default:						check(false); return nullptr;
+	}
+}
+
+FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+{
 	const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
 
 	// Index custom delta binding struct name
-	FBothStructId BothPair;
+	FBothStructId BothMap;
 	TArray<FInnerStruct, TInlineAllocator<3>> Inners;
 	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
 	{
@@ -3267,9 +3490,8 @@ IItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings
 		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
 		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
 		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
-		BothPair = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
+		BothMap = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
 
-		FBindId PairId = Members.Pair.InnermostId.Get().AsStructBindId();
 		if (BothKey.IsLowered())
 		{
 			FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
@@ -3298,88 +3520,63 @@ IItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings
 		FType MapParams[2] = { PairParams[0], PairParams[1] };
 		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, MapParams)) };
 		FDualStructId Dual{GUE.Names.IndexStruct(Type)};
-		BothPair = { Dual, Dual };
+		BothMap = { Dual, Dual };
 	}
 
-	// Todo: Ownership / memory leak
-	TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
-
-	if (bIsOverridable)
+	if (FRefCountedMap* Cached = NormalBindings.Find(BothMap.BindId))
 	{
-		auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothPair.BindId, *Binding, Binding->Declare(BothPair.DeclId), Inners);
-		Out = Binding;
-	}
-	else
-	{
-		Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
-		GUE.Defaults.BindZeroes(BothPair.BindId, Property->GetElementSize(), Property->GetMinAlignment());
+		++Cached->Binding->RefCount;
+		return BothMap.BindId;
 	}
 
-	*OutCustomId = BothPair.BindId;
-	return Out;
-}
-
-template<EPropertyKind KeyKind>
-IItemRangeBinding* FMapBindings::New2(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId)
-{
-	switch (GetPropertyKind(Members.Value))
-	{
-	case EPropertyKind::Range:		return New3<KeyKind, EPropertyKind::Range>(Property, Members, OutCustomId);
-	case EPropertyKind::Struct:		return New3<KeyKind, EPropertyKind::Struct>(Property, Members, OutCustomId);
-	case EPropertyKind::Bool:		return New3<KeyKind, EPropertyKind::Bool>(Property, Members, OutCustomId);
-	case EPropertyKind::U8:			return New3<KeyKind, EPropertyKind::U8>(Property, Members, OutCustomId);
-	case EPropertyKind::U16:		return New3<KeyKind, EPropertyKind::U16>(Property, Members, OutCustomId);
-	case EPropertyKind::U32:		return New3<KeyKind, EPropertyKind::U32>(Property, Members, OutCustomId);
-	case EPropertyKind::U64:		return New3<KeyKind, EPropertyKind::U64>(Property, Members, OutCustomId);
-	case EPropertyKind::F32:		return New3<KeyKind, EPropertyKind::F32>(Property, Members, OutCustomId);
-	case EPropertyKind::F64:		return New3<KeyKind, EPropertyKind::F64>(Property, Members, OutCustomId);
-	default:						check(false); return nullptr;
-	}
-}
-
-IItemRangeBinding* FMapBindings::New(FMapProperty* Property, FMapMemberBindings Members, FBindId* OutCustomId)
-{
-	switch (GetPropertyKind(Members.Key))
-	{
-	case EPropertyKind::Range:		return New2<EPropertyKind::Range>(Property, Members, OutCustomId);
-	case EPropertyKind::Struct:		return New2<EPropertyKind::Struct>(Property, Members, OutCustomId);
-	case EPropertyKind::Bool:		return New2<EPropertyKind::Bool>(Property, Members, OutCustomId);
-	case EPropertyKind::U8:			return New2<EPropertyKind::U8>(Property, Members, OutCustomId);
-	case EPropertyKind::U16:		return New2<EPropertyKind::U16>(Property, Members, OutCustomId);
-	case EPropertyKind::U32:		return New2<EPropertyKind::U32>(Property, Members, OutCustomId);
-	case EPropertyKind::U64:		return New2<EPropertyKind::U64>(Property, Members, OutCustomId);
-	case EPropertyKind::F32:		return New2<EPropertyKind::F32>(Property, Members, OutCustomId);
-	case EPropertyKind::F64:		return New2<EPropertyKind::F64>(Property, Members, OutCustomId);
-	default:						check(false); return nullptr;
-	}
-}
-
-FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
-{
-	if (const FBindId* CustomId = NormalBindings.Find(PairId))
-	{
-		if (GUE.Customs.FindStruct(*CustomId))
-		{
-			return *CustomId;
-		}
-	}
-
-	FBindId CustomId;
-	IItemRangeBinding* Leak = New(Property, Members, /* out */ &CustomId);
-	return NormalBindings.Emplace(PairId, CustomId);
+	FRefCountedCustomBinding* Custom = nullptr;
+	New(Property, Members, &BothMap, Inners, /* out */ &Custom);
+	NormalBindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, !bIsOverridable});
+	return BothMap.BindId;
 }
 
 FRangeBinding FMapBindings::BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
 {
-	if (const FRangeBinding* RangeBinding = FrozenBindings.Find(PairId))
+	if (FRefCountedItemRangeBinding** Cached = FrozenBindings.Find(PairId))
 	{
-		return *RangeBinding;
+		++(*Cached)->RefCount;
+		return FRangeBinding(**Cached, DefaultRangeMax);
 	}
 
-	IItemRangeBinding* Leak = New(Property, Members, nullptr);
-	return FrozenBindings.Emplace(PairId, FRangeBinding(*Leak, DefaultRangeMax));
+	FRefCountedItemRangeBinding* Binding = New(Property, Members, nullptr, {}, nullptr);
+	FrozenBindings.Emplace(PairId, Binding);
+	return FRangeBinding(*Binding, DefaultRangeMax);
+}
+
+FBindId FMapBindings::UnbindNormal(FBindId CustomId)
+{
+	FRefCountedMap& Cached = NormalBindings.FindChecked(CustomId);
+	FBindId PairId = Cached.PairId;
+	if (--Cached.Binding->RefCount == 0)
+	{
+		// Todo: leak, load plans reference the binding directly and blueprint regeneration
+		// drops mid-load, corrupting live batches. Leak it until load plans are handled
+		//delete Cached.Binding;
+		GUE.Customs.DropStruct(CustomId);
+		if (Cached.bDefaultsBound)
+		{
+			GUE.Defaults.Drop(CustomId);
+		}
+		NormalBindings.Remove(CustomId);
+	}
+	return PairId;
+}
+
+void FMapBindings::UnbindFreezable(FBindId PairId)
+{
+	FRefCountedItemRangeBinding*& Cached = FrozenBindings.FindChecked(PairId);
+	if (--Cached->RefCount == 0)
+	{
+		// Todo: leaked like the normal map bindings, schema footers and cloned load
+		// plans hold the instance pointer
+		//FMemory::Free(Cached);
+		FrozenBindings.Remove(PairId);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3425,7 +3622,7 @@ public:
 	}
 };
 
-struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
+struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 {
 	using SubSetIterator = TSubSetIterator<FOverridableScriptArray, FOverridableScriptArrayLayout>;
 
@@ -3830,7 +4027,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
 };
 
 // Utility that allows us to forward declare FOverridableArrayPropertyBinding.
-inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* Property, FMemberBinding InnerBinding, 
+inline FRefCountedCustomBinding* CreateOverridableArrayBinding(FArrayProperty* Property, FMemberBinding InnerBinding,
 																			  FBindId BindId, FDeclId DeclId)
 {
 	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);
@@ -3855,44 +4052,127 @@ static FMemberSpec ToSpec(FMemberBinding Binding)
 	return Out;
 }
 
-FBindId FPairBindings::BindImpl(FPair Pair)
+static FType MakeInnermostParameter(FMemberBindType Type, FOptionalInnerId Id)
 {
-	check(Pair.KV[0].Offset == 0 && Pair.KV[1].Offset > 0);
-	if (const FBindId* BindId = Bindings.Find(Pair))
+	if (!Id)
 	{
-		return *BindId;
+		return GUE.Names.MakeLeafParameter(ToLeafType(Type.AsLeaf()));
 	}
+	return Type.IsStruct() ? GUE.Names.Resolve(Id.Get().AsStruct()) : GUE.Names.Resolve(Id.Get().AsEnum());
+}
+
+static FType MakeRangeParameter(FType T, ESizeType MaxSize)
+{
+	FType R = GUE.Names.MakeRangeParameter(MaxSize);
+	return GUE.Names.MakeAnonymousParametricType({T, R});
+}
+
+// e.g. float[3] -> static_array<f32, 3>
+static FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Extent)
+{
+	check(Element.RangeBindings.Num() <= 1);
+
+	FType StaticArray = { NoId, FTypenameId(GUE.Typenames.StaticArray) };
+	FType T = MakeInnermostParameter(Element.InnermostType, Element.InnermostId);
+	T = Element.RangeBindings.IsEmpty() ? T : MakeRangeParameter(T, Element.RangeBindings[0].GetSizeType());
+	FType N = { NoId, FTypenameId(GUE.Names.IndexTypenameDecimal(Extent)) };
+
+	return GUE.Names.MakeParametricType(StaticArray, {T, N});
+}
+
+// Wraps a static array property in a synthetic struct schema to enable delta-serialization
+// @pre Element.Offset == 0
+FDualStructId FArrayPropertyBindings::BindStaticArray(FMemberBinding Element, uint32 ArrayDim, uint32 ElementSize)
+{
+	FType StaticArrayType = MakeStaticArrayTypename(Element, ArrayDim);
+	FDualStructId StaticArrayId{GUE.Names.IndexStruct(StaticArrayType)};
+
+	// Only a newly created wrapper schema captures the range binding in its footer,
+	// re-binds increfs the existing schema and its footer reference
+	const bool bNewWrapper = !GUE.Schemas.FindStruct(StaticArrayId);
+
+	TArray<FMemberBinding, TInlineAllocator<64>> Elements;
+	if (ArrayDim > FStructDeclaration::MaxMembers)
+	{
+		// Create range binding that isn't delta-serializable
+		//
+		// Could generate nested numeral structs instead. Unsure if automatic
+		// per-element delta serialization for massive arrays is desirable.
+		//
+		// To delta-serialize massive arrays, custom-bind the owning struct
+		// and implement delta serialization manually
+
+		FRangeBinding ItemBinding = RangeBindLargeStaticArray(ArrayDim, ElementSize, bNewWrapper);
+		Element.RangeBindings = GUE.Factories->BindScratch.Clone(ItemBinding, Element.RangeBindings);
+
+		Elements.Add(Element);
+	}
+	else
+	{
+		Elements.Init(Element, ArrayDim);
+		uint64 Offset = 0;
+		for (FMemberBinding& Elem : Elements)
+		{
+			Elem.Offset = Offset;
+			Offset += ElementSize;
+		}
+	}
+
+	// Specify and bind struct
+	TArray<FMemberSpec, TInlineAllocator<64>> ElemSpecs;
+	ElemSpecs.Init(ToSpec(Elements[0]), Elements.Num());
+	TConstArrayView<FMemberId> Numerals = GUE.Names.IndexMemberNumerals(IntCastChecked<uint16>(Elements.Num()));
+	FStructSpec Spec = {StaticArrayId, NoId, 0, EMemberPresence::AllowSparse, Numerals, { ElemSpecs }};
+	// Outer schema now drop its inner binding
+	GUE.Schemas.BindStruct(StaticArrayId, Elements, Spec);
+
+	return StaticArrayId;
+}
+
+FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
+{
+	check(Key.Offset == 0 && Value.Offset > 0);
 
 	// Index names, can be optimized by checking if KeyParam / BindParam IsLowered()
 	// or better checking if either one of them is a range
-	FBothType KeyParam = Pair.KV[0].IndexParameterName(GUE.Names);
-	FBothType ValueParam = Pair.KV[1].IndexParameterName(GUE.Names);
+	FBothType KeyParam = Key.IndexParameterName(GUE.Names);
+	FBothType ValueParam = Value.IndexParameterName(GUE.Names);
 	FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
-	FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
 	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
-	FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);
+
+	if (FRefCountedPair* Cached = Bindings.Find(BindId))
+	{
+		++Cached->RefCount;
+		return BindId;
+	}
+
+	FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
+	FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
 	FDeclId DeclId = GUE.Names.IndexDeclId(DeclType);
 
+	FMemberBinding KV[2] = { Key, Value };
 	FMemberId Members[2] = { GUE.Members.Key, GUE.Members.Value };
-	FMemberSpec Specs[2] = { ToSpec(Pair.KV[0]), ToSpec(Pair.KV[1]) };
+	FMemberSpec Specs[2] = { ToSpec(Key), ToSpec(Value) };
 
-	// Todo: Ownership / memory leak
-	GUE.Schemas.BindStruct(BindId, Pair.KV, {DeclId, NoId, 0, EMemberPresence::RequireAll, Members, {Specs}});
+	GUE.Schemas.BindStruct(BindId, KV, {DeclId, NoId, 0, EMemberPresence::RequireAll, Members, {Specs}});
 
-	auto CloneRangeBindings = [] (FMemberBinding& MemberBinding)
-	{
-		if (MemberBinding.RangeBindings.Num())
-		{
-			MemberBinding.RangeBindings = GUE.Factories->PersistentRanges.Clone(MemberBinding.RangeBindings);
-		}
-	};
-	CloneRangeBindings(Pair.KV[0]);
-	CloneRangeBindings(Pair.KV[1]);
-
-	Bindings.Emplace(Pair, BindId);
-
+	Bindings.Emplace(BindId, FRefCountedPair{1});
 	return BindId;
+}
+
+void FPairBindings::Unbind(FBindId Id)
+{
+	FRefCountedPair& Cached = Bindings.FindChecked(Id);
+	if (--Cached.RefCount == 0)
+	{
+		// Todo: leak: exact-match load plans point directly at the registry FSchemaBinding and
+		// blueprint regeneration drops mid-load, so dropping the schema here corrupts live
+		// batches. Leak it until load plans pin their schemas, evicting the cache entry
+		// still makes rebinds re-index and revalidate the schema
+		//GUE.Schemas.DropStruct(Id);
+		Bindings.Remove(Id);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -3931,16 +4211,16 @@ void TTrivialOptionalBinding<ItemSize>::MakeItems(FLoadRangeContext& Ctx) const
 	MakeBoolOptionalItem(Ctx, ItemSize);
 }
 
-struct FTrivialOptionalBinding : IItemRangeBinding
+struct FTrivialOptionalBinding : FRefCountedItemRangeBinding
 {
 	const uint32 ItemSize;
-	explicit FTrivialOptionalBinding(uint32 Size) : IItemRangeBinding(GUE.Typenames.TrivialOptional), ItemSize(Size) {}
+	explicit FTrivialOptionalBinding(uint32 Size) : FRefCountedItemRangeBinding(GUE.Typenames.TrivialOptional), ItemSize(Size) {}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override { ReadBoolOptionalItem(Ctx, ItemSize); }
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override { MakeBoolOptionalItem(Ctx, ItemSize); }
 };
 
-struct FOptionalBindingBase : IItemRangeBinding
+struct FOptionalBindingBase : FRefCountedItemRangeBinding
 {
 	const FProperty*	Inner;
 	const uint32		ItemSize;
@@ -3948,7 +4228,7 @@ struct FOptionalBindingBase : IItemRangeBinding
 	const bool			bDestructor;
 	
 	explicit FOptionalBindingBase(const FProperty* In, FConcreteTypenameId BindName)
-	: IItemRangeBinding(BindName)
+	: FRefCountedItemRangeBinding(BindName)
 	, Inner(In)
 	, ItemSize(In->GetElementSize())
 	, bConstructor(HasConstructor(In))
@@ -4030,13 +4310,32 @@ struct FNonIntrusiveOptionalBinding : FOptionalBindingBase
 	}
 };
 
-const IItemRangeBinding* FOptionalBindings::BindNew(FProperty* Inner)
+FOptionalBindings::~FOptionalBindings()
 {
+	for (TPair<FParameterBinding, FRefCountedItemRangeBinding*>& Cached : Bindings)
+	{
+		FMemory::Free(Cached.Value);
+	}
+}
+
+IItemRangeBinding* FOptionalBindings::BindNew(FProperty* Inner, bool& bOutAllocated)
+{
+	static_assert(std::is_trivially_destructible_v<FIntrusiveOptionalBinding>);
+	static_assert(std::is_trivially_destructible_v<FNonIntrusiveOptionalBinding>);
+	static_assert(std::is_trivially_destructible_v<FTrivialOptionalBinding>);
+
+	bOutAllocated = true;
+	if (Inner->HasIntrusiveUnsetOptionalState())
+	{
+		return new FIntrusiveOptionalBinding(Inner);
+	}
 	if (HasConstructor(Inner) || HasDestructor(Inner))
 	{
 		return new FNonIntrusiveOptionalBinding(Inner);
 	}
-	else switch (Inner->GetElementSize())
+
+	bOutAllocated = false;
+	switch (Inner->GetElementSize())
 	{
 		case 1:		return &Trivial1;
 		case 2:		return &Trivial2;
@@ -4046,7 +4345,9 @@ const IItemRangeBinding* FOptionalBindings::BindNew(FProperty* Inner)
 		case 16:	return &Trivial16;
 		case 24:	return &Trivial24;
 		case 32:	return &Trivial32;
-		default:	return new FTrivialOptionalBinding(Inner->GetElementSize());
+		default:	
+			bOutAllocated = true;
+			return new FTrivialOptionalBinding(Inner->GetElementSize());
 	}
 }
 
@@ -4054,20 +4355,43 @@ FRangeBinding FOptionalBindings::Bind(FProperty* Inner, FMemberBinding Key)
 {
 	check(Key.Offset == 0);
 
-	bool bIntrusive = Inner->HasIntrusiveUnsetOptionalState();
-	TMap<FParameterBinding, FRangeBinding>& Bindings = bIntrusive ? IntrusiveBindings : NormalBindings;
-	if (const FRangeBinding* Binding = Bindings.Find(FParameterBinding(Key)))
+	if (FRefCountedItemRangeBinding** Cached = Bindings.Find(FParameterBinding(Key)))
 	{
-		return *Binding;
+		++(*Cached)->RefCount;
+		return FRangeBinding(**Cached, ESizeType::Uni);
 	}
 
-	// Todo: Ownership / memory leak
-	const IItemRangeBinding* Out = bIntrusive ? new FIntrusiveOptionalBinding(Inner) : BindNew(Inner);
+	// Todo: captures Inner for ctor/dtor and intrusive state,
+	// should own a duplicate to survive the creating class
+	bool bAllocated = true;
+	IItemRangeBinding* Out = BindNew(Inner, /* out */ bAllocated);
 	if (Key.RangeBindings.Num())
 	{
 		Key.RangeBindings = GUE.Factories->PersistentRanges.Clone(Key.RangeBindings);
 	}
-	return Bindings.Emplace(Key, FRangeBinding(*Out, ESizeType::Uni));
+	// if allocated track it in the bindings list
+	if (bAllocated)
+	{
+		Bindings.Emplace(Key, static_cast<FRefCountedItemRangeBinding*>(Out));
+	}
+	return FRangeBinding(*Out, ESizeType::Uni);
+}
+
+void FOptionalBindings::Unbind(FRangeMemberBinding Member, FProperty* Inner)
+{
+	// Reconstruct the cache key from the member's inner shape,
+	// HashSkipOffset only reads the innermost type/id and the inner range bindings
+	FMemberBinding Key(0);
+	Key.InnermostType = Member.InnerTypes[Member.NumRanges - 1];
+	Key.InnermostId = Member.InnermostId;
+	Key.RangeBindings = MakeArrayView(Member.RangeBindings + 1, Member.NumRanges - 1);
+
+	FRefCountedItemRangeBinding** Cached = Bindings.Find(FParameterBinding(Key));
+	if (Cached && --(*Cached)->RefCount == 0)
+	{
+		FMemory::Free(*Cached);
+		Bindings.Remove(FParameterBinding(Key));
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -4333,8 +4657,9 @@ private:
 	}
 	inline FMemberBinding BindOptional(FOptionalProperty* Property)
 	{
-		FMemberBinding Inner = BindSingleProperty(Property->GetValueProperty());
-		return BindAsRange(Property, GUE.Factories->Optionals.Bind(Property->GetValueProperty(), Inner), Inner);
+		FProperty* InnerProp = Property->GetValueProperty();
+		FMemberBinding Inner = BindSingleProperty(InnerProp);
+		return BindAsRange(Property, GUE.Factories->Optionals.Bind(InnerProp, Inner), Inner);
 	}
 
 	#if WITH_VERSE_VM
@@ -4418,34 +4743,6 @@ private:
 		return FMemberBinding(Property->GetOffset_ForInternal());
 	}
 
-	FType MakeInnermostParameter(FMemberBindType Type, FOptionalInnerId Id)
-	{
-		if (!Id)
-		{
-			return GUE.Names.MakeLeafParameter(ToLeafType(Type.AsLeaf()));
-		}
-		return Type.IsStruct() ? GUE.Names.Resolve(Id.Get().AsStruct()) : GUE.Names.Resolve(Id.Get().AsEnum());
-	}
-
-	FType MakeRangeParameter(FType T, ESizeType MaxSize)
-	{
-		FType R = GUE.Names.MakeRangeParameter(MaxSize);
-		return GUE.Names.MakeAnonymousParametricType({T, R});
-	}
-
-	// e.g. float[3] -> static_array<f32, 3>
-	FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Extent)
-	{
-		check(Element.RangeBindings.Num() <= 1); 
-
-		FType StaticArray = { NoId, FTypenameId(GUE.Typenames.StaticArray) };
-		FType T = MakeInnermostParameter(Element.InnermostType, Element.InnermostId);
-		T = Element.RangeBindings.IsEmpty() ? T : MakeRangeParameter(T, Element.RangeBindings[0].GetSizeType());
-		FType N = { NoId, FTypenameId(GUE.Names.IndexTypenameDecimal(Extent)) };
-
-		return GUE.Names.MakeParametricType(StaticArray, {T, N});
-	}
-
 	FMemberBinding BindProperty(FProperty* Property)
 	{
 		FMemberBinding Out = BindSingleProperty(Property);
@@ -4461,51 +4758,14 @@ private:
 		check(ArrayDim * ElementSize == TotalSize);
 		check(ArrayDim > 1);
 
-		// Create struct wrapper to enable delta-serialization
-		FType StaticArrayType = MakeStaticArrayTypename(Out, ArrayDim);
-		FDualStructId StaticArrayId{GUE.Names.IndexStruct(StaticArrayType)};
 		FMemberBinding Element = Out;
 		Element.Offset = 0;
+		FDualStructId StaticArrayId = GUE.Factories->Arrays.BindStaticArray(Element, ArrayDim, ElementSize);
+
 		Out.InnermostType = DefaultStructBindType;
 		Out.InnermostId = FInnerId(StaticArrayId);
 		Out.RangeBindings = {};
-		
-		TArray<FMemberBinding, TInlineAllocator<64>> Elements;
-		if (ArrayDim > FStructDeclaration::MaxMembers)
-		{
-			// Create range binding that isn't delta-serializable
-			//
-			// Could generate nested numeral structs instead. Unsure if automatic
-			// per-element delta serialization for massive arrays is desirable.
-			//
-			// To delta-serialize massive arrays, custom-bind the owning struct
-			// and implement delta serialization manually
-
-			FRangeBinding ItemBinding = GUE.Factories->Arrays.RangeBindLargeStaticArray(ArrayDim, ElementSize);
-			Element.RangeBindings =	GUE.Factories->BindScratch.Clone(ItemBinding, Out.RangeBindings);
-
-			Elements.Add(Element);
-		}
-		else
-		{		
-			Elements.Init(Element, ArrayDim);
-			uint64 Offset = 0;
-			for (FMemberBinding& Elem : Elements)
-			{
-				Elem.Offset = Offset;
-				Offset += ElementSize;
-			}
-		}
-
-		// Specify and bind struct
-		TArray<FMemberSpec, TInlineAllocator<64>> ElemSpecs;
-		ElemSpecs.Init(ToSpec(Element), Elements.Num());
-		TConstArrayView<FMemberId> Numerals = GUE.Names.IndexMemberNumerals(IntCastChecked<uint16>(Elements.Num()));
-		FStructSpec Spec = {StaticArrayId, NoId, 0, EMemberPresence::AllowSparse, Numerals, { ElemSpecs }};
-		// Todo: Ownership
-		GUE.Schemas.BindStruct(StaticArrayId, Elements, Spec);
-	
-		return Out;	
+		return Out;
 	}
 };
 
@@ -5097,6 +5357,206 @@ bool IsTypeNative(FType Type)
 	return true;
 }
 
+bool IsStaticArrayType(FType Type)
+{
+	if (Type.Name.IsParametric())
+	{
+		FParametricTypeView View = GUE.Names.Resolve(Type.Name.AsParametric());
+		return View.Name && View.Name.Get() == GUE.Typenames.StaticArray;
+	}
+	return false;
+}
+
+void UnbindArray(FStructMemberBinding MemberStruct, FArrayProperty* Prop)
+{
+	// Overridable Array
+	check(Prop->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic));
+	GUE.Factories->Arrays.UnbindOverridableArray(MemberStruct.Id, Prop);
+}
+
+void UnbindArray(FRangeMemberBinding MemberRange, FArrayProperty* Prop)
+{
+	// Trivial / Non Trivial
+	GUE.Factories->Arrays.RangeUnbind(MemberRange, Prop);
+}
+
+void UnbindSet(FStructMemberBinding MemberStruct, FSetProperty* Prop)
+{
+	GUE.Factories->Sets.Unbind(MemberStruct.Id, Prop);
+}
+
+void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop);
+void UnbindMember(FRangeMemberBinding Member, FProperty* Prop);
+
+void UnbindPair(FBindId PairId, FMapProperty* Prop)
+{
+	FMemberVisitor It(GUE.Schemas.GetStruct(PairId));
+	FProperty* InnerProps[2] = { Prop->KeyProp, Prop->ValueProp };
+	for (FProperty* InnerProp : InnerProps)
+	{
+		switch (It.PeekKind())
+		{
+			case EMemberKind::Leaf:		It.SkipMember(); break;
+			case EMemberKind::Range:	UnbindMember(It.GrabRange(), InnerProp); break;
+			case EMemberKind::Struct:	UnbindMember(It.GrabStruct(), InnerProp); break;
+		}
+	}
+	GUE.Factories->Pairs.Unbind(PairId);
+}
+
+void UnbindMap(FStructMemberBinding MemberStruct, FMapProperty* Prop)
+{
+	// Normal / Overridable
+	FBindId PairId = GUE.Factories->Maps.UnbindNormal(MemberStruct.Id);
+	UnbindPair(PairId, Prop);
+}
+
+void UnbindMap(FRangeMemberBinding MemberRange, FMapProperty* Prop)
+{
+	// Freezable
+	FBindId PairId = MemberRange.InnermostId.Get().AsStructBindId();
+	GUE.Factories->Maps.UnbindFreezable(PairId);
+	UnbindPair(PairId, Prop);
+}
+
+void UnbindOptional(FRangeMemberBinding MemberRange, FOptionalProperty* Prop)
+{
+	GUE.Factories->Optionals.Unbind(MemberRange, Prop->GetValueProperty());
+}
+
+void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
+{
+	// Ignore Super type member
+	if (MemberStruct.Type.IsSuper)
+	{
+		return;
+	}
+	// Todo: determine from binding
+	uint64 Flags = Prop->GetCastFlags();
+	if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			UnbindArray(MemberStruct, static_cast<FArrayProperty*>(Prop));
+		}
+		else if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			UnbindMap(MemberStruct, static_cast<FMapProperty*>(Prop));
+		}
+		else if (HasAny<CASTCLASS_FSetProperty>(Flags))
+		{
+			UnbindSet(MemberStruct, static_cast<FSetProperty*>(Prop));
+		}
+		// Optional should be bound as range
+		check(!HasAny<CASTCLASS_FOptionalProperty>(Flags));
+	}
+	else if (HasAny<MiscMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FInterfaceProperty>(Flags))
+		{
+			GUE.Factories->Interfaces.Unbind(MemberStruct.Id);
+		}
+		else
+		{
+			GUE.Factories->SparseDelegates.Unbind(MemberStruct.Id);
+		}
+	}
+	// Todo: Unbind Verse Prop if needed once implemented
+	//else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
+
+	FType PropType = GUE.Names.Resolve(MemberStruct.Id);
+	if (IsStaticArrayType(PropType))
+	{
+		uint32 TotalSize = static_cast<uint32>(Prop->GetSize());
+		uint32 ElementSize = static_cast<uint32>(Prop->GetElementSize());
+		uint32 ArrayDim = TotalSize / ElementSize;
+		check(ArrayDim * ElementSize == TotalSize);
+		check(ArrayDim > 1);
+		
+		GUE.Factories->Arrays.UnbindBindStaticArray(MemberStruct.Id, ArrayDim, ElementSize);
+	}
+}
+
+void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
+{
+	FRangeBinding Binding = Member.RangeBindings[0];
+	FMemberBindType InnerType = Member.InnerTypes[0];
+	EMemberKind InnerKind = InnerType.GetKind();
+
+	auto UnbindInner = [&Member, InnerKind](FProperty* InnerProp)
+	{
+		if (InnerKind == EMemberKind::Struct)
+		{
+			UnbindMember(GetInnerStruct(Member), InnerProp);
+		}
+		else if (InnerKind == EMemberKind::Range)
+		{
+			UnbindMember(GetInnerRange(Member), InnerProp);
+		}
+	};
+
+	uint64 Flags = Prop->GetCastFlags();
+	if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			FArrayProperty* ArrayProp = static_cast<FArrayProperty*>(Prop);
+			UnbindInner(ArrayProp->Inner);
+			UnbindArray(Member, ArrayProp);
+		}
+		else if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			UnbindMap(Member, static_cast<FMapProperty*>(Prop));
+		}
+		else if (HasAny<CASTCLASS_FOptionalProperty>(Flags))
+		{
+			FOptionalProperty* OptionalProp = static_cast<FOptionalProperty*>(Prop);
+			UnbindInner(OptionalProp->GetValueProperty());
+			UnbindOptional(Member, OptionalProp);
+		}
+		// Set should be bound as struct
+		check(!HasAny<CASTCLASS_FSetProperty>(Flags));
+	}
+}
+
+void UnbindMember(FMemberVisitor& It, const UStruct* Struct)
+{
+	switch (It.PeekKind())
+	{
+		case EMemberKind::Leaf:
+			// Leaves can be ignored for unbinding
+			It.SkipMember();
+			break;
+		case EMemberKind::Range:
+		{
+			FRangeMemberBinding Range = It.GrabRange();
+			UnbindMember(Range, Struct->FindPropertyByOffset(static_cast<int32>(Range.Offset)));
+			break;
+		}
+		case EMemberKind::Struct:
+		{
+			FStructMemberBinding Member = It.GrabStruct();
+			UnbindMember(Member, Struct->FindPropertyByOffset(static_cast<int32>(Member.Offset)));
+			break;
+		}
+	}
+}
+
+void UnbindMembers(const FSchemaBinding& Schema, const UStruct* Struct)
+{
+	FMemberVisitor It(Schema);
+	
+	if (Schema.HasSuper())
+	{
+		It.SkipMember();
+	}
+
+	while (It.HasMore())
+	{
+		UnbindMember(It, Struct);
+	}
+}
+
 void DropStruct(FBindId Id, const UStruct* Struct)
 {
 	// Todo: Drop Defaults, Drop non native inner ids
@@ -5109,32 +5569,11 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		}
 		// Todo: unbind DynamicId instead of id;
 	}
-	if (const FStructDeclaration* Decl = GUE.Schemas.FindDeclaration(Id))
+	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
 		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
+		UnbindMembers(*Schema, Struct);
 		
-		// Drop non native custom inner ids
-		const FInnerId* Inner = Decl->GetInnerIds();
-		for (int32 Index = 0; Index < Decl->NumInnerIds; ++Index)
-		{
-			FBindId InnerId = Inner[Index].AsStructBindId();
-			if (GUE.Customs.FindStruct(InnerId))
-			{
-				FType Type = GUE.Names.Resolve(InnerId);
-				if (!IsTypeNative(Type))
-				{
-					if (GUE.Customs.FindStruct(InnerId))
-					{
-						GUE.Customs.DropStruct(InnerId);
-					}
-					if (GUE.Defaults.Find(InnerId))
-					{
-						GUE.Defaults.Drop(InnerId);
-					}
-				}
-			}
-		}
-
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
 
