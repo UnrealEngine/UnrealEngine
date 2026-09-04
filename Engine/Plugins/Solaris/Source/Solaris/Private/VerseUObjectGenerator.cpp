@@ -106,13 +106,22 @@ void FUObjectGenerator::BeginCompilationUnit(uLang::EPackageRole PackageRole)
 	FirstPackageInUnit = PackageInfos.Num();
 }
 
-void FUObjectGenerator::BeginPackageCompile(FName VersePackageName)
+bool FUObjectGenerator::BeginPackageCompile(FName VersePackageName)
 {
 	if (bCurrentCompilationUnitIsSource)
 	{
 		UE_LOGF(LogVerseUObjectGenerator, Log, "Generating UE types for Verse package %ls.", *WriteToString<32>(VersePackageName));
 
-		check(!CompiledPackages.Contains(VersePackageName));
+		if (CompiledPackages.Contains(VersePackageName))
+		{
+			// Names are compared as FNames, so `P0` and `p0` collide.
+			Diagnostics->AppendGlitch(uLang::SGlitchResult(
+				uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+				uLang::CUTF8String("Two `Source` packages cannot share the name `%s`. Give each package a "
+								   "distinct name; sharing a path is allowed.",
+					FULangConversionUtils::FStringToULangStr(VersePackageName.ToString()).AsCString())));
+			return false;
+		}
 		CompiledPackages.Emplace(VersePackageName, PackageInfos.Num());
 		PackageInfos.Add(PackageInfo{});
 		PackageInfo& Info = PackageInfos.Last();
@@ -143,6 +152,7 @@ void FUObjectGenerator::BeginPackageCompile(FName VersePackageName)
 		}
 	}
 #endif
+	return true;
 }
 
 bool FUObjectGenerator::PrepareStaleType(UObject* Object)

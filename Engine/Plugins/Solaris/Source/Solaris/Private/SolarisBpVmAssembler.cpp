@@ -509,7 +509,12 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 		UObjectGenerator->BeginCompilationUnit(CompilationUnit->GetRole());
 		for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
 		{
-			UObjectGenerator->BeginPackageCompile(*Package->_Name);
+			// BeginPackageCompile has already reported the duplicate name.
+			if (!UObjectGenerator->BeginPackageCompile(*Package->_Name))
+			{
+				UObjectGenerator->RollbackChanges();
+				return;
+			}
 		}
 
 		// Step 1a - Generate classes, functions, data-members, etc.

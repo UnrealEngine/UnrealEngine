@@ -154,7 +154,12 @@ TOptional<string> Persistence::ToJson(const FVerseValue& VerseValue)
         return {};
     }
 #else
-    TNonNullPtr<UObject> Object = VerseValue.AsUObjectChecked();
+    UObject* ObjectOrNull = VerseValue.ExtractUObject();
+    if (!ObjectOrNull)
+    {
+        return {};
+    }
+    TNonNullPtr<UObject> Object = ObjectOrNull;
     Verse::FPersistentContext Context = Verse::MakePersistentContext();
     TSharedPtr<FJsonObject> JsonObject = Verse::ObjectToPersistentJson(Context, Object);
     if (!JsonObject)
@@ -184,7 +189,11 @@ FromJson(Verse::FPersistentContext Context, const string& String, type Type, FJs
     {
         return {};
     }
-    UClass* Class = Type.AsUEClassCheckedUnsafeDoNotUse();
+    UClass* Class = Type.AsUEClassNullableUnsafeDoNotUse();
+    if (!Class)
+    {
+        return {};
+    }
 #if WITH_VERSE_VM
     if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
     {

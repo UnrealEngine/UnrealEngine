@@ -257,6 +257,10 @@ struct SState
     // Whether or not to print the auto qualified code.
     bool bPrintQualifiedCode;
 
+    // Whether `assert_persistence_snapshot` also prints the current JSON encoding of its `expected`,
+    // for verse_persistence_tests.py to scrape.
+    bool bPrintPersistenceSnapshot{false};
+
     // Whether to update the localization reference files based on the output from this run.
     bool bUpdateLocalizationReferenceFiles{false};
 
@@ -828,17 +832,33 @@ TOptional<SNamedArgument> ProcessNamedArgument(const Verse::Vst::TNodeRef<Verse:
     return TOptional<SNamedArgument>{SNamedArgument{ArgNameIdentifier, ArgValueNode}};
 }
 
+// `GetClause(N)` is an unchecked index into the child array, so every caller that indexes a
+// `vpackage` or `vmodule` macro must check its arity first or a malformed one aborts the process.
+bool IsWellFormedPackageMacro(const Verse::Vst::Macro& MacroNode)
+{
+    using namespace Verse::Vst;
+
+    return MacroNode.GetChildCount() == 3 && MacroNode.GetClause(0)->GetChildCount() >= 2 &&
+           MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>() &&
+           (MacroNode.GetClause(0)->GetChildren()[1]->IsA<PathLiteral>() ||
+            MacroNode.GetClause(0)->GetChildren()[1]->IsA<StringLiteral>());
+}
+
+bool IsWellFormedModuleMacro(const Verse::Vst::Macro& MacroNode)
+{
+    using namespace Verse::Vst;
+
+    return MacroNode.GetChildCount() == 3 && MacroNode.GetClause(0)->GetChildCount() == 1 &&
+           MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>();
+}
+
 void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
                          Verse::Vst::Project& ProjectNode,
                          const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
-    // Validate that the macro has two clauses
-    if (MacroNode.GetChildCount() != 3 || MacroNode.GetClause(0)->GetChildCount() < 2 ||
-        !MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>() ||
-        !(MacroNode.GetClause(0)->GetChildren()[1]->IsA<PathLiteral>() ||
-          MacroNode.GetClause(0)->GetChildren()[1]->IsA<StringLiteral>()))
+    if (!IsWellFormedPackageMacro(MacroNode))
     {
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' macro."), SGlitchLocus(&MacroNode));
@@ -1178,9 +1198,7 @@ void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNo
 {
     using namespace Verse::Vst;
 
-    // Validate that the macro has two clauses, and the first clause has a single identifier child.
-    if (MacroNode.GetChildCount() != 3 || MacroNode.GetClause(0)->GetChildCount() != 1 ||
-        !MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>())
+    if (!IsWellFormedModuleMacro(MacroNode))
     {
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vmodule' macro."), SGlitchLocus(&MacroNode));
@@ -2805,8 +2823,10 @@ void ReportErrorAndDetailCorrectUsage(CUTF8String&& UsageMessage,
 
 bool IsMacroIdentifier(const Verse::Vst::Node& MacroNode, const CUTF8StringView Identifier)
 {
-    return MacroNode.IsA<Verse::Vst::Macro>() &&
-           MacroNode.As<Verse::Vst::Macro>().GetName()->As<Verse::Vst::Identifier>().GetSourceText() == Identifier;
+    // A dotted invocation like `Foo.bar:` gets a Macro whose name is an expression, not an Identifier.
+    const Verse::Vst::Macro* Macro = MacroNode.AsNullable<Verse::Vst::Macro>();
+    const Verse::Vst::Identifier* Name = Macro ? Macro->GetName()->AsNullable<Verse::Vst::Identifier>() : nullptr;
+    return Name && Name->GetSourceText() == Identifier;
 }
 
 bool ValidateDefinition(const Verse::Vst::Node& IdentifierNode, const CUTF8StringView Identifier)
@@ -2814,6 +2834,32 @@ bool ValidateDefinition(const Verse::Vst::Node& IdentifierNode, const CUTF8Strin
     return IdentifierNode.IsA<Verse::Vst::Definition>() &&
            IdentifierNode.As<Verse::Vst::Definition>().GetOperandLeft().As<Verse::Vst::Identifier>()->GetSourceText() ==
                Identifier;
+}
+
+// Delimiters around the JSON that `--print-persistence-snapshot` emits. Parsed by
+// `parse_captured_snapshots` in Sandbox/SolarisTestbed/Build/BatchFiles/lib/verse_persistence_tests.py;
+// change them in both places or capture stops finding its payload.
+constexpr const char* SnapshotCaptureBeginMarker = "@@PERSISTENCE_SNAPSHOT_BEGIN";
+constexpr const char* SnapshotCaptureEndMarker = "@@PERSISTENCE_SNAPSHOT_END";
+
+// An `Equal` overload's left side nests differently per form, so this scans the whole subtree. A
+// field named `Equal` is a false positive; that breaks the compile but cannot weaken the check,
+// because the lowering compares JSON either way.
+bool ContainsIdentifier(const Verse::Vst::Node& NodeToScan, const CUTF8StringView Identifier)
+{
+    if (NodeToScan.IsA<Verse::Vst::Identifier>() &&
+        NodeToScan.As<Verse::Vst::Identifier>().GetSourceText() == Identifier)
+    {
+        return true;
+    }
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : NodeToScan.GetChildren())
+    {
+        if (Child && ContainsIdentifier(*Child, Identifier))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 // NOTE: (yiliang.siew) This is a clone of the enum defined in `VerseDigest.h`. There's no other reason for this other
@@ -3901,12 +3947,572 @@ public:
     bool bTestIncremental = false;
 };
 
+// `bIsTopLevel` is false when recursing into `toggle_compile_features`, whose body has already been
+// detached from the file snippet. Generated code re-attached to `TopLevelNode->GetParent()` compiles
+// nothing there, so this refuses instead.
+AUTORTFM_DISABLE void ProcessAssertPersistenceSnapshotMacro(Verse::Vst::Macro& MacroNode,
+                                                            Verse::Vst::TNodeRef<Verse::Vst::Node>& TopLevelNode,
+                                                            int32& TopLevelChildIndex,
+                                                            bool bIsTopLevel,
+                                                            const SBuildContext& BuildContext)
+{
+    using Verse::SLocus;
+    using namespace Verse::Vst;
+
+    // Lowers each `deserialized` clause into a runtime `assert:` that round-trips the
+    // stored JSON: `Persistence.FromJson` to decode it, then `Persistence.ToJson` on the
+    // result, compared against `Persistence.ToJson[expected]`. The rewritten vpackage then
+    // goes to the normal compile+run pass. Checks that JSON written by an older FN version
+    // still decodes to the same value.
+    //
+    // The author writes the `vpackage`, `vmodule` and `snippet` themselves. Runtime asserts
+    // only compile inside a vmodule (Script Error 3500), and sibling blocks need different
+    // module paths or the later one hits Script Error 3532.
+    //
+    // Expected usage:
+    //     assert_persistence_snapshot {
+    //         vpackage(P0, /A, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    //             vmodule(UniqueName):
+    //                 snippet: <using, type, optional Equal()<decides> definitions>
+    //         serialized:
+    //             expected:<Type> = <Type>: <fields>
+    //         encodes:                                    # optional
+    //             "<json>"
+    //         deserialized(UploadedAtFNVersion := <int>): "<json>"
+    //         ...
+    //     }
+    const char* UsageMessage = "Invalid usage. Correct usage is: `assert_persistence_snapshot { "
+                               "vpackage(P0, /A, ?Dependencies := (\"Engine/VerseTestScriptCmd\")): "
+                               "vmodule(UniqueName): snippet: "
+                               "using { /Verse.org/Tests/VerseTestScriptCmd } <type defs> "
+                               "[Equal(...)<decides>:void = ...] "
+                               "serialized: expected:<Type> = <Type>: <fields> "
+                               "[encodes: \"<json>\"] "
+                               "deserialized(UploadedAtFNVersion := <int>): \"<json>\" ... }`. "
+                               "UploadedAtFNVersion is provenance only and does not affect decoding.";
+    // Refuse before the detach and the count below, or the run still reports a block it
+    // never compiled.
+    if (!bIsTopLevel)
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`assert_persistence_snapshot` must be at the top level of a file. Move it out "
+            "of `toggle_compile_features`; nested there, its generated asserts never reach "
+            "the compiler.",
+            BuildContext,
+            MacroNode);
+        return;
+    }
+
+    // Capture the containing snippet before detaching the macro below.
+    const Verse::Vst::TNodeRef<Verse::Vst::Node> SnippetNode = TopLevelNode->GetParent()->GetSharedSelf();
+    TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+    ++GState.NumAssertPersistenceSnapshotCommands;
+
+    if (MacroNode.GetChildCount() != 2)
+    {
+        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+        return;
+    }
+
+    // Body must contain at minimum: vpackage(...), serialized:..., and one deserialized(...):...
+    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause = MacroNode.GetClause(0);
+    if (BodyClause->GetChildCount() < 3)
+    {
+        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+        return;
+    }
+
+    const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& BodyChildren = BodyClause->GetChildren();
+
+    const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageNode = BodyChildren[0];
+    if (!IsMacroIdentifier(*VPackageNode, "vpackage"))
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "First child of `assert_persistence_snapshot` must be a `vpackage(...)` clause "
+            "containing the type and `Equal()` definitions.",
+            BuildContext,
+            *VPackageNode);
+        return;
+    }
+
+    const Verse::Vst::TNodeRef<Verse::Vst::Node>& SerializedNode = BodyChildren[1];
+    const Verse::Vst::Macro* SerializedMacro = SerializedNode->AsNullable<Verse::Vst::Macro>();
+    if (!SerializedMacro || !IsMacroIdentifier(*SerializedNode, "serialized") || SerializedMacro->GetChildCount() != 2)
+    {
+        ReportErrorAndDetailCorrectUsage("Second child of `assert_persistence_snapshot` must be "
+                                         "`serialized: expected:<Type> = <Type>: <fields>`.",
+                                         BuildContext,
+                                         *SerializedNode);
+        return;
+    }
+    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& SerializedBody = SerializedMacro->GetClause(0);
+    if (SerializedBody->GetChildCount() != 1 || !SerializedBody->GetChildren()[0]->IsA<Verse::Vst::Definition>())
+    {
+        ReportErrorAndDetailCorrectUsage("`serialized:` clause must contain exactly one "
+                                         "`expected:<Type> = <Type>: <fields>` definition.",
+                                         BuildContext,
+                                         *SerializedNode);
+        return;
+    }
+
+    // Extract the persistable type T. Accept both `expected:T = T: <fields>` (TypeSpec LHS,
+    // required for persistable archetype instances, Script Error 3547 otherwise) and
+    // `expected := T: <fields>` (Identifier LHS). Either way the type is read from the RHS
+    // archetype constructor `T: <fields>`, which parses as Clause{ Macro(Identifier T, ...) }.
+    const Verse::Vst::Definition& ExpectedDef = SerializedBody->GetChildren()[0]->As<Verse::Vst::Definition>();
+    const Verse::Vst::TNodeRef<Verse::Vst::Node>& ExpectedLhs = ExpectedDef.GetOperandLeft();
+    const bool bTypeSpecForm = ExpectedLhs->IsA<Verse::Vst::TypeSpec>();
+    const Verse::Vst::Identifier* ExpectedName =
+        bTypeSpecForm ? (ExpectedLhs->As<Verse::Vst::TypeSpec>().HasLhs()
+                             ? ExpectedLhs->As<Verse::Vst::TypeSpec>().GetLhs()->AsNullable<Verse::Vst::Identifier>()
+                             : nullptr)
+                      : ExpectedLhs->AsNullable<Verse::Vst::Identifier>();
+    const Verse::Vst::Clause* ExpectedRhsClause = ExpectedDef.GetOperandRight()->AsNullable<Verse::Vst::Clause>();
+    const Verse::Vst::Macro* ExpectedCtorMacro =
+        (ExpectedRhsClause && ExpectedRhsClause->GetChildCount() == 1)
+            ? ExpectedRhsClause->GetChildren()[0]->AsNullable<Verse::Vst::Macro>()
+            : nullptr;
+    if (!ExpectedName || ExpectedName->GetSourceText() != "expected" || !ExpectedCtorMacro ||
+        !ExpectedCtorMacro->GetName()->IsA<Verse::Vst::Identifier>())
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`serialized:` must define `expected:<Type> = <Type>: <fields>`.", BuildContext, *SerializedNode);
+        return;
+    }
+    const CUTF8String ExpectedTypeName = ExpectedCtorMacro->GetName()->As<Verse::Vst::Identifier>().GetSourceText();
+
+    // A vpackage body holds only vmodules and snippets, and a vmodule keeps its body in
+    // clause 1. See ProcessPackageOrModuleChildren and ProcessModuleMacro above.
+    if (!IsWellFormedPackageMacro(VPackageNode->As<Verse::Vst::Macro>()))
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`vpackage(<name>, <path>):` must have a name, a path, and a body.", BuildContext, *VPackageNode);
+        return;
+    }
+    Verse::Vst::Node* VModuleNode = nullptr;
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageChild :
+         VPackageNode->As<Verse::Vst::Macro>().GetClause(1)->GetChildren())
+    {
+        if (IsMacroIdentifier(*VPackageChild, "vmodule"))
+        {
+            VModuleNode = VPackageChild.Get();
+            break;
+        }
+    }
+    if (!VModuleNode)
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`vpackage(...)` must contain a `vmodule(<UniqueName>):` holding the `snippet:` "
+            "with the type and `Equal()` definitions. Sibling blocks in one file need "
+            "different module paths, so vary the `vpackage` path or the module name.",
+            BuildContext,
+            *VPackageNode);
+        return;
+    }
+
+    if (!IsWellFormedModuleMacro(VModuleNode->As<Verse::Vst::Macro>()))
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`vmodule` needs a name and a body, written `vmodule(<UniqueName>):`. Sibling "
+            "blocks in one file need different module paths, so the name is yours to pick.",
+            BuildContext,
+            *VModuleNode);
+        return;
+    }
+
+    // The type and Equal() live in the vmodule's snippet(s). Append `expected` and the
+    // synthesized asserts into the first snippet so they compile in the same scope.
+    Verse::Vst::Clause* TargetSnippetBody = nullptr;
+    for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& VModuleChild :
+         VModuleNode->As<Verse::Vst::Macro>().GetClause(1)->GetChildren())
+    {
+        if (IsMacroIdentifier(*VModuleChild, "snippet"))
+        {
+            // `snippet` takes an optional settings clause, so the body is clause 1 when
+            // one is present and clause 0 when it is not. ProcessSnippetMacro picks the
+            // same way. A fixed clause 0 puts `expected` and every assert into the
+            // argument list, and the compiler then reports Script Error 3500 against the
+            // `serialized:` block instead of the real problem.
+            const bool bSnippetHasSettingsClause = VModuleChild->As<Verse::Vst::Macro>().GetChildCount() == 3;
+            if (VModuleChild->As<Verse::Vst::Macro>().GetChildCount() != 2 && !bSnippetHasSettingsClause)
+            {
+                ReportErrorAndDetailCorrectUsage("`snippet` needs a body, written `snippet:` or "
+                                                 "`snippet(?Name := \"<Name>\"):`.",
+                                                 BuildContext,
+                                                 *VModuleChild);
+                return;
+            }
+            TargetSnippetBody =
+                VModuleChild->As<Verse::Vst::Macro>().GetClause(bSnippetHasSettingsClause ? 1 : 0).Get();
+            break;
+        }
+    }
+    if (!TargetSnippetBody)
+    {
+        ReportErrorAndDetailCorrectUsage(
+            "`vmodule(...)` must contain a `snippet:` with the type and `Equal()` definitions.",
+            BuildContext,
+            *VModuleNode);
+        return;
+    }
+
+    // `encodes` is optional. The `deserialized` clauses only ever decode,
+    // and the decoder tolerates an unknown JSON key and a missing field alike. See
+    // `VClass::FromJSONImpl` on the Verse VM and `FromPersistentJson` on the BPVM. So
+    // adding or deleting a field leaves every `deserialized` clause green. Comparing what
+    // this build encodes against a stored literal is what catches that.
+    const uint32 NumChildren = BodyClause->GetChildCount();
+    CUTF8String CanonicalJson;
+    bool bHasCanonical = false;
+    Verse::SLocus CanonicalWhence;
+    if (IsMacroIdentifier(*BodyChildren[2], "encodes"))
+    {
+        const Verse::Vst::Macro& EncodesMacro = BodyChildren[2]->As<Verse::Vst::Macro>();
+        if (EncodesMacro.GetChildCount() != 2)
+        {
+            ReportErrorAndDetailCorrectUsage("`encodes` takes no arguments. Correct usage is `encodes: \"<json>\"`.",
+                                             BuildContext,
+                                             *BodyChildren[2]);
+            return;
+        }
+        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& EncodesBody = EncodesMacro.GetClause(0);
+        if (EncodesBody->GetChildCount() != 1 || !EncodesBody->GetChildren()[0]->IsA<Verse::Vst::StringLiteral>())
+        {
+            ReportErrorAndDetailCorrectUsage(
+                "`encodes` body must be a single JSON string literal.", BuildContext, *BodyChildren[2]);
+            return;
+        }
+        CanonicalJson = EncodesBody->GetChildren()[0]->As<Verse::Vst::StringLiteral>().GetSourceText();
+        CanonicalWhence = BodyChildren[2]->Whence();
+        bHasCanonical = true;
+    }
+
+    struct SSnapshot
+    {
+        CUTF8String Json;
+        Verse::SLocus Whence;
+    };
+    uLang::TArray<SSnapshot> Snapshots;
+    for (uint32 Index = bHasCanonical ? 3 : 2; Index < NumChildren; ++Index)
+    {
+        const Verse::Vst::TNodeRef<Verse::Vst::Node>& ChildNode = BodyChildren[Index];
+        const Verse::Vst::Macro* DeserializedMacro = ChildNode->AsNullable<Verse::Vst::Macro>();
+        if (!DeserializedMacro || !IsMacroIdentifier(*ChildNode, "deserialized") ||
+            DeserializedMacro->GetChildCount() != 3)
+        {
+            ReportErrorAndDetailCorrectUsage("Children after `serialized:` must each be "
+                                             "`deserialized(UploadedAtFNVersion := <int>): "
+                                             "\"<json>\"`. An `encodes` clause is optional "
+                                             "and goes directly after `serialized:`, before "
+                                             "the first `deserialized`.",
+                                             BuildContext,
+                                             *ChildNode);
+            return;
+        }
+        // `vpackage` validates its own `?UploadedAtFNVersion` by name and int-ness at
+        // ProcessPackageMacro above; match that here so a typo is a compile error rather
+        // than a silently accepted clause.
+        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& DesArgs = DeserializedMacro->GetClause(0);
+        const Verse::Vst::Definition* VersionDef =
+            DesArgs->GetChildCount() == 1 ? DesArgs->GetChildren()[0]->AsNullable<Verse::Vst::Definition>() : nullptr;
+        const Verse::Vst::Identifier* VersionName =
+            VersionDef ? VersionDef->GetOperandLeft()->AsNullable<Verse::Vst::Identifier>() : nullptr;
+        if (!VersionName || VersionName->GetSourceText() != "UploadedAtFNVersion")
+        {
+            ReportErrorAndDetailCorrectUsage(
+                "`deserialized(...)` takes exactly one argument named `UploadedAtFNVersion`.",
+                BuildContext,
+                *ChildNode);
+            return;
+        }
+        // A Definition's right operand arrives wrapped in a Clause, same as `expected` above.
+        const Verse::Vst::Clause* VersionRhsClause = VersionDef->GetOperandRight()->AsNullable<Verse::Vst::Clause>();
+        const Verse::Vst::Node* VersionValue = (VersionRhsClause && VersionRhsClause->GetChildCount() == 1)
+                                                   ? VersionRhsClause->GetChildren()[0].Get()
+                                                   : VersionDef->GetOperandRight().Get();
+        if (!VersionValue || !VersionValue->IsA<Verse::Vst::IntLiteral>())
+        {
+            ReportErrorAndDetailCorrectUsage(
+                "`UploadedAtFNVersion` must be an integer Fortnite release version, without the "
+                "dot separating major and minor (42.30 is written 4230).",
+                BuildContext,
+                *ChildNode);
+            return;
+        }
+
+        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& DesBody = DeserializedMacro->GetClause(1);
+        if (DesBody->GetChildCount() != 1 || !DesBody->GetChildren()[0]->IsA<Verse::Vst::StringLiteral>())
+        {
+            ReportErrorAndDetailCorrectUsage(
+                "`deserialized(...)` body must be a single JSON string literal.", BuildContext, *ChildNode);
+            return;
+        }
+        Snapshots.Add(
+            SSnapshot{DesBody->GetChildren()[0]->As<Verse::Vst::StringLiteral>().GetSourceText(), ChildNode->Whence()});
+    }
+
+    // The minimum-child-count guard above cannot enforce this on its own: `encodes` is
+    // also accepted in that third slot, so a block written as vpackage + serialized +
+    // encodes satisfies the count while decoding nothing. Without this it compiles,
+    // `encodes` passes against its own stored string, and the run is green.
+    if (Snapshots.IsEmpty())
+    {
+        ReportErrorAndDetailCorrectUsage("`assert_persistence_snapshot` needs at least one "
+                                         "`deserialized(UploadedAtFNVersion := <int>): \"<json>\"` clause. `encodes` "
+                                         "only compares this build against its own stored string and decodes nothing.",
+                                         BuildContext,
+                                         MacroNode);
+        return;
+    }
+
+    // A persistable class is not `comparable`, so `expected = _SnapshotActual` will not compile
+    // (Script Error 3509). The re-encoded JSON compare covers every field the encoder writes, at
+    // any depth. An author-written `Equal` is an extra assert on top, never a replacement: one
+    // that omits a field narrows the check to the fields it lists.
+    const bool bAuthorSuppliedEqual = ContainsIdentifier(*VModuleNode, "Equal");
+
+    Verse::Vst::Node::TransferChildren(SerializedBody, TargetSnippetBody->GetSharedSelf(), 0, 0);
+
+    // `Persistence.ToJson` / `.FromJson` are the Verse-facing names of Persistence::ToJson
+    // and Persistence::FromJson in VerseTestScriptCmd/Private/Persistence.cpp. Reaching
+    // them is why every fixture's vpackage needs `?Dependencies := ("Engine/VerseTestScriptCmd")`.
+    auto MakeToJsonCall = [](const Verse::SLocus& Whence, const CUTF8StringView ArgName) {
+        Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> Call = Verse::Vst::TNodeRef<Verse::Vst::PrePostCall>::New(
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("Persistence", Whence), Whence);
+        Call->AppendDotIdent(Whence, Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("ToJson", Whence));
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> Args =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+        Args->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New(ArgName, Whence));
+        Call->AppendCallArgs(/*bCanFail=*/true, Args);
+        return Call;
+    };
+
+    auto MakeDebugPrint = [](const Verse::SLocus& Whence, Verse::Vst::TNodeRef<Verse::Vst::Node> Argument) {
+        Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> Call = Verse::Vst::TNodeRef<Verse::Vst::PrePostCall>::New(
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("DebugPrint", Whence), Whence);
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> Args =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+        Args->AppendChild(Argument);
+        Call->AppendCallArgs(/*bCanFail=*/false, Args);
+        return Call;
+    };
+
+    // Under `--print-persistence-snapshot`, print how this build encodes `expected`. The
+    // capture step reads that back as the next release's snapshot, so it must come from the
+    // same `expected` the asserts below compare against rather than a second copy of the type.
+    // The switch is global and every block in every file in the run prints, so each print
+    // names its own vmodule. Capture rejects a run that printed more than one.
+    if (GState.bPrintPersistenceSnapshot)
+    {
+        const Verse::SLocus PrintWhence = SerializedNode->Whence();
+        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ModuleNameClause =
+            VModuleNode->As<Verse::Vst::Macro>().GetClause(0);
+        const CUTF8String ModuleName =
+            (ModuleNameClause->GetChildCount() == 1 &&
+             ModuleNameClause->GetChildren()[0]->IsA<Verse::Vst::Identifier>())
+                ? ModuleNameClause->GetChildren()[0]->As<Verse::Vst::Identifier>().GetSourceText()
+                : CUTF8String("unknown");
+
+        Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> ToJsonCall = MakeToJsonCall(PrintWhence, "expected");
+
+        // Its own `assert:` so a failing snapshot clause below cannot stop the capture.
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> PrintBody = Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+            PrintWhence, Verse::Vst::Clause::EForm::HasSemicolonOrNewline);
+        PrintBody->AppendChild(
+            MakeDebugPrint(PrintWhence,
+                           Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(
+                               PrintWhence, CUTF8String("%s %s", SnapshotCaptureBeginMarker, ModuleName.AsCString()))));
+        PrintBody->AppendChild(MakeDebugPrint(PrintWhence, ToJsonCall));
+        PrintBody->AppendChild(MakeDebugPrint(
+            PrintWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(PrintWhence, CUTF8String(SnapshotCaptureEndMarker))));
+        TargetSnippetBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Macro>::New(
+            PrintWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("assert", PrintWhence),
+            Verse::Vst::ClauseArray{PrintBody}));
+    }
+
+    // `encodes` compares `Persistence.ToJson[expected]` against the stored string. It runs
+    // before the decode asserts because a changed encoder is the cause and a decode failure
+    // below is the symptom. The mismatch branch prints both strings because the compare
+    // alone reports only "Assertion failed.".
+    //
+    // Skipped under `--print-persistence-snapshot`: capture overwrites the stored string
+    // straight afterwards, so checking it here would only block its own replacement.
+    // Capture re-runs the file without the switch, which is what validates the new string.
+    if (bHasCanonical && !GState.bPrintPersistenceSnapshot)
+    {
+        auto MakeCanonicalLiteral = [&CanonicalWhence, &CanonicalJson]() {
+            return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(CanonicalWhence, CanonicalJson);
+        };
+        auto MakeEncodesMessage = [&CanonicalWhence](const char* Text) {
+            return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(CanonicalWhence, CUTF8String(Text));
+        };
+
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> EncodesAssertBody = Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+            CanonicalWhence, Verse::Vst::Clause::EForm::HasSemicolonOrNewline);
+
+        EncodesAssertBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Definition>::New(
+            CanonicalWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", CanonicalWhence),
+            MakeToJsonCall(CanonicalWhence, "expected")));
+
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> Condition = Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+            CanonicalWhence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+        Condition->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::BinaryOpCompare>::New(
+            CanonicalWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", CanonicalWhence),
+            Verse::Vst::BinaryOpCompare::op::noteq,
+            MakeCanonicalLiteral()));
+
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> ThenBody = Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+            CanonicalWhence, Verse::Vst::Clause::EForm::HasSemicolonOrNewline);
+        ThenBody->AppendChild(MakeDebugPrint(CanonicalWhence,
+                                             MakeEncodesMessage("`encodes` mismatch. This build encodes "
+                                                                "`expected` differently than the stored string.")));
+        ThenBody->AppendChild(MakeDebugPrint(CanonicalWhence, MakeEncodesMessage("  stored:")));
+        ThenBody->AppendChild(MakeDebugPrint(CanonicalWhence, MakeCanonicalLiteral()));
+        ThenBody->AppendChild(MakeDebugPrint(CanonicalWhence, MakeEncodesMessage("  current:")));
+        ThenBody->AppendChild(
+            MakeDebugPrint(CanonicalWhence,
+                           Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", CanonicalWhence)));
+        ThenBody->AppendChild(
+            MakeDebugPrint(CanonicalWhence,
+                           MakeEncodesMessage("If you renamed the vpackage or the vmodule, the stored string is "
+                                              "stale rather than wrong. Re-capture it with `Dev.py test "
+                                              "persistence-capture --capture-fn-version <N>`.")));
+
+        Verse::Vst::TNodeRef<Verse::Vst::FlowIf> EncodesMismatchIf =
+            Verse::Vst::TNodeRef<Verse::Vst::FlowIf>::New(CanonicalWhence);
+        EncodesMismatchIf->AddIfIdentifier(Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+            CanonicalWhence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline));
+        EncodesMismatchIf->AddCondition(Condition);
+        EncodesMismatchIf->AddBody(ThenBody);
+        EncodesAssertBody->AppendChild(EncodesMismatchIf);
+
+        EncodesAssertBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::BinaryOpCompare>::New(
+            CanonicalWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", CanonicalWhence),
+            Verse::Vst::BinaryOpCompare::op::eq,
+            MakeCanonicalLiteral()));
+
+        TargetSnippetBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Macro>::New(
+            CanonicalWhence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("assert", CanonicalWhence),
+            Verse::Vst::ClauseArray{EncodesAssertBody}));
+    }
+
+    // Each assert is anchored at its own `deserialized` clause, so a failure names the FN
+    // version whose payload broke.
+    for (const SSnapshot& Snapshot : Snapshots)
+    {
+        const Verse::SLocus Whence = Snapshot.Whence;
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> AssertBody =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::HasSemicolonOrNewline);
+
+        Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> FromJsonCall = Verse::Vst::TNodeRef<Verse::Vst::PrePostCall>::New(
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("Persistence", Whence), Whence);
+        FromJsonCall->AppendDotIdent(Whence, Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("FromJson", Whence));
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> FromJsonArgs =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+        FromJsonArgs->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(Whence, Snapshot.Json));
+        FromJsonArgs->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New(ExpectedTypeName, Whence));
+        FromJsonCall->AppendCallArgs(/*bCanFail=*/true, FromJsonArgs);
+
+        Verse::Vst::TNodeRef<Verse::Vst::Definition> ActualDef = Verse::Vst::TNodeRef<Verse::Vst::Definition>::New(
+            Whence, Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActual", Whence), FromJsonCall);
+        AssertBody->AppendChild(ActualDef);
+
+        auto MakeMessage = [&Whence](const char* Text) {
+            return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(Whence, CUTF8String(Text));
+        };
+        auto MakeEqualCall = [&Whence]() {
+            Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> Call = Verse::Vst::TNodeRef<Verse::Vst::PrePostCall>::New(
+                Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("Equal", Whence), Whence);
+            Verse::Vst::TNodeRef<Verse::Vst::Clause> Args =
+                Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+            Args->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("expected", Whence));
+            Args->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActual", Whence));
+            Call->AppendCallArgs(/*bCanFail=*/true, Args);
+            return Call;
+        };
+
+        // A failed compare reports only "Assertion failed.", naming no field, so print the
+        // three JSON strings first. The `if` condition evaluates both re-encodes before
+        // this branch is taken, so neither `ToJson` call can fail here.
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> ThenBody =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::HasSemicolonOrNewline);
+        ThenBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Definition>::New(
+            Whence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", Whence),
+            MakeToJsonCall(Whence, "_SnapshotActual")));
+        ThenBody->AppendChild(Verse::Vst::TNodeRef<Verse::Vst::Definition>::New(
+            Whence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotExpectedJson", Whence),
+            MakeToJsonCall(Whence, "expected")));
+        ThenBody->AppendChild(MakeDebugPrint(Whence,
+                                             MakeMessage("`deserialized` mismatch. The stored payload decoded, but "
+                                                         "the value differs from `expected`.")));
+        ThenBody->AppendChild(MakeDebugPrint(Whence, MakeMessage("  stored:")));
+        ThenBody->AppendChild(
+            MakeDebugPrint(Whence, Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(Whence, Snapshot.Json)));
+        ThenBody->AppendChild(MakeDebugPrint(Whence, MakeMessage("  decoded, re-encoded:")));
+        ThenBody->AppendChild(
+            MakeDebugPrint(Whence, Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotActualJson", Whence)));
+        ThenBody->AppendChild(MakeDebugPrint(Whence, MakeMessage("  expected, re-encoded:")));
+        ThenBody->AppendChild(
+            MakeDebugPrint(Whence, Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("_SnapshotExpectedJson", Whence)));
+
+        // DesugarFlowIf casts the condition child to a Clause, so the comparison has to be
+        // wrapped rather than attached directly.
+        Verse::Vst::TNodeRef<Verse::Vst::Clause> Condition =
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
+        Condition->AppendChild(
+            Verse::Vst::TNodeRef<Verse::Vst::BinaryOpCompare>::New(Whence,
+                                                                   MakeToJsonCall(Whence, "_SnapshotActual"),
+                                                                   Verse::Vst::BinaryOpCompare::op::noteq,
+                                                                   MakeToJsonCall(Whence, "expected")));
+
+        Verse::Vst::TNodeRef<Verse::Vst::FlowIf> MismatchIf = Verse::Vst::TNodeRef<Verse::Vst::FlowIf>::New(Whence);
+        MismatchIf->AddIfIdentifier(
+            Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(Whence, Verse::Vst::Clause::EForm::NoSemicolonOrNewline));
+        MismatchIf->AddCondition(Condition);
+        MismatchIf->AddBody(ThenBody);
+        AssertBody->AppendChild(MismatchIf);
+
+        AssertBody->AppendChild(
+            Verse::Vst::TNodeRef<Verse::Vst::BinaryOpCompare>::New(Whence,
+                                                                   MakeToJsonCall(Whence, "_SnapshotActual"),
+                                                                   Verse::Vst::BinaryOpCompare::op::eq,
+                                                                   MakeToJsonCall(Whence, "expected")));
+
+        // Appended after the JSON compare, so the diagnostic above covers the common
+        // failure. A plain `<decides>` `Equal` works here as a statement. An `if`
+        // condition must be able to roll back, so the same call there is Script Error
+        // 3512 unless `Equal` also has `<computes>`. Do not move it into a condition.
+        if (bAuthorSuppliedEqual)
+        {
+            AssertBody->AppendChild(MakeEqualCall());
+        }
+
+        Verse::Vst::TNodeRef<Verse::Vst::Macro> AssertMacro = Verse::Vst::TNodeRef<Verse::Vst::Macro>::New(
+            Whence,
+            Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New("assert", Whence),
+            Verse::Vst::ClauseArray{AssertBody});
+        TargetSnippetBody->AppendChild(AssertMacro);
+    }
+
+    // Hand the rewritten vpackage to the top-level snippet for the normal compile+run pass.
+    Verse::Vst::Node::TransferChildren(BodyClause, SnippetNode, 0, 0);
+}
+
 // Process a single test-script command macro. Removal of macros from the top-level is handled in-place.
 AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                          Verse::Vst::TNodeRef<Verse::Vst::Node>& TopLevelNode,
                                          int32& TopLevelChildIndex,
                                          const CUTF8String* SourceText,
                                          const Verse::Vst::TNodeRef<Verse::Vst::Clause>& TestScriptModuleBody,
+                                         bool bIsTopLevel,
                                          const SBuildContext& BuildContext,
                                          const FScopedTestFeatures& TestFeatures)
 {
@@ -3978,6 +4584,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                        BodyChildIndex,
                                        SourceText,
                                        TestScriptModuleBody,
+                                       /*bIsTopLevel=*/false,
                                        BuildContext,
                                        ScopedFeatures);
                 }
@@ -4777,104 +5384,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
             }
             else if (MacroName == "assert_persistence_snapshot")
             {
-                // FORT-1079606 skeleton: validate structure only. JSON deserialization /
-                // round-trip comparison TODO below — will follow the `assert_digest_generated`
-                // vpackage-transfer-then-compile pattern (see line ~2878 above).
-                //
-                // Expected usage:
-                //     assert_persistence_snapshot {
-                //         vpackage(P0, /A):
-                //             snippet: <type & Equal() definitions>
-                //         serialized:
-                //             expected := <type>: <fields>
-                //         deserialized(UploadedAtFNVersion := <int>): "<json>"
-                //         ...
-                //     }
-                const char* UsageMessage = "Invalid usage. Correct usage is: `assert_persistence_snapshot { "
-                                           "vpackage(P0, /A): snippet: <type defs> "
-                                           "serialized: expected := <type>: <fields> "
-                                           "deserialized(UploadedAtFNVersion := <int>): \"<json>\" ... }`.";
-                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                ++GState.NumAssertPersistenceSnapshotCommands;
-
-                if (MacroNode.GetChildCount() != 2)
-                {
-                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                    return;
-                }
-
-                // Body must contain at minimum: vpackage(...), serialized:..., and one deserialized(...):...
-                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause = MacroNode.GetClause(0);
-                if (BodyClause->GetChildCount() < 3)
-                {
-                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                    return;
-                }
-
-                const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& BodyChildren = BodyClause->GetChildren();
-
-                // Child 0: vpackage(...) macro holding the type and Equal() definitions.
-                const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageNode = BodyChildren[0];
-                if (!IsMacroIdentifier(*VPackageNode, "vpackage"))
-                {
-                    ReportErrorAndDetailCorrectUsage(
-                        "First child of `assert_persistence_snapshot` must be a `vpackage(...)` clause "
-                        "containing the type and `Equal()` definitions.",
-                        BuildContext,
-                        *VPackageNode);
-                    return;
-                }
-
-                // Child 1: serialized: <expected := <type>: <fields>>
-                const Verse::Vst::TNodeRef<Verse::Vst::Node>& SerializedNode = BodyChildren[1];
-                const Verse::Vst::Macro* SerializedMacro = SerializedNode->AsNullable<Verse::Vst::Macro>();
-                if (!SerializedMacro || !IsMacroIdentifier(*SerializedNode, "serialized") ||
-                    SerializedMacro->GetChildCount() != 2)
-                {
-                    ReportErrorAndDetailCorrectUsage("Second child of `assert_persistence_snapshot` must be "
-                                                     "`serialized: expected := <type>: <fields>`.",
-                                                     BuildContext,
-                                                     *SerializedNode);
-                    return;
-                }
-                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& SerializedBody = SerializedMacro->GetClause(0);
-                if (SerializedBody->GetChildCount() != 1 ||
-                    !ValidateDefinition(*SerializedBody->GetChildren()[0], "expected"))
-                {
-                    ReportErrorAndDetailCorrectUsage("`serialized:` clause must contain exactly one "
-                                                     "`expected := <type>: <fields>` definition.",
-                                                     BuildContext,
-                                                     *SerializedNode);
-                    return;
-                }
-
-                // Children 2..N: each must be `deserialized(UploadedAtFNVersion := <int>): "<json>"`.
-                const uint32 NumChildren = BodyClause->GetChildCount();
-                bool bStructureError = false;
-                for (uint32 Index = 2; Index < NumChildren; ++Index)
-                {
-                    const Verse::Vst::TNodeRef<Verse::Vst::Node>& ChildNode = BodyChildren[Index];
-                    const Verse::Vst::Macro* DeserializedMacro = ChildNode->AsNullable<Verse::Vst::Macro>();
-                    if (!DeserializedMacro || !IsMacroIdentifier(*ChildNode, "deserialized") ||
-                        DeserializedMacro->GetChildCount() != 3)
-                    {
-                        ReportErrorAndDetailCorrectUsage("Children after `serialized:` must each be "
-                                                         "`deserialized(UploadedAtFNVersion := <int>): "
-                                                         "\"<json>\"`.",
-                                                         BuildContext,
-                                                         *ChildNode);
-                        bStructureError = true;
-                        break;
-                    }
-                    // TODO(FORT-1079606): transfer-compile vpackage (cf. assert_digest_generated
-                    // at ~L2878), parse UploadedAtFNVersion int from settings clause, run
-                    // Persistence.FromJson on the body string, compare result against `expected`
-                    // via vpackage's Equal().
-                }
-                if (bStructureError)
-                {
-                    return;
-                }
+                ProcessAssertPersistenceSnapshotMacro(
+                    MacroNode, TopLevelNode, TopLevelChildIndex, bIsTopLevel, BuildContext);
             }
             else if (MacroName == "assert_exported_metadata")
             {
@@ -5655,8 +6166,14 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
             // NOTE: (yiliang.siew) Top level default feature state.
             const FScopedTestFeatures Features;
             Macro& MacroNode = TopLevelNode->As<Macro>();
-            ProcessAssertMacro(
-                MacroNode, TopLevelNode, TopLevelChildIndex, SourceText, TestScriptModuleBody, BuildContext, Features);
+            ProcessAssertMacro(MacroNode,
+                               TopLevelNode,
+                               TopLevelChildIndex,
+                               SourceText,
+                               TestScriptModuleBody,
+                               /*bIsTopLevel=*/true,
+                               BuildContext,
+                               Features);
         }
     }
 
@@ -7154,6 +7671,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                                      Verse::CVarAutoQualifyBeforeCompile.GetValueOnAnyThread();
         GState.bPrintQualifiedCode = CmdLine._Switches.Contains("-print-qualified-code") ||
                                      Verse::CVarLogAutoQualifiedCode.GetValueOnAnyThread();
+        GState.bPrintPersistenceSnapshot = CmdLine._Switches.Contains("-print-persistence-snapshot");
 
         // NOTE: (yiliang.siew) We want to to be able to debug this functionality, but not spam Crash Reporter every
         // single time someone runs `VerseTestScriptCmd`.
@@ -7478,6 +7996,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
                       " [--qualify-identifiers]"
                       " [--print-qualified-code]"
+                      " [--print-persistence-snapshot]"
 
                       " [--report-runtime-errors]"
                       " [--update-localization-reference-files]"
@@ -7511,6 +8030,11 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       "running the tests against those sources to verify.\n\n"
                       "--print-qualified-code : Only used together with `--qualify-identifiers`, in which case it "
                       "prints the qualified code.\n\n"
+                      "--print-persistence-snapshot : Makes every `assert_persistence_snapshot` block also print "
+                      "how this build encodes its `expected`, between @@PERSISTENCE_SNAPSHOT_BEGIN <vmodule> and "
+                      "@@PERSISTENCE_SNAPSHOT_END markers. Used by `Dev.py test persistence-capture "
+                      "--capture-fn-version <N>` to record a new per-release snapshot. The "
+                      "`deserialized` asserts still run; the `encodes` check is skipped.\n\n"
                       "--report-runtime-errors : If specified, each Verse runtime errors will generate a XML file that "
                       "is compatible with `CrashReportClient`.\n\n"
 #if AUTORTFM_SANITIZER

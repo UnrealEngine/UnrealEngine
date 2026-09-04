@@ -95,8 +95,8 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	// Start the process of compiling a unit
 	void BeginCompilationUnit(uLang::EPackageRole PackageRole);
 
-	// Start the process of compiling a package
-	void BeginPackageCompile(FName VersePackageName);
+	// Start the process of compiling a package. False if another Source package already has this name.
+	bool BeginPackageCompile(FName VersePackageName);
 
 	// A type needs to be replaced during this compile
 	void RenameStaleType(UObject* StaleType);

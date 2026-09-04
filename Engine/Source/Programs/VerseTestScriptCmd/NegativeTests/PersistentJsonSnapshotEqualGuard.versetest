@@ -1,0 +1,38 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Negative test. The `Equal` below is always false, so this file MUST fail.
+# `Dev.py test persistence` runs it and fails if it ever PASSES.
+#
+# It lives here rather than in `Tests/` because `versetest` walks that directory and runs
+# everything in it, which would turn the whole suite red.
+#
+# It passes only if the generated assert stops calling the author-written `Equal`. Nothing else in
+# this suite can see that happen: `Equal` is appended inside an existing assert body, so dropping it
+# leaves EXPECTED_SNAPSHOT_ASSERTS satisfied and every other task green.
+#
+# The stored JSON decodes to the same value as `expected`, so the `Persistence.ToJson` comparison
+# passes on its own and `Equal` is the only thing here that can fail.
+
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+assert_persistence_snapshot
+{
+    vpackage(PEqualGuard, /EqualGuard, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+        vmodule(SnapshotEqualGuard):
+            snippet:
+                using { /Verse.org/Tests/VerseTestScriptCmd }
+
+                equal_guard_object := class<persistable><final><computes>:
+                    Count:int
+            snippet:
+                # Always false: Count is 1 in `expected` and in the stored JSON below.
+                Equal(Left:equal_guard_object, Right:equal_guard_object)<decides>:void =
+                    Left.Count = 999999
+
+    serialized:
+        expected:equal_guard_object = equal_guard_object:
+            Count := 1
+
+    deserialized(UploadedAtFNVersion := 4300):
+        "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"equal_guard_object\",\"x_Count\":1\}"
+}
