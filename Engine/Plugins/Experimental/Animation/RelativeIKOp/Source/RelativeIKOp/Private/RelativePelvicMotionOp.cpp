@@ -829,6 +829,9 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			GraphFloorNodeIndex = NodeIdx;
 			NodeFrameData[NodeIdx].SourceSkelIndex = GlobalIndicatorIndex;
 			NodeFrameData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
+			
+			// TODO: Do we allow floor node weight to affect baked data?
+			NodeFrameData[NodeIdx].Weight = (!bUseBakedData) ? Settings.GroundConstraintWeight : 1.0;
 		}
 		
 		NodeFrameData[NodeIdx].bAccumulateDelta = false;

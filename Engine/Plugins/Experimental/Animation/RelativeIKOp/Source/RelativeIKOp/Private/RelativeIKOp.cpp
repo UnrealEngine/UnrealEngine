@@ -977,6 +977,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			GraphFloorNodeIndex = NodeIdx;
 			NodeFrameData[NodeIdx].SourceSkelIndex = GlobalIndicatorIndex;
 			NodeFrameData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
+			
+			// TODO: Do we allow floor node weight to affect baked data?
+			NodeFrameData[NodeIdx].Weight = (!bUseBakedData) ? Settings.GroundConstraintWeight : 1.0;
 		}
 		
 		// Use source transforms for props (not retargeted for now)

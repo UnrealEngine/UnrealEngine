@@ -81,6 +81,10 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
 	TArray<FPinBoneSettings> CheckPropBones;
 	
+	// Ground plane constraint weight
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane", meta=(ClampMin = "0", ClampMax = "1"))
+	double GroundConstraintWeight = 1.0;
+	
 	// Ground plane space (world or component)
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
 	EGroundPlaneSpace GroundPlaneSpace = EGroundPlaneSpace::WorldSpace;
