@@ -19,6 +19,32 @@
 #define LOCTEXT_NAMESPACE "Landscape"
 
 
+namespace UE::Landscape::Private
+{
+static TAutoConsoleVariable<bool> CVarUseLegacyLayerBlendMaterialExpressionBehavior(
+	TEXT("landscape.UseLegacyLayerBlendMaterialExpressionBehavior"),
+	true,
+	TEXT("Enable in order to use the legacy behavior for the Landscape Layer Blend node which, for Material Attributes, was blending against a zero base default instead of against \n"
+		"each attribute's default value. That means that when all layer weights are 0, the output is 0, like in the non-Material Attributes path, which is not quite correct (e.g. for specular, the default value is 0.5)."),
+	ECVF_ReadOnly | ECVF_GeneralShaderChange);
+
+// Compiles a zero value of the material attribute's own value type. Returns INDEX_NONE for the value types that have no meaningful zero (shading model, substrate, material attributes).
+static int32 CompileZeroValue(FMaterialCompiler* InCompiler, const FGuid& InAttributeID)
+{
+	switch (FMaterialAttributeDefinitionMap::GetValueType(InAttributeID))
+	{
+	case MCT_Float:
+	case MCT_Float1: return InCompiler->Constant(0.0f);
+	case MCT_Float2: return InCompiler->Constant2(0.0f, 0.0f);
+	case MCT_Float3: return InCompiler->Constant3(0.0f, 0.0f, 0.0f);
+	case MCT_Float4: return InCompiler->Constant4(0.0f, 0.0f, 0.0f, 0.0f);
+	default: return INDEX_NONE;
+	}
+}
+
+} // namespace UE::Landscape::Private
+
+
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionLandscapeLayerBlend
 ///////////////////////////////////////////////////////////////////////////////
@@ -153,6 +179,8 @@ bool UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes(int32 Ou
 
 int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	const bool bUseLegacyBehavior = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
+
 	// For renormalization
 	bool bNeedsRenormalize = false;
 	int32 WeightSumCode = Compiler->Constant(0);
@@ -223,9 +251,15 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		// Ensure all MA properties have proper default values compiled
 		if (IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX)
 		{
-			OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
-			// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
-			DefaultCode = OutputCode;
+			// In the legacy behavior, material attributes were blended against a zero base, like the non-MA path. The attribute's value type is still honored, so that the blend
+			//  operates on the proper number of components.
+			OutputCode = bUseLegacyBehavior ? UE::Landscape::Private::CompileZeroValue(Compiler, Compiler->GetMaterialAttribute()) : INDEX_NONE;
+			if (OutputCode == INDEX_NONE)
+			{
+				OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+				// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
+				DefaultCode = OutputCode;
+			}
 		}
 		else
 		{
