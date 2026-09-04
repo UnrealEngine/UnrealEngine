@@ -2,7 +2,6 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
-#include "Async/ManualResetEvent.h"
 #include "Async/UniqueLock.h"
 #include "BatchView.h"
 #include "Containers/AnsiString.h"
@@ -21,7 +20,6 @@
 #include "Experimental/ZenStatistics.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/Thread.h"
 #include "Http/HttpClient.h"
 #include "Http/HttpHostBuilder.h"
 #include "Logging/StructuredLog.h"
@@ -37,6 +35,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "String/LexFromString.h"
+#include "Tasks/TimedTaskEvent.h"
 #include "Templates/Function.h"
 #include "ZenAsyncCbPackageReceiver.h"
 #include "ZenBackendUtils.h"
@@ -233,7 +232,8 @@ private:
 	void EnqueueAsyncRpc(IRequestOwner& Owner, FCbObject RequestObject, FOnRpcComplete&& OnComplete);
 	void EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& RequestPackage, FOnRpcComplete&& OnComplete);
 
-	void ActivatePerformanceEvaluationThread();
+	void SchedulePerformanceEvaluation();
+	void ExecutePerformanceEvaluation();
 	void ConditionalEvaluatePerformance();
 	void ConditionalUpdateStorageSize();
 	void UpdateStatus();
@@ -292,8 +292,9 @@ private:
 	int32 CacheChunksBatchSize = 8;
 	FAnsiString RpcUri;
 	std::atomic<int64> LastPerformanceEvaluationTicks;
-	TOptional<FThread> PerformanceEvaluationThread;
-	FManualResetEvent PerformanceEvaluationThreadShutdownEvent;
+	TOptional<Tasks::FTimedTaskEvent> PerformanceEvaluationDelay;
+	bool bPerformanceEvaluationShutdown = false;
+	FMutex PerformanceEvaluationMutex;
 	std::atomic<int64> LastStorageSizeUpdateTicks;
 	float DeactivateAtMs = -1.0f;
 	ECacheStoreFlags OperationalFlags;
@@ -1844,12 +1845,15 @@ FZenCacheStore::FZenCacheStore(
 
 FZenCacheStore::~FZenCacheStore()
 {
-	if (PerformanceEvaluationThread.IsSet())
+	TOptional<Tasks::FTimedTaskEvent> Delay;
 	{
-		PerformanceEvaluationThreadShutdownEvent.Notify();
-		PerformanceEvaluationThread->Join();
-		PerformanceEvaluationThread.Reset();
-		PerformanceEvaluationThreadShutdownEvent.Reset();
+		TUniqueLock Lock(PerformanceEvaluationMutex);
+		bPerformanceEvaluationShutdown = true;
+		Delay = MoveTemp(PerformanceEvaluationDelay);
+	}
+	if (Delay.IsSet())
+	{
+		Delay->Trigger();
 	}
 	PerformanceEvaluationRequestOwner.Cancel();
 
@@ -2043,12 +2047,6 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 	StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
 
-	if (!bReady)
-	{
-		UpdateStatus();
-		ActivatePerformanceEvaluationThread();
-	}
-
 	// Issue a request for stats as it will be fetched asynchronously and issuing now makes them available sooner for future callers.
 	Zen::FZenCacheStats ZenStats;
 	ZenService.GetInstance().GetCacheStats(ZenStats);
@@ -2056,6 +2054,12 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	MaxBatchPutKB = Params.MaxBatchPutKB;
 	CacheRecordBatchSize = Params.RecordBatchSize;
 	CacheChunksBatchSize = Params.ChunksBatchSize;
+
+	if (!bReady)
+	{
+		UpdateStatus();
+		SchedulePerformanceEvaluation();
+	}
 }
 
 bool FZenCacheStore::IsServiceReady()
@@ -2127,59 +2131,74 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& Req
 	}); //-V773
 }
 
-void FZenCacheStore::ActivatePerformanceEvaluationThread()
+/**
+ * Schedules an evaluation of the performance of the service to execute once the delay has elapsed.
+ *
+ * Waiting for the delay and executing the request are both asynchronous and both are tracked by the request
+ * owner, which means that the owner is not idle from the moment that an evaluation is scheduled until it has
+ * completed. Polling the owner is therefore how callers avoid scheduling an evaluation while one is pending.
+ */
+void FZenCacheStore::SchedulePerformanceEvaluation()
 {
-	if (!PerformanceEvaluationThread.IsSet())
+	TUniqueLock Lock(PerformanceEvaluationMutex);
+	if (bPerformanceEvaluationShutdown)
 	{
-		PerformanceEvaluationThread.Emplace(TEXT("ZenCacheStore Performance Evaluation"), [this]
+		return;
+	}
+
+	FRequestBarrier Barrier(PerformanceEvaluationRequestOwner);
+	Tasks::FTimedTaskEvent& Delay = PerformanceEvaluationDelay.Emplace(
+		TEXT("ZenPerformanceEvaluationDelay"), FMonotonicTimeSpan::FromSeconds(30.0));
+	PerformanceEvaluationRequestOwner.LaunchTask(TEXT("ZenPerformanceEvaluation"), [this] { ExecutePerformanceEvaluation(); }, {Delay});
+}
+
+void FZenCacheStore::ExecutePerformanceEvaluation()
+{
+	IRequestOwner& Owner(PerformanceEvaluationRequestOwner);
+	if (PerformanceEvaluationRequestOwner.IsCanceled())
+	{
+		return;
+	}
+
+	RequestQueue.CreateRequestAsync(Owner, {}, [this](THttpUniquePtr<IHttpRequest>&& Request)
+	{
+		if (UNLIKELY(!Request))
 		{
-			while (!PerformanceEvaluationThreadShutdownEvent.WaitFor(FMonotonicTimeSpan::FromSeconds(30.0)))
+			SchedulePerformanceEvaluation();
+			return;
+		}
+		SetRequestUri(*Request, ANSITEXTVIEW("/health/ready"));
+		Request->SetMethod(EHttpMethod::Get);
+		Request->AddAcceptType(EHttpMediaType::Text);
+		new FAsyncHealthReceiver(MoveTemp(Request), &ImplicitConv<IRequestOwner&>(PerformanceEvaluationRequestOwner), ZenService.GetInstance(),
+			[this, StartTime = FMonotonicTimePoint::Now()](const THttpUniquePtr<IHttpResponse>& HttpResponse, EHealth Health)
 			{
-				IRequestOwner& Owner(PerformanceEvaluationRequestOwner);
-				FRequestBarrier Barrier(Owner);
-				RequestQueue.CreateRequestAsync(Owner, {}, [this, &Owner](THttpUniquePtr<IHttpRequest>&& Request)
+				// Any non-ok health means we hold off any possibility of reactivating and we don't add the lagency to the stats
+				// as the failure may be client-side and instantaneous which will create an artificially low latency measurement.
+				if (Health == EHealth::Ok)
 				{
-					if (UNLIKELY(!Request))
+					const double LatencySec = HttpResponse->GetStats().GetLatency();
+					StoreStats->AddLatency(StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::FromSeconds(LatencySec));
+					if (!bTryEvaluatePerformance || (LatencySec * 1000 <= DeactivateAtMs))
 					{
+						if (bDeactivatedForPerformance.exchange(false, std::memory_order_relaxed))
+						{
+							StoreOwner.SetFlags(StoreIndex, OperationalFlags);
+							UE_LOGF(LogDerivedDataCache, Display,
+								"%ls: Performance has improved and meets minimum performance criteria. "
+								"It will be reactivated now.",
+								*GetName());
+							UpdateStatus();
+						}
 						return;
 					}
-					SetRequestUri(*Request, ANSITEXTVIEW("/health/ready"));
-					Request->SetMethod(EHttpMethod::Get);
-					Request->AddAcceptType(EHttpMediaType::Text);
-					new FAsyncHealthReceiver(MoveTemp(Request), &Owner, ZenService.GetInstance(), [this, StartTime = FMonotonicTimePoint::Now()](const THttpUniquePtr<IHttpResponse>& HttpResponse, EHealth Health)
-					{
-						if (Health != EHealth::Ok)
-						{
-							// Any non-ok health means we hold off any possibility of reactivating and we don't add the lagency to the stats
-							// as the failure may be client-side and instantaneous which will create an artificially low latency measurement.
-							return;
-						}
+				}
 
-						const double LatencySec = HttpResponse->GetStats().GetLatency();
-						StoreStats->AddLatency(StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::FromSeconds(LatencySec));
-						if (!bTryEvaluatePerformance || (LatencySec * 1000 <= DeactivateAtMs))
-						{
-							if (PerformanceEvaluationThread.IsSet())
-							{
-								PerformanceEvaluationThreadShutdownEvent.Notify();
-							}
-
-							if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
-							{
-								StoreOwner.SetFlags(StoreIndex, OperationalFlags);
-								UE_LOGF(LogDerivedDataCache, Display,
-									"%ls: Performance has improved and meets minimum performance criteria. "
-										"It will be reactivated now.",
-									*GetName());
-								bDeactivatedForPerformance.store(false, std::memory_order_relaxed);
-								UpdateStatus();
-							}
-						}
-					});
-				});
-			}
-		});
-	}
+				// The store is still deactivated and receives no requests to measure the performance of,
+				// which means that scheduling another evaluation is the only way that it can be reactivated.
+				SchedulePerformanceEvaluation();
+			});
+	});
 }
 
 void FZenCacheStore::ConditionalUpdateStorageSize()
@@ -2241,20 +2260,12 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 
 	// We won the race and get to do the performance check
 
-	if (PerformanceEvaluationThread.IsSet() && PerformanceEvaluationThreadShutdownEvent.IsNotified())
-	{
-		// Join and cleanup old thread before we consider whether we need to start a new one
-		PerformanceEvaluationThread->Join();
-		PerformanceEvaluationThread.Reset();
-		PerformanceEvaluationThreadShutdownEvent.Reset();
-	}
-
 	uint64 DataPointCount = 0;
 	FMonotonicTimeSpan MinimumLatency;
 	PerformanceEvaluationTracker.MeasureAndReset(DataPointCount, MinimumLatency);
 	if (DataPointCount > 20 && MinimumLatency.ToMilliseconds() > DeactivateAtMs)
 	{
-		if (!bDeactivatedForPerformance.load(std::memory_order_relaxed))
+		if (!bDeactivatedForPerformance.exchange(true, std::memory_order_relaxed))
 		{
 			StoreOwner.SetFlags(StoreIndex, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
 			UE_LOGF(LogDerivedDataCache, Display,
@@ -2263,11 +2274,15 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 					"If this is consistent, consider disabling this cache store through "
 					"environment variables or other configuration.",
 				*GetName());
-			bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 			UpdateStatus();
 		}
 
-		ActivatePerformanceEvaluationThread();
+		// Skip this when an evaluation is already pending, which is possible when requests that were
+		// issued before the store was deactivated complete after it was deactivated.
+		if (PerformanceEvaluationRequestOwner.Poll())
+		{
+			SchedulePerformanceEvaluation();
+		}
 	}
 }
 
