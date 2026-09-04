@@ -173,7 +173,7 @@ void FD3D12StateCache::ClearResourceViewCaches(EShaderFrequency ShaderFrequency,
 	if (EnumHasAnyFlags(ShaderParameterTypeMask, EShaderParameterTypeMask::UAVMask))
 	{
 		auto& CurrentShaderResourceViews = PipelineState.Common.UAVCache.Views[ShaderFrequency];
-		for (int32 i = 0; i <= MAX_UAVS; ++i)
+		for (int32 i = 0; i < MAX_UAVS; ++i)
 		{
 			if (CurrentShaderResourceViews[i] && CurrentShaderResourceViews[i]->GetResourceLocation() == ResourceLocation)
 			{
