@@ -462,6 +462,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 	bool _bCDNReorderByPingTime;
 	bool _bUseExistingNonResumableTasks;
 	bool _bUseCancelByProducingResumeData;
+	bool _bMakeSessionDelegatesWait;
 	double _CheckForForegroundStaleDownloadsWithInterval;
 	double _ForegroundStaleDownloadTimeout;
 	std::atomic<bool> _bAnyTaskDidCompleteWithError;
@@ -541,6 +542,7 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	_bUseCancelByProducingResumeData = GBackgroundHttpUseCancelByProducingResumeData; // use [task cancelByProducingResumeData...] to restart tasks if true, use [task cancel] if false
 	_CheckForForegroundStaleDownloadsWithInterval = 1.0; // how often to check for stale downloads, <=0.0 to disable
 	_ForegroundStaleDownloadTimeout = 30.0; // If download hasn't received any bytes for this duration, cancel and retry if possible
+	_bMakeSessionDelegatesWait = true; // Set to false to restore old delegate queue behavior
 
 #ifndef UE_DNLD_SANDBOX
 	GConfig->GetBool(TEXT("BackgroundHttp.iOSSettings"), TEXT("bUseForegroundSession"), bUseForegroundSession, GEngineIni);
@@ -563,6 +565,11 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 		UE_DNLD_LOG(@"ConfigRules BackgroundHttpSessionCount='%@'", SessionCountVariable->GetNSString());
 	}
 	SessionCount = FMath::Clamp(SessionCount, 1, (int32)MaxBackgroundSessionCount);
+	if (const FString* MakeSessionDelegatesWaitVariable = FPlatformMisc::GetConfigRulesVariable(TEXT("BackgroundHttpMakeSessionDelegatesWait")))
+	{
+		_bMakeSessionDelegatesWait = MakeSessionDelegatesWaitVariable->Equals("true", ESearchCase::IgnoreCase);
+		UE_DNLD_LOG(@"ConfigRules BackgroundHttpMakeSessionDelegatesWait='%@'", MakeSessionDelegatesWaitVariable->GetNSString());
+	}
 #endif
 
 	if (bUseForegroundSession)
@@ -605,6 +612,7 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	UE_DNLD_LOG(@"bUseCancelByProducingResumeData=%u", _bUseCancelByProducingResumeData ? 1 : 0);
 	UE_DNLD_LOG(@"CheckForForegroundStaleDownloadsWithInterval=%f", _CheckForForegroundStaleDownloadsWithInterval);
 	UE_DNLD_LOG(@"ForegroundStaleDownloadTimeout=%f", _ForegroundStaleDownloadTimeout);
+	UE_DNLD_LOG(@"bMakeSessionDelegatesWait=%u", _bMakeSessionDelegatesWait ? 1 : 0);
 
 	_AllDownloads = [NSMutableDictionary new];
 	_SessionIndexByDownloadId = [NSMutableDictionary new];
@@ -619,6 +627,14 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	// all sessions share one serial delegate queue, keeping the delegate callback single threaded
 	_SessionDelegateQueue = [NSOperationQueue new];
 	_SessionDelegateQueue.maxConcurrentOperationCount = 1;
+
+	// A session starts replaying pending delegate callbacks as soon as it is constructed, so callbacks for the
+	// sessions created below can land while this loop is still running. Hold them until _Sessions is published,
+	// otherwise they observe a nil _Sessions and silently build tasks against a nil session.
+	if (_bMakeSessionDelegatesWait)
+	{
+		_SessionDelegateQueue.suspended = YES;
+	}
 
 	// Never allow cellular & constrained downloads unless we get explicit opt-in from the user.
 	self.AllowCellular    = NO;
@@ -666,6 +682,11 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	@synchronized(_AllDownloads)
 	{
 		_Sessions = [Sessions retain];
+	}
+
+	if (_bMakeSessionDelegatesWait)
+	{
+		_SessionDelegateQueue.suspended = NO;
 	}
 
 	_SessionsAwaitingExistingTasks = SessionCount;
