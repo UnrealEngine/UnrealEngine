@@ -132,6 +132,7 @@ private:
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
 	void UpdatePerFrameStats();
+	void UpdateHttpThroughputStats();
 
 	void ResetOnScreenStatistics();
 

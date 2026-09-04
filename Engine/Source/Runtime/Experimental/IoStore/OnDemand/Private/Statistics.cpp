@@ -687,6 +687,8 @@ double					GAnalyticsStartTiming = 0.0;
 int64					GAppResumeCount = 0;
 FCounterInt				GHttpConnectCount(TEXT("Ias/HttpConnectCount"), TraceCounterDisplayHint_None);
 FCounterInt				GHttpDisconnectCount(TEXT("Ias/HttpDisconnectCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GHttpThroughputBytes(TEXT("Iax/HttpThroughputBytes"), TraceCounterDisplayHint_Memory);
+FCounterAtomicInt		GHttpThroughputTimeMs(TEXT("Iax/HttpThroughputTimeMs"), TraceCounterDisplayHint_None);
 UE_IAX_COUNTER(HttpGetCount, FCounterInt);
 UE_IAX_COUNTER(HttpErrorCount, FCounterInt);
 UE_IAX_COUNTER(HttpDecodeErrorCount, FCounterAtomicInt);
@@ -1227,6 +1229,67 @@ void FOnDemandIoBackendStats::UpdatePerFrameStats()
 	GStreamingCacheUnfulfilledRequests30s.Submit(StreamingResolvedDelta);
 	GInstallCacheUnfulfilledRequests30s.Submit(InstallResolvedDelta);
 	GInstallerUnfulfilledRequests30s.Submit(InstallerCounters.InflightCount.Get());
+
+	UpdateHttpThroughputStats();
+}
+
+/**
+ * Do be aware that if the client stalls for long enough we can start to 'miss' buckets and their data will not be recorded.
+ * However if the client is stalling for that long we have bigger problems than missing throughput data so this is probably
+ * fine. If we ever do want to harden against this then we should look at pushing the update data from the 'IoService.Http'
+ * thread instead.
+ */
+void FOnDemandIoBackendStats::UpdateHttpThroughputStats()
+{
+	IOnDemandIoStore* Store = TryGetOnDemandIoStore();
+	if (Store == nullptr)
+	{
+		return;
+	}
+
+	// The length of time each bucket from the internal http client represents. We should consider surfacing this value
+	// from the http client rather than hard coding.
+	constexpr int64 HttpThroughputBucketMs = 1000;
+
+	static FOnDemandHttpStats Stats;
+	static uint32 LastMarker = 0;
+
+	Store->GetHttpStats(Stats);
+
+	// A LastMarker of zero makes the first call treat every bucket still held by the ring as new, which
+	// is what we want because nothing has been counted yet. The clamp below caps it at the ring size.
+	const uint32 Marker = Stats.GetRecvSampleMarker();
+
+	// Early out if we have no new buckets to inspect
+	const uint32 ElapsedBuckets = Marker - LastMarker;
+	if (ElapsedBuckets == 0)
+	{
+		return;
+	}
+
+	LastMarker = Marker;
+
+	const uint32 NewBucketCount = FMath::Min(ElapsedBuckets, uint32(FOnDemandHttpStats::SAMPLE_COUNT));
+
+	uint32 Samples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
+	Stats.GetRecvKiBps(Samples);
+
+	int64 Bytes = 0;
+	int64 TimeMs = 0;
+
+	for (uint32 Index = 0; Index < NewBucketCount; ++Index)
+	{
+		if (Samples[Index] == 0)
+		{
+			continue; // Skip buckets where no data transfer occurred
+		}
+
+		Bytes += int64(Samples[Index]) << 10;
+		TimeMs += HttpThroughputBucketMs;
+	}
+
+	GHttpThroughputBytes.Add(Bytes);
+	GHttpThroughputTimeMs.Add(TimeMs);
 }
 
 void FOnDemandIoBackendStats::PrintPeriodicLogging()
@@ -1979,6 +2042,17 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxTtfbMs"), TtfbMs);
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxRttMs"), RttMs);
+
+		const int64 ThroughputBytes = GDeltaTracking.Get(UE_DELTA_KEY(0), GHttpThroughputBytes.Get());
+		const int64 ThroughputTimeMs = GDeltaTracking.Get(UE_DELTA_KEY(0), GHttpThroughputTimeMs.Get());
+
+		const double ThroughputRateBPS = ThroughputTimeMs > 0 ? static_cast<double>(ThroughputBytes) / (static_cast<double>(ThroughputTimeMs) / 1000.0) : 0.0;
+
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			, TEXT("IaxHttpThroughputBytes"), ThroughputBytes
+			, TEXT("IaxHttpThroughputTimeMs"), ThroughputTimeMs
+			, TEXT("IaxHttpThroughputRateMean"), ThroughputRateBPS
+		);
 
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);
