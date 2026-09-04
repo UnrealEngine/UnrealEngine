@@ -68,8 +68,8 @@ class RBFSolverBase : public RBFSolver {
         void normalizeAndCutOff(dna::ArrayView<float> outputWeights) const;
 
     protected:
-        dna::Vector<AlignedVector<float> > targets;
-        dna::Vector<float> targetScale;
+        pma::Vector<AlignedVector<float> > targets;
+        pma::Vector<float> targetScale;
         DistanceWeightFun getDistanceWeight;
         InputConvertFun convertInput;
         float radius;

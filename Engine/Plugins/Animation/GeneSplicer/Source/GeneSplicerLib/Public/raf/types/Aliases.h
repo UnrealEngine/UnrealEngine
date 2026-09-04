@@ -18,7 +18,18 @@ using sc::StatusCode;
 using trio::BoundedIOStream;
 using trio::FileStream;
 
-using namespace av;
-using namespace pma;
+using av::ArrayView;
+using av::ConstArrayView;
+using av::StringView;
+
+using pma::DefaultInstanceCreator;
+using pma::DefaultInstanceDestroyer;
+using pma::Delete;
+using pma::FactoryCreate;
+using pma::FactoryDestroy;
+using pma::makeScoped;
+using pma::MemoryResource;
+using pma::New;
+using pma::ScopedPtr;
 
 }  // namespace raf

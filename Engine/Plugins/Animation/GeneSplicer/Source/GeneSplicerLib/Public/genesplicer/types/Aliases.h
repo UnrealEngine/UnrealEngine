@@ -22,8 +22,10 @@
 
 namespace gs4 {
 
+using dna::ArrayView;
 using dna::BinaryStreamReader;
 using dna::BinaryStreamWriter;
+using dna::ConstArrayView;
 using dna::DataLayer;
 using dna::Reader;
 using dna::StringView;
@@ -49,12 +51,16 @@ using trio::FileStream;
 using trio::MemoryMappedFileStream;
 using trio::MemoryStream;
 
-template<typename T>
-using ArrayView = dna::ArrayView<T>;
-
-template<typename T>
-using ConstArrayView = dna::ConstArrayView<T>;
-
-using namespace pma;
+using pma::AlignedMemoryResource;
+using pma::DefaultInstanceCreator;
+using pma::DefaultInstanceDestroyer;
+using pma::DefaultMemoryResource;
+using pma::Delete;
+using pma::FactoryCreate;
+using pma::FactoryDestroy;
+using pma::makeScoped;
+using pma::MemoryResource;
+using pma::New;
+using pma::ScopedPtr;
 
 }  // namespace gs4

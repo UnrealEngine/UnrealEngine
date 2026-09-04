@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 6.16,
-	"VersionName": "6.16.5",
+	"VersionName": "6.16.7",
 	"FriendlyName": "DNACalib Plugin",
 	"Description": "DNA Calibration tool plugin",
 	"Category": "Animation",

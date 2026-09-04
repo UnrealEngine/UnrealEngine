@@ -42,7 +42,7 @@ public:
 
 private:
     StreamStatus status;
-    Vector<char> buffer;
+    pma::Vector<char> buffer;
     std::size_t position;
     MemoryResource* memRes;
 };
