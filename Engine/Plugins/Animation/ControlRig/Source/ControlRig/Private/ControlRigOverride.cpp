@@ -1684,7 +1684,14 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 	if (OwnerModule)
 	{
 		// Loading a package counts as async loading, where the unforced path declines to load.
-		(void)OwnerModule->ControlRigAssetReference.LoadSynchronous(/*bForceLoad=*/true);
+		if (UObject* LoadedAsset = OwnerModule->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true).Get())
+		{
+			// A forced load mid-serialize only guarantees the export exists - Serialize() and PostLoad()
+			// may both still be pending if we're reentering here from a nested/circular load. Force both,
+			// in order, so property bags (e.g. module variables) are actually populated below.
+			LoadedAsset->ConditionalPreload();
+			LoadedAsset->ConditionalPostLoad();
+		}
 	}
 
 	TGuardValue<const FControlRigAssetSoftReference*> ModuleBeingSerializedGuard(
