@@ -89,6 +89,13 @@ bool FPimpl::Wait(FTimespan Timeout)
 				LimiterTask->Release(); 
 			}
 		}
+
+		// Avoid monopolizing the CPU to be friendly to platforms with a low core count
+		if (!bDidSomething && NumWorkItems.load(std::memory_order_acquire) != 0)
+		{
+			LocalCompletionEvent->Wait(FTimespan::FromMilliseconds(1));
+		}
+
 	// Continue looking for retraction until all pushed items have completed. Stopping our search for retractables
 	// as soon as we find nothing is retractable would potentially deadlock in the case that a workerthread afterwards
 	// finishes our task that it was working on, queues our next task, but then is assigned another system's before it
