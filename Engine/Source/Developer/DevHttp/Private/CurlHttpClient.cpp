@@ -115,8 +115,6 @@ static FCurlInitializeData InitializeData;
 namespace UE
 {
 
-DEFINE_LOG_CATEGORY_STATIC(LogHttp, Display, All);
-
 class FCurlHttpHeaders
 {
 public:
@@ -151,7 +149,7 @@ class FCurlHttpManager final : public IHttpManager
 public:
 	FCurlHttpManager();
 
-	THttpUniquePtr<IHttpConnectionPool> CreateConnectionPool(const FHttpConnectionPoolParams& Params) final;
+	TNotNull<THttpUniquePtr<IHttpConnectionPool>> CreateConnectionPool(const FHttpConnectionPoolParams& Params) final;
 
 	void SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers);
 
@@ -166,7 +164,7 @@ class FCurlHttpConnectionPool final : public IHttpConnectionPool
 public:
 	FCurlHttpConnectionPool(FCurlHttpManager& Manager, const FHttpConnectionPoolParams& Params);
 
-	THttpUniquePtr<IHttpClient> CreateClient(const FHttpClientParams& Params) final;
+	TNotNull<THttpUniquePtr<IHttpClient>> CreateClient(const FHttpClientParams& Params) final;
 	void DeleteClient(FCurlHttpClient* Client);
 
 	void SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers) const;
@@ -400,7 +398,7 @@ FCurlHttpManager::FCurlHttpManager()
 	UserAgent = UserAgentBuilder;
 }
 
-THttpUniquePtr<IHttpConnectionPool> FCurlHttpManager::CreateConnectionPool(const FHttpConnectionPoolParams& Params)
+TNotNull<THttpUniquePtr<IHttpConnectionPool>> FCurlHttpManager::CreateConnectionPool(const FHttpConnectionPoolParams& Params)
 {
 	return THttpUniquePtr<IHttpConnectionPool>(new FCurlHttpConnectionPool(*this, Params));
 }
@@ -473,7 +471,7 @@ FCurlHttpConnectionPool::~FCurlHttpConnectionPool()
 	AssertShareCodeOk(curl_share_cleanup(CurlShare));
 }
 
-THttpUniquePtr<IHttpClient> FCurlHttpConnectionPool::CreateClient(const FHttpClientParams& Params)
+TNotNull<THttpUniquePtr<IHttpClient>> FCurlHttpConnectionPool::CreateClient(const FHttpClientParams& Params)
 {
 	ClientCount.fetch_add(1, std::memory_order_relaxed);
 	return THttpUniquePtr<IHttpClient>(new FCurlHttpClient(*this, Params));

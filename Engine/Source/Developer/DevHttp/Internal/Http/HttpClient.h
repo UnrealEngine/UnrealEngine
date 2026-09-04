@@ -6,7 +6,9 @@
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
+#include "Logging/LogCategory.h"
 #include "Memory/MemoryFwd.h"
+#include "Misc/NotNull.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
@@ -42,6 +44,41 @@ struct THttpDestroyer
 
 namespace UE
 {
+
+DECLARE_LOG_CATEGORY_EXTERN(LogHttp, Display, All);
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Counters for the multi handle ownership invariant. See UE-386596.
+ *
+ * A non-zero value in any field except Adds, Removes and SkippedRemoves means an easy handle was
+ * reused or freed while still registered with a multi handle, which corrupts that multi handle and
+ * surfaces later as an unrelated libcurl error. Zero outside Shipping builds.
+ */
+struct FHttpMultiHandleDiagnostics
+{
+	/** Handles added to the multi handle. */
+	int64 Adds = 0;
+	/** Handles removed from the multi handle. */
+	int64 Removes = 0;
+	/** Completions that had nothing to remove because the handle was never added. Expected. */
+	int64 SkippedRemoves = 0;
+
+	/** An add was attempted for a handle that was already added. */
+	int64 AddWhileAdded = 0;
+	/** A request was reset for reuse while its handle was still added. */
+	int64 RecycledWhileAdded = 0;
+	/** A request was destroyed while its handle was still added. */
+	int64 DestroyedWhileAdded = 0;
+	/** A request was destroyed while a response was still using it. */
+	int64 DestroyedWhileInFlight = 0;
+};
+
+[[nodiscard]] DEVHTTP_API FHttpMultiHandleDiagnostics GetHttpMultiHandleDiagnostics();
+DEVHTTP_API void ResetHttpMultiHandleDiagnostics();
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename Type, typename BaseType = Type>
 using THttpUniquePtr = TUniquePtr<Type, Http::Private::THttpDestroyer<BaseType>>;
@@ -127,13 +164,13 @@ class IHttpManager
 public:
 	static DEVHTTP_API IHttpManager& Get();
 
-	[[nodiscard]] virtual THttpUniquePtr<IHttpConnectionPool> CreateConnectionPool(const FHttpConnectionPoolParams& Params) = 0;
+	[[nodiscard]] virtual TNotNull<THttpUniquePtr<IHttpConnectionPool>> CreateConnectionPool(const FHttpConnectionPoolParams& Params) = 0;
 };
 
 class IHttpConnectionPool
 {
 public:
-	[[nodiscard]] virtual THttpUniquePtr<IHttpClient> CreateClient(const FHttpClientParams& Params) = 0;
+	[[nodiscard]] virtual TNotNull<THttpUniquePtr<IHttpClient>> CreateClient(const FHttpClientParams& Params) = 0;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpConnectionPool>;
@@ -207,27 +244,17 @@ struct FHttpClientParams final
 	EHttpTlsLevel TlsLevel = EHttpTlsLevel::None;
 
 	/** Follow redirects in responses automatically. */
-	bool bFollowRedirects : 1;
+	bool bFollowRedirects : 1 = false;
 	/** Follow redirects of the corresponding status code without rewriting POST to GET. */
-	bool bFollow301Post : 1;
-	bool bFollow302Post : 1;
-	bool bFollow303Post : 1;
+	bool bFollow301Post : 1 = false;
+	bool bFollow302Post : 1 = false;
+	bool bFollow303Post : 1 = false;
 
 	/** Avoid use of configured proxy on the client. */
-	bool bBypassProxy : 1;
+	bool bBypassProxy : 1 = false;
 
 	/** Verbose logging for requests created by the client. */
-	bool bVerbose : 1;
-
-	inline FHttpClientParams()
-		: bFollowRedirects(false)
-		, bFollow301Post(false)
-		, bFollow302Post(false)
-		, bFollow303Post(false)
-		, bBypassProxy(false)
-		, bVerbose(false)
-	{
-	}
+	bool bVerbose : 1 = false;
 };
 
 class IHttpRequest
@@ -284,6 +311,11 @@ public:
 	 * to be used for subsequent events.
 	 *
 	 * Response must be kept alive until OnComplete is called. Cancel to complete immediately.
+	 *
+	 * The response borrows state owned by the request, including its body and its underlying
+	 * connection handle. Destroying the request while its response is in flight is therefore not
+	 * free: it cancels the response and blocks until it completes. Prefer to keep the request alive
+	 * until the response is complete, and never destroy it from inside a receiver callback.
 	 */
 	virtual void SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
 
@@ -488,7 +520,7 @@ public:
 	DEVHTTP_API FHttpRequestQueue(IHttpConnectionPool& ConnectionPool, const FHttpClientParams& ClientParams);
 
 	/** Blocks until a request can be created on the underlying client. */
-	[[nodiscard]] DEVHTTP_API THttpUniquePtr<IHttpRequest> CreateRequest(const FHttpRequestParams& Params);
+	[[nodiscard]] DEVHTTP_API TNotNull<THttpUniquePtr<IHttpRequest>> CreateRequest(const FHttpRequestParams& Params);
 
 private:
 	TPimplPtr<Http::Private::FHttpRequestQueueData> Data;
