@@ -40,6 +40,8 @@ enum class EMetaHumanSkeletalMeshEditManipulatorMode : uint8
  * Renders a draggable handle per face manipulator and forwards drags into a host-owned
  * UMetaHumanSkeletalMeshEditTool: the mechanic owns the handle visuals and input, the model owns the editable
  * identity state. Registers its own click-drag and hover behaviors on the parent tool and is their target.
+ * In Sculpt mode, Ctrl-click also edits the landmark SET, not just one handle's position: click an existing
+ * handle to remove that landmark, or click bare face geometry to add a new landmark there.
  * The mechanic stores no reference of its own: GetEditTool() reaches the model through GetParentTool() on each
  * access, so the shell tool's pointer (resolved once, in its Setup) is the only stored copy.
  */
@@ -56,6 +58,7 @@ public:
 	virtual void Setup(UInteractiveTool* InParentTool) override;
 	virtual void Shutdown() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	//~End UInteractionMechanic interface
 
 	/**
@@ -82,6 +85,13 @@ public:
 
 	/** Whether edits mirror across the face symmetry plane. Forwarded per model call, so it may change mid-session. */
 	void SetSymmetric(bool bInSymmetric);
+
+	/** Length of the add-preview line (driven by the tool's AddPreviewLineLength property). 0 hides the line. */
+	void SetAddPreviewLineLength(float InLength);
+
+	//~Begin IModifierToggleBehaviorTarget interface
+	virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
+	//~End IModifierToggleBehaviorTarget interface
 
 	//~Begin IClickDragBehaviorTarget interface
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
@@ -110,6 +120,40 @@ private:
 	 * A still-sub-threshold delta is left in place to keep accumulating rather than being applied and discarded.
 	 */
 	void ApplyPendingDrag();
+
+	/** Returns true only for Sculpt mode. Only Sculpt supports add/remove; Move gizmos do not. */
+	bool CanEditManipulatorSet() const;
+
+	/**
+	 * Finds the face vertex where a Ctrl-click would add a manipulator, and writes its position and normal.
+	 * Returns INDEX_NONE if the mode forbids add/remove, if the ray misses the face, or if that vertex already
+	 * has a manipulator. Shared by the hit tests, the press, and the hover preview, so all four agree.
+	 */
+	int32 FindAddCandidateUnderRay(const FRay& InWorldRay, FVector& OutLocation, FVector& OutNormal) const;
+
+	/** Updates the add-preview line from the cursor ray, or clears it when the ray resolves to no candidate. */
+	void UpdateAddPreview(const FRay& InWorldRay);
+
+	/** Hides the add-preview line. */
+	void ClearAddPreview();
+
+	/** Tints HoveredManipulator red (Ctrl-click would remove it) when Ctrl is down, or clears the last tint. */
+	void UpdateManipulatorMarkedState();
+
+	/**
+	 * Reads the cursor at press time and records an add or a remove as pending. A handle under the ray means
+	 * remove. A face vertex under the ray means add. Opens the model interaction only if something is pending.
+	 */
+	void BeginManipulatorEdit(const FInputDeviceRay& InPressPos);
+
+	/**
+	 * Applies the pending add or remove and ends the model interaction. Called on release. Does not rebuild the
+	 * handles: the model op broadcasts a face-state change, and UpdateManipulatorPositions rebuilds from that.
+	 */
+	void ApplyPendingManipulatorEdit();
+
+	/** Clears the pending add/remove indices. Does not touch the press latch or bManipulatorInteractionOpen. */
+	void ClearPendingManipulatorEdit();
 
 	/**
 	 * Warps the OS cursor onto the screen projection of the given world position, so the cursor stays anchored to a
@@ -182,8 +226,36 @@ private:
 	/** Index of the handle currently under the cursor, or INDEX_NONE. */
 	int32 HoveredManipulator = INDEX_NONE;
 
+	/** Index of the handle currently tinted red for removal, or INDEX_NONE. Set by UpdateManipulatorMarkedState. */
+	int32 MarkedManipulator = INDEX_NONE;
+
 	/** Index of the handle currently being dragged, or INDEX_NONE. */
 	int32 DraggingManipulator = INDEX_NONE;
+
+	/** Live Ctrl state from the modifier behaviors in Setup. Read at press to pick add/remove over drag. */
+	bool bCtrlToggle = false;
+
+	/** Whether Ctrl was down at press, in a mode that supports add/remove. Fixed for the rest of the interaction. */
+	bool bCtrlToggledOnPress = false;
+
+	/** Whether a landmark-edit interaction is open and still needs End/Cancel. Survives a mid-press handle rebuild. */
+	bool bManipulatorInteractionOpen = false;
+
+	/** Handle to remove, or INDEX_NONE. Mutually exclusive with PendingAddVertexIndex. */
+	int32 PendingRemoveManipulator = INDEX_NONE;
+
+	/** Mesh vertex to add a landmark at, or INDEX_NONE. Mutually exclusive with PendingRemoveManipulator. */
+	int32 PendingAddVertexIndex = INDEX_NONE;
+
+	/** Vertex the add-preview line currently points at, or INDEX_NONE when Render draws nothing. */
+	int32 AddPreviewVertexIndex = INDEX_NONE;
+
+	/** World position and surface normal of the add-preview vertex. Only valid while AddPreviewVertexIndex is set. */
+	FVector AddPreviewLocation = FVector::ZeroVector;
+	FVector AddPreviewNormal = FVector::ZeroVector;
+
+	/** Length of the add-preview line, driven by the tool's AddPreviewLineLength property. 0 hides the line. */
+	float AddPreviewLineLength = 5.0f;
 
 	/** Camera-facing plane (origin + normal) through the grabbed handle; the drag ray is intersected against it. */
 	FVector DragPlaneOrigin = FVector::ZeroVector;

@@ -388,7 +388,7 @@ public:
 	/** Writes the scale bounds for one face gizmo. */
 	void GetFaceGizmoScaleBounds(int32 InGizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const;
 	/** Returns true when the live face state has a landmark referring to InMeshVertexIndex. */
-	bool HasFaceLandmark(int32 InMeshVertexIndex) const;
+	UE_API bool HasFaceLandmark(int32 InMeshVertexIndex) const;
 	/** Returns evaluated face landmark positions as a value array. */
 	UE_API TArray<FVector3f> GetFaceLandmarks() const;
 	/** Returns body gizmo positions as a value array. */
@@ -401,7 +401,7 @@ public:
 	float GetBodyGlobalDeltaScale() const;
 
 	/** Selects the face vertex under InRay, writes hit outputs, and returns its index or the underlying invalid index when no hit exists. */
-	int32 SelectFaceVertex(const FRay& InRay, FVector& OutHitLocation, FVector& OutHitNormal) const;
+	UE_API int32 SelectFaceVertex(const FRay& InRay, FVector& OutHitLocation, FVector& OutHitNormal) const;
 	/** Selects the body vertex under InRay, writes hit outputs, and returns its index or the underlying invalid index when no hit exists. */
 	int32 SelectBodyVertex(const FRay& InRay, FVector& OutHitLocation, FVector& OutHitNormal) const;
 
@@ -466,7 +466,7 @@ public:
 	 * indices RemoveFaceLandmark and TranslateFaceLandmark take, so the returned array can be used directly to
 	 * redraw the landmark set without a follow-up query. Callers that only want the mutation may discard it.
 	 */
-	TArray<FVector3f> AddFaceLandmark(int32 InMeshVertexIndex);
+	UE_API TArray<FVector3f> AddFaceLandmark(int32 InMeshVertexIndex);
 	/**
 	 * Removes the landmark at InLandmarkIndex (in the range 0 - NumLandmarks-1) from the live face state, marks
 	 * face state dirty, and broadcasts a face-state change. Landmarks do not change geometry, so no mesh
@@ -476,7 +476,7 @@ public:
 	 * landmark-index order as AddFaceLandmark. Note the removal re-indexes every landmark after InLandmarkIndex,
 	 * so previously held indices must be refreshed from this result.
 	 */
-	TArray<FVector3f> RemoveFaceLandmark(int32 InLandmarkIndex);
+	UE_API TArray<FVector3f> RemoveFaceLandmark(int32 InLandmarkIndex);
 
 	/** Replaces face model coefficients, reproduces the face mesh, marks face state dirty, and broadcasts a face state change. The input is read during the call. */
 	void SetFaceModelCoefficients(const TArray<float>& InCoefficients);

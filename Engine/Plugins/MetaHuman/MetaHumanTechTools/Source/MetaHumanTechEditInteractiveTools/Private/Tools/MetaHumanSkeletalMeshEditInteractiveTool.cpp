@@ -75,6 +75,9 @@ void UMetaHumanSkeletalMeshEditInteractiveTool::Setup()
 	AddToolPropertySource(Properties);
 	Properties->RestoreProperties(this, MakeSettingsCacheKey(ManipulatorMode));
 
+	// Set after the restore so it always matches this tool's mode, not a cached value.
+	Properties->bSupportsAddPreview = ManipulatorMode == EMetaHumanSkeletalMeshEditManipulatorMode::Sculpt;
+
 	ApplyManipulatorProperties();
 
 	Properties->WatchProperty(Properties->Size,
@@ -99,6 +102,14 @@ void UMetaHumanSkeletalMeshEditInteractiveTool::Setup()
 			if (IsValid(ManipulatorMechanic))
 			{
 				ManipulatorMechanic->SetHideWhileDragging(bInHide);
+			}
+		});
+	Properties->WatchProperty(Properties->AddPreviewLineLength,
+		[this](float InLength)
+		{
+			if (IsValid(ManipulatorMechanic))
+			{
+				ManipulatorMechanic->SetAddPreviewLineLength(InLength);
 			}
 		});
 	Properties->WatchProperty(Properties->bSymmetricModeling,
@@ -140,6 +151,7 @@ void UMetaHumanSkeletalMeshEditInteractiveTool::ApplyManipulatorProperties()
 	ManipulatorMechanic->SetSpeed(Properties->Speed);
 	ManipulatorMechanic->SetHideWhileDragging(Properties->bHideWhileDragging);
 	ManipulatorMechanic->SetSymmetric(Properties->bSymmetricModeling);
+	ManipulatorMechanic->SetAddPreviewLineLength(Properties->AddPreviewLineLength);
 }
 
 void UMetaHumanSkeletalMeshEditInteractiveTool::OnTick(float DeltaTime)
@@ -151,5 +163,16 @@ void UMetaHumanSkeletalMeshEditInteractiveTool::OnTick(float DeltaTime)
 	if (IsValid(ManipulatorMechanic))
 	{
 		ManipulatorMechanic->Tick(DeltaTime);
+	}
+}
+
+void UMetaHumanSkeletalMeshEditInteractiveTool::Render(IToolsContextRenderAPI* RenderAPI)
+{
+	Super::Render(RenderAPI);
+
+	// Forwarded for the same reason as Tick: the framework does not call a mechanic's Render, the host tool does.
+	if (IsValid(ManipulatorMechanic))
+	{
+		ManipulatorMechanic->Render(RenderAPI);
 	}
 }

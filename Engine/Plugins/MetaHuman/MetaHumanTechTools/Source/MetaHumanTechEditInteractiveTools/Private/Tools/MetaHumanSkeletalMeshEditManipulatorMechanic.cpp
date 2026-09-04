@@ -8,18 +8,22 @@
 
 // Engine
 #include "Components/StaticMeshComponent.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineDefines.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
 
 // InteractiveToolsFramework
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
+#include "InputState.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
@@ -40,6 +44,9 @@
 
 namespace
 {
+	/** ID for the Ctrl modifier. Shared by every behavior below that reports it. */
+	constexpr int CtrlModifierID = 1;
+
 	/** Default uniform world scale for sculpt (landmark) handles. */
 	constexpr float SculptManipulatorScale = 0.0017f;
 
@@ -48,6 +55,12 @@ namespace
 
 	/** Uniform world scale for the fallback engine shape, which is authored at a different size than the gizmo meshes. */
 	constexpr float FallbackManipulatorScale = 0.004f;
+
+	/** Name of the material scalar parameter that tints a manipulator red when Ctrl-hovered for removal. */
+	const TCHAR* MarkedParamName = TEXT("Marked");
+
+	/** Name of the material scalar parameter that tints a manipulator while the cursor is over it. */
+	const TCHAR* HoverParamName = TEXT("Hover");
 
 	/** Stand-in handle mesh used when no manipulator mesh is configured, so the tool stays usable rather than invisible. */
 	const TCHAR* FallbackManipulatorMeshPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
@@ -97,7 +110,22 @@ namespace
 			if (UMaterialInstanceDynamic* ManipulatorMaterial = Cast<UMaterialInstanceDynamic>(InComponent->GetMaterial(0)))
 			{
 				// TODO: Make the name of the parameter configurable through UMetaHumanTechEditInteractiveToolsSettings
-				ManipulatorMaterial->SetScalarParameterValue(TEXT("Hover"), bInHovered ? 1.0f : 0.0f);
+				ManipulatorMaterial->SetScalarParameterValue(HoverParamName, bInHovered ? 1.0f : 0.0f);
+			}
+		}
+	}
+
+	/**
+	 * Drives the manipulator material's "Marked" scalar parameter, which the reference sculpt tool uses to tint
+	 * a handle red while Ctrl-hovering it (it is about to be removed).
+	 */
+	void SetManipulatorMarked(UStaticMeshComponent* InComponent, bool bInMarked)
+	{
+		if (IsValid(InComponent))
+		{
+			if (UMaterialInstanceDynamic* ManipulatorMaterial = Cast<UMaterialInstanceDynamic>(InComponent->GetMaterial(0)))
+			{
+				ManipulatorMaterial->SetScalarParameterValue(MarkedParamName, bInMarked ? 1.0f : 0.0f);
 			}
 		}
 	}
@@ -122,15 +150,23 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::Setup(UInteractiveTool* InPa
 {
 	UInteractionMechanic::Setup(InParentTool);
 
-	// Self-registered input (the dominant ITF mechanic pattern, cf. ULatticeControlPointsMechanic): the mechanic owns
-	// its behaviors and is itself the behavior target. The parent tool only has to host the mechanic.
 	UClickDragInputBehavior* ClickDragBehavior = NewObject<UClickDragInputBehavior>(this);
 	ClickDragBehavior->Initialize(this);
+	ClickDragBehavior->Modifiers.RegisterModifier(CtrlModifierID, FInputDeviceState::IsCtrlKeyDown);
 	GetParentTool()->AddInputBehavior(ClickDragBehavior);
 
 	UMouseHoverBehavior* HoverBehavior = NewObject<UMouseHoverBehavior>(this);
 	HoverBehavior->Initialize(this);
+	HoverBehavior->Modifiers.RegisterModifier(CtrlModifierID, FInputDeviceState::IsCtrlKeyDown);
 	GetParentTool()->AddInputBehavior(HoverBehavior);
+
+	// Neither behavior above keeps bCtrlToggle current where an ADD starts. Click-drag caches its modifier only
+	// after CanBeginClickDragSequence already ran. Hover only captures over a handle, not over bare face geometry.
+	// This behavior polls the key on every event and never captures, so bCtrlToggle stays correct everywhere.
+	// The static_cast just picks one of the two IModifierToggleBehaviorTarget bases; both reach the same override.
+	UKeyAsModifierInputBehavior* CtrlModifierBehavior = NewObject<UKeyAsModifierInputBehavior>(this);
+	CtrlModifierBehavior->Initialize(static_cast<IClickDragBehaviorTarget*>(this), CtrlModifierID, FInputDeviceState::IsCtrlKeyDown);
+	GetParentTool()->AddInputBehavior(CtrlModifierBehavior);
 }
 
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::Shutdown()
@@ -214,6 +250,11 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::SetHideWhileDragging(bool bI
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::SetSymmetric(bool bInSymmetric)
 {
 	bSymmetric = bInSymmetric;
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::SetAddPreviewLineLength(float InLength)
+{
+	AddPreviewLineLength = InLength;
 }
 
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::SetManipulatorsHiddenForDrag(bool bInHidden)
@@ -369,7 +410,12 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditManipulatorMechanic::GetActiveManipu
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::DestroyManipulators()
 {
 	HoveredManipulator = INDEX_NONE;
+	MarkedManipulator = INDEX_NONE;
 	DraggingManipulator = INDEX_NONE;
+
+	// A pending remove names a handle that is about to stop existing. Drop it; do not apply it to the rebuilt set.
+	// Leave the press latch and bManipulatorInteractionOpen alone: the release still has to close this interaction.
+	ClearPendingManipulatorEdit();
 
 	for (UStaticMeshComponent* ManipulatorComponent : ManipulatorComponents)
 	{
@@ -419,6 +465,92 @@ int32 UMetaHumanSkeletalMeshEditManipulatorMechanic::FindManipulatorUnderRay(con
 	return NearestManipulator;
 }
 
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnUpdateModifierState(int InModifierID, bool bInIsOn)
+{
+	if (InModifierID == CtrlModifierID)
+	{
+		bCtrlToggle = bInIsOn;
+		if (!bInIsOn)
+		{
+			// Clear here, not on the next hover update: releasing Ctrl is a keyboard event, and the hover behavior
+			// skips its target for those. The line would otherwise stay on screen until the mouse next moves.
+			ClearAddPreview();
+		}
+		// Same reasoning for the red tint: a Ctrl release while the cursor sits still over a handle would otherwise
+		// leave it marked until the next mouse move.
+		UpdateManipulatorMarkedState();
+	}
+}
+
+int32 UMetaHumanSkeletalMeshEditManipulatorMechanic::FindAddCandidateUnderRay(const FRay& InWorldRay, FVector& OutLocation, FVector& OutNormal) const
+{
+	UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool();
+	if (!Tool || !CanEditManipulatorSet())
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 HitVertexIndex = Tool->SelectFaceVertex(InWorldRay, OutLocation, OutNormal);
+
+	// Skip a vertex that already has a manipulator. Adding a second one there would make two handles at the
+	// same spot, which the user could not tell apart or remove on their own.
+	if (HitVertexIndex == INDEX_NONE || Tool->HasFaceLandmark(HitVertexIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	return HitVertexIndex;
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::UpdateAddPreview(const FRay& InWorldRay)
+{
+	FVector HitLocation = FVector::ZeroVector;
+	FVector HitNormal = FVector::ZeroVector;
+	AddPreviewVertexIndex = FindAddCandidateUnderRay(InWorldRay, HitLocation, HitNormal);
+	if (AddPreviewVertexIndex != INDEX_NONE)
+	{
+		AddPreviewLocation = HitLocation;
+		AddPreviewNormal = HitNormal;
+	}
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::ClearAddPreview()
+{
+	AddPreviewVertexIndex = INDEX_NONE;
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::Render(IToolsContextRenderAPI* RenderAPI)
+{
+	// A length of 0 is how the user turns the preview off.
+	if (AddPreviewVertexIndex == INDEX_NONE || AddPreviewLineLength <= 0.0f || !RenderAPI)
+	{
+		return;
+	}
+
+	if (FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface())
+	{
+		// A short normal off the surface, so the user sees which vertex a Ctrl-click would take.
+		const uint8 DepthPriorityGroup = SDPG_World;
+		const float Thickness = 0.0f;
+		const float DepthBias = 0.0f;
+		const bool bScreenSpace = false;
+		PDI->DrawLine(AddPreviewLocation,
+			AddPreviewLocation + AddPreviewNormal * AddPreviewLineLength,
+			FLinearColor::Red,
+			DepthPriorityGroup,
+			Thickness,
+			DepthBias,
+			bScreenSpace);
+	}
+}
+
+bool UMetaHumanSkeletalMeshEditManipulatorMechanic::CanEditManipulatorSet() const
+{
+	// Move mode has no equivalent: the gizmo set is fixed by the identity model, and the model exposes no
+	// add/remove for it.
+	return ManipulatorMode == EMetaHumanSkeletalMeshEditManipulatorMode::Sculpt;
+}
+
 FInputRayHit UMetaHumanSkeletalMeshEditManipulatorMechanic::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
 	FHitResult Hit;
@@ -426,6 +558,19 @@ FInputRayHit UMetaHumanSkeletalMeshEditManipulatorMechanic::CanBeginClickDragSeq
 	{
 		return MakeHit(Hit.Distance);
 	}
+
+	// A Ctrl-press on bare face geometry adds a manipulator there, so it has to be captured even though no handle
+	// was hit. Without this the press would fall through to the viewport and no add could ever start.
+	if (bCtrlToggle)
+	{
+		FVector HitLocation = FVector::ZeroVector;
+		FVector HitNormal = FVector::ZeroVector;
+		if (FindAddCandidateUnderRay(InPressPos.WorldRay, HitLocation, HitNormal) != INDEX_NONE)
+		{
+			return MakeHit(FVector::Distance(InPressPos.WorldRay.Origin, HitLocation));
+		}
+	}
+
 	return MakeMiss();
 }
 
@@ -434,6 +579,17 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnClickPress(const FInputDev
 	UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool();
 	if (!Tool)
 	{
+		return;
+	}
+
+	// Latch the modifier for the rest of the interaction. Every later handler checks this latch, not the live
+	// bCtrlToggle. That way a Ctrl release before mouse-up cannot turn a landmark edit into an unset-up drag.
+	bCtrlToggledOnPress = bCtrlToggle && CanEditManipulatorSet();
+	if (bCtrlToggledOnPress)
+	{
+		// DraggingManipulator stays INDEX_NONE, so OnClickDrag and Tick stay inert. A Ctrl-click resolves at press
+		// and applies at release; movement in between is ignored (matches the reference sculpt tool).
+		BeginManipulatorEdit(InPressPos);
 		return;
 	}
 
@@ -472,6 +628,72 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnClickPress(const FInputDev
 	}
 
 	Tool->BeginInteraction();
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::BeginManipulatorEdit(const FInputDeviceRay& InPressPos)
+{
+	UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool();
+	if (!Tool)
+	{
+		return;
+	}
+
+	FHitResult Hit;
+	const int32 ManipulatorUnderRay = FindManipulatorUnderRay(InPressPos.WorldRay, Hit);
+	if (ManipulatorUnderRay != INDEX_NONE)
+	{
+		// A handle under the cursor wins over the vertex behind it: remove what the user is pointing at.
+		PendingRemoveManipulator = ManipulatorUnderRay;
+	}
+	else
+	{
+		FVector HitLocation = FVector::ZeroVector;
+		FVector HitNormal = FVector::ZeroVector;
+		PendingAddVertexIndex = FindAddCandidateUnderRay(InPressPos.WorldRay, HitLocation, HitNormal);
+	}
+
+	if (PendingRemoveManipulator == INDEX_NONE && PendingAddVertexIndex == INDEX_NONE)
+	{
+		// Nothing resolved. Open no interaction, so release has nothing to commit or cancel.
+		return;
+	}
+
+	// Use the same snapshot-and-commit path as a drag, so the add or remove is one undoable transaction.
+	Tool->BeginInteraction();
+	bManipulatorInteractionOpen = true;
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::ApplyPendingManipulatorEdit()
+{
+	if (UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool())
+	{
+		if (PendingRemoveManipulator != INDEX_NONE)
+		{
+			Tool->RemoveFaceLandmark(PendingRemoveManipulator);
+		}
+		else if (PendingAddVertexIndex != INDEX_NONE)
+		{
+			Tool->AddFaceLandmark(PendingAddVertexIndex);
+		}
+
+		// The model op already rebuilt the handles: it broadcasts a face-state change, and
+		// UpdateManipulatorPositions rebuilds from the new count. This also covers a symmetric removal,
+		// where one remove takes two landmarks and shifts every later index.
+		if (bManipulatorInteractionOpen)
+		{
+			Tool->EndInteraction();
+		}
+	}
+
+	bCtrlToggledOnPress = false;
+	bManipulatorInteractionOpen = false;
+	ClearPendingManipulatorEdit();
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::ClearPendingManipulatorEdit()
+{
+	PendingRemoveManipulator = INDEX_NONE;
+	PendingAddVertexIndex = INDEX_NONE;
 }
 
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::Tick(float DeltaTime)
@@ -543,6 +765,13 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnClickDrag(const FInputDevi
 
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnClickRelease(const FInputDeviceRay& InReleasePos)
 {
+	if (bCtrlToggledOnPress)
+	{
+		// A landmark edit never hid handles or set up drag state, so the drag teardown below does not apply.
+		ApplyPendingManipulatorEdit();
+		return;
+	}
+
 	if (UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool(); Tool && DraggingManipulator != INDEX_NONE)
 	{
 		// Flush any delta accumulated since the last Tick, then end the interaction (commits the dirty halves).
@@ -624,6 +853,19 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::WarpCursorToWorldPosition(co
 
 void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnTerminateDragSequence()
 {
+	if (bCtrlToggledOnPress)
+	{
+		// Drop the pending add/remove. It only applies on a real release.
+		if (UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool(); Tool && bManipulatorInteractionOpen)
+		{
+			Tool->CancelInteraction();
+		}
+		bCtrlToggledOnPress = false;
+		bManipulatorInteractionOpen = false;
+		ClearPendingManipulatorEdit();
+		return;
+	}
+
 	if (UMetaHumanSkeletalMeshEditTool* Tool = GetEditTool(); Tool && DraggingManipulator != INDEX_NONE)
 	{
 		Tool->CancelInteraction();
@@ -644,6 +886,20 @@ FInputRayHit UMetaHumanSkeletalMeshEditManipulatorMechanic::BeginHoverSequenceHi
 	{
 		return MakeHit(Hit.Distance);
 	}
+
+	// While Ctrl is down, also hover the bare face. That is the only way the mechanic gets a cursor ray out there,
+	// and the add-preview line needs one every mouse move. The behavior refreshes bCtrlToggle just before this
+	// call, so the state read here is current.
+	if (bCtrlToggle)
+	{
+		FVector HitLocation = FVector::ZeroVector;
+		FVector HitNormal = FVector::ZeroVector;
+		if (FindAddCandidateUnderRay(InPressPos.WorldRay, HitLocation, HitNormal) != INDEX_NONE)
+		{
+			return MakeHit(FVector::Distance(InPressPos.WorldRay.Origin, HitLocation));
+		}
+	}
+
 	return MakeMiss();
 }
 
@@ -669,6 +925,17 @@ bool UMetaHumanSkeletalMeshEditManipulatorMechanic::OnUpdateHover(const FInputDe
 		HoveredManipulator = NewHovered;
 	}
 
+	// Preview the add only over bare face. A handle under the cursor means Ctrl-click removes it instead.
+	if (bCtrlToggle && HoveredManipulator == INDEX_NONE)
+	{
+		UpdateAddPreview(InDevicePos.WorldRay);
+	}
+	else
+	{
+		ClearAddPreview();
+	}
+	UpdateManipulatorMarkedState();
+
 	// Keep the hover sequence alive so we keep receiving updates as the cursor moves across the viewport.
 	return true;
 }
@@ -680,4 +947,27 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnEndHover()
 		SetManipulatorHovered(ManipulatorComponents[HoveredManipulator], false);
 	}
 	HoveredManipulator = INDEX_NONE;
+	ClearAddPreview();
+	UpdateManipulatorMarkedState();
+}
+
+void UMetaHumanSkeletalMeshEditManipulatorMechanic::UpdateManipulatorMarkedState()
+{
+	// Marking requires both Ctrl held and a handle under the cursor: it is the same condition BeginManipulatorEdit
+	// resolves to a remove, so the tint always agrees with what a click would actually do.
+	const int32 NewMarked = (bCtrlToggle && CanEditManipulatorSet()) ? HoveredManipulator : INDEX_NONE;
+	if (NewMarked == MarkedManipulator)
+	{
+		return;
+	}
+
+	if (ManipulatorComponents.IsValidIndex(MarkedManipulator))
+	{
+		SetManipulatorMarked(ManipulatorComponents[MarkedManipulator], false);
+	}
+	if (ManipulatorComponents.IsValidIndex(NewMarked))
+	{
+		SetManipulatorMarked(ManipulatorComponents[NewMarked], true);
+	}
+	MarkedManipulator = NewMarked;
 }

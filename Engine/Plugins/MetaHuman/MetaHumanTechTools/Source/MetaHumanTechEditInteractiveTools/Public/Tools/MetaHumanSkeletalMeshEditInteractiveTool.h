@@ -43,6 +43,14 @@ public:
 	/** When enabled, edits made to one side of the face are automatically mirrored to the other. Disable to sculpt asymmetric features. */
 	UPROPERTY(EditAnywhere, DisplayName = "Symmetric Manipulation", Category = "Manipulators")
 	bool bSymmetricModeling = true;
+
+	/** Whether the active mode can add manipulators. Hides AddPreviewLineLength in Move mode. Stamped by the tool, not the user. */
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bSupportsAddPreview = true;
+
+	/** Length of the line that marks where Ctrl-click adds a manipulator. Set to 0 to hide it. */
+	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0", UIMax = "20", ClampMin = "0", EditCondition = "bSupportsAddPreview", EditConditionHides))
+	float AddPreviewLineLength = 5.0f;
 };
 
 /**
@@ -81,6 +89,7 @@ public:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual void OnTick(float DeltaTime) override;
+	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	//~End UInteractiveTool interface
 
 	/**
