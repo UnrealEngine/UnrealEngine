@@ -311,6 +311,11 @@ void AStrategyPlayerController::TouchPrimaryHoldStarted(const FInputActionValue&
 	// save the camera drag screen coords
 	StartingDragScrollPosition = Value.Get<FVector2D>();
 
+	// hide the touch controls
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	
 }
 
@@ -344,6 +349,12 @@ void AStrategyPlayerController::TouchPrimaryHoldCompleted(const FInputActionValu
 			// if nothing was selected, do a move units command instead
 			DoMoveUnitsCommand(TouchLocation);
 		}
+	}
+
+	// show the touch controls
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->SetVisibility(ESlateVisibility::Visible);
 	}
 }
 
