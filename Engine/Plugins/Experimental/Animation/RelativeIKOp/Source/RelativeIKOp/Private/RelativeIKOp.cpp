@@ -123,6 +123,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
 	EdgeNodeDeltaData.Reset();
+	bForceReset = false;
 	bPropDampingInitialized = false;
 	
 	bIsInitialized = true;
@@ -386,6 +387,11 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponen
 	UpdateAttachPinData(SourceMeshComponent, TargetMeshComponent);
 	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+}
+
+void FIKRetargetRelativeIKOp::OnPlaybackReset()
+{
+	bForceReset = true;
 }
 
 
@@ -1006,9 +1012,10 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 {
 	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
 	// TODO: Technically only need these for targets right now
-	bool bChangedGraphData = GraphUID != GraphData.UID;
-	bool bIncompatSize = NodeFrameData.Num() != NodeDeltaData.Num();
-	if (bIncompatSize || bChangedGraphData)
+	const bool bChangedGraphData = GraphUID != GraphData.UID;
+	const bool bIncompatEdgeSize = GraphData.EdgeNodes.Num() != EdgeNodeDeltaData.Num();
+	const bool bIncompatNodeSize = NodeFrameData.Num() != NodeDeltaData.Num();
+	if (bForceReset || bIncompatEdgeSize || bIncompatNodeSize || bChangedGraphData)
 	{
 		GraphUID = GraphData.UID;
 		NodeDeltaData.SetNumUninitialized(NodeFrameData.Num());
@@ -1026,18 +1033,15 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
 		}
 		
-		bPropDampingInitialized = false;
-	}
-	
-	bool bIncompatEdgeSize = GraphData.EdgeNodes.Num() != EdgeNodeDeltaData.Num();
-	if (bIncompatEdgeSize || bChangedGraphData)
-	{
 		// TODO: Might prefer to reset this elsewhere
 		EdgeNodeDeltaData.SetNumUninitialized(GraphData.EdgeNodes.Num());
 		for (int32 EdgeNodeIdx=0; EdgeNodeIdx < GraphData.EdgeNodes.Num(); ++EdgeNodeIdx)
 		{
 			EdgeNodeDeltaData[EdgeNodeIdx].PairPointFilters = {};
 		}
+	
+		bForceReset = false;
+		bPropDampingInitialized = false;
 	}
 	
 	// Force-reset scale delta accumulator (always relative to base pin scale) if not solving coupled prop scale

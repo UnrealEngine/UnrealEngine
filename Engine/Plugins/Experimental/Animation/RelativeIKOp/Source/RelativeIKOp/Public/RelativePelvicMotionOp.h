@@ -230,6 +230,8 @@ struct FIKRetargetRelativePelvicMotionOp : public FIKRetargetOpBase
 	UE_API virtual void AnimGraphPreUpdateMainThread(
 		USkeletalMeshComponent& SourceMeshComponent,
 		USkeletalMeshComponent& TargetMeshComponent) override;
+	
+	UE_API virtual void OnPlaybackReset() override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -427,6 +429,8 @@ private:
 	// TODO: Delete when notify path is replaced by direct anim attribute loading.
 	FRelativeIKCacheNotifyData CacheNotifyData;
 
+	// Flag to allow OnPlaybackReset/other functions to force delta-data reset
+	bool bForceReset = false;
 	// Prop Damping usage
 	bool bPelvisDampingInitialized=false;
 };

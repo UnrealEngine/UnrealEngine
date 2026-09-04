@@ -107,6 +107,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
+	bForceReset = false;
     bPelvisDampingInitialized = false;
 	
 	bIsInitialized = true;
@@ -371,6 +372,11 @@ void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMe
 	UpdateCheckPinData(SourceMeshComponent, TargetMeshComponent);
 	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+}
+
+void FIKRetargetRelativePelvicMotionOp::OnPlaybackReset()
+{
+	bForceReset = true;
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetRelativePelvicMotionOp::GetSettings()
@@ -842,7 +848,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeDeltaData(const FRelativeBodyGr
 	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
 	bool bChangedGraphData = GraphUID != GraphData.UID;
 	bool bIncompatSize = NodeFrameData.Num() != NodeDeltaData.Num();
-	if (bIncompatSize || bChangedGraphData)
+	if (bForceReset || bIncompatSize || bChangedGraphData)
 	{
 		GraphUID = GraphData.UID;
 		NodeDeltaData.SetNumUninitialized(NodeFrameData.Num());
@@ -857,6 +863,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeDeltaData(const FRelativeBodyGr
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
 		}
 		
+		bForceReset = false;
 		bPelvisDampingInitialized = false;
 	}
 }

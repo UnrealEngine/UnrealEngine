@@ -341,6 +341,8 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
+	
+	UE_API virtual void OnPlaybackReset() override;
 
 	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
@@ -582,7 +584,7 @@ private:
 	
 	// Global (i.e. "Floor" node index, past end of skeletons but positive)
 	int32 GlobalIndicatorIndex = INDEX_NONE;
-
+	
 	// UID for tracking if anim graph attribs are reset
 	uint32 GraphUID = 0;
 	// Per-frame Target (ik goal/pin bone) data
@@ -601,6 +603,8 @@ private:
 	// TODO: Delete when notify path is replaced by direct anim attribute loading.
 	FRelativeIKCacheNotifyData CacheNotifyData;
 	
+	// Flag to allow OnPlaybackReset/other functions to force delta-data reset
+	bool bForceReset = false;
 	// Prop Damping usage
 	bool bPropDampingInitialized=false;
 };
