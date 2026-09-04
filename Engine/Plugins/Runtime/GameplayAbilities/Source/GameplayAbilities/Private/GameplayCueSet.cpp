@@ -149,7 +149,7 @@ void UGameplayCueSet::RemoveCuesByTags(const FGameplayTagContainer& TagsToRemove
 	bool bAnyRemoved = false;
 	for (auto It = GameplayCueData.CreateIterator(); It; ++It)
 	{
-		if (TagsToRemove.HasAnyExact(FGameplayTagContainer{It->GameplayCueTag}))
+		if (TagsToRemove.HasTagExact(It->GameplayCueTag))
 		{
 			bAnyRemoved = true;
 			It.RemoveCurrentSwap();

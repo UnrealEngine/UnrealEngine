@@ -130,41 +130,49 @@ FGameplayCueTranslationLink& FGameplayCueTranslatorNode::FindOrCreateLink(const 
 void FGameplayCueTranslationManager::RefreshNameSwaps()
 {
 	AllNameSwaps.Reset();
-	TArray<UGameplayCueTranslator*> CDOList;
 
 	// Gather CDOs
-	for( TObjectIterator<UClass> It ; It ; ++It )
+	TArray<UClass*> ChildClasses;
+	GetDerivedClasses(UGameplayCueTranslator::StaticClass(), ChildClasses, true);
+
+	TArray<UGameplayCueTranslator*> CDOList;
+	CDOList.Reserve(ChildClasses.Num());
+	for (const UClass* Class : ChildClasses)
 	{
-		UClass* Class = *It;
-		if( !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated) )
+		// Exclude abstract and deprecated classes
+		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
 		{
-			if( Class->IsChildOf(UGameplayCueTranslator::StaticClass()) )
-			{
-				UGameplayCueTranslator* CDO = Class->GetDefaultObject<UGameplayCueTranslator>();
-				if (CDO->IsEnabled())
-				{
-					CDOList.Add(CDO);
-				}
-			}
+			continue;
 		}
+
+		// Get the CDO and exclude any that are disabled
+		UGameplayCueTranslator* CDO = Class->GetDefaultObject<UGameplayCueTranslator>();
+		if (!CDO->IsEnabled())
+		{
+			continue;
+		}
+
+		CDOList.Add(CDO);
 	}
 
 	// Sort and get translated names
 	CDOList.Sort([](const UGameplayCueTranslator& A, const UGameplayCueTranslator& B) { return (A.GetPriority() > B.GetPriority()); });
 
+	AllNameSwaps.Reserve(CDOList.Num());
 	for (UGameplayCueTranslator* CDO : CDOList)
 	{
-		FNameSwapData& Data = AllNameSwaps[AllNameSwaps.AddDefaulted()];
-		CDO->GetTranslationNameSpawns(Data.NameSwaps);
-		if (Data.NameSwaps.Num() > 0)
+		TArray<FGameplayCueTranslationNameSwap> NameSwaps;
+		CDO->GetTranslationNameSpawns(NameSwaps);
+
+		if (NameSwaps.Num() > 0)
 		{
+			FNameSwapData& Data = AllNameSwaps.AddDefaulted_GetRef();
 			Data.ClassCDO = CDO;
-		}
-		else
-		{
-			AllNameSwaps.Pop(EAllowShrinking::No);
+			Data.NameSwaps = MoveTemp(NameSwaps);
 		}
 	}
+
+	AllNameSwaps.Shrink();
 
 #if WITH_EDITOR
 	// Give UniqueID to each rule

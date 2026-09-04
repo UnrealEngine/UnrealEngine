@@ -2886,6 +2886,20 @@ void UGameplayTagsManager::AddChildrenTags(FGameplayTagContainer& TagContainer, 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGameplayTagsManager_AddChildrenTags);
 
 	TArray<FGameplayTag> TagsToAdd;
+	TArray<FGameplayTag> ParentTagsToAdd;
+
+	// Gather all of GameplayTagNode's parent tags before traversing children.
+	if (GameplayTagNode.IsValid())
+	{
+		// GameplayTagNode itself is included with child tags below, so this starts with it's parent node
+		TSharedPtr<FGameplayTagNode> ParentNode = GameplayTagNode->GetParentTagNode();
+		while (ParentNode.IsValid())
+		{
+			ParentTagsToAdd.Add(ParentNode->GetCompleteTag());
+			ParentNode = ParentNode->GetParentTagNode();
+		}
+	}
+
 	TArray<TSharedPtr<FGameplayTagNode>> Queue;
 	Queue.Push(GameplayTagNode);
 	bool bFirstOne = true;
@@ -2895,6 +2909,7 @@ void UGameplayTagsManager::AddChildrenTags(FGameplayTagContainer& TagContainer, 
 		if (CurrentNode.IsValid())
 		{
 			bool bShouldInclude = !bFirstOne;
+			bool bShouldIncludeAsParent = (CurrentNode->GetChildTagNodes().Num() > 0);
 
 #if WITH_EDITORONLY_DATA
 			if (OnlyIncludeDictionaryTags && !CurrentNode->IsExplicitTag())
@@ -2909,6 +2924,11 @@ void UGameplayTagsManager::AddChildrenTags(FGameplayTagContainer& TagContainer, 
 				TagsToAdd.Add(CurrentNode->GetCompleteTag());
 			}
 
+			if (bShouldIncludeAsParent)
+			{
+				ParentTagsToAdd.Add(CurrentNode->GetCompleteTag());
+			}
+
 			if (bFirstOne || RecurseAll)
 			{
 				Queue.Append(CurrentNode->GetChildTagNodes());
@@ -2917,7 +2937,7 @@ void UGameplayTagsManager::AddChildrenTags(FGameplayTagContainer& TagContainer, 
 			bFirstOne = false;
 		}
 	}
-	TagContainer.AppendTags(FGameplayTagContainer::CreateFromArray(TagsToAdd));
+	TagContainer.AppendTags(FGameplayTagContainer::CreateFromTagAndParentArrays(TagsToAdd, ParentTagsToAdd));
 }
 
 void UGameplayTagsManager::SplitGameplayTagFName(const FGameplayTag& Tag, TArray<FName>& OutNames) const

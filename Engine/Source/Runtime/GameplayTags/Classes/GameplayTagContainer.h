@@ -283,6 +283,16 @@ struct FGameplayTagContainer
 		return Container;
 	}
 
+	/** Creates a container from arrays of tags and parents, this can be more efficient than CreateFromArray if the array is built from tag tree traverasal. */
+	template<class AllocatorType>
+	static FGameplayTagContainer CreateFromTagAndParentArrays(const TArray<FGameplayTag, AllocatorType>& SourceTags, const TArray<FGameplayTag, AllocatorType>& SourceParentTags)
+	{
+		FGameplayTagContainer Container;
+		Container.GameplayTags.Append(SourceTags);
+		Container.ParentTags.Append(SourceParentTags);
+		return Container;
+	}
+
 	/** Assignment/Equality operators */
 	GAMEPLAYTAGS_API FGameplayTagContainer& operator=(FGameplayTagContainer const& Other);
 	GAMEPLAYTAGS_API FGameplayTagContainer& operator=(FGameplayTagContainer&& Other);
