@@ -160,7 +160,7 @@ private:
 	*  @param SkeletalMeshModel - the Model that belongs to the skeletal mesh, i.e. SkeletalMesh->GetImportedModel();
 	*  @param LODIndex          - target index for the LOD   
 	*/
-	void ReduceSkeletalMesh( USkeletalMesh& SkeletalMesh, FSkeletalMeshModel& SkeletalMeshModel, int32 LODIndex, const ITargetPlatform* TargetPlatform) const ;
+	bool ReduceSkeletalMesh( USkeletalMesh& SkeletalMesh, FSkeletalMeshModel& SkeletalMeshModel, int32 LODIndex, const ITargetPlatform* TargetPlatform) const ;
 
 
 	/**
@@ -424,9 +424,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalMesh( USkeletalMesh* SkeletalM
 	check(LODIndex <= SkeletalMeshResource->LODModels.Num());
 
 	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
-	ReduceSkeletalMesh(*SkeletalMesh, *SkeletalMeshResource, LODIndex, TargetPlatform);
-
-	return true;
+	return ReduceSkeletalMesh(*SkeletalMesh, *SkeletalMeshResource, LODIndex, TargetPlatform);
 }
 
 bool FQuadricSkeletalMeshReduction::RemoveMeshSection(FSkeletalMeshLODModel& Model, int32 SectionIndex) const 
@@ -1929,7 +1927,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 }
 
 
-void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMesh, FSkeletalMeshModel& SkeletalMeshResource, int32 LODIndex, const ITargetPlatform* TargetPlatform) const
+bool FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMesh, FSkeletalMeshModel& SkeletalMeshResource, int32 LODIndex, const ITargetPlatform* TargetPlatform) const
 {
 	check(LODIndex <= SkeletalMeshResource.LODModels.Num());
 
@@ -2008,7 +2006,6 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 	// only allow to set BaseLOD if the LOD is less than this
 	if (Settings.BaseLOD > 0)
 	{
-		
 		if (Settings.BaseLOD == LODIndex && !SkeletalMesh.HasMeshDescription(LODIndex))
 		{
 			//Cannot reduce ourself if we are not imported
@@ -2025,7 +2022,7 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 			UE_ASSET_LOG(LogSkeletalMeshReduction, Warning, &SkeletalMesh, TEXT("Building LOD %d - Invalid Base LOD entered. Using Base LOD 0 instead"), LODIndex);
 		}
 	}
-
+	
 	//We backup only the sections and the user sections data
 	FSkeletalMeshLODModel SrcModelBackup;
 	SrcModelBackup.Sections = SrcModel->Sections;
@@ -2125,11 +2122,19 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 
 	bool bReducingSourceModel = false;
 	//Reducing source LOD, we need to use the LOD import data so it can be iterative
-	if (BaseLOD == LODIndex && SkeletalMesh.HasMeshDescription(LODIndex))
+	if (BaseLOD == LODIndex)
 	{
-		bReducingSourceModel = true;
+		if (SkeletalMesh.HasMeshDescription(LODIndex))
+		{
+			bReducingSourceModel = true;
+		}
+		else
+		{
+			UE_ASSET_LOG(LogSkeletalMeshReduction, Error, &SkeletalMesh, TEXT("LOD %d is performing an inline reduction but there is no source geometry available. Aborting."), LODIndex);
+			return false;
+		}
 	}
-	else
+	else 
 	{
 		check(BaseLOD < LODIndex);
 	}
@@ -2389,6 +2394,8 @@ void FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 	}
 
 	SkeletalMesh.CalculateRequiredBones(SkeletalMeshResource.LODModels[LODIndex], SkeletalMesh.GetRefSkeleton(), &BonesToRemove);
+	
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
