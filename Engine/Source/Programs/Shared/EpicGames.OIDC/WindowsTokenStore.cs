@@ -180,7 +180,7 @@ namespace EpicGames.OIDC
 				{
 					byte[] bytes = CryptProtectDataHelper.DoCryptUnprotectData(encryptedToken, $"OidcToken-{oidcProvider}", GetEntropy(oidcProvider));
 					refreshToken = Encoding.Unicode.GetString(bytes);
-					_logger?.LogInformation("Read refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenUtils.Fingerprint(refreshToken));
+					_logger?.LogDebug("Read refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenUtils.Fingerprint(refreshToken));
 					return true;
 				}
 				catch (Win32Exception e)

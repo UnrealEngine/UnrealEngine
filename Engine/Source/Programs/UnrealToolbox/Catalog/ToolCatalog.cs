@@ -488,7 +488,7 @@ namespace UnrealToolbox
 		}
 
 		bool IsUnavailableAndUninstalled(Item item)
-			=> _unavailableToolIds.Contains(item.Id) && item._state.Current == null && item._state.Pending == null && item._state.LatestMarketplace == null && item._state.ManagedToolsRoot == null && item._state.MsiLifecycleIntent == null;
+			=> _unavailableToolIds.Contains(item.Id) && item._state.Current == null && item._state.Pending == null && item._state.LatestMarketplace == null && item._state.MsiLifecycleIntent == null;
 
 		public void Start()
 		{

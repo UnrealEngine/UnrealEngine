@@ -1696,8 +1696,10 @@ namespace UnrealToolbox.Tests
 			Assert.False(catalog.CleanupOnce());
 		}
 
-		[Fact]
-		public async Task UninstallRetainsRootAndReinstallOffersIt()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UninstallRetainsRootAndReinstallOffersIt(bool removedFromMarketplace)
 		{
 			ToolId toolId = new ToolId("retained-root-reinstall");
 			ToolDeploymentId firstDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000114"));
@@ -1715,10 +1717,24 @@ namespace UnrealToolbox.Tests
 			await item.InstallAsync(new ManagedToolInstallRequest(retainedRoot));
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
+			if (removedFromMarketplace)
+			{
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceInfo> { source });
+				catalog.UpdateMainThread();
+				Assert.Same(item, Assert.Single(((IToolCatalog)catalog).Items));
+				Assert.NotNull(item.Current);
+				Assert.Null(item.Latest);
+			}
+
 			item.Uninstall();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
 			Assert.Null(item.Current);
 			Assert.Equal(retainedRoot, item.ManagedToolsRoot);
+			if (removedFromMarketplace)
+			{
+				Assert.Empty(((IToolCatalog)catalog).Items);
+			}
 
 			ApplyAndFlush(catalog, MakeTool(toolId, "Retained Root Reinstall", latest: second, source: source));
 			item.Install();
@@ -3209,21 +3225,42 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(_toolsDir.FullName, savedItem.GetProperty("managedToolsRoot").GetString());
 		}
 
-		[Fact]
-		public async Task RetainedRootPreventsMarketplacePruningAfterUninstall()
+		[Theory]
+		[InlineData(ToolSourceKind.GitHub)]
+		[InlineData(ToolSourceKind.Horde)]
+		[InlineData(ToolSourceKind.External)]
+		public async Task RetainedRootSurvivesMarketplaceRemovalWithoutLeavingAnEmptyCard(ToolSourceKind sourceKind)
 		{
+			// Remember the reinstall location without displaying a pinned card that has no available actions.
 			ToolId toolId = new ToolId("retained-root-pruning");
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000104"));
+			ToolSourceInfo source = new ToolSourceInfo(sourceKind, "Test marketplace");
 			string managedRoot = Path.Combine(_tempRoot.FullName, "RetainedRoot");
-			WriteState(new PersistedToolState(toolId, deploymentId, IncludeCurrent: false, ManagedToolsRoot: managedRoot));
+			WriteState(new PersistedToolState(toolId, deploymentId, IncludeCurrent: false, IsPinned: true,
+				ManagedToolsRoot: managedRoot, SourceKind: source.Kind, SourceDetail: source.Detail));
 
-			await using ToolCatalog catalog = CreateCatalog();
-			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
-			await SaveStateAsync(catalog);
+			await using (ToolCatalog catalog = CreateCatalog())
+			{
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceInfo> { source });
+				catalog.UpdateMainThread();
+				Assert.Empty(((IToolCatalog)catalog).Items);
+				await SaveStateAsync(catalog);
+			}
 
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
 			Assert.Equal(managedRoot, savedItem.GetProperty("managedToolsRoot").GetString());
+
+			await using ToolCatalog restartedCatalog = CreateCatalog();
+			restartedCatalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceInfo> { source });
+			restartedCatalog.UpdateMainThread();
+			Assert.Empty(((IToolCatalog)restartedCatalog).Items);
+
+			ApplyAndFlush(restartedCatalog, MakeTool(toolId, "Relisted Tool", latest: MakeMarketplaceDeployment(), source: source));
+			IToolCatalogItem relistedItem = Assert.Single(((IToolCatalog)restartedCatalog).Items);
+			Assert.Equal(managedRoot, relistedItem.ManagedToolsRoot);
+			Assert.True(relistedItem.IsPinned);
+			Assert.True(relistedItem.IsInstallReady);
 		}
 
 		[Fact]

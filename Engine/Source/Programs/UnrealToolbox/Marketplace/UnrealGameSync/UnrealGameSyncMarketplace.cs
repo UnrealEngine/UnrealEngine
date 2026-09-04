@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using EpicGames.Core;
@@ -21,6 +22,7 @@ namespace UnrealToolbox
 		readonly UnrealGameSyncInterop _interop;
 		readonly JsonConfig<UnrealGameSyncMarketplaceSettings> _config;
 		readonly ILogger _logger;
+		readonly ToolboxSentry _sentry;
 		readonly BackgroundTask _monitorTask;
 
 		int _missingExecutableWarningLogged;
@@ -54,16 +56,17 @@ namespace UnrealToolbox
 		/// </summary>
 		public UnrealGameSyncInterop Interop => _interop;
 
-		public UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace> logger)
-			: this(deploySettings, interop, FileReference.Combine(Program.DataDir, "UnrealGameSyncMarketplace.json"), logger)
+		public UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace> logger, ToolboxSentry? sentry = null)
+			: this(deploySettings, interop, FileReference.Combine(Program.DataDir, "UnrealGameSyncMarketplace.json"), logger, sentry)
 		{
 		}
 
-		internal UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, FileReference configFile, ILogger<UnrealGameSyncMarketplace> logger)
+		internal UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, FileReference configFile, ILogger<UnrealGameSyncMarketplace> logger, ToolboxSentry? sentry = null)
 		{
 			_deploySettings = deploySettings;
 			_interop = interop;
 			_logger = logger;
+			_sentry = sentry ?? ToolboxSentry.Disabled;
 			_config = new JsonConfig<UnrealGameSyncMarketplaceSettings>(configFile);
 			_config.LoadSettings();
 			_monitorTask = BackgroundTask.StartNew(MonitorToolStatesAsync);
@@ -145,13 +148,23 @@ namespace UnrealToolbox
 				OnStateChanged?.Invoke();
 			}
 
+			HashSet<Guid> updatesAvailable = new HashSet<Guid>();
+			long startTimestamp = Stopwatch.GetTimestamp();
 			try
 			{
-				List<ParsedToolInfo> tools = await _interop.ListToolsAsync(cancellationToken);
+				(List<ParsedToolInfo> tools, List<ParsedToolUpdateInfo> updates) = await _interop.ListToolsAndUpdatesAsync(cancellationToken);
 				Interlocked.Exchange(ref _missingExecutableWarningLogged, 0);
 				_cachedTools = tools;
 				_enabledToolGuids = new HashSet<Guid>(tools.Where(t => t.Enabled).Select(t => t.ToolGuid));
+				foreach (ParsedToolUpdateInfo update in updates)
+				{
+					if (!update.IsNewInstall)
+					{
+						updatesAvailable.Add(update.ToolGuid);
+					}
+				}
 				LastRefreshWasAuthoritative = true;
+				LastRefreshResult = ToolCatalogRefreshResult.Success;
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -160,34 +173,21 @@ namespace UnrealToolbox
 			catch (FileNotFoundException ex)
 			{
 				LogMissingExecutable(ex);
-				// A missing CLI cannot check updates either. Retain the last inventory without a second failure.
-				return BuildMarketplaceTools(_cachedTools, new HashSet<Guid>(), _interop);
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Error discovering tools via ugs tools -List.");
-			}
-
-			HashSet<Guid> updatesAvailable = new HashSet<Guid>();
-			try
-			{
-				List<ParsedToolUpdateInfo> updates = await _interop.CheckAvailableUpdatesAsync(cancellationToken);
-				foreach (ParsedToolUpdateInfo update in updates)
+				if (ex is TimeoutException)
 				{
-					if (!update.IsNewInstall)
+					_sentry.CaptureException(ex, "ugs.discovery", context: new Dictionary<string, object>
 					{
-						updatesAvailable.Add(update.ToolGuid);
-					}
+						["command"] = "tools -List -CheckAvailableUpdates",
+						["elapsed_ms"] = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
+						["timeout_ms"] = _interop.DiscoveryTimeout.TotalMilliseconds,
+						["cached_inventory_count"] = _cachedTools?.Count ?? 0,
+						["fallback"] = _cachedTools == null ? "no_cached_inventory" : "cached_inventory",
+					});
 				}
-				LastRefreshResult = LastRefreshWasAuthoritative ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Failed;
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
-			}
-			catch (Exception ex)
-			{
-				_logger.LogWarning(ex, "Error checking for tool updates via ugs tools -CheckAvailableUpdates.");
+				_logger.LogWarning(ex, "Error discovering tools and updates via ugs tools -List -CheckAvailableUpdates.");
 			}
 
 			IReadOnlyList<MarketplaceTool> result = BuildMarketplaceTools(_cachedTools, updatesAvailable, _interop);

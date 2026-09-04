@@ -77,7 +77,7 @@ namespace UnrealToolbox.Tests
 				Task command = operation switch
 				{
 					"list" => interop.ListToolsAsync(CancellationToken.None),
-					"updates" => interop.CheckAvailableUpdatesAsync(CancellationToken.None),
+					"updates" => interop.ListToolsAndUpdatesAsync(CancellationToken.None),
 					"install" => interop.InstallToolAsync(s_guid1, CancellationToken.None),
 					_ => throw new ArgumentOutOfRangeException(nameof(operation)),
 				};
@@ -93,6 +93,7 @@ namespace UnrealToolbox.Tests
 		{
 			sealed class FakeInterop : UnrealGameSyncInterop
 			{
+				public List<string> Commands { get; } = new List<string>();
 				public int ExitCode { get; set; }
 				public string Output { get; set; } = String.Empty;
 				public string ErrorOutput { get; set; } = String.Empty;
@@ -108,6 +109,7 @@ namespace UnrealToolbox.Tests
 
 				internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 				{
+					Commands.Add(arguments);
 					Started.TrySetResult();
 					if (Hang)
 					{
@@ -118,7 +120,34 @@ namespace UnrealToolbox.Tests
 			}
 
 			static Task DiscoverAsync(UnrealGameSyncInterop interop, bool checkUpdates, CancellationToken cancellationToken)
-				=> checkUpdates ? interop.CheckAvailableUpdatesAsync(cancellationToken) : interop.ListToolsAsync(cancellationToken);
+				=> checkUpdates ? interop.ListToolsAndUpdatesAsync(cancellationToken) : interop.ListToolsAsync(cancellationToken);
+
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task CombinedDiscoveryFetchesOnceWithoutTreatingInventoryAsUpdates(bool includesDependencies)
+			{
+				string dependencies = includesDependencies ? "\tDependency" : String.Empty;
+				FakeInterop interop = new FakeInterop
+				{
+					Output = "Available Tools:\nId\tName\tEnabled\tDescription\n"
+						+ $"{s_guid1}\tCurrentTool\tTrue\tAlready current{dependencies}\n"
+						+ $"{s_guid2}\tOlderTool\tTrue\tNeeds update{dependencies}\n"
+						+ $"{s_guid3}\tAvailableTool\tFalse\tNot installed{dependencies}\n"
+						+ $"{s_guid2}\tOlderTool\tUpdate available\n"
+						+ $"{s_guid3}\tAvailableTool\tNot installed\n",
+				};
+
+				(List<ParsedToolInfo> tools, List<ParsedToolUpdateInfo> updates) = await interop.ListToolsAndUpdatesAsync(CancellationToken.None);
+
+				Assert.Equal("tools -List -CheckAvailableUpdates", Assert.Single(interop.Commands));
+				Assert.Equal(3, tools.Count);
+				Assert.Equal(includesDependencies ? new[] { "Dependency" } : Array.Empty<string>(), tools[0].DependencyNames);
+				Assert.Equal(2, updates.Count);
+				Assert.DoesNotContain(updates, update => update.ToolGuid == s_guid1);
+				Assert.False(updates.Single(update => update.ToolGuid == s_guid2).IsNewInstall);
+				Assert.True(updates.Single(update => update.ToolGuid == s_guid3).IsNewInstall);
+			}
 
 			[Theory]
 			[InlineData(false, "Perforce", false)]
@@ -140,7 +169,7 @@ namespace UnrealToolbox.Tests
 				InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => DiscoverAsync(interop, checkUpdates, CancellationToken.None));
 
 				Assert.Contains(diagnostic, exception.Message);
-				Assert.Contains(checkUpdates ? "custom-ugs tools -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
+				Assert.Contains(checkUpdates ? "custom-ugs tools -List -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
 				Assert.Contains("exit code 0", exception.Message);
 				Assert.DoesNotContain("PrivateInventory", exception.Message);
 				Assert.DoesNotContain("Retrieving", exception.Message);
@@ -162,7 +191,7 @@ namespace UnrealToolbox.Tests
 
 				Assert.Contains("Unable to connect to server", exception.Message);
 				Assert.Contains("exit code 7", exception.Message);
-				Assert.Contains(checkUpdates ? "custom-ugs tools -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
+				Assert.Contains(checkUpdates ? "custom-ugs tools -List -CheckAvailableUpdates" : "custom-ugs tools -List", exception.Message);
 				Assert.DoesNotContain("PrivateInventory", exception.Message);
 				Assert.DoesNotContain("Full configuration", exception.Message);
 			}
@@ -298,7 +327,7 @@ namespace UnrealToolbox.Tests
 				Assert.Equal("RealTool", Assert.Single(await interop.ListToolsAsync(CancellationToken.None)).Name);
 
 				interop.Output = $"{s_guid1}\tRealTool\tUpdate available";
-				Assert.Equal("RealTool", Assert.Single(await interop.CheckAvailableUpdatesAsync(CancellationToken.None)).Name);
+				Assert.Equal("RealTool", Assert.Single((await interop.ListToolsAndUpdatesAsync(CancellationToken.None)).Updates).Name);
 			}
 
 			[Theory]
@@ -325,8 +354,9 @@ namespace UnrealToolbox.Tests
 
 				TimeoutException exception = await Assert.ThrowsAsync<TimeoutException>(() => DiscoverAsync(interop, checkUpdates, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
 
-				Assert.Contains(checkUpdates ? "tools -CheckAvailableUpdates" : "tools -List", exception.Message);
+				Assert.Contains(checkUpdates ? "tools -List -CheckAvailableUpdates" : "tools -List", exception.Message);
 				Assert.Contains("did not finish within", exception.Message);
+				Assert.Single(interop.Commands);
 			}
 
 			[Fact]

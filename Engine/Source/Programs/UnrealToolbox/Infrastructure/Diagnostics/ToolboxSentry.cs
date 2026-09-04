@@ -253,7 +253,7 @@ namespace UnrealToolbox
 			return parent == null || parent.Span.IsFinished ? null : StartOperation(name, parent);
 		}
 
-		internal void CaptureException(Exception exception, string operation, bool terminating = false)
+		internal void CaptureException(Exception exception, string operation, bool terminating = false, IReadOnlyDictionary<string, object>? context = null)
 		{
 			if (_hub == null || Volatile.Read(ref _disposed) != 0 || (!terminating && exception is OperationCanceledException))
 			{
@@ -274,6 +274,10 @@ namespace UnrealToolbox
 				_hub.CaptureException(exception, handled: !terminating, terminal: terminating, scope =>
 				{
 					scope.SetTag("operation", operation);
+					if (context != null)
+					{
+						scope.Contexts[operation] = context;
+					}
 					if (current != null && !current.Span.IsFinished)
 					{
 						scope.Span = current.Span;

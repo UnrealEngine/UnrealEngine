@@ -17,6 +17,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection("Sentry")]
 	public class UnrealGameSyncMarketplaceTests : IDisposable
 	{
 		sealed class FakeUnrealGameSyncInterop : UnrealGameSyncInterop
@@ -43,18 +44,18 @@ namespace UnrealToolbox.Tests
 			internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				if (arguments == "tools -CheckAvailableUpdates")
+				if (ListFailure != null)
+				{
+					throw ListFailure;
+				}
+				if (arguments == "tools -List -CheckAvailableUpdates")
 				{
 					UpdateCheckCount++;
 					if (HangUpdateCheck)
 					{
 						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 					}
-					return (UpdateExitCode, UpdateOutput, String.Empty);
-				}
-				if (arguments == "tools -List" && ListFailure != null)
-				{
-					throw ListFailure;
+					return (_listExitCode != 0 ? _listExitCode : UpdateExitCode, _listOutput + "\n" + UpdateOutput, String.Empty);
 				}
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
 				string output = arguments == "tools -List" ? _listOutput : String.Empty;
@@ -74,7 +75,7 @@ namespace UnrealToolbox.Tests
 
 			internal override async Task<(int ExitCode, string Output, string ErrorOutput)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
 			{
-				if (arguments == "tools -List")
+				if (arguments == "tools -List" || arguments == "tools -List -CheckAvailableUpdates")
 				{
 					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 				}
@@ -110,12 +111,12 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		UnrealGameSyncMarketplace CreateMarketplace(UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace>? logger = null)
+		UnrealGameSyncMarketplace CreateMarketplace(UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace>? logger = null, ToolboxSentry? sentry = null)
 			=> new UnrealGameSyncMarketplace(
 				new UnrealGameSyncMarketplaceDeploySettings(),
 				interop,
 				FileReference.Combine(_tempRoot, "UnrealGameSyncMarketplace.json"),
-				logger ?? NullLogger<UnrealGameSyncMarketplace>.Instance);
+				logger ?? NullLogger<UnrealGameSyncMarketplace>.Instance, sentry);
 
 		ToolCatalog CreateCatalog(IToolMarketplace marketplace)
 		{
@@ -150,21 +151,19 @@ namespace UnrealToolbox.Tests
 			SynchronizationContext.SetSynchronizationContext(null);
 			try
 			{
-				FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tInstalled tool")
-				{
-					UpdateExitCode = exitCode,
-					UpdateOutput = output,
-					HangUpdateCheck = hang
-				};
+				FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tInstalled tool");
 				await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
 				await using ToolCatalog catalog = CreateCatalog(marketplace);
 				catalog.AutoUpdate = false;
 				catalog.Start();
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5));
 
+				interop.UpdateExitCode = exitCode;
+				interop.UpdateOutput = output;
+				interop.HangUpdateCheck = hang;
 				Assert.Equal(expected, await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
-				// Inventory remains complete even if checking newer versions fails.
-				Assert.True(marketplace.LastRefreshWasAuthoritative);
+				// A failed combined command retains the previous inventory without claiming it is fresh.
+				Assert.Equal(expected == ToolCatalogRefreshResult.Success, marketplace.LastRefreshWasAuthoritative);
 				catalog.UpdateMainThread();
 				Assert.Equal("InstalledTool", Assert.Single(((IToolCatalog)catalog).Items).Name);
 
@@ -179,28 +178,119 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DiscoveryTimeoutReportsHandledErrorWithFallbackContext(bool tracingEnabled, bool hasCachedInventory)
+		{
+			using SentryTestScope scope = new SentryTestScope(tracingEnabled);
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop { HangUpdateCheck = true };
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, sentry: scope.Sentry);
+			if (hasCachedInventory)
+			{
+				SeedCachedTool(marketplace);
+			}
+
+			IReadOnlyList<MarketplaceTool> tools;
+			using (scope.Sentry.StartOperation("test.refresh"))
+			{
+				tools = await marketplace.GetToolsAsync(CancellationToken.None);
+			}
+
+			Assert.Equal(1, interop.UpdateCheckCount);
+			Assert.False(marketplace.LastRefreshWasAuthoritative);
+			Assert.Equal(ToolCatalogRefreshResult.Failed, marketplace.LastRefreshResult);
+			if (hasCachedInventory)
+			{
+				MarketplaceTool cached = Assert.Single(tools);
+				Assert.Equal(new ToolId("cached-ugs-tool"), cached.Id);
+				Assert.NotNull(cached.CurrentDeployment);
+			}
+			else
+			{
+				Assert.Empty(tools);
+			}
+
+			await scope.FlushAsync();
+			JsonElement payload = Assert.Single(scope.Transport.Events);
+			Assert.Equal("ugs.discovery", payload.GetProperty("tags").GetProperty("operation").GetString());
+			JsonElement exception = Assert.Single(payload.GetProperty("exception").GetProperty("values").EnumerateArray());
+			Assert.EndsWith(nameof(TimeoutException), exception.GetProperty("type").GetString(), StringComparison.Ordinal);
+			Assert.True(exception.GetProperty("mechanism").GetProperty("handled").GetBoolean());
+			Assert.Contains("RunDiscoveryCommandAsync", exception.GetProperty("stacktrace").GetRawText(), StringComparison.Ordinal);
+			JsonElement context = payload.GetProperty("contexts").GetProperty("ugs.discovery");
+			Assert.Equal("tools -List -CheckAvailableUpdates", context.GetProperty("command").GetString());
+			Assert.True(context.GetProperty("elapsed_ms").GetDouble() > 0);
+			Assert.Equal(interop.DiscoveryTimeout.TotalMilliseconds, context.GetProperty("timeout_ms").GetDouble());
+			Assert.Equal(hasCachedInventory ? 1 : 0, context.GetProperty("cached_inventory_count").GetInt32());
+			Assert.Equal(hasCachedInventory ? "cached_inventory" : "no_cached_inventory", context.GetProperty("fallback").GetString());
+			Assert.Empty(scope.Transport.Logs);
+			if (tracingEnabled)
+			{
+				JsonElement transaction = Assert.Single(scope.Transport.Transactions);
+				Assert.Equal(transaction.GetProperty("contexts").GetProperty("trace").GetProperty("trace_id").GetString(),
+					payload.GetProperty("contexts").GetProperty("trace").GetProperty("trace_id").GetString());
+			}
+			else
+			{
+				Assert.Empty(scope.Transport.Transactions);
+			}
+		}
+
+		[Fact]
+		public async Task CombinedDiscoveryKeepsCurrentToolsCurrentAndFindsAvailableUpdates()
+		{
+			using SentryTestScope scope = new SentryTestScope(tracingEnabled: false);
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput:
+				"11111111-1111-1111-1111-111111111111\tCurrentTool\tTrue\tAlready current\n"
+				+ "22222222-2222-2222-2222-222222222222\tOlderTool\tTrue\tNeeds update")
+			{
+				UpdateOutput = "22222222-2222-2222-2222-222222222222\tOlderTool\tUpdate available"
+			};
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, sentry: scope.Sentry);
+
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			Assert.Equal(1, interop.UpdateCheckCount);
+			Assert.Equal(2, tools.Count);
+			MarketplaceTool current = tools.Single(tool => tool.Name == "CurrentTool");
+			MarketplaceTool older = tools.Single(tool => tool.Name == "OlderTool");
+			Assert.Equal(current.CurrentDeployment!.Id, current.LatestDeployment!.Id);
+			Assert.NotEqual(older.CurrentDeployment!.Id, older.LatestDeployment!.Id);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+			Assert.Equal(ToolCatalogRefreshResult.Success, marketplace.LastRefreshResult);
+			await scope.FlushAsync();
+			Assert.Empty(scope.Transport.Events);
+		}
+
 		[Fact]
 		public async Task UpdateCheckCancellationIsNotReportedAsRefreshFailure()
 		{
+			using SentryTestScope scope = new SentryTestScope(tracingEnabled: false);
 			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop { HangUpdateCheck = true, CommandTimeout = Timeout.InfiniteTimeSpan };
-			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, sentry: scope.Sentry);
 			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
 			Task<IReadOnlyList<MarketplaceTool>> refresh = marketplace.GetToolsAsync(cancellationSource.Token);
 			Assert.False(refresh.IsCompleted);
 			cancellationSource.Cancel();
 
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+			await scope.FlushAsync();
+			Assert.Empty(scope.Transport.Events);
 		}
 
 		[Fact]
 		public async Task MissingCliRetainsInstalledToolsSkipsUpdateCheckAndWarnsOnceUntilRecovery()
 		{
+			using SentryTestScope scope = new SentryTestScope(tracingEnabled: false);
 			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "11111111-1111-1111-1111-111111111111\tInstalledTool\tTrue\tInstalled tool")
 			{
 				ListFailure = new FileNotFoundException("UGS CLI missing"),
 			};
 			WarningLogger logger = new WarningLogger();
-			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, logger);
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, logger, scope.Sentry);
 			SeedCachedTool(marketplace);
 			await logger.FirstWarning.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -228,6 +318,8 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(ToolCatalogRefreshResult.Failed, marketplace.LastRefreshResult);
 			Assert.Equal(2, logger.Warnings.Count);
 			Assert.Equal(1, interop.UpdateCheckCount);
+			await scope.FlushAsync();
+			Assert.Empty(scope.Transport.Events);
 		}
 
 		[Fact]

@@ -515,7 +515,7 @@ namespace UnrealToolbox
 				}
 
 				IToolDeployment deployment = tool.Deployments[^1];
-				_logger.LogInformation("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
+				_logger.LogDebug("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
 				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, true, fromVersion, deployment.Version, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.None);
 
 				bool staged = await RunStagingOperationAsync(token => StageDeploymentAsync(selfUpdate, deployment, fromVersion, token), cancellationToken);

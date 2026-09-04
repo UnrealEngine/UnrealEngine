@@ -87,18 +87,18 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Runs <c>ugs tools -CheckAvailableUpdates</c> and parses the output.
+		/// Runs <c>ugs tools -List -CheckAvailableUpdates</c> with one backend fetch and discovery deadline.
 		/// </summary>
-		public async Task<List<ParsedToolUpdateInfo>> CheckAvailableUpdatesAsync(CancellationToken cancellationToken)
+		public async Task<(List<ParsedToolInfo> Tools, List<ParsedToolUpdateInfo> Updates)> ListToolsAndUpdatesAsync(CancellationToken cancellationToken)
 		{
-			(int ExitCode, string Output, string ErrorOutput) result = await RunDiscoveryCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
+			(int ExitCode, string Output, string ErrorOutput) result = await RunDiscoveryCommandAsync("tools -List -CheckAvailableUpdates", cancellationToken);
 			if (result.ExitCode != 0)
 			{
-				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
-				throw new InvalidOperationException($"{UgsExe} tools -CheckAvailableUpdates failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
+				_logger.LogWarning("ugs tools -List -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
+				throw new InvalidOperationException($"{UgsExe} tools -List -CheckAvailableUpdates failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
 			}
 
-			return ParseCheckUpdatesOutput(result.Output);
+			return (ParseToolsListOutput(result.Output), ParseCheckUpdatesOutput(result.Output));
 		}
 
 		async Task<(int ExitCode, string Output, string ErrorOutput)> RunDiscoveryCommandAsync(string arguments, CancellationToken cancellationToken)
@@ -319,7 +319,8 @@ namespace UnrealToolbox
 			foreach (string line in output.Split('\n'))
 			{
 				string[] parts = line.Split('\t');
-				if (parts.Length < 3)
+				// Combined discovery also prints inventory rows, which have four or five columns.
+				if (parts.Length != 3)
 				{
 					continue;
 				}

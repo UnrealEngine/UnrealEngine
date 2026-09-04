@@ -436,7 +436,8 @@ namespace UnrealToolbox
 				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
-					if (!IsUnavailableAndUninstalled(item)
+					// Hidden tools retain their install location for a future marketplace relisting.
+					if ((!IsUnavailableAndUninstalled(item) || item._state.ManagedToolsRoot != null)
 						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null || item._state.ManagedToolsRoot != null || item._state.MsiLifecycleIntent != null)
 						&& !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
