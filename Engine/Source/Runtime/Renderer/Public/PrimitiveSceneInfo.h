@@ -162,11 +162,8 @@ public:
 	/** Destructor. */
 	~FPrimitiveSceneInfo();
 
-	/** Adds the primitive to the scene. */
-	static void AddToScene(FScene* Scene);
-
-	/** Removes the primitive from the scene. The static mesh draw state is released by FStaticMeshSceneExtension's mark-driven passes. */
-	void RemoveFromScene();
+	/** Removes the primitive from the LPI (LightList) */
+	void RemoveFromLightPrimitiveInteractionList();
 
 	/** 
 	 * Request update of static meshes during the next scene update. 

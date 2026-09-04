@@ -881,93 +881,7 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 	return LCIs.Num();
 }
 
-void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
-{
-	check(IsInRenderingThread());
-	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene, FColor::Turquoise);
-	
-	// Temporary conversion to array of primitive scene infos.
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
-	auto Filter = Scene->PrimitiveData.MakeFilter()
-		.Dirty(Scene->PrimitiveData.PendingAddToScene);
-	auto IdView = Scene->PrimitiveData.GetIdView(Filter);
-	SceneInfos.Reserve(IdView.GetUpperBoundCount());
- 
-	for (FPersistentPrimitiveIndex Id : IdView)
-	{
-		SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
-	}
-
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_UpdateBounds, FColor::Cyan);
-
-		auto PrimitiveSceneProxies = Scene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
-		auto TransformsRW = Scene->PrimitiveData.Transforms.GetWriteView();
-		auto PrimitiveBoundsRW = Scene->PrimitiveData.PrimitiveBounds.GetWriteView();
-		auto PrimitiveFlagsCompactRW = Scene->PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
-		auto VisibilityIdsRW = Scene->PrimitiveData.VisibilityIds.GetWriteView();
-		auto OcclusionFlagsRW = Scene->PrimitiveData.OcclusionFlags.GetWriteView();
-		auto CustomOcclusionBoundsRW = Scene->PrimitiveData.CustomOcclusionBounds.GetWriteView();
-		auto ComponentIdsRW = Scene->PrimitiveData.PrimitiveComponentIds.GetWriteView();
-		auto PrimitiveSceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
-
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
-		{
-			FPrimitiveSceneInfo* SceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
-
-			TransformsRW[ScenePrimitiveId] = Proxy->GetLocalToWorld();
-
-			// Set bounds.
-			FPrimitiveBounds& PrimitiveBounds = PrimitiveBoundsRW[ScenePrimitiveId];
-			FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds();
-			PrimitiveBounds.BoxSphereBounds = BoxSphereBounds;
-			PrimitiveBounds.MinDrawDistance = Proxy->GetMinDrawDistance();
-			PrimitiveBounds.MaxDrawDistance = Proxy->GetMaxDrawDistance();
-			PrimitiveBounds.MaxCullDistance = PrimitiveBounds.MaxDrawDistance;
-
-			PrimitiveFlagsCompactRW[ScenePrimitiveId] = FPrimitiveFlagsCompact(Proxy);
-
-			// Store precomputed visibility ID.
-			int32 VisibilityBitIndex = Proxy->GetVisibilityId();
-			FPrimitiveVisibilityId& VisibilityId = VisibilityIdsRW[ScenePrimitiveId];
-			VisibilityId.ByteIndex = VisibilityBitIndex / 8;
-			VisibilityId.BitMask = (1 << (VisibilityBitIndex & 0x7));
-
-			// Store occlusion flags.
-			UpdatePrimitiveOcclusionFlags(*Scene, ScenePrimitiveId, PrimitiveSceneProxies, OcclusionFlagsRW);
-
-			// Store occlusion bounds.
-			if (Proxy->HasCustomOcclusionBounds())
-			{
-				CustomOcclusionBoundsRW[ScenePrimitiveId] = Proxy->GetCustomOcclusionBounds();
-			}
-
-			// Store the component.
-			ComponentIdsRW[ScenePrimitiveId] = SceneInfo->PrimitiveComponentId;
-			Scene->PrimitiveComponentIdToInfoMap.Add(SceneInfo->PrimitiveComponentId, SceneInfo);
-
-			INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*SceneInfo) + Proxy->GetMemoryFootprint());
-		}
-	}
-
-
-#if UE_WITH_PSO_PRECACHING
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_BoostAlwaysVisibleProxyPSOs, FColor::Silver);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			// If proxy is always visible then boost right now, because won't go over relevance path and won't be boosted otherwise
-			if (SceneInfo->Proxy->IsAlwaysVisible())
-			{
-				SceneInfo->Proxy->BoostPrecachedPSORequestsOnDraw();
-			}
-		}
-	}
-#endif // UE_WITH_PSO_PRECACHING
-}
-
-void FPrimitiveSceneInfo::RemoveFromScene()
+void FPrimitiveSceneInfo::RemoveFromLightPrimitiveInteractionList()
 {
 	check(IsInRenderingThread());
 
@@ -976,8 +890,6 @@ void FPrimitiveSceneInfo::RemoveFromScene()
 	{
 		FLightPrimitiveInteraction::Destroy(LightList);
 	}
-
-	DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*this) + Proxy->GetMemoryFootprint());
 }
 
 #if RHI_RAYTRACING

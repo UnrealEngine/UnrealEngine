@@ -1016,6 +1016,84 @@ static void CheckAndSanitizePrimitiveBounds(FBoxSphereBounds &InOutWorldBounds, 
 	}
 }
 
+void FScene::ProcessPendingPrimitiveAddToScene()
+{
+	check(IsInRenderingThread());
+	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene, FColor::Turquoise);
+	
+	// Temporary conversion to array of primitive scene infos.
+	auto Filter = PrimitiveData.MakeFilter()
+		.Dirty(PrimitiveData.PendingAddToScene);
+
+	auto IdView = PrimitiveData.GetIdView(Filter);
+	{
+		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_UpdateBounds, FColor::Cyan);
+
+		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
+		auto PrimitiveBoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
+		auto PrimitiveFlagsCompactRW = PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
+		auto VisibilityIdsRW = PrimitiveData.VisibilityIds.GetWriteView();
+		auto OcclusionFlagsRW = PrimitiveData.OcclusionFlags.GetWriteView();
+		auto CustomOcclusionBoundsRW = PrimitiveData.CustomOcclusionBounds.GetWriteView();
+		auto ComponentIdsRW = PrimitiveData.PrimitiveComponentIds.GetWriteView();
+		auto PrimitiveSceneInfos = PrimitiveData.SceneInfos.GetReadView();
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		{
+			FPrimitiveSceneInfo* SceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
+
+			TransformsRW[ScenePrimitiveId] = Proxy->GetLocalToWorld();
+
+			// Set bounds.
+			FPrimitiveBounds& PrimitiveBounds = PrimitiveBoundsRW[ScenePrimitiveId];
+			FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds();
+			PrimitiveBounds.BoxSphereBounds = BoxSphereBounds;
+			PrimitiveBounds.MinDrawDistance = Proxy->GetMinDrawDistance();
+			PrimitiveBounds.MaxDrawDistance = Proxy->GetMaxDrawDistance();
+			PrimitiveBounds.MaxCullDistance = PrimitiveBounds.MaxDrawDistance;
+
+			PrimitiveFlagsCompactRW[ScenePrimitiveId] = FPrimitiveFlagsCompact(Proxy);
+
+			// Store precomputed visibility ID.
+			int32 VisibilityBitIndex = Proxy->GetVisibilityId();
+			FPrimitiveVisibilityId& VisibilityId = VisibilityIdsRW[ScenePrimitiveId];
+			VisibilityId.ByteIndex = VisibilityBitIndex / 8;
+			VisibilityId.BitMask = (1 << (VisibilityBitIndex & 0x7));
+
+			// Store occlusion flags.
+			UpdatePrimitiveOcclusionFlags(*this, ScenePrimitiveId, PrimitiveSceneProxies, OcclusionFlagsRW);
+
+			// Store occlusion bounds.
+			if (Proxy->HasCustomOcclusionBounds())
+			{
+				CustomOcclusionBoundsRW[ScenePrimitiveId] = Proxy->GetCustomOcclusionBounds();
+			}
+
+			// Store the component.
+			ComponentIdsRW[ScenePrimitiveId] = SceneInfo->PrimitiveComponentId;
+			PrimitiveComponentIdToInfoMap.Add(SceneInfo->PrimitiveComponentId, SceneInfo);
+		}
+	}
+
+#if UE_WITH_PSO_PRECACHING
+	{
+		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_BoostAlwaysVisibleProxyPSOs, FColor::Silver);
+		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		{
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
+			// If proxy is always visible then boost right now, because won't go over relevance path and won't be boosted otherwise
+			if (Proxy->IsAlwaysVisible())
+			{
+				Proxy->BoostPrecachedPSORequestsOnDraw();
+			}
+		}
+	}
+#endif // UE_WITH_PSO_PRECACHING
+}
+
 template<class T> 	
 void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 {
@@ -4064,12 +4142,11 @@ void FScene::OnLevelAddedToWorld(const FName& InLevelAddedName, UWorld* InWorld,
 		InWorld->PropagateLightingScenarioChange();
 	}
 
-	FScene* Scene = this;
 	FName LevelAddedName = InLevelAddedName;
 	ENQUEUE_RENDER_COMMAND(FLevelAddedToWorld)(
-		[Scene, LevelAddedName] (FRHICommandListBase&)
+		[this, LevelAddedName] (FRHICommandListBase&)
 		{
-			Scene->GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelAddedName, FLevelCommandSceneExtension::EOp::Add);
+			GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelAddedName, FLevelCommandSceneExtension::EOp::Add);
 		});
 }
 
@@ -4080,12 +4157,11 @@ void FScene::OnLevelRemovedFromWorld(const FName& InLevelRemovedName, UWorld* In
 		InWorld->PropagateLightingScenarioChange();
 	}
 
-	FScene* Scene = this;
 	FName LevelRemovedName = InLevelRemovedName;
 	ENQUEUE_RENDER_COMMAND(FLevelRemovedFromWorld)(
-		[Scene, LevelRemovedName] (FRHICommandListBase&)
+		[this, LevelRemovedName] (FRHICommandListBase&)
 		{
-			Scene->GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelRemovedName, FLevelCommandSceneExtension::EOp::Remove);
+			GetExtension<FLevelCommandSceneExtension>().AddLevelCommand(LevelRemovedName, FLevelCommandSceneExtension::EOp::Remove);
 		});
 }
 
@@ -4647,8 +4723,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
-			// Remove the primitive from the scene.
-			PrimitiveSceneInfo->RemoveFromScene();
+			DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*PrimitiveSceneInfo) + SceneProxy->GetMemoryFootprint());
+
+			// Remove the primitive from the LPI list.
+			PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
 
 #if RHI_RAYTRACING
 			ensureMsgf(PrimitiveSceneInfo->bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
@@ -4785,6 +4863,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->PersistentIndex;
 				check(ScenePrimitiveId.IsValid());
 
+				INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*PrimitiveSceneInfo) + SceneProxy->GetMemoryFootprint());
+
 				SceneInfosRW[ScenePrimitiveId] = PrimitiveSceneInfo;
 				ProxiesRW[ScenePrimitiveId] = SceneProxy;
 				TransformsRW[ScenePrimitiveId] = SceneProxy->GetLocalToWorld();
@@ -4858,8 +4938,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			if (QueueAddToScene(PersistentIndex))
 			{
-				// Remove the primitive from the scene at its old location
-				PrimitiveSceneInfo->RemoveFromScene();
+				PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
 
 				if (bUpdateStaticDrawLists)
 				{
@@ -4920,7 +4999,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			if (QueueAddToScene(PersistentIndex))
 			{
-				PrimitiveSceneInfo->RemoveFromScene();
+				PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
 			}
 
 			// If it was not queued to add the static meshes, do so now (this may happen if e.g., a transform update happened in the same frame)
@@ -4984,7 +5063,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	if (PrimitiveData.PendingAddToScene.AreAnyDirty())
 	{
-		FPrimitiveSceneInfo::AddToScene(this);
+		ProcessPendingPrimitiveAddToScene();
 	}
 
 	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();

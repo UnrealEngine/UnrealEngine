@@ -1349,6 +1349,8 @@ public:
 protected:
 
 private:
+	void ProcessPendingPrimitiveAddToScene();
+
 	template<class T> 	
 	void BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives);
 
