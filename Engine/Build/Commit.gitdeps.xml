@@ -130958,7 +130958,7 @@
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/BP_SideScrollingCharacter.uasset" Hash="a0d4a743d490483c895e63923959c1eeb67f229a" />
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/BP_SideScrollingGameMode.uasset" Hash="02daff2e64dcbbe2eaf00061aaabad1af7332864" />
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/BP_SideScrollingPlayerController.uasset" Hash="10b58346eb9a83c60d1638ffa190d111061d5d5c" />
-    <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/Items/BP_SideScrollingMovingPlatform.uasset" Hash="85a50ca7fd30e40af496d5939a8916c61d8e221b" />
+    <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/Items/BP_SideScrollingMovingPlatform.uasset" Hash="8c94eceddb7d2587d9e27c5536d229c989329550" />
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/Items/BP_SideScrollingPickup.uasset" Hash="3da13a8aaf4cf7331eab80242e30573e9570d822" />
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Blueprints/Items/BP_SideScrollingSoftPlatform.uasset" Hash="e269528b698c3b958710ee15c3cc498f2d368406" />
     <File Name="Templates/TP_ThirdPerson/Content/Variant_SideScrolling/Input/Actions/IA_Drop.uasset" Hash="f5988b20c8d1ab97ae4081ed57f6e15d1390aec1" />
@@ -131054,7 +131054,7 @@
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/1/QC/I20BJ3V98WLHGTVOPUE3TL.uasset" Hash="9553e1d93d322784a48e644d33ea242f0505e1f3" />
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/DC/J79FNM591NCL4PRZU30JKH.uasset" Hash="73f366ac8307c3b231e54ab728cd6bafdc8a908c" />
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/E2/7WMFIN5511KNW0G94AGVMX.uasset" Hash="39d179f3a01c7ab0d700bba48cebd28a9e27a6e0" />
-    <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/ES/Y759LYJCXPLAYRH2BHOD2H.uasset" Hash="32d7de877b8a19f700894d60e07c69636dd60ad6" />
+    <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/ES/Y759LYJCXPLAYRH2BHOD2H.uasset" Hash="ab5c504e75e7d005f69a13e6ec48845b827e00ba" />
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/PC/QNCY9367JPRDLFY623BAWG.uasset" Hash="826209eac18c66c26c03ca93aa77e73a01d71e2b" />
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/PN/5DVYKXIO9QXKZ6DD03JHFY.uasset" Hash="c2889d43effce5b4adf47d42fe806113f43fff71" />
     <File Name="Templates/TP_ThirdPerson/Content/__ExternalActors__/Variant_Combat/Lvl_Combat/2/T8/Z9LBHJJSRJW405KOMZM5LN.uasset" Hash="4b1ccead2e8f34053f1507be920061a134986df7" />
@@ -134094,7 +134094,7 @@
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/6W/6O3GISPKZ4FVQPEU2C84BL.uasset" Hash="3ac950903ce4c878c613f178514952b9a661be1f" />
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/7N/TMU12PWOB3PF1QBMHGAA9P.uasset" Hash="ee1ac23b66819dbfa320b9aff346758863ea3295" />
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/8V/MZ5VD1FM5EWPQ14HOUY9LL.uasset" Hash="054dd2f12dcf852fb0bb03224e6c61e8f38a1172" />
-    <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/AJ/F2CDKBUOMRYM56QY2T55FS.uasset" Hash="085c474c454c56d2369b14ce1fce2173ef695988" />
+    <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/AJ/F2CDKBUOMRYM56QY2T55FS.uasset" Hash="76318821f688b48423f79466420e4deb1bad089e" />
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/G4/J64XLYHNNKOHM68L3ATL04.uasset" Hash="92ca091e31ac412e7feb1997249ea0cdaa837613" />
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/K6/QEH37F755SSQDHM16RP0W6.uasset" Hash="906a5d86ef23fda371a48a9da7c0c68548e190d0" />
     <File Name="Templates/TemplateResources/Standard/Variant_Combat/__ExternalActors__/Lvl_Combat/1/QC/I20BJ3V98WLHGTVOPUE3TL.uasset" Hash="555b5f0fa8ce18b8628779789845fbc0e769b7f3" />
@@ -138264,7 +138264,6 @@
     <Blob Hash="085b2f5926c6106301d61600a9bfca107124c558" Size="37168" PackHash="dee75b749afa89a731772694e90a4ed97732fb4f" PackOffset="2023512" />
     <Blob Hash="085b7985e7f5cf719fe9389b94db91a6954fd0fa" Size="14975" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1119917" />
     <Blob Hash="085bfc12ac26f882fdf2761441f7290fa76baea1" Size="8608" PackHash="296ba0bbc11a26ab341baa6385edb13279e36cff" PackOffset="418841" />
-    <Blob Hash="085c474c454c56d2369b14ce1fce2173ef695988" Size="4336" PackHash="244b55c587476fcd3d51174ceca9c0b36bf89b11" PackOffset="1818251" />
     <Blob Hash="085c9c3c077760c4c73a5b106ac8eb2f3185bd40" Size="15360" PackHash="0d5291a1a62358e745d0b9010b716ea4b6281eb4" PackOffset="861704" />
     <Blob Hash="085e1d22465e47328dc73df0c811e7a52e66e8c7" Size="50" PackHash="d9cd2c7bd54546441ef49a264802a8def71406ec" PackOffset="2096828" />
     <Blob Hash="085f7800107fdacde0725a810a39f7c98c7d8099" Size="12231138" PackHash="4b108d505f4527c992e0c8c7f4bafeb9d8e7ac2a" PackOffset="8" />
@@ -152786,7 +152785,6 @@
     <Blob Hash="32d67ce4611da5a164e810484b23a99d3071b1bb" Size="108" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="1656788" />
     <Blob Hash="32d73c0d50a349bab5b3a7024a3131f3868202d9" Size="2644" PackHash="345c925745e4085bbe563c6ba70d0f90d8313db0" PackOffset="79024" />
     <Blob Hash="32d7c6c5afc21b006862efd7a44a3525ad376cb1" Size="1337" PackHash="e40f637648eab57542c7161d1c4cbe130fc74986" PackOffset="726950" />
-    <Blob Hash="32d7de877b8a19f700894d60e07c69636dd60ad6" Size="3833" PackHash="79ad98cc7554513466db3bcf298ab0ee242eeb11" PackOffset="1914749" />
     <Blob Hash="32d7ec81f0a6a9e61334179fde2ad9c490de92fc" Size="49" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1366818" />
     <Blob Hash="32d8fb2da1c7b9e534cbc23c80fb49dc2b0ad48c" Size="1771" PackHash="c4b15be0266ba35ace5ba147609548b8c8783ddb" PackOffset="1832438" />
     <Blob Hash="32dab6ddc760ccb93a034351908682587fc678ea" Size="824" PackHash="d6876933d744a24bb02ac2e8ec241419674500d4" PackOffset="1490854" />
@@ -176148,6 +176146,7 @@
     <Blob Hash="762fb12c679a48b235eeb40836830d9a39ca8031" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="14228" />
     <Blob Hash="76300863ebe1fac7b7df04e4f48f7d2e2162984d" Size="100" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="2060508" />
     <Blob Hash="763127904ba642d33e23e927fbf85e7f1561920d" Size="466094" PackHash="71ab42b133fb42b0f30bbaa93b99f5349d8944d0" PackOffset="661627" />
+    <Blob Hash="76318821f688b48423f79466420e4deb1bad089e" Size="4194" PackHash="2d1babfcf9fafb5fedcf47f3ab2669101f32ee86" PackOffset="75767" />
     <Blob Hash="76326d8ce9409a7fcd58b52a28e82e6c54fd02e5" Size="497015" PackHash="edf9019ead5b45c4204aefaa30a678756eb14a03" PackOffset="1177901" />
     <Blob Hash="7635aff171f966563d1748429eb0d1c3d7a4b39a" Size="566166" PackHash="792c877109dc941cfce842daae54dab2a8ba7ff6" PackOffset="8" />
     <Blob Hash="76368f9d38c312164b2d46fa0d5e39d8f4721851" Size="635" PackHash="fc69f184e4956d8da9cec6bd29e3497f3b7880f2" PackOffset="4619" />
@@ -181447,7 +181446,6 @@
     <Blob Hash="85a27cbd8b9fd75c66500dcbf0b585a63de62c03" Size="831" PackHash="e48d2cbcdc86432ef16277ce88a3e14455c9357e" PackOffset="542423" />
     <Blob Hash="85a33c0af7eeaa6ee295cd56ff4d9e6b66d89293" Size="6884" PackHash="fd3df397854ada1390e9b037b46bfcdf9d67f9a7" PackOffset="2049229" />
     <Blob Hash="85a403a7f266f708512e45a0b491a20b479668ed" Size="22328" PackHash="043201351e4fa2f68cf6dd6c51a497c613c3d918" PackOffset="1634720" />
-    <Blob Hash="85a50ca7fd30e40af496d5939a8916c61d8e221b" Size="68777" PackHash="b60b03dd448b4098b7b6bf463664c294c7fe1aec" PackOffset="155960" />
     <Blob Hash="85a5f43f8d0e0044166e22aec460ceaa628224b1" Size="3280" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1885859" />
     <Blob Hash="85a602cc5ea699f573cc02ed16d97ed63a47a43e" Size="68360" PackHash="428c767407e4988ce84e7b4afa8b653f284a4b0d" PackOffset="814424" />
     <Blob Hash="85a6b2b789ea522debed30fe383b175d461420be" Size="33544" PackHash="b3a8099e6591d7cecf736c91b3b8731d94736a38" PackOffset="1806379" />
@@ -183888,6 +183886,7 @@
     <Blob Hash="8c913a97a4acf8b4e86bf1c8ea4831eff0812266" Size="2433" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="5196" />
     <Blob Hash="8c92f6a77bd469285489233366f8727ff0cfad77" Size="82444" PackHash="6da8b4040ef3f6398f3c081e4161d846aa4a2090" PackOffset="706088" />
     <Blob Hash="8c946153a63d791265fe2d17e1a76a9b066b70a9" Size="4397" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="437852" />
+    <Blob Hash="8c94eceddb7d2587d9e27c5536d229c989329550" Size="71932" PackHash="2d1babfcf9fafb5fedcf47f3ab2669101f32ee86" PackOffset="8" />
     <Blob Hash="8c9543ab35d4f5838e4ddda1939355b778d7021a" Size="1144623" PackHash="e6ac0b9243688e9e2ce9a45e0f1853f0b50374af" PackOffset="8" />
     <Blob Hash="8c958dbc5d25b2bd5f48c3187f527d2afe7734a5" Size="382" PackHash="633362f3f9770dbf7a4d7c7ad9faf2c6f4fd85db" PackOffset="2096687" />
     <Blob Hash="8c95dc4cb82153a6623df6db38c7af07f54bb035" Size="1276" PackHash="2bdc4647ddd822ea2758f782f98d692d70a9cb0c" PackOffset="80872" />
@@ -194502,6 +194501,7 @@
     <Blob Hash="ab599eb410294587fbad311003ddcd6b94a4acad" Size="3409" PackHash="985904d7b9ac144c5e8c8e0ebaf9b5239245be8a" PackOffset="420008" />
     <Blob Hash="ab5a128f3eb1ed99a638098cdc96174c1dfffbea" Size="211123" PackHash="168bd29595453d4d96847ffee68225786e7db9f2" PackOffset="41080" />
     <Blob Hash="ab5bab0511bf10b1ff2bb2b92334457dc38ae5c3" Size="2475" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="170054" />
+    <Blob Hash="ab5c504e75e7d005f69a13e6ec48845b827e00ba" Size="3827" PackHash="2d1babfcf9fafb5fedcf47f3ab2669101f32ee86" PackOffset="71940" />
     <Blob Hash="ab5ca4a20f056b5ff61146600cd1b729d7450198" Size="1356" PackHash="6b20a89ba5776be1b8b3b370a10e56885d776adb" PackOffset="170828" />
     <Blob Hash="ab5dc9c367ccd594c25ac83ba95b8c6dea1a6600" Size="1156" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="1308020" />
     <Blob Hash="ab5e3d054022dd799c6a45bc348204ce294acead" Size="15699" PackHash="05231efbe19659545ccaca008b43c7b430883966" PackOffset="1934113" />
@@ -226220,6 +226220,7 @@
     <Pack Hash="2d156e109830b6d07b7dd335751368bc8bbeafea" Size="68819" CompressedSize="14352" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="2d165926cb79d798f2993ee1a6aa79e9ee93ae2e" Size="1367034" CompressedSize="1348304" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="2d1a4c767f122f1370f5f77f769d5c991dbd643d" Size="177254" CompressedSize="26797" RemotePath="UnrealEngine-53824580" />
+    <Pack Hash="2d1babfcf9fafb5fedcf47f3ab2669101f32ee86" Size="79961" CompressedSize="20602" RemotePath="UnrealEngine-57791927" />
     <Pack Hash="2d2604ebd68cf8955d55b79e98e0d29421fe6afb" Size="2201226" CompressedSize="272122" RemotePath="UnrealEngine-47853664" />
     <Pack Hash="2d2c1f105edb1bb617d7112302ad351308762e78" Size="1838216" CompressedSize="545391" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="2d2c6249dba78684bcf2074365a89b52365cf72c" Size="14420" CompressedSize="2139" RemotePath="UnrealEngine-25357016" />
