@@ -973,7 +973,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			FBulkDataMetaDataScope TaggedMetaData(Ar);
 			if (TaggedMetaData.IsActive())
 			{
-				TaggedMetaData.SetCallback([&Index](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				TaggedMetaData.SetCallback([Index](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 					{
 						MetaData.Emplace(TEXT("MipIdx"), LexToString(Index));
 					});
