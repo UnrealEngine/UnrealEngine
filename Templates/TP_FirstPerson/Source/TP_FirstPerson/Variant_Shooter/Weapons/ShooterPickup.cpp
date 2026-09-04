@@ -75,8 +75,11 @@ void AShooterPickup::OnOverlap(UPrimitiveComponent* OverlappedComponent, AActor*
 	{
 		WeaponHolder->AddWeaponClass(WeaponClass);
 
-		// hide this mesh
-		SetActorHiddenInGame(true);
+		// hide the weapon mesh
+		if (Mesh)
+		{
+			Mesh->SetHiddenInGame(true);
+		}
 
 		// disable collision
 		SetActorEnableCollision(false);
@@ -92,7 +95,10 @@ void AShooterPickup::OnOverlap(UPrimitiveComponent* OverlappedComponent, AActor*
 void AShooterPickup::RespawnPickup()
 {
 	// unhide this pickup
-	SetActorHiddenInGame(false);
+	if (Mesh)
+	{
+		Mesh->SetHiddenInGame(false);
+	}
 
 	// call the BP handler
 	BP_OnRespawn();

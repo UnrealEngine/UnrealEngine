@@ -316,6 +316,19 @@ void AShooterCharacter::Die()
 	// call the BP handler
 	BP_OnDeath();
 
+	// destroy all owned weapons
+	for (AShooterWeapon* Current : OwnedWeapons)
+	{
+		if (IsValid(Current))
+		{
+			Current->Destroy();
+		}
+	}
+
+	// empty the array and current weapon
+	OwnedWeapons.Empty();
+	CurrentWeapon = nullptr;
+
 	// schedule character respawn
 	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, this, &AShooterCharacter::OnRespawn, RespawnTime, false);
 }
