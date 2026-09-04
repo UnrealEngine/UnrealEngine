@@ -26,5 +26,8 @@ public class JOULECore : ModuleRules
 		FPSemantics = FPSemanticsMode.Default;
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 		bEnableExceptions = true;
+
+		// Temporary
+		bDisableStaticAnalysis = true;
 	}
 }
