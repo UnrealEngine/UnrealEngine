@@ -397,7 +397,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpRotation"))
 	EMotionWarpRotationMethod RotationMethod = EMotionWarpRotationMethod::Slerp;
 
-	/** Should root motion after this notify state be subtracted from warp target transform. 
+	/** 
+	 * Easing function for injected rotation. 
+	 * Only relevant when the animation has no root rotation and the method is Slerp or SlerpWithClampedRate. 
+	 */
+	UE_EXPERIMENTAL(6.0, "Rotation easing is experimental and may change in a future release.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpRotation && RotationMethod!=EMotionWarpRotationMethod::ConstantRate && RotationMethod!=EMotionWarpRotationMethod::Scale"))
+	EAlphaBlendOption AddRotationEasingFunc = EAlphaBlendOption::Linear;
+
+	/** Custom curve used to ease injected rotation. Only relevant when AddRotationEasingFunc is set to Custom */
+	UE_EXPERIMENTAL(6.0, "Rotation easing is experimental and may change in a future release.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend", meta = (EditCondition = "AddRotationEasingFunc==EAlphaBlendOption::Custom", EditConditionHides))
+	TObjectPtr<class UCurveFloat> AddRotationEasingCurve = nullptr;
+
+	/** Should root motion after this notify state be subtracted from warp target transform.
 	This means actor will arrive at warp target transform when the animation finishes, not when the notify ends */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	bool bSubtractRemainingRootMotion = false;
@@ -441,6 +454,20 @@ public:
 	UE_API FQuat GetTargetRotation() const;
 
 	UE_API FQuat WarpRotation(const FTransform& RootMotionDelta, const FTransform& RootMotionTotal, float DeltaSeconds);
+
+private:
+
+	/** Fraction of the remaining rotation to apply this frame. Applies the optional ease-in/out when injecting rotation. */
+	float ComputeRotationWarpAlpha(float DeltaSeconds) const;
+
+	/** Scale method: scales the animation's own rotation to land on the target by the window's end. Returns the final local delta. */
+	FQuat ComputeScaledRotationDelta(const FTransform& RootMotionDelta, const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const;
+
+	/** SlerpWithClampedRate: caps this frame's slerped rotation to WarpMaxRotationRate. */
+	FQuat ClampRotationToMaxRate(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, const FQuat& SlerpedRotThisFrame, float DeltaSeconds) const;
+
+	/** ConstantRate: steps toward the target at a fixed WarpMaxRotationRate (ignores the slerp alpha). */
+	FQuat ComputeConstantRateRotation(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const;
 
 protected:
 

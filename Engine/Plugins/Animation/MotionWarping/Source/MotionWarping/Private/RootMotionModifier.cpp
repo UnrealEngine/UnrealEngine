@@ -599,50 +599,114 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 
 	const FQuat TotalRootMotionRotation = RootMotionTotal.GetRotation();
 
-	if (RotationMethod == EMotionWarpRotationMethod::Scale)
+	// Turn the desired orientation for this frame into a warp correction (relative to the animation's own rotation) and compose it onto the frame's root motion.
+	// Shared final step for every method except Scale.
+	auto ComposeWarpedRotation = [&RootMotionDelta, &TotalRootMotionRotation](const FQuat& TargetRotThisFrame) -> FQuat
 	{
-		FRotator TotalRotator(TotalRootMotionRotation);
-		FRotator TargetRotator(TargetRotation);
-		const double YawDiff = FMath::FindDeltaAngleDegrees(TotalRotator.Yaw, TargetRotator.Yaw);
-		const double PitchDiff = FMath::FindDeltaAngleDegrees(TotalRotator.Pitch, TargetRotator.Pitch);
-		// To properly compute scale factor target rotation needs to be relative to total rotation.
-		// To avoid cases like 170 & -170 resulting in -1 scale factor rather than 1.11.
-		const double YawScale = FMath::IsNearlyZero(TotalRotator.Yaw) ? 0.0 : (TotalRotator.Yaw + YawDiff) / TotalRotator.Yaw;
-		const double PitchScale = FMath::IsNearlyZero(TotalRotator.Pitch) ? 0.0 : (TotalRotator.Pitch + PitchDiff) / TotalRotator.Pitch;
-		const float MaxRotation = WarpMaxRotationRate * DeltaSeconds;
-		FRotator ScaledDeltaRotation(RootMotionDelta.GetRotation());
-		ScaledDeltaRotation.Yaw = FMath::Clamp(ScaledDeltaRotation.Yaw * YawScale, -MaxRotation, MaxRotation);
-		ScaledDeltaRotation.Pitch = FMath::Clamp(ScaledDeltaRotation.Pitch * PitchScale, -MaxRotation, MaxRotation);
-		return ScaledDeltaRotation.Quaternion();
+		FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
+		DeltaOut = DeltaOut.Equals(FQuat::Identity) ? FQuat::Identity : DeltaOut;
+		return DeltaOut * RootMotionDelta.GetRotation();
+	};
+
+	switch (RotationMethod)
+	{
+	case EMotionWarpRotationMethod::Scale:
+		return ComputeScaledRotationDelta(RootMotionDelta, TotalRootMotionRotation, TargetRotation, DeltaSeconds);
+
+	case EMotionWarpRotationMethod::Slerp:
+		return ComposeWarpedRotation(FQuat::Slerp(TotalRootMotionRotation, TargetRotation, ComputeRotationWarpAlpha(DeltaSeconds)));
+
+	case EMotionWarpRotationMethod::SlerpWithClampedRate:
+	{
+		FQuat TargetRotThisFrame = FQuat::Slerp(TotalRootMotionRotation, TargetRotation, ComputeRotationWarpAlpha(DeltaSeconds));
+		TargetRotThisFrame = ClampRotationToMaxRate(TotalRootMotionRotation, TargetRotation, TargetRotThisFrame, DeltaSeconds);
+		return ComposeWarpedRotation(TargetRotThisFrame);
 	}
 
-	const float TimeRemaining = (EndTime - PreviousPosition) * WarpRotationTimeMultiplier;
-	const float PlayRateAdjustedDeltaSeconds = DeltaSeconds * PlayRate;
-	const float Alpha = FMath::Clamp(PlayRateAdjustedDeltaSeconds / TimeRemaining, 0.f, 1.f);
-	FQuat TargetRotThisFrame = FQuat::Slerp(TotalRootMotionRotation, TargetRotation, Alpha);
+	case EMotionWarpRotationMethod::ConstantRate:
+		return ComposeWarpedRotation(ComputeConstantRateRotation(TotalRootMotionRotation, TargetRotation, DeltaSeconds));
 
-	if (RotationMethod != EMotionWarpRotationMethod::Slerp)
+	default:
+		checkNoEntry();
+		return RootMotionDelta.GetRotation();
+	}
+}
+
+float URootMotionModifier_Warp::ComputeRotationWarpAlpha(float DeltaSeconds) const
+{
+	constexpr float RootMotionRotationThreshold = 2.0f * UE_KINDA_SMALL_NUMBER;
+	const bool bInjectingRotation = TotalRootMotionWithinWindow.GetRotation().IsIdentity(RootMotionRotationThreshold);
+
+	if (!bInjectingRotation || AddRotationEasingFunc == EAlphaBlendOption::Linear)
 	{
-		const float AngleDeltaThisFrame = TotalRootMotionRotation.AngularDistance(TargetRotThisFrame);
-		const float MaxAngleDelta = FMath::Abs(FMath::DegreesToRadians(PlayRateAdjustedDeltaSeconds * WarpMaxRotationRate));
-		const float TotalAngleDelta = TotalRootMotionRotation.AngularDistance(TargetRotation);
-		if (RotationMethod == EMotionWarpRotationMethod::ConstantRate && (TotalAngleDelta <= MaxAngleDelta))
-		{
-			TargetRotThisFrame = TargetRotation;
-		}
-		else if ((AngleDeltaThisFrame > MaxAngleDelta) || RotationMethod == EMotionWarpRotationMethod::ConstantRate)
-		{
-			const FVector CrossProduct = FVector::CrossProduct(TotalRootMotionRotation.Vector(), TargetRotation.Vector());
-			const float SignDirection = FMath::Sign(CrossProduct.Z);
-			const FQuat ClampedRotationThisFrame = FQuat(FVector(0, 0, 1), MaxAngleDelta * SignDirection);
-			TargetRotThisFrame = ClampedRotationThisFrame;
-		}
+		const float TimeRemaining = (EndTime - PreviousPosition) * WarpRotationTimeMultiplier;
+		return TimeRemaining > UE_KINDA_SMALL_NUMBER ? FMath::Clamp((DeltaSeconds * PlayRate) / TimeRemaining, 0.f, 1.f) : 1.f;
 	}
 
-	FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
-	DeltaOut = DeltaOut.Equals(FQuat::Identity) ? FQuat::Identity : DeltaOut;
-	
-	return (DeltaOut * RootMotionDelta.GetRotation());
+	const float EffectiveDuration = (EndTime - ActualStartTime) * WarpRotationTimeMultiplier;
+	if (EffectiveDuration <= UE_KINDA_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+
+	const float tPrev = FMath::Clamp((PreviousPosition - ActualStartTime) / EffectiveDuration, 0.f, 1.f);
+	const float tCurr = FMath::Clamp((CurrentPosition  - ActualStartTime) / EffectiveDuration, 0.f, 1.f);
+	const float e0 = FAlphaBlend::AlphaToBlendOption(tPrev, AddRotationEasingFunc, AddRotationEasingCurve);
+	const float e1 = FAlphaBlend::AlphaToBlendOption(tCurr, AddRotationEasingFunc, AddRotationEasingCurve);
+	return (e0 < 1.f - UE_KINDA_SMALL_NUMBER) ? FMath::Clamp((e1 - e0) / (1.f - e0), 0.f, 1.f) : 1.f;
+}
+
+FQuat URootMotionModifier_Warp::ComputeScaledRotationDelta(const FTransform& RootMotionDelta, const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const
+{
+	// Scale the animation's rotation so it lands on the target by the window's end.
+	const FRotator TotalRotator(TotalRootMotionRotation);
+	const FRotator TargetRotator(TargetRotation);
+
+	const double YawDiff   = FMath::FindDeltaAngleDegrees(TotalRotator.Yaw,   TargetRotator.Yaw);
+	const double PitchDiff = FMath::FindDeltaAngleDegrees(TotalRotator.Pitch, TargetRotator.Pitch);
+
+	// Target relative to total avoids e.g. 170 & -170 yielding a -1 scale instead of 1.11.
+	const double YawScale   = FMath::IsNearlyZero(TotalRotator.Yaw)   ? 0.0 : (TotalRotator.Yaw   + YawDiff)   / TotalRotator.Yaw;
+	const double PitchScale = FMath::IsNearlyZero(TotalRotator.Pitch) ? 0.0 : (TotalRotator.Pitch + PitchDiff) / TotalRotator.Pitch;
+
+	const float MaxRotation = WarpMaxRotationRate * DeltaSeconds;
+	FRotator ScaledDeltaRotation(RootMotionDelta.GetRotation());
+	ScaledDeltaRotation.Yaw   = FMath::Clamp(ScaledDeltaRotation.Yaw   * YawScale,   -MaxRotation, MaxRotation);
+	ScaledDeltaRotation.Pitch = FMath::Clamp(ScaledDeltaRotation.Pitch * PitchScale, -MaxRotation, MaxRotation);
+	return ScaledDeltaRotation.Quaternion();
+}
+
+FQuat URootMotionModifier_Warp::ClampRotationToMaxRate(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, const FQuat& SlerpedRotThisFrame, float DeltaSeconds) const
+{
+	// Keep the slerped result unless it would rotate faster than WarpMaxRotationRate this frame.
+	const float MaxAngleDelta       = FMath::Abs(FMath::DegreesToRadians(DeltaSeconds * PlayRate * WarpMaxRotationRate));
+	const float AngleDeltaThisFrame = TotalRootMotionRotation.AngularDistance(SlerpedRotThisFrame);
+
+	if (AngleDeltaThisFrame <= MaxAngleDelta)
+	{
+		return SlerpedRotThisFrame;
+	}
+
+	// Too fast. Rotate exactly MaxAngleDelta about Z, toward the target.
+	const FVector CrossProduct  = FVector::CrossProduct(TotalRootMotionRotation.Vector(), TargetRotation.Vector());
+	const float   SignDirection = FMath::CopySign(1.0f, CrossProduct.Z);
+	return FQuat(FVector::ZAxisVector, MaxAngleDelta * SignDirection);
+}
+
+FQuat URootMotionModifier_Warp::ComputeConstantRateRotation(const FQuat& TotalRootMotionRotation, const FQuat& TargetRotation, float DeltaSeconds) const
+{
+	// Step toward the target at a fixed WarpMaxRotationRate, snapping once it is within a frame's budget.
+	const float MaxAngleDelta   = FMath::Abs(FMath::DegreesToRadians(DeltaSeconds * PlayRate * WarpMaxRotationRate));
+	const float TotalAngleDelta = TotalRootMotionRotation.AngularDistance(TargetRotation);
+
+	if (TotalAngleDelta <= MaxAngleDelta)
+	{
+		return TargetRotation;
+	}
+
+	const FVector CrossProduct  = FVector::CrossProduct(TotalRootMotionRotation.Vector(), TargetRotation.Vector());
+	const float   SignDirection = FMath::CopySign(1.0f, CrossProduct.Z);
+	return FQuat(FVector::ZAxisVector, MaxAngleDelta * SignDirection);
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
