@@ -6473,7 +6473,12 @@ bool ALandscape::CanDeleteSelectedActor(FText& OutReason) const
 
 bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 {
-	check(LandscapeActor != nullptr);
+	if (LandscapeActor == nullptr)
+	{
+		OutReason = LOCTEXT("CanDeleteLandscapeReason_InvalidLandscapeActor", "Landscape can't be deleted because the main landscape actor is invalid");
+		return false;
+	}
+
 	int32 UndeletedProxyCount = 0;
 	int32 UndeletedSplineCount = 0;
 
@@ -6588,7 +6593,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 
 	if (UndeletedProxyCount > 0 || UndeletedSplineCount > 0)
 	{
-		OutReason = FText::Format(LOCTEXT("CanDeleteLandscapeReason", "Landscape can't be deleted because it still has {0} LandscapeStreamingProxies and {1} LandscapeSplineActors"), FText::AsNumber(UndeletedProxyCount), FText::AsNumber(UndeletedSplineCount));
+		OutReason = FText::Format(LOCTEXT("CanDeleteLandscapeReason", "Landscape can't be deleted because it still has {0} Landscape Streaming {0}|plural(one=Proxy,other=Proxies) and {1} Landscape Spline {1}|plural(one=Actor,other=Actors)"), FText::AsNumber(UndeletedProxyCount), FText::AsNumber(UndeletedSplineCount));
 		return false;
 	}
 
