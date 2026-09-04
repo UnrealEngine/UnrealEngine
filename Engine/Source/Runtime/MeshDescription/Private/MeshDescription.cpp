@@ -1179,13 +1179,17 @@ void FMeshDescription::SetPolygonTriangles_Internal(
 	// Sort out which edges are interior and which ones are perimeter edges.
 	TSet<FWingedEdge, DefaultKeyFuncs<FWingedEdge>, TInlineSetAllocator<8>> PerimeterEdges;
 	TSet<FWingedEdge, DefaultKeyFuncs<FWingedEdge>, TInlineSetAllocator<8>> InternalEdges;
+	TSet<FVertexID, DefaultKeyFuncs<FVertexID>, TInlineSetAllocator<8>> Vertices;
 	
 	for (const FIntVector3& Triangle: Triangulation)
 	{
 		for (int32 Corner = 0; Corner < 3; Corner++)
 		{
 			const int32 NextCorner = Corner == 2 ? 0 : Corner + 1;
-			FWingedEdge Edge{ VertexInstanceVertices[VertexInstanceIDs[Triangle[Corner]]],  VertexInstanceVertices[VertexInstanceIDs[Triangle[NextCorner]]]};
+			const FVertexID VertexA = VertexInstanceVertices[VertexInstanceIDs[Triangle[Corner]]];
+			const FVertexID VertexB = VertexInstanceVertices[VertexInstanceIDs[Triangle[NextCorner]]];
+			Vertices.Add(VertexA);
+			FWingedEdge Edge{VertexA, VertexB};
 			
 			if (PerimeterEdges.Contains(Edge))
 			{
@@ -1202,7 +1206,7 @@ void FMeshDescription::SetPolygonTriangles_Internal(
 	
 	// Check that the polygon has the correct Euler number.
 #if DO_CHECK
-	const int32 EulerNumber = VertexInstanceIDs.Num() - (InternalEdges.Num() + PerimeterEdges.Num()) + Triangulation.Num();
+	const int32 EulerNumber = Vertices.Num() - (InternalEdges.Num() + PerimeterEdges.Num()) + Triangulation.Num();
 	check(EulerNumber == 1);
 #endif
 	
