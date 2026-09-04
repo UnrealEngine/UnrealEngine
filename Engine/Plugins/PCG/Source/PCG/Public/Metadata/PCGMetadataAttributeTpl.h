@@ -559,24 +559,39 @@ protected:
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
-			T Value = PCG::Private::MetadataTraits<T>::ZeroValueForWeightedSum();
-			for (const TPair<PCGMetadataEntryKey, float>& WeightedEntry : InWeightedKeys)
+			// Integral types truncate toward zero at every weighted-sum step, so exact values drift (e.g. both endpoints at V can produce V-1).
+			// Accumulate in double and round once at the end.
+			if constexpr (std::is_integral_v<T>)
 			{
-				Value = PCG::Private::MetadataTraits<T>::WeightedSum(
-					Value,
-					InAttribute->GetValueFromItemKey<T>(WeightedEntry.Key),
-					WeightedEntry.Value);
-			}
+				double WeightedValue = 0.0;
+				for (const TPair<PCGMetadataEntryKey, float>& WeightedEntry : InWeightedKeys)
+				{
+					WeightedValue += static_cast<double>(InAttribute->GetValueFromItemKey<T>(WeightedEntry.Key)) * WeightedEntry.Value;
+				}
 
-			if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
+				SetValue(ItemKey, static_cast<T>(FMath::RoundToDouble(WeightedValue)));
+			}
+			else
 			{
-				static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
-								
-				// We need to normalize the resulting value
-				PCG::Private::MetadataTraits<T>::Normalize(Value);
-			}
+				T Value = PCG::Private::MetadataTraits<T>::ZeroValueForWeightedSum();
+				for (const TPair<PCGMetadataEntryKey, float>& WeightedEntry : InWeightedKeys)
+				{
+					Value = PCG::Private::MetadataTraits<T>::WeightedSum(
+						Value,
+						InAttribute->GetValueFromItemKey<T>(WeightedEntry.Key),
+						WeightedEntry.Value);
+				}
 
-			SetValue(ItemKey, Value);
+				if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
+				{
+					static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
+
+					// We need to normalize the resulting value
+					PCG::Private::MetadataTraits<T>::Normalize(Value);
+				}
+
+				SetValue(ItemKey, Value);
+			}
 		}
 	}
 };
