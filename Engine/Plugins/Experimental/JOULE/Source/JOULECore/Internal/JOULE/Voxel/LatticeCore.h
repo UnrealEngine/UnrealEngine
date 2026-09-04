@@ -37,6 +37,24 @@ namespace JOULE
 		int32 Corner[8];
 	};
 
+	struct FTriGeo
+	{
+		/** Rest position of corner 0 */
+		Vec3 A = Vec3::Zero();
+
+		/** Rest position of corner 1 */
+		Vec3 B = Vec3::Zero();
+
+		/** Rest position of corner 2 */
+		Vec3 C = Vec3::Zero();
+
+		/** Lower corner of the rest bounding box */
+		Vec3 Lo = Vec3::Zero();
+
+		/** Upper corner of the rest bounding box */
+		Vec3 Hi = Vec3::Zero();
+	};
+
 	struct FFrag
 	{
 		int32 Tri;
@@ -56,6 +74,9 @@ namespace JOULE
 		const MatXi& F;
 		const std::vector<double>& TriAreas;
 		const std::vector<Vec3>& TriNormals;
+
+		/** Per-triangle rest corners and bounding box */
+		const std::vector<FTriGeo>& TriGeo;
 
 		Vec3 PMin = Vec3::Zero();
 
@@ -142,7 +163,7 @@ namespace JOULE
 		}
 	}
 
-	static double LeafFitResidual(const MatX& VRest, const MatXi& F, const std::vector<FFrag>& Frags, const Vec3& Lo, const Vec3& Hi, double InvNorm)
+	static double LeafFitResidual(const std::vector<Vec3>& TriNormals, const std::vector<FFrag>& Frags, const Vec3& Lo, const Vec3& Hi, double InvNorm)
 	{
 		const int32 FragCount = static_cast<int32>(Frags.size());
 		if (FragCount == 0)
@@ -156,21 +177,13 @@ namespace JOULE
 
 		for (int32 i = 0; i < FragCount; ++i)
 		{
-			const int32 Tri = Frags[i].Tri;
-			const Vec3 A = VRest.row(F(Tri, 0)).transpose();
-			const Vec3 B = VRest.row(F(Tri, 1)).transpose();
-			const Vec3 C = VRest.row(F(Tri, 2)).transpose();
+			const Vec3& Normal = TriNormals[Frags[i].Tri];
 
 			// Fragment centroid: inside [Lo,Hi] by construction.
 			const Vec3 Centroid = Frags[i].Centroid;
 
-			Vec3 Normal = (B - A).cross(C - A);
-			const double NormalLen = Normal.norm();
-
 			// sqrt(fragment area): weight by the area PRESENT here.
 			const double SqrtArea = std::sqrt(Frags[i].Area);
-
-			Normal = NormalLen > 1e-30 ? Vec3(Normal / NormalLen) : Vec3(0, 0, 1);
 
 			Vec3 Frac = ((Centroid - Lo).array() / Width.array()).matrix();
 			for (int32 Axis = 0; Axis < 3; ++Axis)

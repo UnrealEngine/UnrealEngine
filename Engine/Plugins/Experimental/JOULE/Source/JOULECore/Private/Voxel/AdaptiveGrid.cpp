@@ -77,11 +77,12 @@ static bool ConeTooWide(const JOULE::FRefineContext& Ctx, const std::vector<JOUL
 
 static bool FragmentInBox(const JOULE::FRefineContext& Ctx, JOULE::FRefineTask& Task, int32 Tri, const JOULE::Vec3& Lo, const JOULE::Vec3& Hi, JOULE::FFrag& OutFrag)
 {
-	const JOULE::Vec3 A = Ctx.VRest.row(Ctx.F(Tri, 0)).transpose();
-	const JOULE::Vec3 B = Ctx.VRest.row(Ctx.F(Tri, 1)).transpose();
-	const JOULE::Vec3 C = Ctx.VRest.row(Ctx.F(Tri, 2)).transpose();
-	const JOULE::Vec3 TriLo = A.cwiseMin(B).cwiseMin(C);
-	const JOULE::Vec3 TriHi = A.cwiseMax(B).cwiseMax(C);
+	const JOULE::FTriGeo& Geo = Ctx.TriGeo[Tri];
+	const JOULE::Vec3& A = Geo.A;
+	const JOULE::Vec3& B = Geo.B;
+	const JOULE::Vec3& C = Geo.C;
+	const JOULE::Vec3& TriLo = Geo.Lo;
+	const JOULE::Vec3& TriHi = Geo.Hi;
 
 	for (int32 k = 0; k < 3; ++k)
 	{
@@ -91,7 +92,7 @@ static bool FragmentInBox(const JOULE::FRefineContext& Ctx, JOULE::FRefineTask& 
 		}
 	}
 
-	const double FullArea = 0.5 * ((B - A).cross(C - A)).norm();
+	const double FullArea = Ctx.TriAreas[Tri];
 	if (FullArea <= 0.0)
 	{
 		return false;
@@ -316,7 +317,7 @@ static double RefineCell(const JOULE::FRefineContext& Ctx, JOULE::FRefineTask& T
 	JOULE::Vec3 Hi;
 	JOULE::CellBox(Ctx.PMin, Ctx.RootWidth, Depth, Cell, Lo, Hi);
 
-	const double CellResidual = JOULE::LeafFitResidual(Ctx.VRest, Ctx.F, Frags, Lo, Hi, Ctx.InvNorm);
+	const double CellResidual = JOULE::LeafFitResidual(Ctx.TriNormals, Frags, Lo, Hi, Ctx.InvNorm);
 
 	if (Ctx.ForceDepth >= 0)
 	{
@@ -378,7 +379,7 @@ static double RefineCell(const JOULE::FRefineContext& Ctx, JOULE::FRefineTask& T
 		JOULE::Vec3 ChildLo;
 		JOULE::Vec3 ChildHi;
 		JOULE::CellBox(Ctx.PMin, Ctx.RootWidth, Depth + 1, Child, ChildLo, ChildHi);
-		ChildResidualSum += JOULE::LeafFitResidual(Ctx.VRest, Ctx.F, ChildFrags[Octant], ChildLo, ChildHi, Ctx.InvNorm);
+		ChildResidualSum += JOULE::LeafFitResidual(Ctx.TriNormals, ChildFrags[Octant], ChildLo, ChildHi, Ctx.InvNorm);
 	}
 
 	double Drop = CellResidual - ChildResidualSum;
@@ -460,7 +461,7 @@ static void LogLatticeDiagnostics(const JOULE::FRefineContext& Ctx, const std::v
 		JOULE::Vec3 ChildLo;
 		JOULE::Vec3 ChildHi;
 		JOULE::CellBox(Ctx.PMin, Ctx.RootWidth, 1, Child, ChildLo, ChildHi);
-		ChildResidualSum += LeafFitResidual(Ctx.VRest, Ctx.F, ChildFrags[Octant], ChildLo, ChildHi, Ctx.InvNorm);
+		ChildResidualSum += LeafFitResidual(Ctx.TriNormals, ChildFrags[Octant], ChildLo, ChildHi, Ctx.InvNorm);
 	}
 
 	const double Drop = RootResidual > 0 ? (RootResidual - ChildResidualSum) / RootResidual : 0.0;
@@ -544,6 +545,7 @@ std::shared_ptr<const JOULE::FFieldLattice> JOULE::BuildFieldLattice(FMesh& Mesh
 
 	std::vector<Vec3> TriNormals(FaceCount);
 	std::vector<double> TriAreas(FaceCount);
+	std::vector<FTriGeo> TriGeo(FaceCount);
 	double SurfaceArea = 0.0;
 
 	for (int32 Tri = 0; Tri < FaceCount; ++Tri)
@@ -555,6 +557,13 @@ std::shared_ptr<const JOULE::FFieldLattice> JOULE::BuildFieldLattice(FMesh& Mesh
 		TriAreas[Tri] = 0.5 * NormalLen;
 		SurfaceArea += TriAreas[Tri];
 		TriNormals[Tri] = NormalLen > 1e-30 ? Vec3(Normal / NormalLen) : Vec3(0, 0, 1);
+
+		FTriGeo& Geo = TriGeo[Tri];
+		Geo.A = VRest.row(F(Tri, 0)).transpose();
+		Geo.B = VRest.row(F(Tri, 1)).transpose();
+		Geo.C = VRest.row(F(Tri, 2)).transpose();
+		Geo.Lo = Geo.A.cwiseMin(Geo.B).cwiseMin(Geo.C);
+		Geo.Hi = Geo.A.cwiseMax(Geo.B).cwiseMax(Geo.C);
 	}
 
 	const double Tau      = Settings.Lattice.Tau;
@@ -690,7 +699,7 @@ std::shared_ptr<const JOULE::FFieldLattice> JOULE::BuildFieldLattice(FMesh& Mesh
 			RootGeo.push_back(Tri);
 		}
 
-		RootResidual = LeafFitResidual(VRest, F, RootFrags, RootLo, RootHi, InvNorm);
+		RootResidual = LeafFitResidual(TriNormals, RootFrags, RootLo, RootHi, InvNorm);
 		EpsAbs = EpsRel * std::max(RootResidual, 1e-300);
 	}
 
@@ -805,7 +814,7 @@ std::shared_ptr<const JOULE::FFieldLattice> JOULE::BuildFieldLattice(FMesh& Mesh
 
 	std::unordered_map<uint64, int32> BalanceFloor;
 
-	FRefineContext Ctx{VRest, F, TriAreas, TriNormals, PMin, RootWidth, InvNorm, Tau, ErrFloor, EpsAbs,
+	FRefineContext Ctx{VRest, F, TriAreas, TriNormals, TriGeo, PMin, RootWidth, InvNorm, Tau, ErrFloor, EpsAbs,
 	                   ConeCos, MaxDepth, MinTri, Patience, ForceDepth, Settings.Lattice.bParallelRefine,
 	                   CarriedDepth, BalanceFloor};
 

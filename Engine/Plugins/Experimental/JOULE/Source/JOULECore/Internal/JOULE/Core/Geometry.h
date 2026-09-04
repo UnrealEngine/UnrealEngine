@@ -4,6 +4,7 @@
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "HAL/Platform.h"
+#include "Containers/Array.h"
 
 #include <utility>
 #include <vector>
@@ -11,7 +12,8 @@
 namespace JOULE::Geometry
 {
 	inline constexpr double GTinyDenom = 1e-300;
-	
+	inline constexpr int32 GClipMaxPoints = 9;
+
 	inline double TriArea3(const Vec3& A, const Vec3& B, const Vec3& C)
 	{
 		return 0.5 * (B - A).cross(C - A).norm();
@@ -25,15 +27,16 @@ namespace JOULE::Geometry
 	inline void ClipTriangleToVoxel(const Vec3& A, const Vec3& B, const Vec3& C,
 	                                const Vec3& Min, const Vec3& Max, std::vector<Vec3>& OutPoints)
 	{
-		std::vector<Vec3> Poly = { A, B, C };
-		std::vector<Vec3> Work;
+		TArray<Vec3, TInlineAllocator<GClipMaxPoints>> Poly = { A, B, C };
+		TArray<Vec3, TInlineAllocator<GClipMaxPoints>> Work;
+
 		constexpr double SnapEps = 1e-9;
 
-		for (int32 Axis = 0; Axis < 3 && !Poly.empty(); ++Axis)
+		for (int32 Axis = 0; Axis < 3 && !Poly.IsEmpty(); ++Axis)
 		{
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
-				if (Poly.empty())
+				if (Poly.IsEmpty())
 				{
 					break;
 				}
@@ -41,8 +44,8 @@ namespace JOULE::Geometry
 				const double Sign = (Side == 0) ? 1.0 : -1.0;
 				const double Boundary = (Side == 0) ? Max[Axis] : -Min[Axis];
 
-				Work.clear();
-				const int32 Num = static_cast<int32>(Poly.size());
+				Work.Reset();
+				const int32 Num = Poly.Num();
 
 				for (int32 i = 0; i < Num; ++i)
 				{
@@ -53,7 +56,7 @@ namespace JOULE::Geometry
 
 					if (Dist <= 0.0)
 					{
-						Work.push_back(Cur);
+						Work.Add(Cur);
 					}
 
 					if (Dist * DistNext < 0.0)
@@ -73,20 +76,20 @@ namespace JOULE::Geometry
 						const double T = DistFrom / (DistFrom - DistTo);
 						if (T < SnapEps)
 						{
-							Work.push_back(*From);
+							Work.Add(*From);
 						}
 						else if (T > 1.0 - SnapEps)
 						{
-							Work.push_back(*To);
+							Work.Add(*To);
 						}
 						else
 						{
-							Work.push_back(*From + (*To - *From) * T);
+							Work.Add(*From + (*To - *From) * T);
 						}
 					}
 				}
 
-				Poly.swap(Work);
+				Swap(Poly, Work);
 			}
 		}
 

@@ -26,6 +26,8 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace JOULE
@@ -42,6 +44,7 @@ namespace JOULE
 	inline constexpr int32 GTightenSourcesSmall = 150;
 	inline constexpr int32 GTightenSourcesLarge = 60;
 	inline constexpr int32 GTightenLogLimit = 8;
+	inline constexpr uint64 GArrNodeHashSeed = 0x9E3779B97F4A7C15ull;
 
 	struct FArrEdge
 	{
@@ -284,6 +287,38 @@ namespace JOULE
 		Snk->Emit(Ev.str());
 	}
 
+	struct FArrNodeKeyHash
+	{
+		size_t operator()(const std::array<int64, 4>& Key) const
+		{
+			uint64 Hash = GArrNodeHashSeed;
+			for (int64 Field : Key)
+			{
+				Hash ^= static_cast<uint64>(Field) + GArrNodeHashSeed + (Hash << 6) + (Hash >> 2);
+			}
+
+			return static_cast<size_t>(Hash);
+		}
+	};
+
+	struct FArrSplit
+	{
+		/** Parameter along the plane chord, 0 and 1 at the triangle edges */
+		double S;
+
+		/** The crossing lies on a boundary edge */
+		bool bBoundary;
+
+		/** Mesh edge the crossing lies on, (-1, -1) for a crossing inside the triangle */
+		FUEdge MeshEdge;
+
+		/** Arrangement node key of the crossing */
+		std::array<int64, 4> Key;
+
+		/** Context token of the crossed edge */
+		int64 CtxEdge;
+	};
+
 	inline FSurfaceFaceGraph BuildSurfaceFaceArrangement(
 		const FBuildContext& Ctx, const FMesh& Mesh,
 		const Vec3& PMin, double Scale, int32 Res,
@@ -313,13 +348,13 @@ namespace JOULE
 			}
 		}
 
-		std::set<FUEdge> BoundaryEdges;
+		std::unordered_set<uint64> BoundaryEdges;
 		for (const FBoundaryLoop& Loop : BoundaryLoops(Mesh))
 		{
 			const size_t N = Loop.Verts.size();
 			for (size_t i = 0; i < N; ++i)
 			{
-				BoundaryEdges.insert(MakeUEdge(Loop.Verts[i], Loop.Verts[(i + 1) % N]));
+				BoundaryEdges.insert(PackUndirectedEdge(Loop.Verts[i], Loop.Verts[(i + 1) % N]));
 			}
 		}
 
@@ -330,7 +365,7 @@ namespace JOULE
 		
 		using FNodeKey = std::array<int64, 4>;
 		
-		std::map<FNodeKey, int32> NodeOfKey;
+		std::unordered_map<FNodeKey, int32, FArrNodeKeyHash> NodeOfKey;
 		std::vector<int8> NodeKind;
 		std::vector<FNodeKey> RawKeys;
 		std::vector<std::vector<int64>> NodeCtx;
@@ -392,6 +427,7 @@ namespace JOULE
 		std::vector<FPendingEdge> Pending;
 
 		const double TangencyCutoff = Ctx.Config.Partition.ArrTangencyCutoff;
+		std::vector<FArrSplit> Splits;
 
 		for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
 		{
@@ -399,9 +435,9 @@ namespace JOULE
 			const Vec3 P[3] = {Q[Vi[0]], Q[Vi[1]], Q[Vi[2]]};
 			
 			const bool EdgeBnd[3] = {
-				BoundaryEdges.find(MakeUEdge(Vi[0], Vi[1])) != BoundaryEdges.end(),
-				BoundaryEdges.find(MakeUEdge(Vi[1], Vi[2])) != BoundaryEdges.end(),
-				BoundaryEdges.find(MakeUEdge(Vi[2], Vi[0])) != BoundaryEdges.end()
+				BoundaryEdges.count(PackUndirectedEdge(Vi[0], Vi[1])) != 0,
+				BoundaryEdges.count(PackUndirectedEdge(Vi[1], Vi[2])) != 0,
+				BoundaryEdges.count(PackUndirectedEdge(Vi[2], Vi[0])) != 0
 			};
 
 			Vec3 TriNormal = (P[1] - P[0]).cross(P[2] - P[0]);
@@ -476,16 +512,8 @@ namespace JOULE
 					}
 
 					const bool bAlongEdge = CrossEdge[0] == CrossEdge[1];
-					struct FArrSplit
-					{
-						double S;
-						bool bBoundary;
-						FUEdge MeshEdge;
-						FNodeKey Key;
-						int64 CtxEdge;
-					};
 
-					std::vector<FArrSplit> Splits;
+					Splits.clear();
 					Splits.push_back({0.0, CrossBnd[0], CrossEdge[0], CrossKey[0], EdgeToken(CrossEdge[0])});
 					Splits.push_back({1.0, CrossBnd[1], CrossEdge[1], CrossKey[1], EdgeToken(CrossEdge[1])});
 

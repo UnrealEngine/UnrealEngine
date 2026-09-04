@@ -10,12 +10,14 @@
 #include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
 #include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
 #include "JOULE/Core/JouleConfig.h"
+#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
 #include <array>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -28,7 +30,16 @@ namespace JOULE
 	static constexpr double GAreaConserveRelTol = 1e-9;
 	static constexpr double GLeafClipAspectFloor = 1e-12;
 	static constexpr double GLeafClipAbsFloor = 1e-18;
-	
+	static constexpr int GLeafClipChunk = 256;
+
+	enum class ELeafClipKind : char
+	{
+		Off,
+		In,
+		Out,
+		Straddle
+	};
+
 	// TODO: I think we can drop most of it by unifying the face cut mechanism
 
 	struct FLeafIndex
@@ -46,7 +57,7 @@ namespace JOULE
 		int Res = 0;
 
 		/** Uniform cell key -> leaf rows */
-		std::map<int64, std::vector<int>> Bucket;
+		std::unordered_map<int64, std::vector<int>> Bucket;
 
 		int NumLeaves() const
 		{
@@ -143,7 +154,7 @@ namespace JOULE
 		std::vector<Vec3> Pos;
 		std::vector<Vec2> Uv;
 		std::vector<std::array<int, 3>> Tri;
-		std::map<int64, std::vector<int>> Grid;
+		std::unordered_map<int64, std::vector<int>> Grid;
 		double PosEps = 1e-9;
 		double UvEps  = 1e-4;
 		double Cell   = 1e-6;
@@ -459,73 +470,143 @@ namespace JOULE
 			std::vector<FClipPoly> AllPoly;
 		};
 
+		std::vector<char> InRegion(Idx.NumLeaves(), 0);
+		for (int Leaf : Region)
+		{
+			if (Leaf >= 0 && Leaf < static_cast<int>(InRegion.size()))
+			{
+				InRegion[Leaf] = 1;
+			}
+		}
+
 		std::vector<int> WholeIn;
 		std::vector<int> WholeOut;
 		std::vector<FStrad> Strads;
-		std::vector<int> Cand;
-		std::vector<Vec3> Poly;
-		for (int Tri = 0; Tri < Src.NumFaces(); ++Tri)
+
+		const int NumTris = Src.NumFaces();
+		const int NumChunks = (NumTris + GLeafClipChunk - 1) / GLeafClipChunk;
+		std::vector<ELeafClipKind> Kind(NumTris, ELeafClipKind::Off);
+		std::vector<std::vector<FStrad>> ChunkStrads(NumChunks);
+
+		ParallelFor(NumChunks, [&](int Chunk)
 		{
-			const int i0 = Src.F(Tri, 0);
-			const int i1 = Src.F(Tri, 1);
-			const int i2 = Src.F(Tri, 2);
+			std::vector<int> Cand;
+			std::vector<Vec3> Poly;
 
-			const Vec3 A = Src.VRest.row(i0).transpose();
-			const Vec3 B = Src.VRest.row(i1).transpose();
-			const Vec3 C = Src.VRest.row(i2).transpose();
+			std::vector<Vec3> FragPoints;
+			std::vector<int> FragStart;
+			std::vector<char> FragIn;
 
-			Vec3 Mn = A;
-			Vec3 Mx = A;
-			for (int d = 0; d < 3; ++d)
+			const int TriEnd = std::min(NumTris, (Chunk + 1) * GLeafClipChunk);
+			for (int Tri = Chunk * GLeafClipChunk; Tri < TriEnd; ++Tri)
 			{
-				Mn(d) = std::min({ A(d), B(d), C(d) });
-				Mx(d) = std::max({ A(d), B(d), C(d) });
-			}
-			Idx.Candidates(Mn, Mx, Cand);
+				const int i0 = Src.F(Tri, 0);
+				const int i1 = Src.F(Tri, 1);
+				const int i2 = Src.F(Tri, 2);
 
-			FStrad Strad;
-			Strad.Tri = Tri;
-			bool bAnyIn = false;
-			bool bAnyOut = false;
-			for (int Leaf : Cand)
-			{
-				const Vec3 Lo((*Idx.Box)(Leaf, 0), (*Idx.Box)(Leaf, 1), (*Idx.Box)(Leaf, 2));
-				const Vec3 Hi((*Idx.Box)(Leaf, 3), (*Idx.Box)(Leaf, 4), (*Idx.Box)(Leaf, 5));
+				const Vec3 A = Src.VRest.row(i0).transpose();
+				const Vec3 B = Src.VRest.row(i1).transpose();
+				const Vec3 C = Src.VRest.row(i2).transpose();
 
-				Poly.clear();
-				Geometry::ClipTriangleToVoxel(A, B, C, Lo, Hi, Poly);
-				if (Poly.size() < 3)
+				Vec3 Mn = A;
+				Vec3 Mx = A;
+				for (int d = 0; d < 3; ++d)
+				{
+					Mn(d) = std::min({ A(d), B(d), C(d) });
+					Mx(d) = std::max({ A(d), B(d), C(d) });
+				}
+				Idx.Candidates(Mn, Mx, Cand);
+
+				bool bCandIn = false;
+				bool bCandOut = false;
+				for (int Leaf : Cand)
+				{
+					bCandIn = bCandIn || InRegion[Leaf] != 0;
+					bCandOut = bCandOut || InRegion[Leaf] == 0;
+				}
+
+				const bool bOneSided = !(bCandIn && bCandOut);
+
+				FragPoints.clear();
+				FragStart.clear();
+				FragIn.clear();
+				bool bAnyIn = false;
+				bool bAnyOut = false;
+				for (int Leaf : Cand)
+				{
+					const Vec3 Lo((*Idx.Box)(Leaf, 0), (*Idx.Box)(Leaf, 1), (*Idx.Box)(Leaf, 2));
+					const Vec3 Hi((*Idx.Box)(Leaf, 3), (*Idx.Box)(Leaf, 4), (*Idx.Box)(Leaf, 5));
+
+					Poly.clear();
+					Geometry::ClipTriangleToVoxel(A, B, C, Lo, Hi, Poly);
+					if (Poly.size() < 3)
+					{
+						continue;
+					}
+
+					const bool bIn = InRegion[Leaf] != 0;
+					bAnyIn = bAnyIn || bIn;
+					bAnyOut = bAnyOut || !bIn;
+
+					if (bOneSided)
+					{
+						break;
+					}
+
+					SnapToBox(Poly, Lo, Hi);
+					FragStart.push_back(static_cast<int>(FragPoints.size()));
+					FragIn.push_back(bIn ? 1 : 0);
+					FragPoints.insert(FragPoints.end(), Poly.begin(), Poly.end());
+				}
+
+				// Outside the tree entirely
+				if (!bAnyIn && !bAnyOut)
 				{
 					continue;
 				}
 
-				SnapToBox(Poly, Lo, Hi);
-				const bool bIn = Region.count(Leaf) > 0;
-				bAnyIn = bAnyIn || bIn;
-				bAnyOut = bAnyOut || !bIn;
+				if (!bAnyOut)
+				{
+					Kind[Tri] = ELeafClipKind::In;
+				}
+				else if (!bAnyIn)
+				{
+					Kind[Tri] = ELeafClipKind::Out;
+				}
+				else
+				{
+					FStrad Strad;
+					Strad.Tri = Tri;
+					FragStart.push_back(static_cast<int>(FragPoints.size()));
+					for (size_t Frag = 0; Frag + 1 < FragStart.size(); ++Frag)
+					{
+						FClipPoly Piece;
+						Piece.Points.assign(FragPoints.begin() + FragStart[Frag], FragPoints.begin() + FragStart[Frag + 1]);
+						(FragIn[Frag] ? Strad.InPoly : Strad.OutPoly).push_back(Piece);
+						Strad.AllPoly.push_back(std::move(Piece));
+					}
 
-				(bIn ? Strad.InPoly : Strad.OutPoly).push_back({ Poly });
-				Strad.AllPoly.push_back({ Poly });
+					Kind[Tri] = ELeafClipKind::Straddle;
+					ChunkStrads[Chunk].push_back(std::move(Strad));
+				}
 			}
+		});
 
-			// Outside the tree entirely
-			if (!bAnyIn && !bAnyOut)
-			{
-				continue;
-			}
-
-			if (!bAnyOut)
+		for (int Tri = 0; Tri < NumTris; ++Tri)
+		{
+			if (Kind[Tri] == ELeafClipKind::In)
 			{
 				WholeIn.push_back(Tri);
 			}
-			else if (!bAnyIn)
+			else if (Kind[Tri] == ELeafClipKind::Out)
 			{
 				WholeOut.push_back(Tri);
 			}
-			else
-			{
-				Strads.push_back(std::move(Strad));
-			}
+		}
+
+		for (std::vector<FStrad>& Chunk : ChunkStrads)
+		{
+			Strads.insert(Strads.end(), std::make_move_iterator(Chunk.begin()), std::make_move_iterator(Chunk.end()));
 		}
 
 		std::map<FEdge, std::map<double, Vec3>> EdgePts;
@@ -588,13 +669,14 @@ namespace JOULE
 			FSnapSide& Side = (SideIdx == 0) ? In : Out;
 			FLeafSplit& Dst = (SideIdx == 0) ? OutIn : OutOut;
 
+			std::vector<Vec3> Ring;
 			for (int Tri : (SideIdx == 0 ? WholeIn : WholeOut))
 			{
 				const int Vert[3] = { Src.F(Tri, 0), Src.F(Tri, 1), Src.F(Tri, 2) };
 				const Vec3 Pos[3] = { Src.VRest.row(Vert[0]).transpose(), Src.VRest.row(Vert[1]).transpose(),
 				                      Src.VRest.row(Vert[2]).transpose() };
 
-				std::vector<Vec3> Ring;
+				Ring.clear();
 				bool bCarries = false;
 
 				for (int Edge = 0; Edge < 3; ++Edge)

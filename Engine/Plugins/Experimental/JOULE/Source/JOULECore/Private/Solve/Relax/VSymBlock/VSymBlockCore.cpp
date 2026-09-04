@@ -52,6 +52,7 @@ static constexpr double GKSchedEps = 1e-9;
 static constexpr double GObjRelFloor = 1e-12;
 static constexpr double GSdIdealEnergy = 4.0;
 static constexpr int32 GFillHdBatch = 8;
+static constexpr int32 GTileBlockBatch = 8;
 static constexpr int32 GFreezeBatch = 128;
 static constexpr int32 GSpringWuHitBatch = 4096;
 
@@ -247,6 +248,24 @@ struct FVSymBlockDevHost
 		/** scratch: P*U (2*nslot) / gradient in slot space (2*nslot) */
 		std::vector<double> SlotU;
 		std::vector<double> SlotG;
+
+		/** Hsys apply scratch: P*p (2*nslot), fully rewritten per apply */
+		std::vector<double> HsysSlotP;
+
+		/** Hsys apply scratch: slot-space contraction (2*nslot), fully rewritten per apply */
+		std::vector<double> HsysSlotSum;
+
+		/** Co-evolve step scratch: slot-space U gradient (nslot), fully rewritten per step */
+		std::vector<double> StepSlotGradU;
+
+		/** Co-evolve step scratch: slot-space V gradient (nslot), fully rewritten per step */
+		std::vector<double> StepSlotGradV;
+
+		/** Co-evolve step scratch: slot-space U C-diagonal (nslot), fully rewritten per step */
+		std::vector<double> StepSlotDiagU;
+
+		/** Co-evolve step scratch: slot-space V C-diagonal (nslot), fully rewritten per step */
+		std::vector<double> StepSlotDiagV;
 	};
 
 	/** Refactor transients */
@@ -672,7 +691,7 @@ struct FVSymBlockDevHost
 					}
 				}
 			}
-		});
+		}, GTileBlockBatch);
 	}
 
 	void ApplyHsysGatherPass(const double* P, double* Ap, double Cv, double TwoMuEff)
@@ -725,8 +744,13 @@ struct FVSymBlockDevHost
 		const int32 NumDof = FieldNumDof;
 		const int32 NumSlots = FieldNumSlots;
 
-		std::vector<double> SlotP(static_cast<size_t>(2) * NumSlots, 0.0);
-		for (int32 Slot = 0; Slot < NumSlots; ++Slot)
+		// Every slot is written below, so the scratch persists across applies without a clear
+		std::vector<double>& SlotP = HsysSlotP;
+		std::vector<double>& SlotSum = HsysSlotSum;
+		SlotP.resize(static_cast<size_t>(2) * NumSlots);
+		SlotSum.resize(static_cast<size_t>(2) * NumSlots);
+
+		JOULE::SolverParallelFor(NumSlots, [&](int32 Slot)
 		{
 			double SumU = 0;
 			double SumV = 0;
@@ -739,11 +763,9 @@ struct FVSymBlockDevHost
 			}
 			SlotP[Slot] = SumU;
 			SlotP[NumSlots + Slot] = SumV;
-		}
+		});
 
 		ApplyHsysCornerContract(SlotP.data(), NumSlots);
-
-		std::vector<double> SlotSum(static_cast<size_t>(2) * NumSlots, 0.0);
 
 		JOULE::SolverParallelFor(NumSlots, [&](int32 Slot)
 		{
@@ -929,6 +951,26 @@ struct FVSymBlockDevHost
 		LagValue = (VSq > 0.0) ? std::sqrt(ResSq / VSq) : 0.0;
 	}
 
+	void ExpandUToSlots()
+	{
+		const int32 NumSlots = FieldNumSlots;
+
+		JOULE::SolverParallelFor(NumSlots, [&](int32 Slot)
+		{
+			double SumU = 0;
+			double SumV = 0;
+			for (int32 Entry = FieldPRowPtr[Slot]; Entry < FieldPRowPtr[Slot + 1]; ++Entry)
+			{
+				double Weight = FieldPVal[Entry];
+				int32 Master = FieldPCol[Entry];
+				SumU += Weight * FieldU[2 * Master];
+				SumV += Weight * FieldU[2 * Master + 1];
+			}
+			SlotU[2 * Slot] = SumU;
+			SlotU[2 * Slot + 1] = SumV;
+		});
+	}
+
 	void CoevolveUStepAdaptive(const std::vector<double>& WtVx, const std::vector<double>& WtVy)
 	{
 		const int32 NumDof = FieldNumDof;
@@ -948,28 +990,19 @@ struct FVSymBlockDevHost
 		std::vector<double> GradV(NumDof, 0.0);
 
 		// Expand U -> slot for the SIMD freeze/gradient kernel
-		for (int32 Slot = 0; Slot < NumSlots; ++Slot)
-		{
-			double SumU = 0;
-			double SumV = 0;
-			for (int32 Entry = FieldPRowPtr[Slot]; Entry < FieldPRowPtr[Slot + 1]; ++Entry)
-			{
-				double Weight = FieldPVal[Entry];
-				int32 Master = FieldPCol[Entry];
-				SumU += Weight * FieldU[2 * Master];
-				SumV += Weight * FieldU[2 * Master + 1];
-			}
-			SlotU[2 * Slot] = SumU;
-			SlotU[2 * Slot + 1] = SumV;
-		}
+		ExpandUToSlots();
 
 		CoevolveFreezePass(SlotU.data());
 
 		// Gather in slot space, P^T to master gradient + approximate C-diagonal preconditioner
-		std::vector<double> SlotGradU(NumSlots);
-		std::vector<double> SlotGradV(NumSlots);
-		std::vector<double> SlotDiagU(NumSlots);
-		std::vector<double> SlotDiagV(NumSlots);
+		std::vector<double>& SlotGradU = StepSlotGradU;
+		std::vector<double>& SlotGradV = StepSlotGradV;
+		std::vector<double>& SlotDiagU = StepSlotDiagU;
+		std::vector<double>& SlotDiagV = StepSlotDiagV;
+		SlotGradU.resize(NumSlots);
+		SlotGradV.resize(NumSlots);
+		SlotDiagU.resize(NumSlots);
+		SlotDiagV.resize(NumSlots);
 		JOULE::SolverParallelFor(NumSlots, [&](int32 Col)
 		{
 			GatherColumnGradAndDiag(Col, SlotGradU[Col], SlotGradV[Col], SlotDiagU[Col], SlotDiagV[Col]);
@@ -1175,24 +1208,13 @@ struct FVSymBlockDevHost
 		std::vector<double> GradU(NumDof, 0.0);
 		std::vector<double> GradV(NumDof, 0.0);
 
-		for (int32 Slot = 0; Slot < NumSlots; ++Slot)
-		{
-			double SumU = 0;
-			double SumV = 0;
-			for (int32 Entry = FieldPRowPtr[Slot]; Entry < FieldPRowPtr[Slot + 1]; ++Entry)
-			{
-				double Weight = FieldPVal[Entry];
-				int32 Master = FieldPCol[Entry];
-				SumU += Weight * FieldU[2 * Master];
-				SumV += Weight * FieldU[2 * Master + 1];
-			}
-			SlotU[2 * Slot] = SumU;
-			SlotU[2 * Slot + 1] = SumV;
-		}
+		ExpandUToSlots();
 
 		CoevolveFreezePassGradOnly(SlotU.data());
-		std::vector<double> SlotGradU(NumSlots);
-		std::vector<double> SlotGradV(NumSlots);
+		std::vector<double>& SlotGradU = StepSlotGradU;
+		std::vector<double>& SlotGradV = StepSlotGradV;
+		SlotGradU.resize(NumSlots);
+		SlotGradV.resize(NumSlots);
 		JOULE::SolverParallelFor(NumSlots, [&](int32 Col)
 		{
 			GatherColumnGradOnly(Col, SlotGradU[Col], SlotGradV[Col]);
@@ -1893,36 +1915,62 @@ struct FVSymBlockDevHost
 
 static JOULE::FUpperCsr BuildHdPattern(const JOULE::FMesh& Mesh, const JOULE::FMesh& Air, const JOULE::VecXi& L2G,
                                 const std::vector<char>& IsFixed, int32 Whole,
-                                double StatefulHdiag, double Reg, FVSymBlockDevHost& Dev)
+                                double StatefulHdiag, double Reg, FVSymBlockDevHost& Dev, JOULE::FMeshPatternCache& MeshCache)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::HdPattern);
 
 	const int32 NumVerts = Mesh.NumVerts();
 	const int32 NumMeshTris = Mesh.NumFaces();
 	const int32 NumAirTris = Air.NumFaces();
-	std::vector<JOULE::Trip> Triplets;
-	Triplets.reserve((static_cast<size_t>(NumMeshTris) + NumAirTris) * 36 + static_cast<size_t>(Whole) * 2);
+	const int32 MeshDofs = 2 * NumVerts;
 	int32 Dof[6];
 
-	for (int32 Tri = 0; Tri < NumMeshTris; ++Tri)
+	const bool bMeshCached = 
+		MeshCache.NumVerts == NumVerts && 
+		MeshCache.NumTris == NumMeshTris && 
+		static_cast<int32>(MeshCache.IsFixed.size()) == MeshDofs &&
+		std::equal(MeshCache.IsFixed.begin(), MeshCache.IsFixed.end(), IsFixed.begin());
+	
+	if (!bMeshCached)
 	{
-		JOULE::MeshTriDofs(Mesh, Tri, Dof);
-		JOULE::AddTriStructure(Dof, IsFixed, Triplets);
+		std::vector<JOULE::FPatternRef> MeshContributions;
+		MeshContributions.reserve(static_cast<size_t>(NumMeshTris) * JOULE::GTriUpperRefs);
+		for (int32 Tri = 0; Tri < NumMeshTris; ++Tri)
+		{
+			JOULE::MeshTriDofs(Mesh, Tri, Dof);
+			JOULE::AddUpperTriRefs(Dof, IsFixed, 0, Tri, MeshContributions);
+		}
+
+		JOULE::SortPatternRefsByRow(MeshContributions, MeshDofs, MeshCache.Sorted);
+		
+		MeshCache.NumVerts = NumVerts;
+		MeshCache.NumTris = NumMeshTris;
+		MeshCache.IsFixed.assign(IsFixed.begin(), IsFixed.begin() + MeshDofs);
 	}
+
+	std::vector<JOULE::FPatternRef> Extra;
+	Extra.reserve(static_cast<size_t>(NumAirTris) * JOULE::GTriUpperRefs + static_cast<size_t>(Whole) * 2);
 	for (int32 Tri = 0; Tri < NumAirTris; ++Tri)
 	{
 		JOULE::AirTriDofs(Air, L2G, Tri, Dof);
-		JOULE::AddTriStructure(Dof, IsFixed, Triplets);
+		JOULE::AddUpperTriRefs(Dof, IsFixed, JOULE::GTriSlots * NumMeshTris, Tri, Extra);
 	}
 	for (int32 i = 0; i < 2 * Whole; ++i)
 	{
-		Triplets.emplace_back(i, i, 1.0);
+		Extra.push_back({JOULE::PackUpperEntry(i, i), -1});
 	}
 
-	JOULE::SpMat Structure(2 * Whole, 2 * Whole);
-	Structure.setFromTriplets(Triplets.begin(), Triplets.end());
-	JOULE::FUpperCsr Pattern = JOULE::ToUpperCsr(Structure);
+	JOULE::FSortedPatternRefs SortedExtra;
+	JOULE::SortPatternRefsByRow(Extra, 2 * Whole, SortedExtra);
+
+	std::vector<JOULE::FPatternRef> Contributions;
+	JOULE::MergePatternRefs(MeshCache.Sorted, SortedExtra, Contributions);
+
+	std::vector<int32> GroupPtr;
+	std::vector<int32> Refs;
+	JOULE::FUpperCsr Pattern = JOULE::ReadUpperPattern(Contributions, 2 * Whole, GroupPtr, Refs);
 	const int32 Nnz = static_cast<int32>(Pattern.Col.size());
+	const int32 NumRefs = GroupPtr[Nnz];
 
 	// V-independent base: diag fixed -> 1, free -> reg (+ 2*mu_eff on mesh dofs).
 	std::vector<double> Base(Nnz, 0.0);
@@ -1935,40 +1983,6 @@ static JOULE::FUpperCsr BuildHdPattern(const JOULE::FMesh& Mesh, const JOULE::FM
 				Base[Entry] = IsFixed[Row] ? 1.0 : (Reg + (Row < 2 * NumVerts ? StatefulHdiag : 0.0));
 			}
 		}
-	}
-
-	// Pass 1: count contributions per CSR entry.
-	std::vector<int32> Count(Nnz, 0);
-	for (int32 Tri = 0; Tri < NumMeshTris; ++Tri)
-	{
-		JOULE::MeshTriDofs(Mesh, Tri, Dof);
-		JOULE::CountTriContributions(Dof, IsFixed, Pattern, Count);
-	}
-	for (int32 Tri = 0; Tri < NumAirTris; ++Tri)
-	{
-		JOULE::AirTriDofs(Air, L2G, Tri, Dof);
-		JOULE::CountTriContributions(Dof, IsFixed, Pattern, Count);
-	}
-
-	std::vector<int32> GroupPtr(Nnz + 1, 0);
-	for (int32 Entry = 0; Entry < Nnz; ++Entry)
-	{
-		GroupPtr[Entry + 1] = GroupPtr[Entry] + Count[Entry];
-	}
-	const int32 NumRefs = GroupPtr[Nnz];
-
-	// Pass 2: flat slot into the per-tri 6x6 buffers (mesh block first, air after 36*nFm).
-	std::vector<int32> Refs(NumRefs);
-	std::vector<int32> Cursor(GroupPtr.begin(), GroupPtr.end() - 1);
-	for (int32 Tri = 0; Tri < NumMeshTris; ++Tri)
-	{
-		JOULE::MeshTriDofs(Mesh, Tri, Dof);
-		JOULE::FillTriContributions(Dof, IsFixed, Pattern, Cursor, Refs, 0, Tri);
-	}
-	for (int32 Tri = 0; Tri < NumAirTris; ++Tri)
-	{
-		JOULE::AirTriDofs(Air, L2G, Tri, Dof);
-		JOULE::FillTriContributions(Dof, IsFixed, Pattern, Cursor, Refs, 36 * NumMeshTris, Tri);
 	}
 
 	Dev.SetHdPattern(Nnz, Base.data(), GroupPtr.data(), Refs.data(), NumRefs);
@@ -2154,7 +2168,10 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 
 	// Last air mesh
 	std::optional<FMesh> LastAir;
-	
+
+	/** The mesh part of the Hd pattern, sorted once for the solve */
+	FMeshPatternCache MeshPattern;
+
 	int32 IterGlobal = 0;
 	int32 RoundStall = 0;
 	int32 CoevIter = 0;
@@ -2445,7 +2462,7 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 
 		// Build hd pattern
 		const double StatefulHdiag = 2.0 * JouleCvCoef * StatefulMu / std::max(1, NumVerts);
-		const FUpperCsr HdPattern = BuildHdPattern(Mesh, Air, LocalToGlobal, IsFixed, Whole, StatefulHdiag, Reg, Dev);
+		const FUpperCsr HdPattern = BuildHdPattern(Mesh, Air, LocalToGlobal, IsFixed, Whole, StatefulHdiag, Reg, Dev, MeshPattern);
 
 		// Combined round-stop objective: blended mesh energy + SD air barrier.
 		const double Obj0 = EnergyValue(Ctx, Mesh, Mesh.V) + SD::EnergyValue(Air, Air.V, false);

@@ -27,6 +27,7 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -183,6 +184,18 @@ struct FProbeScore
 	std::vector<JOULE::FMesh> Charts;
 };
 
+static JOULE::FMesh CopyMeshWithCache(const JOULE::FMesh& Mesh)
+{
+	JOULE::FMesh Copy = JOULE::CopyMesh(Mesh);
+	if (Mesh.Field.Cache)
+	{
+		Copy.Field.Cache = std::make_shared<JOULE::FJouleCache>(*Mesh.Field.Cache);
+		Copy.Field.Cache->Fit = JOULE::FFieldFit{};
+	}
+
+	return Copy;
+}
+
 struct FSlitProbe
 {
 	JOULE::FMesh Trial;
@@ -205,7 +218,7 @@ struct FSlitProbe
 
 	FSlitProbe(const JOULE::FBuildContext& InCtx, const JOULE::FMesh& Mesh, JOULE::FVizSink* InRec, JOULE::FSlit InSlit,
 	           int32 InStep, int32 InCandIndex)
-		: Trial(JOULE::CopyMesh(Mesh))
+		: Trial(CopyMeshWithCache(Mesh))
 		, Buffer(InRec)
 		, Rec(InRec)
 		, Slit(InSlit)

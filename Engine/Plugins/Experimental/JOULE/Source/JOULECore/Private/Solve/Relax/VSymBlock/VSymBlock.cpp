@@ -27,18 +27,8 @@ public:
 
 		if (!bSamePattern)
 		{
-			std::vector<Eigen::Triplet<double>> Triplets;
-			Triplets.reserve(Nnz);
-			for (int32 Row = 0; Row < N; ++Row)
-			{
-				for (int32 Entry = Rp[Row]; Entry < Rp[Row + 1]; ++Entry)
-				{
-					Triplets.emplace_back(Row, Col[Entry], HVal[Entry]);
-				}
-			}
-
-			A.resize(N, N);
-			A.setFromTriplets(Triplets.begin(), Triplets.end());
+			const Eigen::Map<const Eigen::SparseMatrix<double, Eigen::RowMajor, int32>> RowMajorView(N, N, Nnz, Rp, Col, HVal.data());
+			A = RowMajorView;
 			A.makeCompressed();
 			
 			// Do expensive analysis
@@ -108,8 +98,37 @@ public:
 			return false;
 		}
 
-		// Solve Hd*d = -g directly into the backend's D buffer.
-		Eigen::Map<Eigen::VectorXd>(D, N) = Llt.solve(Eigen::Map<const Eigen::VectorXd>(NegG, N));
+		const Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int32>& Perm = Llt.permutationP();
+		const Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int32>& PermInv = Llt.permutationPinv();
+		Scratch.resize(N);
+
+		if (Perm.size() > 0)
+		{
+			for (int32 i = 0; i < N; ++i)
+			{
+				Scratch[Perm.indices()(i)] = NegG[i];
+			}
+		}
+		else
+		{
+			std::copy(NegG, NegG + N, Scratch.begin());
+		}
+
+		Eigen::Map<Eigen::VectorXd> Work(Scratch.data(), N);
+		Llt.matrixL().solveInPlace(Work);
+		Llt.matrixU().solveInPlace(Work);
+
+		if (PermInv.size() > 0)
+		{
+			for (int32 i = 0; i < N; ++i)
+			{
+				D[PermInv.indices()(i)] = Scratch[i];
+			}
+		}
+		else
+		{
+			std::copy(Scratch.begin(), Scratch.end(), D);
+		}
 
 		if (Llt.info() != Eigen::Success)
 		{
@@ -132,6 +151,9 @@ private:
 
 	/** Host Hd values (from Factor's HdVal arg) */
 	std::vector<double> HVal;
+
+	/** Solve scratch: the permuted right-hand side, solved in place */
+	std::vector<double> Scratch;
 
 	/** N x N, UPPER stored (col >= row) */
 	Eigen::SparseMatrix<double> A;

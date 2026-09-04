@@ -6,11 +6,16 @@
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "HAL/Platform.h"
 
+#include <algorithm>
+#include <iterator>
 #include <vector>
 
 namespace JOULE
 {
-	// Typical compressed sparse row
+	inline constexpr int32 GTriDofs = 6;
+	inline constexpr int32 GTriSlots = 36;
+	inline constexpr int32 GTriUpperRefs = 21;
+
 	struct FUpperCsr
 	{
 		/** Entry offset where each row starts (length N+1) */
@@ -23,50 +28,33 @@ namespace JOULE
 		std::vector<double> Val;
 	};
 
-	inline FUpperCsr ToUpperCsr(const SpMat& H)
+	struct FPatternRef
 	{
-		const int32 N = static_cast<int32>(H.rows());
-		FUpperCsr C;
-		C.RowPtr.assign(N + 1, 0);
-
-		for (int32 k = 0; k < H.outerSize(); ++k)
+		bool operator<(const FPatternRef& Rhs) const
 		{
-			for (SpMat::InnerIterator It(H, k); It; ++It)
-			{
-				// entry (row,k), upper -> CSR row = It.row()
-				if (k >= It.row())
-				{
-					++C.RowPtr[It.row() + 1];
-				}
-			}
+			return Key < Rhs.Key || (Key == Rhs.Key && Slot < Rhs.Slot);
 		}
 
-		for (int32 r = 0; r < N; ++r)
-		{
-			C.RowPtr[r + 1] += C.RowPtr[r];
-		}
+		/** Packed (row, col) of the upper entry */
+		uint64 Key = 0;
 
-		const int32 Nnz = C.RowPtr[N];
-		C.Col.resize(Nnz);
-		C.Val.resize(Nnz);
-		std::vector<int32> Cur(C.RowPtr.begin(), C.RowPtr.end() - 1);
+		/** Slot in the per-triangle 6x6 buffers, -1 for a diagonal seed */
+		int32 Slot = -1;
+	};
 
-		// k ascending -> cols within each row come out sorted.
-		for (int32 k = 0; k < H.outerSize(); ++k)
-		{
-			for (SpMat::InnerIterator It(H, k); It; ++It)
-			{
-				if (k >= It.row())
-				{
-					int32 r = It.row();
-					C.Col[Cur[r]] = k;
-					C.Val[Cur[r]] = It.value();
-					++Cur[r];
-				}
-			}
-		}
+	inline uint64 PackUpperEntry(int32 Row, int32 Col)
+	{
+		return (static_cast<uint64>(Row) << 32) | static_cast<uint32>(Col);
+	}
 
-		return C;
+	inline int32 UpperEntryRow(uint64 Key)
+	{
+		return static_cast<int32>(Key >> 32);
+	}
+
+	inline int32 UpperEntryCol(uint64 Key)
+	{
+		return static_cast<int32>(Key & 0xffffffffu);
 	}
 
 	inline void MeshTriDofs(const FMesh& Mesh, int32 Tri, int32 Dof[6])
@@ -95,74 +83,131 @@ namespace JOULE
 		Dof[5] = 2 * gk + 1;
 	}
 
-	inline void AddTriStructure(const int32 Dof[6], const std::vector<char>& IsFixed, std::vector<Trip>& Triplets)
+	inline void AddUpperTriRefs(const int32 Dof[GTriDofs], const std::vector<char>& IsFixed, int32 BaseSlot, int32 Tri, std::vector<FPatternRef>& Contributions)
 	{
-		for (int32 p = 0; p < 6; ++p)
+		for (int32 p = 0; p < GTriDofs; ++p)
 		{
-			for (int32 q = 0; q < 6; ++q)
+			for (int32 q = 0; q < GTriDofs; ++q)
 			{
-				if (!IsFixed[Dof[p]] && !IsFixed[Dof[q]])
+				if (Dof[p] <= Dof[q] && !IsFixed[Dof[p]] && !IsFixed[Dof[q]])
 				{
-					Triplets.emplace_back(Dof[p], Dof[q], 1.0);
+					Contributions.push_back({PackUpperEntry(Dof[p], Dof[q]), BaseSlot + Tri * GTriSlots + p * GTriDofs + q});
 				}
 			}
 		}
 	}
 
-	inline int32 FindCsrEntry(const FUpperCsr& Pattern, int32 Row, int32 Col)
+	struct FSortedPatternRefs
 	{
-		int32 Lo = Pattern.RowPtr[Row];
-		int32 Hi = Pattern.RowPtr[Row + 1];
-		while (Lo < Hi)
+		/** The contributions in row order */
+		std::vector<FPatternRef> Refs;
+
+		/** Ref offset where each row starts (length N+1) */
+		std::vector<int32> RowStart;
+	};
+
+	struct FMeshPatternCache
+	{
+		/** Vertex count the cached runs were built for */
+		int32 NumVerts = -1;
+
+		/** Triangle count the cached runs were built for */
+		int32 NumTris = -1;
+
+		/** Fixed flags of the mesh dofs the cached runs were built for */
+		std::vector<char> IsFixed;
+
+		/** The row-sorted mesh contributions */
+		FSortedPatternRefs Sorted;
+	};
+
+	inline void SortPatternRefsByRow(const std::vector<FPatternRef>& Contributions, int32 N, FSortedPatternRefs& Out)
+	{
+		std::vector<int32>& RowStart = Out.RowStart;
+		RowStart.assign(N + 1, 0);
+		for (const FPatternRef& Ref : Contributions)
 		{
-			const int32 Mid = (Lo + Hi) / 2;
-			if (Pattern.Col[Mid] < Col)
+			++RowStart[UpperEntryRow(Ref.Key) + 1];
+		}
+
+		for (int32 r = 0; r < N; ++r)
+		{
+			RowStart[r + 1] += RowStart[r];
+		}
+
+		std::vector<FPatternRef>& Sorted = Out.Refs;
+		Sorted.resize(Contributions.size());
+		std::vector<int32> Cursor(RowStart.begin(), RowStart.end() - 1);
+		for (const FPatternRef& Ref : Contributions)
+		{
+			Sorted[Cursor[UpperEntryRow(Ref.Key)]++] = Ref;
+		}
+
+		for (int32 r = 0; r < N; ++r)
+		{
+			std::sort(Sorted.begin() + RowStart[r], Sorted.begin() + RowStart[r + 1]);
+		}
+	}
+
+	inline void MergePatternRefs(const FSortedPatternRefs& Base, const FSortedPatternRefs& Extra, std::vector<FPatternRef>& Out)
+	{
+		const int32 BaseRows = static_cast<int32>(Base.RowStart.size()) - 1;
+		const int32 Rows = static_cast<int32>(Extra.RowStart.size()) - 1;
+		Out.clear();
+		Out.reserve(Base.Refs.size() + Extra.Refs.size());
+
+		for (int32 r = 0; r < Rows; ++r)
+		{
+			const auto ExtraBegin = Extra.Refs.begin() + Extra.RowStart[r];
+			const auto ExtraEnd = Extra.Refs.begin() + Extra.RowStart[r + 1];
+			if (r < BaseRows)
 			{
-				Lo = Mid + 1;
+				std::merge(Base.Refs.begin() + Base.RowStart[r], Base.Refs.begin() + Base.RowStart[r + 1], ExtraBegin, ExtraEnd, std::back_inserter(Out));
 			}
 			else
 			{
-				Hi = Mid;
-			}
-		}
-
-		return (Lo < Pattern.RowPtr[Row + 1] && Pattern.Col[Lo] == Col) ? Lo : -1;
-	}
-
-	inline void CountTriContributions(const int32 Dof[6], const std::vector<char>& IsFixed, const FUpperCsr& Pattern, std::vector<int32>& Count)
-	{
-		for (int32 p = 0; p < 6; ++p)
-		{
-			for (int32 q = 0; q < 6; ++q)
-			{
-				if (Dof[p] <= Dof[q] && !IsFixed[Dof[p]] && !IsFixed[Dof[q]])
-				{
-					const int32 Entry = FindCsrEntry(Pattern, Dof[p], Dof[q]);
-					if (Entry >= 0)
-					{
-						++Count[Entry];
-					}
-				}
+				Out.insert(Out.end(), ExtraBegin, ExtraEnd);
 			}
 		}
 	}
 
-	inline void FillTriContributions(const int32 Dof[6], const std::vector<char>& IsFixed, const FUpperCsr& Pattern,
-	                                 std::vector<int32>& Cursor, std::vector<int32>& OutRef, int32 BaseSlot, int32 Tri)
+	inline FUpperCsr ReadUpperPattern(const std::vector<FPatternRef>& Contributions, int32 N, std::vector<int32>& OutGroupPtr, std::vector<int32>& OutRefs)
 	{
-		for (int32 p = 0; p < 6; ++p)
+		FUpperCsr C;
+		C.RowPtr.assign(N + 1, 0);
+		C.Col.reserve(Contributions.size());
+		C.Val.reserve(Contributions.size());
+		OutGroupPtr.assign(1, 0);
+		OutRefs.clear();
+		OutRefs.reserve(Contributions.size());
+
+		size_t i = 0;
+		while (i < Contributions.size())
 		{
-			for (int32 q = 0; q < 6; ++q)
+			const uint64 Key = Contributions[i].Key;
+			size_t j = i;
+			while (j < Contributions.size() && Contributions[j].Key == Key)
 			{
-				if (Dof[p] <= Dof[q] && !IsFixed[Dof[p]] && !IsFixed[Dof[q]])
+				if (Contributions[j].Slot >= 0)
 				{
-					const int32 Entry = FindCsrEntry(Pattern, Dof[p], Dof[q]);
-					if (Entry >= 0)
-					{
-						OutRef[Cursor[Entry]++] = BaseSlot + Tri * 36 + p * 6 + q;
-					}
+					OutRefs.push_back(Contributions[j].Slot);
 				}
+
+				++j;
 			}
+
+			++C.RowPtr[UpperEntryRow(Key) + 1];
+			C.Col.push_back(UpperEntryCol(Key));
+			C.Val.push_back(static_cast<double>(j - i));
+			OutGroupPtr.push_back(static_cast<int32>(OutRefs.size()));
+			i = j;
 		}
+
+		for (int32 r = 0; r < N; ++r)
+		{
+			C.RowPtr[r + 1] += C.RowPtr[r];
+		}
+
+		return C;
 	}
 }
