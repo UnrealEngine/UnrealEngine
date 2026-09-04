@@ -154,6 +154,11 @@ FText SCustomLaunchDeviceCombo::GetSelectedDeviceName() const
 
 void SCustomLaunchDeviceCombo::OnDeviceSelectionChanged(TSharedPtr<FString> DeviceID, ESelectInfo::Type InSelectInfo)
 {
+	if (!DeviceID.IsValid())
+	{
+		return;
+	}
+
 	TArray<FString> DeviceIDs;
 
 	DeviceIDs.Add(*DeviceID);
