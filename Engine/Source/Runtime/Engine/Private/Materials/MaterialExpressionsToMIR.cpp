@@ -5113,6 +5113,31 @@ static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView
 	}
 }
 
+// Emits the registered default value of an attribute that no longer has a slot in MaterialAttributesAggregate.
+// Deprecated attributes still live in FMaterialAttributeDefinitionMap.
+static FValueRef ConstantDeprecatedAttributeDefault(MIR::FEmitter& Em, FGuid const& AttributeID)
+{
+	const MIR::FType Type = MIR::FType::FromMaterialValueType(FMaterialAttributeDefinitionMap::GetValueType(AttributeID));
+	TOptional<MIR::FPrimitive> const Primitive = Type.AsPrimitive();
+	if (!Primitive || Primitive->IsMatrix())
+	{
+		Em.Errorf(TEXT("Removed material attribute '%s' has type '%s'. Expected a scalar or vector."),
+			*FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID), *Type.GetSpelling());
+		return Em.Poison();
+	}
+
+	// Every attribute in the removed block is float typed, so emit float constants and go through NumComponents:
+	// MIR models vectors as row vectors, meaning a floatN has NumRows 1 and NumColumns N, not the other way around.
+	const FVector4f Default = FMaterialAttributeDefinitionMap::GetDefaultValue(AttributeID);
+	switch (Primitive->NumComponents())
+	{
+		case 1: return Em.ConstantFloat(Default.X);
+		case 2: return Em.ConstantFloat2({ Default.X, Default.Y });
+		case 3: return Em.ConstantFloat3({ Default.X, Default.Y, Default.Z });
+		default: return Em.ConstantFloat4(UE::Math::TVector4<MIR::TFloat>{ Default.X, Default.Y, Default.Z, Default.W });
+	}
+}
+
 void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
@@ -5147,8 +5172,9 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 		int32 const AttributeIndex = Aggregate->FindAttributeIndexByName(*AttributeName);
 		if (AttributeIndex == INDEX_NONE)
 		{
-			// CheckMaterialAttributesExpression should have rejected this; guard against reaching Subscript with -1.
-			Em.Output(i + 1, Em.Poison());
+			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap.
+			// CheckMaterialAttributesExpression lets them through on the Compatibility profile only and errors out on the strict profile before reaching here.
+			Em.Output(i + 1, ConstantDeprecatedAttributeDefault(Em, AttributeGetTypes[i]));
 			continue;
 		}
 
