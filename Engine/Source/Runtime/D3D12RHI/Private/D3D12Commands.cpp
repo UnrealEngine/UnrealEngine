@@ -634,6 +634,12 @@ static void SetShaderParametersOnContext(
 		{
 			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
+				FD3D12UniformBuffer* UniformBuffer = FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Resource, Binder.GpuIndex);
+				if (UniformBuffer->ResourceLocation.GetGPUVirtualAddress())
+				{
+					Context.UpdateResidency(UniformBuffer->ResourceLocation.GetResource());
+				}
+
 				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
 			}
 			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
