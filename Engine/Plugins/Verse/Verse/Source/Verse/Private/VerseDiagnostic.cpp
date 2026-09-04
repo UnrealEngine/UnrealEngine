@@ -7,6 +7,9 @@
 #if WITH_VERSE_BPVM
 #include "VerseRuntimeType.h"
 #endif
+#include "Verse.Verse.gen.h"
+#include "Verse.diagnosable.gen.ipp"
+#include "Verse.diagnostic.gen.ipp"
 #include "VersePredicts.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMObjectPrinting.h"
@@ -25,7 +28,7 @@ namespace
 		{
 			// If printing diagnostics, and the object implements diagnosable, delegate to (diagnosable:)GetDiagnosticString.
 			if (Format == Verse::EValueStringFormat::Diagnostic
-				&& Object->GetClass()->ImplementsInterface(verse::Udiagnosable::StaticClass()))
+				&& Object->GetClass()->ImplementsInterface(verse::diagnosable::StaticClass()))
 			{
 				TInterfaceInstance<verse::diagnosable> Diagnosable(Object);
 				if (TIfNoRuntimeError<TNonNullPtr<verse::diagnostic>> Result = Diagnosable->GetDiagnostic(verse::FExecutionContext::GetActiveContext()))

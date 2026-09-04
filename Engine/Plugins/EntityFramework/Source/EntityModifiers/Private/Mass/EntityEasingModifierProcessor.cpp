@@ -4,7 +4,7 @@
 
 #include "IEntityTimerInterface.h"
 #include "Mass/ExecutionContext.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 #include "Mass/EntityEasingModifierFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Mass/EntityTimerProcessor.h"

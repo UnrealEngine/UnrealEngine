@@ -3,6 +3,7 @@
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "uLang/Common/Misc/MathUtils.h"
+#include "Verse.Verse.gen.h"
 
 namespace verse 
 {

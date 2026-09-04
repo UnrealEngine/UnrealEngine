@@ -13,7 +13,7 @@
 #include "Cancelable.h"
 #include "EntityModifierBase.h"
 #include "UObject/WeakInterfacePtr.h"
-#include "Listenable.h"
+#include "Verse.listenable.gen.h"
 #include "EntityEasingModifier.generated.h"
 
 class FEntityModifiersModule;

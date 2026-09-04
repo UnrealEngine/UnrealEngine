@@ -3,15 +3,18 @@
 #pragma once
 
 #include "UObject/Object.h"
-#include "VerseLocalizableValue.generated.h"
+
+#include "Verse.localizable_value.gen.h"
 
 namespace verse
 {
 
-UCLASS(MinimalAPI, Verse = (name = "localizable_value", module = "Verse"))
 class localizable_value : public UObject
 {
-	GENERATED_BODY()
+	LOCALIZABLE_VALUE_BODY()
+
+public:
+
 };
 
 }

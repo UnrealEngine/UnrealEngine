@@ -2,7 +2,7 @@
 
 #include "Curves/EditableCurve.h"
 
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 #include "Temporary.Curves.editable_curve.gen.ipp"
 #include "Temporary.Curves.curve_float_base.gen.ipp"
 

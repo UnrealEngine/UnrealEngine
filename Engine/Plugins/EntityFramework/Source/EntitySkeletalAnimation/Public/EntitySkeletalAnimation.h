@@ -13,7 +13,7 @@
 #include "EntityModifierBase.h"
 #include "VersePredictsUtils.h"
 #include "Module/SystemReference.h"
-#include "Listenable.h"
+#include "Verse.listenable.gen.h"
 #include "EntitySkeletalAnimation.generated.h"
 
 #define UE_API ENTITYSKELETALANIMATION_API

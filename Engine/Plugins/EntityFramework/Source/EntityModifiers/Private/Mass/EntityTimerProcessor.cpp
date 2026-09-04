@@ -6,7 +6,7 @@
 #include "Mass/ExecutionContext.h"
 #include "Engine/World.h"
 #include "Mass/EntityTimerFragment.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 
 static bool bUseWorldTimeForEntityTimers = false;
 static FAutoConsoleVariableRef CVarUseWorldTimeForEntityTimers(

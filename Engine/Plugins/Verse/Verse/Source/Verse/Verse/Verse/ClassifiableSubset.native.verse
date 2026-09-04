@@ -8,7 +8,6 @@ using { /Verse.org/Native }
 @doc("A `classifiable_subset` is a container that holds a set of elements. {
       }A classifiable_subset can hold multiple elements of the same type.")
 @experimental
-@cpp_name("verse::classifiable_subset")
 classifiable_subset<native><public>(element_type:type) := class<final><computes><internal>(diagnosable):
     @doc("Temporary function for constraining variance correctly.")
     CovarianceConstraint<protected>():?element_type = false
@@ -25,7 +24,6 @@ classifiable_subset<native><public>(element_type:type) := class<final><computes>
 @doc("A `classifiable_subset_key` is used to remove dynamically added elements from a `classifiable_subset`. {
       }The returned key will also work in resulting sets from usage of the `+` operator as well as `FilterByType`.")
 @experimental
-@cpp_name("verse::classifiable_subset_key")
 classifiable_subset_key<native><epic_internal>(element_type:type) := class<final><unique><transacts><internal>(diagnosable):
     @doc("Temporary function for constraining variance correctly.")
     CovarianceConstraint<protected>():?element_type = false
@@ -104,7 +102,6 @@ operator'+'<native><public>(InSetL:classifiable_subset(t), InSetR:classifiable_s
 @doc("TEMPORARY. Acts as a wrapper class for a classifiable_subset until `ref` keyword exists. {
       }This wrapper class will be removed once https://jira.it.epicgames.com/browse/SOL-7982 is complete.")
 @experimental
-@cpp_name("verse::classifiable_subset_var")
 classifiable_subset_var<native><epic_internal>(element_type:type) := class<final><reads><internal>(diagnosable):
     @doc("Returns the underlying `classifiable_subset`.")
     Read<native><public>()<reads>:classifiable_subset(element_type)
