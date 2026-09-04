@@ -42,6 +42,7 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/Object.h"
@@ -559,6 +560,7 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	if (!SaveContext.IsFilterEditorOnly())
 	{
 		Harvester.UsingCustomVersion(FEditorObjectVersion::GUID);
+		Harvester.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	}
 	SaveContext.SetCustomVersions(Harvester.GetCustomVersions());
 	SaveContext.SetTransientPropertyOverrides(Harvester.ReleaseTransientPropertyOverrides());
