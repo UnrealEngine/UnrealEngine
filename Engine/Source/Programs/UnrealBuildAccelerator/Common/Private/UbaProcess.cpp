@@ -271,7 +271,13 @@ namespace uba
 			for (auto& pair : m_shared.activeFiles)
 			{
 				if (!m_cancelled && m_gotExitMessage && m_exitCode == 0)
+				{
+					// Scratch files are reclaimed when the process hierarchy's temp directory is returned.
+					StringView file = ToView(pair.second.name);
+					if (!m_shared.m_tempPath.empty() && file.StartsWith(m_shared.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
+						continue;
 					m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
+				}
 				else
 					DeleteFileW(pair.second.name.c_str());
 			}
