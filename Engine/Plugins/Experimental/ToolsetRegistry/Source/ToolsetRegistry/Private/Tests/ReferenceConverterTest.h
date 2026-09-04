@@ -62,6 +62,12 @@ public:
 	UPROPERTY()
 	TObjectPtr<UReferenceConverterTestObject> TestObject;
 
+	/**
+	 * TestDocumentedObjectDesc
+	 */
+	UPROPERTY()
+	TObjectPtr<UReferenceConverterTestObject> TestDocumentedObject;
+
 	UPROPERTY()
 	FSoftObjectPath TestObjectPath;
 

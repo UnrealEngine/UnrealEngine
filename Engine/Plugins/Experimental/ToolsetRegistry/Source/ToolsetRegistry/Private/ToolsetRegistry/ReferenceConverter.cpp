@@ -199,6 +199,12 @@ namespace UE::ToolsetRegistry
 		FString TypeInfo = IsClass ? FString(TEXT("Class@")) : FString();
 		TypeInfo += ClassType->GetPathName();
 		Schema->SetStringField(TEXT("title"), TypeInfo);
+
+		// The Duplicate above carried FToolsetReference's own struct tooltip in as "description",
+		// which in a property's slot shadows what that property documents about itself. Drop it and
+		// let the generator merge the property's own description in; "title" still names the type.
+		Schema->RemoveField(TEXT("description"));
+
 		return Schema;
 	}
 

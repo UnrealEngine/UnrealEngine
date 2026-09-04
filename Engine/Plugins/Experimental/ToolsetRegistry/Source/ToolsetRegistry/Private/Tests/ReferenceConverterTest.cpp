@@ -53,6 +53,10 @@ void FToolsetReferenceConverterSpec::TestObjectRefSchema(
 	}
 	TestTrue("RefPath", RefPath->Get()->TryGetStringField(TEXT("type"), Type));
 	TestEqual("RefPath", Type, FString(TEXT("string")));
+
+	// The reference schema describes a type, so it must not carry a description of its own:
+	// sitting in a property's slot, that would shadow what the property documents about itself.
+	TestFalse("No type-level description", Schema->HasField(TEXT("description")));
 }
 
 void FToolsetReferenceConverterSpec::TestObjectRefData(
@@ -76,6 +80,38 @@ void FToolsetReferenceConverterSpec::Define()
 		FProperty* Prop = Struct->FindPropertyByName("TestObject");
 		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
 		TestObjectRefSchema(Schema, UReferenceConverterTestObject::StaticClass(), false);
+	});
+
+	It("Keeps a documented reference property's own description in the generated schema", [this]()
+	{
+		const TSharedPtr<FJsonObject> Schema =
+			StructToJsonSchema(FReferenceConverterTest::StaticStruct(), false);
+		if (!TestTrue("Schema", Schema.IsValid())) return;
+
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (!(TestTrue("properties", Schema->TryGetObjectField(TEXT("properties"), Properties)) &&
+			Properties))
+		{
+			return;
+		}
+
+		const TSharedPtr<FJsonObject>* Documented = nullptr;
+		if (TestTrue("testDocumentedObject",
+			(*Properties)->TryGetObjectField(TEXT("testDocumentedObject"), Documented)) && Documented)
+		{
+			FString Description;
+			TestTrue("Has description", (*Documented)->TryGetStringField(TEXT("description"), Description));
+			TestEqual("Description", Description, FString(TEXT("TestDocumentedObjectDesc")));
+		}
+
+		// An undocumented reference property gets no description at all rather than falling back to
+		// FToolsetReference's struct tooltip; "title" already names the referenced type.
+		const TSharedPtr<FJsonObject>* Undocumented = nullptr;
+		if (TestTrue("testObject",
+			(*Properties)->TryGetObjectField(TEXT("testObject"), Undocumented)) && Undocumented)
+		{
+			TestFalse("No description", (*Undocumented)->HasField(TEXT("description")));
+		}
 	});
 
 	It("Converts UObject* property to and from JSON", [this]()
