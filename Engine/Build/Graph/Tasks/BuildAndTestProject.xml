@@ -851,8 +851,10 @@
 
 				<Property Name="PlatformEditorNodeName" Value="" If="$(SkipEditorBuild)" />
 				<Property Name="PlatformSnapshotPublishNodeName" Value="$(PreNodeName)Snapshot Publish $(TargetPlatform)$(VariationTitle)" />
-				<!-- ASD is Win64 only, so it is off for every other target platform in this build. -->
-				<Property Name="WithPlatformASD" Value="($(WithASD) And '$(TargetPlatform)' == 'Win64')"/>
+				<!-- ASD is Win64 only, and only for the default (x64) variation: the ASD output paths below are
+				     shared across variations, so a second variation would race on them and produce a duplicate
+				     #ASDSODBFiles producer. -->
+				<Property Name="WithPlatformASD" Value="($(WithASD) And '$(TargetPlatform)' == 'Win64' And $(IsDefaultVariation))"/>
 				<!-- ASD paths are shared by the package and compile agents. -->
 				<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
 				<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
@@ -1158,24 +1160,26 @@
 				<Property Name="PlatformASDCompileRequires" Value="$(PlatformToolsNodeName);#ASDSODBFiles" If="$(WithPlatformASD)" />
 				<Property Name="ASDBuildMachineArg" Value="" />
 				<Property Name="ASDBuildMachineArg" Value=" -buildmachine" If="$(IsBuildMachine)" />
-				<Agent Name="ASD $(PlatformAgentName)" Type="$(CompileAgentType)">
-					<!-- Reuse ASDTool from the tools node; recompiling it breaks that node's manifest. -->
-					<Node Name="$(PlatformASDCompileNodeName)" Requires="$(PlatformASDCompileRequires)">
-						<Delete Files="$(ASDPSDBDir)/..." />
-						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDPSDBDir)&quot; -PluginDir=&quot;$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/ThirdParty/Windows/D3D12CompilerPlugins&quot; -CompileProfileFile=&quot;$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
-						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDPSDBDir)/compile_jobs.json&quot; -ManifestPath=&quot;$(ASDPSDBDir)/manifest.json&quot; -SourceBuild=&quot;$(BuildVersion)&quot; -UBA -DDCCache$(ASDBuildMachineArg)" />
-						<!-- Gate on IsBuildMachine: -buildmachine is what makes ASDTool write these traces. -->
-						<Do If="$(IsBuildMachine)">
-							<Tag Files="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController/..." With="#$(PlatformASDCompileNodeName) UBA Trace Files" />
-							<CreateArtifact Name="$(ProjectName)-ASD-UBA-Traces" Type="step-saved" BaseDir="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController" Metadata="dashboard-category=ASD UBA Traces" Files="#$(PlatformASDCompileNodeName) UBA Trace Files" />
-						</Do>
-					</Node>
+				<Do If="$(WithPlatformASD)">
+					<Agent Name="ASD $(PlatformAgentName)" Type="$(CompileAgentType)">
+						<!-- Reuse ASDTool from the tools node; recompiling it breaks that node's manifest. -->
+						<Node Name="$(PlatformASDCompileNodeName)" Requires="$(PlatformASDCompileRequires)">
+							<Delete Files="$(ASDPSDBDir)/..." />
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDPSDBDir)&quot; -PluginDir=&quot;$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/ThirdParty/Windows/D3D12CompilerPlugins&quot; -CompileProfileFile=&quot;$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDPSDBDir)/compile_jobs.json&quot; -ManifestPath=&quot;$(ASDPSDBDir)/manifest.json&quot; -SourceBuild=&quot;$(BuildVersion)&quot; -UBA -DDCCache$(ASDBuildMachineArg)" />
+							<!-- Gate on IsBuildMachine: -buildmachine is what makes ASDTool write these traces. -->
+							<Do If="$(IsBuildMachine)">
+								<Tag Files="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController/..." With="#$(PlatformASDCompileNodeName) UBA Trace Files" />
+								<CreateArtifact Name="$(ProjectName)-ASD-UBA-Traces" Type="step-saved" BaseDir="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/UbaController" Metadata="dashboard-category=ASD UBA Traces" Files="#$(PlatformASDCompileNodeName) UBA Trace Files" />
+							</Do>
+						</Node>
 
-					<Node Name="$(PlatformASDPublishNodeName)" Requires="$(PlatformASDCompileNodeName)">
-						<!-- BuildVersion stays raw in manifest.json; only the URL key is sanitized. -->
-						<Aws Arguments="s3 cp &quot;$(ASDPSDBDir)&quot; s3://$(ASDS3Bucket)/$(ASDUploadPath) --recursive --exclude &quot;*&quot; --include &quot;manifest.json&quot; --include &quot;*.psdb&quot; --region $(ASDS3Region) --only-show-errors" Environment="AWS_SHARED_CREDENTIALS_FILE=$(ASDS3CredentialsFile);AWS_PROFILE=$(ASDS3CredentialsProfile)" LogOutput="true" />
-					</Node>
-				</Agent>
+						<Node Name="$(PlatformASDPublishNodeName)" Requires="$(PlatformASDCompileNodeName)">
+							<!-- BuildVersion stays raw in manifest.json; only the URL key is sanitized. -->
+							<Aws Arguments="s3 cp &quot;$(ASDPSDBDir)&quot; s3://$(ASDS3Bucket)/$(ASDUploadPath) --recursive --exclude &quot;*&quot; --include &quot;manifest.json&quot; --include &quot;*.psdb&quot; --region $(ASDS3Region) --only-show-errors" Environment="AWS_SHARED_CREDENTIALS_FILE=$(ASDS3CredentialsFile);AWS_PROFILE=$(ASDS3CredentialsProfile)" LogOutput="true" />
+						</Node>
+					</Agent>
+				</Do>
 				
 				<!-- Test Time! -->
 				<Property Name="AllPlatformInstallNodes" Value="" />
