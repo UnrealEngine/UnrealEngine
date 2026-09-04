@@ -2,27 +2,26 @@
 
 #pragma once
 
+#include "MonteCarlo.ush"
+#include "BRDF.ush"
 #include "HairShadingCommon.ush"
 
+#ifndef HAIR_SHADING_MODEL
+#define HAIR_SHADING_MODEL	0	// 0: d'eon				(legacy raster approximation)
+								// 1: d'eon reference   (numerical integration)
+								// 2: chiang far-field  (parity with PATH_TRACER_HAIR_SHADING_MODEL == 2)
+#endif
+
+// The path tracer includes this header for the BCSDF alone and has no FGBufferData in scope,
+// so everything that touches the GBuffer is opt-out. See PathTracingHair.ush.
+#ifndef HAIR_BSDF_DEFERRED
+#define HAIR_BSDF_DEFERRED	1
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Utility functions
+// Shared across all shading models
 
-float Hair_g(float B, float Theta, bool bClampBSDFValue)
-{
-	// Clamp B for the denominator term, as otherwise the Gaussian normalization returns too high value.
-	// This clamps allow to prevent large value for low roughness, while keeping the highlight shape/sharpness 
-	// similar.
-	const float DenominatorB = bClampBSDFValue ? max(B, 0.01f) : B;
-	return exp(-0.5 * Pow2(Theta) / (B * B)) / (sqrt(2 * PI) * DenominatorB);
-}
-
-float Hair_F(float CosTheta)
-{
-	const float n = 1.55;
-	const float F0 = Pow2((1 - n) / (1 + n));
-	return F0 + (1 - F0) * Pow5(1 - CosTheta);
-}
-
+#if HAIR_BSDF_DEFERRED
 float3 KajiyaKayDiffuseAttenuation(FGBufferData GBuffer, float3 L, float3 V, half3 N, float Shadow)
 {
 	// Use soft Kajiya Kay diffuse attenuation
@@ -50,12 +49,169 @@ float3 EvaluateHairMultipleScattering(
 {
 	return TransmittanceData.GlobalScattering * (Fs + TransmittanceData.LocalScattering) * TransmittanceData.OpaqueVisibility;
 }
+#endif // HAIR_BSDF_DEFERRED
+
+
+float Hair_g(float B, float Theta, bool bClampBSDFValue)
+{
+	// Clamp B for the denominator term, as otherwise the Gaussian normalization returns too high value.
+	// This clamps allow to prevent large value for low roughness, while keeping the highlight shape/sharpness
+	// similar.
+	const float DenominatorB = bClampBSDFValue ? max(B, 0.01f) : B;
+	return exp(-0.5 * Pow2(Theta) / (B * B)) / (sqrt(2 * PI) * DenominatorB);
+}
+
+float Hair_F(float CosTheta)
+{
+	const float n = 1.55;
+	const float F0 = Pow2((1 - n) / (1 + n));
+	return F0 + (1 - F0) * Pow5(1 - CosTheta);
+}
+
+
+#if HAIR_SHADING_MODEL == 0
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Hair BSDF Reference code
+// Legacy rasterization d'Eon BCSDF
+//
+// An approximation to the reference d'Eon BCSDF using concepts from the following papers:
+// [Marschner et al. 2003, "Light Scattering from Human Hair Fibers"]
+// [Pekelis et al. 2015, "A Data-Driven Light Scattering Model for Hair"]
 
-#define HAIR_REFERENCE 0
-#if HAIR_REFERENCE
+float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Shadow, FHairTransmittanceData HairTransmittance, float InBacklit, float Area, uint2 Random )
+{
+	// to prevent NaN with decals
+	// OR-18489 HERO: IGGY: RMB on E ability causes blinding hair effect
+	// OR-17578 HERO: HAMMER: E causes blinding light on heroes with hair
+	float ClampedRoughness = clamp(GBuffer.Roughness, 1/255.0f, 1.0f);
+
+	//const float3 DiffuseN	= OctahedronToUnitVector( GBuffer.CustomData.xy * 2 - 1 );
+	const float Backlit	= min(InBacklit, HairTransmittance.bUseBacklit ? GBuffer.CustomData.z : 1);
+
+	// N is the vector parallel to hair pointing toward root
+
+	const float VoL       = dot(V,L);
+	const float SinThetaL = clamp(dot(N,L), -1.f, 1.f);
+	const float SinThetaV = clamp(dot(N,V), -1.f, 1.f);
+	float CosThetaD = cos( 0.5 * abs( asinFast( SinThetaV ) - asinFast( SinThetaL ) ) );
+
+	//CosThetaD = abs( CosThetaD ) < 0.01 ? 0.01 : CosThetaD;
+
+	const float3 Lp = L - SinThetaL * N;
+	const float3 Vp = V - SinThetaV * N;
+	const float CosPhi = dot(Lp,Vp) * rsqrt( dot(Lp,Lp) * dot(Vp,Vp) + 1e-4 );
+	const float CosHalfPhi = sqrt( saturate( 0.5 + 0.5 * CosPhi ) );
+	//const float Phi = acosFast( CosPhi );
+
+	float n = 1.55;
+	//float n_prime = sqrt( n*n - 1 + Pow2( CosThetaD ) ) / CosThetaD;
+	float n_prime = 1.19 / CosThetaD + 0.36 * CosThetaD;
+
+	float Shift = 0.035;
+	float Alpha[] =
+	{
+		-Shift * 2,
+		Shift,
+		Shift * 4,
+	};
+	float B[] =
+	{
+		Area + Pow2(ClampedRoughness),
+		Area + Pow2(ClampedRoughness) / 2,
+		Area + Pow2(ClampedRoughness) * 2,
+	};
+
+	float3 S = 0;
+	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_R)
+	{
+		const float sa = sin(Alpha[0]);
+		const float ca = cos(Alpha[0]);
+		float ShiftR = 2 * sa * (ca * CosHalfPhi * sqrt(1 - SinThetaV * SinThetaV) + sa * SinThetaV);
+		float BScale = HairTransmittance.bUseSeparableR ? sqrt(2.0) * CosHalfPhi : 1;
+		float Mp = Hair_g(B[0] * BScale, SinThetaL + SinThetaV - ShiftR, HairTransmittance.bClampBSDFValue);
+		float Np = 0.25 * CosHalfPhi;
+		float Fp = Hair_F(sqrt(saturate(0.5 + 0.5 * VoL)));
+		S += Mp * Np * Fp * (GBuffer.Specular * 2) * lerp(1, Backlit, saturate(-VoL));
+	}
+
+	// TT
+	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_TT)
+	{
+		float Mp = Hair_g( B[1], SinThetaL + SinThetaV - Alpha[1], HairTransmittance.bClampBSDFValue);
+
+		float a = 1 / n_prime;
+		//float h = CosHalfPhi * rsqrt( 1 + a*a - 2*a * sqrt( 0.5 - 0.5 * CosPhi ) );
+		//float h = CosHalfPhi * ( ( 1 - Pow2( CosHalfPhi ) ) * a + 1 );
+		float h = CosHalfPhi * ( 1 + a * ( 0.6 - 0.8 * CosPhi ) );
+		//float h = 0.4;
+		//float yi = asinFast(h);
+		//float yt = asinFast(h / n_prime);
+
+		float f = Hair_F( CosThetaD * sqrt( saturate( 1 - h*h ) ) );
+		float Fp = Pow2(1 - f);
+		//float3 Tp = pow( GBuffer.BaseColor, 0.5 * ( 1 + cos(2*yt) ) / CosThetaD );
+		//float3 Tp = pow( GBuffer.BaseColor, 0.5 * cos(yt) / CosThetaD );
+		float3 Tp = 0;
+		if (HairTransmittance.bUseLegacyAbsorption)
+		{
+			Tp = pow(abs(GBuffer.BaseColor), 0.5 * sqrt(1 - Pow2(h * a)) / CosThetaD);
+		}
+		else
+		{
+			// Compute absorption color which would match user intent after multiple scattering
+			const float3 AbsorptionColor = HairColorToAbsorption(GBuffer.BaseColor);
+			Tp = exp(-AbsorptionColor * 2 * abs(1 - Pow2(h * a) / CosThetaD));
+		}
+
+		//float t = asin( 1 / n_prime );
+		//float d = ( sqrt(2) - t ) / ( 1 - t );
+		//float s = -0.5 * PI * (1 - 1 / n_prime) * log( 2*d - 1 - 2 * sqrt( d * (d - 1) ) );
+		//float s = 0.35;
+		//float Np = exp( (Phi - PI) / s ) / ( s * Pow2( 1 + exp( (Phi - PI) / s ) ) );
+		//float Np = 0.71 * exp( -1.65 * Pow2(Phi - PI) );
+		float Np = exp( -3.65 * CosPhi - 3.98 );
+
+		S += Mp * Np * Fp * Tp * Backlit;
+	}
+
+	// TRT
+	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_TRT)
+	{
+		float Mp = Hair_g( B[2], SinThetaL + SinThetaV - Alpha[2], HairTransmittance.bClampBSDFValue);
+
+		//float h = 0.75;
+		float f = Hair_F( CosThetaD * 0.5 );
+		float Fp = Pow2(1 - f) * f;
+		//float3 Tp = pow( GBuffer.BaseColor, 1.6 / CosThetaD );
+		float3 Tp = pow(abs(GBuffer.BaseColor), 0.8 / CosThetaD );
+
+		//float s = 0.15;
+		//float Np = 0.75 * exp( Phi / s ) / ( s * Pow2( 1 + exp( Phi / s ) ) );
+		float Np = exp( 17 * CosPhi - 16.78 );
+
+		S += Mp * Np * Fp * Tp;
+	}
+
+	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_MULTISCATTER)
+	{
+		S  = EvaluateHairMultipleScattering(HairTransmittance, ClampedRoughness, S);
+		S += KajiyaKayDiffuseAttenuation(GBuffer, L, V, N, Shadow);
+	}
+
+	S = -min(-S, 0.0);
+	return S;
+}
+
+
+#elif HAIR_SHADING_MODEL == 1
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Reference d'Eon hair BCSDF
+//
+// [d'Eon et al. 2011, "An Energy-Conserving Hair Reflectance Model"]
+// [d'Eon et al. 2014, "A Fiber Scattering Model with Non-Separable Lobes"]
+//
+// Numerically integrates the azimuthal lobes per pixel. 
 
 struct FHairTemp
 {
@@ -195,8 +351,6 @@ float3 AzimuthalScattering(uint p, float Bp, float3 Color, FHairTemp HairTemp, u
 	return 0.5 * Np;
 }
 
-// [d'Eon et al. 2011, "An Energy-Conserving Hair Reflectance Model"]
-// [d'Eon et al. 2014, "A Fiber Scattering Model with Non-Separable Lobes"]
 float3 HairShadingRef(FGBufferData GBuffer, float3 L, float3 V, half3 N, uint2 Random, uint HairComponents)
 {
 	// to prevent NaN with decals
@@ -265,138 +419,15 @@ float3 HairShadingRef(FGBufferData GBuffer, float3 L, float3 V, half3 N, uint2 R
 	}
 	return S;
 }
-#endif
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-// Hair BSDF
-// Approximation to HairShadingRef using concepts from the following papers:
-// [Marschner et al. 2003, "Light Scattering from Human Hair Fibers"]
-// [Pekelis et al. 2015, "A Data-Driven Light Scattering Model for Hair"]
 
 float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Shadow, FHairTransmittanceData HairTransmittance, float InBacklit, float Area, uint2 Random )
 {
-	// to prevent NaN with decals
-	// OR-18489 HERO: IGGY: RMB on E ability causes blinding hair effect
-	// OR-17578 HERO: HAMMER: E causes blinding light on heroes with hair
-	float ClampedRoughness = clamp(GBuffer.Roughness, 1/255.0f, 1.0f);
-
-	//const float3 DiffuseN	= OctahedronToUnitVector( GBuffer.CustomData.xy * 2 - 1 );
-	const float Backlit	= min(InBacklit, HairTransmittance.bUseBacklit ? GBuffer.CustomData.z : 1);
-
-#if HAIR_REFERENCE
-	// todo: ClampedRoughness is missing for this code path
-	float3 S = HairShadingRef( GBuffer, L, V, N, Random );
-	//float3 S = HairShadingMarschner( GBuffer, L, V, N );
-#else
-	// N is the vector parallel to hair pointing toward root
-
-	const float VoL       = dot(V,L);                                                      
-	const float SinThetaL = clamp(dot(N,L), -1.f, 1.f);
-	const float SinThetaV = clamp(dot(N,V), -1.f, 1.f);
-	float CosThetaD = cos( 0.5 * abs( asinFast( SinThetaV ) - asinFast( SinThetaL ) ) );
-
-	//CosThetaD = abs( CosThetaD ) < 0.01 ? 0.01 : CosThetaD;
-
-	const float3 Lp = L - SinThetaL * N;
-	const float3 Vp = V - SinThetaV * N;
-	const float CosPhi = dot(Lp,Vp) * rsqrt( dot(Lp,Lp) * dot(Vp,Vp) + 1e-4 );
-	const float CosHalfPhi = sqrt( saturate( 0.5 + 0.5 * CosPhi ) );
-	//const float Phi = acosFast( CosPhi );
-
-	float n = 1.55;
-	//float n_prime = sqrt( n*n - 1 + Pow2( CosThetaD ) ) / CosThetaD;
-	float n_prime = 1.19 / CosThetaD + 0.36 * CosThetaD;
-
-	float Shift = 0.035;
-	float Alpha[] =
-	{
-		-Shift * 2,
-		Shift,
-		Shift * 4,
-	};	
-	float B[] =
-	{
-		Area + Pow2(ClampedRoughness),
-		Area + Pow2(ClampedRoughness) / 2,
-		Area + Pow2(ClampedRoughness) * 2,
-	};
-
-	float3 S = 0;
-	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_R)
-	{
-		const float sa = sin(Alpha[0]);
-		const float ca = cos(Alpha[0]);
-		float ShiftR = 2 * sa * (ca * CosHalfPhi * sqrt(1 - SinThetaV * SinThetaV) + sa * SinThetaV);
-		float BScale = HairTransmittance.bUseSeparableR ? sqrt(2.0) * CosHalfPhi : 1;
-		float Mp = Hair_g(B[0] * BScale, SinThetaL + SinThetaV - ShiftR, HairTransmittance.bClampBSDFValue);
-		float Np = 0.25 * CosHalfPhi;
-		float Fp = Hair_F(sqrt(saturate(0.5 + 0.5 * VoL)));
-		S += Mp * Np * Fp * (GBuffer.Specular * 2) * lerp(1, Backlit, saturate(-VoL));
-	}
-
-	// TT
-	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_TT)
-	{
-		float Mp = Hair_g( B[1], SinThetaL + SinThetaV - Alpha[1], HairTransmittance.bClampBSDFValue);
-
-		float a = 1 / n_prime;
-		//float h = CosHalfPhi * rsqrt( 1 + a*a - 2*a * sqrt( 0.5 - 0.5 * CosPhi ) );
-		//float h = CosHalfPhi * ( ( 1 - Pow2( CosHalfPhi ) ) * a + 1 );
-		float h = CosHalfPhi * ( 1 + a * ( 0.6 - 0.8 * CosPhi ) );
-		//float h = 0.4;
-		//float yi = asinFast(h);
-		//float yt = asinFast(h / n_prime);
-		
-		float f = Hair_F( CosThetaD * sqrt( saturate( 1 - h*h ) ) );
-		float Fp = Pow2(1 - f);
-		//float3 Tp = pow( GBuffer.BaseColor, 0.5 * ( 1 + cos(2*yt) ) / CosThetaD );
-		//float3 Tp = pow( GBuffer.BaseColor, 0.5 * cos(yt) / CosThetaD );
-		float3 Tp = 0;
-		if (HairTransmittance.bUseLegacyAbsorption)
-		{
-			Tp = pow(abs(GBuffer.BaseColor), 0.5 * sqrt(1 - Pow2(h * a)) / CosThetaD);
-		}
-		else
-		{
-			// Compute absorption color which would match user intent after multiple scattering
-			const float3 AbsorptionColor = HairColorToAbsorption(GBuffer.BaseColor);
-			Tp = exp(-AbsorptionColor * 2 * abs(1 - Pow2(h * a) / CosThetaD));
-		}
-
-		//float t = asin( 1 / n_prime );
-		//float d = ( sqrt(2) - t ) / ( 1 - t );
-		//float s = -0.5 * PI * (1 - 1 / n_prime) * log( 2*d - 1 - 2 * sqrt( d * (d - 1) ) );
-		//float s = 0.35;
-		//float Np = exp( (Phi - PI) / s ) / ( s * Pow2( 1 + exp( (Phi - PI) / s ) ) );
-		//float Np = 0.71 * exp( -1.65 * Pow2(Phi - PI) );
-		float Np = exp( -3.65 * CosPhi - 3.98 );
-
-		S += Mp * Np * Fp * Tp * Backlit;
-	}
-
-	// TRT
-	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_TRT)
-	{
-		float Mp = Hair_g( B[2], SinThetaL + SinThetaV - Alpha[2], HairTransmittance.bClampBSDFValue);
-		
-		//float h = 0.75;
-		float f = Hair_F( CosThetaD * 0.5 );
-		float Fp = Pow2(1 - f) * f;
-		//float3 Tp = pow( GBuffer.BaseColor, 1.6 / CosThetaD );
-		float3 Tp = pow(abs(GBuffer.BaseColor), 0.8 / CosThetaD );
-
-		//float s = 0.15;
-		//float Np = 0.75 * exp( Phi / s ) / ( s * Pow2( 1 + exp( Phi / s ) ) );
-		float Np = exp( 17 * CosPhi - 16.78 );
-
-		S += Mp * Np * Fp * Tp;
-	}
-#endif
+	// Area and InBacklit have no equivalent in the reference model.
+	float3 S = HairShadingRef( GBuffer, L, V, N, Random, HairTransmittance.ScatteringComponent );
 
 	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_MULTISCATTER)
 	{
-		S  = EvaluateHairMultipleScattering(HairTransmittance, ClampedRoughness, S);
+		S  = EvaluateHairMultipleScattering(HairTransmittance, clamp(GBuffer.Roughness, 1/255.0f, 1.0f), S);
 		S += KajiyaKayDiffuseAttenuation(GBuffer, L, V, N, Shadow);
 	}
 
@@ -404,3 +435,394 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 	return S;
 }
 
+
+#elif HAIR_SHADING_MODEL == 2
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Chiang far-field hair BCSDF
+//
+// The implementation below is based on the following paper:
+// "A new hair BCSDF for real-time rendering"
+// Eugene d'Eon - November 2024
+
+struct FHairData
+{
+	float Alpha;
+	float F0;
+	float  Eta;
+	float  Eta2;
+	float  ScaleAngle;
+	float  SinThetaO;
+	float  CosThetaO;
+	float  ThetaO;
+	float2 LobeCdf;    // lobe selection, at h = 0 so eval and sample agree
+	float3 LobePdf;
+	float3 MuA;
+};
+
+FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, float Specular)
+{
+	FHairData Result = (FHairData)0;
+
+	// precompute view angle trig
+	Result.SinThetaO = V.z;
+	Result.CosThetaO = TrigInverse(Result.SinThetaO);
+	Result.ThetaO = FastASin(Result.SinThetaO);
+
+	// Specular to Eta
+	Result.F0 = Specular * 0.08;
+	Result.Eta = (1.0 + sqrt(Result.F0)) / (1.0 - sqrt(Result.F0));
+	Result.Eta2 = Pow2(Result.Eta);
+
+	Result.Alpha = max(LongitudinalRoughness, 0.01); // avoid tiny values
+
+	// Chiang et al. - Eq(9)
+	// Chiang biases absorption with azimuthal roughness due to the effects that has on scattering.
+	// We use an isotropic Beckmann roughness, so that doesn't apply here.
+	// Instead, hardcode Bn = 0.4 since that gives us the best color matching with Chiang.
+	Result.MuA = Pow2(log(max(Color, 1e-4)) / 5.7466);
+
+	// TODO: should this angle be exposed as a parameter?
+	Result.ScaleAngle = 0.035; // about 2 degrees
+
+	// Lobe selection weights at h = 0, and assuming that ThetaI == ThetaO.
+	float ASpec = Result.CosThetaO * rsqrt(Result.Eta2 - Pow2(Result.SinThetaO)); // 1 / eta'
+	float FSpec = F_Schlick(Result.F0, 1.0, Result.CosThetaO).x; // h = 0, so sqrt(1 - h*h) = 1
+	float CosThetaTSpec = Result.CosThetaO / (ASpec * Result.Eta);
+	float3 AbsorbTT = exp(-2.0 * Result.MuA / CosThetaTSpec);
+	float3 AbsorbTRT = exp(-3.75 * Result.MuA / CosThetaTSpec);
+	float3 AlbedoR = FSpec;
+	float3 AlbedoTT = Pow2(1.0 - FSpec) * AbsorbTT;
+	float3 AlbedoTRT = Pow2(1.0 - FSpec) * FSpec * AbsorbTRT;
+	Result.LobeCdf = LobeSelectionCdf(AlbedoR, AlbedoTT, AlbedoTRT);
+	Result.LobePdf = LobeSelectionPdf(Result.LobeCdf);
+
+	return Result;
+}
+
+// The direction-dependent half of the setup, shared by the A/N/M lobes. Kept out of FHairData
+// because sampling only knows L after it has picked and sampled a lobe.
+struct FHairAngles
+{
+	float CosThetaI;
+	float ThetaI;
+	float SinThetaD;
+	float CosThetaD;
+	float ThetaD;
+	float ThetaH;
+	float Phi;
+	float CosPhiBy2;   // cos(Phi / 2)
+	float EtaPrime;    // Eq (10)
+	float InvEtaPrime;
+	float h;           // Eq (20)
+	float VdotL;
+};
+
+FHairAngles PrepareHairAngles(FHairData Data, float3 V, float3 L)
+{
+	FHairAngles Result = (FHairAngles)0;
+
+	const float SinThetaI = L.z;
+	Result.CosThetaI = TrigInverse(SinThetaI);
+	Result.ThetaI = FastASin(SinThetaI);
+	Result.ThetaD = (Data.ThetaO - Result.ThetaI) * 0.5;
+	Result.ThetaH = (Data.ThetaO + Result.ThetaI) * 0.5;
+
+	const float SinThetaD = sin(Result.ThetaD);
+	const float Sin2ThetaD = SinThetaD * SinThetaD;
+	Result.SinThetaD = SinThetaD;
+	Result.CosThetaD = sqrt(1.0 - Sin2ThetaD);
+
+	Result.Phi = atan2(L.x, L.y); // NOTE: in our coordinate system, PhiO == 0, so we only need to account for L
+	Result.CosPhiBy2 = cos(Result.Phi * 0.5);
+	Result.VdotL = dot(V, L);
+
+	Result.EtaPrime = sqrt(Data.Eta2 - Sin2ThetaD) / Result.CosThetaD; // Eq (10)
+	Result.InvEtaPrime = rcp(Result.EtaPrime);
+
+	const float a = Result.InvEtaPrime;
+	const float HalfCosPhi = cos(Result.Phi) * 0.5;
+	Result.h = clamp(sqrt(saturate((HalfCosPhi + 0.5) / (a * a - 2.0 * a * sqrt(saturate(0.5 - HalfCosPhi)) + 1.0))), -1.0, 1.0); // Eq (20)
+
+	return Result;
+}
+
+float Gaussian(float Theta, float Beta)
+{
+	Theta /= 2 * PI;
+	Theta -= round(Theta);
+	Theta *= 2 * PI;
+	// Eq (29), but converted to a logistic with Chiang Eq (12)
+	return TrimmedLogistic(Theta, rcp(Beta * GAUSSIAN_TO_LOGISTIC));
+}
+
+float SampleGaussian(float x, float Beta)
+{
+	return SampleTrimmedLogistic(x, Beta * GAUSSIAN_TO_LOGISTIC);
+}
+
+void EvalA(FHairData Data, FHairAngles Angles, out float3 Ar, out float3 Att, out float3 Atrt)
+{
+	float h = Angles.h;
+	float F = F_Schlick(Data.F0, 1.0, TrigInverse(h) * Angles.CosThetaD).x; // Eq (13)
+	float OneMinusF = 1.0 - F;
+	float CosThetaT = Angles.EtaPrime * Angles.CosThetaD / Data.Eta; // Eq (16)
+	float3 MuAPrime = Data.MuA / CosThetaT; // Eq(15)
+	float SinGammaT = h * Angles.InvEtaPrime; // Eq (9)
+	float CosGammaT = TrigInverse(SinGammaT);
+
+	// Eq (18) - we want cos(x), where x is the half-angle between V and L
+	Ar = F_Schlick(Data.F0, 1.0, sqrt(saturate(0.5 + 0.5 * Angles.VdotL)));
+	Att = OneMinusF * OneMinusF * exp(-2.0 * MuAPrime * CosGammaT); // Eq (12)
+	Atrt = exp(-3.75 * MuAPrime);
+}
+
+// Eqs (23), (24), (25), (26), (27) - the mixture parameters of the TRT azimuthal lobe.
+void EvalNtrtParams(float Td, out float P1, out float W1, out float W2, out float V1, out float V2)
+{
+	float Td2 = Td * Td;
+	float Td3 = Td2 * Td;
+	float Td5 = Td3 * Td2;
+	if (Td < 0.525)
+	{
+		P1 = cos(Td) - 0.733;
+		W1 = -0.000111282 * (-0.103125 + Td) * Td + pow(Td, 15.7265) + 0.00023939;
+		W2 = 0.000322755 * ((Td - pow(1.80972 * Td, 16.7669)) * tan(Td) + 0.991977);
+		V1 = 0.00597578 - (-0.000428897 * cos(5.41149 * Td));
+		V2 = 0.0181 * tan(cos(2.121 * Td));
+	}
+	else if (Td < 1.1)
+	{
+		P1 = max(0.0, 0.00493 + 0.579 * Td - 0.775 * Td2);
+		W1 = 0.00108 - 0.0014 * Td + 0.0003937 * Td2;
+		// paper wants -0.00119, but that makes the weight negative and causes nans
+		W2 = -0.00114975 + 0.00219 * Td;
+		V1 = 0.0391 - 0.0888 * Td + 0.0581 * Td2;
+		V2 = 0.384 - 1.14 * Td + 0.942 * Td2;
+	}
+	else
+	{
+		P1 = 0.0;
+		W1 = 0.0;
+		W2 = 0.000239 + 0.00139 * Td3 - 0.00053124 * Td5;
+		V1 = 1.0;
+		V2 = -1.86 + 2.73 * Td - 0.7437 * Td2;
+	}
+}
+
+void EvalN(FHairData Data, FHairAngles Angles, out float Nr, out float Ntt, out float Ntrt)
+{
+	float CosPhiBy2 = Angles.CosPhiBy2;
+	float Phi = Angles.Phi;
+	float a = Angles.InvEtaPrime;
+	float h = Angles.h;
+
+	float Td = abs(Angles.ThetaD);
+	float P1, W1, W2, V1, V2;
+	EvalNtrtParams(Td, P1, W1, W2, V1, V2);
+
+	float NtrtScale = Data.Alpha / 0.06; // Eq (22)
+	float TrtWidth1 = NtrtScale * sqrt(V1);
+	float TrtWidth2 = NtrtScale * sqrt(V2);
+
+	Nr = 0.25 * abs(CosPhiBy2); // Eq (17)
+
+	// Eq (20) has no solution inside the TT caustic, so the lobe is cut off there (Sec 1.4.3).
+	const float TTClamp = abs(Phi) < 2.001 * FastASin(saturate(a)) ? 0.0 : 1.0;
+	Ntt = TTClamp * -rcp(2.0 * (2.0 * a * rsqrt(max(1.0 - a * a * h * h, 1e-14)) - 2.0 * rsqrt(max(1.0 - h * h, 1e-14)))); // Eq (19)
+
+	// Eq (21)
+	Ntrt = 200.0 / PI * (W1 * Gaussian(Phi - P1, TrtWidth1) + W1 * Gaussian(Phi + P1, TrtWidth1) + W2 * Gaussian(Phi, TrtWidth2));
+}
+
+void EvalM(FHairData Data, FHairAngles Angles, float Area, out float Mr, out float Mtt, out float Mtrt)
+{
+	float ThetaH = Angles.ThetaH;
+	float BetaR = rsqrt(2.0) * Data.Alpha * max(0.01, Angles.CosPhiBy2); // Eq (30)
+	float BetaTT = 0.25 * Data.Alpha * sqrt(Data.Eta2 - 1.0) / max(Angles.CosThetaI, 1e-3); // Eq (31)
+	float BetaTRT = 0.5 * Data.Alpha * (2.0 + pow(abs(Angles.ThetaI), 1.5)); // Eq (32)
+
+	// Rotate the M functions following what the near-field Chiang does.
+	Mr = Gaussian(ThetaH - Data.ScaleAngle, BetaR + Area);
+	Mtt = Gaussian(ThetaH + 0.5 * Data.ScaleAngle, BetaTT + Area);
+	Mtrt = Gaussian(ThetaH + 2.0 * Data.ScaleAngle, BetaTRT + Area);
+}
+
+void EvalHairLobes(FHairData Data, FHairAngles Angles, uint ScatteringComponent, float Area, inout float3 Weight, inout float Pdf)
+{
+	float3 Ar, Att, Atrt;
+	EvalA(Data, Angles, Ar, Att, Atrt);
+
+	float Nr, Ntt, Ntrt;
+	EvalN(Data, Angles, Nr, Ntt, Ntrt);
+
+	float Mr, Mtt, Mtrt;
+	EvalM(Data, Angles, Area, Mr, Mtt, Mtrt);
+
+	float PdfScale = 0.5 * max(Angles.CosThetaI, 1e-4) / Pow2(Angles.CosThetaD);
+	if (ScatteringComponent & HAIR_COMPONENT_R)
+	{
+		AddLobeWithMIS(Weight, Pdf, Ar, Mr * Nr * PdfScale, Data.LobePdf.x);
+	}
+	if (ScatteringComponent & HAIR_COMPONENT_TT)
+	{
+		AddLobeWithMIS(Weight, Pdf, Att, Mtt * Ntt * PdfScale, Data.LobePdf.y);
+	}
+	if (ScatteringComponent & HAIR_COMPONENT_TRT)
+	{
+		// We sample ThetaI with a single Gaussian, not the N lobe fit, so it's not a part of the pdf here
+		AddLobeWithMIS(Weight, Pdf, Atrt * Ntrt, Mtrt * PdfScale, Data.LobePdf.z);
+	}
+}
+
+float3 EvalHairLobes(FHairData Data, FHairAngles Angles, uint ScatteringComponent, float Area)
+{
+	float3 Ar, Att, Atrt;
+	EvalA(Data, Angles, Ar, Att, Atrt);
+
+	float Nr, Ntt, Ntrt;
+	EvalN(Data, Angles, Nr, Ntt, Ntrt);
+
+	float Mr, Mtt, Mtrt;
+	EvalM(Data, Angles, Area, Mr, Mtt, Mtrt);
+
+	float3 Output = 0;
+	if (ScatteringComponent & HAIR_COMPONENT_R)
+	{
+		Output += Ar * Mr * Nr;
+	}
+	if (ScatteringComponent & HAIR_COMPONENT_TT)
+	{
+		Output += Att * Mtt * Ntt;
+	}
+	if (ScatteringComponent & HAIR_COMPONENT_TRT)
+	{
+		Output += Atrt * Mtrt * Ntrt;
+	}
+	
+	float PdfScale = 0.5 * max(Angles.CosThetaI, 1e-4) / Pow2(Angles.CosThetaD);
+	return Output * PdfScale;
+}
+
+// Picks a lobe, samples its longitudinal and azimuthal angles, and returns the direction in the hair basis.
+float3 SampleHairDirection(FHairData Data, float3 RandSample)
+{
+	float ThetaI;
+	float Phi;
+	const float u = RandSample.z;
+	// 1) Pick a lobe, then rescale to randomize h
+	// 2) Longitudinal angle and azimuth
+	if (u < Data.LobeCdf.x)
+	{
+		float h = RescaleRandomNumber(u, 0.0, Data.LobeCdf.x) * 2.0 - 1.0;
+		Phi = -2.0 * FastASin(h); // Eq (9), p = 0
+		float BetaR = sqrt(2.0) * Data.Alpha * max(0.01, cos(0.5 * Phi)); // Eq (30)
+		ThetaI = -Data.ThetaO - Data.ScaleAngle + SampleGaussian(RandSample.x, BetaR);
+	}
+	else if (u < Data.LobeCdf.y)
+	{
+		float h = RescaleRandomNumber(u, Data.LobeCdf.x, Data.LobeCdf.y) * 2.0 - 1.0;
+		float BetaTT = 0.5 * Data.Alpha * sqrt(Data.Eta2 - 1.0) / max(Data.CosThetaO, 1e-3); // Eq (31)
+		ThetaI = -Data.ThetaO + 0.5 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTT);
+		float ThetaD = (ThetaI - Data.ThetaO) * 0.5;
+		float Sin2ThetaD = Pow2(sin(ThetaD));
+		float a = sqrt(saturate(1.0 - Sin2ThetaD)) * rsqrt(Data.Eta2 - Sin2ThetaD); // 1 / eta', Eq (10)
+		Phi = PI - 2.0 * FastASin(h) + 2.0 * FastASin(h * a); // Eq (9), p = 1
+	}
+	else
+	{
+		float h = RescaleRandomNumber(u, Data.LobeCdf.y, 1.0) * 2.0 - 1.0;
+		float BetaTRT = Data.Alpha * (2.0 + pow(abs(Data.ThetaO), 1.5)); // Eq (32)
+		ThetaI = -Data.ThetaO + 2.0 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTRT);
+		float ThetaD = (ThetaI - Data.ThetaO) * 0.5;
+		float Sin2ThetaD = Pow2(sin(ThetaD));
+		float a = sqrt(saturate(1.0 - Sin2ThetaD)) * rsqrt(Data.Eta2 - Sin2ThetaD); // 1 / eta', Eq (10)
+		Phi = -2.0 * FastASin(h) + 4.0 * FastASin(h * a) + SampleGaussian(RandSample.y, Data.Alpha);
+	}
+
+	// 3) Build the direction.
+	const float CosThetaI = cos(ThetaI);
+	return float3(CosThetaI * sin(Phi), CosThetaI * cos(Phi), sin(ThetaI));
+}
+
+// Returns the BCSDF value multiplied by cos(ThetaI).
+float3 EvalHairBsdf(
+	float3 BaseColor,
+	float LongitudinalRoughness,
+	float Specular,
+	float3 T_World,
+	float3 V_World,
+	float3 L_World,
+	uint ScatteringComponent,
+	float Area)
+{
+	const float3x3 HairBasis = GetHairBasis(T_World, V_World);
+
+	const float3 V = mul(HairBasis, V_World);
+	const float3 L = mul(HairBasis, L_World);
+	const FHairData HairData = PrepareHairData(V, BaseColor, LongitudinalRoughness, Specular);
+	const FHairAngles Angles = PrepareHairAngles(HairData, V, L);
+
+	return EvalHairLobes(HairData, Angles, ScatteringComponent, Area);
+}
+
+struct FHairMaterialSample
+{
+	float3 Direction;
+	float3 Weight;
+	float  Pdf;
+	float  Roughness;
+};
+
+FHairMaterialSample SampleHairBsdf(
+	float3 BaseColor,
+	float LongitudinalRoughness,
+	float Specular,
+	float3 T_World,
+	float3 V_World,
+	float3 RandSample)
+{
+	const float3x3 HairBasis = GetHairBasis(T_World, V_World);
+
+	const float3 V = mul(HairBasis, V_World); // TODO: simplify this since HairBasis is already sort of aligned with V ?
+	const FHairData HairData = PrepareHairData(V, BaseColor, LongitudinalRoughness, Specular);
+
+	const float3 L = SampleHairDirection(HairData, RandSample);
+	const FHairAngles Angles = PrepareHairAngles(HairData, V, L);
+
+	FHairMaterialSample Result = (FHairMaterialSample)0;
+	Result.Direction = mul(L, HairBasis);
+	Result.Roughness = LongitudinalRoughness;
+	EvalHairLobes(HairData, Angles, HAIR_COMPONENT_R | HAIR_COMPONENT_TT | HAIR_COMPONENT_TRT, 0.0, Result.Weight, Result.Pdf);
+	return Result;
+}
+
+#if HAIR_BSDF_DEFERRED
+// TODO:
+// InBacklit (which used to suppress TT and back-facing R),
+// Random, and HairTransmittance's bClampBSDFValue / bUseSeparableR / bUseLegacyAbsorption.
+float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Shadow, FHairTransmittanceData HairTransmittance, float InBacklit, float Area, uint2 Random )
+{
+	// N is the strand tangent.
+	float3 S = EvalHairBsdf(
+		GBuffer.BaseColor,
+		GBuffer.Roughness,
+		GBuffer.Specular,
+		N,
+		V,
+		L,
+		HairTransmittance.ScatteringComponent,
+		Area);
+
+	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_MULTISCATTER)
+	{
+		S  = EvaluateHairMultipleScattering(HairTransmittance, GBuffer.Roughness, S);
+		S += KajiyaKayDiffuseAttenuation(GBuffer, L, V, N, Shadow);
+	}
+
+	S = -min(-S, 0.0);
+	return S;
+}
+#endif // HAIR_BSDF_DEFERRED
+
+#endif // HAIR_SHADING_MODEL

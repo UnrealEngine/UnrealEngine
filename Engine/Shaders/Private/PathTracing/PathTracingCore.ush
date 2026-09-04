@@ -21,8 +21,6 @@
 #include "PathTracingDecals.ush"
 #include "PathTracingPathState.ush"
 
-#include "../ShadingModels.ush"
-
 #include "./Utilities/PathTracingRandomSequence.ush"
 #include "./Utilities/PathTracingRIS.ush"
 #include "./Light/PathTracingLightSampling.ush"

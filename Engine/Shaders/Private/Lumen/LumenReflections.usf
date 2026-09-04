@@ -280,9 +280,10 @@ float RadianceCacheRoughnessFadeLength;
 RWTexture2DArray<uint> RWRayTraceDistance;
 RWTexture2DArray<float4> RWRayBuffer;
 
+#define BLUE_NOISE_LUT 1
+
 float2 GenerateRandom(uint2 InReflectionTracingCoord)
 {
-#define BLUE_NOISE_LUT 1
 #if BLUE_NOISE_LUT
 	float2 E = BlueNoiseVec2(InReflectionTracingCoord, ReflectionsRayDirectionFrameIndex);
 #else
@@ -291,6 +292,16 @@ float2 GenerateRandom(uint2 InReflectionTracingCoord)
 #endif
 	E.y *= 1 - GGXSamplingBias;
 	return E;
+}
+
+float3 GenerateRandom3(uint2 InReflectionTracingCoord)
+{
+#if BLUE_NOISE_LUT
+	float Ez = BlueNoiseScalar(InReflectionTracingCoord, ReflectionsRayDirectionFrameIndex);
+#else
+	float Ez = Rand16ToFloat(Rand3DPCG16(int3(InReflectionTracingCoord, ReflectionsStateFrameIndexMod8)).z);
+#endif
+	return float3(GenerateRandom(InReflectionTracingCoord), Ez);
 }
 
 [numthreads(REFLECTION_THREADGROUP_SIZE_1D, 1, 1)]
@@ -351,7 +362,7 @@ void ReflectionGenerateRaysCS(
 				}
 
 				const FSubstrateBSDFContext Context = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
-				const float2 E = GenerateRandom(ReflectionTracingCoord.xy);
+				const float3 E = GenerateRandom3(ReflectionTracingCoord.xy);
 				const FBxDFSample Sample = SubstrateImportanceSampleBSDF(Context, E, SHADING_TERM_SPECULAR, Settings);
 				RayDirection = normalize(Sample.L);
 				ConeAngle = 1.0f / max(Sample.PDF, 0.0001f);

@@ -10,10 +10,6 @@
 
 #include "../ShadingModels.ush"
 
-#ifdef HAIR_CUSTOM_BSDF
-#include "../HairBsdf.ush"
-#endif
-
 #define PERMUTATION_LUT_TYPE_DUALSCATTERING 0
 #define PERMUTATION_LUT_TYPE_MEAN_ENERGY 1
 

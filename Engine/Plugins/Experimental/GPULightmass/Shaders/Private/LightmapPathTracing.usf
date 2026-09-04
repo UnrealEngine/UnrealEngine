@@ -31,7 +31,6 @@ Texture2D<float> RayGuidingCDFY;
 
 #include "IrradianceCachingCommon.ush"
 
-#include "/Engine/Private/ShadingModels.ush"
 #include "/Engine/Private/PathTracing/Utilities/PathTracingRandomSequence.ush"
 #include "/Engine/Private/PathTracing/Light/PathTracingLightSampling.ush"
 #include "/Engine/Private/PathTracing/Material/PathTracingMaterialSampling.ush"

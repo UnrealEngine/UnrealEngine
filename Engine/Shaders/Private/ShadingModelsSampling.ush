@@ -4,7 +4,6 @@
 
 #include "Common.ush"
 #include "ShadingCommon.ush"
-//#include "HairStrands/HairBsdfSample.ush"
 #include "ShadingModels.ush"
 #include "MonteCarlo.ush"
 #include "DeferredShadingCommon.ush"

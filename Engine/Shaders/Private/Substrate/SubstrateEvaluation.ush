@@ -1234,7 +1234,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			float Area = 0.0f;
 			uint2 Random = uint2(0, 0);
 			Sample.SpecularPathValue	= HairShading(GBuffer, BSDFContext.L, BSDFContext.V, BSDFContext.N, ShadowTerms.TransmissionShadow, HairTransmittance, BacklitEnabled, Area, Random);
-			Sample.SpecularPDF			= 1.0f / (4.0f * PI);		// SUBSTRATE_TODO this currently match the uniform sphere sampling from SubstrateImportanceSampleBSDF
+			Sample.SpecularPDF			= 1.0f / (4.0f * PI);		// SUBSTRATE_TODO no consumer reads this for hair, EvalHairLobes already computes the matching pdf.
 			Sample.ThroughputV			= OpaqueBSDFThroughput; 
 			Sample.TransmittanceAlongN	= OpaqueBSDFThroughput;
 			Sample.IntegratedSpecularValue = (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.SpecularPathValue;
@@ -1481,11 +1481,11 @@ SubstrateSelectLobe_Type(float)
 /**
  * Importance sample a Substrate BSDF
  * BSDF: the Substrate BSDF to importance sample
- * E: two random numbers
+ * E: three random numbers
  * CameraVector: vector from the camera to the considered direction (not V)
  */
 #define FSubstrateImportanceSampleResult FBxDFSample
-FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFContext BSDFContext, float2 E, uint InTermMask, FSubstrateIntegrationSettings Settings)
+FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFContext BSDFContext, float3 E, uint InTermMask, FSubstrateIntegrationSettings Settings)
 {
 	FSubstrateImportanceSampleResult Out = (FSubstrateImportanceSampleResult)0;
 	switch (BSDF_GETTYPE(BSDFContext.BSDF))
@@ -1529,7 +1529,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			// Sample Diffuse lobe
 			if (Out.Term == SHADING_TERM_DIFFUSE)
 			{
-				float4 ImportanceSample = CosineSampleHemisphere(E);
+				float4 ImportanceSample = CosineSampleHemisphere(E.xy);
 				Out.L   = mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
 				Out.PDF = ImportanceSample.w;
 			}
@@ -1543,7 +1543,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 					GetAnisotropicRoughness(Alpha.x, SLAB_ANISOTROPY(BSDFContext.BSDF), Alpha.x, Alpha.y);
 				}
 
-				float4 GGXSample	= ImportanceSampleVisibleGGX(E, Alpha, BSDFContext.TangentV);
+				float4 GGXSample	= ImportanceSampleVisibleGGX(E.xy, Alpha, BSDFContext.TangentV);
 				const float HPDF	= GGXSample.w;
 				const float3 H		= mul(GGXSample.xyz, BSDFContext.TangentBasis);
 				const float VoH		= saturate(dot(BSDFContext.V, H));
@@ -1581,7 +1581,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 		case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 		{
 			const float SafeRoughness = MakeRoughnessSafe(SLW_ROUGHNESS(BSDFContext.BSDF));
-			const float4 TangentH = ImportanceSampleVisibleGGX(E, Pow2(SafeRoughness), BSDFContext.TangentV);
+			const float4 TangentH = ImportanceSampleVisibleGGX(E.xy, Pow2(SafeRoughness), BSDFContext.TangentV);
 
 			const float HPDF = TangentH.w;
 			const float3 H = mul(TangentH.xyz, BSDFContext.TangentBasis);
@@ -1596,12 +1596,27 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 
 		case SUBSTRATE_BSDF_TYPE_HAIR:
 		{
+		#if HAIR_SHADING_MODEL == 2
+			const FHairMaterialSample HairSample = SampleHairBsdf(
+				HAIR_BASECOLOR(BSDFContext.BSDF),
+				HAIR_ROUGHNESS(BSDFContext.BSDF),
+				HAIR_SPECULAR(BSDFContext.BSDF),
+				BSDFContext.N,
+				BSDFContext.V,
+				E);
+
+			Out.L      = HairSample.Direction;
+			Out.PDF    = HairSample.Pdf;
+			Out.Weight = HairSample.Weight;
+			Out.Term   = SHADING_TERM_SPECULAR;
+		#else
 			// SUBSTRATE_TODO do something better when we get there with Lumen, and evaluate the different researched solution (e.g. Importance Sampling for Physically-Based Hair Fiber Models)
-			float4 ImportanceSample = CosineSampleHemisphere(E);
+			float4 ImportanceSample = CosineSampleHemisphere(E.xy);
 			Out.L    = mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
 			Out.PDF  = ImportanceSample.w;
 			Out.Term = SHADING_TERM_SPECULAR;
 			Out.Weight = 1.f;
+		#endif
 			break;
 		}
 
@@ -1629,7 +1644,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			// Sample Diffuse lobe
 			if (Out.Term == SHADING_TERM_DIFFUSE)
 			{
-				float4 ImportanceSample = CosineSampleHemisphere(E);
+				float4 ImportanceSample = CosineSampleHemisphere(E.xy);
 				Out.L   = mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
 				Out.PDF = ImportanceSample.w;
 			}
@@ -1637,7 +1652,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			// Sample Specular lobe
 			if (Out.Term == SHADING_TERM_SPECULAR)
 			{
-				float4 TangentH = ImportanceSampleVisibleGGX(E, Pow2(SafeRoughness), BSDFContext.TangentV);
+				float4 TangentH = ImportanceSampleVisibleGGX(E.xy, Pow2(SafeRoughness), BSDFContext.TangentV);
 
 				const float HPDF = TangentH.w;
 				const float3 H = mul(TangentH.xyz, BSDFContext.TangentBasis);
@@ -1693,7 +1708,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			// Sample Diffuse lobe
 			if (Out.Term == SHADING_TERM_DIFFUSE)
 			{
-				float4 ImportanceSample = CosineSampleHemisphere(E);
+				float4 ImportanceSample = CosineSampleHemisphere(E.xy);
 				Out.L = mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
 				Out.PDF = ImportanceSample.w;
 			}
@@ -1703,7 +1718,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			{
 				float2 Alpha = Pow2(SpecularRoughness);
 
-				float4 GGXSample = ImportanceSampleVisibleGGX(E, Alpha, BSDFContext.TangentV);
+				float4 GGXSample = ImportanceSampleVisibleGGX(E.xy, Alpha, BSDFContext.TangentV);
 				const float HPDF = GGXSample.w;
 				const float3 H = mul(GGXSample.xyz, BSDFContext.TangentBasis);
 				const float VoH = saturate(dot(BSDFContext.V, H));

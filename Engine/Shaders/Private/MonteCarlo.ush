@@ -539,6 +539,74 @@ float RescaleRandomNumber(float RandVal, float LowerBound, float UpperBound)
 	return min((RandVal - LowerBound) / (UpperBound - LowerBound), OneMinusEpsilon);
 }
 
+float LobeColorToWeight(float3 C)
+{
+	// TODO: What is the best heuristic to use here?
+	// Sum seems to perform slightly better sometimes, while max3 is better in others. Need to look at more cases to be sure
+	// Also tried Luminance, but the result was very close to the plain sum
+#if 1
+	return C.x + C.y + C.z;
+#else
+	return max3(C.x, C.y, C.z);
+#endif
+}
+
+// Given two lobes that will roughly contribute colors A and B to the total (estimated for example using directional albedo)
+// return the probability of choosing lobe A
+float LobeSelectionProb(float3 A, float3 B)
+{
+	const float Aw = LobeColorToWeight(A);
+	const float Bw = LobeColorToWeight(B);
+	// use MIS routine to robustly compute Aw / (Aw + Bw) even when both are 0, or overflow, etc ...
+	return MISWeightBalanced(Aw, Bw);
+}
+
+// Given three lobes that will roughly contribute colors A, B and C to the total (estimated for example using directional albedo)
+// return a CDF for choosing lobe A, B or C
+// The individual probabilities of each lobe can be estimated using LobeSelectionPdf.
+float2 LobeSelectionCdf(float3 A, float3 B, float3 C)
+{
+	const float Aw = LobeColorToWeight(A);
+	const float Bw = LobeColorToWeight(B);
+	const float Cw = LobeColorToWeight(C);
+
+	// use MIS routine to robustly compute the ratios even when both are 0, or overflow, etc ...
+	const float ProbAB = MISWeightBalanced(Aw, Bw); // A or B
+	const float ProbLR = MISWeightBalanced(Aw + Bw, Cw); // AB or C
+
+	// Now build CDF
+	return float2(ProbAB * ProbLR, ProbLR);
+}
+
+// Same as above for choosing among 4 colored lobes
+float3 LobeSelectionCdf(float3 A, float3 B, float3 C, float3 D)
+{
+	const float Aw = LobeColorToWeight(A);
+	const float Bw = LobeColorToWeight(B);
+	const float Cw = LobeColorToWeight(C);
+	const float Dw = LobeColorToWeight(D);
+
+	// use MIS routine to robustly compute the ratios even when both are 0, or overflow, etc ...
+	const float ProbAB = MISWeightBalanced(Aw, Bw); // A or B
+	const float ProbCD = MISWeightBalanced(Cw, Dw); // C or D
+	const float ProbLR = MISWeightBalanced(Aw + Bw, Cw + Dw); // AB or CD
+
+	// Now build CDF
+	return float3(ProbAB * ProbLR, ProbLR, (ProbLR + ProbCD) - ProbLR * ProbCD);
+}
+
+// Given the CDF for a choice between three lobes (as returned by LobeSelectionCdf above), compute the Pdf for each individual lobe
+float3 LobeSelectionPdf(float2 LobeCdf)
+{
+	return float3(LobeCdf.x, LobeCdf.y - LobeCdf.x, 1.0 - LobeCdf.y);
+}
+
+// Given the CDF for a choice between four lobes (as returned by LobeSelectionCdf above), compute the Pdf for each individual lobe
+float4 LobeSelectionPdf(float3 LobeCdf)
+{
+	return float4(LobeCdf.x, LobeCdf.y - LobeCdf.x, LobeCdf.z - LobeCdf.y, 1.0 - LobeCdf.z);
+}
+
 
 // Compute PDF of reflection (2 * dot( V, H ) * H - V).
 // [Heitz 2014, "Importance Sampling Microfacet-Based BSDFs using the Distribution of Visible Normals"]

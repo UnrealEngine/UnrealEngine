@@ -23,6 +23,17 @@ static FAutoConsoleVariableRef CVarHairLUTRoughnessCount(TEXT("r.HairStrands.Hai
 static FAutoConsoleVariableRef CVarHairLUTAbsorptionCount(TEXT("r.HairStrands.HairLUT.AbsorptionCount"), GHairLUTAbsorptionCount, TEXT("Change the number of slices of the hair LUT for the absorption axis"));
 static FAutoConsoleVariableRef CVarHairLUTSampleCount(TEXT("r.HairStrands.HairLUT.SampleCountScale"), GHairLUTSampleCountScale, TEXT("Change the number of sample used for computing the hair LUT. This is a multiplier, default is 1."));
 
+#if WITH_EDITOR
+static int32 GHairLUTForceGPUGeneration = 0;
+static FAutoConsoleVariableRef CVarHairLUTForceGPUGeneration(
+	TEXT("r.HairStrands.HairLUT.ForceGPUGeneration"),
+	GHairLUTForceGPUGeneration,
+	TEXT("Recompute the hair scattering LUTs on the GPU from the current hair BSDF instead of using the baked engine assets.\n")
+	TEXT("The shipped assets (/Engine/EngineMaterials/Hair/Hair_DualScattering and Hair_DirectionalAlbedo) are baked from\n")
+	TEXT("HairShading(), so they must be regenerated and re-saved whenever the hair BSDF changes. Enable this, let a frame\n")
+	TEXT("render, then export the 'Hair.TransientOutput' 2D atlas and re-import it over the volume texture assets."));
+#endif
+
 static bool IsHairMobilePlatform(EShaderPlatform Platform)
 {
 	return IsMobilePlatform(Platform);
@@ -395,6 +406,17 @@ static FRHITexture* GetTexture2DRHI(UTexture2D* Texture)
 	return nullptr;
 }
 
+// While the LUTs are being regenerated on the GPU, the baked assets must not overwrite them - otherwise
+// the regenerated data is only observable in a capture and never reaches shading.
+static bool UseBakedHairLUTAssets()
+{
+#if WITH_EDITOR
+	return GHairLUTForceGPUGeneration == 0;
+#else
+	return true;
+#endif
+}
+
 static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewInfo& View, FHairLUTType Type, bool bRegister)
 {
 	FRDGTextureRef Out = nullptr;
@@ -407,8 +429,7 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 	}
 
 	#if WITH_EDITOR
-	static bool bForceGPUGeneration = false;
-	if (bForceGPUGeneration)
+	if (!UseBakedHairLUTAssets())
 	{
 		FRDGTextureRef HairLUT0 = GenerateHairLUTPass(GraphBuilder, View, HairLUTType_DualScattering);
 		FRDGTextureRef HairLUT1 = GenerateHairLUTPass(GraphBuilder, View, HairLUTType_MeanEnergy);
@@ -422,7 +443,7 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 
 	if (Type == FHairLUTType::HairLUTType_DualScattering)
 	{
-		if (GEngine)
+		if (GEngine && UseBakedHairLUTAssets())
 		{
 			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDualScatteringTexture))
 			{
@@ -441,7 +462,7 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 	}
 	else if (Type == FHairLUTType::HairLUTType_MeanEnergy)
 	{
-		if (GEngine)
+		if (GEngine && UseBakedHairLUTAssets())
 		{
 			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDirectionalAlbedoTexture))
 			{
@@ -460,7 +481,7 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 	}
 	else if (Type == FHairLUTType::HairLUTType_Coverage)
 	{
-		if (GEngine)
+		if (GEngine && UseBakedHairLUTAssets())
 		{
 			if (FRHITexture* AssetRHI = GetTexture2DRHI(GEngine->HairCoverageTexture))
 			{

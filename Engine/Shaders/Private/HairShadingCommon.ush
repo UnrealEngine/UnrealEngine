@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "/Engine/Private/Common.ush"
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Hair components
 
@@ -94,4 +96,53 @@ float3 GetHairColorFromMelanin(float InMelanin, float InRedness, float3 InDyeCol
 	const float3 Absorption = Eumelanin * float3(0.506f, 0.841f, 1.653f) + Pheomelanin * float3(0.343f, 0.733f, 1.924f);
 
 	return HairAbsorptionToColor(Absorption + DyeAbsorption);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Shading math shared by the real-time BCSDF (HairBsdf.ush) and every path tracer hair model
+
+// sqrt(Pi / 8), Chiang Eq (12)
+#define GAUSSIAN_TO_LOGISTIC 0.626657069
+
+float3x3 GetHairBasis(float3 T_World, float3 V_World)
+{
+	// a convenient basis for hair shading calculations:
+	//   Z Axis = Hair Tangent
+	//   Y Axis = point toward the viewer
+	//   X Axis = left/right from viewing direction
+	float3 Tx = normalize(cross(T_World, V_World));
+	float3 Ty = cross(Tx, T_World);
+	return float3x3(Tx, Ty, T_World);
+}
+
+float FastASin(float x) {
+	// Maximum error: 10^-3.35
+	// TODO: consider replacing acosFast/asinFast which have approximation error 10^-2.0 (with one less fma, but also with a slightly sub-optimal constant)
+	float a = saturate(abs(x));
+	float r = (0.5 * PI) + a * (-0.207034 + 0.0531013 * a);
+	r = (0.5 * PI) - r * sqrt(1 - a);
+	return x >= 0 ? r : -r;
+}
+
+// returns sine from cosine (or vice-versa)
+float TrigInverse(float x)
+{
+	return sqrt(saturate(1 - x * x));
+}
+
+float TrimmedLogistic(float x, float InvS)
+{
+	// Logistic distribution, re-normalized to have bounds [-Pi,Pi]
+	// The normalization constant below ensures we integrate to 1.0
+	float e = exp(-abs(x * InvS));
+	float a = exp(-PI * InvS); // normalization constant
+	return e * InvS * (1 + a) / ((1 - a) * Pow2(1 + e));
+}
+
+float SampleTrimmedLogistic(float x, float s)
+{
+	float a = exp(-PI * rcp(s));
+	float k = (1 - a) / (1 + a);
+	float r = 2 * x - 1;
+	return s * log((1 + r * k) / (1 - r * k));
 }

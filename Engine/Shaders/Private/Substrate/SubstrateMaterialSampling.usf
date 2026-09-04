@@ -59,18 +59,6 @@ FBxDFEnergyTermsA ComputeSheenEnergyTerms(float NoV, float SheenRoughness)
 	#endif
 }
 
-float LobeColorToWeight(float3 C)
-{
-	// TODO: What is the best heuristic to use here?
-	// Sum seems to perform slightly better sometimes, while max3 is better in others. Need to look at more cases to be sure
-	// Also tried Luminance, but the result was very close to the plain sum
-	#if 1
-	return C.x + C.y + C.z;
-	#else
-	return max3(C.x, C.y, C.z);
-	#endif
-}
-
 float GetSlabPDF(FSubstrateAddressing SubstrateAddressing, FSubstratePixelHeader SubstratePixelHeader, FSubstrateBSDF BSDF, float3 V_World)
 {
 	float Pdf = 0.0; // The goal is to predict the weight of each BSDF
