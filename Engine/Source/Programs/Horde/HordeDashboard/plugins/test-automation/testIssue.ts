@@ -466,6 +466,13 @@ class TestIssueHandler implements ITestIssueData {
         return Array.from(this.testIssuesByPhaseId.get(phaseId)).map(i => this.testIssues.get(i)).filter(i => !!i);
     }
 
+    matchKnownIssues(testId: string, fingerprints: Set<string>): { knownIssues: TestIssueType[]; unacknowledgedFingerprints: string[] } {
+        const knownIssues = this.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => fingerprints.has(f)));
+        const knownFingerprints = new Set(knownIssues.flatMap(i => i.errorFingerprints));
+        const unacknowledgedFingerprints = Array.from(fingerprints).filter(f => !knownFingerprints.has(f));
+        return { knownIssues, unacknowledgedFingerprints };
+    }
+
     getAllLatestPhaseOutcomes(phaseIds: string[], streamId?: string) {
         const output: Map<PhaseId, TestPhaseOutcomeChain[]> = new Map();
         phaseIds.forEach(phaseId => {

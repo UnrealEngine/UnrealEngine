@@ -126,7 +126,7 @@ export class TestHealthItem {
     timings?: TestHealthTiming;
 
     // Error fingerprints from the latest filtered sessions.
-    errorFingerprints: string[] = [];
+    errorFingerprints: Set<string> = new Set();
 
     // Unacknowledged fingerprints from the latest filtered sessions that are not covered by any known issue.
     unacknowledgedIssues: string[] = [];
@@ -135,21 +135,18 @@ export class TestHealthItem {
     knownIssues: TestIssueType[] = [];
 
     updateIssues() {
-        if (this.errorFingerprints.length) {
-            const fetchedKnownIssues = testIssueHandler.getAllIssuesByTestId(this.nameRef.id);
+        if (this.errorFingerprints.size) {
+            const { knownIssues, unacknowledgedFingerprints } = testIssueHandler.matchKnownIssues(this.nameRef.id, this.errorFingerprints);
 
-            // keep only the known issues that match the test's current fingerprints
-            const matchedKnownIssues = fetchedKnownIssues.filter(i => i.errorFingerprints.some(f => this.errorFingerprints.includes(f)));
-
-            // prune the aggregated fingerprints of any covered by a matching known issue
-            const knownFingerprints = new Set(matchedKnownIssues.flatMap(i => i.errorFingerprints));
-            const prunedFingerprints = this.errorFingerprints.filter(f => !knownFingerprints.has(f));
-
-            if (this.knownIssues.length !== matchedKnownIssues.length || prunedFingerprints.length !== this.unacknowledgedIssues.length) {
+            if (this.knownIssues.length !== knownIssues.length || unacknowledgedFingerprints.length !== this.unacknowledgedIssues.length) {
                 this.setUpdated();
             }
-            this.knownIssues = matchedKnownIssues;
-            this.unacknowledgedIssues = prunedFingerprints;
+            this.knownIssues = knownIssues;
+            this.unacknowledgedIssues = unacknowledgedFingerprints;
+        } else if (!!this.knownIssues.length || !!this.unacknowledgedIssues.length) {
+            this.knownIssues = [];
+            this.unacknowledgedIssues = [];
+            this.setUpdated();
         }
     }
 

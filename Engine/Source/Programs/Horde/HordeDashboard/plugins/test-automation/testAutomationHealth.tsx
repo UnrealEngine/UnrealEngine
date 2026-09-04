@@ -559,7 +559,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         testHealthItem.cadence = cadenceValue;
         testHealthItem.setLazyDisplayMeta(() => status.sessions.keys().find((meta) => !!meta)?.getCommonValues(testMetaKeys?.get(test.name))?.join(" / "));
         testHealthItem.timings = timings;
-        testHealthItem.errorFingerprints = Array.from(latestErrorFingerprints);
+        testHealthItem.errorFingerprints = latestErrorFingerprints;
         testHealthItem.linkRecipeIds(recipeIds);
         testIssueHandler.indexUpdated && testHealthItem.updateIssues();
 
@@ -1246,7 +1246,7 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
 
         // fetch known test issues for the filtered tests, post aggregation
         if (stateRef.current.items.length) {
-            testIssueHandler.query(stateRef.current.items.filter(i => i.errorFingerprints.length > 0).map(i => i.nameRef));
+            testIssueHandler.query(stateRef.current.items.filter(i => i.errorFingerprints.size > 0).map(i => i.nameRef));
         }
 
     }, [handler.filterUpdated]);

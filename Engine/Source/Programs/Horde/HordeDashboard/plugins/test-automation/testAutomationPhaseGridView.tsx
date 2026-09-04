@@ -770,14 +770,9 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         const allFingerprints = new Set<string>();
         metaSelectorContext.phaseGroups.forEach(g => g.errorFingerprints?.keys().forEach(f => allFingerprints.add(f)));
 
-        // known issues registered for this test that cover any of those fingerprints
-        const knownIssues = testIssueHandler.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => allFingerprints.has(f)));
+        const { knownIssues, unacknowledgedFingerprints } = testIssueHandler.matchKnownIssues(testId, allFingerprints);
 
-        // fingerprints not covered by any matching known issue
-        const knownFingerprints = new Set(knownIssues.flatMap(i => i.errorFingerprints));
-        const unacknowledgedCount = Array.from(allFingerprints).filter(f => !knownFingerprints.has(f)).length;
-
-        return { knownIssueCount: knownIssues.length, unacknowledgedCount };
+        return { knownIssueCount: knownIssues.length, unacknowledgedCount: unacknowledgedFingerprints.length };
     }, [testId, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
 
     const localListStyles = useMemo(() => {
