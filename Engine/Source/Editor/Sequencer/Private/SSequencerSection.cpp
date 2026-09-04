@@ -561,7 +561,12 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		// Segment.Impls are already sorted bottom to top
 		for (int32 CurveIndex = 0; CurveIndex < Segment.Sections.Num(); ++CurveIndex)
 		{
-			UMovieSceneSection* CurveSection = Segment.Sections[CurveIndex].Pin()->GetSection();
+			TSharedPtr<FSectionModel> CurveSectionModel = Segment.Sections[CurveIndex].Pin();
+			UMovieSceneSection* CurveSection = CurveSectionModel ? CurveSectionModel->GetSection() : nullptr;
+			if (!CurveSection)
+			{
+				continue;
+			}
 
 			// Make the points for the curve
 			CurvePoints.Reset(20);
@@ -1294,16 +1299,22 @@ bool SSequencerSection::CheckForEasingAreaInteraction( const FPointerEvent& Mous
 		}
 
 		TArray<FEasingAreaHandle> EasingAreas;
-		for (const TWeakPtr<FSectionModel>& SectionModel : Segment.Sections)
+		for (const TWeakPtr<FSectionModel>& WeakSection : Segment.Sections)
 		{
-			UMovieSceneSection* Section = SectionModel.Pin()->GetSection();
+			TSharedPtr<FSectionModel> SectionModel = WeakSection.Pin();
+			UMovieSceneSection* Section = SectionModel ? SectionModel->GetSection() : nullptr;
+			if (!Section)
+			{
+				continue;
+			}
+
 			if (Section->GetEaseInRange().Contains(MouseTime))
 			{
-				EasingAreas.Add(FEasingAreaHandle{ SectionModel, ESequencerEasingType::In });
+				EasingAreas.Add(FEasingAreaHandle{ WeakSection, ESequencerEasingType::In });
 			}
 			if (Section->GetEaseOutRange().Contains(MouseTime))
 			{
-				EasingAreas.Add(FEasingAreaHandle{ SectionModel, ESequencerEasingType::Out });
+				EasingAreas.Add(FEasingAreaHandle{ WeakSection, ESequencerEasingType::Out });
 			}
 		}
 
