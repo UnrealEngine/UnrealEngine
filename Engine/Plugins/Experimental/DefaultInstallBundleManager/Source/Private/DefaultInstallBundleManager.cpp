@@ -1116,6 +1116,9 @@ void FDefaultInstallBundleManager::RequestEviction(FCacheEvictionRequestorRef Re
 {
 	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Requestor->GetLogVerbosityOverride(), Display, "Attempting to evict %i bundles for %ls", Requestor->BundlesToEvictFromSourcesMap.Num(), *Requestor->GetEvictionRequestorName());
 
+	// RequestReleaseContent can complete immediately leading to BundlesToEvictFromSourcesMap being updated while being iterated over.
+	// Add all the requests to a local map before requesting.
+	TMap<TSharedPtr<IInstallBundleSource>, TArray<IInstallBundleSource::FRequestReleaseContentBundleContext>> RemoveRequests;
 	for (const TPair<FName, TArray<FInstallBundleSourceType>>& Pair : Requestor->BundlesToEvictFromSourcesMap)
 	{
 		for (FInstallBundleSourceType SourceType : Pair.Value)
@@ -1151,7 +1154,15 @@ void FDefaultInstallBundleManager::RequestEviction(FCacheEvictionRequestorRef Re
 			RemoveContext.LogVerbosityOverride = Requestor->GetLogVerbosityOverride();
 			RemoveContext.CompleteCallback.BindRaw(this, &FDefaultInstallBundleManager::CacheEvictionComplete);
 
-			Source->RequestReleaseContent(MoveTemp(RemoveContext));
+			TArray<IInstallBundleSource::FRequestReleaseContentBundleContext>& Requests = RemoveRequests.FindOrAdd(Source);
+			Requests.Add(MoveTemp(RemoveContext));
+		}
+	}
+	for (TPair<TSharedPtr<IInstallBundleSource>, TArray<IInstallBundleSource::FRequestReleaseContentBundleContext>>& Requests : RemoveRequests)
+	{
+		for (IInstallBundleSource::FRequestReleaseContentBundleContext& Context : Requests.Value)
+		{
+			Requests.Key->RequestReleaseContent(MoveTemp(Context));
 		}
 	}
 }
