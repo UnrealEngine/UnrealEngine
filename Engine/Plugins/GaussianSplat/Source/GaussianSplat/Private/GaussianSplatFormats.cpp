@@ -5,8 +5,64 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
+void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+{
+	// Clusters are derived data, so they only ever populate the runtime struct. The editor
+	// payload goes through this same path, and adding to that stream would change the layout
+	// of every existing .uasset, so restrict the clusters to cooked archives.
+	if (!Ar.IsFilterEditorOnly())
+	{
+		return;
+	}
+
+	int32 NumClusters = Clusters.Num();
+	Ar << NumClusters;
+
+	if (Ar.IsLoading())
+	{
+		Clusters.SetNumUninitialized(NumClusters);
+	}
+
+	if (NumClusters > 0)
+	{
+		Ar.SerializeCompressed(Clusters.GetData(), NumClusters * Clusters.GetTypeSize(), NAME_Oodle);
+	}
+}
+
+uint64 FGaussianSplatFormat::CalculateMemoryUsage() const
+{
+	return Clusters.GetAllocatedSize();
+}
+
+#if WITH_EDITORONLY_DATA
+void FGaussianSplatFormat::DerivedDataWrite(FMemoryWriter& Writer)
+{
+	int32 NumClusters = Clusters.Num();
+	Writer << NumClusters;
+
+	if (NumClusters > 0)
+	{
+		Writer.Serialize(Clusters.GetData(), NumClusters * Clusters.GetTypeSize());
+	}
+}
+
+void FGaussianSplatFormat::DerivedDataRead(FMemoryReader& Reader)
+{
+	int32 NumClusters = 0;
+	Reader << NumClusters;
+
+	Clusters.SetNumUninitialized(NumClusters);
+	if (NumClusters > 0)
+	{
+		Reader.Serialize(Clusters.GetData(), NumClusters * Clusters.GetTypeSize());
+	}
+}
+#endif
+
 void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
 {
+	Super::Serialize(Ar, NumSplats, SHDimension);
+
 	if (Ar.IsLoading())
 	{
 		BaseData.SetNumUninitialized(NumSplats);
@@ -22,12 +78,14 @@ void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 NumSplats, int32 S
 
 uint64 FGaussianSplatFormatFloat::CalculateMemoryUsage() const
 {
-	return BaseData.GetAllocatedSize() + SHData.GetAllocatedSize();
+	return Super::CalculateMemoryUsage() + BaseData.GetAllocatedSize() + SHData.GetAllocatedSize();
 }
 
 #if WITH_EDITORONLY_DATA
 void FGaussianSplatFormatFloat::DerivedDataWrite(FMemoryWriter& Writer)
 {
+	Super::DerivedDataWrite(Writer);
+
 	int32 BaseDataNum = BaseData.Num();
 	int32 SHDataNum = SHData.Num();
 
@@ -40,6 +98,8 @@ void FGaussianSplatFormatFloat::DerivedDataWrite(FMemoryWriter& Writer)
 
 void FGaussianSplatFormatFloat::DerivedDataRead(FMemoryReader& Reader)
 {
+	Super::DerivedDataRead(Reader);
+
 	int32 BaseDataNum = 0;
 	int32 SHDataNum = 0;
 
@@ -56,6 +116,8 @@ void FGaussianSplatFormatFloat::DerivedDataRead(FMemoryReader& Reader)
 
 void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
 {
+	Super::Serialize(Ar, NumSplats, SHDimension);
+
 	if (Ar.IsLoading())
 	{
 		Data.SetNumUninitialized(CalculateDataElements(NumSplats, SHDimension));
@@ -78,7 +140,7 @@ void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 NumSplats, int
 
 uint64 FGaussianSplatFormatQuantized::CalculateMemoryUsage() const
 {
-	return Data.GetAllocatedSize();
+	return Super::CalculateMemoryUsage() + Data.GetAllocatedSize();
 }
 
 uint32 FGaussianSplatFormatQuantized::CalculateDataElements(int32 NumSplats, int32 SHDimension)
@@ -92,6 +154,8 @@ uint32 FGaussianSplatFormatQuantized::CalculateDataElements(int32 NumSplats, int
 #if WITH_EDITORONLY_DATA
 void FGaussianSplatFormatQuantized::DerivedDataWrite(FMemoryWriter& Writer)
 {
+	Super::DerivedDataWrite(Writer);
+
 	int32 DataNum = Data.Num();
 
 	Writer << DataNum;
@@ -109,6 +173,8 @@ void FGaussianSplatFormatQuantized::DerivedDataWrite(FMemoryWriter& Writer)
 
 void FGaussianSplatFormatQuantized::DerivedDataRead(FMemoryReader& Reader)
 {
+	Super::DerivedDataRead(Reader);
+
 	int32 DataNum = 0;
 
 	Reader << DataNum;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatCommon.h"
 
 #include "GaussianSplatFormats.generated.h"
@@ -17,13 +18,16 @@ struct FGaussianSplatFormat
 
 	virtual ~FGaussianSplatFormat() = default;
 
-	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension) {}
-	virtual uint64 CalculateMemoryUsage() const { return 0; }
+	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension);
+	virtual uint64 CalculateMemoryUsage() const;
 
 #if WITH_EDITORONLY_DATA
-	virtual void DerivedDataWrite(FMemoryWriter& Writer) {}
-	virtual void DerivedDataRead(FMemoryReader& Reader) {}
+	virtual void DerivedDataWrite(FMemoryWriter& Writer);
+	virtual void DerivedDataRead(FMemoryReader& Reader);
 #endif
+
+	// Empty when clustering is disabled. Offsets index the runtime splat order.
+	TArray<FGaussianSplatCluster> Clusters;
 };
 
 // Standard full float format

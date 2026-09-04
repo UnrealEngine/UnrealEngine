@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			PublicDependencyModuleNames.AddRange(new[] { "Core" });
+			PublicDependencyModuleNames.AddRange(new[] { "Core", "GaussianSplatShader" });
 
 			PrivateDependencyModuleNames.AddRange(
 				new[]
@@ -17,8 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Projects",
 					"RenderCore",
-					"RHI",
-					"GaussianSplatShader"
+					"RHI"
 				}
 			);
 

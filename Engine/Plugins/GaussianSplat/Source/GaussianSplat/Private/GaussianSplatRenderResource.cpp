@@ -75,6 +75,14 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	Super::InitRHI(RHICmdList);
 
+	if (InitSplatBuffer(RHICmdList))
+	{
+		InitClusterBuffer(RHICmdList);
+	}
+}
+
+bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdList)
+{
 	const int32 SHDimension = GaussianSplatCommon::GetSHDimension(SHDegree);
 	if (const FGaussianSplatFormatFloat* FloatFormat = ResourceData.GetPtr<FGaussianSplatFormatFloat>())
 	{
@@ -83,47 +91,47 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 		{
 			check(FloatFormat->BaseData.Num() == 1);
 			InitNullBuffer(RHICmdList);
+			return false;
 		}
-		else
+
+		SplatStride = uint32(GetSplatStrideForFloatFormat(SHDimension));
+
+		const uint64 BufferSize = uint64(NumSplats) * uint64(SplatStride);
+
+		const uint64 ByteAddressBufferMaxInBytes = GetByteAddressBufferMaxInBytes();
+		if (BufferSize > ByteAddressBufferMaxInBytes)
 		{
-			SplatStride = uint32(GetSplatStrideForFloatFormat(SHDimension));
+			UE_LOGF(LogTemp, Error, "%ls", *CreateAllocationFailureString(BufferSize, ByteAddressBufferMaxInBytes));
+			ensureMsgf(false, TEXT("GaussianSplat asset %s exceeds the byte address buffer maximum, see the preceding log line for sizes"), *AssetName.ToString());
 
-			const uint64 BufferSize = uint64(NumSplats) * uint64(SplatStride);
-
-			const uint64 ByteAddressBufferMaxInBytes = GetByteAddressBufferMaxInBytes();
-			if (BufferSize > ByteAddressBufferMaxInBytes)
-			{
-				UE_LOGF(LogTemp, Error, "%ls", *CreateAllocationFailureString(BufferSize, ByteAddressBufferMaxInBytes));
-				ensureMsgf(false, TEXT("GaussianSplat asset %s exceeds the byte address buffer maximum, see the preceding log line for sizes"), *AssetName.ToString());
-
-				InitNullBuffer(RHICmdList);
-				return;
-			}
-
-			SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Float"));
-
-			uint8* UploadMemory = static_cast<uint8*>(RHICmdList.LockBuffer(SplatBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly));
-			for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
-			{
-				const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatFormat->BaseData[iSplat];
-				const FVector3f* SHData = &FloatFormat->SHData[iSplat * SHDimension];
-
-				const uint64 WriteOffset = uint64(iSplat) * uint64(SplatStride);
-				FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_PositionOffset],			&BaseData.Position,	sizeof(FVector3f));
-				FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ScaleOffset],				&BaseData.Scale,	sizeof(FVector3f));
-				FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_RotationOffset],			&BaseData.Rotation,	sizeof(FQuat4f));
-				FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset],		&SHData[0],			sizeof(FVector3f));
-				FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset + 12u],	&BaseData.Opacity,	sizeof(float));
-
-				uint64 SHWriteOffset = WriteOffset + FGaussianSplatShared::EFloat_Stride;
-				for (int32 iCoef = 1; iCoef < SHDimension; ++iCoef)
-				{
-					FMemory::Memcpy(&UploadMemory[SHWriteOffset], &SHData[iCoef], sizeof(FVector3f));
-					SHWriteOffset += sizeof(FVector3f);
-				}
-			}
-			RHICmdList.UnlockBuffer(SplatBuffer->GetRHI());
+			InitNullBuffer(RHICmdList);
+			return false;
 		}
+
+		SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Float"));
+
+		uint8* UploadMemory = static_cast<uint8*>(RHICmdList.LockBuffer(SplatBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly));
+		for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatFormat->BaseData[iSplat];
+			const FVector3f* SHData = &FloatFormat->SHData[iSplat * SHDimension];
+
+			const uint64 WriteOffset = uint64(iSplat) * uint64(SplatStride);
+			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_PositionOffset],			&BaseData.Position,	sizeof(FVector3f));
+			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ScaleOffset],				&BaseData.Scale,	sizeof(FVector3f));
+			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_RotationOffset],			&BaseData.Rotation,	sizeof(FQuat4f));
+			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset],		&SHData[0],			sizeof(FVector3f));
+			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset + 12u],	&BaseData.Opacity,	sizeof(float));
+
+			uint64 SHWriteOffset = WriteOffset + FGaussianSplatShared::EFloat_Stride;
+			for (int32 iCoef = 1; iCoef < SHDimension; ++iCoef)
+			{
+				FMemory::Memcpy(&UploadMemory[SHWriteOffset], &SHData[iCoef], sizeof(FVector3f));
+				SHWriteOffset += sizeof(FVector3f);
+			}
+		}
+		RHICmdList.UnlockBuffer(SplatBuffer->GetRHI());
+		return true;
 	}
 	else if (const FGaussianSplatFormatQuantized* QuantizedFormat = ResourceData.GetPtr<FGaussianSplatFormatQuantized>())
 	{
@@ -141,7 +149,7 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 			ensureMsgf(false, TEXT("GaussianSplat asset %s exceeds the byte address buffer maximum, see the preceding log line for sizes"), *AssetName.ToString());
 
 			InitNullBuffer(RHICmdList);
-			return;
+			return false;
 		}
 
 		SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Quantized"));
@@ -149,17 +157,58 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 		void* UploadMemory = RHICmdList.LockBuffer(SplatBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly);
 		FMemory::Memcpy(UploadMemory, QuantizedFormat->Data.GetData(), BufferSize);
 		RHICmdList.UnlockBuffer(SplatBuffer->GetRHI());
+		return true;
 	}
-	else
+
+	InitNullBuffer(RHICmdList);
+	return false;
+}
+
+void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmdList)
+{
+	// Read through the base type, the cluster table is format agnostic
+	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
+	NumClusters = Format ? uint32(Format->Clusters.Num()) : 0;
+	if (NumClusters == 0)
 	{
-		InitNullBuffer(RHICmdList);
+		return;
 	}
+
+	// Enforce that clustering will not overrun NumSplats
+	uint64 SplatCountSum = 0;
+	for (int32 ClusterIndex = 0; ClusterIndex < Format->Clusters.Num(); ++ClusterIndex)
+	{
+		const FGaussianSplatCluster& Cluster = Format->Clusters[ClusterIndex];
+		const uint64 SplatIndexEnd = uint64(Cluster.SplatOffset) + uint64(Cluster.SplatCount);
+		SplatCountSum += uint64(Cluster.SplatCount);
+
+		if (Cluster.SplatCount == 0 || SplatIndexEnd > uint64(NumSplats) || SplatCountSum > uint64(NumSplats))
+		{
+			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls. Disabling cluster support.", *AssetName.ToString());
+			ensureMsgf(false, TEXT("Corrupted cluster table for GaussianSplat: %s"), *AssetName.ToString());
+
+			NumClusters = 0;
+			return;
+		}
+	}
+
+	const uint64 BufferSize = uint64(NumClusters) * sizeof(FGaussianSplatCluster);
+
+	ClusterBuffer = AllocatePooledBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(FGaussianSplatCluster), NumClusters),
+		TEXT("GaussianSplatRenderResource_Clusters"));
+
+	void* UploadMemory = RHICmdList.LockBuffer(ClusterBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly);
+	FMemory::Memcpy(UploadMemory, Format->Clusters.GetData(), BufferSize);
+	RHICmdList.UnlockBuffer(ClusterBuffer->GetRHI());
 }
 
 void FGaussianSplatRenderResource::ReleaseRHI()
 {
 	Super::ReleaseRHI();
 	SplatBuffer = nullptr;
+	ClusterBuffer = nullptr;
+	NumClusters = 0;
 	ResourceData = FSharedStruct();
 }
 

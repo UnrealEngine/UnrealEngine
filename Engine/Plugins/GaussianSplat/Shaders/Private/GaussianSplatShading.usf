@@ -102,6 +102,16 @@ uint ComputeSortKey(float4 ClipPosition, float ViewZ)
 RWBuffer<uint> RWSplatCount;
 #endif
 
+#ifndef GAUSSIAN_SPLAT_CLUSTERING
+#define GAUSSIAN_SPLAT_CLUSTERING 0
+#endif
+
+#if GAUSSIAN_SPLAT_CLUSTERING
+Buffer<uint> ClusterCountBuffer;
+Buffer<uint> ClusterIndexBuffer;
+StructuredBuffer<FGaussianSplatCluster> ClusterBuffer;
+#endif
+
 #ifndef GAUSSIAN_SPLAT_USE_WAVE_OPS
 #define GAUSSIAN_SPLAT_USE_WAVE_OPS 0
 #endif
@@ -306,97 +316,121 @@ void MainCS(
 	uint GroupThreadIndex : SV_GroupIndex
 )
 {
-	const uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
-
-#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE && !GAUSSIAN_SPLAT_USE_WAVE_OPS
-	const bool bInBounds = DispatchThreadId < (uint) NumSplats;
-#else
-	if (DispatchThreadId >= NumSplats)
+#if GAUSSIAN_SPLAT_CLUSTERING
+	uint ClusterIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (ClusterIndex >= ClusterCountBuffer[0])
 	{
 		return;
 	}
-	const bool bInBounds = true;
+	
+	FGaussianSplatCluster Cluster = ClusterBuffer[ClusterIndexBuffer[ClusterIndex]];
+	uint LocalClusterCount = DivideAndRoundUp(Cluster.SplatCount, (uint) THREADGROUP_SIZE_1D);
+#else
+	uint LocalClusterCount = 1;
 #endif
 
-	ResolvedView = ResolveView();
-
-	FShadedGaussianSplatData ShadedSplatData;
+	for (uint LocalClusterIndex = 0; LocalClusterIndex < LocalClusterCount; ++LocalClusterIndex)
 	{
-		ShadedSplatData.Position = -FLOAT_MAX;
-		ShadedSplatData.Axes = 0;
-		ShadedSplatData.Color = 0;
-	}
+		#if GAUSSIAN_SPLAT_CLUSTERING
+			uint LocalSplatIndex = LocalClusterIndex * THREADGROUP_SIZE_1D + GroupThreadIndex;
+			uint SplatDataIndex = Cluster.SplatOffset + LocalSplatIndex;
+			bool bWithinRange = LocalSplatIndex < Cluster.SplatCount;
+		#else
+			uint SplatDataIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
+			bool bWithinRange = SplatDataIndex < (uint) NumSplats;
+		#endif
+		
+		#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE && !GAUSSIAN_SPLAT_USE_WAVE_OPS
+			// A flag rather than a skip, every thread has to reach the group barrier below
+			bool bInBounds = bWithinRange;
+		#else
+			if (!bWithinRange)
+			{
+				continue;
+			}
+			bool bInBounds = true;
+		#endif
 
-	bool bVisible = false;
-	if (bInBounds)
-	{
-		FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
-		float Opacity = saturate(SplatData.Opacity * OpacityScale);
-		bVisible = Opacity >= OpacityThreshold;
-		if (bVisible)
+		ResolvedView = ResolveView();
+
+		FShadedGaussianSplatData ShadedSplatData;
 		{
-			SplatData.Scale *= PointScaleFactor;
-			SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
+			ShadedSplatData.Position = -FLOAT_MAX;
+			ShadedSplatData.Axes = 0;
+			ShadedSplatData.Color = 0;
+		}
 
-			bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+		bool bVisible = false;
+		if (bInBounds)
+		{
+			FGaussianSplatData SplatData = UnpackGaussianSplatData(SplatDataIndex);
+			float Opacity = saturate(SplatData.Opacity * OpacityScale);
+			bVisible = Opacity >= OpacityThreshold;
 			if (bVisible)
 			{
-				float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
-				float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
-				ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), Opacity);
+				SplatData.Scale *= PointScaleFactor;
+				SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
+
+				bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+				if (bVisible)
+				{
+					float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
+					float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
+					ShadedSplatData.Color = float4(CalculateColor(SplatDataIndex, LocalCameraDir), Opacity);
+				}
 			}
 		}
-	}
 
 #if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
 #if GAUSSIAN_SPLAT_USE_WAVE_OPS
-	const uint SplatIndex = WavePrefixCountBits(bVisible);
-	const uint SplatCount = WaveActiveCountBits(bVisible);
+		const uint SplatIndex = WavePrefixCountBits(bVisible);
+		const uint SplatCount = WaveActiveCountBits(bVisible);
 
-	uint Offset = 0;
-	if (WaveIsFirstLane() && SplatCount > 0)
-	{
-		InterlockedAdd(RWSplatCount[0], SplatCount, Offset);
-	}
-	Offset = WaveReadLaneFirst(Offset);
-#else
-	uint SplatCount = 0;
-	const uint SplatIndex = ThreadGroupPrefixSum(bVisible ? 1u : 0u, GroupThreadIndex, SplatCount);
-
-	if (GroupThreadIndex == 0)
-	{
-		GroupWriteOffset = 0;
-		if (SplatCount > 0)
+		uint Offset = 0;
+		if (WaveIsFirstLane() && SplatCount > 0)
 		{
-			InterlockedAdd(RWSplatCount[0], SplatCount, GroupWriteOffset);
+			InterlockedAdd(RWSplatCount[0], SplatCount, Offset);
 		}
-	}
-	GroupMemoryBarrierWithGroupSync();
-	const uint Offset = GroupWriteOffset;
+		Offset = WaveReadLaneFirst(Offset);
+#else
+		uint SplatCount = 0;
+		const uint SplatIndex = ThreadGroupPrefixSum(bVisible ? 1u : 0u, GroupThreadIndex, SplatCount);
+
+		if (GroupThreadIndex == 0)
+		{
+			GroupWriteOffset = 0;
+			if (SplatCount > 0)
+			{
+				InterlockedAdd(RWSplatCount[0], SplatCount, GroupWriteOffset);
+			}
+		}
+		GroupMemoryBarrierWithGroupSync();
+		const uint Offset = GroupWriteOffset;
 #endif
 
-	if (bVisible)
-	{
-		const uint WriteIndex = Offset + SplatIndex;
-		const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
-		RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
+		if (bVisible)
+		{
+			const uint WriteIndex = Offset + SplatIndex;
+			const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+			RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
-		RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
-		RWSortValues[WriteIndex] = WriteIndex;
+			RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+			RWSortValues[WriteIndex] = WriteIndex;
 #endif
-	}
+		}
 #else
-	if (bInBounds)
-	{
-		const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
-		RWShadedGaussianSplatBuffer[DispatchThreadId] = PackedShadedSplatData;
+		if (bInBounds)
+		{
+			const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+			RWShadedGaussianSplatBuffer[SplatDataIndex] = PackedShadedSplatData;
 #if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
-		// Mark culled splats with sentinel value
-		RWSortKeys[DispatchThreadId] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
-			? GetSortKeySentinel()
-			: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
-		RWSortValues[DispatchThreadId] = DispatchThreadId;
+	// Mark culled splats with sentinel value
+	RWSortKeys[SplatDataIndex] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
+		? GetSortKeySentinel()
+		: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+	RWSortValues[SplatDataIndex] = SplatDataIndex;
+#endif
+		}
 #endif
 	}
-#endif
 }

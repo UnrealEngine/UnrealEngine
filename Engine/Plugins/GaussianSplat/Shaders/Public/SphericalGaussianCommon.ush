@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "/Plugin/GaussianSplat/Public/GaussianSplatDefinitions.ush"
+#include "/Plugin/GaussianSplat/Shared/GaussianSplatDefinitions.h"
 
 float3x3 QuaternionToFloat3x3(float4 Q)
 {

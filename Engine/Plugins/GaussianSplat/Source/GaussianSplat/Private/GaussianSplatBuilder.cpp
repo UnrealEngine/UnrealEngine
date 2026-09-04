@@ -71,14 +71,24 @@ void FGaussianSplatBuilder::CalculateBounds()
 		FVector3f BoundsMin = FVector3f(TNumericLimits<float>::Max());
 		FVector3f BoundsMax = FVector3f(-TNumericLimits<float>::Max());
 
-		const float ScaleFactor = 3.0f;	// 3.0f for gaussian tail
+		bool bValid = false;
+		const float ScaleFactor = GaussianSplatCommon::SplatBoundsScale;
 		for (const FGaussianSplatFormatFloat::FBaseData& Splat : BaseData)
 		{
+			if (Splat.Position.ContainsNaN() || Splat.Scale.ContainsNaN())
+			{
+				continue;
+			}
+
 			const FVector3f Scale(ScaleFactor * Splat.Scale.GetAbsMax());
 			BoundsMin = BoundsMin.ComponentMin(Splat.Position - Scale);
 			BoundsMax = BoundsMax.ComponentMax(Splat.Position + Scale);
+			bValid = true;
 		}
 
-		Bounds = FBox3f(BoundsMin, BoundsMax);
+		if (bValid)
+		{
+			Bounds = FBox3f(BoundsMin, BoundsMax);
+		}
 	}
 }
