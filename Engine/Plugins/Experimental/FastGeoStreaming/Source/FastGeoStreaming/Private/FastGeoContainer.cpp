@@ -12,8 +12,11 @@
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Animation/TransformProviderData.h"
 #include "Async/ParallelFor.h"
+#include "Containers/ArrayView.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
@@ -190,6 +193,42 @@ namespace FastGeo::Private
 		State.TotalNumProcessed = 0;
 		State.NumProcessed = State.ComponentsToProcess.Num();
 	}
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Collapses duplicate entries in the not-yet-processed range of a batch. For PSORecreateState only -- see below.
+	// NeedsPSORecreate() stays true until the recreate runs, so the PSO precache callback and the
+	// OnCreateRenderStateEnd_GameThread safety net can both route one component, and neither the queue nor the merge
+	// deduplicates. Two entries become two ParallelFor indices in ExecuteCreateRenderState_Concurrent; the per-component
+	// lock serializes each Destroy/CreateRenderState call but not the pair, so they interleave.
+	// Only the pending range is touched -- progress is tracked by index. A component may legitimately sit on both sides
+	// of TotalNumProcessed (re-queued after an earlier recreate); those copies never share a pass, which holds only
+	// while TotalNumProcessed advances monotonically -- ResetBatchForSyncCompletion rewinds it and must not be applied
+	// to this batch.
+	// Sorting is free because workers claim indices atomically, but it makes order address-derived: nothing may index
+	// the pending range afterwards. That holds for PSORecreateState, not for PendingCreate.RenderState, whose
+	// OnCreateRenderStateEnd_GameThread scan walks the batch by index.
+	static void RemoveDuplicatesInPendingRange(FFastGeoRenderStateBatch& State)
+	{
+		// Must run before NumToProcess is derived (OnRecreateRenderStateBegin_GameThread), or the budget below indexes
+		// past the shrunk array. NumToProcess is also non-zero for a job's whole lifetime, so this doubles as "no
+		// recreate job is in flight" -- which is what makes mutating the array here safe.
+		check(State.NumToProcess == 0 && State.NumProcessed == 0);
+
+		// OnPrecachePSOsBegin_GameThread's -1 sentinel on PrecachePSOState shows TotalNumProcessed is not always an index.
+		check(State.TotalNumProcessed >= 0 && State.TotalNumProcessed <= State.ComponentsToProcess.Num());
+
+		TArray<FFastGeoComponent*>& Components = State.ComponentsToProcess;
+		const int32 FirstPendingIndex = State.TotalNumProcessed;
+		if ((Components.Num() - FirstPendingIndex) < 2)
+		{
+			return;
+		}
+
+		TArrayView<FFastGeoComponent*> PendingRange(Components.GetData() + FirstPendingIndex, Components.Num() - FirstPendingIndex);
+		Algo::Sort(PendingRange);
+		Components.SetNum(FirstPendingIndex + Algo::Unique(PendingRange), EAllowShrinking::No);
+	}
+#endif
 }
 
 void UFastGeoContainer::ApplyRegistrationTargetState()
@@ -1588,6 +1627,8 @@ void UFastGeoContainer::StartRecreateRenderStateWork()
 {
 	check(IsInGameThread());
 
+	bool bBatchGrew = false;
+
 	if (!PSORecreateState.IsCompleted())
 	{
 		// Continuing an in-progress pass -- merge new arrivals without resetting progress.
@@ -1597,6 +1638,7 @@ void UFastGeoContainer::StartRecreateRenderStateWork()
 		{
 			PSORecreateState.ComponentsToProcess.Append(PSORecreateComponents);
 			PSORecreateComponents.Reset();
+			bBatchGrew = true;
 		}
 	}
 	else
@@ -1606,6 +1648,14 @@ void UFastGeoContainer::StartRecreateRenderStateWork()
 		bIsProcessingPSORecreate = true;
 		PSORecreateState.Reset();
 		PSORecreateState.ComponentsToProcess = MoveTemp(PSORecreateComponents);
+		bBatchGrew = true;
+	}
+
+	// Only needed when entries were just added -- duplicates originate in PushPSORecreateComponent's plain Add, and an
+	// untouched range was already deduplicated by the call that populated it.
+	if (bBatchGrew)
+	{
+		FastGeo::Private::RemoveDuplicatesInPendingRange(PSORecreateState);
 	}
 
 	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
