@@ -36,11 +36,11 @@ namespace UE::MovieScene::Private
 	struct FRootMotionEditorContext
 	{
 		TSharedPtr<ISequencer> Sequencer;
-		FInstanceHandle InstanceHandle;
+		AnimMixerBakeEvaluation::FBakeSequenceRef SequenceRef;
 		UMovieSceneEntitySystemLinker* Linker = nullptr;
 		FFrameTime Time;
 
-		bool IsValid() const { return Sequencer.IsValid() && Linker && InstanceHandle.IsValid(); }
+		bool IsValid() const { return Sequencer.IsValid() && Linker && SequenceRef.IsValid(); }
 	};
 
 	// Resolve the active sequencer, verify the section belongs to its focused sequence,
@@ -90,11 +90,16 @@ namespace UE::MovieScene::Private
 			return Context;
 		}
 
-		// Instance handle for the focused sequence specifically - see the note above on
-		// why this must not be GetRootInstanceHandle().
-		const FSequenceInstance* FocusedInstance =
-			SequencerPtr->GetEvaluationTemplate().FindInstance(SequencerPtr->GetFocusedTemplateID());
-		if (!FocusedInstance)
+		// Names the focused sequence rather than the root - see the note above on why the times
+		// these entry points take are not root-space times.
+		AnimMixerBakeEvaluation::FBakeSequenceRef FocusedSequenceRef;
+		FocusedSequenceRef.RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+		FocusedSequenceRef.SequenceID = SequencerPtr->GetFocusedTemplateID();
+
+		// Validated explicitly: IsValid() below requires this, so without the check the caller would
+		// return false with nothing in the log - breaking the "returns false and logs the reason"
+		// contract these entry points advertise.
+		if (!FocusedSequenceRef.IsValid())
 		{
 			FFrame::KismetExecutionMessage(
 				*FString::Printf(TEXT("%s: could not resolve an evaluation instance for the focused sequence"), CallerName),
@@ -102,21 +107,9 @@ namespace UE::MovieScene::Private
 			return Context;
 		}
 
-		// Validated explicitly: IsValid() below requires a valid handle, so without
-		// this the caller would return false with nothing in the log - breaking the
-		// "returns false and logs the reason" contract these entry points advertise.
-		const FInstanceHandle FocusedHandle = FocusedInstance->GetInstanceHandle();
-		if (!FocusedHandle.IsValid())
-		{
-			FFrame::KismetExecutionMessage(
-				*FString::Printf(TEXT("%s: the focused sequence's evaluation instance handle is invalid"), CallerName),
-				ELogVerbosity::Error);
-			return Context;
-		}
-
 		Context.Sequencer = SequencerPtr;
 		Context.Linker = Linker;
-		Context.InstanceHandle = FocusedHandle;
+		Context.SequenceRef = FocusedSequenceRef;
 		Context.Time = SequencerPtr->GetLocalTime().Time;
 		return Context;
 	}
@@ -172,7 +165,7 @@ bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
 
 	AnimMixerBoneMatching::FBoneMatchingContext Context;
 	Context.Linker = EditorContext.Linker;
-	Context.InstanceHandle = EditorContext.InstanceHandle;
+	Context.SequenceRef = EditorContext.SequenceRef;
 	Context.MixerTrack = MixerTrack;
 	Context.CurrentTime = EditorContext.Time;
 
@@ -296,7 +289,7 @@ bool UMovieSceneRootMotionDecorationExtensions::ClearBoneMatch(
 	{
 		AnimMixerBoneMatching::FBoneMatchingContext Context;
 		Context.Linker = EditorContext.Linker;
-		Context.InstanceHandle = EditorContext.InstanceHandle;
+		Context.SequenceRef = EditorContext.SequenceRef;
 		Context.MixerTrack = MixerTrack;
 		Context.CurrentTime = EditorContext.Time;
 
@@ -357,7 +350,7 @@ bool UMovieSceneRootMotionDecorationExtensions::RecenterRootTransform(
 	Filter.bSkipRootMotionConversion = true;
 
 	AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-		EditorContext.Linker, EditorContext.InstanceHandle, MixerTrack, EditorContext.Time, Filter);
+		EditorContext.Linker, EditorContext.SequenceRef, MixerTrack, EditorContext.Time, Filter);
 
 	FScopedTransaction Transaction(LOCTEXT("ScriptRecenterRoot", "Re-center Root Transform"));
 	Settings->Modify();

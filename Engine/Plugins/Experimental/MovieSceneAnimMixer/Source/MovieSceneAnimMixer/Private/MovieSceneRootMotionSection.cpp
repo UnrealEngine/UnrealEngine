@@ -284,7 +284,7 @@ FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameT
 
 void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 	UMovieSceneEntitySystemLinker* Linker,
-	UE::MovieScene::FInstanceHandle InstanceHandle,
+	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef,
 	UMovieSceneAnimationMixerTrack* MixerTrack)
 {
 	using namespace UE::MovieScene;
@@ -569,7 +569,14 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Filter.bSkipRootMotionConversion = true;
 
 			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, InstanceHandle, MixerTrack, Pending.EvalTime, Filter);
+				Linker, SequenceRef, MixerTrack, Pending.EvalTime, Filter);
+
+			// A time the root never reaches has no pose to sample, so leave the entry out entirely
+			// rather than record one built from an empty bake.
+			if (!Result.IsValid())
+			{
+				continue;
+			}
 
 			const UMovieScene* CacheMovieScene = MixerTrack->GetTypedOuter<UMovieScene>();
 			FTransform InitialRoot = CacheMovieScene
@@ -666,7 +673,12 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Filter.IncludeOnlySections.Add(FObjectKey(Pending.Section));
 
 			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, InstanceHandle, MixerTrack, Pending.EvalTime, Filter);
+				Linker, SequenceRef, MixerTrack, Pending.EvalTime, Filter);
+
+			if (!Result.IsValid())
+			{
+				continue;
+			}
 
 			FRootMotionAccumulatedOffset CacheEntry;
 			CacheEntry.StartFrame = Pending.EntryStartFrame;

@@ -10,6 +10,8 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.generated.h"
 
+namespace UE::MovieScene::AnimMixerBakeEvaluation { struct FBakeSequenceRef; }
+
 struct FMovieSceneSequenceTransform;
 
 UENUM()
@@ -120,7 +122,7 @@ public:
 	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
 	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache(
 		class UMovieSceneEntitySystemLinker* Linker,
-		UE::MovieScene::FInstanceHandle InstanceHandle,
+		const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef,
 		class UMovieSceneAnimationMixerTrack* MixerTrack);
 
 	void InvalidateAccumulatedOffsetCache() { bAccumulatedOffsetCacheDirty = true; }

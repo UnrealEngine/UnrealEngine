@@ -4,6 +4,7 @@
 
 #include "MovieSceneAnimMixerEditorStyle.h"
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
 #include "AnimMixerBoneMatching.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -226,7 +227,7 @@ void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved(FMovieSceneCha
 
 	AnimMixerBoneMatching::FBoneMatchingContext Context;
 	Context.Linker = SequencerPtr->GetEvaluationTemplate().GetEntitySystemLinker();
-	Context.InstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	Context.SequenceRef = GetFocusedBakeSequence(SequencerPtr);
 	Context.MixerTrack = MixerTrack;
 	Context.CurrentTime = FFrameTime(KeyTime);
 
@@ -406,7 +407,13 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 
 	TGuardValue<bool> ReentranceGuard(bHandlingSignatureChange, true);
 
-	const FInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	// The work list is gathered from signature changes on the focused sequence, so that is the
+	// sequence the tracks below live in.
+	const auto FocusedBakeSequence = GetFocusedBakeSequence(SequencerPtr);
+	if (!FocusedBakeSequence.IsValid())
+	{
+		return;
+	}
 
 	// Rebuild the accumulated-offset cache up front. The bone-match bakes
 	// below run inside an FBakeEvaluationScope, and PreFlush skips cache
@@ -417,7 +424,7 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 		if (Item.MixerTrack && !SeenTracks.Contains(Item.MixerTrack))
 		{
 			SeenTracks.Add(Item.MixerTrack);
-			Item.MixerTrack->RebuildDirtyAccumulatedOffsetCache(Linker, RootInstanceHandle);
+			Item.MixerTrack->RebuildDirtyAccumulatedOffsetCache(Linker, FocusedBakeSequence);
 		}
 	}
 
@@ -425,7 +432,7 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 	{
 		AnimMixerBoneMatching::FBoneMatchingContext Context;
 		Context.Linker = Linker;
-		Context.InstanceHandle = RootInstanceHandle;
+		Context.SequenceRef = FocusedBakeSequence;
 		Context.MixerTrack = Item.MixerTrack;
 		Context.CurrentTime = SequencerPtr->GetLocalTime().Time;
 
@@ -721,7 +728,7 @@ void FRootMotionSettingsDecorationEditor::RecenterRootTransform(
 
 	// Evaluate this section in isolation at the current time. Run the conversion so the
 	// keyed root offset is applied; the animation-space root is captured for use below.
-	FInstanceHandle InstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = GetFocusedBakeSequence(SequencerPtr);
 	FQualifiedFrameTime Time = SequencerPtr->GetLocalTime();
 
 	AnimMixerBakeEvaluation::FBakeFilter Filter;
@@ -730,11 +737,19 @@ void FRootMotionSettingsDecorationEditor::RecenterRootTransform(
 
 	AnimMixerBakeEvaluation::FBakeResult Result =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
-			Linker, InstanceHandle, MixerTrack,
+			Linker, BakeSequence, MixerTrack,
 			Time.Time, Filter);
 
 	FScopedTransaction Transaction(LOCTEXT("RecenterRootTransform", "Re-center Root Transform"));
 	Settings->Modify();
+
+	// An unusable bake must not overwrite the existing origin with a default-constructed transform.
+	if (!Result.IsValid())
+	{
+		Transaction.Cancel();
+		return;
+	}
+
 	// The pivot is in animation space, so use the pre-world-conversion root.
 	Settings->RootOriginLocation = Result.AnimationSpaceRootMotion.GetTranslation();
 }
@@ -792,7 +807,7 @@ void FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted(
 
 	AnimMixerBoneMatching::FBoneMatchingContext Context;
 	Context.Linker = SequencerPtr->GetEvaluationTemplate().GetEntitySystemLinker();
-	Context.InstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+	Context.SequenceRef = GetFocusedBakeSequence(SequencerPtr);
 	Context.MixerTrack = MixerTrack;
 	Context.CurrentTime = SequencerPtr->GetLocalTime().Time;
 

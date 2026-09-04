@@ -3,6 +3,7 @@
 #include "AnimMixerBakeHelper.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerFocusedInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/AnimDataModel.h"
@@ -77,7 +78,7 @@ bool ExportMixerToAnimSequence(
 
 	UMovieSceneEntitySystemLinker* Linker = InSequencer->GetEvaluationTemplate().GetEntitySystemLinker();
 	if (!Linker) { return false; }
-	UE::MovieScene::FRootInstanceHandle RootInstanceHandle = InSequencer->GetEvaluationTemplate().GetRootInstanceHandle();
+	const auto BakeSequence = UE::Sequencer::GetFocusedBakeSequence(InSequencer);
 
 	// Determine frame range and sample rate from export options
 	UMovieSceneSequence* FocusedSequence = InSequencer->GetFocusedMovieSceneSequence();
@@ -103,7 +104,7 @@ bool ExportMixerToAnimSequence(
 	const FFrameTime FrameStep = FFrameRate::TransformTime(FFrameTime(1), SampleRate, TickResolution);
 
 	// Batch-evaluate the mixer track (Filter may be empty for whole-track, or populated for per-layer)
-	TArray<FBakeResult> BakeResults = EvaluateRange(Linker, RootInstanceHandle, MixerTrack, FFrameTime(StartTick), FrameStep, NumSamples, Filter);
+	TArray<FBakeResult> BakeResults = EvaluateRange(Linker, BakeSequence, MixerTrack, FFrameTime(StartTick), FrameStep, NumSamples, Filter);
 
 	if (BakeResults.Num() == 0) { return false; }
 

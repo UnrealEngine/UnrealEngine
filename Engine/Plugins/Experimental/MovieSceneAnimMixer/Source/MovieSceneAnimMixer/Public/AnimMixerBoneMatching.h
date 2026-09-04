@@ -7,6 +7,7 @@
 #include "Misc/FrameTime.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
+#include "AnimMixerBakeEvaluation.h"
 
 class UMovieSceneEntitySystemLinker;
 class UMovieSceneAnimationMixerTrack;
@@ -20,7 +21,7 @@ namespace UE::MovieScene::AnimMixerBoneMatching
 struct FBoneMatchingContext
 {
 	UMovieSceneEntitySystemLinker* Linker = nullptr;
-	FInstanceHandle InstanceHandle;
+	AnimMixerBakeEvaluation::FBakeSequenceRef SequenceRef;
 	UMovieSceneAnimationMixerTrack* MixerTrack = nullptr;
 
 	// Sequencer playhead time, used when MatchTimeMode == AtCurrentTime

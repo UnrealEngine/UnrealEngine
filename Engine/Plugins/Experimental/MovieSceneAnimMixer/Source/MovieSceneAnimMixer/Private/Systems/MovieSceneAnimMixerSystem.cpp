@@ -59,6 +59,8 @@
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimBusSection.h"
 #include "AnimMixerBusUtils.h"
+#include "AnimMixerBakeEvaluation.h"
+#include "EntitySystem/MovieSceneSequenceInstance.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
 namespace UE::MovieScene
@@ -1886,7 +1888,7 @@ void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* I
 	// flushes (via bake evaluation) which can add/remove Mixers map entries,
 	// so we must not iterate the map during the rebuild.
 	TArray<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>> DirtyTracks;
-	TArray<FInstanceHandle> DirtyHandles;
+	TArray<AnimMixerBakeEvaluation::FBakeSequenceRef> DirtySequences;
 
 	for (TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
 	{
@@ -1906,14 +1908,13 @@ void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* I
 			{
 				if (Entry->InstanceHandle.IsValid())
 				{
-					// Resolve to the root instance handle. The bake evaluation
-					// flushes the ECS which only supports root instance updates.
-					FInstanceHandle Handle = Entry->InstanceHandle;
-					const FSequenceInstance& Instance = InLinker->GetInstanceRegistry()->GetInstance(Handle);
-					FRootInstanceHandle RootHandle = Instance.GetRootInstanceHandle();
-
+					// The rebuild keys its cache in this sequence's time space and maps to root space
+					// itself when it bakes.
 					DirtyTracks.Add(Track);
-					DirtyHandles.Add(RootHandle);
+					const FSequenceInstance& Instance =
+						InLinker->GetInstanceRegistry()->GetInstance(Entry->InstanceHandle);
+					DirtySequences.Add(AnimMixerBakeEvaluation::FBakeSequenceRef{
+						Instance.GetRootInstanceHandle(), Instance.GetSequenceID() });
 					break;
 				}
 			}
@@ -1924,7 +1925,7 @@ void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* I
 	{
 		if (UMovieSceneAnimationMixerTrack* Track = DirtyTracks[Index].Get())
 		{
-			Track->RebuildDirtyAccumulatedOffsetCache(InLinker, DirtyHandles[Index]);
+			Track->RebuildDirtyAccumulatedOffsetCache(InLinker, DirtySequences[Index]);
 		}
 	}
 }

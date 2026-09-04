@@ -22,6 +22,8 @@
 #include "MovieSceneBoneMatchChannel.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
 
+namespace UE::MovieScene::AnimMixerBakeEvaluation { struct FBakeSequenceRef; }
+
 class UMovieSceneAnimationMixerLayer;
 class UMovieSceneAnimTransitionSectionBase;
 class UMovieSceneAnimCrossfadeTransitionSection;
@@ -292,7 +294,7 @@ public:
 	// isolated bake evaluations that re-enter the ECS.
 	MOVIESCENEANIMMIXER_API void RebuildDirtyAccumulatedOffsetCache(
 		class UMovieSceneEntitySystemLinker* Linker,
-		UE::MovieScene::FInstanceHandle InstanceHandle);
+		const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef);
 
 #if WITH_EDITORONLY_DATA
 	virtual FText GetTrackRowDisplayName(int32 RowIndex) const override;
