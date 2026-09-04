@@ -80,8 +80,7 @@ public:
 	// Primitives whose uniform buffer must be rebuilt during next scene update. Locked-and-accumulating after the drain, so late marks carry over.
 	FDataArrayDirty PrimitivesNeedingUniformBufferUpdate;
 
-	// Core per-primitive data, keyed by persistent primitive index. The packed sort order lives only in
-	// FScene::PackedToPersistentIndexMap; iteration over these arrays is guided by the allocated-id mask.
+	// Core per-primitive data, keyed by persistent primitive index; iteration over these arrays is guided by the allocated-id mask.
 	TDataArrayDirect<FPrimitiveSceneInfo*> SceneInfos;
 	TDataArrayDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
 	TDataArrayDirect<FMatrix> Transforms;

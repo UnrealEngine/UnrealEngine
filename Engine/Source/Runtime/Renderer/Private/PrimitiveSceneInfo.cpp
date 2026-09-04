@@ -172,7 +172,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	Scene(InScene),
 	NumMobileDynamicLocalLights(0),
 	GpuLodInstanceRadius(0),
-	PackedIndex(INDEX_NONE),
 	PersistentIndex(FPersistentPrimitiveIndex{ INDEX_NONE }),
 	PrimitiveComponentInterfaceForDebuggingOnly(InAdapter.PrimitiveComponentInterface),
 	SceneData(InAdapter.SceneData),	
@@ -541,8 +540,8 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
-					check(SceneInfo->GetRayTracingLODDataNum() == 0);
-					RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId);
+						check(SceneInfo->GetRayTracingLODDataNum() == 0);
+						RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId);
 #endif
 
 					ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];

@@ -189,6 +189,7 @@ public:
 	virtual void UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponent* Primitive) {}
 
 	/** Finds the  primitive with the associated index into the primitive array. */
+	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead instead.")
 	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const = 0;
 
 	/** Finds the  primitive with the associated component id. */

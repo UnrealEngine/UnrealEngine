@@ -670,6 +670,7 @@ public:
 				int32 ChunkStartOffset = int32(ChunkInfo.Index) * ChunkSize;
 				ResultId = AllocatedIdMask.FindAndSetFirstZeroBit(ChunkStartOffset);
 				++ChunkInfo.Count;
+				++NumAllocatedIds;
 				check(ResultId <  ChunkStartOffset + int32(ChunkInfo.Count));
 				return ResultId;
 			}
@@ -682,6 +683,7 @@ public:
 		// Mark as allocated
 		check(!AllocatedIdMask[ResultId]);
 		AllocatedIdMask.SetBit(ResultId);
+		++NumAllocatedIds;
 
 		//check(TypeAlloc.ChunkInfos.Num() == TypeAlloc.AllocatedIdMask.Num() / ChunkSize);
 		return ResultId;
@@ -700,6 +702,7 @@ public:
 
 		check(AllocatedIdMask[Id]);
 		AllocatedIdMask.ClearBit(Id);
+		--NumAllocatedIds;
 
 		// auto-consolidate next time an allocation is done
 		bShouldConsolidate = true;
@@ -772,9 +775,10 @@ public:
 		return (LastUsedChunk + 1) * ChunkSize;
 	}
 
+	/** Number of currently allocated (live) ids, NOT the size of the id domain - see GetMaxAllocatedIdChunked for that. */
 	int32 GetNumAllocatedIds() const
 	{
-		return AllocatedIdMask.Num();
+		return NumAllocatedIds;
 	}
 
 	FChunkBitMask AllocatedChunkMask;
@@ -805,6 +809,7 @@ public:
 
 	FChunkBitMask AllocatedIdMask;
 
+	int32 NumAllocatedIds = 0;
 	bool bShouldConsolidate = false;
 	TArray<FTypeAllocator> TypeAllocators;
 };

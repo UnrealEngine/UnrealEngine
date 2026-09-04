@@ -478,9 +478,6 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
-	TArray<int32> PersistentToPackedIndexMap;
-	TArray<FPersistentPrimitiveIndex> PackedToPersistentIndexMap;
-
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.
 	 */
@@ -500,15 +497,6 @@ public:
 
 	// Map from FPrimitiveSceneProxyType to integer (by way of the FHashElementId)
 	Experimental::TRobinHoodHashSet<FPrimitiveSceneProxyType> PrimitiveTypeIdTable;
-
-	struct FTypeOffsetTableEntry
-	{
-		FTypeOffsetTableEntry(const FPrimitiveSceneProxyType &InPrimitiveSceneProxyType, uint32 InOffset) : PrimitiveSceneProxyType(InPrimitiveSceneProxyType), Offset(InOffset) {}
-		FPrimitiveSceneProxyType PrimitiveSceneProxyType;
-		uint32 Offset; //(e.g. prefix sum where the next type starts)
-	};
-	/* During insertion and deletion, used to skip large chunks of items of the same type */
-	TArray<FTypeOffsetTableEntry> TypeOffsetTable;
 
 	/** The lights in the scene. */
 	FSceneLightInfoArray Lights;
@@ -854,6 +842,7 @@ public:
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override;
 	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override;
 	virtual void UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponent* Primitive) override;
+	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead.")
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const final;
@@ -1221,19 +1210,10 @@ public:
 	 */
 	int32 GetMaxPersistentPrimitiveIndex() const;
 
-	/** Number of primitives currently in the scene (the size of the packed index domain, with no holes). */
+	/** Number of primitives currently in the scene. */
 	FORCEINLINE int32 GetNumPrimitives() const
 	{
-		return PackedToPersistentIndexMap.Num();
-	}
-
-	FORCEINLINE int32 GetPrimitiveIndex(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
-	{
-		if (PersistentPrimitiveIndex.IsValid() && PersistentPrimitiveIndex.Index < PersistentToPackedIndexMap.Num())
-		{
-			return PersistentToPackedIndexMap[PersistentPrimitiveIndex.Index];
-		}
-		return INDEX_NONE;
+		return PrimitiveData.Num();
 	}
 
 	/**
@@ -1385,11 +1365,6 @@ private:
 	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* PrimitiveTransformUpdater) override;
 	
 	void RemoveViewState_RenderThread(FSceneViewStateInterface*);
-
-	/**
-	 * Ensures the packed primitive arrays contain the same number of elements.
-	 */
-	void CheckPrimitiveArrays(int MaxTypeOffsetIndex = -1);
 
 	/**
 	 * Adds a primitive to the scene.  Called in the rendering thread by AddPrimitive.

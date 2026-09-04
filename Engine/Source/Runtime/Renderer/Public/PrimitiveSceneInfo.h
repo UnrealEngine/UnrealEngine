@@ -197,10 +197,9 @@ public:
 
 	/** 
 	 * Retrieves the index of the primitive in the scene's primitives array.
-	 * This index is only valid until a primitive is added to or removed from
-	 * the scene!
 	 */
-	inline int32 GetIndex() const { return PackedIndex; }
+	UE_DEPRECATED(6.0, "The packed index no longer exists, use GetPersistentIndex.")
+	inline int32 GetIndex() const { return PersistentIndex.GetIndex(); }
 
 	/** True if the primitive is currently in the scene. */
 	inline bool IsIndexValid() const { return PersistentIndex.IsValid(); }
@@ -287,12 +286,6 @@ private:
 	friend class FScene;
 	// Needed to allow FStaticMeshSceneExtension to call RemoveCachedRayTracingPrimitives.
 	friend class FStaticMeshSceneExtension;
-
-	/**
-	 * The index of the primitive in the scene's packed arrays. This value may
-	 * change as primitives are added and removed from the scene.
-	 */
-	int32 PackedIndex;
 
 	/**
 	 * See GetPersistentIndex()
