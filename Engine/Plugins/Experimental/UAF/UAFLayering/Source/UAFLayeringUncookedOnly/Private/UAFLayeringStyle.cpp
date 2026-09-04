@@ -78,8 +78,8 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.DisabledLayerIcon", new IMAGE_BRUSH("Icons/SourceControlOff_16x", Icon16x16));
 	Set("Layer.NoPreviewLayerIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/hidden", Icon16x16));
 
-	Set("Layer.ExpandAdvancedSettingsIcon", new IMAGE_BRUSH("Common/DownArrow", Icon16x16));
-	Set("Layer.CloseAdvancedSettingsIcon", new IMAGE_BRUSH("Common/UpArrow", Icon16x16));
+	Set("Layer.ExpandAdvancedSettingsIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-right", Icon16x16, FStyleColors::Foreground));
+	Set("Layer.CloseAdvancedSettingsIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-down", Icon16x16, FStyleColors::Foreground));
 
 	Set("Layer.AddLayerIcon", new IMAGE_BRUSH("Icons/icon_levels_addlayer_16x", Icon16x16));
 	
