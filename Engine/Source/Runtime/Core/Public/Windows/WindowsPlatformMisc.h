@@ -11,6 +11,7 @@
 class GenericApplication;
 struct FGuid;
 class IPlatformChunkInstall;
+struct FWindowsOSVersionNumbers;
 
 /** Helper struct used to get the string version of the Windows version. */
 struct FWindowsOSVersionHelper
@@ -261,6 +262,14 @@ struct FWindowsPlatformMisc
 	static CORE_API struct FTDRInfo GetTDRInfo();
 	static CORE_API void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
 	static CORE_API FString GetOSVersion();
+
+	/**
+	 * Gathers the numeric Windows version components.
+	 *
+	 * @param OutVersion  Receives the version components on success.
+	 * @return true if the OS version API call succeeded.
+	 */
+	static CORE_API bool GetWindowsOSVersionNumbers(FWindowsOSVersionNumbers& OutVersion);
 	static CORE_API bool GetDiskTotalAndFreeSpace( const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes );
 	static CORE_API bool GetPageFaultStats(FPageFaultStats& OutStats, EPageFaultFlags Flags=EPageFaultFlags::All);
 	static CORE_API bool GetBlockingIOStats(FProcessIOStats& OutStats, EInputOutputFlags Flags=EInputOutputFlags::All);

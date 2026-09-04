@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Windows/WindowsPlatformMisc.h"
+#include "Windows/WindowsOSVersionNumbers.h"
 #include "Misc/DateTime.h"
 #include "Misc/AssertionMacros.h"
 #include "Logging/LogMacros.h"
@@ -145,18 +146,10 @@ namespace UE::Core::Private
 		ECVF_Default);
 }
 
-int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength, TCHAR* OutOSSubVersionLabel, int32 OSSubVersionLabelLength )
+static bool ReadWindowsOSVersionNumbers(FWindowsOSVersionNumbers& OutVersion)
 {
-	int32 ErrorCode = (int32)FWindowsOSVersionHelper::SUCCEEDED;
-
-	// Get system info
-	SYSTEM_INFO SystemInfo;
-	GetNativeSystemInfo( &SystemInfo );
-
 	OSVERSIONINFOEX OsVersionInfo = {0};
-	OsVersionInfo.dwOSVersionInfoSize = sizeof( OSVERSIONINFOEX );
-	FString OSVersionLabel = "Windows (unknown version)";
-	FString OSSubVersionLabel;
+	OsVersionInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
 #ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -165,22 +158,84 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 #pragma warning(disable : 4996) // 'function' was declared deprecated
 #endif
 	CA_SUPPRESS(28159)
-	if( GetVersionEx( (LPOSVERSIONINFO)&OsVersionInfo ) )
+	const bool bGotVersion = GetVersionEx( (LPOSVERSIONINFO)&OsVersionInfo ) != 0;
 #ifdef __clang__
 #pragma clang diagnostic pop
 #else
 #pragma warning(pop)
 #endif
-	{
-		bool bIsInvalidVersion = false;
 
-		switch (OsVersionInfo.dwMajorVersion)
+	if (!bGotVersion)
+	{
+		return false;
+	}
+
+	OutVersion.MajorVersion = OsVersionInfo.dwMajorVersion;
+	OutVersion.MinorVersion = OsVersionInfo.dwMinorVersion;
+	OutVersion.BuildNumber = OsVersionInfo.dwBuildNumber;
+	OutVersion.ProductType = OsVersionInfo.wProductType;
+	OutVersion.ServicePack = OsVersionInfo.szCSDVersion;
+
+	const TCHAR* CurrentVersionKey = TEXT("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+
+	// DisplayVersion replaced ReleaseId as the feature-update label with the 20H1 release, so prefer it and read
+	// ReleaseId only when DisplayVersion is absent on an older build.
+	FString RegistryValue;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, CurrentVersionKey, TEXT("DisplayVersion"), RegistryValue))
+	{
+		OutVersion.DisplayVersion = RegistryValue;
+	}
+	else if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, CurrentVersionKey, TEXT("ReleaseId"), RegistryValue))
+	{
+		OutVersion.ReleaseId = RegistryValue;
+	}
+
+	// The update build revision has no OS-version API, so the registry is its only source. It is absent on builds
+	// old enough to predate it, which leaves the revision at 0.
+	FString UpdateBuildRevisionString;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, CurrentVersionKey, TEXT("UBR"), UpdateBuildRevisionString))
+	{
+		LexFromString(OutVersion.UpdateBuildRevision, *UpdateBuildRevisionString);
+	}
+
+	return true;
+}
+
+bool FWindowsPlatformMisc::GetWindowsOSVersionNumbers(FWindowsOSVersionNumbers& OutVersion)
+{
+	// The Windows version cannot change while the process runs, so the OS query and its registry reads happen once.
+	static struct FOSVersionNumbersInitializer
+	{
+		FOSVersionNumbersInitializer()
+		{
+			bValid = ReadWindowsOSVersionNumbers(Version);
+		}
+
+		FWindowsOSVersionNumbers Version;
+		bool bValid = false;
+	} OSVersionNumbersInitializer;
+
+	OutVersion = OSVersionNumbersInitializer.Version;
+	return OSVersionNumbersInitializer.bValid;
+}
+
+int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength, TCHAR* OutOSSubVersionLabel, int32 OSSubVersionLabelLength )
+{
+	int32 ErrorCode = (int32)FWindowsOSVersionHelper::SUCCEEDED;
+
+	FString OSVersionLabel = "Windows (unknown version)";
+	FString OSSubVersionLabel;
+
+	FWindowsOSVersionNumbers Version;
+	if (FWindowsPlatformMisc::GetWindowsOSVersionNumbers(Version))
+	{
+		switch (Version.MajorVersion)
 		{
 		case 6:
-			switch (OsVersionInfo.dwMinorVersion)
+			switch (Version.MinorVersion)
 			{
 			case 1:
-				if (OsVersionInfo.wProductType == VER_NT_WORKSTATION)
+				if (Version.ProductType == VER_NT_WORKSTATION)
 				{
 					OSVersionLabel = TEXT("Windows 7");
 				}
@@ -190,7 +245,7 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 				}
 				break;
 			case 2:
-				if (OsVersionInfo.wProductType == VER_NT_WORKSTATION)
+				if (Version.ProductType == VER_NT_WORKSTATION)
 				{
 					OSVersionLabel = TEXT("Windows 8");
 				}
@@ -200,7 +255,7 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 				}
 				break;
 			case 3:
-				if (OsVersionInfo.wProductType == VER_NT_WORKSTATION)
+				if (Version.ProductType == VER_NT_WORKSTATION)
 				{
 					OSVersionLabel = TEXT("Windows 8.1");
 				}
@@ -215,14 +270,14 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 			}
 			break;
 		case 10:
-			switch (OsVersionInfo.dwMinorVersion)
+			switch (Version.MinorVersion)
 			{
 			case 0:
-				if (OsVersionInfo.wProductType == VER_NT_WORKSTATION)
+				if (Version.ProductType == VER_NT_WORKSTATION)
 				{
 					// Windows 11 still reports a major version of 10 and minor of 0, so it looks
 					// like we need to use the build number as the discriminator
-					if (OsVersionInfo.dwBuildNumber >= 22000)
+					if (Version.BuildNumber >= 22000)
 					{
 						OSVersionLabel = TEXT("Windows 11");
 					}
@@ -235,7 +290,7 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 				{
 					// Same thing here, Windows Server 2019 and 2022 both claim to be version 10.0, so use the
 					// build number to decide.
-					if (OsVersionInfo.dwBuildNumber >= 20348)
+					if (Version.BuildNumber >= 20348)
 					{
 						OSVersionLabel = TEXT("Windows Server 2022");
 					}
@@ -245,33 +300,23 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 					}
 				}
 
-				// For Windows 10, get the release number and append that to the string too (eg. 1709 = Fall Creators Update). 
-				// There doesn't seem to be any good way to get this other than grabbing an entry from the registry.
-				// 
-				// The new semi-annual release scheme 20H1/20H2 etc appears to use a different key so we query that first.
+				// For Windows 10 and later, append the feature-update label (eg. 1709 = Fall Creators Update).
+				if (!Version.DisplayVersion.IsEmpty())
 				{
-					FString DisplayVersion;
-					if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), TEXT("DisplayVersion"), DisplayVersion))
-					{
-						OSVersionLabel += FString::Printf(TEXT(" (%s)"), *DisplayVersion);
-					}
-					else
-					{
-						FString ReleaseId;
-						if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), TEXT("ReleaseId"), ReleaseId))
-						{
-							OSVersionLabel += FString::Printf(TEXT(" (Release %s)"), *ReleaseId);
-						}
-					}
+					OSVersionLabel += FString::Printf(TEXT(" (%s)"), *Version.DisplayVersion);
+				}
+				else if (!Version.ReleaseId.IsEmpty())
+				{
+					OSVersionLabel += FString::Printf(TEXT(" (Release %s)"), *Version.ReleaseId);
+				}
 
-					FString UpdateBuildRevision;
-					if (!FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), TEXT("UBR"), UpdateBuildRevision))
-					{
-						UpdateBuildRevision = TEXT("UNKNOWN");
-					}
-
-					// Add the build number as displayed by the winver utility.
-					OSVersionLabel += FString::Printf(TEXT(" [%u.%u.%u.%s]"), (uint32)OsVersionInfo.dwMajorVersion, (uint32)OsVersionInfo.dwMinorVersion, (uint32)OsVersionInfo.dwBuildNumber, *UpdateBuildRevision);
+				// Add the build number as displayed by the winver utility. A zero revision means the registry value
+				// was absent, so it is shown as UNKNOWN rather than a real patch level.
+				{
+					const FString UpdateBuildRevisionLabel = (Version.UpdateBuildRevision != 0)
+						? FString::Printf(TEXT("%u"), Version.UpdateBuildRevision)
+						: FString(TEXT("UNKNOWN"));
+					OSVersionLabel += FString::Printf(TEXT(" [%u.%u.%u.%s]"), Version.MajorVersion, Version.MinorVersion, Version.BuildNumber, *UpdateBuildRevisionLabel);
 				}
 				break;
 			default:
@@ -284,16 +329,23 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 			break;
 		}
 
-		if(OsVersionInfo.dwMajorVersion >= 6)
+		if (Version.MajorVersion >= 6)
 		{
-PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			typedef BOOL( WINAPI *LPFN_GETPRODUCTINFO )(DWORD, DWORD, DWORD, DWORD, PDWORD);
-			LPFN_GETPRODUCTINFO fnGetProductInfo = (LPFN_GETPRODUCTINFO)GetProcAddress( GetModuleHandle( TEXT( "kernel32.dll" ) ), "GetProductInfo" );
+			LPFN_GETPRODUCTINFO fnGetProductInfo = NULL;
+
+			HMODULE Kernel32Module = GetModuleHandle( TEXT( "kernel32.dll" ) );
+			if( Kernel32Module != NULL )
+			{
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+				fnGetProductInfo = (LPFN_GETPRODUCTINFO)GetProcAddress( Kernel32Module, "GetProductInfo" );
 PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+			}
+
 			if( fnGetProductInfo != NULL )
 			{
 				DWORD Type;
-				fnGetProductInfo( OsVersionInfo.dwMajorVersion, OsVersionInfo.dwMinorVersion, 0, 0, &Type );
+				fnGetProductInfo( Version.MajorVersion, Version.MinorVersion, 0, 0, &Type );
 
 				switch( Type )
 				{
@@ -363,13 +415,13 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #if 0
 		// THIS BIT ADDS THE SERVICE PACK INFO TO THE EDITION STRING
 		// Append service pack info
-		if( OsVersionInfo.szCSDVersion[0] != 0 )
+		if( !Version.ServicePack.IsEmpty() )
 		{
-			OSSubVersionLabel += FString::Printf( TEXT( " (%s)" ), OsVersionInfo.szCSDVersion );
+			OSSubVersionLabel += FString::Printf( TEXT( " (%s)" ), *Version.ServicePack );
 		}
 #else
 		// THIS BIT USES SERVICE PACK INFO ONLY
-		OSSubVersionLabel = OsVersionInfo.szCSDVersion;
+		OSSubVersionLabel = Version.ServicePack;
 #endif
 	}
 	else

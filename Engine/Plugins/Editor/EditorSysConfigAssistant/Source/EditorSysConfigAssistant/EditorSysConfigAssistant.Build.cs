@@ -21,6 +21,8 @@ public class EditorSysConfigAssistant : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Analytics",
+				"AnalyticsET",
 				"CoreUObject",
 				"EditorSubsystem",
 				"Engine",
