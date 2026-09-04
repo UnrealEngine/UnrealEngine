@@ -1993,6 +1993,25 @@ public:
 		ReleaseRHIResources(RHICmdList);
 	}
 
+	// Full scope path of a pass ("Scene/Translucency/.../PassName"), the string unified filter pass patterns match against.
+	static FString GetPassPath(const FRDGPass* Pass)
+	{
+		FString PassPath = Pass->GetEventName().GetTCHAR();
+
+#if RDG_EVENTS
+		for (FRDGScope const* ParentScope = Pass->GetScope(); ParentScope; ParentScope = ParentScope->Parent)
+		{
+			if (FRDGScope_RHI const* RHIScope = ParentScope->Get<FRDGScope_RHI>())
+			{
+				FRHIBreadcrumb::FBuffer Buffer;
+				PassPath = RHIScope->GetTCHAR(Buffer) / PassPath;
+			}
+		}
+#endif // RDG_EVENTS
+
+		return PassPath;
+	}
+
 	// Look whether the pass matches matches r.DumpGPU.Root
 	bool IsDumpingPass(const FRDGPass* Pass)
 	{
@@ -2006,8 +2025,6 @@ public:
 			bDumpPass = WildcardRootFilter.IsMatch(Pass->GetEventName().GetTCHAR());
 		}
 
-		FString PassPath = Pass->GetEventName().GetTCHAR();
-
 #if RDG_EVENTS
 		for (FRDGScope const* ParentScope = Pass->GetScope(); ParentScope; ParentScope = ParentScope->Parent)
 		{
@@ -2015,19 +2032,19 @@ public:
 			{
 				FRHIBreadcrumb::FBuffer Buffer;
 				bDumpPass |= WildcardRootFilter.IsMatch(RHIScope->GetTCHAR(Buffer));
-				PassPath = RHIScope->GetTCHAR(Buffer) / PassPath;
 			}
 		}
 #endif // RDG_EVENTS
 
 		if (!UnifiedPassResourceFilter.IsEmpty())
 		{
+			const FString PassPath = GetPassPath(Pass);
+
 			bool bPathPassAllowed = false;
 
 			for (const FUnifiedPassResourceFilter& Filter : UnifiedPassResourceFilter)
 			{
-				FWildcardString WildcardPassPathFilter(Filter.PassPattern);
-				bPathPassAllowed |= WildcardPassPathFilter.IsMatch(*PassPath);
+				bPathPassAllowed |= Filter.PassPattern.IsMatch(*PassPath);
 			}
 			bDumpPass &= bPathPassAllowed;
 		}
@@ -2042,15 +2059,16 @@ public:
 			return true;
 		}
 
-		FString PassName = Pass->GetEventName().GetTCHAR(); 
+		const FString PassPath = GetPassPath(Pass);
+
 		for (const FUnifiedPassResourceFilter& Filter : UnifiedPassResourceFilter)
 		{
-			if (Filter.PassPattern.IsMatch(PassName) && Filter.ResourcePattern.IsMatch(ResourceName))
+			if (Filter.PassPattern.IsMatch(*PassPath) && Filter.ResourcePattern.IsMatch(ResourceName))
 			{
 				return true;
 			}
 		}
-        
+
 		return false;
 	}
 
@@ -2164,7 +2182,7 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 
 	if (Parameters.Contains(TEXT("unified_filter")))
 	{
-		// Example: "Temporal*@GBufferA|BasePass@SceneDepth*"
+		// Pass patterns match the full scope path of a pass. Example: "*Temporal*@GBufferA|MyScope/*BasePass*@SceneDepth*"
 		TArray<FString> RawFilters;
 		Parameters[TEXT("unified_filter")].ParseIntoArray(RawFilters, TEXT("|"));
 
