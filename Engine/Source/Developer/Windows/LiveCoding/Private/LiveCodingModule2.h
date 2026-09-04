@@ -40,6 +40,8 @@ public:
 	virtual bool IsCompiling() const override;
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
+	virtual FOnActivatedDelegate& GetOnActivatedDelegate() override;
+	virtual bool IsReadyForReload() const override;
 
 private:
 	struct FBrokerActivationResult
@@ -61,6 +63,7 @@ private:
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
+	FOnActivatedDelegate OnActivatedDelegate;
 	uint32 LastSeenBrokerPid = 0;
 	bool HotReloadRequested = false;
 	bool bEnabledByDefault = true;

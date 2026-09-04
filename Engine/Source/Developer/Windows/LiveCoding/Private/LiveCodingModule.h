@@ -53,6 +53,8 @@ public:
 	virtual bool IsCompiling() const override;
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
+	virtual FOnActivatedDelegate& GetOnActivatedDelegate() override;
+	virtual bool IsReadyForReload() const override;
 
 	static void BeginReload();
 
@@ -141,6 +143,7 @@ private:
 	FDelegateHandle EndFrameDelegateHandle;
 	FDelegateHandle ModulesChangedDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
+	FOnActivatedDelegate OnActivatedDelegate;
 
 	FCriticalSection SetBuildArgumentsCs;
 

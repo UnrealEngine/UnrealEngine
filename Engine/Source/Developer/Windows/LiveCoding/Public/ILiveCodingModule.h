@@ -65,7 +65,14 @@ public:
 	virtual bool IsCompiling() const = 0;
 	virtual void Tick() = 0;
 
+	// Poll before Compile(WaitForCompletion) to avoid blocking on a Broker still doing its initial module load.
+	virtual bool IsReadyForReload() const = 0;
+
 	DECLARE_MULTICAST_DELEGATE(FOnPatchCompleteDelegate);
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() = 0;
+
+	// Broadcast from Activate(), before any compile happens, so other in-process listeners can react.
+	DECLARE_MULTICAST_DELEGATE(FOnActivatedDelegate);
+	virtual FOnActivatedDelegate& GetOnActivatedDelegate() = 0;
 };
 

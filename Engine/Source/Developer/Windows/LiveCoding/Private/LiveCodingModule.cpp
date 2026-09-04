@@ -558,7 +558,10 @@ void FLiveCodingModule::EnableForSession(bool bEnable)
 			{
 				return;
 			}
-			StartLiveCoding(ELiveCodingStartupMode::Manual); // State set in this method
+			if (!StartLiveCoding(ELiveCodingStartupMode::Manual)) // State set in this method
+			{
+				return;
+			}
 			ShowConsole();
 			break;
 
@@ -572,6 +575,8 @@ void FLiveCodingModule::EnableForSession(bool bEnable)
 			ShowConsole();
 			break;
 		}
+
+		OnActivatedDelegate.Broadcast();
 	}
 	else 
 	{
@@ -1034,6 +1039,17 @@ void FLiveCodingModule::ShowNotification(bool Success, const FText& Title, const
 ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchCompleteDelegate()
 {
 	return OnPatchCompleteDelegate;
+}
+
+ILiveCodingModule::FOnActivatedDelegate& FLiveCodingModule::GetOnActivatedDelegate()
+{
+	return OnActivatedDelegate;
+}
+
+bool FLiveCodingModule::IsReadyForReload() const
+{
+	// HasStarted() flips true before the deferred initial UpdateModules() pass has actually run.
+	return HasStarted() && !bUpdateModulesInTick;
 }
 
 void FLiveCodingModule::StartLiveCodingAsync(ELiveCodingStartupMode StartupMode)

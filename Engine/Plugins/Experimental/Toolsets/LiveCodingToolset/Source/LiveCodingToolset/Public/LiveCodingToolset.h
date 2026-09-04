@@ -25,4 +25,12 @@ public:
 	 * @return The compile result status followed by any compiler output (errors, warnings, etc). */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "LiveCodingToolset")
 	static LIVECODINGTOOLSET_API FString CompileLiveCoding();
+
+	/** Poll before calling CompileLiveCoding to avoid blocking on the Broker's initial module load. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LiveCodingToolset")
+	static LIVECODINGTOOLSET_API bool IsLiveCodingReady();
+
+	/** Call before CompileLiveCoding on a session launched with Live Coding off; starts the Broker/Agent. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "LiveCodingToolset")
+	static LIVECODINGTOOLSET_API void EnableLiveCoding();
 };

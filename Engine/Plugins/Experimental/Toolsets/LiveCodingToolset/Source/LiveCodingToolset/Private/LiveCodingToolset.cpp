@@ -98,6 +98,30 @@ namespace
 }
 #endif // WITH_LIVE_CODING
 
+bool ULiveCodingToolset::IsLiveCodingReady()
+{
+#if WITH_LIVE_CODING
+	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
+	return LiveCoding && LiveCoding->IsEnabledForSession() && LiveCoding->IsReadyForReload();
+#else
+	return false;
+#endif
+}
+
+void ULiveCodingToolset::EnableLiveCoding()
+{
+#if WITH_LIVE_CODING
+	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
+	if (!LiveCoding)
+	{
+		UE_LOGF(LogLiveCodingToolset, Warning, "EnableLiveCoding: Live Coding module is not loaded");
+		return;
+	}
+
+	LiveCoding->EnableForSession(true);
+#endif
+}
+
 FString ULiveCodingToolset::CompileLiveCoding()
 {
 #if WITH_LIVE_CODING

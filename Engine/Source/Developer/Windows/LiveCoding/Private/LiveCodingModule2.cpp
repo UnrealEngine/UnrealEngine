@@ -50,7 +50,15 @@ namespace
 	TAtomic<FLiveCodingModule*> GLiveCodingModule = nullptr;
 	FCriticalSection GCompileStateCriticalSection;
 
-	constexpr double CompileRequestTimeoutSeconds = 120.0;
+	// Snapshotted into GScheduledReloadGeneration per request so the reinstancing block in Tick()
+	// can reject a late, misattributed reload from a superseded request.
+	TAtomic<int32> GCompileGeneration = 0;
+
+	// The generation active at the moment Agent->ScheduleReload() was called for this request.
+	TAtomic<int32> GScheduledReloadGeneration = -1;
+
+	// Covers a first compile after activation, which includes UBT pre-build regen, not just patch install.
+	constexpr double CompileRequestTimeoutSeconds = 300.0;
 	constexpr DWORD BrokerStartupTimeoutMs = 15000;
 	constexpr DWORD ListenerShutdownTimeoutMs = 20000;
 	constexpr uint32 LiveCodingActivateMessage = WM_APP + 0x31a;
@@ -66,6 +74,8 @@ namespace
 		GCompileFailed = false;
 		GPatchApplied = false;
 		GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::InProgress);
+
+		++GCompileGeneration;
 		GCompileActive = true;
 		return true;
 	}
@@ -492,6 +502,15 @@ static bool ShouldEnableLiveCodingModule(void*, const wchar_t* ModulePath)
 		}
 	}
 
+	// Skips modules outside our own tree or project; unrelated third-party/OS modules can't be hot-patched.
+	static const FString EngineRootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+	static const FString ProjectRootDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	if (!NormalizedPath.StartsWith(EngineRootDir, ESearchCase::IgnoreCase) &&
+		!NormalizedPath.StartsWith(ProjectRootDir, ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -539,9 +558,13 @@ LPP_LINK_ERROR_HOOK(LinkErrorHook);
 //void PostcompileHook(lpp::LppPostcompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compile done..."); } 
 //LPP_POSTCOMPILE_HOOK(PostcompileHook);
 
+// The Broker only invokes PrePatchHook/PostPatchHook for the module actually being patched, so a
+// plain edit to any module other than LiveCoding.dll never reaches this hook and leaves
+// GPatchApplied unset. In practice that's every real edit - nobody iterates on LiveCoding.dll
+// itself - so this is diagnostic logging only, not a path worth hardening further.
 void PrePatchHook(lpp::LppHotReloadPrepatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
 {
-	UE_LOGF(LogLiveCoding, Display, "Patching...");
+	UE_LOGF(LogLiveCoding, Display, "Patching %u file(s)...", modifiedFilesCount);
 }
 LPP_HOTRELOAD_PREPATCH_HOOK(PrePatchHook);
 
@@ -782,6 +805,7 @@ void FLiveCodingModule::StartupModule()
 		CloseHandle(static_cast<HANDLE>(ListenerShutdownEvent));
 		ListenerShutdownEvent = nullptr;
 		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
+		return;
 	}
 }
 
@@ -948,6 +972,7 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 	{
 		return false;
 	}
+
 	bEnableRequested = true;
 
 	if (bRequestReload)
@@ -979,6 +1004,8 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 		FailCompileRequest(TEXT("Could not queue Live Coding Broker activation."));
 		return false;
 	}
+
+	OnActivatedDelegate.Broadcast();
 
 	return true;
 }
@@ -1073,6 +1100,7 @@ void FLiveCodingModule::Tick()
 	if (HotReloadRequested && Agent->IsReady())
 	{
 		HotReloadRequested = false;
+		GScheduledReloadGeneration = GCompileGeneration.Load();
 		Agent->ScheduleReload();
 	}
 
@@ -1096,6 +1124,13 @@ void FLiveCodingModule::Tick()
 		const bool bHasReinstancingOccurred = CompleteReloadOnGameThread(Reload, OnPatchCompleteDelegate);
 		if (bHasReinstancingOccurred)
 		{
+			// Reflected type changes reinstance here rather than through a hook; update the result directly (see GCompileGeneration's comment for the generation guard).
+			if (GCompileActive.Load() && GScheduledReloadGeneration.Load() == GCompileGeneration.Load())
+			{
+				GPatchApplied = true;
+				GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::Success);
+			}
+
 #if WITH_EDITOR
 			if (bEnableReinstancing)
 			{
@@ -1122,6 +1157,18 @@ void FLiveCodingModule::Tick()
 ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchCompleteDelegate()
 {
 	return OnPatchCompleteDelegate;
+}
+
+ILiveCodingModule::FOnActivatedDelegate& FLiveCodingModule::GetOnActivatedDelegate()
+{
+	return OnActivatedDelegate;
+}
+
+bool FLiveCodingModule::IsReadyForReload() const
+{
+	check(IsInGameThread());
+
+	return Agent != nullptr && Agent->IsReady();
 }
 
 bool FLiveCodingModule::CreateAgent()
@@ -1223,6 +1270,28 @@ bool FLiveCodingModule::CreateAgent()
 	}
 	ProjectPreferences.exceptionHandler.isEnabled = false;
 	ProjectPreferences.vfs.entries = *VfsPathsWithExtras;
+
+	// Serializes the handshake on the same mutex as StartBrokerSerialized(), since concurrent processes racing into it can otherwise wedge indefinitely.
+	HANDLE AgentStartupMutex = CreateMutexW(nullptr, false, L"Global\\LiveCodingHotKeyMutex");
+	if (!AgentStartupMutex)
+	{
+		UE_LOGF(LogLiveCoding, Error, "CreateMutexW failed while serializing LiveCoding Agent startup (error %u).", GetLastError());
+		return false;
+	}
+	ON_SCOPE_EXIT { CloseHandle(AgentStartupMutex); };
+
+	const HANDLE AgentStartupWaitHandles[] = { static_cast<HANDLE>(ListenerShutdownEvent), AgentStartupMutex };
+	const DWORD AgentStartupWaitResult = WaitForMultipleObjects(UE_ARRAY_COUNT(AgentStartupWaitHandles), AgentStartupWaitHandles, false, BrokerStartupTimeoutMs);
+	if (AgentStartupWaitResult == WAIT_OBJECT_0)
+	{
+		return false;
+	}
+	if (AgentStartupWaitResult != WAIT_OBJECT_0 + 1 && AgentStartupWaitResult != WAIT_ABANDONED_0 + 1)
+	{
+		UE_LOGF(LogLiveCoding, Error, "Failed to acquire the LiveCoding Agent startup mutex (result %u).", AgentStartupWaitResult);
+		return false;
+	}
+	ON_SCOPE_EXIT { ReleaseMutex(AgentStartupMutex); };
 
 	Agent = new LppSynchronizedAgent(LppCreateSynchronizedAgentWithPreferences(&LocalPreferences, *LivePlusPlusPath, &ProjectPreferences));
 
