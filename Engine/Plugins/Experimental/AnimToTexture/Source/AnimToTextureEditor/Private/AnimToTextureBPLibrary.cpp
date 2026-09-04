@@ -616,9 +616,18 @@ int32 UAnimToTextureBPLibrary::GetBonePositionsAndRotations(const USkeletalMeshC
 void UAnimToTextureBPLibrary::UpdateMaterialInstanceFromDataAsset(const UAnimToTextureDataAsset* DataAsset, UMaterialInstanceConstant* MaterialInstance, 
 	const EMaterialParameterAssociation MaterialParameterAssociation)
 {
-	check(DataAsset);
-	check(MaterialInstance);
-	
+	if (!DataAsset)
+	{
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid DataAsset");
+		return;
+	}
+
+	if (!MaterialInstance)
+	{
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid MaterialInstance");
+		return;
+	}
+
 	// Set UVChannel
 	switch (DataAsset->UVChannel)
 	{
@@ -744,7 +753,11 @@ void UAnimToTextureBPLibrary::UpdateMaterialInstanceFromDataAsset(const UAnimToT
 
 bool UAnimToTextureBPLibrary::SetLightMapIndex(UStaticMesh* StaticMesh, const int32 LODIndex, const int32 LightmapIndex, bool bGenerateLightmapUVs)
 {
-	check(StaticMesh);
+	if (!StaticMesh)
+	{
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid StaticMesh");
+		return false;
+	}
 
 	if (!StaticMesh->IsSourceModelValid(LODIndex))
 	{
@@ -776,7 +789,11 @@ bool UAnimToTextureBPLibrary::SetLightMapIndex(UStaticMesh* StaticMesh, const in
 
 UStaticMesh* UAnimToTextureBPLibrary::ConvertSkeletalMeshToStaticMesh(USkeletalMesh* SkeletalMesh, const FString PackageName, const int32 LODIndex)
 {
-	check(SkeletalMesh);
+	if (!SkeletalMesh)
+	{
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid SkeletalMesh");
+		return nullptr;
+	}
 
 	if (PackageName.IsEmpty() || !FPackageName::IsValidObjectPath(PackageName))
 	{
