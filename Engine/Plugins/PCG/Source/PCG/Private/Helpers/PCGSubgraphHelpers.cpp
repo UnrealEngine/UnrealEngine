@@ -864,8 +864,8 @@ UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(UPCGGraph* InOrig
 	InOriginalGraph->NotifyGraphChanged(EPCGChangeType::Structural);
 	NewPCGGraph->NotifyGraphChanged(EPCGChangeType::Structural);
 
-	InOriginalGraph->EnableNotificationsForEditor();
 	NewPCGGraph->EnableNotificationsForEditor();
+	InOriginalGraph->EnableNotificationsForEditor();
 #endif // WITH_EDITOR
 
 	return NewPCGGraph;
