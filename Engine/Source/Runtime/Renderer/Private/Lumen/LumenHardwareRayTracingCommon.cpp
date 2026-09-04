@@ -337,7 +337,7 @@ bool Lumen::IsHardwareRayTracedHitLightingSupported()
 bool LumenHardwareRayTracing::UseShaderExecutionReordering(EShaderPlatform InPlatform)
 {
 	// If current hardware suports it and user asked for it to be enabled
-	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(InPlatform);
+	return GRHIGlobals.SupportsAcceleratedShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(InPlatform);
 }
 
 float LumenHardwareRayTracing::GetFarFieldBias()
