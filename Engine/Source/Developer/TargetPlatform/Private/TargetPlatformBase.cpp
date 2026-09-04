@@ -398,7 +398,7 @@ FTargetPlatformBase::FTargetPlatformBase(const PlatformInfo::FTargetPlatformInfo
 {
 	checkf(PlatformInfo, TEXT("Null PlatformInfo was passed to FTargetPlatformBase. Check the static IsUsable function before creating this object. See FWindowsTargetPlatformModule::GetTargetPlatform()"));
 
-	PlatformOrdinal = AssignPlatformOrdinal(*this);
+	PlatformOrdinal = ITargetPlatformControls::AssignPlatformOrdinal(*this);
 
 #if WITH_ENGINE
 	// Build Audio Format Settings, Using long form equiv of GetConfigSysten to avoid calling a virtual

@@ -409,28 +409,12 @@ FDelayedAutoRegisterHelper GSDKInit(EDelayedRegisterRunPhase::FileSystemReady, [
 	}
 );
 
-static const size_t MaxPlatformCount = 64;		// In the unlikely event that someone bumps this please note that there's
-												// an implicit assumption that there won't be more than 64 unique target
-												// platforms in the FTargetPlatformSet code since it uses one bit of an
-												// uint64 per platform.
+static const size_t MaxPlatformCount = 64;
 
-static const ITargetPlatform* TargetPlatformArray[MaxPlatformCount];
 static const ITargetPlatformControls* TargetPlatformControlsArray[MaxPlatformCount];
 
-static int32 PlatformCounter = 0;
 static int32 PlatformControlsCounter = 0;
 
-int32 ITargetPlatform::AssignPlatformOrdinal(const ITargetPlatform& Platform)
-{
-	check(PlatformCounter < MaxPlatformCount);
-
-	const int32 Ordinal = PlatformCounter++;
-
-	check(TargetPlatformArray[Ordinal] == nullptr);
-	TargetPlatformArray[Ordinal] = &Platform;
-
-	return Ordinal;
-}
 int32 ITargetPlatformControls::AssignPlatformOrdinal(const ITargetPlatformControls& Platform)
 {
 	check(PlatformControlsCounter < MaxPlatformCount);
@@ -828,7 +812,7 @@ public:
 						// we should not have two running platforms
 						checkf((Result == nullptr),
 							TEXT("Found multiple running platforms.\n\t%s\nand\n\t%s"),
-							*Result->PlatformName(),
+							Result ? *Result->PlatformName() : TEXT("<null>"),
 							*TargetPlatforms[Index]->PlatformName()
 						);
 						Result = TargetPlatforms[Index];
@@ -1180,6 +1164,10 @@ protected:
 
 		Platforms.Empty(Platforms.Num());
 		PlatformsByName.Empty(PlatformsByName.Num());
+		// InitializeSinglePlatform appends to these unconditionally, so they have to be reset here
+		// alongside Platforms or a second discovery pass leaves duplicates behind.
+		PlatformControls.Empty(PlatformControls.Num());
+		PlatformSettings.Empty(PlatformSettings.Num());
 
 #if !IS_MONOLITHIC
 		// Find all module subdirectories and add them so we can load dependent modules for target platform modules

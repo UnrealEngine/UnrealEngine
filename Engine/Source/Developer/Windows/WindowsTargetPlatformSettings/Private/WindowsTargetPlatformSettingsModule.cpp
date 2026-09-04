@@ -68,15 +68,15 @@ public:
 		PlatformNameToPlatformSettings.Add(FWindowsPlatformProperties<false, false, false>::PlatformName(), GameTP);
 		// Editor TP
 		ITargetPlatformSettings* EditorTP = new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<true, false, false>>();
-		TargetPlatforms.Add(new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<true, false, false>>());
+		TargetPlatforms.Add(EditorTP);
 		PlatformNameToPlatformSettings.Add(FWindowsPlatformProperties<true, false, false>::PlatformName(), EditorTP);
 		// Server TP
 		ITargetPlatformSettings* ServerTP = new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, true, false>>();
-		TargetPlatforms.Add(new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, true, false>>());
+		TargetPlatforms.Add(ServerTP);
 		PlatformNameToPlatformSettings.Add(FWindowsPlatformProperties<false, true, false>::PlatformName(), ServerTP);
 		// Client TP
 		ITargetPlatformSettings* ClientTP = new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, false, true>>();
-		TargetPlatforms.Add(new TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, false, true>>());
+		TargetPlatforms.Add(ClientTP);
 		PlatformNameToPlatformSettings.Add(FWindowsPlatformProperties<false, false, true>::PlatformName(), ClientTP);
 
 #if WITH_ENGINE
@@ -118,8 +118,9 @@ public:
 
 private:
 	TMap<FString, ITargetPlatformSettings*> PlatformNameToPlatformSettings;
-	ITargetPlatformSettings* PlatformSettingsCookedEditor;
-	ITargetPlatformSettings* PlatformSettingsCookedCooker;
+	// Only created when [CookedEditorSettings] bSupportCookedEditor is set.
+	ITargetPlatformSettings* PlatformSettingsCookedEditor = nullptr;
+	ITargetPlatformSettings* PlatformSettingsCookedCooker = nullptr;
 };
 
 

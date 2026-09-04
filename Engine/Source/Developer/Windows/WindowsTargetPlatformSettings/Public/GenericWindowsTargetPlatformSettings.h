@@ -251,6 +251,7 @@ public:
 
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override
 	{
+		checkf(TextureLODSettings, TEXT("GetTextureLODSettings() called for %s before UDeviceProfileManager registered them"), *this->IniPlatformName());
 		return *TextureLODSettings;
 	}
 

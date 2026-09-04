@@ -968,13 +968,13 @@ public:
 	{
 		return TargetPlatformControls->SupportsVariants();
 	}
-	virtual float GetVariantPriority() const override 
+	virtual float GetVariantPriority() const override
 	{
-		return TargetPlatformControls->SupportsVariants();
+		return TargetPlatformControls->GetVariantPriority();
 	}
-	virtual bool SendLowerCaseFilePaths() const override 
+	virtual bool SendLowerCaseFilePaths() const override
 	{
-		return TargetPlatformControls->SupportsVariants();
+		return TargetPlatformControls->SendLowerCaseFilePaths();
 	}
 	virtual void GetBuildProjectSettingKeys(FString& OutSection, TArray<FString>& InBoolKeys, TArray<FString>& InIntKeys, TArray<FString>& InStringKeys) const override 
 	{
