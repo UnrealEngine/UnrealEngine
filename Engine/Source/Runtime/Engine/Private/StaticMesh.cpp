@@ -61,9 +61,14 @@
 #include "DerivedDataCacheInterface.h"
 #include "PlatformInfo.h"
 #include "ScopedTransaction.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/ConfigAccessTracking.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshReductionInterfaces.h"
 #include "StaticMeshCompiler.h"
@@ -518,7 +523,7 @@ uint8 FStaticMeshLODResources::GenerateClassStripFlags(FArchive& Ar, UStaticMesh
 		&& OwnerStaticMesh
 		&& GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh) > Index;
 	const bool bSupportRayTracing = OwnerStaticMesh ? OwnerStaticMesh->bSupportRayTracing : false;
-	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!Ar.CookingTarget()->UsesRayTracing() || !bSupportRayTracing);
+	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()) || !bSupportRayTracing);
 
 	return
 		(bWantToStripLOD ? MinLodDataStripFlag : 0) |
@@ -936,7 +941,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			bool bHasRayTracingGeometry = (RayTracingGeometry != nullptr);
 
 #if WITH_EDITOR
-			if (Ar.IsCooking() && !Ar.CookingTarget()->UsesRayTracing())
+			if (Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()))
 			{
 				bHasRayTracingGeometry = false; // strip ray tracing geometry
 			}
@@ -2649,7 +2654,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		bool bHasRayTracingProxy = (RayTracingProxy != nullptr);
 
 #if WITH_EDITOR
-		if (Ar.IsCooking() && !Ar.CookingTarget()->UsesRayTracing())
+		if (Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()))
 		{
 			bHasRayTracingProxy = false; // strip ray tracing proxy
 		}
@@ -3919,7 +3924,7 @@ static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, co
 
 	// The ray tracing fallback is built by the same Nanite builder invocation, so its shaping
 	// settings are inputs of this record (mirrors PrepareRayTracingFallbackBuild's gates).
-	const bool bUsesRayTracingProxy = Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing()
+	const bool bUsesRayTracingProxy = Mesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform)
 		&& CVarStaticMeshRayTracingProxies.GetValueOnAnyThread()
 		&& (Mesh->GetRayTracingProxySettings().bEnabled || ShouldGenerateRayTracingProxiesByDefault());
 	Key << bUsesRayTracingProxy;
@@ -4128,7 +4133,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		KeySuffix += "_";
 	}
 
-	if (Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing())
+	if (Mesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 	{
 		KeySuffix += TEXT("RT1");
 
@@ -4191,7 +4196,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	// A mesh cooks offline BVH only when it has an RT representation (dedicated or bUsingRenderingLODs proxy,
 	// both imply bSupportRayTracing) and the target uses ray tracing; only then must the key keep the suffix.
 	EMeshBuilderDDCKeyFlags MeshBuilderKeyFlags = EMeshBuilderDDCKeyFlags::None;
-	if (!(Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing()))
+	if (!(Mesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform)))
 	{
 		MeshBuilderKeyFlags |= EMeshBuilderDDCKeyFlags::NoOfflineRayTracingData;
 	}
@@ -4774,7 +4779,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				}
 
 #if RHI_RAYTRACING
-				if (Owner->bSupportRayTracing && TargetPlatform->UsesRayTracing())
+				if (Owner->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 				{
 					InitializeRayTracingRepresentationFromRenderingLODs();
 				}
@@ -8349,6 +8354,68 @@ void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 
 	AppendMeshCardConstantsToClassSchema(Context);
 	AppendDistanceFieldConstantsToClassSchema(Context);
+}
+#endif
+
+#if WITH_EDITOR
+namespace UE::StaticMesh::Private
+{
+
+constexpr int32 StaticMeshRayTracingSupportForCookVersion = 1;
+
+void HashStaticMeshRayTracingSupportForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	FCbFieldViewIterator ArgField(Args);
+	const int32 Version = (ArgField++).AsInt32();
+	if (Version != StaticMeshRayTracingSupportForCookVersion)
+	{
+		Context.LogError(FString::Printf(TEXT("Unsupported version %d."), Version));
+		return;
+	}
+	const FString PlatformName((ArgField++).AsString());
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName);
+	if (!TargetPlatform)
+	{
+		Context.LogError(FString::Printf(TEXT("Target platform %s is not available."), *PlatformName));
+		return;
+	}
+	const bool bUsesRayTracing = UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform);
+	Context.Update(&bUsesRayTracing, sizeof(bUsesRayTracing));
+}
+
+UE_COOK_DEPENDENCY_FUNCTION(HashStaticMeshRayTracingSupportForCook, HashStaticMeshRayTracingSupportForCook);
+
+void RecordStaticMeshRayTracingSupportForCook(UE::Cook::FCookEventContext& CookContext)
+{
+	// Cooked static mesh data keeps or strips its ray tracing data based on the target platform's ray tracing
+	// settings, and the reads of those settings are excluded from automatic config-access tracking (see
+	// UStaticMesh::DoesTargetPlatformUseRayTracing), so record the dependency explicitly for the platform being
+	// cooked.
+	FCbWriter Writer;
+	Writer << StaticMeshRayTracingSupportForCookVersion;
+	Writer << CookContext.GetTargetPlatform()->PlatformName();
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
+		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashStaticMeshRayTracingSupportForCook), Writer.Save()));
+}
+
+} // namespace UE::StaticMesh::Private
+
+void UStaticMesh::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		UE::StaticMesh::Private::RecordStaticMeshRayTracingSupportForCook(CookContext);
+	}
+}
+
+bool UStaticMesh::DoesTargetPlatformUseRayTracing(const ITargetPlatform* TargetPlatform)
+{
+	// This is read on conditional cook paths (e.g. only on DDC misses), so letting the cook's config-access tracker
+	// record the underlying config read would produce non-deterministic per-package dependencies; the dependency is
+	// instead recorded explicitly for every static mesh in OnCookEvent.
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
+	return TargetPlatform && TargetPlatform->UsesRayTracing();
 }
 #endif
 
