@@ -82,7 +82,7 @@ TArray<FHlslExternalPinParser::FPinDeclaration> FHlslExternalPinParser::FindExte
 				{
 					++Pos;
 				}
-				const FString FuncName(Pos - NameStart, Data + NameStart);
+				const FString FuncName = FString::ConstructFromPtrSize(Data + NameStart, Pos - NameStart);
 
 				// Must be followed by '(' (allowing whitespace between).
 				int32 AfterNamePos = Pos;
@@ -216,7 +216,7 @@ TArray<FString> FHlslExternalPinParser::FindFunctionDefinitions(FStringView Sour
 					{
 						++Pos;
 					}
-					Words.Add(FString(Pos - WordStart, Data + WordStart));
+					Words.Add(FString::ConstructFromPtrSize(Data + WordStart, Pos - WordStart));
 				}
 				else
 				{

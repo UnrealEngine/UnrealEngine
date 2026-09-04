@@ -89,7 +89,7 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		FString MessageString = FString{ (int32)Message._length, Message._ptr };
+		FString MessageString = FString::ConstructFromPtrSize(Message._ptr, (int32)Message._length);
 
 		// Hijacking the offer message is a bit cheeky and should be removed once RTCP-7055 is closed.
 		TSharedPtr<FJsonObject>	  JsonObject = MakeShareable(new FJsonObject);

@@ -365,7 +365,7 @@ bool FPVTrunkTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						continue;
 					}
-					if (FilePath.Contains(FString(1, &Ch)))
+					if (FilePath.Contains(FString::ConstructFromPtrSize(&Ch, 1)))
 					{
 						FoundInvalidChar = Ch;
 						break;

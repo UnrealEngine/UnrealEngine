@@ -146,7 +146,7 @@ FString UE::ToolsetRegistry::FMCPClientToolset::DecryptTokenFromStorage(const FS
 
 	const ANSICHAR* Utf8Ptr = reinterpret_cast<const ANSICHAR*>(Buffer.GetData() + OAuthTokenLengthPrefixSize);
 	FUTF8ToTCHAR Tchar(Utf8Ptr, Utf8Len);
-	return FString(Tchar.Length(), Tchar.Get());
+	return FString::ConstructFromPtrSize(Tchar.Get(), Tchar.Length());
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ bool UE::ToolsetRegistry::FMCPClientToolset::BodyContainsSessionNotFound(const T
 	}
 
 	FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Body.GetData()), Body.Num());
-	const FString BodyString(Converted.Length(), Converted.Get());
+	const FString BodyString = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
 	return BodyString.Contains(TEXT("session not found"), ESearchCase::IgnoreCase);
 }
 
@@ -245,7 +245,7 @@ FString UE::ToolsetRegistry::FMCPClientToolset::TruncatedBodyForLog(const TArray
 	// a split trailing sequence rather than crashing on it.
 	const int32 BytesToCopy = FMath::Min(Body.Num(), MaxLogBodyBytes);
 	FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Body.GetData()), BytesToCopy);
-	FString Result(Converted.Length(), Converted.Get());
+	FString Result = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
 	if (BytesToCopy < Body.Num())
 	{
 		Result += TEXT("...(truncated)");

@@ -143,7 +143,7 @@ namespace UE::PixelStreaming2
 		Data += 2;
 		Size -= 2;
 
-		FString Message(BytesLength / sizeof(TCHAR), reinterpret_cast<const TCHAR*>(Data));
+		FString Message = FString::ConstructFromPtrSize(reinterpret_cast<const TCHAR*>(Data), BytesLength / sizeof(TCHAR));
 		Data += BytesLength;
 		Size -= BytesLength;
 

@@ -972,7 +972,7 @@ void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScri
 			if (FunctionAliasSuffix.Len() > 0)
 			{
 				PermutationGuid = FGuid::NewDeterministicGuid(FunctionAliasSuffix.ToView());
-				FunctionComment = FString(InName, FunctionAliasSuffix.Len());
+				FunctionComment = FString::ConstructFromPtrSizeWithSlack(InName.GetData(), InName.Len(), FunctionAliasSuffix.Len());
 				FunctionComment.Append(FunctionAliasSuffix.ToView());
 			}
 		}

@@ -308,7 +308,7 @@ void UPixelStreaming2Peer::OnRoomStateUpdate(const EpicRtcRoomState State)
 
 void UPixelStreaming2Peer::OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant)
 {
-	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
+	FString ParticipantId = FString::ConstructFromPtrSize(Participant->GetId()._ptr, (int32)Participant->GetId()._length);
 	UE_LOGF(LogPixelStreaming2RTC, Log, "Player (%ls) joined", *ParticipantId);
 }
 
@@ -318,8 +318,8 @@ void UPixelStreaming2Peer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantI
 
 void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack)
 {
-	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-	FString VideoTrackId{ (int32)AudioTrack->GetId()._length, AudioTrack->GetId()._ptr };
+	FString ParticipantId = FString::ConstructFromPtrSize(Participant->GetId()._ptr, (int32)Participant->GetId()._length);
+	FString VideoTrackId = FString::ConstructFromPtrSize(AudioTrack->GetId()._ptr, (int32)AudioTrack->GetId()._length);
 	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnAudioTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (AudioTrack->IsRemote())
@@ -337,8 +337,8 @@ void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Parti
 
 void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack)
 {
-	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-	FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
+	FString ParticipantId = FString::ConstructFromPtrSize(Participant->GetId()._ptr, (int32)Participant->GetId()._length);
+	FString VideoTrackId = FString::ConstructFromPtrSize(VideoTrack->GetId()._ptr, (int32)VideoTrack->GetId()._length);
 	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (VideoTrack->IsRemote())

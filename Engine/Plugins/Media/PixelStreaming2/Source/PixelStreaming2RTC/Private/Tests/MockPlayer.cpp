@@ -137,8 +137,8 @@ namespace UE::PixelStreaming2
 
 	void FMockPlayer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack)
 	{
-		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-		FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
+		FString ParticipantId = FString::ConstructFromPtrSize(Participant->GetId()._ptr, (int32)Participant->GetId()._length);
+		FString VideoTrackId = FString::ConstructFromPtrSize(VideoTrack->GetId()._ptr, (int32)VideoTrack->GetId()._length);
 		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnVideoTrackUpdate(Participant [{0}], VideoTrack [{1}], Remote [{2}])", ParticipantId, VideoTrackId, static_cast<bool>(VideoTrack->IsRemote()));
 
 		if (VideoTrack->IsRemote())
@@ -381,8 +381,8 @@ namespace UE::PixelStreaming2
 
 	void FMockPlayer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack)
 	{
-		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-		FString AudioTrackId{ (int32)AudioTrack->GetId()._length, AudioTrack->GetId()._ptr };
+		FString ParticipantId = FString::ConstructFromPtrSize(Participant->GetId()._ptr, (int32)Participant->GetId()._length);
+		FString AudioTrackId = FString::ConstructFromPtrSize(AudioTrack->GetId()._ptr, (int32)AudioTrack->GetId()._length);
 		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}], Remote [{2}])", ParticipantId, AudioTrackId, static_cast<bool>(AudioTrack->IsRemote()));
 
 		if (AudioTrack->IsRemote())

@@ -58,7 +58,7 @@ ERtspMessageParseResult FRtspMessage::Parse(TArrayView<const uint8> InBuffer, FR
 	}
 
 	const auto HeadersStringConversion = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InBuffer.GetData()), HeadersEndIndex);
-	const FString HeadersString(HeadersStringConversion.Length(), HeadersStringConversion.Get());
+	const FString HeadersString = FString::ConstructFromPtrSize(HeadersStringConversion.Get(), HeadersStringConversion.Length());
 
 	TArray<FString> HeaderLines;
 	HeadersString.ParseIntoArrayLines(HeaderLines);
@@ -97,7 +97,7 @@ ERtspMessageParseResult FRtspMessage::Parse(TArrayView<const uint8> InBuffer, FR
 	if (BodyLength > 0)
 	{
 		const auto BodyStringConversion = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InBuffer.GetData() + BodyStartIndex), BodyLength);
-		OutMessage.Body = FString(BodyStringConversion.Length(), BodyStringConversion.Get());
+		OutMessage.Body = FString::ConstructFromPtrSize(BodyStringConversion.Get(), BodyStringConversion.Length());
 	}
 
 	OutBytesConsumed = BodyStartIndex + BodyLength;

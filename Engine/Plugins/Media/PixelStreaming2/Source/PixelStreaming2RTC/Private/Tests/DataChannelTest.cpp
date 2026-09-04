@@ -51,7 +51,7 @@ namespace UE::PixelStreaming2
 				*bGotMessageFromStreamer.Get() = true;
 				const size_t  DescriptorSize = (RawBuffer.Num() - 1) / sizeof(TCHAR);
 				const TCHAR*  DescPtr = reinterpret_cast<const TCHAR*>(RawBuffer.GetData() + 1);
-				const FString Message(DescriptorSize, DescPtr);
+				const FString Message = FString::ConstructFromPtrSize(DescPtr, DescriptorSize);
 				TestTrue(FString::Printf(TEXT("Got message from streamer (%s), expected (%s)."), *Message, *EchoFromStreamerContent), Message == EchoFromStreamerContent);
 			}
 		};

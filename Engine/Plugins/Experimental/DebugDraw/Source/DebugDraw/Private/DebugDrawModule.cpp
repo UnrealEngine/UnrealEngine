@@ -990,7 +990,7 @@ namespace UE::DebugDraw::Private
 		for (int32 Codepoint = 0x20; Codepoint <= 0x7E; ++Codepoint)
 		{
 			const TCHAR Char = static_cast<TCHAR>(Codepoint);
-			const FString CharString(1, &Char);
+			const FString CharString = FString::ConstructFromPtrSize(&Char, 1);
 			const FShapedGlyphSequenceRef Sequence = FontCache->ShapeUnidirectionalText(
 				CharString,
 				FontInfo,

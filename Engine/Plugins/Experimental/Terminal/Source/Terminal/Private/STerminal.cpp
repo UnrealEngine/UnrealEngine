@@ -972,7 +972,7 @@ FReply STerminal::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& 
 	}
 
 	// Encode as UTF-8 and write to the session.
-	const FUtf8String CharUtf8(FString(1, &Character));
+	const FUtf8String CharUtf8(FString::ConstructFromPtrSize(&Character, 1));
 	UE_LOGF(LogTerminal, VeryVerbose, "OnKeyChar: U+%04X (%d bytes UTF-8).", static_cast<uint32>(Character), CharUtf8.Len());
 	Session->WriteInput(MakeArrayView(reinterpret_cast<const uint8*>(*CharUtf8), CharUtf8.Len()));
 

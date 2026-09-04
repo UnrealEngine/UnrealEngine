@@ -167,7 +167,7 @@ FMetaHumanVersion FMetaHumanVersion::ReadFromArchive(const FString& VersionFileP
 	{
 		return FMetaHumanVersion(TEXT("0.5.1"));
 	}
-	FString VersionInfoString(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+	FString VersionInfoString = FString::ConstructFromPtrSize(reinterpret_cast<ANSICHAR*>(FileContents.GetData()), FileContents.Num());
 	TSharedPtr<FJsonObject> VersionInfoObject;
 	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(VersionInfoString), VersionInfoObject))
 	{
@@ -268,7 +268,7 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 {
 	TArray<uint8> FileContents;
 	Reader->TryReadFile(TEXT("Manifest.json"), FileContents);
-	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+	FString ReadData = FString::ConstructFromPtrSize(reinterpret_cast<ANSICHAR*>(FileContents.GetData()), FileContents.Num());
 
 	FMetaHumanAssetDescription SourceDescription;
 	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);

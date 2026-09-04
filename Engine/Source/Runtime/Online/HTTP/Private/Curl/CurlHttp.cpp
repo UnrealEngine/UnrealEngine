@@ -730,7 +730,7 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 				char* FoundNulPtr = (char*)memchr(DebugInfo, 0, DebugInfoSize);
 				int CalculatedSize = FoundNulPtr != nullptr ? FoundNulPtr - DebugInfo : DebugInfoSize;
 
-				FString DebugText(CalculatedSize, static_cast<const ANSICHAR*>(DebugInfo));
+				FString DebugText = FString::ConstructFromPtrSize(static_cast<const ANSICHAR*>(DebugInfo), CalculatedSize);
 
 				DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 				DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
@@ -785,7 +785,7 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 
 					if (bIsPrintable)
 					{
-						FString DebugText(RecalculatedSize, static_cast<const ANSICHAR*>(DebugInfo));
+						FString DebugText = FString::ConstructFromPtrSize(static_cast<const ANSICHAR*>(DebugInfo), RecalculatedSize);
 
 						DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 						DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);

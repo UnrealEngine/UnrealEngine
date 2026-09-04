@@ -761,7 +761,7 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
 	TArray<uint8> FileContents;
 	ZipReader->TryReadFile(TEXT("Manifest.json"), FileContents);
-	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+	FString ReadData = FString::ConstructFromPtrSize(reinterpret_cast<ANSICHAR*>(FileContents.GetData()), FileContents.Num());
 
 	Report->SetVerbose(ImportOptions.bVerbose);
 

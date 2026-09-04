@@ -597,7 +597,7 @@ void FTmvMediaMp4Demuxer::ParseStartTimecode(const TSharedPtr<MP4Boxes::FMP4BoxB
 				if (Reader.ReadBytes(TextData.GetData(), BytesToRead))
 				{
 					FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(TextData.GetData()), BytesToRead);
-					Result = FString(Converter.Length(), Converter.Get());
+					Result = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 				}
 			}
 		}

@@ -632,7 +632,7 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 				Buffer.SetNumUninitialized(BytesToRead);
 				LogReader->Serialize(Buffer.GetData(), Buffer.Num());
 
-				FString LogString = FString(Buffer.Num(), StringCast<TCHAR>(reinterpret_cast<const char*>(Buffer.GetData()), Buffer.Num()).Get());
+				FString LogString = FString::ConstructFromPtrSize(StringCast<TCHAR>(reinterpret_cast<const char*>(Buffer.GetData()), Buffer.Num()).Get(), Buffer.Num());
 				FRegexMatcher Regex(LogProgressPattern, LogString);
 
 				while (Regex.FindNext())

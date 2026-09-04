@@ -194,7 +194,7 @@ void FOpenAIEmbeddingProvider::GenerateCaptionAsync(
 		else if (Media.MimeType.StartsWith(TEXT("text/")) || Media.MimeType == TEXT("application/json"))
 		{
 			const FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Media.Data.GetData()), Media.Data.Num());
-			const FString Text(Converter.Length(), Converter.Get());
+			const FString Text = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 			UserContent.Add(MakeShared<FJsonValueObject>(MakeTextPart(Text)));
 		}
 		else

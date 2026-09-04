@@ -135,7 +135,7 @@ namespace MP4Utilities
 			unimplemented();
 	/*
 			FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), InNumBytes);
-			OutString = FString(cnv.Length(), cnv.Get());
+			OutString = FString::ConstructFromPtrSize(cnv.Get(), cnv.Length());
 			return true;
 	*/
 		}

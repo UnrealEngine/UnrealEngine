@@ -2267,7 +2267,7 @@ namespace UE::PixelStreaming2
 			{
 				const size_t  DescriptorSize = (DataSize - 1) / sizeof(TCHAR);
 				const TCHAR*  DescPtr = reinterpret_cast<const TCHAR*>(Data + 1);
-				const FString Message(DescriptorSize, DescPtr);
+				const FString Message = FString::ConstructFromPtrSize(DescPtr, DescriptorSize);
 				ParticipantDataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::TestEcho, Message);
 			}
 		}

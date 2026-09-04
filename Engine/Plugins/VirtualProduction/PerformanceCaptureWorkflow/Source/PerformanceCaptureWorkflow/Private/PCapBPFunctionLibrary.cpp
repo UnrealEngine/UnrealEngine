@@ -17,7 +17,7 @@ FString UPerformanceCaptureBPFunctionLibrary::SanitizeFileString(FString InStrin
 	for(auto CharIt(BannedChars.CreateConstIterator()); CharIt; ++CharIt)
 	{
 		TCHAR Char = *CharIt;
-		IgnoredChars.Add(FString(1, &Char));
+		IgnoredChars.Add(FString::ConstructFromPtrSize(&Char, 1));
 	}
 	// Remove the null terminator on the end
 	IgnoredChars.RemoveAt(IgnoredChars.Num()-1, 1);
@@ -43,7 +43,7 @@ FString UPerformanceCaptureBPFunctionLibrary::SanitizePathString(FString InStrin
 		for(auto CharIt(BannedChars.CreateConstIterator()); CharIt; ++CharIt)
 		{
 			TCHAR Char = *CharIt;
-			IgnoredChars.Add(FString(1, &Char));
+			IgnoredChars.Add(FString::ConstructFromPtrSize(&Char, 1));
 		}
 		// Remove the null terminator on the end
 		IgnoredChars.RemoveAt(IgnoredChars.Num()-1, 1);

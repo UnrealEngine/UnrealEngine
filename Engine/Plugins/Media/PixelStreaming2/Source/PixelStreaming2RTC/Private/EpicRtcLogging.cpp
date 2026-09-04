@@ -87,7 +87,7 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
-		FString Msg{ (int32)Message._message._length, Message._message._ptr };
+		FString Msg = FString::ConstructFromPtrSize(Message._message._ptr, (int32)Message._message._length);
 
 	#define EPICRTC_LOG(LogLevel, LogString)                                                                                                                \
 		if (!LogManipulator || (LogManipulator && !LogManipulator->IsFiltered(ELogVerbosity::LogLevel, LogString)))                                         \
