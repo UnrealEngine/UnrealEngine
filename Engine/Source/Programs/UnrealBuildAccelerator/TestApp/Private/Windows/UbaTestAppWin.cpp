@@ -7,6 +7,7 @@
 #include <wchar.h> 
 #include <stdarg.h>
 #include <time.h>
+#include <initializer_list>
 #include "../UbaTestAppVisibility.h"
 
 int RunLlvmDtLtoTest(int argc, wchar_t* argv[]);
@@ -194,6 +195,39 @@ static int VRunVerb(const wchar_t* arg)
 
 int wmain(int argc, wchar_t* argv[])
 {
+	if (argc == 2 && wcscmp(argv[1], L"-vfsPathNames") == 0)
+	{
+		// DTLTO expands input paths using GetLongPathNameW, which uses FindFirstFileW
+		// to recover component names. Neither virtual parents nor renamed roots may
+		// expose the basename of their backing directory.
+		for (const wchar_t* path : {L"Z:\\UEVFS", L"Z:\\UEVFS\\Lyra", L"Z:\\UEVFS\\Clang"})
+		{
+			WIN32_FIND_DATAW data{};
+			HANDLE find = FindFirstFileW(path, &data);
+			if (find == INVALID_HANDLE_VALUE)
+				return LogError(L"FindFirstFileW failed for %s", path);
+			const wchar_t* expected = wcsrchr(path, L'\\') + 1;
+			bool correct = wcscmp(data.cFileName, expected) == 0 && (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+			bool exhausted = !FindNextFileW(find, &data) && GetLastError() == ERROR_NO_MORE_FILES;
+			FindClose(find);
+			if (!correct || !exhausted)
+				return LogError(L"FindFirstFileW returned the wrong virtual directory name for %s", path);
+		}
+		for (const wchar_t* path : {L"Z:/UEVFS/Lyra/module.obj", L"Z:/UEVFS/Clang/module.obj"})
+		{
+			wchar_t expanded[1024];
+			DWORD length = GetLongPathNameW(path, expanded, 1024);
+			if (!length || length >= 1024)
+				return LogError(L"GetLongPathNameW failed for %s", path);
+			for (wchar_t* p = expanded; *p; ++p)
+				if (*p == L'\\') *p = L'/';
+			if (wcscmp(path, expanded) != 0)
+				return LogError(L"GetLongPathNameW changed %s to %s", path, expanded);
+			if (GetLongPathNameW(path, nullptr, 0) != length + 1)
+				return LogError(L"GetLongPathNameW returned an incorrect buffer size for %s", path);
+		}
+		return VRunVerb(L"listcontains=Z:\\UEVFS\\Clang,module.obj");
+	}
 	if (argc > 1 && wcsncmp(argv[1], L"-dtlto", 6) == 0)
 		return RunLlvmDtLtoTest(argc, argv);
 

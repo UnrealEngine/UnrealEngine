@@ -1581,7 +1581,15 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 		SetLastError(ERROR_INVALID_NAME);
 		return INVALID_HANDLE_VALUE;
 	}
-	DevirtualizePath(lowerName);
+	StringBuffer<> virtualFileName;
+	StringBuffer<> virtualPath(lowerName);
+	if (DevirtualizePath(lowerName) && !virtualPath.Contains('*') && !virtualPath.Contains('?'))
+	{
+		const wchar_t* virtualLeaf = wcsrchr(virtualPath.data, '\\');
+		const wchar_t* localLeaf = wcsrchr(lowerName.data, '\\');
+		if (virtualLeaf && localLeaf && !Equals(virtualLeaf + 1, localLeaf + 1))
+			virtualFileName.Append(virtualLeaf + 1);
+	}
 
 	//if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
 	if (g_systemRoot.count && lowerName.StartsWith(g_systemRoot.data))
@@ -1698,6 +1706,12 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 		if (listHandle->wildcard.empty() || PathMatchSpecW(data.cFileName, listHandle->wildcard.c_str()))
 			break;
 	}
+
+	// Exact lookups of VFS roots (and their virtual parents) can resolve to a
+	// differently named backing directory. GetLongPathNameW uses cFileName to
+	// rebuild the caller's path, so keep the virtual name with the table metadata.
+	if (!virtualFileName.IsEmpty())
+		wcscpy_s(data.cFileName, sizeof_array(data.cFileName), virtualFileName.data);
 
 	HANDLE res = makeListDirectoryHandle(listHandle);
 	DEBUG_LOG_DETOURED(funcName, L"(%ls) \"%ls\" -> %llu", lpFileName, data.cFileName, uintptr_t(res));

@@ -441,6 +441,33 @@ namespace uba
 		return RunRemote(logger, testRootDir, RunTestAppTests);
 	}
 
+#if PLATFORM_WINDOWS
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsPathNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("module.obj"), TCV("input")));
+		StringBuffer<> sdk(workingDir);
+		sdk.Append(TCV("sdk-23"));
+		CHECK_TRUE(CreateDirectoryW(sdk.data));
+		CHECK_TRUE(CreateTestFile(logger, sdk, TCV("module.obj"), TCV("input")));
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		StackBinaryWriter<4096> roots;
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Lyra"));
+		roots.WriteString(localRoot);
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Clang"));
+		roots.WriteString(sdk);
+		RootsHandle rootsHandle = session.RegisterRoots(roots.GetData(), roots.GetPosition());
+		CHECK_TRUE(rootsHandle);
+		return RunTestApp(logger, workingDir, [&](ProcessStartInfo& info)
+			{
+				info.rootsHandle = rootsHandle;
+				return runProcess(info);
+			}, TC("-vfsPathNames"));
+	}
+#endif
+
 	bool RunSnapshotTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
 	{
 		CHECK_TRUE(SetupForTestApp(logger, workingDir));

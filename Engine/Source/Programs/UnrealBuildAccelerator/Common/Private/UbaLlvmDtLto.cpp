@@ -525,37 +525,15 @@ namespace uba
 
 		if (commands.empty() && !dtltoCommonArgs.empty())
 		{
-			// The json is written by the linker, which can be running with virtualized paths (vfs). The enqueued
-			// processes can't resolve those themselves, so devirtualize each argument, including paths embedded
-			// after '=' in arguments like -fthinlto-index=<path>
-			auto devirtualizeArg = [&](TString& arg)
-				{
-					u64 pathStart = 0;
-					if (!arg.empty() && arg[0] == '-')
-					{
-						u64 eq = arg.find('=');
-						if (eq == TString::npos)
-							return;
-						pathStart = eq + 1;
-					}
-					StringBuffer<> path;
-					path.Append(arg.c_str() + pathStart);
-					DevirtualizeJobPath(session, path, rootsHandle);
-					arg.resize(pathStart);
-					arg.append(path.data, path.count);
-				};
-
-			for (auto& commonArg : dtltoCommonArgs)
-				devirtualizeArg(commonArg);
-
+			// Preserve the linker's argument spelling: ThinLTO uses input paths as module identifiers in the index.
+			// Scheduled backends inherit rootsHandle and resolve virtual paths through detours.
 			bool argumentsOk = true;
 			for (auto& jobArgs : dtltoJobsArgs)
 			{
 				LlvmDtLtoCommand& command = commands.emplace_back();
 				command.application = dtltoCommonArgs[0];
-				auto appendArg = [&](TString& arg)
+				auto appendArg = [&](const TString& arg)
 					{
-						devirtualizeArg(arg);
 						if (!AppendLlvmDtLtoArgument(command.arguments, arg.c_str(), arg.size()))
 							argumentsOk = logger.Error(TC("Argument can not be represented on the command line for %s: '%s'"), jsonFilename, arg.c_str());
 					};

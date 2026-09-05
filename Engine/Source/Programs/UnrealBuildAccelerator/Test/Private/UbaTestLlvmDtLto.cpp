@@ -148,6 +148,67 @@ namespace uba
 		return true;
 	}
 
+	static bool RunDtLtoVfsModuleIdentityTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t remote)
+	{
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		StackBinaryWriter<4096> roots;
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Lyra"));
+		roots.WriteString(localRoot);
+		RootsHandle rootsHandle = session.RegisterRoots(roots.GetData(), roots.GetPosition());
+		CHECK_TRUE(rootsHandle);
+
+		// ThinLTO indexes refer to modules by their exact input path, even when a physical alias opens the same file.
+		DtltoIndex index {};
+		wcscpy_s(index.module, L"Z:/UEVFS/Lyra/module.obj");
+		wcscpy_s(index.import, L"Z:/UEVFS/Lyra/import.obj");
+		StringBuffer<> indexPath(workingDir);
+		indexPath.Append(TCV("module.thinlto.bc"));
+		FileAccessor indexFile(logger, indexPath.data);
+		CHECK_TRUE(indexFile.CreateWrite() && indexFile.Write(&index, sizeof(index)) && indexFile.Close());
+		for (u32 i : {0u, 2u})
+		{
+			StringBuffer<> path(workingDir);
+			path.Append(i ? TC("import.obj") : TC("module.obj"));
+			Vector<char> data(DtltoInputSize, char('A' + i));
+			FileAccessor file(logger, path.data);
+			CHECK_TRUE(file.CreateWrite() && file.Write(data.data(), data.size()) && file.Close());
+		}
+
+		TString json = TC("{\"common\":{\"args\":[");
+		AppendDtLtoJsonString(json, app.data);
+		json += TC(",\"-dtltoModuleIdentity\",\"-fthinlto-index=Z:/UEVFS/Lyra/module.thinlto.bc\"]},\"jobs\":[{\"args\":[\"Z:/UEVFS/Lyra/module.obj\",\"-o\",\"Z:/UEVFS/Lyra/backend.obj\",");
+		AppendDtLtoJsonString(json, remote ? TC("remote") : TC("local"));
+		json += TC("]}]}");
+		Vector<char> utf8;
+		utf8.resize(WideCharToMultiByte(CP_UTF8, 0, json.c_str(), int(json.size()), nullptr, 0, nullptr, nullptr));
+		CHECK_TRUE(WideCharToMultiByte(CP_UTF8, 0, json.c_str(), int(json.size()), utf8.data(), int(utf8.size()), nullptr, nullptr));
+		StringBuffer<> filename(workingDir);
+		filename.Append(TCV("identity.json"));
+		FileAccessor manifest(logger, filename.data);
+		CHECK_TRUE(manifest.CreateWrite() && manifest.Write(utf8.data(), utf8.size()) && manifest.Close());
+
+		SchedulerCreateInfo info(session);
+		info.maxLocalProcessors = remote ? 0 : 1;
+		info.forceRemote = remote != 0;
+		Scheduler scheduler(info);
+		scheduler.Start();
+		auto stop = MakeGuard([&]() { scheduler.Stop(); });
+		CHECK_TRUE(RunLlvmDtLtoJobs(scheduler, TC("Z:/UEVFS/Lyra/identity.json"), TC("Z:/UEVFS/Lyra/"), TC("DTLTO module identity"), rootsHandle));
+		u32 succeeded, failed, skipped;
+		scheduler.GetResults(succeeded, failed, skipped);
+		CHECK_TRUE(succeeded == 1 && failed == 0 && skipped == 0);
+		StringBuffer<> outputPath(workingDir);
+		outputPath.Append(TCV("backend.obj"));
+		FileAccessor output(logger, outputPath.data);
+		CHECK_TRUE(output.OpenMemoryRead());
+		CHECK_TRUE(output.GetSize() == 2 && memcmp(output.GetData(), "AC", 2) == 0);
+		return true;
+	}
+
 	static bool RunDtLtoManifestTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t remote)
 	{
 		StringBuffer<> app;
@@ -255,6 +316,24 @@ namespace uba
 		return distributed;
 	}
 #endif
+
+	UBA_TEST_IF(LlvmDtLto, VfsModuleIdentity, IsWindows)
+	{
+#if PLATFORM_WINDOWS
+		return RunLocal(logger, testRootDir, RunDtLtoVfsModuleIdentityTest);
+#else
+		return true;
+#endif
+	}
+
+	UBA_TEST_IF(LlvmDtLto, VfsModuleIdentityRemote, IsWindows)
+	{
+#if PLATFORM_WINDOWS
+		return RunRemote(logger, testRootDir, Config(), RunDtLtoVfsModuleIdentityTest, 1);
+#else
+		return true;
+#endif
+	}
 
 	UBA_TEST_IF(LlvmDtLto, ManifestOverlayInputs, IsWindows)
 	{

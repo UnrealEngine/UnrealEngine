@@ -117,6 +117,28 @@ namespace
 
 int RunLlvmDtLtoTest(int argc, wchar_t* argv[])
 {
+	if (argc == 7 && wcscmp(argv[1], L"-dtltoModuleIdentity") == 0)
+	{
+		constexpr wchar_t indexFlag[] = L"-fthinlto-index=";
+		constexpr size_t indexFlagLength = sizeof(indexFlag) / sizeof(wchar_t) - 1;
+		if (wcsncmp(argv[2], indexFlag, indexFlagLength) != 0 || wcscmp(argv[4], L"-o") != 0)
+			return 40;
+		DtltoIndex index {};
+		if (!Read(argv[2] + indexFlagLength, &index, sizeof(index)))
+			return 41;
+		if (wcscmp(index.module, argv[3]) != 0)
+		{
+			fwprintf(stderr, L"DTLTO module identity changed: index contains '%ls', backend received '%ls'\n", index.module, argv[3]);
+			return 42;
+		}
+		using RunningRemote = bool();
+		auto remote = reinterpret_cast<RunningRemote*>(GetProcAddress(GetModuleHandleW(L"UbaDetours.dll"), "UbaRunningRemote"));
+		if (!remote || remote() != (wcscmp(argv[6], L"remote") == 0))
+			return 43;
+		if (!CheckInput(argv[3], 0) || !CheckInput(index.import, 2))
+			return 44;
+		return Write(argv[5], "AC", 2) ? 0 : 45;
+	}
 	if (argc == 2 && wcscmp(argv[1], L"-dtltoCancel") == 0)
 	{
 		fprintf(stderr, "DTLTO cancellation probe error\n");
