@@ -83,9 +83,14 @@ namespace uba
 
 	private:
 		struct Connection;
+		struct Handshake;
 
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut);
-		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV);
+		bool AcceptConnection(NetworkBackend& backend, void* backendConnection);
+		bool BeginHandshake(Handshake& handshake);
+		bool CheckHandshakeResult(Handshake& handshake, bool* timedOut);
+		void NotifyConnected();
+		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV, bool& firstConnection);
 		static void DisconnectCallback(void* context, const Guid& connectionUid, void* connection);
 		static bool ReceiveResponseHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize);
 		static bool ReceiveResponseBody(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize);
@@ -109,6 +114,13 @@ namespace uba
 		Atomic<u64> m_recvBytes = 0;
 		Atomic<u32> m_recvCount = 0;
 		Atomic<bool> m_isDisconnecting = false;
+		Event m_disconnectFinished{EventResetType_Manual};
+		Futex m_listenersLock;
+		struct Listener { NetworkBackend* backend; u16 port; };
+		Vector<Listener> m_listeners;
+		Futex m_handshakesLock;
+		using Handshakes = List<std::unique_ptr<Handshake>>;
+		Handshakes m_handshakes;
 		Atomic<bool> m_connectionFailure = false;
 		Timer m_sendTimer;
 

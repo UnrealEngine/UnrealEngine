@@ -41,6 +41,30 @@ namespace uba
 		#endif
 	};
 
+	// Outbound Connect keeps this on its stack. Accepted connections keep it in
+	// m_handshakes until the receive/disconnect callback has finished with it.
+	struct NetworkClient::Handshake
+	{
+		Handshake(NetworkClient& c, NetworkBackend& b, void* bc, bool async = false)
+		: client(c), backend(b), backendConnection(bc), asynchronous(async) {}
+
+		void Complete()
+		{
+			client.m_isOrWasConnected.Set();
+			if (asynchronous && client.CheckHandshakeResult(*this, nullptr) && firstConnection)
+				client.AddWork([c = &client](const WorkContext&) { c->NotifyConnected(); }, 1, TC("Connected"));
+			done.Set(); // Last access: the owner may now release the handshake.
+		}
+
+		NetworkClient& client;
+		NetworkBackend& backend;
+		void* backendConnection;
+		bool asynchronous;
+		bool firstConnection = false;
+		Atomic<u8> error = 255;
+		Event done{EventResetType_Manual};
+	};
+
 	NetworkClient::NetworkClient(bool& outCtorSuccess, const NetworkClientCreateInfo& info, const tchar* name)
 	: WorkManagerImpl(info.workerCount == ~0u ? GetLogicalProcessorCount() : info.workerCount, TC("UbaWrk/NetClnt"))
 	,	m_logWriter(info.logWriter)
@@ -94,38 +118,62 @@ namespace uba
 
 	bool NetworkClient::AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut)
 	{
-		m_isOrWasConnecting.Set(); // Before anything that can block. A listening owner polls this to avoid giving up on a handshake that has already started
-
-		struct RecvContext
+		Handshake handshake(*this, backend, backendConnection);
+		if (!BeginHandshake(handshake))
+			backend.Shutdown(backendConnection);
+		if (!handshake.done.IsSet(20*1000)) // Normally the backend's 10-second receive timeout completes this first.
 		{
-			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(EventResetType_Manual), exitScopeEvent(EventResetType_Manual)
+			m_logger.Info(TC("Timed out after 20 seconds waiting for connection response from server."));
+			backend.Shutdown(backendConnection);
+			handshake.done.IsSet(); // Keep the callback context alive until shutdown has finished with it.
+		}
+		if (!CheckHandshakeResult(handshake, timedOut))
+			return false;
+		if (handshake.firstConnection)
+			NotifyConnected();
+		return true;
+	}
+
+	bool NetworkClient::AcceptConnection(NetworkBackend& backend, void* backendConnection)
+	{
+		if (m_isDisconnecting)
+			return false;
+
+		// Keep ownership here until the send returns, even if its response arrives first.
+		// Disconnect joins the listener before collecting pending handshakes.
+		auto handshake = std::make_unique<Handshake>(*this, backend, backendConnection, true);
+		if (!BeginHandshake(*handshake))
+			backend.Shutdown(backendConnection);
+
+		Handshakes completed;
+		{
+			SCOPED_FUTEX(m_handshakesLock, lock);
+			for (auto it = m_handshakes.begin(); it != m_handshakes.end();)
 			{
+				if (!(*it)->done.IsSet(0))
+				{
+					++it;
+					continue;
+				}
+				completed.emplace_back(std::move(*it));
+				it = m_handshakes.erase(it);
 			}
+			m_handshakes.emplace_back(std::move(handshake));
+		}
+		// Successful handshakes transferred the backend connection to m_connections.
+		// Deleting failed connections may join a receive thread, so do it outside the lock.
+		for (auto& old : completed)
+			if (old->error)
+				old->backend.DeleteConnection(old->backendConnection);
+		return true; // Client owns cleanup from here, including failed handshakes.
+	}
 
-			~RecvContext()
-			{
-				Wait();
-			}
-
-			bool Wait()
-			{
-				if (error)
-					backend.Shutdown(backendConnection);
-				else
-					backend.SetRecvTimeout(backendConnection, client.m_receiveTimeoutSeconds*1000, nullptr, nullptr);
-				return exitScopeEvent.IsSet(~0u) && error == 0;
-			}
-
-			NetworkClient& client;
-			NetworkBackend& backend;
-			void* backendConnection;
-			Event recvEvent;
-			Event exitScopeEvent;
-			Atomic<u8> error = 255;
-		};
-
-		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr); // 10 seconds timeout during adding connection. RecvContext set it to right time in ctor
-
+	bool NetworkClient::BeginHandshake(Handshake& rc)
+	{
+		auto& backend = rc.backend;
+		void* backendConnection = rc.backendConnection;
+		m_isOrWasConnecting.Set();
+		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr);
 		if (IsWindows && !IsRunningWine())
 		{
 			if (m_recvBufferSize)
@@ -137,17 +185,12 @@ namespace uba
 		if (m_useThreadedSend)
 			backend.SetThreadedSend(backendConnection);
 
-		RecvContext rc(*this, backend, backendConnection);
-
-		// The only way out of this function is to get a call to one of the below callbacks since exitScopeEvent must be set.
-
 		backend.SetDisconnectCallback(backendConnection, &rc, [](void* context, const Guid& connectionUid, void* connection)
 			{
-				auto& rc = *(RecvContext*)context;
+				auto& rc = *(Handshake*)context;
 				if (rc.error == 0)
 					rc.error = 4;
-				rc.recvEvent.Set();
-				rc.exitScopeEvent.Set();
+				rc.Complete();
 			});
 
 		u32 recvSize = 1 + sizeof(Guid);
@@ -156,7 +199,7 @@ namespace uba
 
 		backend.SetRecvCallbacks(backendConnection, &rc, recvSize, [](void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 			{
-				auto& rc = *(RecvContext*)context;
+				auto& rc = *(Handshake*)context;
 				NetworkClient& client = rc.client;
 
 				rc.error = *headerData;
@@ -188,15 +231,14 @@ namespace uba
 							return false;
 					}
 
-					if (!client.ConnectedCallback(rc.backend, rc.backendConnection, cryptoIV))
+					if (!client.ConnectedCallback(rc.backend, rc.backendConnection, cryptoIV, rc.firstConnection))
 						rc.error = 4;
 				}
 
 				if (rc.error != 0)
 					return false;
 
-				rc.recvEvent.Set();
-				rc.exitScopeEvent.Set();
+				rc.Complete();
 				return true;
 
 			}, nullptr, TC("Connecting"));
@@ -219,14 +261,11 @@ namespace uba
 		handshakeData.WriteBytes(&m_uid, sizeof(m_uid));
 
 		NetworkBackend::SendContext sendContext;
-		if (!backend.Send(m_logger, backendConnection, handshakeData.GetData(), u32(handshakeData.GetPosition()), sendContext, TC("Handshake")))
-			return false;
+		return backend.Send(m_logger, backendConnection, handshakeData.GetData(), u32(handshakeData.GetPosition()), sendContext, TC("Handshake"));
+	}
 
-		if (!rc.recvEvent.IsSet(20*1000)) // This can not happen. Since both callbacks are using rc we can't leave this function until we know we are not in the callbacks
-			return m_logger.Info(TC("Timed out after 20 seconds waiting for connection response from server.")).ToFalse();
-
-		m_isOrWasConnected.Set();
-
+	bool NetworkClient::CheckHandshakeResult(Handshake& rc, bool* timedOut)
+	{
 		if (rc.error == 1) // Bad version
 			return m_logger.Error(TC("Version mismatch with server"));
 
@@ -244,6 +283,8 @@ namespace uba
 
 		if (rc.error == 4)
 		{
+			if (m_isDisconnecting)
+				return false;
 			if (!timedOut)
 				return m_logger.Error(TC("Server disconnected"));
 			*timedOut = true;
@@ -257,17 +298,21 @@ namespace uba
 		if (rc.error == 6)
 			return m_logger.Warning(TC("A connection to a server with different uid was requested. Ignore"));
 
-		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
+		return rc.error == 0;
+	}
 
-		if (m_connectionCount.fetch_add(1) != 0)
-			return true;
+	void NetworkClient::NotifyConnected()
+	{
+		// These callbacks may make synchronous requests, so never run on the receive thread.
+		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
+		if (m_isDisconnecting || m_connectionFailure)
+			return;
 
 		for (auto& f : m_onConnectedFunctions)
 			f();
 		m_isConnected.Set();
-		lock.Leave();
-
-		return rc.Wait();
+		if (m_isDisconnecting || m_connectionFailure)
+			m_isConnected.Reset();
 	}
 
 	constexpr u32 SendHeaderSize = 6;
@@ -280,7 +325,7 @@ namespace uba
 		c.disconnectedEvent.Set();
 	}
 
-	bool NetworkClient::ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV)
+	bool NetworkClient::ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV, bool& firstConnection)
 	{
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		if (m_isDisconnecting || m_connectionFailure)
@@ -304,10 +349,11 @@ namespace uba
 		m_connectionsIt = --m_connections.end();
 
 		m_logger.Detail(TC("Connected to server... (0x%p)"), backendConnection);
-		lock.Leave();
 
 		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, nullptr);
 
+		// Publish the count before the regular disconnect callback can decrement it.
+		firstConnection = m_connectionCount.fetch_add(1) == 0;
 		backend.SetDisconnectCallback(backendConnection, connection, DisconnectCallback);
 		backend.SetRecvCallbacks(backendConnection, connection, ReceiveHeaderSize, ReceiveResponseHeader, ReceiveResponseBody, TC("ReceiveMessageResponse"));
 		return true;
@@ -431,13 +477,8 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_connectionsLock, connectionsLock);
 			if (m_isDisconnecting)
 			{
-				// We can't return straight away here if m_connections is not empty since it might actively disconnect on another thread
-				while (!m_connections.empty())
-				{
-					connectionsLock.Leave();
-					Sleep(10);
-					connectionsLock.Enter();
-				}
+				connectionsLock.Leave();
+				m_disconnectFinished.IsSet();
 				return;
 			}
 
@@ -445,6 +486,30 @@ namespace uba
 			for (auto& c : m_connections)
 				connections.push_back(&c);
 		}
+		auto disconnected = MakeGuard([&]() { m_disconnectFinished.Set(); });
+
+		// Stop starting handshakes before releasing their client-owned state.
+		{
+			SCOPED_FUTEX(m_listenersLock, lock);
+			for (auto& listener : m_listeners)
+				listener.backend->StopListen(listener.port);
+			m_listeners.clear();
+		}
+		Handshakes handshakes;
+		{
+			SCOPED_FUTEX(m_handshakesLock, lock);
+			handshakes = std::move(m_handshakes);
+		}
+		for (auto& handshake : handshakes)
+			if (!handshake->done.IsSet(0))
+				handshake->backend.Shutdown(handshake->backendConnection);
+		for (auto& handshake : handshakes)
+		{
+			handshake->done.IsSet();
+			if (handshake->error)
+				handshake->backend.DeleteConnection(handshake->backendConnection);
+		}
+		handshakes.clear();
 
 		// Do not hold m_connectionsLock while calling Shutdown: the backend may invoke
 		// DisconnectCallback synchronously, and it needs to inspect the connection list.
@@ -478,10 +543,16 @@ namespace uba
 
 	bool NetworkClient::StartListen(NetworkBackend& backend, u16 port, const tchar* ip)
 	{
-		return backend.StartListen(m_logger, port, ip, [&](void* connection, const sockaddr& remoteSockAddr)
+		SCOPED_FUTEX(m_listenersLock, lock);
+		if (m_isDisconnecting)
+			return false;
+		if (!backend.StartListen(m_logger, port, ip, [&](void* connection, const sockaddr& remoteSockAddr)
 			{
-				return AddConnection(backend, connection, nullptr);
-			});
+				return AcceptConnection(backend, connection);
+			}))
+			return false;
+		m_listeners.push_back({&backend, port});
+		return true;
 	}
 
 	bool NetworkClient::SetConnectionCount(u32 count)

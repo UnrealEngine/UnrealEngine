@@ -184,6 +184,162 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Network, ClientServerPendingHandshake)
+	{
+		Event versionReceived(EventResetType_Manual);
+		Event disconnected(EventResetType_Manual);
+		Atomic<bool> callbackSucceeded = false;
+		Atomic<u32> callbackCount = 0;
+		NetworkBackendTcp networkBackend(logger.m_writer);
+		NetworkBackendTcp stalledPeer(logger.m_writer);
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logger.m_writer);
+		NetworkClient client(ctorSuccess, logger.m_writer);
+		auto cleanup = MakeGuard([&]() { client.Disconnect(); networkBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(ctorSuccess);
+		client.RegisterOnDisconnected([&]() { networkBackend.StopListen(); disconnected.Set(); });
+
+		server.RegisterService(1, [](const ConnectionInfo&, const WorkContext&, MessageInfo&, BinaryReader&, BinaryWriter& writer)
+			{
+				writer.WriteByte(42);
+				return true;
+			});
+		client.RegisterOnConnected([&]()
+			{
+				// OnConnected must run off the receive thread: it can make synchronous requests.
+				++callbackCount;
+				StackBinaryWriter<128> writer;
+				NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+				writer.WriteByte(0);
+				StackBinaryReader<32> reader;
+				callbackSucceeded = msg.Send(reader) && reader.ReadByte() == 42;
+			});
+
+		constexpr u16 port = 1240;
+		CHECK_TRUE(client.StartListen(networkBackend, port, TC("127.0.0.1")));
+		CHECK_TRUE(stalledPeer.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
+			{
+				stalledPeer.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
+				stalledPeer.SetRecvCallbacks(connection, &versionReceived, sizeof(u32) + sizeof(Guid),
+					[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
+					{
+						((Event*)context)->Set(); // Deliberately withhold the server's handshake reply.
+						return true;
+					}, nullptr, TC("TestReceiveVersion"));
+				return true;
+			}, port));
+		CHECK_TRUE(versionReceived.IsSet(3000));
+		CHECK_TRUE(client.GetConnectionCount() == 0);
+		CHECK_TRUE(!client.IsOrWasConnected());
+
+		CHECK_TRUE(server.AddClient(networkBackend, TC("127.0.0.1"), port));
+		CHECK_TRUEF(client.IsConnected(3000), TC("Pending handshake blocked the next connection"));
+		CHECK_TRUE(callbackSucceeded && callbackCount == 1);
+
+		// The unanswered handshake must not contribute to the connected count.
+		CHECK_TRUE(client.GetConnectionCount() == 1);
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+		writer.WriteByte(0);
+		StackBinaryReader<32> reader;
+		CHECK_TRUE(msg.Send(reader) && reader.ReadByte() == 42);
+		server.DisconnectClients();
+		CHECK_TRUE(disconnected.IsSet(3000)); // The disconnect callback can stop listening with another handshake pending.
+		client.Disconnect();
+		CHECK_TRUE(client.GetConnectionCount() == 0);
+		return true;
+	}
+
+	UBA_TEST(Network, ClientServerPendingHandshakeShutdown)
+	{
+		Event versionReceived(EventResetType_Manual);
+		NetworkBackendTcp networkBackend(logger.m_writer);
+		NetworkBackendTcp stalledPeers(logger.m_writer);
+		bool ctorSuccess = true;
+		NetworkClient client(ctorSuccess, logger.m_writer);
+		auto cleanup = MakeGuard([&]() { client.Disconnect(); });
+		CHECK_TRUE(ctorSuccess);
+		constexpr u16 port = 1241;
+		CHECK_TRUE(client.StartListen(networkBackend, port, TC("127.0.0.1")));
+		// Leave a burst of handshake replies unanswered and cancel them together.
+		for (u32 i = 0; i != 32; ++i)
+		{
+			versionReceived.Reset();
+			CHECK_TRUE(stalledPeers.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
+				{
+					stalledPeers.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
+					stalledPeers.SetRecvCallbacks(connection, &versionReceived, sizeof(u32) + sizeof(Guid),
+						[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
+						{
+							((Event*)context)->Set();
+							return true;
+						}, nullptr, TC("TestReceiveVersion"));
+					return true;
+				}, port));
+			CHECK_TRUE(versionReceived.IsSet(3000));
+		}
+		u64 start = GetTime();
+		Thread disconnectThread([&]() { client.Disconnect(); return 0; });
+		client.Disconnect(); // Both callers must join/cancel setup, even with no established connections.
+		disconnectThread.Wait();
+		CHECK_TRUEF(TimeToMs(GetTime() - start) < 3000, TC("Shutdown waited for handshake timeouts"));
+		CHECK_TRUE(client.GetConnectionCount() == 0);
+		return true;
+	}
+
+	UBA_TEST(Network, ClientServerFailedHandshakeThenCrypto)
+	{
+		Event handshakeReceived(EventResetType_Manual);
+		NetworkBackendTcp networkBackend(logger.m_writer);
+		NetworkBackendTcp failedPeer(logger.m_writer);
+		constexpr u8 crypto[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+		NetworkClientCreateInfo ci(logger.m_writer);
+		ci.cryptoKey128 = crypto;
+		ci.workerCount = 1;
+		bool ctorSuccess = true;
+		NetworkClient client(ctorSuccess, ci);
+		NetworkServer server(ctorSuccess, logger.m_writer);
+		auto cleanup = MakeGuard([&]() { client.Disconnect(); networkBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUE(ctorSuccess);
+		constexpr u16 port = 1242;
+		CHECK_TRUE(client.StartListen(networkBackend, port, TC("127.0.0.1")));
+
+		void* failedConnection = nullptr;
+		CHECK_TRUE(failedPeer.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
+			{
+				failedConnection = connection;
+				failedPeer.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
+				failedPeer.SetRecvCallbacks(connection, &handshakeReceived, 1,
+					[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
+					{
+						((Event*)context)->Set();
+						return true;
+					}, nullptr, TC("TestHandshake"));
+				return true;
+			}, port));
+		CHECK_TRUE(handshakeReceived.IsSet(3000));
+		failedPeer.Shutdown(failedConnection); // Disconnect before replying to the handshake.
+		CHECK_TRUE(client.IsOrWasConnected(3000));
+		CHECK_TRUE(!client.IsConnected() && client.GetConnectionCount() == 0);
+
+		server.RegisterService(1, [](const ConnectionInfo&, const WorkContext&, MessageInfo&, BinaryReader&, BinaryWriter& writer)
+			{
+				writer.WriteByte(42);
+				return true;
+			});
+		CHECK_TRUE(server.AddClient(networkBackend, TC("127.0.0.1"), port, crypto));
+		CHECK_TRUE(client.IsConnected(3000));
+		CHECK_TRUE(client.GetConnectionCount() == 1);
+		// Stopping acceptance leaves the established encrypted connection usable.
+		networkBackend.StopListen(port);
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+		writer.WriteByte(0);
+		StackBinaryReader<32> reader;
+		CHECK_TRUE(msg.Send(reader) && reader.ReadByte() == 42);
+		return true;
+	}
+
 	UBA_TEST(Network, ClientServerMem)
 	{
 		auto& logWriter = logger.m_writer;
