@@ -179,6 +179,22 @@ namespace uba
 			oldEnd = oldBegin + u32(report.copyDuration.size());
 		}
 		report.copyText.clear();
+		auto columnCount = [](const TooltipReport::Row& row) -> u32 {
+			return row.kind == TooltipReport::Pair ? 1 : row.kind == TooltipReport::Stat ? (!row.bytes.empty() ? 3 : !row.time.empty() ? 2 : !row.value.empty() ? 1 : 0) : 0;
+		};
+		// TString grows to the exact requested capacity. Reserve the complete report
+		// once so each append does not allocate and copy all preceding diagnostics.
+		size_t copySize = 0;
+		for (size_t i = 0; i < report.rows.size(); ++i)
+		{
+			auto& row = report.rows[i];
+			if (i && !row.copyContinuation) copySize += row.copyBlankLineBefore ? 4 : 2;
+			copySize += size_t(row.indent) * 2 + row.label.size();
+			StringView values[] = {row.value, row.time, row.bytes};
+			u32 columns = columnCount(row);
+			for (u32 c = 0; c < columns; ++c) copySize += 1 + values[c].count;
+		}
+		report.copyText.reserve(copySize);
 		for (size_t i = 0; i < report.rows.size(); ++i)
 		{
 			auto& row = report.rows[i]; auto& layout = report.layoutRows[i];
@@ -191,7 +207,7 @@ namespace uba
 			layout.copyOffset = u32(report.copyText.size());
 			report.copyText += row.label;
 			StringView values[] = {row.value, row.time, row.bytes};
-			u32 columns = row.kind == TooltipReport::Pair ? 1 : row.kind == TooltipReport::Stat ? (!row.bytes.empty() ? 3 : !row.time.empty() ? 2 : !row.value.empty() ? 1 : 0) : 0;
+			u32 columns = columnCount(row);
 			for (u32 c = 0; c < columns; ++c)
 			{
 				report.copyText += '\t';

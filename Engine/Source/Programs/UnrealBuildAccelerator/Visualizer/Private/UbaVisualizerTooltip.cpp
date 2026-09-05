@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "UbaVisualizer.h"
+#include <algorithm>
 
 namespace uba
 {
@@ -91,12 +92,26 @@ namespace uba
 			report.statWidths[0] = Max(1, Min(report.statWidths[0], inner - numericWidth));
 			auto wrap = [&](const TString& text, Vector<TString>& lines, Vector<u32>& offsets, int wrapWidth)
 			{
+				u32 end = 0;
 				for (u32 offset = 0; offset < text.size();)
 				{
 					offsets.push_back(offset);
-					u32 end = offset;
-					while (end < text.size() && text[end] != '\n' && text[end] != '\r') ++end;
-					u32 lo = 0, hi = end - offset;
+					if (end <= offset)
+					{
+						end = offset;
+						while (end < text.size() && text[end] != '\n' && text[end] != '\r') ++end;
+					}
+					// Bound measurements by the width of a visible line, even when a
+					// diagnostic contains thousands of characters without a newline.
+					u32 lo = 0, hi = Min(64u, end - offset);
+					while (hi)
+					{
+						u32 prefix = TooltipTextBoundary(text.data() + offset, end - offset, hi);
+						if (prefix && context.GetTextSize(StringView(text.data() + offset, prefix)).cx > wrapWidth) break;
+						lo = hi;
+						if (hi == end - offset) break;
+						hi += Min(hi, end - offset - hi);
+					}
 					while (lo < hi)
 					{
 						u32 mid = (lo + hi + 1) / 2;
@@ -217,9 +232,12 @@ namespace uba
 		}
 		// One solid fill per visible error, using cached bounds. Keep the title,
 		// footer and inter-error gutters neutral. Red identifies errors, not row order.
-		for (size_t i = 0; i < report.errorGroups.size(); ++i)
+		auto firstError = std::upper_bound(report.errorGroups.begin(), report.errorGroups.end(), m_tooltipScroll,
+			[](int scroll, const TooltipReport::ErrorGroup& error) { return scroll < error.bottom; });
+		for (auto it = firstError; it != report.errorGroups.end(); ++it)
 		{
-			auto& error = report.errorGroups[i];
+			auto& error = *it;
+			if (error.top >= m_tooltipScroll + bodyHeight) break;
 			int top = Max(int(clip.top), int(clip.top) + error.top - m_tooltipScroll);
 			int bottom = Min(int(clip.bottom), int(clip.top) + error.bottom - m_tooltipScroll);
 			if (bottom > top) context.FillRect({x + padding / 2, top, x + width - padding / 2, bottom}, m_errorGroupBrush);
@@ -247,18 +265,27 @@ namespace uba
 			}
 			context.Text(tx, top, text, &cell);
 		};
-		for (size_t i = 0; i < report.rows.size(); ++i)
+		auto firstVisiblePart = [&](int& top, int lineHeight, size_t count) {
+			size_t first = Min(count, size_t(Max(0, int(clip.top) - top) / lineHeight));
+			top += int(first) * lineHeight;
+			return first;
+		};
+		// Cached row tops are sorted. Scrolling should only visit visible rows
+		// and wrapped parts, independent of the number of errors in the report.
+		auto firstRow = std::upper_bound(report.tops.begin(), report.tops.end(), m_tooltipScroll);
+		size_t rowBegin = firstRow == report.tops.begin() ? 0 : size_t(firstRow - report.tops.begin() - 1);
+		for (size_t i = rowBegin; i < report.rows.size(); ++i)
 		{
 			auto& row = report.rows[i];
 			auto& layout = report.layoutRows[i];
-			if (row.kind == TooltipReport::Spacer) continue;
 			int top = clip.top + report.tops[i] - m_tooltipScroll;
 			int bottom = clip.top + (i + 1 < report.tops.size() ? report.tops[i+1] : report.layoutHeight) - m_tooltipScroll;
-			if (bottom <= clip.top || top >= clip.bottom) continue;
+			if (top >= clip.bottom) break;
+			if (bottom <= clip.top || row.kind == TooltipReport::Spacer) continue;
 			context.SetFont(row.kind == TooltipReport::Title || row.kind == TooltipReport::Section ? m_tooltipTitleFont : m_tooltipFont);
 			if (row.kind == TooltipReport::SourceLink)
 			{
-				for (size_t part = 0; part < layout.label.size(); ++part)
+				for (size_t part = firstVisiblePart(top, line, layout.label.size()); part < layout.label.size() && top < clip.bottom; ++part)
 				{
 					int right = Min(int(clip.right), int(clip.left) + layout.linkWidths[part]);
 					draw(layout.label[part], clip.left, clip.right, top, m_recvColor, -1, layout.copyOffset + layout.labelOffsets[part]);
@@ -273,7 +300,8 @@ namespace uba
 			}
 			else if (row.kind == TooltipReport::Title || row.kind == TooltipReport::Text || row.kind == TooltipReport::Note)
 			{
-				for (size_t part = 0; part < layout.label.size(); ++part) { draw(layout.label[part], clip.left, clip.right, top, row.kind == TooltipReport::Note ? m_mutedColor : m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); top += row.kind == TooltipReport::Title ? headingLine : line; }
+				int lineHeight = row.kind == TooltipReport::Title ? headingLine : line;
+				for (size_t part = firstVisiblePart(top, lineHeight, layout.label.size()); part < layout.label.size() && top < clip.bottom; ++part) { draw(layout.label[part], clip.left, clip.right, top, row.kind == TooltipReport::Note ? m_mutedColor : m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); top += lineHeight; }
 			}
 			else if (row.kind == TooltipReport::Section)
 			{
@@ -282,7 +310,7 @@ namespace uba
 					context.SetPen(m_separatorPen); context.Line(clip.left, top + 2, clip.right, top + 2);
 					top += sectionGap;
 				}
-				for (size_t part = 0; part < layout.label.size(); ++part) { draw(layout.label[part], clip.left, clip.right, top, m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); top += headingLine; }
+				for (size_t part = firstVisiblePart(top, headingLine, layout.label.size()); part < layout.label.size() && top < clip.bottom; ++part) { draw(layout.label[part], clip.left, clip.right, top, m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); top += headingLine; }
 			}
 			else if (row.kind == TooltipReport::Pair)
 			{
@@ -292,14 +320,14 @@ namespace uba
 					context.SetTextColor(row.marker); context.Text(clip.left, top, TCV("\u25CF"), nullptr);
 				}
 				int ly = top, vy = top;
-				for (size_t part = 0; part < layout.label.size(); ++part) { draw(layout.label[part], clip.left + int(row.indent) * gap + (row.marker != ~0u ? 12 : 0), valueLeft - labelGap, ly, m_mutedColor, -1, layout.copyOffset + layout.labelOffsets[part]); ly += line; }
+				for (size_t part = firstVisiblePart(ly, line, layout.label.size()); part < layout.label.size() && ly < clip.bottom; ++part) { draw(layout.label[part], clip.left + int(row.indent) * gap + (row.marker != ~0u ? 12 : 0), valueLeft - labelGap, ly, m_mutedColor, -1, layout.copyOffset + layout.labelOffsets[part]); ly += line; }
 				if (int(i) == report.durationRow) draw(row.value, valueLeft, clip.right, top, m_textColor, -1, layout.copyValueOffsets[0]);
-				else for (size_t part = 0; part < layout.value.size(); ++part) { draw(layout.value[part], valueLeft, clip.right, vy, m_textColor, -1, layout.copyValueOffsets[0] + layout.valueOffsets[part]); vy += line; }
+				else for (size_t part = firstVisiblePart(vy, line, layout.value.size()); part < layout.value.size() && vy < clip.bottom; ++part) { draw(layout.value[part], valueLeft, clip.right, vy, m_textColor, -1, layout.copyValueOffsets[0] + layout.valueOffsets[part]); vy += line; }
 			}
 			else
 			{
 				int right = clip.left + report.statWidths[0], ly = top;
-				for (size_t part = 0; part < layout.label.size(); ++part) { draw(layout.label[part], clip.left + int(row.indent) * gap, right, ly, row.mutedLabel ? m_mutedColor : m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); ly += line; }
+				for (size_t part = firstVisiblePart(ly, line, layout.label.size()); part < layout.label.size() && ly < clip.bottom; ++part) { draw(layout.label[part], clip.left + int(row.indent) * gap, right, ly, row.mutedLabel ? m_mutedColor : m_textColor, -1, layout.copyOffset + layout.labelOffsets[part]); ly += line; }
 				StringView numbers[] = {row.value, row.time, row.bytes};
 				bool firstColumn = true;
 				for (int c = 0; c != 3; ++c)
