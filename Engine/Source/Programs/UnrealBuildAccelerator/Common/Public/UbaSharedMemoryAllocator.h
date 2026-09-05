@@ -104,7 +104,7 @@ namespace uba
 		void ReleaseHandle(SharedMemoryHandle h);
 		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory);
 		void ClearHandle(InternalHandle& handle);
-		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller);
+		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller, const tchar* hint);
 		void FreeNoLock(Slice slice);
 
 		Logger& m_logger;

@@ -199,7 +199,7 @@ namespace uba
 
 	void SharedMemoryAllocator::Reserve(u64 size)
 	{
-		FreeNoLock(AllocateNoLock(size, InvalidValue, true));
+		FreeNoLock(AllocateNoLock(size, InvalidValue, true, TC("<Reserve>")));
 	}
 
 	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
@@ -829,7 +829,7 @@ namespace uba
 			// of the commit from which the previous slice was allocated and keeps a growing file
 			// contiguous without reserving any memory exclusively for it.
 			u64 preferredOffset = slices.empty() ? InvalidValue : slices.back().offset + slices.back().size;
-			Slice slice = AllocateNoLock(left, preferredOffset, allowSmaller);
+			Slice slice = AllocateNoLock(left, preferredOffset, allowSmaller, hint);
 			// All slices reference the allocator's permanent mapping, so adjacent backing
 			// ranges can remain one logical slice regardless of how they were allocated.
 			if (slice.offset == preferredOffset)
@@ -868,7 +868,7 @@ namespace uba
 		handle.slices.clear();
 	}
 
-	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller)
+	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller, const tchar* hint)
 	{
 		if (preferredOffset != InvalidValue)
 		{
@@ -916,11 +916,11 @@ namespace uba
 			UBA_ASSERT(m_memory);
 			// No block is big enough, create new one
 			u64 toCommit = Min(AlignUp(desiredSize, m_commitStepSize), m_capacity);
-			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu"), m_capacity, m_reserved, toCommit);
+			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu, %s)"), m_capacity, m_reserved, toCommit, hint);
 			if (m_tempFile == InvalidFileHandle)
 			{
 				bool res = m_fileMappingBackend.Commit2(m_logger, m_fileMapping, m_reserved, m_memory + m_reserved, toCommit, false);
-				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu (%s)"), toCommit, u64(m_memory), m_reserved, LastErrorToText().data);
+				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu %s (%s)"), toCommit, u64(m_memory), m_reserved, hint, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;
 			m_reserved += toCommit;
