@@ -22,7 +22,7 @@ namespace UnrealToolbox
 			try
 			{
 				byte[] data = FileReference.ReadAllBytes(configFile);
-				ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(data, ToolManifestJson.DeserializerOptions)
+				ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(data, ToolManifestJson.RuntimeDeserializerOptions)
 					?? throw new InvalidDataException("Toolbox.json must contain a JSON object.");
 				ToolManifestValidationResult validationResult = ToolManifestValidator.Validate(config, toolDir, marketplaceVersion);
 				ToolManifestValidationIssue? firstError = validationResult.Issues.FirstOrDefault(issue => issue.Severity == ToolManifestValidationSeverity.Error);
@@ -30,7 +30,7 @@ namespace UnrealToolbox
 				{
 					throw new InvalidDataException($"Toolbox.json is invalid: {firstError.Path}: {firstError.Message}");
 				}
-				MsiInstallerManifest.LoadIfPresent(configFile, toolDir);
+				MsiInstallerManifest.LoadForRuntimeIfPresent(configFile, toolDir);
 				return config;
 			}
 			catch (JsonException ex)

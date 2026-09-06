@@ -182,11 +182,11 @@ namespace UnrealToolbox
 			FileReference rootManifest = FileReference.Combine(toolDir, "Toolbox.json");
 			if (FileReference.Exists(rootManifest))
 			{
-				return MsiInstallerManifest.LoadIfPresent(rootManifest, toolDir);
+				return MsiInstallerManifest.LoadForRuntimeIfPresent(rootManifest, toolDir);
 			}
 
 			FileReference incomingManifest = FileReference.Combine(toolDir, "Toolbox.json.incoming");
-			MsiInstallerDeclaration? incomingInstaller = MsiInstallerManifest.LoadIfPresent(incomingManifest, toolDir);
+			MsiInstallerDeclaration? incomingInstaller = MsiInstallerManifest.LoadForRuntimeIfPresent(incomingManifest, toolDir);
 			if (incomingInstaller != null)
 			{
 				throw new InvalidDataException($"MSI installer declaration in incoming manifest '{incomingManifest.FullName}' cannot be activated before the root manifest is present.");

@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using EpicGames.Core;
 
 namespace UnrealToolbox
@@ -17,9 +18,15 @@ namespace UnrealToolbox
 		public static JsonSerializerOptions SerializerOptions { get; } = CreateSerializerOptions();
 
 		/// <summary>
-		/// Deserializer settings used for Toolbox.json.
+		/// Strict deserializer settings used for manifest authoring.
 		/// </summary>
 		public static JsonSerializerOptions DeserializerOptions { get; } = CreateDeserializerOptions();
+
+		/// <summary>
+		/// Runtime settings that ignore unknown Tool Extension metadata while retaining strict
+		/// validation of the manifest root, executable commands, and known extension fields.
+		/// </summary>
+		public static JsonSerializerOptions RuntimeDeserializerOptions { get; } = CreateRuntimeDeserializerOptions();
 
 		/// <summary>
 		/// Loads a Toolbox.json file. If the manifest is absent, recovers a pending transaction.
@@ -142,6 +149,21 @@ namespace UnrealToolbox
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 				WriteIndented = true,
 			};
+			return options;
+		}
+
+		static JsonSerializerOptions CreateRuntimeDeserializerOptions()
+		{
+			DefaultJsonTypeInfoResolver resolver = new DefaultJsonTypeInfoResolver();
+			resolver.Modifiers.Add((JsonTypeInfo typeInfo) =>
+			{
+				if (typeInfo.Type == typeof(ToolExtensionConfig))
+				{
+					typeInfo.UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip;
+				}
+			});
+			JsonSerializerOptions options = CreateDeserializerOptions();
+			options.TypeInfoResolver = resolver;
 			return options;
 		}
 

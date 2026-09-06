@@ -24,6 +24,16 @@ namespace UnrealToolbox
 		/// Returns null when the manifest file or installer declaration is absent.
 		/// </summary>
 		public static MsiInstallerDeclaration? LoadIfPresent(FileReference manifestFile, DirectoryReference packageDir)
+			=> LoadIfPresent(manifestFile, packageDir, ToolManifestJson.DeserializerOptions);
+
+		/// <summary>
+		/// Loads an MSI declaration for runtime use, ignoring unknown Tool Extension metadata.
+		/// Installer and launch validation remain unchanged.
+		/// </summary>
+		public static MsiInstallerDeclaration? LoadForRuntimeIfPresent(FileReference manifestFile, DirectoryReference packageDir)
+			=> LoadIfPresent(manifestFile, packageDir, ToolManifestJson.RuntimeDeserializerOptions);
+
+		static MsiInstallerDeclaration? LoadIfPresent(FileReference manifestFile, DirectoryReference packageDir, JsonSerializerOptions deserializerOptions)
 		{
 			if (!FileReference.Exists(manifestFile))
 			{
@@ -36,8 +46,8 @@ namespace UnrealToolbox
 			{
 				document = JsonDocument.Parse(manifestData, new JsonDocumentOptions
 				{
-					AllowTrailingCommas = ToolManifestJson.DeserializerOptions.AllowTrailingCommas,
-					CommentHandling = ToolManifestJson.DeserializerOptions.ReadCommentHandling,
+					AllowTrailingCommas = deserializerOptions.AllowTrailingCommas,
+					CommentHandling = deserializerOptions.ReadCommentHandling,
 				});
 			}
 			catch (JsonException exception)
@@ -125,7 +135,7 @@ namespace UnrealToolbox
 			ToolConfig config;
 			try
 			{
-				config = JsonSerializer.Deserialize<ToolConfig>(manifestData, ToolManifestJson.DeserializerOptions)
+				config = JsonSerializer.Deserialize<ToolConfig>(manifestData, deserializerOptions)
 					?? throw InvalidField("installer", "manifest must deserialize to an object");
 			}
 			catch (JsonException exception)

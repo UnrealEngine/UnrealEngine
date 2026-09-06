@@ -31,7 +31,7 @@ namespace UnrealToolbox.Tests
 	/// Individual tests may install a custom context when they need to exercise deferred snapshot behavior.
 	/// </summary>
 	[Collection("Sentry")]
-	public class ToolCatalogTests : IDisposable
+	public partial class ToolCatalogTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousSyncContext;
 		readonly DirectoryReference _tempRoot;
