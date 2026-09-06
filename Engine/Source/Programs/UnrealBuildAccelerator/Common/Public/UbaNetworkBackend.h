@@ -112,6 +112,9 @@ namespace uba
 		virtual void StopListen() = 0;
 		virtual void StopListen(u16 port) = 0;
 
+		// Failure-only snapshot. Must not wait for connection setup to finish.
+		virtual void AppendListenStatus(StringBufferBase& out, u16 port) {}
+
 		// Connect to remote ip/port
 		using ConnectedFunc = Function<bool(void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)>;
 		virtual bool Connect(Logger& logger, const tchar* ip, const ConnectedFunc& connectedFunc, u16 port = DefaultPort, bool* timedOut = nullptr) = 0;

@@ -13,6 +13,46 @@ UBA_DEFINE_TEST_GROUP(Network, 60)
 
 namespace uba
 {
+	UBA_TEST(Network, ListenStatus)
+	{
+		NetworkBackendTcp listener(logger.m_writer);
+		NetworkBackendTcp peer(logger.m_writer);
+		Event entered(EventResetType_Manual);
+		Event release(EventResetType_Manual);
+		constexpr u16 port = 1243;
+		auto cleanup = MakeGuard([&]() { release.Set(); listener.StopListen(); });
+		CHECK_TRUE(listener.StartListen(logger, port, TC("127.0.0.1"), [&](void*, const sockaddr&)
+			{
+				entered.Set();
+				release.IsSet(); // Hold setup while another thread takes the diagnostic snapshot.
+				return false;
+			}));
+		StringBuffer<2048> status;
+		listener.AppendListenStatus(status, port);
+		CHECK_TRUE(status.Contains(TC("accepted=0 callbacks=0")));
+		CHECK_TRUE(peer.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
+			{
+				peer.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
+				peer.SetRecvCallbacks(connection, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return false; }, nullptr, TC("ListenStatus"));
+				peer.SetAutoDelete(connection);
+				return true;
+			}, port));
+		CHECK_TRUE(entered.IsSet(3000));
+		status.Clear();
+		listener.AppendListenStatus(status, port);
+		CHECK_TRUE(status.Contains(TC("stage=Callback")));
+		CHECK_TRUE(status.Contains(TC("accepted=1 callbacks=1")));
+		CHECK_TRUE(status.Contains(TC("last_peer=127.0.0.1:")));
+		CHECK_TRUE(status.Contains(TC("stage_age=")));
+		logger.Info(TC("%s"), status.data);
+		release.Set();
+		listener.StopListen();
+		status.Clear();
+		listener.AppendListenStatus(status, port);
+		CHECK_TRUE(status.Contains(TC("no listener")));
+		return true;
+	}
+
 	UBA_TEST(Network, Sockets)
 	{
 		static constexpr u16 port = 1346;

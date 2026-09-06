@@ -852,11 +852,13 @@ namespace uba
 		}
 		#endif
 
-		if (agentName.empty())
+		StringBuffer<128> machineName;
+		if (GetComputerNameW(machineName))
 		{
-			StringBuffer<128> temp;
-			if (GetComputerNameW(temp))
-				agentName = temp.ToString();
+			if (agentName.empty())
+				agentName = machineName.ToString();
+			else if (!machineName.Equals(agentName.c_str()))
+				extraInfo.Append(TCV(", Host:")).Append(machineName);
 		}
 
 		if (!zone.count)
@@ -1156,9 +1158,17 @@ namespace uba
 					if (!poll)
 					{
 						if (TimeToMs(waitTime) > listenTimeoutSec*1000 && !client->IsOrWasConnecting())
-							return logger.Error(TC("Failed to get connection while listening for %s"), TimeToText(waitTime).str);
+						{
+							StringBuffer<2048> status;
+							networkBackend->AppendListenStatus(status, port);
+							return logger.Error(TC("Failed to get connection while listening for %s%s"), TimeToText(waitTime).str, status.data);
+						}
 						if (TimeToMs(waitTime) > (listenTimeoutSec + 60)*1000) // Handshake started but never finished. Something is stuck
-							return logger.Error(TC("Connection handshake did not finish while listening for %s"), TimeToText(waitTime).str);
+						{
+							StringBuffer<2048> status;
+							networkBackend->AppendListenStatus(status, port);
+							return logger.Error(TC("Connection handshake did not finish while listening for %s%s"), TimeToText(waitTime).str, status.data);
+						}
 						continue;
 					}
 

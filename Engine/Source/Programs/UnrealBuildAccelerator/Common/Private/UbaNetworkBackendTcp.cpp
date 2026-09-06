@@ -123,6 +123,22 @@ namespace uba
 
 	struct NetworkBackendTcp::ListenEntry
 	{
+		enum Stage : u8 { Starting, PublishListen, Poll, Accept, NoDelay, KeepAlive, UserTimeout, SocketOptions, ConnectionLock, ReapConnections, CreateConnection, StartRecv, Callback, RejectConnection, Exited };
+		void SetStage(Stage stage)
+		{
+			// Publish stage and its timestamp together; readers never take the connection lock.
+			progress = (TimeToMs(GetTime() - createdAt) << 8) | stage;
+		}
+		const u64 createdAt = GetTime();
+		Atomic<u64> progress = 0;
+		Atomic<u64> lastPeer = 0; // IPv4 address and port, in network byte order.
+		Atomic<u32> accepted = 0;
+		Atomic<u32> callbacks = 0;
+		Atomic<int> lastPollResult = 0;
+		Atomic<int> lastPollEvents = 0;
+		Atomic<int> lastError = 0;
+		Atomic<u64> lastAcceptTime = 0;
+
 		StringBuffer<128> ip;
 		u16 port;
 		bool linger = false;
@@ -709,8 +725,41 @@ namespace uba
 		}
 	}
 
+	void NetworkBackendTcp::AppendListenStatus(StringBufferBase& out, u16 port)
+	{
+		// StopListen can hold this lock while joining a stuck listener. Diagnostics must still return.
+		if (!m_listenEntriesLock.TryEnter())
+		{
+			out.Append(TC(" [listener status unavailable: start/stop in progress]"));
+			return;
+		}
+		auto unlock = MakeGuard([&]() { m_listenEntriesLock.Leave(); });
+		static const tchar* stages[] = { TC("Starting"), TC("PublishListen"), TC("Poll"), TC("Accept"), TC("NoDelay"), TC("KeepAlive"), TC("UserTimeout"), TC("SocketOptions"), TC("ConnectionLock"), TC("ReapConnections"), TC("CreateConnection"), TC("StartRecv"), TC("Callback"), TC("RejectConnection"), TC("Exited") };
+		static_assert(sizeof_array(stages) == ListenEntry::Exited + 1);
+		bool found = false;
+		for (auto& entry : m_listenEntries)
+		{
+			if (entry.port != port)
+				continue;
+			found = true;
+			u64 progress = entry.progress.load();
+			u64 peer = entry.lastPeer.load();
+			u64 acceptedAt = entry.lastAcceptTime.load();
+			u64 now = TimeToMs(GetTime() - entry.createdAt);
+			u32 ip = ntohl(u32(peer));
+			out.Appendf(TC(" [listener %s:%hu socket=%llu age=%llums stage=%s stage_age=%llums accepted=%u callbacks=%u last_peer=%u.%u.%u.%u:%hu last_accept_age=%llums last_poll=%d events=0x%x poll_accept_error=%d]"),
+				entry.ip.data, entry.port, entry.socket.load().internal, now, stages[progress & 255], now - (progress >> 8), entry.accepted.load(), entry.callbacks.load(),
+				ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, ntohs(u16(peer >> 32)), acceptedAt ? now - acceptedAt : 0,
+				entry.lastPollResult.load(), entry.lastPollEvents.load(), entry.lastError.load());
+		}
+		if (!found)
+			out.Appendf(TC(" [no listener on port %hu]"), port);
+	}
+
 	bool NetworkBackendTcp::ThreadListen(Logger& logger, ListenEntry& entry)
 	{
+		entry.SetStage(ListenEntry::Starting);
+		auto exited = MakeGuard([&]() { entry.SetStage(ListenEntry::Exited); });
 		addrinfoW hints;
 		memset(&hints, 0, sizeof(hints));
 		hints.ai_family = AF_INET; //AF_UNSPEC; (Skip AF_INET6)
@@ -775,6 +824,7 @@ namespace uba
 		if (!SetUserTimeout(logger, listenSocket, UserTimeoutSeconds * 1000))
 			return false;
 
+		entry.SetStage(ListenEntry::PublishListen);
 		logger.Info(TC("Listening on %s:%hu"), entry.ip.data, entry.port);
 		entry.socket = listenSocket;
 
@@ -783,14 +833,19 @@ namespace uba
 		while (true)
 		{
 			int revents = 0;
+			entry.SetStage(ListenEntry::Poll);
 			int pollRes = SocketPoll2(listenSocket, PollIN, -1, entry.wakeupSocket, &revents);
+			int pollError = pollRes < 0 ? SocketGetLastError() : 0;
+			entry.lastPollResult = pollRes;
+			entry.lastPollEvents = revents;
+			entry.lastError = pollError;
 
 			if (entry.socket == InvalidSocket)
 				break;
 
 			if (pollRes < 0)
 			{
-				int lastError = SocketGetLastError();
+				int lastError = pollError;
 				logger.Warning(TC("WSAPoll returned error %s"), LastErrorToText(lastError).data);
 				break;
 			}
@@ -805,33 +860,44 @@ namespace uba
 			}
 
 			sockaddr remoteSockAddr = { 0 }; // for TCP/IP
+			entry.SetStage(ListenEntry::Accept);
 			Socket clientSocket = SocketAccept(listenSocket, &remoteSockAddr, sizeof(remoteSockAddr));
 
 			if (clientSocket == InvalidSocket)
 			{
+				int acceptError = SocketGetLastError();
+				entry.lastError = acceptError;
 				if (entry.socket != InvalidSocket)
-					logger.Info(TC("Accept failed with WSA error: %s"), LastErrorToText(SocketGetLastError()).data);
+					logger.Info(TC("Accept failed with WSA error: %s"), LastErrorToText(acceptError).data);
 				break;
 			}
 
+			const auto& peer = (const sockaddr_in&)remoteSockAddr;
+			entry.lastPeer = u64(peer.sin_addr.s_addr) | (u64(peer.sin_port) << 32);
+			entry.lastAcceptTime = TimeToMs(GetTime() - entry.createdAt);
+			++entry.accepted;
+			entry.SetStage(ListenEntry::NoDelay);
 			if (m_disableNagle && !DisableNagle(logger, clientSocket))
 			{
 				CloseSocket(logger, clientSocket, TC("disable nagle"));
 				continue;
 			}
 
+			entry.SetStage(ListenEntry::KeepAlive);
 			if (!SetKeepAlive(logger, clientSocket))
 			{
 				CloseSocket(logger, clientSocket, TC("keep alive"));
 				continue;
 			}
 
+			entry.SetStage(ListenEntry::UserTimeout);
 			if (!SetUserTimeout(logger, clientSocket, UserTimeoutSeconds * 1000))
 			{
 				CloseSocket(logger, clientSocket, TC("user timeout"));
 				continue;
 			}
 
+			entry.SetStage(ListenEntry::SocketOptions);
 			if (!entry.linger)
 				SetNoLinger(logger, clientSocket);
 
@@ -844,7 +910,9 @@ namespace uba
 					SetSendBuf(logger, clientSocket, m_sendBufferSize);
 			}
 
+			entry.SetStage(ListenEntry::ConnectionLock);
 			SCOPED_FUTEX(m_connectionsLock, lock);
+			entry.SetStage(ListenEntry::ReapConnections);
 			for (auto i=m_connections.begin(); i!=m_connections.end();) // reap auto-delete connections whose recv thread exited; each unreaped one holds an unjoined thread stack
 			{
 				if (i->autoDelete && i->socket == InvalidSocket && i->recvThread.Wait(0))
@@ -852,8 +920,10 @@ namespace uba
 				else
 					++i;
 			}
+			entry.SetStage(ListenEntry::CreateConnection);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket, entry.linger);
 			auto& conn = *it;
+			entry.SetStage(ListenEntry::StartRecv);
 			#if UBA_USE_IOCP
 			if (m_iocpHandle)
 				CreateIoCompletionPort((HANDLE)ToPlatformSocket(clientSocket), m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -863,8 +933,11 @@ namespace uba
 
 			lock.Leave();
 
+			entry.SetStage(ListenEntry::Callback);
+			++entry.callbacks;
 			if (!entry.connectedFunc(&conn, remoteSockAddr))
 			{
+				entry.SetStage(ListenEntry::RejectConnection);
 				conn.shutdownCalled = true;
 				ShutdownSocket(logger, clientSocket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("ThreadListen"));
 				conn.ready.Set();
@@ -1759,9 +1832,17 @@ namespace uba
 						{
 							if (connection.recvTimeoutCallback(connection.recvTimeoutContext, timeoutMs, connection.recvHint, hint))
 								break;
-							return false;
 						}
-						connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)%s"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint, IoStallLogSuffix());
+						else
+							connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)%s"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint, IoStallLogSuffix());
+						StringBuffer<256> tcp;
+						TcpSocketInfo info;
+						if (SocketGetTcpInfo(socket, info) == 0)
+							tcp.Appendf(TC(" rtt=%uus retrans=%llu snd_wnd=%llu"), info.rttUs, info.totalRetrans, info.sndWndBytes);
+						else
+							tcp.Append(TC(" tcp_info=unavailable"));
+						connection.logger.Info(TC("Receive timeout details: socket=%llu connection=%s stage=%s%s received=%u/%u wait=%ums limit=%ums%s"),
+							socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint, bufferLen - recvLeft, bufferLen, timePassedMs, timeoutMs, tcp.data);
 						return false;
 					}
 					if (res < 0)
