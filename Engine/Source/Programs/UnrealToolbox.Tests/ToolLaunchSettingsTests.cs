@@ -718,21 +718,43 @@ namespace UnrealToolbox.Tests
 			Assert.NotEmpty(reads);
 		}
 
-		[Fact]
-		public void ResolverProbesExactNameBeforeExeSuffix()
+		[Theory]
+		[InlineData("deployment")]
+		[InlineData("working")]
+		[InlineData("path")]
+		[InlineData("absolute")]
+		public void ResolverPrefersPlatformExecutableAndRetainsExtensionlessFallback(string location)
 		{
-			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows executable resolution rules.");
-
-			DirectoryReference.CreateDirectory(_tempRoot);
-			string executable = Path.Combine(_tempRoot.FullName, "Probe");
+			string executableDirectory = Path.Combine(_tempRoot.FullName, location);
+			Directory.CreateDirectory(executableDirectory);
+			string executable = Path.Combine(executableDirectory, "ugs");
 			File.WriteAllText(executable, String.Empty);
 			File.WriteAllText($"{executable}.exe", String.Empty);
 
-			string? resolved = ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, "Probe", _ => null, (_, _, _) => null);
+			string deploymentDirectory = location == "deployment" ? executableDirectory : _tempRoot.FullName;
+			string? workingDirectory = location == "working" ? executableDirectory : null;
+			string fileName = location == "absolute" ? executable : "ugs";
+			string? ReadPath(EnvironmentVariableTarget target) => location == "path" && target == EnvironmentVariableTarget.Process ? executableDirectory : null;
 
-			Assert.Equal(executable, resolved);
-			File.Delete(executable);
-			Assert.Equal($"{executable}.exe", ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, "Probe", _ => null, (_, _, _) => null));
+			// UGS ships both binaries together. Windows must not select the extensionless Linux binary.
+			string expected = OperatingSystem.IsWindows() ? $"{executable}.exe" : executable;
+			Assert.Equal(expected, ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, fileName, ReadPath, (_, _, _) => null));
+
+			File.Delete($"{executable}.exe");
+			Assert.Equal(executable, ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, fileName, ReadPath, (_, _, _) => null));
+		}
+
+		[Theory]
+		[InlineData("ugs.exe")]
+		[InlineData("ugs.cmd")]
+		public void ResolverPreservesExplicitFileExtension(string fileName)
+		{
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string executable = Path.Combine(_tempRoot.FullName, fileName);
+			File.WriteAllText(executable, String.Empty);
+			File.WriteAllText($"{executable}.exe", String.Empty);
+
+			Assert.Equal(executable, ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, fileName, _ => null, (_, _, _) => null));
 		}
 
 		[Fact]

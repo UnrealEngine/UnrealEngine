@@ -530,11 +530,11 @@ namespace UnrealToolbox
 
 		static IEnumerable<string> GetExecutableNames(string fileName)
 		{
-			yield return fileName;
 			if (OperatingSystem.IsWindows() && String.IsNullOrEmpty(Path.GetExtension(fileName)))
 			{
 				yield return $"{fileName}.exe";
 			}
+			yield return fileName;
 		}
 
 		[SupportedOSPlatform("windows")]
