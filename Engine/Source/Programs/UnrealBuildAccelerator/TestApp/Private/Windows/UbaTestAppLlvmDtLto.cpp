@@ -155,6 +155,21 @@ int RunLlvmDtLtoTest(int argc, wchar_t* argv[])
 		int result = _wtoi(argv[2]);
 		if (result == 7)
 			fprintf(stderr, "DTLTO test backend error\n");
+		if (result == 10)
+		{
+			fprintf(stderr, "DTLTO test backend warning\n");
+			return 0; // A diagnostic on a successful backend must be surfaced as a warning without failing the link.
+		}
+		if (result == 11)
+		{
+			fprintf(stderr, "DTLTO test backend note\n");
+			return 0; // Plain output on a successful backend must be surfaced as a plain line.
+		}
+		if (result == 12)
+		{
+			fprintf(stderr, "DTLTO test backend error on success\n");
+			return 0; // An error-looking line from a successful backend is a warning, not a failure.
+		}
 		return result;
 	}
 	if (argc == 4 && wcscmp(argv[1], L"-dtltoDistributor") == 0)

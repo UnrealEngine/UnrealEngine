@@ -11,7 +11,7 @@
 
 namespace uba
 {
-	// Keep distributor errors with the linker's build output as well as in the session log.
+	// Keep distributor output with the linker's build output as well as in the session log.
 	class LlvmDtLtoLogger : public Logger
 	{
 	public:
@@ -22,7 +22,7 @@ namespace uba
 		{
 			if (m_producer && m_producer->IsCancelled())
 				return;
-			if (type == LogEntryType_Error && m_producer)
+			if (m_producer)
 				m_producer->LogLine(false, TString(str, strLen), type);
 			m_logger.Log(type, str, strLen);
 		}
@@ -633,10 +633,12 @@ namespace uba
 						context.logger.Error(TC("LLVM DTLTO backend failed (exit code %u): %s %s"), ph.GetExitCode(),
 							ph.GetStartInfo().application, ph.GetStartInfo().arguments);
 				}
-				else // ThinLTO backend compiles can print errors and still exit 0 (e.g. failing to load the index emits an empty object), so surface them
+				else // Backends can print diagnostics and still exit 0 (e.g. failing to load the index emits an empty object). Surface diagnostics as warnings and everything else as plain output.
 					for (auto& line : ph.GetLogLines())
-						if (Contains(line.text.c_str(), TC("error")))
-							context.logger.Log(LogEntryType_Warning, line.text);
+					{
+						bool isDiagnostic = Contains(line.text.c_str(), TC("error")) || Contains(line.text.c_str(), TC("warning"));
+						context.logger.Log(isDiagnostic ? LogEntryType_Warning : LogEntryType_Info, line.text);
+					}
 
 				if (!--context.counter)
 					context.done.Set();

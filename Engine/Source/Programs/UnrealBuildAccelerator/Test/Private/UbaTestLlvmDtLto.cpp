@@ -387,7 +387,7 @@ namespace uba
 				// UbaCli is intercepted when the mock linker calls CreateProcess; no actual CLI is needed.
 				StringBuffer<> distributor(workingDir);
 				distributor.EnsureEndsWithSlash().Append(TCV("UbaCli.exe"));
-				for (u32 result : {0u, 7u, 8u, 9u})
+				for (u32 result : {0u, 7u, 8u, 9u, 10u, 11u, 12u})
 				{
 					TString json = TC("{\"common\":{\"args\":[");
 					AppendDtLtoJsonString(json, app.data);
@@ -412,14 +412,34 @@ namespace uba
 					si.arguments = args.c_str();
 					ProcessHandle linker = session.RunProcess(si);
 					CHECK_TRUE(linker.IsValid() && linker.WaitForExit(~0u));
-					CHECK_TRUE(linker.GetExitCode() == (result ? 1u : 0u));
+					const bool backendFailed = result != 0 && result < 10;
+					CHECK_TRUE(linker.GetExitCode() == (backendFailed ? 1u : 0u));
 					const tchar* expected = result == 7 ? TC("DTLTO test backend error")
 						: result == 8 ? TC("LLVM DTLTO backend failed (exit code 8") : TC("Failed to parse distributor job file");
 					bool foundError = false;
+					bool foundWarning = false;
+					bool foundNote = false;
+					bool foundSoftError = false;
+					bool softErrorAsError = false;
 					for (const auto& line : linker.GetLogLines())
+					{
 						if (line.type == LogEntryType_Error && Contains(line.text.c_str(), expected))
 							foundError = true;
-					CHECK_TRUE(foundError == (result != 0));
+						if (line.type == LogEntryType_Warning && Contains(line.text.c_str(), TC("DTLTO test backend warning")))
+							foundWarning = true;
+						if (line.type == LogEntryType_Info && Contains(line.text.c_str(), TC("DTLTO test backend note")))
+							foundNote = true;
+						if (Contains(line.text.c_str(), TC("DTLTO test backend error on success")))
+						{
+							foundSoftError |= line.type == LogEntryType_Warning;
+							softErrorAsError |= line.type == LogEntryType_Error;
+						}
+					}
+					CHECK_TRUE(foundError == backendFailed);
+					CHECK_TRUE(foundWarning == (result == 10));
+					CHECK_TRUE(foundNote == (result == 11));
+					CHECK_TRUE(foundSoftError == (result == 12));
+					CHECK_TRUE(!softErrorAsError);
 				}
 				return true;
 			});
