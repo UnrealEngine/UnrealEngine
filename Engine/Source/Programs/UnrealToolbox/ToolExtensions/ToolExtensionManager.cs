@@ -13,15 +13,17 @@ namespace UnrealToolbox
 		readonly IReadOnlyList<IToolExtensionProvider> _providers;
 		readonly IToolExtensionProcessRunner _processRunner;
 		readonly ToolExtensionHostRegistry _hostRegistry;
+		readonly ToolboxSentry _sentry;
 
-		public ToolExtensionManager(IEnumerable<IToolExtensionProvider> providers, IToolExtensionProcessRunner processRunner, ToolExtensionHostRegistry hostRegistry)
+		public ToolExtensionManager(IEnumerable<IToolExtensionProvider> providers, IToolExtensionProcessRunner processRunner, ToolExtensionHostRegistry hostRegistry, ToolboxSentry? sentry = null)
 		{
 			_providers = providers.ToArray();
 			_processRunner = processRunner;
 			_hostRegistry = hostRegistry;
+			_sentry = sentry ?? ToolboxSentry.Disabled;
 		}
 
-		public static ToolExtensionManager CreateDefault(ILoggerFactory loggerFactory, ToolExtensionsDeploySettings? deploySettings = null)
+		public static ToolExtensionManager CreateDefault(ILoggerFactory loggerFactory, ToolExtensionsDeploySettings? deploySettings = null, ToolboxSentry? sentry = null)
 		{
 			ToolExtensionProcessRunner processRunner = new ToolExtensionProcessRunner(loggerFactory.CreateLogger<ToolExtensionProcessRunner>());
 			JsonToolExtensionInstallStateStore installStateStore = new JsonToolExtensionInstallStateStore(FileReference.Combine(Program.DataDir, "ToolExtensions.json"));
@@ -29,7 +31,7 @@ namespace UnrealToolbox
 			return new ToolExtensionManager(new IToolExtensionProvider[]
 			{
 				new ConfiguredToolExtensionProvider(processRunner, installStateStore, hostRegistry.Hosts, loggerFactory.CreateLogger<ConfiguredToolExtensionProvider>()),
-			}, processRunner, hostRegistry);
+			}, processRunner, hostRegistry, sentry);
 		}
 
 		public bool CanInstall(ToolExtensionInfo extension)
@@ -64,37 +66,85 @@ namespace UnrealToolbox
 
 		public Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 		{
-			IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanInstall(extension));
-			if (provider == null)
+			return RunActionAsync(extension, "install", token =>
 			{
-				return Task.FromResult(new ToolExtensionInstallResult(false, "No provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost });
-			}
-			return provider.InstallAsync(extension, cancellationToken);
+				IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanInstall(extension));
+				return provider == null
+					? Task.FromResult(new ToolExtensionInstallResult(false, "No provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost })
+					: provider.InstallAsync(extension, token);
+			}, cancellationToken);
 		}
 
 		public Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 		{
-			IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanUninstall(extension));
-			if (provider == null)
+			return RunActionAsync(extension, "uninstall", token =>
 			{
-				return Task.FromResult(new ToolExtensionInstallResult(false, "No uninstall provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost });
-			}
-			return provider.UninstallAsync(extension, cancellationToken);
+				IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanUninstall(extension));
+				return provider == null
+					? Task.FromResult(new ToolExtensionInstallResult(false, "No uninstall provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost })
+					: provider.UninstallAsync(extension, token);
+			}, cancellationToken);
 		}
 
 		public Task<ToolExtensionInstallResult> InstallHostAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 		{
-			ToolExtensionHostInfo? hostInfo = GetHostInfo(extension);
-			if (!TryGetHostSetupUrl(extension, out string? setupUrl))
+			return RunActionAsync(extension, "installHost", token =>
 			{
-				string displayName = hostInfo?.DisplayName ?? FormatHost(extension.Host);
-				return Task.FromResult(new ToolExtensionInstallResult(false, $"No setup URL configured for {displayName}.")
+				ToolExtensionHostInfo? hostInfo = GetHostInfo(extension);
+				if (!TryGetHostSetupUrl(extension, out string? setupUrl))
 				{
-					ErrorKind = hostInfo == null ? ToolboxTelemetryErrorKind.MissingHost : ToolboxTelemetryErrorKind.InvalidConfiguration,
-				});
+					string displayName = hostInfo?.DisplayName ?? FormatHost(extension.Host);
+					return Task.FromResult(new ToolExtensionInstallResult(false, $"No setup URL configured for {displayName}.")
+					{
+						ErrorKind = hostInfo == null ? ToolboxTelemetryErrorKind.MissingHost : ToolboxTelemetryErrorKind.InvalidConfiguration,
+					});
+				}
+
+				return InstallHostAsync(hostInfo?.DisplayName ?? FormatHost(extension.Host), setupUrl!, token);
+			}, cancellationToken);
+		}
+
+		async Task<ToolExtensionInstallResult> RunActionAsync(ToolExtensionInfo extension, string action,
+			Func<CancellationToken, Task<ToolExtensionInstallResult>> execute, CancellationToken cancellationToken)
+		{
+			try
+			{
+				ToolExtensionInstallResult result = await execute(cancellationToken);
+				if (!result.Success)
+				{
+					ReportFailure(extension, action, result.ErrorKind, result.ExitCode);
+				}
+				return result;
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				ReportFailure(extension, action, ToolCatalog.ClassifyErrorKind(ex), null);
+				throw;
+			}
+		}
+
+		void ReportFailure(ToolExtensionInfo extension, string action, ToolboxTelemetryErrorKind errorKind, int? exitCode)
+		{
+			if (errorKind == ToolboxTelemetryErrorKind.Cancelled)
+			{
+				return;
 			}
 
-			return InstallHostAsync(hostInfo?.DisplayName ?? FormatHost(extension.Host), setupUrl!, cancellationToken);
+			// Result messages and exceptions can contain child output, URLs, or command arguments.
+			IReadOnlyDictionary<string, object?> context = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["extensionHost"] = extension.Host,
+				["extensionKind"] = extension.Kind,
+				["extensionId"] = extension.Id,
+				["extensionVersion"] = extension.Version,
+				["errorKind"] = errorKind,
+				["exitCode"] = exitCode,
+			});
+			_sentry.CaptureMessage($"Tool Extension {action} failed.", $"toolExtension.{action}", context);
 		}
 
 		async Task<ToolExtensionInstallResult> InstallHostAsync(string hostDisplayName, string setupUrl, CancellationToken cancellationToken)

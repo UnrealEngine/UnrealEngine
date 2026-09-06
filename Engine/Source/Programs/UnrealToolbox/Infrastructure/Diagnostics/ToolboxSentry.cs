@@ -290,6 +290,31 @@ namespace UnrealToolbox
 			}
 		}
 
+		internal void CaptureMessage(string message, string operation, IReadOnlyDictionary<string, object?> context)
+		{
+			if (_hub == null || Volatile.Read(ref _disposed) != 0)
+			{
+				return;
+			}
+			try
+			{
+				Operation? current = _current.Value;
+				_hub.CaptureMessage(message, scope =>
+				{
+					scope.SetTag("operation", operation);
+					scope.Contexts[operation] = context;
+					if (current != null && !current.Span.IsFinished)
+					{
+						scope.Span = current.Span;
+					}
+				}, SentryLevel.Error);
+			}
+			catch (Exception)
+			{
+				ReportDiagnostic("Unable to capture error message.");
+			}
+		}
+
 		internal bool IsLogEnabled(string category, LogLevel level)
 		{
 			bool toolbox = category == "UnrealToolbox" || category.StartsWith("UnrealToolbox.", StringComparison.Ordinal);

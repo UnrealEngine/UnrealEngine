@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Xunit;
 
@@ -155,10 +156,12 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		[Fact]
-		public void InternalDeployProfileConfiguresRemoteToolExtensionSource()
+		[Theory]
+		[InlineData("Deploy.json")]
+		[InlineData("Deploy.PreRelease.json")]
+		public void InternalDeployProfileConfiguresRemoteToolExtensionSource(string fileName)
 		{
-			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.json");
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
 			if (deployProfile == null)
 			{
 				return;
@@ -173,18 +176,25 @@ namespace UnrealToolbox.Tests
 			Assert.False(String.IsNullOrWhiteSpace(source.Name));
 			Assert.True(Uri.TryCreate(source.Url, UriKind.Absolute, out Uri? sourceUri));
 			Assert.Equal(Uri.UriSchemeHttps, sourceUri.Scheme);
+			Assert.EndsWith(".json", sourceUri.AbsolutePath, StringComparison.Ordinal);
 			Assert.False(String.IsNullOrWhiteSpace(source.Host));
 			Assert.False(String.IsNullOrWhiteSpace(source.Kind));
 			Assert.Equal("install", source.Management);
 			Assert.Equal(source.Name, source.Parameters["marketplaceName"]);
-			Assert.Equal(source.Url, source.Parameters["marketplaceUrl"]);
+			// Catalog discovery and host registration use different endpoints.
+			string marketplaceUrl = source.Parameters["marketplaceUrl"];
+			Assert.True(Uri.TryCreate(marketplaceUrl, UriKind.Absolute, out Uri? marketplaceUri));
+			Assert.Equal(Uri.UriSchemeHttps, marketplaceUri.Scheme);
+			Assert.EndsWith(".git", marketplaceUri.AbsolutePath, StringComparison.Ordinal);
+			Assert.NotEqual(source.Url, marketplaceUrl);
 
 			ToolExtensionHostDeploySettings host = Assert.Single(settings.ToolExtensions.Hosts, x => x.Host == source.Host);
 			Assert.NotNull(host.Adapter);
 			Assert.Contains(source.Kind, host.Adapter!.SupportedKinds);
 			Assert.Contains(host.Adapter.InstallTargets, x => x.Kind == source.Kind);
 			Assert.NotNull(host.Adapter.Install);
-			Assert.Equal(source.Parameters["marketplaceUrl"], host.Adapter.Parameters["marketplaceUrl"]);
+			Assert.Equal(marketplaceUrl, host.Adapter.Parameters["marketplaceUrl"]);
+			Assert.Contains(host.Adapter.PreInstall, command => command.Arguments.SequenceEqual(new[] { "plugin", "marketplace", "add", "$(marketplaceUrl)" }));
 		}
 
 		[Fact]
