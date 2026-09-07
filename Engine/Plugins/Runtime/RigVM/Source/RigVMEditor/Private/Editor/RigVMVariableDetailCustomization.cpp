@@ -1079,15 +1079,13 @@ void FRigVMVariableDetailCustomization::OnMetaKeyValueChanged(const FText& NewMi
 	{
 		return;
 	}
+	FRigVMEditorAssetInterfacePtr Interface = Blueprint.Get();
 
 	if (CachedVariableName != NAME_None)
 	{
 		if ((CommitInfo == ETextCommit::OnEnter) || (CommitInfo == ETextCommit::OnUserMovedFocus))
 		{
-			if (BlueprintPtr->IsBlueprintAsset())
-			{
-				FBlueprintEditorUtils::SetBlueprintVariableMetaData(Cast<UBlueprint>(Blueprint.Get()), CachedVariableName, nullptr, Key, NewMinValue.ToString());
-			}
+			Interface->SetVariableMetadataValue(CachedVariableName, Key, NewMinValue.ToString());
 		}
 	}
 }
