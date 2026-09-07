@@ -167,8 +167,6 @@ public:
 	{
 		return ConstructFn(InOwner, InName);
 	}
-	UE_DEPRECATED(5.8, "FFieldClass::Construct with InFlags is deprecated, remove that parameter.")
-	FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) const { return Construct(InOwner, InName); }
 
 	FFieldClass* GetSuperClass() const
 	{
@@ -652,17 +650,9 @@ public:
 	/** Name of this field */
 	FName NamePrivate;
 
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	/** Object flags */
-	UE_DEPRECATED(5.8, "FField::FlagsPrivate is deprecated, consider using FProperty::PropertyFlags instead.")
-	EObjectFlags FlagsPrivate = {};
-#endif
-
 	// Constructors.
 	COREUOBJECT_API FField(EInternal InInernal, FFieldClass* InClass);
 	COREUOBJECT_API FField(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FField constructor with InObjectFlags is deprecated, remove that parameter.")
-	FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FField(InOwner, InName) {}
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FField(UField* InField);
 #endif // WITH_EDITORONLY_DATA
@@ -683,12 +673,6 @@ public:
 
 	// Begin UObject interface: the following functions mimic UObject interface for easier transition from UProperties to FProperties
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar);
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	UE_DEPRECATED(5.8, "FField::PostLoad is deprecated. It is never called.")
-	virtual void PostLoad() final {};
-	UE_DEPRECATED(5.8, "FField::BeginDestroy is deprecated. It is never called.")
-	virtual void BeginDestroy() final {};
-#endif
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 	COREUOBJECT_API bool IsRooted() const;
@@ -704,24 +688,14 @@ public:
 
 	// Begin UField interface.
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property);
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	UE_DEPRECATED(5.8, "FField::Bind is deprecated. It is never called.")
-	virtual void Bind() final {};
-#endif
 	// End UField interface
 
 	/** Constructs a new field given its class */
 	static COREUOBJECT_API FField* Construct(const FFieldVariant& InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FField::Construct with InFlags is deprecated, remove that parameter.")
-	static FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) { return Construct(InOwner, InName); };
 	/** Constructs a new field given the name of its class */
 	static COREUOBJECT_API FField* Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FField::Construct with InFlags is deprecated, remove that parameter.")
-	static FField* Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) {	return Construct(FieldTypeName, InOwner, InName); };
 	/** Tries to construct a new field given the name of its class. Returns null if the type does not exist. */
 	static COREUOBJECT_API FField* TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FField::TryConstruct with InFlags is deprecated, remove that parameter.")
-	static FField* TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) { return TryConstruct(FieldTypeName, InOwner, InName);	};
 
 	/** Fixups after duplicating a Field */
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField);
@@ -731,21 +705,6 @@ public:
 	void InitializeConstInitField(FField* InOwner);
 	void InitializeConstInitField(UObject* InOwner);
 #endif
-
-protected:
-	UE_DEPRECATED(5.8, "FField::SetFlagsTo is deprecated, for FProperties consider using PropertyFlags instead.")
-	void SetFlagsTo(EObjectFlags NewFlags) {}
-public:
-	UE_DEPRECATED(5.8, "FField::GetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
-	EObjectFlags GetFlags() const { return RF_NoFlags; }
-	UE_DEPRECATED(5.8, "FField::SetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
-	void SetFlags(EObjectFlags NewFlags) {}
-	UE_DEPRECATED(5.8, "FField::ClearFlags is deprecated, for FProperties consider using PropertyFlags instead.")
-	void ClearFlags(EObjectFlags NewFlags) {}
-	UE_DEPRECATED(5.8, "FField::HasAnyFlags is deprecated, for FProperties consider using PropertyFlags instead.")
-	bool HasAnyFlags(EObjectFlags FlagsToCheck) const { return false; }
-	UE_DEPRECATED(5.8, "FField::HasAllFlags is deprecated, for FProperties consider using PropertyFlags instead.")
-	bool HasAllFlags(EObjectFlags FlagsToCheck) const { return false; }
 
 	inline FFieldClass* GetClass() const
 	{
@@ -1109,11 +1068,6 @@ public:
 public:
 	/** Duplicates an FField */
 	static COREUOBJECT_API FField* Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName = NAME_None);
-	UE_DEPRECATED(5.8, "FField::Duplicate with FlagMask and InternalFlagsMask is deprecated, remove those parameters.")
-	static FField* Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName, EObjectFlags FlagMask, EInternalObjectFlags InternalFlagsMask = EInternalObjectFlags_AllFlags)
-	{ 
-		return Duplicate(InField, DestOwner, DestName);
-	}
 
 	/** Generates a name for a Field of a given type. Each generated name is unique in the current runtime */
 	static COREUOBJECT_API FName GenerateFFieldName(FFieldVariant InOwner, FFieldClass* InClass);

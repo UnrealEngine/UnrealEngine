@@ -115,6 +115,6 @@ namespace PropertyContainers
 
 #if WITH_EDITOR
 	/** @note: use with caution, currently only used for testing */
-	REMOTECONTROLCOMMON_API FProperty* CreateProperty(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName = NAME_None, EObjectFlags InObjectFlags = EObjectFlags::RF_Public);
+	REMOTECONTROLCOMMON_API FProperty* CreateProperty(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName = NAME_None);
 #endif
 }

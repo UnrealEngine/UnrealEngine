@@ -247,8 +247,6 @@ public:
 public:
 	// Constructors.
 	COREUOBJECT_API FProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -1574,8 +1572,6 @@ public:
 		this->SetElementSize(TTypeFundamentals::CPPSize);
 		this->PropertyFlags |= TTypeFundamentals::GetComputedFlagsPropertyFlags();
 	}
-	UE_DEPRECATED(5.8, "TProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	TProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1731,8 +1727,6 @@ public:
 		: Super(InOwner, InName)
 	{
 	}
-	UE_DEPRECATED(5.8, "TProperty_WithEqualityAndSerializer constructor with InObjectFlags is deprecated, remove that parameter.")
-	TProperty_WithEqualityAndSerializer(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_WithEqualityAndSerializer(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1793,8 +1787,6 @@ class FNumericProperty : public FProperty
 	DECLARE_FIELD_API(FNumericProperty, FProperty, CASTCLASS_FNumericProperty, UE_API)
 
 	UE_API FNumericProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FNumericProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FNumericProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -1949,8 +1941,6 @@ public:
 		: Super(InOwner, InName)
 	{
 	}
-	UE_DEPRECATED(5.8, "TProperty_Numeric constructor with InObjectFlags is deprecated, remove that parameter.")
-	TProperty_Numeric(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_Numeric(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2203,8 +2193,6 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	TObjectPtr<UEnum> Enum;
 
 	UE_API FByteProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FByteProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FByteProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FByteProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2277,8 +2265,6 @@ class FInt8Property : public TProperty_Numeric<int8>
 	DECLARE_FIELD_API(FInt8Property, TProperty_Numeric<int8>, CASTCLASS_FInt8Property, UE_API)
 
 	UE_API FInt8Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FInt8Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FInt8Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt8Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2311,8 +2297,6 @@ class FInt16Property : public TProperty_Numeric<int16>
 	DECLARE_FIELD_API(FInt16Property, TProperty_Numeric<int16>, CASTCLASS_FInt16Property, UE_API)
 
 	UE_API FInt16Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FInt16Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt16Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2346,8 +2330,6 @@ class FIntProperty : public TProperty_Numeric<int32>
 	DECLARE_FIELD_API(FIntProperty, TProperty_Numeric<int32>, CASTCLASS_FIntProperty, UE_API)
 
 	UE_API FIntProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FIntProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FIntProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FIntProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2380,8 +2362,6 @@ class FInt64Property : public TProperty_Numeric<int64>
 	DECLARE_FIELD_API(FInt64Property, TProperty_Numeric<int64>, CASTCLASS_FInt64Property, UE_API)
 
 	UE_API FInt64Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FInt64Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInt64Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2414,8 +2394,6 @@ class FUInt16Property : public TProperty_Numeric<uint16>
 	DECLARE_FIELD_API(FUInt16Property, TProperty_Numeric<uint16>, CASTCLASS_FUInt16Property, UE_API)
 
 	UE_API FUInt16Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FUInt16Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FUInt16Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt16Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2448,8 +2426,6 @@ class FUInt32Property : public TProperty_Numeric<uint32>
 	DECLARE_FIELD_API(FUInt32Property, TProperty_Numeric<uint32>, CASTCLASS_FUInt32Property, UE_API)
 
 	UE_API FUInt32Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FUInt32Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FUInt32Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt32Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2482,8 +2458,6 @@ class FUInt64Property : public TProperty_Numeric<uint64>
 	DECLARE_FIELD_API(FUInt64Property, TProperty_Numeric<uint64>, CASTCLASS_FUInt64Property, UE_API)
 
 	UE_API FUInt64Property(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FUInt64Property constructor with InObjectFlags is deprecated, remove that parameter.")
-	FUInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FUInt64Property(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2517,8 +2491,6 @@ class FFloatProperty : public TProperty_Numeric<float>
 	DECLARE_FIELD_API(FFloatProperty, TProperty_Numeric<float>, CASTCLASS_FFloatProperty, UE_API)
 
 	UE_API FFloatProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FFloatProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FFloatProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FFloatProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2557,8 +2529,6 @@ class FDoubleProperty : public TProperty_Numeric<double>
 	DECLARE_FIELD_API(FDoubleProperty, TProperty_Numeric<double>, CASTCLASS_FDoubleProperty, UE_API)
 
 	UE_API FDoubleProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FDoubleProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FDoubleProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FDoubleProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2618,8 +2588,6 @@ private:
 public:
 
 	UE_API FBoolProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FBoolProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FBoolProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -2788,8 +2756,6 @@ public:
 	TObjectPtr<class UClass> PropertyClass;
 
 	UE_API FObjectPropertyBase(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FObjectPropertyBase constructor with InObjectFlags is deprecated, remove that parameter.")
-	FObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FObjectPropertyBase(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3079,8 +3045,6 @@ public:
 	{
 		this->PropertyClass = nullptr;
 	}
-	UE_DEPRECATED(5.8, "TFObjectPropertyBase constructor with InObjectFlags is deprecated, remove that parameter.")
-	TFObjectPropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TFObjectPropertyBase(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3145,8 +3109,6 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 	DECLARE_FIELD_API(FObjectProperty, TFObjectPropertyBase<TObjectPtr<UObject>>, CASTCLASS_FObjectProperty, UE_API)
 
 	UE_API FObjectProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3260,8 +3222,6 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	DECLARE_FIELD_API(FWeakObjectProperty, TFObjectPropertyBase<FWeakObjectPtr>, CASTCLASS_FWeakObjectProperty, UE_API)
 
 	UE_API FWeakObjectProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FWeakObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FWeakObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FWeakObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3327,8 +3287,6 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 	DECLARE_FIELD_API(FLazyObjectProperty, TFObjectPropertyBase<FLazyObjectPtr>, CASTCLASS_FLazyObjectProperty, UE_API)
 
 	UE_API FLazyObjectProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FLazyObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FLazyObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FLazyObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3391,8 +3349,6 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 	DECLARE_FIELD_API(FSoftObjectProperty, TFObjectPropertyBase<FSoftObjectPtr>, CASTCLASS_FSoftObjectProperty, UE_API)
 
 	UE_API FSoftObjectProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FSoftObjectProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FSoftObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSoftObjectProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled-in properties
@@ -3477,8 +3433,6 @@ class FClassProperty : public FObjectProperty
 public:
 
 	UE_API FClassProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FClassProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FClassProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3562,8 +3516,6 @@ class FSoftClassProperty : public FSoftObjectProperty
 public:
 
 	UE_API FSoftClassProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FSoftClassProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FSoftClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSoftClassProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3646,8 +3598,6 @@ public:
 	typedef TTypeFundamentals::TCppType TCppType;
 
 	UE_API FInterfaceProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FInterfaceProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FInterfaceProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FInterfaceProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3734,8 +3684,6 @@ public:
 	typedef TTypeFundamentals::TCppType TCppType;
 
 	UE_API FNameProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FNameProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FNameProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FNameProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3800,8 +3748,6 @@ public:
 	using TCppType = TTypeFundamentals::TCppType;
 
 	UE_API FArrayProperty(FFieldVariant InOwner, const FName& InName, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None);
-	UE_DEPRECATED(5.8, "FArrayProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FArrayProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None) : FArrayProperty(InOwner, InName, InArrayPropertyFlags) {}
 
 	/** 
 	 * Constructor used for constructing compiled in properties
@@ -3951,8 +3897,6 @@ public:
 	using TCppType = TTypeFundamentals::TCppType;
 
 	UE_API FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None);
-	UE_DEPRECATED(5.8, "FMapProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FMapProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None) : FMapProperty(InOwner, InName, InMapFlags) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -4126,8 +4070,6 @@ public:
 	using TCppType = TTypeFundamentals::TCppType;
 
 	UE_API FSetProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FSetProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FSetProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FSetProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6401,8 +6343,6 @@ class FStructProperty : public FProperty
 	TObjectPtr<class UScriptStruct> Struct;
 public:
 	UE_API FStructProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FStructProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FStructProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FStructProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6505,8 +6445,6 @@ public:
 	using TCppType = TTypeFundamentals::TCppType;
 
 	UE_API FDelegateProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6574,8 +6512,6 @@ class FMulticastDelegateProperty : public FProperty
 public:
 
 	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FMulticastDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6658,8 +6594,6 @@ public:
 	{
 		this->SignatureFunction = nullptr;
 	}
-	UE_DEPRECATED(5.8, "TProperty_MulticastDelegate constructor with InObjectFlags is deprecated, remove that parameter.")
-	TProperty_MulticastDelegate(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty_MulticastDelegate(InOwner, InName) {}
 
 	TProperty_MulticastDelegate(EInternal InInernal, FFieldClass* InClass)
 		: Super(EC_InternalUseOnlyConstructor, InClass)
@@ -6709,8 +6643,6 @@ public:
 		: TProperty_MulticastDelegate(InOwner, InName)
 	{
 	}
-	UE_DEPRECATED(5.8, "FMulticastInlineDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FMulticastInlineDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastInlineDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -6764,8 +6696,6 @@ public:
 		: TProperty_MulticastDelegate(InOwner, InName)
 	{
 	}
-	UE_DEPRECATED(5.8, "FMulticastSparseDelegateProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FMulticastSparseDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FMulticastSparseDelegateProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties

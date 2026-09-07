@@ -121,16 +121,6 @@ namespace UE::MVVM
 			return nullptr;
 		}
 
-		UE_DEPRECATED(5.8, "TMVVMFieldVariant::HasAnyFlags is deprecated, it is only relevant for functions. Consider using GetFunction()->HasAnyFlags() after checking IsFunction() instead.")
-		[[nodiscard]] bool HasAnyFlags(EObjectFlags InFlags) const
-		{
-			if (Type == EVariantType::Function)
-			{
-				return Binding.Function ? Binding.Function->HasAnyFlags(InFlags) : false;
-			}
-			return false;
-		}
-
 		[[nodiscard]] bool IsValid() const
 		{
 			if (Type == EVariantType::Property)

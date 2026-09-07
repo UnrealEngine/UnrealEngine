@@ -32,8 +32,6 @@ class FEnumProperty : public FProperty
 
 public:
 	COREUOBJECT_API FEnumProperty(FFieldVariant InOwner, const FName& InName);
-	UE_DEPRECATED(5.8, "FEnumProperty constructor with InObjectFlags is deprecated, remove that parameter.")
-	FEnumProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FEnumProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
