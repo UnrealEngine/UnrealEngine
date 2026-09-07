@@ -3333,7 +3333,7 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 
 FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigHierarchyTreeElement> TargetItem)
 {
-	bool bSummonDragDropMenu = DragDropEvent.GetModifierKeys().IsAltDown() && DragDropEvent.GetModifierKeys().IsShiftDown(); 
+	bool bSummonDragDropMenu = TargetItem.IsValid() && DragDropEvent.GetModifierKeys().IsAltDown() && DragDropEvent.GetModifierKeys().IsShiftDown();
 	bool bMatchTransforms = DragDropEvent.GetModifierKeys().IsAltDown();
 	bool bReparentItems = !bMatchTransforms;
 	UpdateConnectorMatchesOnDrag({});
@@ -4274,7 +4274,7 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 		{
 			return FReply::Unhandled();
 		}
-		if(!TargetKey.IsElement())
+		if(!TargetKey.IsElement() && bMatchTransforms)
 		{
 			return FReply::Unhandled();
 		}
@@ -4391,7 +4391,10 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 
 			if(DraggedKey.IsComponent())
 			{
-				Controller->ReparentComponent(DraggedKey.GetComponent(), ParentKey, true, true);
+				if(ParentKey.IsValid())
+				{
+					Controller->ReparentComponent(DraggedKey.GetComponent(), ParentKey, true, true);
+				}
 			}
 
 			if(DraggedKey.IsElement())
