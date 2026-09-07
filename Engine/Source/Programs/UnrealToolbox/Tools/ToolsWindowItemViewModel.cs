@@ -660,7 +660,8 @@ namespace UnrealToolbox
 			bool supportsProfiles = _item.Source?.Kind != ToolSourceKind.UnrealGameSync && _profileItem != null;
 			IReadOnlyList<ToolLaunchProfile> profiles = supportsProfiles ? _profileItem!.GetProfiles() : Array.Empty<ToolLaunchProfile>();
 			ToolLaunchProfile? selectedProfile = supportsProfiles ? _profileItem!.SelectedProfile : null;
-			HasProfiles = profiles.Count > 1 || (supportsProfiles && _profileItem!.HasSavedProfileSelection);
+			HasProfiles = profiles.Count > 1
+				|| (supportsProfiles && _profileItem!.HasSavedProfileSelection && selectedProfile == null);
 			ProfileCount = profiles.Count;
 			PlayTooltip = HasProfiles
 				? selectedProfile != null ? $"Run {selectedProfile.Name}" : "Choose a profile"

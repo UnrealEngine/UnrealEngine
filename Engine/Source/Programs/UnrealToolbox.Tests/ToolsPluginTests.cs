@@ -457,10 +457,10 @@ namespace UnrealToolbox.Tests
 		[AvaloniaTheory]
 		[InlineData("The bundled terminal helper is missing. Repair or update Toolbox.")]
 		[InlineData(null)]
-		public void RejectedProfileLaunchShowsItsErrorWithoutRetrying(string? error)
+		public void RejectedProfileLaunchShowsReasonWithoutRetrying(string? failureReason)
 		{
 			ToolLaunchProfile profile = CreateProfile(0);
-			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { profile }, RunProfileError = error };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { profile }, RunProfileError = failureReason };
 			NullToolboxPluginHost host = new NullToolboxPluginHost();
 			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
 			NativeMenu menu = new NativeMenu();
@@ -474,9 +474,9 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, host.ShownWindows);
 			Assert.Contains(item.Name, host.WindowTitle);
 			string? message = Assert.IsType<TextBlock>(host.WindowContent).Text;
-			if (error != null)
+			if (failureReason != null)
 			{
-				Assert.Equal(error, message);
+				Assert.Equal(failureReason, message);
 			}
 			else
 			{
@@ -485,7 +485,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void ProfileErrorPresentationFailureDoesNotRetryLaunch()
+		public void ProfileNoticePresentationFailureDoesNotRetryLaunch()
 		{
 			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { CreateProfile(0) } };
 			InvalidOperationException failure = new InvalidOperationException("Window unavailable.");

@@ -1497,6 +1497,103 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaTheory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public void SingleValidProfileDoesNotShowProfileChooser(bool gridView, bool hasSavedSelection, bool contextMenu)
+		{
+			Exception? testFailure = null;
+			DirectoryInfo settingsDirectory = Directory.CreateTempSubdirectory("UnrealToolbox-SingleProfile-");
+			try
+			{
+				LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-single-profile");
+				ToolLaunchProfile profile = item.AvailableProfiles[0] with { Name = "Profile 1" };
+				item.AvailableProfiles = new[] { profile };
+				item.LaunchSettings = new ToolLaunchSettingsService(new FileReference(Path.Combine(settingsDirectory.FullName, "ToolLaunchSettings.json")));
+				if (hasSavedSelection)
+				{
+					item.SelectProfile(profile.Id);
+				}
+				item.Current = new CurrentToolDeploymentInfo(
+					profile.Id.DeploymentId, "1.0", new DirectoryReference(Path.GetTempPath()),
+					new ToolConfig { RunCommand = profile.Command });
+				LayoutToolCatalog catalog = new LayoutToolCatalog { Items = new[] { item } };
+				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };
+				using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+				Window? window = null;
+				MenuFlyout? menu = null;
+
+				try
+				{
+					window = ShowWindow(toolsView);
+					ToolsWindowItemViewModel row = Assert.Single(viewModel.FilteredItems);
+					Assert.Equal(1, row.ProfileCount);
+					Assert.False(row.HasProfiles);
+					Assert.Empty(row.Profiles);
+					Assert.True(row.ShowRun);
+					if (contextMenu)
+					{
+						Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+						menu = Assert.IsType<MenuFlyout>(tile.ContextFlyout);
+						menu.ShowAt(tile);
+					}
+					else
+					{
+						Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+							button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+						menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+						menu.ShowAt(overflow);
+					}
+					Assert.True(menu.IsOpen);
+					Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), choice => choice.ToggleType == MenuItemToggleType.Radio);
+					Assert.DoesNotContain(menu.Items.OfType<Control>(), control => control.Classes.Contains("ProfileMenuEntry"));
+					Assert.Contains(menu.Items.OfType<MenuItem>(), action => action.Header as string == "Run" && action.IsVisible);
+					MenuItem terminalAction = Assert.Single(menu.Items.OfType<MenuItem>(), action => action.Header as string == "Run in terminal");
+					Assert.Equal(OperatingSystem.IsWindows(), terminalAction.IsVisible);
+					Assert.Equal(hasSavedSelection, item.HasSavedProfileSelection);
+					Assert.Equal(profile.Id, item.SelectedProfile?.Id);
+					Assert.Equal(0, item.RunCalls);
+					menu.Hide();
+
+					Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
+						button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					Tap(window, play);
+					Assert.Equal(1, item.RunCalls);
+					Assert.Equal(profile.Id, item.LastRunProfileId);
+					Assert.Equal(hasSavedSelection, item.HasSavedProfileSelection);
+					Assert.False(menu.IsOpen);
+				}
+				finally
+				{
+					menu?.Hide();
+					window?.Close();
+				}
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				try
+				{
+					if (Directory.Exists(settingsDirectory.FullName))
+					{
+						settingsDirectory.Delete(recursive: true);
+					}
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its temporary settings cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		[AvaloniaTheory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void MissingSavedProfileOpensChooserInsteadOfRunningAnotherProfile(bool gridView)
