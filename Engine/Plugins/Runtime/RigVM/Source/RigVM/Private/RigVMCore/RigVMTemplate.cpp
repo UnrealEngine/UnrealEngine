@@ -1914,6 +1914,7 @@ bool FRigVMTemplate::Resolve_NoLock(FTypeMap& InOutTypes, TArray<int32>& OutPerm
 	
 	FTypeMap InputTypes = InOutTypes;
 	InOutTypes.Reset();
+	InOutTypes.Reserve(Arguments.Num());
 
 	const int32 CurrentNumPermutations = NumPermutations_NoLock(InRegistry);
 	OutPermutationIndices.Reset();
@@ -1955,22 +1956,18 @@ bool FRigVMTemplate::Resolve_NoLock(FTypeMap& InOutTypes, TArray<int32>& OutPerm
 			bool bFoundMatch = false;
 			bool bFoundPerfectMatch = false;
 
-			// Using a map to collect all permutations that we can keep/remove
-			// instead of removing them one by one, which can be costly
-			TMap<int32, bool> PermutationsToKeep;
 			const int32 NumAllTypes = AllTypes.Num();
-			PermutationsToKeep.Reserve(NumAllTypes);
+			// Using a dense array (matching NumAllTypes size) for tracking which permutations to keep/remove
+			TArray<bool> PermutationsToKeep;
+			PermutationsToKeep.SetNumUninitialized(NumAllTypes);
 
 			for (int32 PermutationIndex = 0; PermutationIndex < NumAllTypes; PermutationIndex++)
 			{
 				const TRigVMTypeIndex& Type = AllTypes[PermutationIndex];
-				if(!InRegistry->CanMatchTypes_NoLock(Type, *InputType, bAllowFloatingPointCasts))
+				const bool bMatches = InRegistry->CanMatchTypes_NoLock(Type, *InputType, bAllowFloatingPointCasts);
+				PermutationsToKeep[PermutationIndex] = bMatches;
+				if(bMatches)
 				{
-					PermutationsToKeep.Add(PermutationIndex, false);
-				}
-				else
-				{
-					PermutationsToKeep.Add(PermutationIndex, true);
 					bFoundMatch = true;
 
 					// if the type matches - but it's not the exact same
@@ -1989,8 +1986,7 @@ bool FRigVMTemplate::Resolve_NoLock(FTypeMap& InOutTypes, TArray<int32>& OutPerm
 
 			OutPermutationIndices = OutPermutationIndices.FilterByPredicate([&PermutationsToKeep](int32 PermutationIndex) -> bool
 			{
-				const bool* Value = PermutationsToKeep.Find(PermutationIndex);
-				return Value ? *Value : false;
+				return PermutationsToKeep.IsValidIndex(PermutationIndex) ? PermutationsToKeep[PermutationIndex] : false;
 			});
 			
 			if(bFoundMatch)
