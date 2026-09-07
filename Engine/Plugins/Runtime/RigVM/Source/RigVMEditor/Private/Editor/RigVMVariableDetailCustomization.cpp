@@ -25,6 +25,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SToolTip.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "Templates/UnrealTemplate.h"
 
 
 #define LOCTEXT_NAMESPACE "RigVMVariableDetailCustomization"
@@ -623,6 +624,8 @@ void FRigVMVariableDetailCustomization::OnFinishedChangingVariable(const FProper
 
 	if (FRigVMEditorAssetInterfacePtr Asset = Blueprint.Get())
 	{
+		TGuardValue<bool> SuspendDetailsPanelRefresh(Editor->GetSuspendDetailsPanelRefreshFlag(), true);
+
 		Asset->MarkAssetAsModified();
 		Asset->SetAssetStatus(ERigVMAssetStatus::RVMA_Dirty);
 
