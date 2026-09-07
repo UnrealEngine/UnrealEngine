@@ -101,6 +101,23 @@ protected:
 
 	/** Called when the graph canvas was double clicked */
 	UE_API void HandleGraphCanvasDoubleClicked(UEdGraph* InGraph);
+
+	/**
+	 * Inserts a reroute node on the link closest to the cursor, if the Direct Reroute Node Editing
+	 * setting is on and a link is within reach. Returns whether the double click was consumed.
+	 */
+	UE_API bool TryAddRerouteNodeUnderCursor(UEdGraph* InGraph);
+
+	/** Walks the tab history of the focused graph, driven by the mouse thumb buttons */
+	UE_API void NavigateTab(FDocumentTracker::EOpenDocumentCause InCause);
+
+	/** Leaves the focused graph for the graph containing it */
+	UE_API void NavigateToParentGraph();
+	UE_API bool CanNavigateToParentGraph() const;
+
+	/** As NavigateToParentGraph, but respects UBlueprintEditorSettings::bDoubleClickNavigatesToParent */
+	UE_API void NavigateToParentGraphByDoubleClick();
+
 	UE_API void OnClosedActionMenu(UEdGraph* InEdGraph) const;
 	UE_API virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
 	UE_API virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;

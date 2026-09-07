@@ -515,8 +515,14 @@ TSharedPtr<SGraphEditor> FRigVMNewEditor::OpenGraphAndBringToFront(UEdGraph* Gra
 
 bool FRigVMNewEditor::FindOpenTabsContainingDocument(const UObject* DocumentID, TArray<TSharedPtr<SDockTab>>& Results)
 {
-	// TODO sara-s: Replicate what blueprint editor is doing
-	return false;
+	if (!DocumentManager.IsValid())
+	{
+		return false;
+	}
+
+	const int32 StartingCount = Results.Num();
+	DocumentManager->FindMatchingTabs(FTabPayload_UObject::Make(DocumentID), /*inout*/ Results);
+	return StartingCount != Results.Num();
 }
 
 TSharedPtr<SDockTab> FRigVMNewEditor::OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause)
@@ -1301,6 +1307,18 @@ void FRigVMNewEditor::CreateDefaultCommands()
 			FExecuteAction::CreateSP(this, &FRigVMNewEditor::FindInBlueprint_Clicked),
 			FCanExecuteAction()
 		);
+
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().NavigateToParentGraph,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraph),
+			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::CanNavigateToParentGraph)
+		);
+
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().NavigateToParentGraphBackspace,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraph),
+			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::CanNavigateToParentGraph)
+		);
 	}
 
 	FRigVMEditorBase::CreateDefaultCommandsImpl();
@@ -1423,8 +1441,8 @@ TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTa
 		//.Appearance(this, &FBlueprintEditor::GetGraphAppearance, InGraph)
 		.GraphToEdit(InGraph)
 		.GraphEvents(InEvents)
-		//.OnNavigateHistoryBack(FSimpleDelegate::CreateSP(this, &FBlueprintEditor::NavigateTab, FDocumentTracker::NavigateBackwards))
-		//.OnNavigateHistoryForward(FSimpleDelegate::CreateSP(this, &FBlueprintEditor::NavigateTab, FDocumentTracker::NavigateForwards))
+		.OnNavigateHistoryBack(FSimpleDelegate::CreateSP(this, &FRigVMNewEditor::NavigateTab, FDocumentTracker::NavigateBackwards))
+		.OnNavigateHistoryForward(FSimpleDelegate::CreateSP(this, &FRigVMNewEditor::NavigateTab, FDocumentTracker::NavigateForwards))
 		.AssetEditorToolkit(this->GetHostingApp());
 		//@TODO: Crashes in command list code during the callback .OnGraphModuleReloaded(FEdGraphEvent::CreateSP(this, &FBlueprintEditor::ChangeOpenGraphInDocumentEditorWidget, WeakParent))
 		;
@@ -1725,12 +1743,11 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FRigVMNewEditor::OnSpawnGraphNodeByShortcut, InGraph);
 	// InEvents.OnNodeSpawnedByKeymap = SGraphEditor::FOnNodeSpawnedByKeymap::CreateSP(this, &FRigVMNewEditor::OnNodeSpawnedByKeymap );
 	// InEvents.OnDisallowedPinConnection = SGraphEditor::FOnDisallowedPinConnection::CreateSP(this, &FRigVMNewEditor::OnDisallowedPinConnection);
-	// InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraphByDoubleClick);
 	//
 
-	// Direct Reroute Node Editing feature (URigVMEditorSettings::bDirectRerouteNodeEditing).
-	// Bound only in the new editor - the legacy editor must preserve
-	// FBlueprintEditor::NavigateToParentGraphByDoubleClick on its canvas double-click.
+	// The new editor shares its canvas double-click between the Direct Reroute Node Editing
+	// feature (URigVMEditorSettings::bDirectRerouteNodeEditing) and parent graph navigation.
+	// The legacy editor keeps FBlueprintEditor::NavigateToParentGraphByDoubleClick.
 	InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::HandleGraphCanvasDoubleClicked, InGraph);
 
 	// Custom menu for K2 schemas
@@ -1741,6 +1758,14 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 }
 
 void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
+{
+	if (!TryAddRerouteNodeUnderCursor(InGraph))
+	{
+		NavigateToParentGraphByDoubleClick();
+	}
+}
+
+bool FRigVMNewEditor::TryAddRerouteNodeUnderCursor(UEdGraph* InGraph)
 {
 	URigVMEdGraph* RigEdGraph = Cast<URigVMEdGraph>(InGraph);
 	URigVMController* Controller = RigEdGraph ? RigEdGraph->GetController() : nullptr;
@@ -1753,7 +1778,7 @@ void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
 		!GraphEditor.IsValid() ||
 		!Panel)
 	{
-		return;
+		return false;
 	}
 
 	const IRigVMClientHost* ClientHost = RigGraph->GetImplementingOuter<IRigVMClientHost>();
@@ -1761,14 +1786,14 @@ void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
 	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(SettingsClass);
 	if (!Settings->bDirectRerouteNodeEditing)
 	{
-		return;
+		return false;
 	}
 
 	// Adding reroute nodes can be slow, hence do only once per frame,
 	// to avoid any oddities when clicking faster than frame time
 	if (GFrameCounter == LastDoubleClickFrame)
 	{
-		return;
+		return true;
 	}
 	LastDoubleClickFrame = GFrameCounter;
 
@@ -1965,14 +1990,47 @@ void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
 		}
 	}
 
-	if (BestLink)
+	if (!BestLink)
 	{
-		const FVector2D KnotHalfSize(21.f, 12.f);
+		return false;
+	}
 
-		const FString NodeName;
-		constexpr bool bSetupUndo = true;
-		constexpr bool bPrintPythonCommand = true;
-		Controller->AddRerouteNodeOnLink(BestLink, GraphPos - KnotHalfSize, NodeName, bSetupUndo, bPrintPythonCommand);
+	const FVector2D KnotHalfSize(21.f, 12.f);
+
+	const FString NodeName;
+	constexpr bool bSetupUndo = true;
+	constexpr bool bPrintPythonCommand = true;
+	Controller->AddRerouteNodeOnLink(BestLink, GraphPos - KnotHalfSize, NodeName, bSetupUndo, bPrintPythonCommand);
+	return true;
+}
+
+void FRigVMNewEditor::NavigateTab(FDocumentTracker::EOpenDocumentCause InCause)
+{
+	OpenDocument(nullptr, InCause);
+}
+
+void FRigVMNewEditor::NavigateToParentGraph()
+{
+	if (const TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		if (UEdGraph* ParentGraph = UEdGraph::GetOuterGraph(FocusedGraphEd->GetCurrentGraph()))
+		{
+			JumpToHyperlink(ParentGraph, false);
+		}
+	}
+}
+
+bool FRigVMNewEditor::CanNavigateToParentGraph() const
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	return FocusedGraphEd.IsValid() && UEdGraph::GetOuterGraph(FocusedGraphEd->GetCurrentGraph()) != nullptr;
+}
+
+void FRigVMNewEditor::NavigateToParentGraphByDoubleClick()
+{
+	if (GetDefault<UBlueprintEditorSettings>()->bDoubleClickNavigatesToParent)
+	{
+		NavigateToParentGraph();
 	}
 }
 

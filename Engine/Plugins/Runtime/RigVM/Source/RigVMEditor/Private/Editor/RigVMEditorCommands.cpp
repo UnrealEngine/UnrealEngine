@@ -41,6 +41,9 @@ void FRigVMEditorCommands::RegisterCommands()
 	UI_COMMAND(FindReferences, "Find References", "Find references of this item", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control));
 	UI_COMMAND(FindReferencesByNameLocal, "By Name", "Find references of this item by name", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(FindReferencesByNameGlobal, "By Name (All)", "Find references of this item by name in all blueprints", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(NavigateToParentGraph, "Go to parent graph", "Open the parent graph", EUserInterfaceActionType::Button, FInputChord(EKeys::PageUp));
+	UI_COMMAND(NavigateToParentGraphBackspace, "Go to parent graph", "Open the parent graph", EUserInterfaceActionType::Button, FInputChord(EKeys::BackSpace));
 }
 
 void FRigVMEditorCommands::BuildFindReferencesMenu(FMenuBuilder& MenuBuilder)

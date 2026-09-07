@@ -82,6 +82,12 @@ public:
 	/** Find member references for functions and variables by name */
 	TSharedPtr< FUICommandInfo > FindReferencesByNameGlobal;
 
+	/** Leave the focused graph and open the graph containing it */
+	TSharedPtr< FUICommandInfo > NavigateToParentGraph;
+
+	/** As NavigateToParentGraph, under the alternative chord */
+	TSharedPtr< FUICommandInfo > NavigateToParentGraphBackspace;
+
 	/**
 	 * Initialize commands
 	 */
