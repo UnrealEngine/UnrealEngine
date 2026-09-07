@@ -13,7 +13,7 @@ namespace uba
 		};
 		auto add = [&](StringView name, StringView value) { TString v = trim(value); if (!v.empty()) fields.push_back({TString(name.data, name.count), std::move(v)}); };
 		struct Key { const tchar* prefix; const tchar* name; };
-		const Key keys[] = {{TC("CPU:"), TC("CPU")}, {TC("Mem:"), TC("Memory")}, {TC("Cas:"), TC("Cache")}, {TC("Zone:"), TC("Zone")}, {TC("AWS:"), TC("AWS instance")}};
+		const Key keys[] = {{TC("CPU:"), TC("CPU")}, {TC("Mem:"), TC("Memory")}, {TC("Cas:"), TC("Cache")}, {TC("Zone:"), TC("Zone")}, {TC("Host:"), TC("Host")}, {TC("AWS:"), TC("AWS instance")}};
 		for (u32 begin = 0; begin < text.count;)
 		{
 			u32 end = begin;

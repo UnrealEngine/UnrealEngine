@@ -53,22 +53,7 @@ namespace uba
 	bool VisualizerWin::OpenSourceFile(const SourceLocation& source)
 	{
 		if (!IsSourceFilePath(source.path)) return false;
-		if (m_parentHwnd)
-		{
-			SourceOpenRequest header; header.line = source.line; header.column = source.column;
-			header.pathChars = u32(source.path.size() + 1);
-			Vector<u8> bytes(sizeof(header) + header.pathChars * sizeof(wchar_t));
-			memcpy(bytes.data(), &header, sizeof(header));
-			memcpy(bytes.data() + sizeof(header), source.path.c_str(), header.pathChars * sizeof(wchar_t));
-			COPYDATASTRUCT data{RegisterWindowMessageW(SourceOpenMessageName), DWORD(bytes.size()), bytes.data()};
-			auto request = [&](HWND host) {
-				DWORD_PTR accepted = 0;
-				return host && IsWindow(host) && SendMessageTimeoutW(host, WM_COPYDATA, WPARAM(m_hwnd), LPARAM(&data), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &accepted) && accepted == 1;
-			};
-			if (request(m_parentHwnd)) return true;
-			HWND root = GetAncestor(m_parentHwnd, GA_ROOT);
-			if (root != m_parentHwnd && request(root)) return true;
-		}
+		if (OpenSourceInParent(m_hwnd, m_parentHwnd, source)) return true;
 		// File associations receive only a validated existing path, no command line.
 		// Relative source paths are tried in the working directory and trace directory.
 		auto open = [&](const TString& candidate) {
@@ -946,6 +931,16 @@ namespace uba
 			}
 			break;
 
+		case WM_NCLBUTTONDOWN:
+		case WM_NCRBUTTONDOWN:
+		case WM_NCMBUTTONDOWN:
+		case WM_NCLBUTTONDBLCLK:
+			CloseContextMenu(false);
+			m_selectionPinned = false;
+			m_tooltipScroll = 0;
+			UnselectAndRedraw();
+			break; // Keep native caption dragging, buttons, system menu and maximize.
+
 		case WM_DESTROY:
 			PostQuit();
 			return 0;
@@ -1411,6 +1406,7 @@ namespace uba
 				if (ActivateTraceTab(key) && !m_traceView.finished) SetTimer(hWnd, 0, 200, NULL);
 			}
 			if (command == Popup_Help) { ShowHelp(); return 0; }
+			if (command == Popup_BuildStats) { ShowBuildStats(); return 0; }
 			if (command >= Popup_GraphCompact && command <= Popup_GraphTall)
 			{
 				SetGraphHeight(int(GraphHeightPresets[command - Popup_GraphCompact]));

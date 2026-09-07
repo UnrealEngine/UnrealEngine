@@ -11,6 +11,7 @@ namespace uba
 		Popup_ExpandAll, Popup_CollapseAll, Popup_ToggleSession, Popup_MinimalPanel,
 		Popup_PinDetails, Popup_AnimatePanel, Popup_GraphCompact, Popup_GraphMedium,
 		Popup_GraphLarge, Popup_GraphTall, Popup_Help, Popup_Overview, Popup_PinTrace,
+		Popup_BuildStats,
 		Popup_CopySessionInfo = 3, Popup_CopyProcessInfo, Popup_CopyProcessLog,
 		Popup_CopyProcessBreadcrumbs, Popup_CopyWorkInfo, Popup_Replay, Popup_Pause,
 		Popup_Play, Popup_JumpToEnd,

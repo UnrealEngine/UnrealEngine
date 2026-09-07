@@ -354,7 +354,7 @@ namespace uba
 				draw(TCV("Pinned"), clip.left, hintLeft, fy + 2, m_textColor);
 				context.SetFont(m_tooltipFont);
 			}
-			StringView footerText = m_selectionPinned ? TCV("Drag to select \u00B7 Ctrl+C \u00B7 scroll \u00B7 Esc") : report.interactive ? TCV("Double-click error count to pin and open files") : TCV("Double-click to pin and scroll");
+			StringView footerText = m_selectionPinned ? TCV("Drag to select \u00B7 Ctrl+C \u00B7 scroll \u00B7 Esc") : report.interactive ? TCV("Double-click to pin and open files") : TCV("Double-click to pin and scroll");
 			#if !PLATFORM_WINDOWS
 			if (m_selectionPinned) footerText = TCV("Drag to select \u00B7 Cmd+C \u00B7 scroll \u00B7 Esc");
 			#endif

@@ -47,7 +47,7 @@ int wmain()
 	BYTE keys[256] = {}; keys[VK_CONTROL] = keys[VK_LCONTROL] = 0x80;
 	Check(SetKeyboardState(keys) != 0, "set only the test thread's Ctrl modifier (no SendInput)");
 	for (bool activeWork : {false, true})
-	for (auto* report : {&view.m_processReport, &view.m_sessionReport, &view.m_graphReport, &view.m_workReport, &view.m_errorReport, &view.m_helpReport})
+	for (auto* report : {&view.m_processReport, &view.m_sessionReport, &view.m_graphReport, &view.m_workReport, &view.m_errorReport, &view.m_helpReport, &view.m_buildStatsReport})
 	{
 		view.m_config.ActiveWorkView = activeWork;
 		report->copyText = TC("CreateFile\t42\t3ms");
@@ -76,6 +76,18 @@ int wmain()
 	Check(view.m_filterString.empty() && !view.m_paused, "Help consumes typing and playback keys instead of changing the background");
 	view.WinProc(nullptr, WM_KEYDOWN, VK_ESCAPE, 1);
 	Check(!view.m_helpVisible && !view.m_selectionPinned, "Esc closes Help");
+	for (UINT message : {WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCLBUTTONDBLCLK})
+	{
+		view.m_selectionPinned = true; view.m_errorsSelected = true;
+		view.m_helpVisible = true; view.m_processSelected = true;
+		view.m_buildStatsVisible = true;
+		view.m_tooltipScroll = 120; view.m_contextMenuOpen = true;
+		view.WinProc(nullptr, message, HTCAPTION, 0);
+		Check(!view.m_selectionPinned && !view.m_errorsSelected && !view.m_helpVisible && !view.m_processSelected && !view.m_contextMenuOpen && !view.m_tooltipScroll,
+			"native title-bar clicks close every pinned card and context menu");
+		Check(!view.m_tooltipInteractionReport, "title-bar dismissal clears text-selection interaction");
+		Check(!view.m_buildStatsVisible, "title-bar dismissal also closes the statistics snapshot");
+	}
 	view.m_selectionPinned = false; view.ClearTooltipInteraction();
 	for (WPARAM c : {1u, 3u, 8u, 9u, 13u, 27u})
 	{

@@ -64,5 +64,6 @@ namespace uba
 		void AddStats(CacheFetchStats& stats, u64 frequency);
 		void AddStats(CacheSendStats& stats, u64 frequency);
 		void AddSummary(const SessionSummary& summary);
+		void AddDiagnosticText(const TString& log);
 	};
 }

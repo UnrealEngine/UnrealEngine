@@ -250,8 +250,10 @@ namespace uba
 		if (!process.breadcrumbs.empty()) { report.Add(TooltipReport::Section, TCV("Breadcrumbs")); report.Add(TooltipReport::Text, process.breadcrumbs); }
 		if (!process.logLines.empty())
 		{
+			report.interactive = true;
+			report.diagnosticLayout = true;
 			report.Add(TooltipReport::Section, TCV("Log"));
-			for (auto& line : process.logLines) report.Add(TooltipReport::Text, line.text);
+			for (auto& line : process.logLines) report.AddDiagnosticText(line.text);
 		}
 	}
 

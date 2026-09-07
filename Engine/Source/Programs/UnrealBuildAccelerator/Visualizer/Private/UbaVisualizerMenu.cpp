@@ -95,6 +95,7 @@ namespace uba
 			auto* tab = v.FindTraceTab(v.m_currentTraceKey);
 			Add(menu, TC("Keep this trace pinned"), Popup_PinTrace, tab && tab->retained, tab != nullptr);
 			Add(menu, TC("Save trace..."), Popup_SaveAs, false, v.m_trace.m_memoryBegin != nullptr);
+			Add(menu, TC("Build statistics..."), Popup_BuildStats, false, !v.m_traceView.sessions.empty());
 			Gap(menu);
 			Add(menu, TC("Dark theme"), Popup_DarkMode, c.DarkMode);
 			Add(menu, TC("Larger interface text"), Popup_IncreaseFontSize);
@@ -173,8 +174,9 @@ namespace uba
 				gap();
 			}
 			add(TCV("Copy selected text"), Popup_TooltipCopySelection, false, !GetTooltipCopyText().empty());
-			add(m_tooltipTextReport->diagnosticLayout ? TCV("Copy all errors") : TCV("Copy all details"), Popup_TooltipCopyAll);
+			add(m_buildStatsVisible ? TCV("Copy all statistics") : m_tooltipTextReport == &m_errorReport ? TCV("Copy all errors") : TCV("Copy all details"), Popup_TooltipCopyAll);
 			add(TCV("Select all"), Popup_TooltipSelectAll);
+			if (m_buildStatsVisible) add(TCV("Refresh statistics snapshot"), Popup_BuildStats);
 			zoom(TCV("Detail text size"), 0, ContextMenuZoomKind::Detail);
 			zoom(TCV("This menu"), 0, ContextMenuZoomKind::Menu);
 		}
@@ -285,6 +287,7 @@ namespace uba
 		case Popup_TooltipCopySelection: CopyTextToClipboard(GetTooltipCopyText()); break;
 		case Popup_TooltipCopyAll: CopyTextToClipboard(GetTooltipCopyText(true)); break;
 		case Popup_TooltipSelectAll: SelectAllTooltipText(); break;
+		case Popup_BuildStats: ShowBuildStats(); return;
 		default: ExecutePlatformMenuCommand(command); return;
 		}
 		Redraw(false);

@@ -378,7 +378,14 @@ namespace uba
 	u64 Visualizer::GetPlayTime(u64 now)
 	{
 		if (m_replay)
-			return m_replayPosition + (m_paused || now <= m_replayWallTime ? 0 : (now - m_replayWallTime) * m_replay);
+		{
+			u64 time = m_replayPosition + (m_paused || now <= m_replayWallTime ? 0 : (now - m_replayWallTime) * m_replay);
+			// Replay can catch up with a recording, but active bars must never run
+			// ahead of its clock and then shrink when their stop events arrive.
+			if (m_usingNamed && m_fileName.IsEmpty() && m_traceView.realStartTime && !m_traceView.finished)
+				time = Min(time, now > m_traceView.realStartTime ? now - m_traceView.realStartTime : 0);
+			return time;
+		}
 		return m_traceView.startTime && now > m_traceView.startTime ? now - m_traceView.startTime : 0;
 	}
 
@@ -410,13 +417,18 @@ namespace uba
 	bool Visualizer::Seek(u64 time)
 	{
 		if (m_client || (m_fileName.IsEmpty() && !m_usingNamed)) return false;
-		m_holdTraceForReplay = true;
 		auto* tab = FindTraceTab(m_currentTraceKey);
 		auto retained = tab ? tab->retained : nullptr;
+		u64 now = GetTime();
+		bool resumeLive = m_fileName.IsEmpty() && !m_traceView.finished && m_traceView.realStartTime
+			&& (!tab || !tab->finished)
+			&& (!retained || retained->live)
+			&& time >= (now > m_traceView.realStartTime ? now - m_traceView.realStartTime : 0);
+		m_holdTraceForReplay = !resumeLive;
 		Reset();
 		if (retained)
 		{
-			if (!m_trace.StartReadRetained(m_traceView, retained, true)) return false;
+			if (!m_trace.StartReadRetained(m_traceView, retained, !resumeLive)) return false;
 		}
 		else if (!m_fileName.IsEmpty())
 		{
@@ -424,9 +436,18 @@ namespace uba
 		}
 		else
 		{
-			if (!m_trace.StartReadNamed(m_traceView, nullptr, true, true)) return false;
-			u64 now = GetTime();
+			if (!m_trace.StartReadNamed(m_traceView, nullptr, true, !resumeLive)) return false;
+			now = GetTime();
 			time = Min(time, now > m_traceView.realStartTime ? now - m_traceView.realStartTime : 0);
+		}
+		if (resumeLive)
+		{
+			// Reopening without replay restores the producer clock and exit monitoring.
+			m_replay = 0;
+			m_paused = false;
+			m_autoScroll = true;
+			AutoShowFirstError();
+			return true;
 		}
 		bool changed = false;
 		bool ok = !m_fileName.IsEmpty() ? m_trace.UpdateReadFile(m_traceView, time, changed) : m_trace.UpdateReadNamed(m_traceView, time, changed);
@@ -2196,6 +2217,8 @@ namespace uba
 		if (m_contextMenuOpen && !m_selectionPinned) { PaintContextMenu(context); PaintZoomFeedback(context, GetTime()); return; }
 		if (m_helpVisible)
 			PaintHelpTooltip(context);
+		else if (m_buildStatsVisible)
+			PaintTooltipReport(context, m_buildStatsReport);
 		else if (m_errorsSelected)
 			PaintErrorTooltip(context);
 		else if (m_processSelected)
@@ -3121,6 +3144,7 @@ namespace uba
 		m_sessionReport.rows.clear();
 		m_graphReport.rows.clear(); m_workReport.rows.clear(); m_activeGraphReport.rows.clear();
 		m_errorReport.rows.clear(); m_errorCountRect = {}; m_tooltipBounds = {};
+		m_buildStatsReport = {};
 		m_selectionPinned = false;
 		m_contextMenuOpen = false; m_contextMenuRows.clear(); m_contextMenuBounds = {};
 		m_tooltipSourceLinks.clear(); m_tooltipActionStatus.clear();
@@ -3134,9 +3158,10 @@ namespace uba
 	bool Visualizer::Unselect()
 	{
 		ClearTooltipInteraction();
-		if (m_helpVisible || m_errorsSelected || m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_buttonSelected != ~0u || m_activeProcessGraphSelected)
+		if (m_buildStatsVisible || m_helpVisible || m_errorsSelected || m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_buttonSelected != ~0u || m_activeProcessGraphSelected)
 		{
 			m_helpVisible = false;
+			m_buildStatsVisible = false;
 			m_errorsSelected = false;
 			m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_tooltipActionStatus.clear();
 			m_processSelected = false;
@@ -3220,7 +3245,7 @@ namespace uba
 		tooltipFont(m_tooltipFont, TC("HelveticaNeue"), int(m_config.tooltipFontSize));
 		tooltipFont(m_tooltipTitleFont, TC("HelveticaNeue-Medium"), m_tooltipFont.height + 1);
 		#endif
-		for (TooltipReport* report : {&m_processReport, &m_sessionReport, &m_errorReport, &m_graphReport, &m_workReport, &m_activeGraphReport, &m_helpReport})
+		for (TooltipReport* report : {&m_processReport, &m_sessionReport, &m_errorReport, &m_graphReport, &m_workReport, &m_activeGraphReport, &m_helpReport, &m_buildStatsReport})
 			report->layoutWidth = 0;
 		m_tooltipCaretWidths.clear();
 	}

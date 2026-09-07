@@ -151,7 +151,7 @@ int wmain(int argc, wchar_t** argv)
 	auto options = BuildVisualizerMenu(v, VisualizerMenuKind::Options);
 	for (u32 id = Popup_LayerFirst; id <= Popup_LayerLast; ++id)
 		Check(CountCommand(viewMenu, id) == 1 && !CountCommand(options, id), "every legacy layer appears once, in View only");
-	Check(viewMenu.size() == 18 && options.size() == 20, "flat menus remain a bounded size without graph-height presets");
+	Check(viewMenu.size() == 18 && options.size() == 21, "flat menus remain a bounded size with build statistics and without graph-height presets");
 	Check(SubmenuCount(viewMenu) == 1 && !SubmenuCount(options), "only infrequent display toggles use a submenu");
 	for (u32 id : {u32(Popup_ShowProcessText), u32(Popup_LayerFirst + Visualizer::VisualizerFlag_DetailedData), u32(Popup_ShowReadWriteColors), u32(Popup_ExpandAll), u32(Popup_CollapseAll), u32(Popup_AutoCollapseDisconnected), u32(Popup_CollapseNewHelpers)})
 		Check(HasDirectCommand(viewMenu, id), "common layers and helper actions require no submenu");

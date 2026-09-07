@@ -84,6 +84,8 @@ namespace uba
 		void PaintTraceTabs(VisualizerBackend::PaintContext& context);
 		bool HitTestTraceControls(HitTestResult& result, POINT point);
 		void ShowHelp();
+		void ShowBuildStats();
+		void BuildStatsReport(TooltipReport& report, u64 playTime);
 		void PaintHelpTooltip(VisualizerBackend::PaintContext& context);
 		void BuildHelpTooltip(TooltipReport& report, bool mac);
 		// Native backends supply wheel deltas in pixels (120 per mouse-wheel notch).
@@ -420,6 +422,8 @@ namespace uba
 		TooltipReport m_graphReport, m_workReport, m_activeGraphReport;
 		TooltipReport m_helpReport;
 		bool m_helpVisible = false;
+		TooltipReport m_buildStatsReport;
+		bool m_buildStatsVisible = false;
 		float m_zoomScrollRemainder = 0, m_tooltipScrollRemainder = 0, m_tooltipZoomRemainder = 0;
 		u32 m_zoomScrollTarget = ~0u;
 		Stats m_graphReportStats;

@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+#include <windef.h>
 
 // Optional embedding-host contract. No dependency on the UBA trace protocol.
 // On an explicit source-link click, the child sends WM_COPYDATA to its parent
-// (then the root host if different). dwData is RegisterWindowMessageW(MessageName).
+// and each ancestor/owner. dwData is RegisterWindowMessageW(MessageName).
 // lpData contains this fixed-width header followed by pathChars UTF-16 code units,
 // including a terminating NUL. Return 1 only when the host accepted the request;
-// otherwise the child falls back to the Windows file association. Copy the data
+// otherwise the child tries Visual Studio in the host/launch process ancestry,
+// then the Windows file association. Copy the data
 // before returning if opening asynchronously. Never execute the path as a command.
 namespace uba
 {
@@ -17,5 +19,8 @@ namespace uba
 		unsigned int line = 0, column = 0; // One-based; zero means unspecified.
 		unsigned int pathChars = 0;
 	};
+
+	struct SourceLocation;
+	bool OpenSourceInParent(HWND child, HWND parent, const SourceLocation& source);
 	static_assert(sizeof(SourceOpenRequest) == 16);
 }
