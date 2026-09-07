@@ -11,7 +11,6 @@
 #include "DoodleLevelEditorState.generated.h"
 
 class ILevelEditor;
-class SLevelViewport;
 
 namespace UE::Doodle
 {
@@ -43,9 +42,6 @@ protected:
 private:
 	/** Restores the canvas state of the level editor viewport with the scene data stored in this state */
 	void RestoreCanvasState(TSharedPtr<ILevelEditor> InLevelEditor) const;
-
-	/** Applies the captured scene to the canvas open in the given viewport, or resets the canvas if scene is unset. */
-	void ApplyScene(TSharedPtr<SLevelViewport> InLevelViewport) const;
 
 	/** If set, the scene data that was stored. Unset means that there was no scene available when CaptureState() was called. */
 	UPROPERTY()

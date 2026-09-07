@@ -51,6 +51,9 @@ public:
 	/** Modifies the scene with the given description and whether it should transact. */
 	void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
 
+	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
+	void ResetDrawOrder();
+
 	/** Gets the draw canvas widget (SSlateCanvas) */
 	TSharedPtr<SSlateCanvas> GetDrawCanvas() const;
 

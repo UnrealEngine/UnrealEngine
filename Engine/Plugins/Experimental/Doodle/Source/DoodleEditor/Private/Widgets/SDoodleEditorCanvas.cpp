@@ -141,6 +141,14 @@ void SEditorCanvas::ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleSc
 	}
 }
 
+void SEditorCanvas::ResetDrawOrder()
+{
+	if (Canvas.IsValid())
+	{
+		Canvas->ResetDrawOrder();
+	}
+}
+
 TSharedPtr<SSlateCanvas> SEditorCanvas::GetDrawCanvas() const
 {
 	return Canvas;

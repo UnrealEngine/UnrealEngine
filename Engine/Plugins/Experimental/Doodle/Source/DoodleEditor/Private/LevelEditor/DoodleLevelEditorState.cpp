@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #include "Viewport/DoodleEditorViewportFunctions.h"
+#include "Widgets/SDoodleEditorCanvas.h"
 
 #define LOCTEXT_NAMESPACE "DoodleLevelEditorState"
 
@@ -107,28 +108,28 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 		return;
 	}
 
-	OpenViewportCanvas(LevelViewport);
-	ApplyScene(LevelViewport);
-}
+	if (TSharedPtr<SEditorCanvas> Canvas = OpenViewportCanvas(LevelViewport))
+	{
+		Canvas->ModifyScene(LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
+			[&Scene=Scene](FDoodleScene& OutScene)->bool
+			{
+				if (Scene.IsSet())
+				{
+					OutScene = *Scene;
+				}
+				else
+				{
+					FDoodleViewBox ViewBox = MoveTemp(OutScene.ViewBox);
+					OutScene = FDoodleScene();
+					OutScene.ViewBox = MoveTemp(ViewBox);
+				}
+				OutScene.MarkDirty(); // Generate a new change id for the scene.
+				return true;
+			}
+			, /*bTransact*/false);
 
-void UDoodleLevelEditorState::ApplyScene(TSharedPtr<SLevelViewport> InLevelViewport) const
-{
-	ModifyViewportScene(InLevelViewport, LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
-		[&Scene=Scene](FDoodleScene& OutScene)->bool
-		{
-			if (Scene.IsSet())
-			{
-				OutScene = *Scene;
-			}
-			else
-			{
-				FDoodleViewBox ViewBox = MoveTemp(OutScene.ViewBox);
-				OutScene = FDoodleScene();
-				OutScene.ViewBox = MoveTemp(ViewBox);
-			}
-			OutScene.MarkDirty(); // Generate a new change id for the scene.
-			return true;
-		}, /*bTransact*/false);
+		Canvas->ResetDrawOrder();
+	}
 }
 
 } // UE::Doodle

@@ -48,6 +48,9 @@ public:
 
 	/** Delete selected primitives */
 	virtual void RemoveSelectedPrimitives() = 0;
+
+	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
+	virtual void ResetDrawOrder() = 0;
 };
 
 } // UE::Doodle

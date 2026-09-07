@@ -262,6 +262,27 @@ void SSlateCanvasImpl::RemoveSelectedPrimitives()
 	SetSelectedPrimitives(TSet<FGuid>());
 }
 
+void SSlateCanvasImpl::ResetDrawOrder()
+{
+	CurrentDrawOrder = 0;
+
+	if (GetSceneDelegate.IsBound())
+	{
+		const FDoodleScene* Scene = GetSceneDelegate.Execute();
+		if (Scene && GetPrimitiveCount(*Scene) > 0)
+		{
+			ForEachPrimitiveDescs(*Scene,
+				[&CurrentDrawOrder=CurrentDrawOrder](const FDoodlePrimitiveDescs& InDescs)
+				{
+					for (uint32 DrawOrder : InDescs.GetDrawOrders())
+					{
+						CurrentDrawOrder = FMath::Max(CurrentDrawOrder, DrawOrder);
+					}
+				});
+		}
+	}
+}
+
 const FDoodleScene* SSlateCanvasImpl::GetScene() const
 {
 	if (GetSceneDelegate.IsBound())
@@ -501,27 +522,6 @@ bool SSlateCanvasImpl::IsToolDriving(const FPointerEvent& InMouseEvent) const
 void SSlateCanvasImpl::UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	CursorPosition = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
-}
-
-void SSlateCanvasImpl::ResetDrawOrder()
-{
-	CurrentDrawOrder = 0;
-
-	if (GetSceneDelegate.IsBound())
-	{
-		const FDoodleScene* Scene = GetSceneDelegate.Execute();
-		if (Scene && GetPrimitiveCount(*Scene) > 0)
-		{
-			ForEachPrimitiveDescs(*Scene,
-				[&CurrentDrawOrder=CurrentDrawOrder](const FDoodlePrimitiveDescs& InDescs)
-				{
-					for (uint32 DrawOrder : InDescs.GetDrawOrders())
-					{
-						CurrentDrawOrder = FMath::Max(CurrentDrawOrder, DrawOrder);
-					}
-				});
-		}
-	}
 }
 
 ESizeMode SSlateCanvasImpl::GetSizeMode() const

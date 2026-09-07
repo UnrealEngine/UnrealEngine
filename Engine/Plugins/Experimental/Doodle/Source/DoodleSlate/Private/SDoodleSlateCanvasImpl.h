@@ -67,6 +67,7 @@ public:
 	virtual void SetCurrentTool(FSlateTool&& InTool) override;
 	virtual void SetToolBrushStyle(FBrushStyle InBrushStyle) override;
 	virtual void RemoveSelectedPrimitives() override;
+	virtual void ResetDrawOrder() override;
 	//~ End SSlateCanvas
 
 	//~ Begin ISlateToolContextCanvas
@@ -104,9 +105,6 @@ private:
 
 	/** Updates the last known cursor position from the given pointer event */
 	void UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
-
-	/** Resets the draw order to be the maximum draw order in the given scene */
-	void ResetDrawOrder();
 
 	/** Gets the size mode for drawing the canvas into the viewport space */
 	ESizeMode GetSizeMode() const;

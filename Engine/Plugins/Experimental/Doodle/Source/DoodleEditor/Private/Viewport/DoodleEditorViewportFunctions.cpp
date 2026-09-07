@@ -31,12 +31,13 @@ TSharedPtr<SEditorCanvas> FindEditorCanvas(TSharedPtr<SEditorViewport> InEditorV
 } // Anonymous namespace
 } // Private
 
-void OpenViewportCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
+TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
 	{
-		EditorViewportIntegration->OpenCanvas(InEditorViewport);
+		return EditorViewportIntegration->OpenCanvas(InEditorViewport);
 	}
+	return nullptr;
 }
 
 const FDoodleScene* FindViewportScene(TSharedPtr<SEditorViewport> InEditorViewport)
@@ -46,14 +47,6 @@ const FDoodleScene* FindViewportScene(TSharedPtr<SEditorViewport> InEditorViewpo
 		return EditorCanvas->GetScene();
 	}
 	return nullptr;
-}
-
-void ModifyViewportScene(TSharedPtr<SEditorViewport> InEditorViewport, FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
-{
-	if (const TSharedPtr<SEditorCanvas> EditorCanvas = Private::FindEditorCanvas(InEditorViewport))
-	{
-		EditorCanvas->ModifyScene(InDescription, InFunc, bInTransact);
-	}
 }
 
 } // UE::Doodle
