@@ -92,7 +92,7 @@ FText FRigDispatch_ComponentBase::GetArgumentTooltip(const FName& InArgumentName
 	return FRigDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);	
 }
 
-FString FRigDispatch_ComponentBase::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FString FRigDispatch_ComponentBase::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == NameArgName)
 	{
@@ -105,7 +105,7 @@ FString FRigDispatch_ComponentBase::GetArgumentDefaultValue(const FName& InArgum
 		FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DefaultItem, &DefaultItem, nullptr, PPF_None, nullptr);
 		return DefaultValue;
 	}
-	return FRigDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigDispatchFactory::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FRigVMTemplateTypeMap FRigDispatch_ComponentBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex,

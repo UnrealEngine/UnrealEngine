@@ -99,18 +99,17 @@ FName FRigVMDispatch_ArrayBase::GetFactoryNameForOpCode(ERigVMOpCode InOpCode)
 	return NAME_None;
 }
 
-FString FRigVMDispatch_ArrayBase::GetArgumentDefaultValue(const FName& InArgumentName,
-                                                          TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_ArrayBase::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	if(InArgumentName == NumName || 
-		InArgumentName == IndexName || 
+	if(InArgumentName == NumName ||
+		InArgumentName == IndexName ||
 		InArgumentName == CountName)
 	{
 		static const FString ZeroValue = TEXT("0");
 		return ZeroValue;
 	}
 
-	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 #endif
@@ -241,13 +240,12 @@ FString FRigVMDispatch_ArrayMake::GetArgumentMetaData(const FName& InArgumentNam
 	return FRigVMDispatch_ArrayBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
-FString FRigVMDispatch_ArrayMake::GetArgumentDefaultValue(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_ArrayMake::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == ValuesName)
 	{
-		const TRigVMTypeIndex ElementTypeIndex = FRigVMRegistry::Get().GetBaseTypeFromArrayTypeIndex(InTypeIndex);
-		FString ElementDefaultValue = FRigVMDispatch_ArrayBase::GetArgumentDefaultValue(InArgumentName, ElementTypeIndex);
+		const TRigVMTypeIndex ElementTypeIndex = InRegistry->GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
+		FString ElementDefaultValue = FRigVMDispatch_ArrayBase::GetArgumentDefaultValue_NoLock(InArgumentName, ElementTypeIndex, InRegistry);
 		if(ElementDefaultValue.IsEmpty())
 		{
 			static const FString EmptyBracesString = TEXT("()");
@@ -258,7 +256,7 @@ FString FRigVMDispatch_ArrayMake::GetArgumentDefaultValue(const FName& InArgumen
 		return RigVMStringUtils::JoinDefaultValue({ElementDefaultValue});
 	}
 
-	return FRigVMDispatch_ArrayBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatch_ArrayBase::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 #endif

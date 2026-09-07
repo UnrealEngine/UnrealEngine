@@ -103,15 +103,14 @@ FText FRigDispatch_MetadataBase::GetArgumentTooltip(const FName& InArgumentName,
 	return FRigDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
-FString FRigDispatch_MetadataBase::GetArgumentDefaultValue(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+FString FRigDispatch_MetadataBase::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == NameSpaceArgName)
 	{
 		static const FString SelfString = StaticEnum<ERigMetaDataNameSpace>()->GetDisplayNameTextByValue((int64)ERigMetaDataNameSpace::Self).ToString();
 		return SelfString;
 	}
-	return FRigDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigDispatchFactory::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FString FRigDispatch_MetadataBase::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const

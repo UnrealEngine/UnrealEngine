@@ -586,7 +586,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			
 			if(Factory)
 			{
-				NewDefaultValue = Factory->GetArgumentDefaultValue(Argument->GetName(), TypeIndex);
+				NewDefaultValue = Factory->GetArgumentDefaultValue_NoLock(Argument->GetName(), TypeIndex, RegistryReadLock);
 			}
 			else if(const FRigVMFunction* Permutation = Template->GetPermutation_NoLock(PermutationIndex, RegistryReadLock))
 			{

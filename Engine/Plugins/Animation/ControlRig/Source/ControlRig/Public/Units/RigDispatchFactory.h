@@ -29,7 +29,7 @@ struct FRigDispatchFactory : public FRigVMDispatchFactory
 
 #if WITH_EDITOR
 
-	UE_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
 
 #endif
 
