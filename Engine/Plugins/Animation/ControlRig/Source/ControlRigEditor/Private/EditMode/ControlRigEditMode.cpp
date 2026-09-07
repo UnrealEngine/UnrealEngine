@@ -3728,15 +3728,16 @@ void FControlRigEditMode::SelectAnimLayerWeightChannel()
 	}
 }
 
+FControlRigTabMenuExtension& FControlRigEditMode::OnExtendTabMenu()
+{
+	static FControlRigTabMenuExtension TabMenuExtension;
+	return TabMenuExtension;
+}
+
 void FControlRigEditMode::OpenTabMenu()
 {
 	using namespace UE::ControlRigBlutility;
-		
-	if (!SupportUtilityActions())
-	{
-		return OpenSpacePickerWidget();
-	}
-	
+
 	auto GetViewportWidget = [ModeTools = GetModeManager()]() -> TWeakPtr<SViewport>
 	{
 		// NOTE: remove ModeTools == &GLevelEditorModeTools() to extend the tab menu in the ControlRig editor as well.
@@ -3752,13 +3753,18 @@ void FControlRigEditMode::OpenTabMenu()
 		return nullptr;
 	};
 	
-	FControlRigUtilityActions Actions;
 	const TWeakPtr<SViewport>& ViewportWidget = GetViewportWidget();
-	if (!ViewportWidget.IsValid() ||
-		(Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, RuntimeControlRigs), Actions.UtilityAndRigIndices.IsEmpty()))
+	if (!ViewportWidget.IsValid())
 	{
 		return OpenSpacePickerWidget();
 	}
+
+	FControlRigUtilityActions Actions;
+	if (SupportUtilityActions())
+	{
+		Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, RuntimeControlRigs);
+	}
+	const bool bHasUtilityActions = !Actions.UtilityAndRigIndices.IsEmpty();
 
 	constexpr bool bCloseAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
@@ -3775,6 +3781,7 @@ void FControlRigEditMode::OpenTabMenu()
 	}
 
 	// add utility actions
+	if (bHasUtilityActions)
 	{
 		const FBlutilityMenuExtensions::FMenuParams MenuParams({
 		   LOCTEXT("ControlRigMode_Actions", "Control Rig Actions"),
@@ -3787,10 +3794,21 @@ void FControlRigEditMode::OpenTabMenu()
 			MoveTemp(Actions.UtilityAndRigIndices),
 			[](const FProperty*) { return true; }
 		});
-	
+
 		FBlutilityMenuExtensions::CreateObjectBlutilityActionsMenu(MenuBuilder, MenuParams, ActionParams);
 	}
-	
+
+	// add external entries. The block count tells whether any extender contributed, since nothing is added for an
+	// empty menu section.
+	const int32 NumBlocksBeforeExtensions = MenuBuilder.GetMultiBox()->GetBlocks().Num();
+	OnExtendTabMenu().Broadcast(MenuBuilder, *this);
+	const bool bHasExtensions = MenuBuilder.GetMultiBox()->GetBlocks().Num() > NumBlocksBeforeExtensions;
+
+	if (!bHasUtilityActions && !bHasExtensions)
+	{
+		return OpenSpacePickerWidget();
+	}
+
 	// create menu
 	FSlateApplication::Get().PushMenu(
 			ViewportWidget.Pin().ToSharedRef(),
