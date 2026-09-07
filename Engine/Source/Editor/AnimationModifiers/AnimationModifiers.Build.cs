@@ -29,5 +29,8 @@ public class AnimationModifiers : ModuleRules
                 "ToolMenus"
             }
 		);
-    }
+
+		// Hit in a transaction during from `FAssetRegistryTag::OnGetExtraObjectTagsWithContext`.
+		bDisableAutoRTFMInstrumentation = false;
+	}
 }

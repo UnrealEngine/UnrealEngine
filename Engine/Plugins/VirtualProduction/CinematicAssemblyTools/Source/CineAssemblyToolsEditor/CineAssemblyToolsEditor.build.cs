@@ -61,6 +61,9 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceMenuStructure",
 				}
 			);
+
+			// FCoreUObjectDelegates::OnObjectPropertyChanged is hit transactionally.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }

@@ -45,6 +45,9 @@ namespace UnrealBuildTool.Rules
 					"DerivedDataCache",
 				}
 			);
+
+			// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }

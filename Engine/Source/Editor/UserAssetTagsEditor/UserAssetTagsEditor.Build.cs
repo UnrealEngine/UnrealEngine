@@ -65,5 +65,8 @@ public class UserAssetTagsEditor : ModuleRules
 				"LevelEditor",
 			}
 			);
+
+		// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

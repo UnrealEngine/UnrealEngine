@@ -114,6 +114,7 @@ public class NiagaraEditor : ModuleRules
                 }
             );
 
+		// Reached transactionally while adding a Scene Graph particle-system component.
 		bDisableAutoRTFMInstrumentation = false;
 	}
 }

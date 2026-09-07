@@ -7,7 +7,6 @@ public class WaterEditor : ModuleRules
 	public WaterEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "Core",
@@ -46,6 +45,7 @@ public class WaterEditor : ModuleRules
 				"LevelEditor",
 			});
 
+		// Hit transactionally from GEngine->OnLevelActorAdded.
 		bDisableAutoRTFMInstrumentation = false;
 	}
 }

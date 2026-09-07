@@ -68,5 +68,8 @@ public class ContentBrowser : ModuleRules
 				"ContentBrowserData",
             }
         );
+
+		// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

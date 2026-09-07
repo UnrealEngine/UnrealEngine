@@ -50,6 +50,9 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd"
 				}
 			);
+
+			// Hit in a transaction during from `FAssetRegistryTag::OnGetExtraObjectTagsWithContext`.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }

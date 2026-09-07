@@ -33,5 +33,8 @@ public class MirrorDataTableEditor : ModuleRules
                 "SkeletonEditor"
             }
         );
+
+        // Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+        bDisableAutoRTFMInstrumentation = false;
     }
 }

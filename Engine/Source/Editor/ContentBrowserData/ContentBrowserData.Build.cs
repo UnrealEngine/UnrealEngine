@@ -32,5 +32,8 @@ public class ContentBrowserData : ModuleRules
 				"SlateCore",
 			}
 		);
+
+		// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

@@ -6,7 +6,7 @@ using UnrealBuildTool;
 public class WorldPartitionEditor : ModuleRules
 {
     public WorldPartitionEditor(ReadOnlyTargetRules Target) : base(Target)
-    {     
+    {
         PrivateDependencyModuleNames.AddRange(
             new string[] {
 				"ApplicationCore",
@@ -65,6 +65,7 @@ public class WorldPartitionEditor : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = false;
+        // Editor state capture is reached transactionally during map/object change processing.
+        bDisableAutoRTFMInstrumentation = false;
 	}
 }

@@ -74,6 +74,9 @@ namespace UnrealBuildTool.Rules
 			"VerseTags",
 			}
 			);
+
+			// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 
 	}
