@@ -68,6 +68,8 @@ protected:
 
 	/** Helper methods */
 
+	void OnBreadcrumbClicked(UEdGraph* const& Item);
+
 	void RebuildBreadcrumbTrail();
 
 	static FText GetTitleForOneCrumb(const UEdGraph* Graph);

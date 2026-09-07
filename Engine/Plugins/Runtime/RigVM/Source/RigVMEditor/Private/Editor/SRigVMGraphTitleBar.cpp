@@ -92,6 +92,14 @@ FText SRigVMGraphTitleBar::GetTitleExtra() const
 	return ExtraText;
 }
 
+void SRigVMGraphTitleBar::OnBreadcrumbClicked(UEdGraph* const& Item)
+{
+	if (TSharedPtr<FRigVMNewEditor> Editor = EditorWeak.Pin())
+	{
+		Editor->JumpToHyperlink(Item, false);
+	}
+}
+
 void SRigVMGraphTitleBar::Construct( const FArguments& InArgs )
 {
 	EdGraphObj = InArgs._EdGraphObj;
@@ -196,6 +204,7 @@ void SRigVMGraphTitleBar::Construct( const FArguments& InArgs )
 								.ButtonContentPadding( BreadcrumbTrailPadding )
 								.DelimiterImage( BreadcrumbButtonImage )
 								.PersistentBreadcrumbs( true )
+								.OnCrumbClicked( this, &SRigVMGraphTitleBar::OnBreadcrumbClicked )
 							]
 
 							+SHorizontalBox::Slot()
