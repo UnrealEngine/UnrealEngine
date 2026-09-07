@@ -1350,11 +1350,12 @@ void UMovieSceneControlRigParameterSection::HandleOverrideAssetChanged(const UCo
 {
 	if(InOverrideAsset)
 	{
-		static const FString DisplayNameString = TEXT("Settings->DisplayName");
-		if(InOverrideAsset->Overrides.ContainsPathForAnySubject(DisplayNameString))
+		if(ControlRig && ControlRig->IsConstructionRequired())
 		{
-			ReconstructChannelProxy();
+			ControlRig->ExecuteConstructionEvents();
 		}
+
+		ReconstructChannelProxy();
 	}
 }
 
