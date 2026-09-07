@@ -64,6 +64,10 @@ void UAnimBlueprintExtension_Base::HandleCopyTermDefaultsToDefaultObject(UObject
 			}
 		}
 
+		// Nodes that expand their pins into a cloned sub-graph per instance (e.g. blend stacks, blend spaces)
+		// produce one evaluation handler per clone, all mapping back to the same source node; only warn once each.
+		TSet<UAnimGraphNode_Base*> NodesWarnedAboutBlueprintUsage;
+
 		for(const FEvaluationHandlerRecord& EvaluationHandler : ValidEvaluationHandlerList)
 		{
 			if(EvaluationHandler.AnimGraphNode)
@@ -91,8 +95,10 @@ void UAnimBlueprintExtension_Base::HandleCopyTermDefaultsToDefaultObject(UObject
 					const bool bWarnAboutBlueprintUsage = InCompilationContext.GetAnimBlueprint()->bWarnAboutBlueprintUsage;
 					const bool bNotifyAboutBlueprintUsage = false;
 #endif
-					if ((TrueNode->BlueprintUsage == EBlueprintUsage::UsesBlueprint) && (bWarnAboutBlueprintUsage || bNotifyAboutBlueprintUsage))
+					if ((TrueNode->BlueprintUsage == EBlueprintUsage::UsesBlueprint) && (bWarnAboutBlueprintUsage || bNotifyAboutBlueprintUsage) && !NodesWarnedAboutBlueprintUsage.Contains(TrueNode))
 					{
+						NodesWarnedAboutBlueprintUsage.Add(TrueNode);
+
 						const FString MessageString = LOCTEXT("BlueprintUsageWarning", "Node @@ uses Blueprint to update its values, access member variables directly or use a constant value for better performance.").ToString();
 						if (bWarnAboutBlueprintUsage)
 						{
