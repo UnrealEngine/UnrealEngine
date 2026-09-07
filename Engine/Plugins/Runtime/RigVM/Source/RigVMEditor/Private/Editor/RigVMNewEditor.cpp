@@ -542,45 +542,43 @@ const FName FRigVMNewEditor::GetEditorAppName() const
 	return AppName;
 }
 
-FText FRigVMNewEditor::GetToolkitName() const
+namespace RigVMNewEditorImpl
 {
-	// Get the EditorAsset that's being edited
-	if (const UObject* EditingObject = GetEditingObject())
+	static const UObject* GetObjectToDisplay(const TArray<UObject*>& InEditingObjects)
 	{
-		// Cast to your EditorAsset type
-		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
+		for (const UObject* EditingObject : InEditingObjects)
 		{
-			// Get the RuntimeAsset
-			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
+			if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
 			{
-				// Return the RuntimeAsset's name for the tab label
-				return FText::FromString(RuntimeAsset->GetName());
+				if (const URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
+				{
+					return RuntimeAsset;
+				}
 			}
 		}
+
+		return InEditingObjects.IsEmpty() ? nullptr : InEditingObjects[0];
+	}
+}
+
+FText FRigVMNewEditor::GetToolkitName() const
+{
+	if (const UObject* ObjectToDisplay = RigVMNewEditorImpl::GetObjectToDisplay(GetEditingObjects()))
+	{
+		return GetLabelForObject(ObjectToDisplay);
 	}
 
-	// Fallback to default behavior
-	return FAssetEditorToolkit::GetToolkitName();
+	return FText::GetEmpty();
 }
 
 FText FRigVMNewEditor::GetToolkitToolTipText() const
 {
-	const UObject* EditingObject = GetEditingObject();
-
-	if (EditingObject)
+	if (const UObject* ObjectToDisplay = RigVMNewEditorImpl::GetObjectToDisplay(GetEditingObjects()))
 	{
-		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
-		{
-			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
-			{
-				// Return the RuntimeAsset's tooltip
-				return FAssetEditorToolkit::GetToolTipTextForObject(RuntimeAsset);
-			}
-		}
+		return GetToolTipTextForObject(ObjectToDisplay);
 	}
 
-	// Fallback to default behavior
-	return FAssetEditorToolkit::GetToolTipTextForObject(EditingObject);
+	return FText::GetEmpty();
 }
 
 void FRigVMNewEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)

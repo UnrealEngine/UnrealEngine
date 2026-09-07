@@ -13,17 +13,11 @@
 
 TSharedRef<IDetailCustomization> FRigVMClassSettingsDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
-	if (Objects && Objects->Num() == 1)
+	if (InEditor.IsValid())
 	{
-		if (FRigVMEditorAssetInterfacePtr Blueprint = (*Objects)[0])
+		if (FRigVMEditorAssetInterfacePtr Blueprint = InEditor->GetRigVMAssetInterface())
 		{
 			return MakeShareable(new FRigVMClassSettingsDetailCustomization(InEditor, Blueprint));
-		}
-		else if ((*Objects)[0]->Implements<URigVMRuntimeAssetInterface>())
-		{
-			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = (*Objects)[0];
-			return MakeShareable(new FRigVMClassSettingsDetailCustomization(InEditor, RuntimeAsset->GetEditorOnlyData()));
 		}
 	}
 
