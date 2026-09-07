@@ -16,6 +16,7 @@
 #include "AutoRTFM.h"
 #include "UObject/AnimObjectVersion.h"
 #include "ControlRigObjectVersion.h"
+#include "ControlRigOverride.h"
 #include "IControlRigObjectBinding.h"
 #include "ModularRig.h"
 #include "Algo/Count.h"
@@ -3051,7 +3052,10 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, EElem
 		{
 			if(UControlRig* ControlRig = GetTypedOuter<UControlRig>())
 			{
-				static const FString DisplayNamePath = TEXT("Settings->DisplayName");
+				static const FString DisplayNamePath =
+					FString(GET_MEMBER_NAME_STRING_CHECKED(FRigControlElement, TopologyControlSettings)) +
+					FControlRigOverrideValue::PathSeparator +
+					GET_MEMBER_NAME_STRING_CHECKED(FControlSettingsTopology, DisplayName);
 				for(const UControlRigOverrideAsset* OverrideAsset : ControlRig->OverrideAssets)
 				{
 					if(OverrideAsset)

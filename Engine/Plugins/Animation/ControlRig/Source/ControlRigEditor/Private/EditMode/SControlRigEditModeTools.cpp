@@ -377,6 +377,11 @@ void SControlRigEditModeTools::OnOverrideOptionFinishedChange(const FPropertyCha
 					}
 				}
 				CRSection->UpdateOverrideAssetDelegates();
+
+				if(ControlRig->IsConstructionRequired())
+				{
+					ControlRig->ExecuteConstructionEvents();
+				}
 				CRSection->ReconstructChannelProxy();
 			}
 		}
