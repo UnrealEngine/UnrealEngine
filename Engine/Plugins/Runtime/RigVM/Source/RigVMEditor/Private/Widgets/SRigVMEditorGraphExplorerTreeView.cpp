@@ -906,7 +906,7 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 
 		const FRigVMExplorerElementKey& Key = WeakExplorerElement.Pin()->Key;
 
-		OptionalIsUsedInGraph = EdGraphNodeRegistry->GetConnectedEdGrapNodes().ContainsByPredicate(
+		bool bIsUsedInGraph = EdGraphNodeRegistry->GetConnectedEdGrapNodes().ContainsByPredicate(
 				[&Key](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
 				{
 					const URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ? 
@@ -928,6 +928,19 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 
 					return false;
 				});
+
+		if (!bIsUsedInGraph)
+		{
+			// A variable bound to a pin is injected into it, so it has no ed graph node
+			bIsUsedInGraph = EdGraphNodeRegistry->GetInjectedModelNodes().ContainsByPredicate(
+				[&Key](const TWeakObjectPtr<URigVMNode>& WeakModelNode)
+				{
+					const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(WeakModelNode.Get());
+					return VariableNode && VariableNode->GetVariableName() == Key.Name;
+				});
+		}
+
+		OptionalIsUsedInGraph = bIsUsedInGraph;
 	}
 }
 

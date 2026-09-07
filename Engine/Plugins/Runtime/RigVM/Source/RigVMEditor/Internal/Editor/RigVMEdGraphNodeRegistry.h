@@ -13,6 +13,7 @@ class UClass;
 class UObject;
 class URigVMEdGraphNode;
 class URigVMGraph;
+class URigVMNode;
 enum class ERigVMGraphNotifType : uint8;
 
 #define UE_API RIGVMEDITOR_API
@@ -52,6 +53,13 @@ namespace UE::RigVMEditor
 		/** Returns the currently registered ed graph nodes which correspond to the node type and do not have any connected pins */
 		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
 
+		/**
+		 * Returns the currently registered model nodes which correspond to the node type and are injected into a pin.
+		 * Injected nodes have no ed graph node representation, so they show up in neither of the ed graph node lists,
+		 * yet they are always connected to the pin hosting them.
+		 */
+		const TArray<TWeakObjectPtr<URigVMNode>>& GetInjectedModelNodes() const { return WeakInjectedModelNodes; }
+
 		/** Delegate broadcasted when the registry was updated */
 		FSimpleMulticastDelegate OnPostRegistryUpdated;
 
@@ -82,6 +90,9 @@ namespace UE::RigVMEditor
 
 		/** The currently registered nodes that do not have any pin connected */
 		TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakDisconnectedEdGraphNodes;
+
+		/** The currently registered model nodes that are injected into a pin */
+		TArray<TWeakObjectPtr<URigVMNode>> WeakInjectedModelNodes;
 
 		/** The asset interface this registry refers to */
 		TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakAssetInterface;

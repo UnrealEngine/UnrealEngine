@@ -5,6 +5,7 @@
 #include "EdGraph/RigVMEdGraph.h"
 #include "Editor.h"
 #include "RigVMEditorAsset.h"
+#include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMNode.h"
 
 namespace UE::RigVMEditor
@@ -112,6 +113,8 @@ namespace UE::RigVMEditor
 		NewWeakConnectedEdGraphNodes.Reserve(WeakConnectedEdGraphNodes.Num());
 		TArray<TWeakObjectPtr<URigVMEdGraphNode>> NewWeakDisconnectedEdGraphNodes;
 		NewWeakDisconnectedEdGraphNodes.Reserve(WeakDisconnectedEdGraphNodes.Num());
+		TArray<TWeakObjectPtr<URigVMNode>> NewWeakInjectedModelNodes;
+		NewWeakInjectedModelNodes.Reserve(WeakInjectedModelNodes.Num());
 
 		const bool bOnlyConsiderExecPin = RigVMNodeClass->IsChildOf(URigVMFunctionReferenceNode::StaticClass());
 		for (UEdGraph* Graph : EdGraphs)
@@ -139,14 +142,30 @@ namespace UE::RigVMEditor
 						}
 					}
 				}
+
+				// Injected nodes remain part of the model graph, but they are not represented by an ed graph node
+				if (const URigVMGraph* Model = RigVMEdGraph->GetModel())
+				{
+					for (URigVMNode* ModelNode : Model->GetNodes())
+					{
+						if (ModelNode &&
+							ModelNode->IsInjected() &&
+							ModelNode->GetClass() == RigVMNodeClass)
+						{
+							NewWeakInjectedModelNodes.Add(ModelNode);
+						}
+					}
+				}
 			}
 		}
 
 		if (NewWeakConnectedEdGraphNodes != WeakConnectedEdGraphNodes ||
-			NewWeakDisconnectedEdGraphNodes != WeakDisconnectedEdGraphNodes)
+			NewWeakDisconnectedEdGraphNodes != WeakDisconnectedEdGraphNodes ||
+			NewWeakInjectedModelNodes != WeakInjectedModelNodes)
 		{
 			WeakConnectedEdGraphNodes = NewWeakConnectedEdGraphNodes;
 			WeakDisconnectedEdGraphNodes = NewWeakDisconnectedEdGraphNodes;
+			WeakInjectedModelNodes = NewWeakInjectedModelNodes;
 
 			OnPostRegistryUpdated.Broadcast();
 		}
@@ -157,7 +176,8 @@ namespace UE::RigVMEditor
 		if (InNotifType == ERigVMGraphNotifType::NodeAdded ||
 			InNotifType == ERigVMGraphNotifType::NodeRemoved ||
 			InNotifType == ERigVMGraphNotifType::LinkAdded ||
-			InNotifType == ERigVMGraphNotifType::LinkRemoved)
+			InNotifType == ERigVMGraphNotifType::LinkRemoved ||
+			InNotifType == ERigVMGraphNotifType::PinBoundVariableChanged)
 		{
 			RequestUpdate();
 		}
