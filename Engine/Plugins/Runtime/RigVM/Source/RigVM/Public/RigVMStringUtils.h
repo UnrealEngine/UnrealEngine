@@ -16,6 +16,9 @@ namespace RigVMStringUtils
 
 	// Splits a string up into its parts
 	RIGVM_API bool SplitString(const FString& InString, const TCHAR* InSeparator, TArray<FString>& InOutParts);
+	
+	// Splits a string-view up into its parts
+	RIGVM_API bool SplitStringView(FStringView InString, const TCHAR* InSeparator, TArray<FStringView>& InOutParts);
 
 	// Creates a template notation such as "MyTemplate(float,bool,float)"
 	RIGVM_API FString MakeTemplateNotation(const FString& InTemplateName, const TArray<FString>& InArgumentNotations);
@@ -44,6 +47,9 @@ namespace RigVMStringUtils
 
 	// Splits a PinPath into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
 	RIGVM_API bool SplitPinPath(const FString& InPinPath, TArray<FString>& Parts);
+		
+	// Splits a PinPath (string-view) into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
+	RIGVM_API bool SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts);
 
 	// Joins a PinPath from to segments, so for example "Node.Color" and "R" becomes "Node.Color.R"
 	RIGVM_API FString JoinPinPath(const FString& Left, const FString& Right);

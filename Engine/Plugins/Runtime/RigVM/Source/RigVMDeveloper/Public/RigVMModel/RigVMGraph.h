@@ -39,6 +39,10 @@ public:
 
 	UE_API virtual void PostLoad() override;
 
+#if WITH_EDITOR
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+#endif
+
 	// Returns all of the Nodes within this Graph.
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API const TArray<URigVMNode*>& GetNodes() const;
@@ -225,6 +229,7 @@ private:
 #if WITH_EDITOR
 	TArray<TSharedPtr<FString>> VariableNames;
 	TArray<TSharedPtr<FString>> ParameterNames;
+	mutable TSet<FName> NodeNames;
 #endif
 
 	UPROPERTY()

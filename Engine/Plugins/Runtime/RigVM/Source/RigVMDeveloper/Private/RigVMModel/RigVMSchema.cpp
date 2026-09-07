@@ -346,7 +346,7 @@ bool URigVMSchema::ShouldUnfoldStruct(URigVMController* InController, const UStr
 
 bool URigVMSchema::IsValidNodeName(const URigVMGraph* InGraph, const FName& InNodeName) const
 {
-	return InGraph->IsNameAvailable(InNodeName.ToString());
+	return InGraph->IsNameAvailable(InNodeName);
 }
 
 bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* InNode) const
@@ -462,11 +462,10 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 	{
 		if (const URigVMPin* NamePin = VariableNode->FindPin(URigVMVariableNode::VariableName))
 		{
-			const FString VarNameString = NamePin->GetDefaultValue();
-			if (!VarNameString.IsEmpty())
+			const FStringView VarNameStringView = NamePin->GetDefaultValueView();
+			if (!VarNameStringView.IsEmpty())
 			{
-				const FName VarName = *VarNameString;
-
+				const FName VarName(VarNameStringView);
 				TArray<FRigVMExternalVariable> AllVariables = InController->GetAllVariables(true);
 				for(const FRigVMExternalVariable& Variable : AllVariables)
 				{
@@ -924,10 +923,16 @@ FString URigVMSchema::GetGraphOuterName(const URigVMGraph* InGraph) const
 FString URigVMSchema::GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const
 {
 	check(InGraph);
+	
+	return GetValidNodeFName(InGraph, *InPrefix).ToString();
+}
 
-	return GetUniqueName(*InPrefix, [&](const FName& InName) {
+FName URigVMSchema::GetValidNodeFName(const URigVMGraph* InGraph, const FName& InPrefix) const
+{
+	return GetUniqueName(InPrefix, [&](const FName& InName) 
+	{
 		return InGraph->IsNameAvailable(InName);
-	}, false, true).ToString();
+	}, false, true);
 }
 
 void URigVMSchema::SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace)

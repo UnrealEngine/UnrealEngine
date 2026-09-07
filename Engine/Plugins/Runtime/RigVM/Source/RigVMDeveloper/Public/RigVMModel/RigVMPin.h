@@ -148,6 +148,7 @@ public:
 
 	// Splits a PinPath into all segments, so for example "Node.Color.R" becomes ["Node", "Color", "R"]
 	static UE_API bool SplitPinPath(const FString& InPinPath, TArray<FString>& Parts);
+	static UE_API bool SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts);
 
 	// Joins a PinPath from to segments, so for example "Node.Color" and "R" becomes "Node.Color.R"
 	static UE_API FString JoinPinPath(const FString& Left, const FString& Right);
@@ -335,8 +336,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API FString GetDefaultValue() const;
 
-	// Returns the default value with an additional override ma
+	// Returns the default value of the Pin as a stringview (use with short term storage only).
+	UE_API FStringView GetDefaultValueView() const;
+
+	// Returns the default value with an additional override map
 	UE_API FString GetDefaultValue(const FPinOverride& InOverride, bool bAdaptValueForPinType = true) const;
+
+	// Returns the default value with an additional override map (use with short term storage only).
+	UE_API FStringView GetDefaultValueView(bool bAdaptValueForPinType) const;
 
 	// Returns the default value object if this pin represents a UObject
 	UE_API UObject* GetDefaultValueObject() const;
@@ -569,7 +576,10 @@ private:
 	UE_API void IncrementVersion(bool bAffectParentPin = true, bool bAffectSubPins = true);
 
 	UE_API void GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins, TArray<const URigVMPin*>& VisitedPins) const;
-	
+
+	// Returns the default value with an additional override map (use with short term storage only).
+	UE_API FStringView GetDefaultValueViewImpl(const FPinOverride& InOverride, bool bAdaptValueForPinType) const;
+
 	UE_API void ClearPinPathCache() const;
 
 	UPROPERTY()
@@ -655,6 +665,7 @@ private:
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedDefaultValue;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedAdaptedDefaultValue;
 	mutable TRigVMModelCachedValue<URigVMPin, uint32> CachedCPPTypeObjectHash;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedCPPType;
 	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedShowInDetailsPanelOnly;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPath;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPathWithNodePath;

@@ -59,6 +59,10 @@
 
 TMap<URigVMController::FRigVMStructPinRedirectorKey, FString> URigVMController::PinPathCoreRedirectors;
 
+FName URigVMController::ConstantPinMetadataTag(TEXT("Constant"));
+FName URigVMController::ExternalVariablePinMetadataTag(TEXT("ExternalVariable"));
+FName URigVMController::CustomWidgetPinMetadataTag(TEXT("CustomWidget"));
+
 FRigVMControllerCompileBracketScope::FRigVMControllerCompileBracketScope(URigVMController* InController)
 : Graph(nullptr), bSuspendNotifications(InController->bSuspendNotifications)
 {
@@ -110,6 +114,9 @@ URigVMController::URigVMController()
 	, bSuspendTemplateComputation(false)
 #if WITH_EDITOR
 	, bRegisterTemplateNodeUsage(true)
+	, bCacheExternalVariables(false)
+	, bCachedExternalVariablesIncludeInputArguments(false)
+	, bCacheAllEventNames(false)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
 	, UpdateGraphSectionsBracket(0)
@@ -134,6 +141,9 @@ URigVMController::URigVMController(const FObjectInitializer& ObjectInitializer)
 	, bSuspendTemplateComputation(false)
 #if WITH_EDITOR
 	, bRegisterTemplateNodeUsage(true)
+	, bCacheExternalVariables(false)
+	, bCachedExternalVariablesIncludeInputArguments(false)
+	, bCacheAllEventNames(false)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
 	, UpdateGraphSectionsBracket(0)
@@ -353,23 +363,47 @@ TArray<FName> URigVMController::GetAllEventNames() const
 		return AllEventNames;
 	}
 
-	TArray<const URigVMGraph*> GraphsToCheck = {GetGraph()};
+#if WITH_EDITOR
+	// Under FRigVMControllerAllEventNamesGuard the whole result (every client model + this graph) hold cached version of all the event names
+	if (bCacheAllEventNames && CachedAllEventNames.IsSet())
+	{
+		return CachedAllEventNames.GetValue();
+	}
+#endif
+
 	if(const IRigVMClientHost* ClientHost = GetClientHost())
 	{
 		const TArray<URigVMGraph*> ClientModels = ClientHost->GetAllModels();
 		for(const URigVMGraph* ClientModel : ClientModels)
 		{
-			GraphsToCheck.AddUnique(ClientModel);
+			if (ClientModel == GetGraph())
+			{
+				continue;
+			}
+
+			const TArray<FName> EventNames = ClientModel->GetEventNames();
+			for(const FName& EventName : EventNames)
+			{
+				AllEventNames.AddUnique(EventName);
+			}
 		}
 	}
-	for(const URigVMGraph* GraphToCheck : GraphsToCheck)
+
+	if(const URigVMGraph* Graph = GetGraph())
 	{
-		const TArray<FName> EventNames = GraphToCheck->GetEventNames();
+		const TArray<FName> EventNames = Graph->GetEventNames();
 		for(const FName& EventName : EventNames)
 		{
 			AllEventNames.AddUnique(EventName);
 		}
 	}
+
+#if WITH_EDITOR
+	if (bCacheAllEventNames)
+	{
+		CachedAllEventNames = AllEventNames;
+	}
+#endif
 
 	return AllEventNames;
 }
@@ -536,9 +570,9 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 		}
 	}
 	
-	bIsConstant = InProperty->HasMetaData(TEXT("Constant"));
-	bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
-	CustomWidgetName = InProperty->GetMetaData(TEXT("CustomWidget"));
+	bIsConstant = InProperty->HasMetaData(URigVMController::ConstantPinMetadataTag);
+	bIsInputVariable = InProperty->HasMetaData(URigVMController::ExternalVariablePinMetadataTag);
+	CustomWidgetName = InProperty->GetMetaData(URigVMController::CustomWidgetPinMetadataTag);
 	if (InProperty->HasMetaData(FRigVMStruct::ExpandPinByDefaultMetaName))
 	{
 		bIsExpanded = true;
@@ -753,7 +787,7 @@ int32 FRigVMPinInfoArray::AddPin(FProperty* InProperty, URigVMController* InCont
 	}
 
 #if WITH_EDITOR
-	Pins[Index].bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
+	Pins[Index].bIsInputVariable = InProperty->HasMetaData(URigVMController::ExternalVariablePinMetadataTag);
 #endif
 	if (Pins[Index].ShouldHideSubPins())
 	{
@@ -1753,14 +1787,6 @@ URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScrip
 			return nullptr;
 		}
 
-		// make sure to check all graphs when adding an event - we cannot
-		// have the same event twice under two graphs within the client.
-		if(GetAllEventNames().Contains(StructMemory->GetEventName()))
-		{
-			ReportAndNotifyWarningf(TEXT("Event %s already exists in the graph."), *StructMemory->GetEventName().ToString());
-			return nullptr;
-		}
-
 		if(StructMemory->CanOnlyExistOnce())
 		{
 			// don't allow several event nodes in the main graph
@@ -2033,8 +2059,8 @@ URigVMVariableNode* URigVMController::AddVariableNode(const FName& InVariableNam
 		return nullptr;
 	}
 
-	FString Name = GetSchema()->GetValidNodeName(Graph, InNodeName.IsEmpty() ? FString(TEXT("VariableNode")) : InNodeName);
-	URigVMVariableNode* Node = NewObject<URigVMVariableNode>(Graph, InVariableNodeClass.Get(), *Name);
+	const FName Name = GetSchema()->GetValidNodeFName(Graph, InNodeName.IsEmpty() ? TEXT("VariableNode") : *InNodeName);
+	URigVMVariableNode* Node = NewObject<URigVMVariableNode>(Graph, InVariableNodeClass.Get(), Name);
 	Node->VariableGuid = ExternalVariable.GetGuid();
 	Node->Position = InPosition;
 
@@ -4243,7 +4269,7 @@ protected:
 			TMap<FString, FString>& NodeNameMap = NodeNameMapPerGraph.FindOrAdd(Graph);
 
 			const FName ValidName = URigVMSchema::GetUniqueName(InOutObjName, [Graph, this, CreateNodeNames](const FName& InName) {
-				return !CreateNodeNames.Contains(InName) && Graph->IsNameAvailable(InName.ToString());
+				return !CreateNodeNames.Contains(InName) && Graph->IsNameAvailable(InName);
 			}, false, true);
 
 			if(!InOutObjName.IsEqual(ValidName, ENameCase::CaseSensitive))
@@ -4409,6 +4435,15 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 		{
 			return IsValid(Node);
 		});
+		
+#if WITH_EDITOR
+		// Nodes was reassigned without going through Add/RemoveGraphNode, so resync the name cache to match.
+		CreatedGraph->NodeNames.Reset();
+		for (const TObjectPtr<URigVMNode>& Node : CreatedGraph->Nodes)
+		{
+			CreatedGraph->NodeNames.Add(Node->GetFName());
+		}
+#endif
 	}
 
 	// the links may already be in the graph's links property
@@ -4710,7 +4745,7 @@ URigVMLibraryNode* URigVMController::ImportFunctionFromArchive(const FRigVMObjec
 
 	const FName NameForFunction = URigVMSchema::GetUniqueName(InFunctionName.IsNone() ? ObjectHeader.Name : InFunctionName, [Graph](const FName& InName)
 	{
-		return Graph->IsNameAvailable(InName.ToString());
+		return Graph->IsNameAvailable(InName);
 	}, false, true);
 
 	FRigVMVariant Variant;
@@ -7391,6 +7426,10 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 		}
 		
 		Graph->Nodes.Remove(InNode);
+#if WITH_EDITOR
+		Graph->NodeNames.Remove(InNode->GetFName());
+#endif
+
 		Notify(ERigVMGraphNotifType::NodeRemoved, InNode);
 	}
 
@@ -13213,7 +13252,12 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 				{
 					if(CastFunction->Factory)
 					{
-						CastNode = AddTemplateNode(CastFunction->Factory->GetTemplateNotation(), CastPosition, FString(), bSetupUndoRedo, false);
+						// Add template node using known cast argument types to reduce pin-resolving time
+						const TMap<FName, TRigVMTypeIndex> CastArgumentTypes = {
+							{RigVMTypeUtils::GetCastTemplateValueName(), OutputPin->GetTypeIndex()},
+							{RigVMTypeUtils::GetCastTemplateResultName(), InputPin->GetTypeIndex()}
+						};
+						CastNode = AddTemplateNodeWithTypes(CastFunction->Factory->GetTemplateNotation(), CastArgumentTypes, CastPosition, FString(), bSetupUndoRedo, false);
 					}
 					else
 					{
@@ -15185,10 +15229,32 @@ URigVMFunctionReferenceNode* URigVMController::AddFunctionReferenceNodeFromDescr
 	{
 		BuildData->RegisterFunctionReference(FunctionRefNode->GetReferencedFunctionHeader().LibraryPointer, FunctionRefNode);
 	}
-	
+
+	// Build a name->pin lookup once instead of a per-argument. Lookup falls back to FindPin for any argument whose
+	// name doesn't match a top-level pin directly
+	TMap<FName, URigVMPin*> TopLevelPinsByName;
+	TopLevelPinsByName.Reserve(FunctionRefNode->GetPins().Num());
+	for (URigVMPin* Pin : FunctionRefNode->GetPins())
+	{
+		if (Pin)
+		{
+			TopLevelPinsByName.Add(Pin->GetFName(), Pin);
+		}
+	}
+
 	for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader->Arguments)
 	{
-		if (URigVMPin* TargetPin = FunctionRefNode->FindPin(Argument.Name.ToString()))
+		URigVMPin* TargetPin = nullptr;
+		if (URigVMPin* const* FoundPin = TopLevelPinsByName.Find(Argument.Name))
+		{
+			TargetPin = *FoundPin;
+		}
+		else
+		{
+			TargetPin = FunctionRefNode->FindPin(Argument.Name.ToString());
+		}
+
+		if (TargetPin)
 		{
 			const FString& DefaultValue = Argument.DefaultValue;
 			if (!DefaultValue.IsEmpty())
@@ -17801,6 +17867,11 @@ URigVMNode* URigVMController::AddSelectNodeFromStruct(UScriptStruct* InScriptStr
 
 URigVMTemplateNode* URigVMController::AddTemplateNode(const FName& InNotation, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	return AddTemplateNodeWithTypes(InNotation, TMap<FName, TRigVMTypeIndex>(), InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+URigVMTemplateNode* URigVMController::AddTemplateNodeWithTypes(const FName& InNotation, const TMap<FName, TRigVMTypeIndex>& InArgumentTypes, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
 	if (!IsValidGraph())
 	{
 		return nullptr;
@@ -17866,7 +17937,32 @@ URigVMTemplateNode* URigVMController::AddTemplateNode(const FName& InNotation, c
 
 	if (Node->HasWildCardPin())
 	{
-		UpdateTemplateNodePinTypes(Node, false);
+		// Convert the pin-name-to-type mapping into live pin to type map for UpdateTemplateNodePinTypes
+		TMap<URigVMPin*, TArray<TRigVMTypeIndex>> ProposedTypes;
+		if (InArgumentTypes.Num() > 0)
+		{
+			ProposedTypes.Reserve(InArgumentTypes.Num());
+			for (const TPair<FName, TRigVMTypeIndex>& ArgumentType : InArgumentTypes)
+			{
+				if (URigVMPin* ArgumentPin = Node->FindPin(ArgumentType.Key.ToString()))
+				{
+					// Prepopulate known-types for defaulted wildcard pins (gated by whether the type _can_ be set), this significantly reduces the amount of node permutations processed to settle the template node)
+					TRigVMTypeIndex SupportedType = INDEX_NONE;
+					Node->SupportsType(ArgumentPin, ArgumentType.Value, &SupportedType);
+					if (SupportedType != INDEX_NONE)
+					{
+						if (ArgumentPin->GetTypeIndex() != SupportedType)
+						{
+							ChangePinType(ArgumentPin, SupportedType, false, true, true, false);
+						}
+						ProposedTypes.Add(ArgumentPin, {SupportedType});
+					}
+				}
+			}
+		}
+
+		constexpr bool bInitializeDefaultValue = true;
+		UpdateTemplateNodePinTypes(Node, false, bInitializeDefaultValue, ProposedTypes);
 	}
 	else
 	{
@@ -17889,7 +17985,15 @@ URigVMTemplateNode* URigVMController::AddTemplateNode(const FName& InNotation, c
 		GetActionStack()->AddAction(FRigVMImportFromTextAction(this, Node));
 	}
 	
-	ResolveTemplateNodeMetaData(Node, bSetupUndoRedo);
+	// UpdateTemplateNodePinTypes/FullyResolveTemplateNode above already computed and stored the resolved permutation on the node - reuse it here if it is valid rather than deriving the same result
+	if (Node->ResolvedPermutation != INDEX_NONE)
+	{
+		ResolveTemplateNodeMetaData(Node, {Node->ResolvedPermutation}, bSetupUndoRedo);
+	}
+	else
+	{
+		ResolveTemplateNodeMetaData(Node, bSetupUndoRedo);
+	}
 
 	if (bSetupUndoRedo)
 	{
@@ -19133,9 +19237,9 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 		InOutPin->DisplayName =  DisplayName.IsEmpty() ? NAME_None : FName(*DisplayName);
 	}
 	
-	InOutPin->bIsConstant = InProperty->HasMetaData(TEXT("Constant"));
-	InOutPin->bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
-	FString CustomWidgetName = InProperty->GetMetaData(TEXT("CustomWidget"));
+	InOutPin->bIsConstant = InProperty->HasMetaData(URigVMController::ConstantPinMetadataTag);
+	InOutPin->bIsInputVariable = InProperty->HasMetaData(URigVMController::ExternalVariablePinMetadataTag);
+	FString CustomWidgetName = InProperty->GetMetaData(URigVMController::CustomWidgetPinMetadataTag);
 	InOutPin->CustomWidgetName = CustomWidgetName.IsEmpty() ? FName(NAME_None) : FName(*CustomWidgetName);
 
 	if (InProperty->HasMetaData(FRigVMStruct::ExpandPinByDefaultMetaName))
@@ -19396,6 +19500,11 @@ void URigVMController::RemoveStaleNodes()
 	int32 RemovedLinks = Graph->Links.Remove(nullptr);
 	int32 RemovedPins = 0;
 
+#if WITH_EDITOR
+	// Completely rebuild node-names to cull now nulled/gc-ed nodes
+	Graph->NodeNames.Reset();
+#endif
+
 	// recurse into sub pins since GetRootPin walks up the parent chain
 	TArray<URigVMPin*> PinsToVisit;
 	for (URigVMNode* Node : Graph->Nodes)
@@ -19411,6 +19520,10 @@ void URigVMController::RemoveStaleNodes()
 		{
 			PinsToVisit.Add(OrphanedPin);
 		}
+
+#if WITH_EDITOR
+		Graph->NodeNames.Add(Node->GetFName());
+#endif
 	}
 
 	for (int32 PinIndex = 0; PinIndex < PinsToVisit.Num(); PinIndex++)
@@ -22185,7 +22298,12 @@ bool URigVMController::ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTy
 		return false;
 	}
 
-	UpdateTemplateNodePinTypes(TemplateNode, bSetupUndoRedo);
+	// RootPin was just resolved to Type above (and validated as supported via TemplateNode->SupportsType
+	// earlier in this function) - hand that straight to the Phase 1 fast path instead of letting
+	// UpdateTemplateNodePinTypes re-derive the same answer through its full per-permutation reduction.
+	TMap<URigVMPin*, TArray<TRigVMTypeIndex>> ProposedTypes;
+	ProposedTypes.Add(RootPin, {Type});
+	UpdateTemplateNodePinTypes(TemplateNode, bSetupUndoRedo, true, ProposedTypes);
 	
 	if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(TemplateNode))
 	{
@@ -22345,7 +22463,14 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	TArray<bool> WasReduced;
 	WasReduced.SetNumZeroed(NumPins);
 
-	TMap<int32, TArray<TRigVMTypeIndex>> ReducedTypes = PinTypes;
+	// Track surviving permutation indices
+	TSet<int32> ReducedTypes;
+	ReducedTypes.Reserve(PinTypes.Num());
+	for (const TPair<int32, TArray<TRigVMTypeIndex>>& Pair : PinTypes)
+	{
+		ReducedTypes.Add(Pair.Key);
+	}
+
 	TArray<TRigVMTypeIndex> FinalPinTypes;
 	FinalPinTypes.SetNumUninitialized(Pins.Num());
 	
@@ -22368,9 +22493,9 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 		{
 			TArray<TRigVMTypeIndex> ReducedPinTypes;
 			ReducedPinTypes.Reserve(ReducedTypes.Num());
-			for (auto Pair : ReducedTypes)
+			for (const int32 Permutation : ReducedTypes)
 			{
-				ReducedPinTypes.Add(Pair.Value[PinIndex]);
+				ReducedPinTypes.Add(PinTypes.FindChecked(Permutation)[PinIndex]);
 			}
 			// Intersect the types with the input proposed types
 			TArray<TRigVMTypeIndex> Intersection = ReducedPinTypes.FilterByPredicate([Proposed](const TRigVMTypeIndex& Type) { return Proposed->Contains(Type); });
@@ -22383,10 +22508,20 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 				// If the argument is hidden, the available PinTypes will all be INDEX_NONE
 				if (Pin->Direction != ERigVMPinDirection::Hidden)
 				{
-					ReducedTypes = ReducedTypes.FilterByPredicate([Intersection, PinIndex](const TPair<int32, TArray<TRigVMTypeIndex>>& Permutation)
+					TArray<int32> PermutationsToRemove;
+					PermutationsToRemove.Reserve(ReducedTypes.Num());
+					for (const int32 Permutation : ReducedTypes)
 					{
-						return Permutation.Value[PinIndex] == Intersection[0];
-					});
+						if (PinTypes.FindChecked(Permutation)[PinIndex] != Intersection[0])
+						{
+							PermutationsToRemove.Add(Permutation);
+						}
+					}
+
+					for (const int32 PermutationToRemove : PermutationsToRemove)
+					{
+						ReducedTypes.Remove(PermutationToRemove);
+					}
 				}
 			}
 		}
@@ -22451,14 +22586,14 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 		// Remove reduced types which do not match this type
 		TArray<int32> PermutationToRemove;
 		PermutationToRemove.Reserve(ReducedTypes.Num());
-		for (TPair<int32, TArray<TRigVMTypeIndex>>& Pair : ReducedTypes)
+		for (const int32 Permutation : ReducedTypes)
 		{
-			if (Pair.Value[PinIndex] != FinalPinTypes[PinIndex])
+			if (PinTypes.FindChecked(Permutation)[PinIndex] != FinalPinTypes[PinIndex])
 			{
-				PermutationToRemove.Add(Pair.Key);
+				PermutationToRemove.Add(Permutation);
 			}
 		}
-		for (int32& ToRemove : PermutationToRemove)
+		for (const int32 ToRemove : PermutationToRemove)
 		{
 			ReducedTypes.Remove(ToRemove);
 		}
@@ -23241,7 +23376,13 @@ bool URigVMController::MarkPackageDirty(const UObject* InObjectToDirty) const
 
 bool URigVMController::RenameObject(UObject* InObjectToRename, const TCHAR* InNewName, UObject* InNewOuter, ERenameFlags InFlags) const
 {
-	// Renames are commonly done to temporarily move objects to a new outer and then move back (often during loading). 
+#if WITH_EDITOR
+	URigVMNode* NodeToRename = Cast<URigVMNode>(InObjectToRename);
+	URigVMGraph* OldGraph = NodeToRename ? NodeToRename->GetGraph() : nullptr;
+	const FName OldName = NodeToRename ? NodeToRename->GetFName() : NAME_None;
+#endif
+
+	// Renames are commonly done to temporarily move objects to a new outer and then move back (often during loading).
 	// The extra flags are used to support that flow avoiding the creation of redirectors, marking objects for save or affecting the linker state.
 	const bool bSuccess = InObjectToRename->Rename(InNewName, InNewOuter, InFlags | REN_AllowPackageLinkerMismatch | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	if(bSuccess)
@@ -23256,13 +23397,28 @@ bool URigVMController::RenameObject(UObject* InObjectToRename, const TCHAR* InNe
 				}
 			}
 		}
+
+#if WITH_EDITOR
+		if (NodeToRename)
+		{
+			if (OldGraph)
+			{
+				OldGraph->NodeNames.Remove(OldName);
+			}
+
+			if (URigVMGraph* NewGraph = NodeToRename->GetGraph())
+			{
+				NewGraph->NodeNames.Add(NodeToRename->GetFName());
+			}
+		}
+#endif
 	}
-	
+
 	if (URigVMPin* Pin = Cast<URigVMPin>(InObjectToRename))
 	{
 		Pin->ClearPinPathCache();
 	}
-	
+
 	return bSuccess;
 }
 
@@ -23380,11 +23536,18 @@ bool URigVMController::AddGraphNode(URigVMNode* InNode, bool bNotify)
 		}
 	
 		Graph->Nodes.Remove(InNode);
+#if WITH_EDITOR
+		Graph->NodeNames.Remove(InNode->GetFName());
+#endif
 		DestroyObject(InNode);
 		return false;
 	}
 
 	Graph->Nodes.AddUnique(InNode);
+
+#if WITH_EDITOR
+	Graph->NodeNames.Add(InNode->GetFName());
+#endif
 
 	if(bNotify)
 	{
@@ -23407,7 +23570,7 @@ void URigVMController::AddNodePin(URigVMNode* InNode, URigVMPin* InPin)
 
 	if(InPin->DefaultValueType == ERigVMPinDefaultValueType::AutoDetect)
 	{
-		const FString DefaultValue = InPin->GetDefaultValue();
+		FStringView DefaultValue = InPin->GetDefaultValueView();
 		if(DefaultValue.IsEmpty())
 		{
 			InPin->DefaultValueType = ERigVMPinDefaultValueType::Unset;
@@ -23489,10 +23652,6 @@ bool URigVMController::EnsurePinValidity(URigVMPin* InPin, bool bRecursive)
 void URigVMController::ValidatePin(URigVMPin* InPin)
 {
 	check(InPin);
-	
-	// create a property description from the pin here as a test,
-	// since the compiler needs this
-	FRigVMPropertyDescription(InPin->GetFName(), InPin->GetCPPType(), InPin->GetCPPTypeObject(), InPin->GetDefaultValue());
 
 	if(InPin->IsExecuteContext())
 	{
@@ -23584,28 +23743,76 @@ FRigVMExternalVariable URigVMController::GetVariableByGuid(const FGuid& InExtern
 
 TArray<FRigVMExternalVariable> URigVMController::GetAllVariables(const bool bIncludeInputArguments) const
 {
+#if WITH_EDITOR
+	// Only used inside an FRigVMControllerExternalVariablesGuard scope - callers there have already
+	// established that nothing in scope changes the graph's variable declarations or the external-
+	// variables delegate's answer, so re-deriving this per call is pure waste. Guarded by
+	// bIncludeInputArguments matching what the cache was actually populated with.
+	if (bCacheExternalVariables && CachedExternalVariables.IsSet() && bCachedExternalVariablesIncludeInputArguments == bIncludeInputArguments)
+	{
+		return CachedExternalVariables.GetValue();
+	}
+#endif
+
 	TArray<FRigVMExternalVariable> ExternalVariables;
 
+	auto AppendOrMergeTyped = [&](const auto& TypedArray, auto Conversion)
+	{
+		if (ExternalVariables.Num() == 0)
+		{
+			ExternalVariables.SetNum(TypedArray.Num());
+
+			for (int32 Index = 0; Index < TypedArray.Num(); ++Index)
+			{
+				const auto& TypedValue = TypedArray[Index];
+				FRigVMExternalVariable& ExternalVariable = ExternalVariables[Index];
+				ExternalVariable = Conversion(TypedValue);
+			}
+		}
+		else
+		{
+			ExternalVariables.Reserve(ExternalVariables.Num() + TypedArray.Num());
+		
+			FRigVMExternalVariable ExternalVariable;
+			for (const auto& TypedValue : TypedArray)
+			{
+				ExternalVariable = Conversion(TypedValue);
+				FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, ExternalVariable);
+			}
+		}
+	};
+	
 	if(URigVMGraph* Graph = GetGraph())
 	{
-		for (FRigVMGraphVariableDescription LocalVariable : Graph->GetLocalVariables(bIncludeInputArguments))
-		{
-			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, LocalVariable.ToExternalVariable());
-		}
-		for (FRigVMGraphVariableDescription InputVariable : Graph->GetInputVariables())
-		{
-			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, InputVariable.ToExternalVariable());
-		}
+		AppendOrMergeTyped(Graph->GetLocalVariables(bIncludeInputArguments), [](const FRigVMGraphVariableDescription& InDesc) -> FRigVMExternalVariable { return InDesc.ToExternalVariable(); });		
+		AppendOrMergeTyped(Graph->GetInputVariables(), [](const FRigVMGraphVariableDescription& InDesc) -> FRigVMExternalVariable { return InDesc.ToExternalVariable(); });
 	}
 	
 	if (GetExternalVariablesDelegate.IsBound())
 	{
 		const TArray<FRigVMExternalVariable> ExternalVariablesFromDelegate = GetExternalVariablesDelegate.Execute(GetGraph());
-		for (const FRigVMExternalVariable& ExternalVariableFromDelegate : ExternalVariablesFromDelegate)
+		
+		if (ExternalVariables.Num() == 0)
 		{
-			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, ExternalVariableFromDelegate);
+			ExternalVariables = ExternalVariablesFromDelegate;
+		}
+		else
+		{
+			ExternalVariables.Reserve(ExternalVariables.Num() + ExternalVariablesFromDelegate.Num());
+			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariablesFromDelegate)
+			{
+				FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, ExternalVariable);
+			}
 		}
 	}
+
+#if WITH_EDITOR
+	if (bCacheExternalVariables)
+	{
+		CachedExternalVariables = ExternalVariables;
+		bCachedExternalVariablesIncludeInputArguments = bIncludeInputArguments;
+	}
+#endif
 
 	return ExternalVariables;
 }
@@ -25948,7 +26155,7 @@ FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments(bool
 	return Result;
 }
 
-ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const
+ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin* InPin, FStringView InDefaultValue) const
 {
 	if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 	{
@@ -25967,7 +26174,8 @@ ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin*
 		
 		FString OriginalDefaultValue = InPin->GetOriginalDefaultValue();
 		PostProcessDefaultValue(InPin, OriginalDefaultValue);
-		if(OriginalDefaultValue.Equals(InDefaultValue, ESearchCase::CaseSensitive))
+		
+		if(InDefaultValue.Equals(OriginalDefaultValue, ESearchCase::CaseSensitive))
 		{
 			return ERigVMPinDefaultValueType::Unset;
 		}
