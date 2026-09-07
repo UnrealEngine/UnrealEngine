@@ -384,7 +384,7 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
+	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.4")
 		->AddArea
 		(
 			// Main application area
@@ -421,11 +421,26 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 				)
 				->Split
 				(
-					//	Center - viewport
-					FTabManager::NewStack()
+					// Middle
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
 					->SetSizeCoefficient(0.6f)
-					->SetHideTabWell(true)
-					->AddTab(FPersonaTabs::PreviewViewportID, ETabState::OpenedTab)
+					->Split
+					(
+						//	Middle top - viewport
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.8f)
+						->SetHideTabWell(true)
+						->AddTab(FPersonaTabs::PreviewViewportID, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						// Middle bottom - compiler results & find
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.2f)
+						->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::ClosedTab)
+						->AddTab(FRigVMFindReferencesTabSummoner::TabID(), ETabState::ClosedTab)
+					)
 				)
 				->Split
 				(
