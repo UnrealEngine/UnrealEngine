@@ -30,6 +30,7 @@
 #include "ChaosClothAsset/RecalculateNormalsNode.h"
 #include "ChaosClothAsset/ReferenceBoneNode.h"
 #include "ChaosClothAsset/RemeshNode.h"
+#include "ChaosClothAsset/TransferRefPoseNode.h"
 #include "ChaosClothAsset/ReverseNormalsNode.h"
 #include "ChaosClothAsset/SelectionNode.h"
 #include "ChaosClothAsset/SelectionToIntMapNode.h"
@@ -132,6 +133,7 @@ namespace UE::Chaos::ClothAsset
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetProxyDeformerNode_v3);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetReferenceBoneNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetRemeshNode_v2);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetTransferRefPoseNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetReverseNormalsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetRecalculateNormalsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosClothAssetSelectionNode_v2);
