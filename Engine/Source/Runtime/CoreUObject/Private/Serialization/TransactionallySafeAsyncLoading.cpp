@@ -11,6 +11,8 @@
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 
+#include <atomic>
+
 #if UE_AUTORTFM_ENABLED || defined(__INTELLISENSE__)
 
 namespace
@@ -206,6 +208,7 @@ public:
 					Payload.InstancingContext = LinkerInstancingContextClone;
 					Payload.LoadFlags = InLoadFlags;
 					TransactionallyDeferredLoadPackages.Push(Payload);
+					bHasTransactionallyDeferredLoadPackages.store(true, std::memory_order_relaxed);
 
 					const int32 Index = TransactionallyDeferredLoadPackages.Num() - 1;
 
@@ -543,9 +546,9 @@ public:
 		return WrappedPackageLoader->IsMultithreaded();
 	}
 
-	bool IsAsyncLoadingPackages() override
+	AUTORTFM_OPEN bool IsAsyncLoadingPackages() override
 	{
-		return !TransactionallyDeferredLoadPackages.IsEmpty() || WrappedPackageLoader->IsAsyncLoadingPackages();
+		return bHasTransactionallyDeferredLoadPackages.load(std::memory_order_relaxed) || WrappedPackageLoader->IsAsyncLoadingPackages();
 	}
 
 	AUTORTFM_DISABLE void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) override
@@ -601,6 +604,7 @@ private:
 		uint32 LoadFlags;
 	};
 
+	std::atomic<bool> bHasTransactionallyDeferredLoadPackages{ false };
 	TArray<FTransactionallyDeferredLoadPackagePayload> TransactionallyDeferredLoadPackages;
 	TArray<FString> TransactionallyLoadedPackagesThatDidNotSucceed;
 
@@ -841,6 +845,7 @@ private:
 		}
 
 		TransactionallyDeferredLoadPackages.Empty();
+		bHasTransactionallyDeferredLoadPackages.store(false, std::memory_order_relaxed);
 	}
 
 	// Renames packages that were loaded under their real names during a transactional
@@ -893,6 +898,7 @@ private:
 			}
 
 			TransactionallyDeferredLoadPackages.Empty();
+			bHasTransactionallyDeferredLoadPackages.store(false, std::memory_order_relaxed);
 		}
 	}
 };
