@@ -5111,6 +5111,9 @@ FStructSupport::FStructSupport()
 		"VerseString",					// FVerseString
 		"VerseFunction",				// FVerseFunction
 		"ReferencePropertyValue",		// FReferencePropertyValue
+
+		// Verse VNI (UHT-generated UVerseStructs, named <Module>_<VerseName>)
+		"SpatialMath_vector3",		// FVVector3: editor-only Serialize returns false (version stamp + tagged fallback); PostSerialize only flips/repairs the reflected Left on pre-VerseRightToLeftHandedness data
 	};
 }
 
