@@ -218,7 +218,18 @@ namespace UE::RigVMEditor::Private
 						return false;
 					});
 
-				return bConnectedInGraph;
+				if (bConnectedInGraph)
+				{
+					return true;
+				}
+
+				// A variable bound to a pin is injected into it, so it has no ed graph node
+				return InEdGraphNodeRegistry->GetInjectedModelNodes().ContainsByPredicate(
+					[&VariableDescription](const TWeakObjectPtr<URigVMNode>& WeakModelNode)
+					{
+						const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(WeakModelNode.Get());
+						return VariableNode && VariableNode->GetVariableName() == VariableDescription.Name;
+					});
 			};
 
 		// As of 5.7, variables are not publicly accessible hence all are considered safe to remove
