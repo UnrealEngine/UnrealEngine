@@ -724,6 +724,7 @@ void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSett
 	if(AnimGraphs.Num() > 0)
 	{
 		UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AnimGraphs[0]));
+		FRigVMControllerASTLinkCheckGuard LinkCheckGuard(TempController);
 
 		UE::UAF::FTraitWriter TraitWriter;
 
@@ -734,8 +735,11 @@ void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSett
 		// Build entry points and extract their required latent pins
 		for(const URigVMGraph* AnimGraph : AnimGraphs)
 		{
+			URigVMController* GraphController = TempController->GetControllerForGraph(AnimGraph);
+			FRigVMControllerASTLinkCheckGuard GraphLinkCheckGuard(GraphController);
+
 			// Gather our trait stacks
-			FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(InSettings, AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
+			FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(InSettings, AnimationGraph, AnimGraph, GraphController));
 			check(!TraitGraph.TraitStackNodes.IsEmpty());
 
 			FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
