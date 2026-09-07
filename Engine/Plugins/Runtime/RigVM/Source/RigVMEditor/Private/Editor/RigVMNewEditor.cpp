@@ -1438,7 +1438,7 @@ TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTa
 		//.IsEditable(this, &FBlueprintEditor::IsEditable, InGraph)
 		//.DisplayAsReadOnly(this, &FBlueprintEditor::IsGraphReadOnly, InGraph)
 		.TitleBar(TitleBarWidget)
-		//.Appearance(this, &FBlueprintEditor::GetGraphAppearance, InGraph)
+		.Appearance(this, &FRigVMNewEditor::GetGraphAppearance, InGraph)
 		.GraphToEdit(InGraph)
 		.GraphEvents(InEvents)
 		.OnNavigateHistoryBack(FSimpleDelegate::CreateSP(this, &FRigVMNewEditor::NavigateTab, FDocumentTracker::NavigateBackwards))
