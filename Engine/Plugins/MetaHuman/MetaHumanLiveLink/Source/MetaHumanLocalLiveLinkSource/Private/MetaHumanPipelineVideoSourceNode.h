@@ -32,6 +32,7 @@ public:
 		FQualifiedFrameTime Time;
 		FMetaHumanLocalLiveLinkSubject::ETimeSource TimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 		int32 NumDropped = 0;
+		float Angle = 0.0f;
 	};
 
 	void AddVideoSample(FVideoSample&& InVideoSample);

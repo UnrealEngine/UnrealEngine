@@ -37,7 +37,8 @@ enum class EPinType // Cant replace with std::type_info, due to RTTI
 	DepthMapDiagnostics,
 	Audio,
 	QualifiedFrameTime,
-	Calibration
+	Calibration,
+	Angle
 };
 
 class FPin

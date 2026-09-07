@@ -203,6 +203,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSa
 	PipelineVideoSample.Time = InVideoSample.Time;
 	PipelineVideoSample.TimeSource = InVideoSample.TimeSource;
 	PipelineVideoSample.NumDropped = InVideoSample.NumDropped;
+	PipelineVideoSample.Angle = InVideoSample.Angle;
 
 	VideoSource->AddVideoSample(MoveTemp(PipelineVideoSample));
 }

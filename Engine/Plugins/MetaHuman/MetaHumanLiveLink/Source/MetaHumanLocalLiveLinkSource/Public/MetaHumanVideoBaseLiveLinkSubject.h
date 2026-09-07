@@ -41,6 +41,7 @@ protected:
 		FQualifiedFrameTime Time;
 		ETimeSource TimeSource = ETimeSource::NotSet;
 		int32 NumDropped = 0;
+		float Angle = 0.0f;
 	};
 
 	void AddVideoSample(FVideoSample&& InVideoSample);

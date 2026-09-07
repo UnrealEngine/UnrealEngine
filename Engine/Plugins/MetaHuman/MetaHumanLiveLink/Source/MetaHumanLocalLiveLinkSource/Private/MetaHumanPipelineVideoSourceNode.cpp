@@ -14,6 +14,7 @@ FVideoSourceNode::FVideoSourceNode(const FString& InName) : FNode("VideoSource",
 	Pins.Add(FPin("Dropped Frame Count Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("Capture FPS", EPinDirection::Output, EPinType::Float));
+	Pins.Add(FPin("Angle Out", EPinDirection::Output, EPinType::Angle));
 }
 
 bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
@@ -23,6 +24,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	int32 NumDroppedFrames = 0;
 	float FPSCopy = -1;
+	float AngleCopy = 0.0f;
 
 	int32 NumSamples = 0;
 
@@ -71,6 +73,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 		Image = MoveTemp(VideoSamples[NumSamples - 1].Image);
 		ImageSampleTime = VideoSamples[NumSamples - 1].Time;
 		ImageSampleTimeSource = VideoSamples[NumSamples - 1].TimeSource;
+		AngleCopy = VideoSamples[NumSamples - 1].Angle;
 
 		VideoSamples.Reset();
 	}
@@ -80,6 +83,7 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	InPipelineData->SetData<int32>(Pins[2], NumDroppedFrames);
 	InPipelineData->SetData<int32>(Pins[3], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<float>(Pins[4], FPSCopy);
+	InPipelineData->SetData<float>(Pins[5], AngleCopy);
 
 	return true;
 }

@@ -20,6 +20,7 @@ FMediaPlayerNode::FMediaPlayerNode(const FString& InTypeName, const FString& InN
 	Pins.Add(FPin("Dropped Frame Count Out", EPinDirection::Output, EPinType::Int));
 	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int, 0));
 	Pins.Add(FPin("Audio Sample Time Source Out", EPinDirection::Output, EPinType::Int, 1));
+	Pins.Add(FPin("Angle Out", EPinDirection::Output, EPinType::Angle));
 }
 
 static void RGBfromYUV(double& R, double& G, double& B, double Y, double U, double V)

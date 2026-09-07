@@ -156,6 +156,7 @@ void FMetaHumanVideoLiveLinkSubject::MediaSamplerMain()
 		VideoSample.Time = PipelineData->GetData<FQualifiedFrameTime>(MediaPlayer->Name + TEXT(".UE Image Sample Time Out"));
 		VideoSample.TimeSource = static_cast<ETimeSource>(PipelineData->GetData<int32>(MediaPlayer->Name + TEXT(".UE Image Sample Time Source Out")));
 		VideoSample.NumDropped = PipelineData->GetData<int32>(MediaPlayer->Name + ".Dropped Frame Count Out");
+		VideoSample.Angle = PipelineData->GetData<float>(MediaPlayer->Name + ".Angle Out");
 
 		AddVideoSample(MoveTemp(VideoSample));
 	}

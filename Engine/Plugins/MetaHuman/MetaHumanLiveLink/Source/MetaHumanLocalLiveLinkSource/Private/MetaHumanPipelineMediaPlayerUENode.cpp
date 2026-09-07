@@ -368,6 +368,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	FQualifiedFrameTime AudioSampleTime;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+	float Angle = 0.0f;
 
 	if (VideoSample)
 	{ 
@@ -396,6 +397,22 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		}
 
 		ConvertSample(VideoSample->GetOutputDim(), VideoSample->GetStride(), VideoSample->GetFormat(), (const uint8*) VideoSample->GetBuffer(), Image);
+		
+		switch (VideoSample->GetOrientation())
+		{
+			case EMediaOrientation::CW90:
+				Angle = 90.0f;
+				break;
+			case EMediaOrientation::CW180:
+				Angle = 180.0f;
+				break;
+			case EMediaOrientation::CW270:
+				Angle = 270.0f;
+				break;
+			default:
+				Angle = 0.0f;
+				break;
+		}
 	}
 
 	if (AudioBufferDataSizePerFrame > 0 && AudioBuffer.Num() >= AudioBufferDataSizePerFrame)
@@ -418,6 +435,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	InPipelineData->SetData<int32>(Pins[4], NumDroppedFrames);
 	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
+	InPipelineData->SetData<float>(Pins[7], Angle);
 
 	return true;
 }

@@ -225,6 +225,7 @@ bool FUEImageCropNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 FUEImageRotateNode::FUEImageRotateNode(const FString& InName) : FNode("UEImageRotate", InName)
 {
 	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));
+	Pins.Add(FPin("Angle In", EPinDirection::Input, EPinType::Angle, 0, false, true));
 	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
 }
 
@@ -234,6 +235,14 @@ bool FUEImageRotateNode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	FUEImageDataType Output;
 
 	float AngleCopy = GetAngle();
+	
+	// Apply the angle pin value to the final angle copy, if provided.
+	const FPin& AnglePin = Pins[1];
+	if (!AnglePin.Address.IsEmpty() && InPipelineData->HasData<float>(AnglePin.Address))
+	{
+		AngleCopy += InPipelineData->GetData<float>(AnglePin);
+		AngleCopy = FMath::Modulo(AngleCopy, 360.0f);
+	}
 
 	auto CopyInputRow = [](const int32 InWidth, const uint32* InInputData, uint32* OutOutputData, const int32 InOutputStep)
 	{
@@ -295,7 +304,7 @@ bool FUEImageRotateNode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		return false;
 	}
 
-	InPipelineData->SetData<FUEImageDataType>(Pins[1], MoveTemp(Output));
+	InPipelineData->SetData<FUEImageDataType>(Pins[2], MoveTemp(Output));
 
 	return true;
 }

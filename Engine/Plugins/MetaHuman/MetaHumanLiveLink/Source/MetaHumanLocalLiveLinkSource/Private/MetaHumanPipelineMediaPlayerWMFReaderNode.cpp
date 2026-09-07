@@ -168,6 +168,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 	InPipelineData->SetData<int32>(Pins[4], NumDropped);
 	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
 	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
+	InPipelineData->SetData<float>(Pins[7], 0.0f);
 
 	bOk = true;
 
