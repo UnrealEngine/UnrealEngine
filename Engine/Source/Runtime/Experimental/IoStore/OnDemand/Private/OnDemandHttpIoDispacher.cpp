@@ -395,7 +395,7 @@ static FAutoConsoleVariableRef CVar_IaxHttpForceInitialConnectionCheck(
 	TEXT("When true the IAX dispatcher will be forced to attempt to connect to at least one hostgroup before servicing requests")
 );
 
-bool GUseDownlinkBandwidthManager = false;
+bool GUseDownlinkBandwidthManager = true;
 static FAutoConsoleVariableRef CVar_UseDLBWManager(
 	TEXT("iax.UseDLBWManager"),
 	GUseDownlinkBandwidthManager,

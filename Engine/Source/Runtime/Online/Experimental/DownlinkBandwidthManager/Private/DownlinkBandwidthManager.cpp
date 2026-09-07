@@ -61,7 +61,7 @@ namespace DLBW
 		TEXT("Delay Time, per frame cycle to poll for changes needed in distribution. Defaults to 1.0 second."),
 		ECVF_Default);
 
-	static float GBandwidthProportionToUse = 0.8f; 
+	static float GBandwidthProportionToUse = 0.5f; 
 	static FAutoConsoleVariableRef CVarDLBWBandwidthPercentToUse(
 		TEXT("net.DLBW.BandwidthProportion"),
 		GBandwidthProportionToUse,
@@ -72,7 +72,7 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
-	static int32 GRolloutPercentage = -1;
+	static int32 GRolloutPercentage = 100;
 	static FAutoConsoleVariableRef CVarDLBWRolloutPercentage(
 		TEXT("net.DLBW.RolloutChance"),
 		GRolloutPercentage,
@@ -83,7 +83,7 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
-	static bool GEnforceDistributionAllocation = false;
+	static bool GEnforceDistributionAllocation = true;
 	static FAutoConsoleVariableRef CVarDLBWEnforcement(
 		TEXT("net.DLBW.Enforcement"),
 		GEnforceDistributionAllocation,
