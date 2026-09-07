@@ -281,7 +281,7 @@ void FRigUnit_PoseAsset_WorkData::UpdateBoneHash(const URigHierarchy* InHierarch
 		BoneTransforms.Reset();
 		LastBoneHash = Hash;
 		
-		if (bFilterByInfluences && CachedBoneItems.Num() != InHierarchy->Num(ERigElementType::Bone))
+		if (bFilterByInfluences)
 		{
 			CachedBoneItems.Reset();
 		}
@@ -323,7 +323,7 @@ TArrayView<const FRigElementKey> FRigUnit_PoseAsset_WorkData::FilterBoneItems(co
 {
 	TArrayView<const FRigElementKey> Keys = InItems;
 
-	if (bFilterByInfluences && !InInfluences.IsEmpty())
+	if (bFilterByInfluences)
 	{
 		if (CachedBoneItems.IsEmpty())
 		{
@@ -555,6 +555,8 @@ FRigUnit_PoseAssetGetActivePoses_Execute()
 			WorkData.UpdateCurveHash(Hierarchy, PoseAsset, {}, Items);
 			
 			TArray<FPoseAssetInfluenceForPose> LocalSpaceInfluences;
+			PoseAsset->GetTrackInfluencesForPose(PoseIndex, LocalSpaceInfluences);
+
 			BoneKeys = WorkData.FilterBoneItems(PoseAsset, Hierarchy, Items, LocalSpaceInfluences);
 			CurveKeys = WorkData.FilterCurveItems(PoseAsset, Hierarchy, Items);
 			if (BoneKeys.IsEmpty() && CurveKeys.IsEmpty())
@@ -788,7 +790,12 @@ FRigUnit_PoseAssetGetPoseForItems_Execute()
 		PoseCurve.PoseIndex = PoseIndex;
 		PoseCurve.Value = Weight;
 	}
-	
+
+	if (PoseCurves.IsEmpty())
+	{
+		return;
+	}
+
 	TArrayView<const FRigElementKey> BoneKeys, CurveKeys;
 	Success = WorkData.GetAnimationPose(ExecuteContext, PoseAsset, Hierarchy, PoseCurves, Items, BoneKeys, LocalTransforms, CurveKeys, CurveValues);
 
@@ -1030,8 +1037,11 @@ FRigUnit_PoseAssetApplyMultiplePoses_Execute()
 		PoseCurve.Name = PoseInfo.PoseName;
 		PoseCurve.PoseIndex = PoseIndex;
 		PoseCurve.Value = Weight;
-		
-		UE_LOGF(LogControlRig, Warning, "Curve '%ls' at %.02f", *PoseCurve.Name.ToString(), Weight);
+	}
+
+	if (PoseCurves.IsEmpty())
+	{
+		return;
 	}
 
 	if (WorkData.GetAnimationPose(ExecuteContext, PoseAsset, Hierarchy, PoseCurves, Items, BoneKeys, BoneTransforms, CurveKeys, CurveValues))
