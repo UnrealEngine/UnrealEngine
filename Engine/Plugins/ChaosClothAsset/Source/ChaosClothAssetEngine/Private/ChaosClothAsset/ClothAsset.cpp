@@ -712,6 +712,9 @@ void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context
 	else
 	{
 		PrepareMeshModel();
+
+		// The cloth key needs no built sections; seed it so Cache() can query DDC instead of always rebuilding
+		GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
 		GetResourceForRendering()->Cache(RunningPlatform, this, Context);
 	}
 }
