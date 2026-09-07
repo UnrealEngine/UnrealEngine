@@ -61,6 +61,7 @@ class UMovieSceneSection;
 class UControlRigEditModeSettings;
 class UEditorTransformGizmoContextObject;
 struct FRotationContext;
+class FControlRigEditMode;
 namespace UE::ControlRigEditor { class FRigFloatingSpacePickerManager; }
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
@@ -70,8 +71,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigAddedOrRemoved, UControlRig*, bo
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FControlRigSelected, UControlRig*, const FRigElementKey& /*RigElementKey*/,const bool /*bIsSelected*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigVisibilityChanged, TArray<UControlRig*>);
 DECLARE_DELEGATE_RetVal(UToolMenu*, FOnGetContextMenu);
-
-class FControlRigEditMode;
+DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigTabMenuExtension, FMenuBuilder& /*MenuBuilder*/, FControlRigEditMode& /*EditMode*/);
 
 enum class ERecreateControlRigShape
 {
@@ -231,6 +231,12 @@ public:
 	FOnGetContextMenu& OnGetContextMenu() { return OnGetContextMenuDelegate; }
 	FNewMenuCommandsDelegate& OnContextMenuCommands() { return OnContextMenuCommandsDelegate; }
 	FSimpleMulticastDelegate& OnAnimSystemInitialized() { return OnAnimSystemInitializedDelegate; }
+
+	/**
+	 * Extends the level viewport TAB menu. Extenders append their entries after the space picker and the utility
+	 * actions, and can query the mode for its rigs and their selection.
+	 */
+	static UE_API FControlRigTabMenuExtension& OnExtendTabMenu();
 
 	/* Control Rig Changed Delegate*/
 	FControlRigAddedOrRemoved& OnControlRigAddedOrRemoved() { return OnControlRigAddedOrRemovedDelegate; }
