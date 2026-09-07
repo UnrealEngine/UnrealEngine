@@ -17,7 +17,7 @@ struct FAnimNextGetFunctionHeaderCompileContext
 
 public:
 	
-	UE_API const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
+	UE_API TArray<FAnimNextProgrammaticFunctionHeader> GetFunctionHeaders() const;
 	UE_API void AddUniqueFunctionHeader(const FAnimNextProgrammaticFunctionHeader& InFunctionHeader);
 	UE_API const UUAFRigVMAssetEditorData* GetOwningAssetEditorData() const;
 

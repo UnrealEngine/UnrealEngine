@@ -221,6 +221,10 @@ protected:
 	UPROPERTY(transient)
 	EAnimNextRigVMAssetState CompilationState = EAnimNextRigVMAssetState::CompiledWithSuccess;
 #endif
+
+#if WITH_EDITOR
+	mutable TOptional<TArray<FRigVMExternalVariable>> CachedExternalVariables;
+#endif
 };
 
 #undef UE_API

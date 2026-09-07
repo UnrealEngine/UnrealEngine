@@ -7,9 +7,11 @@ FAnimNextGetVariableCompileContext::FAnimNextGetVariableCompileContext(FAnimNext
 {
 }
 
-const TArray<FAnimNextProgrammaticFunctionHeader>& FAnimNextGetVariableCompileContext::GetFunctionHeaders() const
+TArray<FAnimNextProgrammaticFunctionHeader> FAnimNextGetVariableCompileContext::GetFunctionHeaders() const
 {
-	return CompilerContext.FunctionHeaders;
+	TArray<FAnimNextProgrammaticFunctionHeader> Array;
+	CompilerContext.FunctionHeaders.GenerateValueArray(Array);
+	return Array;
 }
 
 const TArray<FAnimNextProgrammaticVariable>& FAnimNextGetVariableCompileContext::GetProgrammaticVariables() const

@@ -17,7 +17,7 @@ struct FAnimNextGetVariableCompileContext
 
 public:
 
-	UE_API const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
+	UE_API TArray<FAnimNextProgrammaticFunctionHeader> GetFunctionHeaders() const;
 
 	UE_API const TArray<FAnimNextProgrammaticVariable>& GetProgrammaticVariables() const;
 	UE_API TArray<FAnimNextProgrammaticVariable>& GetMutableProgrammaticVariables();

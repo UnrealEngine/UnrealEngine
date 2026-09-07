@@ -7,14 +7,21 @@ FAnimNextGetFunctionHeaderCompileContext::FAnimNextGetFunctionHeaderCompileConte
 {
 }
 
-const TArray<FAnimNextProgrammaticFunctionHeader>& FAnimNextGetFunctionHeaderCompileContext::GetFunctionHeaders() const
+TArray<FAnimNextProgrammaticFunctionHeader> FAnimNextGetFunctionHeaderCompileContext::GetFunctionHeaders() const
 {
-	return CompilerContext.FunctionHeaders;
+	TArray<FAnimNextProgrammaticFunctionHeader> Headers;
+	CompilerContext.FunctionHeaders.GenerateValueArray(Headers);
+	
+	return Headers;
 }
 
 void FAnimNextGetFunctionHeaderCompileContext::AddUniqueFunctionHeader(const FAnimNextProgrammaticFunctionHeader& InFunctionHeader)
 {
-	CompilerContext.FunctionHeaders.AddUnique(InFunctionHeader);
+	const FGuid HeaderGuid = InFunctionHeader.FunctionHeader.LibraryPointer.GetGuid();
+	if (!CompilerContext.FunctionHeaders.Contains(HeaderGuid))
+	{
+		CompilerContext.FunctionHeaders.Add(HeaderGuid, InFunctionHeader);
+	}
 }
 
 const UUAFRigVMAssetEditorData* FAnimNextGetFunctionHeaderCompileContext::GetOwningAssetEditorData() const

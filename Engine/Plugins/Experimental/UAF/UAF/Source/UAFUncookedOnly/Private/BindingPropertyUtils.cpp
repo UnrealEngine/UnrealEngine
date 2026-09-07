@@ -140,6 +140,116 @@ void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, co
 	}
 }
 
+namespace
+{
+	bool StructCanContain(const UStruct* InStruct, const UStruct* InMatchType, TSet<const UStruct*>& InSeen, int32 InDepth);
+
+	bool PropertyCanContain(const FProperty* InProperty, const UStruct* InMatchType, TSet<const UStruct*>& InSeen, int32 InDepth)
+	{
+		// VisitStruct never traverses object/interface refs, so nothing inline-reachable through them.
+		if (CastField<FObjectPropertyBase>(InProperty) || CastField<FInterfaceProperty>(InProperty))
+		{
+			return false;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+		{
+			// An FInstancedStruct's runtime type is unknown statically - it could hold anything.
+			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
+			{
+				return true;
+			}
+			return StructCanContain(StructProperty->Struct, InMatchType, InSeen, InDepth);
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+		{
+			return PropertyCanContain(ArrayProperty->Inner, InMatchType, InSeen, InDepth);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
+		{
+			return PropertyCanContain(SetProperty->ElementProp, InMatchType, InSeen, InDepth);
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
+		{
+			return PropertyCanContain(MapProperty->KeyProp, InMatchType, InSeen, InDepth) || PropertyCanContain(MapProperty->ValueProp, InMatchType, InSeen, InDepth);
+		}
+
+		// Any other property (numeric, bool, name, string, enum, delegate, field-path) cannot hold an inline struct value.
+		return false;
+	}
+
+	bool StructCanContain(const UStruct* InStruct, const UStruct* InMatchType, TSet<const UStruct*>& InSeen, int32 InDepth)
+	{
+		if (InStruct == nullptr || InMatchType == nullptr || InDepth > MaxVisitDepth)
+		{
+			return false;
+		}
+
+		if (InStruct->IsChildOf(InMatchType))
+		{
+			return true;
+		}
+
+		// A bindable's active binding lives in an off-UPROPERTY TUniquePtr that reflection can't reach and
+		// can itself hold an FUAFPropertyBinding (-> FAnimNextFunctionReference), so any reachable bindable
+		// must be treated as a possible match.
+		if (InStruct->IsChildOf(FBindableValueBase::StaticStruct()))
+		{
+			return true;
+		}
+
+		// VisitStruct treats a function reference as a leaf - nothing else inside it is reachable.
+		if (InStruct == FAnimNextFunctionReference::StaticStruct())
+		{
+			return false;
+		}
+
+		bool bAlreadySeen = false;
+		InSeen.Add(InStruct, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return false;
+		}
+
+		for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+		{
+			if (PropertyCanContain(*It, InMatchType, InSeen, InDepth + 1))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
+bool BindingPropertyUtils::CanContainMatchType(const UScriptStruct* InStructType, const UStruct* InMatchType)
+{
+	if (InStructType == nullptr || InMatchType == nullptr)
+	{
+		return false;
+	}
+	
+	// Memoize the layout walk across ForEachBindingProperty calls. Keyed on path names, not raw pointers:
+	// Live Coding / hot reload can recreate a struct at a recycled address, and a pointer key would then
+	// return the destroyed struct's stale answer. Editor-only uncooked path.
+	static TMap<TPair<FName, FName>, bool> LayoutCache;
+	const TPair<FName, FName> Key(FName(InStructType->GetPathName()), FName(InMatchType->GetPathName()));
+	if (const bool* Cached = LayoutCache.Find(Key))
+	{
+		return *Cached;
+	}
+	
+	TSet<const UStruct*> Seen;
+	const bool bResult = StructCanContain(InStructType, InMatchType, Seen, 0);
+	LayoutCache.Add(Key, bResult);
+
+	return bResult;
+}
+
 void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties)
 {
 	if (InStructType == nullptr || InStructMemory == nullptr || InDepth > MaxVisitDepth)
