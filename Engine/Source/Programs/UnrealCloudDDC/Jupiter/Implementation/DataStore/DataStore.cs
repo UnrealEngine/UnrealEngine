@@ -91,6 +91,32 @@ public class DataStoreSettings
 	/// boundary does not leave the drive idle. Set to false to replay one segment strictly after another.
 	/// </summary>
 	public bool SegmentReadAheadEnabled { get; set; } = true;
+
+	/// <summary>
+	/// Hold the post garbage collection rebuild back until the scheduled pass at <see cref="RebuildCron"/> instead of
+	/// running it on the poll that collected. The trigger is binary - one expired segment out of ~3,000 costs exactly
+	/// the same full log replay a thousand would, and nearly half of all collection passes retire a single file - so on
+	/// the five minute poll a partition replays its entire log roughly every fifteen minutes.
+	///
+	/// Set to false to restore that behaviour. Either way the collected count accumulates the same, this only decides
+	/// when it discharges, so it is a complete revert rather than a partial one. Garbage collection itself is not
+	/// deferred: segments are still deleted on the five minute poll, so disk stays bounded and replay size is unchanged.
+	/// </summary>
+	public bool DeferRebuildToSchedule { get; set; } = true;
+
+	/// <summary>
+	/// When the deferred rebuild pass runs, as a standard five field cron expression, read in the zone named by
+	/// <see cref="JupiterSettings.ScheduleTimeZone"/>. So the same expression means the same hour of the working day in
+	/// every region and normally does not need overriding per deployment. 
+	/// </summary>
+	public string RebuildCron { get; set; } = "0 1 * * *";
+
+	/// <summary>
+	/// Width of the per-pod random offset applied to <see cref="RebuildCron"/>. A wall clock schedule would otherwise
+	/// put every pod in a region on the exact same instant, where the five minute poll spread them out by pod start
+	/// time for free. Keep it well below the interval of the expression.
+	/// </summary>
+	public double RebuildJitterSeconds { get; set; } = 15 * 60.0;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

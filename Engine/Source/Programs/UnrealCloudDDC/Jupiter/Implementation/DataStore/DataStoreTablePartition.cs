@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
@@ -369,6 +370,27 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly Lock _swapLock = new Lock();
 	private int _rebuildGeneration;
 	private readonly IServiceProvider _provider;
+	private readonly IOptionsMonitor<DataStoreSettings> _settings;
+	/// <summary>
+	/// Guards the two pending rebuild fields together. Kept off <see cref="_swapLock"/>, which live writes contend on.
+	/// </summary>
+	private readonly Lock _pendingRebuildLock = new Lock();
+	/// <summary>
+	/// Segments garbage collected out from under this partition since the last rebuild published. Non-zero means the
+	/// resident state still holds records whose backing segments are gone, so a rebuild owes it a pass.
+	/// </summary>
+	private int _pendingRebuildSegments;
+	/// <summary>
+	/// Set while a rebuild is running, so only one runs per partition. Separate from <see cref="_pendingRebuildLock"/>
+	/// because it is held across the whole rebuild, which awaits.
+	/// </summary>
+	private int _rebuildInFlight;
+	/// <summary>
+	/// When the oldest still-pending collection happened. Only meaningful while
+	/// <see cref="_pendingRebuildSegments"/> is non-zero; this is what makes "the scheduled pass has stopped firing"
+	/// visible, which is the failure the removed count backstop would otherwise have caught.
+	/// </summary>
+	private DateTime _oldestPendingRebuildUtc;
 	/// <summary>
 	/// Oldest segment whose incremental replay was held back because a rebuild was in flight, so the rebuild can run
 	/// it once it has published. Holding the OLDEST means the replay covers every announcement that was deferred.
@@ -396,6 +418,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		_compactPartitions = compactPartitions;
 		_provider = provider;
+		_settings = provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>();
 		_store = CreateRecordStore();
 
 		LazyInitializer.EnsureInitialized(ref s_partitionSizeCounter, () =>
@@ -682,9 +705,14 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	/// <summary>
 	/// Rebuilds the resident state from the durable log without ever leaving the hydrated state.
-	///
 	/// </summary>
-	private async Task RebuildPartitionAsync(CancellationToken token)
+	/// <returns>
+	/// true only if the rebuilt shadow was actually published. It is not the same question as "did this throw": the
+	/// replay abandons its shadow without faulting when it is cancelled, when the partition was dropped or dehydrated
+	/// under it, and when the log turns out to be unreadable. The caller retires its pending segment count on this, so
+	/// treating any of those as success would let a partition that can never rebuild silently stop trying.
+	/// </returns>
+	private async Task<bool> RebuildPartitionAsync(CancellationToken token)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.rebuild")
 			.SetAttribute("type", _type.ToString())
@@ -748,8 +776,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (token.IsCancellationRequested)
 			{
-				// abandon the partial shadow, the resident store is untouched and the next GC pass retries
-				return;
+				// abandon the partial shadow, the resident store is untouched and the next pass retries
+				return false;
 			}
 
 			Func<Task>? beforeSwap = DataStoreRebuildTestHooks.BeforeSwapAsync;
@@ -763,10 +791,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				if (Volatile.Read(ref _rebuildGeneration) != generation)
 				{
 					// the partition was dropped or dehydrated under us - publishing now would resurrect stale state
-					return;
+					return false;
 				}
 
-				storeWasUpdated = true;
+				// nothing before the swap itself may set this: the caller retires its pending segment count on it, so a
+				// throw between here and the swap would otherwise retire a rebuild that never published
 				// Whatever live traffic wrote during the rebuild wins over what the enumeration read for that key.
 				// Deferring the fold matters here too: a partition hot enough to dirty a cadence worth of keys during
 				// the rebuild would otherwise rebuild the freshly built shadow, under the swap lock.
@@ -787,6 +816,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				s_partitionSizeCounter!.Add(shadowBytes - previousTrackedBytes, _metricTags);
 
 				_store = shadow;
+				storeWasUpdated = true;
 				// A rebuild reads the whole log, so it also decides completeness - this is what clears the flag once an
 				// unreadable segment has been re-downloaded or aged out.
 				_isDegraded = segmentsSkipped != 0;
@@ -799,12 +829,19 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// The swap has published the shadow, so this folds the now live store with nothing held. The writes above
 			// deferred precisely so the fold lands here rather than inside the swap.
 			FoldOutsideSwapLock(shadow, deferMerge: false);
+
+			return true;
 		}
 		catch (InvalidStreamException e)
 		{
 			// The replay isolates bad segments, so reaching here means the failure was not contained to one of them and the
 			// rebuilt state cannot be trusted - keep serving what we already have, unchanged.
 			_logger.LogError(e, "Invalid stream when rebuilding table log {Type} {Keyspace} {Prefix}, keeping the current in memory state", _type, _keyspaceId, _prefix);
+
+			// storeWasUpdated is what decides this rather than the exception, because the throw can also come from the
+			// fold that runs after the swap has already published - in that case the rebuild did land and the caller
+			// should retire its pending count for it.
+			return storeWasUpdated;
 		}
 		finally
 		{
@@ -886,6 +923,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_lastHydratedSegment = null;
 		// nothing resident to be incomplete any more, and the next hydration re-reads the whole log and decides this again
 		_isDegraded = false;
+		// and nothing resident to drop either: the cold hydration this dehydration sets up reads only surviving
+		// segments, which is what the owed rebuild would have produced, so the count is discharged rather than carried
+		ClearPendingRebuild();
 		// Publish a fresh single-flight gate before dropping _isHydrated so the next access re-hydrates via the
 		// new gate instead of awaiting the stale, already-completed hydration Task. The volatile write ordering
 		// guarantees any caller that observes _isHydrated == false also observes the new gate.
@@ -1294,6 +1334,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		// tell any in-flight rebuild not to publish over the dropped state
 		Interlocked.Increment(ref _rebuildGeneration);
+		ClearPendingRebuild();
 		await _tableLog.DropPartitionAsync(cancellationToken);
 		long countOfEntries = _store.Count;
 		_store.Clear();
@@ -1305,47 +1346,178 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		return countOfEntries;
 	}
 
+	/// <summary>
+	/// The rebuild this partition owes, or null if it owes none. The "owes none" case is decided here rather than by
+	/// each caller so that the scheduled pass and the pending gauges cannot disagree about what counts as pending.
+	/// </summary>
+	public PendingRebuild? GetPendingRebuild()
+	{
+		lock (_pendingRebuildLock)
+		{
+			if (_pendingRebuildSegments == 0)
+			{
+				return null;
+			}
+
+			return new PendingRebuild(_type, _keyspaceId, _prefix, _pendingRebuildSegments, _oldestPendingRebuildUtc);
+		}
+	}
+
+	/// <summary>
+	/// Deletes expired segments and records how many went, without rebuilding. Deletion stays on the frequent poll -
+	/// it is cheap and it is what keeps disk and replay size bounded - while the replay it used to trigger is left to
+	/// <see cref="RebuildIfPendingAsync"/>, unless <see cref="DataStoreSettings.DeferRebuildToSchedule"/> is off.
+	/// </summary>
 	public async Task RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
-		bool gcHappened = await _tableLog.RunGarbageCollectionAsync(cancellationToken);
+		int collectedSegments = await _tableLog.RunGarbageCollectionAsync(cancellationToken);
 
-		if (!gcHappened)
+		if (collectedSegments <= 0)
 		{
 			return;
+		}
+
+		lock (_pendingRebuildLock)
+		{
+			if (_pendingRebuildSegments == 0)
+			{
+				_oldestPendingRebuildUtc = DateTime.UtcNow;
+			}
+
+			_pendingRebuildSegments += collectedSegments;
+		}
+
+		if (!_settings.CurrentValue.DeferRebuildToSchedule)
+		{
+			// the kill switch, and the only difference it makes: the same rebuild, run here rather than on the schedule
+			await RebuildIfPendingAsync(cancellationToken);
+		}
+	}
+
+	/// <summary>
+	/// Rebuilds this partition if segments have been collected since it last did, dropping resident records whose
+	/// backing segments are gone so that what is in memory matches what a fresh hydration would produce.
+	///
+	/// Deferring this is a staleness window, not a correctness break: a read of a record whose segments have aged out
+	/// goes through ShouldRefresh and resurrects it durably, and blob GC only keeps blobs alive longer, which is the
+	/// conservative direction.
+	/// </summary>
+	/// <returns>true if a rebuild published.</returns>
+	public async Task<bool> RebuildIfPendingAsync(CancellationToken cancellationToken)
+	{
+		// One rebuild per partition at a time. RebuildPartitionAsync uses the single _dirtyKeys slot as both its dirty
+		// key set and its "in flight" flag, so two overlapping rebuilds corrupt each other: the second overwrites the
+		// first's tracking set, the first's finally then nulls the field, and the second dereferences it under the swap
+		// lock. There are two drivers now - the scheduled pass, and the collection poll when DeferRebuildToSchedule is
+		// off - so the overlap is reachable rather than theoretical.
+		if (Interlocked.CompareExchange(ref _rebuildInFlight, 1, 0) != 0)
+		{
+			return false;
+		}
+
+		try
+		{
+			return await RebuildIfPendingInternalAsync(cancellationToken);
+		}
+		finally
+		{
+			Interlocked.Exchange(ref _rebuildInFlight, 0);
+		}
+	}
+
+	private async Task<bool> RebuildIfPendingInternalAsync(CancellationToken cancellationToken)
+	{
+		// Read after the guard above, not before it, so a rebuild that just published and retired its own count is not
+		// double counted by whichever caller was waiting behind it.
+		int pendingSegments;
+		lock (_pendingRebuildLock)
+		{
+			pendingSegments = _pendingRebuildSegments;
+		}
+
+		if (pendingSegments == 0)
+		{
+			return false;
 		}
 
 		Lazy<Task> hydration = _hydration;
 		if (!_isHydrated && !hydration.IsValueCreated)
 		{
 			// Nothing is resident and nobody is hydrating, so no in-memory state can still reference a collected
-			// segment. Rebuilding would pull the entire partition into memory for no reason.
-			return;
+			// segment. Rebuilding would pull the entire partition into memory for no reason - and the count is
+			// discharged rather than carried, because whenever this partition is next hydrated it reads only the
+			// surviving segments, which is exactly what a rebuild would have produced.
+			//
+			// A partition collected while cold that then hydrates before this pass reaches it does still get one
+			// unnecessary rebuild, because the test above no longer holds by then. That is bounded at one per
+			// partition per pass and only for partitions that went cold to hot that day, so it is left alone rather
+			// than discharged from the hydration path, which runs at startup and is not worth the extra bookkeeping.
+			ClearPendingRebuild();
+			return false;
 		}
 
 		if (!_isHydrated)
 		{
 			// A first hydration is in flight; let it finish rather than rebuilding on top of a half-built store. We
-			// are on the background GC poll here, so waiting costs no request latency.
+			// are on a background pass here, so waiting costs no request latency. The count is deliberately left
+			// pending, so a hydration that faults does not lose the rebuild it owed.
 			try
 			{
 				await hydration.Value;
 			}
 			catch (Exception e)
 			{
-				_logger.LogError(e, "Hydration faulted while waiting to rebuild {Type} {Keyspace} {Prefix}, skipping the post GC rebuild", _type, _keyspaceId, _prefix);
-				return;
+				_logger.LogError(e, "Hydration faulted while waiting to rebuild {Type} {Keyspace} {Prefix}, leaving {PendingSegments} collected segments pending for the next pass", _type, _keyspaceId, _prefix, pendingSegments);
+				return false;
 			}
 		}
 
+		DateTime startedUtc = DateTime.UtcNow;
 		try
 		{
-			await RebuildPartitionAsync(cancellationToken);
+			if (!await RebuildPartitionAsync(cancellationToken))
+			{
+				// nothing published, so the count stays owed - otherwise a partition that can never rebuild would
+				// quietly stop trying, which is the one failure mode this counter exists to prevent
+				return false;
+			}
+
+			lock (_pendingRebuildLock)
+			{
+				// Subtracted rather than zeroed. A collection pass can land while the replay is running, and the
+				// replay enumerated the log as it was when it started, so anything collected since is still owed.
+				_pendingRebuildSegments -= pendingSegments;
+				if (_pendingRebuildSegments <= 0)
+				{
+					_pendingRebuildSegments = 0;
+				}
+				else
+				{
+					// what is left arrived at or after the replay began, so this is the earliest it can have been
+					_oldestPendingRebuildUtc = startedUtc;
+				}
+			}
+
+			return true;
 		}
 		finally
 		{
 			// Drained even when the rebuild threw, so a deferred announcement is not left waiting for whenever the
 			// next rebuild happens to come round. It swallows its own failures, so it cannot mask the rebuild's.
 			await ReplayDeferredSegmentAsync(cancellationToken);
+		}
+	}
+
+	/// <summary>
+	/// Forgets any rebuild this partition owed, for the paths where the resident state it would have corrected is
+	/// being discarded outright. Carrying the count across a dehydration would spend a full log replay re-deriving
+	/// state that a cold hydration is about to build correctly from the surviving segments anyway.
+	/// </summary>
+	private void ClearPendingRebuild()
+	{
+		lock (_pendingRebuildLock)
+		{
+			_pendingRebuildSegments = 0;
 		}
 	}
 

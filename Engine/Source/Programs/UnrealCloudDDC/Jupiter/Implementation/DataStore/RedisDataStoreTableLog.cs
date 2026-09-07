@@ -315,7 +315,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return _filesystemTableLog.GetEntriesAsync(startSegment, onSegmentSkipped, cancellationToken);
 	}
 
-	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)
+	public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
 		return _filesystemTableLog.RunGarbageCollectionAsync(cancellationToken);
 	}

@@ -502,11 +502,41 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(8, all.Count, "the log should still be fully readable after an abandoned replay");
 		}
 
-		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true)
+		/// <summary>
+		/// Garbage collection reports how many segments it removed rather than merely that it removed some. The count is
+		/// what the partition accumulates to decide it owes a rebuild, and it is why the rebuild no longer has to run on
+		/// every pass that retires a single file.
+		/// </summary>
+		[TestMethod]
+		public async Task GarbageCollectionReturnsHowManySegmentsItRemovedAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+
+			int segmentsOnDisk = Directory.GetFiles(Path.Combine(_rootDir, TableType.Ref.ToString(), "test", "testprefix")).Length;
+			Assert.AreEqual(3, segmentsOnDisk, "the test needs one file per flushed segment for the count below to mean anything");
+
+			// nothing is anywhere near the default two week cutoff, so this pass has to report zero rather than "some"
+			Assert.AreEqual(0, await log.RunGarbageCollectionAsync(CancellationToken.None));
+
+			using FilesystemDataStoreTableLog expiring = CreateLog(lastAccessCutoff: TimeSpan.Zero);
+			Assert.AreEqual(3, await expiring.RunGarbageCollectionAsync(CancellationToken.None), "every segment was past the cutoff, so all three should have been reported");
+			Assert.AreEqual(0, await expiring.RunGarbageCollectionAsync(CancellationToken.None), "a second pass has nothing left to remove");
+		}
+
+		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true, TimeSpan? lastAccessCutoff = null)
 		{
 			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir, SegmentReadAheadEnabled = segmentReadAhead };
 			IOptionsMonitor<DataStoreSettings> settingsMonitor = Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings);
-			IOptionsMonitor<GCSettings> gcSettingsMonitor = Mock.Of<IOptionsMonitor<GCSettings>>(m => m.CurrentValue == new GCSettings());
+			GCSettings gcSettings = new GCSettings();
+			if (lastAccessCutoff.HasValue)
+			{
+				gcSettings.LastAccessCutoff = lastAccessCutoff.Value;
+			}
+
+			IOptionsMonitor<GCSettings> gcSettingsMonitor = Mock.Of<IOptionsMonitor<GCSettings>>(m => m.CurrentValue == gcSettings);
 
 			return new FilesystemDataStoreTableLog(settingsMonitor, gcSettingsMonitor, new NullDataStoreObjectStore(), NullLogger<FilesystemDataStoreTableLog>.Instance, new KeyspaceId("test"), TableType.Ref, "testprefix");
 		}

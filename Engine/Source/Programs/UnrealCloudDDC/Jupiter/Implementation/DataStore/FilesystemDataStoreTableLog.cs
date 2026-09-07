@@ -505,9 +505,14 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase, cancellationToken);
 	}
 
-	public async Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)
+	public async Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
-		int countOfDeletedSegments = 0;
+		// Counted separately, and only the local ones are returned. A segment normally exists in both places, so one
+		// counter across both loops would report double in production and the pending rebuild gauge built on it would
+		// read twice the real figure. Local is also the semantically right half: the replay reads local segments, so a
+		// segment that was never downloaded has no resident state referencing it and owes no rebuild.
+		int countOfDeletedLocalSegments = 0;
+		int countOfDeletedRemoteSegments = 0;
 		{
 			// check the local storage for files to GC
 			DirectoryInfo stateDirectory = GetStateDirectory();
@@ -523,7 +528,14 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 					_logger.LogInformation("Garbage collected local segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, localFile.Name, localFile.LastWriteTimeUtc);
 					localFile.Delete();
-					Interlocked.Increment(ref countOfDeletedSegments);
+
+					// Everything expired in this directory is deleted, but only segments are counted - the count is
+					// reported as a segment count and drives the pending rebuild accounting, and the replay reads
+					// exactly these. Anything else in here is cleaned up without pretending to be one.
+					if (localFile.Name.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase))
+					{
+						Interlocked.Increment(ref countOfDeletedLocalSegments);
+					}
 				}
 			}
 		}
@@ -540,16 +552,16 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 				_logger.LogInformation("Garbage collected object store segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, file.Path, file.LastModifiedUtc);
 				await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
-				Interlocked.Increment(ref countOfDeletedSegments);
+				Interlocked.Increment(ref countOfDeletedRemoteSegments);
 			}
 		}
 
-		if (countOfDeletedSegments != 0)
+		if (countOfDeletedLocalSegments != 0 || countOfDeletedRemoteSegments != 0)
 		{
-			_logger.LogInformation("Garbage collect ran on table {Type} {Keyspace} {Prefix} and removed {Count} segments", Type, Keyspace, Prefix, countOfDeletedSegments);
+			_logger.LogInformation("Garbage collect ran on table {Type} {Keyspace} {Prefix} and removed {Count} segments locally and {RemoteCount} from the object store", Type, Keyspace, Prefix, countOfDeletedLocalSegments, countOfDeletedRemoteSegments);
 		}
 
-		return countOfDeletedSegments != 0;
+		return countOfDeletedLocalSegments;
 	}
 
 	public TableType Type => _type;

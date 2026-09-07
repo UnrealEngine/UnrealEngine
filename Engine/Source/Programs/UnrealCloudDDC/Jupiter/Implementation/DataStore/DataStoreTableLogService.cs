@@ -32,7 +32,12 @@ public interface IDataStoreTableLog
 
 	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
-	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Deletes local and object store segments past their retention cutoff, returning how many LOCAL segments went.
+	/// Local because those are what a replay reads, so that count is what a partition owes a rebuild for.
+	/// </summary>
+	public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken);
 
 	TableType Type { get; }
 	KeyspaceId Keyspace { get; }

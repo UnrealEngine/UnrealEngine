@@ -19,6 +19,12 @@ public enum TableType
 	Blob, Ref, Cid
 }
 
+/// <summary>
+/// One partition that has had segments garbage collected out from under it since it last rebuilt, so its resident
+/// state still holds records whose backing segments are gone.
+/// </summary>
+public readonly record struct PendingRebuild(TableType Type, KeyspaceId Keyspace, string Prefix, int Segments, DateTime OldestUtc);
+
 public interface IDataStoreTableService
 {
 	/// <summary>
@@ -32,9 +38,22 @@ public interface IDataStoreTableService
 	IEnumerable<TableType> GetTableTypes();
 
 	/// <summary>
-	/// Runs garbage collection on table logs, this deletes old log segments that are no longer valid and rehydrates any impacted prefix
+	/// Runs garbage collection on table logs, this deletes old log segments that are no longer valid and records that the
+	/// impacted prefix owes a rebuild. The rebuild itself is run by <see cref="RebuildPrefixIfPendingAsync"/> on a
+	/// schedule, unless <see cref="DataStoreSettings.DeferRebuildToSchedule"/> is off.
 	/// </summary>
 	Task RunGarbageCollectionAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Rebuilds the given partition if garbage collection has retired segments it still references. Returns true if a
+	/// rebuild published.
+	/// </summary>
+	Task<bool> RebuildPrefixIfPendingAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Every partition across every table that currently owes a rebuild.
+	/// </summary>
+	IEnumerable<PendingRebuild> GetPendingRebuilds();
 
 	/// <summary>
 	/// Completely hydrate a prefix reading all log entries again
@@ -221,6 +240,45 @@ public class DataStoreTableService : IDataStoreTableService
 				break;
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
+		}
+	}
+
+	public async Task<bool> RebuildPrefixIfPendingAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
+	{
+		Task<bool> RebuildTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
+		{
+			DataStoreTable<T> table = GetTableByType<T>();
+			return table.RebuildPrefixIfPendingAsync(k, p, ct);
+		}
+
+		switch (type)
+		{
+			case TableType.Ref:
+				return await RebuildTableByTypeAsync<DataStoreRefRecord>(keyspace, prefix, cancellationToken);
+			case TableType.Blob:
+				return await RebuildTableByTypeAsync<DataStoreBlobRecord>(keyspace, prefix, cancellationToken);
+			case TableType.Cid:
+				return await RebuildTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
+			default:
+				throw new NotImplementedException($"Unknown table type {type}");
+		}
+	}
+
+	public IEnumerable<PendingRebuild> GetPendingRebuilds()
+	{
+		foreach (PendingRebuild pending in GetTableByType<DataStoreRefRecord>().GetPendingRebuilds())
+		{
+			yield return pending;
+		}
+
+		foreach (PendingRebuild pending in GetTableByType<DataStoreBlobRecord>().GetPendingRebuilds())
+		{
+			yield return pending;
+		}
+
+		foreach (PendingRebuild pending in GetTableByType<DataStoreCidRecord>().GetPendingRebuilds())
+		{
+			yield return pending;
 		}
 	}
 

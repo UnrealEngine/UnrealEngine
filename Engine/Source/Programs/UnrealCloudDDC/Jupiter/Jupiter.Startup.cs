@@ -139,6 +139,9 @@ namespace Jupiter
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 
+			services.AddSingleton<DataStoreRebuildService>();
+			services.AddHostedService<DataStoreRebuildService>(p => p.GetService<DataStoreRebuildService>()!);
+
 			// with local (in-process) events the publisher and source resolve to this same instance so events published
 			// by this instance are delivered to its own subscribers
 			services.AddSingleton<LocalCloudEventPublisher>();

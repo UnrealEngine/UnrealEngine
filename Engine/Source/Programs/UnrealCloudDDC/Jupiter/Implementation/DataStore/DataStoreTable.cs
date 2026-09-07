@@ -179,6 +179,41 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		await partition.RunGarbageCollectionAsync(cancellationToken);
 	}
 
+	/// <summary>
+	/// Rebuilds one partition if it has collected segments waiting, mirroring <see cref="RunGarbageCollectionAsync"/>
+	/// in only acting on partitions that already exist - materializing one here would hydrate the whole thing to
+	/// correct resident state that is not resident.
+	/// </summary>
+	public async Task<bool> RebuildPrefixIfPendingAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
+	{
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
+		if (!partitions.TryGetValue(prefix, out DataStoreTablePartition<TObjectType>? partition))
+		{
+			return false;
+		}
+
+		return await partition.RebuildIfPendingAsync(cancellationToken);
+	}
+
+	/// <summary>
+	/// Every partition of this table with a rebuild owed. Walked by the scheduled rebuild pass and by the pending
+	/// gauges, so it never materializes a partition and never touches one with nothing pending.
+	/// </summary>
+	public IEnumerable<PendingRebuild> GetPendingRebuilds()
+	{
+		foreach (ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> keyspace in _partitions.Values)
+		{
+			foreach (DataStoreTablePartition<TObjectType> partition in keyspace.Values)
+			{
+				PendingRebuild? pending = partition.GetPendingRebuild();
+				if (pending.HasValue)
+				{
+					yield return pending.Value;
+				}
+			}
+		}
+	}
+
 	public async Task<bool> DehydratePrefixIfIdleAsync(KeyspaceId keyspace, string prefix, TimeSpan idleThreshold, CancellationToken cancellationToken)
 	{
 		// Only act on partitions that already exist - we must never materialize (and thus hydrate) a partition just to check it.

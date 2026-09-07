@@ -925,6 +925,21 @@ namespace Jupiter
 		public string CurrentSite { get; set; } = "";
 
 		/// <summary>
+		/// The time zone every <see cref="CronService"/> reads its schedule in, as an IANA id such as "Europe/Berlin".
+		/// One expression then means the same hour of the working day in every region, and only this string changes per
+		/// deployment. Empty, the default, schedules in UTC and is what a deployment that does not care gets.
+		///
+		/// Resolved through the container's time zone database, so daylight saving is followed rather than approximated
+		/// by a fixed offset. An id that cannot be resolved fails the service start rather than silently falling back to
+		/// UTC, because a schedule quietly running in the wrong zone is exactly the failure that would go unnoticed.
+		///
+		/// This does not change <see cref="TimeZoneInfo.Local"/> or <see cref="DateTime.Now"/>. Those read the container
+		/// clock, which is UTC in every region because nothing sets TZ and /etc/localtime points at Etc/UTC - so the
+		/// many DateTime.Now call sites elsewhere keep the meaning they have today. Only cron schedules read this.
+		/// </summary>
+		public string ScheduleTimeZone { get; set; } = "";
+
+		/// <summary>
 		/// Used to move where domain sockets are allocated
 		/// </summary>
 		public string DomainSocketsRoot { get; set; } = "/tmp/sockets";
