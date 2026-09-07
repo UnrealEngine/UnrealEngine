@@ -616,9 +616,10 @@ RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Plat
 		(IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform)) && MobileForwardEnableLocalLights(Platform);
 	const bool bMobileCapsuleShadowsEnabled = IsMobileCapsuleDirectShadowsEnabled(Platform);
 	const bool bMobileDistanceFieldEnabled = IsMobileDistanceFieldEnabled(Platform);
+	const bool bDeferredPointLightShadowsEnabled = (FReadOnlyCVARCache::EnablePointLightShadows(Platform) && IsMobileDeferredShadingEnabled(Platform));
 	const bool bForcedDepthPrepass = FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1; 
 	// In case any of these feature are used force shadowmask path
-	return (bForcedDepthPrepass || bMobileDistanceFieldEnabled || bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabledForward);
+	return (bForcedDepthPrepass || bMobileDistanceFieldEnabled || bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabledForward || bDeferredPointLightShadowsEnabled);
 }
 
 // Whether to support more than 4 color attachments for GBuffer 

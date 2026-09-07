@@ -235,7 +235,8 @@ public:
 	class FSupportRadialLightShadowDim		: SHADER_PERMUTATION_BOOL("SUPPORT_RADIAL_LIGHT_SHADOW");
 	class FCapsuleLightDim					: SHADER_PERMUTATION_BOOL("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT");
 	class FLightClipPlanesDim				: SHADER_PERMUTATION_BOOL("USE_LIGHT_CLIP_PLANES");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FLightClipPlanesDim>;
+	class FSimpleShadingDim					: SHADER_PERMUTATION_BOOL("MOBILE_LOCAL_LIGHT_SIMPLE_SHADING");
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FLightClipPlanesDim, FSimpleShadingDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
@@ -254,6 +255,13 @@ public:
 		}
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		// Simplified shading drops the light function, so only the default material variant is ever bound.
+		if (PermutationVector.Get<FSimpleShadingDim>() && !Parameters.MaterialParameters.bIsDefaultMaterial)
+		{
+			return false;
+		}
+
 		// Compile out the shader if this permutation gets remapped.
 		if (RemapPermutationVector(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
@@ -285,6 +293,21 @@ public:
 		if (PermutationVector.Get<FRadialLightTypeDim>() == LIGHT_TYPE_RECT)
 		{
 			PermutationVector.Set<FCapsuleLightDim>(false);
+		}
+
+		if (PermutationVector.Get<FSimpleShadingDim>())
+		{
+			// Simplified shading only exists for shadowed point/spot lights. Unshadowed simplified lights use the instanced path.
+			if (!PermutationVector.Get<FSupportRadialLightShadowDim>() || PermutationVector.Get<FRadialLightTypeDim>() == LIGHT_TYPE_RECT)
+			{
+				PermutationVector.Set<FSimpleShadingDim>(false);
+			}
+			else
+			{
+				PermutationVector.Set<FIESProfileDim>(false);
+				PermutationVector.Set<FCapsuleLightDim>(false);
+				PermutationVector.Set<FEnableShadingModelSupport>(false);
+			}
 		}
 
 		return PermutationVector;
@@ -934,6 +957,7 @@ static void CollectLocalLightDrawCommands(
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	int32 NumPasses,
 	float FeatureFade,
+	bool bSimpleShading,
 	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator>& OutCommands)
 {
 	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
@@ -952,19 +976,23 @@ static void CollectLocalLightDrawCommands(
 
 	check(LightSceneInfo.Proxy->IsLocalLight());
 
-	const bool bUseIESTexture = View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
 	const FSphere LightBounds = LightSceneInfo.Proxy->GetBoundingSphere();
-
-	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
-	if (View.Family->EngineShowFlags.LightFunctions)
-	{
-		LightFunctionMaterialProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
-	}
 
 	// The pixel-shader parameters are independent of both the shading-model pass and the lighting channel, so compute them once per light
 	FMobileRadialLightFunctionPS::FParameters PassParameters;
 	bool bShouldCastLocalLightShadow = LightSceneInfo.SetupMobileMovableLocalSpotLightShadowParameters(View, VisibleLightInfos, PassParameters.MobileMovableLocalLightShadow);
 	bShouldCastLocalLightShadow |= LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, View.GetShaderPlatform());
+
+	// The simplified permutation only exists for shadowed point/spot lights, everything else renders full quality
+	const bool bSimplified = bSimpleShading && bShouldCastLocalLightShadow && !bIsRectLight;
+
+	const bool bUseIESTexture = !bSimplified && View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
+
+	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
+	if (!bSimplified && View.Family->EngineShowFlags.LightFunctions)
+	{
+		LightFunctionMaterialProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
+	}
 
 	PassParameters.Light = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
 	PassParameters.ClipBox = GetLightClipBoxParameters(View, *static_cast<const FLocalLightSceneProxy*>(LightSceneInfo.Proxy));
@@ -983,16 +1011,18 @@ static void CollectLocalLightDrawCommands(
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = FeatureFade;
 
-	const bool bCapsuleLight = CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
+	const bool bCapsuleLight = !bSimplified && CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
 								(PassParameters.Light.SourceRadius != 0 || PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
 
 	const FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View, &LightSceneInfo);
 
 	// Resolve the pixel shader (and its material) for each shading-model pass once per light and reuse it across this light's lighting channels
+	// Simplified lights shade only default-lit pixels, so they skip the all-shading-models pass
+	const int32 NumShaderPasses = bSimplified ? 1 : NumPasses;
 	TShaderRef<FMobileRadialLightFunctionPS> PixelShader[2];
 	const FMaterialRenderProxy* MaterialProxy[2] = {};
 	const FMaterial* Material[2] = {};
-	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
+	for (int32 PassIndex = 0; PassIndex < NumShaderPasses; ++PassIndex)
 	{
 		const bool bEnableShadingModelSupport = (PassIndex > 0);
 		FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
@@ -1002,6 +1032,7 @@ static void CollectLocalLightDrawCommands(
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastLocalLightShadow);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(!PassParameters.Light.ClipAmountMax.IsZero() || !PassParameters.Light.ClipAmountMin.IsZero());
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FSimpleShadingDim>(bSimplified);
 
 		FCachedLightMaterial LightMaterial;
 		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader[PassIndex]);
@@ -1073,6 +1104,12 @@ static void RenderLocalLightCommands(
 
 		for (const FMobileLocalLightDrawCommand& Command : Commands)
 		{
+			// Simplified lights only have the default-lit shader
+			if (!Command.PixelShader[PassIndex].IsValid())
+			{
+				continue;
+			}
+
 			FString LightNameWithLevel;
 			FSceneRenderer::GetLightNameForDrawEvent(Command.LightSceneInfo->Proxy, LightNameWithLevel);
 			SCOPED_DRAW_EVENTF(RHICmdList, LocalLight, TEXT("%s"), LightNameWithLevel);
@@ -1117,9 +1154,10 @@ void MobileDeferredRenderLocalLight(
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
 	const int32 NumPasses = GetLocalLightNumPasses(View, Scene);
+	const bool bSimpleShading = LightSceneInfo.Proxy->GetLightRenderingQuality() != ELightRenderingQuality::High;
 	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator> Commands;
-	// Shadowed lights are never simplified, so their features never fade
-	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, 1.0f, Commands);
+	// Quality-selected tiers do not fade
+	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, 1.0f, bSimpleShading, Commands);
 	RenderLocalLightCommands(RHICmdList, View, Commands, NumPasses);
 }
 
@@ -1190,7 +1228,7 @@ void MobileDeferredShadingPass(
 		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
 
 		const FMobileLocalLightClassification Classification = ClassifyMobileLocalLight(View, SortedLight);
-		if (Classification.Tier != EMobileLocalLightTier::Near)
+		if (Classification.Tier != EMobileLocalLightTier::Near && !Classification.bShadowed)
 		{
 			if (!LightSceneInfo.ShouldRenderLight(View))
 			{
@@ -1214,7 +1252,7 @@ void MobileDeferredShadingPass(
 			continue;
 		}
 
-		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, Classification.FeatureFade, LocalLightCommands);
+		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, Classification.FeatureFade, Classification.Tier != EMobileLocalLightTier::Near, LocalLightCommands);
 	}
 
 	if (NumViews > 1)
@@ -1439,10 +1477,9 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 	}
 
 	auto AddPSOInitializer =
-		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes)
+		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading)
 		{
 			const bool bEnableShadingModelSupport = (PassIndex > 0);
-			const bool bShouldCastShadow = false;
 			const int32 LightingChannel = 0;
 			const bool bReverseCulling = false;
 
@@ -1453,6 +1490,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastShadow);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(bClipPlanes);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FSimpleShadingDim>(bSimpleShading);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileRadialLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
@@ -1557,25 +1595,30 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 	{
 		const bool bClipPlanes = (ClipPlanes != 0);
 
-		// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false, bClipPlanes);
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false, bClipPlanes);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false, bClipPlanes);
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false, bClipPlanes);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false, bClipPlanes);
-		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes);
-		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes);
+		// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
+		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
+		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
+
+		// Simplified shadowed lights (Medium quality) only use the default-lit pass.
+		// TryGetShaders drops these silently on platforms where the shadowed permutation does not exist.
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, true, true);
+		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, true, true);
 
 		if (bAllowCapsuleLights)
 		{
-			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true, bClipPlanes);
-			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true, bClipPlanes);
-			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true, bClipPlanes);
-			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true, bClipPlanes);
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
 
-			AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes);
-			AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes);
+			AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
 		}
 	}
 }

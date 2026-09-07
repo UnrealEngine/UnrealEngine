@@ -7398,6 +7398,11 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 
 				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 
+				if (ShouldSuppressDynamicShadows(*LightSceneInfo->Proxy))
+				{
+					continue;
+				}
+
 				const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneInfoCompact, ViewFamily);
 
 				// Register visible lights for allowing hair strands to cast shadow (non-directional light)

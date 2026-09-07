@@ -70,7 +70,7 @@ class ULocalLightComponent : public ULightComponent
 	 * Rendering quality for this light.
 	 * High uses the full shading path with all features.
 	 * Medium and Low use progressively cheaper simplified shading and drop IES profiles, light functions and area (capsule) shape.
-	 * A shadow-casting light is never simplified, so this has no effect while the light casts shadows.
+	 * Medium keeps dynamic shadows, Low disables them.
 	 * Currently only affects the mobile deferred renderer.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Performance, meta=(DisplayName="Rendering Quality"))

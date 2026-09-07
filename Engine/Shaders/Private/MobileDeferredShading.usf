@@ -62,7 +62,12 @@
 
 #ifndef SUPPORT_RADIAL_LIGHT_SHADOW
 #define SUPPORT_RADIAL_LIGHT_SHADOW 0
-#endif 
+#endif
+
+// Shadowed lights with Medium rendering quality: instanced-tier shading on the per-light path, keeping the shadow
+#ifndef MOBILE_LOCAL_LIGHT_SIMPLE_SHADING
+#define MOBILE_LOCAL_LIGHT_SIMPLE_SHADING 0
+#endif
 
 #define SUPPORT_SPOTLIGHTS_SHADOW	SUPPORT_RADIAL_LIGHT_SHADOW && RADIAL_LIGHT_TYPE==LIGHT_TYPE_SPOT
 #define SUPPORT_POINTLIGHTS_SHADOW	SUPPORT_RADIAL_LIGHT_SHADOW && RADIAL_LIGHT_TYPE==LIGHT_TYPE_POINT
@@ -353,6 +358,49 @@ float4 LightClipBoxRow1;
 float4 LightClipBoxRow2;
 #endif
 
+// Shading shared by the instanced tiers and simplified shadowed lights
+half3 ShadeSimplifiedLocalLight(FDeferredLightData LightData, FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, bool bDiffuseOnly)
+{
+	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
+	float DistanceSqr = dot(ToLight, ToLight);
+	float3 L = ToLight * rsqrt(DistanceSqr);
+	half3 N = GBuffer.WorldNormal;
+	half NoL = saturate(dot(N, L));
+
+	float DistanceAttenuation;
+	if (LightData.bInverseSquared)
+	{
+		DistanceAttenuation = 1.0f / (DistanceSqr + 1.0f);
+		DistanceAttenuation *= Square(saturate(1 - Square(DistanceSqr * Square(LightData.InvRadius))));
+	}
+	else
+	{
+		DistanceAttenuation = RadialAttenuation(ToLight * LightData.InvRadius, LightData.FalloffExponent);
+	}
+
+	if (LightData.bSpotLight)
+	{
+		DistanceAttenuation *= SpotAttenuation(L, -LightData.Direction, LightData.SpotAngles);
+	}
+
+	half3 Color = 0;
+	BRANCH
+	if (DistanceAttenuation > 0)
+	{
+		if (bDiffuseOnly)
+		{
+			Color = LightData.Color * (NoL * DistanceAttenuation) * Diffuse_Lambert(GBuffer.DiffuseColor * LightData.DiffuseScale);
+		}
+		else
+		{
+			// Cheap diffuse + specular, no fresnel
+			half3 V = -CameraVector;
+			Color = LightData.Color * (NoL * DistanceAttenuation) * SimpleShading(GBuffer.DiffuseColor * LightData.DiffuseScale, GBuffer.SpecularColor * LightData.SpecularScale, max(GBuffer.Roughness, 0.04f), L, V, N);
+		}
+	}
+	return Color;
+}
+
 void MobileRadialLightPS(
 	float4 InScreenPosition : TEXCOORD0,
 #if MOBILE_MULTI_VIEW
@@ -445,10 +493,17 @@ void MobileRadialLightPS(
 	half4 LightAttenuation = half4(1, 1, Shadow, Shadow);
 #endif
 
+#if MOBILE_LOCAL_LIGHT_SIMPLE_SHADING
+	// Same shadow term selection as GetShadowTermsBase for radial lights
+	// FIXME: static shadowing
+	half SimpleShadow = LightData.ShadowedBits ? LightAttenuation.z : 1.0;
+	half3 Color = ShadeSimplifiedLocalLight(LightData, GBuffer, TranslatedWorldPosition, CameraVector, false) * SimpleShadow;
+#else
 	float SurfaceShadow = 0;
 	const float Dither = InterleavedGradientNoise(SVPos.xy, View.StateFrameIndexMod8);
 	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);
 	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition);
+#endif
 
 	// MobileHDR applies PreExposure in tonemapper
 	Color *= View.PreExposure;
@@ -653,41 +708,9 @@ void MobileInstancedLocalLightPS(
 	LightData.Color *= GetLightClipMask(InClipBoxRow0, InClipBoxRow1, InClipBoxRow2, TranslatedWorldPosition);
 #endif
 
-	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
-	float DistanceSqr = dot(ToLight, ToLight);
-	float3 L = ToLight * rsqrt(DistanceSqr);
-	half3 N = GBuffer.WorldNormal;
-	half NoL = saturate(dot(N, L));
-
-	float DistanceAttenuation;
-	if (LightData.bInverseSquared)
-	{
-		DistanceAttenuation = 1.0f / (DistanceSqr + 1.0f);
-		DistanceAttenuation *= Square(saturate(1 - Square(DistanceSqr * Square(LightData.InvRadius))));
-	}
-	else
-	{
-		DistanceAttenuation = RadialAttenuation(ToLight * LightData.InvRadius, LightData.FalloffExponent);
-	}
-
-	if (LightData.bSpotLight)
-	{ 
-		DistanceAttenuation *= SpotAttenuation(L, -LightData.Direction, LightData.SpotAngles);
-	}
-	
-	half3 Color = 0;
-	BRANCH
-	if (DistanceAttenuation > 0)
-	{
-	#if INSTANCED_LIGHT_FAR
-		// Far tier: diffuse only, no specular
-		Color = LightData.Color * (NoL * DistanceAttenuation) * Diffuse_Lambert(GBuffer.DiffuseColor * LightData.DiffuseScale);
-	#else
-		// Medium tier: cheap diffuse + specular, no fresnel
-		half3 V = -CameraVector;
-		Color = LightData.Color * (NoL * DistanceAttenuation) * SimpleShading(GBuffer.DiffuseColor * LightData.DiffuseScale, GBuffer.SpecularColor * LightData.SpecularScale, max(GBuffer.Roughness, 0.04f), L, V, N);
-	#endif
-	}
+	// Far tier is diffuse only, the medium tier adds cheap specular
+	bool bDiffuseOnly = INSTANCED_LIGHT_FAR;
+	half3 Color = ShadeSimplifiedLocalLight(LightData, GBuffer, TranslatedWorldPosition, CameraVector, bDiffuseOnly);
 
 	Color *= View.PreExposure;
 	Color = SafeGetOutColor(Color);

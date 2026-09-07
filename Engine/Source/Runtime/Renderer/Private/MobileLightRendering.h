@@ -75,9 +75,11 @@ struct FMobileLocalLightClassification
 	// Weight for the features the next cheaper tier lacks, ramping to 0 as the light approaches it.
 	float FeatureFade = 1.0f;
 	bool bCameraInside = false; // camera is inside the light volume: use the depth-always inside draw
+	bool bShadowed = false;		// has a projected shadow: stays on the per-light path
 };
 
-// Tier for an eligible local light. Non-point/spot, lighting-channel, ortho and shadow-casting lights stay Near.
+// Tier for an eligible local light. Non-point/spot, lighting-channel and ortho lights stay Near
+// Shadow-casting lights stay on the per-light draw path, Medium quality simplifies their shading there
 FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, const FSortedLightSceneInfo& SortedLight);
 
 // Simple (particle) point lights never go Near

@@ -2170,6 +2170,15 @@ float FProjectedShadowInfo::GetShaderReceiverDepthBias() const
 FDeferredShadingSceneRenderer
 -----------------------------------------------------------------------------*/
 
+bool FSceneRenderer::ShouldSuppressDynamicShadows(const FLightSceneProxy& Proxy) const
+{
+	// Low rendering quality drops dynamic shadows on the mobile deferred renderer, where the light renders through the simplified instanced path.
+	return Proxy.GetLightRenderingQuality() == ELightRenderingQuality::Low
+		&& Proxy.IsLocalLight()
+		&& IsMobilePlatform(ShaderPlatform)
+		&& IsMobileDeferredShadingEnabled(ShaderPlatform);
+}
+
 /**
  * Used by RenderLights to figure out if projected shadows need to be rendered to the attenuation buffer.
  *
@@ -2178,6 +2187,11 @@ FDeferredShadingSceneRenderer
  */
 bool FSceneRenderer::CheckForProjectedShadows( const FLightSceneInfo* LightSceneInfo ) const
 {
+	if (ShouldSuppressDynamicShadows(*LightSceneInfo->Proxy))
+	{
+		return false;
+	}
+
 	// First person self shadow is currently implemented as screen space shadow but serves as a standalone shadowing solution
 	// for first person primitives as they are not supported by any other shadowing method.
 	if (ShouldRenderFirstPersonSelfShadowForLight(*this, ViewFamily, Views, *LightSceneInfo))

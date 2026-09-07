@@ -2689,6 +2689,9 @@ protected:
 	*/
 	bool CheckForProjectedShadows(const FLightSceneInfo* LightSceneInfo) const;
 
+	/** True when the light's rendering quality disables its dynamic shadows (Low quality on the mobile deferred renderer). */
+	bool ShouldSuppressDynamicShadows(const FLightSceneProxy& Proxy) const;
+
 	/** Gathers the list of primitives used to draw various shadow types */
 	void BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskData, IVisibilityTaskData* VisibilityTaskData);
 	void FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskData);

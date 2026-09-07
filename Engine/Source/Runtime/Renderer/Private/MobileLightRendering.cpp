@@ -91,7 +91,6 @@ static FAutoConsoleVariableRef CVarMobileScalableLocalLightsMinPerceptibleLumina
 	TEXT("Volume-tightening perceptible-luminance floor for instanced local lights (Medium and Far). 0 disables."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-
 static int32 GMobileScalableLocalLightsForceTier = -1;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsForceTier(
 	TEXT("r.Mobile.ScalableLocalLights.ForceTier"),
@@ -572,11 +571,12 @@ FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, 
 		return FMobileLocalLightClassification{};
 	}
 
-	if (GMobileScalableLocalLightsForceTier >= (int32)EMobileLocalLightTier::Near && 
+	if (GMobileScalableLocalLightsForceTier >= (int32)EMobileLocalLightTier::Near &&
 		GMobileScalableLocalLightsForceTier <= (int32)EMobileLocalLightTier::Far)
 	{
 		FMobileLocalLightClassification Result;
 		Result.Tier = (EMobileLocalLightTier)GMobileScalableLocalLightsForceTier;
+		Result.bShadowed = SortedLight.SortKey.Fields.bShadowed;
 		return Result;
 	}
 
@@ -592,10 +592,17 @@ FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, 
 		return FMobileLocalLightClassification{};
 	}
 
-	// Shadow-casting lights can't be simplified (the instanced tiers have no shadow support), so they stay Near.
+	// Shadowed lights stay on the per-light path (the instanced tiers have no shadow support), simplified there when quality is below High.
+	// The tier is quality-only so a per-frame shadow flip does not also change the shading tier.
 	if (SortedLight.SortKey.Fields.bShadowed)
 	{
-		return FMobileLocalLightClassification{};
+		FMobileLocalLightClassification Result;
+		Result.bShadowed = true;
+		if (SortedLight.LightSceneInfo->Proxy->GetLightRenderingQuality() != ELightRenderingQuality::High)
+		{
+			Result.Tier = EMobileLocalLightTier::Medium;
+		}
+		return Result;
 	}
 
 	const FSphere Bounds = SortedLight.LightSceneInfo->Proxy->GetBoundingSphere();

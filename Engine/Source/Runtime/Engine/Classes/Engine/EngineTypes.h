@@ -512,7 +512,6 @@ namespace ECastRayTracedShadow
 
 /**
  * Per-light rendering quality. Selects how much the light's shading is simplified.
- * A shadow-casting light is never simplified, so this has no effect while the light casts shadows.
  * Currently only affects the mobile deferred renderer.
  */
 UENUM(BlueprintType)
@@ -522,7 +521,7 @@ enum class ELightRenderingQuality : uint8
 	High,
 	/** Simplified shading. IES profiles, light functions and area (capsule) shape are dropped. */
 	Medium,
-	/** Cheapest shading (diffuse only). IES profiles, light functions and area (capsule) shape are dropped. */
+	/** Cheapest shading (diffuse only). IES profiles, light functions, area (capsule) shape and dynamic shadows are dropped. */
 	Low,
 };
 
