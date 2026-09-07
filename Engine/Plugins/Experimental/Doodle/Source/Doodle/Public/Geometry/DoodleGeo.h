@@ -53,6 +53,26 @@ struct FGeometrySize
 	UE_API void Accumulate(const FGeometrySize& InOther);
 };
 
+/**
+ * Lists all the available groups for a vertex.
+ * Declared in the order a primitive has to build them.
+ * @see FGeometryBuilder::SetVertexGroup
+ */
+enum class EVertexGroup : uint8
+{
+	Stroke,
+	Fill,
+
+	MAX,
+};
+
+/** Maps a vertex group to a particular color */
+struct FVertexColors
+{
+	FLinearColor Stroke = FLinearColor::White;
+	FLinearColor Fill = FLinearColor::Transparent;
+};
+
 /** Allows primitives to generate vertices and index buffers generically */
 struct FGeometryBuilder
 {
@@ -60,8 +80,16 @@ struct FGeometryBuilder
 	 * Called to add a vertex for the geometry. Should only add one vertex and return the index for that vertex.
 	 * Subsequent calls are required to return indices in increasing in order.
 	 * e.g. If first call returns X, second call must return X + 1.
+	 *
+	 * The vertex joins the group SetVertexGroup last selected, EVertexGroup::Stroke until it is called.
 	 */
-	TFunctionRef<int32(FVector2f Point, FLinearColor Color)> AddVertex;
+	TFunctionRef<int32(FVector2f Point)> AddVertex;
+
+	/**
+	 * Called to put every AddVertex that follows into the given group, starting by default on EVertexGroup::Stroke.
+	 * Only call SetVertexGroup to move forwards through the groups. Calling SetVertexGroup on an earlier group is not valid.
+	 */
+	TFunctionRef<void(EVertexGroup Group)> SetVertexGroup;
 
 	/** Called to add the triangle that comprises the 3 given indices */
 	TFunctionRef<void(int32 Index0, int32 Index1, int32 Index2)> AddTriangle;
@@ -85,8 +113,8 @@ UE_API FViewTransform MakeGeometryTransform(const FViewTransform& InViewTransfor
 /** Hashes a span of points */
 UE_API uint32 HashPoints(TConstArrayView<FVector2f> InPoints);
 
-/** Hashes the brush style at the given index */
-UE_API uint32 HashBrushStyle(const FDoodleBrushStyles& InBrushStyles, int32 InIndex);
+/** Hashes the parts of the brush style at the given index that the built geometry depends on. */
+UE_API uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex);
 
 /** Gets the number of segments used to approximate a semicircle of the given radius. */
 UE_API int32 GetSemiCircleSegmentCount(float InRadius);
@@ -100,9 +128,8 @@ UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
  * @param InCenter the circle center (though only drawing half the circle)
  * @param InDirection the direction of the semicircle is facing (the direction from the flat edge to arc). Not required to be normalized.
  * @param InRadius the radius of the round cap (in line geometry, this should be half the brush size)
- * @param InColor the color to use
  */
-UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, FLinearColor InColor);
+UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius);
 
 /** Gets the fill color given a border color with a given alpha */
 UE_API FLinearColor GetFillColor(const FLinearColor& InBorderColor, float InAlpha);

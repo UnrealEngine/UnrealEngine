@@ -20,6 +20,9 @@ UE_API FGeometrySize GetGeometrySize(const FDoodleRectangles& InRectangles, cons
 /** Builds the vertices and triangles that form the given rectangle geometry */
 UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleRectangles& InRectangles, int32 InRectangleIndex, const FGeometryOptions& InOptions);
 
+/** Gets the colors the given rectangle's built vertices resolve to */
+UE_API FVertexColors GetVertexColors(const FDoodleRectangles& InRectangles, int32 InRectangleIndex);
+
 } // UE::Doodle
 
 #undef UE_API

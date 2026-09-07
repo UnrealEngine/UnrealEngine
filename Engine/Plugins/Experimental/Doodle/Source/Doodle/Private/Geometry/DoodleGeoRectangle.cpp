@@ -10,10 +10,12 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleRectangles& InRectangles, int32 InRectangleIndex)
 {
-	uint32 Hash = HashBrushStyle(InRectangles.GetBrushStyles(), InRectangleIndex);
+	uint32 Hash = HashBrushGeometry(InRectangles.GetBrushStyles(), InRectangleIndex);
 	Hash = HashCombineFast(Hash, GetTypeHash(InRectangles.GetPoints()[InRectangleIndex]));
 	Hash = HashCombineFast(Hash, GetTypeHash(InRectangles.GetSizes()[InRectangleIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InRectangles.GetFillOpacities()[InRectangleIndex]));
+
+	const bool bHasFillOpacity = InRectangles.GetFillOpacities()[InRectangleIndex] > 0.f;
+	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
 	return Hash;
 }
 
@@ -54,10 +56,9 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleRectangles& I
 		return;
 	}
 
-	const FVector2f Point          = InRectangles.GetPoints()[InRectangleIndex];
-	const FLinearColor BorderColor = InRectangles.GetBrushColors()[InRectangleIndex];
-	const float FillOpacity        = InRectangles.GetFillOpacities()[InRectangleIndex];
-	const FVector2f InnerOffset    = FVector2f::Min(FVector2f(BrushSize), Size * 0.5f);
+	const FVector2f Point       = InRectangles.GetPoints()[InRectangleIndex];
+	const float FillOpacity     = InRectangles.GetFillOpacities()[InRectangleIndex];
+	const FVector2f InnerOffset = FVector2f::Min(FVector2f(BrushSize), Size * 0.5f);
 
 	const FVector2f VertexOTL = Point;
 	const FVector2f VertexOBR = Point + Size;
@@ -76,15 +77,15 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleRectangles& I
 	// |   /                                   (3)                                   \   |
 	// OBL-----------------------------------------------------------------------------OBR
 
-	const int32 BorderOTL = InBuilder.AddVertex(FVector2f(VertexOTL.X, VertexOTL.Y), BorderColor); // Border Outer Top Left
-	const int32 BorderOTR = InBuilder.AddVertex(FVector2f(VertexOBR.X, VertexOTL.Y), BorderColor); // Border Outer Top Right
-	const int32 BorderOBR = InBuilder.AddVertex(FVector2f(VertexOBR.X, VertexOBR.Y), BorderColor); // Border Outer Bottom Right
-	const int32 BorderOBL = InBuilder.AddVertex(FVector2f(VertexOTL.X, VertexOBR.Y), BorderColor); // Border Outer Bottom Left
+	const int32 BorderOTL = InBuilder.AddVertex(FVector2f(VertexOTL.X, VertexOTL.Y)); // Border Outer Top Left
+	const int32 BorderOTR = InBuilder.AddVertex(FVector2f(VertexOBR.X, VertexOTL.Y)); // Border Outer Top Right
+	const int32 BorderOBR = InBuilder.AddVertex(FVector2f(VertexOBR.X, VertexOBR.Y)); // Border Outer Bottom Right
+	const int32 BorderOBL = InBuilder.AddVertex(FVector2f(VertexOTL.X, VertexOBR.Y)); // Border Outer Bottom Left
 
-	const int32 BorderITL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexITL.Y), BorderColor); // Border Inner Top Left
-	const int32 BorderITR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexITL.Y), BorderColor); // Border Inner Top Right
-	const int32 BorderIBR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexIBR.Y), BorderColor); // Border Inner Bottom Right
-	const int32 BorderIBL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexIBR.Y), BorderColor); // Border Inner Bottom Left
+	const int32 BorderITL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexITL.Y)); // Border Inner Top Left
+	const int32 BorderITR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexITL.Y)); // Border Inner Top Right
+	const int32 BorderIBR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexIBR.Y)); // Border Inner Bottom Right
+	const int32 BorderIBL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexIBR.Y)); // Border Inner Bottom Left
 
 	// Border
 	{
@@ -108,16 +109,26 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleRectangles& I
 	// Fill
 	if (FillOpacity > 0.f)
 	{
-		const FLinearColor FillColor = GetFillColor(BorderColor, FillOpacity);
+		InBuilder.SetVertexGroup(EVertexGroup::Fill);
 
-		const int32 FillITL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexITL.Y), FillColor); // Fill Inner Top Left
-		const int32 FillITR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexITL.Y), FillColor); // Fill Inner Top Right
-		const int32 FillIBR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexIBR.Y), FillColor); // Fill Inner Bottom Right
-		const int32 FillIBL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexIBR.Y), FillColor); // Fill Inner Bottom Left
+		const int32 FillITL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexITL.Y)); // Fill Inner Top Left
+		const int32 FillITR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexITL.Y)); // Fill Inner Top Right
+		const int32 FillIBR = InBuilder.AddVertex(FVector2f(VertexIBR.X, VertexIBR.Y)); // Fill Inner Bottom Right
+		const int32 FillIBL = InBuilder.AddVertex(FVector2f(VertexITL.X, VertexIBR.Y)); // Fill Inner Bottom Left
 
 		InBuilder.AddTriangle(FillITL, FillITR, FillIBR);
 		InBuilder.AddTriangle(FillITL, FillIBR, FillIBL);
 	}
+}
+
+FVertexColors GetVertexColors(const FDoodleRectangles& InRectangles, int32 InRectangleIndex)
+{
+	const FLinearColor BorderColor = InRectangles.GetBrushColors()[InRectangleIndex];
+	return FVertexColors
+		{
+			.Stroke = BorderColor,
+			.Fill = GetFillColor(BorderColor, InRectangles.GetFillOpacities()[InRectangleIndex]),
+		};
 }
 
 } // UE::Doodle

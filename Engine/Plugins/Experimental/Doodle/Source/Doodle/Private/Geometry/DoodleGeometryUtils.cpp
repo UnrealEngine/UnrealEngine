@@ -108,7 +108,7 @@ bool OffsetPath(TConstArrayView<FVector2f> InPoints, double InThickness, bool bI
 	return Geometry::PolygonsOffset(InThickness, OutPolygons, OutPolygons, bCopyInputOnFailure, MiterLimit, JoinType, EndType, OffsetMaxStepsPerRadian);
 }
 
-void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, const FLinearColor& InColor, int32 InPrimitiveIndex, const TCHAR* InDebugName)
+void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, EVertexGroup InGroup, int32 InPrimitiveIndex, const TCHAR* InDebugName)
 {
 	if (InPolygons.IsEmpty())
 	{
@@ -129,18 +129,20 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 		return;
 	}
 
+	InBuilder.SetVertexGroup(InGroup);
+
 	// Delaunay's fill rule drops every triangle outside the polygons,
 	// so emitting the whole triangulation would leave unreferenced vertices, causing padding in the scene buffer.
 	TArray<int32> VertexRemap;
 	VertexRemap.Init(INDEX_NONE, Delaunay.Vertices.Num());
 
 	auto MapVertex =
-		[&InBuilder, &Delaunay, &VertexRemap, &InColor](int32 InSourceIndex)->int32
+		[&InBuilder, &Delaunay, &VertexRemap](int32 InSourceIndex)->int32
 		{
 			int32& MappedIndex = VertexRemap[InSourceIndex];
 			if (MappedIndex == INDEX_NONE)
 			{
-				MappedIndex = InBuilder.AddVertex(FVector2f(Delaunay.Vertices[InSourceIndex]), InColor);
+				MappedIndex = InBuilder.AddVertex(FVector2f(Delaunay.Vertices[InSourceIndex]));
 			}
 			return MappedIndex;
 		};
@@ -207,8 +209,8 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 	if (InPoints.Num() == 1)
 	{
 		const FVector2f CapDirection = FVector2f(1.f, 0.f);
-		BuildRoundCapGeometry(InBuilder, InPoints[0], CapDirection, BrushHalfSize, InStyle.Color);
-		BuildRoundCapGeometry(InBuilder, InPoints[0], -CapDirection, BrushHalfSize, InStyle.Color);
+		BuildRoundCapGeometry(InBuilder, InPoints[0], CapDirection, BrushHalfSize);
+		BuildRoundCapGeometry(InBuilder, InPoints[0], -CapDirection, BrushHalfSize);
 		return;
 	}
 
@@ -227,10 +229,10 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 		const FVector2f End    = InPoints[SegmentIndex + 1];
 		const FVector2f Offset = SegmentNormals[SegmentIndex] * BrushHalfSize;
 
-		const int32 StartTopVertex = InBuilder.AddVertex(Start + Offset, InStyle.Color);
-		InBuilder.AddVertex(Start - Offset, InStyle.Color);
-		InBuilder.AddVertex(End + Offset, InStyle.Color);
-		InBuilder.AddVertex(End - Offset, InStyle.Color);
+		const int32 StartTopVertex = InBuilder.AddVertex(Start + Offset);
+		InBuilder.AddVertex(Start - Offset);
+		InBuilder.AddVertex(End + Offset);
+		InBuilder.AddVertex(End - Offset);
 
 		if (VertexOffset == INDEX_NONE)
 		{
@@ -274,7 +276,7 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 		const int32 IncomingOuterVertex = VertexOffset + 4 * (JoinIndex - 1) + 2 + OuterVertexOffset;
 		const int32 OutgoingOuterVertex = VertexOffset + 4 * JoinIndex + OuterVertexOffset;
 
-		const int32 PivotVertex = InBuilder.AddVertex(Point, InStyle.Color);
+		const int32 PivotVertex = InBuilder.AddVertex(Point);
 
 		int32 PreviousArcVertex = IncomingOuterVertex;
 		for (int32 ArcSegmentIndex = 1; ArcSegmentIndex <= ArcSegmentCount; ++ArcSegmentIndex)
@@ -294,7 +296,7 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 					OuterIncomingNormal.X * CosTheta - OuterIncomingNormal.Y * SinTheta,
 					OuterIncomingNormal.X * SinTheta + OuterIncomingNormal.Y * CosTheta
 				);
-				CurrentArcVertex = InBuilder.AddVertex(Point + ArcDirection * BrushHalfSize, InStyle.Color);
+				CurrentArcVertex = InBuilder.AddVertex(Point + ArcDirection * BrushHalfSize);
 			}
 
 			// The arc sweeps with the turn, so mirror the order to wind the wedge like the quads
@@ -316,8 +318,8 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 	const FVector2f FirstNormal = SegmentNormals[0];
 	const FVector2f LastNormal = SegmentNormals.Last();
 
-	BuildRoundCapGeometry(InBuilder, InPoints[0], FVector2f(-FirstNormal.Y, FirstNormal.X), BrushHalfSize, InStyle.Color);
-	BuildRoundCapGeometry(InBuilder, InPoints[LastIndex], FVector2f(LastNormal.Y, -LastNormal.X), BrushHalfSize, InStyle.Color);
+	BuildRoundCapGeometry(InBuilder, InPoints[0], FVector2f(-FirstNormal.Y, FirstNormal.X), BrushHalfSize);
+	BuildRoundCapGeometry(InBuilder, InPoints[LastIndex], FVector2f(LastNormal.Y, -LastNormal.X), BrushHalfSize);
 }
 
 } // UE::Doodle

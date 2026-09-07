@@ -261,11 +261,18 @@ void AddPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeom
 	const int32 BatchVertexCount = VertexEnd - VertexStart;
 	InBatchedElements->AddReserveVertices(BatchVertexCount);
 
-	for (const auto& [Vertex, Color] : UE::Zip(
-		TConstArrayView<FVector2f>(InGeometryScene.Vertices).Slice(VertexStart, BatchVertexCount),
-		TConstArrayView<FLinearColor>(InGeometryScene.VertexColors).Slice(VertexStart, BatchVertexCount)))
+	for (int32 PrimitiveIndex = InFirstPrimitive; PrimitiveIndex <= LastPrimitive; ++PrimitiveIndex)
 	{
-		InBatchedElements->AddVertexf(Private::MakeVertexPosition(Vertex, InDrawParams), FVector2f::ZeroVector, Color, FHitProxyId());
+		const int32 PrimitiveVertexStart = InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
+		const int32 PrimitiveVertexEnd = Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex);
+		const int32 FillVertexStart = InGeometryScene.PrimitiveFillVertexStarts[PrimitiveIndex];
+		const FVertexColors& VertexColors = InGeometryScene.PrimitiveVertexColors[PrimitiveIndex];
+
+		for (int32 VertexIndex = PrimitiveVertexStart; VertexIndex < PrimitiveVertexEnd; ++VertexIndex)
+		{
+			const FLinearColor& Color = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
+			InBatchedElements->AddVertexf(Private::MakeVertexPosition(InGeometryScene.Vertices[VertexIndex], InDrawParams), FVector2f::ZeroVector, Color, FHitProxyId());
+		}
 	}
 
 	const int32 BatchTriangleCount = TriangleEnd - TriangleStart;

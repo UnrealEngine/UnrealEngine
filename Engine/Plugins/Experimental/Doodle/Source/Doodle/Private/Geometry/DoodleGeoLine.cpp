@@ -10,7 +10,7 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleLines& InLines, int32 InLineIndex)
 {
-	uint32 Hash = HashBrushStyle(InLines.GetBrushStyles(), InLineIndex);
+	uint32 Hash = HashBrushGeometry(InLines.GetBrushStyles(), InLineIndex);
 	Hash = HashCombineFast(Hash, HashPoints(InLines.GetPoints(InLineIndex)));
 	return Hash;
 }
@@ -68,22 +68,26 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLines& InLine
 		return;
 	}
 
-	const FLinearColor BrushColor        = InLines.GetBrushColors()[InLineIndex];
 	const FVector2f LineDirection        = (End - Start).GetSafeNormal();
 	const FVector2f LineNormal           = FVector2f(-LineDirection.Y, LineDirection.X);
 	const float BrushHalfSize            = BrushSize * 0.5f;
 	const FVector2f BodyHalfDisplacement = LineNormal * BrushHalfSize;
 
-	const int32 TL = InBuilder.AddVertex(Start + BodyHalfDisplacement, BrushColor); // Top Left
-	const int32 BL = InBuilder.AddVertex(Start - BodyHalfDisplacement, BrushColor); // Bottom Left
-	const int32 TR = InBuilder.AddVertex(End   + BodyHalfDisplacement, BrushColor); // Top Right
-	const int32 BR = InBuilder.AddVertex(End   - BodyHalfDisplacement, BrushColor); // Bottom Right
+	const int32 TL = InBuilder.AddVertex(Start + BodyHalfDisplacement); // Top Left
+	const int32 BL = InBuilder.AddVertex(Start - BodyHalfDisplacement); // Bottom Left
+	const int32 TR = InBuilder.AddVertex(End   + BodyHalfDisplacement); // Top Right
+	const int32 BR = InBuilder.AddVertex(End   - BodyHalfDisplacement); // Bottom Right
 
 	InBuilder.AddTriangle(TL, TR, BR);
 	InBuilder.AddTriangle(TL, BR, BL);
 
-	BuildRoundCapGeometry(InBuilder, Start, -LineDirection, BrushHalfSize, BrushColor);
-	BuildRoundCapGeometry(InBuilder, End  ,  LineDirection, BrushHalfSize, BrushColor);
+	BuildRoundCapGeometry(InBuilder, Start, -LineDirection, BrushHalfSize);
+	BuildRoundCapGeometry(InBuilder, End  ,  LineDirection, BrushHalfSize);
+}
+
+FVertexColors GetVertexColors(const FDoodleLines& InLines, int32 InLineIndex)
+{
+	return FVertexColors{ .Stroke = InLines.GetBrushColors()[InLineIndex] };
 }
 
 } // UE::Doodle

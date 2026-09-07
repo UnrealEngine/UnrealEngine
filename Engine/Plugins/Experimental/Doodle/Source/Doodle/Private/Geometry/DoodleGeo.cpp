@@ -37,9 +37,9 @@ uint32 HashPoints(TConstArrayView<FVector2f> InPoints)
 	return Hash;
 }
 
-uint32 HashBrushStyle(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
+uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
 {
-	return HashCombineFast(GetTypeHash(InBrushStyles.GetBrushSizes()[InIndex]), GetTypeHash(InBrushStyles.GetBrushColors()[InIndex]));
+	return GetTypeHash(InBrushStyles.GetBrushSizes()[InIndex]);
 }
 
 void FGeometrySize::Accumulate(const FGeometrySize& InOther)
@@ -70,7 +70,7 @@ FGeometrySize GetRoundCapGeometrySize(float InRadius)
 	return Size;
 }
 
-void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, FLinearColor InColor)
+void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius)
 {
 	InDirection = InDirection.GetSafeNormal();
 	if (InRadius <= 0.f || InDirection.IsNearlyZero())
@@ -78,21 +78,21 @@ void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter
 		return;
 	}
 
-	const FVector2f Normal    = FVector2f(-InDirection.Y, InDirection.X);
-	const int32 SegmentCount  = GetSemiCircleSegmentCount(InRadius);
-	const float AngleStep     = UE_PI / SegmentCount;
+	const FVector2f Normal   = FVector2f(-InDirection.Y, InDirection.X);
+	const int32 SegmentCount = GetSemiCircleSegmentCount(InRadius);
+	const float AngleStep    = UE_PI / SegmentCount;
 
 	// An arc triangle is composed of the center vertex and two neighboring vertices in the arc.
-	const int32 CenterVertex  = InBuilder.AddVertex(InCenter, InColor);
+	const int32 CenterVertex  = InBuilder.AddVertex(InCenter);
 
 	// First arc vertex on angle 0 (i.e. perpendicular of the direction * radius)
-	int32 PreviousVertexIndex = InBuilder.AddVertex(InCenter + Normal * InRadius, InColor);
+	int32 PreviousVertexIndex = InBuilder.AddVertex(InCenter + Normal * InRadius);
 
 	for (int32 SegmentIndex = 1; SegmentIndex <= SegmentCount; ++SegmentIndex)
 	{
 		const float Angle = SegmentIndex * AngleStep;
 		const FVector2f ArcVertex = InCenter + (FMath::Cos(Angle) * Normal + FMath::Sin(Angle) * InDirection) * InRadius;
-		const int32 VertexIndex = InBuilder.AddVertex(ArcVertex, InColor);
+		const int32 VertexIndex = InBuilder.AddVertex(ArcVertex);
 
 		InBuilder.AddTriangle(CenterVertex, PreviousVertexIndex, VertexIndex);
 

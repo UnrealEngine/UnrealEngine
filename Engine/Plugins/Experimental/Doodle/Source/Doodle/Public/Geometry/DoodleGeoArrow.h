@@ -20,6 +20,9 @@ UE_API FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeome
 /** Builds the vertices and triangles that form the given arrow geometry */
 UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArrows, int32 InArrowIndex, const FGeometryOptions& InOptions);
 
+/** Gets the colors the given arrow's built vertices resolve to */
+UE_API FVertexColors GetVertexColors(const FDoodleArrows& InArrows, int32 InArrowIndex);
+
 } // UE::Doodle
 
 #undef UE_API

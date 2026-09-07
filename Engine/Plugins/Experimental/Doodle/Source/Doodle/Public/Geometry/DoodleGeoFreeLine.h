@@ -20,6 +20,9 @@ UE_API FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const 
 /** Builds the vertices and triangles that form the given free line geometry */
 UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex, const FGeometryOptions& InOptions);
 
+/** Gets the colors the given free line's built vertices resolve to */
+UE_API FVertexColors GetVertexColors(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex);
+
 } // UE::Doodle
 
 #undef UE_API

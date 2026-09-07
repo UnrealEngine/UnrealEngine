@@ -36,13 +36,11 @@ bool HasValidPath(TConstArrayView<FVector2f> InPoints);
 bool OffsetPath(TConstArrayView<FVector2f> InPoints, double InThickness, bool bInClosedPath, TArray<Geometry::FGeneralPolygon2d>& OutPolygons);
 
 /** Triangulates the given polygons and adds the result to the geometry. */
-void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, const FLinearColor& InColor, int32 InPrimitiveIndex, const TCHAR* InDebugName);
+void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, EVertexGroup InGroup, int32 InPrimitiveIndex, const TCHAR* InDebugName);
 
 /** Style a polyline is stroked with */
 struct FPolylineStyle
 {
-	/** Color given to every vertex the stroke produces */
-	FLinearColor Color = FLinearColor::White;
 	/** Width of the stroke, centered on the polyline's points */
 	float BrushSize = 0.f;
 };

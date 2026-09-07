@@ -24,11 +24,21 @@ void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeo
 		return;
 	}
 
-	// Drawing bounds both range arrays with a single primitive count, so ranges that disagree would be indexed out of bounds
+	// Drawing bounds every per-primitive array with a single primitive count, so ranges that disagree would be indexed out of bounds
 	if (!ensureMsgf(InGeometryScene->PrimitiveVertexStarts.Num() == InGeometryScene->PrimitiveTriangleStarts.Num()
 		, TEXT("Tried to set a GeometryScene with %d vertex ranges against %d triangle ranges")
 		, InGeometryScene->PrimitiveVertexStarts.Num()
 		, InGeometryScene->PrimitiveTriangleStarts.Num()))
+	{
+		return;
+	}
+
+	if (!ensureMsgf(InGeometryScene->PrimitiveFillVertexStarts.Num() == InGeometryScene->PrimitiveVertexStarts.Num()
+		&& InGeometryScene->PrimitiveVertexColors.Num() == InGeometryScene->PrimitiveVertexStarts.Num()
+		, TEXT("Tried to set a GeometryScene with %d vertex ranges against %d fill ranges and %d vertex colors")
+		, InGeometryScene->PrimitiveVertexStarts.Num()
+		, InGeometryScene->PrimitiveFillVertexStarts.Num()
+		, InGeometryScene->PrimitiveVertexColors.Num()))
 	{
 		return;
 	}

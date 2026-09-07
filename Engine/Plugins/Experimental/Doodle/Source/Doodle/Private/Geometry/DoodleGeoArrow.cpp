@@ -11,7 +11,7 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleArrows& InArrows, int32 InArrowIndex)
 {
-	uint32 Hash = HashBrushStyle(InArrows.GetBrushStyles(), InArrowIndex);
+	uint32 Hash = HashBrushGeometry(InArrows.GetBrushStyles(), InArrowIndex);
 	Hash = HashCombineFast(Hash, HashPoints(InArrows.GetPoints(InArrowIndex)));
 	Hash = HashCombineFast(Hash, GetTypeHash(static_cast<uint8>(InArrows.GetProperties()[InArrowIndex])));
 	return Hash;
@@ -90,7 +90,6 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArr
 	constexpr float ArrowHeadWidthScale     = 3.f;
 	const EDoodleArrowProperties Properties = InArrows.GetProperties()[InArrowIndex];
 	const bool bBidirectional               = EnumHasAnyFlags(Properties, EDoodleArrowProperties::Bidirectional);
-	const FLinearColor BrushColor           = InArrows.GetBrushColors()[InArrowIndex];
 
 	const FVector2f Direction = (End - Start).GetSafeNormal();
 	const FVector2f Normal    = FVector2f(-Direction.Y, Direction.X);
@@ -106,23 +105,23 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArr
 
 	// Arrow body quad
 	const FVector2f BodyHalfDisplacement = Normal * BrushHalfSize;
-	const int32 TL = InBuilder.AddVertex(BodyStart + BodyHalfDisplacement, BrushColor); // Top Left
-	const int32 BL = InBuilder.AddVertex(BodyStart - BodyHalfDisplacement, BrushColor); // Bottom Left
-	const int32 TR = InBuilder.AddVertex(BodyEnd   + BodyHalfDisplacement, BrushColor); // Top Right
-	const int32 BR = InBuilder.AddVertex(BodyEnd   - BodyHalfDisplacement, BrushColor); // Bottom Right
+	const int32 TL = InBuilder.AddVertex(BodyStart + BodyHalfDisplacement); // Top Left
+	const int32 BL = InBuilder.AddVertex(BodyStart - BodyHalfDisplacement); // Bottom Left
+	const int32 TR = InBuilder.AddVertex(BodyEnd   + BodyHalfDisplacement); // Top Right
+	const int32 BR = InBuilder.AddVertex(BodyEnd   - BodyHalfDisplacement); // Bottom Right
 
 	InBuilder.AddTriangle(TL, TR, BR);
 	InBuilder.AddTriangle(TL, BR, BL);
 
 	auto BuildArrowHead =
-		[&InBuilder, HeadLength, HeadHalfWidth, BrushColor](FVector2f InTip, FVector2f InDirection)
+		[&InBuilder, HeadLength, HeadHalfWidth](FVector2f InTip, FVector2f InDirection)
 		{
 			const FVector2f HeadNormal = FVector2f(-InDirection.Y, InDirection.X);
 			const FVector2f Base = InTip - InDirection * HeadLength;
 
-			const int32 Tip   = InBuilder.AddVertex(InTip, BrushColor);
-			const int32 Left  = InBuilder.AddVertex(Base + HeadNormal * HeadHalfWidth, BrushColor);
-			const int32 Right = InBuilder.AddVertex(Base - HeadNormal * HeadHalfWidth, BrushColor);
+			const int32 Tip   = InBuilder.AddVertex(InTip);
+			const int32 Left  = InBuilder.AddVertex(Base + HeadNormal * HeadHalfWidth);
+			const int32 Right = InBuilder.AddVertex(Base - HeadNormal * HeadHalfWidth);
 
 			InBuilder.AddTriangle(Tip, Left, Right);
 		};
@@ -135,8 +134,13 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArr
 	}
 	else
 	{
-		BuildRoundCapGeometry(InBuilder, BodyStart, -Direction, BrushHalfSize, BrushColor);
+		BuildRoundCapGeometry(InBuilder, BodyStart, -Direction, BrushHalfSize);
 	}
+}
+
+FVertexColors GetVertexColors(const FDoodleArrows& InArrows, int32 InArrowIndex)
+{
+	return FVertexColors{ .Stroke = InArrows.GetBrushColors()[InArrowIndex] };
 }
 
 } // UE::Doodle

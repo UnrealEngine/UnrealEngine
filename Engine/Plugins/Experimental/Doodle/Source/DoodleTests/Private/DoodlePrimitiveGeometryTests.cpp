@@ -68,9 +68,12 @@ FGeometrySize BuildGeometrySize(const InPrimitivesType& InPrimitives, const FGeo
 {
 	FGeometrySize BuiltSize;
 
-	auto AddVertex = [&BuiltSize](FVector2f, FLinearColor)->int32
+	auto AddVertex = [&BuiltSize](FVector2f)->int32
 		{
 			return BuiltSize.VertexCount++;
+		};
+	auto SetVertexGroup = [](EVertexGroup)
+		{
 		};
 	auto AddTriangle = [&BuiltSize](int32, int32, int32)
 		{
@@ -79,6 +82,7 @@ FGeometrySize BuildGeometrySize(const InPrimitivesType& InPrimitives, const FGeo
 
 	const FGeometryBuilder GeometryBuilder{
 		.AddVertex = AddVertex,
+		.SetVertexGroup = SetVertexGroup,
 		.AddTriangle = AddTriangle,
 	};
 
@@ -129,9 +133,12 @@ FBuiltGeometry BuildGeometryData(const InPrimitivesType& InPrimitives, const FGe
 {
 	FBuiltGeometry Built;
 
-	auto AddVertex = [&Built](FVector2f InPoint, FLinearColor)->int32
+	auto AddVertex = [&Built](FVector2f InPoint)->int32
 		{
 			return Built.Vertices.Add(InPoint);
+		};
+	auto SetVertexGroup = [](EVertexGroup)
+		{
 		};
 	auto AddTriangle = [&Built](int32 InIndex0, int32 InIndex1, int32 InIndex2)
 		{
@@ -140,6 +147,7 @@ FBuiltGeometry BuildGeometryData(const InPrimitivesType& InPrimitives, const FGe
 
 	const FGeometryBuilder GeometryBuilder{
 		.AddVertex = AddVertex,
+		.SetVertexGroup = SetVertexGroup,
 		.AddTriangle = AddTriangle,
 	};
 
@@ -602,8 +610,22 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 					}
 
 					constexpr const TCHAR* Desc = TEXT("Actual count matches the expected count");
-					bResult &= TestEqual(Private::FormatString(TEXT("VertexColors"), Desc, OptionsStr), GeometryScene.VertexColors.Num(), GeometryScene.Vertices.Num());
+					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveFillVertexStarts"), Desc, OptionsStr), GeometryScene.PrimitiveFillVertexStarts.Num(), Primitives.Num());
+					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveVertexColors"), Desc, OptionsStr), GeometryScene.PrimitiveVertexColors.Num(), Primitives.Num());
 					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveTriangleStarts"), Desc, OptionsStr), GeometryScene.PrimitiveTriangleStarts.Num(), Primitives.Num());
+
+					for (int32 PrimitiveIndex = 0; PrimitiveIndex < GeometryScene.PrimitiveVertexStarts.Num(); ++PrimitiveIndex)
+					{
+						const int32 VertexStart = GeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
+						const int32 VertexEnd = GeometryScene.PrimitiveVertexStarts.IsValidIndex(PrimitiveIndex + 1)
+							? GeometryScene.PrimitiveVertexStarts[PrimitiveIndex + 1]
+							: GeometryScene.Vertices.Num();
+
+						const int32 FillVertexStart = GeometryScene.PrimitiveFillVertexStarts[PrimitiveIndex];
+						bResult &= TestTrue(*Private::FormatString(TEXT("PrimitiveFillVertexStarts")
+							, TEXT("Fill start lands inside its primitive's vertex range"), OptionsStr)
+							, FillVertexStart >= VertexStart && FillVertexStart <= VertexEnd);
+					}
 				});
 		};
 

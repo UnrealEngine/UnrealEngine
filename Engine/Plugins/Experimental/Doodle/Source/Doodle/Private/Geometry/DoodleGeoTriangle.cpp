@@ -31,9 +31,11 @@ bool HasNearZeroLengthEdge(const FVector2f (&InEdges)[3])
 
 uint32 HashGeometry(const FDoodleTriangles& InTriangles, int32 InTriangleIndex)
 {
-	uint32 Hash = HashBrushStyle(InTriangles.GetBrushStyles(), InTriangleIndex);
+	uint32 Hash = HashBrushGeometry(InTriangles.GetBrushStyles(), InTriangleIndex);
 	Hash = HashCombineFast(Hash, HashPoints(InTriangles.GetPoints(InTriangleIndex)));
-	Hash = HashCombineFast(Hash, GetTypeHash(InTriangles.GetFillOpacities()[InTriangleIndex]));
+
+	const bool bHasFillOpacity = InTriangles.GetFillOpacities()[InTriangleIndex] > 0.f;
+	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
 	return Hash;
 }
 
@@ -127,10 +129,9 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleTriangles& In
 	const float Perimeter = EdgeLengths[0] + EdgeLengths[1] + EdgeLengths[2];
 	check(!FMath::IsNearlyZero(Perimeter)); // None of the edges were near zero. Perimeter can't be zero.
 
-	const FLinearColor BrushColor = InTriangles.GetBrushColors()[InTriangleIndex];
-	const float FillOpacity       = InTriangles.GetFillOpacities()[InTriangleIndex];
-	const float BrushHalfSize     = BrushSize * 0.5f;
-	const int32 ArcSegmentCount   = GetSemiCircleSegmentCount(BrushHalfSize);
+	const float FillOpacity     = InTriangles.GetFillOpacities()[InTriangleIndex];
+	const float BrushHalfSize   = BrushSize * 0.5f;
+	const int32 ArcSegmentCount = GetSemiCircleSegmentCount(BrushHalfSize);
 
 	// https://mathworld.wolfram.com/Incenter.html
 	const FVector2f Incenter = (1.f / Perimeter) * FVector2f(
@@ -179,9 +180,9 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleTriangles& In
 
 		InnerPosition[CornerIndex] = FMath::Lerp(Point, Incenter, InnerAlpha);
 
-		Incoming[CornerIndex] = InBuilder.AddVertex(Point + IncomingNormal * BrushHalfSize, BrushColor);
-		Outgoing[CornerIndex] = InBuilder.AddVertex(Point + OutgoingNormal * BrushHalfSize, BrushColor);
-		Inner[CornerIndex]    = InBuilder.AddVertex(InnerPosition[CornerIndex], BrushColor);
+		Incoming[CornerIndex] = InBuilder.AddVertex(Point + IncomingNormal * BrushHalfSize);
+		Outgoing[CornerIndex] = InBuilder.AddVertex(Point + OutgoingNormal * BrushHalfSize);
+		Inner[CornerIndex]    = InBuilder.AddVertex(InnerPosition[CornerIndex]);
 	}
 
 	// Round each outer corner with an arc from incoming to outgoing
@@ -215,7 +216,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleTriangles& In
 					IncomingNormal.X * CosTheta - IncomingNormal.Y * SinTheta,
 					IncomingNormal.X * SinTheta + IncomingNormal.Y * CosTheta
 				);
-				CurrentArcVertex = InBuilder.AddVertex(Point + ArcDirection * BrushHalfSize, BrushColor);
+				CurrentArcVertex = InBuilder.AddVertex(Point + ArcDirection * BrushHalfSize);
 			}
 
 			InBuilder.AddTriangle(Inner[CornerIndex], PreviousArcVertex, CurrentArcVertex);
@@ -234,14 +235,24 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleTriangles& In
 	// Fill triangle
 	if (FillOpacity > 0.f)
 	{
-		const FLinearColor FillColor = GetFillColor(BrushColor, FillOpacity);
+		InBuilder.SetVertexGroup(EVertexGroup::Fill);
 
-		const int32 FillV0 = InBuilder.AddVertex(InnerPosition[0], FillColor);
-		const int32 FillV1 = InBuilder.AddVertex(InnerPosition[1], FillColor);
-		const int32 FillV2 = InBuilder.AddVertex(InnerPosition[2], FillColor);
+		const int32 FillV0 = InBuilder.AddVertex(InnerPosition[0]);
+		const int32 FillV1 = InBuilder.AddVertex(InnerPosition[1]);
+		const int32 FillV2 = InBuilder.AddVertex(InnerPosition[2]);
 
 		InBuilder.AddTriangle(FillV0, FillV1, FillV2);
 	}
+}
+
+FVertexColors GetVertexColors(const FDoodleTriangles& InTriangles, int32 InTriangleIndex)
+{
+	const FLinearColor BrushColor = InTriangles.GetBrushColors()[InTriangleIndex];
+	return FVertexColors
+		{
+			.Stroke = BrushColor,
+			.Fill = GetFillColor(BrushColor, InTriangles.GetFillOpacities()[InTriangleIndex]),
+		};
 }
 
 } // UE::Doodle

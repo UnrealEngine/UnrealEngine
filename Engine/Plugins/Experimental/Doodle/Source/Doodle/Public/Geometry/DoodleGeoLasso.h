@@ -20,6 +20,9 @@ UE_API FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeome
 /** Builds the vertices and triangles that form the given lasso geometry */
 UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLassos, int32 InLassoIndex, const FGeometryOptions& InOptions);
 
+/** Gets the colors the given lasso's built vertices resolve to */
+UE_API FVertexColors GetVertexColors(const FDoodleLassos& InLassos, int32 InLassoIndex);
+
 } // UE::Doodle
 
 #undef UE_API

@@ -29,7 +29,7 @@ enum class EGeometryPrimitiveType : uint8
 	Triangles,
 	Arrows,
 
-	Count
+	MAX
 };
 
 struct FGeometryPrimitives
@@ -55,9 +55,12 @@ struct FGeometryPrimitives
 	 */
 	using FGetSceneTransform = FPrimitiveSceneTransform(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
 
+	/** Reads the colors of a primitive for each vertex group */
+	using FGetVertexColors = FVertexColors(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
+
 	/** Holds one function per EGeometryPrimitiveType, so that primitives of the same type share an entry */
 	template<typename InFunctionType>
-	using TFunctionTable = TStaticArray<InFunctionType, static_cast<uint32>(EGeometryPrimitiveType::Count)>;
+	using TFunctionTable = TStaticArray<InFunctionType, static_cast<uint32>(EGeometryPrimitiveType::MAX)>;
 
 	/** Gets the function that builds the geometry of the primitive at the given index */
 	FBuildGeometry GetBuildGeometryFunction(int32 InPrimitiveIndex) const
@@ -75,6 +78,12 @@ struct FGeometryPrimitives
 	FGetSceneTransform GetSceneTransformFunction(int32 InPrimitiveIndex) const
 	{
 		return GetSceneTransformFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
+	}
+
+	/** Gets the function that reads the colors of the primitive at the given index */
+	FGetVertexColors GetVertexColorsFunction(int32 InPrimitiveIndex) const
+	{
+		return GetVertexColorsFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
 	}
 
 	/** All the index primitives available */
@@ -97,6 +106,9 @@ struct FGeometryPrimitives
 
 	/** Pointers to functions to read the scene transform applied to the built geometry */
 	TFunctionTable<FGetSceneTransform> GetSceneTransformFunctions{};
+
+	/** Pointers to functions to read the colors the built geometry's vertex roles resolve to */
+	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
 };
 
 struct FGeometryScene
@@ -116,11 +128,17 @@ struct FGeometryScene
 	/** Bounding boxes of each primitive */
 	TArray<FBox2f> PrimitiveBoundingBoxes;
 
+	/**
+	 * Indices to the first EVertexGroup::Fill vertex of each primitive, parallel to PrimitiveVertexStarts and into 'Vertices'.
+	 * A primitive's vertices from its start up to this are EVertexGroup::Stroke. Equal to its vertex end when it has no fill.
+	 */
+	TArray<int32> PrimitiveFillVertexStarts;
+
+	/** Colors each primitive's vertex groups resolve to, parallel to PrimitiveVertexStarts */
+	TArray<FVertexColors> PrimitiveVertexColors;
+
 	/** All the vertices in the scene */
 	TArray<FVector2f> Vertices;
-
-	/** All the vertex colors in the scene */
-	TArray<FLinearColor> VertexColors;
 
 	struct FTriangle
 	{
@@ -137,8 +155,17 @@ struct FGeometryPrimitiveCache
 {
 	/** Hash of the geometry this cache was built with */
 	uint32 GeometryHash = 0;
+
+	/** All the vertices of a primitive */
 	TArray<FVector2f> Vertices;
-	TArray<FLinearColor> VertexColors;
+
+	/**
+	 * Index into Vertices of the first EVertexGroup::Fill vertex, every vertex before should be EVertexGroup::Stroke.
+	 * For built primitives with no fill, this will be set to Vertices.Num().
+	 */
+	int32 FillVertexStart = INDEX_NONE;
+
+	/** All the triangles of a primitive */
 	TArray<FGeometryScene::FTriangle> Triangles;
 };
 

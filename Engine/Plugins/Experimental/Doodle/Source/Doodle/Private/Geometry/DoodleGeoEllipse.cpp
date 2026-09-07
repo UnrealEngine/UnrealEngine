@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoEllipse.h"
+#include "Containers/Array.h"
 #include "Geometry/DoodleGeo.h"
 #include "Misc/Zip.h"
 #include "Primitives/DoodleEllipse.h"
@@ -12,6 +13,8 @@ namespace Private
 namespace
 {
 
+constexpr int32 MaxEllipseSegmentCount = 128;
+
 /** Gets the number of segments to use to draw an ellipse of a given radius */
 int32 GetEllipseSegmentCount(FVector2f InRadius)
 {
@@ -21,7 +24,7 @@ int32 GetEllipseSegmentCount(FVector2f InRadius)
 
 	// TODO: These are rough numbers that might need tweaking
 	const double Value = MaxRadius * SegmentRatio * 0.375;
-	return FMath::CeilToInt32(FMath::Clamp(Value, /*MinSegments*/24.0, /*MaxSegments*/128.0));
+	return FMath::CeilToInt32(FMath::Clamp(Value, /*MinSegments*/24.0, static_cast<double>(MaxEllipseSegmentCount)));
 }
 
 } // Anonymous namespace
@@ -29,10 +32,12 @@ int32 GetEllipseSegmentCount(FVector2f InRadius)
 
 uint32 HashGeometry(const FDoodleEllipses& InEllipses, int32 InEllipseIndex)
 {
-	uint32 Hash = HashBrushStyle(InEllipses.GetBrushStyles(), InEllipseIndex);
+	uint32 Hash = HashBrushGeometry(InEllipses.GetBrushStyles(), InEllipseIndex);
 	Hash = HashCombineFast(Hash, GetTypeHash(InEllipses.GetCenters()[InEllipseIndex]));
 	Hash = HashCombineFast(Hash, GetTypeHash(InEllipses.GetRadii()[InEllipseIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InEllipses.GetFillOpacities()[InEllipseIndex]));
+
+	const bool bHasFillOpacity = InEllipses.GetFillOpacities()[InEllipseIndex] > 0.f;
+	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
 	return Hash;
 }
 
@@ -76,17 +81,24 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllipses& InE
 		return;
 	}
 
-	const FVector2f Center         = InEllipses.GetCenters()[InEllipseIndex];
-	const FLinearColor BorderColor = InEllipses.GetBrushColors()[InEllipseIndex];
-	const float FillOpacity        = InEllipses.GetFillOpacities()[InEllipseIndex];
-	const FLinearColor FillColor   = GetFillColor(BorderColor, FillOpacity);
-	const int32 SegmentCount       = Private::GetEllipseSegmentCount(Radius);
-	const float BrushHalfSize      = BrushSize * 0.5f;
-	const float MinRadius          = FMath::Min(Radius.X, Radius.Y);
-	const float AngleStep          = UE_TWO_PI / SegmentCount;
+	const FVector2f Center    = InEllipses.GetCenters()[InEllipseIndex];
+	const float FillOpacity   = InEllipses.GetFillOpacities()[InEllipseIndex];
+	const int32 SegmentCount  = Private::GetEllipseSegmentCount(Radius);
+	const float BrushHalfSize = BrushSize * 0.5f;
+	const float MinRadius     = FMath::Min(Radius.X, Radius.Y);
+	const float AngleStep     = UE_TWO_PI / SegmentCount;
+	const bool bHasFill       = FillOpacity > 0.f;
 
 	// Keeps track of the very first border vertex index that got added to treat that as the relative index 0.
 	int32 VertexOffset = INDEX_NONE;
+
+	// The fill reuses the inner border positions, and is emitted as its own run below to keep the vertex groups
+	// contiguous, so those positions are held onto here rather than derived a second time.
+	TArray<FVector2f, TInlineAllocator<Private::MaxEllipseSegmentCount>> InnerPositions;
+	if (bHasFill)
+	{
+		InnerPositions.Reserve(SegmentCount);
+	}
 
 	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
 	{
@@ -148,13 +160,14 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllipses& InE
 		// Scalar form of the point offset equation above
 		const float InnerOffset = FMath::Min(BrushHalfSize, MinRadius * MinRadius * InvSupportDist);
 
-		const int32 VertexIndex =
-		InBuilder.AddVertex(Point + SampleDirection * BrushHalfSize, BorderColor); // "Outer" border vertex
-		InBuilder.AddVertex(Point - SampleDirection * InnerOffset, BorderColor); // "Inner" border vertex
+		const FVector2f InnerPosition = Point - SampleDirection * InnerOffset;
 
-		if (FillOpacity > 0.f)
+		const int32 VertexIndex = InBuilder.AddVertex(Point + SampleDirection * BrushHalfSize); // "Outer" border vertex
+		InBuilder.AddVertex(InnerPosition); // "Inner" border vertex
+
+		if (bHasFill)
 		{
-			InBuilder.AddVertex(Point - SampleDirection * InnerOffset, FillColor); // "Inner" fill Vertex	
+			InnerPositions.Add(InnerPosition);
 		}
 
 		if (VertexOffset == INDEX_NONE)
@@ -163,14 +176,31 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllipses& InE
 		}
 	}
 
-	const int32 CenterFillVertex = FillOpacity > 0.f ? InBuilder.AddVertex(Center, FillColor) : INDEX_NONE;
-	const int32 VertexStride     = FillOpacity > 0.f ? 3 : 2;
+	int32 FillVertexOffset = INDEX_NONE;
+	int32 CenterFillVertex = INDEX_NONE;
+	if (bHasFill)
+	{
+		InBuilder.SetVertexGroup(EVertexGroup::Fill);
+
+		for (const FVector2f& InnerPosition : InnerPositions)
+		{
+			const int32 VertexIndex = InBuilder.AddVertex(InnerPosition); // "Inner" fill vertex
+			if (FillVertexOffset == INDEX_NONE)
+			{
+				FillVertexOffset = VertexIndex;
+			}
+		}
+
+		CenterFillVertex = InBuilder.AddVertex(Center);
+	}
 
 	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
 	{
-		const int32 CurrOuterBorderVertex = VertexOffset + SegmentIndex * VertexStride;
+		const int32 NextSegmentIndex = FMath::WrapExclusive(SegmentIndex + 1, 0, SegmentCount);
+
+		const int32 CurrOuterBorderVertex = VertexOffset + SegmentIndex * 2;
 		const int32 CurrInnerBorderVertex = CurrOuterBorderVertex + 1;
-		const int32 NextOuterBorderVertex = VertexOffset + FMath::WrapExclusive(SegmentIndex + 1, 0, SegmentCount) * VertexStride;
+		const int32 NextOuterBorderVertex = VertexOffset + NextSegmentIndex * 2;
 		const int32 NextInnerBorderVertex = NextOuterBorderVertex + 1;
 
 		// Border
@@ -178,13 +208,21 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllipses& InE
 		InBuilder.AddTriangle(CurrOuterBorderVertex, NextInnerBorderVertex, CurrInnerBorderVertex);
 
 		// Fill
-		if (FillOpacity > 0.f)
+		if (bHasFill)
 		{
-			const int32 CurrInnerFillVertex = CurrOuterBorderVertex + 2;
-			const int32 NextInnerFillVertex = NextOuterBorderVertex + 2;
-			InBuilder.AddTriangle(CurrInnerFillVertex, NextInnerFillVertex, CenterFillVertex);
+			InBuilder.AddTriangle(FillVertexOffset + SegmentIndex, FillVertexOffset + NextSegmentIndex, CenterFillVertex);
 		}
 	}
+}
+
+FVertexColors GetVertexColors(const FDoodleEllipses& InEllipses, int32 InEllipseIndex)
+{
+	const FLinearColor BorderColor = InEllipses.GetBrushColors()[InEllipseIndex];
+	return FVertexColors
+		{
+			.Stroke = BorderColor,
+			.Fill = GetFillColor(BorderColor, InEllipses.GetFillOpacities()[InEllipseIndex]),
+		};
 }
 
 } // UE::Doodle

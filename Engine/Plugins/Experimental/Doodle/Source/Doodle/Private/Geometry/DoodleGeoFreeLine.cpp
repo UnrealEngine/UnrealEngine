@@ -16,7 +16,7 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex)
 {
-	return HashCombineFast(HashBrushStyle(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashPoints(InFreeLines.GetPoints(InFreeLineIndex)));
+	return HashCombineFast(HashBrushGeometry(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashPoints(InFreeLines.GetPoints(InFreeLineIndex)));
 }
 
 FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions)
@@ -78,14 +78,11 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 		return;
 	}
 
-	const FLinearColor BrushColor = InFreeLines.GetBrushColors()[InFreeLineIndex];
-
 	// A preview rebuilds on every input sample, so use a fast path that skips the more expensive path offset + triangulation
 	if (InOptions.bPreview || !HasValidPath(Points))
 	{
 		BuildPolylineGeometry(InBuilder, Points,
 			{
-				.Color = BrushColor,
 				.BrushSize = BrushSize,
 			});
 		return;
@@ -101,7 +98,12 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 		return;
 	}
 
-	AddPolygonsGeometry(InBuilder, StrokePolygons, BrushColor, InFreeLineIndex, TEXT("stroke"));
+	AddPolygonsGeometry(InBuilder, StrokePolygons, EVertexGroup::Stroke, InFreeLineIndex, TEXT("stroke"));
+}
+
+FVertexColors GetVertexColors(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex)
+{
+	return FVertexColors{ .Stroke = InFreeLines.GetBrushColors()[InFreeLineIndex] };
 }
 
 } // UE::Doodle

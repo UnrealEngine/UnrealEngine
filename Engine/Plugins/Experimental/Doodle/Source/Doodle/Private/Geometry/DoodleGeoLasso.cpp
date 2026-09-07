@@ -42,9 +42,11 @@ void GatherLassoHoles(TConstArrayView<Geometry::FGeneralPolygon2d> InRing, TArra
 
 uint32 HashGeometry(const FDoodleLassos& InLassos, int32 InLassoIndex)
 {
-	uint32 Hash = HashBrushStyle(InLassos.GetBrushStyles(), InLassoIndex);
+	uint32 Hash = HashBrushGeometry(InLassos.GetBrushStyles(), InLassoIndex);
 	Hash = HashCombineFast(Hash, HashPoints(InLassos.GetPoints(InLassoIndex)));
-	Hash = HashCombineFast(Hash, GetTypeHash(InLassos.GetFillOpacities()[InLassoIndex]));
+
+	const bool bHasFillOpacity = InLassos.GetFillOpacities()[InLassoIndex] > 0.f;
+	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
 	return Hash;
 }
 
@@ -120,15 +122,12 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 		return;
 	}
 
-	const FLinearColor BrushColor = InLassos.GetBrushColors()[InLassoIndex];
-
 	// A preview is an open lasso with no fill, and a lasso short of three distinct points encloses nothing and caps into a dot.
 	// Both skip the more expensive steps of path offset + triangulation.
 	if (InOptions.bPreview || Points.Num() < 3 || !HasValidPath(Points))
 	{
 		BuildPolylineGeometry(InBuilder, Points,
 			{
-				.Color = BrushColor,
 				.BrushSize = BrushSize,
 			});
 		return;
@@ -143,15 +142,24 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 		return;
 	}
 
-	AddPolygonsGeometry(InBuilder, BorderPolygons, BrushColor, InLassoIndex, TEXT("border"));
+	AddPolygonsGeometry(InBuilder, BorderPolygons, EVertexGroup::Stroke, InLassoIndex, TEXT("border"));
 
-	const float FillOpacity = InLassos.GetFillOpacities()[InLassoIndex];
-	if (FillOpacity > 0.f)
+	if (InLassos.GetFillOpacities()[InLassoIndex] > 0.f)
 	{
 		TArray<Geometry::FGeneralPolygon2d> LassoHoles;
 		Private::GatherLassoHoles(BorderPolygons, LassoHoles);
-		AddPolygonsGeometry(InBuilder, LassoHoles, GetFillColor(BrushColor, FillOpacity), InLassoIndex, TEXT("fill"));
+		AddPolygonsGeometry(InBuilder, LassoHoles, EVertexGroup::Fill, InLassoIndex, TEXT("fill"));
 	}
+}
+
+FVertexColors GetVertexColors(const FDoodleLassos& InLassos, int32 InLassoIndex)
+{
+	const FLinearColor BrushColor = InLassos.GetBrushColors()[InLassoIndex];
+	return FVertexColors
+		{
+			.Stroke = BrushColor,
+			.Fill = GetFillColor(BrushColor, InLassos.GetFillOpacities()[InLassoIndex]),
+		};
 }
 
 } // UE::Doodle
