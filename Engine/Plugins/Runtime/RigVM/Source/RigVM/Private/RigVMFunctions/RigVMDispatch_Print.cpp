@@ -61,7 +61,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_Print::OnNewArgumentType(const FName& InArg
 
 #if WITH_EDITOR
 
-FString FRigVMDispatch_Print::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_Print::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == EnabledName)
 	{
@@ -71,7 +71,7 @@ FString FRigVMDispatch_Print::GetArgumentDefaultValue(const FName& InArgumentNam
 	{
 		return TEXT("0.0");
 	}
-	return FRigVMDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatchFactory::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FString FRigVMDispatch_Print::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const

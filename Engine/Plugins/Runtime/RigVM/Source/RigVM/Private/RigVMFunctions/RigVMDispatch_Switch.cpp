@@ -55,15 +55,14 @@ FString FRigVMDispatch_SwitchBase::GetArgumentMetaData(const FName& InArgumentNa
 	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
-FString FRigVMDispatch_SwitchBase::GetArgumentDefaultValue(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_SwitchBase::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == CasesName)
 	{
 		static const FString TwoCases = TEXT("((),())");
 		return TwoCases;
 	}
-	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const
