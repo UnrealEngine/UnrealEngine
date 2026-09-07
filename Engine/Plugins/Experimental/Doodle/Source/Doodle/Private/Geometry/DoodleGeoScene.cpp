@@ -75,7 +75,7 @@ void BuildPrimitiveGeometry(FGeometryPrimitiveCache& OutEntry, FGeometryPrimitiv
 		};
 
 	Invoke(InBuildGeometry, GeometryBuilder, InScene, InPrimitiveIndex, InOptions);
-	OutEntry.FillVertexStart = FillVertexStart == INDEX_NONE ? OutEntry.Vertices.Num() : FillVertexStart;
+	OutEntry.FillVertexStart = FillVertexStart == INDEX_NONE ? OutEntry.Vertices.Num() : FillVertexStart; //-V547
 	OutEntry.Vertices.Shrink();
 	OutEntry.Triangles.Shrink();
 }
