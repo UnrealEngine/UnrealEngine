@@ -760,7 +760,8 @@ void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilde
 		NAME_None,
 		LOCTEXT("HideUnrelated", "Hide Unrelated"),
 		LOCTEXT("HideUnrelatedTooltip", "Fades out unrelated nodes"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.ToggleHideUnrelatedNodes")
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.ToggleHideUnrelatedNodes"),
+		EUserInterfaceActionType::ToggleButton
 	);
 
 	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditGlobalOptions, 
