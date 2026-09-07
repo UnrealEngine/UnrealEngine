@@ -1692,8 +1692,75 @@ bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InMod
 	return true;
 }
 
+namespace UE::ControlRig::Private
+{
+	// Carries the case of a found occurrence over to the string replacing it. Only an occurrence
+	// which is entirely lower or entirely upper case says anything about the case to use.
+	static FString MatchCaseOfFoundString(const FString& InFoundString, const FString& InReplaceString)
+	{
+		const bool bIsLowerCase = InFoundString.Equals(InFoundString.ToLower(), ESearchCase::CaseSensitive);
+		const bool bIsUpperCase = InFoundString.Equals(InFoundString.ToUpper(), ESearchCase::CaseSensitive);
+
+		if (bIsLowerCase && !bIsUpperCase)
+		{
+			return InReplaceString.ToLower();
+		}
+		if (bIsUpperCase && !bIsLowerCase)
+		{
+			return InReplaceString.ToUpper();
+		}
+		return InReplaceString;
+	}
+
+	/**
+	 * Applies the search & replace of the mirror settings to a name.
+	 *
+	 * Module names are authored by the user while the names they get mirrored alongside - connection
+	 * targets, variable bindings - belong to rig elements imported from the mesh, and the two
+	 * conventionally spell the side suffix in a different case ("Leg_L" resolving to "thigh_l").
+	 * A case sensitive search & replace therefore only ever mirrors one of the two, so if it finds
+	 * nothing at all we search again ignoring case and carry the case of each occurrence over to the
+	 * replacement, mirroring "thigh_l" to "thigh_r" rather than to "thigh_R".
+	 */
+	static FString MirrorName(const FString& InName, const FRigVMMirrorSettings& InSettings)
+	{
+		if (InSettings.SearchString.IsEmpty())
+		{
+			return InName;
+		}
+
+		const FString CaseSensitiveResult = InName.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		if (!CaseSensitiveResult.Equals(InName, ESearchCase::CaseSensitive))
+		{
+			return CaseSensitiveResult;
+		}
+
+		const int32 SearchLength = InSettings.SearchString.Len();
+		FString Result;
+		int32 CopiedUpTo = 0;
+		int32 FoundIndex = InName.Find(InSettings.SearchString, ESearchCase::IgnoreCase, ESearchDir::FromStart, 0);
+		while (FoundIndex != INDEX_NONE)
+		{
+			Result += InName.Mid(CopiedUpTo, FoundIndex - CopiedUpTo);
+			Result += MatchCaseOfFoundString(InName.Mid(FoundIndex, SearchLength), InSettings.ReplaceString);
+			CopiedUpTo = FoundIndex + SearchLength;
+			FoundIndex = InName.Find(InSettings.SearchString, ESearchCase::IgnoreCase, ESearchDir::FromStart, CopiedUpTo);
+		}
+
+		if (CopiedUpTo == 0)
+		{
+			return InName;
+		}
+
+		Result += InName.Mid(CopiedUpTo);
+		return Result;
+	}
+}
+
 FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo)
 {
+	using namespace UE::ControlRig::Private;
+
 	FRigModuleReference* OriginalModule = FindModule(InModuleName);
 	if (!OriginalModule || !OriginalModule->ControlRigAssetReference.IsValid())
 	{
@@ -1703,7 +1770,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	FString NewModuleNameString = OriginalModule->Name.ToString();
 	if (!InSettings.SearchString.IsEmpty())
 	{
-		NewModuleNameString = NewModuleNameString.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		NewModuleNameString = MirrorName(NewModuleNameString, InSettings);
 		NewModuleNameString = GetSafeNewName(FRigName(NewModuleNameString)).ToString();
 	}
 
@@ -1728,7 +1795,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		for(const FRigElementKey& Target : Pair.Value)
 		{
 			FString OriginalTargetName = Target.Name.ToString();
-			FString NewTargetName = OriginalTargetName.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+			FString NewTargetName = MirrorName(OriginalTargetName, InSettings);
 			FRigElementKey NewTargetKey(*NewTargetName, Target.Type);
 
 			const FRigHierarchyModulePath NewConnectorPath(NewModuleName.ToString(), Pair.Key.Name.ToString());
@@ -1739,7 +1806,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 
 	for (const TPair<FName, FString>& Pair : OriginalBindings)
 	{
-		FString NewSourcePath = Pair.Value.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+		FString NewSourcePath = MirrorName(Pair.Value, InSettings);
 		BindModuleVariable(NewModuleName, Pair.Key, NewSourcePath, bSetupUndo);
 	}
 
