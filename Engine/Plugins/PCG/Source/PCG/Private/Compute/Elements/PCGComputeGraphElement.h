@@ -48,6 +48,11 @@ public:
 	/** Resolves and assigns ComputeGraph from the executor's compiler cache. Returns true if the graph was found. */
 	bool ResolveComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 InComputeGraphIndex);
 
+#if !NO_LOGGING
+	/** Warns periodically if execution is running for a long time (GT). */
+	void LogStallDetection();
+#endif
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -102,6 +107,13 @@ public:
 	 *  Fulfilled by FComputeFrameworkGPUStat::OnTimingResults (value = busy time in ms) or with 0.0 on abort.
 	 *  WaitForPerformanceData polls these until all are ready, then PostExecuteInternal reads the values. */
 	TArray<TFuture<FComputeFrameworkKernelTiming>> KernelTimingFutures;
+#endif
+
+private:
+#if !NO_LOGGING
+	static constexpr double StallWarningIntervalSeconds = 30.0;
+	/** Next time (FPlatformTime seconds) to warn that execution is still in progress. */
+	double NextStallWarningTime = FPlatformTime::Seconds() + StallWarningIntervalSeconds;
 #endif
 };
 

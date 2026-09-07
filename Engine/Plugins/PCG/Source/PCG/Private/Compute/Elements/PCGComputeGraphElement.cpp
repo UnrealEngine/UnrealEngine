@@ -174,6 +174,20 @@ bool FPCGComputeGraphContext::ResolveComputeGraph(const UPCGGraph* InGraph, uint
 	return ComputeGraph != nullptr;
 }
 
+#if !NO_LOGGING
+void FPCGComputeGraphContext::LogStallDetection()
+{
+	// Every phase that pauses can stall silently (pending compilation, lost GPU callbacks, ...), which wedges runtime generation with no log output.
+	if (FPlatformTime::Seconds() >= NextStallWarningTime)
+	{
+		UE_LOGF(LogPCG, Warning, "Compute graph '%ls' still executing, in phase '%ls'.",
+			ComputeGraph ? *ComputeGraph->GetName() : TEXT("<unknown>"),
+			*StaticEnum<EPCGComputeGraphExecutionPhase>()->GetNameStringByValue(static_cast<int64>(ExecutionSubPhase)));
+		NextStallWarningTime += StallWarningIntervalSeconds;
+	}
+}
+#endif // !NO_LOGGING
+
 void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	if (bComputeGraphInstanceInitialized)
@@ -219,6 +233,10 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		UE_LOGF(LogPCG, Error, "FPCGComputeGraphElement: Could not resolve a scene for compute dispatch.");
 		return true;
 	}
+
+#if !NO_LOGGING
+	Context->LogStallDetection();
+#endif
 
 	switch (Context->ExecutionSubPhase)
 	{

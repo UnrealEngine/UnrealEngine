@@ -295,10 +295,11 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
+		// Compute graph tasks have no node; name them explicitly so cooked logs aren't a wall of '<unknown>'.
 		UE_LOGF(LogPCG, Log, "         [%ls/%ls] %ls\t\tEXECUTE",
 			*PCGLog::GetExecutionSourceName(ExecutionSource),
 			ExecutionSource->GetExecutionState().GetGraph() ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, *PCGLog::GetNodeName(Task.Node)));
+			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, Task.Node ? *PCGLog::GetNodeName(Task.Node) : (Task.IsComputeGraphElement() ? TEXT("<compute graph>") : TEXT("<unknown>"))));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 

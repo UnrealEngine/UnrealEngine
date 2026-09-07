@@ -591,6 +591,8 @@ const FPCGRuntimeGenScheduler::FResolvedTargetDataLayers& FPCGRuntimeGenSchedule
 				// Declared but not present yet (asset not loaded, or instance not registered/injected). Hold back generation until it resolves.
 				// Re-resolved when the data layer state epoch changes.
 				Resolved.bAllResolved = false;
+
+				UE_LOGF(LogPCG, Verbose, "Runtime generation waiting for declared target data layer '%ls' which has no instance in the world yet.", *DataLayerAssetPtr.ToString());
 			}
 		}
 	}
