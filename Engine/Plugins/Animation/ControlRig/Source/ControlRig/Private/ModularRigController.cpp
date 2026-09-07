@@ -1535,7 +1535,7 @@ bool UModularRigController::CanRenameModule(const FName& InModuleName, const FNa
 	}
 
 	FString ErrorMessage;
-	if(!IsNameAvailable(InNewName, &ErrorMessage))
+	if(!IsNameAvailable(InNewName, &ErrorMessage, Module))
 	{
 		OutErrorMessage = FText::FromString(ErrorMessage);
 		return false;
