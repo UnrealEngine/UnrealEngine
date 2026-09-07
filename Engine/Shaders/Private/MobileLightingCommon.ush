@@ -312,6 +312,7 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	LightData.ShadowedBits = MobileDirectionalLight.ShadowedBits;
 	LightData.HairTransmittance = InitHairTransmittanceData();
 	LightData.ShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask);
+	LightData.bAffectsTranslucentLighting = MobileDirectionalLight.DirectionalLightAffectsTranslucentLighting;
 
 	return LightData;
 }

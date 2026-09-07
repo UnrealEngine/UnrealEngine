@@ -231,9 +231,16 @@ float3 SubstrateMobileForwardLighting(
 
 						FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(DirLightData, TranslatedWorldPosition);
 					#if SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+						#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+						const float3 VolumetricDirectionalNormal = BSDFEvaluate.Volumetric6AxisNormal;
+						#else
+						const float3 VolumetricDirectionalNormal = SubstrateBSDFContext.N;
+						#endif
+						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+						Color += InterpolatedLighting * LuminanceWeight(1.0f/*LightVolumeNoL*/, CurrentBSDF);
 					#elif SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
 						GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
+						Color += InterpolatedLighting * LuminanceWeight(1.0f/*LightVolumeNoL*/, CurrentBSDF);
 					#else
 						SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToDirLight);
 
@@ -327,9 +334,16 @@ float3 SubstrateMobileForwardLighting(
 
 						FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(LightData, TranslatedWorldPosition);
 					#if SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+						#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+						const float3 VolumetricDirectionalNormal = BSDFEvaluate.Volumetric6AxisNormal;
+						#else
+						const float3 VolumetricDirectionalNormal = SubstrateBSDFContext.N;
+						#endif
+						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+						Color += InterpolatedLighting;
 					#elif SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
 						GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
+						Color += InterpolatedLighting;
 					#else
 
 						// Update the Substrate BSDF context according to the new normalized L

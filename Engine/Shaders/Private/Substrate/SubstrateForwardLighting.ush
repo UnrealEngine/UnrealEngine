@@ -331,6 +331,12 @@ float3 SubstrateForwardLighting(
 				ComputeVolumeUVs(TranslatedWorldPosition, LightingPositionOffset, InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 
 				FSubstrateEvaluateResult BSDFEvaluate = SubstrateEvaluateBSDF(SubstrateBSDFContext, Settings);
+				
+				#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS 
+				const float3 VolumetricDirectionalNormal = BSDFEvaluate.Volumetric6AxisNormal;
+				#else
+				const float3 VolumetricDirectionalNormal = SubstrateBSDFContext.N;
+				#endif
 
 			#if TRANSLUCENCY_PERVERTEX_FORWARD_SHADING
 
@@ -344,7 +350,7 @@ float3 SubstrateForwardLighting(
 			#elif TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL
 
 				// ForwardShadingNote: when forward shading is enabled, this will follow the special TRANSLUCENCY_PERVERTEX_FORWARD_SHADING path above
-				GetVolumeLightingDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), BasePassInterpolants.DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), SurfaceLighting, VolumeLighting);
+				GetVolumeLightingDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), BasePassInterpolants.DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), SurfaceLighting, VolumeLighting);
 
 			#elif TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL && !FORWARD_SHADING
 
@@ -357,7 +363,7 @@ float3 SubstrateForwardLighting(
 				//ForwardShadingNote: when forward shading is enabled, SubstrateForwardLightingCommon path will be used 
 				float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 				float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-				GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, SubstrateBSDFContext.N, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), SurfaceLighting, VolumeLighting);
+				GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), SurfaceLighting, VolumeLighting);
 
 			#endif // TRANSLUCENCY_
 
