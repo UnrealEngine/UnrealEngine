@@ -76,9 +76,8 @@ void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuil
 	// Rig Graph Display Settings
 	IDetailCategoryBuilder& UserInterfaceCategory = DetailLayout.EditCategory("User Interface", LOCTEXT("UserInterfaceCategory", "User Interface"));
 	{
-		FRigVMEdGraphDisplaySettings& DisplaySettings = Asset->GetRigGraphDisplaySettings();
-		TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(DisplaySettings.StaticStruct(), (uint8*) &DisplaySettings);
-		UserInterfaceCategory.AddExternalStructure(StructOnScope);
+		FAddPropertyParams AddPropertyParams;
+		UserInterfaceCategory.AddExternalObjectProperty({Asset.GetObject()}, GET_MEMBER_NAME_CHECKED(URigVMEditorAsset, GraphDisplaySettings), EPropertyLocation::Default, AddPropertyParams);
 	}
 
 	// VM
