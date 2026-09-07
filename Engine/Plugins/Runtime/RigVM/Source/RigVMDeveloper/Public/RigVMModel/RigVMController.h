@@ -529,6 +529,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API URigVMTemplateNode* AddTemplateNode(const FName& InNotation, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
+	// Adds a template node to the graph, using known argument type(s), preventing full pin type resolution.
+	UE_API URigVMTemplateNode* AddTemplateNodeWithTypes(const FName& InNotation, const TMap<FName, TRigVMTypeIndex>& InArgumentTypes, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
 	// Returns all registered unit structs
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	static UE_API TArray<UScriptStruct*> GetRegisteredUnitStructs();
@@ -1645,7 +1648,7 @@ protected:
 	UE_API FRigVMClientPatchResult PatchPinGuidInCollapseNodes();
 	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false);
 
-	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
+	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, FStringView InDefaultValue) const;
 
 	template<typename T>
 	static void SortGraphElementsByGraphDepth(TArray<T*>& InOutElements, bool bReverse = false)
@@ -1725,7 +1728,7 @@ private:
 	bool bAllowPrivateFunctions;
 	bool bSuspendASTLinkChecks;
 	TOptional<ERigVMPinDefaultValueType> OptionalDefaultValueType;
-
+	
 	// temporary maps used for pin redirection
 	// only valid between Detach & ReattachLinksToPinObjects
 	TMap<FString, FString> InputPinRedirectors;
@@ -1776,10 +1779,20 @@ public:
 	
 	bool bSuspendTemplateComputation;
 
+	static UE_API FName ConstantPinMetadataTag;
+	static UE_API FName ExternalVariablePinMetadataTag;
+	static UE_API FName CustomWidgetPinMetadataTag;
 private:
 
 #if WITH_EDITOR
 	bool bRegisterTemplateNodeUsage;
+
+	bool bCacheExternalVariables;
+	mutable bool bCachedExternalVariablesIncludeInputArguments;
+	mutable TOptional<TArray<FRigVMExternalVariable>> CachedExternalVariables;
+	
+	bool bCacheAllEventNames;
+	mutable TOptional<TArray<FName>> CachedAllEventNames;
 #endif
 
 	bool bEnableSchemaRemoveNodeCheck;
@@ -1804,6 +1817,8 @@ private:
 	friend class FRigVMControllerCompileBracketScope;
 	friend struct FRigVMPinInfoArray;
 	friend class FRigVMControllerNotifGuard;
+	friend class FRigVMControllerExternalVariablesGuard;
+	friend class FRigVMControllerAllEventNamesGuard;
 	friend class FRigVMDefaultValueTypeGuard;
 	friend class FRigVMControllerASTLinkCheckGuard;
 	friend struct FRigVMClient;
@@ -1835,6 +1850,60 @@ private:
 	URigVMController* Controller;
 	bool bPreviousSuspendNotifications;
 };
+
+#if WITH_EDITOR
+// Caches URigVMController::GetAllVariables()'s result for the guard's lifetime. Only safe to use around code that doesn't declare/remove local or input variables on the controller's graph, and doesn't change what the external-variables delegate would return.
+class FRigVMControllerExternalVariablesGuard
+{
+public:
+
+	FRigVMControllerExternalVariablesGuard(URigVMController* InController, bool bInCacheExternalVariables = true)
+		: Controller(InController)
+	{
+		bPreviousCacheExternalVariables = Controller->bCacheExternalVariables;
+		Controller->bCacheExternalVariables = bInCacheExternalVariables;
+	}
+
+	~FRigVMControllerExternalVariablesGuard()
+	{
+		Controller->bCacheExternalVariables = bPreviousCacheExternalVariables;
+		if (!Controller->bCacheExternalVariables)
+		{
+			Controller->CachedExternalVariables.Reset();
+		}
+	}
+
+private:
+	URigVMController* Controller;
+	bool bPreviousCacheExternalVariables;
+};
+
+// Snapshots URigVMController::GetAllEventNames()'s for the guard's lifetime. Only safe when no event added/removed in scope changes the answer the caller's checks need
+class FRigVMControllerAllEventNamesGuard
+{
+public:
+
+	FRigVMControllerAllEventNamesGuard(URigVMController* InController, bool bInCacheAllEventNames = true)
+		: Controller(InController)
+	{
+		bPreviousCacheAllEventNames = Controller->bCacheAllEventNames;
+		Controller->bCacheAllEventNames = bInCacheAllEventNames;
+	}
+
+	~FRigVMControllerAllEventNamesGuard()
+	{
+		Controller->bCacheAllEventNames = bPreviousCacheAllEventNames;
+		if (!Controller->bCacheAllEventNames)
+		{
+			Controller->CachedAllEventNames.Reset();
+		}
+	}
+
+private:
+	URigVMController* Controller;
+	bool bPreviousCacheAllEventNames;
+};
+#endif
 
 class FRigVMDefaultValueTypeGuard
 {

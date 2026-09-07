@@ -39,6 +39,12 @@ void URigVMGraph::PostLoad()
 	Nodes.Remove(nullptr);
 	Links.Remove(nullptr);
 
+#if WITH_EDITOR
+	Algo::Transform(Nodes, NodeNames,
+		[](const TObjectPtr<URigVMNode>& Node){ return Node->GetFName();}
+	);
+#endif
+
 	// nodes and pins are subobjects and are not post-loaded before their graph. Both must be
 	// sound before URigVMNode::PostLoad runs, since overrides of it walk the pins and resolve
 	// URigVMPin::CPPTypeObject.
@@ -686,28 +692,43 @@ bool URigVMGraph::AreSectionsEnabled() const
 	return bSectionsEnabled;
 }
 
-bool URigVMGraph::IsNameAvailable(const FString& InName) const
+#if WITH_EDITOR
+void URigVMGraph::PostDuplicate(bool bDuplicateForPIE)
 {
-	for (const URigVMNode* Node : Nodes)
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// NodeNames is a transient (non-UPROPERTY) cache; duplication copies Nodes but leaves NodeNames empty
+	// and PostLoad isn't run on a duplicate - rebuild it so IsNameAvailable stays correct on the copy.
+	NodeNames.Reset();
+	for (const TObjectPtr<URigVMNode>& Node : Nodes)
 	{
-		if (Node->GetName() == InName)
+		if (Node)
 		{
-			return false;
+			NodeNames.Add(Node->GetFName());
 		}
 	}
-	return true;
+}
+#endif
+
+bool URigVMGraph::IsNameAvailable(const FString& InName) const
+{
+	return IsNameAvailable(FName(InName));
 }
 
 bool URigVMGraph::IsNameAvailable(FName InName) const
 {
+#if WITH_EDITOR
+	return !NodeNames.Contains(InName);
+#else
 	for (const URigVMNode* Node : Nodes)
 	{
-		if (Node->GetFName() == InName)
+		if (Node && Node->GetFName() == InName)
 		{
 			return false;
 		}
 	}
 	return true;
+#endif
 }
 
 TSharedPtr<FScribbleGraphData> URigVMGraph::SetupScribbleGraph(bool bCreateIfMissing)

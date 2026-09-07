@@ -142,7 +142,8 @@ public:
 	UE_API virtual FString GetSanitizedPinName(const FString& InName) const;
 	UE_API virtual FString GetSanitizedPinPath(const FString& InName) const;
 	UE_API virtual FString GetGraphOuterName(const URigVMGraph* InGraph) const;
-	UE_API virtual	FString GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const;
+	UE_API virtual FString GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const;
+	UE_API FName GetValidNodeFName(const URigVMGraph* InGraph, const FName& InPrefix) const;
 	static UE_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace);
 
 	// Returns a unique name based on a IsNameAvailable predicate

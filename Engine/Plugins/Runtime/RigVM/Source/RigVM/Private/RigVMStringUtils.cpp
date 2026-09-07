@@ -94,13 +94,36 @@ FString RigVMStringUtils::JoinStringsConst(const TArrayView<const FString>& InSt
 bool RigVMStringUtils::SplitString(const FString& InString, const TCHAR* InSeparator, TArray<FString>& InOutParts)
 {
 	const int32 OriginalPartsCount = InOutParts.Num();
+	const int32 SeparatorLength = FCString::Strlen(InSeparator);
 	FStringView Remaining = InString;
 
 	int32 Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
 	while (Index != INDEX_NONE)
 	{
 		InOutParts.Emplace(Remaining.Left(Index));
-		Remaining.RightChopInline(Index + 1);
+		Remaining.RightChopInline(Index + SeparatorLength);
+		Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
+	}
+
+	if(!Remaining.IsEmpty())
+	{
+		InOutParts.Emplace(Remaining);
+	}
+
+	return InOutParts.Num() > OriginalPartsCount;
+}
+
+bool RigVMStringUtils::SplitStringView(FStringView InString, const TCHAR* InSeparator, TArray<FStringView>& InOutParts)
+{
+	const int32 OriginalPartsCount = InOutParts.Num();
+	const int32 SeparatorLength = FCString::Strlen(InSeparator);
+	FStringView Remaining = InString;
+
+	int32 Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
+	while (Index != INDEX_NONE)
+	{
+		InOutParts.Emplace(Remaining.Left(Index));
+		Remaining.RightChopInline(Index + SeparatorLength);
 		Index = Remaining.Find(InSeparator, 0, ESearchCase::IgnoreCase);
 	}
 
@@ -173,6 +196,11 @@ bool RigVMStringUtils::SplitPinPathAtEnd(const FString& InPinPath, FString& Left
 bool RigVMStringUtils::SplitPinPath(const FString& InPinPath, TArray<FString>& Parts)
 {
 	return SplitString(InPinPath, TEXT("."), Parts);
+}
+
+bool RigVMStringUtils::SplitPinPath(FStringView InPinPath, TArray<FStringView>& Parts)
+{
+	return SplitStringView(InPinPath, TEXT("."), Parts);
 }
 
 FString RigVMStringUtils::JoinPinPath(const FString& Left, const FString& Right)
