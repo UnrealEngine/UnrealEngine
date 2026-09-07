@@ -77,6 +77,15 @@ namespace UE::CoreUObject::Private
 
 		return Object;
 	}
+
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+
+	uint32 FPackedObjectRef::InternalGetTypeHashHelper(FPackedObjectRef ObjectRef)
+	{
+		return GetTypeHashHelper(ObjectRef.EncodedRef);
+	}
+
+#endif
 }
 
 /*-----------------------------------------------------------------------------

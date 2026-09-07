@@ -3,8 +3,6 @@
 #pragma once
 #include "UObject/ObjectHandleDefines.h"
 
-// HEADER_UNIT_SKIP - Included through other header
-
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 namespace UE::CoreUObject::Private
@@ -38,10 +36,13 @@ namespace UE::CoreUObject::Private
 
 		friend inline uint32 GetTypeHash(FPackedObjectRef ObjectRef)
 		{
-			return GetTypeHashHelper(ObjectRef.EncodedRef);
+			return InternalGetTypeHashHelper(ObjectRef);
 		}
 
 		inline bool IsNull() { return EncodedRef == 0; }
+
+	private:
+		COREUOBJECT_API static uint32 InternalGetTypeHashHelper(FPackedObjectRef ObjectRef);
 	};
 }
 
