@@ -93,8 +93,8 @@ private:
 	virtual FName GetValidatorName() const override { return FName("Origin Validator"); }
 	// End IMeshPartValidator interface
 
-	// Socket names per part.
-	TMap<FName, TSet<FName>> StoredParts;
+	// Origin socket per part.
+	TMap<FName, FName> OriginSockets;
 };
 
 class FMeshPartValidatorMaterial : public IMeshPartValidator

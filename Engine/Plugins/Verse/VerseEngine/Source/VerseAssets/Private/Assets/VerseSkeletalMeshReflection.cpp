@@ -28,13 +28,6 @@ namespace MeshReflection
 
 extern bool bInspectMaterialsForVerseMeshReflection;
 
-int32 bEnablePresentationOriginReflection = 0;
-FAutoConsoleVariableRef CVarEnablePresentationOriginReflection(
-	TEXT("Valkyrie.EnableSkeletalMeshPresentationOriginReflection"),
-	bEnablePresentationOriginReflection,
-	TEXT("Reflect skeletal mesh bones and sockets as presentation_origin fields in the asset digest (default: 0)\n - 1: Bones.\n - 2: Sockets.\n - 3: Bones and Sockets. ")
-);
-
 // Single switch for the skeletal-mesh default-modifiers feature: gates the digest emission here and the authoring UI in EntitySkeletalAnimationEditor (looked up there by name).
 bool bEnableSkeletalMeshDefaultModifiers = false;
 FAutoConsoleVariableRef CVarEnableSkeletalMeshDefaultModifiers(
@@ -289,119 +282,6 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 
 	Output.ParametersDependencyPackages.Add("EntityFramework/EntitySkeletalAnimation");
 	Output.ParametersDependencyPackages.Add("VerseModifier/VerseModifier");
-
-	// -----------------------------------------------------------------------
-	// Bone and socket origins - one presentation_origin field per bone/socket.
-	// Guarded by CVar so existing assets are not affected until opt-in.
-	// -----------------------------------------------------------------------
-	if (bEnablePresentationOriginReflection > 0)
-	{
-		const USkeletalMesh* Mesh = Cast<USkeletalMesh>(Input.AssetData->GetAsset());
-		if (Mesh != nullptr)
-		{
-			static const uLang::CUTF8String PresentationOriginType("(/Verse.org/SceneGraph:)presentation_origin");
-
-			// Helper: mangle a raw name to a valid Verse identifier.
-			// Replaces characters that are not alphanumeric or underscore with '_'.
-			auto MangleName = [](const FString& InName) -> FString
-			{
-				FString Mangled;
-				Mangled.Reserve(InName.Len());
-				for (TCHAR Ch : InName)
-				{
-					Mangled += (FChar::IsAlnum(Ch) || Ch == TEXT('_')) ? Ch : TEXT('_');
-				}
-				return Mangled;
-			};
-
-			TSet<uLang::CUTF8String> BoneNameSet;
-
-			// Track all names used by previously-reflected properties (materials etc.) to
-			// avoid collisions with bone names.
-			for (const IPropertyReflection::FVerseProperty& Existing : Output.ParametersFound)
-			{
-				BoneNameSet.Add(Existing.Name);
-			}
-
-			// Accumulate "set BoneName.MeshEntity = option{Entity}" lines for the single class-body block.
-			// "Entity" is the component base-class field - available on Self inside the class body.
-			TArray<uLang::CUTF8String> ComponentSetLines;
-
-			auto TryAddPresentationOrigin = [&](const FName& RawName)
-			{
-				if (RawName.IsNone()) return;
-
-				const FString MangledStr = MangleName(RawName.ToString());
-				if (MangledStr.IsEmpty()) return;
-
-				const uLang::CUTF8String VerseName = FULangConversionUtils::FStringToULangStr(MangledStr);
-				if (!IsCompatibleNameIdentifier(Input.ReservedWords, MangledStr))
-				{
-					//UE_LOGF(LogVerseAssets, Warning, "SkeletalMeshReflection: bone/socket '%ls' on '%ls' cannot be reflected as a Verse identifier - skipping.",	*RawName.ToString(), *Input.AssetData->AssetName.ToString());
-					Output.ParametersBadIdentifier.Add(VerseName);
-					return;
-				}
-
-				if (BoneNameSet.Contains(VerseName))
-				{
-					UE_LOGF(LogVerseAssets, Warning, "SkeletalMeshReflection: bone/socket name collision '%ls' on '%ls' - skipping duplicate.", *MangledStr, *Input.AssetData->AssetName.ToString());
-					return;
-				}
-				BoneNameSet.Add(VerseName);
-
-				// Emit an immutable field with a simple placeholder - no Self here.
-				const uLang::CUTF8String ValueStr = uLang::CUTF8String("presentation_origin{SocketName := \"%s\"}",*FULangConversionUtils::FNameToULangStr(RawName));
-
-				IPropertyReflection::FVerseProperty& Prop = Output.ParametersFound.AddDefaulted_GetRef();
-				Prop.Type          = PresentationOriginType;
-				Prop.Name          = VerseName;
-				Prop.Value         = ValueStr;
-				Prop.bIsVar        = false;
-				Prop.bIsReplicated = false;
-				Prop.bIsEditable   = false;
-				Prop.bIsAvailable  = true;
-				Prop.Available     = uLang::CUTF8String("4200");
-
-				// Queue the MeshEntity wiring line for the class-body block.
-				// "Entity" is the component.Entity field inherited from mesh_component's base class.
-				ComponentSetLines.Add(uLang::CUTF8String("set %s.MeshEntity = option{Entity}", *VerseName));
-			};
-
-			// --- Bones ---
-			if ((uint32(bEnablePresentationOriginReflection) & 0x1) != 0)
-			{
-				const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
-				for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetRawBoneNum(); ++BoneIdx)
-				{
-					TryAddPresentationOrigin(RefSkel.GetBoneName(BoneIdx));
-				}
-			}
-
-			// --- Named sockets ---
-			if ((uint32(bEnablePresentationOriginReflection) & 0x2) != 0)
-			{
-				for (int32 SocketIndex = 0, SocketCount = Mesh->NumSockets(); SocketIndex < SocketCount; ++SocketIndex)
-				{
-					if (USkeletalMeshSocket* Socket = Mesh->GetSocketByIndex(SocketIndex))
-					{
-						TryAddPresentationOrigin(Socket->SocketName);
-					}
-				}
-			}
-
-			// Build one class-body block
-			if (!ComponentSetLines.IsEmpty())
-			{
-				uLang::CUTF8StringBuilder BlockBuilder;
-				BlockBuilder.AppendFormat("%sblock:\n", *Input.Indent[1]);
-				for (const uLang::CUTF8String& Line : ComponentSetLines)
-				{
-					BlockBuilder.AppendFormat("%s%s\n", *Input.Indent[2], *Line);
-				}
-				Output.ClassBodyBlocks.Add(BlockBuilder.MoveToString());
-			}
-		}
-	}
 
 	// We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
 	return true;

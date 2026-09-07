@@ -39,11 +39,8 @@ namespace verse
 				{
 					PhysicsAssociation = MakeUnique<FMeshPartPhysicsAssociation>(AssetAssociation.PhysicsBodyAssociations, AssetAssociation.PhysicsShapeAssociations);
 
-					// 1:1 socket per part (for has_origin). Stored here so has_origin_impl can resolve it without re-reading asset data.
-					if (AssetAssociation.SocketAssociations.Num() > 0)
-					{
-						OriginSocketName = AssetAssociation.SocketAssociations[0].SocketName;
-					}
+					// A mesh part can follow at most one origin socket.
+					OriginSocketName = AssetAssociation.OriginSocket;
 
 					// N:1 material slots per part (for showable)
 					HideMaterialSlotNames.Reset(AssetAssociation.MaterialAssociations.Num());

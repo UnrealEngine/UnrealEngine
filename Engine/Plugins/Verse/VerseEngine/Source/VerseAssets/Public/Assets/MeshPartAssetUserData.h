@@ -85,27 +85,6 @@ struct FMeshPartAssetPhysicsShapeAssociation
 };
 
 USTRUCT(MinimalAPI)
-struct FMeshPartAssetSocketAssociation
-{
-	GENERATED_BODY()
-
-	// Name of the static mesh socket this mesh_part follows.
-	UPROPERTY(EditAnywhere, Category="Mesh Parts")
-	FName SocketName;
-
-	// Identity keyed by SocketName - allows the editor to add/remove claims and the validator to detect overlap.
-	friend uint32 GetTypeHash(const FMeshPartAssetSocketAssociation& Assoc)
-	{
-		return GetTypeHash(Assoc.SocketName);
-	}
-
-	bool operator==(const FMeshPartAssetSocketAssociation& Other) const
-	{
-		return SocketName == Other.SocketName;
-	}
-};
-
-USTRUCT(MinimalAPI)
 struct FMeshPartAssetMaterialAssociation
 {
 	GENERATED_BODY()
@@ -156,9 +135,9 @@ struct FMeshPartAssetAssociation
 	UPROPERTY(EditAnywhere, Category="Mesh Parts")
 	TArray<FMeshPartAssetPhysicsShapeAssociation> PhysicsShapeAssociations;
 
-	// Socket claims (e.g. for has_origin)
+	// Origin socket (None = follow the owning entity's transform)
 	UPROPERTY(EditAnywhere, Category="Mesh Parts")
-	TArray<FMeshPartAssetSocketAssociation> SocketAssociations;
+	FName OriginSocket;
 
 	// Material slot claims (e.g. for showable)
 	UPROPERTY(EditAnywhere, Category="Mesh Parts")

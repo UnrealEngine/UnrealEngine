@@ -239,36 +239,19 @@ FMeshPartValidatorOrigin::FMeshPartValidatorOrigin(const UMeshPartAssetUserData*
 
 void FMeshPartValidatorOrigin::AddPart(const FMeshPartAssetAssociation& Part)
 {
-	TSet<FName>& Sockets = StoredParts.FindOrAdd(Part.Name);
-	for (const FMeshPartAssetSocketAssociation& SocketAssoc : Part.SocketAssociations)
-	{
-		Sockets.Add(SocketAssoc.SocketName);
-	}
+	OriginSockets.Add(Part.Name, Part.OriginSocket);
 }
 
 bool FMeshPartValidatorOrigin::DoPartsOverlapAssociations(const FName PartA, const FName PartB) const
 {
-	const TSet<FName>* A = StoredParts.Find(PartA);
-	const TSet<FName>* B = StoredParts.Find(PartB);
-	if (!A || !B)
-	{
-		return false;
-	}
-	return !A->Intersect(*B).IsEmpty();
+	const FName* SocketA = OriginSockets.Find(PartA);
+	const FName* SocketB = OriginSockets.Find(PartB);
+	return SocketA && SocketB && !SocketA->IsNone() && *SocketA == *SocketB;
 }
 
 bool FMeshPartValidatorOrigin::IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage) const
 {
-	// 1:1: a part may follow at most one socket.
-	const TSet<FName>* Sockets = StoredParts.Find(PartName);
-	if (Sockets && Sockets->Num() > 1)
-	{
-		if (ErrorMessage)
-		{
-			*ErrorMessage = LOCTEXT("MultipleSocketsError", "A mesh part can be associated with at most one socket (has_origin is 1:1)");
-		}
-		return false;
-	}
+	// OriginSocket is a single field, so one origin socket per mesh part is structural.
 	return true;
 }
 
