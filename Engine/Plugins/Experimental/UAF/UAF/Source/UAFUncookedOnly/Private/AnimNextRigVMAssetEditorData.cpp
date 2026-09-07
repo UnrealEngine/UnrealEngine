@@ -427,18 +427,22 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
 	{
-		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
+		TGuardValue<bool> Guard(bScopedExternalVariableCachingEnabled, true);
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::PatchModelsOnLoad);
-			GetRigVMClient()->PatchModelsOnLoad();
+		    TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
+		    {
+			    TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::PatchModelsOnLoad);
+		    	GetRigVMClient()->PatchModelsOnLoad();
+		    }
+		    {
+			    TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::RefreshAllModels);
+		    	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+	    	}
 		}
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::RefreshAllModels);
-			GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
-		}
-	}
 
-	ConditionalPatchFunctionsOnLoad();
+		ConditionalPatchFunctionsOnLoad();
+		ScopeCachedExternalVariables.Reset();
+	}
 
 	// Register function references at RigVMBuildData
 	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
@@ -1084,6 +1088,7 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 			continue;
 		}
 
+		TOptional<URigVMEdGraph*> EdGraph;
 		for (const URigVMNode* Node : Graph->GetNodes())
 		{
 			if (Node == nullptr)
@@ -1091,23 +1096,42 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 				continue;
 			}
 
-			URigVMEdGraphNode* EdNode = UE::UAF::UncookedOnly::FUtils::FindEdNodeForModelNode(Node);
+			auto GetEdGraph = [&EdGraph, this, Graph]() -> URigVMEdGraph*
+			{
+				if (!EdGraph.IsSet())
+				{
+					EdGraph = Cast<URigVMEdGraph>(GetEditorObjectForRigVMGraph(Graph));
+				}
+
+				return EdGraph.GetValue();
+			};
+
+			URigVMEdGraphNode* const EdNode = GetEdGraph() ? Cast<URigVMEdGraphNode>(GetEdGraph()->FindNodeForModelNodeName (Node->GetFName())) : nullptr;
 
 			for (const URigVMPin* Pin : Node->GetPins())
 			{
-				// Traits are deprecated; their bindables aren't supported by variable rename/replace.
-				if (!Pin->IsTraitPin())
+				if (const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
 				{
-					if (const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
+					if (!UE::UAF::UncookedOnly::BindingPropertyUtils::CanContainMatchType(PinStruct, InMatchType))
 					{
-						// Import the pin default value onto a struct instance and walk its properties
-						const FString DefaultValue = Pin->GetDefaultValue();
-						FInstancedStruct PinStructValue;
-						PinStructValue.InitializeAs(PinStruct);
-						PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+						continue;
+					}
 
-						const FString PinSegmentPath = Pin->GetSegmentPath(true);
-						UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, [&InVisitor, EdNode, &PinSegmentPath](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+					// Traits are deprecated; their bindables aren't supported by variable rename/replace.
+					if (Pin->IsTraitPin())
+					{
+						continue;
+					}
+
+					// Import the pin default value onto a struct instance and walk its properties
+					const FStringView DefaultValue = Pin->GetDefaultValueView();
+					FInstancedStruct PinStructValue;
+					PinStructValue.InitializeAs(PinStruct);
+					PinStruct->ImportText(DefaultValue.GetData(), PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+
+					const FString PinSegmentPath = Pin->GetSegmentPath(true);
+					UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType,
+						[&InVisitor, EdNode, &PinSegmentPath](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
 						{
 							// Wrap the visitor to allow for attaching and populating correct navigation request
 							UE::UAF::UncookedOnly::FUAFBindingSite NavigableSite = Site;
@@ -1135,7 +1159,6 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 
 							InVisitor(NodeMemory, NavigableSite);
 						}, Pin);
-					}
 				}
 			}
 		}
@@ -1162,6 +1185,12 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 			continue;
 		}
 
+		// Resolve the editor graph once per model graph - an expensive lookup shared by all its variable nodes.
+		URigVMEdGraph* const EdGraph = [this, Graph]() -> URigVMEdGraph*
+		{
+			return Cast<URigVMEdGraph>(GetEditorObjectForRigVMGraph(Graph));
+		}();
+
 		for (const URigVMNode* Node : Graph->GetNodes())
 		{
 			const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
@@ -1179,7 +1208,7 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 			}
 
 			// Skip any Model nodes which do not have an equivalent EditorNode (e.g. Injected VariableNodes)
-			const URigVMEdGraphNode* EdGraphNode = FUtils::FindEdNodeForModelNode(VariableNode);
+			const URigVMEdGraphNode* EdGraphNode = EdGraph ? Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(VariableNode->GetFName())) : nullptr;
 			if (EdGraphNode == nullptr)
 			{
 				continue;
@@ -1353,8 +1382,9 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVM
 {
 	using namespace UE::UAF::UncookedOnly;
 	
-	for (const FAnimNextProgrammaticFunctionHeader& ProgrammaticFunctionHeader : InContext.FunctionHeaders)
+	for (const auto& Pair : InContext.FunctionHeaders)
 	{
+		const FAnimNextProgrammaticFunctionHeader& ProgrammaticFunctionHeader = Pair.Value;
 		const FRigVMGraphFunctionHeader& FunctionHeader = ProgrammaticFunctionHeader.FunctionHeader;
 
 		// Don't generate internal variables for functions we don't own. we will get those via shared variables
@@ -1401,11 +1431,22 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 	URigVMController* Controller = VMClient->GetOrCreateController(WrapperGraph);
 	FRigVMControllerNotifGuard NotifGuard(Controller);
 	FRigVMControllerASTLinkCheckGuard LinkCheckGuard(Controller);
+
+	// WrapperGraph never gets local/input variable declarations (no AddLocalVariable/AddInputArgument
+	// calls below, and it has no entry node), and this loop only adds nodes that reference variables,
+	// never variable declarations themselves - so Controller->GetAllVariables()'s result (used by
+	// BindPinToVariable and by CanAddNode's variable-node validation, both called per loop iteration
+	// below) is invariant for the whole function. Safe to cache for its duration.
+	FRigVMControllerExternalVariablesGuard ExternalVariablesGuard(Controller);
+
+	// No added event (to WrapperGraph) impacts any behaviour here which allows for using their cached set
+	FRigVMControllerAllEventNamesGuard AllEventNamesGuard(Controller);
 	bool bAddedWrapperEvent = true;
 	TArray<FRigVMExternalVariable> ExternalVariables = Asset->GetExternalVariables();
 
-	for(const FAnimNextProgrammaticFunctionHeader& AnimNextFunctionHeader : InContext.FunctionHeaders)
+	for (const auto& Pair : InContext.FunctionHeaders)
 	{
+		const FAnimNextProgrammaticFunctionHeader& AnimNextFunctionHeader = Pair.Value;
 		// Controller needs to notify the AST of variable changes to make new links
 		constexpr bool bSuspendNotificationForInternalVariables = false;
 		FRigVMControllerNotifGuard VarNotifGuard(Controller, bSuspendNotificationForInternalVariables);
@@ -1614,6 +1655,7 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 
 	Asset->VMRuntimeSettings = VMRuntimeSettings;
 	Asset->Components.Empty();
+	Asset->CachedExternalVariables.Reset();
 	
 	bDisplayCompilePIEWarning = true;
 

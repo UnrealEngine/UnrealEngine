@@ -872,6 +872,9 @@ protected:
 	/** Whether to show a warning when attempting to start in PIE and there is a compiler error on this asset */
 	UPROPERTY(transient)
 	bool bDisplayCompilePIEWarning;
+	
+	bool bScopedExternalVariableCachingEnabled = false;
+	mutable TOptional<TArray<FRigVMExternalVariable>> ScopeCachedExternalVariables;
 
 	bool bVMRecompilationRequested = false;
 	mutable bool bErrorsDuringCompilation = false;

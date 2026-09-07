@@ -153,7 +153,7 @@ private:
 protected:
 
 	/** Function Headers we should generate variables / graphs for */
-	TArray<FAnimNextProgrammaticFunctionHeader> FunctionHeaders;
+	TMap<FGuid, FAnimNextProgrammaticFunctionHeader> FunctionHeaders;
 
 	/** Bound function references collected during BuildFunctionHeadersContext. */
 	TArray<FAnimNextFunctionReference> BoundFunctions;

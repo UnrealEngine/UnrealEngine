@@ -428,6 +428,9 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(InSettings, OutCompileContext);
 	InAsset->ReferencedInputVariableDefaults = EditorData->GenerateReferencedInputPropertyBag(InSettings, OutCompileContext);
 
+	// Recompilation of the variables invalidates the cached data
+	InAsset->CachedExternalVariables.Reset();
+
 	// Rebuild external variables. The external set appends Input-scope variables after the
 	// Internal/Local set. Get nodes can then bind to them even when the asset has no
 	// Internal/Local variables.
@@ -534,6 +537,16 @@ void SortByValuesArray(TArrayView<SortType> ToSort, TConstArrayView<ValueType> V
 // node repopulation. Leave it false to match the compiled (Input-excluding) property bags 1:1.
 void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope)
 {
+	// Only the Input-scope set is hot during load-time repopulation - cache just that variant
+	if (EditorData->bScopedExternalVariableCachingEnabled && bIncludeInputScope)
+	{
+		if (EditorData->ScopeCachedExternalVariables.IsSet())
+		{
+			OutVariables.Append(EditorData->ScopeCachedExternalVariables.GetValue());
+			return;
+		}
+	}
+
 	GetInternalVariables(EditorData, OutVariables, bIncludeInputScope);
 
 	TSet<const UScriptStruct*> ReferencedVariableStructs;
@@ -654,6 +667,11 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		{
 			++VariableIndex;
 		}
+	}
+	
+	if (EditorData->bScopedExternalVariableCachingEnabled && bIncludeInputScope)
+	{
+		EditorData->ScopeCachedExternalVariables = OutVariables;
 	}
 }
 

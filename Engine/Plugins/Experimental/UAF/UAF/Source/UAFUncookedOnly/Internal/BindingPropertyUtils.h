@@ -102,6 +102,12 @@ namespace UE::UAF::UncookedOnly
 		static UAFUNCOOKEDONLY_API void Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
 		static UAFUNCOOKEDONLY_API void Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
 
+		// Conservative static test: could a value of InStructType, walked the way Visit walks it, ever
+		// reach InMatchType? Over-approximates (never false-negative) so callers can skip the expensive
+		// ImportText+Visit for pins that provably can't hold a match. Answer depends only on struct
+		// layout, so callers should cache it per struct.
+		static UAFUNCOOKEDONLY_API bool CanContainMatchType(const UScriptStruct* InStructType, const UStruct* InMatchType);
+
 		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
 		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
 

@@ -17,7 +17,7 @@ struct FAnimNextGetGraphCompileContext
 
 public:
 
-	UE_API const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
+	UE_API TArray<FAnimNextProgrammaticFunctionHeader> GetFunctionHeaders() const;
 
 	UE_API const TArray<URigVMGraph*>& GetProgrammaticGraphs() const;
 	UE_API TArray<URigVMGraph*>& GetMutableProgrammaticGraphs();

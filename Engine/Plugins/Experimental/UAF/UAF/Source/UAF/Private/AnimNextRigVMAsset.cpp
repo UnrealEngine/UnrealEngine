@@ -225,6 +225,11 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 
 	// Using of CombinedPropertyBag data is only valid if its up-to-date (or assumed up to date bFallbackToBlueprint = false)
 	check(!bCompiledVariableDataOutOfDate || !bFallbackToBlueprint);
+
+	if (CachedExternalVariables.IsSet())
+	{
+		return CachedExternalVariables.GetValue();
+	}
 #endif // WITH_EDITOR
 
 	// RigVM external names must be unique, so the first bag to declare a name wins.
@@ -271,6 +276,10 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 	// walks the same bag order, so the appends and their order are a contract.
 	AppendFromBag(InputVariableDefaults);
 	AppendFromBag(ReferencedInputVariableDefaults);
+
+#if WITH_EDITOR
+	CachedExternalVariables = ExternalVariables;
+#endif
 
 	return ExternalVariables;
 }

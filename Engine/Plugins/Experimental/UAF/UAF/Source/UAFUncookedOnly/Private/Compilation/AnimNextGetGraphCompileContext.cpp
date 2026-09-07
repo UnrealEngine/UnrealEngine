@@ -7,9 +7,11 @@ FAnimNextGetGraphCompileContext::FAnimNextGetGraphCompileContext(FAnimNextRigVMA
 {
 }
 
-const TArray<FAnimNextProgrammaticFunctionHeader>& FAnimNextGetGraphCompileContext::GetFunctionHeaders() const
+TArray<FAnimNextProgrammaticFunctionHeader> FAnimNextGetGraphCompileContext::GetFunctionHeaders() const
 {
-	return CompilerContext.FunctionHeaders;
+	TArray<FAnimNextProgrammaticFunctionHeader> Array;
+	CompilerContext.FunctionHeaders.GenerateValueArray(Array);
+	return Array;
 }
 
 const TArray<URigVMGraph*>& FAnimNextGetGraphCompileContext::GetProgrammaticGraphs() const
