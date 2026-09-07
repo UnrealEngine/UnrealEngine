@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScreenshotFunctionalTestAvalanche.h"
+#include "AudioDevice.h"
 #include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "EngineUtils.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstanceController.h"
 #include "Components/PrimitiveComponent.h"
+#include "Sound/AudioVolume.h"
 #include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogScreenshotAvalanche, Log, All);
@@ -269,6 +272,39 @@ void AScreenshotFunctionalTestAvalanche::FinishTest(EFunctionalTestResult TestRe
 	}
 	RootedNiagaraSystems.Reset();
 
+	// Unroot any AAudioVolumes left over from a previous FinishTest call (safety measure).
+	for (AAudioVolume* AudioVolume : RootedAudioVolumes)
+	{
+		if (AudioVolume && AudioVolume->IsRooted())
+		{
+			AudioVolume->RemoveFromRoot();
+		}
+	}
+	RootedAudioVolumes.Reset();
+
+	// Root all AAudioVolume actors in this world for the FinishTest()->BeginDestroy() window.
+	// AFunctionalTest::FinishTest() only arms a deferred ForceGarbageCollection() (the actual
+	// CollectGarbage() runs on a later tick) and defers AutoDestroyActors' destruction via
+	// SetLifeSpan(). If the deferred GC purge frees this AAudioVolume before the audio thread
+	// is flushed, FAudioDevice::Update() dereferences its now-freed SubmixOverrideSettings on
+	// its next tick. Rooting prevents the GC purge from freeing the actor; it does not prevent
+	// EndPlay/unregister, which still happens on schedule.
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<AAudioVolume> It(World); It; ++It)
+		{
+			AAudioVolume* AudioVolume = *It;
+			if (AudioVolume && !AudioVolume->IsRooted())
+			{
+				AudioVolume->AddToRoot();
+				RootedAudioVolumes.Add(AudioVolume);
+				UE_LOGF(LogScreenshotAvalanche, Log,
+					"FinishTest '%ls': Rooted AAudioVolume '%ls' to survive deferred GC during teardown",
+					*GetName(), *AudioVolume->GetName());
+			}
+		}
+	}
+
 	// Root all UNiagaraSystem assets referenced by NiagaraComponents in this world.
 	// Niagara async compilation tasks (kicked off by scalability CVar changes during
 	// PrepareTest) hold a TWeakObjectPtr<UNiagaraSystem>. If the Cloner actor is torn
@@ -303,7 +339,29 @@ void AScreenshotFunctionalTestAvalanche::FinishTest(EFunctionalTestResult TestRe
 			*GetName(), RootedNiagaraSystems.Num(), (int32)TestResult);
 	}
 
+	// Captured before Super::FinishTest() so a redundant/early-out call (test already
+	// finished) doesn't trigger a second, unnecessary audio flush below.
+	const bool bWasRunning = IsRunning();
+
 	Super::FinishTest(TestResult, Message);
+
+	// Flush the audio device synchronously. FAudioDeviceHandle::Flush() blocks the game
+	// thread on an audio-thread fence, draining any RemoveAudioVolumeProxy/AddAudioVolumeProxy
+	// commands already enqueued by the AAudioVolume teardown that Super::FinishTest() just
+	// scheduled. Rooting alone can't close the race: it prevents freeing the volume, but the
+	// audio thread's stale pointer into its SubmixOverrideSettings is what actually crashes.
+	if (bWasRunning)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
+			{
+				AudioDevice->Flush(World, false);
+				UE_LOGF(LogScreenshotAvalanche, Log,
+					"FinishTest '%ls': Flushed audio device", *GetName());
+			}
+		}
+	}
 }
 
 void AScreenshotFunctionalTestAvalanche::BeginDestroy()
@@ -324,6 +382,22 @@ void AScreenshotFunctionalTestAvalanche::BeginDestroy()
 		}
 	}
 	RootedNiagaraSystems.Reset();
+
+	// Unroot AAudioVolumes pinned in FinishTest. Deliberately not gated on IsValid(): by the
+	// time BeginDestroy() runs, a torn-down AAudioVolume already reads as invalid/pending-kill
+	// even though it's still rooted -- that's the whole point of rooting it. Gating on
+	// IsValid() here would silently skip RemoveFromRoot() and leak the root permanently.
+	for (AAudioVolume* AudioVolume : RootedAudioVolumes)
+	{
+		if (AudioVolume && AudioVolume->IsRooted())
+		{
+			AudioVolume->RemoveFromRoot();
+			UE_LOGF(LogScreenshotAvalanche, Log,
+				"BeginDestroy '%ls': Unrooted AAudioVolume '%ls'",
+				*GetName(), *AudioVolume->GetName());
+		}
+	}
+	RootedAudioVolumes.Reset();
 
 	Super::BeginDestroy();
 }

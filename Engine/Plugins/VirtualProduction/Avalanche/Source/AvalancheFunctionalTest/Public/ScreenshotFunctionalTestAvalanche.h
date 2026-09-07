@@ -8,6 +8,7 @@
 #include "ScreenshotFunctionalTestAvalanche.generated.h"
 
 class UNiagaraSystem;
+class AAudioVolume;
 
 /**
  * Screenshot functional test optimized for Avalanche (Motion Design) levels.
@@ -106,6 +107,12 @@ private:
 	// NiagaraSystem assets temporarily rooted in FinishTest() to outlive async
 	// compilation tasks that may fire during test teardown. Unrooted in BeginDestroy().
 	TArray<TObjectPtr<UNiagaraSystem>> RootedNiagaraSystems;
+
+	// AAudioVolume actors temporarily rooted in FinishTest() so the deferred actor
+	// destruction and deferred ForceGarbageCollection() that FinishTest() schedules can
+	// never race with FAudioDevice::Update() reading freed submix-override data.
+	// Unrooted in BeginDestroy().
+	TArray<TObjectPtr<AAudioVolume>> RootedAudioVolumes;
 
 private:
 	/**
