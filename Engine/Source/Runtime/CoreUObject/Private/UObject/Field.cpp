@@ -452,6 +452,12 @@ void FField::Serialize(FArchive& Ar)
 		}		
 	}
 #endif // WITH_METADATA
+
+	if (Ar.IsCountingMemory())
+	{
+		SIZE_T Size = GetFieldSize();
+		Ar.CountBytes(Size, Size);
+	}
 }
 
 void FField::GetPreloadDependencies(TArray<UObject*>& OutDeps)
