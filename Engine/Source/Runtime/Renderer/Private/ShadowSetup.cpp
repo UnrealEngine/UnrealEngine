@@ -2520,7 +2520,8 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(const FShadowRenderingSt
 		&& !CascadeSettings.bFarShadowCascade
 		&& !ShadowLODToRender.IsLODRange()
 		&& ShadowLODToRender.IsValid()     
-		&& !CurrentView.PrimitiveVisibilityMap[ScenePrimitiveId])
+		&& !CurrentView.PrimitiveVisibilityMap[ScenePrimitiveId]
+		&& !PrimitiveSceneInfo->Proxy->HasDeformableMesh())
 	{
 		const int32 DesiredLOD = ShadowLODToRender.LODIndex0 + NearShadowLODBias;
 		int8 BestLOD = ShadowLODToRender.LODIndex0;
