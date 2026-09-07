@@ -19,8 +19,54 @@ namespace UnrealToolbox
 			ValidateRelativeFile(config.Icon, "icon", packageDir, required: false, result);
 			ValidateInstalledVersion(config, marketplaceVersion, result);
 			ValidateRunCommand(config.RunCommand, "runCommand", result);
+			ValidateLaunchHelpers(config.RunCommand, "runCommand", true, result);
+			ValidateLaunchHelpers(config.InstallCommand, "installCommand", false, result);
+			ValidateLaunchHelpers(config.UpdateCommand, "updateCommand", false, result);
+			ValidateLaunchHelpers(config.UninstallCommand, "uninstallCommand", false, result);
+			ValidateMenuLaunchHelpers(config.PopupMenu, "popupMenu", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
+		}
+
+		static void ValidateLaunchHelpers(ToolCommand? command, string path, bool allowHelper, ToolManifestValidationResult result)
+		{
+			if (command == null)
+			{
+				return;
+			}
+			if (command.LaunchHelper != null && (!allowHelper || command.Children != null || command.LaunchHelper != "terminal"))
+			{
+				result.AddError($"{path}.launchHelper", "launchHelper must be 'terminal' and is only supported on runCommand leaves.");
+			}
+			if (command.Children != null)
+			{
+				for (int index = 0; index < command.Children.Count; index++)
+				{
+					ToolCommand? child = command.Children[index];
+					if (child?.Children != null)
+					{
+						result.AddError($"{path}[{index}]", "Nested launch profile containers are not supported.");
+						continue;
+					}
+					ValidateLaunchHelpers(child, $"{path}[{index}]", allowHelper, result);
+				}
+			}
+		}
+
+		static void ValidateMenuLaunchHelpers(ToolMenuItem? menu, string path, ToolManifestValidationResult result)
+		{
+			if (menu == null)
+			{
+				return;
+			}
+			ValidateLaunchHelpers(menu.Command, $"{path}.command", false, result);
+			if (menu.Children != null)
+			{
+				for (int index = 0; index < menu.Children.Count; index++)
+				{
+					ValidateMenuLaunchHelpers(menu.Children[index], $"{path}.children[{index}]", result);
+				}
+			}
 		}
 
 		static void ValidateInstalledVersion(ToolConfig config, string? marketplaceVersion, ToolManifestValidationResult result)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.Logging;
@@ -64,11 +65,111 @@ namespace UnrealToolbox.Plugins.Tools
 			foreach (IToolCatalogItem item in _toolCatalog.Items)
 			{
 				CurrentToolDeploymentInfo? current = item.Current;
-				ToolMenuItem? popupMenu = current?.Config.PopupMenu;
-				if (current?.Dir != null && popupMenu != null)
+				if (current?.Dir == null)
+				{
+					continue;
+				}
+				ToolMenuItem? popupMenu = current.Config.PopupMenu;
+				if (popupMenu != null)
 				{
 					AddMenuItem(contextMenu, popupMenu, item);
 				}
+				if (item is IToolProfileCatalogItem profileItem && item.Source?.Kind != ToolSourceKind.UnrealGameSync)
+				{
+					AddProfileMenu(contextMenu, profileItem);
+				}
+			}
+		}
+
+		void AddProfileMenu(NativeMenu menu, IToolProfileCatalogItem tool)
+		{
+			IReadOnlyList<ToolLaunchProfile> profiles = tool.GetProfiles();
+			if (profiles.Count == 0)
+			{
+				return;
+			}
+
+			if (profiles.Count == 1 && tool.CanRun)
+			{
+				menu.Items.Add(CreateProfileMenuItem(tool, profiles[0].Id, tool.Name));
+				return;
+			}
+
+			ProjectContextSnapshot? workspaceSnapshot = (_toolCatalog as IWorkspaceProfileLoading)?.WorkspaceSnapshot;
+			List<(ToolLaunchProfile Profile, string Label, string? ProjectName)> menuProfiles = new List<(ToolLaunchProfile, string, string?)>(profiles.Count);
+			Dictionary<string, int> labelCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+			foreach (ToolLaunchProfile profile in profiles)
+			{
+				string label = profile.Name;
+				string? projectName = null;
+				if (profile.Id.ProjectContextId is ProjectContextId contextId)
+				{
+					ProjectContext? context = workspaceSnapshot?.Contexts.FirstOrDefault(candidate => candidate.Id == contextId);
+					if (context != null && !String.IsNullOrWhiteSpace(context.Workspace.DisplayName))
+					{
+						label = context.Workspace.DisplayName;
+						projectName = Path.GetFileNameWithoutExtension(context.ProjectFile);
+					}
+				}
+				labelCounts.TryGetValue(label, out int count);
+				labelCounts[label] = count + 1;
+				menuProfiles.Add((profile, label, projectName));
+			}
+
+			NativeMenu profileMenu = new NativeMenu();
+			foreach ((ToolLaunchProfile profile, string label, string? projectName) in menuProfiles)
+			{
+				string displayLabel = labelCounts[label] > 1 && !String.IsNullOrWhiteSpace(projectName)
+					? $"{label} ({projectName})"
+					: label;
+				profileMenu.Items.Add(CreateProfileMenuItem(tool, profile.Id, displayLabel));
+			}
+			menu.Items.Add(new NativeMenuItem(tool.Name) { Menu = profileMenu });
+		}
+
+		NativeMenuItem CreateProfileMenuItem(IToolProfileCatalogItem tool, ToolLaunchProfileId profileId, string label)
+		{
+			return new NativeMenuItem(label)
+			{
+				Command = new RelayCommand(() => LaunchProfile(tool, profileId)),
+				IsEnabled = tool.Pending is not { Failed: false },
+			};
+		}
+
+		void LaunchProfile(IToolProfileCatalogItem tool, ToolLaunchProfileId profileId)
+		{
+			string? error;
+			try
+			{
+				if (tool.RunProfile(profileId, out error))
+				{
+					return;
+				}
+				_logger.LogWarning("Unable to launch tray profile {ProfileId} for tool {ToolId}", profileId, tool.Id);
+			}
+			catch (OperationCanceledException ex)
+			{
+				_logger.LogInformation(ex, "Tray launch canceled for tool {ToolId}", tool.Id);
+				error = "The launch was canceled.";
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to launch tray profile {ProfileId} for tool {ToolId}", profileId, tool.Id);
+				error = null;
+			}
+
+			try
+			{
+				_host.ShowWindow(new TextBlock
+				{
+					Text = error ?? "The tool could not be launched. Open Tools to check its installation and launch profile.",
+					TextWrapping = TextWrapping.Wrap,
+					MaxWidth = 480,
+				}, $"Unable to launch {tool.Name}");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to show the tray launch error for tool {ToolId}", tool.Id);
 			}
 		}
 

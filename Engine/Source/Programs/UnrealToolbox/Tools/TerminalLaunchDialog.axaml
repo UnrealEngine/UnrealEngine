@@ -1,0 +1,30 @@
+<Window xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		xmlns:local="using:UnrealToolbox"
+		x:Class="UnrealToolbox.TerminalLaunchDialog"
+		x:DataType="local:TerminalLaunchViewModel"
+		Title="{Binding Title}" Width="560" CanResize="False"
+		WindowStartupLocation="CenterOwner" SizeToContent="Height">
+	<StackPanel Margin="20" Spacing="12">
+		<TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+		<TextBlock Text="Launch profile"/>
+		<ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" HorizontalAlignment="Stretch">
+			<ComboBox.ItemTemplate>
+				<DataTemplate x:DataType="local:ToolLaunchProfile"><TextBlock Text="{Binding Name}"/></DataTemplate>
+			</ComboBox.ItemTemplate>
+		</ComboBox>
+		<TextBlock Text="Working directory"/>
+		<Grid ColumnDefinitions="*,Auto">
+			<TextBox Text="{Binding WorkingDirectory, Mode=TwoWay}" IsReadOnly="{Binding IsDirectoryFixed}"/>
+			<Button Grid.Column="1" Margin="8 0 0 0" IsEnabled="{Binding CanChooseDirectory}" Click="OnBrowseClickAsync">Browse...</Button>
+		</Grid>
+		<TextBlock Text="{Binding DirectoryExplanation}" TextWrapping="Wrap"/>
+		<TextBlock Text="Fixed and saved Additional Arguments are used unchanged. Closing Toolbox will not close this terminal." TextWrapping="Wrap"/>
+		<TextBlock Text="Checking folder..." IsVisible="{Binding IsValidating}"/>
+		<TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"/>
+		<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+			<Button IsCancel="True" Click="OnCancelClick">Cancel</Button>
+			<Button IsDefault="True" IsEnabled="{Binding CanLaunch}" Click="OnRunClickAsync">Run in terminal</Button>
+		</StackPanel>
+	</StackPanel>
+</Window>

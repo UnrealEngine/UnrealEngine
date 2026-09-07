@@ -530,6 +530,7 @@
 											<Button.Flyout>
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+													<MenuItem Header="Run in terminal" Command="{Binding RunInTerminalAsync}" IsVisible="{Binding ShowRunInTerminal}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -572,6 +573,7 @@
 							<Border.ContextFlyout>
 								<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+									<MenuItem Header="Run in terminal" Command="{Binding RunInTerminalAsync}" IsVisible="{Binding ShowRunInTerminal}"/>
 									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 									<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -630,6 +632,7 @@
 											<Button.Flyout>
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+													<MenuItem Header="Run in terminal" Command="{Binding RunInTerminalAsync}" IsVisible="{Binding ShowRunInTerminal}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>

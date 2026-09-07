@@ -278,9 +278,16 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool's installation directory. On Windows, rooted paths that are not fully qualified, such as \Config, /Config, or C:Config, are rejected.
 		/// WorkspaceTool commands support context property expansion such as $(BranchDir).
-		/// If not specified, the process uses the tool's installation directory.
+		/// If not specified, direct launches use the tool's installation directory. Terminal launches prefer the per-launch selected directory, then a remembered profile directory, then the user profile. Invalid directories do not fall back.
 		/// </summary>
 		public string? WorkingDirectory { get; set; }
+
+		/// <summary>
+		/// Optional launch participant. "terminal" requests platform-neutral interactive terminal assistance.
+		/// The current backend supports native Windows commands only. The helper identifier is not an OS selector.
+		/// Omission preserves existing launch behavior. Only runCommand leaves support this field.
+		/// </summary>
+		public string? LaunchHelper { get; set; }
 
 		/// <summary>
 		/// Child profiles. When set, this command acts as a container for multiple launch profiles.
@@ -352,6 +359,10 @@ namespace UnrealToolbox
 
 		internal ProcessStartInfo CreateStartInfo(string workingDir, IReadOnlyList<string>? additionalArguments)
 		{
+			if (LaunchHelper != null)
+			{
+				throw new InvalidOperationException("Commands declaring launchHelper must be launched through Toolbox's helper path.");
+			}
 			if (Children != null)
 			{
 				throw new InvalidOperationException("Launch profile containers cannot be launched directly.");

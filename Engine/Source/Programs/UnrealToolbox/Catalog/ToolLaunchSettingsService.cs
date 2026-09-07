@@ -13,12 +13,22 @@ namespace UnrealToolbox
 		void SetAdditionalArguments(ToolId toolId, IReadOnlyList<string> arguments);
 		ToolLaunchProfileSelection? GetSelectedProfile(ToolId toolId);
 		void SetSelectedProfile(ToolId toolId, ToolLaunchProfileSelection selection);
+		string? GetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles) => null;
+		void SetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles, string workingDirectory)
+			=> throw new NotSupportedException("This settings provider does not support remembering terminal working directories.");
 	}
 
 	class ToolLaunchSettings
 	{
 		public Dictionary<string, List<string>> AdditionalArguments { get; set; } = new Dictionary<string, List<string>>();
 		public Dictionary<string, ToolLaunchProfileSelection> SelectedProfiles { get; set; } = new Dictionary<string, ToolLaunchProfileSelection>();
+		public Dictionary<string, List<TerminalWorkingDirectoryPreference>> TerminalWorkingDirectories { get; set; } = new Dictionary<string, List<TerminalWorkingDirectoryPreference>>();
+	}
+
+	sealed class TerminalWorkingDirectoryPreference
+	{
+		public ToolLaunchProfileSelection? Profile { get; set; }
+		public string? WorkingDirectory { get; set; }
 	}
 
 	class ToolLaunchSettingsService : IToolLaunchSettingsService
@@ -58,7 +68,8 @@ namespace UnrealToolbox
 				ToolLaunchSettings updatedSettings = new ToolLaunchSettings
 				{
 					AdditionalArguments = new Dictionary<string, List<string>>(settings.AdditionalArguments),
-					SelectedProfiles = new Dictionary<string, ToolLaunchProfileSelection>(settings.SelectedProfiles)
+					SelectedProfiles = new Dictionary<string, ToolLaunchProfileSelection>(settings.SelectedProfiles),
+					TerminalWorkingDirectories = new Dictionary<string, List<TerminalWorkingDirectoryPreference>>(settings.TerminalWorkingDirectories)
 				};
 				List<string> validArguments = arguments.Where(argument => argument != null).ToList();
 				if (validArguments.Count == 0)
@@ -102,9 +113,58 @@ namespace UnrealToolbox
 				ToolLaunchSettings updatedSettings = new ToolLaunchSettings
 				{
 					AdditionalArguments = new Dictionary<string, List<string>>(settings.AdditionalArguments),
-					SelectedProfiles = new Dictionary<string, ToolLaunchProfileSelection>(settings.SelectedProfiles)
+					SelectedProfiles = new Dictionary<string, ToolLaunchProfileSelection>(settings.SelectedProfiles),
+					TerminalWorkingDirectories = new Dictionary<string, List<TerminalWorkingDirectoryPreference>>(settings.TerminalWorkingDirectories)
 				};
 				updatedSettings.SelectedProfiles[toolId.ToString()] = selection;
+				_config.UpdateSettings(updatedSettings);
+			}
+		}
+
+		public string? GetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles)
+		{
+			lock (_lockObject)
+			{
+				ToolLaunchSettings settings = LoadSettings(throwOnError: true);
+				if (!settings.TerminalWorkingDirectories.TryGetValue(toolId.ToString(), out List<TerminalWorkingDirectoryPreference>? preferences) || preferences == null)
+				{
+					return null;
+				}
+				TerminalWorkingDirectoryPreference[] matches = preferences.Where(preference => preference?.Profile?.Resolve(profiles)?.Id == profile.Id).ToArray();
+				if (matches.Length == 0)
+				{
+					return null;
+				}
+				return matches.Length == 1 ? matches[0].WorkingDirectory ?? String.Empty : String.Empty;
+			}
+		}
+
+		public void SetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles, string workingDirectory)
+		{
+			if (String.IsNullOrEmpty(workingDirectory) || !Path.IsPathFullyQualified(workingDirectory))
+			{
+				throw new ArgumentException("The terminal working directory must be fully qualified.", nameof(workingDirectory));
+			}
+			string directory = Path.GetFullPath(workingDirectory);
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(profile);
+			if (selection.Resolve(profiles)?.Id != profile.Id)
+			{
+				throw new ArgumentException("The terminal launch profile must still be available.", nameof(profile));
+			}
+			lock (_lockObject)
+			{
+				ToolLaunchSettings settings = LoadSettings(throwOnError: true);
+				ToolLaunchSettings updatedSettings = new ToolLaunchSettings
+				{
+					AdditionalArguments = new Dictionary<string, List<string>>(settings.AdditionalArguments),
+					SelectedProfiles = new Dictionary<string, ToolLaunchProfileSelection>(settings.SelectedProfiles),
+					TerminalWorkingDirectories = new Dictionary<string, List<TerminalWorkingDirectoryPreference>>(settings.TerminalWorkingDirectories)
+				};
+				settings.TerminalWorkingDirectories.TryGetValue(toolId.ToString(), out List<TerminalWorkingDirectoryPreference>? existing);
+				List<TerminalWorkingDirectoryPreference> preferences = existing?.Where(preference => preference?.Profile?.Resolve(profiles)?.Id != profile.Id).ToList()
+					?? new List<TerminalWorkingDirectoryPreference>();
+				preferences.Add(new TerminalWorkingDirectoryPreference { Profile = selection, WorkingDirectory = directory });
+				updatedSettings.TerminalWorkingDirectories[toolId.ToString()] = preferences;
 				_config.UpdateSettings(updatedSettings);
 			}
 		}
@@ -115,6 +175,7 @@ namespace UnrealToolbox
 			ToolLaunchSettings settings = _config.Current ?? new ToolLaunchSettings();
 			settings.AdditionalArguments ??= new Dictionary<string, List<string>>();
 			settings.SelectedProfiles ??= new Dictionary<string, ToolLaunchProfileSelection>();
+			settings.TerminalWorkingDirectories ??= new Dictionary<string, List<TerminalWorkingDirectoryPreference>>();
 			return settings;
 		}
 	}
@@ -136,6 +197,12 @@ namespace UnrealToolbox
 		public ToolLaunchProfileSelection? GetSelectedProfile(ToolId toolId) => null;
 
 		public void SetSelectedProfile(ToolId toolId, ToolLaunchProfileSelection selection)
+		{
+		}
+
+		public string? GetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles) => null;
+
+		public void SetTerminalWorkingDirectory(ToolId toolId, ToolLaunchProfile profile, IReadOnlyList<ToolLaunchProfile> profiles, string workingDirectory)
 		{
 		}
 	}

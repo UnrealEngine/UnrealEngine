@@ -110,6 +110,7 @@ namespace UnrealToolbox
 		readonly IToolCatalog _catalog;
 		readonly IWorkspaceProfileLoading? _workspaceProfileLoading;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
+		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly ToolNoticeService? _notices;
 		DispatcherTimer? _profileLoadingTimer;
 		DateTimeOffset _profileLoadingStartedAt;
@@ -122,13 +123,14 @@ namespace UnrealToolbox
 		/// </summary>
 		public IToolCatalogItem Item => _item;
 
-		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null)
+		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null)
 		{
 			_item = item;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
 			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
 			_showInstallDialog = showInstallDialog;
+			_showTerminalDialog = showTerminalDialog;
 			_notices = notices;
 			if (_notices != null)
 			{
@@ -249,6 +251,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showAdditionalArguments;
+
+		[ObservableProperty]
+		bool _showRunInTerminal;
 
 		[ObservableProperty]
 		bool _showOpenFolder;
@@ -467,6 +472,8 @@ namespace UnrealToolbox
 			bool canRun = !isUnrealGameSyncTool && (pending == null || pending.Failed);
 			ShowRun = hasUsableCurrent && canRun && (_profileItem?.CanRun ?? current!.Config.RunCommand != null);
 			ShowPlay = hasUsableCurrent && canRun && current!.Config.RunCommand != null && (ShowRun || HasProfiles);
+			ShowRunInTerminal = OperatingSystem.IsWindows() && hasUsableCurrent && canRun
+				&& _profileItem?.GetProfiles().Any(profile => TerminalLaunchViewModel.SupportsTerminal(profile.Command)) == true;
 			ShowAdditionalArguments = !isUnrealGameSyncTool && hasUsableCurrent && current!.Config.RunCommand != null;
 			bool hasNoRunCommand = current?.Config.RunCommand == null;
 			ShowOpenFolder = !isUnrealGameSyncTool && hasUsableCurrent && (hasNoRunCommand || (!ShowRun && !HasProfiles));
@@ -966,8 +973,24 @@ namespace UnrealToolbox
 		public void TogglePin()
 			=> _catalog.SetPinned(_item.Id, !_item.IsPinned);
 
+		public Task RunInTerminalAsync()
+		{
+			if (_showTerminalDialog != null && _profileItem != null
+				&& _item.Source?.Kind != ToolSourceKind.UnrealGameSync && _item.Current?.Dir != null
+				&& String.IsNullOrWhiteSpace(_item.LifecycleError) && (_item.Pending == null || _item.Pending.Failed))
+			{
+				return _showTerminalDialog(_profileItem);
+			}
+			return Task.CompletedTask;
+		}
+
 		public void Run()
 		{
+			if (_profileItem?.SelectedProfile?.Command.LaunchHelper == "terminal")
+			{
+				_ = RunInTerminalAsync();
+				return;
+			}
 			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
 				&& _item.Current?.Dir != null
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError))

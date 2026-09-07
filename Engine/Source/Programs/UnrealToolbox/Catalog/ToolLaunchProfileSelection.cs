@@ -68,16 +68,20 @@ namespace UnrealToolbox
 			return deploymentMatches.Length == 1 ? deploymentMatches[0] : null;
 		}
 
-		static string GetCommandKey(ToolCommand command)
+		internal static string GetCommandKey(ToolCommand command)
 		{
 			// Hash declared values only. Profile display names and resolved deployment paths can change on update.
-			byte[] data = JsonSerializer.SerializeToUtf8Bytes(new object?[]
+			object?[] declaredValues = new object?[]
 			{
 				command.Name,
 				command.FileName,
 				command.Arguments,
 				command.WorkingDirectory
-			});
+			};
+			// Preserve the legacy four-value hash exactly when no helper was declared.
+			byte[] data = JsonSerializer.SerializeToUtf8Bytes(command.LaunchHelper == null
+				? declaredValues
+				: declaredValues.Append(command.LaunchHelper).ToArray());
 			return Convert.ToHexString(SHA256.HashData(data));
 		}
 	}

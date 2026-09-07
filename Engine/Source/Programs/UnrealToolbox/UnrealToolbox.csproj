@@ -49,6 +49,8 @@
     <!-- Compiled into UnrealToolbox.ToolManifest instead; a second copy here creates ambiguous public types (CS0433). -->
     <Compile Remove="Catalog\ToolConfig.cs" />
     <Compile Remove="Catalog\ToolCommandOrArrayConverter.cs" />
+    <!-- Local task artifacts are not application sources. -->
+    <Compile Remove="worklogs\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

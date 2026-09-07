@@ -3920,6 +3920,7 @@ namespace UnrealToolbox.Tests
 
 			Volatile.Write(ref rootAvailable, false);
 			Assert.False(profileItem.RunProfile(profile.Id));
+			Assert.False(profileItem.RunProfileInTerminal(profile.Id, null).Accepted);
 			Assert.False(File.Exists(launchSentinel));
 			item.OpenDirectory();
 			item.Install();
@@ -3950,12 +3951,13 @@ namespace UnrealToolbox.Tests
 
 			ToolId toolId = new ToolId("active-worker-pending-operations");
 			ToolDeploymentId pendingDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000139"));
+			const string popupLabel = "Unsafe popup command";
 			ToolConfig config = new ToolConfig
 			{
 				RunCommand = new ToolCommand { FileName = "cmd.exe", Arguments = new List<string> { "/c", "echo launched > launch-ran.txt" } },
 				PopupMenu = new ToolMenuItem
 				{
-					Label = "Unsafe popup command",
+					Label = popupLabel,
 					Command = new ToolCommand { FileName = "cmd.exe", Arguments = new List<string> { "/c", "echo launched > popup-ran.txt" } },
 				},
 			};
@@ -3970,8 +3972,8 @@ namespace UnrealToolbox.Tests
 			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance, (_, _) => Interlocked.Increment(ref popupLaunchCalls));
 			NativeMenu menuBeforePending = new NativeMenu();
 			plugin.PopulateContextMenu(menuBeforePending);
-			Assert.Equal(2, menuBeforePending.Items.Count);
-			NativeMenuItem popupItem = Assert.IsType<NativeMenuItem>(menuBeforePending.Items[1]);
+			// Profile shortcuts must not change which popup this operation-guard test exercises.
+			NativeMenuItem popupItem = Assert.Single(menuBeforePending.Items.OfType<NativeMenuItem>(), candidate => candidate.Header == popupLabel);
 
 			SetWorkerPendingWithoutUpdatingMainThread(catalog, toolId, new PendingToolDeploymentInfo(false, "Installing", new ToolDeploymentInfo(pendingDeploymentId, "2.0")));
 
@@ -3981,10 +3983,11 @@ namespace UnrealToolbox.Tests
 			Assert.Null(operationDeployment);
 
 			Assert.False(profileItem.RunProfile(profile.Id));
+			Assert.False(profileItem.RunProfileInTerminal(profile.Id, null).Accepted);
 			item.OpenDirectory();
 			NativeMenu menuDuringPending = new NativeMenu();
 			plugin.PopulateContextMenu(menuDuringPending);
-			Assert.Equal(2, menuDuringPending.Items.Count);
+			Assert.Single(menuDuringPending.Items.OfType<NativeMenuItem>(), candidate => candidate.Header == popupLabel);
 			IAsyncRelayCommand popupCommand = Assert.IsAssignableFrom<IAsyncRelayCommand>(popupItem.Command);
 			popupCommand.Execute(null);
 			await Assert.IsAssignableFrom<Task>(popupCommand.ExecutionTask);
@@ -9655,6 +9658,7 @@ namespace UnrealToolbox.Tests
 
 				Assert.NotNull(item.Pending);
 				Assert.False(item.RunProfile(profile.Id));
+				Assert.False(item.RunProfileInTerminal(profile.Id, null).Accepted);
 				using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
 				Assert.False(viewModel.ShowRun);
 			}

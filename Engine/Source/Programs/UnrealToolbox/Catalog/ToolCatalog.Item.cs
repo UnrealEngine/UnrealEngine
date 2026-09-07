@@ -214,6 +214,15 @@ namespace UnrealToolbox
 			public bool RunProfile(ToolLaunchProfileId profileId)
 				=> _catalog.RunToolProfile(this, profileId);
 
+			public bool RunProfile(ToolLaunchProfileId profileId, out string? error)
+				=> _catalog.RunToolProfile(this, profileId, false, null, out error);
+
+			public TerminalLaunchResult RunProfileInTerminal(ToolLaunchProfileId profileId, string? workingDirectory)
+			{
+				bool accepted = _catalog.RunToolProfile(this, profileId, true, workingDirectory, out string? error);
+				return new TerminalLaunchResult(accepted, error);
+			}
+
 			public IReadOnlyList<ToolLaunchProfile> GetProfiles()
 				=> _catalog.GetToolProfiles(this);
 

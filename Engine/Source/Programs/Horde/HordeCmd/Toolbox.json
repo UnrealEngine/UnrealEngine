@@ -10,5 +10,9 @@
         "arguments": [
             "uninstall"
         ]
+    },
+    "runCommand": {
+        "fileName": "horde.exe",
+        "launchHelper": "terminal"
     }
 }

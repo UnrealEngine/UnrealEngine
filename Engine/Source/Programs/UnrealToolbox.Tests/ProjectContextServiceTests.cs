@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -11,6 +12,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -18,6 +20,35 @@ namespace UnrealToolbox.Tests
 {
 	public class ProjectContextServiceTests
 	{
+		[Fact]
+		public async Task FastProviderCompletionDoesNotLoseDiscoveryResultsDuringCleanup()
+		{
+			IReadOnlyList<ProjectContext> contexts = CreateProviderContexts("fast", "fast-completion");
+			FakeProvider provider = new FakeProvider("fast", _ => Task.FromResult(contexts));
+			DiscoveryExceptionLogger logger = new DiscoveryExceptionLogger();
+			await using ProjectContextService service = new ProjectContextService(new[] { provider }, logger, TimeSpan.FromSeconds(5));
+			for (int iteration = 0; iteration < 10000; iteration++)
+			{
+				ProjectContextSnapshot snapshot = await service.RefreshAsync(TestContext.Current.CancellationToken);
+				Assert.True(snapshot.IsComplete, $"Fast discovery {iteration} lost its result: {String.Join(Environment.NewLine, logger.Exceptions)}");
+				Assert.Single(snapshot.Contexts);
+			}
+		}
+
+		sealed class DiscoveryExceptionLogger : ILogger<ProjectContextService>
+		{
+			public ConcurrentQueue<Exception> Exceptions { get; } = new ConcurrentQueue<Exception>();
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel logLevel) => true;
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				if (exception != null)
+				{
+					Exceptions.Enqueue(exception);
+				}
+			}
+		}
+
 		[Fact]
 		public async Task ChangingConnectionsDropsOldCacheEvenWhenNewConnectionFails()
 		{

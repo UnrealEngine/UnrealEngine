@@ -1,6 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Linq;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using System.Threading;
 using System.Collections.Generic;
 using System.Globalization;
@@ -29,7 +34,7 @@ namespace UnrealToolbox.Tests
 		// Mutable fake: properties use `set` (not `init`) so tests can change state after the
 		// VM has subscribed to OnItemChanged, then call RaiseChanged() to verify the VM
 		// re-derives. Object initializer syntax still works at construction time.
-		sealed class FakeCatalogItem : IToolProfileCatalogItem
+		internal sealed class FakeCatalogItem : IToolProfileCatalogItem
 		{
 			public static FakeCatalogItem Available(ToolSourceKind sourceKind)
 			{
@@ -99,6 +104,17 @@ namespace UnrealToolbox.Tests
 			public void OpenDirectory() => OpenDirectoryCalls++;
 			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => Profiles;
 			public bool RunProfile(ToolLaunchProfileId profileId) => false;
+			public int TerminalCalls { get; private set; }
+			public string? TerminalDirectory { get; private set; }
+			public ToolLaunchProfileId? TerminalProfile { get; private set; }
+			public TerminalLaunchResult TerminalResult { get; set; } = new TerminalLaunchResult(true, null);
+			public TerminalLaunchResult RunProfileInTerminal(ToolLaunchProfileId profileId, string? workingDirectory)
+			{
+				TerminalCalls++;
+				TerminalDirectory = workingDirectory;
+				TerminalProfile = profileId;
+				return TerminalResult;
+			}
 
 			/// <summary>Raises OnItemChanged. Tests should mutate state first, then call this.</summary>
 			public void RaiseChanged() => OnItemChanged?.Invoke();
@@ -128,6 +144,279 @@ namespace UnrealToolbox.Tests
 			public void RequestUpdate() { }
 			public void SetPinned(ToolId id, bool pinned) { }
 			public void RaiseProfileLoadingChanged() => OnWorkspaceProfileLoadingChanged?.Invoke();
+		}
+
+		internal static FakeCatalogItem CreateTerminalItem(string? helper = "terminal", string? workingDirectory = null)
+		{
+			ToolCommand command = new ToolCommand { FileName = "native.exe", LaunchHelper = helper, WorkingDirectory = workingDirectory };
+			ToolDeploymentId deployment = ToolDeploymentId.Parse("000000000000000000000001");
+			return new FakeCatalogItem
+			{
+				Current = new CurrentToolDeploymentInfo(deployment, "1", new DirectoryReference(Path.GetTempPath()), new ToolConfig { RunCommand = command }),
+				Profiles = new[] { new ToolLaunchProfile { Name = "Run", Id = new ToolLaunchProfileId { DeploymentId = deployment, ToolDefinedIndex = 0 }, Command = command } }
+			};
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalHelperRunAndExplicitActionUseTheSameDialogWithoutDirectLaunch()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			int dialogs = 0;
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, new FakeCatalog(), showTerminalDialog: _ => { dialogs++; return Task.CompletedTask; });
+			viewModel.Run();
+			await viewModel.RunInTerminalAsync();
+			Assert.Equal(2, dialogs);
+			Assert.Equal(0, item.RunCalls);
+			Assert.Equal(0, item.TerminalCalls);
+			Assert.True(viewModel.ShowRunInTerminal);
+			item.Profiles[0].Command.LaunchHelper = null;
+			viewModel.Run();
+			Assert.Equal(1, item.RunCalls);
+			item.Profiles[0].Command.FileName = "ushell.bat";
+			item.RaiseChanged();
+			Assert.False(viewModel.ShowRunInTerminal);
+			viewModel.Run();
+			Assert.Equal(2, item.RunCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDialogRequiresAnExplicitProfileAndDoesNotPersistTheTemporaryChoice()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			ToolLaunchProfile first = item.Profiles[0];
+			ToolLaunchProfile second = first with { Name = "Second", Id = first.Id with { ToolDefinedIndex = 1 } };
+			item.Profiles = new[] { first, second };
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
+			Assert.Null(viewModel.SelectedProfile);
+			Assert.False(viewModel.TryLaunch());
+			Assert.Equal(0, item.TerminalCalls);
+			viewModel.SelectedProfile = second;
+			viewModel.WorkingDirectory = Path.GetTempPath();
+			await viewModel.ValidationTask;
+			Assert.True(viewModel.TryLaunch());
+			Assert.Equal(second.Id, item.TerminalProfile);
+			Assert.Null(item.SelectedProfile);
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDialogHonorsFixedDirectoryAndRechecksPendingStateAtLaunch()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem(workingDirectory: Path.GetTempPath());
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
+			Assert.True(viewModel.IsDirectoryFixed);
+			Assert.False(viewModel.CanChooseDirectory);
+			viewModel.WorkingDirectory = "not a valid directory";
+			Assert.Equal(Path.GetTempPath(), viewModel.WorkingDirectory);
+			await viewModel.ValidationTask;
+			Assert.True(viewModel.CanLaunch);
+			item.Pending = new PendingToolDeploymentInfo(false, "Installing", item.Current!);
+			Assert.False(viewModel.TryLaunch());
+			Assert.Equal(0, item.TerminalCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDialogReportsInvalidFoldersAndHostFailureInsteadOfChildSuccess()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
+			viewModel.WorkingDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+			await viewModel.ValidationTask;
+			Assert.False(viewModel.TryLaunch());
+			Assert.Equal(0, item.TerminalCalls);
+			viewModel.WorkingDirectory = Path.GetTempPath();
+			await viewModel.ValidationTask;
+			item.TerminalResult = new TerminalLaunchResult(false, "Host could not start");
+			Assert.False(viewModel.TryLaunch());
+			Assert.Equal("Host could not start", viewModel.Error);
+			Assert.True(viewModel.CanLaunch);
+			item.TerminalResult = new TerminalLaunchResult(true, null);
+			Assert.True(viewModel.TryLaunch());
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDialogRejectsProfileChangesRatherThanRunningWithUndisplayedSettings()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem(workingDirectory: Path.GetTempPath());
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
+			await viewModel.ValidationTask;
+			item.Profiles[0].Command.Arguments = new List<string> { "changed after opening" };
+			Assert.False(viewModel.TryLaunch());
+			Assert.Contains("profile changed", viewModel.Error);
+			Assert.Equal(0, item.TerminalCalls);
+		}
+		[AvaloniaFact]
+		public async Task TerminalDialogCancelNeverStartsTheHelper()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem(workingDirectory: Path.GetTempPath());
+			Window owner = new Window();
+			TerminalLaunchDialog dialog = new TerminalLaunchDialog(item);
+			try
+			{
+				owner.Show();
+				dialog.Show(owner);
+				Assert.True(Assert.Single(dialog.GetLogicalDescendants().OfType<TextBox>()).IsReadOnly);
+				Button cancel = Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel"));
+				cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+				Assert.False(dialog.IsVisible);
+				TerminalLaunchViewModel viewModel = Assert.IsType<TerminalLaunchViewModel>(dialog.DataContext);
+				await viewModel.ValidationTask;
+				Assert.False(viewModel.CanLaunch);
+				Assert.Equal(0, item.TerminalCalls);
+			}
+			finally
+			{
+				dialog.Close();
+				owner.Close();
+			}
+		}
+		[AvaloniaFact]
+		public void TerminalDialogExplainsUnsupportedAnnotatedScripts()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			foreach (string fileName in new[] { "ushell.bat", "launch.cmd", "script.ps1" })
+			{
+				FakeCatalogItem item = CreateTerminalItem();
+				item.Profiles[0].Command.FileName = fileName;
+				using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
+				Assert.Empty(viewModel.Profiles);
+				Assert.Contains(".exe and .com", viewModel.Error);
+				Assert.Contains("not scripts or batch launchers", viewModel.Error);
+				Assert.False(viewModel.TryLaunch());
+				Assert.Equal(0, item.TerminalCalls);
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDirectoryProbeDoesNotBlockTheUiOrEnableAnUnvalidatedLaunch()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			TaskCompletionSource<bool> probeThread = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item, _ =>
+			{
+				bool onUiThread = Dispatcher.UIThread.CheckAccess();
+				probeThread.TrySetResult(onUiThread);
+				// A regression must fail rather than deadlock the test's dispatcher.
+				return !onUiThread && release.Wait(TimeSpan.FromSeconds(10));
+			});
+			try
+			{
+				Assert.False(await probeThread.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+				TaskCompletionSource dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Dispatcher.UIThread.Post(() => dispatched.SetResult());
+				await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+				Assert.True(viewModel.IsValidating);
+				Assert.False(viewModel.CanLaunch);
+				Assert.False(viewModel.TryLaunch());
+				Assert.Equal(0, item.TerminalCalls);
+			}
+			finally
+			{
+				release.Set();
+				await viewModel.ValidationTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			}
+			Assert.True(viewModel.CanLaunch);
+			Assert.False(viewModel.IsValidating);
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDirectoryProbeCannotOverwriteANewerDirectoryResult()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			string firstDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			string secondDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+			using ManualResetEventSlim releaseFirst = new ManualResetEventSlim();
+			TaskCompletionSource firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item, directory =>
+			{
+				if (directory != firstDirectory)
+				{
+					return false;
+				}
+				firstStarted.TrySetResult();
+				return releaseFirst.Wait(TimeSpan.FromSeconds(10));
+			});
+			Task firstValidation = viewModel.ValidationTask;
+			try
+			{
+				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+				viewModel.WorkingDirectory = secondDirectory;
+				await viewModel.ValidationTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+				Assert.False(viewModel.CanLaunch);
+				Assert.Contains("existing, fully qualified folder", viewModel.Error);
+			}
+			finally
+			{
+				releaseFirst.Set();
+				await firstValidation.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			}
+			Assert.Equal(secondDirectory, viewModel.WorkingDirectory);
+			Assert.False(viewModel.CanLaunch);
+			Assert.Contains("existing, fully qualified folder", viewModel.Error);
+		}
+
+		[AvaloniaFact]
+		public async Task TerminalDirectoryProbeRechecksProfileStateBeforeEnablingLaunch()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item, _ =>
+			{
+				started.TrySetResult();
+				return release.Wait(TimeSpan.FromSeconds(10));
+			});
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+				item.Profiles[0].Command.Arguments = new List<string> { "changed while checking" };
+			}
+			finally
+			{
+				release.Set();
+				await viewModel.ValidationTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			}
+			Assert.False(viewModel.CanLaunch);
+			Assert.Contains("profile changed", viewModel.Error);
+			Assert.False(viewModel.TryLaunch());
+			Assert.Equal(0, item.TerminalCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task ClosingTerminalDialogDiscardsAnInFlightDirectoryProbe()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			FakeCatalogItem item = CreateTerminalItem();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item, _ =>
+			{
+				started.TrySetResult();
+				return release.Wait(TimeSpan.FromSeconds(10));
+			});
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+				viewModel.Dispose();
+				Assert.False(viewModel.IsValidating);
+				Assert.False(viewModel.TryLaunch());
+			}
+			finally
+			{
+				release.Set();
+				await viewModel.ValidationTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			}
+			Assert.False(viewModel.CanLaunch);
+			Assert.Equal(0, item.TerminalCalls);
 		}
 
 		sealed class CultureScope : IDisposable

@@ -89,6 +89,113 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void TerminalWorkingDirectoriesRoundTripSeparatelyPerToolAndProfile()
+		{
+			ToolId firstTool = new ToolId("first-tool");
+			ToolId secondTool = new ToolId("second-tool");
+			ToolLaunchProfile first = CreateToolProfile();
+			ToolLaunchProfile second = CreateToolProfile(index: 1, command: new ToolCommand { FileName = "Other.exe" });
+			ToolLaunchProfile[] profiles = new[] { first, second };
+			string firstDirectory = Path.Combine(_tempRoot.FullName, "first");
+			string secondDirectory = Path.Combine(_tempRoot.FullName, "second");
+			ToolLaunchSettingsService writer = new ToolLaunchSettingsService(_settingsFile);
+			writer.SetTerminalWorkingDirectory(firstTool, first, profiles, firstDirectory);
+			writer.SetTerminalWorkingDirectory(firstTool, second, profiles, secondDirectory);
+			writer.SetTerminalWorkingDirectory(secondTool, first, profiles, secondDirectory);
+
+			ToolLaunchSettingsService reader = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Equal(firstDirectory, reader.GetTerminalWorkingDirectory(firstTool, first, profiles));
+			Assert.Equal(secondDirectory, reader.GetTerminalWorkingDirectory(firstTool, second, profiles));
+			Assert.Equal(secondDirectory, reader.GetTerminalWorkingDirectory(secondTool, first, profiles));
+			Assert.Null(reader.GetTerminalWorkingDirectory(secondTool, second, profiles));
+			Assert.Null(reader.GetSelectedProfile(firstTool));
+		}
+
+		[Fact]
+		public void TerminalWorkingDirectoryUpdatesPreserveArgumentsSelectionAndUnavailableProfiles()
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile first = CreateToolProfile();
+			ToolLaunchProfile second = CreateWorkspaceProfile();
+			ToolLaunchProfile[] profiles = new[] { first, second };
+			string firstDirectory = Path.Combine(_tempRoot.FullName, "first");
+			string secondDirectory = Path.Combine(_tempRoot.FullName, "second");
+			ToolLaunchSettingsService firstWriter = new ToolLaunchSettingsService(_settingsFile);
+			ToolLaunchSettingsService secondWriter = new ToolLaunchSettingsService(_settingsFile);
+			firstWriter.SetTerminalWorkingDirectory(toolId, first, profiles, firstDirectory);
+			secondWriter.SetAdditionalArguments(toolId, new[] { "--custom" });
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(second);
+			secondWriter.SetSelectedProfile(toolId, selection);
+			firstWriter.SetTerminalWorkingDirectory(toolId, second, new[] { second }, secondDirectory);
+
+			ToolLaunchSettingsService reader = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Equal(firstDirectory, reader.GetTerminalWorkingDirectory(toolId, first, profiles));
+			Assert.Equal(secondDirectory, reader.GetTerminalWorkingDirectory(toolId, second, profiles));
+			Assert.Equal(new[] { "--custom" }, reader.GetAdditionalArguments(toolId));
+			Assert.Equal(selection, reader.GetSelectedProfile(toolId));
+		}
+
+		[Fact]
+		public void TerminalWorkingDirectoryUsesStableIdentityWithoutCrossingAmbiguousCommands()
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile first = CreateToolProfile();
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			service.SetTerminalWorkingDirectory(toolId, first, new[] { first }, _tempRoot.FullName);
+			ToolLaunchProfile updated = CreateToolProfile(index: 1, deployment: "000000000000000000000002");
+			Assert.Equal(_tempRoot.FullName, service.GetTerminalWorkingDirectory(toolId, updated, new[] { updated }));
+
+			ToolLaunchProfile duplicate = CreateToolProfile(index: 1);
+			Assert.Null(service.GetTerminalWorkingDirectory(toolId, duplicate, new[] { first, duplicate }));
+			ToolLaunchProfile changed = CreateToolProfile(command: new ToolCommand { FileName = "Changed.exe" });
+			Assert.Null(service.GetTerminalWorkingDirectory(toolId, changed, new[] { changed }));
+			ToolLaunchProfile anotherUpdated = CreateToolProfile(deployment: "000000000000000000000002");
+			Assert.Null(service.GetTerminalWorkingDirectory(toolId, updated, new[] { updated, anotherUpdated }));
+		}
+
+		[Theory]
+		[InlineData("null")]
+		[InlineData("{}")]
+		[InlineData("{\"additionalArguments\":null,\"selectedProfiles\":null,\"terminalWorkingDirectories\":null}")]
+		[InlineData("{\"terminalWorkingDirectories\":{\"sample-tool\":null}}")]
+		public void TerminalWorkingDirectorySupportsLegacyAndNullSettings(string json)
+		{
+			WriteSettings(json);
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile profile = CreateToolProfile();
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Null(service.GetTerminalWorkingDirectory(toolId, profile, new[] { profile }));
+			service.SetTerminalWorkingDirectory(toolId, profile, new[] { profile }, _tempRoot.FullName);
+			Assert.Equal(_tempRoot.FullName, new ToolLaunchSettingsService(_settingsFile).GetTerminalWorkingDirectory(toolId, profile, new[] { profile }));
+		}
+
+		[Fact]
+		public void TerminalWorkingDirectoryDoesNotOverwriteCorruptSettings()
+		{
+			const string MalformedJson = "{\"additionalArguments\":";
+			WriteSettings(MalformedJson);
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile profile = CreateToolProfile();
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			Assert.Throws<JsonException>(() => service.GetTerminalWorkingDirectory(toolId, profile, new[] { profile }));
+			Assert.Throws<JsonException>(() => service.SetTerminalWorkingDirectory(toolId, profile, new[] { profile }, _tempRoot.FullName));
+			Assert.Equal(MalformedJson, File.ReadAllText(_settingsFile.FullName));
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("relative-folder")]
+		public void TerminalWorkingDirectoryRejectsNonAbsolutePreferencesWithoutReplacingSavedValue(string directory)
+		{
+			ToolId toolId = new ToolId("sample-tool");
+			ToolLaunchProfile profile = CreateToolProfile();
+			ToolLaunchSettingsService service = new ToolLaunchSettingsService(_settingsFile);
+			service.SetTerminalWorkingDirectory(toolId, profile, new[] { profile }, _tempRoot.FullName);
+			Assert.Throws<ArgumentException>(() => service.SetTerminalWorkingDirectory(toolId, profile, new[] { profile }, directory));
+			Assert.Equal(_tempRoot.FullName, service.GetTerminalWorkingDirectory(toolId, profile, new[] { profile }));
+		}
+
+		[Fact]
 		public void SelectedProfilesRoundTripIndependentlyPerTool()
 		{
 			ToolId firstTool = new ToolId("first-tool");

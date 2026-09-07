@@ -169,6 +169,7 @@ namespace UnrealToolbox
 				FileName = template.FileName,
 				Arguments = arguments,
 				WorkingDirectory = workingDirectory,
+				LaunchHelper = template.LaunchHelper,
 				WorkspaceTool = false
 			};
 			return true;

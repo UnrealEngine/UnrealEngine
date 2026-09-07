@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Runtime.Versioning;
-using Avalonia.Controls;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Storage;
@@ -44,18 +43,6 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 			_ = DownloadAsync(url, CancellationToken.None);
 			return true;
-		}
-
-		public override void PopulateContextMenu(NativeMenu contextMenu)
-		{
-			NativeMenuItem menuItem = new NativeMenuItem("Open artifact...");
-			menuItem.Click += MenuItem_Click;
-			contextMenu.Add(menuItem);
-		}
-
-		private void MenuItem_Click(object? sender, EventArgs e)
-		{
-			_ = DownloadAsync(null, CancellationToken.None);
 		}
 
 		public async Task DownloadAsync(Uri? artifactUrl, CancellationToken cancellationToken)

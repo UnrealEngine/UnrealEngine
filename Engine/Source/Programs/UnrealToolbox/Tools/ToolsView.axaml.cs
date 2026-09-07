@@ -47,7 +47,7 @@ namespace UnrealToolbox
 				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
 				IHordeClientProvider? hordeClientProvider = serviceProvider.GetService<IHordeClientProvider>();
 				ToolNoticeService? notices = serviceProvider.GetService<ToolNoticeService>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices);
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync);
 				DataContext = _viewModel;
 			}
 
@@ -215,6 +215,36 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger?.LogError(ex, "Failed to run tool status action for {ToolId}", item.Item.Id);
+			}
+		}
+
+		internal async Task ShowTerminalLaunchDialogAsync(IToolProfileCatalogItem item)
+		{
+			Window? owner = TopLevel.GetTopLevel(this) as Window;
+			if (owner == null)
+			{
+				_logger?.LogWarning("Cannot show the terminal launch dialog without a window owner");
+				return;
+			}
+			try
+			{
+				using TerminalLaunchDialog dialog = new TerminalLaunchDialog(item, _logger, _launchSettingsService);
+				await dialog.ShowDialog(owner);
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			catch (Exception exception)
+			{
+				_logger?.LogWarning(exception, "Unable to show the terminal launch dialog for {ToolId}", item.Id);
+				try
+				{
+					await new FAContentDialog { Title = "Unable to open terminal launch", Content = "The launch dialog could not be opened. No command was started.", CloseButtonText = "Close" }.ShowAsync(owner);
+				}
+				catch (Exception dialogException)
+				{
+					_logger?.LogWarning(dialogException, "Unable to show the terminal launch error");
+				}
 			}
 		}
 

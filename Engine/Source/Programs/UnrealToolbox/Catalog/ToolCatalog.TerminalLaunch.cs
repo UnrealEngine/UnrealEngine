@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using EpicGames.Core;
+
+namespace UnrealToolbox
+{
+	internal sealed record TerminalLaunchResult(bool Accepted, string? Error);
+
+	partial class ToolCatalog
+	{
+		internal static string ResolveTerminalWorkingDirectory(ToolCommand command, string deploymentDirectory, string? selectedDirectory)
+		{
+			string directory = !String.IsNullOrEmpty(command.WorkingDirectory)
+				? ToolCommand.ResolveWorkingDirectory(deploymentDirectory, command.WorkingDirectory)
+				: selectedDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			if (String.IsNullOrEmpty(directory) || directory.Contains('\0', StringComparison.Ordinal) || !Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+			{
+				throw new ArgumentException("The selected working directory must be an existing, fully qualified folder.");
+			}
+			return Path.GetFullPath(directory);
+		}
+
+		internal static DetachedLaunch CreateTerminalLaunch(ToolCommand command, string deploymentDirectory, string? selectedDirectory, IReadOnlyList<string> additionalArguments, string toolboxDirectory)
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				throw new PlatformNotSupportedException("Run in terminal is currently available only on Windows.");
+			}
+			if (command.Children != null || String.IsNullOrEmpty(command.FileName) || command.FileName.Contains('\0', StringComparison.Ordinal))
+			{
+				throw new ArgumentException("A terminal launch requires a usable command leaf.");
+			}
+			string directory = ResolveTerminalWorkingDirectory(command, deploymentDirectory, selectedDirectory);
+			string executable = ToolCommand.ResolveExistingExecutable(deploymentDirectory, directory, command.FileName)
+				?? throw new FileNotFoundException("The native executable could not be found. Check the tool installation.");
+			TerminalLaunchCommand launch = new TerminalLaunchCommand(executable, directory,
+				(command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray());
+			IReadOnlyList<string> arguments = launch.ToHelperArguments();
+			string helper = Path.Combine(toolboxDirectory, "cli", "UnrealToolbox.Cli.exe");
+			if (!Path.IsPathFullyQualified(helper) || !File.Exists(helper))
+			{
+				throw new FileNotFoundException("The bundled terminal helper is missing. Repair or update Toolbox.");
+			}
+			// The child cwd travels as data. A cwd race must not prevent the helper from
+			// opening a console in which to explain why the native command could not start.
+			return new DetachedLaunch(helper, arguments, new DirectoryReference(toolboxDirectory));
+		}
+	}
+}

@@ -228,6 +228,17 @@ namespace UnrealToolbox
 		/// </summary>
 		/// <returns>True if the profile was launched. Returns false if the profile is unavailable, no runnable command exists, an install or uninstall is in progress, or the launch attempt fails.</returns>
 		bool RunProfile(ToolLaunchProfileId profileId);
+
+		/// <summary>Runs the profile with a failure description when the tool source provides one.</summary>
+		bool RunProfile(ToolLaunchProfileId profileId, out string? error)
+		{
+			error = null;
+			return RunProfile(profileId);
+		}
+
+		/// <summary>Requests one detached terminal handoff, not proof that the native child has started.</summary>
+		TerminalLaunchResult RunProfileInTerminal(ToolLaunchProfileId profileId, string? workingDirectory)
+			=> new TerminalLaunchResult(false, "This tool source does not support terminal launch.");
 	}
 
 	/// <summary>

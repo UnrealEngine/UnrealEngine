@@ -39,7 +39,11 @@ namespace UnrealToolbox
 		}
 
 		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
+			=> RunToolProfile(item, profileId, false, null, out _);
+
+		bool RunToolProfile(Item item, ToolLaunchProfileId profileId, bool forceTerminal, string? workingDirectory, out string? error)
 		{
+			error = "The tool or selected profile is no longer available, or an install/uninstall is in progress.";
 			using ToolboxSentry.Operation? operation = _sentry.StartOperation("tool.launch");
 			operation?.SetTag("tool.id", item.Id.ToString());
 			PendingToolDeploymentInfo? pending = item._mainThreadState.Pending;
@@ -59,7 +63,8 @@ namespace UnrealToolbox
 				return false;
 			}
 
-			ToolLaunchProfile? profile = GetToolProfiles(item).FirstOrDefault(x => x.Id == profileId);
+			IReadOnlyList<ToolLaunchProfile> profiles = GetToolProfiles(item);
+			ToolLaunchProfile? profile = profiles.FirstOrDefault(x => x.Id == profileId);
 			if (profile == null)
 			{
 				operation?.SetOutcome("missing_profile_or_deployment", Sentry.SpanStatus.NotFound);
@@ -74,8 +79,25 @@ namespace UnrealToolbox
 				{
 					try
 					{
-						profile.Command.Launch(current.Dir.FullName, _launchSettingsService.GetAdditionalArguments(item.Id));
-						handoff?.SetOutcome("success");
+						bool useTerminal = forceTerminal || profile.Command.LaunchHelper == "terminal";
+						if (profile.Command.LaunchHelper != null && profile.Command.LaunchHelper != "terminal")
+						{
+							throw new InvalidOperationException("The declared launch helper is not supported.");
+						}
+						IReadOnlyList<string> additionalArguments = _launchSettingsService.GetAdditionalArguments(item.Id);
+						if (useTerminal)
+						{
+							if (workingDirectory == null && String.IsNullOrEmpty(profile.Command.WorkingDirectory))
+							{
+								workingDirectory = _launchSettingsService.GetTerminalWorkingDirectory(item.Id, profile, profiles);
+							}
+							_processRunner.Start(CreateTerminalLaunch(profile.Command, current.Dir.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory));
+						}
+						else
+						{
+							profile.Command.Launch(current.Dir.FullName, additionalArguments);
+						}
+						handoff?.SetOutcome(useTerminal ? "terminal_handoff_accepted" : "success");
 					}
 					catch (Exception ex)
 					{
@@ -83,7 +105,8 @@ namespace UnrealToolbox
 						throw;
 					}
 				}
-				operation?.SetOutcome("success");
+				operation?.SetOutcome(forceTerminal || profile.Command.LaunchHelper == "terminal" ? "terminal_handoff_accepted" : "success");
+				error = null;
 				RecordToolLaunch(item, current, success: true, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.None);
 				return true;
 			}
@@ -91,6 +114,7 @@ namespace UnrealToolbox
 			{
 				operation?.Fail(ex, capture: false);
 				CaptureOperationFailure(ex, "tool.launch");
+				error = ex is ProcessStartException ? "The terminal helper could not start. Check the Toolbox installation and command-line length." : ex.Message;
 				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
@@ -341,6 +365,7 @@ namespace UnrealToolbox
 				&& String.Equals(left.Command.Name, right.Command.Name, StringComparison.Ordinal)
 				&& String.Equals(left.Command.FileName, right.Command.FileName, StringComparison.Ordinal)
 				&& String.Equals(left.Command.WorkingDirectory, right.Command.WorkingDirectory, StringComparison.Ordinal)
+				&& String.Equals(left.Command.LaunchHelper, right.Command.LaunchHelper, StringComparison.Ordinal)
 				&& ArgumentsEqual(left.Command.Arguments, right.Command.Arguments);
 		}
 

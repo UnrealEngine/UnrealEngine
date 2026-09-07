@@ -222,6 +222,11 @@ namespace UnrealToolbox
 					? "Launch profile name displayed in Toolbox. WorkspaceTool templates expand project-context properties in this field."
 					: "Launch profile name displayed in Toolbox.";
 				WriteStringProperty(writer, "name", description);
+				writer.WriteStartObject("launchHelper");
+				writer.WriteString("type", "string");
+				writer.WriteString("const", "terminal");
+				writer.WriteString("description", "Optional launch participant. terminal supplies a Windows console for a native executable. Omission preserves existing launch behavior.");
+				writer.WriteEndObject();
 			}
 			writer.WriteStartObject("fileName");
 			writer.WriteString("type", "string");

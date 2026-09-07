@@ -146,6 +146,7 @@ namespace UnrealToolbox
 		readonly IToolboxTelemetry? _telemetry;
 		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
+		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly IHordeClientProvider? _hordeClientProvider;
 		readonly ToolNoticeService? _notices;
 		readonly Dictionary<IToolCatalogItem, ToolsWindowItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolsWindowItemViewModel>();
@@ -395,7 +396,7 @@ namespace UnrealToolbox
 			: this(catalog, toolExtensionManager, null, telemetry, telemetryEventBuilder)
 		{ }
 
-		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null)
+		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null)
 		{
 			_catalog = catalog;
 			_toolExtensionManager = toolExtensionManager;
@@ -405,6 +406,7 @@ namespace UnrealToolbox
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_showInstallDialog = showInstallDialog;
+			_showTerminalDialog = showTerminalDialog;
 			_hordeClientProvider = hordeClientProvider;
 			_notices = notices;
 			_showInstalledOnly = settings?.Current.ShowInstalledOnly ?? false;
@@ -769,7 +771,7 @@ namespace UnrealToolbox
 				{
 					if (!_items.ContainsKey(item))
 					{
-						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices);
+						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices, _showTerminalDialog);
 						itemViewModel.PropertyChanged += OnToolRowPropertyChanged;
 						_items.Add(item, itemViewModel);
 					}

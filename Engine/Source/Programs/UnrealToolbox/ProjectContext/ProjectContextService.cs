@@ -296,19 +296,21 @@ namespace UnrealToolbox
 				cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken, _lifetimeCancellationSource.Token);
 				CancellationTokenSource timeoutSource = timeout;
 				CancellationTokenSource cancellationSourceValue = cancellationSource;
+				// A fast completion can dispose the sources as soon as ownership transfers below.
+				CancellationToken discoveryCancellationToken = cancellationSourceValue.Token;
 				Task<ProjectContextDiscoveryResult> discoveryTask = GetOrStartProviderDiscovery(
 					provider,
 					timeoutSource,
 					cancellationSourceValue,
 					out cancellationSourcesOwnedByDiscovery,
 					out discoveryTimeoutToken,
-					cancellationSourceValue.Token);
+					discoveryCancellationToken);
 				if (cancellationSourcesOwnedByDiscovery)
 				{
 					timeout = null;
 					cancellationSource = null;
 				}
-				ProjectContextDiscoveryResult result = await discoveryTask.WaitAsync(cancellationSourceValue.Token);
+				ProjectContextDiscoveryResult result = await discoveryTask.WaitAsync(discoveryCancellationToken);
 				IReadOnlyList<ProjectContext> contexts = result.Contexts;
 				if (contexts.Any(context =>
 					!String.Equals(context.Id.WorkspaceId.ProviderId, provider.ProviderId, StringComparison.Ordinal)

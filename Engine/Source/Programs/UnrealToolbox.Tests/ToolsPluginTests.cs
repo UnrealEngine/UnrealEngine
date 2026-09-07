@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -19,6 +20,580 @@ namespace UnrealToolbox.Tests
 {
 	public class ToolsPluginTests
 	{
+		[AvaloniaTheory]
+		[InlineData("SG1_FN-Dev-Main")]
+		[InlineData("sg1_fn-dev-main")]
+		public void WorkspaceLabelCollisionsAppendProjectNamesOnlyForDisplayedChoices(string secondWorkspaceName)
+		{
+			ToolLaunchProfile engine = CreateProfile(0, workspace: true, projectPath: "EngineTest/EngineTest.uproject");
+			ToolLaunchProfile fortnite = CreateProfile(0, workspace: true, projectPath: "FortniteGame/FortniteGame.uproject");
+			ToolLaunchProfile unique = CreateProfile(2, workspace: true, projectPath: "OtherProject/OtherProject.uproject");
+			ToolLaunchProfile ordinary = CreateProfile(3) with { Name = "Manual profile" };
+			ToolLaunchProfile undisplayed = CreateProfile(2, workspace: true, projectPath: "Hidden/Hidden.uproject");
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, fortnite, unique, ordinary } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot
+				{
+					Contexts = new[]
+					{
+						CreateContext(fortnite, secondWorkspaceName),
+						CreateContext(undisplayed, "Other workspace"),
+						CreateContext(engine, "SG1_FN-Dev-Main"),
+						CreateContext(unique, "Other workspace"),
+					},
+				},
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.NotNull(toolMenu.Menu);
+			Assert.Equal(new[] { "SG1_FN-Dev-Main (EngineTest)", $"{secondWorkspaceName} (FortniteGame)", "Other workspace", "Manual profile" },
+				toolMenu.Menu.Items.Cast<NativeMenuItem>().Select(action => action.Header));
+			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu).Command).Execute(null);
+			Assert.Equal(engine.Id, item.LaunchedProfileId);
+			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu, 1).Command).Execute(null);
+			Assert.Equal(fortnite.Id, item.LaunchedProfileId);
+			Assert.Equal("Workspace 1", engine.Name);
+			Assert.Equal("Workspace 1", fortnite.Name);
+		}
+
+		[AvaloniaFact]
+		public void WorkspaceLabelCollisionWithOrdinaryProfileQualifiesOnlyWorkspaceChoice()
+		{
+			ToolLaunchProfile workspaceProfile = CreateProfile(0, workspace: true, projectPath: "EngineTest/EngineTest.uproject");
+			ToolLaunchProfile ordinary = CreateProfile(1) with { Name = "Shared label" };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { workspaceProfile, ordinary } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(workspaceProfile, "Shared label") } },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal("Shared label (EngineTest)", GetProfileItem(menu).Header);
+			Assert.Equal(ordinary.Name, GetProfileItem(menu, 1).Header);
+		}
+
+		[AvaloniaFact]
+		public void WorkspaceProjectQualifierDisappearsWhenCollisionIsRemoved()
+		{
+			ToolLaunchProfile engine = CreateProfile(0, workspace: true, projectPath: "EngineTest/EngineTest.uproject");
+			ToolLaunchProfile fortnite = CreateProfile(0, workspace: true, projectPath: "FortniteGame/FortniteGame.uproject");
+			ToolLaunchProfile ordinary = CreateProfile(1) with { Name = "Manual profile" };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, fortnite, ordinary } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(engine, "Main"), CreateContext(fortnite, "Main") } },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+			Assert.Equal("Main (FortniteGame)", GetProfileItem(menu, 1).Header);
+
+			item.Profiles = new[] { fortnite, ordinary };
+			menu.Items.Clear();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal("Main", GetProfileItem(menu).Header);
+			Assert.Equal(ordinary.Name, GetProfileItem(menu, 1).Header);
+		}
+
+		[AvaloniaFact]
+		public void WorkspaceProfileMenuUsesCachedWorkspaceNamesWithoutChangingLaunchIdentity()
+		{
+			ToolLaunchProfile first = CreateProfile(0, workspace: true) with { Name = "Project A - formatted profile text - //Stream/A" };
+			ToolLaunchProfile second = CreateProfile(1, workspace: true) with { Name = "Project B - different profile text - //Stream/B" };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { first, second } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot
+				{
+					Contexts = new[] { CreateContext(second, "Workspace-B"), CreateContext(first, "Workspace-A") },
+					IsComplete = false,
+				},
+			};
+			int directLaunchCalls = 0;
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance, (_, _) => directLaunchCalls++);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal("Workspace-A", GetProfileItem(menu).Header);
+			Assert.Equal("Workspace-B", GetProfileItem(menu, 1).Header);
+			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu, 1).Command).Execute(null);
+			Assert.Equal(second.Id, item.LaunchedProfileId);
+			Assert.Equal("Project A - formatted profile text - //Stream/A", first.Name);
+			Assert.Equal("Project B - different profile text - //Stream/B", second.Name);
+			Assert.Equal(0, item.OperationValidationCalls);
+			Assert.Equal(0, directLaunchCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WorkspaceProfileMenuFallsBackToFullNameWithoutUsableCachedName(bool matchingContext)
+		{
+			ToolLaunchProfile workspaceProfile = CreateProfile(0, workspace: true) with { Name = "Full workspace profile name" };
+			ToolLaunchProfile ordinaryProfile = CreateProfile(1) with { Name = "Ordinary profile - keep this name" };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { workspaceProfile, ordinaryProfile } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot
+				{
+					Contexts = matchingContext
+						? new[] { CreateContext(workspaceProfile, " ") }
+						: new[] { CreateContext(CreateProfile(2, workspace: true), "Unrelated workspace") },
+				},
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal(workspaceProfile.Name, GetProfileItem(menu).Header);
+			Assert.Equal(ordinaryProfile.Name, GetProfileItem(menu, 1).Header);
+		}
+
+		[AvaloniaFact]
+		public void WorkspaceProfileMenuReadsRefreshedCachedNameOnRebuild()
+		{
+			ToolLaunchProfile workspaceProfile = CreateProfile(0, workspace: true);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { workspaceProfile, CreateProfile(1) } };
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(workspaceProfile, "Original workspace") } },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+			Assert.Equal("Original workspace", GetProfileItem(menu).Header);
+
+			catalog.WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(workspaceProfile, "Renamed workspace") } };
+			menu.Items.Clear();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal("Renamed workspace", GetProfileItem(menu).Header);
+			Assert.Equal("Workspace 1", workspaceProfile.Name);
+		}
+
+		[AvaloniaFact]
+		public void UnavailableSavedWorkspaceChoiceUsesCachedWorkspaceName()
+		{
+			ToolLaunchProfile profile = CreateProfile(0, workspace: true);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { profile },
+				SavedProfileUnavailable = true,
+			};
+			FakeCatalog catalog = new FakeCatalog(item)
+			{
+				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(profile, "Available workspace") } },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Null(toolMenu.Command);
+			Assert.Equal("Available workspace", GetProfileItem(menu).Header);
+			Assert.Null(item.LaunchedProfileId);
+		}
+
+		static ProjectContext CreateContext(ToolLaunchProfile profile, string workspaceName)
+		{
+			ProjectContextId contextId = Assert.IsType<ProjectContextId>(profile.Id.ProjectContextId);
+			SourceWorkspace workspace = new SourceWorkspace
+			{
+				Id = contextId.WorkspaceId,
+				DisplayName = workspaceName,
+				RootDirectory = Path.GetTempPath(),
+				Properties = new Dictionary<string, string>(),
+			};
+			return new ProjectContext
+			{
+				Id = contextId,
+				Workspace = workspace,
+				ProjectFile = Path.Combine(workspace.RootDirectory, contextId.ProjectPath.Replace('/', Path.DirectorySeparatorChar)),
+				Availability = ProjectContextAvailability.Available,
+				Properties = new Dictionary<string, string>(),
+			};
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void SingleProfileLaunchesFromToolNameWithoutSubmenu(bool workspace, bool savedSelection)
+		{
+			ToolLaunchProfile profile = CreateProfile(0, workspace);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Name = "Launch Tool",
+				Profiles = new[] { profile },
+				SelectedProfile = savedSelection ? profile : null,
+			};
+			int directLaunchCalls = 0;
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance, (_, _) => directLaunchCalls++);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal(2, menu.Items.Count);
+			NativeMenuItem action = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Equal(item.Name, action.Header);
+			Assert.Null(action.Menu);
+			Assert.True(action.IsEnabled);
+			Assert.IsAssignableFrom<IRelayCommand>(action.Command).Execute(null);
+			Assert.Equal(profile.Id, item.LaunchedProfileId);
+			Assert.Equal(savedSelection ? profile : null, item.SelectedProfile);
+			Assert.Equal(0, directLaunchCalls);
+			Assert.Equal(0, host.ShownWindows);
+		}
+
+		[AvaloniaFact]
+		public void UnavailableSavedProfileStillRequiresExplicitNamedChoice()
+		{
+			ToolLaunchProfile profile = CreateProfile(0, workspace: true);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { profile },
+				SavedProfileUnavailable = true,
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Null(toolMenu.Command);
+			NativeMenuItem action = GetProfileItem(menu);
+			Assert.Equal(profile.Name, action.Header);
+			Assert.Null(item.LaunchedProfileId);
+			Assert.IsAssignableFrom<IRelayCommand>(action.Command).Execute(null);
+			Assert.Equal(profile.Id, item.LaunchedProfileId);
+			Assert.True(item.SavedProfileUnavailable);
+		}
+
+		[AvaloniaFact]
+		public void PopulateContextMenuProjectsCachedToolAndWorkspaceProfilesWithoutPopupConfiguration()
+		{
+			FakeProfileCatalogItem tool = new FakeProfileCatalogItem
+			{
+				Name = "Profile Tool",
+				Profiles = new[] { CreateProfile(0), CreateProfile(1) },
+			};
+			FakeProfileCatalogItem workspaceTool = new FakeProfileCatalogItem
+			{
+				Name = "Workspace Tool",
+				Profiles = new[] { CreateProfile(0, workspace: true) },
+			};
+			int directLaunchCalls = 0;
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(tool, workspaceTool), NullLogger<ToolsPlugin>.Instance, (_, _) => directLaunchCalls++);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal(3, menu.Items.Count);
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Equal(tool.Name, toolMenu.Header);
+			Assert.NotNull(toolMenu.Menu);
+			Assert.Equal(new[] { "Profile 1", "Profile 2" }, toolMenu.Menu.Items.Cast<NativeMenuItem>().Select(item => item.Header));
+			NativeMenuItem workspaceMenu = Assert.IsType<NativeMenuItem>(menu.Items[2]);
+			Assert.Equal(workspaceTool.Name, workspaceMenu.Header);
+			Assert.Null(workspaceMenu.Menu);
+			Assert.NotNull(workspaceMenu.Command);
+			Assert.Equal(1, tool.GetProfilesCalls);
+			Assert.Equal(1, workspaceTool.GetProfilesCalls);
+			Assert.Equal(0, tool.OperationValidationCalls);
+			Assert.Equal(0, workspaceTool.OperationValidationCalls);
+			Assert.Null(tool.LastRunProfileId);
+			Assert.Null(workspaceTool.LastRunProfileId);
+			Assert.Equal(0, directLaunchCalls);
+		}
+
+		[AvaloniaFact]
+		public void PopulateContextMenuPreservesCustomActionsAlongsideProfiles()
+		{
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem(new ToolMenuItem
+			{
+				Label = "Custom Action",
+				Command = new ToolCommand { FileName = "custom.exe" },
+			})
+			{
+				Profiles = new[] { CreateProfile(0) },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal(3, menu.Items.Count);
+			NativeMenuItem customItem = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Equal("Custom Action", customItem.Header);
+			Assert.NotNull(customItem.Command);
+			NativeMenuItem profileMenu = Assert.IsType<NativeMenuItem>(menu.Items[2]);
+			Assert.Equal(item.Name, profileMenu.Header);
+			Assert.Null(profileMenu.Menu);
+			Assert.NotNull(profileMenu.Command);
+		}
+
+		[AvaloniaFact]
+		public void PopulateContextMenuOmitsUnavailableAndEmptyProfileTools()
+		{
+			FakeProfileCatalogItem empty = new FakeProfileCatalogItem();
+			FakeProfileCatalogItem missingDirectory = new FakeProfileCatalogItem(includeDirectory: false)
+			{
+				Profiles = new[] { CreateProfile(0) },
+			};
+			FakeProfileCatalogItem uninstalled = new FakeProfileCatalogItem
+			{
+				Current = null,
+				Profiles = new[] { CreateProfile(0) },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(empty, missingDirectory, uninstalled), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Single(menu.Items);
+			Assert.Equal(1, empty.GetProfilesCalls);
+			Assert.Equal(0, missingDirectory.GetProfilesCalls);
+			Assert.Equal(0, uninstalled.GetProfilesCalls);
+		}
+
+		[AvaloniaFact]
+		public void PopulateContextMenuDoesNotExposeUnsupportedUnrealGameSyncProfiles()
+		{
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UGS"),
+				Profiles = new[] { CreateProfile(0) },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Single(menu.Items);
+			Assert.Equal(0, item.GetProfilesCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ProfileActionsAreDisabledOnlyWhileDeploymentIsActive(bool failed, bool multipleProfiles)
+		{
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = multipleProfiles ? new[] { CreateProfile(0), CreateProfile(1) } : new[] { CreateProfile(0) },
+				Pending = new PendingToolDeploymentInfo(failed, "Installing", null),
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem action = multipleProfiles ? GetProfileItem(menu) : Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Equal(failed, action.IsEnabled);
+		}
+
+		[AvaloniaFact]
+		public void ProfileActionLaunchesExactProfileWithoutChangingSavedSelectionOrLaunchingRawCommand()
+		{
+			ToolLaunchProfile first = CreateProfile(0);
+			ToolLaunchProfile second = CreateProfile(1, workspace: true);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { first, second },
+				SelectedProfile = first,
+			};
+			int directLaunchCalls = 0;
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance, (_, _) => directLaunchCalls++);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu, 1).Command).Execute(null);
+
+			Assert.Equal(second.Id, item.LastRunProfileId);
+			Assert.Equal(second.Id, item.LaunchedProfileId);
+			Assert.Same(first, item.SelectedProfile);
+			Assert.Equal(0, directLaunchCalls);
+		}
+
+		[AvaloniaFact]
+		public void StaleProfileActionUsesCatalogRevalidationWithoutFallingBack()
+		{
+			ToolLaunchProfile original = CreateProfile(0);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { original },
+			};
+			int directLaunchCalls = 0;
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance, (_, _) => directLaunchCalls++);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+			NativeMenuItem profileItem = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Null(profileItem.Menu);
+			item.Profiles = new[] { CreateProfile(1) };
+
+			Assert.IsAssignableFrom<IRelayCommand>(profileItem.Command).Execute(null);
+
+			Assert.Equal(original.Id, item.LastRunProfileId);
+			Assert.Null(item.LaunchedProfileId);
+			Assert.Equal(0, directLaunchCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData("The bundled terminal helper is missing. Repair or update Toolbox.")]
+		[InlineData(null)]
+		public void RejectedProfileLaunchShowsItsErrorWithoutRetrying(string? error)
+		{
+			ToolLaunchProfile profile = CreateProfile(0);
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { profile }, RunProfileError = error };
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+			item.Profiles = Array.Empty<ToolLaunchProfile>();
+
+			Assert.IsAssignableFrom<IRelayCommand>(Assert.IsType<NativeMenuItem>(menu.Items[1]).Command).Execute(null);
+
+			Assert.Equal(1, item.RunProfileCalls);
+			Assert.Null(item.LaunchedProfileId);
+			Assert.Equal(1, host.ShownWindows);
+			Assert.Contains(item.Name, host.WindowTitle);
+			string? message = Assert.IsType<TextBlock>(host.WindowContent).Text;
+			if (error != null)
+			{
+				Assert.Equal(error, message);
+			}
+			else
+			{
+				Assert.Contains("Open Tools", message);
+			}
+		}
+
+		[AvaloniaFact]
+		public void ProfileErrorPresentationFailureDoesNotRetryLaunch()
+		{
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { CreateProfile(0) } };
+			InvalidOperationException failure = new InvalidOperationException("Window unavailable.");
+			NullToolboxPluginHost host = new NullToolboxPluginHost { WindowException = failure };
+			CapturingLogger<ToolsPlugin> logger = new CapturingLogger<ToolsPlugin>();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(item), logger);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+			item.Profiles = Array.Empty<ToolLaunchProfile>();
+
+			Assert.IsAssignableFrom<IRelayCommand>(Assert.IsType<NativeMenuItem>(menu.Items[1]).Command).Execute(null);
+
+			Assert.Equal(1, item.RunProfileCalls);
+			Assert.Equal(1, host.ShownWindows);
+			Assert.Same(failure, Assert.Single(logger.Exceptions));
+			Assert.Null(item.LaunchedProfileId);
+		}
+
+		[AvaloniaFact]
+		public void ProfileLaunchFailureDoesNotEscapeTrayCommand()
+		{
+			InvalidOperationException failure = new InvalidOperationException("Profile validation failed.");
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { CreateProfile(0) },
+				RunProfileException = failure,
+			};
+			CapturingLogger<ToolsPlugin> logger = new CapturingLogger<ToolsPlugin>();
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(item), logger);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem action = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.IsAssignableFrom<IRelayCommand>(action.Command).Execute(null);
+
+			Assert.Same(failure, Assert.Single(logger.Exceptions));
+			Assert.Null(item.LaunchedProfileId);
+			Assert.Equal(1, host.ShownWindows);
+			Assert.Contains(item.Name, host.WindowTitle);
+			Assert.NotEmpty(Assert.IsType<TextBlock>(host.WindowContent).Text!);
+		}
+
+		[AvaloniaFact]
+		public void RebuildingTrayUsesLatestCachedProfilesAndRemovesEmptySubmenus()
+		{
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem
+			{
+				Profiles = new[] { CreateProfile(0) },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			NativeMenu menu = new NativeMenu();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Null(Assert.IsType<NativeMenuItem>(menu.Items[1]).Menu);
+
+			item.Profiles = new[] { CreateProfile(0, workspace: true), CreateProfile(1, workspace: true) };
+			menu.Items.Clear();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Equal("Workspace 1", GetProfileItem(menu).Header);
+			Assert.Equal("Workspace 2", GetProfileItem(menu, 1).Header);
+
+			ToolLaunchProfile remaining = CreateProfile(1, workspace: true);
+			item.Profiles = new[] { remaining };
+			menu.Items.Clear();
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem action = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.Equal(item.Name, action.Header);
+			Assert.Null(action.Menu);
+			Assert.IsAssignableFrom<IRelayCommand>(action.Command).Execute(null);
+			Assert.Equal(remaining.Id, item.LaunchedProfileId);
+
+			item.Profiles = Array.Empty<ToolLaunchProfile>();
+			menu.Items.Clear();
+			plugin.PopulateContextMenu(menu);
+
+			Assert.Single(menu.Items);
+			Assert.Equal(4, item.GetProfilesCalls);
+		}
+
+		static NativeMenuItem GetProfileItem(NativeMenu menu, int index = 0)
+		{
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.NotNull(toolMenu.Menu);
+			return Assert.IsType<NativeMenuItem>(toolMenu.Menu.Items[index]);
+		}
+
+		static ToolLaunchProfile CreateProfile(int index, bool workspace = false, string projectPath = "Game/Game.uproject")
+		{
+			return new ToolLaunchProfile
+			{
+				Id = new ToolLaunchProfileId
+				{
+					DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+					ToolDefinedIndex = workspace ? null : index,
+					ProjectContextId = workspace ? new ProjectContextId
+					{
+						WorkspaceId = new SourceWorkspaceId { ProviderId = "test", WorkspaceKey = $"workspace-{index}" },
+						ProjectPath = projectPath,
+					} : null,
+				},
+				Name = workspace ? $"Workspace {index + 1}" : $"Profile {index + 1}",
+				Command = new ToolCommand { FileName = "profile.exe" },
+			};
+		}
+
 		[AvaloniaFact]
 		public void PopulateContextMenuProjectsRecursiveToolMenusAndSeparators()
 		{
@@ -177,14 +752,14 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, item.OperationValidationCalls);
 		}
 
-		sealed class FakeCatalogItem : IToolCatalogItem
+		class FakeCatalogItem : IToolCatalogItem
 		{
-			public FakeCatalogItem(ToolMenuItem popupMenu, bool includeDirectory = true)
+			public FakeCatalogItem(ToolMenuItem? popupMenu, bool includeDirectory = true)
 				: this(popupMenu, includeDirectory ? new DirectoryReference(Path.GetTempPath()) : null)
 			{
 			}
 
-			public FakeCatalogItem(ToolMenuItem popupMenu, DirectoryReference? directory)
+			public FakeCatalogItem(ToolMenuItem? popupMenu, DirectoryReference? directory)
 			{
 				Current = new CurrentToolDeploymentInfo(
 					new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
@@ -194,13 +769,13 @@ namespace UnrealToolbox.Tests
 			}
 
 			public ToolId Id { get; } = new ToolId("popup-tool");
-			public string Name { get; } = "Popup Tool";
+			public string Name { get; init; } = "Popup Tool";
 			public string Description { get; } = "Popup test tool";
 			public ToolDeploymentInfo? Latest => null;
 			public bool IsInstallReady => false;
-			public CurrentToolDeploymentInfo? Current { get; }
-			public PendingToolDeploymentInfo? Pending => null;
-			public ToolSourceInfo? Source => null;
+			public CurrentToolDeploymentInfo? Current { get; set; }
+			public PendingToolDeploymentInfo? Pending { get; set; }
+			public ToolSourceInfo? Source { get; set; }
 			public IReadOnlyList<string> DependencyNames { get; } = Array.Empty<string>();
 			public IReadOnlyList<string> RequiredByNames { get; } = Array.Empty<string>();
 			public IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; } = Array.Empty<ToolExtensionInfo>();
@@ -231,7 +806,58 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		sealed class FakeCatalog : IToolCatalog
+		sealed class FakeProfileCatalogItem : FakeCatalogItem, IToolProfileCatalogItem
+		{
+			public FakeProfileCatalogItem(ToolMenuItem? popupMenu = null, bool includeDirectory = true)
+				: base(popupMenu, includeDirectory)
+			{
+			}
+
+			public IReadOnlyList<ToolLaunchProfile> Profiles { get; set; } = Array.Empty<ToolLaunchProfile>();
+			public int GetProfilesCalls { get; private set; }
+			public bool CanRun => SelectedProfile != null || (!HasSavedProfileSelection && Profiles.Count == 1);
+			public bool HasSavedProfileSelection => SelectedProfile != null || SavedProfileUnavailable;
+			public bool SavedProfileUnavailable { get; set; }
+			public ToolLaunchProfile? SelectedProfile { get; set; }
+			public ToolLaunchProfileId? LastRunProfileId { get; private set; }
+			public ToolLaunchProfileId? LaunchedProfileId { get; private set; }
+			public Exception? RunProfileException { get; set; }
+			public string? RunProfileError { get; set; }
+			public int RunProfileCalls { get; private set; }
+
+			public bool RunProfile(ToolLaunchProfileId profileId, out string? error)
+			{
+				error = RunProfileError;
+				return RunProfile(profileId);
+			}
+
+			public void SelectProfile(ToolLaunchProfileId profileId)
+				=> throw new InvalidOperationException("Tray actions must not change the saved profile selection.");
+
+			public IReadOnlyList<ToolLaunchProfile> GetProfiles()
+			{
+				GetProfilesCalls++;
+				return Profiles;
+			}
+
+			public bool RunProfile(ToolLaunchProfileId profileId)
+			{
+				RunProfileCalls++;
+				LastRunProfileId = profileId;
+				if (RunProfileException != null)
+				{
+					throw RunProfileException;
+				}
+				if (Pending is { Failed: false } || !Profiles.Any(profile => profile.Id == profileId))
+				{
+					return false;
+				}
+				LaunchedProfileId = profileId;
+				return true;
+			}
+		}
+
+		sealed class FakeCatalog : IToolCatalog, IWorkspaceProfileLoading
 		{
 			public FakeCatalog(params IToolCatalogItem[] items)
 			{
@@ -241,9 +867,16 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<IToolCatalogItem> Items { get; }
 			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
 			public bool AutoUpdate { get; set; }
+			public bool IsLoadingWorkspaceProfiles => false;
+			public bool HasStaleWorkspaceProfiles => false;
+			public DateTimeOffset? WorkspaceProfileLoadingStartedAt => null;
+			public ProjectContextSnapshot WorkspaceSnapshot { get; set; } = ProjectContextSnapshot.Empty;
+			public Task RefreshWorkspaceProfilesAsync(CancellationToken cancellationToken)
+				=> throw new InvalidOperationException("Tray projection must use cached workspace data without starting discovery.");
 
 #pragma warning disable CS0067
 			public event Action? OnItemsChanged;
+			public event Action? OnWorkspaceProfileLoadingChanged;
 #pragma warning restore CS0067
 
 			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
@@ -268,11 +901,26 @@ namespace UnrealToolbox.Tests
 
 		sealed class NullToolboxPluginHost : IToolboxPluginHost
 		{
+			public int ShownWindows { get; private set; }
+			public Control? WindowContent { get; private set; }
+			public string? WindowTitle { get; private set; }
+			public Exception? WindowException { get; init; }
+
 			public void UpdateStatus() { }
 			public void OpenToolboxPage(ToolboxPage page) { }
 			public void OpenToolsForUgs() { }
 			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Control content, string title) => new NullToolboxWindow();
+			public IToolboxWindow ShowWindow(Control content, string title)
+			{
+				ShownWindows++;
+				if (WindowException != null)
+				{
+					throw WindowException;
+				}
+				WindowContent = content;
+				WindowTitle = title;
+				return new NullToolboxWindow();
+			}
 			public void RevealInFileBrowser(string path) { }
 			public void ExitApplication() { }
 		}

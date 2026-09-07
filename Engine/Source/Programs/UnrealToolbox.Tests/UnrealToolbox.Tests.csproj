@@ -34,4 +34,22 @@
 		<ProjectReference Include="..\UnrealToolbox\UnrealToolbox.csproj" />
 	</ItemGroup>
 
+	<!-- This executable owns console attachment. Its sources must never enter the test host. -->
+	<ItemGroup>
+		<Compile Remove="Fixtures\TerminalParent\**\*.cs" />
+		<ProjectReference Include="Fixtures\TerminalParent\TerminalParent.csproj" ReferenceOutputAssembly="false" Condition="'$(IsOSX)'!='true'" />
+	</ItemGroup>
+
+	<Target Name="CopyTerminalTestParent" AfterTargets="Build" Condition="'$(IsOSX)'!='true' and '$(DesignTimeBuild)'!='true'">
+		<MSBuild Projects="$(MSBuildProjectDirectory)\Fixtures\TerminalParent\TerminalParent.csproj"
+			Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework">
+			<Output TaskParameter="TargetOutputs" ItemName="_TerminalTestParentTarget" />
+		</MSBuild>
+		<ItemGroup>
+			<_TerminalTestParentFile Include="%(_TerminalTestParentTarget.RootDir)%(_TerminalTestParentTarget.Directory)**\*" />
+		</ItemGroup>
+		<Copy SourceFiles="@(_TerminalTestParentFile)"
+			DestinationFiles="@(_TerminalTestParentFile->'$(TargetDir)TerminalFixtures\Parent\%(RecursiveDir)%(Filename)%(Extension)')"
+			SkipUnchangedFiles="true" />
+	</Target>
 </Project>

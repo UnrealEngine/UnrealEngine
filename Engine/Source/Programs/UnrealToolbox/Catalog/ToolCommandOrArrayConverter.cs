@@ -106,6 +106,7 @@ namespace UnrealToolbox
 					|| (!String.IsNullOrEmpty(value.FileName) && !String.Equals(value.FileName, "cmd.exe", StringComparison.OrdinalIgnoreCase))
 					|| value.Arguments != null
 					|| value.WorkingDirectory != null
+					|| value.LaunchHelper != null
 					|| value.WorkspaceTool
 					|| value.RequiredProjectPaths != null)
 				{
@@ -202,6 +203,14 @@ namespace UnrealToolbox
 					}
 					command.WorkingDirectory = reader.GetString();
 				}
+				else if (String.Equals(propertyName, "launchHelper", StringComparison.OrdinalIgnoreCase))
+				{
+					if (!allowProfileProperties || reader.TokenType != JsonTokenType.String || reader.GetString() != "terminal")
+					{
+						throw new JsonException("launchHelper must be 'terminal' and is only supported on runCommand leaves.");
+					}
+					command.LaunchHelper = reader.GetString();
+				}
 				else if (allowProfileProperties && String.Equals(propertyName, "workspaceTool", StringComparison.OrdinalIgnoreCase))
 				{
 					if (reader.TokenType != JsonTokenType.True && reader.TokenType != JsonTokenType.False)
@@ -239,6 +248,10 @@ namespace UnrealToolbox
 
 		internal static void WriteToolCommand(Utf8JsonWriter writer, ToolCommand command, JsonSerializerOptions options, bool allowProfileProperties = true)
 		{
+			if (command.LaunchHelper != null && (!allowProfileProperties || command.Children != null || command.LaunchHelper != "terminal"))
+			{
+				throw new JsonException("launchHelper must be 'terminal' and is only supported on runCommand leaves.");
+			}
 			if (!allowProfileProperties
 				&& (command.Name != null
 					|| command.Children != null
@@ -278,6 +291,11 @@ namespace UnrealToolbox
 			if (!String.IsNullOrEmpty(command.WorkingDirectory))
 			{
 				writer.WriteString("workingDirectory", command.WorkingDirectory);
+			}
+
+			if (command.LaunchHelper != null)
+			{
+				writer.WriteString("launchHelper", command.LaunchHelper);
 			}
 
 			if (allowProfileProperties && command.WorkspaceTool)
