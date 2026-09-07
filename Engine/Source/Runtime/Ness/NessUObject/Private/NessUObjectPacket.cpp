@@ -17,7 +17,7 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-bool			IsStrictSave();
+bool			ShouldSavePartialExports();
 bool			IsUnsupportedStruct(FBindId Id);
 
 
@@ -70,7 +70,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 		}
 		FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
-		if (IsStrictSave() && IsUnsupportedStruct(Id))
+		if (!ShouldSavePartialExports() && IsUnsupportedStruct(Id))
 		{
 			BatchSaver.Skip(Id, Export.Object);
 		}

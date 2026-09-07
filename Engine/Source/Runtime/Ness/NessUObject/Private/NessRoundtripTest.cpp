@@ -959,11 +959,11 @@ bool UseObjectOverride(UObject* Object, FArchive& Ar)
 
 ////////////////////////////////////////////////////////////////////////////////
 bool					IsUnsupportedStruct(FBindId Id);
-bool					IsStrictSave();
+bool					ShouldSavePartialExports();
 const TSet<FBindId>*	FindUnsupportedStructs(FBindId Id);
 
 // Report of the exports the Ness save skips: objects of classes with no schema binding
-// (chain has no bindable content), and under -strictsave also objects whose effective class
+// (chain has no bindable content), and also objects whose effective class
 // reaches a custom-serialize struct with no explicit Ness binding.
 struct FSaveSkipReport
 {
@@ -1019,7 +1019,7 @@ static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Repo
 			continue;
 		}
 
-		if (IsStrictSave())
+		if (!ShouldSavePartialExports())
 		{
 			FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
 			if (IsUnsupportedStruct(Id))
@@ -1055,7 +1055,7 @@ static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 			Report.NumPropertyLessObjects, Report.PropertyLessClassObjectCounts.Num());
 	}
 
-	if (!IsStrictSave())
+	if (ShouldSavePartialExports())
 	{
 		return;
 	}
@@ -1081,7 +1081,7 @@ static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 		}
 	}
 
-	UE_LOGFMT(LogNessUObject, Display, "Strict save skipped {NumSkipped} object(s) ({NumStructs} unsupported struct bindings)",
+	UE_LOGFMT(LogNessUObject, Display, "Skipped {NumSkipped} object(s) ({NumStructs} unsupported struct bindings)",
 		Report.NumSkippedObjects, Report.StructObjectCounts.Num());
 }
 

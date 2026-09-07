@@ -487,7 +487,7 @@ private:
 	bool					HasUnsupportedSerializer(const UScriptStruct* Struct) const;
 	void					ComputeUnsupportedStruct(FBindId Id, const TSet<FBindId>& DirectDependencies);
 
-	// Structs strict save treats as supported: schema-faithful custom serializers + Ness custom-bound structs.
+	// Custom-serialize structs allowed anyway: their serializer is schema-faithful, or Ness custom-binds them.
 	TSet<FName>						AllowedStructs;
 	// Struct bind id -> set of unsupported struct bind ids it transitively contains.
 	TMap<FBindId, TSet<FBindId>>	UnsupportedStructs;
@@ -4905,11 +4905,11 @@ const UClass* FindEffectiveClass(const UClass* InClass)
 	return nullptr;
 }
 
-bool IsStrictSave()
+bool ShouldSavePartialExports()
 {
 	check(FCommandLine::IsInitialized());
-	static const bool bStrictSave = FParse::Param(FCommandLine::Get(), TEXT("strictsave"));
-	return bStrictSave;
+	static const bool bSavePartialExports = FParse::Param(FCommandLine::Get(), TEXT("savepartialexports"));
+	return bSavePartialExports;
 }
 
 // FStructSupport accessors for other translation units (the type is only complete in this file).
