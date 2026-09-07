@@ -35,8 +35,7 @@ public:
 	// Zero when the asset was built without clustering
 	uint32 GetNumClusters() const { return NumClusters; }
 
-	static UE_API uint64 GetSplatStrideForFloatFormat(int32 SHDimension);
-	static UE_API uint64 GetSplatStrideForQuantizedFormat(int32 SHDimension);
+	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
 	static UE_API uint64 GetByteAddressBufferMaxInBytes();
 
@@ -58,6 +57,10 @@ public:
 	static void ReleaseEmptyResource();
 
 private:
+	// Callers outside the class pick a format through GetSplatStrideForFormat
+	static uint64 GetSplatStrideForFloatFormat(int32 SHDimension);
+	static uint64 GetSplatStrideForQuantizedFormat(int32 SHDimension);
+
 	// Allocates placeholder buffer to avoid binding failure
 	void InitNullBuffer(FRHICommandListBase& RHICmdList);
 

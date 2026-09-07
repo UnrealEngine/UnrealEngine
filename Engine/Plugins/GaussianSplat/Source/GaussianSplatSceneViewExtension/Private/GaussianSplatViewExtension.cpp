@@ -277,7 +277,7 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 
 void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponent* Component)
 {
-	if (!IsValid(Component->Asset) || RegisteredComponents.Contains(Component))
+	if (!Component->HasValidSplatData() || RegisteredComponents.Contains(Component))
 	{
 		return;
 	}

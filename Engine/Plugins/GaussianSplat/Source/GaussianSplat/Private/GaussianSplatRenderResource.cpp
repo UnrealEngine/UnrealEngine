@@ -45,6 +45,13 @@ uint64 FGaussianSplatRenderResource::GetSplatStrideForQuantizedFormat(int32 SHDi
 	return uint64(FGaussianSplatShared::EQuantized_Stride) + uint64(SHDimension - 1) * sizeof(uint32);
 }
 
+uint64 FGaussianSplatRenderResource::GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat)
+{
+	return bQuantizedFormat
+		? GetSplatStrideForQuantizedFormat(SHDimension)
+		: GetSplatStrideForFloatFormat(SHDimension);
+}
+
 uint64 FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes()
 {
 	return FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
@@ -89,7 +96,6 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 		// Special case handling for the empty resources
 		if (NumSplats == 0)
 		{
-			check(FloatFormat->BaseData.Num() == 1);
 			InitNullBuffer(RHICmdList);
 			return false;
 		}
@@ -135,8 +141,11 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 	}
 	else if (const FGaussianSplatFormatQuantized* QuantizedFormat = ResourceData.GetPtr<FGaussianSplatFormatQuantized>())
 	{
-		// Currently don't support an empty quantized format
-		check(NumSplats > 0);
+		if (NumSplats == 0)
+		{
+			InitNullBuffer(RHICmdList);
+			return false;
+		}
 
 		SplatStride = uint32(GetSplatStrideForQuantizedFormat(SHDimension));
 

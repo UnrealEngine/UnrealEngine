@@ -1679,6 +1679,11 @@ static void RenderProxyInternal(
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture)
 {
+	if (RenderProxy.NumSplats == 0)
+	{
+		return;
+	}
+
 	const bool bHWRaster = GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform());
 	const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr;
 	const bool bExpectedDepth = (GetDepthMode(View.GetShaderPlatform()) == EGaussianSplatDepthMode::Expected);
