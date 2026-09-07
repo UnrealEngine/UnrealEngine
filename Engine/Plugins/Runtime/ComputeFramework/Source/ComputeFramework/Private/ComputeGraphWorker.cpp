@@ -28,8 +28,8 @@ struct FComputeFrameworkGPUStat : public UE::RHI::GPUProfiler::FGPUStat
 {
     TPromise<FComputeFrameworkKernelTiming> Promise;
 
-    // Queue type to collecting timing data from.
-    UE::RHI::GPUProfiler::FQueue::EType QueueType = UE::RHI::GPUProfiler::FQueue::EType::Graphics;
+    // Busy time summed over every queue the kernel ran on this frame; RDG may place kernels on the async compute queue.
+    double AccumulatedBusyMs = 0.0;
 
     explicit FComputeFrameworkGPUStat(TPromise<FComputeFrameworkKernelTiming>&& InPromise)
         : FGPUStat(TEXT("ComputeKernel"), TEXT("Compute Kernel"), /*DrawStatsCategory=*/nullptr)
@@ -38,18 +38,17 @@ struct FComputeFrameworkGPUStat : public UE::RHI::GPUProfiler::FGPUStat
         bEmitToEngineStats = false;
     }
 
+    // Runs after every per-queue callback for the frame, so the promise is fulfilled whichever queue reported and cannot dangle.
+    virtual ~FComputeFrameworkGPUStat() override
+    {
+        Promise.SetValue(FComputeFrameworkKernelTiming{ AccumulatedBusyMs });
+    }
+
     virtual EOnTimingResultsAction OnTimingResults(UE::RHI::GPUProfiler::FQueue Queue, double BusyMs, double /*IdleMs*/, double /*WaitMs*/) override
     {
-		// GPU stat results are reported for all GPU queues that became active during RHICmdList recording while the stat was on the CPU stack. Since we only have a single promise, check the queue & GPU index so we only fulfil the promise once.
-		// TODO: could support multiple queues
-		// TODO: investigate multi-GPU support (for now forward timing data from first GPU only).
-		// TODO: support multiple queues if we use them in the future
-		if (Queue.GPU == 0 && Queue.Type == QueueType && Queue.Index == 0)
-		{
-			Promise.SetValue(FComputeFrameworkKernelTiming{ BusyMs });
-		}
+		AccumulatedBusyMs += BusyMs;
 
-		// Mark this stat for deletion as this stat is per-dispatch and should not persist across frames.
+		// Per-dispatch stat; must not persist across frames.
 		return EOnTimingResultsAction::Delete;
     }
 };
