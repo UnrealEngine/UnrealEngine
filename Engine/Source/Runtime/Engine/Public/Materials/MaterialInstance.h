@@ -1094,6 +1094,7 @@ public:
 
 	virtual ENGINE_API void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const override;
 #endif
+	virtual ENGINE_API void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual ENGINE_API void Serialize(FArchive& Ar) override;
 	virtual ENGINE_API void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual ENGINE_API void PostLoad() override;
@@ -1107,8 +1108,6 @@ public:
 #if WITH_EDITOR
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual ENGINE_API void PostEditUndo() override;
-
-	static ENGINE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 
 	/**
 	 * Sets new static parameter overrides on the instance and recompiles the static permutation resources if needed (can be forced with bForceRecompile).
@@ -1146,8 +1145,6 @@ public:
 	 * Ensures that current parent is a valid for this material instance and if not, it resets the parent to null.
 	 */
 	ENGINE_API void ValidateStaticPermutationAllowed();
-
-	void CleanUpUnusedParameters();
 
 #endif // WITH_EDITOR
 
@@ -1312,6 +1309,9 @@ protected:
 	void GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const;
 
 #if WITH_EDITOR
+	/** Removes textures overrides which belong to parameters that are leftover and not usable by the runtime (removed from Base Material or in unused Static Switch branch). */
+	void CleanupTextureOverrides();
+
 	/**
 	* Refresh parameter names using the stored reference to the expression object for the parameter.
 	*/

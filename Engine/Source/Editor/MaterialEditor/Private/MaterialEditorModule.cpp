@@ -179,6 +179,8 @@ public:
 			{
 				FMaterialEditorUtilities::InitExpressions(Material);
 			};
+
+		FMaterialEditorBridge::GetReachableMaterialParameters = &FMaterialEditorUtilities::GetVisibleMaterialParameters;
 	}
 
 	/**
@@ -211,6 +213,7 @@ public:
 		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass());
 		FMaterialEditorBridge::InitExpressions = nullptr;
 		FMaterialEditorBridge::RebuildMaterialInstanceEditors = nullptr;
+		FMaterialEditorBridge::GetReachableMaterialParameters = nullptr;
 	}
 
 	/**

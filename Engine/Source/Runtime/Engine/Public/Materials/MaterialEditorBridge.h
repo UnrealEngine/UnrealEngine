@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "CoreMinimal.h"
+
 class UMaterial;
+class UMaterialInstance;
+struct FMaterialParameterInfo;
+
 /**
  * Bridges editor-only MaterialEditor-module entry points into Engine without an Engine->MaterialEditor link dependency.
  * The MaterialEditor module binds these on startup.
@@ -13,4 +17,11 @@ struct FMaterialEditorBridge
 
 	/** Rebuilds any open material instance editors for the given base material (UMaterialEditingLibrary::RebuildMaterialInstanceEditors). */
 	static ENGINE_API TFunction<void(UMaterial*)> RebuildMaterialInstanceEditors;
+
+	/**
+	 * Returns the material parameters reachable in the graph under the given instance's static parameter values.
+	 * For plain UMaterialInstanceConstants, the parameters sampled by the compiled shaders are
+	 * guaranteed to be a subset of these (quality/feature-level switches prune the final set further per platform).
+	 */
+	static ENGINE_API TFunction<void(const UMaterial*, UMaterialInstance*, TArray<FMaterialParameterInfo>&)> GetReachableMaterialParameters;
 };

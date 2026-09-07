@@ -82,24 +82,18 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
 
 #if WITH_EDITOR
-static bool GShouldStripUnusedParameters = false;
-static FAutoConsoleVariableRef CVarStripUnusedParameters(
-	TEXT("r.Material.StripUnusedParameters"),
-	GShouldStripUnusedParameters,
-	TEXT("If enabled, unused parameters will be discarded at cook time.\n"),
-	ECVF_ReadOnly);
-
-static bool GRestoreStrippedParametersAfterCookSave = true;
-static FAutoConsoleVariableRef CVarRestoreStrippedParametersAfterCookSave(
-	TEXT("r.Material.RestoreStrippedParametersAfterCookSave"),
-	GRestoreStrippedParametersAfterCookSave,
-	TEXT("If enabled, the cook-time unused-parameter strip is reverted on the live instance after each save so repeated saves observe the same parameters. Disabling restores the legacy behavior where the strip persists across saves (a cook-determinism false-positive source).\n"),
-	ECVF_ReadOnly);
+static bool GCleanupTextureOverrides = true;
+static FAutoConsoleVariableRef CVarCleanupTextureOverrides(
+	TEXT("r.Material.CleanupTextureOverrides"),
+	GCleanupTextureOverrides,
+	TEXT("If enabled, stale texture overrides whose parameter is unreachable (removed from the base material,"
+		" or behind a disabled static switch branch) are removed on editor save.\n"));
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInstance_CopyMatInstParams, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance Serialize"), STAT_MaterialInstance_Serialize, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyUniformParamsInternal"), STAT_MaterialInstance_CopyUniformParamsInternal, STATGROUP_Shaders);
+DECLARE_CYCLE_STAT(TEXT("MaterialInstance CleanStaleTextureOverrides"), STAT_MaterialInstance_CleanStaleTextureOverrides, STATGROUP_Shaders);
 
 // MaterialEditor flag that controls whether the material editor is in restrictive mode which entails:
 //    - MaterialInstances that generate new shader permutations cannot have a cooked parent that is neither a base-material nor a material in the same module as the instance
@@ -3002,16 +2996,6 @@ void UMaterialInstance::BeginCacheShadersForResources(EShaderPlatform ShaderPlat
 
 #endif
 
-#if WITH_EDITOR
-void UMaterialInstance::AppendToClassSchema(FAppendToClassSchemaContext& Context)
-{
-	Super::AppendToClassSchema(Context);
-
-	const uint8 Byte = GShouldStripUnusedParameters ? 1 : 0;
-	Context.Update(&Byte, sizeof(Byte));
-}
-#endif
-
 void UMaterialInstance::CacheShaders(EMaterialShaderPrecompileMode CompileMode)
 {
 	InitStaticPermutation(CompileMode);
@@ -3343,63 +3327,20 @@ void UMaterialInstance::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebug
 
 #endif
 
-#if WITH_EDITOR
-namespace
+void UMaterialInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
-	// Restores a material instance's override-parameter arrays when it leaves scope. While cooking,
-	// UMaterialInstance::Serialize strips unused parameters so they are excluded from the serialized
-	// bytes, but the strip must not persist on the live instance: SavePackage serializes each export
-	// more than once (a reference-harvest pass then the export-write pass) and the cooker can save an
-	// instance more than once, so a persisted strip makes a later save observe fewer parameters and
-	// emit a different name table, which reads as a false cook-determinism failure.
-	class FScopedMaterialInstanceParameterRestore
+	Super::PreSave(ObjectSaveContext);
+
+#if WITH_EDITOR
+	// Clean up on user commands only
+	if (GCleanupTextureOverrides
+		&& !ObjectSaveContext.IsProceduralSave()
+		&& !ObjectSaveContext.IsFromAutoSave())
 	{
-	public:
-		FScopedMaterialInstanceParameterRestore() = default;
-
-		// Copying would let a second destructor restore already-moved-from arrays and wipe the parameters.
-		FScopedMaterialInstanceParameterRestore(const FScopedMaterialInstanceParameterRestore&) = delete;
-		FScopedMaterialInstanceParameterRestore& operator=(const FScopedMaterialInstanceParameterRestore&) = delete;
-
-		// Snapshots the arrays that CleanUpUnusedParameters() mutates. Call once before the strip.
-		void Capture(UMaterialInstance& InInstance)
-		{
-			Instance = &InInstance;
-			ScalarParameterValues = InInstance.ScalarParameterValues;
-			VectorParameterValues = InInstance.VectorParameterValues;
-			DoubleVectorParameterValues = InInstance.DoubleVectorParameterValues;
-			TextureCollectionParameterValues = InInstance.TextureCollectionParameterValues;
-			TextureParameterValues = InInstance.TextureParameterValues;
-			RuntimeVirtualTextureParameterValues = InInstance.RuntimeVirtualTextureParameterValues;
-			SparseVolumeTextureParameterValues = InInstance.SparseVolumeTextureParameterValues;
-		}
-
-		~FScopedMaterialInstanceParameterRestore()
-		{
-			if (Instance)
-			{
-				Instance->ScalarParameterValues = MoveTemp(ScalarParameterValues);
-				Instance->VectorParameterValues = MoveTemp(VectorParameterValues);
-				Instance->DoubleVectorParameterValues = MoveTemp(DoubleVectorParameterValues);
-				Instance->TextureCollectionParameterValues = MoveTemp(TextureCollectionParameterValues);
-				Instance->TextureParameterValues = MoveTemp(TextureParameterValues);
-				Instance->RuntimeVirtualTextureParameterValues = MoveTemp(RuntimeVirtualTextureParameterValues);
-				Instance->SparseVolumeTextureParameterValues = MoveTemp(SparseVolumeTextureParameterValues);
-			}
-		}
-
-	private:
-		UMaterialInstance* Instance = nullptr;
-		TArray<FScalarParameterValue> ScalarParameterValues;
-		TArray<FVectorParameterValue> VectorParameterValues;
-		TArray<FDoubleVectorParameterValue> DoubleVectorParameterValues;
-		TArray<FTextureCollectionParameterValue> TextureCollectionParameterValues;
-		TArray<FTextureParameterValue> TextureParameterValues;
-		TArray<FRuntimeVirtualTextureParameterValue> RuntimeVirtualTextureParameterValues;
-		TArray<FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
-	};
-}
+		CleanupTextureOverrides();
+	}
 #endif
+}
 
 void UMaterialInstance::Serialize(FArchive& Ar)
 {
@@ -3417,8 +3358,6 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 #endif
 
 #if WITH_EDITOR
-	FScopedMaterialInstanceParameterRestore CookParameterRestore;
-
 	if (Ar.IsSaving() && Ar.IsCooking())
 	{
 		if (ShouldStripUnusedDefaultTextures())
@@ -3431,16 +3370,6 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		{
 			// All textures will be kept in Base materials
 			ReferencedDefaultTextures.Empty();
-		}
-
-		if (GShouldStripUnusedParameters && !Ar.IsObjectReferenceCollector())
-		{
-			if (GRestoreStrippedParametersAfterCookSave)
-			{
-				CookParameterRestore.Capture(*this);
-			}
-
-			CleanUpUnusedParameters();
 		}
 	}
 	// Do not serialize the overrides
@@ -4036,117 +3965,6 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	}
 }
 
-struct FMaterialParameterInfoAndType
-{
-	FMaterialParameterInfo ParamInfo;
-	EMaterialParameterType Type = EMaterialParameterType::None;
-
-	bool operator==(const FMaterialParameterInfoAndType& Other) const
-	{
-		return Other.ParamInfo == this->ParamInfo && Other.Type == this->Type;
-	}
-
-	friend inline uint32 GetTypeHash(const FMaterialParameterInfoAndType& Value)
-	{
-		return HashCombine(GetTypeHash(Value.ParamInfo), GetTypeHash(Value.Type));
-	}
-};
-
-template <typename ParameterType>
-void CleanUpUnusedParameterInfos(TArray<ParameterType>& Parameters, const TSet<FMaterialParameterInfoAndType>& CompilationOutputParameters, const EMaterialParameterType CurrentType)
-{
-	Parameters.RemoveAll([&](const ParameterType& Parameter) {
-		FMaterialParameterInfoAndType InfoAndType{ Parameter.ParameterInfo, CurrentType };
-		return !Parameter.IsOverride() || !CompilationOutputParameters.Contains(InfoAndType);
-		});
-}
-
-template<typename T>
-TSet<FMaterialParameterInfoAndType> GetParametersInfos(const TMemoryImageArray<T>& InArray, EMaterialParameterType ParamType)
-{
-	TSet<FMaterialParameterInfoAndType> Results;
-
-	for (const T& Current : InArray)
-	{
-		const FMaterialParameterInfo ParamInfo = FMaterialParameterInfo(Current.ParameterInfo);
-		Results.Add({ ParamInfo, ParamType });
-	}
-
-	return Results;
-}
-
-void UMaterialInstance::CleanUpUnusedParameters()
-{
-	if (!bHasStaticPermutationResource)
-	{
-		// Cook order does not guarantee that Parent was cooked before child Instance.
-		// This means that parent material resources are not guaranteed to available here,  
-		// so we clean up only for MIs which have their own.
-		return;
-	}
-
-	TArray<const FMaterialResource*, TInlineAllocator<4>> MaterialResources = GetCookedCacheMaterialResources();
-
-	if (MaterialResources.Num() == 0)
-	{
-		return;
-	}
-
-	TSet<FMaterialParameterInfoAndType> UsedParams;
-
-	// Make a union of all parameters used across all platforms. Conservative, but allows MultiPlatform cook to work
-	for (const FMaterialResource* CurrResource : MaterialResources)
-	{
-		if (CurrResource)
-		{
-			const FUniformExpressionSet& CurrentSet = CurrResource->GetUniformExpressions();
-
-			// UniformNumericParameters
-			for (int32 Idx = 0; Idx < CurrentSet.UniformNumericParameters.Num(); ++Idx)
-			{
-				const FMaterialNumericParameterInfo& NumericParam = CurrentSet.UniformNumericParameters[Idx];
-				const FMaterialParameterInfo ParamInfo = FMaterialParameterInfo(NumericParam.ParameterInfo);
-				const EMaterialParameterType ParamType = NumericParam.ParameterType;
-				UsedParams.Add({ ParamInfo, ParamType });
-			}
-
-			// UniformTextureParameters
-			for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
-			{
-				UsedParams.Append(GetParametersInfos(CurrentSet.UniformTextureParameters[TypeIndex], EMaterialParameterType::Texture));
-			}
-
-			// Texture Collection Parameters
-			UsedParams.Append(GetParametersInfos(CurrentSet.UniformTextureCollectionParameters, EMaterialParameterType::TextureCollection));
-
-			// External Texture Parameters
-			for (const FMaterialExternalTextureParameterInfo& ExtParam : CurrentSet.UniformExternalTextureParameters)
-			{
-				FName Name = ScriptNameToName(ExtParam.ParameterName);
-				if (!Name.IsNone())
-				{
-					FMaterialParameterInfo ParamInfo(Name);
-					UsedParams.Add({ ParamInfo, EMaterialParameterType::Texture });
-				}
-			}
-		}
-	}
-
-	// Add hardcoded Refraction Bias params
-	FMaterialParameterInfo RefractionDepthBiasInfo(NAME_RefractionDepthBias);
-	FMaterialParameterInfo RefractionBiasInfo(NAME_RefractionBias);
-	UsedParams.Add({ RefractionDepthBiasInfo, EMaterialParameterType::Scalar });
-	UsedParams.Add({ RefractionBiasInfo, EMaterialParameterType::Scalar });
-
-	CleanUpUnusedParameterInfos(ScalarParameterValues, UsedParams, EMaterialParameterType::Scalar);
-	CleanUpUnusedParameterInfos(VectorParameterValues, UsedParams, EMaterialParameterType::Vector);
-	CleanUpUnusedParameterInfos(DoubleVectorParameterValues, UsedParams, EMaterialParameterType::DoubleVector);
-	CleanUpUnusedParameterInfos(TextureCollectionParameterValues, UsedParams, EMaterialParameterType::TextureCollection);
-	CleanUpUnusedParameterInfos(TextureParameterValues, UsedParams, EMaterialParameterType::Texture);
-	// Ideally, these would use the specific type but UniformTextureParameters doesn't contain information about texture type so we consider them as Texture
-	CleanUpUnusedParameterInfos(RuntimeVirtualTextureParameterValues, UsedParams, EMaterialParameterType::Texture);
-	CleanUpUnusedParameterInfos(SparseVolumeTextureParameterValues, UsedParams, EMaterialParameterType::Texture);
-}
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -5112,6 +4930,59 @@ void UMaterialInstance::UpdateStaticPermutation(FMaterialUpdateContext* Material
 {
 	// Force the update, since we aren't technically changing anything
 	UpdateStaticPermutation(GetStaticParameters(), BasePropertyOverrides, true, MaterialUpdateContext);
+}
+
+void UMaterialInstance::CleanupTextureOverrides()
+{
+	SCOPE_CYCLE_COUNTER(STAT_MaterialInstance_CleanStaleTextureOverrides)
+
+	// This affects only hand authored MaterialInstanceConstants. Subclasses (landscape
+	// per-component MICs, etc.) carry parameters injected by code that never appear in 
+	// the material graph, so graph reachability is not a valid usage test for them.
+	if (!FMaterialEditorBridge::GetReachableMaterialParameters || GetClass() != UMaterialInstanceConstant::StaticClass())
+	{
+		return;
+	}
+
+	bool bHasTextureOverride = false;
+	for (const FTextureParameterValue& Param : TextureParameterValues)
+	{
+		if (Param.ParameterValue)
+		{
+			bHasTextureOverride = true;
+			break;
+		}
+	}
+
+	if (!bHasTextureOverride)
+	{
+		return;
+	}
+
+	UMaterial* BaseMaterial = GetMaterial();
+	if (!BaseMaterial || BaseMaterial->IsDefaultMaterial())
+	{
+		return;
+	}
+
+	TArray<FMaterialParameterInfo> ReachableParameters;
+	FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, this, ReachableParameters);
+
+	TextureParameterValues.RemoveAll([this, &ReachableParameters](const FTextureParameterValue& Param)
+	{
+		const bool bStale = Param.ParameterValue
+			// Layer/blend parameter visibility isn't reliably reported by the graph walk.
+			&& Param.ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter
+			&& !ReachableParameters.Contains(Param.ParameterInfo);
+
+		if (bStale)
+		{
+			UE_LOGF(LogMaterial, Display, "%ls: removing stale texture override '%ls' (-> %ls) on save.",
+				*GetPathName(), *Param.ParameterInfo.Name.ToString(), *Param.ParameterValue->GetPathName());
+		}
+
+		return bStale;
+	});
 }
 
 void UMaterialInstance::UpdateParameterNames()
