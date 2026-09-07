@@ -2090,24 +2090,30 @@ const FRigVMTemplateArgumentType& FRigVMRegistry_NoLock::FindTypeFromCPPType_NoL
 
 TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const
 {
-	TRigVMTypeIndex Result = INDEX_NONE;
-	if(!InCPPType.IsEmpty())
-	{
-		const FName CPPTypeName = *InCPPType;
+	return GetTypeIndexFromCPPType_NoLock(FName(*InCPPType));
+}
 
-		auto Predicate = [CPPTypeName](const FTypeInfo& Info) -> bool
+TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FName& InCPPTypeName) const
+{
+	TRigVMTypeIndex Result = INDEX_NONE;
+	if(InCPPTypeName != NAME_None)
+	{
+		auto Predicate = [InCPPTypeName](const FTypeInfo& Info) -> bool
 		{
-			return Info.Type.CPPType == CPPTypeName;
+			return Info.Type.CPPType == InCPPTypeName;
 		};
 
 		Result = Types.IndexOfByPredicate(Predicate);
 
-		// in game / non-editor it's possible that a user defined struct or enum 
+		// in game / non-editor it's possible that a user defined struct or enum
 		// has not been registered. thus we'll try to find it and if not,
 		// we will call RefreshEngineTypes to bring things up to date here.
 		if (Result == INDEX_NONE)
 		{
-			const FName BaseCPPTypeName = RigVMTypeUtils::IsArrayType(InCPPType) ? *RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : *InCPPType;
+			// Only the cache-miss fallbacks below need the string form, so derive it here, not on the hot path.
+			const FString InCPPTypeString = InCPPTypeName.ToString();
+
+			const FName BaseCPPTypeName = RigVMTypeUtils::IsArrayType(InCPPTypeString) ? *RigVMTypeUtils::BaseTypeFromArrayType(InCPPTypeString) : InCPPTypeName;
 
 			for (TObjectIterator<UUserDefinedStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
 			{
@@ -2145,9 +2151,9 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 			if (Result == INDEX_NONE) // When UserDefined enums are renamed our types only save a stale string, search that
 			{
 				FRigVMPropertyDescription CPPTypeDesc;
-				CPPTypeDesc.CPPType = InCPPType;
+				CPPTypeDesc.CPPType = InCPPTypeString;
 				{
-					FString PeelView = InCPPType;
+					FString PeelView = InCPPTypeString;
 					while (RigVMTypeUtils::IsArrayType(PeelView))
 					{
 						// Don't add unique, intended to support nested TArrays
@@ -2183,7 +2189,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 		// If not found, try to find a redirect
 		if (Result == INDEX_NONE)
 		{
-			const FString NewCPPType = RigVMTypeUtils::PostProcessCPPType(InCPPType);
+			const FString NewCPPType = RigVMTypeUtils::PostProcessCPPType(InCPPTypeName.ToString());
 			Result = Types.IndexOfByPredicate([NewCPPType](const FTypeInfo& Info) -> bool
 			{
 				return Info.Type.CPPType == *NewCPPType;

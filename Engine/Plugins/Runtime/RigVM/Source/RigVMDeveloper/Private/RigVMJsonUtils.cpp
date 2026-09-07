@@ -656,7 +656,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 			}
 			if (Argument)
 			{
-				InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(Argument->Type));
+				InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(FString(Argument->Type)));
 			}
 		}
 
