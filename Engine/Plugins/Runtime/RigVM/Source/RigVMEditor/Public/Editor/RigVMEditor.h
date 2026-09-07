@@ -188,6 +188,9 @@ public:
 	virtual bool IsDetailsPanelEditingGlobalOptions() const = 0;
 	virtual bool IsDetailsPanelEditingClassDefaults() const = 0;
 
+	/** Suppresses rebuilds of the details panel - raise this while the details panel itself is driving a change */
+	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
+
 protected:
 	
 	virtual TSharedRef<IRigVMEditor> SharedRef() = 0;
@@ -493,7 +496,7 @@ protected:
 	UE_API void OnCreateComment();
 
 	bool IsDetailsPanelRefreshSuspended() const { return bSuspendDetailsPanelRefresh; }
-	bool& GetSuspendDetailsPanelRefreshFlag() { return bSuspendDetailsPanelRefresh; }
+	virtual bool& GetSuspendDetailsPanelRefreshFlag() override { return bSuspendDetailsPanelRefresh; }
 	UE_API TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const;
 	UE_API virtual void SetDetailObjects(const TArray<UObject*>& InObjects);
 	UE_API virtual void SetDetailObjects(const TArray<UObject*>& InObjects, bool bChangeUISelectionState);
