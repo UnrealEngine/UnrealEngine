@@ -202,6 +202,14 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	TArray<UObject*> ObjectsBeingEdited;
 	ObjectsBeingEdited.Add(InRigVMBlueprint.GetObject());
 
+	// A blueprint independent asset is edited through its editor only sub object, which is an inner of
+	// the runtime asset and deliberately not an asset itself. Edit the user facing runtime asset
+	// alongside it.
+	if (UObject* AssetObject = InRigVMBlueprint->GetAssetObjectForEditor())
+	{
+		ObjectsBeingEdited.AddUnique(AssetObject);
+	}
+
 	// Initialize the asset editor and spawn tabs
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;

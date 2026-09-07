@@ -1051,15 +1051,9 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 
 TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor, const UClass* InExpectedBlueprintClass)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
-	if (Objects && Objects->Num() == 1)
+	if (InEditor.IsValid())
 	{
-		UObject* EditorAssetObject = (*Objects)[0];
-		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAssetObject)
-		{
-			EditorAssetObject = RuntimeAsset->GetEditorOnlyData();
-		}
-		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = EditorAssetObject)
+		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = InEditor->GetRigVMAssetInterface())
 		{
 			if(RigVMBlueprint.GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
