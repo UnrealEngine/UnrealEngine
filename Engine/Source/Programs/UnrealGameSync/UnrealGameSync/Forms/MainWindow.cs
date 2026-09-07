@@ -83,6 +83,12 @@ namespace UnrealGameSync
 		/// </summary>
 		static readonly int s_minLauncherVersion = MakeLauncherVersion(1, 19);
 
+		/// <summary>
+		/// Minimum window size at 96 dpi. Must match the MinimumSize set in the Designer; used to recompute
+		/// MinimumSize for the current DPI instead of relying on incremental rescaling, which drifts.
+		/// </summary>
+		static readonly Size s_designMinimumSize = new Size(800, 350);
+
 		[DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
 		static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
 
@@ -713,13 +719,11 @@ namespace UnrealGameSync
 
 			_settings.WindowVisible = Visible;
 			_settings.WindowState = WindowState.ToString();
-			if (WindowState == FormWindowState.Normal)
+
+			Rectangle windowBounds = (WindowState == FormWindowState.Normal) ? new Rectangle(Location, Size) : RestoreBounds;
+			if (IsValidWindowBounds(windowBounds))
 			{
-				_settings.WindowBounds = new Rectangle(Location, Size);
-			}
-			else
-			{
-				_settings.WindowBounds = RestoreBounds;
+				_settings.WindowBounds = windowBounds;
 			}
 
 			_settings.Save(_logger);
@@ -1604,19 +1608,29 @@ namespace UnrealGameSync
 			}
 		}
 
+		private bool IsValidWindowBounds(Rectangle windowBounds)
+		{
+			// Saved bounds are raw physical pixels; per-monitor DPI rescaling on restore can compound them
+			// across sessions into a window far larger than any monitor. Reject anything that could not
+			// fit on the current desktop.
+			Rectangle virtualScreen = SystemInformation.VirtualScreen;
+			return windowBounds.Width >= MinimumSize.Width && windowBounds.Height >= MinimumSize.Height
+				&& windowBounds.Width <= virtualScreen.Width && windowBounds.Height <= virtualScreen.Height;
+		}
+
 		private void MainWindow_Load(object sender, EventArgs e)
 		{
 			if (_settings.WindowBounds != null)
 			{
 				Rectangle windowBounds = _settings.WindowBounds.Value;
-				if (windowBounds.Width > MinimumSize.Width && windowBounds.Height > MinimumSize.Height)
+				if (IsValidWindowBounds(windowBounds))
 				{
 					foreach (Screen screen in Screen.AllScreens)
 					{
 						if (windowBounds.IntersectsWith(screen.Bounds))
 						{
-							Location = _settings.WindowBounds.Value.Location;
-							Size = _settings.WindowBounds.Value.Size;
+							Location = windowBounds.Location;
+							Size = windowBounds.Size;
 							break;
 						}
 					}
@@ -1627,6 +1641,52 @@ namespace UnrealGameSync
 			if (Enum.TryParse(_settings.WindowState, true, out newWindowState))
 			{
 				WindowState = newWindowState;
+			}
+
+			ClampToWorkingArea();
+		}
+
+		protected override void OnDpiChanged(DpiChangedEventArgs e)
+		{
+			base.OnDpiChanged(e);
+			ClampToWorkingArea();
+		}
+
+		private void ClampToWorkingArea()
+		{
+			if (WindowState != FormWindowState.Normal)
+			{
+				return;
+			}
+
+			// Screen.FromControl() picks a single "best" screen even while straddling two monitors, which
+			// would make the clamp below fight a drag in progress. Leave straddling windows alone; the next
+			// settle onto one screen, DPI change, or restart will reconcile them.
+			if (Screen.AllScreens.Count(screen => screen.Bounds.IntersectsWith(Bounds)) > 1)
+			{
+				return;
+			}
+
+			// Incremental DPI rescaling drifts MinimumSize upwards until it blocks resizing, and can inflate
+			// the window beyond the monitor. Recompute the minimum size from the design-time value for the
+			// current DPI, and keep it and the window size bounded by the monitor's working area.
+			Rectangle workingArea = Screen.FromControl(this).WorkingArea;
+			Size minimumSize = new Size(
+				Math.Min(s_designMinimumSize.Width * DeviceDpi / 96, workingArea.Width),
+				Math.Min(s_designMinimumSize.Height * DeviceDpi / 96, workingArea.Height));
+			if (MinimumSize != minimumSize)
+			{
+				MinimumSize = minimumSize;
+			}
+			if (Width > workingArea.Width || Height > workingArea.Height)
+			{
+				Size = new Size(Math.Min(Width, workingArea.Width), Math.Min(Height, workingArea.Height));
+			}
+			if (!Bounds.IntersectsWith(workingArea))
+			{
+				Location = new Point(
+					Math.Max(workingArea.Left, Math.Min(Left, workingArea.Right - Width)),
+					Math.Max(workingArea.Top, Math.Min(Top, workingArea.Bottom - Height)));
 			}
 		}
 
