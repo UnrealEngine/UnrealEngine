@@ -423,7 +423,14 @@ FName URigVMUnitNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 	if(const UScriptStruct* ScriptStruct = GetScriptStruct())
 	{
 		check(InPin);
-		
+
+		// an element has no property of its own - resolving its segment path lands back
+		// on the array property, which would label every element with the array's name
+		if(InPin->IsArrayElement())
+		{
+			return Super::GetDisplayNameForPin(InPin);
+		}
+
 		if(InPin->IsExecuteContext())
 		{
 			if(InPin->GetDirection() == ERigVMPinDirection::IO)

@@ -12124,6 +12124,10 @@ URigVMPin* URigVMController::InsertArrayPin(URigVMPin* ArrayPin, int32 InIndex, 
 		URigVMPin* ExistingPin = ArrayPin->GetSubPins()[ExistingIndex];
 		RenameObject(ExistingPin, *FString::FormatAsNumber(ExistingIndex + 1));
 
+		// GetDisplayName answers from the cache before it ever looks at DisplayName,
+		// so the guard below has no effect unless the cache is dropped first
+		ExistingPin->CachedDisplayName.ResetCachedValue();
+
 		// temporarily force a the index based display name
 		// so that the ed graph node can pick that up during handling the notify
 		// (the default is that it's based the index in the sub pin array,
