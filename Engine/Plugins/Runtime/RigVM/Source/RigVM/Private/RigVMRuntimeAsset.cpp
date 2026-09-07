@@ -582,6 +582,28 @@ FString URigVMRuntimeAsset::GetVariableMetadataValue(const FName& InName, const 
 	return FString();
 }
 
+namespace UE::RigVM::Private
+{
+	/**
+	 * Returns every metadata key currently on a variable's property.
+	 *
+	 * A variable description only conveys the tooltip, category, expose on spawn and private
+	 * metadata, so rebuilding a property from one drops any other key it carried. Callers that
+	 * rebuild a property seed the new description with this to keep those keys.
+	 */
+	TMap<FName, FString> GetVariableMetaData(const FRigVMPropertyBag& InVariables, const FName& InName)
+	{
+		if (const FProperty* Property = InVariables.FindPropertyByName(InName))
+		{
+			if (const TMap<FName, FString>* MetaData = Property->GetMetaDataMap())
+			{
+				return *MetaData;
+			}
+		}
+		return TMap<FName, FString>();
+	}
+}
+
 bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue)
 {
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
@@ -590,10 +612,14 @@ bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FNa
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> MetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		MetaData.Append(Description.MetaData);
+		Description.MetaData = MoveTemp(MetaData);
 		Description.MetaData.FindOrAdd(InKey) = InValue;
 
 		Variables.AddProperties({Description});
@@ -617,10 +643,14 @@ bool URigVMRuntimeAsset::RemoveVariableMetadataValue(const FName& InName, const 
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> MetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
 		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		MetaData.Append(Description.MetaData);
+		Description.MetaData = MoveTemp(MetaData);
 		Description.MetaData.Remove(InKey);
 
 		Variables.AddProperties({Description});

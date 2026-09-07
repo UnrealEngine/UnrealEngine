@@ -825,6 +825,12 @@ FString URigVMBlueprint::GetVariableMetadataValue(const FName& InName, const FNa
 	return Result;
 }
 
+bool URigVMBlueprint::SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue)
+{
+	FBlueprintEditorUtils::SetBlueprintVariableMetaData(this, InName, nullptr, InKey, InValue);
+	return true;
+}
+
 bool URigVMBlueprint::SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn)
 {
 	if(bInExposeOnSpawn)

@@ -216,6 +216,7 @@ public:
 	virtual FText GetVariableTooltip(const FName& InName) const = 0;
 	virtual FString GetVariableCategory(const FName& InName) = 0;
 	virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) = 0;
+	virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) = 0;
 	virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) = 0;
 	virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) = 0; 
 	virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) = 0; 
@@ -901,6 +902,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual FText GetVariableTooltip(const FName& InName) const override;
 	UE_API virtual FString GetVariableCategory(const FName& InName) override;
 	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;
+	UE_API virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) override;
 	UE_API virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) override;
 	UE_API virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) override;
 	UE_API virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) override;

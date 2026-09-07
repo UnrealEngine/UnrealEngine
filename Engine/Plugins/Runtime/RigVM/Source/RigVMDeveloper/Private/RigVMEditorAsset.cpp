@@ -5128,6 +5128,15 @@ FString URigVMEditorAsset::GetVariableMetadataValue(const FName& InName, const F
 	return FString();
 }
 
+bool URigVMEditorAsset::SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue)
+{
+	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	{
+		return RuntimeAsset->SetVariableMetadataValue(InName, InKey, InValue);
+	}
+	return false;
+}
+
 bool URigVMEditorAsset::SetVariableCategory(const FName& InName, const FString& InCategory)
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())

@@ -510,6 +510,7 @@ protected:
 	UE_API virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) override;
 	UE_API virtual FString GetVariableCategory(const FName& InName) override;
 	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;
+	UE_API virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) override;
 	UE_API virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) override;
 	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) override;
 	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) override;
