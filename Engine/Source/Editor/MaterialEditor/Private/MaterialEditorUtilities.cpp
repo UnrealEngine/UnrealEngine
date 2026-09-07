@@ -1066,23 +1066,19 @@ void FMaterialEditorUtilities::BuildTextureStreamingData(UMaterialInterface* Upd
 		UpdatedMaterial->SetTextureStreamingData(EmptyTextureStreamingData);
 
 		// Skip compilation for cooked materials
-		UMaterial* RootMaterial = UpdatedMaterial->GetMaterial();
-		if (!RootMaterial)
+		TSet<UMaterialInterface*> Materials;
+		Materials.Add(UpdatedMaterial);
+
+		if (CompileDebugViewModeShaders(DVSM_OutputMaterialTextureScales, QualityLevel, FeatureLevel, Materials, &SlowTask))
 		{
-			TSet<UMaterialInterface*> Materials;
-			Materials.Add(UpdatedMaterial);
-
-			if (CompileDebugViewModeShaders(DVSM_OutputMaterialTextureScales, QualityLevel, FeatureLevel, Materials, &SlowTask))
+			FMaterialUtilities::FExportErrorManager ExportErrors(ShaderPlatform);
+			for (UMaterialInterface* MaterialInterface : Materials)
 			{
-				FMaterialUtilities::FExportErrorManager ExportErrors(ShaderPlatform);
-				for (UMaterialInterface* MaterialInterface : Materials)
-				{
-					FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, ShaderPlatform, ExportErrors);
-				}
-				ExportErrors.OutputToLog();
-
-				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, ShaderPlatform, ExportErrors);
 			}
+			ExportErrors.OutputToLog();
+
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 	}
 }
