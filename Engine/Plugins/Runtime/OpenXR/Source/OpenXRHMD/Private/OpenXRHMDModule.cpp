@@ -115,7 +115,7 @@ bool FOpenXRHMDModule::PreInit()
 				WCHAR DeviceGuid[XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS];
 				if (XR_SUCCEEDED(GetAudioInputDeviceGuidOculus(Instance, DeviceGuid)))
 				{
-					OculusAudioInputDevice = FString(XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS, DeviceGuid);
+					OculusAudioInputDevice = FString::ConstructFromPtrSize(DeviceGuid, XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS);
 					OculusAudioInputDevice.TrimToNullTerminator();
 				}
 			}
