@@ -4,13 +4,16 @@
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Concepts/Const.h"
+#include "Concepts/EqualityComparable.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/OptionalFwd.h"
+#include "Misc/UEOps.h"
 #include "Templates/MemoryOps.h"
+#include "Templates/Models.h"
 #include "Templates/TypeHash.h" // Definitions of GetTypeHash for primitive types must be visible when GetTypeHash for TOptional is defined
 #include "Templates/UnrealTemplate.h"
 #include <type_traits>
@@ -327,9 +330,23 @@ public:
 		return MoveTempIfPossible(GetValueOrEmplace(Forward<ArgsType>(Args)...));
 	}
 
-	[[nodiscard]] friend constexpr bool operator==(const TOptional& Lhs, const TOptional& Rhs)
+	/**
+	 * Tests whether the optional is unset, without building a temporary from the NullOpt.
+	 */
+	[[nodiscard]] UE_REWRITE constexpr bool UEOpEquals(FNullOpt) const
 	{
-		bool bIsLhsSet = Lhs.IsSet();
+		return !this->IsSet();
+	}
+
+	/**
+	 * Compares against an optional of another type, and against anything the value is directly
+	 * comparable with.
+	 */
+	template <typename OtherType>
+		requires (TModels_V<CEqualityComparableWith, OptionalType, OtherType>)
+	[[nodiscard]] constexpr bool UEOpEquals(const TOptional<OtherType>& Rhs) const
+	{
+		bool bIsLhsSet = this->IsSet();
 		bool bIsRhsSet = Rhs.IsSet();
 
 		if (bIsLhsSet != bIsRhsSet)
@@ -341,12 +358,26 @@ public:
 			return true;
 		}
 
-		return Lhs.TypedValue == Rhs.TypedValue;
+		return this->TypedValue == Rhs.GetValue();
 	}
 
-	[[nodiscard]] friend constexpr bool operator!=(const TOptional& Lhs, const TOptional& Rhs)
+	/**
+	 * Handles types which implicitly convert to TOptional.
+	 */
+	[[nodiscard]] UE_REWRITE constexpr bool UEOpEquals(const TOptional& Rhs) const
+		requires (TModels_V<CEqualityComparableWith, OptionalType, OptionalType>)
 	{
-		return !(Lhs == Rhs);
+		return UEOpEquals<OptionalType>(Rhs);
+	}
+
+	/**
+	 * Compares against a non-optional value of another type.
+	 */
+	template <typename OtherType>
+		requires (TModels_V<CEqualityComparableWith, OptionalType, OtherType>)
+	[[nodiscard]] constexpr bool UEOpEquals(const OtherType& Rhs) const
+	{
+		return this->IsSet() && this->TypedValue == Rhs;
 	}
 
 	// Real implementation. Templated on the archive type (constrained to exactly FArchive) so this
