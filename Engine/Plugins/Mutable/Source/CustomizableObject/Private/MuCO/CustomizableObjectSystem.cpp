@@ -1756,6 +1756,39 @@ namespace impl
 			// Allocate Morph data for used morphs.
 			const int32 NumLODsAvailable = OperationData->NumLODsAvailable[ComponentName];
 	
+			// Register all mesh morphs, resident and non-resident LODs.
+			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
+			{
+				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = UpdateData.LODs[Component->FirstLOD + LODIndex];
+
+				if (!(LOD->Mesh && LOD->Mesh->HasMorphs()))
+				{
+					continue;
+				}
+
+				const UE::Mutable::Private::FMeshMorph& Morph = LOD->Mesh->Morph;
+
+				for (int32 LODMorphIndex = 0, NumMorphs = Morph.Names.Num(); LODMorphIndex < NumMorphs; ++LODMorphIndex)
+				{
+					if (!EnumHasAnyFlags(Morph.UsageFlagsPerMorph[LODMorphIndex], UE::Mutable::Private::EMorphUsageFlags::RealTime) || Morph.BatchesPerMorph[LODMorphIndex] == 0)
+					{
+						continue;
+					}
+
+					const FName MorphName = Morph.Names[LODMorphIndex];
+
+					int32 MorphIndex = ComponentMorphTargets.RealTimeMorphTargetNames.IndexOfByKey(MorphName);
+					if (MorphIndex == INDEX_NONE)
+					{
+						ComponentMorphTargets.RealTimeMorphsLODData.AddDefaulted_GetRef().SetNum(NumLODsAvailable);
+						MorphIndex = ComponentMorphTargets.RealTimeMorphTargetNames.Add(MorphName);
+					}
+
+					ComponentMorphTargets.RealTimeMorphsLODData[MorphIndex][LODIndex].SectionIndices = Morph.SurfacesInUsePerMorph[LODMorphIndex];
+				}
+			}
+
+			// Reconstruct and add the morph data for the resident LODs.
 			for (int32 LODIndex = OperationData->FirstResidentLOD[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
 			{
 				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = UpdateData.LODs[Component->FirstLOD + LODIndex];
@@ -1769,7 +1802,7 @@ namespace impl
 				check(LOD->Mesh->MorphDataBuffer.Num());
 
 				TArray<FMorphTargetLODModel> MorphTargets;
-				UE::Mutable::Private::SkeletalMeshConversionUtils::ReconstructMorphTargetsFromMeshCompressedData(*LOD->Mesh, MorphTargets, UE::Mutable::Private::EMorphUsageFlags::RealTime);
+					UE::Mutable::Private::SkeletalMeshConversionUtils::ReconstructMorphTargetsFromMeshCompressedData(*LOD->Mesh, MorphTargets, UE::Mutable::Private::EMorphUsageFlags::RealTime);
 
 				const UE::Mutable::Private::FMeshMorph& Morph = LOD->Mesh->Morph;
 
@@ -1777,14 +1810,8 @@ namespace impl
 				{
 					if (MorphTargets[LODMorphIndex].Vertices.Num())
 					{
-						const FName MorphName = Morph.Names[LODMorphIndex];
-						int32 MorphIndex = ComponentMorphTargets.RealTimeMorphTargetNames.IndexOfByKey(MorphName);
-						
-						if (MorphIndex == INDEX_NONE)
-						{
-							ComponentMorphTargets.RealTimeMorphsLODData.AddDefaulted_GetRef().SetNum(NumLODsAvailable);
-							MorphIndex = ComponentMorphTargets.RealTimeMorphTargetNames.Add(MorphName);
-						}
+						const int32 MorphIndex = ComponentMorphTargets.RealTimeMorphTargetNames.IndexOfByKey(Morph.Names[LODMorphIndex]);
+						check(MorphIndex != INDEX_NONE);
 						
 						ComponentMorphTargets.RealTimeMorphsLODData[MorphIndex][LODIndex] = MoveTemp(MorphTargets[LODMorphIndex]);
 					}

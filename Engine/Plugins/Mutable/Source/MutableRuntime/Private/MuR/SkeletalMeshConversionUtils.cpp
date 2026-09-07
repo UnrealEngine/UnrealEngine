@@ -1115,7 +1115,7 @@ namespace SkeletalMeshConversionUtils
 		{
 			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
 
-			if (FoundIndex)
+			if (FoundIndex && CompressedMorphs[MorphIndex].PackedDeltaHeaders.Num())
 			{
 				CompressedMorphsToInit[*FoundIndex] = &CompressedMorphs[MorphIndex];
 				MorphTargetMinimumValues[*FoundIndex] = MutableMesh.Morph.MinimumValuePerMorph[MorphIndex];
