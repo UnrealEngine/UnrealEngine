@@ -977,6 +977,8 @@ TIoStatusOr<int32> FOnDemandIoStore::SetContainerVirtualMountStatus(EVirtualMoun
 
 	const FString Pattern(ContainerNamePattern);
 	const bool bUnmount = Status == EVirtualMountStatus::Unmount;
+
+	int32 NumMatched = 0;
 	int32 NumChanged = 0;
 
 	{
@@ -993,10 +995,11 @@ TIoStatusOr<int32> FOnDemandIoStore::SetContainerVirtualMountStatus(EVirtualMoun
 			// Only apply the virtual mount/unmount system to StreamOnDemand (IAS) containers.
 			if (Container->HasAnyFlags(EOnDemandContainerFlags::StreamOnDemand) == false)
 			{
-				UE_LOGF(LogIoStoreOnDemand, Verbose, "Skipping non streaming container, ContainerName='%ls', MountId='%ls'",
-					*ContainerName, *Container->MountId);
+				UE_LOGF(LogIoStoreOnDemand, Verbose, "Skipping non streaming container, ContainerName='%ls', MountId='%ls'", *ContainerName, *Container->MountId);
 				continue;
 			}
+
+			NumMatched++;
 
 			const bool bIsUnmounted = EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted);
 			if (bIsUnmounted == bUnmount)
@@ -1013,7 +1016,7 @@ TIoStatusOr<int32> FOnDemandIoStore::SetContainerVirtualMountStatus(EVirtualMoun
 				EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted);
 			}
 
-			UE_LOGF(LogIoStoreOnDemand, Display, "Virtually %ls container, ContainerName='%ls', MountId='%ls'",
+			UE_LOGF(LogIoStoreOnDemand, Log, "Virtually %ls container, ContainerName='%ls', MountId='%ls'",
 				bUnmount ? TEXT("Unmounted") : TEXT("Mounted"), *ContainerName, *Container->MountId);
 
 			NumChanged++;
@@ -1025,7 +1028,14 @@ TIoStatusOr<int32> FOnDemandIoStore::SetContainerVirtualMountStatus(EVirtualMoun
 		}
 	}
 
-	UE_LOGF(LogIoStoreOnDemand, Log, "Virtually %ls %d container(s) matching '%ls'", bUnmount ? TEXT("Unmounted") : TEXT("Mounted"), NumChanged, *Pattern);
+	UE_CLOGF(NumMatched == 0, LogIoStoreOnDemand, Display, "Could not virtually %ls, as no containers matching '%ls' were found",
+		bUnmount ? TEXT("unmount") : TEXT("mount"), *Pattern);
+
+	UE_CLOGF(NumMatched != 0 && NumChanged == 0, LogIoStoreOnDemand, Display, "Skipped virtually %ls, as all container(s) matching '%ls' were already in the correct state",
+		bUnmount ? TEXT("unmounting") : TEXT("mounting"), *Pattern);
+
+	UE_CLOGF(NumMatched != 0 && NumChanged != 0, LogIoStoreOnDemand, Display,
+		"Virtually %ls %d container(s) matching '%ls'", bUnmount ? TEXT("unmounted") : TEXT("mounted"), NumChanged, *Pattern);
 
 	return NumChanged;
 }
