@@ -124,7 +124,7 @@ private:
 #if WITH_EDITORONLY_DATA
 	// Compress the runtime data. PostEditChangeProperty rebuilds the derived data when this changes.
 	UPROPERTY(EditAnywhere, Category = "Splat Data")
-	bool bUseQuantizedFormat = false;
+	bool bUseQuantizedFormat = true;
 
 	// How the runtime splats are grouped into clusters for culling.
 	UPROPERTY(EditAnywhere, Category = "Splat Data")
