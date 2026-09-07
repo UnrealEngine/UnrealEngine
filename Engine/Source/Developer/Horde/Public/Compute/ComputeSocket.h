@@ -24,6 +24,11 @@ public:
 	// Begins communication with the agent
 	virtual void StartCommunication() = 0;
 
+	// Aborts the underlying transport so any blocking Send/Recv on the worker threads or on
+	// the caller's thread returns immediately. Default no-op for sockets without a transport
+	// concept (e.g. shared-memory worker socket).
+	virtual void Cancel() {}
+
 	// Attaches a new buffer for receiving data
 	virtual void AttachRecvBuffer(int ChannelId, FComputeBuffer RecvBuffer) = 0;
 

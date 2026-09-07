@@ -9,6 +9,7 @@
 #include "UbaHordeConfig.h"
 
 class FEvent;
+class FUbaHordeAgent;
 class FUbaHordeMetaClient;
 namespace uba { class NetworkServer; }
 
@@ -19,6 +20,10 @@ public:
 	UBACOORDINATORHORDE_API ~FUbaHordeAgentManager();
 
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
+
+	// Stop accepting work and cancel HTTP requests and existing agents without joining
+	// their threads. The destructor waits for them after the update loop has stopped.
+	UBACOORDINATORHORDE_API void Stop();
 
 	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
 	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
@@ -44,6 +49,9 @@ private:
 	{
 		FThread Thread;
 		FEvent* ShouldExit;
+		uint32 AgentId = 0;
+		FCriticalSection AgentLock;
+		FUbaHordeAgent* Agent = nullptr; // raw, lifetime owned by ThreadAgent's local; protected by AgentLock
 	};
 
 	void RequestAgent();
@@ -55,6 +63,7 @@ private:
 	FString BinariesPath;
 
 	TUniquePtr<FUbaHordeMetaClient> HordeMetaClient;
+	bool bHttpClientInitialized = false; // protected by BundleRefPathsLock
 
 	FCriticalSection BundleRefPathsLock;
 	TArray<FString> BundleRefPaths;
@@ -70,6 +79,7 @@ private:
 	TAtomic<uint32> AgentsRequesting;
 	TAtomic<uint32> AgentsInProgress;
 	TAtomic<bool> bAskForAgents;
+	uint32 NextAgentId = 0; // protected by AgentsLock
 
 	FAddClientCallback* AddClientCallback = nullptr;
 	void* AddClientUserData = nullptr;

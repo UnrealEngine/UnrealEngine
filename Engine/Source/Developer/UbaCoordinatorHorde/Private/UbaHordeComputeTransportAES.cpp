@@ -42,7 +42,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 	uint8 EncryptNonce[CryptoFormatAES::NonceSize] = {};
 	uint8 DecryptNonce[CryptoFormatAES::NonceSize] = {};
 
-	bool bHasErrors = false;
+	std::atomic<bool> bHasErrors{ false };
 
 	FOpenSSLContext(const uint8 (&InKey)[HORDE_KEY_SIZE])
 	{
@@ -296,7 +296,7 @@ size_t FUbaHordeComputeTransportAES::Recv(void* Data, size_t Size)
 
 	FScopeLock LockGuard(&IntermediateBuffersLock);
 
-	// Recieve message data
+	// Receive message data
 	int32 MessageLength = CryptoFormatAES::TagSize + Header.DataLength;
 	uint8* EncryptedData = GetAndResizeEncryptedBuffer(MessageLength);
 
@@ -340,19 +340,19 @@ void FUbaHordeComputeTransportAES::MarkComplete()
 // Indicates that no more data will be sent or received, and that any blocking reads/writes should stop.
 void FUbaHordeComputeTransportAES::Close()
 {
-	if (!bIsClosed)
+	if (!bIsClosed.exchange(true))
 	{
-		if (IsValid())
+		// Errors must never prevent cancellation of an in-flight socket operation.
+		if (InnerTransport)
 		{
 			InnerTransport->Close();
 		}
-		bIsClosed = true;
 	}
 }
 
 bool FUbaHordeComputeTransportAES::IsValid() const
 {
-	return InnerTransport.IsValid() && InnerTransport->IsValid() && OpenSSLContext != nullptr && !OpenSSLContext->bHasErrors;
+	return !bIsClosed.load() && InnerTransport.IsValid() && InnerTransport->IsValid() && OpenSSLContext != nullptr && !OpenSSLContext->bHasErrors;
 }
 
 uint8* FUbaHordeComputeTransportAES::GetAndResizeEncryptedBuffer(int32 Size)

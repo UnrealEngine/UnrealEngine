@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <atomic>
 
 struct FComputeBufferDetail
 {
@@ -305,6 +306,7 @@ struct FComputeBufferDetail
 	FComputeEvent ReaderEvents[FComputeBuffer::MaxReaders];
 
 	int32 RefCount;
+	std::atomic<bool> bCancelled{ false };
 
 	FComputeBufferDetail(const char* InName)
 		: Header(nullptr)
@@ -622,6 +624,10 @@ struct FComputeBufferDetail
 	{
 		for (; ; )
 		{
+			if (bCancelled.load())
+			{
+				return nullptr;
+			}
 			FReaderStatePtr ReaderStatePtr = Header->GetReaderStatePtr(ReaderIdx);
 			FReaderState ReaderState = ReaderStatePtr.Get();
 			if (ReaderState.IsDetached())
@@ -685,6 +691,13 @@ struct FComputeBufferDetail
 				check(false);
 			}
 		}
+	}
+
+	void Cancel()
+	{
+		bCancelled.store(true);
+		WriterEvent.Signal();
+		SetAllReadEvents();
 	}
 
 	bool MarkComplete()
@@ -755,6 +768,10 @@ struct FComputeBufferDetail
 	unsigned char* WaitToWrite(size_t MinSize, int TimeoutMs)
 	{
 		check(MinSize <= Header->ChunkLength);
+		if (bCancelled.load())
+		{
+			return nullptr;
+		}
 
 		// Get the current chunk we're writing to
 		FWriterState WriterState = Header->GetWriterStatePtr().Get();
@@ -792,6 +809,10 @@ struct FComputeBufferDetail
 		FChunkStatePtr NextWriteChunkStatePtr = Header->GetChunkStatePtr(NextWriteChunkIdx);
 		for (;;)
 		{
+			if (bCancelled.load())
+			{
+				return nullptr;
+			}
 			FChunkState NextWriteChunkState = NextWriteChunkStatePtr.Get();
 			if (NextWriteChunkState.GetReaderFlags() != 0)
 			{
@@ -1194,6 +1215,11 @@ size_t FComputeBufferWriter::Write(const void* Buffer, size_t MaxSize, int Timeo
 unsigned char* FComputeBufferWriter::WaitToWrite(size_t MinSize, int TimeoutMs)
 {
 	return Detail->WaitToWrite(MinSize, TimeoutMs);
+}
+
+void FComputeBufferWriter::Cancel()
+{
+	Detail->Cancel();
 }
 
 FComputeBufferWriter::FComputeBufferWriter(FComputeBufferDetail* InDetail)

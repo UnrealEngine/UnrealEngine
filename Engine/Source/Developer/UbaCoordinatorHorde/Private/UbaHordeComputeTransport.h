@@ -4,13 +4,15 @@
 #include "Compute/ComputeTransport.h"
 #include "UbaHordeMetaClient.h"
 
+class FEvent;
 class FSocket;
 
 class FUbaHordeComputeTransport final : public FComputeTransport
 {
 public:
-	// The constructor just performs a connect.
-	FUbaHordeComputeTransport(const FHordeRemoteMachineInfo &Info, bool& InHasErrors);
+	// Performs a non-blocking connect with bounded total time. CancelEvent (if non-null) is
+	// polled during the wait so shutdown can abort an in-flight connect immediately.
+	FUbaHordeComputeTransport(const FHordeRemoteMachineInfo &Info, std::atomic<bool>& InHasErrors, FEvent* InCancelEvent = nullptr);
 	~FUbaHordeComputeTransport() override final;
 	
 	// Sends data to the remote
@@ -29,6 +31,7 @@ public:
 
 private:
 	FSocket* Socket;
-	bool bIsClosed;
-	bool& bHasErrors;
+	std::atomic<bool> bIsClosed;
+	std::atomic<bool>& bHasErrors;
+	FEvent* CancelEvent;
 };

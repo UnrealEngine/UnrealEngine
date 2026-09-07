@@ -39,6 +39,7 @@ namespace UbaCoordinatorHordeModule
 FUbaHordeAgentManager::FUbaHordeAgentManager(const FString& InWorkingDir, const FString& InBinariesPath)
 	:	WorkingDir(InWorkingDir)
 	,	BinariesPath(InBinariesPath)
+	,	HordeMetaClient(MakeUnique<FUbaHordeMetaClient>())
 	,	LastRequestFailTime(0)
 	,	TargetCoreCount(0)
 	,	EstimatedCoreCount(0)
@@ -52,21 +53,48 @@ FUbaHordeAgentManager::FUbaHordeAgentManager(const FString& InWorkingDir, const 
 
 FUbaHordeAgentManager::~FUbaHordeAgentManager()
 {
+	Stop();
+
 	FScopeLock AgentsScopeLock(&AgentsLock);
-	for (TUniquePtr<FHordeAgentWrapper>& Agent : Agents)
+	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
 	{
-		Agent->ShouldExit->Trigger();
+		Wrapper->Thread.Join();
+		FGenericPlatformProcess::ReturnSynchEventToPool(Wrapper->ShouldExit);
+	}
+}
+
+void FUbaHordeAgentManager::Stop()
+{
+	bAskForAgents = false;
+	// The client exists for the manager's whole lifetime. Cancel before taking
+	// AgentsLock, since the update thread may hold it while joining a finishing agent.
+	HordeMetaClient->CancelRequests();
+
+	FScopeLock AgentsScopeLock(&AgentsLock);
+	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
+	{
+		Wrapper->ShouldExit->Trigger();
 	}
 
-	for (TUniquePtr<FHordeAgentWrapper>& Agent : Agents)
+	// Cancel each live agent so any in-progress Poll / ReadResponse / BeginCommunication
+	// returns immediately. Without this, agent threads can sit in Poll draining incoming
+	// messages while the destructor's sequential join waits on the slowest one.
+	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
 	{
-		Agent->Thread.Join();
-		FGenericPlatformProcess::ReturnSynchEventToPool(Agent->ShouldExit);
+		FScopeLock Lock(&Wrapper->AgentLock);
+		if (Wrapper->Agent)
+		{
+			Wrapper->Agent->Cancel();
+		}
 	}
 }
 
 void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 {
+	if (!bAskForAgents)
+	{
+		return;
+	}
 	TargetCoreCount = FMath::Min((uint32)FUbaHordeConfig::Get().HordeMaxCores, Count);
 
 	while (EstimatedCoreCount < TargetCoreCount)
@@ -81,6 +109,10 @@ void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 	}
 
 	FScopeLock AgentsScopeLock(&AgentsLock);
+	if (!bAskForAgents)
+	{
+		return;
+	}
 	for (auto Iterator = Agents.CreateIterator(); Iterator; ++Iterator)
 	{
 		TUniquePtr<FHordeAgentWrapper>& Agent = *Iterator;
@@ -125,15 +157,14 @@ uint32 FUbaHordeAgentManager::GetActiveCoreCount() const
 bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FString& OutCacheSessionKey, bool& bOutWriteAccess)
 {
 	FScopeLock ScopeLock(&BundleRefPathsLock);
-	if (!HordeMetaClient)
+	if (!bHttpClientInitialized)
 	{
-		HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
 		if (!HordeMetaClient->RefreshHttpClient())
 		{
 			Log(ELogVerbosity::Warning, TEXT("Failed to create HttpClient for cache server request"));
-			HordeMetaClient.Reset();
 			return false;
 		}
+		bHttpClientInitialized = true;
 	}
 	ScopeLock.Unlock();
 
@@ -255,16 +286,18 @@ static bool CreateHordeBundleFromFile(const std::filesystem::path& InputFilename
 
 void FUbaHordeAgentManager::RequestAgent()
 {
-	EstimatedCoreCount += UbaCoordinatorHordeModule::EstimatedCoreCountPerInstance;
-
-	const int32 NextAgentIndex = Agents.Num();
-
 	FScopeLock AgentsScopeLock(&AgentsLock);
+	if (!bAskForAgents)
+	{
+		return;
+	}
+	EstimatedCoreCount += UbaCoordinatorHordeModule::EstimatedCoreCountPerInstance;
 	FHordeAgentWrapper& Wrapper = *Agents.Emplace_GetRef(MakeUnique<FHordeAgentWrapper>());
+	Wrapper.AgentId = NextAgentId++;
 
 	Wrapper.ShouldExit = FGenericPlatformProcess::GetSynchEventFromPool(true);
 
-	Wrapper.Thread = FThread(*FString::Printf(TEXT("HordeAgent %d"), NextAgentIndex), [this, &Wrapper]() { ThreadAgent(Wrapper); });
+	Wrapper.Thread = FThread(*FString::Printf(TEXT("HordeAgent %u"), Wrapper.AgentId), [this, &Wrapper]() { ThreadAgent(Wrapper); });
 }
 
 // Helper class to manage raw and auto-released strings for UBA agent command line arguments.
@@ -309,6 +342,12 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 	ON_SCOPE_EXIT
 	{
+		{
+			// Clear the manager's view of the agent before destroying it, so the destructor
+			// can't race with Cancel().
+			FScopeLock Lock(&Wrapper.AgentLock);
+			Wrapper.Agent = nullptr;
+		}
 		if (Agent)
 		{
 			Agent->CloseConnection();
@@ -389,11 +428,10 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			}
 		}
 
-		if (!HordeMetaClient)
+		if (!bHttpClientInitialized)
 		{
 			UpdateStatus(TEXT("Connecting..."));
-			// Create Horde meta client right before we need it to make sure the CVar for the server URL has been read by now
-			HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
+			// Initialize HTTP lazily so configuration has been read before we connect.
 			if (!HordeMetaClient->RefreshHttpClient())
 			{
 				Log(ELogVerbosity::Error, TEXT("Failed to create HttpClient for UbaAgent"));
@@ -401,6 +439,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 				UpdateStatus(TEXT("Failed to connect"));
 				return;
 			}
+			bHttpClientInitialized = true;
 			UpdateStatus(TEXT("Running"));
 		}
 
@@ -460,7 +499,11 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 				return;
 			}
 			TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> Future = Promise->GetFuture();
-			Future.Wait();
+			Future.Wait(); // Stop() cancels the HTTP request, completing its promise.
+			if (ShouldExit.Wait(0))
+			{
+				return;
+			}
 			ClusterInfo = Future.Get().Value;
 			UE_CLOGF(!ClusterInfo.ClusterId.IsEmpty(), LogUbaHorde, Verbose, "Received resolved cluster ID from Horde: %ls", *ClusterInfo.ClusterId);
 		}
@@ -479,6 +522,10 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		}
 		TFuture<TTuple<FHttpResponsePtr, FHordeRemoteMachineInfo>> Future = Promise->GetFuture();
 		Future.Wait();
+		if (ShouldExit.Wait(0))
+		{
+			return;
+		}
 		FHordeRemoteMachineInfo MachineInfo = Future.Get().Value;
 
 		// If the machine couldn't be assigned, just ignore this agent slot
@@ -506,9 +553,21 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			return;
 		}
 
-		Agent = MakeUnique<FUbaHordeAgent>(MachineInfo);
+		Agent = MakeUnique<FUbaHordeAgent>(MachineInfo, &ShouldExit);
 
 		if (!Agent->IsValid())
+		{
+			return;
+		}
+
+		// Publish the agent so the manager destructor can Cancel it if shutdown happens
+		// during BeginCommunication / UploadBinaries / the main Poll loop below.
+		{
+			FScopeLock Lock(&Wrapper.AgentLock);
+			Wrapper.Agent = Agent.Get();
+		}
+
+		if (ShouldExit.Wait(0))
 		{
 			return;
 		}
@@ -577,6 +636,8 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		// After 15 seconds of idling agent will automatically disconnect
 		UbaAgentArgs.AddRaw("-MaxIdle=15");
+
+		UbaAgentArgs.Add(FAnsiString::Printf("-Name=Worker%u", Wrapper.AgentId));
 
 		#if PLATFORM_MAC
 		UbaAgentArgs.Add("-KillTcpHogs");

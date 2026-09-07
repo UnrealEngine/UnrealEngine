@@ -152,6 +152,10 @@ public:
 	// Signal that we've finished writing to this buffer
 	HORDE_API void MarkComplete();
 
+	// Cancel pending and subsequent reads/writes through this process's buffer instance.
+	// Does not change the shared-memory layout or invalidate outstanding data pointers.
+	HORDE_API void Cancel();
+
 	// Move the write cursor forward by the given number of bytes
 	HORDE_API void AdvanceWritePosition(size_t Size);
 

@@ -47,6 +47,11 @@ public:
 		m_manager.SetTargetCoreCount(count);
 	}
 
+	virtual void Stop() override
+	{
+		m_manager.Stop();
+	}
+
 #if !PLATFORM_WINDOWS
 	static void StatusCallback(void* UserData, const TCHAR* Status)
 	{

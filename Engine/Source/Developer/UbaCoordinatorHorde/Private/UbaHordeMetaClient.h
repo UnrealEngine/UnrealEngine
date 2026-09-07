@@ -87,6 +87,11 @@ public:
 	using HordeCacheServerPromise = TPromise<TTuple<FHttpResponsePtr, FHordeCacheServerInfo>>;
 
 	FUbaHordeMetaClient() = default;
+	~FUbaHordeMetaClient();
+
+	// Prevent new requests and cancel outstanding ones. Callbacks own their state and
+	// may finish on the HTTP thread after this client has been destroyed.
+	void CancelRequests();
 
 	bool RefreshHttpClient();
 
@@ -107,7 +112,19 @@ public:
 	TSharedPtr<HordeCacheServerPromise, ESPMode::ThreadSafe> RequestCacheServer(const TCHAR* ClusterId = nullptr);
 
 private:
+	struct FRequestState
+	{
+		FCriticalSection Lock;
+		TArray<FHttpRequestRef> Requests;
+		std::atomic<bool> bStopping{ false };
+		std::atomic<bool> bClientNeedsRefresh{ true };
+	};
+
+	FHttpRequestPtr CreateRequest(const TCHAR* Verb, const TCHAR* Path, FString* OutServerUrl = nullptr);
+	bool ProcessRequest(const FHttpRequestRef& Request);
+
+	TSharedRef<FRequestState, ESPMode::ThreadSafe> RequestState = MakeShared<FRequestState, ESPMode::ThreadSafe>();
+	FCriticalSection HttpClientLock;
 	FString ServerUrl;
 	TUniquePtr<FHordeHttpClient> HttpClient;
-	std::atomic<bool> bClientNeedsRefresh{ true };
 };

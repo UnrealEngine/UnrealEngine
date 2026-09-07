@@ -13,20 +13,23 @@
 
 DEFINE_LOG_CATEGORY(LogUbaHordeAgent);
 
-FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
+FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo, FEvent* ConnectCancelEvent)
 	: bIsValid(false)
 	, bHasErrors(false)
 	, MachineInfo(InMachineInfo)
 {
 	// Create the compute transport object and directly send over the nonce.
-	TUniquePtr<FComputeTransport> ComputeTransport = MakeUnique<FUbaHordeComputeTransport>(MachineInfo, bHasErrors);
+	TUniquePtr<FComputeTransport> ComputeTransport = MakeUnique<FUbaHordeComputeTransport>(MachineInfo, bHasErrors, ConnectCancelEvent);
 	if (!ComputeTransport->IsValid())
 	{
 		return;
 	}
 
 	// Send initial nonce to establish connection
-	ComputeTransport->Send(MachineInfo.Nonce, sizeof(MachineInfo.Nonce));
+	if (!ComputeTransport->SendMessage(MachineInfo.Nonce, sizeof(MachineInfo.Nonce)))
+	{
+		return;
+	}
 
 	// If encryption protocol is requested, wrap initial transport layer around an encryption layer *after* initial nonce was sent unencrypted
 	if (InMachineInfo.Encryption == EUbaHordeEncryption::AES)
@@ -83,6 +86,11 @@ FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
 
 FUbaHordeAgent::~FUbaHordeAgent()
 {
+	// Join the transport threads while bHasErrors, which the transport borrows,
+	// is still alive. Channel destruction precedes socket destruction as before.
+	ChildChannel.Reset();
+	AgentChannel.Reset();
+	HordeComputeSocket.Reset();
 }
 
 bool FUbaHordeAgent::BeginCommunication()
@@ -239,6 +247,24 @@ void FUbaHordeAgent::CloseConnection()
 	if (AgentChannel)
 	{
 		AgentChannel->Close();
+	}
+}
+
+void FUbaHordeAgent::Cancel()
+{
+	bHasErrors = true;
+	if (HordeComputeSocket)
+	{
+		// Cancel both transport I/O and waits for receive-buffer space.
+		HordeComputeSocket->Cancel();
+	}
+	if (ChildChannel)
+	{
+		ChildChannel->Cancel();
+	}
+	if (AgentChannel)
+	{
+		AgentChannel->Cancel();
 	}
 }
 

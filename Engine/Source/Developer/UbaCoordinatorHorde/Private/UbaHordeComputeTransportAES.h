@@ -39,7 +39,7 @@ private:
 	TArray<uint8> RemainingData;
 	int32 RemainingDataOffset;
 	FCriticalSection IntermediateBuffersLock;
-	bool bIsClosed;
+	std::atomic<bool> bIsClosed;
 };
 
 #endif // WITH_SSL

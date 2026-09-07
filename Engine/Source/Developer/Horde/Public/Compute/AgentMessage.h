@@ -101,6 +101,10 @@ public:
 	// Closes the remote message loop
 	HORDE_API void Close();
 
+	// Detaches the channel reader so any blocked ReadResponse returns None immediately.
+	// Used to cancel a thread that's blocked draining incoming messages.
+	HORDE_API void Cancel();
+
 	// Sends a ping message to the remote
 	HORDE_API void Ping();
 

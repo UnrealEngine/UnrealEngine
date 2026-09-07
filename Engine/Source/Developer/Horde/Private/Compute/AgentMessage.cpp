@@ -21,10 +21,26 @@ FAgentMessageChannel::~FAgentMessageChannel()
 {
 }
 
+void FAgentMessageChannel::Cancel()
+{
+	ChannelBuffers->Reader.Detach();
+}
+
 void FAgentMessageChannel::Close()
 {
-	CreateMessage(EAgentMessageType::None, 0);
-	FlushMessage();
+	// Try to send a None message but don't block forever if the writer buffer is full (which
+	// means the local SendThread is stuck on a slow/dead socket). Closing the underlying
+	// transport will signal the remote regardless.
+	constexpr int CloseTimeoutMs = 100;
+	unsigned char* Data = ChannelBuffers->Writer.WaitToWrite(MessageHeaderLength, CloseTimeoutMs);
+	if (Data == nullptr)
+	{
+		return;
+	}
+	Data[0] = (unsigned char)EAgentMessageType::None;
+	unsigned int Size = 0;
+	memcpy(&Data[1], &Size, sizeof(int));
+	ChannelBuffers->Writer.AdvanceWritePosition(MessageHeaderLength);
 }
 
 void FAgentMessageChannel::Ping()
@@ -170,6 +186,10 @@ EAgentMessageType FAgentMessageChannel::ReadResponse(int32 TimeoutMS, bool* bOut
 	unsigned int Length = *((unsigned int*)(Header + 1));
 
 	Header = ChannelBuffers->Reader.WaitToRead(MessageHeaderLength + Length, TimeoutMS, bOutTimedOut);
+	if (Header == nullptr)
+	{
+		return EAgentMessageType::None;
+	}
 
 	ResponseType = (EAgentMessageType)Header[0];
 	ResponseData = Header + MessageHeaderLength;

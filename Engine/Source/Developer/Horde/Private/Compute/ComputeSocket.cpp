@@ -269,6 +269,7 @@ public:
 	TUniquePtr<FComputeTransport> Transport;
 	const EComputeSocketEndpoint Endpoint;
 	FCriticalSection CriticalSection;
+	FCriticalSection SendCriticalSection;
 
 	FEventRef PingThreadFinishCV;
 	std::thread PingThread;
@@ -288,7 +289,7 @@ public:
 
 	~FRemoteComputeSocket() override
 	{
-		PingThreadFinishCV->Trigger();
+		Cancel();
 
 		for (FComputeBufferReader& Reader : Readers)
 		{
@@ -299,8 +300,6 @@ public:
 		{
 			Pair.second.join();
 		}
-
-		Transport->Close();
 
 		// Only join receive and ping threads if they started execution yet
 		if (RecvThread.joinable())
@@ -318,12 +317,27 @@ public:
 		PingThread = std::thread(&FRemoteComputeSocket::PingThreadProc, this);
 	}
 
+	virtual void Cancel() override
+	{
+		PingThreadFinishCV->Trigger();
+		// The buffer lock is separate from send serialization so cancellation never
+		// waits for one connection's socket I/O before it can cancel the next agent.
+		Transport->Close();
+
+		FScopeLock Lock(&CriticalSection);
+		for (auto& Pair : Writers)
+		{
+			// ReadFrame may be waiting for buffer space rather than socket input.
+			Pair.second.Cancel();
+		}
+	}
+
 	void PingThreadProc()
 	{
 		for (;;)
 		{
 			{ // Send the ping message
-				FScopeLock Lock(&CriticalSection);
+				FScopeLock Lock(&SendCriticalSection);
 
 				FFrameHeader Header;
 				Header.Channel = 0;
@@ -375,7 +389,7 @@ public:
 		const unsigned char* Data;
 		while ((Data = Reader.WaitToRead(1)) != nullptr)
 		{
-			FScopeLock Lock(&CriticalSection);
+			FScopeLock Lock(&SendCriticalSection);
 			Header.Size = (int)Reader.GetMaxReadSize();
 			Transport->SendMessage(&Header, sizeof(Header));
 			Transport->SendMessage(Data, Header.Size);
@@ -384,7 +398,7 @@ public:
 
 		if (Reader.IsComplete())
 		{
-			FScopeLock Lock(&CriticalSection);
+			FScopeLock Lock(&SendCriticalSection);
 			Header.Size = (int)EControlMessageType::Detach;
 			Transport->SendMessage(&Header, sizeof(Header));
 		}
@@ -418,7 +432,7 @@ public:
 		}
 
 		unsigned char* Data = Writer.WaitToWrite(Size);
-		if (!Transport->RecvMessage(Data, Size))
+		if (Data == nullptr || !Transport->RecvMessage(Data, Size))
 		{
 			return false;
 		}

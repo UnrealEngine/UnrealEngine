@@ -12,8 +12,65 @@
 
 DEFINE_LOG_CATEGORY(LogUbaHorde);
 
+FUbaHordeMetaClient::~FUbaHordeMetaClient()
+{
+	CancelRequests();
+}
+
+void FUbaHordeMetaClient::CancelRequests()
+{
+	TArray<FHttpRequestRef> Requests;
+	{
+		FScopeLock Lock(&RequestState->Lock);
+		RequestState->bStopping = true;
+		Requests = MoveTemp(RequestState->Requests);
+	}
+	// Cancellation can execute a completion delegate. Do not hold the registry lock.
+	for (const FHttpRequestRef& Request : Requests)
+	{
+		Request->CancelRequest();
+	}
+}
+
+FHttpRequestPtr FUbaHordeMetaClient::CreateRequest(const TCHAR* Verb, const TCHAR* Path, FString* OutServerUrl)
+{
+	FScopeLock Lock(&HttpClientLock);
+	if (RequestState->bStopping || (RequestState->bClientNeedsRefresh && !RefreshHttpClient()))
+	{
+		return nullptr;
+	}
+	if (OutServerUrl)
+	{
+		*OutServerUrl = ServerUrl;
+	}
+	return HttpClient->CreateRequest(Verb, Path);
+}
+
+bool FUbaHordeMetaClient::ProcessRequest(const FHttpRequestRef& Request)
+{
+	// ProcessRequest resets the HTTP cancellation flag, so starting and registering
+	// a request must be serialized with cancellation.
+	FScopeLock Lock(&RequestState->Lock);
+	if (RequestState->bStopping)
+	{
+		return false;
+	}
+	RequestState->Requests.Add(Request);
+	if (!Request->ProcessRequest())
+	{
+		RequestState->Requests.Remove(Request);
+		return false;
+	}
+	return true;
+}
+
 bool FUbaHordeMetaClient::RefreshHttpClient()
 {
+	FScopeLock Lock(&HttpClientLock);
+	if (RequestState->bStopping)
+	{
+		return false;
+	}
 	FString ServerUrlConfigSource;
 	if (FHorde::GetServerUrl(ServerUrl, &ServerUrlConfigSource))
 	{
@@ -34,7 +91,7 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 		return false;
 	}
 
-	bClientNeedsRefresh.store(false);
+	RequestState->bClientNeedsRefresh.store(false);
 
 	return true;
 }
@@ -100,24 +157,28 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 {
 	TSharedPtr<HordeClusterPromise> Promise = MakeShared<HordeClusterPromise, ESPMode::ThreadSafe>();
 
-	if (bClientNeedsRefresh)
-	{
-		RefreshHttpClient();
-	}
+	FHttpRequestPtr Request = CreateRequest(TEXT("POST"), TEXT("api/v2/compute/_cluster"));
 
-	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), TEXT("api/v2/compute/_cluster"));
+	if (!Request)
+	{
+		return nullptr;
+	}
 
 	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 	Request->SetContentAsString(HordeRequestJsonBody);
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 
 	Request->OnProcessRequestComplete().BindLambda(
-		[this, Promise](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		[State = RequestState, Promise](FHttpRequestPtr CompletedRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			FHordeClusterInfo Info;
 
 			ON_SCOPE_EXIT
 			{
+				{
+					FScopeLock Lock(&State->Lock);
+					State->Requests.Remove(CompletedRequest.ToSharedRef());
+				}
 				Promise->SetValue(MakeTuple(HttpResponse, Info));
 			};
 
@@ -140,7 +201,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
 				UE_LOGF(LogUbaHorde, Display, "Token expired, refreshing");
-				bClientNeedsRefresh.store(true);
+				State->bClientNeedsRefresh.store(true);
 				return;
 			}
 
@@ -166,7 +227,10 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			Info.ClusterId = ClusterIdValue->AsString();
 		});
 
-	Request->ProcessRequest();
+	if (!ProcessRequest(Request.ToSharedRef()))
+	{
+		return nullptr;
+	}
 
 	return Promise;
 }
@@ -174,26 +238,31 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestMachine(const FString& HordeRequestJsonBody, const TCHAR* ClusterId)
 {
 	TSharedPtr<HordeMachinePromise> Promise = MakeShared<HordeMachinePromise, ESPMode::ThreadSafe>();
-
-	if (bClientNeedsRefresh)
-	{
-		RefreshHttpClient();
-	}
+	FString RequestServerUrl;
 
 	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}"), { ClusterId != nullptr && *ClusterId != TEXT('\0') ? ClusterId : TEXT("default")});
-	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), *ResourcePath);
+	FHttpRequestPtr Request = CreateRequest(TEXT("POST"), *ResourcePath, &RequestServerUrl);
+
+	if (!Request)
+	{
+		return nullptr;
+	}
 
 	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 	Request->SetContentAsString(HordeRequestJsonBody);
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 
 	Request->OnProcessRequestComplete().BindLambda(
-		[this, Promise, ClusterId = FString(ClusterId)](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		[State = RequestState, Promise, ClusterId = FString(ClusterId), RequestServerUrl](FHttpRequestPtr CompletedRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			FHordeRemoteMachineInfo Info;
 
 			ON_SCOPE_EXIT
 			{
+				{
+					FScopeLock Lock(&State->Lock);
+					State->Requests.Remove(CompletedRequest.ToSharedRef());
+				}
 				Promise->SetValue(MakeTuple(HttpResponse, Info));
 			};
 
@@ -222,7 +291,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
 				UE_LOGF(LogUbaHorde, Display, "Token expired, refreshing");
-				bClientNeedsRefresh.store(true);
+				State->bClientNeedsRefresh.store(true);
 				return;
 			}
 
@@ -361,14 +430,17 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 			if (TSharedPtr<FJsonValue> LeaseIdValue = OutJson->AsObject()->TryGetField(TEXT("leaseId")))
 			{
-				Info.LeaseLink = FString::Format(TEXT("{0}lease/{1}"), { this->ServerUrl, LeaseIdValue->AsString() });
+				Info.LeaseLink = FString::Format(TEXT("{0}lease/{1}"), { RequestServerUrl, LeaseIdValue->AsString() });
 				HordeMachineSummary << TEXT(": ") << Info.LeaseLink;
 			}
 
 			UE_LOGF(LogUbaHorde, Display, "%ls", HordeMachineSummary.ToString());
 		});
 
-	Request->ProcessRequest();
+	if (!ProcessRequest(Request.ToSharedRef()))
+	{
+		return nullptr;
+	}
 
 	return Promise;
 }
@@ -377,25 +449,29 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 {
 	TSharedPtr<HordeCacheServerPromise> Promise = MakeShared<HordeCacheServerPromise, ESPMode::ThreadSafe>();
 
-	if (bClientNeedsRefresh)
-	{
-		RefreshHttpClient();
-	}
-
 	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}/uba-cache"), { ClusterId != nullptr && *ClusterId != TEXT('\0') ? ClusterId : TEXT("default") });
-	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), *ResourcePath);
+	FHttpRequestPtr Request = CreateRequest(TEXT("POST"), *ResourcePath);
+
+	if (!Request)
+	{
+		return nullptr;
+	}
 
 	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 	Request->SetContentAsString(TEXT("{}"));
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 
 	Request->OnProcessRequestComplete().BindLambda(
-		[Promise](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		[State = RequestState, Promise](FHttpRequestPtr CompletedRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			FHordeCacheServerInfo Info;
 
 			ON_SCOPE_EXIT
 			{
+				{
+					FScopeLock Lock(&State->Lock);
+					State->Requests.Remove(CompletedRequest.ToSharedRef());
+				}
 				Promise->SetValue(MakeTuple(HttpResponse, Info));
 			};
 
@@ -451,7 +527,10 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 			UE_LOGF(LogUbaHorde, Display, "Horde cache server assigned: %ls (WriteAccess: %ls)", *Info.CacheEndpoint, Info.bWriteAccess ? TEXT("true") : TEXT("false"));
 		});
 
-	Request->ProcessRequest();
+	if (!ProcessRequest(Request.ToSharedRef()))
+	{
+		return nullptr;
+	}
 
 	return Promise;
 }

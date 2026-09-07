@@ -7,13 +7,14 @@
 
 class FComputeSocket;
 class FAgentMessageChannel;
+class FEvent;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUbaHordeAgent, Log, All);
 
 class FUbaHordeAgent
 {
 public:
-	FUbaHordeAgent(const FHordeRemoteMachineInfo &MachineInfo);
+	FUbaHordeAgent(const FHordeRemoteMachineInfo &MachineInfo, FEvent* ConnectCancelEvent = nullptr);
 
 	~FUbaHordeAgent();
 
@@ -26,7 +27,11 @@ public:
 
 	void Execute(const char* Exe, const char* const * Args, size_t NumArgs, const char* WorkingDir, const char* const * EnvVars, size_t NumEnvVars, bool bUseWine = false);
 
-	void CloseConnection(); 
+	void CloseConnection();
+
+	// Aborts any in-progress ReadResponse / Poll on this agent so the owning thread can
+	// exit promptly. Safe to call from another thread; the agent itself is not destroyed.
+	void Cancel();
 
 	bool IsValid();
 
@@ -45,6 +50,6 @@ private:
 	TUniquePtr<FAgentMessageChannel> ChildChannel;
 
 	bool bIsValid;
-	bool bHasErrors;
+	std::atomic<bool> bHasErrors;
 	FHordeRemoteMachineInfo MachineInfo;
 };
