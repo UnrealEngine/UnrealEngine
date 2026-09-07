@@ -210,7 +210,7 @@ TRigVMTypeIndex FRigVMExternalVariable::GetTypeIndex() const
 {
 	if(IsValid(true))
 	{
-		return FRigVMRegistry_RWLock::Get().GetTypeIndexFromCPPType(GetExtendedCPPType().ToString());
+		return FRigVMRegistry_RWLock::Get().GetTypeIndexFromCPPType(GetExtendedCPPType());
 	}
 	return INDEX_NONE;
 }

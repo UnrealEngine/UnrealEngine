@@ -257,6 +257,9 @@ public:
 	// Returns the type index given only its cpp type
 	UE_API virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const;
 
+	// Returns the type index given only its cpp type
+	UE_API virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FName& InCPPType) const;
+
 	// Returns true if the type is an array
 	UE_API virtual bool IsArrayType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
@@ -975,6 +978,12 @@ public:
 
 	// Returns the type index given only its cpp type
 	TRigVMTypeIndex GetTypeIndexFromCPPType(const FString& InCPPType) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::GetTypeIndexFromCPPType_NoLock(InCPPType);
+	}
+	
+	TRigVMTypeIndex GetTypeIndexFromCPPType(const FName& InCPPType) const
 	{
 		FConditionalReadScopeLock _(*this);
 		return Super::GetTypeIndexFromCPPType_NoLock(InCPPType);

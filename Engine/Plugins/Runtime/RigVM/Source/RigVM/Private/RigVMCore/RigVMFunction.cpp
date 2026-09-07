@@ -183,7 +183,7 @@ void FRigVMFunction::GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegis
 
 		for(FRigVMFunctionArgument& FunctionArgument : Arguments)
 		{
-			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FunctionArgument.Type);
+			TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FString(FunctionArgument.Type));
 			
 			// fall back on the template just in case
 			if(TypeIndex == INDEX_NONE)
