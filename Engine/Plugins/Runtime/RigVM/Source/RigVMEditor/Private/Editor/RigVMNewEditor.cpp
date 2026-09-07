@@ -1256,7 +1256,7 @@ void FRigVMNewEditor::CreateDefaultCommands()
 
 		GetToolkitCommands()->MapAction(
 			FRigVMEditorCommands::Get().Compile,
-			FExecuteAction::CreateSP(this, &FRigVMEditorBase::Compile),
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::Compile),
 			FCanExecuteAction::CreateSP(this, &FRigVMEditorBase::IsCompilingEnabled));
 
 		// Save-on-compile commands - always available for runtime assets (no can-execute guard needed)
