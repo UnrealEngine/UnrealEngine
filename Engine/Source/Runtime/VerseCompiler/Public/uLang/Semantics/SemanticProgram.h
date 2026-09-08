@@ -493,6 +493,7 @@ public:
     TCachedIntrinsicDefinition<CClass> _tag_class{ *this, "/Verse.org/Simulation/Tags/tag" };
 
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
+    TCachedIntrinsicDefinition<CFunction> _MakeMessageLiteralFunction{ *this, "/Verse.org/Verse/MakeMessageLiteral" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
     TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };
 

@@ -133,7 +133,8 @@ AUTORTFM_DISABLE TSharedPtr<CAttributeValue> CreateProperty(const uLang::CSemant
 		{
 			const uLang::CExprInvocation& InvocationExpr = static_cast<const uLang::CExprInvocation&>(ArgValueExpr);
 			const uLang::TSPtr<uLang::CExprIdentifierFunction>& InvocationFuncExpr = InvocationExpr.GetCallee().As<uLang::CExprIdentifierFunction>();
-			ULANG_ASSERT(InvocationFuncExpr->_Function.AsNameStringView() == "MakeMessageInternal");
+			const uLang::CUTF8StringView FunctionName = InvocationFuncExpr->_Function.AsNameStringView();
+			ULANG_ASSERT(FunctionName == "MakeMessageInternal" || FunctionName == "MakeMessageLiteral");
 			
 			const uLang::TSPtr<uLang::CExprMakeTuple>& MakeTupleExpr = InvocationExpr.GetArgument().As<uLang::CExprMakeTuple>();
 			const uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>& TupleArgs = MakeTupleExpr->GetSubExprs();

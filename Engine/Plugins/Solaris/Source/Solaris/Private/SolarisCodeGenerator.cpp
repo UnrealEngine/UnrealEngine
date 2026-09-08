@@ -2806,6 +2806,8 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	// Validate any asset path arguments.
 	ValidateInvocationAssetPathArguments(Expr);
 	
+	bool bEmitMessageLiteral = false;
+
 	// Check for an intrinsic call first.
 	const uLang::CExpressionBase& Callee = *Expr->GetCallee();
 	if (Callee.GetNodeType() == uLang::EAstNodeType::Identifier_Function)
@@ -2842,14 +2844,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 		}
 
 		if (&CalleeFunction == Program->_MakeMessageInternalFunction.Get() ||
+			&CalleeFunction == Program->_MakeMessageLiteralFunction.Get() ||
 			&CalleeFunction == Program->_MakeAssetFunction.Get() ||
 			&CalleeFunction == Program->_MakeCollisionProfileFunction.Get())
 		{
 			const uLang::CTypeBase* ReturnType = Expr->GetResultType(*Program);
 			uLang::CClass* Class = ReturnType->GetNormalType().AsChecked<uLang::CClass>()._Generalized;
-			if (const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class))
+			const FSolarisScopeBindingData* ReturnClassBindingData = ClassDatabase.FindBindingDataForScope(Class);
+			if (ReturnClassBindingData)
 			{
-				EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
+				EnsureAssembleBeforeLinkTimeEvaluation(ReturnClassBindingData);
 			}
 
 			if (&CalleeFunction == Program->_MakeCollisionProfileFunction.Get())
@@ -2867,6 +2871,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 					EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
 				}
 			}
+
+			bEmitMessageLiteral =
+				&CalleeFunction == Program->_MakeMessageLiteralFunction.Get() &&
+				CanEmitMessageLiteral(Expr);
 		}
 	}
 
@@ -2882,6 +2890,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 		TempLayer = FScopedScriptLayer(ScriptWriter);
 	}
 	EmitLetLocal(ResultDestination);
+
+	if (bEmitMessageLiteral)
+	{
+		EmitMessageLiteral(Expr);
+		return EEmitResult::HasNoReturn;
+	}
 
 	// Emit the callee.
 	EEmitResult FunctionResult = EmitFunctionPartOfInvocation(Expr);
@@ -2904,6 +2918,87 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 		return EEmitResult::HasReturn;
 	}
 	return EEmitResult::HasNoReturn;
+}
+
+bool FCodeGenerator::CanEmitMessageLiteral(const uLang::CExprInvocation* Expr)
+{
+	const uLang::CExpressionBase* Argument = Expr->GetArgument().Get();
+	if (!Argument || Argument->GetNodeType() != uLang::EAstNodeType::Invoke_MakeTuple)
+	{
+		return false;
+	}
+	const uLang::CExprMakeTuple& ArgTuple = static_cast<const uLang::CExprMakeTuple&>(*Argument);
+	if (ArgTuple.SubExprNum() != 2)
+	{
+		return false;
+	}
+	for (const uLang::TSRef<uLang::CExpressionBase>& SubExpr : ArgTuple.GetSubExprs())
+	{
+		if (SubExpr->GetNodeType() != uLang::EAstNodeType::Literal_String)
+		{
+			return false;
+		}
+		// EmitStringConst cannot encode embedded zeroes
+		const uLang::CUTF8String& String = static_cast<const uLang::CExprString&>(*SubExpr)._String;
+		if (memchr(String.AsCString(), 0, String.ByteLen()))
+		{
+			return false;
+		}
+	}
+
+	const uLang::CFunction& CalleeFunction = Expr->GetCallee().As<uLang::CExprIdentifierFunction>()->_Function;
+	const FSolarisFunctionBindingData* FunctionBindingData = ClassDatabase.FindBindingDataForFunction(&CalleeFunction, &CalleeFunction._EnclosingScope);
+	return FunctionBindingData && FunctionBindingData->GetUEFunctionNullable();
+}
+
+void FCodeGenerator::EmitMessageLiteral(const uLang::CExprInvocation* Expr)
+{
+	// Emitting the call as a direct EX_FinalFunction with the argument tuple constructed in place
+	// from inline string constants avoids the temporaries and serialized field references of the
+	// generic invocation path which impacted UEFN level load times for projects with many
+	// <localizes> definitions
+	const uLang::CExprMakeTuple& ArgTuple = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
+	const uLang::CUTF8String& Key = static_cast<const uLang::CExprString&>(*ArgTuple.GetSubExprs()[0])._String;
+	const uLang::CUTF8String& Text = static_cast<const uLang::CExprString&>(*ArgTuple.GetSubExprs()[1])._String;
+
+	const uLang::CFunction& CalleeFunction = Expr->GetCallee().As<uLang::CExprIdentifierFunction>()->_Function;
+	UFunction* MakeMessageLiteralFunction = ClassDatabase.FindBindingDataForFunction(&CalleeFunction, &CalleeFunction._EnclosingScope)->GetUEFunctionChecked();
+
+	// The native function takes its whole params tuple as a single struct parameter
+	const FStructProperty* ArgumentProperty = CastField<FStructProperty>(MakeMessageLiteralFunction->ChildProperties);
+	ULANG_ASSERT(ArgumentProperty && ArgumentProperty->HasAllPropertyFlags(CPF_Parm) && !ArgumentProperty->HasAnyPropertyFlags(CPF_ReturnParm));
+	UScriptStruct* ArgumentStruct = ArgumentProperty->Struct;
+	int32 FieldCount = 0;
+	for (FField* Field = ArgumentStruct->ChildProperties; Field; Field = Field->Next, ++FieldCount)
+	{
+		const FVerseStringProperty* StringField = ExactCastField<FVerseStringProperty>(Field);
+		ULANG_ASSERT(StringField && StringField->ArrayDim == 1 && !StringField->HasAnyPropertyFlags(CPF_Transient | CPF_EditorOnly));
+	}
+	ULANG_ASSERT(FieldCount == 2);
+
+	UFunction* MakeLiteralFunction = USolarisMathLibrary_String::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_String, MakeLiteral));
+	ULANG_ASSERT(MakeLiteralFunction);
+
+	FContextEmitter ContextEmitter(*this);
+	EmitFunctionContext(ContextEmitter, nullptr, &CalleeFunction, MakeMessageLiteralFunction);
+
+	ScriptWriter << EX_FinalFunction;
+	ScriptWriter << MakeMessageLiteralFunction;
+
+	ScriptWriter << EX_StructConst;
+	ScriptWriter << static_cast<UObject*>(ArgumentStruct);
+	ScriptWriter << ArgumentStruct->GetStructureSize();
+	for (const uLang::CUTF8String* Literal : {&Key, &Text})
+	{
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << MakeLiteralFunction;
+		EmitStringConst(*Literal);
+		ScriptWriter << EX_EndFunctionParms;
+	}
+	ScriptWriter << EX_EndStructConst;
+
+	ScriptWriter << EX_EndFunctionParms;
+	ContextEmitter.CloseContext();
 }
 
 void FCodeGenerator::ValidateInvocationAssetPathArguments(const uLang::CExprInvocation* Expr)

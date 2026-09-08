@@ -2644,6 +2644,7 @@ private:
         {
             const CUTF8String Path = GetQualifiedNameString(Definition);
             Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
+            Result |= Path == "(/Verse.org/Verse:)MakeMessageLiteral";
             Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
             Result |= Path == "(/Verse.org/Simulation:)MakeLocalizableValue";
             Result |= Path == "(/Verse.org/Verse:)LocalizeValue";

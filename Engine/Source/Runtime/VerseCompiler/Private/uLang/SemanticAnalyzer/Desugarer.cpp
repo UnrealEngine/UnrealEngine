@@ -596,6 +596,9 @@ private:
             ArgumentExprs.Add(uLang::Move(DefaultTextString));
         }
 
+        const bool bUseMakeMessageLiteral = MapClauseExprs.IsEmpty();
+
+        if (!bUseMakeMessageLiteral)
         {
             // Substitutions argument
             const uLang::CSymbol MapSymbol = _Symbols.AddChecked("map");
@@ -610,7 +613,7 @@ private:
 
         uLang::TSRef<uLang::CExprMakeTuple> ArgTuple = WrapExpressionListInTuple(uLang::Move(ArgumentExprs), DefinitionVst, false);
 
-        const uLang::CSymbol MakeMessageSymbol = _Symbols.AddChecked("MakeMessageInternal");
+        const uLang::CSymbol MakeMessageSymbol = _Symbols.AddChecked(bUseMakeMessageLiteral ? "MakeMessageLiteral" : "MakeMessageInternal");
         uLang::TSRef<uLang::CExprIdentifierUnresolved> MakeMessageIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MakeMessageSymbol);
         
         // ** special exception here to allow looking up this identifier which is <epic_internal> to 
