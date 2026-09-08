@@ -132,7 +132,6 @@
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Editor/Promises/Derivation/RigPromiseDerivation.h"
-#include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
 #include "RigVMCore/RigVM.h"
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -2162,6 +2161,11 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 	if(!bAffectsThisAsset)
 	{
 		return;
+	}
+
+	if (UE::ControlRig::Promises::ArePromisesEnabled())
+	{
+		bDerivePromisesAfterCompile = true;
 	}
 
 	EnsureValidRigElementsInDetailPanel();
@@ -7174,7 +7178,7 @@ void FControlRigBaseEditor::OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost
 	Hierarchy->SetPose(BonePoseFromLastEvaluation, ERigTransformType::CurrentGlobal);
 }
 
-void FControlRigBaseEditor::DerivePromisesFromConstructedRig(const UControlRig* InConstructedRig)
+void FControlRigBaseEditor::DerivePromisesFromConstructedRig(UControlRig* InConstructedRig)
 {
 	using namespace UE::ControlRigEditor::Promises;
 
@@ -7185,7 +7189,8 @@ void FControlRigBaseEditor::DerivePromisesFromConstructedRig(const UControlRig* 
 	}
 
 	FControlRigAssetInterfacePtr ControlRigAsset = GetControlRigAssetInterface();
-	if (!ControlRigAsset)
+	URigHierarchy* const AssetHierarchy = ControlRigAsset ? ControlRigAsset->GetHierarchy() : nullptr;
+	if (!AssetHierarchy)
 	{
 		return;
 	}
@@ -7203,14 +7208,9 @@ void FControlRigBaseEditor::DerivePromisesFromConstructedRig(const UControlRig* 
 		}
 	}
 
-	const URigVM* const RigVM = InConstructedRig->GetSourceVM();
-	const FRigPromiseByteCodeDerivationResult ByteCodeDerived = RigVM ?
-		FRigPromiseByteCodeDerivation(RigVM->GetByteCode()).Compute() :
-		FRigPromiseByteCodeDerivationResult();
-
 	FRigPromiseDerivation PromiseDerivation(
 		*InConstructedRig,
-		ByteCodeDerived,
+		*AssetHierarchy,
 		ControlRigAsset->GetHierarchySettings().PromiseStore);
 	const FRigPromiseDerivationResult DerivationResult = PromiseDerivation.ComputeAfterConstruction();
 

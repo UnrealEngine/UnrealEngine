@@ -44,6 +44,31 @@ namespace UE::ControlRig::Promises
 
 			return SpawnedElements;
 		}
+
+		/** Maps each static element to a promise ID. */
+		[[nodiscard]] static TMap<FGuid, FRigElementKey> MapStaticElementsByPromiseID(
+			const URigHierarchy& InConstructedHierarchy)
+		{
+			TMap<FGuid, FRigElementKey> StaticElementsByPromiseID;
+
+			for (const FRigBaseElement* const Element : InConstructedHierarchy.GetElements())
+			{
+				if (!Element || !IsPromisableElementType(Element->GetType()))
+				{
+					continue;
+				}
+
+				const FRigElementKey ElementKey = Element->GetKey();
+				const FGuid StaticElementPromiseID = FindStaticElementPromiseID(InConstructedHierarchy, ElementKey);
+
+				if (StaticElementPromiseID.IsValid())
+				{
+					StaticElementsByPromiseID.Add(StaticElementPromiseID, ElementKey);
+				}
+			}
+
+			return StaticElementsByPromiseID;
+		}
 	}
 
 	FRigPromiseResolution::FRigPromiseResolution(
@@ -61,6 +86,9 @@ namespace UE::ControlRig::Promises
 		const TMap<TPair<FRigSpawnKey, uint8>, TArray<FRigElementKey>> SpawnedElements =
 			CreateSpawnKeyToElementKeysMap(*ConstructedHierarchy);
 
+		const TMap<FGuid, FRigElementKey> StaticElementsByPromiseID =
+			MapStaticElementsByPromiseID(*ConstructedHierarchy);
+
 		// A construction drops the prefix's trailing suffix character before it stamps the name.
 		const FString& ModulePrefix = InConstructedRig.GetRigModulePrefix();
 		const FName RunningModuleName = ModulePrefix.IsEmpty() ? NAME_None : FName(*ModulePrefix.LeftChop(1));
@@ -69,7 +97,7 @@ namespace UE::ControlRig::Promises
 		PromiseKeyToResolutionMap.Reserve(NumPromises);
 
 		const auto ResolvePromise =
-			[&SpawnedElements, &RunningModuleName, this](
+			[&SpawnedElements, &StaticElementsByPromiseID, &RunningModuleName, this](
 				const FRigPromise& InPromise,
 				const bool bInTenable)
 			{
@@ -89,8 +117,15 @@ namespace UE::ControlRig::Promises
 				Resolved.Key = PromiseKey;
 				Resolved.bTenable = bInTenable;
 
+				// Static promises have no spawn site. They hold the promise ID in their meta data.
+				// Mind a rig module promises no static elements, so a promise ID is sufficient to address static elements.
 				if (!InPromise.SpawnSite.IsSet())
 				{
+					if (const FRigElementKey* const StaticElementKey = StaticElementsByPromiseID.Find(PromiseKey.ID))
+					{
+						Resolved.Elements.Add(*StaticElementKey);
+					}
+
 					return;
 				}
 
@@ -103,10 +138,13 @@ namespace UE::ControlRig::Promises
 					SpawnKey,
 					static_cast<uint8>(InPromise.ElementType));
 
-				if (const TArray<FRigElementKey>* const SpawnedKeys = SpawnedElements.Find(SpawnKeyAndType))
+				const TArray<FRigElementKey>* const SpawnedKeys = SpawnedElements.Find(SpawnKeyAndType);
+				if (!SpawnedKeys)
 				{
-					Resolved.Elements = *SpawnedKeys;
+					return;
 				}
+
+				Resolved.Elements = *SpawnedKeys;
 			};
 
 		for (const FRigPromise& TenablePromise : InPromiseStore.TenablePromises)

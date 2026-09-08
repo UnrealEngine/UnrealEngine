@@ -17,6 +17,8 @@
 
 #define UE_API CONTROLRIG_API
 
+class URigHierarchy;
+
 namespace UE::ControlRig::Promises
 {
 	/** Returns true if the element type can be promised. */
@@ -36,6 +38,18 @@ namespace UE::ControlRig::Promises
 			InElementType != ERigElementType::Physics &&
 			InElementType != ERigElementType::Reference;
 	}
+
+	/** Returns the metadata name a static element's promise ID is stored under */
+	[[nodiscard]] inline FName GetPromiseIDMetadataName()
+	{
+		static const FName PromiseIDMetadataName = "UE_PromiseID";
+		return PromiseIDMetadataName;
+	}
+
+	/** Returns the promise ID stored on a static element, invalid if the element has no promise ID yet. */
+	[[nodiscard]] UE_API FGuid FindStaticElementPromiseID(
+		const URigHierarchy& InHierarchy,
+		const FRigElementKey& InElementKey);
 }
 
 /**
@@ -55,7 +69,7 @@ struct FRigPromiseNodePath
 	/** Returns the node which spawns, which is the innermost one. Invalid where the path holds no node. */
 	UE_API const FSoftObjectPath& GetSpawnNode() const;
 
-	/** Returns every node the path names, outermost first. */
+	/** Returns every node the path holds, outermost first. */
 	TConstArrayView<FSoftObjectPath> GetNodes() const { return Nodes; }
 
 	bool IsEmpty() const { return Nodes.IsEmpty(); }
@@ -212,19 +226,14 @@ struct FRigPromise
 	UPROPERTY()
 	TOptional<FRigPromiseSpawnSite> SpawnSite;
 
-	/** True if the skeleton supplies the elements. */
+	/** True where an import skeleton node spawns the elements, so the bound mesh supplies how many. */
 	UPROPERTY()
-	bool bImportedFromSkeleton = false;
+	bool bWithImportSkeletonNode = false;
 
-	/**
-	 * Returns true if the rig can construct without producing what this promise covers.
-	 *
-	 * Three possible conditions: The byte code cannot always reach the spawn, the count may be zero, or the
-	 * bound mesh supplies the elements.
-	 */
+	/** Returns true when byte code derivation found that the promised elements are not always spawned */
 	bool IsConditional() const
 	{
-		return (SpawnSite.IsSet() && SpawnSite->IsConditional()) || MinCount == 0 || bImportedFromSkeleton;
+		return (SpawnSite.IsSet() && SpawnSite->IsConditional()) || MinCount == 0;
 	}
 
 	bool operator==(const FRigPromise& InOther) const
@@ -237,7 +246,7 @@ struct FRigPromise
 			MaxCount == InOther.MaxCount &&
 			Description == InOther.Description &&
 			SpawnSite == InOther.SpawnSite &&
-			bImportedFromSkeleton == InOther.bImportedFromSkeleton;
+			bWithImportSkeletonNode == InOther.bWithImportSkeletonNode;
 	}
 };
 

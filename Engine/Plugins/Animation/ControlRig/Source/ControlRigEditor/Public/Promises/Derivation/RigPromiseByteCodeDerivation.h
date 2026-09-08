@@ -11,37 +11,46 @@ struct FRigVMByteCode;
 
 namespace UE::ControlRigEditor::Promises
 {
-	/** A promise derived from a spawn site of the byte code. */
-	struct FRigByteCodeDerivedPromise
-	{
-		FRigPromise Promise;
-
-		/** Whether one run can reach the spawn site more than once, which is what leaves the count without a ceiling. */
-		bool bRepeatable = false;
-	};
-
 	/**
 	 * The result of one byte-code promise derivation.
 	 * Mostly a place holder to return a more detailed report in the future (e.g. which count shapes went unrecognised)
 	 */
 	struct FRigPromiseByteCodeDerivationResult
 	{
-		TArray<FRigByteCodeDerivedPromise> Promises;
+		/** One promise per spawn site. */
+		TArray<FRigPromise> Promises;
 
-		/** If true, an import skeleton node sits in the graph */
-		bool bWithImportSkeleton = false;
+		/**
+		 * One entry per node which removes an element, in the order the walk reached them.
+		 *
+		 * A removal can take away the element a spawn on the same path promised, and no promise covers that.
+		 * The byte code holds no value for whether the node executes or which element it takes. A report to
+		 * the user resolves the case.
+		 */
+		TArray<FSoftObjectPath> RemoveNodes;
+
+		/**
+		 * One entry per node which imports a skeleton, in the order the walk reached them.
+		 *
+		 * One import adds every source bone, so a second adds the same bones again under corrected names.
+		 * The byte code holds no value for whether the node executes or which bones it produces. A report to
+		 * the user resolves the case.
+		 */
+		TArray<FSoftObjectPath> ImportNodes;
 	};
 
 	/**
 	 * Derives a promise for every element a construction event can spawn.
 	 *
-	 * The byte code states what the graph can do, so a site inside a branch no run took is derived like
-	 * any other. Reads no hierarchy, so nothing here depends on a rig having constructed.
+	 * The byte code holds every site a construction event can reach, so a site inside a branch no run
+	 * took is derived like any other. Reads no hierarchy, so nothing here depends on a rig having constructed.
 	 */
 	class FRigPromiseByteCodeDerivation
 	{
 	public:
-		UE_API explicit FRigPromiseByteCodeDerivation(const FRigVMByteCode& InByteCode);
+		UE_NONCOPYABLE(FRigPromiseByteCodeDerivation)
+
+		UE_API explicit FRigPromiseByteCodeDerivation(const FRigVMByteCode& InByteCode UE_LIFETIMEBOUND);
 
 		[[nodiscard]] UE_API FRigPromiseByteCodeDerivationResult Compute() const;
 

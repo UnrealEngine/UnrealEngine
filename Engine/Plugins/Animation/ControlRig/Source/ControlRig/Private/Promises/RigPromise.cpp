@@ -2,11 +2,31 @@
 
 #include "Promises/RigPromise.h"
 
+#include "Rigs/RigHierarchy.h"
+
 #if WITH_EDITORONLY_DATA
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMNode.h"
+#endif // WITH_EDITORONLY_DATA
 
+namespace UE::ControlRig::Promises
+{
+	FGuid FindStaticElementPromiseID(const URigHierarchy& InHierarchy, const FRigElementKey& InElementKey)
+	{
+		const FName StoredPromiseID = InHierarchy.GetNameMetadata(InElementKey, GetPromiseIDMetadataName(), NAME_None);
+
+		FGuid PromiseID;
+		if (StoredPromiseID.IsNone() || !FGuid::Parse(StoredPromiseID.ToString(), PromiseID))
+		{
+			return FGuid();
+		}
+
+		return PromiseID;
+	}
+}
+
+#if WITH_EDITORONLY_DATA
 FRigPromiseNodePath::FRigPromiseNodePath(const TConstArrayView<TWeakObjectPtr<UObject>> InCallstack)
 {
 	Nodes.Reserve(InCallstack.Num());

@@ -572,7 +572,7 @@ protected:
 
 protected:
 	/** Derives the asset's promises from InConstructedRig's byte code and from what its construction produced. */
-	void DerivePromisesFromConstructedRig(const UControlRig* InConstructedRig);
+	void DerivePromisesFromConstructedRig(UControlRig* InConstructedRig);
 
 	/** When set to true, derivses promise after compiling. Useful to only derive when compiling via UI or save */
 	TAtomic<bool> bDerivePromisesAfterCompile = false;
