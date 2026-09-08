@@ -170,10 +170,6 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.SparseShort:
-					builder.Append("TMap");
-					break;
-
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 					builder.AppendFunctionThunkParameterArrayType(KeyProperty, true).Append(',').AppendFunctionThunkParameterArrayType(ValueProperty, true);
 					break;

@@ -117,10 +117,6 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.SparseShort:
-					builder.Append("TSet");
-					break;
-
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 					builder.AppendFunctionThunkParameterArrayType(ValueProperty, true);
 					break;

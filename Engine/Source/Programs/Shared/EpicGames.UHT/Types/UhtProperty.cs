@@ -529,11 +529,6 @@ namespace EpicGames.UHT.Types
 		Sparse,
 
 		/// <summary>
-		/// Sparse property short name
-		/// </summary>
-		SparseShort,
-
-		/// <summary>
 		/// Class or structure member
 		/// </summary>
 		ExportMember,

@@ -131,10 +131,6 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.SparseShort:
-					builder.Append("TScriptInterface");
-					break;
-
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 					builder.Append(InterfaceClass.SourceName);
 					break;

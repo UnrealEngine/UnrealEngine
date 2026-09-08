@@ -192,7 +192,6 @@ namespace EpicGames.UHT.Types
 
 				default:
 				case UhtPropertyTextType.Sparse:
-				case UhtPropertyTextType.SparseShort:
 				case UhtPropertyTextType.GenericFunctionArgOrRetValImpl:
 				case UhtPropertyTextType.ClassFunctionArgOrRetVal:
 				case UhtPropertyTextType.EventFunctionArgOrRetVal:

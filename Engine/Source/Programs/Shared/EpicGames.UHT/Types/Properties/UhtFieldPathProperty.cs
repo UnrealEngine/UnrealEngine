@@ -86,10 +86,6 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.SparseShort:
-					builder.Append("TFieldPath");
-					break;
-
 				default:
 					builder.Append("TFieldPath<F").Append(FieldClassName).Append('>');
 					break;

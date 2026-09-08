@@ -3297,7 +3297,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								foreach (UhtProperty property in sparseStruct.Properties)
 								{
-									hashBuilder.AppendPropertyText(property, UhtPropertyTextType.SparseShort).Append(' ').Append(property.SourceName).Append("\r\n");
+									hashBuilder.AppendTokens(property.TypeTokens.DeclarationTokens).Append(' ').Append(property.SourceName).Append("\r\n");
 								}
 							}
 						}
@@ -3538,9 +3538,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			/// <summary>
 			/// Returns the UE object flags used to create the field
 			/// </summary>
-#pragma warning disable CA1822 // Member does not access instance data and can be marked as static
-			public string ObjectFlags => "RF_Public|RF_Transient|RF_MarkAsNative";
-#pragma warning restore CA1822 // Member does not access instance data and can be marked as static
+			public string ObjectFlags => fieldObj.IsVerseField ? "RF_Public|RF_Transient|RF_MarkAsNative" : "RF_Public|RF_Transient|RF_MarkAsNative";
 		}
 
 #pragma warning disable CA1034 // Nested types should not be visible
