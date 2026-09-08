@@ -22,6 +22,7 @@
 #include "../VariableRateShading/VRSShadingRateCommon.ush"
 #include "../Nanite/NaniteShadeCommon.ush"
 #include "../MortonCode.ush"
+#include "../ComputeShaderUtils.ush"
 
 COMPILER_ALLOW_CS_DERIVATIVES
 
@@ -96,15 +97,22 @@ struct FLumenShadingBinMeta
 };
 
 [numthreads(64, 1, 1)]
-void Main(uint ThreadIndex : SV_GroupIndex, uint GroupID : SV_GroupID)
+void Main(uint ThreadIndex : SV_GroupIndex, uint3 GroupID : SV_GroupID)
 {
+	const uint LinearGroupID = GetUnWrappedDispatchGroupId(GroupID);
+	BRANCH
+	if (LinearGroupID >= GetRootConstant3())
+	{
+		return;
+	}
+
 	const uint ShadingBin		= GetShadingBin();
 	const bool bQuadBinning		= GetQuadBinning() != 0u;
 	const uint MeshPassIndex	= GetMeshPassIndex();
 
 	const FLumenShadingBinMeta ShadingBinMeta = NaniteShading.ShadingBinData.Load<FLumenShadingBinMeta>(ShadingBin * (uint)sizeof(FLumenShadingBinMeta));
 
-	const uint PackedTile  = NaniteShading.ShadingBinData.Load(ShadingBinMeta.DataByteOffset + ((uint)sizeof(uint) * GroupID));
+	const uint PackedTile  = NaniteShading.ShadingBinData.Load(ShadingBinMeta.DataByteOffset + ((uint)sizeof(uint) * LinearGroupID));
 	const uint  CardIndex  = BitFieldExtractU32(PackedTile, 16, 16);
 
 	const FPackedNaniteView PackedView = NaniteShading.InViews[CardIndex];

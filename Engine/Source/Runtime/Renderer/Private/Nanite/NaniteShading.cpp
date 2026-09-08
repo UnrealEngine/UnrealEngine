@@ -3716,7 +3716,11 @@ void DispatchLumenMeshCapturePass(
 
 				// Record parameters
 				FRHIBatchedShaderParameters& ShadingParameters = RHICmdList.GetScratchShaderParameters();
-				Nanite::RecordLumenCardParameters(ShadingParameters, ShadingCommand, LumenCardPassParameters->LumenCardOutputs->GetRHIRef());
+				Nanite::RecordLumenCardParameters(
+					ShadingParameters,
+					ShadingCommand,
+					LumenCardPassParameters->LumenCardOutputs->GetRHIRef(),
+					CapturePass.TotalTileCount);
 
 				// Record dispatch
 				{
@@ -3729,7 +3733,8 @@ void DispatchLumenMeshCapturePass(
 					}
 
 					RHICmdList.SetBatchedShaderParameters(ComputeShaderRHI, ShadingParameters);
-					RHICmdList.DispatchComputeShader(CapturePass.TotalTileCount, 1, 1);
+					const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CapturePass.TotalTileCount);
+					RHICmdList.DispatchComputeShader(GroupCount.X, GroupCount.Y, GroupCount.Z);
 				}
 			}
 		}
