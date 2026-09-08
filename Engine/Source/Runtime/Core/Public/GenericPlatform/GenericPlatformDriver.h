@@ -237,11 +237,12 @@ struct FGPUDriverInfo
 		return RightPart;
 	}
 
-	static FString GetIntelUnifiedVersion(const FString& InternalVersion)
+	static FString GetWDDMUnifiedVersion(const FString& InternalVersion)
 	{
 		// https://www.intel.com/content/www/us/en/support/articles/000005654/graphics.html
 		// Drop off the OS and DirectX version. For example:
 		// 27.20.100.8935 -> 100.8935
+		// Qualcomm uses the same layout: 31.0.152.1 -> 152.1
 		int32 DotIndex = InternalVersion.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart);
 		if (DotIndex != INDEX_NONE)
 		{
@@ -264,9 +265,9 @@ struct FGPUDriverInfo
 		{
 			return GetNVIDIAUnifiedVersion(FullVersion);
 		}
-		else if (IsIntel())
+		else if (IsIntel() || IsQualcomm())
 		{
-			return GetIntelUnifiedVersion(FullVersion);
+			return GetWDDMUnifiedVersion(FullVersion);
 		}
 		return FullVersion;
 	}

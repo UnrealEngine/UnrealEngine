@@ -127,7 +127,7 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 			FGPUDriverInfo Info;
 			Info.SetQualcomm();
 			Info.InternalDriverVersion = TEXT("31.0.117.0");
-			CHECK(Info.GetUnifiedDriverVersion() == TEXT("31.0.117.0"));
+			CHECK(Info.GetUnifiedDriverVersion() == TEXT("117.0"));
 		}
 		{
 			FGPUDriverInfo Info;
