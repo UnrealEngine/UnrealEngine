@@ -223,10 +223,13 @@ namespace AutomationScripts.Oplog
 
 			string normalizedCookDir = cookDir.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
 
-			// ---- Emit GameFeatureVersePaths.bin during pak ----
-			FileReference versePathsBin = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
-			assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
-			Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
+			if (Receipt != null)
+			{
+				// ---- Emit GameFeatureVersePaths.bin during pak ----
+				FileReference versePathsBin = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+				assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
+				Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
+			}
 
 			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
 			{
