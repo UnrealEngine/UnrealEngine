@@ -933,7 +933,8 @@ void FSparseDelegateBindings::Unbind(FBindId Id)
 	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		delete Cached;
+		// Todo: leak, load plans 
+		//delete Cached;
 		GUE.Customs.DropStruct(Id);
 		Bindings.Remove(Id);
 	}
@@ -1305,7 +1306,8 @@ void FInterfaceBindings::Unbind(FBindId Id)
 	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		delete Cached;
+		// Todo: leak, load plans 
+		//delete Cached;
 		GUE.Customs.DropStruct(Id);
 		GUE.Defaults.Drop(Id);
 		Bindings.Remove(Id);
@@ -1797,7 +1799,8 @@ void FArrayPropertyBindings::UnbindOverridableArray(FBindId Id, FArrayProperty*)
 	FRefCountedCustomBinding*& Cached = OverridableBindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		delete Cached;
+		// Todo: leak, load plans 
+		//delete Cached;
 		GUE.Customs.DropStruct(Id);
 		OverridableBindings.Remove(Id);
 	}
@@ -2918,7 +2921,8 @@ void FSetBindings::Unbind(FBindId Id, FSetProperty*)
 	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		delete Cached;
+		// Todo: leak, load plans 
+		//delete Cached;
 		GUE.Customs.DropStruct(Id);
 		GUE.Defaults.Drop(Id);
 		Bindings.Remove(Id);
@@ -5445,7 +5449,7 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 		return;
 	}
 	// Todo: determine from binding
-	uint64 Flags = Prop->GetCastFlags();
+	uint64 Flags = Prop ? Prop->GetCastFlags() : 0;
 	if (HasAny<ContainerMask>(Flags))
 	{
 		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
@@ -5478,7 +5482,7 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 	//else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
 
 	FType PropType = GUE.Names.Resolve(MemberStruct.Id);
-	if (IsStaticArrayType(PropType))
+	if (IsStaticArrayType(PropType) && Prop)
 	{
 		uint32 TotalSize = static_cast<uint32>(Prop->GetSize());
 		uint32 ElementSize = static_cast<uint32>(Prop->GetElementSize());
@@ -5508,7 +5512,7 @@ void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
 		}
 	};
 
-	uint64 Flags = Prop->GetCastFlags();
+	uint64 Flags = Prop ? Prop->GetCastFlags() : 0;
 	if (HasAny<ContainerMask>(Flags))
 	{
 		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
