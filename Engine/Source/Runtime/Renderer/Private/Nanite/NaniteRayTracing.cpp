@@ -4003,6 +4003,7 @@ namespace Nanite
 					Request.MaxClusters = MaxClusters;
 					check(MaxClusters > 0);
 					Request.NumBLAS = NumBLAS;
+					Request.AssemblyTransformOffset = Data->AssemblyTransformOffset;
 
 					ReadbackRequests.Add(FBLASClusterCountRequestSnapshot{
 						Data->RuntimeResourceID,
