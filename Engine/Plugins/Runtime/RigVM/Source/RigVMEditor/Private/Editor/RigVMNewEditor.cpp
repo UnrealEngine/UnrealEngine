@@ -2149,11 +2149,15 @@ FGraphAppearanceInfo FRigVMNewEditor::GetGraphAppearanceImpl(UEdGraph* InGraph) 
 			{
 				AppearanceInfo.PIENotifyText = FText::Format(LOCTEXT("PIEStatusClientSimulatingFormat", "CLIENT {0} - SIMULATING"), FText::AsNumber(PIEContext->PIEInstance - 1));
 			}
-		
-			AppearanceInfo.PIENotifyText = LOCTEXT("PIEStatusClientSimulating", "CLIENT - SIMULATING");
+			else
+			{
+				AppearanceInfo.PIENotifyText = LOCTEXT("PIEStatusClientSimulating", "CLIENT - SIMULATING");
+			}
 		}
-
-		AppearanceInfo.PIENotifyText = LOCTEXT("PIEStatusSimulating", "SIMULATING");
+		else
+		{
+			AppearanceInfo.PIENotifyText = LOCTEXT("PIEStatusSimulating", "SIMULATING");
+		}
 	}
 
 	return AppearanceInfo;
