@@ -157,7 +157,7 @@ struct FIsMeshPartitionGroupingRowTag final : public FEditorDataStorageTag
 
 /** A modifier's draw-bounds flag changed, or a grouping row's flag needs deriving again from its children. */
 USTRUCT(meta = (DisplayName = "Draw Bounds Changed"))
-struct FMegaMeshUpdatedTag final : public FEditorDataStorageTag
+struct FMeshPartitionDrawBoundsChangedTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

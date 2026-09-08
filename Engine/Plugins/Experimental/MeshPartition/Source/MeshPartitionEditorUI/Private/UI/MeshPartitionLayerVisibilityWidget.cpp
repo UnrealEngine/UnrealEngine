@@ -205,7 +205,7 @@ static void SetDrawBoundsInSubtree(UE::Editor::DataStorage::ICoreProvider& DataS
 
 	if (!DataStorage.HasColumns<FIsMeshPartitionGroupingRowTag>(Row))
 	{
-		DataStorage.AddColumn<FMegaMeshUpdatedTag>(Row);
+		DataStorage.AddColumn<FMeshPartitionDrawBoundsChangedTag>(Row);
 		return;
 	}
 

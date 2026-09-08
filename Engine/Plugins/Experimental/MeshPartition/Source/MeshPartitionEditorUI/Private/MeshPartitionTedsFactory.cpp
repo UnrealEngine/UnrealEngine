@@ -358,7 +358,7 @@ namespace LocalQueryLogic
 							MegaMeshChildren.ChildrenSet.Add(Row, 0);
 							SubContext.AddColumns<FTypedElementSyncBackToWorldTag>(SubqueryRow);
 							// The layer's draw-bounds flag is derived from its children, so it needs recomputing
-							SubContext.AddColumns<FMegaMeshUpdatedTag>(SubqueryRow);
+							SubContext.AddColumns<FMeshPartitionDrawBoundsChangedTag>(SubqueryRow);
 						}));
 
 				}
@@ -393,7 +393,7 @@ namespace LocalQueryLogic
 			{
 				MegaMeshChildren.ChildrenSet.Remove(Row);
 				// The parent's draw-bounds flag is derived from its children, so it needs recomputing
-				SubContext.AddColumns<FMegaMeshUpdatedTag>(SubqueryRow);
+				SubContext.AddColumns<FMeshPartitionDrawBoundsChangedTag>(SubqueryRow);
 			}));
 
 		Parent.Parent = InvalidRowHandle;
@@ -893,15 +893,15 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 				// The parent's flag is derived from this one, so it needs recomputing too. The MeshPartition row above a layer has no derived flag.
 				if (Context.IsRowAvailable(HierarchyColumn.Parent) && Context.HasColumn<FIsMeshPartitionGroupingRowTag>(HierarchyColumn.Parent))
 				{
-					Context.AddColumns<FMegaMeshUpdatedTag>(HierarchyColumn.Parent);
+					Context.AddColumns<FMeshPartitionDrawBoundsChangedTag>(HierarchyColumn.Parent);
 				}
 
-				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
+				Context.RemoveColumns<FMeshPartitionDrawBoundsChangedTag>(Row);
 			}
 		)
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.Where()
-		.All<FIsMeshPartitionGroupingRowTag, FMegaMeshUpdatedTag>()
+		.All<FIsMeshPartitionGroupingRowTag, FMeshPartitionDrawBoundsChangedTag>()
 		.DependsOn()
 		.SubQuery(ModifierDrawBoundsQueryRW)
 		.SubQuery(LayerDrawBoundsQueryRW)
@@ -923,14 +923,14 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 				// The parent's flag is derived from its children, so it needs recomputing
 				if (Context.IsRowAvailable(ParentColumn.Parent) && Context.HasColumn<FIsMeshPartitionGroupingRowTag>(ParentColumn.Parent))
 				{
-					Context.AddColumns<FMegaMeshUpdatedTag>(ParentColumn.Parent);
+					Context.AddColumns<FMeshPartitionDrawBoundsChangedTag>(ParentColumn.Parent);
 				}
 
-				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
+				Context.RemoveColumns<FMeshPartitionDrawBoundsChangedTag>(Row);
 			}
 		)
 		.Where()
-		.All<FIsMegaMeshModifierTag, FMegaMeshUpdatedTag>()
+		.All<FIsMegaMeshModifierTag, FMeshPartitionDrawBoundsChangedTag>()
 		.Compile()
 	);
 
@@ -1539,7 +1539,7 @@ void UMegaMeshTedsFactory::RemoveEmptyLayerRows()
 				// A layer's draw-bounds flag is derived from its children, so it needs recomputing when an emptied cluster row leaves
 				if (DataStorage->HasColumns<FIsMeshPartitionGroupingRowTag>(ParentRow))
 				{
-					DataStorage->AddColumns<FMegaMeshUpdatedTag>(ParentRow);
+					DataStorage->AddColumns<FMeshPartitionDrawBoundsChangedTag>(ParentRow);
 				}
 			}
 		}
@@ -1794,7 +1794,7 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 			DataStorage->RemoveColumns<FUnresolvedMegaMeshLayer>(ComponentRow);
 
 			// The parent's draw-bounds flag is derived from its children, so it needs recomputing
-			DataStorage->AddColumn<FMegaMeshUpdatedTag>(MemberParentRow);
+			DataStorage->AddColumn<FMeshPartitionDrawBoundsChangedTag>(MemberParentRow);
 		}
 	}
 
