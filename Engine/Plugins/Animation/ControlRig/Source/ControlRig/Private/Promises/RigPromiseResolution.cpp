@@ -160,6 +160,17 @@ namespace UE::ControlRig::Promises
 		}
 	}
 
+	const FRigPromiseKey* FRigPromiseResolution::FindPromise(const FRigElementKey& Element) const
+	{
+		const TTuple<FRigPromiseKey, FRigResolvedPromise>* ResultPtr = Algo::FindByPredicate(PromiseKeyToResolutionMap,
+			[&Element](const TTuple<FRigPromiseKey, FRigResolvedPromise>& PromiseKeyToResolutionPair)
+			{
+				return PromiseKeyToResolutionPair.Value.Elements.Contains(Element);
+			});
+
+		return ResultPtr ? &ResultPtr->Key : nullptr;
+	}
+
 	const FRigResolvedPromise* FRigPromiseResolution::FindResolution(const FRigPromise& InPromise) const
 	{
 		return PromiseKeyToResolutionMap.Find(InPromise.Key);
