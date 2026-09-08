@@ -881,6 +881,7 @@ FCurlHttpResponse* FCurlHttpRequest::CreateResponse(IHttpReceiver* Receiver, THt
 			curl_easy_setopt(Curl, CURLOPT_INFILESIZE_LARGE, curl_off_t(BodySize));
 			break;
 		case EHttpMethod::Post:
+		case EHttpMethod::Delete:
 			curl_easy_setopt(Curl, CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(BodySize));
 			break;
 		default:
@@ -1091,6 +1092,8 @@ bool FCurlHttpResponse::WriteHeader(FAnsiStringView Header)
 		return !EnumHasAnyFlags(State.load(std::memory_order_relaxed), ECurlHttpResponseState::Canceled);
 	}
 
+	// Hold a reference to safely access Receiver and FInheritedContextBase.
+	TRefCountPtr<FCurlHttpResponse> Self(this);
 	FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
 
 	// Reset headers between responses and keep only the last.
@@ -1134,6 +1137,8 @@ bool FCurlHttpResponse::WriteHeader(FAnsiStringView Header)
 
 bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 {
+	// Hold a reference to safely access Receiver and FInheritedContextBase.
+	TRefCountPtr<FCurlHttpResponse> Self(this);
 	FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
 
 	ConditionallySetResponseStatus();
