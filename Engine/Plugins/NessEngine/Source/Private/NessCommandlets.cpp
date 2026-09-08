@@ -72,16 +72,8 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 		},
 		.IgnoreStructs
 		{
-			// Runtime struct ignore diff list
 			"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
-
-			// Missing struct bindings
-			"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
-			"Spline",							// FSpline in Engine,
-												// requires GeometryCore binding for TMultiSpline
-			"UniversalObjectLocator",			// FUniversalObjectLocator in Engine,
-												// requires Engine binding for FUniversalObjectLocatorFragment
-			"RigVMByteCode",					// URigVM::ByteCodeStorage; custom-serialized byte code
+			"RigVMByteCode",					// URigVM::ByteCodeStorage; custom-serialized non-deterministic byte code
 		},
 		.IgnorePropertiesForStructs
 		{
