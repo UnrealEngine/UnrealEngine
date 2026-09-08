@@ -740,8 +740,7 @@ const FBodyInstance* FPhysInterface_Chaos::ShapeToOriginalBodyInstance(const FBo
 	check(InCurrentInstance);
 	check(InShape);
 
-	const FBodyInstance* TargetInstance = InCurrentInstance->WeldParent ? InCurrentInstance->WeldParent : InCurrentInstance;
-	const FBodyInstance* OutInstance = TargetInstance;
+	const FBodyInstance* TargetInstance = nullptr; 
 
 	if (const TMap<FPhysicsShapeHandle, FBodyInstance::FWeldInfo>* WeldInfo = InCurrentInstance->GetCurrentWeldInfo())
 	{
@@ -750,8 +749,18 @@ const FBodyInstance* FPhysInterface_Chaos::ShapeToOriginalBodyInstance(const FBo
 			if (Pair.Key.Shape == InShape)
 			{
 				TargetInstance = Pair.Value.ChildBI;
+
+				if (!TargetInstance)
+				{
+					UE_LOGF(LogPhysics, Error, "Child BI is null. InCurrentInstance Owner is: %ls", InCurrentInstance->OwnerComponent.Get() ? *(InCurrentInstance->OwnerComponent->GetPathName()) : TEXT("NONE"));
+				}
 			}
 		}
+	}
+
+	if (!TargetInstance)
+	{
+		TargetInstance = InCurrentInstance->WeldParent ? InCurrentInstance->WeldParent : InCurrentInstance;
 	}
 
 	return TargetInstance;

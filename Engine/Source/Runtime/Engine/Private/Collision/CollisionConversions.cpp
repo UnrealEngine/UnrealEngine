@@ -705,6 +705,8 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 	else if (const FBodyInstance* BodyInst = GetUserData(Actor))
 	{
 		BodyInst = FPhysicsInterface::ShapeToOriginalBodyInstance(BodyInst, &Shape);
+		check(BodyInst);
+
 		if (BodyInst->OwnerComponent.IsValid())
 		{
 			// Create a handle that needs to be resolved later when accessed in game thread,
@@ -724,7 +726,7 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 		int32 ItemIndex = INDEX_NONE;
 		// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		ItemIndex  = BodyInst->InstanceBodyIndex;
+		ItemIndex = BodyInst->InstanceBodyIndex;
 #else
 		if (const IPhysicsBodyInstanceOwner* BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(OutOverlap))
 		{
