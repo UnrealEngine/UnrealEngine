@@ -95,7 +95,7 @@ namespace uba
 	{
 		void AppendCodePoint(TString& out, u32 cp)
 		{
-			if (sizeof(tchar) == 2)
+			if constexpr (sizeof(tchar) == 2)
 			{
 				if (cp <= 0xFFFF)
 				{
@@ -107,7 +107,7 @@ namespace uba
 				out += tchar(0xDC00 + (cp & 0x3FF));
 				return;
 			}
-			if (cp < 0x80)
+			else if (cp < 0x80)
 				out += tchar(cp);
 			else if (cp < 0x800)
 			{
