@@ -138,6 +138,7 @@ public:
 	UE_API void NativeConstructInternal();
 	UE_API void SetProperty(verse::string const& PropertyName, FVerseValue const& NewValue);
 	UE_API void OnRep_PlayCounter();
+	UE_API void OnRep_InternalAsset();
 
 	// Verse fields
 	TVal<TInterfaceInstance<verse::animation_asset>> InternalAsset{EDefaultConstructNonNullPtr::UnsafeDoNotUse};

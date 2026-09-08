@@ -65,7 +65,9 @@ skeletal_animation<public><native> := class<epic_internal><castable>(skeletal_an
     SetProperty<epic_internal><native>(PropertyName:string, NewValue:any)<transacts>:void
 
     # Internal asset reference
+    @replicated("RepNotify")
     InternalAsset<epic_internal><native>:animation_asset = animation_sequence{}
+    OnRep_InternalAsset<private><native>():void
 
     # Internal construction function, used to register implementations
     NativeConstructInternal<private><native>()<transacts>:void

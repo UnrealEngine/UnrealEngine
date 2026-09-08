@@ -281,7 +281,7 @@ bool skeletal_animation::RequestAssetLoad()
 		LazyCreate();
 	}));
 	
-	ensure(AssetLoadHandle.IsValid());
+	ensureAlways(AssetLoadHandle.IsValid() || (GetWorld() && GetWorld()->GetNetMode()==NM_Client));
 	return false;
 }
 
@@ -401,6 +401,11 @@ void skeletal_animation::NativeConstructInternal()
 	GetImplForModifier(this);
 
 	HandleNativeConstructInternal();
+}
+
+void skeletal_animation::OnRep_InternalAsset()
+{
+	LazyCreate();
 }
 
 void skeletal_animation::SetProperty(verse::string const& InPropertyName, FVerseValue const& NewValue)
