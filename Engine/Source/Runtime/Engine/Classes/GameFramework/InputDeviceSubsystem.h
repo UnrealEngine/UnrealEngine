@@ -230,6 +230,10 @@ protected:
 	 * change into SetMostRecentlyUsedHardwareDevice so OnInputHardwareDeviceChanged becomes the single
 	 * delegate gameplay code needs to subscribe to in order to be notified of device-identity changes
 	 * (initial connect, descriptor refresh as the platform layer finalizes hardware metadata, etc).
+	 *
+	 * The registry broadcasts on the thread that registered the device, which is the input thread on
+	 * platforms that register devices from their poll. This handler re-dispatches itself onto the game
+	 * thread before touching any UObject state, so the body always runs on the game thread.
 	 */
 	void HandleInputDeviceDescriptorChanged(const struct FInputDeviceDescriptor& Descriptor);
 

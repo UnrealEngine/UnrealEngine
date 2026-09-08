@@ -632,6 +632,26 @@ void UInputDeviceSubsystem::HandleInputDeviceDescriptorChanged(const FInputDevic
 		return;
 	}
 
+	// The registry broadcasts on whichever thread called RegisterDevice, which is the input thread when
+	// the platform layer registers a device from its poll. UInputPlatformSettings::Get() lazily constructs
+	// the settings UObject on first use, so that lookup and everything downstream must run on the game thread.
+	if (!IsInGameThread())
+	{
+		TWeakObjectPtr<UInputDeviceSubsystem> WeakThis(this);
+		UE::Tasks::Launch(
+			UE_SOURCE_LOCATION,
+			[WeakThis, Descriptor]()
+			{
+				if (UInputDeviceSubsystem* StrongThis = WeakThis.Get())
+				{
+					StrongThis->HandleInputDeviceDescriptorChanged(Descriptor);
+				}
+			},
+			LowLevelTasks::ETaskPriority::Normal,
+			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		return;
+	}
+
 	// Convert the registry descriptor into the FHardwareDeviceIdentifier shape the rest of the
 	// subsystem speaks. This is the same translation HandleDeviceConnectionChange does — it prefers
 	// the project-config-mapped FHardwareDeviceIdentifier when one is registered for the descriptor's
@@ -648,8 +668,9 @@ void UInputDeviceSubsystem::HandleInputDeviceDescriptorChanged(const FInputDevic
 
 void UInputDeviceSubsystem::SetMostRecentlyUsedHardwareDevice(const FInputDeviceId InDeviceId, const FHardwareDeviceIdentifier& InHardwareId)
 {
-	// This function can be entered from the input thread, i.e. from HandleInputDeviceDescriptorChanged.
-	// But we only want to actually do any modifications to our data or fire our delegates on the game thread.
+	// The engine's own callers reach this on the game thread, but it is a protected entry point that
+	// other code can hit from the input thread. All data modification and delegate firing must stay
+	// on the game thread, so keep the hop here as well.
 	if (!IsInGameThread())
 	{
 		TWeakObjectPtr<UInputDeviceSubsystem> WeakThis(this);
