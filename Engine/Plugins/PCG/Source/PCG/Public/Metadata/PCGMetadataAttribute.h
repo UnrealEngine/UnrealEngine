@@ -731,7 +731,10 @@ public:
 	PCGMetadataAttributeKey AttributeId = -1;
 };
 
-extern template TArray<TArray<int32>> FPCGMetadataAttributeBase::AttributePartition<TArray<int32>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
-extern template TArray<TBitArray<>> FPCGMetadataAttributeBase::AttributePartition<TBitArray<>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
+using FPCGAttributePartitionIndices = TArray<int32>;
+using FPCGAttributePartitionMask = TBitArray<>;
+
+extern template TArray<FPCGAttributePartitionIndices> FPCGMetadataAttributeBase::AttributePartition<FPCGAttributePartitionIndices>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
+extern template TArray<FPCGAttributePartitionMask> FPCGMetadataAttributeBase::AttributePartition<FPCGAttributePartitionMask>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
 
 #undef UE_API
