@@ -79,6 +79,9 @@ public:
 	// Convenient function to know if it is a basic attribute (attribute and no extra names)
 	UE_API bool IsBasicAttribute() const;
 
+	// Convenient function to know if it is a reserved attribute (attribute and one of the reserved names).
+	PCG_API bool IsReservedAttribute() const;
+
 	// Return the name of the selector.
 	UE_API FName GetName() const;
 

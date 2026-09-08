@@ -506,6 +506,11 @@ bool FPCGAttributePropertySelector::IsBasicAttribute() const
 	return Selection == EPCGAttributePropertySelection::Attribute && ExtraNames.IsEmpty();
 }
 
+bool FPCGAttributePropertySelector::IsReservedAttribute() const
+{
+	return Selection == EPCGAttributePropertySelection::Attribute && PCGAttributePropertySelector::IsReservedAttributeName(AttributeName);
+}
+
 ///////////////////////////////////////////////////////////////////////
 
 FPCGAttributePropertyInputSelector::FPCGAttributePropertyInputSelector()
