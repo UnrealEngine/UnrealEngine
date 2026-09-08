@@ -1050,8 +1050,16 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 	// Update streaming data
 	FMaterialEditorUtilities::BuildTextureStreamingData(Material);
 
-	if (const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	if (FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
 	{
+		// PostEditChange translates synchronously but submits no shader jobs, so errors raised by the shader
+		// compiler rather than the translator (e.g. invalid Custom node HLSL) are not on the resource yet.
+		if (!Resource->IsGameThreadShaderMapComplete())
+		{
+			Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::High);
+		}
+		Resource->FinishCompilation();
+
 		return Resource->GetCompileErrors();
 	}
 
