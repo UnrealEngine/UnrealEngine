@@ -95,7 +95,10 @@ void FMovieGraphCVarManager::AddEvaluatedGraph(const UMovieGraphEvaluatedConfig*
 
 		if (const UMovieGraphSetCVarValueNode* CVarValueNode = Cast<UMovieGraphSetCVarValueNode>(Node))
 		{
-			AddCVar(CVarValueNode->Name, CVarValueNode->Value);
+			for (const TPair<FString, float>& CVarValue : CVarValueNode->GetConsoleVariableValues())
+			{
+				AddCVar(CVarValue.Key, CVarValue.Value);
+			}
 		}
 		else if (const UMovieGraphApplyCVarPresetNode* ApplyPresetNode = Cast<UMovieGraphApplyCVarPresetNode>(Node))
 		{
@@ -121,7 +124,7 @@ void FMovieGraphCVarManager::AddShot(const TObjectPtr<UMoviePipelineExecutorShot
 #define ADD_CVARS(Owner) \
 	for (const FMoviePipelineConsoleVariableEntry& CVarEntry : Owner->ConsoleVariableOverrides) \
 	{ \
-		if (CVarEntry.bIsEnabled) \
+		if (CVarEntry.bIsEnabled && !CVarEntry.Name.TrimStartAndEnd().IsEmpty()) \
 		{ \
 			AddCVar(CVarEntry.Name, CVarEntry.Value); \
 		} \

@@ -98,7 +98,7 @@ const TArray<TSharedPtr<FActiveRenderSettingsTreeElement>>& FActiveRenderSetting
 		FString ElementName = Node->GetNodeTitle().ToString();
 		if (const UMovieGraphSettingNode* SettingNode = Cast<UMovieGraphSettingNode>(Node))
 		{
-			const FString InstanceName = SettingNode->GetNodeInstanceName();
+			const FString InstanceName = SettingNode->GetNodeInstanceNameForDisplay();
 			if (!InstanceName.IsEmpty())
 			{
 				ElementName = FString::Format(TEXT("{0} - {1}"), {ElementName, InstanceName});

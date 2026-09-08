@@ -26,6 +26,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Added separate custom start/end frame overrides to Quick Render mode settings. */
 		QuickRenderCustomFrameRangeOverridesAdded,
 
+		/** Changed the Set Console Variable graph node from one CVar to an array of CVars. */
+		SetCVarNodeUsesArray,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

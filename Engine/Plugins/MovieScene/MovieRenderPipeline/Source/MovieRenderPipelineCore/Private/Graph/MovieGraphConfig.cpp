@@ -1900,7 +1900,8 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 			continue;
 		}
 
-		const FName PropertyName = DestNodeProperty->GetFName();
+		const FName StoragePropertyName = DestNodeProperty->GetFName();
+		const FName ExposedPropertyName = ToNode->GetDynamicPropertyExposedName(StoragePropertyName);
 		
 		// For each property on the destination node, decide if we need to try to update it (we don't update bOverride_ properties)
 		//
@@ -1909,10 +1910,11 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 		// looking at the bOverride_MyFoo property it would look for bOverride_bOverride_MyFoo, which wouldn't exist, successfully
 		// filtering us to only the "real" overrideable properties.
 
-		const bool bIsDynamic = ToNode->GetDynamicPropertyDescriptions().ContainsByPredicate([&PropertyName](const FPropertyBagPropertyDesc& PropDesc)
+		const bool bIsDynamic = ToNode->GetDynamicPropertyDescriptions().ContainsByPredicate([&ExposedPropertyName](const FPropertyBagPropertyDesc& PropDesc)
 		{
-			return PropDesc.Name == PropertyName;
+			return PropDesc.Name == ExposedPropertyName;
 		});
+		const FName PropertyName = bIsDynamic ? ExposedPropertyName : StoragePropertyName;
 		
 		const bool bIsExposed = FromNode->GetExposedProperties().ContainsByPredicate([&PropertyName](const FMovieGraphPropertyInfo& ExposedPropertyInfo)
 		{
