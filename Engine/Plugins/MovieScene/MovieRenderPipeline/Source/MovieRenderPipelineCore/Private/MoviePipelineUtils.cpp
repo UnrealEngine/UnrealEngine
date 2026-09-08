@@ -36,7 +36,9 @@
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "RHI.h"
+#include "RHIStats.h"
 #include "CineCameraComponent.h"
+#include "DynamicRHI.h"
 #include "EngineUtils.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
@@ -1176,7 +1178,7 @@ namespace UE
 			// We cache this as each time we fetch it from FPlatformMisc it prints to the log, and
 			// these values aren't going to change anyways during runtime.
 			GetCachedGPUDriverInfo(InFileMetadata);
-
+			
 			FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			InFileMetadata.Add(TEXT("unreal/stats/memory/availablePhysicalMB"), LexToString(MemoryStats.AvailablePhysical / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/availableVirtualMB"), LexToString(MemoryStats.AvailableVirtual / MBDivider));
@@ -1184,6 +1186,28 @@ namespace UE
 			InFileMetadata.Add(TEXT("unreal/stats/memory/totalVirtualMB"), LexToString(MemoryStats.TotalVirtual / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedPhysicalMB"), LexToString(MemoryStats.PeakUsedPhysical / MBDivider));
 			InFileMetadata.Add(TEXT("unreal/stats/memory/peakUsedVirtualMB"), LexToString(MemoryStats.PeakUsedVirtual / MBDivider));
+			InFileMetadata.Add(TEXT("unreal/stats/memory/usedPhysicalMB"), LexToString(MemoryStats.UsedPhysical / MBDivider));
+			InFileMetadata.Add(TEXT("unreal/stats/memory/usedVirtualMB"), LexToString(MemoryStats.UsedVirtual / MBDivider));
+			
+			FRHIMemoryStats GPUMemStats;
+			RHIGetMemoryStats(GPUMemStats);
+			if (GPUMemStats.IsValid())
+			{
+				// GPU local memory (dedicated VRAM)
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/budgetLocalMB"), LexToString(GPUMemStats.BudgetLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/usedLocalMB"), LexToString(GPUMemStats.UsedLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/availableLocalMB"), LexToString(GPUMemStats.AvailableLocal / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/demotedLocalMB"), LexToString(GPUMemStats.DemotedLocal / MBDivider));
+				
+				// Host/shared (non-local) memory
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/budgetSystemMB"), LexToString(GPUMemStats.BudgetSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/usedSystemMB"), LexToString(GPUMemStats.UsedSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/availableSystemMB"), LexToString(GPUMemStats.AvailableSystem / MBDivider));
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/demotedSystemMB"), LexToString(GPUMemStats.DemotedSystem / MBDivider));
+				
+				// Did the GPU exceed its local budget this frame?
+				InFileMetadata.Add(TEXT("unreal/stats/memory/gpu/isOverBudget"), LexToString(GPUMemStats.IsOverBudget()));
+			}
 		}
 
 		void GetMetadataFromCineCamera(UCineCameraComponent* InComponent, const FString& InCameraName, const FString& InRenderPassName, TMap<FString, FString>& InOutMetadata)
