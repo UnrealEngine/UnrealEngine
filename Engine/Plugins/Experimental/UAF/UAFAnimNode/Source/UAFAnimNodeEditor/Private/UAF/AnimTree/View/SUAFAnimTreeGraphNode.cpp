@@ -14,7 +14,6 @@
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
-#include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
@@ -24,7 +23,6 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
-#include "UAFAnimNodeDescFactory.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -321,18 +319,20 @@ namespace UE::UAF::AnimNodeEditor
 
 	TSharedRef<SWidget> SUAFAnimTreeGraphNode::CreateAssetSelector()
 	{
+		// Custom Asset selector for Anim Nodes with anim asset quick filtering etc.
 		return SNew(SBox)
 			.MinDesiredWidth(Private::AssetSelectorWidth)
 			.IsEnabled(this, &SUAFAnimTreeGraphNode::IsNodeEditable)
 			[
-				SNew(SObjectPropertyEntryBox)
-					.ObjectPath(this, &SUAFAnimTreeGraphNode::GetAssetPath)
+				SNew(SUAFAnimNodeDescSelector)
+					.OnGetSelection(this, &SUAFAnimTreeGraphNode::GetSelectorSelection)
+					.OnSetAsset(this, &SUAFAnimTreeGraphNode::OnAssetSelected)
+					.OnGetNodeTypes_Static(&UncookedOnly::AnimTreeGraph::GetInstantiableDescStructs)
+					.AssetReferenceFilter(AssetReferenceFilter)
 					.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
-					.ThumbnailSizeOverride(FIntPoint(Private::AssetSelectorThumbnailSize, Private::AssetSelectorThumbnailSize))
-					.OnShouldFilterAsset(this, &SUAFAnimTreeGraphNode::ShouldFilterAsset)
-					.OnObjectChanged(this, &SUAFAnimTreeGraphNode::OnAssetChanged)
-					// Nothing to build a descriptor from, so clearing is done by deleting the node instead.
-					.AllowClear(false)
+					.ThumbnailSize(Private::AssetSelectorThumbnailSize)
+					.AllowAssetContextMenu(false)
+					.ShowOtherNodesMenu(false)
 			];
 	}
 
@@ -363,37 +363,30 @@ namespace UE::UAF::AnimNodeEditor
 		return Cast<UUAFAnimTreeEdGraphNode>(GraphNode);
 	}
 
-	FString SUAFAnimTreeGraphNode::GetAssetPath() const
+	FUAFAnimNodeDescSelection SUAFAnimTreeGraphNode::GetSelectorSelection() const
 	{
+		// A graph node holds one descriptor, so there is never anything for the selector to call a mixed selection.
+		FUAFAnimNodeDescSelection Selection;
+
 		if (const UUAFAnimTreeEdGraphNode* Node = GetAnimTreeNode())
 		{
+			Selection.Struct = Node->NodeData.GetScriptStruct();
+
 			if (const UObject* Asset = Node->GetNodeAsset())
 			{
-				return Asset->GetPathName();
+				Selection.Asset = FAssetData(Asset);
 			}
 		}
 
-		return FString();
+		return Selection;
 	}
 
-	bool SUAFAnimTreeGraphNode::ShouldFilterAsset(const FAssetData& AssetData) const
-	{
-		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
-		{
-			return true;
-		}
-
-		// Without a factory there is no descriptor to swap the node over to.
-		const UClass* AssetClass = AssetData.GetClass();
-		return AssetClass == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
-	}
-
-	void SUAFAnimTreeGraphNode::OnAssetChanged(const FAssetData& AssetData)
+	void SUAFAnimTreeGraphNode::OnAssetSelected(UObject* Asset)
 	{
 		if (UUAFAnimTreeEdGraphNode* Node = GetAnimTreeNode())
 		{
 			// Changing asset type rebuilds the graph's widgets, this one included, so nothing may touch members after.
-			AnimTreeGraph::SetNodeAsset(*Node, AssetData.GetAsset());
+			AnimTreeGraph::SetNodeAsset(*Node, Asset);
 		}
 	}
 
