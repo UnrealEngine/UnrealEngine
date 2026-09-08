@@ -13,7 +13,9 @@
 
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/LayerOutlinerColumns.h"
+#include "MeshPartitionOutlinerHierarchy.h"
 
+#include "Styling/CoreStyle.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MeshPartitionLayerPriorityWidget"
@@ -95,7 +97,33 @@ TSharedPtr<SWidget> FMeshPartitionLayerPriorityHeaderConstructor::CreateWidget(
 
 	return SNew(STextBlock)
 		.Text(LOCTEXT("LayerIndexHeader", "Priority"))
-		.ToolTipText(LOCTEXT("LayerIndexHeaderTooltip", "Layers show their priority index.\nModifiers show \"Layer Priority - Sub-Priority\"."));
+		.ToolTipText(LOCTEXT("LayerIndexHeaderTooltip", "Layers show their priority index.\nClusters show \"Layer Priority - Cluster Priority\".\nModifiers show \"Layer Priority - Sub-Priority\".\nClustered modifiers show just their own sub-priority, which defines their relative order inside the cluster."));
+}
+
+/** @return Priority index to display for a layer, cluster, or modifier row. */
+static FText ResolveLayerIndexText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle LayerRow)
+{
+	if (!DataStorage->IsRowAvailable(LayerRow))
+	{
+		return FText::GetEmpty();
+	}
+
+	const FMegaMeshPriorityColumn* const PriorityColumn = DataStorage->GetColumn<FMegaMeshPriorityColumn>(LayerRow);
+	if (PriorityColumn == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+	if (PriorityColumn->Priority != TNumericLimits<uint32>::Max())
+	{
+		return FText::AsNumber(PriorityColumn->Priority);
+	}
+
+	// Layer is unassigned, so use the parent MeshPartition's definition's layer count
+	const UE::Editor::DataStorage::RowHandle MegaMeshRow = OutlinerHierarchy::GetMeshPartitionRow(*DataStorage, LayerRow);
+	const FTypedElementUObjectColumn* const ObjectCol = DataStorage->GetColumn<FTypedElementUObjectColumn>(MegaMeshRow);
+	const AMeshPartition* const MegaMeshInstance = ObjectCol ? Cast<AMeshPartition>(ObjectCol->Object) : nullptr;
+	const UMeshPartitionDefinition* const Definition = MegaMeshInstance ? MegaMeshInstance->GetMeshPartitionDefinition() : nullptr;
+	return FText::AsNumber(Definition ? Definition->GetModifierTypePriorities().Num() : 0);
 }
 
 //
@@ -114,6 +142,31 @@ TSharedPtr<SWidget> FMeshPartitionLayerPriorityCellConstructor::CreateWidget(
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	// Cluster rows
+	if (OutlinerHierarchy::IsClusterRow(*DataStorage, TargetRow))
+	{
+		return SNew(STextBlock)
+			.Text_Lambda([DataStorage, TargetRow]() -> FText
+			{
+				const FMegaMeshRowParentColumn* const ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow);
+				const FMeshPartitionClusterRowColumn* const ClusterColumn = DataStorage->GetColumn<FMeshPartitionClusterRowColumn>(TargetRow);
+				if (ParentColumn == nullptr || ClusterColumn == nullptr)
+				{
+					return FText::GetEmpty();
+				}
+
+				FNumberFormattingOptions NumberFormat;
+				NumberFormat.MinimumFractionalDigits = 1;
+				NumberFormat.MaximumFractionalDigits = 3;
+
+				return FText::Format(
+					NSLOCTEXT("MeshPartitionLayerPriorityWidget", "ClusterRowPriorityFmt", "{0} - {1}"),
+					ResolveLayerIndexText(DataStorage, ParentColumn->Parent),
+					FText::AsNumber(ClusterColumn->SubPriority, &NumberFormat));
+			})
+			.Justification(ETextJustify::Center);
+	}
+
 	// Layer rows
 	if (DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow))
 	{
@@ -125,25 +178,7 @@ TSharedPtr<SWidget> FMeshPartitionLayerPriorityCellConstructor::CreateWidget(
 		return SNew(STextBlock)
 			.Text_Lambda([DataStorage, TargetRow]() -> FText
 			{
-				const FMegaMeshPriorityColumn* const PriorityColumn = DataStorage->GetColumn<FMegaMeshPriorityColumn>(TargetRow);
-				if (!PriorityColumn)
-				{
-					return FText::GetEmpty();
-				}
-				if (PriorityColumn->Priority != TNumericLimits<uint32>::Max())
-				{
-					return FText::AsNumber(PriorityColumn->Priority);
-				}
-				// Unassigned layer: use the definition's priority layer count
-				const FMegaMeshRowParentColumn* const LayerParentCol = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow);
-				if (!LayerParentCol)
-				{
-					return FText::AsNumber(0);
-				}
-				const FTypedElementUObjectColumn* const MegaMeshObjectCol = DataStorage->GetColumn<FTypedElementUObjectColumn>(LayerParentCol->Parent);
-				const AMeshPartition* const MegaMeshInstance = MegaMeshObjectCol ? Cast<AMeshPartition>(MegaMeshObjectCol->Object) : nullptr;
-				const UMeshPartitionDefinition* const Definition = MegaMeshInstance ? MegaMeshInstance->GetMeshPartitionDefinition() : nullptr;
-				return FText::AsNumber(Definition ? Definition->GetModifierTypePriorities().Num() : 0);
+				return ResolveLayerIndexText(DataStorage, TargetRow);
 			})
 			.Justification(ETextJustify::Center);
 	}
@@ -162,40 +197,39 @@ TSharedPtr<SWidget> FMeshPartitionLayerPriorityCellConstructor::CreateWidget(
 						return FText::GetEmpty();
 					}
 
-					FText LayerIndexText;
-					if (const FMegaMeshRowParentColumn* ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow))
-					{
-						if (const FMegaMeshPriorityColumn* LayerPriority = DataStorage->GetColumn<FMegaMeshPriorityColumn>(ParentColumn->Parent))
-						{
-							if (LayerPriority->Priority != TNumericLimits<uint32>::Max())
-							{
-								LayerIndexText = FText::AsNumber(LayerPriority->Priority);
-							}
-							else
-							{
-								// Unassigned layer: use the number of priority layers in the definition
-								const FMegaMeshRowParentColumn* const LayerParentCol = DataStorage->GetColumn<FMegaMeshRowParentColumn>(ParentColumn->Parent);
-								if (LayerParentCol)
-								{
-									const FTypedElementUObjectColumn* const MegaMeshObjectCol = DataStorage->GetColumn<FTypedElementUObjectColumn>(LayerParentCol->Parent);
-									const AMeshPartition* const MegaMeshInstance = MegaMeshObjectCol ? Cast<AMeshPartition>(MegaMeshObjectCol->Object) : nullptr;
-									const UMeshPartitionDefinition* const Definition = MegaMeshInstance ? MegaMeshInstance->GetMeshPartitionDefinition() : nullptr;
-									if (Definition)
-									{
-										LayerIndexText = FText::AsNumber(Definition->GetModifierTypePriorities().Num());
-									}
-								}
-							}
-						}
-					}
-
-					const double SubPriority = WeakModifier->GetPriority();
 					FNumberFormattingOptions NumberFormat;
 					NumberFormat.MinimumFractionalDigits = 1;
 					NumberFormat.MaximumFractionalDigits = 3;
-					return FText::Format(NSLOCTEXT("MeshPartitionLayerPriorityWidget", "ModifierPriorityFmt", "{0} - {1}"), LayerIndexText, FText::AsNumber(SubPriority, &NumberFormat));
+
+					if (WeakModifier->HasResolvableCluster())
+					{
+						// Just show the modifier's own sub-priority, which controls its priority within its cluster
+						return FText::AsNumber(WeakModifier->GetPriority(), &NumberFormat);
+					}
+
+					FText LayerIndexText;
+					if (const FMegaMeshRowParentColumn* ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow))
+					{
+						LayerIndexText = ResolveLayerIndexText(DataStorage, ParentColumn->Parent);
+					}
+					return FText::Format(NSLOCTEXT("MeshPartitionLayerPriorityWidget", "ModifierPriorityFmt", "{0} - {1}"), LayerIndexText, FText::AsNumber(WeakModifier->GetPriority(), &NumberFormat));
 				})
-				.Justification(ETextJustify::Center);
+				// Special styling for within-cluster modifiers, where we only show their within-cluster priority
+				.Font_Lambda([WeakModifier]() -> FSlateFontInfo
+				{
+					const bool bIsClustered = WeakModifier.IsValid() && WeakModifier->HasResolvableCluster();
+					return FCoreStyle::GetDefaultFontStyle(bIsClustered ? "Italic" : "Regular", FCoreStyle::RegularTextSize);
+				})
+				.ColorAndOpacity_Lambda([WeakModifier]() -> FSlateColor
+				{
+					const bool bIsClustered = WeakModifier.IsValid() && WeakModifier->HasResolvableCluster();
+					return bIsClustered ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
+				})
+				.Justification_Lambda([WeakModifier]() -> ETextJustify::Type
+				{
+					const bool bIsClustered = WeakModifier.IsValid() && WeakModifier->HasResolvableCluster();
+					return bIsClustered ? ETextJustify::Right : ETextJustify::Center;
+				});
 		}
 	}
 

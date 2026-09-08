@@ -6,6 +6,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "LayerOutlinerColumns.generated.h"
 
@@ -31,6 +32,32 @@ struct FUnresolvedMegaMeshLayer : public FEditorDataStorageColumn
 
 	FString LayerName;
 	FName Layer;
+
+	FSoftObjectPath ClusterPath;
+};
+
+/** Marks a cluster's row. */
+USTRUCT(meta = (DisplayName = "MeshPartition Cluster Row"))
+struct FMeshPartitionClusterRowColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSoftObjectPath ClusterPath;
+
+	/** The cluster's sub-priority, mirrored from the cluster for display. */
+	UPROPERTY()
+	double SubPriority = 0.0;
+};
+
+/** The cluster a modifier row is currently grouped under, or null if none. A mismatch against the modifier's own cluster means the row needs re-grouping. */
+USTRUCT(meta = (DisplayName = "MeshPartition Grouped Cluster"))
+struct FMeshPartitionGroupedClusterColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSoftObjectPath ClusterPath;
 };
 
 USTRUCT(meta = (DisplayName = "Is MeshPartition Bounds Filter Source"))
@@ -121,7 +148,15 @@ struct FIsMegaMeshDefinitionLayerTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Was this row updated since the last frame?"))
+/** Marks an outliner row that other rows nest under: a priority layer or a cluster. */
+USTRUCT(meta = (DisplayName = "Is this a MeshPartition Outliner Grouping Row"))
+struct FIsMeshPartitionGroupingRowTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/** A modifier's draw-bounds flag changed, or a grouping row's flag needs deriving again from its children. */
+USTRUCT(meta = (DisplayName = "Draw Bounds Changed"))
 struct FMegaMeshUpdatedTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
@@ -186,6 +221,7 @@ struct FMegaMeshBuildUpToThisLayerColumn final : public FEditorDataStorageColumn
 	bool Enabled = true;
 };
 
+/** Whether bounds are drawn. On a grouping row this is derived: true if any child's flag is. */
 USTRUCT(meta = (DisplayName = "Draw Bounds"))
 struct FMegaMeshDrawBoundsColumn final : public FEditorDataStorageColumn
 {

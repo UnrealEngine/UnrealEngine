@@ -176,6 +176,14 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 		Section->AddCategory("Build");
 		Section->AddCategory("Preview");
 	}
+
+	// MeshPartitionCluster Sections
+	// Registered for visibility in the Mesh Partition Outliner details panel
+	{
+		TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection("MeshPartitionCluster", "MeshPartition", LOCTEXT("MeshPartition", "Mesh Partition"));
+		Section->AddCategory("Cluster");
+		Section->AddCategory("Transform");
+	}
 }
 
 void FMegaMeshEditorUIModule::RegisterTabSpawners(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup)

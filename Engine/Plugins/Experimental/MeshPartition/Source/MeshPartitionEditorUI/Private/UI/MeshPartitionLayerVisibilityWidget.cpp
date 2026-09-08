@@ -193,18 +193,40 @@ bool SMegaMeshVisibilityWidget::IsVisible() const
 	return true;
 }
 
+/** Writes the bounds flag on Row and every row beneath it. Modifier rows are tagged for update. */
+static void SetDrawBoundsInSubtree(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const bool bVisible)
+{
+	using namespace UE::MeshPartition;
+
+	if (FMegaMeshDrawBoundsColumn* DrawBoundsColumn = DataStorage.GetColumn<FMegaMeshDrawBoundsColumn>(Row))
+	{
+		DrawBoundsColumn->bEnabled = bVisible;
+	}
+
+	if (!DataStorage.HasColumns<FIsMeshPartitionGroupingRowTag>(Row))
+	{
+		DataStorage.AddColumn<FMegaMeshUpdatedTag>(Row);
+		return;
+	}
+
+	if (const FMegaMeshRowParentColumn* Hierarchy = DataStorage.GetColumn<FMegaMeshRowParentColumn>(Row))
+	{
+		TArray<UE::Editor::DataStorage::RowHandle> ChildRows;
+		Hierarchy->ChildrenSet.GetKeys(ChildRows);
+		for (const UE::Editor::DataStorage::RowHandle ChildRow : ChildRows)
+		{
+			SetDrawBoundsInSubtree(DataStorage, ChildRow, bVisible);
+		}
+	}
+}
+
 /** Set the item this widget is responsible for to be hidden or shown */
 void SMegaMeshVisibilityWidget::SetIsVisible(const bool bVisible)
 {
 	using namespace UE::Editor::DataStorage;
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		UE::MeshPartition::FMegaMeshDrawBoundsColumn* DrawBoundsColumn = DataStorage->GetColumn<UE::MeshPartition::FMegaMeshDrawBoundsColumn>(TargetRow);
-		if (DrawBoundsColumn)
-		{
-			DrawBoundsColumn->bEnabled = bVisible;
-		}
-		DataStorage->AddColumn<UE::MeshPartition::FMegaMeshUpdatedTag>(TargetRow);
+		SetDrawBoundsInSubtree(*DataStorage, TargetRow, bVisible);
 	}
 }
 

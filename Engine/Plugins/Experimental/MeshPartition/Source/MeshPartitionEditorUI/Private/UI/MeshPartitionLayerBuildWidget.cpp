@@ -27,6 +27,7 @@
 
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/LayerOutlinerColumns.h"
+#include "MeshPartitionOutlinerHierarchy.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 
@@ -61,15 +62,12 @@ namespace MegaMeshLayerBuildWidgetLocals
 			if (DataStorage->HasColumns<FIsMegaMeshModifierTag>(TargetRow))
 			{
 				ModifierRow = TargetRow;
-				FMegaMeshRowParentColumn* ModifierHierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow);
-				if (ModifierHierarchyColumn)
+				LayerRow = OutlinerHierarchy::GetLayerRow(*DataStorage, TargetRow);
+
+				FMegaMeshRowParentColumn* LayerHierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
+				if (LayerHierarchyColumn)
 				{
-					LayerRow = ModifierHierarchyColumn->Parent;
-					FMegaMeshRowParentColumn* LayerHierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
-					if (LayerHierarchyColumn)
-					{
-						MegaMeshRow = LayerHierarchyColumn->Parent;
-					}
+					MegaMeshRow = LayerHierarchyColumn->Parent;
 				}
 			}
 
@@ -138,6 +136,12 @@ TSharedPtr<SWidget> FMegaMeshLayerBuildWidget::CreateWidget(Editor::DataStorage:
 	Editor::DataStorage::RowHandle TargetRow, Editor::DataStorage::RowHandle WidgetRow,
 	const Editor::DataStorage::FMetaDataView& Arguments)
 {
+	// Build-to-target can't target a cluster
+	if (OutlinerHierarchy::IsClusterRow(*DataStorage, TargetRow))
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
@@ -343,12 +347,14 @@ SMegaMeshLayerBuildWidget::BuildCondition SMegaMeshLayerBuildWidget::GetBuildCon
 					FTypedElementUObjectColumn* TestModifierObjectCol = DataStorage->GetColumn<FTypedElementUObjectColumn>(ModifierRow);
 					FTypedElementUObjectColumn* BuildToModifierObjectCol = DataStorage->GetColumn<FTypedElementUObjectColumn>(BuildToStatus->ModiferToBuildTo);
 
-					MeshPartition::UModifierComponent* TestModifier = Cast<MeshPartition::UModifierComponent>(TestModifierObjectCol->Object);
-					MeshPartition::UModifierComponent* BuildToModifier = Cast<MeshPartition::UModifierComponent>(BuildToModifierObjectCol->Object);
-
-					Status = MeshPartition::FModifierGroup::ShouldApplyModifierBefore(Layers,
-						MeshPartition::FModifierDesc(*TestModifier),
-						MeshPartition::FModifierDesc(*BuildToModifier)) ? BuildCondition::ModifierAutoBuilt : BuildCondition::NotBuilt;
+					MeshPartition::UModifierComponent* TestModifier = TestModifierObjectCol ? Cast<MeshPartition::UModifierComponent>(TestModifierObjectCol->Object) : nullptr;
+					MeshPartition::UModifierComponent* BuildToModifier = BuildToModifierObjectCol ? Cast<MeshPartition::UModifierComponent>(BuildToModifierObjectCol->Object) : nullptr;
+					if (TestModifier != nullptr && BuildToModifier != nullptr)
+					{
+						Status = MeshPartition::FModifierGroup::ShouldApplyModifierBefore(Layers,
+							MeshPartition::FModifierDesc(*TestModifier),
+							MeshPartition::FModifierDesc(*BuildToModifier)) ? BuildCondition::ModifierAutoBuilt : BuildCondition::NotBuilt;
+					}
 				}
 				else
 				{
@@ -398,9 +404,9 @@ void SMegaMeshLayerBuildWidget::SetIsVisible(const bool bVisible)
 					BuildToStatus->LayerBuildToIndex = LayerPriority->Priority;
 				}
 			}
-		}
 
-		DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(MegaMeshRow);
+			DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(MegaMeshRow);
+		}
 	}
 }
 

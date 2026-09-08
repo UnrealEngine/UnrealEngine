@@ -2,8 +2,11 @@
 
 #include "MeshPartitionLayerNameWidget.h"
 
+#include "MeshPartitionCluster.h"
 #include "MeshPartitionEditorUIStyle.h"
+#include "MeshPartitionOutlinerHierarchy.h"
 
+#include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -311,6 +314,11 @@ const FSlateBrush* SMegaMeshLayerNameWidget::GetBrush() const
 			static const FName ActiveIcon = TEXT("Icons.Star");
 			const FSlateBrush* ActiveIconBrush = FAppStyle::Get().GetBrush(ActiveIcon);
 			return ActiveIconBrush;
+		}
+		else if (OutlinerHierarchy::IsClusterRow(*DataStorage, TargetRow))
+		{
+			// Same icon the cluster actor gets in the Scene Outliner
+			return FSlateIconFinder::FindIconBrushForClass(AMeshPartitionCluster::StaticClass());
 		}
 		else
 		{

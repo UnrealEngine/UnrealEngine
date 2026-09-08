@@ -7,7 +7,9 @@
 #include "MeshPartitionTedsFactory.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartition.h"
+#include "MeshPartitionCluster.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionOutlinerHierarchy.h"
 #include "MeshPartitionEditorUIStyle.h"
 
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -161,7 +163,7 @@ namespace SMegaMeshSettingsWidgetLocals
 		return DetailsView;
 	}
 
-	UActorComponent* GetModifierFromOutlinerItem(ISceneOutlinerTreeItem& TreeItemRef)
+	UObject* GetModifierOrClusterFromOutlinerItem(ISceneOutlinerTreeItem& TreeItemRef)
 	{
 		using namespace Editor::Outliner;
 		using namespace Editor::DataStorage;
@@ -171,12 +173,32 @@ namespace SMegaMeshSettingsWidgetLocals
 			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			if (TEDSItem->IsValid() && Storage)
 			{
-				const FTypedElementUObjectColumn* RawObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(TEDSItem->GetRowHandle());
+				const RowHandle Row = TEDSItem->GetRowHandle();
+
+				if (OutlinerHierarchy::IsClusterRow(*Storage, Row))
+				{
+					return OutlinerHierarchy::GetLoadedCluster(*Storage, Row);
+				}
+
+				const FTypedElementUObjectColumn* RawObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row);
 				return RawObjectColumn ? Cast<UActorComponent>(RawObjectColumn->Object) : nullptr;
 			}
 		}
 
 		return nullptr;
+	}
+
+	/** Selects an actor or component the same way, so a mixed modifier/cluster selection can be applied with one call per item. */
+	void SelectModifierOrCluster(UObject* Object, bool bSelect, bool bNotify)
+	{
+		if (AActor* Actor = Cast<AActor>(Object))
+		{
+			GEditor->SelectActor(Actor, bSelect, bNotify);
+		}
+		else if (UActorComponent* Component = Cast<UActorComponent>(Object))
+		{
+			GEditor->SelectComponent(Component, bSelect, bNotify);
+		}
 	}
 
 	FText GenerateDefinitionPathString(UMeshPartitionDefinition* Definition)
@@ -541,7 +563,7 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 	// The Outliner is populated with Actors and Entities
 	DataStorage::FQueryDescription OutlinerQueryDescription =
 		Select()
-		.Where( ( (TColumn<FIsMegaMeshModifierTag>() && TColumn<FMegaMeshNotHiddenInOutlinerTag>()) || TColumn<FIsMegaMeshDefinitionLayerTag>()) && TColumn<FIsMegaMeshActiveInOutlinerTag>() )
+		.Where( ( (TColumn<FIsMegaMeshModifierTag>() && TColumn<FMegaMeshNotHiddenInOutlinerTag>()) || TColumn<FIsMeshPartitionGroupingRowTag>()) && TColumn<FIsMegaMeshActiveInOutlinerTag>() )
 		.Compile();
 
 	FMetaData GenericMetaData = FMetaData();
@@ -665,7 +687,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 
 	DataStorage::FQueryDescription OutlinerQueryDescription =
 		Select()
-		.Where(((TColumn<FIsMegaMeshModifierTag>() && TColumn<FMegaMeshNotHiddenInOutlinerTag>()) || TColumn<FIsMegaMeshDefinitionLayerTag>()) && TColumn<FIsMegaMeshActiveInOutlinerTag>())
+		.Where(((TColumn<FIsMegaMeshModifierTag>() && TColumn<FMegaMeshNotHiddenInOutlinerTag>()) || TColumn<FIsMeshPartitionGroupingRowTag>()) && TColumn<FIsMegaMeshActiveInOutlinerTag>())
 		.Compile();
 
 	TSharedRef<QueryStack::FQueryNode> ReferenceQueryNode =
@@ -917,25 +939,25 @@ void SMegaMeshSettingsWidget::OnOutlinerSelectionChanged(ESelectInfo::Type Selec
 
 void SMegaMeshSettingsWidget::UpdateDetailsViewFromOutliner()
 {
-	TArray<UObject*> Modifiers;
+	TArray<UObject*> SelectedObjects;
 
 	if (Outliner.IsValid())
 	{
 		TArray<FSceneOutlinerTreeItemPtr> SelectedItems = Outliner->GetSelectedItems();
-		Modifiers.Reserve(SelectedItems.Num());
+		SelectedObjects.Reserve(SelectedItems.Num());
 		for (FSceneOutlinerTreeItemPtr& SelectedItem : SelectedItems)
 		{
-			UActorComponent* Modifier = SMegaMeshSettingsWidgetLocals::GetModifierFromOutlinerItem(*SelectedItem);
-			if (Modifier)
+			UObject* Object = SMegaMeshSettingsWidgetLocals::GetModifierOrClusterFromOutlinerItem(*SelectedItem);
+			if (Object)
 			{
-				Modifiers.Add(Modifier);
+				SelectedObjects.Add(Object);
 			}
 		}
 
 
-		if (Modifiers.Num() > 0)
+		if (SelectedObjects.Num() > 0)
 		{
-			DetailsView->SetObjects(Modifiers);
+			DetailsView->SetObjects(SelectedObjects);
 			return;
 		}
 	}
@@ -949,28 +971,37 @@ void SMegaMeshSettingsWidget::UpdateDetailsViewFromOutliner()
 			return;
 		}
 
-		HierarchyViewer->ForEachSelectedRow([this, DataStorage, &Modifiers](RowHandle SelectedRow)
+		HierarchyViewer->ForEachSelectedRow([this, DataStorage, &SelectedObjects](RowHandle SelectedRow)
 			{
+				if (OutlinerHierarchy::IsClusterRow(*DataStorage, SelectedRow))
+				{
+					if (UObject* ClusterActor = OutlinerHierarchy::GetLoadedCluster(*DataStorage, SelectedRow))
+					{
+						SelectedObjects.Add(ClusterActor);
+					}
+					return;
+				}
+
 				const FTypedElementUObjectColumn* RawObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(SelectedRow);
 				UActorComponent* Modifier = RawObjectColumn ? Cast<UActorComponent>(RawObjectColumn->Object) : nullptr;
 
 				if(Modifier != nullptr)
 				{
-					Modifiers.Add(Modifier);
+					SelectedObjects.Add(Modifier);
 				}
 
 			});
 			
 			
-		if (Modifiers.Num() > 0)
+		if (SelectedObjects.Num() > 0)
 		{
-			DetailsView->SetObjects(Modifiers);
+			DetailsView->SetObjects(SelectedObjects);
 			return;
 		}
 
 	}
 
-	// With no modifier selected, show the active definition asset so it can be edited in place
+	// With no modifier or cluster selected, e.g. a selected layer row, show the active definition asset so it can be edited in place
 	UMeshPartitionDefinition* ActiveDefinition = nullptr;
 	if (ActiveMegaMesh.IsValid())
 	{
@@ -981,26 +1012,26 @@ void SMegaMeshSettingsWidget::UpdateDetailsViewFromOutliner()
 
 void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
 {
-	TArray<UObject*> Modifiers;
+	TArray<UObject*> SelectedObjects;
 
 	if (Outliner.IsValid())
 	{
 		TArray<FSceneOutlinerTreeItemPtr> SelectedItems = Outliner->GetSelectedItems();
-		Modifiers.Reserve(SelectedItems.Num());
+		SelectedObjects.Reserve(SelectedItems.Num());
 		for (FSceneOutlinerTreeItemPtr& SelectedItem : SelectedItems)
 		{
-			UActorComponent* Modifier = SMegaMeshSettingsWidgetLocals::GetModifierFromOutlinerItem(*SelectedItem);
-			if (Modifier)
+			UObject* Object = SMegaMeshSettingsWidgetLocals::GetModifierOrClusterFromOutlinerItem(*SelectedItem);
+			if (Object)
 			{
-				Modifiers.Add(Modifier);
+				SelectedObjects.Add(Object);
 			}
 		}
 
-		if (Modifiers.Num() > 0)
+		if (SelectedObjects.Num() > 0)
 		{
-			for (UObject* Modifier : Modifiers)
+			for (UObject* Object : SelectedObjects)
 			{
-				GEditor->SelectComponent(Cast<UActorComponent>(Modifier), true, true);
+				SMegaMeshSettingsWidgetLocals::SelectModifierOrCluster(Object, true, true);
 			}
 		}
 	}
@@ -1014,28 +1045,40 @@ void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
 			return;
 		}
 
-		HierarchyViewer->ForEachSelectedRow([this, DataStorage, &Modifiers](RowHandle SelectedRow)
+		HierarchyViewer->ForEachSelectedRow([this, DataStorage, &SelectedObjects](RowHandle SelectedRow)
 			{
+				if (OutlinerHierarchy::IsClusterRow(*DataStorage, SelectedRow))
+				{
+					if (UObject* ClusterActor = OutlinerHierarchy::GetLoadedCluster(*DataStorage, SelectedRow))
+					{
+						SelectedObjects.Add(ClusterActor);
+					}
+					return;
+				}
+
 				const FTypedElementUObjectColumn* RawObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(SelectedRow);
 				UActorComponent* Modifier = RawObjectColumn ? Cast<UActorComponent>(RawObjectColumn->Object) : nullptr;
 
 				if (Modifier != nullptr)
 				{
-					Modifiers.Add(Modifier);
+					SelectedObjects.Add(Modifier);
 				}
 
 			});
 
 
-		if (Modifiers.Num() > 0)
+		if (SelectedObjects.Num() > 0)
 		{
 			GEditor->SelectNone(true, true);
 			GEditor->GetSelectedComponents()->Modify();
+			GEditor->GetSelectedActors()->Modify();
 			GEditor->GetSelectedComponents()->BeginBatchSelectOperation();
-			for (UObject* Modifier : Modifiers)
+			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
+			for (UObject* Object : SelectedObjects)
 			{
-				GEditor->SelectComponent(Cast<UActorComponent>(Modifier), true, false);
+				SMegaMeshSettingsWidgetLocals::SelectModifierOrCluster(Object, true, false);
 			}
+			GEditor->GetSelectedActors()->EndBatchSelectOperation();
 			GEditor->GetSelectedComponents()->EndBatchSelectOperation();
 			GEditor->NoteSelectionChange();
 		}
@@ -1222,6 +1265,21 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 				{
 					HierarchyViewer->SetSelection(ModifierRow, true, ESelectInfo::Direct);
 				}
+			}
+		}
+
+		// A cluster's members live on other actors, so a selected cluster is matched to its rows through them
+		for (AActor* Actor : SelectedActors)
+		{
+			const AMeshPartitionCluster* const Cluster = Cast<AMeshPartitionCluster>(Actor);
+			if (Cluster == nullptr)
+			{
+				continue;
+			}
+
+			for (const RowHandle ClusterRow : OutlinerHierarchy::FindClusterRows(*DataStorage, *Cluster))
+			{
+				HierarchyViewer->SetSelection(ClusterRow, true, ESelectInfo::Direct);
 			}
 		}
 

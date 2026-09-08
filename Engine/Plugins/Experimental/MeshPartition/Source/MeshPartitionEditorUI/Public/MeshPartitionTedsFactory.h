@@ -9,6 +9,8 @@
 
 #define UE_API MESHPARTITIONEDITORUI_API
 
+class AActor;
+
 namespace UE::MeshPartition
 {
 class UMeshPartitionEditorComponent;
@@ -55,16 +57,19 @@ private:
 	std::atomic<bool> bShouldUpdateModifierSortKeys = false;
 	std::atomic<bool> bShouldResolveBoundsFiltering = false;
 	std::atomic<bool> bShouldInvalidateLayerRows = false;
+	std::atomic<bool> bShouldRefreshClusterRows = false;
 
 	void InvalidateLayerRows();
 	void ResolveLayerRows();
 	void RemoveEmptyLayerRows();
 	void GenerateModifierSortKeys();
+	void RefreshClusterRows();
 	void ResolveBoundsFiltering();
 	void CleanMegaMeshRows(uint32 MapFlags);
 
 	void OnMegaMeshChanged(const FOnChangedEventInfo&);
 	void OnMeshPartitionDefinitionModified(const FName& InMemberName);
+	void OnActorLabelChanged(AActor* InActor);
 
 	Editor::DataStorage::TableHandle MegaMeshTable;
 	Editor::DataStorage::TableHandle MegaMeshDefinitionTable;

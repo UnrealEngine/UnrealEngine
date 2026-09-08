@@ -4,6 +4,7 @@
 
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionCluster.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMeshBuilder.h"
@@ -30,6 +31,8 @@
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionInteractiveSection.h"
 #include "MeshPartitionOutlinerFilterUtils.h"
+#include "MeshPartitionOutlinerHierarchy.h"
+#include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 #include "UI/MeshPartitionLayerVisibilityWidget.h"
@@ -64,6 +67,11 @@ namespace UMegaMeshEditorUISubsystem::Local
 	FString GenerateLayerMapKey(int32 LayerIndex, const AMeshPartition& MegaMeshOwner)
 	{
 		return "Layer_" + FString::FromInt(LayerIndex) + "_M" + FString::FromInt(MegaMeshOwner.GetUniqueID());
+	}
+
+	FString GenerateClusterMapKey(const FString& LayerKey, const FSoftObjectPath& ClusterPath)
+	{
+		return LayerKey + "_C" + ClusterPath.ToString();
 	}
 
 #if WITH_EDITOR
@@ -112,6 +120,7 @@ void UMegaMeshTedsFactory::PreRegister(Editor::DataStorage::ICoreProvider& DataS
 
 #if WITH_EDITOR
 	FEditorDelegates::MapChange.AddUObject(this, &UMegaMeshTedsFactory::CleanMegaMeshRows);
+	FCoreDelegates::OnActorLabelChanged.AddUObject(this, &UMegaMeshTedsFactory::OnActorLabelChanged);
 #endif
 }
 
@@ -148,7 +157,7 @@ void UMegaMeshTedsFactory::PostRegister(Editor::DataStorage::ICoreProvider& Data
     			{
     				if (Context.CurrentTableHasColumns<FIsMegaMeshObjectTag>()
     					|| Context.CurrentTableHasColumns<FIsMegaMeshModifierTag>()
-    					|| Context.CurrentTableHasColumns<FIsMegaMeshDefinitionLayerTag>())
+    					|| Context.CurrentTableHasColumns<FIsMeshPartitionGroupingRowTag>())
     				{
     					return true;
     				}
@@ -278,12 +287,13 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 		FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
 		FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
 		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn,
-		FMegaMeshDrawBoundsColumn>(
+		FMegaMeshDrawBoundsColumn, FMeshPartitionGroupedClusterColumn>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName,
 			FTableRegistrationOptions{ .SourceTable = ModifierSourceTable });
 
+	// Holds both layer and cluster rows.
 	MegaMeshDefinitionLayerTable = DataStorage.RegisterTable<
-		FTypedElementRowReferenceColumn, FIsMegaMeshDefinitionLayerTag, FTypedElementLabelColumn,
+		FTypedElementRowReferenceColumn, FIsMeshPartitionGroupingRowTag, FTypedElementLabelColumn,
 		FTypedElementLabelHashColumn, FMegaMeshRowParentColumn, FMegaMeshPriorityColumn,
 		FMegaMeshLayerNameColumn, FMegaMeshDrawBoundsColumn, FMegaMeshBuildUpToThisLayerColumn,
 		FMegaMeshModifierTiming
@@ -317,16 +327,22 @@ namespace LocalQueryLogic
 
 			if(MegaMeshInstance.IsValid())
 			{
-				FString LayerName = Modifier->GetType().ToString();
-				ensure(LayerNameColumn.Name == Modifier->GetType());
+				const FName ResolvedType = Modifier->GetResolvedType();
+				const FSoftObjectPath MemberClusterPath = Modifier->HasResolvableCluster() ? Modifier->GetClusterPath() : FSoftObjectPath();
+				FString LayerName = ResolvedType.ToString();
+				ensure(LayerNameColumn.Name == ResolvedType);
 
 				FString LayerKey = UMegaMeshEditorUISubsystem::Local::GenerateLayerMapKey(LayerNameColumn.Name, *MegaMeshInstance);
 
 				RowHandle LayerRow = Context.LookupMappedRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKeyView(LayerKey));
-				if (Context.IsRowAvailable(LayerRow))
+				// Note clustered members always go through the deferred (else) pass, which owns cluster-row creation.
+				if (MemberClusterPath.IsNull() && Context.IsRowAvailable(LayerRow))
 				{
 					Context.AddColumn<FMegaMeshRowParentColumn>(Row, FMegaMeshRowParentColumn{ .Parent = LayerRow });
 					Context.SetParentRow(Row, LayerRow);
+
+					// Make sure the cluster column is reset to empty
+					Context.AddColumn(Row, FMeshPartitionGroupedClusterColumn());
 
 					Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
 
@@ -341,6 +357,8 @@ namespace LocalQueryLogic
 						{
 							MegaMeshChildren.ChildrenSet.Add(Row, 0);
 							SubContext.AddColumns<FTypedElementSyncBackToWorldTag>(SubqueryRow);
+							// The layer's draw-bounds flag is derived from its children, so it needs recomputing
+							SubContext.AddColumns<FMegaMeshUpdatedTag>(SubqueryRow);
 						}));
 
 				}
@@ -349,14 +367,15 @@ namespace LocalQueryLogic
 					Context.AddColumn(Row, FUnresolvedMegaMeshLayer
 						{
 							.LayerName = MoveTemp(LayerName),
-							.Layer = LayerNameColumn.Name
+							.Layer = LayerNameColumn.Name,
+							.ClusterPath = MemberClusterPath
 						});
 				}
 			}
 		}
 	}
 
-	// Remove a modifier row from its parent layer's ChildrenSet in-place and clear the modifier's parent.
+	// Remove a modifier row from its parent's ChildrenSet in place and clear its parent.
 	void DetachModifierFromLayer(IQueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& Parent, const bool bModifierRowBeingRemoved)
 	{
 		if (!Context.IsRowAvailable(Parent.Parent))
@@ -373,12 +392,15 @@ namespace LocalQueryLogic
 				FMegaMeshLayerNameColumn& LayerNameColumn)
 			{
 				MegaMeshChildren.ChildrenSet.Remove(Row);
+				// The parent's draw-bounds flag is derived from its children, so it needs recomputing
+				SubContext.AddColumns<FMegaMeshUpdatedTag>(SubqueryRow);
 			}));
 
 		Parent.Parent = InvalidRowHandle;
 		if (!bModifierRowBeingRemoved)
 		{
 			Context.SetParentRow(Row, InvalidRowHandle);
+			Context.AddColumn(Row, FMeshPartitionGroupedClusterColumn());
 			Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
 		}
 	}
@@ -415,7 +437,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.ReadOnly<FTypedElementRowReferenceColumn, FMegaMeshRowParentColumn, FMegaMeshLayerNameColumn, FMegaMeshPriorityColumn>()
 		.Where()
-		.All<FIsMegaMeshDefinitionLayerTag>()
+		.All<FIsMeshPartitionGroupingRowTag>()
 		.Compile()
 	);
 
@@ -423,7 +445,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.ReadWrite<FTypedElementRowReferenceColumn, FMegaMeshRowParentColumn, FMegaMeshLayerNameColumn, FMegaMeshPriorityColumn>()
 		.Where()
-		.All<FIsMegaMeshDefinitionLayerTag>()
+		.All<FIsMeshPartitionGroupingRowTag>()
 		.Compile()
 	);
 
@@ -532,24 +554,22 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 			FObserver::OnAdd<FIsMegaMeshActiveInOutlinerTag>(),
 			[](IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, const FMegaMeshRowParentColumn& Parent)
 			{
-				TArray<RowHandle> RowsToProcess;
-				Parent.ChildrenSet.GetKeys(RowsToProcess);
-				for (RowHandle ProcessRow : RowsToProcess)
+				TArray<RowHandle> LayerRows;
+				Parent.ChildrenSet.GetKeys(LayerRows);
+
+				const TArray<RowHandle> LayerChildRows = OutlinerHierarchy::GetChildRows(Context, 0, LayerRows);
+				const TArray<RowHandle> ClusterMemberRows = OutlinerHierarchy::GetChildRows(Context, 0, LayerChildRows);
+
+				auto ActivateRows = [&Context](TConstArrayView<RowHandle> Rows)
 				{
-					Context.AddColumns<FIsMegaMeshActiveInOutlinerTag>(ProcessRow);
-				}
-				for (RowHandle Child : RowsToProcess)
-				{
-					FQueryResult Result = Context.RunSubquery(0, Child, CreateSubqueryCallbackBinding([](ISubqueryContext& Context, RowHandle SubqueryRow, const FTypedElementRowReferenceColumn& RowRef, const FMegaMeshRowParentColumn& Children)
-						{
-							TArray<RowHandle> ChildrenRowsToProcess;
-							Children.ChildrenSet.GetKeys(ChildrenRowsToProcess);
-							for (RowHandle ProcessRow : ChildrenRowsToProcess)
-							{
-								Context.AddColumns<FIsMegaMeshActiveInOutlinerTag>(ProcessRow);
-							}
-						}));
-				}
+					for (const RowHandle ActivatedRow : Rows)
+					{
+						Context.AddColumns<FIsMegaMeshActiveInOutlinerTag>(ActivatedRow);
+					}
+				};
+				ActivateRows(LayerRows);
+				ActivateRows(LayerChildRows);
+				ActivateRows(ClusterMemberRows);
 			})
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.Where()
@@ -565,24 +585,22 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 			FObserver::OnRemove<FIsMegaMeshActiveInOutlinerTag>(),
 			[](IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, const FMegaMeshRowParentColumn& Parent)
 			{
-				TArray<RowHandle> RowsToProcess;
-				Parent.ChildrenSet.GetKeys(RowsToProcess);
-				for (RowHandle ProcessRow : RowsToProcess)
+				TArray<RowHandle> LayerRows;
+				Parent.ChildrenSet.GetKeys(LayerRows);
+
+				const TArray<RowHandle> LayerChildRows = OutlinerHierarchy::GetChildRows(Context, 0, LayerRows);
+				const TArray<RowHandle> ClusterMemberRows = OutlinerHierarchy::GetChildRows(Context, 0, LayerChildRows);
+
+				auto DeactivateRows = [&Context](TConstArrayView<RowHandle> Rows)
 				{
-					Context.RemoveColumns<FIsMegaMeshActiveInOutlinerTag>(ProcessRow);
-				}
-				for (RowHandle Child : RowsToProcess)
-				{
-					FQueryResult Result = Context.RunSubquery(0, Child, CreateSubqueryCallbackBinding([](ISubqueryContext& Context, RowHandle SubqueryRow, const FTypedElementRowReferenceColumn& RowRef, const FMegaMeshRowParentColumn& Children)
-						{
-							TArray<RowHandle> ChildrenRowsToProcess;
-							Children.ChildrenSet.GetKeys(ChildrenRowsToProcess);
-							for (RowHandle ProcessRow : ChildrenRowsToProcess)
-							{
-								Context.RemoveColumns<FIsMegaMeshActiveInOutlinerTag>(ProcessRow);
-							}
-						}));
-				}
+					for (const RowHandle DeactivatedRow : Rows)
+					{
+						Context.RemoveColumns<FIsMegaMeshActiveInOutlinerTag>(DeactivatedRow);
+					}
+				};
+				DeactivateRows(LayerRows);
+				DeactivateRows(LayerChildRows);
+				DeactivateRows(ClusterMemberRows);
 			})
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.Where()
@@ -597,6 +615,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveBoundsFiltering);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::GenerateModifierSortKeys);
+	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::RefreshClusterRows);
 
 
 	DataStorage.RegisterQuery(
@@ -643,18 +662,29 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 					TEXT("Update Mega Mesh Modifier Entries if Required, Phase 1"),
 				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
 					[this](IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, FMegaMeshReferenceColumn& MeshReference, FTypedElementLabelColumn& Label,
-						FMegaMeshLayerNameColumn& LayerName, FMegaMeshRowParentColumn& Parent, FMegaMeshPriorityColumn& ModifierPriority, FParentActorRefColumn& ParentActorRef)
+						FMegaMeshLayerNameColumn& LayerName, FMegaMeshRowParentColumn& Parent, FMegaMeshPriorityColumn& ModifierPriority, FParentActorRefColumn& ParentActorRef,
+						FMeshPartitionGroupedClusterColumn& GroupedCluster)
 					{
 						if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(Object.Object); Modifier != nullptr)
 						{
 							Label.Label = Modifier->GetName();
 
+							const FName ResolvedType = Modifier->GetResolvedType();
+							const double ResolvedPriority = Modifier->GetResolvedPriority();
+
 							bool bNeedsLayerUpdates = false;
 
-							if (Modifier->GetType() != LayerName.Name)
+							if (ResolvedType != LayerName.Name)
 							{
 								bNeedsLayerUpdates = true;
-								LayerName.Name = Modifier->GetType();
+								LayerName.Name = ResolvedType;
+							}
+
+							// Regroup when the modifier's resolvable cluster no longer matches its parent row
+							const FSoftObjectPath EffectiveClusterPath = Modifier->HasResolvableCluster() ? Modifier->GetClusterPath() : FSoftObjectPath();
+							if (EffectiveClusterPath != GroupedCluster.ClusterPath)
+							{
+								bNeedsLayerUpdates = true;
 							}
 
 							// If modifier is assigned a controlling Mega Mesh, add tag indicating that state
@@ -677,10 +707,16 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 
 							ParentActorRef.ParentActor = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Modifier->GetOwner()));
 
-							ModifierPriority.Priority = Modifier->GetPriority();
+							ModifierPriority.Priority = ResolvedPriority;
 
 							bShouldUpdateModifierSortKeys.store(true);
 							bShouldResolveBoundsFiltering.store(true);
+
+							if (!EffectiveClusterPath.IsNull())
+							{
+								// A cluster edit notifies its loaded members, so a member's sync is also the signal that its cluster changed.
+								bShouldRefreshClusterRows.store(true);
+							}
 						}
 					}
 		)
@@ -701,10 +737,15 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 				Timing.MinTime = 0;
 				Timing.MaxTime = 0;
 
-				for (TPair<RowHandle, int> ModifierRow : Parent.ChildrenSet)
-				{
+				TArray<RowHandle> ModifierRows;
+				Parent.ChildrenSet.GetKeys(ModifierRows);
 
-					FQueryResult Result = Context.RunSubquery(0, ModifierRow.Key, CreateSubqueryCallbackBinding([&Timing](ISubqueryContext& Context, RowHandle SubqueryRow,
+				// Also add any cluster row's members
+				ModifierRows.Append(OutlinerHierarchy::GetChildRows(Context, 1, ModifierRows));
+
+				for (RowHandle ModifierRow : ModifierRows)
+				{
+					FQueryResult Result = Context.RunSubquery(0, ModifierRow, CreateSubqueryCallbackBinding([&Timing](ISubqueryContext& Context, RowHandle SubqueryRow,
 						const FTypedElementUObjectColumn& MegaMeshModifierObject, const FMegaMeshReferenceColumn& MeshRefColumn, const FMegaMeshRowParentColumn&, FMegaMeshModifierTiming& TimingColumn)
 						{
 							Timing.MaxTime = FMath::Max(Timing.MaxTime, TimingColumn.MaxTime);
@@ -714,9 +755,10 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 			})
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.Where()
-		.All<FIsMegaMeshDefinitionLayerTag, FIsMegaMeshActiveInOutlinerTag>()
+		.All<FIsMeshPartitionGroupingRowTag, FIsMegaMeshActiveInOutlinerTag>()
 		.DependsOn()
 		.SubQuery(MegaMeshModifierQueryRW)
+		.SubQuery(DefinitionLayerQueryRW)
 		.Compile()
 	);
 
@@ -815,27 +857,43 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 	const QueryHandle LayerDrawBoundsQueryRW = DataStorage.RegisterQuery(Select()
 		.ReadWrite<FMegaMeshRowParentColumn, FMegaMeshDrawBoundsColumn>()
 		.Where()
-		.All<FIsMegaMeshDefinitionLayerTag>()
+		.All<FIsMeshPartitionGroupingRowTag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("MegaMeshSubsystem: Sync visibility to World"),
+			TEXT("MeshPartition: Derive grouping row draw-bounds from its children"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 			.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& HierarchyColumn, FMegaMeshDrawBoundsColumn& LayerDrawBounds)
+			[](IQueryContext& Context, RowHandle Row, const FMegaMeshRowParentColumn& HierarchyColumn, FMegaMeshDrawBoundsColumn& GroupDrawBounds)
 			{
-				for (TPair<RowHandle, int> ChildModifierRow : HierarchyColumn.ChildrenSet)
-				{
-					Context.RunSubquery(0, ChildModifierRow.Key, Queries::CreateSubqueryCallbackBinding([LayerDrawBounds](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, FMegaMeshDrawBoundsColumn& ModifierDrawBounds)
-					{
-						ModifierDrawBounds.bEnabled = LayerDrawBounds.bEnabled;
+				TArray<RowHandle> ChildRows;
+				HierarchyColumn.ChildrenSet.GetKeys(ChildRows);
 
-						if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(ObjectColumn.Object.Get()); Modifier != nullptr)
+				bool bAnyChildVisible = false;
+				for (const RowHandle ChildRow : ChildRows)
+				{
+					// Matches when the child is a modifier row.
+					Context.RunSubquery(0, ChildRow, Queries::CreateSubqueryCallbackBinding(
+						[&bAnyChildVisible](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ChildObjectColumn, const FMegaMeshDrawBoundsColumn& ChildDrawBounds)
 						{
-							Modifier->SetDrawBounds(LayerDrawBounds.bEnabled);
-						}
-					}));
+							bAnyChildVisible |= ChildDrawBounds.bEnabled;
+						}));
+
+					// Matches when the child is a cluster row under a layer.
+					Context.RunSubquery(1, ChildRow, Queries::CreateSubqueryCallbackBinding(
+						[&bAnyChildVisible](ISubqueryContext& Context, RowHandle Row, const FMegaMeshRowParentColumn& ChildHierarchy, const FMegaMeshDrawBoundsColumn& ChildDrawBounds)
+						{
+							bAnyChildVisible |= ChildDrawBounds.bEnabled;
+						}));
+				}
+
+				GroupDrawBounds.bEnabled = bAnyChildVisible;
+
+				// The parent's flag is derived from this one, so it needs recomputing too. The MeshPartition row above a layer has no derived flag.
+				if (Context.IsRowAvailable(HierarchyColumn.Parent) && Context.HasColumn<FIsMeshPartitionGroupingRowTag>(HierarchyColumn.Parent))
+				{
+					Context.AddColumns<FMegaMeshUpdatedTag>(HierarchyColumn.Parent);
 				}
 
 				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
@@ -843,15 +901,16 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		)
 		.AccessesHierarchy(UMegaMeshEditorUISubsystem::Local::MegaMeshHierarchy)
 		.Where()
-		.All<FIsMegaMeshDefinitionLayerTag, FMegaMeshUpdatedTag>()
+		.All<FIsMeshPartitionGroupingRowTag, FMegaMeshUpdatedTag>()
 		.DependsOn()
 		.SubQuery(ModifierDrawBoundsQueryRW)
+		.SubQuery(LayerDrawBoundsQueryRW)
 		.Compile()
 	);
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("MeshPartitionSubsystem: Sync modifier visibility to World"),
+			TEXT("MeshPartition: Sync modifier draw bounds to world"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 			.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FMegaMeshDrawBoundsColumn& ModifierDrawBounds, const FMegaMeshRowParentColumn& ParentColumn)
@@ -861,32 +920,10 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 					Modifier->SetDrawBounds(ModifierDrawBounds.bEnabled);
 				}
 
-				// make layer visible if any of its modifiers are visible
-				const RowHandle LayerRow = ParentColumn.Parent;
-				if (LayerRow != InvalidRowHandle)
+				// The parent's flag is derived from its children, so it needs recomputing
+				if (Context.IsRowAvailable(ParentColumn.Parent) && Context.HasColumn<FIsMeshPartitionGroupingRowTag>(ParentColumn.Parent))
 				{
-					TArray<RowHandle> SiblingRows;
-					Context.RunSubquery(1, LayerRow, Queries::CreateSubqueryCallbackBinding(
-						[&SiblingRows](ISubqueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& LayerHierarchy)
-						{
-							LayerHierarchy.ChildrenSet.GetKeys(SiblingRows);
-						}));
-
-					bool bAnyModifierVisible = false;
-					for (const RowHandle SiblingRow : SiblingRows)
-					{
-						Context.RunSubquery(0, SiblingRow, Queries::CreateSubqueryCallbackBinding(
-							[&bAnyModifierVisible](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& SiblingObjectColumn, const FMegaMeshDrawBoundsColumn& SiblingDrawBounds)
-							{
-								bAnyModifierVisible |= SiblingDrawBounds.bEnabled;
-							}));
-					}
-
-					Context.RunSubquery(1, LayerRow, Queries::CreateSubqueryCallbackBinding(
-						[bAnyModifierVisible](ISubqueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& LayerHierarchy, FMegaMeshDrawBoundsColumn& LayerDrawBounds)
-						{
-							LayerDrawBounds.bEnabled = bAnyModifierVisible;
-						}));
+					Context.AddColumns<FMegaMeshUpdatedTag>(ParentColumn.Parent);
 				}
 
 				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
@@ -894,9 +931,6 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		)
 		.Where()
 		.All<FIsMegaMeshModifierTag, FMegaMeshUpdatedTag>()
-		.DependsOn()
-		.SubQuery(ModifierDrawBoundsQueryRW)
-		.SubQuery(LayerDrawBoundsQueryRW)
 		.Compile()
 	);
 
@@ -995,7 +1029,7 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 	DataStorageUi.RegisterWidgetFactory<FMeshPartitionTypeInfoCellConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FTypedElementClassTypeInfoColumn>());
 
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshNameWidgetConstructorDelegator>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FTypedElementLabelColumn>());
-	DataStorageUi.RegisterWidgetFactory<FMegaMeshLayerNameWidgetConstructor>(DataStorageUi.FindPurpose(LayerNamePurpose.GeneratePurposeID()), TColumn<FTypedElementLabelColumn>() && TColumn<FIsMegaMeshDefinitionLayerTag>());
+	DataStorageUi.RegisterWidgetFactory<FMegaMeshLayerNameWidgetConstructor>(DataStorageUi.FindPurpose(LayerNamePurpose.GeneratePurposeID()), TColumn<FTypedElementLabelColumn>() && TColumn<FIsMeshPartitionGroupingRowTag>());
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshModifierNameWidgetConstructor>(DataStorageUi.FindPurpose(LayerNamePurpose.GeneratePurposeID()), TColumn<FTypedElementLabelColumn>() && TColumn<FIsMegaMeshModifierTag>());
 
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshVisibilityWidgetHeaderConstructor>(
@@ -1012,7 +1046,7 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshBuildCostWidgetConstructorDelegator>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FMegaMeshModifierTiming>());
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshBuildCostWidgetConstructor>(DataStorageUi.FindPurpose(BuildCostPurpose.GeneratePurposeID()), TColumn<FMegaMeshModifierTiming>() && TColumn<FIsMegaMeshModifierTag>());
-	DataStorageUi.RegisterWidgetFactory<FMegaMeshBuildCostAggregateWidgetConstructor>(DataStorageUi.FindPurpose(BuildCostPurpose.GeneratePurposeID()), TColumn<FMegaMeshModifierTiming>() && TColumn<FIsMegaMeshDefinitionLayerTag>());
+	DataStorageUi.RegisterWidgetFactory<FMegaMeshBuildCostAggregateWidgetConstructor>(DataStorageUi.FindPurpose(BuildCostPurpose.GeneratePurposeID()), TColumn<FMegaMeshModifierTiming>() && TColumn<FIsMeshPartitionGroupingRowTag>());
 
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
@@ -1045,6 +1079,7 @@ void UMegaMeshTedsFactory::PreShutdown(Editor::DataStorage::ICoreProvider& DataS
 
 #if WITH_EDITOR
 	FEditorDelegates::MapChange.RemoveAll(this);
+	FCoreDelegates::OnActorLabelChanged.RemoveAll(this);
 #endif
 }
 
@@ -1074,6 +1109,9 @@ void UMegaMeshTedsFactory::InvalidateLayerRows()
 	{
 		return;
 	}
+
+	// Layer rows are being rebuilt from scratch, so the modifier sort keys attached to them need regenerating too.
+	bShouldUpdateModifierSortKeys.store(true);
 
 	FRowHandleArray LayerRows;
 	DataStorage->RunQuery(DefinitionLayerQueryRO, Queries::CreateDirectQueryCallbackBinding(
@@ -1109,16 +1147,27 @@ void UMegaMeshTedsFactory::InvalidateLayerRows()
 				continue;
 			}
 
-			// Re-queue the modifier under its own assigned layer rather than the layer row's name;
+			// Cluster rows get detached and removed via their own top-level iteration (as layer rows); skip them here.
+			if (OutlinerHierarchy::IsClusterRow(*DataStorage, ModifierRow))
+			{
+				continue;
+			}
+
+			// Re-queue the modifier under its own resolved (cluster-aware) layer rather than the layer row's name;
 			// the modifier's layer assignment is authoritative. When the modifier object isn't
 			// available, fall back to the row's existing name column rather than the layer row's
 			// name, which can be a display label (e.g. "Unassigned Modifiers").
 			TOptional<FName> AssignedLayerName;
+			FSoftObjectPath ClusterPath;
 			if (const FTypedElementUObjectColumn* const ModifierObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(ModifierRow))
 			{
 				if (const MeshPartition::UModifierComponent* const Modifier = Cast<MeshPartition::UModifierComponent>(ModifierObjectColumn->Object.Get()))
 				{
-					AssignedLayerName = Modifier->GetType();
+					AssignedLayerName = Modifier->GetResolvedType();
+					if (Modifier->HasResolvableCluster())
+					{
+						ClusterPath = Modifier->GetClusterPath();
+					}
 				}
 			}
 
@@ -1139,10 +1188,11 @@ void UMegaMeshTedsFactory::InvalidateLayerRows()
 				// Refresh a pending unresolved column so it doesn't resolve against a stale layer name.
 				UnresolvedLayerColumn->LayerName = AssignedLayerName.GetValue().ToString();
 				UnresolvedLayerColumn->Layer = AssignedLayerName.GetValue();
+				UnresolvedLayerColumn->ClusterPath = ClusterPath;
 			}
 			else
 			{
-				DataStorage->AddColumn(ModifierRow, FUnresolvedMegaMeshLayer{ .LayerName = AssignedLayerName.GetValue().ToString(), .Layer = AssignedLayerName.GetValue() });
+				DataStorage->AddColumn(ModifierRow, FUnresolvedMegaMeshLayer{ .LayerName = AssignedLayerName.GetValue().ToString(), .Layer = AssignedLayerName.GetValue(), .ClusterPath = ClusterPath });
 			}
 
 			FMegaMeshRowParentColumn* const ModifierParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(ModifierRow);
@@ -1151,6 +1201,7 @@ void UMegaMeshTedsFactory::InvalidateLayerRows()
 				ModifierParent->Parent = InvalidRowHandle;
 			}
 			DataStorage->SetParentRow(MegaMeshHierarchy, ModifierRow, InvalidRowHandle);
+			DataStorage->AddColumn(ModifierRow, FMeshPartitionGroupedClusterColumn());
 			DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(ModifierRow);
 		}
 
@@ -1166,6 +1217,98 @@ void UMegaMeshTedsFactory::InvalidateLayerRows()
 		}
 
 		DataStorage->RemoveRow(LayerRow);
+	}
+}
+
+void UMegaMeshTedsFactory::OnActorLabelChanged(AActor* InActor)
+{
+	// A cluster row is labelled from its cluster actor, so a rename has to be pushed onto the row.
+	if (Cast<MeshPartition::AMeshPartitionCluster>(InActor) != nullptr)
+	{
+		bShouldRefreshClusterRows.store(true);
+	}
+}
+
+static FString GetClusterRowLabel(const MeshPartition::UModifierComponent& InModifier)
+{
+	if (const MeshPartition::AMeshPartitionCluster* ClusterActor = InModifier.GetLoadedCluster())
+	{
+		return ClusterActor->GetActorLabel();
+	}
+
+	if (const UWorld* ModifierWorld = InModifier.GetWorld())
+	{
+		if (UWorldPartition* WorldPartition = ModifierWorld->GetWorldPartition())
+		{
+			if (const FWorldPartitionActorDescInstance* DescInstance = WorldPartition->GetActorDescInstanceByPath(InModifier.GetClusterPath()))
+			{
+				return DescInstance->GetActorLabelOrName().ToString();
+			}
+		}
+	}
+
+	return LOCTEXT("ClusterRowFallbackLabel", "Cluster").ToString();
+}
+
+void UMegaMeshTedsFactory::RefreshClusterRows()
+{
+	using namespace Editor::DataStorage;
+
+	if (!bShouldRefreshClusterRows.exchange(false))
+	{
+		return;
+	}
+
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	// Cluster rows are grouping rows, so this query reaches them.
+	FRowHandleArray GroupRows;
+	DataStorage->RunQuery(DefinitionLayerQueryRO, Queries::CreateDirectQueryCallbackBinding(
+		[&GroupRows](IDirectQueryContext& Context, const RowHandle* Rows)
+		{
+			GroupRows.Append(FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
+		}));
+
+	for (const RowHandle ClusterRow : GroupRows.GetRows())
+	{
+		FMeshPartitionClusterRowColumn* const ClusterColumn = DataStorage->GetColumn<FMeshPartitionClusterRowColumn>(ClusterRow);
+		if (ClusterColumn == nullptr)
+		{
+			continue;
+		}
+
+		// Refresh clusters from loaded modifiers, if any (if nothing was loaded, nothing to refresh)
+		const MeshPartition::UModifierComponent* const Member = OutlinerHierarchy::FindClusterRowMember(*DataStorage, ClusterRow);
+		if (Member == nullptr)
+		{
+			continue;
+		}
+
+		bool bRowChanged = false;
+
+		FString ClusterLabel = GetClusterRowLabel(*Member);
+		FTypedElementLabelColumn* const LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(ClusterRow);
+		if (LabelColumn != nullptr && LabelColumn->Label != ClusterLabel)
+		{
+			LabelColumn->Label = MoveTemp(ClusterLabel);
+			bRowChanged = true;
+		}
+
+		const double SubPriority = Member->GetResolvedPriority();
+		if (ClusterColumn->SubPriority != SubPriority)
+		{
+			ClusterColumn->SubPriority = SubPriority;
+			bRowChanged = true;
+		}
+
+		if (bRowChanged)
+		{
+			DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(ClusterRow);
+		}
 	}
 }
 
@@ -1210,7 +1353,7 @@ void UMegaMeshTedsFactory::GenerateModifierSortKeys()
 			FTypedElementUObjectColumn* Object = DataStorage->GetColumn<FTypedElementUObjectColumn>(ModifierRow);
 			if (UModifierComponent* Modifier = Cast<UModifierComponent>(Object->Object); Modifier != nullptr)
 			{
-				FModifierDesc Descriptor(*Modifier);
+				const FModifierDesc Descriptor(*Modifier);
 				ModifierDescriptors.Add(Descriptor);			
 				DescriptorToModifier.Add(Descriptor.ModifierPath, Modifier);
 			}
@@ -1225,15 +1368,30 @@ void UMegaMeshTedsFactory::GenerateModifierSortKeys()
 			SortModifierDescriptors(TConstArrayView<FName>(), ModifierDescriptors);
 		}
 		
+		TSet<RowHandle> SortedClusterRows;
+
 		TArray<FModifierDesc>::TConstIterator Iterator = ModifierDescriptors.CreateConstIterator();
 		while (Iterator)
 		{
-			RowHandle ModifierRow = DataStorage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(*DescriptorToModifier.Find(Iterator->ModifierPath)));
+			UModifierComponent* Modifier = *DescriptorToModifier.Find(Iterator->ModifierPath);
+			RowHandle ModifierRow = DataStorage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Modifier));
 
 			FMegaMeshModifierSortColumn* SortColumn = DataStorage->GetColumn<FMegaMeshModifierSortColumn>(ModifierRow);
 			if (SortColumn)
 			{
 				SortColumn->SortKey = Iterator.GetIndex();
+			}
+
+			// A cluster row sorts where its first member sorts
+			if (const FMegaMeshRowParentColumn* MemberParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(ModifierRow))
+			{
+				if (DataStorage->IsRowAvailable(MemberParent->Parent)
+					&& OutlinerHierarchy::IsClusterRow(*DataStorage, MemberParent->Parent)
+					&& !SortedClusterRows.Contains(MemberParent->Parent))
+				{
+					SortedClusterRows.Add(MemberParent->Parent);
+					DataStorage->AddColumn(MemberParent->Parent, FMegaMeshModifierSortColumn{ .SortKey = uint32(Iterator.GetIndex()) });
+				}
 			}
 			Iterator++;
 		}
@@ -1349,10 +1507,10 @@ void UMegaMeshTedsFactory::RemoveEmptyLayerRows()
 	using namespace Editor::DataStorage;
 	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
-	// Collect layer rows with empty ChildrenSets
-	FRowHandleArray EmptyLayers;
+	// Collect grouping rows with empty ChildrenSets. Emptied cluster rows go too; ResolveLayerRows recreates clusters when needed
+	FRowHandleArray EmptyGroupRows;
 	DataStorage->RunQuery(DefinitionLayerQueryRO, Queries::CreateDirectQueryCallbackBinding(
-		[DataStorage, &EmptyLayers](IDirectQueryContext& Context, const RowHandle* Rows)
+		[DataStorage, &EmptyGroupRows](IDirectQueryContext& Context, const RowHandle* Rows)
 		{
 			const FRowHandleArrayView AllLayers(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique);
 			for (const RowHandle LayerRow : AllLayers)
@@ -1360,26 +1518,32 @@ void UMegaMeshTedsFactory::RemoveEmptyLayerRows()
 				const FMegaMeshRowParentColumn* HierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
 				if (HierarchyColumn && HierarchyColumn->ChildrenSet.IsEmpty())
 				{
-					EmptyLayers.Add(LayerRow);
+					EmptyGroupRows.Add(LayerRow);
 				}
 			}
 		}));
 
-	for (const RowHandle LayerRow : EmptyLayers.GetRows())
+	for (const RowHandle EmptyRow : EmptyGroupRows.GetRows())
 	{
-		// Remove the layer from its parent mesh's ChildrenSet.
-		const FMegaMeshRowParentColumn* LayerParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
-		if (LayerParent && DataStorage->IsRowAvailable(LayerParent->Parent))
+		// Remove the row from its parent's ChildrenSet: the mesh row for a layer, the layer row for a cluster.
+		const FMegaMeshRowParentColumn* EmptyRowParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(EmptyRow);
+		if (EmptyRowParent && DataStorage->IsRowAvailable(EmptyRowParent->Parent))
 		{
-			const RowHandle MeshRow = LayerParent->Parent;
-			FMegaMeshRowParentColumn* MeshHierarchy = DataStorage->GetColumn<FMegaMeshRowParentColumn>(MeshRow);
-			if (MeshHierarchy)
+			const RowHandle ParentRow = EmptyRowParent->Parent;
+			FMegaMeshRowParentColumn* ParentHierarchy = DataStorage->GetColumn<FMegaMeshRowParentColumn>(ParentRow);
+			if (ParentHierarchy)
 			{
-				MeshHierarchy->ChildrenSet.Remove(LayerRow);
-				DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(MeshRow);
+				ParentHierarchy->ChildrenSet.Remove(EmptyRow);
+				DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(ParentRow);
+
+				// A layer's draw-bounds flag is derived from its children, so it needs recomputing when an emptied cluster row leaves
+				if (DataStorage->HasColumns<FIsMeshPartitionGroupingRowTag>(ParentRow))
+				{
+					DataStorage->AddColumns<FMegaMeshUpdatedTag>(ParentRow);
+				}
 			}
 		}
-		DataStorage->RemoveRow(LayerRow);
+		DataStorage->RemoveRow(EmptyRow);
 	}
 }
 
@@ -1407,6 +1571,9 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 			RowHandle ParentRow = InvalidRowHandle;
 			FName LayerName = UnresolvedLayer->Layer;
 			uint32 LayerStackIndex = 0;
+			const FSoftObjectPath ClusterPath = UnresolvedLayer->ClusterPath;
+			FString ClusterLabel;
+			double ClusterSubPriority = 0.0;
 
 			if (FTypedElementUObjectColumn* Object = DataStorage->GetColumn<FTypedElementUObjectColumn>(ComponentRow))
 			{
@@ -1435,6 +1602,12 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 								LayerName = TEXT("Unassigned Modifiers");
 							}
 							LayerKey = UMegaMeshEditorUISubsystem::Local::GenerateLayerMapKey(LayerStackIndex, *MegaMeshInstance);
+
+							if (!ClusterPath.IsNull())
+							{
+								ClusterLabel = GetClusterRowLabel(*Modifier);
+								ClusterSubPriority = Modifier->GetResolvedPriority();
+							}
 						}
 					}
 				}
@@ -1469,6 +1642,7 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 
 				LayerRow = DataStorage->AddRow(MegaMeshDefinitionLayerTable);
 
+				DataStorage->AddColumns<FIsMegaMeshDefinitionLayerTag>(LayerRow);
 				DataStorage->AddColumn(LayerRow, FTypedElementLabelColumn{ .Label = LayerName.ToString() });
 				DataStorage->AddColumn(LayerRow, FMegaMeshLayerNameColumn{ .Name = LayerName });
 				DataStorage->AddColumn(LayerRow, FTypedElementRowReferenceColumn{ .Row = ParentRow });
@@ -1554,22 +1728,73 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 				DataStorage->MapRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKey(LayerKey), LayerRow);
 			}
 
-			DataStorage->AddColumn(ComponentRow, FTypedElementRowReferenceColumn{ .Row = LayerRow });
+			// If modifier is clustered, set up the cluster row as its parent row
+			RowHandle MemberParentRow = LayerRow;
+			if (!ClusterPath.IsNull())
+			{
+				const FString ClusterKey = UMegaMeshEditorUISubsystem::Local::GenerateClusterMapKey(LayerKey, ClusterPath);
+				RowHandle ClusterRow = DataStorage->LookupMappedRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKeyView(ClusterKey));
+				if (DataStorage->IsRowAvailable(ClusterRow))
+				{
+					// Cluster row already exists, reuse it
+				}
+				else if (ClusterRow != InvalidRowHandle)
+				{
+					// Stale mapping pending cleanup, resolve it on a later cycle
+					continue;
+				}
+				else
+				{
+					ClusterRow = DataStorage->AddRow(MegaMeshDefinitionLayerTable);
 
-			if (DataStorage->HasColumns<FIsMegaMeshActiveInOutlinerTag>(LayerRow))
+					DataStorage->AddColumn(ClusterRow, FTypedElementLabelColumn{ .Label = ClusterLabel });
+					DataStorage->AddColumn(ClusterRow, FMegaMeshLayerNameColumn{ .Name = LayerName });
+					DataStorage->AddColumn(ClusterRow, FTypedElementRowReferenceColumn{ .Row = LayerRow });
+					DataStorage->AddColumn(ClusterRow, FMegaMeshRowParentColumn{ .Parent = LayerRow });
+					DataStorage->AddColumn(ClusterRow, FMegaMeshPriorityColumn{ .Priority = LayerStackIndex });
+					DataStorage->AddColumn(ClusterRow, FMeshPartitionClusterRowColumn{ .ClusterPath = ClusterPath, .SubPriority = ClusterSubPriority });
+					DataStorage->SetParentRow(MegaMeshHierarchy, ClusterRow, LayerRow);
+					DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(ClusterRow);
+
+					if (DataStorage->HasColumns<FIsMegaMeshActiveInOutlinerTag>(LayerRow))
+					{
+						DataStorage->AddColumns<FIsMegaMeshActiveInOutlinerTag>(ClusterRow);
+					}
+
+					if (FMegaMeshRowParentColumn* LayerHierarchyData = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow))
+					{
+						LayerHierarchyData->ChildrenSet.Add(ClusterRow, 0);
+						DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(LayerRow);
+					}
+
+					DataStorage->MapRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKey(ClusterKey), ClusterRow);
+				}
+				MemberParentRow = ClusterRow;
+
+				// A cluster row's sort key comes from its members, so it must be generated again now that this member is under it
+				bShouldUpdateModifierSortKeys.store(true);
+			}
+
+			DataStorage->AddColumn(ComponentRow, FTypedElementRowReferenceColumn{ .Row = MemberParentRow });
+
+			if (DataStorage->HasColumns<FIsMegaMeshActiveInOutlinerTag>(MemberParentRow))
 			{
 				DataStorage->AddColumns<FIsMegaMeshActiveInOutlinerTag>(ComponentRow);
 			}
 
-			FMegaMeshRowParentColumn* LayerHierarchyData = DataStorage->GetColumn< FMegaMeshRowParentColumn>(LayerRow);
-			if (LayerHierarchyData != nullptr)
+			FMegaMeshRowParentColumn* ParentHierarchyData = DataStorage->GetColumn< FMegaMeshRowParentColumn>(MemberParentRow);
+			if (ParentHierarchyData != nullptr)
 			{
-				LayerHierarchyData->ChildrenSet.Add(ComponentRow, 0);
+				ParentHierarchyData->ChildrenSet.Add(ComponentRow, 0);
 			}
-			DataStorage->AddColumn(ComponentRow, FMegaMeshRowParentColumn{ .Parent = LayerRow });
-			DataStorage->SetParentRow(MegaMeshHierarchy, ComponentRow, LayerRow);
+			DataStorage->AddColumn(ComponentRow, FMegaMeshRowParentColumn{ .Parent = MemberParentRow });
+			DataStorage->AddColumn(ComponentRow, FMeshPartitionGroupedClusterColumn{ .ClusterPath = ClusterPath });
+			DataStorage->SetParentRow(MegaMeshHierarchy, ComponentRow, MemberParentRow);
 			DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(ComponentRow);
 			DataStorage->RemoveColumns<FUnresolvedMegaMeshLayer>(ComponentRow);
+
+			// The parent's draw-bounds flag is derived from its children, so it needs recomputing
+			DataStorage->AddColumn<FMegaMeshUpdatedTag>(MemberParentRow);
 		}
 	}
 
@@ -1580,7 +1805,8 @@ void UMegaMeshTedsFactory::CleanMegaMeshRows(uint32 MapFlags)
 	using namespace Editor::DataStorage;
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
-	DataStorage->RemoveAllRowsWith<FIsMegaMeshDefinitionLayerTag>();
+	// This factory creates every grouping row, so it removes them all here.
+	DataStorage->RemoveAllRowsWith<FIsMeshPartitionGroupingRowTag>();
 }
 }
 #undef LOCTEXT_NAMESPACE
