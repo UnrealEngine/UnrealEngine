@@ -653,6 +653,77 @@ RENDERCORE_API float HDRGetDisplayMaximumLuminance()
 	return CVarHDRDisplayMaxLuminance.GetValueOnAnyThread();
 }
 
+namespace UE::RenderCore::Private
+{
+	// ACES 2.0 tone scale, transcribed from Engine/Shaders/Private/ACES/ACESTonescale.ush (the source of
+	// truth; also mirrored in the renderer's ACESUtils.cpp) - keep in sync.
+	struct FACESToneScale
+	{
+		float G;
+		float T1;
+		float S2;
+		float U2;
+		float M2;
+		float N;
+		float NR;
+
+		explicit FACESToneScale(float PeakLuminanceInNits)
+		{
+			N = PeakLuminanceInNits;
+			NR = 100.f;
+			G = 1.15f;
+			constexpr float MidGray = 0.18f;
+			constexpr float CD = 10.013f;
+			constexpr float WG = 0.14f;
+			T1 = 0.04f;
+			const float RHit = 128.f + 768.f * (FMath::Loge(N / NR) / FMath::Loge(10000.f / 100.f));
+			const float M0 = N / NR;
+			const float M1 = 0.5f * (M0 + FMath::Sqrt(M0 * (M0 + 4.f * T1)));
+			const float U = FMath::Pow((RHit / M1) / ((RHit / M1) + 1.f), G);
+			const float M = M1 / U;
+			const float WI = FMath::Loge(N / 100.f) / FMath::Loge(2.f);
+			const float CT = CD / NR * (1.f + WI * WG);
+			const float GIp = 0.5f * (CT + FMath::Sqrt(CT * (CT + 4.f * T1)));
+			const float GIpp2 = -(M1 * FMath::Pow(GIp / M, 1.f / G)) / (FMath::Pow(GIp / M, 1.f / G) - 1.f);
+			const float W2 = MidGray / GIpp2;
+			S2 = W2 * M1;
+			U2 = FMath::Pow((RHit / M1) / ((RHit / M1) + W2), G);
+			M2 = M1 / U2;
+		}
+
+		float Forward(float SceneLevel) const
+		{
+			const float F = M2 * FMath::Pow(FMath::Max(0.f, SceneLevel) / (SceneLevel + S2), G);
+			const float H = FMath::Max(0.f, F * F / (F + T1));
+			return H * NR;
+		}
+
+		float Inverse(float LuminanceInNits) const
+		{
+			const float Z = FMath::Clamp(LuminanceInNits / NR, 0.f, N / (U2 * NR));
+			const float H = FMath::Max((Z + FMath::Sqrt(Z * (4.f * T1 + Z))) / 2.f, 1e-12f);
+			return S2 / (FMath::Pow(M2 / H, 1.f / G) - 1.f);
+		}
+	};
+} // namespace UE::RenderCore::Private
+
+RENDERCORE_API float HDRRetargetLuminance(float LuminanceInNits, float FromPeakInNits, float ToPeakInNits)
+{
+	using namespace UE::RenderCore::Private;
+
+	// The inverse saturates approaching the source peak; the cap keeps the recovered scene level finite.
+	const float EvalLuminance = FMath::Min(LuminanceInNits, 0.8f * FromPeakInNits);
+	if (EvalLuminance <= 0.f || FromPeakInNits <= 0.f || ToPeakInNits <= 0.f)
+	{
+		return LuminanceInNits;
+	}
+
+	const FACESToneScale FromToneScale(FromPeakInNits);
+	const FACESToneScale ToToneScale(ToPeakInNits);
+	const float SceneLevel = FromToneScale.Inverse(EvalLuminance);
+	return LuminanceInNits * (ToToneScale.Forward(SceneLevel) / EvalLuminance);
+}
+
 static FACESTonemapParams GACESTonemapParams;
 
 RENDERCORE_API FACESTonemapParams HDRGetACESTonemapParams()

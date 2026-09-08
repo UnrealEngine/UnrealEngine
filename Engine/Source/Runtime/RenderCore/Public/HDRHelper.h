@@ -10,7 +10,7 @@
 inline constexpr float UE_SCRGB_WHITE_NITS = 80.f;					// scRGB D65 white
 inline constexpr float UE_BT1886_WHITE_NITS = 100.f;				// BT.1886 HDTV reference white; the shader working-unit scale (LinearToNitsScale in TonemapCommon.ush)
 inline constexpr float UE_HDR_REFERENCE_WHITE_NITS = 203.f;			// BT.2408 HDR Reference White: the display-referred luminance of SDR diffuse white in HDR
-inline constexpr float UE_HDR_DEFAULT_MAX_LUMINANCE_NITS = 1000.f;	// default HDR display peak: HGIG Category 2 MaxToneMapLuminance
+inline constexpr float UE_HDR_DEFAULT_MAX_LUMINANCE_NITS = 1000.f;	// default HDR display peak: the nominal display of BT.2408's guidance, and HGIG Category 2 MaxToneMapLuminance
 inline constexpr float UE_PQ_WHITE_NITS = 10000.f;					// PQ (ST 2084) signal maximum
 
 RENDERCORE_API bool IsHDREnabled();
@@ -35,6 +35,14 @@ struct FHDRMetaData
 RENDERCORE_API void HDRGetMetaDataForWindow(FHDRMetaData& OutHDRMetaData, const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow);
 
 RENDERCORE_API void HDRConfigureCVars(bool bIsHDREnabled, uint32 DisplayNits, bool bFromGameSettings);
+
+/**
+ * Re-targets a display-referred luminance level from one display peak to another through the ACES 2.0 tone
+ * scale: the level is inverted against the source peak's curve and the recovered scene level is evaluated at
+ * the target peak's curve. Identity when the peaks match. The evaluation level is capped below the source
+ * peak, where the inverse saturates; levels above the cap re-target by the cap's factor.
+ */
+RENDERCORE_API float HDRRetargetLuminance(float LuminanceInNits, float FromPeakInNits, float ToPeakInNits);
 RENDERCORE_API EDisplayOutputFormat HDRGetDefaultDisplayOutputFormat();
 RENDERCORE_API EDisplayColorGamut HDRGetDefaultDisplayColorGamut();
 RENDERCORE_API float HDRGetDisplayMaximumLuminance();

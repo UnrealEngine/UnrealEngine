@@ -101,6 +101,14 @@ TAutoConsoleVariable<int32> CVarHDRUILuminanceMode(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarHDRUILuminanceRetarget(
+	TEXT("r.HDR.UI.Luminance.Retarget"),
+	1,
+	TEXT("Re-targets the UI composite luminance through the ACES tone scale on displays brighter than\n")
+	TEXT("1000 nits, where the tone scale places scene content of the UI's luminance class higher.\n")
+	TEXT("No effect at or below 1000 nits. (default: 1)"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarHDRUICompositeEOTF(
 	TEXT("r.HDR.UI.CompositeEOTF"),
 	0,
@@ -1271,16 +1279,12 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		CommonParameters.UIWriteMaskTexture = ElementsWriteMaskTexture;
 		CommonParameters.UITexture = ElementsTexture;
 		CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
-		const float UILevel = CVarUILevel.GetValueOnRenderThread();
-		const float UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
-				? CVarHDRUILuminance.GetValueOnRenderThread()
-				: ViewportInfo.HDRMetaData.HDRPaperWhiteInNits;
 		static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
 		const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
 				? HDRGetDisplayMaximumLuminance()
 				: ViewportInfo.HDRMetaData.MaximumLuminanceInNits;
-		CommonParameters.UILevel = UILevel;
-		CommonParameters.UILuminance = FMath::Min(UILuminance * UILevel, MaxLuminance);
+		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
+		CommonParameters.UILuminance = GetSlateHDRCompositeUILuminance(ViewportInfo.HDRMetaData.HDRPaperWhiteInNits, MaxLuminance);
 		CommonParameters.MaxLuminance = MaxLuminance;
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
