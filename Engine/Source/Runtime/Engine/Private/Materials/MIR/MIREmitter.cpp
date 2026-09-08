@@ -5392,9 +5392,9 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case UO_Frac:
 			return E.Cast(dF, Op->Type);
 
-		// d/dx |f(x)| (length in vector case) = f(x) f'(x) / |f(x)|
+		// d/dx |f(x)| = dot(f(x), f'(x)) / |f(x)|
 		case UO_Length:
-			return E.Divide(E.Multiply(F, dF), Op);
+			return E.Divide(E.Dot(F, dF), Op);
 
 		// d/dx normalize(f(x)) = (f'(x) - n * (n . f'(x))) / |f(x)|, where n = normalize(f(x)).
 		// Explicitly cast inputs to float to avoid LWC math -- normalize downcasts to float, and there's no reason to pay extra overhead.
