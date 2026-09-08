@@ -1480,8 +1480,8 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if (PrimitiveComp && PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOGF(LogPhysics, Log, "Init of %d instances of Primitive Component %ls failed. Does it have collision data available?",
-					NumBodies, PrimitiveComp ? *PrimitiveComp->GetReadableName() : TEXT("null"));
+				UE_LOGF(LogPhysics, Log, "Init of %d instances of Primitive Component %ls (BodySetup %ls) failed. Does it have collision data available?",
+					NumBodies, PrimitiveComp ? *PrimitiveComp->GetReadableName() : TEXT("null"), *BodySetup->GetPathName());
 			}
 
 			return false;
@@ -1581,7 +1581,8 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if(!PrimitiveComp || PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOGF(LogPhysics, Log, "Init Instance %d of Primitive Component %ls failed. Does it have collision data available?", BodyIdx, *PrimitiveComp->GetReadableName());
+				UE_LOGF(LogPhysics, Log, "Init Instance %d of Primitive Component %ls (BodySetup %ls) failed. Does it have collision data available?",
+					BodyIdx, PrimitiveComp ? *PrimitiveComp->GetReadableName() : TEXT("null"), *BodySetup->GetPathName());
 			}
 
 			Instance->ReleasePhysicsActor();
