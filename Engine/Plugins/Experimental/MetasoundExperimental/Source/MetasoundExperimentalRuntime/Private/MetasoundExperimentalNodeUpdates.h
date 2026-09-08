@@ -1,0 +1,20 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#if WITH_EDITOR
+
+#include "Containers/Array.h"
+
+namespace Metasound::Experimental::DynamicInterface { struct FNodeUpdateSpec; }
+
+// Gathers the node update specs authored beside each replacement node, so StartupModule can register them once
+// the nodes themselves are registered. One entry per node that replaces an older registered class.
+namespace Metasound::Experimental
+{
+	namespace ConfigurableAbsNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+} // namespace Metasound::Experimental
+
+#endif // WITH_EDITOR

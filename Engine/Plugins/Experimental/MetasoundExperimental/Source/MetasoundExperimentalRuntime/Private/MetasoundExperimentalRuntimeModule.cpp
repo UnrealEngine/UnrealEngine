@@ -3,6 +3,8 @@
 #include "MetasoundExperimentalRuntimeModule.h"
 
 #include "MetasoundChannelAgnosticDataSchemas.h"
+#include "MetasoundDynamicInterfaceNodeUpdate.h"
+#include "MetasoundExperimentalNodeUpdates.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "Modules/ModuleManager.h"
 
@@ -14,6 +16,14 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	// is installed. EngineRuntime triggers the load after installing the provider; the lazy
 	// default-format path covers no-Engine targets.
 	METASOUND_REGISTER_ITEMS_IN_MODULE
+
+#if WITH_EDITOR
+	// Must follow node registration: RegisterNodeUpdates resolves each replacement's registered minor version
+	// from the registry before it constructs the transform. One line per node that replaces an older registered
+	// class. Keep what it hands back, it is what ShutdownModule unregisters.
+	using namespace Metasound::Experimental;
+	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableAbsNode::GetNodeUpdateSpecs()));
+#endif // WITH_EDITOR
 }
 
 void FMetasoundExperimentalRuntimeModule::ShutdownModule()
@@ -27,6 +37,15 @@ void FMetasoundExperimentalRuntimeModule::ShutdownModule()
 	// FCatSchemaLoadState. (Selectively hot-reloading ONLY this module would unload schemas it did not
 	// load and not reload them, but that is not a supported flow for this experimental plugin.)
 	Metasound::UnloadAllChannelAgnosticDataSchemas();
+
+#if WITH_EDITOR
+	// Before METASOUND_UNREGISTER_ITEMS_IN_MODULE below, so no transform outlives the replacement class it
+	// resolved to.
+	using namespace Metasound::Experimental;
+	DynamicInterface::UnregisterNodeUpdates(NodeUpdateRegistrations);
+	NodeUpdateRegistrations.Empty();
+#endif // WITH_EDITOR
+
 	METASOUND_UNREGISTER_ITEMS_IN_MODULE
 }
 
