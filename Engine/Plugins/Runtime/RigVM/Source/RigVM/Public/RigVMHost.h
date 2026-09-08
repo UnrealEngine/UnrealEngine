@@ -661,7 +661,15 @@ protected:
 	TSharedRef<FRigVMDebugInfo> DebugInfo;
 	FRigVMProfilingInfo ProfilingInfo;
 	TMap<FString, bool> LoggedMessages;
+	UE_API void Log(EMessageSeverity::Type InSeverity, const FString& InMessage);
 	UE_API void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
+
+	/**
+	 * Forwards the entries gathered in the log since the last report to the output log. Entries which
+	 * opted out of log-once are reported for every execution, so a print node driven by a loop logs
+	 * each of its iterations even when the printed value does not change between them.
+	 */
+	UE_API void ReportLogEntries(bool bInJustRanInit, bool bInIsEventLastInQueue);
 	
 public:
 
