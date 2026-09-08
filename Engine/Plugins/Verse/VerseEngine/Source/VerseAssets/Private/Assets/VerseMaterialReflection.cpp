@@ -388,20 +388,17 @@ namespace MaterialReflection
 #endif //WITH_VERSE_COMPILER
 	FName GetAccessorStoragePublicName(const FProperty* Property)
 	{
-#if WITH_VERSE_BPVM
+		// Generated storage vars are "<mangled public name>__Internal"
 		FString InternalName = Property->GetName();
 		if (InternalName.RemoveFromEnd(TEXT("__Internal"), ESearchCase::CaseSensitive))
 		{
-			if (const UVerseClass* VerseClass = Cast<UVerseClass>(Property->GetOwnerClass()))
+			bool bWasMangled = false;
+			const FString PublicName = Verse::Names::UEPropToVerseName(InternalName, &bWasMangled);
+			if (bWasMangled)
 			{
-				const FName PublicVarFName(*InternalName);
-				if (VerseClass->FindAccessors(PublicVarFName))
-				{
-					return Verse::Names::UEPropToVerseFName(PublicVarFName);
-				}
+				return FName(PublicName);
 			}
 		}
-#endif
 
 		return NAME_None;
 	}
