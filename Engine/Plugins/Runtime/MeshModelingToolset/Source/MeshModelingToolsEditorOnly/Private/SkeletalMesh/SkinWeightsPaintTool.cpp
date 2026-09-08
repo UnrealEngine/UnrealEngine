@@ -40,6 +40,7 @@
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ContextObjectStore.h"
 #include "Drawing/MeshElementsVisualizer.h"
+#include "SceneManagement.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "Components/DynamicMeshComponent.h"
 
@@ -2423,7 +2424,10 @@ void USkinWeightsPaintTool::Setup()
 	WeightToolProperties->NewSkinWeightProfile = GetValidNewProfileName(WeightToolProperties->NewSkinWeightProfile);
 	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->NewSkinWeightProfile, [this](FName) { OnNewSkinWeightProfileChanged(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
-	
+
+	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->bShowSelectionAxis, [this](bool) { UpdateSelectionAxis(); });
+	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+
 	WeightToolProperties->SourceSkeletalMesh = nullptr;
     WeightToolProperties->SourcePreviewOffset = FTransform::Identity;
 	
@@ -2475,6 +2479,8 @@ void USkinWeightsPaintTool::Setup()
 	MeshSelector = NewObject<UToolMeshSelector>(this);
 	auto OnSelectionChangedLambda = [this](){OnSelectionChanged.Broadcast();};
 	MeshSelector->InitialSetup(TargetWorld.Get(), this, OnSelectionChangedLambda);
+
+	OnSelectionChanged.AddUObject(this, &USkinWeightsPaintTool::UpdateSelectionAxis);
 
 	SkeletonReader = NewObject<USkeletonModifier>();
 	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
@@ -2579,12 +2585,62 @@ void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 			}
 
 			GetWeightTransferManager()->Render(RenderAPI);
-			
+
+			RenderSelectionAxis(RenderAPI);
+
 			break;
 		}
 	default:
 		return;
 	}
+}
+
+void USkinWeightsPaintTool::UpdateSelectionAxis()
+{
+	CachedSelectionAxisWorldFrame.Reset();
+
+	if (!WeightToolProperties || !WeightToolProperties->bShowSelectionAxis)
+	{
+		return;
+	}
+
+	if (!MeshSelector || !MeshSelector->IsAnyComponentSelected())
+	{
+		return;
+	}
+
+	if (const UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic())
+	{
+		// Origin is the selection centroid (single element center, or mean of the selected centers).
+		CachedSelectionAxisWorldFrame = SelectionMechanic->GetSelectionFrame(/*bWorld*/true);
+	}
+}
+
+void USkinWeightsPaintTool::RenderSelectionAxis(IToolsContextRenderAPI* RenderAPI) const
+{
+	const USkinWeightsPaintToolProperties* Properties = WeightToolProperties;
+	if (!Properties || !RenderAPI || !Properties->bShowSelectionAxis || !CachedSelectionAxisWorldFrame.IsSet())
+	{
+		return;
+	}
+
+	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
+	if (!PDI)
+	{
+		return;
+	}
+
+	const FVector Origin = (FVector)CachedSelectionAxisWorldFrame->Origin;
+	const double AxisLength = (double)Properties->SelectionAxisLength;
+	const FVector AxisEndX = Origin + FVector(AxisLength, 0.0, 0.0);
+	const FVector AxisEndY = Origin + FVector(0.0, AxisLength, 0.0);
+	const FVector AxisEndZ = Origin + FVector(0.0, 0.0, AxisLength);
+
+	// SDPG_Foreground so the axis draws on top of the mesh.
+	const float Thickness = Properties->SelectionAxisThickness;
+	PDI->DrawLine(Origin, AxisEndX, FLinearColor::Red,   SDPG_Foreground, Thickness);
+	PDI->DrawLine(Origin, AxisEndY, FLinearColor::Green, SDPG_Foreground, Thickness);
+	PDI->DrawLine(Origin, AxisEndZ, FLinearColor::Blue,  SDPG_Foreground, Thickness);
 }
 
 FName USkinWeightsPaintTool::GetActiveSkinWeightProfileName() const
@@ -2853,6 +2909,14 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 
 	// sparsely updates vertex positions (only on vertices with modified weights)
 	Weights.Deformer.UpdateVertexDeformation(this, GetComponentSpaceBoneTransforms());
+
+	// While LMB is held the selection may be growing (marquee/lasso), so refresh each tick to track it
+	// live. Idle frames stay event-driven to skip the per-tick recompute.
+	if (FSlateApplication::IsInitialized() &&
+		FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+	{
+		UpdateSelectionAxis();
+	}
 }
 
 void USkinWeightsPaintTool::OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves)

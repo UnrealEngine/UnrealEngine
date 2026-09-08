@@ -5,16 +5,19 @@
 #include "Editor/Persona/Private/AnimViewportShowCommands.h"
 #include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
 #include "Engine/SkeletalMesh.h"
+#include "InteractiveToolManager.h"
 #include "ISkeletalMeshEditor.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsManagerActions.h"
 #include "Selection/GeometrySelectionManager.h"
 #include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
+#include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "SkeletalMeshModelingToolsCommands.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshToolMenuContext.h"
 #include "Styling/SlateIconFinder.h"
+#include "Styling/SlateTypes.h"
 #include "ToolMenu.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
@@ -104,17 +107,147 @@ namespace UE::SkeletalMeshModelingTools
 				);
 		}
 
+		/** The active Skin Weights paint tool for the mode, or null when a different tool (or none) is active. */
+		USkinWeightsPaintTool* GetActiveSkinWeightsPaintTool(
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			USkeletalMeshModelingToolsEditorMode* const EdMode = InWeakEdMode.Get();
+			UInteractiveToolManager* const ToolManager = EdMode ? EdMode->GetToolManager() : nullptr;
+			UInteractiveTool* const ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
+
+			return Cast<USkinWeightsPaintTool>(ActiveTool);
+		}
+
+		/** The live property set of the active Skin Weights paint tool, or null when that tool is not active. */
+		USkinWeightsPaintToolProperties* GetActiveSkinWeightsPaintToolProperties(
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			USkinWeightsPaintTool* const WeightTool = GetActiveSkinWeightsPaintTool(InWeakEdMode);
+
+			return WeightTool ? WeightTool->GetWeightToolProperties() : nullptr;
+		}
+
+		/** Adds the selection-axis checkbox and length/thickness spinboxes for the active Skin Weights paint tool. */
+		void AddSkinWeightsSelectionAxisEntries(
+			FToolMenuSection& InSection,
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>& InWeakEdMode)
+		{
+			// The tool renders the axis straight from these live properties each frame, so write them directly.
+			FToolUIAction ShowSelectionAxisAction;
+			ShowSelectionAxisAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+				[InWeakEdMode](const FToolMenuContext&)
+				{
+					USkinWeightsPaintToolProperties* const Properties =
+						GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+					if (!Properties)
+					{
+						return;
+					}
+
+					Properties->bShowSelectionAxis = !Properties->bShowSelectionAxis;
+					Properties->SaveConfig();
+				});
+			ShowSelectionAxisAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+				[InWeakEdMode](const FToolMenuContext&) -> ECheckBoxState
+				{
+					const USkinWeightsPaintToolProperties* const Properties =
+						GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+					const bool bShowSelectionAxis = Properties && Properties->bShowSelectionAxis;
+
+					return bShowSelectionAxis ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+
+			InSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+				"ShowSelectionAxis",
+				LOCTEXT("ShowSelectionAxisLabel", "Show Selection Axis"),
+				LOCTEXT("ShowSelectionAxisTooltip",
+					"Show a transform axis at the center of the current component selection."),
+				FSlateIcon(),
+				FToolUIActionChoice(ShowSelectionAxisAction),
+				EUserInterfaceActionType::ToggleButton));
+
+			constexpr float SkinWeightsSelectionAxisLengthMaxSliderValue = 100.0f;
+			constexpr float SkinWeightsSelectionAxisThicknessMaxSliderValue = 5.0f;
+
+			InSection.AddEntry(FToolMenuEntry::InitWidget(
+				"SelectionAxisLength",
+				CreateFloatSliderWidget(
+					LOCTEXT("SelectionAxisLengthTooltip", "The length of the axes in world units."),
+					SkinWeightsSelectionAxisLengthMaxSliderValue,
+					TAttribute<TOptional<float>>::CreateLambda(
+						[InWeakEdMode]() -> TOptional<float>
+						{
+							const USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return TOptional<float>();
+							}
+
+							return Properties->SelectionAxisLength;
+						}),
+					SNumericEntryBox<float>::FOnValueChanged::CreateLambda(
+						[InWeakEdMode](float InValue)
+						{
+							USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return;
+							}
+
+							Properties->SelectionAxisLength = FMath::Max(0.0f, InValue);
+							Properties->SaveConfig();
+						})),
+				LOCTEXT("SelectionAxisLengthLabel", "Selection Axis Length")));
+
+			InSection.AddEntry(FToolMenuEntry::InitWidget(
+				"SelectionAxisThickness",
+				CreateFloatSliderWidget(
+					LOCTEXT("SelectionAxisThicknessTooltip", "The thickness of the axes in world units."),
+					SkinWeightsSelectionAxisThicknessMaxSliderValue,
+					TAttribute<TOptional<float>>::CreateLambda(
+						[InWeakEdMode]() -> TOptional<float>
+						{
+							const USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return TOptional<float>();
+							}
+
+							return Properties->SelectionAxisThickness;
+						}),
+					SNumericEntryBox<float>::FOnValueChanged::CreateLambda(
+						[InWeakEdMode](float InValue)
+						{
+							USkinWeightsPaintToolProperties* const Properties =
+								GetActiveSkinWeightsPaintToolProperties(InWeakEdMode);
+							if (!Properties)
+							{
+								return;
+							}
+
+							Properties->SelectionAxisThickness = FMath::Max(0.0f, InValue);
+							Properties->SaveConfig();
+						})),
+				LOCTEXT("SelectionAxisThicknessLabel", "Selection Axis Thickness")));
+		}
+
 		/** Adds the skeletal mesh menu to the toolbar */
 		void CreateSkeletalMeshEditorViewportToolbarMenu(
-			const TSharedRef<FUICommandList>& InCommandList, 
+			USkeletalMeshModelingToolsEditorMode& InEdMode,
+			const TSharedRef<FUICommandList>& InCommandList,
 			UToolMenu& InOutPersonaViewportToolbar)
 		{
+			const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakEdMode = &InEdMode;
+
 			FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 				"SkeletalMeshEditor",
 				LOCTEXT("SkeletalMeshEditorMenuLabel", "Skeletal Mesh"),
 				LOCTEXT("SkeletalMeshEditorMenuTooltip", "Skeletal Mesh editor related settings"),
 				FNewToolMenuDelegate::CreateLambda(
-					[WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* SubMenu) -> void
+					[WeakEdMode, WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* SubMenu) -> void
 					{
 						if (const TSharedPtr<FUICommandList> CommandList = WeakCommandList.Pin())
 						{
@@ -149,6 +282,19 @@ namespace UE::SkeletalMeshModelingTools
 									EShowBonesMenuEntryFlags::DrawNone;
 
 								MakeShowBonesMenuSection(SubMenu, ShowFlags);
+							}
+
+							// Skin Weights section
+							{
+								if (GetActiveSkinWeightsPaintTool(WeakEdMode))
+								{
+									FToolMenuSection& SkinWeightsSection =
+										SubMenu->FindOrAddSection(
+											"SkinWeights",
+											LOCTEXT("SkinWeightsLabel", "Skin Weights"));
+
+									AddSkinWeightsSelectionAxisEntries(SkinWeightsSection, WeakEdMode);
+								}
 							}
 						}
 					})
@@ -438,7 +584,7 @@ namespace UE::SkeletalMeshModelingTools
 	static constexpr const TCHAR* SkeletalMeshEditorViewportToolbarOwnerName = TEXT("SkeletalMeshModelingToolsViewportToolbarExtension");
 
 	void ExtendSkeletalMeshEditorViewportToolbar(
-		USkeletalMeshModelingToolsEditorMode& EdMode, 
+		USkeletalMeshModelingToolsEditorMode& EdMode,
 		const TSharedRef<FUICommandList>& CommandList)
 	{
 		const FToolMenuOwnerScoped ScopeOwner(SkeletalMeshEditorViewportToolbarOwnerName);
@@ -446,7 +592,7 @@ namespace UE::SkeletalMeshModelingTools
 		UToolMenu* const PersonaViewportToolbar = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar");
 		if (ensureMsgf(PersonaViewportToolbar, TEXT("Cannot find the the persona viewport toolbar, cannot extend menus")))
 		{
-			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorViewportToolbarMenu(CommandList, *PersonaViewportToolbar);
+			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorViewportToolbarMenu(EdMode, CommandList, *PersonaViewportToolbar);
 			TransformMenuExtension::ExtendTransformMenu(EdMode, CommandList, *PersonaViewportToolbar);
 		}
 	}
