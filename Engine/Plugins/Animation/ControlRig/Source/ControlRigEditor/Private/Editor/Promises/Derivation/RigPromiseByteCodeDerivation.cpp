@@ -42,7 +42,7 @@ namespace UE::ControlRigEditor::Promises::Private
 
 	using FRigPromiseInstructionSuccessors = TArray<int32, TInlineAllocator<2>>;
 
-	/** Returns the Name pin's default value if it states a static name, NAME_None otherwise. */
+	/** Returns the Name pin's default value if it holds a static name, NAME_None otherwise. */
 	static FName FindStaticNamePinValue(const URigVMPin* InNamePin)
 	{
 		if (!InNamePin || 
@@ -117,7 +117,7 @@ namespace UE::ControlRigEditor::Promises::Private
 				return;
 			}
 
-			// Skip every opcode but Execute, so one spawn states one promise. A node is also the subject of
+			// Skip every opcode but Execute, so one spawn yields one promise. A node is also the subject of
 			// the copy ops feeding its input sub-pins and of the ops bracketing its traits.
 			if (Instructions[InInstructionIndex].OpCode != ERigVMOpCode::Execute)
 			{
@@ -131,6 +131,15 @@ namespace UE::ControlRigEditor::Promises::Private
 				return;
 			}
 
+			// Report removed spawn nodes in the result, they won't yield a promise anymore.
+			const bool bCanRemoveElements = 
+				UnitStruct->IsChildOf(FRigUnit_HierarchyRemoveElement::StaticStruct()) ||
+				UnitStruct->IsChildOf(FRigUnit_HierarchyReset::StaticStruct());
+			if (bCanRemoveElements)
+			{
+				Result.RemoveNodes.AddUnique(FSoftObjectPath(UnitNode));
+			}
+
 			const FStructOnScope UnitInstance(UnitStruct);
 			const FRigUnit_DynamicHierarchyBaseMutable* const HierarchyUnit = reinterpret_cast<const FRigUnit_DynamicHierarchyBaseMutable*>(UnitInstance.GetStructMemory());
 			if (!HierarchyUnit->CanSpawnElements())
@@ -138,21 +147,26 @@ namespace UE::ControlRigEditor::Promises::Private
 				return;
 			}
 
-			if (UnitStruct->IsChildOf(FRigUnit_HierarchyImportFromSkeleton::StaticStruct()))
+			const bool bImportsFromSkeleton = UnitStruct->IsChildOf(FRigUnit_HierarchyImportFromSkeleton::StaticStruct());
+			if (bImportsFromSkeleton)
 			{
-				Result.bWithImportSkeleton = true;
-				return;
+				Result.ImportNodes.AddUnique(FSoftObjectPath(UnitNode));
 			}
 
-			if (!ensureMsgf(UnitStruct->IsChildOf(FRigUnit_HierarchyAddElement::StaticStruct()),
+			const bool bAddsElement = UnitStruct->IsChildOf(FRigUnit_HierarchyAddElement::StaticStruct());
+
+			if (!bImportsFromSkeleton && !ensureMsgf(bAddsElement,
 				TEXT("The promise derivation cannot read the spawning unit %s"), *UnitStruct->GetName()))
 			{
 				return;
 			}
 
-			const ERigElementType ElementType = static_cast<const FRigUnit_HierarchyAddElement*>(HierarchyUnit)->GetElementTypeToSpawn();
+			// An import creates more than one element type and carries none of them, so it promises bones.
+			const ERigElementType ElementType = bImportsFromSkeleton ?
+				ERigElementType::Bone :
+				static_cast<const FRigUnit_HierarchyAddElement*>(HierarchyUnit)->GetElementTypeToSpawn();
 
-			// Report a spawning unit that states no element type, so it fails loudly here instead of being
+			// Report a spawning unit carrying no element type, so it fails loudly here instead of being
 			// dropped by the check below with no promise and no diagnostic.
 			ensureMsgf(ElementType != ERigElementType::None,
 				TEXT("The spawning unit %s does not state the element type it spawns, so it cannot be promised. Override GetElementTypeToSpawn()."),
@@ -177,15 +191,15 @@ namespace UE::ControlRigEditor::Promises::Private
 				ElementName = UnitNode->GetFName();
 			}
 
-			FRigByteCodeDerivedPromise DerivedPromise;
-			DerivedPromise.bRepeatable = SiteChain.bRepeatable;
-			DerivedPromise.Promise.ElementType = ElementType;
-			DerivedPromise.Promise.SpawnSite = SpawnSite;
-			DerivedPromise.Promise.MinCount = SiteChain.bRepeatable ? 0 : 1;
-			DerivedPromise.Promise.MaxCount = SiteChain.bRepeatable ? TOptional<int32>() : TOptional<int32>(1);
-			DerivedPromise.Promise.Name = ElementName;
+			const bool bOpenRange = bImportsFromSkeleton || SiteChain.bRepeatable;
 
-			Result.Promises.Add(MoveTemp(DerivedPromise));
+			FRigPromise& Promise = Result.Promises.AddDefaulted_GetRef();
+			Promise.ElementType = ElementType;
+			Promise.SpawnSite = SpawnSite;
+			Promise.MinCount = bOpenRange ? 0 : 1;
+			Promise.MaxCount = bOpenRange ? TOptional<int32>() : TOptional<int32>(1);
+			Promise.Name = ElementName;
+			Promise.bWithImportSkeletonNode = bImportsFromSkeleton;
 		}
 
 		/** Returns instructions reachable from this one, filtered to the region. */
@@ -217,7 +231,7 @@ namespace UE::ControlRigEditor::Promises::Private
 				}
 				case ERigVMOpCode::JumpToBranch:
 				{
-					// An op carrying INDEX_NONE names no branch, so the loop states no successor for it.
+					// An op carrying INDEX_NONE reaches no branch, so the loop yields no successor for it.
 					const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(Instruction);
 					for (int32 BranchIndex = Op.FirstBranchInfoIndex; BranchIndex >= 0 && BranchIndex < ByteCode.NumBranches(); BranchIndex++)
 					{
@@ -287,7 +301,7 @@ namespace UE::ControlRigEditor::Promises::Private
 		/** Returns true if a sliced block encloses the instruction. */
 		bool IsInsideLoop(const FRigPromiseInstructionRegion& InRegion, const int32 InInstructionIndex) const
 		{
-			// Count BeginBlock against EndBlock, so an open block states the instruction repeats.
+			// Count BeginBlock against EndBlock, so an open block marks the instruction as repeating.
 			// The compiler brackets a control flow block only when the block is sliced, and only a loop slices.
 			int32 OpenBlockDepth = 0;
 

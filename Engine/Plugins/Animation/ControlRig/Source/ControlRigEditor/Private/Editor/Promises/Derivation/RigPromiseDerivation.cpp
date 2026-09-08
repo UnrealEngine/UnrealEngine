@@ -2,141 +2,115 @@
 
 #include "RigPromiseDerivation.h"
 
+#include "Containers/Map.h"
 #include "ControlRig.h"
 #include "ModularRig.h"
 #include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
+#include "Promises/Derivation/RigPromisePostConstructDerivation.h"
 #include "RigVMCore/RigVM.h"
 #include "Rigs/RigHierarchy.h"
-#include "Rigs/RigHierarchyElements.h"
-#include "Rigs/RigSpawnKey.h"
 
 namespace UE::ControlRigEditor::Promises
 {
 	namespace RigPromiseDerivationDetails
 	{
-		using FSpawnKeyAndType = TPair<FRigSpawnKey, uint8>;
-
-		/** Returns the spawn key and element type of every element the construction created. */
-		[[nodiscard]] static TSet<FSpawnKeyAndType> CollectSpawnedElements(const URigHierarchy& InConstructedHierarchy)
+		/** Files one promise as tenable or untenable. */
+		static void FileDerivedPromise(const FRigPromise& InPromise, FRigPromiseStore& OutStore)
 		{
-			TSet<FSpawnKeyAndType> SpawnedElements;
+			TArray<FRigPromise>& FiledSide = InPromise.IsConditional() ?
+				OutStore.UntenablePromises :
+				OutStore.TenablePromises;
 
-			for (const FRigBaseElement* const Element : InConstructedHierarchy.GetElements())
-			{
-				if (!Element || !UE::ControlRig::Promises::IsPromisableElementType(Element->GetType()))
-				{
-					continue;
-				}
-
-				const FRigSpawnKey* const SpawnKey = InConstructedHierarchy.FindSpawnKey(Element);
-				if (!SpawnKey)
-				{
-					continue;
-				}
-
-				SpawnedElements.Add(FSpawnKeyAndType(*SpawnKey, static_cast<uint8>(Element->GetType())));
-			}
-
-			return SpawnedElements;
+			FiledSide.Add(InPromise);
 		}
 
-		/**
-		 * Files each byte-code promise as tenable or untenable.
-		 * A promise is tenable where its elements are present and nothing makes it conditional.
-		 */
-		[[nodiscard]] static FRigPromiseStore FileSpawnedPromises(
-			const UControlRig& InRig,
-			const FRigPromiseByteCodeDerivationResult& InByteCodeDerived,
-			const TSet<FSpawnKeyAndType>& InSpawnedElements)
+		/** Files every promise a spawn site produced. */
+		static void FileSpawnedPromises(TConstArrayView<FRigPromise> InPromises, FRigPromiseStore& OutStore)
 		{
-			// A stamped name holds the prefix without its last character, so drop that character here too.
-			const FString& ModulePrefix = InRig.GetRigModulePrefix();
-			const FName RunningModuleName = ModulePrefix.IsEmpty() ? NAME_None : FName(*ModulePrefix.LeftChop(1));
-
-			FRigPromiseStore FiledStore;
-
-			for (const FRigByteCodeDerivedPromise& DerivedPromise : InByteCodeDerived.Promises)
+			for (const FRigPromise& Promise : InPromises)
 			{
-				FRigPromise Promise = DerivedPromise.Promise;
-
-				const bool bElementsPresent = Promise.SpawnSite.IsSet() &&
-					InSpawnedElements.Contains(FSpawnKeyAndType(
-						FRigSpawnKey{ RunningModuleName, Promise.SpawnSite->GetCallPath() },
-						static_cast<uint8>(Promise.ElementType)));
-
-				const bool bTenable = bElementsPresent && !Promise.IsConditional();
-
-				TArray<FRigPromise>& FiledSide = bTenable ? FiledStore.TenablePromises : FiledStore.UntenablePromises;
-
-				FiledSide.Add(MoveTemp(Promise));
+				FileDerivedPromise(Promise, OutStore);
 			}
-
-			return FiledStore;
 		}
 
-		/** Returns an ID the same graph yields on every derivation, so it survives a recompile. */
+		/** Returns true where the derived promise guarantees less than the stored one did, weakening the promise. */
+		[[nodiscard]] static bool IsPromiseWeakened(
+			const FRigPromise& InStoredPromise,
+			const FRigPromise& InDerivedPromise)
+		{
+			const bool bCoversTheSameThing = InDerivedPromise.ElementType == InStoredPromise.ElementType &&
+				InDerivedPromise.Name == InStoredPromise.Name;
+
+			if (!bCoversTheSameThing || InDerivedPromise.MinCount < InStoredPromise.MinCount)
+			{
+				return true;
+			}
+
+			// An unset ceiling is unbounded, so it holds whatever ceiling the stored promise carried.
+			if (!InDerivedPromise.MaxCount.IsSet())
+			{
+				return false;
+			}
+
+			return !InStoredPromise.MaxCount.IsSet() ||
+				InDerivedPromise.MaxCount.GetValue() < InStoredPromise.MaxCount.GetValue();
+		}
+
+		/** Returns the ID a promise takes on every derivation. Stable across sessions. */
 		[[nodiscard]] static FGuid DeriveStablePromiseID(const FRigPromise& InPromise)
 		{
-			static const FRigPromiseNodePath NoNodePath;
+			// ElementType seeds the hash, so two promises under one Name take different IDs.
+			FGuid PromiseID = FGuid::NewDeterministicGuid(
+				InPromise.Name.ToString(),
+				static_cast<uint64>(InPromise.ElementType));
 
-			const FRigPromiseNodePath& NodePath = InPromise.SpawnSite.IsSet() ?
-				InPromise.SpawnSite->GetNodePath() :
-				NoNodePath;
+			if (InPromise.SpawnSite.IsSet())
+			{
+				// FGuid::Combine folds in node order, so two spawn sites reaching one node through
+				// different outer nodes take different IDs.
+				for (const FSoftObjectPath& SpawnNode : InPromise.SpawnSite->GetNodePath().GetNodes())
+				{
+					const FGuid SpawnNodeID = FGuid::NewDeterministicGuid(SpawnNode.ToString());
 
-			const uint64 Hash = HashCombine(
-				HashCombine(GetTypeHash(NodePath), GetTypeHash(InPromise.Name)),
-				GetTypeHash(InPromise.ElementType));
+					PromiseID = FGuid::Combine(PromiseID, SpawnNodeID);
+				}
+			}
 
-			return FGuid::NewDeterministicGuid(NodePath.GetSpawnNode().ToString(), Hash);
+			return PromiseID;
 		}
 
-		/**
-		 * Derives what the module instance promises, replacing whatever store it carried.
-		 *
-		 * Writes onto the instance and never onto the asset. Returns false where the instance offers no byte
-		 * code, leaving the store it carried untouched.
+		/** 
+		 * Derives what one module instance promises from its own byte code. 
+		 * Static elements (e.g. curves) from the module are currently note considered.
 		 */
-		[[nodiscard]] static bool DeriveStoreFromInstance(
-			UControlRig& InModuleRig,
-			const TSet<FSpawnKeyAndType>& InSpawnedElements)
+		[[nodiscard]] static TArray<FRigPromise> DerivePromisesFromInstance(UControlRig& InModuleRig)
 		{
 			// The instance ran, so its own VM holds the byte code the construction executed.
 			const URigVM* const ModuleVM = InModuleRig.GetVM();
 			if (!ModuleVM)
 			{
-				return false;
+				return {};
 			}
 
-			const FRigPromiseByteCodeDerivationResult ByteCodeDerived =
-				FRigPromiseByteCodeDerivation(ModuleVM->GetByteCode()).Compute();
+			TArray<FRigPromise> Promises = FRigPromiseByteCodeDerivation(ModuleVM->GetByteCode()).Compute().Promises;
 
-			FRigPromiseStore DerivedStore = FileSpawnedPromises(InModuleRig, ByteCodeDerived, InSpawnedElements);
-
-			for (TArray<FRigPromise>* const FiledSide : { &DerivedStore.TenablePromises, &DerivedStore.UntenablePromises })
+			for (FRigPromise& Promise : Promises)
 			{
-				for (FRigPromise& DerivedPromise : *FiledSide)
-				{
-					DerivedPromise.Key.ID = DeriveStablePromiseID(DerivedPromise);
-				}
+				Promise.Key.ID = DeriveStablePromiseID(Promise);
 			}
 
-			InModuleRig.HierarchySettings.PromiseStore = MoveTemp(DerivedStore);
-
-			return true;
+			return Promises;
 		}
 
 		/**
-		 * Adds what each module instance promises to the modular rig's store, in module then promise order.
-		 *
-		 * A modular rig runs no graph, so its modules take the byte-code level's place.
-		 * Stamps each promise with the instance which promises it.
+		 * Derives what the module instances of a modular rig promise, each promise carryies the instance which
+		 * promises it. Note tenability is not deduced here, it is deduced from what is connected in the modular rig.
 		 */
-		static void CollectModulePromises(
-			const UModularRig& InConstructedRig,
-			const TSet<FSpawnKeyAndType>& InSpawnedElements,
-			FRigPromiseStore& OutStore)
+		[[nodiscard]] static TArray<FRigPromise> DeriveModulePromises(const UModularRig& InConstructedRig)
 		{
-			InConstructedRig.ForEachModule([&InSpawnedElements, &OutStore](const FRigModuleInstance* InModuleInstance) -> bool
+			TArray<FRigPromise> Promises;
+
+			InConstructedRig.ForEachModule([&Promises](const FRigModuleInstance* InModuleInstance) -> bool
 				{
 					UControlRig* const ModuleRig = InModuleInstance ? InModuleInstance->GetRig() : nullptr;
 					if (!ModuleRig)
@@ -150,45 +124,47 @@ namespace UE::ControlRigEditor::Promises
 						return true;
 					}
 
-					// When a rig module already stores promises, use its promises rather than deriving here.
+					// A module asset which was compiled already stored its promises, so those IDs are the ones the
+					// asset owns and a derivation here would replace them.
 					const FRigPromiseStore& InstanceStore = ModuleRig->HierarchySettings.PromiseStore;
 
-					const bool bInstanceCarriesNoStore =
-						InstanceStore.TenablePromises.IsEmpty() && InstanceStore.UntenablePromises.IsEmpty();
+					const bool bInstanceCarriesStore =
+						!InstanceStore.TenablePromises.IsEmpty() || !InstanceStore.UntenablePromises.IsEmpty();
 
-					if (bInstanceCarriesNoStore && !DeriveStoreFromInstance(*ModuleRig, InSpawnedElements))
+					TArray<FRigPromise> InstancePromises;
+					if (bInstanceCarriesStore)
 					{
-						return true;
+						InstancePromises.Reserve(
+							InstanceStore.TenablePromises.Num() + InstanceStore.UntenablePromises.Num());
+
+						InstancePromises.Append(InstanceStore.TenablePromises);
+						InstancePromises.Append(InstanceStore.UntenablePromises);
+					}
+					else
+					{
+						InstancePromises = DerivePromisesFromInstance(*ModuleRig);
 					}
 
-					for (const TArray<FRigPromise>* const ModuleSide :
-						{ &InstanceStore.TenablePromises, &InstanceStore.UntenablePromises })
+					for (FRigPromise& InstancePromise : InstancePromises)
 					{
-						// The module filed on what its own run produced, so each promise keeps the side it sits on.
-						TArray<FRigPromise>& FiledSide = ModuleSide == &InstanceStore.TenablePromises ?
-							OutStore.TenablePromises :
-							OutStore.UntenablePromises;
-
-						for (const FRigPromise& ModulePromise : *ModuleSide)
-						{
-							FRigPromise TakenOnPromise = ModulePromise;
-							TakenOnPromise.Key.ModuleName = InModuleInstance->Name;
-
-							FiledSide.Add(MoveTemp(TakenOnPromise));
-						}
+						InstancePromise.Key.ModuleName = InModuleInstance->Name;
 					}
+
+					Promises.Append(InstancePromises);
 
 					return true;
 				});
+
+			return Promises;
 		}
 	}
 
 	FRigPromiseDerivation::FRigPromiseDerivation(
-		const UControlRig& InConstructedRig,
-		const FRigPromiseByteCodeDerivationResult& InByteCodeDerived,
+		UControlRig& InConstructedRig,
+		URigHierarchy& InAssetHierarchy,
 		FRigPromiseStore& InOutPromiseStore)
 		: ConstructedRig(InConstructedRig)
-		, ByteCodeDerived(InByteCodeDerived)
+		, AssetHierarchy(InAssetHierarchy)
 		, PromiseStore(InOutPromiseStore)
 	{
 	}
@@ -197,44 +173,163 @@ namespace UE::ControlRigEditor::Promises
 	{
 		using namespace UE::ControlRigEditor::Promises::RigPromiseDerivationDetails;
 
-		FRigPromiseDerivationResult Result;
-
-		const URigHierarchy* const ConstructedHierarchy = ConstructedRig.GetHierarchy();
-		if (!ConstructedHierarchy)
+		const URigVM* const VM = ConstructedRig.GetVM();
+		const URigHierarchy* const Hierarchy = ConstructedRig.GetHierarchy();
+		if (!VM || !Hierarchy)
 		{
-			return Result;
+			// Clear the store explicitly, if the rig was fully emptied.
+			return MergePromises(FRigPromiseStore());
+		}		
+
+		// Derive promises for dynamic elements from byte code
+		const FRigPromiseByteCodeDerivationResult ByteCodeDerivationResult =
+			FRigPromiseByteCodeDerivation(ConstructedRig.GetVM()->GetByteCode()).Compute();
+
+		const FRigPromisePostConstructDerivationResult PostConstructDerivationResult =
+			FRigPromisePostConstructDerivation(ConstructedRig).Compute();
+
+		TArray<FRigPromise> SpawnedPromises = ByteCodeDerivationResult.Promises;
+		AssignSpawnedPromiseIdentities(SpawnedPromises);
+
+		// Derive promises for static elements from the constructed rig
+		TArray<FRigPromise> StaticPromises = PostConstructDerivationResult.Promises;
+		AssignStaticPromiseIdentities(StaticPromises);
+
+		FRigPromiseStore DerivedStore;
+		FileSpawnedPromises(SpawnedPromises, DerivedStore);
+
+		for (const FRigPromise& StaticPromise : StaticPromises)
+		{
+			FileDerivedPromise(StaticPromise, DerivedStore);
 		}
 
-		const TSet<FSpawnKeyAndType> SpawnedElements = CollectSpawnedElements(*ConstructedHierarchy);
-
-		FRigPromiseStore DerivedStore = FileSpawnedPromises(ConstructedRig, ByteCodeDerived, SpawnedElements);
-
-		// The store still holds the last derivation here, so a promise covering the same nodes keeps its identity.
-		TSet<FRigPromiseKey> TakenPromiseKeys;
-		TakenPromiseKeys.Reserve(ByteCodeDerived.Promises.Num());
-
-		for (TArray<FRigPromise>* const FiledSide : { &DerivedStore.TenablePromises, &DerivedStore.UntenablePromises })
+		// For Modular Rigs, derive its dynamic elements from its module instance
+		if (const UModularRig* const ConstructedModularRig = Cast<UModularRig>(&ConstructedRig))
 		{
-			for (FRigPromise& DerivedPromise : *FiledSide)
-			{
-				const FRigPromise* const StoredPromise = FindStoredPromise(DerivedPromise, TakenPromiseKeys);
-				DerivedPromise.Key.ID = StoredPromise ? StoredPromise->Key.ID : FGuid::NewGuid();
+			TArray<FRigPromise> ModulePromises = DeriveModulePromises(*ConstructedModularRig);
 
-				TakenPromiseKeys.Add(DerivedPromise.Key);
+			FileSpawnedPromises(ModulePromises, DerivedStore);
+		}
+
+		return MergePromises(DerivedStore);
+	}
+
+	FRigPromiseDerivationResult FRigPromiseDerivation::MergePromises(const FRigPromiseStore& InDerivedStore)
+	{
+		using namespace UE::ControlRigEditor::Promises::RigPromiseDerivationDetails;
+
+		FRigPromiseDerivationResult Result;
+		Result.bPromisesChanged = !(InDerivedStore == PromiseStore);
+
+		TSet<FRigPromiseKey> DerivedPromiseKeys;
+		DerivedPromiseKeys.Reserve(
+			InDerivedStore.TenablePromises.Num() + InDerivedStore.UntenablePromises.Num());
+
+		TMap<FRigPromiseKey, const FRigPromise*> DerivedTenablePromises;
+		DerivedTenablePromises.Reserve(InDerivedStore.TenablePromises.Num());
+
+		for (const FRigPromise& DerivedPromise : InDerivedStore.TenablePromises)
+		{
+			DerivedPromiseKeys.Add(DerivedPromise.Key);
+			DerivedTenablePromises.Add(DerivedPromise.Key, &DerivedPromise);
+		}
+
+		for (const FRigPromise& DerivedPromise : InDerivedStore.UntenablePromises)
+		{
+			DerivedPromiseKeys.Add(DerivedPromise.Key);
+		}
+
+		// Remember those promises that are in the old store but no longer derived as lost promises.
+		for (const TArray<FRigPromise>* const StoredSide :
+			{ &PromiseStore.TenablePromises, &PromiseStore.UntenablePromises })
+		{
+			for (const FRigPromise& StoredPromise : *StoredSide)
+			{
+				if (!DerivedPromiseKeys.Contains(StoredPromise.Key))
+				{
+					Result.LostPromises.Add(StoredPromise);
+				}
 			}
 		}
 
-		// A modular rig runs no graph, so its modules supply the promises.
-		if (const UModularRig* const ConstructedModularRig = Cast<UModularRig>(&ConstructedRig))
+		// Remember those promises that weakened their condition as weakened promises.
+		for (const FRigPromise& StoredPromise : PromiseStore.TenablePromises)
 		{
-			CollectModulePromises(*ConstructedModularRig, SpawnedElements, DerivedStore);
+			if (!DerivedPromiseKeys.Contains(StoredPromise.Key))
+			{
+				continue;
+			}
+
+			const FRigPromise* const* const DerivedPromise = DerivedTenablePromises.Find(StoredPromise.Key);
+
+			const bool bWeakened = !DerivedPromise ||
+				IsPromiseWeakened(StoredPromise, **DerivedPromise);
+
+			if (bWeakened)
+			{
+				Result.WeakenedPromises.Add(StoredPromise.Key);
+			}
 		}
 
-		Result.bPromisesChanged = !(DerivedStore == PromiseStore);
-
-		PromiseStore = MoveTemp(DerivedStore);
+		PromiseStore = InDerivedStore;
 
 		return Result;
+	}
+
+	void FRigPromiseDerivation::AssignSpawnedPromiseIdentities(TArrayView<FRigPromise> InOutPromises) const
+	{
+		// The store still holds the last derivation here, so a promise covering the same nodes keeps its identity.
+		TSet<FRigPromiseKey> TakenPromiseKeys;
+		TakenPromiseKeys.Reserve(InOutPromises.Num());
+
+		for (FRigPromise& DerivedPromise : InOutPromises)
+		{
+			const FRigPromise* const StoredPromise = FindStoredPromise(DerivedPromise, TakenPromiseKeys);
+			DerivedPromise.Key.ID = StoredPromise ? StoredPromise->Key.ID : FGuid::NewGuid();
+
+			TakenPromiseKeys.Add(DerivedPromise.Key);
+		}
+	}
+
+	void FRigPromiseDerivation::AssignStaticPromiseIdentities(TArrayView<FRigPromise> InOutPromises)
+	{
+		// The store still holds the last derivation here, so a promise covering the same nodes keeps its identity.
+		TSet<FGuid> TakenPromiseIDs;
+		TakenPromiseIDs.Reserve(InOutPromises.Num());
+
+		for (FRigPromise& StaticPromise : InOutPromises)
+		{
+			// Duplicating an element duplicates its metadata, so the first promise using an ID keeps it,
+			// a second promise with same ID gets a new one.
+			const bool bKeepsCarriedID =
+				StaticPromise.Key.ID.IsValid() && !TakenPromiseIDs.Contains(StaticPromise.Key.ID);
+
+			if (!bKeepsCarriedID)
+			{
+				StaticPromise.Key.ID = FGuid::NewGuid();
+
+				const FRigElementKey StaticElementKey(StaticPromise.Name, StaticPromise.ElementType);
+				const FName PromiseIDMetadataName = UE::ControlRig::Promises::GetPromiseIDMetadataName();
+
+				// A compile copies the asset hierarchy over every other one, so only this write survives it.
+				const bool bIDWritten = AssetHierarchy.SetNameMetadata(
+					StaticElementKey,
+					PromiseIDMetadataName,
+					FName(*StaticPromise.Key.ID.ToString(EGuidFormats::Digits)));
+
+				// The class default object's hierarchy listens to the asset's and each instance listens to
+				// that, so the fresh ID reaches the elements this derivation just read.
+				if (ensureMsgf(
+					bIDWritten,
+					TEXT("failed to set the promise ID metadata on %s"),
+					*StaticElementKey.ToString()))
+				{
+					AssetHierarchy.PropagateMetadata(StaticElementKey, PromiseIDMetadataName);
+				}
+			}
+
+			TakenPromiseIDs.Add(StaticPromise.Key.ID);
+		}
 	}
 
 	const FRigPromise* FRigPromiseDerivation::FindStoredPromise(
