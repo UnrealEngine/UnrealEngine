@@ -146,6 +146,12 @@ struct FAnimNextControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
 
+	// After PerformUpdateToDate re-commits the mapping mid-frame, PostLinked leaves
+	// local=not-dirty/global=dirty -- the state that suits copying an input pose in. Call this
+	// once the rig has already solved, so ConvertToLocalPose re-derives locals from the
+	// FK-computed globals instead of trusting stale locals.
+	UE_API void UpdateDirtyStatesAfterEvaluate(URigHierarchy* InHierarchy);
+
 protected:
 	/** Complete mapping from skeleton to control rig bone index */
 	TArray<TPair<uint16, uint16>> ControlRigBoneInputMappingByIndex;
