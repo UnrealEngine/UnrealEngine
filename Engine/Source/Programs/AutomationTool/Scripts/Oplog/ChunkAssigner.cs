@@ -36,6 +36,12 @@ namespace AutomationScripts.Oplog
 		public OplogWriter? OplogWriter { get; set; }
 
 		/// <summary>
+		/// Allows certain chunk assigners to specify if they need a fixup commandlet.
+		/// Useful for DLC chunking where you might not want/need to update the AssetRegistry.bin
+		/// </summary>
+		public virtual bool SkipChunkAssignerCommandlet { get; set; } = false;
+
+		/// <summary>
 		/// Assigns packages in the graph to chunks and returns the structured
 		/// <see cref="ChunkAssignments"/> result. OplogEntries can be transformed into a package
 		/// graph via <see cref="PackageGraphBuilder.Build"/>. All package metadata is accessible
@@ -51,7 +57,8 @@ namespace AutomationScripts.Oplog
 		/// loose files (no IoChunkId) or files whose staged path diverges from the canonical
 		/// cooked path must carry PackageName/FilePath explicitly.
 		/// </returns>
-		public abstract ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
+		public abstract ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt);
+
 
 		/// <summary>
 		/// Returns the plugin → <see cref="PluginPackaging"/> map (chunk id + pakchunk name + install-bundle

@@ -25,7 +25,7 @@ namespace AutomationScripts.Oplog
 	[ChunkAssigner("BulkDataChunkAssigner")]
 	public sealed class BulkDataChunkAssigner : ChunkAssigner
 	{
-		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			string[] args = Environment.GetCommandLineArgs();
 
@@ -60,7 +60,7 @@ namespace AutomationScripts.Oplog
 		/// bulkdata rebuilt into one IoChunk per container, and the cooked index is what keeps the two
 		/// FIoChunkIds apart.
 		/// </summary>
-		private ChunkAssignments AssignBySize(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		private ChunkAssignments AssignBySize(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignBySize): assigning chunks for {Count} packages.", graph.NodeCount);
@@ -127,7 +127,7 @@ namespace AutomationScripts.Oplog
 		/// the bulkdata type that it was cooked as, so it is still found in a .ubulk IoChunk, just one living in
 		/// a different container with a different cooked index.
 		/// </summary>
-		private ChunkAssignments AssignAsOptional(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		private ChunkAssignments AssignAsOptional(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignAsOptional): assigning chunks for {Count} packages.", graph.NodeCount);
@@ -207,7 +207,7 @@ namespace AutomationScripts.Oplog
 		/// should hand every cooked IoChunk over untouched and leave every bulkdata map alone, which makes this
 		/// a way to exercise that path on its own.
 		/// </summary>
-		private ChunkAssignments AssignByType(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		private ChunkAssignments AssignByType(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignByType): assigning chunks for {Count} packages.", graph.NodeCount);
@@ -295,7 +295,7 @@ namespace AutomationScripts.Oplog
 		/// Payloads that stay behind are left in whichever container their package went to, so a package with
 		/// no on demand data at all needs no splitting and hands its cooked IoChunks straight over.
 		/// </summary>
-		private ChunkAssignments AssignAsOnDemand(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		private ChunkAssignments AssignAsOnDemand(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignAsOnDemand): assigning chunks for {Count} packages.", graph.NodeCount);

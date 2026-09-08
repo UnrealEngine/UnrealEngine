@@ -464,7 +464,7 @@ namespace AutomationScripts.Oplog
 				moves.TryGetValue(transition, out (int Count, long Size) aggregate);
 				moves[transition] = (aggregate.Count + 1, aggregate.Size + entry.Value.TotalSize);
 
-				string plugin = ExtractMountPoint(entry.Key);
+				string plugin = PackageGraph.ExtractMountPoint(entry.Key);
 				if (!pluginMoves.TryGetValue(plugin, out (int Count, long Size, Dictionary<(int From, int To), int> Transitions) pluginInfo))
 				{
 					pluginInfo = (0, 0, new Dictionary<(int From, int To), int>());
@@ -578,21 +578,6 @@ namespace AutomationScripts.Oplog
 				}
 			}
 			return map;
-		}
-
-		/// <summary>
-		/// Extracts the mount-point (first path segment) from a package name: <c>/Athena/Foo/Bar</c> →
-		/// <c>Athena</c>. Returns the whole trimmed name if it has no interior separator.
-		/// </summary>
-		private static string ExtractMountPoint(string packageName)
-		{
-			ReadOnlySpan<char> span = packageName.AsSpan();
-			if (span.Length > 0 && span[0] == '/')
-			{
-				span = span.Slice(1);
-			}
-			int slash = span.IndexOf('/');
-			return slash < 0 ? span.ToString() : span.Slice(0, slash).ToString();
 		}
 	};
 

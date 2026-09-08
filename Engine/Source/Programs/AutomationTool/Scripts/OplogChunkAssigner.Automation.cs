@@ -96,7 +96,7 @@ namespace AutomationScripts.Oplog
 			FileReference ProjectFile = Params.RawProjectPath;
 			string projectId = SC.PackageStoreData.ZenServerStore.ProjectId;
 			string oplogId = SC.PackageStoreData.ZenServerStore.OplogId;
-			string targetName = SC.StageTargets.FirstOrDefault().Receipt.TargetName;
+			string targetName = SC.StageTargets.Count > 0 ? SC.StageTargets[0].Receipt.TargetName : string.Empty;
 			string configName = SC.StageTargetConfigurations.FirstOrDefault().ToString();
 			string platform = SC.StageTargetPlatform.PlatformType.ToString();
 			string cookPlatform = SC.CookPlatform;
@@ -106,7 +106,7 @@ namespace AutomationScripts.Oplog
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams);
 		}
 
 		private static void Run(
@@ -123,7 +123,8 @@ namespace AutomationScripts.Oplog
 			string outputDir,
 			bool skipLocalization,
 			BuildCommand? context,
-			string? chunkAssignerName = null)
+			string? chunkAssignerName = null,
+			IReadOnlyList<string>? configOverrides = null)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
@@ -141,21 +142,30 @@ namespace AutomationScripts.Oplog
 				OutputFilesDir.GetFiles("*.json", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
 			}
 
-			// ---- Read target receipt ----
+			// ---- Read target receipt (only when there is a stage target) ----
+			// When SC.StageTargets is empty there is no target to read a receipt from, so Receipt stays null.
+			// This could happen when running a DLC pak and using post cook chunk assignment for DLCs.
 			UnrealTargetPlatform TargetPlatform = UnrealTargetPlatform.Parse(platform);
-			UnrealTargetConfiguration TargetConfig = (UnrealTargetConfiguration)Enum.Parse(typeof(UnrealTargetConfiguration), configName, ignoreCase: true);
-			DirectoryReference ReceiptBaseDir = ProjectFile.Directory;
-			FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(ReceiptBaseDir, targetName, TargetPlatform, TargetConfig, null);
-			if (!FileReference.Exists(ReceiptFileName))
+			TargetReceipt? Receipt = null;
+			if (!string.IsNullOrEmpty(targetName))
 			{
-				throw new AutomationException($"Missing receipt '{ReceiptFileName}'. Check that this target has been built. UBT can be ran with SkipBuild=\"true\" to only create this file.");
+				UnrealTargetConfiguration TargetConfig = (UnrealTargetConfiguration)Enum.Parse(typeof(UnrealTargetConfiguration), configName, ignoreCase: true);
+				DirectoryReference ReceiptBaseDir = ProjectFile.Directory;
+				FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(ReceiptBaseDir, targetName, TargetPlatform, TargetConfig, null);
+				if (!FileReference.Exists(ReceiptFileName))
+				{
+					throw new AutomationException($"Missing receipt '{ReceiptFileName}'. Check that this target has been built. UBT can be ran with SkipBuild=\"true\" to only create this file.");
+				}
+				if (!TargetReceipt.TryRead(ReceiptFileName, out Receipt))
+				{
+					throw new AutomationException("Missing or invalid target receipt ({0})", ReceiptFileName);
+				}
+				Logger.LogInformation("  Receipt:  {ReceiptFileName}", ReceiptFileName);
 			}
-			TargetReceipt? Receipt;
-			if (!TargetReceipt.TryRead(ReceiptFileName, out Receipt))
+			else
 			{
-				throw new AutomationException("Missing or invalid target receipt ({0})", ReceiptFileName);
+				Logger.LogInformation("  Receipt:  (none - no stage targets)");
 			}
-			Logger.LogInformation("  Receipt:  {ReceiptFileName}", ReceiptFileName);
 
 			// ---- Initialize class registries ----
 			{
@@ -165,20 +175,26 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Select chunk assigner ----
+			// Apply any -ini: config overrides the caller forwarded (e.g. ContentWorker forwards its per-plugin
+			// EnableIAS switch) so the assigner's Configure() can read them from the config hierarchy.
+			string[]? CustomConfigArgs = (configOverrides != null && configOverrides.Count > 0) ? configOverrides.ToArray() : null;
 			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(
 				ConfigHierarchyType.Engine,
 				ProjectFile.Directory,
-				TargetPlatform);
+				TargetPlatform,
+				CustomArgs: CustomConfigArgs);
 			ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(
 				ConfigHierarchyType.Game,
 				ProjectFile.Directory,
-				TargetPlatform);
+				TargetPlatform,
+				CustomArgs: CustomConfigArgs);
 
 			// ---- Create the chunk assigner ----
 			ChunkAssigner assigner;
 			if (!string.IsNullOrEmpty(chunkAssignerName))
 			{
 				assigner = ChunkAssigner.Create(chunkAssignerName);
+				assigner.Configure(ProjectFile, engineIni, gameIni);
 			}
 			else
 			{
@@ -253,33 +269,36 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Run Commandlet ----
-			// Commandlet is used to fixup the AssetRegistry.bin; LocResChunker tool below used to write out the localization files.
-			StringBuilder CommandletArgs = new();
-			CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
-			CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
-			// ChunkAssignerCommandlet reads chunk assignments from the per-platform Zen
-			// oplog (ChunkAssignment op written above)
-			CommandletArgs.Append($" -ProjectId=\"{projectId}\"");
-			CommandletArgs.Append($" -OplogId=\"{oplogId}\"");
-
-			// Always pass the registry paths. When a file is missing on disk (e.g. snapshot-import
-			// machines) the commandlet falls back to materializing it from the Zen oplog, so the path
-			// still identifies which loose file to read.
-			FileReference AssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/AssetRegistry.bin");
-			CommandletArgs.Append($" -AssetRegistryFile=\"{AssetRegistryFile.FullName}\"");
-			if (!AssetRegistryFile.ToFileInfo().Exists)
+			if (!assigner.SkipChunkAssignerCommandlet)
 			{
-				Logger.LogInformation($"AssetRegistry.bin does not exist on disk at {AssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
-			}
+				// Commandlet is used to fixup the AssetRegistry.bin; LocResChunker tool below used to write out the localization files.
+				StringBuilder CommandletArgs = new();
+				CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
+				CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
+				// ChunkAssignerCommandlet reads chunk assignments from the per-platform Zen
+				// oplog (ChunkAssignment op written above)
+				CommandletArgs.Append($" -ProjectId=\"{projectId}\"");
+				CommandletArgs.Append($" -OplogId=\"{oplogId}\"");
 
-			FileReference DevelopmentAssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/Metadata/DevelopmentAssetRegistry.bin");
-			CommandletArgs.Append($" -DevelopmentAssetRegistryFile=\"{DevelopmentAssetRegistryFile.FullName}\"");
-			if (!DevelopmentAssetRegistryFile.ToFileInfo().Exists)
-			{
-				Logger.LogInformation($"DevelopmentAssetRegistry.bin does not exist on disk at {DevelopmentAssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
-			}
+				// Always pass the registry paths. When a file is missing on disk (e.g. snapshot-import
+				// machines) the commandlet falls back to materializing it from the Zen oplog, so the path
+				// still identifies which loose file to read.
+				FileReference AssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/AssetRegistry.bin");
+				CommandletArgs.Append($" -AssetRegistryFile=\"{AssetRegistryFile.FullName}\"");
+				if (!AssetRegistryFile.ToFileInfo().Exists)
+				{
+					Logger.LogInformation($"AssetRegistry.bin does not exist on disk at {AssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
+				}
 
-			CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
+				FileReference DevelopmentAssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/Metadata/DevelopmentAssetRegistry.bin");
+				CommandletArgs.Append($" -DevelopmentAssetRegistryFile=\"{DevelopmentAssetRegistryFile.FullName}\"");
+				if (!DevelopmentAssetRegistryFile.ToFileInfo().Exists)
+				{
+					Logger.LogInformation($"DevelopmentAssetRegistry.bin does not exist on disk at {DevelopmentAssetRegistryFile.FullName}; the commandlet will attempt to read it from the oplog.");
+				}
+
+				CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
+			}
 
 			// ---- Generate per-chunk localization with the standalone LocResChunker tool ----
 			if (!skipLocalization)

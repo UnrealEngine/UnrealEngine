@@ -1,0 +1,162 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Collections.Generic;
+using System.Linq;
+using AutomationScripts;
+using EpicGames.Core;
+using EpicGames.IoStore;
+using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
+
+namespace AutomationScripts.Oplog
+{
+#nullable enable
+	/// <summary>
+	/// Pass-through chunk assigner for ContentWorker (UEFN module) cooks.
+	///
+	/// Export data always lands in a single container named 'plugin'. Bulk data (.ubulk/.uptnl) is routed to an
+	/// on-demand container 'pluginondemand' based on the following precedence:
+	///   1. Selector: if one or more SelectorFile GFP ops are present in the oplog, the selector policies decide
+	///      - per package - whether that package's bulk streams on-demand. This ALWAYS wins over the global
+	///      switch, even when the global switch is on.
+	///   2. Global IAS: otherwise, if the [ValkyrieContentWorker] EnableIAS config switch is set, ALL bulk data
+	///      streams on-demand. TriggerCookPlugin computes this switch (from the plugin's CookBehavior.EnableIAS
+	///      or the config) and forwards it as a config override, so it is read here purely via config.
+	///   3. Otherwise all data (bulk included) stays in 'plugin'.
+	///
+	/// Container names are fixed so the ContentWorker deploy step's output layout is preserved.
+	/// </summary>
+	[ChunkAssigner("ContentWorkerChunkAssigner")]
+	public sealed class ContentWorkerChunkAssigner : ChunkAssigner
+	{
+		public override bool SkipChunkAssignerCommandlet { get => true; set => base.SkipChunkAssignerCommandlet = value; }
+
+		private const string PluginContainerName = "plugin";
+		private const string OnDemandContainerName = "pluginondemand";
+
+		// One global IAS source: the [ValkyrieContentWorker] EnableIAS config switch, read in Configure().
+		private bool _configIASEnabled = false;
+
+		public override void Configure(FileReference projectFile, ConfigHierarchy engineIni, ConfigHierarchy gameIni)
+		{
+			_configIASEnabled = gameIni != null
+				&& gameIni.GetBool("ValkyrieContentWorker", "EnableIAS", out bool enableIAS)
+				&& enableIAS;
+		}
+
+		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
+		{
+			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
+
+			// a selector op, when present, always decides on-demand placement (per package).
+			SelectorResolution? resolution = TryResolveSelectors(OplogEntries, graph, TargetPlatform);
+
+			// otherwise the global IAS switch ([ValkyrieContentWorker] EnableIAS config, forwarded by
+			// TriggerCookPlugin from the plugin's CookBehavior.EnableIAS / config) routes ALL bulk on-demand.
+			bool bGlobalIASEnabled = (resolution == null) && _configIASEnabled;
+
+			Log.Logger.LogInformation(
+				"ContentWorkerChunkAssigner: assigning chunks for {Count} packages (mode = {Mode}).",
+				graph.NodeCount,
+				resolution != null ? "selector" : (bGlobalIASEnabled ? "global-all-bulk" : "none"));
+
+			var pluginContainer = new ContainerChunk
+			{
+				ContainerChunkId = 0,
+				Name             = PluginContainerName,
+			};
+
+			var onDemandContainer = new ContainerChunk
+			{
+				ContainerChunkId = 0,
+				Name             = OnDemandContainerName,
+				IsOnDemand       = true,
+				Compress         = true,
+			};
+
+			int onDemandPayloads = 0;
+
+			foreach (PackageNode node in graph.AllNodes)
+			{
+				PackageMetadata meta = graph.GetMetadata(node);
+
+				PackageSelection? selection = null;
+				if (resolution != null && resolution.TryGetSelection(meta.PackageName, out PackageSelection found))
+				{
+					selection = found;
+				}
+
+				// Route each bulkdata payload individually so a selector file can move only the payloads it
+				// selects (e.g. specific texture mips / optional data) on-demand. IoChunkAssigner rebuilds the
+				// package's bulk IoChunks when its payloads disagree on a container, and places the export data
+				// in 'plugin'.
+				IoChunkAssigner ioChunkAssigner = new IoChunkAssigner(meta.PackageFiles);
+
+				for (int i = 0; i < meta.BulkDataPayloadMetaData.Count; i++)
+				{
+					BulkDataPayloadMetaData payload = meta.BulkDataPayloadMetaData[i];
+
+					bool bOnDemand;
+					if (resolution != null)
+					{
+						// Selector decides per payload; only a MoveToOnDemand (or an on-demand MoveToPak) streams.
+						BulkPayloadAssignment assignment = selection?.ResolveBulkPayloadAssignment(i, payload) ?? BulkPayloadAssignment.None;
+						bOnDemand = assignment.Action == EBulkPayloadAction.MoveToOnDemand
+							|| (assignment.Action == EBulkPayloadAction.MoveToPak && assignment.PakOnDemand);
+					}
+					else
+					{
+						// Global IAS: every payload streams on-demand.
+						bOnDemand = bGlobalIASEnabled;
+					}
+
+					// Memory-mapped payloads cannot live in an on-demand container; keep them installed.
+					ContainerChunk target = (bOnDemand && !payload.IsMemoryMapped) ? onDemandContainer : pluginContainer;
+					if (target == onDemandContainer)
+					{
+						onDemandPayloads++;
+					}
+					ioChunkAssigner.AssignPayload(payload, target);
+				}
+
+				ioChunkAssigner.BuildIoChunks(pluginContainer, meta.PackageName);
+			}
+
+			Log.Logger.LogInformation("ContentWorkerChunkAssigner: '{Plugin}' has {PackageFiles} file(s); '{OnDemand}' has {OnDemandFiles} file(s) ({Payloads} payload(s) routed on-demand).",
+				PluginContainerName, pluginContainer.Files.Count, OnDemandContainerName, onDemandContainer.Files.Count, onDemandPayloads);
+
+			var result = new ChunkAssignments();
+			result.ContainerChunks.Add(pluginContainer);
+			if (onDemandContainer.Files.Count > 0)
+			{
+				result.ContainerChunks.Add(onDemandContainer);
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Resolves every SelectorFile GFP op present in the oplog against the package graph. Returns null when no
+		/// selector op with policies is present, so the caller falls back to the global IAS switch.
+		/// </summary>
+		private static SelectorResolution? TryResolveSelectors(IReadOnlyList<OplogEntry> oplogEntries, PackageGraph graph, UnrealTargetPlatform platform)
+		{
+			List<SelectorFile> selectorFiles = oplogEntries
+				.OfType<SelectorFileGFPOp>()
+				.Select(op => op.Selector)
+				.Where(selector => selector.Policies.Count > 0)
+				.ToList();
+
+			if (selectorFiles.Count == 0)
+			{
+				return null;
+			}
+
+			Log.Logger.LogInformation("ContentWorkerChunkAssigner: {Count} selector-file op(s) present; selector policies decide on-demand (overrides the global IAS switch).", selectorFiles.Count);
+
+			SelectorClassHierarchyOp? classOp = oplogEntries.OfType<SelectorClassHierarchyOp>().FirstOrDefault();
+			SelectorClassHierarchy classes = SelectorClassHierarchy.FromOp(classOp);
+			return SelectorFileUtils.Resolve(graph, selectorFiles, platform, classes, Log.Logger);
+		}
+
+	}
+}

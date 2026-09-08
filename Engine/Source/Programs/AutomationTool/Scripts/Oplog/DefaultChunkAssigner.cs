@@ -16,7 +16,7 @@ namespace AutomationScripts.Oplog
 	[ChunkAssigner("DefaultChunkAssigner")]
 	public sealed class DefaultChunkAssigner : ChunkAssigner
 	{
-		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		public override ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt? Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("DefaultChunkAssigner: assigning chunks for {Count} packages.", graph.NodeCount);

@@ -703,6 +703,27 @@ namespace AutomationScripts.Oplog
 			return recursive || extraSegments == 1;
 		}
 
+		/// <summary>
+		/// Returns the mount-point segment of a package path: the first path segment with the
+		/// leading slash stripped. <c>/Athena/Foo/Bar</c> → <c>Athena</c>; <c>/Game</c> → <c>Game</c>.
+		/// Case is preserved (cooked-graph package names are already lowercase).
+		/// </summary>
+		public static string ExtractMountPoint(string packageName)
+		{
+			if (string.IsNullOrEmpty(packageName))
+			{
+				return string.Empty;
+			}
+
+			ReadOnlySpan<char> span = packageName.AsSpan();
+			if (span.StartsWith("/", StringComparison.Ordinal))
+			{
+				span = span.Slice(1);
+			}
+			int slash = span.IndexOf('/');
+			return slash < 0 ? span.ToString() : span.Slice(0, slash).ToString();
+		}
+
 		/// <summary>Returns all startup packages (IsStartupPackage == true).</summary>
 		public IEnumerable<PackageNode> GetStartupPackages()
 		{

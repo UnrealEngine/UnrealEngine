@@ -4533,8 +4533,9 @@ namespace AutomationScripts
 				if (Params.HasDLCName)
 				{
 					string DLCPakName = null;
-					if (Params.DLCSkipNamedPak)
+					if (Params.DLCSkipNamedPak || bHasOplogChunkAssignment)
 					{
+						// Allows for chunk assignment to define what the pakchunk names are.
 						DLCPakName = OutputFilename;
 					}
 					else
@@ -5779,6 +5780,15 @@ namespace AutomationScripts
 							string absolutePath = FileReference.Combine(SC.PlatformCookDir, relativePath).FullName;
 							cd.Manifest.Add(absolutePath);
 						}
+
+						// Also record the raw (relative) UfsPath as-is, with no cook-dir-relative absolute path.
+						// DLC / post-cook chunk-assignment cooks stage files by their relative UFS path, so the
+						// staged destination (StagingFile.Value) is matched against this raw form in
+						// FileNameToChunks below - the absolute cook-dir form above does not match those layouts.
+						if (!string.IsNullOrEmpty(file.UfsPath))
+						{
+							cd.Manifest.Add(file.UfsPath);
+						}
 					}
 
 					Logger.LogInformation("ReadChunkAssignmentOp: chunk ({Name}) has {Count} files.",
@@ -6032,6 +6042,17 @@ namespace AutomationScripts
 						PakList.UnionWith(Chunks);
 					}
 					if (FileNameToChunks.TryGetValue(NoExtensionReplaceSlashes, out Chunks))
+					{
+						PakList.UnionWith(Chunks);
+					}
+
+					string StagedName = StagingFile.Value;
+					string StagedNameReplaceSlashes = StagedName.Replace('/', '\\');
+					if (FileNameToChunks.TryGetValue(StagedName, out Chunks))
+					{
+						PakList.UnionWith(Chunks);
+					}
+					if (FileNameToChunks.TryGetValue(StagedNameReplaceSlashes, out Chunks))
 					{
 						PakList.UnionWith(Chunks);
 					}
@@ -6617,6 +6638,10 @@ namespace AutomationScripts
 					CopyPaksFromNetwork(Params, SC);
 				}
 				else if (SC.PlatformUsesChunkManifests && DoesChunkPakManifestExist(Params, SC))
+				{
+					CreatePaksUsingChunkManifests(Params, SC);
+				}
+				else if (Params.RunChunkAssigner && DoesChunkPakManifestExist(Params, SC))
 				{
 					CreatePaksUsingChunkManifests(Params, SC);
 				}
