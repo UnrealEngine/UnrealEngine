@@ -3442,18 +3442,10 @@ void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InCo
 						UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->FindTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding, NAME_None));
 						if (Track == nullptr)
 						{
-							FControlRigAssetStrongReference RigSource;
-							if (EditorAsset)
+							FControlRigAssetStrongReference RigSource = Object;
+							if (!RigSource.IsValid() && EditorAsset)
 							{
 								RigSource = EditorAsset->GetRuntimeAssetInterface().GetObject();
-							}
-							else if (RuntimeAsset)
-							{
-								RigSource = RuntimeAsset.GetObject();
-							}
-							else /* if (GeneratedClass) */
-							{
-								RigSource = GeneratedClass;
 							}
 
 							if (RigSource.IsValid())
