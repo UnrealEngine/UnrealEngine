@@ -56,7 +56,7 @@ namespace Audio
 			 * @param OutPitches  - Detected pitch observations are appended to this array.
 			 *                      At most one entry is appended per analysis window.
 			 */
-			UE_API virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
 
 			/** Resets internal buffers. No additional pitches are emitted on Finalize. */
 			UE_API virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;

@@ -133,7 +133,7 @@ namespace Audio
 	{
 	}
 
-	void FFFTPeakPitchDetector::DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches)
+	void FFFTPeakPitchDetector::DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches)
 	{
 		TAutoSlidingWindow<float, FAudioBufferAlignedAllocator> SlidingWindow(SlidingBuffer, InMonoAudio, WindowBuffer);
 

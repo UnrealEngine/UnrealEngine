@@ -57,7 +57,7 @@ namespace Audio
 		{
 			TArray<FPitchInfo> NewObservations;
 
-			PitchDetector->DetectPitches(InMonoAudio, NewObservations);
+			PitchDetector->DetectPitches(MakeArrayView(InMonoAudio), NewObservations);
 
 			Observations.Append(MoveTemp(NewObservations));
 		}

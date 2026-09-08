@@ -288,7 +288,7 @@ namespace Audio
 	// ---------------------------------------------------------------------------
 	// DetectPitches — main entry point
 	// ---------------------------------------------------------------------------
-	void FYINPitchDetector::DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches)
+	void FYINPitchDetector::DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FYINPitchDetector::DetectPitches);
 		TAutoSlidingWindow<float, FAudioBufferAlignedAllocator> SlidingWindow(SlidingBuffer, InMonoAudio, WindowBuffer);

@@ -48,7 +48,7 @@ namespace Audio
 			 * @param InMonoAudio - A mono audio buffer of any length.
 			 * @param OutPitches - This array is filled with pitch observations.
 			 */
-			UE_API virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
 
 			/** Resets internal audio buffers. This pitch detector does not produce any more pitches on Finalize. */
 			UE_API virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;

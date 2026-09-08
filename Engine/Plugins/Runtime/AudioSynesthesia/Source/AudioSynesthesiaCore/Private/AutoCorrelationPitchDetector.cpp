@@ -125,7 +125,7 @@ namespace Audio
 	{
 	}
 
-	void FAutoCorrelationPitchDetector::DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches)
+	void FAutoCorrelationPitchDetector::DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches)
 	{
 		TAutoSlidingWindow<float, FAudioBufferAlignedAllocator> SlidingWindow(SlidingBuffer, InMonoAudio, WindowBuffer);
 

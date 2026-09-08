@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "DSP/AlignedBuffer.h"
 
 namespace Audio
@@ -35,7 +36,16 @@ namespace Audio
 			 * @param InMonoAudio - The most recent input buffer from a stream of audio.
 			 * @param OutPitches - The pitches detected during this call to `DetectPitches` are appended to this array. 
 			 */
-			virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) = 0;
+			virtual void DetectPitches(TArrayView<const float> InMonoAudio, TArray<FPitchInfo>& OutPitches)
+			{
+				unimplemented();
+			}
+
+			UE_DEPRECATED(6.0, "Use the TArrayView<const float> overload of DetectedPitches instead.")
+			virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches)
+			{
+				DetectPitches(MakeArrayView(InMonoAudio), OutPitches);
+			}
 
 
 			/** Mark the end of an audio stream. 
