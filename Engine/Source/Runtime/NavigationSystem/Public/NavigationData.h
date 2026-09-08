@@ -561,7 +561,7 @@ protected:
 	FNavDataConfig NavDataConfig;
 
 	/** if set to true then this navigation data will be drawing itself when requested as part of "show navigation" */
-	UPROPERTY(Transient, EditAnywhere, Category=Display)
+	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bEnableDrawing:1;
 
 	//----------------------------------------------------------------------//
@@ -676,7 +676,16 @@ public:
 	 *  values used in NavDataConfig */
 	NAVIGATIONSYSTEM_API virtual void SetConfig(const FNavDataConfig& Src);
 
-	void SetSupportsDefaultAgent(bool bIsDefault) { bSupportsDefaultAgent = bIsDefault; SetNavRenderingEnabled(bIsDefault); }
+	void SetSupportsDefaultAgent(bool bIsDefault)
+	{
+		bSupportsDefaultAgent = bIsDefault;
+		// Only ever turn drawing on here. Registration calls this for every navmesh, so clearing the
+		// flag for non-default agents would discard an Enable Drawing setting made in the editor.
+		if (bIsDefault)
+		{
+			SetNavRenderingEnabled(true);
+		}
+	}
 	bool IsSupportingDefaultAgent() const { return bSupportsDefaultAgent; }
 	const FNavAgentProperties& GetNavAgentProperties() const
 	{
