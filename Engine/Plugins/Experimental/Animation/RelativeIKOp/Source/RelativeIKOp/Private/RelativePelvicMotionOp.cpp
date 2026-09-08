@@ -673,8 +673,10 @@ void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshCo
 			continue;
 		}
 		
+		const FTransform& ParentTfm = TargetMeshComponent.GetBoneTransform(CheckPinData[PinIdx].TargetBoneIndex);
 		const FBoxSphereBounds Bounds = Component->GetLocalBounds();
-		const FTransform BoundsTfm = FTransform(Bounds.Origin) * Component->GetRelativeTransform();
+		const FTransform RelativeTransform = CompTfm.GetRelativeTransform(ParentTfm);
+		const FTransform BoundsTfm = FTransform(Bounds.Origin) * RelativeTransform;
 		
 		CheckPinData[PinIdx].bAttached = true;
 		CheckPinData[PinIdx].VolumeRotation = BoundsTfm.GetRotation();

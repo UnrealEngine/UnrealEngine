@@ -1661,8 +1661,10 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 			continue;
 		}
 		
+		const FTransform& ParentTfm = TargetMeshComponent.GetBoneTransform(PinBoneData[PinIdx].TargetBoneIndex);
 		const FBoxSphereBounds Bounds = Component->GetLocalBounds();
-		const FTransform BoundsTfm = FTransform(Bounds.Origin) * Component->GetRelativeTransform();
+		const FTransform RelativeTransform = CompTfm.GetRelativeTransform(ParentTfm);
+		const FTransform BoundsTfm = FTransform(Bounds.Origin) * RelativeTransform;
 		
 		PinBoneData[PinIdx].bAttached = true;
 		PinBoneData[PinIdx].VolumeRotation = BoundsTfm.GetRotation();
