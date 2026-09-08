@@ -1971,6 +1971,8 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 	// Enumerate the modules in each directory
 	for (const FString& SearchDirectoryName : SearchDirectoryNames)
 	{
+		const bool bCanOverrideModules = !PLATFORM_PRIORITIZES_MODULES_BASE_DIR || (SearchDirectoryName == InDirectoryName);
+
 		FModuleManifest Manifest;
 		FString Filename = FModuleManifest::GetFileName(SearchDirectoryName, bIsGameDirectory);
 		if (FModuleManifest::TryRead(Filename, Manifest))
@@ -1978,12 +1980,19 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 			if ((Manifest.BuildId == BuildId.GetValue() || SearchDirectoryName.Contains(TEXT("/Engine/Plugins/Bridge/"))))
 			{
 #if UE_MERGED_MODULES
-				LibraryDependencies = Manifest.LibraryDependencies;
+				if (bCanOverrideModules || LibraryDependencies.IsEmpty())
+				{
+					LibraryDependencies = Manifest.LibraryDependencies;
+				}
 #endif // UE_MERGED_MODULES
 
 				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
 				{
-					OutModulePaths.Add(FName(*Pair.Key), *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+					FName ModuleName(*Pair.Key);
+					if (bCanOverrideModules || !OutModulePaths.Contains(ModuleName))
+					{
+						OutModulePaths.Add(ModuleName, *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+					}
 				}
 			}
 			else
