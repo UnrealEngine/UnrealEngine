@@ -21,7 +21,7 @@ VUniqueString& EmptyString(TContext&& Context)
 struct FEmptyLocationOpEmitter : FOpEmitter
 {
 	AUTORTFM_DISABLE FEmptyLocationOpEmitter(FAllocationContext Context, uint32 NumPositionalParameters, uint32 NumNamedParameters)
-		: FOpEmitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, NumPositionalParameters, NumNamedParameters)
+		: FOpEmitter(Context, EmptyString(Context), EmptyString(Context), /*bCanAccessEpicInternal*/ false, NumPositionalParameters, NumNamedParameters)
 	{
 	}
 

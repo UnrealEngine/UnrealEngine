@@ -7824,7 +7824,7 @@ void FVerseVMBytecodeTestFixture::Define()
 	Describe("Op locations", [this] {
 		It("should store op locations", [this] {
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
-				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, 1, 0);
+				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*bCanAccessEpicInternal*/ false, 1, 0);
 				auto ZeroConstant = Emitter.AllocateConstant(VInt{0});
 				auto ReturnOffset = Emitter.Return(FLocation{13}, ZeroConstant);
 				VProcedure& Procedure = Emitter.MakeProcedure(Context);
@@ -7836,7 +7836,7 @@ void FVerseVMBytecodeTestFixture::Define()
 		});
 		It("should not store an additional entry when identical to the preceding op offset location", [this] {
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
-				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, 1, 0);
+				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*bCanAccessEpicInternal*/ false, 1, 0);
 				auto ZeroRegister = Emitter.AllocateRegister(FLocation{13});
 				auto ZeroConstant = Emitter.AllocateConstant(VInt{0});
 				auto MoveOffset = Emitter.Move(FLocation{13}, ZeroRegister, ZeroConstant);
@@ -7853,7 +7853,7 @@ void FVerseVMBytecodeTestFixture::Define()
 		});
 		It("should store an additional entry when not identical to the preceding op offset location", [this] {
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
-				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, 1, 0);
+				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*bCanAccessEpicInternal*/ false, 1, 0);
 				auto ZeroRegister = Emitter.AllocateRegister(FLocation{1});
 				auto ZeroConstant = Emitter.AllocateConstant(VInt{0});
 				auto MoveOffset = Emitter.Move(FLocation{2}, ZeroRegister, ZeroConstant);
@@ -7875,7 +7875,7 @@ void FVerseVMBytecodeTestFixture::Define()
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				VUniqueString& RegisterName1 = VUniqueString::New(Context, "X");
 				VUniqueString& RegisterName2 = VUniqueString::New(Context, "Y");
-				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, 1, 0);
+				FOpEmitter Emitter(Context, EmptyString(Context), EmptyString(Context), /*bCanAccessEpicInternal*/ false, 1, 0);
 				auto Register1 = Emitter.AllocateRegister(Context, RegisterName1, FLocation{1});
 				auto Register2 = Emitter.AllocateRegister(Context, RegisterName2, FLocation{1});
 				Emitter.Return(FLocation{1}, Register1);

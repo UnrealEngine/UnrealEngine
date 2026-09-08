@@ -24,7 +24,6 @@ void VProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParams"));
 	Visitor.Visit(GetConstantsBegin(), GetConstantsEnd(), TEXT("Constants"));
 	ForEachOpCode([&Visitor](auto& Op) {
@@ -182,7 +181,6 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 {
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
 	Visitor.Visit(NumRegisters, TEXT("NumRegisters"));
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(bCanAccessEpicInternal, TEXT("bCanAccessEpicInternal"));

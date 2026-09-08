@@ -3,13 +3,10 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMBytecodeEmitter.h"
-
-#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMBytecodeAnalysis.h"
 #include "VerseVM/VVMBytecodePrinting.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
-#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
 
@@ -31,16 +28,6 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	Procedure.FilePath.Set(Context, *FilePath);
 	Procedure.Name.Set(Context, *ProcedureName);
 	Procedure.bCanAccessEpicInternal = bCanAccessEpicInternal;
-
-	if (Package)
-	{
-		// Assign the registry payload for the procedure's package, if any
-		FName UPackageName(Verse::Names::GetUPackagePath(Package->GetName().AsStringView()));
-		if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
-		{
-			Procedure.PathRegistryPayload.Set(Context, VValue(PathRegistryPayload));
-		}
-	}
 
 	Procedure.NumRegisters = NumRegisters;
 	Procedure.NumPositionalParameters = NumPositionalParameters;

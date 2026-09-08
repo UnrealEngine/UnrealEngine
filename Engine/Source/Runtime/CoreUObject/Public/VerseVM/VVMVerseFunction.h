@@ -70,11 +70,6 @@ public:
 
 	FName CoercedOriginalName = {};
 
-	// UVersePathRegistryPayload UObject this function owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all UVerseFunctions from this package are GC'd we will implicitly unregister the paths from the registry.
-	UPROPERTY()
-	TObjectPtr<UObject> PathRegistryPayload;
-
 	bool IsUHTNative()
 	{
 		return EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::UHTNative);

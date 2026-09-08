@@ -59,10 +59,6 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 	// Used by the debugger when showing stack frames
 	TWriteBarrier<VUniqueString> Name;
 
-	// UVersePathRegistryPayload UObject this procedure owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all referers from this package are GC'd the payload object will implicitly unregister the payload paths from the path registry.
-	TWriteBarrier<VValue> PathRegistryPayload;
-
 	// TODO: Replace this with 'VersePath' and implement 'can Verse path A access Verse path B'
 	bool bCanAccessEpicInternal = false;
 	bool CanAccessEpicInternal() const { return bCanAccessEpicInternal; }

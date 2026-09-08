@@ -9,7 +9,6 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringView.h"
-#include "Containers/StripedMap.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
@@ -17,11 +16,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/VersePath.h"
 #include "Templates/Function.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
-
-#include "VersePathRegistry.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
@@ -167,8 +162,11 @@ public:
 	/** Returns singleton instance to the global registry. */
 	COREUOBJECT_API static FVersePathRegistry& Get();
 
+	/** Destroys singleton instance releasing all registered path data and invalidates all FPathHandles */
+	COREUOBJECT_API static void Shutdown();
+
 	/**
-	 * Broadcasts the changes to the registry after each call to FVersePathRegistry::RegisterPackagePaths().
+	 * Broadcasts the changes to the registry after each call to FVersePathRegistry::Append().
 	 * Listeners can safely read from the registry during a broadcast, but write operations will deadlock.
 	 */
 	[[nodiscard]] FOnVersePathRegistryUpdated& OnRegistryUpdated();
@@ -249,33 +247,11 @@ public:
 	/** Adds path data for FromHandle and all its registered descendants to ToBuilder */
 	COREUOBJECT_API void Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const;
 
-	/** Generates a unique, valid VersePath name for a Blueprint Prefab Component class */
-	COREUOBJECT_API static FString GenerateComponentNameForBlueprintPrefab(const UClass* ComponentClass);
-
-	/** Generates a unique, valid VersePath name for a Blueprint Prefab Entity instance */
-	COREUOBJECT_API static FString GenerateEntityNameForBlueprintPrefab(const UObject* EntityInstance);
-
-	/**
-	* Registration functions for VersePathRegistryPayload objects created during compilation.
-	* Such registration is required to provide payload lookups for the various VM implementations which have 
-	* different abilities to look for objects that may be required for serialization across reference holding VM objects.
-	*/
-
-	/** Registers the payload created for a Verse package during compilation, keyed by its Verse UPackage path. */
-	COREUOBJECT_API void RegisterCompilationPayload(FName VersePackagePath, UVersePathRegistryPayload* Payload);
-
-	/** Returns the compilation payload for a Verse package (by Verse UPackage path), or null if none was created. */
-	COREUOBJECT_API UVersePathRegistryPayload* FindCompilationPayload(FName VersePackagePath);
-
-	/** Drops all compilation payloads. Call once per build, unconditionally, after compilation ends. */
-	COREUOBJECT_API void ClearCompilationPayloads();
-
 private:
 	friend struct ::FVersePathVisitor;
+	friend class FRegistryBuilder;
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
-	friend class FRegistryBuilder;
-	friend class UVersePathRegistryPayload;
 	
 	// The registry is meant to be a reflection of what is compiled and should only be populated from certain sources.
 	// Start registry writing methods
@@ -288,24 +264,18 @@ private:
 	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
 	* in the FRegistryEvents as well.
 	*/
-	COREUOBJECT_API void RegisterPackagePaths(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
+	COREUOBJECT_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
 
 	/**
 	* Appends a set of package builders as a single batch. The builders are keyed by package name, so a batch 
-	* can never contain two builders for the same package. Prefer this over multiple single builder Append calls 
-	* when registering many package builders at once.
+    * can never contain two builders for the same package. Prefer this over multiple single builder Append calls 
+    * when registering many package builders at once.
 	* Paths in the builder that are in the registry already are overwritten, causing all paths under the overwritten path to be removed.
 	* The builder can append to existing nodes in the registry by referring to those paths via path directly. Overwritten paths are 
 	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
 	* in the FRegistryEvents as well.
 	*/
-	COREUOBJECT_API void RegisterPackagePaths(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents = nullptr);
-
-	/**
-	* Removes all paths that were registered for the provided package name. Paths to modules
-	* referenced by other packages are preserved. Removed paths are recorded in the FRegistryEvents if provided.
-	*/
-	COREUOBJECT_API void UnregisterPackagePaths(const FName PackageName, FRegistryEvents* OutEvents = nullptr);
+	COREUOBJECT_API void Append(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents = nullptr);
 
 	// End registry writing methods
 	/////////////////////////////////
@@ -446,9 +416,6 @@ private:
 	
 	// These paths may be unique to what's in PathToPathDataIndex so we keep a strong reference
 	TSet<UE::Core::FStrongVersePath> EpicInternalCapableRoots;
-
-	static constexpr uint32 CompilationPayloadsBucketCount = 4;
-	TStripedMap<CompilationPayloadsBucketCount, FName, TStrongObjectPtr<UVersePathRegistryPayload>> CompilationPayloads;
 };
 
 /**
@@ -456,8 +423,6 @@ private:
 */
 class UE_INTERNAL FRegistryBuilder
 {
-	FRegistryBuilder() = default;
-
 public:
 	struct FPathDesc
 	{
@@ -477,6 +442,7 @@ public:
 		EFlags Flags = EFlags::None;
 	};
 
+	FRegistryBuilder() = delete;
 	COREUOBJECT_API explicit FRegistryBuilder(const FName InPackageName);
 
 	/** Registers a path description with the builder. Overwrites any previously registered description with the same path.*/
@@ -532,10 +498,9 @@ private:
 	void BuildHierarchy();
 
 	friend class ::FSolarisIde;
-	friend class ::FVersePathRegistryTestsBase;
 	friend struct ::FVersePathVisitor;
 	friend class FVersePathRegistry;
-	friend class UVersePathRegistryPayload;
+	friend class ::FVersePathRegistryTestsBase;
 	
 	struct FPathDescKeyFuncs : BaseKeyFuncs<FPathDesc, UE::Core::FStrongVersePath, /*bInAllowDuplicateKeys*/false>
 	{
@@ -596,22 +561,6 @@ private:
 	TSet<FSetElementId, FSetElementIdFuncs> Roots;
 	TMap<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>, FDefaultSetAllocator, FSetElementIdMapFuncs> ParentToChildren;
 	bool bRebuildHierarchy = false;
-};
-
-UCLASS(MinimalAPI)
-class UVersePathRegistryPayload : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	static inline const TCHAR* PayloadObjectName = TEXT("VersePathRegistryPayload");
-
-	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-	COREUOBJECT_API virtual void BeginDestroy() override;
-	COREUOBJECT_API void SetBuilder(const FRegistryBuilder& InBuilder);
-
-private:
-	FRegistryBuilder Builder;
 };
 
 ///////////////////////////////////////////////////////

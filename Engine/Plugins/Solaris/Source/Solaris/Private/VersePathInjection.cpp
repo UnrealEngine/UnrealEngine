@@ -555,9 +555,6 @@ void FVersePathInjection::Empty()
 {
 	PackageNameToClassPathPairs.Empty();
 	PackageRegistryBuilders.Empty();
-
-	// Drop any verse path registry payloads registered
-	UE::VersePathRegistry::FVersePathRegistry::Get().ClearCompilationPayloads();
 }
 
 bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistryBuilder& OutPrefabRegistryBuilder)
@@ -605,8 +602,8 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 			continue;
 		}
 
-		TUtf8StringBuilder<256> VersePathBuilder;
-		VersePathBuilder.Appendf("%ls", *ClassScopePath);
+		TStringBuilder<256> VersePathBuilder;
+		VersePathBuilder.Append(ClassScopePath);
 		int32 BasePathLen = VersePathBuilder.Len();
 
 		const UObject* CDO = AsClass->GetDefaultObject(false);
@@ -620,12 +617,13 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 			{
 				UObject* Entity = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
-				// Entities defined in Blueprint-based Prefabs can have grammar non-conforming names so we generate them here
-				VersePathBuilder.Appendf("/%ls", *FVersePathRegistry::GenerateEntityNameForBlueprintPrefab(Entity));
+				VersePathBuilder.AppendChar(TEXT('/'));
+				VersePathBuilder.Appendf(TEXT("generated_'"));
+				VersePathBuilder.Append(*Entity->GetName());
+				VersePathBuilder.AppendChar(TEXT('\''));
 
 				FRegistryBuilder::FPathDesc EntityFieldDesc;
 				EntityFieldDesc.Path = UE::Core::FStrongVersePath(VersePathBuilder.ToView());
-				checkf(EntityFieldDesc.Path, TEXT("Prefab entity field '%hs' is not a valid verse path"), VersePathBuilder.ToString());
 				EntityFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				EntityFieldDesc.Kind = EPathKind::Data;
 				EntityFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
@@ -643,12 +641,15 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 			{
 				UObject* Component = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
-				// Components defined in Blueprint-based Prefabs can have grammar non-conforming names so we generate them here
-				VersePathBuilder.Appendf("/%ls", *FVersePathRegistry::GenerateComponentNameForBlueprintPrefab(Component->GetClass()));
+				VersePathBuilder.AppendChar(TEXT('/'));
+				// Todo: We need to determine what the correct path for entity component fields should be.
+				// The class name is not a proper verse path unless given a prefix and wrapped in single quotes
+				VersePathBuilder.Appendf(TEXT("generated_'"));
+				VersePathBuilder.Append(*Component->GetClass()->GetName());
+				VersePathBuilder.AppendChar(TEXT('\''));
 
 				FRegistryBuilder::FPathDesc ComponentFieldDesc;
 				ComponentFieldDesc.Path = UE::Core::FStrongVersePath(VersePathBuilder.ToView());
-				checkf(ComponentFieldDesc.Path, TEXT("Prefab component field '%hs' is not a valid verse path"), VersePathBuilder.ToString());
 				ComponentFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				ComponentFieldDesc.Kind = EPathKind::Data;
 				ComponentFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
@@ -721,16 +722,6 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 				{
 					PackageNameToClassPathPairs.Add(RegistryBuilder.GetPackageName(), MoveTemp(ClassToImportedClassPath));
 				}
-
-				// When cooking, create the payload object now with a temporary outer and name so the VM backends 
-				// can store references to it on generated procedures/functions. We will rename the payload into 
-				// the appropriate Verse UPackage once compilation finishes.
-				if (IsRunningCookCommandlet() || IsRunningCookOnTheFly())
-				{
-					UVersePathRegistryPayload* Payload = NewObject<UVersePathRegistryPayload>(GetTransientPackage());
-					Registry.RegisterCompilationPayload(RegistryBuilder.GetPackageName(), Payload);
-				}
-
 				PackageRegistryBuilders.Add(MoveTemp(RegistryBuilder));
 			}
 		}

@@ -40,10 +40,6 @@ struct AUTORTFM_DISABLE VNativeProcedure : VCell
 
 	TWriteBarrier<VUniqueString> Name;
 
-	// UVersePathRegistryPayload UObject this procedure owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all referers from this package are GC'd the payload object will implicitly unregister the payload paths from the path registry.
-	TWriteBarrier<VValue> PathRegistryPayload;
-
 	static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, NumPositionalParameters, Thunk, &InName);
