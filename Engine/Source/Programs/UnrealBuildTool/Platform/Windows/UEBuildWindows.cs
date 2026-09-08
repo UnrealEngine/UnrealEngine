@@ -447,6 +447,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowRadObj")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-RadObj")]
+		[CommandLine("-NoRadObj", Value = "false")]
 		public bool bAllowRadObj { get; set; } = false;
 
 		/// <summary>
@@ -1332,7 +1333,7 @@ namespace UnrealBuildTool
 			}
 
 			// RadLink does not support linking LTCG targets (todo is to implement llvm ltcg but not supported yet. msvc format is not open)
-			if (Target.bAllowLTCG || !Target.Architecture.bIsX64)
+			if (Target.bAllowLTCG || Target.bPGOProfile || !Target.Architecture.bIsX64)
 			{
 				Target.WindowsPlatform.bAllowRadObj = false;
 				Target.WindowsPlatform.bAllowRadLinker = false;
