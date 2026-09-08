@@ -211,8 +211,17 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 	State->TimeSinceLastWrite = State->SecondsPerWrite; // this ensures first write fires immediately
 	State->BytesPerWrite      = BytesPerWrite;
 	State->Buffer.SetNumZeroed(BytesPerWrite);
-	const FString SaveDir = FPaths::HasProjectPersistentDownloadDir() ? FPaths::ProjectPersistentDownloadDir() : FPaths::ProjectSavedDir();
-	State->Path = SaveDir / TEXT("DiskMonTest.tmp");
+	if (FPaths::HasProjectPersistentDownloadDir())
+	{
+		// put the test into a realistic subfolder so any persistent storage quotas can be honored
+		const FString SaveDir = FPaths::ProjectPersistentDownloadDir() / TEXT("IAS"); // @todo: could data-drive this path, but seems excessive?
+		FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*SaveDir);
+		State->Path = SaveDir / TEXT("DiskMonTest.tmp");
+	}
+	else
+	{
+		State->Path = FPaths::ProjectSavedDir() / TEXT("DiskMonTest.tmp");
+	}
 	State->Handle = TUniquePtr<IFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*State->Path));
 	if (!State->Handle)
 	{
