@@ -170,6 +170,55 @@ void FSpirvReflectBindings::GatherOutputAttributes(const spv_reflect::ShaderModu
 	}
 }
 
+static bool IsBuiltInInterfaceVariable(const SpvReflectInterfaceVariable& Variable)
+{
+	return (Variable.decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) != 0 || Variable.built_in != -1;
+}
+
+// Blocks are decided per member because the reflector also flags the whole block built-in when any member is, arrays multiply the result.
+static uint32 CountUserInterfaceVariableComponents(const SpvReflectInterfaceVariable& Variable)
+{
+	uint32 Components = 0;
+	if (Variable.member_count > 0)
+	{
+		for (uint32 MemberIndex = 0; MemberIndex < Variable.member_count; ++MemberIndex)
+		{
+			Components += CountUserInterfaceVariableComponents(Variable.members[MemberIndex]);
+		}
+	}
+	else if (IsBuiltInInterfaceVariable(Variable))
+	{
+		return 0;
+	}
+	else
+	{
+		Components = FMath::Max(1u, Variable.numeric.vector.component_count);
+		if (Variable.numeric.matrix.column_count > 0)
+		{
+			Components = Variable.numeric.matrix.column_count * FMath::Max(1u, Variable.numeric.matrix.row_count);
+		}
+	}
+
+	for (uint32 DimIndex = 0; DimIndex < Variable.array.dims_count; ++DimIndex)
+	{
+		Components *= FMath::Max(1u, Variable.array.dims[DimIndex]);
+	}
+	return Components;
+}
+
+uint32 CountUserVaryingComponents(const spv_reflect::ShaderModule& Reflection)
+{
+	FSpirvReflectBindings Bindings;
+	Bindings.GatherInputAttributes(Reflection);
+
+	uint32 Count = 0;
+	for (const SpvReflectInterfaceVariable* Variable : Bindings.InputAttributes)
+	{
+		Count += CountUserInterfaceVariableComponents(*Variable);
+	}
+	return Count;
+}
+
 void FSpirvReflectBindings::GatherPushConstants(const spv_reflect::ShaderModule& SpirvReflection)
 {
 	// Enumerate all interface variables before filtering out push constants.

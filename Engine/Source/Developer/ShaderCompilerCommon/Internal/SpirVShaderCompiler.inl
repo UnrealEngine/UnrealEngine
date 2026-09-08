@@ -156,6 +156,7 @@ struct SpirvShaderCompilerSerializedOutput
 	uint32 SpirvCRC = 0;
 	const ANSICHAR* SpirvEntryPointName = nullptr;
 	FShaderCodePackedResourceCounts PackedResourceCounts;
+	uint32 NumUserVaryingComponents = 0;
 
 	TSet<FString> UsedBindlessUB;
 };
@@ -692,6 +693,11 @@ static bool BuildShaderOutputFromSpirv(
 	const size_t SpirvDataSize = SerializedOutput.Spirv.GetByteSize();
 	spv_reflect::ShaderModule Reflection(SpirvDataSize, SerializedOutput.Spirv.GetByteData(), SPV_REFLECT_MODULE_FLAG_SAMPLER_IMAGE_USAGE);
 	check(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
+
+	if (InternalState.GetShaderFrequency() == SF_Pixel)
+	{
+		SerializedOutput.NumUserVaryingComponents = CountUserVaryingComponents(Reflection);
+	}
 
 	// Ray tracing shaders are not being rewritten to remove unreferenced entry points due to a bug in dxc.
 	// An issue prevents multiple entrypoints in the same spirv module, so limit ourselves to one entrypoint at a time
@@ -1434,6 +1440,11 @@ static bool CompileWithShaderConductor(
 
 	// Build shader output and binding table
 	Output.bSucceeded = BuildShaderOutputFromSpirv(CompilerContext, InternalState, SerializedOutput, Output);
+
+	if (Output.bSucceeded && Input.Target.Frequency == SF_Pixel)
+	{
+		UE::ShaderCompilerCommon::ValidateVaryingComponentCount(Input, SerializedOutput.NumUserVaryingComponents, Output);
+	}
 
 	// Flush warnings
 	CompilerContext.FlushErrors(Output.Errors);

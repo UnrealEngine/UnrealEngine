@@ -62,6 +62,12 @@ public:
 			return bEnableNaniteBindlessPixelProgrammable;
 		}
 
+		/** User varying scalar components a pixel shader may read on this platform, 0 means unchecked. Only the OpenGL, Vulkan and Metal shader compilers enforce it. */
+		uint32 GetMaxVaryingComponents() const
+		{
+			return MaxVaryingComponents;
+		}
+
 		bool IsValid() const
 		{
 			return bValidShaderPlatform;
@@ -77,6 +83,7 @@ public:
 		bool bEnableNaniteBindlessShading = false;
 		bool bEnableNaniteBindlessRasterization = false;
 		bool bEnableNaniteBindlessPixelProgrammable = false;
+		uint32 MaxVaryingComponents{};
 
 	protected:
 		bool bValidShaderPlatform = false;
@@ -131,6 +138,10 @@ public:
 		check(IsValid(Platform));
 		return PlatformConfigs[Platform].GetEnableNaniteBindlessPixelProgrammable();
 	}
+
+	/** Budget applied when compiling for the platform, 0 when it has none or its shader compiler does not enforce one. */
+	RENDERCORE_API static uint32 GetMaxVaryingComponents(const FStaticShaderPlatform Platform);
+
 
 	static FORCEINLINE_DEBUGGABLE const bool IsValid(const FStaticShaderPlatform Platform)
 	{

@@ -164,6 +164,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	int32 IABTier = VersionEnum >= 4 ? Input.Environment.GetCompileArgument(TEXT("METAL_INDIRECT_ARGUMENT_BUFFERS"), 0) : 0;
 
 	Output.bSucceeded = false;
+	uint32 NumUserVaryingComponents = 0;
 
 	std::string MetalSource;
 	FString MetalErrors;
@@ -296,6 +297,10 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			// This used to be done via JSON, but that was slow and alloc happy so use SPIRV-Reflect instead.
 			spv_reflect::ShaderModule Reflection(SpirvData.Num() * sizeof(uint32), SpirvData.GetData());
 			checkf(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS, TEXT("SPIRV-reflect failed with error %d"), Reflection.GetResult());
+			if (Frequency == SF_Pixel)
+			{
+				NumUserVaryingComponents = CountUserVaryingComponents(Reflection);
+			}
 
 			SpvReflectResult SPVRResult = SPV_REFLECT_RESULT_NOT_READY;
 			uint32 Count = 0;
@@ -1376,6 +1381,10 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				nullptr, // ShaderInfo
 				&SpecConstContext
 			});
+			if (Output.bSucceeded && Frequency == SF_Pixel)
+			{
+				UE::ShaderCompilerCommon::ValidateVaryingComponentCount(Input, NumUserVaryingComponents, Output);
+			}
 		}
 		else
 		{

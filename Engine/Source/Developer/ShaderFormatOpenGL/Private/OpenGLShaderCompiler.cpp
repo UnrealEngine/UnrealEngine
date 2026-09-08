@@ -2770,7 +2770,8 @@ static bool CompileToGlslWithShaderConductor(
 	GLSLVersion					Version,
 	const EShaderFrequency		Frequency,
 	const FString&				PreprocessedShader,
-	char*&						OutGlslShaderSource)
+	char*&						OutGlslShaderSource,
+	uint32&						OutNumUserVaryingComponents)
 {
 	CrossCompiler::FShaderConductorContext CompilerContext;
 
@@ -2870,6 +2871,11 @@ static bool CompileToGlslWithShaderConductor(
 		// This used to be done via JSON, but that was slow and alloc happy so use SPIRV-Reflect instead.
 		spv_reflect::ShaderModule Reflection(SpirvData.Num() * sizeof(uint32), SpirvData.GetData());
 		check(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
+
+		if (Frequency == SF_Pixel)
+		{
+			OutNumUserVaryingComponents = CountUserVaryingComponents(Reflection);
+		}
 
 		const ANSICHAR* SPIRV_DummySamplerName = CrossCompiler::FShaderConductorContext::GetIdentifierTable().DummySampler;
 
@@ -3048,7 +3054,8 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		return;
 	}
 
-	const bool bCompilationSucceeded = CompileToGlslWithShaderConductor(Input, Output, Version, Frequency, PreprocessedSource, GlslShaderSource);
+	uint32 NumUserVaryingComponents = 0;
+	const bool bCompilationSucceeded = CompileToGlslWithShaderConductor(Input, Output, Version, Frequency, PreprocessedSource, GlslShaderSource, NumUserVaryingComponents);
 
 	if (bCompilationSucceeded)
 	{
@@ -3065,6 +3072,11 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		Output.Target = Input.Target;
 		BuildShaderOutputInternal(Output, Input, ShaderParameterParser, GlslShaderSource, SourceLen, Version);
 #endif // VALIDATE_GLSL_WITH_DRIVER
+
+		if (Output.bSucceeded && Frequency == SF_Pixel)
+		{
+			UE::ShaderCompilerCommon::ValidateVaryingComponentCount(Input, NumUserVaryingComponents, Output);
+		}
 
 		if (bDumpDebugInfo && GlslShaderSource != nullptr)
 		{

@@ -205,6 +205,9 @@ namespace UE::ShaderCompilerCommon
 		FString FinalSource,
 		const FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
 
+	// Fails a shader whose user varying inputs exceed PLATFORM_MAX_VARYING_COMPONENTS, a no-op when the argument is absent.
+	extern SHADERCOMPILERCOMMON_API void ValidateVaryingComponentCount(const FShaderCompilerInput& Input, uint32 NumUserVaryingComponents, FShaderCompilerOutput& Output);
+
 	/*
 	 * Runs a few validation steps and reports any known issues such as parameter names that might cause problems on certain backend compilers, especially the old FXC compiler.
 	 */

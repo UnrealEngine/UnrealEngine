@@ -54,5 +54,8 @@ struct FSpirvReflectBindings
 	SHADERCOMPILERCOMMON_API void AssignInputAttributeLocationsBySemanticIndex(spv_reflect::ShaderModule& SpirvReflection, const ANSICHAR* SemanticName);
 };
 
+// Sums the scalar components of the module's non built-in inputs, the varyings it reads from the previous stage, for any stage.
+SHADERCOMPILERCOMMON_API uint32 CountUserVaryingComponents(const spv_reflect::ShaderModule& Reflection);
+
 
 

@@ -22,6 +22,7 @@ void FShaderPlatformConfig::FPlatformConfig::SetDefaultValues()
 	bEnableNaniteBindlessShading = false;
 	bEnableNaniteBindlessRasterization = false;
 	bEnableNaniteBindlessPixelProgrammable = false;
+	MaxVaryingComponents = 0;
 }
 
 static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
@@ -38,6 +39,12 @@ static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringVi
 	{
 		GetBindlessConfigurationFromString(InString, OutBindlessConfiguration);
 	}
+}
+
+// Only OpenGL, Vulkan, Metal count pixel shader varyings.
+static bool SupportsMaxVaryingComponentsCheck(EShaderPlatform ShaderPlatform)
+{
+	return FDataDrivenShaderPlatformInfo::GetIsLanguageOpenGL(ShaderPlatform) || FDataDrivenShaderPlatformInfo::GetIsLanguageVulkan(ShaderPlatform) || FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(ShaderPlatform);
 }
 
 void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigSection& InConfigSection)
@@ -64,6 +71,11 @@ void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigS
 	}
 
 	GET_CONFIG_UINT(SubstrateMaxClosuresPerPixel);
+	GET_CONFIG_UINT(MaxVaryingComponents);
+	if (MaxVaryingComponents > 0 && !SupportsMaxVaryingComponentsCheck(this->ShaderPlatform))
+	{
+		UE_LOGF(LogRHI, Warning, "[ShaderPlatformConfig %ls] sets MaxVaryingComponents=%u but its shader compiler does not count varyings, the setting is ignored.", *FDataDrivenShaderPlatformInfo::GetName(this->ShaderPlatform).ToString(), MaxVaryingComponents);
+	}
 	GET_CONFIG_BINDLESS_CONFIGURATION(BindlessConfiguration);
 
 	// These Nanite Bindless Shading/Rasterization settings should only be set when Bindless is enabled.
@@ -167,4 +179,13 @@ void FShaderPlatformConfig::Initialize()
 		}
 	}
 #endif
+}
+
+uint32 FShaderPlatformConfig::GetMaxVaryingComponents(const FStaticShaderPlatform Platform)
+{
+	if (!IsValid(Platform) || !SupportsMaxVaryingComponentsCheck(Platform))
+	{
+		return 0;
+	}
+	return PlatformConfigs[Platform].GetMaxVaryingComponents();
 }

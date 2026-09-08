@@ -2204,6 +2204,26 @@ namespace UE::ShaderCompilerCommon
 		FFileHelper::SaveStringToFile(Output.FinalShaderSource, *GetCompiledShaderDebugSourcePath(Output, Input, Options));
 	}
 
+	void ValidateVaryingComponentCount(const FShaderCompilerInput& Input, uint32 NumUserVaryingComponents, FShaderCompilerOutput& Output)
+	{
+		// Only shaders compiled for a platform with a varying budget carry the argument.
+		const int32 Limit = Input.Environment.GetCompileArgument(TEXT("PLATFORM_MAX_VARYING_COMPONENTS"), 0);
+		if (Limit <= 0)
+		{
+			return;
+		}
+
+		Output.AddStatistic<uint32>(TEXT("Varying Components Used"), NumUserVaryingComponents);
+		Output.AddStatistic<uint32>(TEXT("Varying Component Limit"), (uint32)Limit);
+
+		if (NumUserVaryingComponents > (uint32)Limit)
+		{
+			Output.bSucceeded = false;
+			FShaderCompilerError& Error = Output.Errors.AddDefaulted_GetRef();
+			Error.StrippedErrorMessage = FString::Printf(TEXT("%s shader reads %u varying components from the previous stage, exceeding the platform limit of %d. Reduce texture coordinates, vertex interpolators or vertex color usage in the material."), CrossCompiler::GetFrequencyName((EShaderFrequency)Input.Target.Frequency), NumUserVaryingComponents, Limit);
+		}
+	}
+
 	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const
 	{
 		const FStringView FailedSourceStr = TEXTVIEW(R"(
