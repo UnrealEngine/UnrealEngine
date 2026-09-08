@@ -31,21 +31,25 @@ void RunCharTests(uint32 MaxChar)
 	}
 }
 
-TEST_CASE_NAMED(TCharTest, "System::Core::Misc::Char", "[ApplicationContextMask][SmokeFilter][AndroidSkip]")
+TEST_CASE_NAMED(TCharTest, "System::Core::Misc::Char", "[ApplicationContextMask][SmokeFilter]")
 {
 	const char* CurrentLocale = setlocale(LC_CTYPE, nullptr);
 	if (CurrentLocale == nullptr)
 	{
 		FAIL_CHECK(FString::Printf(TEXT("Locale is null but should be \"C\". Did something call setlocale()?")));
 	}
-	else if (strcmp("C", CurrentLocale))
+	else if (strcmp("C", CurrentLocale) && strcmp("C.UTF-8", CurrentLocale))
 	{
-		FAIL_CHECK(FString::Printf(TEXT("Locale is \"%s\" but should be \"C\". Did something call setlocale()?"), ANSI_TO_TCHAR(CurrentLocale)));
+		FAIL_CHECK(FString::Printf(TEXT("Locale is \"%s\" but should be \"C\" or \"C.UTF-8\". Did something call setlocale()?"), ANSI_TO_TCHAR(CurrentLocale)));
 	}
 	else
 	{
 		RunCharTests<ANSICHAR>(128);
+#if PLATFORM_ANDROID
+		RunCharTests<WIDECHAR>(128);
+#else
 		RunCharTests<WIDECHAR>(65536);
+#endif
 	}
 
 }

@@ -6,7 +6,7 @@
     <Expand Name="DeployAndTest" Platform="Win64" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ModularLinking="True" ExtraCompilationArgs="-allmodules" />
     <Expand Name="DeployAndTest" Platform="Linux" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" Tags="~[.]~[Slow]" ExtraCompilationArgs="-allmodules" />
     <Expand Name="DeployAndTest" Platform="Mac" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" ExtraCompilationArgs="-allmodules" />
-    <Expand Name="DeployAndTest" Platform="Android" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="console" Tags="~[Perf]~[Slow]~[AndroidSkip]" ExtraCompilationArgs="-allmodules -architectures=arm64" />
+    <Expand Name="DeployAndTest" Platform="Android" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="console" Tags="~[Perf]~[Slow]" ExtraCompilationArgs="-allmodules -architectures=arm64" />
     <Expand Name="DeployAndTest" Platform="IOS" TestName="Foundation" ShortName="Foundation" TargetName="FoundationTests" BinaryRelativePath="Engine\Binaries" ReportType="console" ExtraCompilationArgs="-allmodules" RunUnsupported="True" />
   </Extend>
 </BuildGraph>
