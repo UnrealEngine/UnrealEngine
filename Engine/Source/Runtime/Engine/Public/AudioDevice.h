@@ -2294,12 +2294,6 @@ private:
 	/** Set of sounds which will be stopped next audio frame update */
 	TSet<FActiveSound*> PendingSoundsToStop;
 
-	/** Pending active sounds waiting to be added. */
-	TQueue<FActiveSound*> PendingAddedActiveSounds;
-
-	/** Max number of active sounds to add per frame. */
-	int32 MaxActiveSoundsAddedPerFrame;
-
 	/** A set of sounds which need to be deleted but weren't able to be deleted due to pending async operations */
 	TArray<FActiveSound*> PendingSoundsToDelete;
 
