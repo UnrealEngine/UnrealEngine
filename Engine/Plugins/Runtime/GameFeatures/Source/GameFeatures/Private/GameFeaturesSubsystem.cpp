@@ -3388,17 +3388,18 @@ UE::Tasks::TTask<TSharedPtr<const FGameFeaturePluginDetails>> UGameFeaturesSubsy
 		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
 	}
 
-	if (!GameSpecificPolicies->ShouldReadPluginDetails(PluginDescriptorFilename))
-	{
-		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
-	}
-
 	{
 		UE::TReadScopeLock ReadLock(CachedGameFeaturePluginDetailsLock);
 		if (TSharedRef<const FGameFeaturePluginDetails>* PluginDetails = CachedPluginDetailsByFilename.Find(PluginDescriptorFilename))
 		{
 			return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>(*PluginDetails);
 		}
+	}
+
+	if (!GameSpecificPolicies || !GameSpecificPolicies->ShouldReadPluginDetails(PluginDescriptorFilename))
+	{
+		ensure(GameSpecificPolicies || !bInitializedPolicyManager);
+		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
 	}
 
 	// Under some conditions we must fetch the plugin details text or json object on the main thread
