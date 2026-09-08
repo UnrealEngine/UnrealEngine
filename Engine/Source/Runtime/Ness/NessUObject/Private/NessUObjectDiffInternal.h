@@ -87,6 +87,7 @@ struct FDiffObjectContext
 
 	// temporary data structures	
 	TSet<TPair<const UObject*, const UObject*>> Visited;
+	uint32 PortFlags = 0;
 
 	// out
 	TArray<FDiffObjectNode> Diffs;

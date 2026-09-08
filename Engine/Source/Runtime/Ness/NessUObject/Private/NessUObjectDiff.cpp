@@ -788,7 +788,8 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 	const static FName ClassDefaultObject{"ClassDefaultObject"};
 	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
-		if (!Property->ShouldDuplicateValue()) //Should the property be compared at all?
+		const bool bShouldCompareProperty = Property->ShouldPort(Ctx.PortFlags);
+		if (!bShouldCompareProperty)
 		{
 			continue;
 		}
@@ -1068,6 +1069,8 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 			Ctx.OverrideDiffs.Emplace(A, *B);
 		}
 
+		// todo: Ness does not handle Ar.IsSerializingDefaults() for CDOs yet, uncomment to report these transient property diffs.
+		Ctx.PortFlags = 0; // A->HasAnyFlags(RF_ClassDefaultObject) ? PPF_IncludeTransient : 0;
 		if (DiffObjects(A, *B, Ctx))
 		{
 			return true;
