@@ -129,6 +129,10 @@ namespace verse {
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This mesh component is expecting a transform component"));
 
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		RegisterAsMeshSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 		// If impl is not set, we need to determine the factory from our asset reference
 		const FImplementationFactory* ImplFactory = nullptr;
 		FName SelectedImplKey;
@@ -205,6 +209,10 @@ namespace verse {
 
 	void mesh_component::OnUninitializingInternal()
 	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		UnregisterAsMeshSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 		if (Impl)
 		{
 			Impl->OnUninitializing();
@@ -802,6 +810,7 @@ namespace verse {
 			}
 		}
 
+		OnMaterialsChanging();
 		Materials[Index] = InMaterial;
 
 		if (SlotProperty)
@@ -855,6 +864,10 @@ namespace verse {
 			verse::material* NewMaterial = NewObject<verse::material>(this, NAME_None, RF_Transactional | RF_Public);
 			NewMaterial->SetAssetPath(SourceMaterial->GetPathName());
 
+			if (!bAnySlotWritten)
+			{
+				OnMaterialsChanging();
+			}
 			Materials[Idx] = NewMaterial;
 
 			if (FObjectProperty* SlotProperty = SlotProperties[Idx])
@@ -960,10 +973,16 @@ namespace verse {
 		}
 	}
 
-	void mesh_component::OnMaterialsChanged()
+	void mesh_component::OnMaterialsChanging()
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		UnregisterAsMaterialSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+	}
+
+	void mesh_component::OnMaterialsChanged()
+	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
 		RegisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 		OnVisualPropertyChanged();
@@ -971,28 +990,43 @@ namespace verse {
 	}
 
 #if WITH_VERSE_ASSET_PATH_CHECKS
+	// Registered per slot, so a wrapper in several slots balances out on the matching unregister.
 	void mesh_component::RegisterAsMaterialSnapshotConsumer()
 	{
 		for (const TObjectPtr<material>& Material : Materials)
 		{
-			if (Material && !SnapshotConsumedMaterials.Contains(Material))
+			if (Material)
 			{
 				Material->RegisterSnapshotConsumer();
-				SnapshotConsumedMaterials.Add(Material);
 			}
 		}
 	}
 
 	void mesh_component::UnregisterAsMaterialSnapshotConsumer()
 	{
-		for (const TWeakObjectPtr<material>& ConsumedMaterial : SnapshotConsumedMaterials)
+		for (const TObjectPtr<material>& Material : Materials)
 		{
-			if (material* Material = ConsumedMaterial.Get())
+			if (Material)
 			{
 				Material->UnregisterSnapshotConsumer();
 			}
 		}
-		SnapshotConsumedMaterials.Reset();
+	}
+
+	void mesh_component::RegisterAsMeshSnapshotConsumer()
+	{
+		if (Mesh.Get().IsInitialized())
+		{
+			Mesh.Get()->RegisterSnapshotConsumer();
+		}
+	}
+
+	void mesh_component::UnregisterAsMeshSnapshotConsumer()
+	{
+		if (Mesh.Get().IsInitialized())
+		{
+			Mesh.Get()->UnregisterSnapshotConsumer();
+		}
 	}
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
@@ -1275,6 +1309,7 @@ namespace verse {
 
 		if (Materials != NewMaterials)
 		{
+			OnMaterialsChanging();
 			Materials = MoveTemp(NewMaterials);
 			OnMaterialsChanged();
 		}

@@ -25,6 +25,7 @@
 #include "Materials/Material.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeExit.h"
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "SceneGraphMassCVarNames.h"
@@ -2502,6 +2503,72 @@ bool FSceneGraphMassVisibilityFlipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+//-----------------------------------------------------------------------------
+// A resolved Mesh wrapper whose AssetPathName changes under the component's snapshot is reported (ensureAlways),
+// not propagated: the mesh is baked into FMassStaticMeshFragment at initialization, like the material snapshot.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMeshPathChangeReportedTest, TEST_NAME_ROOT ".MeshSnapshot.PathChangeUnderSnapshotIsReported", WorldTestFlags)
+bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameters)
+{
+	// The report logs one error per line (condition, message twice, "Handled ensure", the callstack, blank separators), so the log
+	// side is only silenced and the positive check counts through the ensure delegate instead.
+	AddExpectedErrorPlain(TEXT("hold a snapshot of the previous resolution"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	int32 ReportedPathChanges = 0;
+	const FDelegateHandle EnsureHandle = FCoreDelegates::OnEnsureFailed.AddLambda(
+		[&ReportedPathChanges](const ANSICHAR*, const ANSICHAR*, int32, const TCHAR* Msg, const TCHAR*)
+		{
+			if (FCString::Strstr(Msg, TEXT("hold a snapshot of the previous resolution")))
+			{
+				++ReportedPathChanges;
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		FCoreDelegates::OnEnsureFailed.Remove(EnsureHandle);
+	};
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	UStaticMesh* InitialStaticMesh = Cast<UStaticMesh>(MeshComponent->GetUEAsset());
+	UTEST_NOT_NULL(TEXT("The mesh resolves to a static mesh at init"), InitialStaticMesh);
+
+	const FMassStaticMeshFragment* InitialFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh entity carries a static mesh fragment"), InitialFragment);
+	UTEST_EQUAL(TEXT("The fragment snapshots the initial static mesh"), InitialFragment->Mesh.Get(), static_cast<const UStaticMesh*>(InitialStaticMesh));
+	UTEST_EQUAL(TEXT("Nothing is reported while the path stands"), ReportedPathChanges, 0);
+
+	// A second real asset rather than an empty path, since the editor's UpdateSoftObjectPtr backfills an empty path from AssetForEditor.
+	static const TCHAR* SecondMeshAssetPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+	verse::mesh* SameWrapper = MeshComponent->Mesh.Get().Get();
+	UTEST_NOT_NULL(TEXT("The component's resolved mesh wrapper is reachable"), SameWrapper);
+	SameWrapper->SetAssetPath(SecondMeshAssetPath);
+	UTEST_EQUAL(TEXT("The path change under the snapshot is reported exactly once"), ReportedPathChanges, 1);
+
+	const FMassStaticMeshFragment* FragmentAfterReportedChange = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh entity still carries a static mesh fragment"), FragmentAfterReportedChange);
+	UTEST_EQUAL(TEXT("The snapshot is not refreshed by the reported path change"), FragmentAfterReportedChange->Mesh.Get(), static_cast<const UStaticMesh*>(InitialStaticMesh));
+	return true;
+}
 } // SceneGraphMassTests
 
 #undef TEST_NAME_ROOT
