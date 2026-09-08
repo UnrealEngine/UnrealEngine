@@ -24,6 +24,7 @@ public class RenderResourceViewer : ModuleRules
 				"SlateCore",
 				"Slate",
 				"RHI",
+				"DesktopPlatform",
 				"DeveloperSettings",
 				"TreeMap",
 				"UnrealEd"
