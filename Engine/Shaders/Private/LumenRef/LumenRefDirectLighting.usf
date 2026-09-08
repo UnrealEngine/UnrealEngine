@@ -42,6 +42,45 @@ float ScreenTraceRelativeDepthThickness;
 float ScreenTraceMaxTraceDistance;
 float ScreenTracePullbackBias;
 
+#if DEBUG_MODE
+void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightData)
+{
+	if (LightData.bRectLight)
+	{
+		Print(DebugContext, TEXT("Rct  "), FontValue);
+	}
+	else if (LightData.bSpotLight)
+	{
+		Print(DebugContext, TEXT("Spt  "), FontValue);
+	}
+	else if (!LightData.bRadialLight)
+	{
+		Print(DebugContext, TEXT("Dir  "), FontLightGreen);
+	}
+	else
+	{
+		Print(DebugContext, TEXT("Pnt  "), FontValue);
+	}
+}
+#endif
+
+void PrintLightSample(inout FDebugContext DebugContext, uint LightIndex, FDeferredLightData LightData, float SampleWeight)
+{
+#if DEBUG_MODE
+	if (DebugContext.bIsActive)
+	{
+		const int DebugLightSceneId = GetForwardLightData(LightIndex, /*EyeIndex*/ 0).DebugLightSceneId;
+		const FFontColor WeightFont = Select(SampleWeight > 0.0, FontWhite, FontGrey);
+
+		Newline(DebugContext);
+		PrintLightType(DebugContext, LightData);
+		Print(DebugContext, DebugLightSceneId, FontValue, 10, 1);
+		Print(DebugContext, LightIndex, FontValue, 10, 1);
+		Print(DebugContext, SampleWeight, WeightFont, 8, 3);
+	}
+#endif
+}
+
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 {
 	uint2 ScreenCoord = DispatchThreadIndex.xy + (uint2)View.ViewRectMinAndSize.xy;
@@ -51,7 +90,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 		const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
-		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.5));
+		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.4));
 
 		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
@@ -83,6 +122,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 			FLightSampler LightSampler = InitLightSampler(RandSequence.Get1D());
 
+			#if DEBUG_MODE
+			if (DebugContext.bIsActive)
+			{
+				Print(DebugContext, TEXT("GridIndex          : "));
+				Print(DebugContext, GridIndex, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NumLightsInGridCell: "));
+				Print(DebugContext, NumLightsInGridCell, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("LightId | LocalLightId | Weight"), FontSilver);
+			}
+			#endif
+
 			// Local lights
 			for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
 			{
@@ -91,6 +143,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
+				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
 			}
 
 			// Directional lights
@@ -101,13 +154,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
+				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
 			}
 
 			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
-				Print(DebugContext, TEXT("NumLightsInGridCell: "));
-				Print(DebugContext, NumLightsInGridCell, FontValue);
+				Newline(DebugContext);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("SelectedLight      : "));
 				Print(DebugContext, LightSampler.LightIndex, FontValue);
