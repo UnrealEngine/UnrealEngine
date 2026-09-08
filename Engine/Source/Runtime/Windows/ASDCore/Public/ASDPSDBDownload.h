@@ -44,6 +44,22 @@ ASDCORE_API bool FinalizePSDBDownload(
 	const FASDPSDBDownloadArtifact& Artifact,
 	const FString& DownloadedArtifactPath);
 
+/** Blocking HTTP GET. Completes on the HTTP thread; the caller sleeps until then.
+ *  Must not be called from the HTTP thread (would deadlock until timeout).
+ *  A non-positive timeout uses ASDCore's default. */
+ASDCORE_API bool DownloadUrlBlocking(
+	const FString& Url,
+	TArray<uint8>& OutData,
+	FString& OutError,
+	double TimeoutSeconds = 0.0);
+
+/** Replace DestinationPath with SourcePath. MoveFile cannot overwrite, so an existing destination
+ *  is moved aside as .bak and restored if the install fails. Not crash-safe between those two steps. */
+ASDCORE_API bool ReplaceFileWithBackup(
+	const FString& DestinationPath,
+	const FString& SourcePath,
+	FString& OutError);
+
 /** Download and install all required artifacts. Continues after artifact failures and returns false if any fail. */
 ASDCORE_API bool DownloadPSDBForLocalAdapter(
 	const FString& ManifestUrl,

@@ -99,8 +99,18 @@ namespace ASDCore
 		FString Error;
 	};
 
-	static bool WaitForRequest(const TSharedRef<IHttpRequest>& Request, TArray<uint8>& OutData, FString& OutError)
+	bool DownloadUrlBlocking(const FString& Url, TArray<uint8>& OutData, FString& OutError, double TimeoutSeconds)
 	{
+		if (TimeoutSeconds <= 0.0)
+		{
+			TimeoutSeconds = RequestTimeoutSeconds;
+		}
+
+		FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>(TEXT("HTTP"));
+		FHttpRequestRef Request = HttpModule.CreateRequest();
+		Request->SetURL(Url);
+		Request->SetVerb(TEXT("GET"));
+
 		TSharedRef<FHttpRequestState, ESPMode::ThreadSafe> State = MakeShared<FHttpRequestState, ESPMode::ThreadSafe>();
 
 		Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
@@ -132,10 +142,10 @@ namespace ASDCore
 		const double StartSeconds = FPlatformTime::Seconds();
 		while (!State->bCompleted)
 		{
-			if (FPlatformTime::Seconds() - StartSeconds >= RequestTimeoutSeconds)
+			if (FPlatformTime::Seconds() - StartSeconds >= TimeoutSeconds)
 			{
 				Request->CancelRequest();
-				OutError = TEXT("HTTP request timed out");
+				OutError = FString::Printf(TEXT("HTTP request timed out after %.1f seconds"), TimeoutSeconds);
 				return false;
 			}
 			FPlatformProcess::Sleep(RequestPollSeconds);
@@ -151,17 +161,15 @@ namespace ASDCore
 		return true;
 	}
 
-	/** Replace DestinationPath with SourcePath using the best replacement semantics available through
-	 *  IPlatformFile. MoveFile cannot replace an existing destination, so preserve the old file in a
-	 *  backup, install the verified temporary file, and restore the backup if installation fails.
-	 *  This is not crash-safe between the backup and install steps, but a later boot can recover by
-	 *  downloading the artifact again. */
-	static bool ReplaceFileWithBackup(
-		IPlatformFile& PlatformFile,
+	bool ReplaceFileWithBackup(
 		const FString& DestinationPath,
 		const FString& SourcePath,
 		FString& OutError)
 	{
+		// MoveFile cannot replace an existing destination, so the old file is moved aside as .bak
+		// and restored if the install fails. A crash between those two steps leaves the backup;
+		// the next boot re-downloads.
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		const FString BackupPath = DestinationPath + TEXT(".bak");
 		PlatformFile.DeleteFile(*BackupPath);
 		const bool bHadDestination = PlatformFile.FileExists(*DestinationPath);
@@ -192,15 +200,6 @@ namespace ASDCore
 			PlatformFile.DeleteFile(*BackupPath);
 		}
 		return true;
-	}
-
-	static bool DownloadUrl(const FString& Url, TArray<uint8>& OutData, FString& OutError)
-	{
-		FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>(TEXT("HTTP"));
-		FHttpRequestRef Request = HttpModule.CreateRequest();
-		Request->SetURL(Url);
-		Request->SetVerb(TEXT("GET"));
-		return WaitForRequest(Request, OutData, OutError);
 	}
 
 bool ResolvePSDBDownloadPlan(
@@ -341,7 +340,7 @@ bool FinalizePSDBDownload(
 	}
 
 	FString InstallError;
-	if (!ReplaceFileWithBackup(PlatformFile, Artifact.InstalledPath, DownloadedArtifactPath, InstallError))
+	if (!ReplaceFileWithBackup(Artifact.InstalledPath, DownloadedArtifactPath, InstallError))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD download: could not install artifact '%ls': %ls", *Artifact.Entry.Path, *InstallError);
 		return false;
@@ -376,7 +375,7 @@ bool DownloadPSDBForLocalAdapter(
 {
 	TArray<uint8> ManifestData;
 	FString DownloadError;
-	if (!DownloadUrl(ManifestUrl, ManifestData, DownloadError))
+	if (!DownloadUrlBlocking(ManifestUrl, ManifestData, DownloadError, 0.0))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD download: manifest request failed: %ls", *DownloadError);
 		return false;
@@ -400,7 +399,7 @@ bool DownloadPSDBForLocalAdapter(
 		TArray<uint8> ArtifactData;
 		FString ArtifactError;
 		const FString DownloadedArtifactPath = Artifact.InstalledPath + TEXT(".tmp.download");
-		if (!DownloadUrl(Artifact.ArtifactUrl, ArtifactData, ArtifactError))
+		if (!DownloadUrlBlocking(Artifact.ArtifactUrl, ArtifactData, ArtifactError, 0.0))
 		{
 			UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' request failed: %ls", *Artifact.Entry.Path, *ArtifactError);
 			bAllArtifactsSucceeded = false;
