@@ -15,8 +15,11 @@
 // OPEN-NOT: prefix i64
 // OPEN-NOT: define {{.*}} @"__RTFM.[[SHARED]]"(
 //
-// CLOSED: define linkonce_odr {{.*}} @"[[SHARED:[?]Shared@@[^"]*]]"({{.*}}prefix i64 add (i64 ptrtoint (ptr @"__RTFM.[[SHARED]]" to i64)
-// CLOSED: define internal {{.*}} @"__RTFM.[[SHARED]]"(
+// The clone's COMDAT is specifically its own generated-name group, rather
+// than merely some arbitrary COMDAT inherited from the source.
+// CLOSED: $"__RTFM.[[SHARED:[?]Shared@@[^"]*]]" = comdat any
+// CLOSED: define linkonce_odr {{.*}} @"[[SHARED]]"({{.*}}prefix i64 add (i64 ptrtoint (ptr @"__RTFM.[[SHARED]]" to i64)
+// CLOSED: define linkonce_odr hidden {{.*}} @"__RTFM.[[SHARED]]"({{.*}}){{.*}} comdat {
 
 // Both copies compete under IMAGE_COMDAT_SELECT_ANY. lld's default is first
 // wins, which would let the excluded (prefix-less) copy prevail and leave the

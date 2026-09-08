@@ -1733,11 +1733,11 @@ struct AutoRTFMInstrumentationPassImpl final
             Function* const OriginalFunction = IFM.MapClosedToOpen(InstrumentedFunction);
 
 			const bool bInternalLinkage = InstrumentedFunction->hasInternalLinkage();
+			const bool bHiddenVisibility = InstrumentedFunction->hasHiddenVisibility();
 
-            InstrumentedFunction->setDSOLocal(bInternalLinkage ? true : OriginalFunction->isDSOLocal());
+            InstrumentedFunction->setDSOLocal(bInternalLinkage || bHiddenVisibility || OriginalFunction->isDSOLocal());
             InstrumentedFunction->setDLLStorageClass(GlobalValue::DefaultStorageClass);
         }
-        
     }
 
     // Declares the closed variant of a function this module only declares, so that
@@ -1770,22 +1770,43 @@ struct AutoRTFMInstrumentationPassImpl final
         FunctionType* const SrcTy = Src.getFunctionType();
         FunctionType* const DstTy = NewFunctionType(SrcTy);
 
-		// This hurts the brain but these all map to internal:
-		// - `internal` for static functions
-		// - `linkonce_odr` for inline functions in headers and templates defined in-class
-		// - `weak_odr` for templates defined outside of the class
-		// - `available_externally` for some virtual function thunks
-		const bool bUseInternalLinkage = Src.hasInternalLinkage() || Src.hasLinkOnceODRLinkage() || Src.hasWeakODRLinkage() || Src.hasAvailableExternallyLinkage();
+		// Linkage of the new (closed / trampoline) function:
+		// - `internal` (static functions): must stay internal, it pairs with a
+		//   per-TU open function.
+		// - `available_externally` (e.g. some virtual function thunks): the open
+		//   definition is not emitted by this TU, but the new function must be, so
+		//   it cannot share the original's linkage; use internal.
+		// - `linkonce_odr` / `weak_odr` (inline functions in headers, templates):
+		//   the ODR guarantees all copies are semantically identical and the linker
+		//   already deduplicates the open copies via comdat groups. Give the new
+		//   function the same ODR linkage in its own comdat group (keyed on its
+		//   __RTFM-prefixed name) so the linker also keeps a single closed clone
+		//   instead of one internal copy per translation unit. References held by
+		//   discarded copies (magic prefix data, the open-to-closed tables) rebind
+		//   to the surviving copy by symbol name, exactly as they do for the open
+		//   copies.
+		const bool bUseInternalLinkage = Src.hasInternalLinkage() || Src.hasAvailableExternallyLinkage();
+		const bool bUseODRLinkage = Src.hasLinkOnceODRLinkage() || Src.hasWeakODRLinkage();
+
+		GlobalValue::LinkageTypes NewLinkage = GlobalValue::ExternalLinkage;
+		if (bUseInternalLinkage)
+		{
+			NewLinkage = GlobalValue::InternalLinkage;
+		}
+		else if (bUseODRLinkage)
+		{
+			NewLinkage = Src.getLinkage();
+		}
 
         Function* const NewF = Function::Create(DstTy,
-			bUseInternalLinkage ? GlobalValue::InternalLinkage : GlobalValue::ExternalLinkage,
+			NewLinkage,
             Src.getAddressSpace(), AutoRTFMPrefix + Src.getName());
         Function& Dst = *NewF;
 
         // Copy all the attributes from the Src function.
         Dst.setAttributes(Src.getAttributes());
 
-        if (!bUseInternalLinkage && Src.hasComdat())
+        if (bUseODRLinkage || (!bUseInternalLinkage && Src.hasComdat()))
         {
             MakeComdat(&Dst);
         }
@@ -1849,6 +1870,18 @@ struct AutoRTFMInstrumentationPassImpl final
         }
 
         Dst.setAttributes(AttributeList::get(Dst.getContext(), OldAttrs.getFnAttrs(), OldAttrs.getRetAttrs(), NewArgAttrs));
+
+		// ODR-linkage copies are given hidden visibility (after copyAttributesFrom,
+		// which would otherwise overwrite it with the original's visibility). They
+		// never need to be resolved across shared-object boundaries - each DSO
+		// registers its own open-to-closed mappings - and they must be
+		// non-preemptible so that the magic prefix data (the link-time constant
+		// `closed - open` offset) remains computable when targeting PIC.
+		if (bUseODRLinkage)
+		{
+			Dst.setVisibility(GlobalValue::HiddenVisibility);
+			Dst.setDSOLocal(true);
+		}
 
         return NewF;
     }
