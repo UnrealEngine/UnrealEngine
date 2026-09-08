@@ -5099,17 +5099,18 @@ void SemanticTypeUtils::ForEachType(
 static void ForEachTypeRecursiveImpl(
     const CTypeBase* Type, ETypePolarity TypePolarity,
     const TFunction<void(const CTypeBase*, ETypePolarity)>& F,
-    TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited)
+    SemanticTypeUtils::SVisitedTypeSet& Visited)
 {
     if (!Type)
     {
         return;
     }
-    if (Visited.Contains(TPair<const CTypeBase*, ETypePolarity>(Type, TypePolarity)))
+    const TPair<const CTypeBase*, ETypePolarity> VisitedKey(Type, TypePolarity);
+    if (Visited.Contains(VisitedKey))
     {
         return;
     }
-    Visited.Add({Type, TypePolarity});
+    Visited.Insert(VisitedKey);
     F(Type, TypePolarity);
     SemanticTypeUtils::ForEachType(
         Type, TypePolarity,
@@ -5119,7 +5120,7 @@ static void ForEachTypeRecursiveImpl(
 }
 
 void SemanticTypeUtils::ForEachTypeRecursive(
-    TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited,
+    SVisitedTypeSet& Visited,
     const CTypeBase* Type, ETypePolarity TypePolarity,
     const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
 {
@@ -5130,7 +5131,7 @@ void SemanticTypeUtils::ForEachTypeRecursive(
     const CTypeBase* Type, ETypePolarity TypePolarity,
     const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
 {
-    TArray<TPair<const CTypeBase*, ETypePolarity>> Visited;
+    SemanticTypeUtils::SVisitedTypeSet Visited;
     SemanticTypeUtils::ForEachTypeRecursive(Visited, Type, TypePolarity, F);
 }
 

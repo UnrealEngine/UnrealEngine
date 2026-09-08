@@ -7,9 +7,11 @@
 #include "Templates/Function.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
+#include "uLang/Common/Containers/HashTraits.h"
 #include "uLang/Common/Containers/RangeView.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Containers/UniquePointerArray.h"
+#include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
@@ -1760,8 +1762,23 @@ namespace SemanticTypeUtils
         const CTypeBase*, ETypePolarity,
         const TFunction<void(const CTypeBase*, ETypePolarity)>&);
 
+    // TPair has no uLang GetTypeHash overload, so the hash is spelled out rather than relying on TDefaultHashTraits.
+    struct SVisitedTypeHashTraits
+    {
+        static uint32_t GetKeyHash(const TPair<const CTypeBase*, ETypePolarity>& Key)
+        {
+            return uLang::HashCombineFast(uLang::GetTypeHash(Key.Key), uLang::GetTypeHash(static_cast<uint32_t>(Key.Value)));
+        }
+    };
+
+    using SVisitedTypeSet = TSetG<
+        TPair<const CTypeBase*, ETypePolarity>,
+        TPair<const CTypeBase*, ETypePolarity>,
+        SVisitedTypeHashTraits,
+        CHeapRawAllocator>;
+
     VERSECOMPILER_API void ForEachTypeRecursive(
-        TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited,
+        SVisitedTypeSet& Visited,
         const CTypeBase*, ETypePolarity,
         const TFunction<void(const CTypeBase*, ETypePolarity)>&);
 
