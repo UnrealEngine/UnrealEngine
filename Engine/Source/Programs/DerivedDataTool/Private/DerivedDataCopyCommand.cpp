@@ -110,6 +110,13 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+[[nodiscard]] inline static int32 CopyCalculatePercent(int32 Index, int32 Count)
+{
+	return Count ? int32(int64(Index) * 100 / Count) : 100;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FCopyRequestBatch;
 class FCopyRequestBatchPool;
 
@@ -895,13 +902,11 @@ public:
 
 	void Read(TConstArrayView<FCachePutRequest> Requests, TConstArrayView<FCachePutResponse> Responses, EPriority Priority) final
 	{
-		int32 Index = 0;
-		for (const FCachePutRequest& Request : Requests)
+		for (const FCachePutResponse& Response : Responses)
 		{
-			const FCachePutResponse& Response = Responses[Index++];
 			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
 			{
-				AddRecord(Request.Name, Request.Record.GetKey(), Request.Record.GetValues());
+				AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
 			}
 		}
 	}
@@ -919,13 +924,11 @@ public:
 
 	void Read(TConstArrayView<FCachePutValueRequest> Requests, TConstArrayView<FCachePutValueResponse> Responses, EPriority Priority) final
 	{
-		int32 Index = 0;
-		for (const FCachePutValueRequest& Request : Requests)
+		for (const FCachePutValueResponse& Response : Responses)
 		{
-			const FCachePutValueResponse& Response = Responses[Index++];
 			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
 			{
-				AddValue(Request.Name, Request.Key, Request.Value);
+				AddValue(Response.Name, Response.Key, Response.Value);
 			}
 		}
 	}
@@ -1634,7 +1637,7 @@ static void DisplayProgress(FCopyContext& Context)
 		}
 		else if (bTotalComplete)
 		{
-			Out.Appendf("%d/%d (%d%%)", Index, Total, 100 * Index / Total);
+			Out.Appendf("%d/%d (%d%%)", Index, Total, CopyCalculatePercent(Index, Total));
 		}
 		else
 		{
@@ -1743,18 +1746,18 @@ static void DisplayScanSummary(const FCopySummaryByKeyType& Summary, FAnsiString
 	const int32 TotalRecordKeyCount = Summary.Record.Present.KeyCount + Summary.Record.Differs.KeyCount + Summary.Record.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Display,
 		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
+		BucketPrefix, Summary.Record.Differs.KeyCount, CopyCalculatePercent(Summary.Record.Differs.KeyCount, TotalRecordKeyCount), Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Display,
 		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
+		BucketPrefix, Summary.Record.Missing.KeyCount, CopyCalculatePercent(Summary.Record.Missing.KeyCount, TotalRecordKeyCount), Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Display,
 		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
+		BucketPrefix, Summary.Value.Differs.KeyCount, CopyCalculatePercent(Summary.Value.Differs.KeyCount, TotalValueKeyCount), Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Display,
 		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
+		BucketPrefix, Summary.Value.Missing.KeyCount, CopyCalculatePercent(Summary.Value.Missing.KeyCount, TotalValueKeyCount), Summary.Value.Missing.TotalRawSize);
 
 	UE_CLOGFMT(BucketPrefix.IsEmpty() &&
 		Summary.Record.Differs.KeyCount == 0 && Summary.Record.Missing.KeyCount == 0 &&
@@ -1875,10 +1878,10 @@ static void DisplayGetSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 		BucketPrefix, Summary.Record.Present.KeyCount, Summary.Record.Present.TotalRawSize, Summary.Record.Present.ValueCount);
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Error,
 		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
+		BucketPrefix, Summary.Record.Differs.KeyCount, CopyCalculatePercent(Summary.Record.Differs.KeyCount, TotalRecordKeyCount), Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Error,
 		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
+		BucketPrefix, Summary.Record.Missing.KeyCount, CopyCalculatePercent(Summary.Record.Missing.KeyCount, TotalRecordKeyCount), Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Present.KeyCount > 0, LogDerivedDataTool, Display,
@@ -1886,10 +1889,10 @@ static void DisplayGetSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 		BucketPrefix, Summary.Value.Present.KeyCount, Summary.Value.Present.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Error,
 		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
+		BucketPrefix, Summary.Value.Differs.KeyCount, CopyCalculatePercent(Summary.Value.Differs.KeyCount, TotalValueKeyCount), Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Error,
 		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
+		BucketPrefix, Summary.Value.Missing.KeyCount, CopyCalculatePercent(Summary.Value.Missing.KeyCount, TotalValueKeyCount), Summary.Value.Missing.TotalRawSize);
 }
 
 static void DisplayGetSummary(const FCopyContext& Context)
@@ -1931,10 +1934,10 @@ static void DisplayPutSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 		BucketPrefix, Summary.Record.Present.KeyCount, Summary.Record.Present.TotalRawSize, Summary.Record.Present.ValueCount);
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Warning,
 		"{BucketPrefix}Failed to store {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
+		BucketPrefix, Summary.Record.Differs.KeyCount, CopyCalculatePercent(Summary.Record.Differs.KeyCount, TotalRecordKeyCount), Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Warning,
 		"{BucketPrefix}Failed to store {KeyCount:L} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
-		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
+		BucketPrefix, Summary.Record.Missing.KeyCount, CopyCalculatePercent(Summary.Record.Missing.KeyCount, TotalRecordKeyCount), Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Present.KeyCount > 0, LogDerivedDataTool, Display,
@@ -1942,10 +1945,10 @@ static void DisplayPutSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 		BucketPrefix, Summary.Value.Present.KeyCount, Summary.Value.Present.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Warning,
 		"{BucketPrefix}Failed to store {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
+		BucketPrefix, Summary.Value.Differs.KeyCount, CopyCalculatePercent(Summary.Value.Differs.KeyCount, TotalValueKeyCount), Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Warning,
 		"{BucketPrefix}Failed to store {KeyCount:L} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes.",
-		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
+		BucketPrefix, Summary.Value.Missing.KeyCount, CopyCalculatePercent(Summary.Value.Missing.KeyCount, TotalValueKeyCount), Summary.Value.Missing.TotalRawSize);
 }
 
 static void DisplayPutSummary(const FCopyContext& Context)
