@@ -39,10 +39,12 @@
 #include "SolarisLeaderboards.h"
 #include "SolarisPersistence.h"
 #include "SolarisRuntime.h"
+#include "SolarisSettings.h"
 #include "SolBuildDiagnostic_Internal.h"
 #include "VersePackagePaths.h"
 #include "VerseProjectTypes.h"
 #include "VerseScope.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVMEngineEnvironment.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMSession.h"
@@ -111,6 +113,10 @@ void USolarisGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureDat
 {
 	// TODO: (yiliang.siew) However, it's not guaranteed that the Asset Registry will have scanned said plugins yet. We need some other guarantee from the
 	// GFP system that this will indeed be the case. Right now this could still potentially run into synchronization issues.
+
+	// A Game Feature Plugin's config is layered in while it mounts, which is over by the time it registers, and
+	// registering is where its Verse gets compiled. Reading the allowlist any later than this misses it entirely.
+	GetMutableDefault<USolarisGameSettings>()->RefreshAllowlist();
 
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
 	if (ensureMsgf(Plugin.IsValid(), TEXT("%s was not a valid plugin!"), *PluginName))
@@ -2200,6 +2206,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 
 	IPluginManager& PluginManager = IPluginManager::Get();
 
+	const USolarisGameSettings* Settings = GetDefault<USolarisGameSettings>();
+
 	// Then handle all plugin content
 	for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
 	{
@@ -2249,7 +2257,9 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					AssetRegistry.ScanPathsSynchronous({ MountedAssetPath });
 				}
 
-				bIsValidVerseDirectory = AssetRegistry.HasVerseFiles(FName(MountedAssetPath), true);
+				// A plugin that allowlists assets has Verse content even with no .verse files of its own.
+				bIsValidVerseDirectory = AssetRegistry.HasVerseFiles(FName(MountedAssetPath), true)
+					|| (Descriptor.bCanContainContent && Descriptor.bEnableVerseAssetReflection && Settings->UsesReflectionAllowlist(PluginName));
 			}
 
 			if (bIsValidVerseDirectory)
@@ -2737,6 +2747,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CreateProjectSource);
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	const USolarisGameSettings* Settings = GetDefault<USolarisGameSettings>();
 
 #if WITH_VERSE_VM
 	const int32 UseFingerprintsValue = false;
@@ -3026,8 +3037,28 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 							// ScanPathsSynchronous will return early if the directory has already been scanned
 							AssetRegistry.ScanPathsSynchronous({ MaybeAssetPath });
 						}
-						// If there are assets present for this package, insert a dependent package that contains the asset references
-						AssetRegistry.GetAssetsByPath(*MaybeAssetPath, BinaryAssets, true /*bRecursive*/, false /*bIncludeOnlyOnDiskAssets*/);
+
+						// A plugin that allowlists assets reflects those and nothing else.
+						if (Settings->UsesReflectionAllowlist(PackageName))
+						{
+							Settings->AppendAllowlistedAssets(PackageName, BinaryAssets);
+						}
+						else
+						{
+							// If there are assets present for this package, insert a dependent package that contains the asset references
+							AssetRegistry.GetAssetsByPath(*MaybeAssetPath, BinaryAssets, true /*bRecursive*/, false /*bIncludeOnlyOnDiskAssets*/);
+
+							// Ensure that redirectors are considered as valid binary assets
+							if (bEnableAssetRedirectorReflection)
+							{
+								FARFilter Filter;
+								Filter.bRecursivePaths = true;
+								Filter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
+								Filter.PackagePaths.Emplace(*MaybeAssetPath);
+								AssetRegistry.GetAssets(Filter, BinaryAssets);
+							}
+						}
+
 						for (FAssetData& Asset : BinaryAssets)
 						{
 							FCoreRedirectObjectName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, Asset.AssetClassPath);
@@ -3036,16 +3067,6 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 								Asset.AssetClassPath = FTopLevelAssetPath(RedirectedName.PackageName, RedirectedName.ObjectName);
 							}
 
-						}
-
-						// Ensure that redirectors are considered as valid binary assets
-						if (bEnableAssetRedirectorReflection)
-						{
-							FARFilter Filter;
-							Filter.bRecursivePaths = true;
-							Filter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
-							Filter.PackagePaths.Emplace(*MaybeAssetPath);
-							AssetRegistry.GetAssets(Filter, BinaryAssets);
 						}
 					}
 					else

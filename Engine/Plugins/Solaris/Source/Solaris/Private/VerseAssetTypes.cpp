@@ -13,6 +13,7 @@
 #include "SolarisIde.h"
 #include "SolarisLogging.h"
 #include "SolarisRuntime.h"
+#include "SolarisSettings.h"
 #include "SolarisStringKey.h"
 #include "String/ParseTokens.h"
 #include "VerseVM/VVMCVars.h"
@@ -519,6 +520,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 		: PackageName(InPackageName)
 		, bProjectRequiresInternalAPI(bInProjectRequiresInternalAPI)
 		, AssetsConfig(GetDefault<UVerseAssetsConfig>())
+		, AllowlistSettings(GetDefault<USolarisGameSettings>())
 		, VerseUploadedAtFNVersion(FSolarisIde::GetVerseUploadedAtFNVersion())
 		, bAllowRedirectorReflection(Settings._bEnableAssetRedirectorReflection)
 		, EffectiveVerseVersion(Settings._VerseVersion.Get(Verse::Version::Default))
@@ -539,6 +541,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 
 	// Constant gathered settings from calling GenerateAssetManifest
 	const UVerseAssetsConfig* AssetsConfig;
+	const USolarisGameSettings* AllowlistSettings;
 	const uint32 VerseUploadedAtFNVersion;
 	const bool bAllowRedirectorReflection;
 	const uint32 EffectiveVerseVersion;
@@ -592,6 +595,81 @@ struct AUTORTFM_DISABLE FDefaultInstancedAsset : public Verse::AssetReflection::
 		return false;
 	}
 };
+
+namespace
+{
+	// -1 where an asset or module is not gated at all.
+	int32 GetAssetAvailableVersion(const FGeneratorContext& Context, const FAssetData& AssetData)
+	{
+		if (!Context.AllowlistSettings)
+		{
+			return -1;
+		}
+		return Context.AllowlistSettings->GetAllowlistedAssetVersion(AssetData.GetSoftObjectPath());
+	}
+
+	// A module is reachable as soon as any one of its assets is, so it takes the lowest version among them.
+	//
+	// Only what actually gets emitted counts: an asset that failed validation, or one under a submodule whose path
+	// did, is skipped when the module's contents are written. Three outcomes, which have to stay distinct - a
+	// subtree that emits nothing must not read as one that emits something ungated, or it would drag every module
+	// above it down with it:
+	//	-1  emits nothing, so contributes nothing to an enclosing module
+	//	 0  emits something ungated, so nothing enclosing it can be gated either
+	//	>0  everything it emits is gated, at the lowest version among them
+	int32 GetModuleAvailableVersion(const FGeneratorContext& Context, const FModule& Module)
+	{
+		int32 Lowest = -1;
+		for (const TTuple<FString, FModuleAsset>& KV : Module.Assets)
+		{
+			if (KV.Value.ValidationState != Verse::AssetReflection::EAssetValidationState::Valid)
+			{
+				continue;
+			}
+
+			const int32 AssetVersion = GetAssetAvailableVersion(Context, KV.Value.Asset.Data);
+			if (AssetVersion < 0)
+			{
+				return 0;
+			}
+			Lowest = Lowest < 0 ? AssetVersion : FMath::Min(Lowest, AssetVersion);
+		}
+
+		for (const TTuple<FString, FModule>& KV : Module.Submodules)
+		{
+			if (!KV.Value.bIsValid)
+			{
+				continue;
+			}
+
+			const int32 SubmoduleVersion = GetModuleAvailableVersion(Context, KV.Value);
+			if (SubmoduleVersion == 0)
+			{
+				return 0;
+			}
+			if (SubmoduleVersion < 0)
+			{
+				continue;
+			}
+			Lowest = Lowest < 0 ? SubmoduleVersion : FMath::Min(Lowest, SubmoduleVersion);
+		}
+
+		return Lowest;
+	}
+
+	void AppendAvailableAttribute(FGeneratorContext& Context, uLang::CUTF8StringBuilder& Builder, const Verse::FIndent& Indent, int32 Version)
+	{
+		// Real gates are always positive, so anything at or below zero - ungated, or nothing to gate - writes nothing.
+		if (Version <= 0)
+		{
+			return;
+		}
+
+		Builder.AppendFormat("%s@available{MinUploadedAtFNVersion := %d}\n", *Indent, Version);
+		Context.UsingPaths.Add("/Verse.org/Native");
+		Context.OutDependencyPackages.Add("Verse/Verse");
+	}
+} // anonymous namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
@@ -1281,6 +1359,25 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 			}
 		}
 
+		// The redirector block is appended to this same manifest below, so a module with redirectors ends up
+		// declared twice in it, as two partial definitions of one module:
+		//
+		//	@available{MinUploadedAtFNVersion := 4310}
+		//	Nested<public> := module:
+		//	    <assets>
+		//
+		//	# Redirectors:
+		//	@available{MinUploadedAtFNVersion := 4310}
+		//	Nested<public> := module:
+		//
+		// Every part has to agree on @available, and a part carrying none counts as disagreeing, so both get it.
+		//
+		// An invalid module path is commented out below rather than dropped, and an attribute has to prefix a
+		// definition, so there is nothing to gate in that case.
+		const int32 ModuleVersion = bIsValidModulePath ? GetModuleAvailableVersion(Ctx, Module) : -1;
+		AppendAvailableAttribute(Ctx, Ctx.Manifest, Indent, ModuleVersion);
+		AppendAvailableAttribute(Ctx, Ctx.Redirectors, Indent, ModuleVersion);
+
 		const uLang::CUTF8String ModuleDefinition("%s%s%s%s%s := module:\n",
 			*Indent,
 			bIsValidModulePath ? "" : "# ", // Comment out invalid module paths
@@ -1308,6 +1405,7 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 				const FString ObjectPath = ModuleAsset.Asset.Data.GetObjectPathString();
 				if (const FPerAssetDDCPayload* Cached = CachedPayloads.FindByHash(GetTypeHash(ObjectPath), FStringView(ObjectPath)))
 				{
+					AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset.Data));
 					Ctx.Manifest.Append(TCHAR_TO_UTF8(*Cached->VerseDefinition));
 					Ctx.Redirectors.Append(TCHAR_TO_UTF8(*Cached->RedirectorCode));
 					for (const FString& Path : Cached->UsingPaths)
@@ -1369,6 +1467,7 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 				Fragment.Function(Output, Input);
 			}
 
+			AppendAvailableAttribute(Ctx, Ctx.Manifest, ChildrenIndent, GetAssetAvailableVersion(Ctx, ModuleAsset.Asset.Data));
 			Ctx.Manifest.Append(LocalManifest);
 			Ctx.Redirectors.Append(LocalRedirectors);
 			Ctx.DigestNotesText.Append(LocalDigestNotes);

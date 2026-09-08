@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string? DeprecatedEngineVersion;
 
-		/// <summary>4
+		/// <summary>
 		/// If true, this plugin from a platform extension extending another plugin */
 		/// </summary>
 		public bool bIsPluginExtension;
@@ -560,6 +560,18 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteValue("VerseVersion", VerseVersion.Value);
 			}
+			if (bEnableSceneGraph == true)
+			{
+				Writer.WriteValue("EnableSceneGraph", true);
+			}
+			if (bEnableSceneGraphAnimation == true)
+			{
+				Writer.WriteValue("EnableSceneGraphAnimation", true);
+			}
+			if (bEnableVerseAssetReflection == true)
+			{
+				Writer.WriteValue("EnableVerseAssetReflection", true);
+			}
 			if (bEnabledByDefault.HasValue)
 			{
 				Writer.WriteValue("EnabledByDefault", bEnabledByDefault.Value);
@@ -690,6 +702,18 @@ namespace UnrealBuildTool
 			if (VerseScope != VerseScope.PublicUser)
 			{
 				CachedJson.AddOrSetFieldValue("VerseScope", VerseScope.ToString());
+			}
+			if (bEnableSceneGraph == true)
+			{
+				CachedJson.AddOrSetFieldValue("EnableSceneGraph", true);
+			}
+			if (bEnableSceneGraphAnimation == true)
+			{
+				CachedJson.AddOrSetFieldValue("EnableSceneGraphAnimation", true);
+			}
+			if (bEnableVerseAssetReflection == true)
+			{
+				CachedJson.AddOrSetFieldValue("EnableVerseAssetReflection", true);
 			}
 			if (bEnabledByDefault.HasValue)
 			{
