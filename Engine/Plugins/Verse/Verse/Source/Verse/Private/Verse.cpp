@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Verse.h"
 #include "ClassifiableSubset.h"
 #include "ILocalizableMessageModule.h"
 #include "Internationalization/Internationalization.h"
