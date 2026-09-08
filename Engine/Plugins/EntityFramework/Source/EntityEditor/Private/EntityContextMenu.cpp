@@ -578,6 +578,8 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	TEXT("EntityContextMenu_PushPrefabOverrides"));
 
 	UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(PrefabSection, SelectedEntities);
+
+	UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(PrefabSection, SelectedEntities);
 }
 
 void FEntityContextMenu::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow)

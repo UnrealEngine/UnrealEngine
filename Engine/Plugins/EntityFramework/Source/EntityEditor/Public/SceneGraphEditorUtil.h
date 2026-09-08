@@ -8,6 +8,7 @@
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Settings/LevelEditorMiscSettings.h"
 #include "Templates/Function.h" // TFunctionRef
+#include "Templates/SubclassOf.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyVisitor.h"
 
@@ -470,4 +471,22 @@ namespace UE::SceneGraphEditorUtil
 	 * @returns The recreated entity if the operation succeeds, otherwise nullptr. (Or the input if the class is already correct.)
 	  */
 	ENTITYEDITOR_API verse::entity* BreakPrefab(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Replaces the entity with a new instance of the given class under the same parent, keeping only the world transform
+	 * of the replaced entity. Components, children and overrides of the replaced entity are discarded, as if the entity had
+	 * been deleted and a fresh instance added in its place.
+	 * Supports transactions, but does not start a transaction scope on its own.
+	 * @param Entity The entity to replace. Must have a parent.
+	 * @param NewClass The entity class (plain entity or prefab) to instantiate in its place.
+	 * @returns The new entity if the operation succeeds, otherwise nullptr.
+	 */
+	ENTITYEDITOR_API verse::entity* ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass);
+
+	/**
+	 * Creates a child entity of the given class under Parent, named after the class (without the blueprint "_C" suffix)
+	 * and with the default child components. This is what the Add Entity and Replace With Prefab menus create.
+	 * Supports transactions, but does not start a transaction scope on its own.
+	 */
+	ENTITYEDITOR_API TNotNull<verse::entity*> CreateChildEntityOfClass(TNotNull<verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> EntityClass);
 }//end UE::SceneGraphEditorUtil

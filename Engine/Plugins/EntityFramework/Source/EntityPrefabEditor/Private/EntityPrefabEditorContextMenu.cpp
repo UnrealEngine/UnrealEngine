@@ -252,6 +252,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 				}
 			}
 			UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(EntitySection, EntityArray);
+			UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(EntitySection, EntityArray);
 		}
 
 		// Attach To (available for any number of selected entities)

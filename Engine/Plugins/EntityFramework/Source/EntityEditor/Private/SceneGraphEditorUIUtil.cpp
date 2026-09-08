@@ -3,10 +3,12 @@
 #include "SceneGraphEditorUIUtil.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetIdentifier.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Columns/EntityIdentificationColumns.h" // FLevelEntityTag
 #include "Context/TedsPickerContextUtil.h" // SObjectReferenceContextView
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Editor.h" // GEditor
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
@@ -29,13 +31,14 @@
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TransformEntityComponent.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "ScopedTransaction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SEverythingPicker.h"
-#include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SceneGraphEditorUIUtil"
 
@@ -50,6 +53,13 @@ static bool bEnableBreakPrefabFeature = true;
 static FAutoConsoleVariableRef CVarEnableBreakPrefabFeature(
 	TEXT("Entity.EnableBreakPrefabFeature"), bEnableBreakPrefabFeature,
 	TEXT("Enables the 'Break Prefab' feature in the entity context menu."),
+	ECVF_Default
+);
+
+static bool bEnableReplacePrefabFeature = true;
+static FAutoConsoleVariableRef CVarEnableReplacePrefabFeature(
+	TEXT("Entity.EnableReplacePrefabFeature"), bEnableReplacePrefabFeature,
+	TEXT("Enables the 'Replace With Prefab' feature in the entity context menu."),
 	ECVF_Default
 );
 
@@ -144,6 +154,46 @@ namespace UE::SceneGraphEditorUIUtilLocals
 			UE::SceneGraphEditorUtil::BreakPrefab(Entity);
 		}
 	}
+
+	/** Replaces every still valid entity in Entities with a new instance of NewClass, keeping its transform. */
+	static void ReplaceEntities(TConstArrayView<TWeakObjectPtr<verse::entity>> Entities, TNotNull<TSubclassOf<verse::entity>> NewClass)
+	{
+		TArray<TNotNull<verse::entity*>> EntitiesToReplace;
+		for (const TWeakObjectPtr<verse::entity>& EntityPtr : Entities)
+		{
+			if (verse::entity* Entity = EntityPtr.Get())
+			{
+				EntitiesToReplace.Add(Entity);
+			}
+		}
+		if (EntitiesToReplace.IsEmpty())
+		{
+			return;
+		}
+
+		FScopedTransaction ScopedTransaction(LOCTEXT("ReplaceEntities", "Replace Entities"));
+		for (TNotNull<verse::entity*> Entity : EntitiesToReplace)
+		{
+			UE::SceneGraphEditorUtil::ReplaceEntity(Entity, NewClass);
+		}
+	}
+
+	/** Customization of the entity class menu shared by the Add Entity and Replace With Prefab submenus. */
+	struct FEntityClassMenuParams
+	{
+		/** Called with the chosen class entry. */
+		TFunction<void(const FVerseClassComboEntryPtr& Entry)> OnEntrySelected;
+
+		/** Optional. Entries passing this predicate are listed in their own section at the top of the menu instead of under their heading. */
+		TFunction<bool(const FVerseClassComboEntryPtr& Entry)> IsPriorityEntry;
+		FText PrioritySectionLabel;
+
+		/** Tooltip of enabled entries. {0} is the class display name. */
+		FText EntryTooltipFormat;
+
+		/** Prefix of the tutorial highlight name of each entry, followed by ':' and the class name. */
+		FString TutorialHighlightPrefix;
+	};
 }
 
 static UClass* FindClassOfPrefab(TNotNull<const verse::entity*> Entity)
@@ -164,15 +214,19 @@ static UClass* FindClassOfPrefab(TNotNull<const verse::entity*> Entity)
 	return nullptr;
 }
 
-void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity,
-	const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated,
-	UE::Editor::DataStorage::RowHandle EditingScopeRow)
+/** Fills InMenu with an entry per entity type (including prefabs) that can be instantiated under OwningEntity. Shared by the Add Entity and Replace With Prefab submenus. */
+static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	const UE::SceneGraphEditorUIUtilLocals::FEntityClassMenuParams& Params)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUIUtil::FillAddEntityMenu);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUIUtil::FillEntityClassMenu);
 
 	if(!OwningEntity)
 	{
 		return; // We need a parent entity
+	}
+	if (!ensureMsgf(Params.OnEntrySelected, TEXT("FillEntityClassMenu requires an OnEntrySelected callback")))
+	{
+		return;
 	}
 	
 	// Get the verse class list
@@ -193,6 +247,7 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 	{
 		FVerseClassComboEntryPtr ComboEntry;
 		bool bCanConstruct = true;
+		bool bPriority = false;
 	};
 
 	TArray<FAddEntityEntry> FilteredVerseClassList;
@@ -214,6 +269,7 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 		}
 
 		FilteredVerseClassList.Reserve(VerseClassList->Num());
+		TSet<FName> PriorityClassNames;
 
 		for (const FVerseClassComboEntryPtr& VerseClassComboEntry : *VerseClassList)
 		{
@@ -277,21 +333,45 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 				}
 			}
 
-			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct});
+			const bool bPriority = Params.IsPriorityEntry && Params.IsPriorityEntry(VerseClassComboEntry);
+			if (bPriority)
+			{
+				// The registry lists a class once per class group, but the priority section shows each class once.
+				bool bAlreadyInPrioritySection = false;
+				PriorityClassNames.Add(VerseClassComboEntry->GetFullClassName(), &bAlreadyInPrioritySection);
+				if (bAlreadyInPrioritySection)
+				{
+					continue;
+				}
+			}
+			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct, bPriority});
 		}
 	}
 
-	// Gather all the heading we need after we've removed entries from the list.
+	// Gather all the heading we need after we've removed entries from the list. Priority entries get their own section instead.
 	TSet<FString> HeadingsNeeded;
+	bool bHasPriorityEntries = false;
 	for (const FAddEntityEntry& FilteredEntry : FilteredVerseClassList)
 	{
 		if (FilteredEntry.ComboEntry->IsClass())
 		{
-			HeadingsNeeded.Add(FilteredEntry.ComboEntry->GetHeadingText());
+			if (FilteredEntry.bPriority)
+			{
+				bHasPriorityEntries = true;
+			}
+			else
+			{
+				HeadingsNeeded.Add(FilteredEntry.ComboEntry->GetHeadingText());
+			}
 		}
 	}
 
-	// Create the unnamed section first so headingless entries sort to the top
+	// Create the priority section and the unnamed section first so their entries sort to the top
+	static const FName PrioritySectionName("PriorityEntries");
+	if (bHasPriorityEntries)
+	{
+		InMenu->AddSection(PrioritySectionName, Params.PrioritySectionLabel);
+	}
 	InMenu->AddSection(NAME_None);
 
 	// Go through the class list and create sections for all the headings - done as a second pass to preserve the order of the headings
@@ -332,7 +412,7 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 			}
 			
 			// Find the section to add this to by looking up the heading text
-			FToolMenuSection* CurrentSection = InMenu->FindSection(FName(Entry->GetHeadingText()));
+			FToolMenuSection* CurrentSection = FilteredEntry.bPriority ? InMenu->FindSection(PrioritySectionName) : InMenu->FindSection(FName(Entry->GetHeadingText()));
 
 			// If this entry doesn't have a heading, add it to the un-headed section at the top
 			if(!CurrentSection)
@@ -351,31 +431,42 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 					? FText::Format(LOCTEXT("Add_EntityTooltipDisabled", "An instance of {0} can't be added as it would create a circular dependency."), DisplayName)
 					: !FilteredEntry.bCanConstruct
 						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be constructed within the current Verse access path '{1}'."), DisplayName, FText::FromString(ScopeVersePath))
-						: FText::Format(LOCTEXT("Add_EntityTooltip", "Create a new instance of {0}."), DisplayName),
+						: FText::Format(Params.EntryTooltipFormat, DisplayName),
 				Icon,
 				bHasCircularDependencies || !FilteredEntry.bCanConstruct
 					? FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; }))
-					: FUIAction(FExecuteAction::CreateLambda([Entry, OwningEntity, OnEntityCreated]()
+					: FUIAction(FExecuteAction::CreateLambda([Entry, OnEntrySelected = Params.OnEntrySelected]()
 					{
-						GEditor->BeginTransaction(LOCTEXT("AddEntityTransactionName", "Add Entity"));
-						const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
-						const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
-						FString EntityClassName = EntityClass->GetName();
-						EntityClassName.RemoveFromEnd(TEXT("_C"));
-						FName DuplicateIncrementedName = UE::EntityNameHelpers::MakeIncrementedEntityName(OwningEntity, EntityClassName);
-						TNotNull<verse::entity*> NewEntity = UE::SceneGraphAPI::CreateEntity(OwningEntity, EntityType, DuplicateIncrementedName);
-						UE::SceneGraphUtil::AddChildEntityComponents(NewEntity);
-						if (OnEntityCreated)
-						{
-							OnEntityCreated(NewEntity);
-						}
-						GEditor->EndTransaction();
+						OnEntrySelected(Entry);
 					})),
 				EUserInterfaceActionType::Button,
-				*FString::Printf(TEXT("EntityContextMenu_AddEntity:%s"), *Entry->GetFullClassName().ToString())
+				*FString::Printf(TEXT("%s:%s"), *Params.TutorialHighlightPrefix, *Entry->GetFullClassName().ToString())
 			);
 		}
 	}
+}
+
+void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity,
+	const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow)
+{
+	SceneGraphEditorUIUtilLocals::FEntityClassMenuParams Params;
+	Params.EntryTooltipFormat = LOCTEXT("Add_EntityTooltip", "Create a new instance of {0}.");
+	Params.TutorialHighlightPrefix = TEXT("EntityContextMenu_AddEntity");
+	Params.OnEntrySelected = [OwningEntity, OnEntityCreated](const FVerseClassComboEntryPtr& Entry)
+	{
+		GEditor->BeginTransaction(LOCTEXT("AddEntityTransactionName", "Add Entity"));
+		const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
+		const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
+		TNotNull<verse::entity*> NewEntity = UE::SceneGraphEditorUtil::CreateChildEntityOfClass(OwningEntity, EntityClass);
+		if (OnEntityCreated)
+		{
+			OnEntityCreated(NewEntity);
+		}
+		GEditor->EndTransaction();
+	};
+
+	FillEntityClassMenu(InMenu, OwningEntity, EditingScopeRow, Params);
 }
 
 FToolMenuEntry& UE::SceneGraphEditorUIUtil::AddNYIMenuEntry(FToolMenuSection& InSection, const TSharedPtr<const FUICommandInfo>& InCommand)
@@ -706,6 +797,143 @@ void UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(FToolMen
 			EUserInterfaceActionType::Button
 		);
 	}
+}
+
+/** Fills the Replace With Prefab submenu for the given entities, which are expected to have a parent. */
+static void FillReplaceEntityMenu(UToolMenu* InMenu, TConstArrayView<TWeakObjectPtr<verse::entity>> WeakEntities, UE::Editor::DataStorage::RowHandle EditingScopeRow)
+{
+	using namespace UE::SceneGraphEditorUIUtilLocals;
+
+	// The menu is built on hover, so the entities may have gone away since it was requested.
+	TArray<TWeakObjectPtr<verse::entity>> Entities;
+	TSet<const UClass*> SelectedPrefabClasses;
+	verse::entity* OwningEntity = nullptr;
+	for (const TWeakObjectPtr<verse::entity>& EntityPtr : WeakEntities)
+	{
+		verse::entity* Entity = EntityPtr.Get();
+		if (!Entity || !Entity->GetParentNative())
+		{
+			continue;
+		}
+
+		Entities.Add(EntityPtr);
+		if (!OwningEntity)
+		{
+			OwningEntity = Entity->GetParentNative();
+		}
+		if (UE::SceneGraphUtil::GetPrefabType(Entity->GetClass()) != UE::SceneGraphUtil::EPrefabType::NotPrefab)
+		{
+			SelectedPrefabClasses.Add(Entity->GetClass());
+		}
+	}
+	if (!OwningEntity)
+	{
+		return;
+	}
+
+	FEntityClassMenuParams Params;
+	Params.EntryTooltipFormat = LOCTEXT("ReplaceEntity_EntryTooltip", "Replace the selected entities with new instances of {0}.");
+	Params.TutorialHighlightPrefix = TEXT("EntityContextMenu_ReplaceEntity");
+
+	if (!SelectedPrefabClasses.IsEmpty())
+	{
+		// Derived prefabs that are not loaded yet are only known to the asset registry.
+		TArray<FTopLevelAssetPath> SelectedPrefabClassPaths;
+		for (const UClass* PrefabClass : SelectedPrefabClasses)
+		{
+			SelectedPrefabClassPaths.Add(PrefabClass->GetClassPathName());
+		}
+		TSet<FTopLevelAssetPath> DerivedClassPaths;
+		IAssetRegistry::GetChecked().GetDerivedClassNames(SelectedPrefabClassPaths, TSet<FTopLevelAssetPath>(), DerivedClassPaths);
+		// The queried classes are part of the result, but replacing a prefab with itself is not a derived prefab.
+		for (const FTopLevelAssetPath& SelectedPrefabClassPath : SelectedPrefabClassPaths)
+		{
+			DerivedClassPaths.Remove(SelectedPrefabClassPath);
+		}
+
+		Params.PrioritySectionLabel = LOCTEXT("ReplaceEntity_DerivedPrefabsSection", "Derived Prefabs");
+		Params.IsPriorityEntry = [SelectedPrefabClasses, DerivedClassPaths](const FVerseClassComboEntryPtr& Entry)
+		{
+			if (const UClass* EntryClass = Entry->GetVerseClass())
+			{
+				return !SelectedPrefabClasses.Contains(EntryClass)
+					&& Algo::AnyOf(SelectedPrefabClasses, [EntryClass](const UClass* PrefabClass) { return EntryClass->IsChildOf(PrefabClass); });
+			}
+
+			// Unloaded entries carry the path of their generated class in the asset identifier.
+			const FAssetIdentifier& AssetIdentifier = Entry->GetAssetIdentifier();
+			return AssetIdentifier.IsValid() && DerivedClassPaths.Contains(FTopLevelAssetPath(AssetIdentifier.PackageName, AssetIdentifier.ObjectName));
+		};
+	}
+
+	Params.OnEntrySelected = [Entities](const FVerseClassComboEntryPtr& Entry)
+	{
+		const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
+		const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
+		ReplaceEntities(Entities, EntityClass);
+	};
+
+	FillEntityClassMenu(InMenu, OwningEntity, EditingScopeRow, Params);
+}
+
+void UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(FToolMenuSection& InSection, TConstArrayView<TNotNull<verse::entity*>> SelectedEntities)
+{
+	if (!bEnableReplacePrefabFeature)
+	{
+		return;
+	}
+
+	// Only entities with a parent can be replaced, and replacing an entity already replaces its descendants.
+	TSet<TNotNull<verse::entity*>> SelectedSet;
+	SelectedSet.Append(SelectedEntities);
+	TArray<TWeakObjectPtr<verse::entity>> EntitiesToReplace;
+	for (TNotNull<verse::entity*> Entity : SelectedEntities)
+	{
+		if (Entity->GetParentNative() && !SceneGraphEditorUIUtilLocals::HasAncestorInSet(Entity, SelectedSet))
+		{
+			EntitiesToReplace.Add(Entity);
+		}
+	}
+	if (EntitiesToReplace.IsEmpty())
+	{
+		return;
+	}
+
+	// The class list is filtered (Verse access, asset references, circular prefabs) against a single parent, so it is
+	// only correct when every replaced entity shares that parent.
+	const verse::entity* SharedParent = EntitiesToReplace[0]->GetParentNative();
+	const bool bSharedParent = Algo::AllOf(EntitiesToReplace, [SharedParent](const TWeakObjectPtr<verse::entity>& Entity)
+	{
+		return Entity->GetParentNative() == SharedParent;
+	});
+	if (!bSharedParent)
+	{
+		InSection.AddMenuEntry(
+			"ReplaceEntityMenu",
+			LOCTEXT("ReplaceEntityMenu_Title", "Replace With Prefab"),
+			LOCTEXT("ReplaceEntityMenu_TooltipDifferentParents", "The selected entities must share the same parent to be replaced together."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; })),
+			EUserInterfaceActionType::Button,
+			TEXT("EntityContextMenu_ReplaceEntity"));
+		return;
+	}
+
+	// Snapshot the ambient scope now since the submenu is built on hover, after the scope push has unwound
+	const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+
+	InSection.AddSubMenu(
+		"ReplaceEntityMenu",
+		LOCTEXT("ReplaceEntityMenu_Title", "Replace With Prefab"),
+		LOCTEXT("ReplaceEntityMenu_Tooltip", "Replace the selected entities with new instances of an entity type or prefab, keeping their transform."),
+		FNewToolMenuDelegate::CreateLambda([EntitiesToReplace, EditingScopeRow](UToolMenu* InMenu)
+		{
+			FillReplaceEntityMenu(InMenu, EntitiesToReplace, EditingScopeRow);
+		}),
+		false, // bInOpenSubMenuOnClick
+		FSlateIcon(),
+		true, // bShouldCloseWindowAfterMenuSelection
+		TEXT("EntityContextMenu_ReplaceEntity"));
 }
 
 #undef LOCTEXT_NAMESPACE

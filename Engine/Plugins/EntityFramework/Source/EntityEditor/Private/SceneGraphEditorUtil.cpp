@@ -36,6 +36,7 @@
 #include "EntityProxyActor.h"
 #include "EntityPrefab.h"
 #include "EntityTypedElementSupport.h"
+#include "EntityNameHelpers.h"
 #include "GameProjectGenerationModule.h"
 #include "LevelEditor.h" // FLevelEditorModule
 #include "LevelEditorSubsystem.h"
@@ -47,6 +48,7 @@
 #include "UObject/Linker.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "TransformEntityComponent.h"
+#include "TransformElements.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/OverriddenPropertySet.h"
@@ -1896,6 +1898,75 @@ verse::entity* UE::SceneGraphEditorUtil::BreakPrefab(TNotNull<verse::entity*> Ol
 	
 	RefreshEditor(NewInstance);
 	return NewInstance;
+}
+
+verse::entity* UE::SceneGraphEditorUtil::ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass)
+{
+	using namespace UE::SceneGraphEditorUtilLocals;
+
+	verse::entity* Parent = Entity->GetParentNative();
+	ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity);
+	if (!Parent || !LevelEntityActor)
+	{
+		UE_LOGF(LogSceneGraph, Error, "Failed to replace entity '%ls': Entity has no parent or no level entity.", *Entity->GetName());
+		return nullptr;
+	}
+
+	FText Error;
+	if (!SceneGraphUtil::CanParentInstance(Parent, NewClass, &Error))
+	{
+		UE_LOGF(LogSceneGraph, Error, "Failed to replace entity '%ls' with an instance of '%ls': %ls", *Entity->GetName(), *NewClass->GetName(), *Error.ToString());
+		return nullptr;
+	}
+
+	const FTransform OldGlobalTransform = SceneGraphAPI::GetGlobalFTransform(Entity);
+
+	// Deselect the entity tree before it is destroyed, as its element handles die with it. Use TEv1 handles, so that undo/redo is supported.
+	TSet<TNotNull<UObject*>> SelectedObjects;
+	UTypedElementSelectionSet* SelectionSet = FindSelectionSetForEntityTree(SelectedObjects, Entity);
+	if (SelectionSet && !SelectedObjects.IsEmpty())
+	{
+		constexpr bool bAllowCreate = false;
+		TArray<FTypedElementHandle> SelectedHandles;
+		GetTypedElementHandles(SelectedHandles, SelectedObjects, bAllowCreate);
+		SelectionSet->DeselectElements(SelectedHandles, FTypedElementSelectionOptions());
+	}
+
+	LevelEntityActor->DestroyEntity(Entity, LevelEntityActor->GetEntityProxyFromEntity(Entity));
+
+	TNotNull<verse::entity*> NewEntity = CreateChildEntityOfClass(Parent, NewClass);
+
+	// Only override the elements of the transform that differ from the class defaults.
+	const ETransformElements ChangedElements = GetChangedTransformElements(SceneGraphAPI::GetGlobalFTransform(NewEntity), OldGlobalTransform);
+	if (ChangedElements != ETransformElements::None)
+	{
+		SceneGraphAPI::SetGlobalFTransform(NewEntity, OldGlobalTransform, ChangedElements);
+	}
+
+	// Selected descendants of the old tree have no counterpart in the fresh instance, so the new root stands in for all of them.
+	if (SelectionSet && !SelectedObjects.IsEmpty())
+	{
+		TSet<TNotNull<UObject*>> NewObjects;
+		NewObjects.Add(NotNullGet(NewEntity));
+
+		constexpr bool bAllowCreate = true;
+		TArray<FTypedElementHandle> NewHandles;
+		GetTypedElementHandles(NewHandles, NewObjects, bAllowCreate);
+		SelectionSet->SelectElements(NewHandles, FTypedElementSelectionOptions());
+	}
+
+	RefreshEditor(NewEntity);
+	return NewEntity;
+}
+
+TNotNull<verse::entity*> UE::SceneGraphEditorUtil::CreateChildEntityOfClass(TNotNull<verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> EntityClass)
+{
+	FString EntityClassName = EntityClass->GetName();
+	EntityClassName.RemoveFromEnd(TEXT("_C"));
+	const FName EntityName = UE::EntityNameHelpers::MakeIncrementedEntityName(Parent, EntityClassName);
+	TNotNull<verse::entity*> NewEntity = SceneGraphAPI::CreateEntity(Parent, EntityClass, EntityName);
+	SceneGraphUtil::AddChildEntityComponents(NewEntity);
+	return NewEntity;
 }
 
 #undef LOCTEXT_NAMESPACE // SceneGraphEditorUtil
