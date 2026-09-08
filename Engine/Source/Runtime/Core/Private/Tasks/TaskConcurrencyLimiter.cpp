@@ -35,7 +35,7 @@ void FPimpl::AddWorkItem(FLimiterTask* Task)
 
 bool FPimpl::Wait(FTimespan Timeout)
 {
-	if (NumWorkItems.load(std::memory_order_relaxed) == 0)
+	if (NumWorkItems.load(std::memory_order_acquire) == 0)
 	{
 		return true;
 	}
