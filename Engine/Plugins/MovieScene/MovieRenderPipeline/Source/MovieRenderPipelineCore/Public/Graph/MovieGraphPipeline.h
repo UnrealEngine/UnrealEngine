@@ -375,6 +375,19 @@ protected:
 	
 public:
 	static UE_API FString DefaultPreviewWidgetAsset;
+
+private:
+	/** Running maximum of the per-frame peak system memory used for the current shot. */
+	uint64 ShotPeakUsedSystemMemoryBytes = 0;
+
+	/** System memory percentage from the frame that produced ShotPeakUsedSystemMemory, so the reported percentage matches the peak. */
+	float ShotPeakUsedSystemMemoryPercent = 0.f;
+
+	/** Running maximum of the per-frame peak VRAM used for the current shot. */
+	uint64 ShotPeakUsedVideoMemoryBytes = 0;
+
+	/** VRAM percentage from the frame that produced ShotPeakUsedVideoMemory, so the reported percentage matches the peak. */
+	float ShotPeakUsedVideoMemoryPercent = 0.f;
 };
 
 #undef UE_API

@@ -3,6 +3,7 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 
 #include "DumpGPU.h"
+#include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphPipeline.h"
@@ -12,11 +13,13 @@
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRenderPassNode.h"
+#include "HAL/PlatformMemory.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineSurfaceReader.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "RenderCaptureInterface.h"
 #include "RenderingThread.h"
+#include "RHIStats.h"
 #include "UObject/Package.h"
 
 // For flushing async systems
@@ -31,6 +34,36 @@
 #include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultRenderer)
+
+namespace UE::MovieGraph::Private
+{
+	/**
+	 * Samples current system and GPU (VRAM) memory usage and folds it into the frame's running peak. Called once per
+	 * render tick so the peak reflects memory while that tick's full set of render passes/layers is resident; the
+	 * frame's final peak is therefore the maximum observed across all of its passes/layers.
+	 */
+	static void UpdateFrameMemoryPeak(FRenderTimeStatistics& InOutStats)
+	{
+		const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+		if (MemoryStats.UsedPhysical > InOutStats.PeakUsedSystemMemoryBytes)
+		{
+			InOutStats.PeakUsedSystemMemoryBytes = MemoryStats.UsedPhysical;
+			InOutStats.PeakUsedSystemMemoryPercent = (MemoryStats.TotalPhysical > 0)
+				? static_cast<float>(100.0 * static_cast<double>(MemoryStats.UsedPhysical) / static_cast<double>(MemoryStats.TotalPhysical))
+				: 0.f;
+		}
+
+		FRHIMemoryStats GPUMemoryStats;
+		RHIGetMemoryStats(GPUMemoryStats);
+		if (GPUMemoryStats.IsValid() && (GPUMemoryStats.UsedLocal > InOutStats.PeakUsedVideoMemoryBytes))
+		{
+			InOutStats.PeakUsedVideoMemoryBytes = GPUMemoryStats.UsedLocal;
+			InOutStats.PeakUsedVideoMemoryPercent = (GPUMemoryStats.BudgetLocal > 0)
+				? static_cast<float>(100.0 * static_cast<double>(GPUMemoryStats.UsedLocal) / static_cast<double>(GPUMemoryStats.BudgetLocal))
+				: 0.f;
+		}
+	}
+}
 
 void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
 {
@@ -433,6 +466,16 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 	{
 		// Pass in a copy of the traversal context so the renderer can decide what to do with it.
 		RenderPass->Render(CurrentTraversalContext, InTimeStepData);
+	}
+
+	// Track peak system/VRAM usage for this output frame. Only sample during actual rendering (not warm-up/motion blur),
+	// matching the condition under which the frame's statistics entry is allocated above.
+	if (CurrentCameraCut.State == EMovieRenderShotState::Rendering)
+	{
+		if (UE::MovieGraph::FRenderTimeStatistics* TimeStats = GetRenderTimeStatistics(CurrentTraversalContext.Time.OutputFrameNumber))
+		{
+			UE::MovieGraph::Private::UpdateFrameMemoryPeak(*TimeStats);
+		}
 	}
 
 	if (NumSceneViewsRendered > 1)
