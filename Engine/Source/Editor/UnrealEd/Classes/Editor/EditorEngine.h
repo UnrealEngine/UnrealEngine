@@ -708,6 +708,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DECLARE_DELEGATE_RetVal(bool, FShouldDisableCPUThrottling);
 	TArray<FShouldDisableCPUThrottling> ShouldDisableCPUThrottlingDelegates;
 
+	/**
+	 * @return true if any registered ShouldDisableCPUThrottlingDelegates is opting the editor out of
+	 * background throttling. Callers that gate work on the editor being backgrounded should honor this
+	 * so a single opt-out covers every form of throttling, not just the tick rate.
+	 */
+	UNREALED_API bool IsCPUThrottlingDisabledByDelegates() const;
+
 	/** A delegate that is called when the bugitgo command is used. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPostBugItGoCalled, const FVector& Loc, const FRotator& Rot);
 	FPostBugItGoCalled PostBugItGoCalled;

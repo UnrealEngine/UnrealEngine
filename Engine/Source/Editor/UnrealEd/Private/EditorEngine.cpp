@@ -1845,7 +1845,12 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// This aims to improve GPU performance of other applications when the editor is not actively used.
 	{
 		const UEditorPerformanceSettings* PerformanceSettings = GetDefault<UEditorPerformanceSettings>();
-		const bool bShouldDisableRendering = !FApp::HasFocus() && PerformanceSettings->bThrottleCPUWhenNotForeground;
+		// Systems that opt out of background CPU throttling (remote control, streaming, tool automation) need the
+		// viewports to keep drawing and the editor world to keep ticking, not just a faster tick rate, so this
+		// honors the same opt-out delegates as ShouldThrottleCPUUsage.
+		const bool bShouldDisableRendering = !FApp::HasFocus()
+			&& PerformanceSettings->bThrottleCPUWhenNotForeground
+			&& !IsCPUThrottlingDisabledByDelegates();
 		const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_BackgroundProcess", "Background Process");
 		for (FEditorViewportClient* const ViewportClient : AllViewportClients)
 		{
@@ -5349,6 +5354,19 @@ bool UEditorEngine::IsAnyViewportRealtime()
 	return false;
 }
 
+bool UEditorEngine::IsCPUThrottlingDisabledByDelegates() const
+{
+	for (auto It = ShouldDisableCPUThrottlingDelegates.CreateConstIterator(); It; ++It)
+	{
+		if (It->IsBound() && It->Execute())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UEditorEngine::ShouldThrottleCPUUsage() const
 {
 	// Don't throttle here. Benchmarking, automation, and terminal shouldn't throttle 
@@ -5362,14 +5380,10 @@ bool UEditorEngine::ShouldThrottleCPUUsage() const
 
 	// There might be systems where throttling would cause issues (such as data transfer over the network) - give them
 	// an opportunity to force us to not throttle.
-	for (auto It = ShouldDisableCPUThrottlingDelegates.CreateConstIterator(); It; ++It)
+	if (IsCPUThrottlingDisabledByDelegates())
 	{
-		if (It->IsBound() && It->Execute())
-		{
-			return false;
-		}
+		return false;
 	}
-	
 
 	bool bShouldThrottle = false;
 	
