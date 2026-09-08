@@ -16,6 +16,7 @@
 class FArchive;
 class FLinkerSave;
 class UObject;
+class UField;
 
 struct FSerializeOverrideContext
 {
@@ -45,8 +46,31 @@ extern COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContex
 			__VA_ARGS__}) \
 		); else
 
+struct FTypeHookContext
+{
+	enum class EType
+	{
+		Registered,
+		Unregistered,
+	};
+
+	EType					Type;
+	const UField*			Field;
+};
+
+extern COREUOBJECT_API void (*GTypeHook)(const FTypeHookContext&);
+
+#define UE_TYPE_HOOK_INTERNAL(What, InField) \
+	if (GTypeHook) \
+	{ \
+		GTypeHook(FTypeHookContext{ \
+			.Type=FTypeHookContext::EType::What, \
+			.Field=(InField)}); \
+	}
+
 #else
 
 #define UE_SERIALIZE_INTERNAL(...)
+#define UE_TYPE_HOOK_INTERNAL(...)
 
 #endif

@@ -153,6 +153,7 @@ namespace
 
 #if UE_WITH_NESS
 COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContext&) = nullptr;
+COREUOBJECT_API void (*GTypeHook)(const FTypeHookContext&) = nullptr;
 #endif
 
 // Object manager internal variables.

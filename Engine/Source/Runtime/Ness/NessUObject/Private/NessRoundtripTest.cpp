@@ -1000,6 +1000,8 @@ static void ReportUnsupportedStructSkip(FBindId Id, const UObject* Object, FSave
 // Mirrors the CreateUObjectPacket export loop, but only records which exports the save will skip.
 static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Report)
 {
+	SchemaBindPendingDataDefinedTypes();
+
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
 		if (UField* Field = Cast<UField>(Export.Object))
@@ -1095,9 +1097,7 @@ class FLinkerSandbox
 public:
 	FLinkerSandbox()
 	: SandboxDir(FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Ness"))))
-	{
-		SchemaBindAllTypes();
-	}
+	{}
 
 	// Roundtrip api
 	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint PrintFlags);
@@ -1340,8 +1340,6 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPlainBatch);
 
-	SchemaBindAllTypes();
-
 	const TSet<FName> SkipPackageSet(SkipPackages);
 	TArray<FInstance> Instances;
 	if (Objects.Num())
@@ -1401,6 +1399,8 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		Instance.Init();
 	}
 	FlushAsyncLoading();
+
+	SchemaBindPendingDataDefinedTypes();
 
 	for (FInstance& Instance : Instances)
 	{
@@ -2207,8 +2207,6 @@ static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags)
 
 int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags)
 {
-	SchemaBindAllTypes();
-
 	const TSet<FName> SkipPackageSet(SkipPackages);
 
 	TArray<UObject*> GatheredObjects;

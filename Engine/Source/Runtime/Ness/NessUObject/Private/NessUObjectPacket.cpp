@@ -35,6 +35,8 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateUObjectPacket);
 
+	SchemaBindPendingDataDefinedTypes();
+
 	FLinkerPropertyBatch Properties(LinkerSave);
 	FLinkerPropertyBindings Customs(Properties, GUE.Customs);
 	FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
@@ -206,6 +208,8 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 
 	Archive << Marker;
 	check(Marker == ENessMarker::Close);
+
+	SchemaBindPendingDataDefinedTypes();
 
 	FUObjectPacket Packet(MoveTemp(Data));
 	return Packet;

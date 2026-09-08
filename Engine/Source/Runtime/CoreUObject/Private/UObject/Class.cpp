@@ -115,6 +115,14 @@ ENUM_CLASS_FLAGS(EStructStateFlags)
 
 //////////////////////////////////////////////////////////////////////////
 
+static void InternalUnregisterStruct(const UStruct* InStruct)
+{
+	DestroyUnversionedSchema(InStruct);
+	UE_TYPE_HOOK_INTERNAL(Unregistered, InStruct);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 namespace { UE_CALL_ONCE(UE::GC::RegisterSlowImplementation, &UClass::AddReferencedObjects, UE::GC::EAROFlags::Unbalanced); }
 
 FThreadSafeBool& InternalSafeGetTokenStreamDirtyFlag()
@@ -858,7 +866,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	// In the editor structures can be relinked to accomdate changes elsewhere in the struct hierarchy (mostly
 	// due to blueprint compilation, but also from package reload, live coding, and other blueprint like systems
 	// such as property bags, control rig, or third party scripting solutions)
-	DestroyUnversionedSchema(this);
+	InternalUnregisterStruct(this);
 #endif
 
 	if (bRelinkExistingProperties)
@@ -1144,6 +1152,8 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #endif
 
 	StructStateFlags.fetch_or(static_cast<uint16>(EStructStateFlags::PropertyDataAvailable), std::memory_order_release);
+
+	UE_TYPE_HOOK_INTERNAL(Registered, this);
 }
 
 void UStruct::InitializeStruct(void* InDest, int32 ArrayDim/* = 1*/) const
@@ -2146,7 +2156,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 }
 void UStruct::FinishDestroy()
 {
-	DestroyUnversionedSchema(this);
+	InternalUnregisterStruct(this);
 	Script.Empty();
 	Super::FinishDestroy();
 }
@@ -2174,7 +2184,7 @@ void UStruct::DestroyChildPropertiesAndResetPropertyLinks()
 	FieldPathSerialNumber = GetNextFieldPathSerialNumber();
 	bHasAssetRegistrySearchableProperties = false;
 #endif // WITH_EDITORONLY_DATA
-	DestroyUnversionedSchema(this);
+	InternalUnregisterStruct(this);
 }
 
 UStruct::~UStruct()
@@ -6569,7 +6579,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	DestroyUnversionedSchema(this);
+	InternalUnregisterStruct(this);
 }
 
 #if WITH_EDITORONLY_DATA

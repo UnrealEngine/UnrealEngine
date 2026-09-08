@@ -104,7 +104,7 @@ namespace UE::Ness
 	
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void			SetSerializationHooks(bool bLoad, bool bSave);
+void			SetEngineHooks(bool bLoad, bool bSave);
 EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
 bool			IsHookingEditor();
@@ -5240,8 +5240,12 @@ static bool ShouldBindStructSchema(const UStruct* Struct)
 		{
 			return false;
 		}
-		// Always bind all data defined functions
-		return true;
+
+		const UClass* OuterClass = Struct->GetTypedOuter<UClass>();
+		check(OuterClass);
+
+		// Always bind all data defined functions based on their outer class
+		return ShouldBindStructSchema(OuterClass);
 	}
 	if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
 	{
@@ -5655,23 +5659,23 @@ public:
 							FNessBindingCapture(EBatchType BatchType);
 							~FNessBindingCapture();
 
-	void					SchemaBindAllTypes();
+	void					SchemaBindPendingDataDefinedTypes();
+	void					OnTypeRegistered(const UField* Field);
+	void					OnTypeUnregistered(const UField* Field);
 
 private:
-	void					OnNewEnums(TConstArrayView<UEnum*> NewEnums);
-	void					OnNewStructs(TConstArrayView<UStruct*> NewStruct);
+	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
+	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
 	void					OnNewCompiledInTypes();
-	void					OnNewBlueprintTypes(UObject* Object);
-	void					OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPackages);
 	void					DispatchDefaultBinds();
 	bool					ShouldSkip(const UStruct* Struct) const;
 	bool					SuperShouldSkip(const UStruct* Struct) const;
-	FDelegateHandle						PostCDODelegateHandle;
-	FDelegateHandle			OnBpCdoCompiledHandle;
-	FDelegateHandle			OnEndLoadPackageHandle;
-	TArray<const UStruct*>				PendingDefaultBinds;
-	TArray<FBindId>						SkipStructs;
-	TSet<FName>							CompletedCompiledInPackages;
+	
+	FDelegateHandle			PostCDODelegateHandle;
+	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
+	TArray<const UStruct*>	PendingDefaultBinds;
+	TArray<FBindId>			SkipStructs;
+	TSet<FName>				CompletedCompiledInPackages;
 };
 
 FNessBindingCapture::FNessBindingCapture(EBatchType BatchType)
@@ -5684,32 +5688,81 @@ FNessBindingCapture::FNessBindingCapture(EBatchType BatchType)
 	};
 	PostCDODelegateHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda(CompiledInThunk);
 
-#if WITH_EDITOR
-	auto BlueprintThunk = [this] (UObject* Object, const FObjectPostCDOCompiledContext&)
-	{
-		OnNewBlueprintTypes(Object);
-	};
-	OnBpCdoCompiledHandle = FCoreUObjectDelegates::OnObjectPostCDOCompiled.AddLambda(BlueprintThunk);
-
-	// Catch and bind data defined types loaded via the normal (non-Ness) load path.
-	// The Ness load path already binds them as they are being loaded.
-	// ToDo: UObject integration: OnEndLoadPackage is too late if a dynamic type loaded in a base package is used as an import in a ness package.
-	auto EndLoadPackageThunk = [this] (const FEndLoadPackageContext& Context)
-	{
-		OnNewLoadedTypes(Context.LoadedPackages);
-	};
-	OnEndLoadPackageHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(EndLoadPackageThunk);
-#endif
 	UE_LOGFMT(LogNessUObject, Display, "Automatic schema binding registration enabled");
 }
 
 FNessBindingCapture::~FNessBindingCapture()
 {
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnEndLoadPackage.Remove(OnEndLoadPackageHandle);
-	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Remove(OnBpCdoCompiledHandle);
-#endif
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(PostCDODelegateHandle);
+}
+
+void FNessBindingCapture::OnTypeRegistered(const UField* Field)
+{
+	// todo: thread-safety
+	check(IsInGameThread());
+	check(Field)
+	check(Field->HasAnyCastFlags(CASTCLASS_UClass | CASTCLASS_UScriptStruct | CASTCLASS_UEnum | CASTCLASS_UFunction));
+	
+	if (!Field->IsNative())
+	{
+		PendingDataDefinedTypes.Add(Field);
+	}
+}
+
+void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
+{
+	// todo: thread-safety
+	check(IsInGameThread());
+
+	// The layout is going away, so anything queued for it is stale. 
+	// todo: we probably want to drop actual bindings at some point.
+	PendingDataDefinedTypes.Remove(Field);
+}
+
+void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
+{
+	// todo: thread-safety
+	check(IsInGameThread());
+
+	if (PendingDataDefinedTypes.IsEmpty())
+	{
+		return;
+	}
+	TSet<TWeakObjectPtr<const UField>> Pendings = MoveTemp(PendingDataDefinedTypes);
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(SchemaBindPendingDataDefinedTypes);
+
+	const EInternalObjectFlags InternalExclusionFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
+
+	TArray<const UEnum*> NewEnums;
+	TArray<const UStruct*> NewStructs;
+
+	for (const TWeakObjectPtr<const UField>& WeakField : Pendings)
+	{
+		const UField* Field = WeakField.Get();
+		if (!Field)
+		{
+			continue;
+		}
+
+		if (const UEnum* Enum = Cast<UEnum>(Field))
+		{
+			NewEnums.Add(Enum);
+			continue;
+		}
+
+		const UStruct* Struct = CastChecked<UStruct>(Field);
+		// Queued once the type is ready, so it should never be in a state the object iterators exclude.
+		checkf(!Struct->HasAnyInternalFlags(InternalExclusionFlags), TEXT("%s's layout was reported ready but it is excluded"), *Struct->GetPathName());
+		
+		NewStructs.Add(Struct);
+	}
+
+	OnNewEnums(NewEnums);
+	OnNewStructs(NewStructs);
+	DispatchDefaultBinds();
+
+	GUE.Factories->BindScratch.Empty();
 }
 
 bool FNessBindingCapture::ShouldSkip(const UStruct* Struct) const
@@ -5737,16 +5790,16 @@ bool FNessBindingCapture::SuperShouldSkip(const UStruct* Struct) const
 	return false;
 }
 
-void FNessBindingCapture::OnNewEnums(TConstArrayView<UEnum*> NewEnums)
+void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
-	for (UEnum* Enum : NewEnums)
+	for (const UEnum* Enum : NewEnums)
 	{
 		DeclareEnum(GUE.Names.IndexEnum(IndexType(Enum)), Enum);
 		BindMetaEnum(GUE.Names.IndexBindId(IndexMetaType(Enum)), Enum);
 	}
 }
 
-void FNessBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
+void FNessBindingCapture::OnNewStructs(TConstArrayView<const UStruct*> NewStructs)
 {
 	FReverseDependencies ReverseDependencies;
 
@@ -5756,9 +5809,17 @@ void FNessBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
 		{
 			continue;
 		}
-		
+			
 		FType Type = IndexType(Struct);
 		FBindId BindId = GUE.Names.IndexBindId(Type);
+
+		// Blueprint compilation can cause non native type to get re-linked.
+		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
+		if (GUE.Schemas.FindStruct(BindId) && !Struct->IsNative())
+		{
+			DropStruct(BindId, Struct);
+		}
+				
 		if (BindStructSchema(BindId, Struct, &ReverseDependencies))
 		{
 			PendingDefaultBinds.Add(Struct);
@@ -5777,8 +5838,8 @@ void FNessBindingCapture::OnNewCompiledInTypes()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewCompiledInTypes);
 
-	TArray<UEnum*> NewEnums;
-	TArray<UStruct*> NewStructs;
+	TArray<const UEnum*> NewEnums;
+	TArray<const UStruct*> NewStructs;
 	EInternalObjectFlags InternalExclusionFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
 
 	ForEachObjectOfClass(UPackage::StaticClass(), [&](UObject* Pkg)
@@ -5796,6 +5857,13 @@ void FNessBindingCapture::OnNewCompiledInTypes()
 		bool bAllStructsReady = true;
 		ForEachObjectWithPackage(Package, [InternalExclusionFlags, &NewEnums, &NewStructs, &bAllStructsReady](UObject* Obj)
 		{
+			// A compiled-in package also holds the types the Verse build generates into it, which are
+			// reported by the type hook instead. Only the types the C++ module registered belong here.
+			if (!Obj->IsNative())
+			{
+				return true;
+			}
+
 			if (UEnum* Enum = Cast<UEnum>(Obj))
 			{
 				NewEnums.Add(Enum);
@@ -5822,102 +5890,6 @@ void FNessBindingCapture::OnNewCompiledInTypes()
 
 	OnNewEnums(NewEnums);
 	OnNewStructs(NewStructs);
-	GUE.Factories->BindScratch.Empty();
-}
-
-void FNessBindingCapture::OnNewBlueprintTypes(UObject* Object)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewBlueprintTypes);
-
-	UStruct* Struct = Object->GetClass();
-
-	FType Type = IndexType(Struct);
-	FBindId Id = GUE.Names.IndexBindId(Type);
-	bool bRebind = !!GUE.Schemas.FindStruct(Id);
-	if (bRebind)
-	{
-		DropStruct(Id, Struct);
-	}
-	UE_LOGFMT(LogNessUObject, Verbose, " {Action} compiled blueprint class {BindId}",
-			bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id));
-
-	BindStruct(Id, Struct);
-
-	GUE.Factories->BindScratch.Empty();
-}
-
-void FNessBindingCapture::OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPackages)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewLoadedTypes);
-
-	TArray<UEnum*> NewEnums;
-	TArray<UStruct*> NewStructs;
-
-	for (UPackage* Package : LoadedPackages)
-	{
-		ForEachObjectWithPackage(Package, [&NewEnums, &NewStructs](UObject* Obj)
-		{
-			if (UEnum* Enum = Cast<UEnum>(Obj))
-			{
-				NewEnums.Add(Enum);
-			}
-			else if (UStruct* Struct = Cast<UStruct>(Obj))
-			{
-				NewStructs.Add(Struct);
-			}
-			return true;
-		}, EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject);
-	}
-
-	if (NewEnums.IsEmpty() && NewStructs.IsEmpty())
-	{
-		return;
-	}
-
-	OnNewEnums(NewEnums);
-	OnNewStructs(NewStructs);
-	DispatchDefaultBinds();
-
-	GUE.Factories->BindScratch.Empty();
-}
-
-// Some types authored or compiled in memory are missed by the capture, bind everything that remains unbound.
-// Todo: UObject integration with UStruct::Link.
-void FNessBindingCapture::SchemaBindAllTypes()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(SchemaBindAllTypes);
-	UE_LOGFMT(LogNessUObject, Log, "Binding all schema types.");
-
-	TArray<UEnum*> NewEnums;
-	TArray<UStruct*> NewStructs;
-
-	for (TObjectIterator<UEnum> It; It; ++It)
-	{
-		NewEnums.Add(*It);
-	}
-
-	for (TObjectIterator<UStruct> It; It; ++It)
-	{
-		UStruct* Struct = *It;
-		if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
-		{
-			continue;
-		}
-		if (UClass* Class = Cast<UClass>(Struct))
-		{
-			// Skip REINST_/TRASHCLASS_ classes retired by blueprint recompilation
-			if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
-			{
-				continue;
-			}
-		}
-		NewStructs.Add(Struct);
-	}
-
-	OnNewEnums(NewEnums);
-	OnNewStructs(NewStructs);
-	DispatchDefaultBinds();
-
 	GUE.Factories->BindScratch.Empty();
 }
 
@@ -6143,11 +6115,27 @@ static TUniquePtr<UE::Ness::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
 namespace UE::Ness
 {
 
-void SchemaBindAllTypes()
+void SchemaBindPendingDataDefinedTypes()
 {
 	if (BindingScopePtr)
 	{
-		BindingScopePtr->SchemaBindAllTypes();
+		BindingScopePtr->SchemaBindPendingDataDefinedTypes();
+	}
+}
+
+void NotifyTypeRegistered(const UField* Field)
+{
+	if (BindingScopePtr)
+	{
+		BindingScopePtr->OnTypeRegistered(Field);
+	}
+}
+
+void NotifyTypeUnregistered(const UField* Field)
+{
+	if (BindingScopePtr)
+	{
+		BindingScopePtr->OnTypeUnregistered(Field);
 	}
 }
 
@@ -6218,7 +6206,7 @@ void FNessUObjectModule::StartupModule()
 	PatchUeLoadSaveSettings();
 
 #if UE_WITH_NESS
-	SetSerializationHooks(IsHookingEditor(), IsRunningResaveCommandlet());
+	SetEngineHooks(IsHookingEditor(), IsRunningResaveCommandlet());
 #endif
 }
 

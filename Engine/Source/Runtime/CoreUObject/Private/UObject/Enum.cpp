@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Ness/NessUObjectHooksInternal.h"
 #include "String/ParseTokens.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
@@ -560,42 +561,51 @@ bool UEnum::IsValidEnumName(FName InName) const
 
 void UEnum::AddNamesToPrimaryList()
 {
-	FWriteScopeLock ScopeLock(AllEnumNamesLock);
-	EnumPackage = GetPackage()->GetFName();
-	TMap<FName, UEnum*>& PackageEnumValues = AllEnumNames.FindOrAdd(EnumPackage);
-	for (FName Name : Names.GetNames())
 	{
-		UEnum* Enum = PackageEnumValues.FindRef(Name);
-		if (Enum == nullptr || Enum->HasAnyFlags(RF_NewerVersionExists))
+		FWriteScopeLock ScopeLock(AllEnumNamesLock);
+		EnumPackage = GetPackage()->GetFName();
+		TMap<FName, UEnum*>& PackageEnumValues = AllEnumNames.FindOrAdd(EnumPackage);
+		for (FName Name : Names.GetNames())
 		{
-			PackageEnumValues.Add(Name, this);
-		}
-		else if (Enum != this && Enum->GetOutermost() != GetTransientPackage())
-		{
-			UE_LOGF(LogEnum, Warning, "Enum name collision: '%ls' is in both '%ls' and '%ls'", *Name.ToString(), *GetPathName(), *Enum->GetPathName());
+			UEnum* Enum = PackageEnumValues.FindRef(Name);
+			if (Enum == nullptr || Enum->HasAnyFlags(RF_NewerVersionExists))
+			{
+				PackageEnumValues.Add(Name, this);
+			}
+			else if (Enum != this && Enum->GetOutermost() != GetTransientPackage())
+			{
+				UE_LOGF(LogEnum, Warning, "Enum name collision: '%ls' is in both '%ls' and '%ls'", *Name.ToString(), *GetPathName(), *Enum->GetPathName());
+			}
 		}
 	}
+
+	UE_TYPE_HOOK_INTERNAL(Registered, this);
 }
 
 void UEnum::RemoveNamesFromPrimaryList()
 {
-	FWriteScopeLock ScopeLock(AllEnumNamesLock);
-	TMap<FName, UEnum*>* PackageEnumValues = AllEnumNames.Find(EnumPackage);
-	if (PackageEnumValues != nullptr)
+	if (Names.Num() > 0)
 	{
-		for (FName Name : Names.GetNames())
+		FWriteScopeLock ScopeLock(AllEnumNamesLock);
+		TMap<FName, UEnum*>* PackageEnumValues = AllEnumNames.Find(EnumPackage);
+		if (PackageEnumValues != nullptr)
 		{
-			UEnum* Enum = PackageEnumValues->FindRef(Name);
-			if (Enum == this)
+			for (FName Name : Names.GetNames())
 			{
-				PackageEnumValues->Remove(Name);
+				UEnum* Enum = PackageEnumValues->FindRef(Name);
+				if (Enum == this)
+				{
+					PackageEnumValues->Remove(Name);
+				}
+			}
+			if (PackageEnumValues->Num() == 0)
+			{
+				AllEnumNames.Remove(EnumPackage);
 			}
 		}
-		if (PackageEnumValues->Num() == 0)
-		{
-			AllEnumNames.Remove(EnumPackage);
-		}
 	}
+
+	UE_TYPE_HOOK_INTERNAL(Unregistered, this);
 }
 
 UEnum* UEnum::LookupAllEnumNamesWithOptions(FName PackageName, EFindFirstObjectOptions Options, TFunctionRef<bool(FName)> CompareNameFunction)
@@ -1122,10 +1132,7 @@ bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCpp
 #if UE_WITH_CONSTINIT_UOBJECT
 	checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("SetEnums should not be called for compiled-in constinit enum %s"), *GetPathName());
 #endif
-	if (Names.Num() > 0)
-	{
-		RemoveNamesFromPrimaryList();
-	}
+	RemoveNamesFromPrimaryList();
 	Names.Empty();
 	CppForm   = InCppForm;
 	UnderlyingType = InUnderlyingType;

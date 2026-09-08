@@ -143,7 +143,6 @@ static void EndHooks(UPTRINT Key)
 
 void HooksSystemInit()
 {
-	SchemaBindAllTypes();
 #if WITH_EDITOR
 	/* FDelegateHandle Handle = */ FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(
 		[] (const FEndLoadPackageContext& Context)
@@ -316,9 +315,11 @@ static void SerializeSave(const FSerializeOverrideContext& Context)
 	WriteUObjectPacket(*Linker, Packet);
 }
 
+void NotifyTypeRegistered(const UField* Field);
+void NotifyTypeUnregistered(const UField* Field);
+bool IsNessCommandlineEnabled();
 
-
-void SetSerializationHooks(bool bLoad, bool bSave)
+void SetEngineHooks(bool bLoad, bool bSave)
 {
 #if WITH_EDITOR
 	static auto LoadThunk = [] (const FSerializeOverrideContext& Context)
@@ -360,6 +361,18 @@ void SetSerializationHooks(bool bLoad, bool bSave)
 	}
 
 	GSerializeOverride = Thunk;
+
+	if (bLoad || bSave || IsNessCommandlineEnabled())
+	{
+		GTypeHook = [](const FTypeHookContext& Context)
+		{
+			switch (Context.Type)
+			{
+			case FTypeHookContext::EType::Registered:	NotifyTypeRegistered(Context.Field); break;
+			case FTypeHookContext::EType::Unregistered:	NotifyTypeUnregistered(Context.Field); break;
+			}
+		};
+	}
 #endif // WITH_EDITOR
 }
 
