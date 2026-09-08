@@ -270,6 +270,7 @@ int32 BuildBoneBodyMaps(
 // Create graph data (body-body/prop-body) edges for all pairs. All body-body pairs first
 void BuildBodyNodesAndPairs(
 	FBakeData& OutBakeData,
+	TArray<bool>& BodyNodeIsDomain,
 	FMeshDescription& MeshDesc,
 	const UPhysicsAsset* PhysAsset,
 	const FReferenceSkeleton& RefSkeleton,
@@ -438,6 +439,16 @@ void BuildBodyNodesAndPairs(
 	}
 
 	OutBakeData.BodyEdgeCount = OutBakeData.AttributeGraph.Edges.Num();
+
+	const int32 NumBodyNodes = OutBakeData.AttributeGraph.Nodes.Num();
+	BodyNodeIsDomain.Init(false, NumBodyNodes);
+	for (int32 BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+	{
+		if (BodyToGraphMap[BodyIdx]!= INDEX_NONE)
+		{
+			BodyNodeIsDomain[BodyToGraphMap[BodyIdx]] = BodyIsDomain[BodyIdx];
+		}
+	}
 }
 
 namespace
@@ -676,6 +687,7 @@ void AppendPropToBakeData(
 	const FPropsInfo& PropInfo,
 	USkeletalMesh* CharSkelMesh,
 	const FReferenceSkeleton& CharRefSkel,
+	const TArray<bool>& BodyNodeIsDomain,
 	int32 NumBodyNodes,
 	bool bBakeFloor)
 {
@@ -749,12 +761,12 @@ void AppendPropToBakeData(
 		PropAnimSourceIdx,
 		{},
 		bAnimated);
-
+	
 	// Emit prop-body edges (one edge per pre-existing body node)
 	for (int32 BodyNodeIdx = 0; BodyNodeIdx < NumBodyNodes; ++BodyNodeIdx)
 	{
 		int32 NewEdgeIdx = AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
-		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx].bPelvisOffsetAnchor = PropInfo.PropIsPelvisOffsetAnchors;
+		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+1].bPelvisOffsetAnchor = PropInfo.PropIsPelvisOffsetAnchors && BodyNodeIsDomain[BodyNodeIdx];
 	}
 }
 
@@ -787,8 +799,10 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	}
 
 	const FReferenceSkeleton& CharRefSkel = SkelMesh->GetRefSkeleton();
+	TArray<bool> BodyNodeIsDomain;
 	BuildBodyNodesAndPairs(
 		OutBakeData,
+		BodyNodeIsDomain,
 		MeshDesc,
 		PhysAsset,
 		CharRefSkel,
@@ -806,6 +820,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			PropInfo,
 			SkelMesh,
 			CharRefSkel,
+			BodyNodeIsDomain,
 			NumBodyNodes,
 			bBakeFloor);
 	}

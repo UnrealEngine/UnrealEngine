@@ -602,14 +602,6 @@ void FIKRetargetRelativePelvicMotionOp::PreupdateTargetPins(
 	for (int32 PinIdx=0; PinIdx < CheckPinData.Num(); ++PinIdx)
 	{
 		const FRelativePinBoneData& PinData = CheckPinData[PinIdx]; 
-		FName TargetPropBone = PinData.TargetBone;
-		// Will calculate non-target pins in ApplyAfterParent
-		int32 PropTargetIdx = NodeTargetContainer.FindTargetByBone(TargetPropBone);
-		if (PropTargetIdx == INDEX_NONE)
-		{
-			continue;
-		}
-		
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
 		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
