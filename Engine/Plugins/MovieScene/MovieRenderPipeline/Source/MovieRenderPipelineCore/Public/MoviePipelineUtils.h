@@ -272,11 +272,17 @@ namespace MoviePipeline
 	/**
 	 * Gets the job variable assignments for a specific graph. Creates a new variable assignments container if one was not found for the given graph.
 	 * The owner of the variable assignments must be provided in case a new assignment needs to be created.
+	 *
+	 * @param bExcludeJobOnlyVariables	If true, variables restricted to the job level are excluded from the returned container; any existing
+	 *									override for such a variable is removed. Only set this for a container that represents a shot's
+	 *									override of a higher-level (job) graph -- not for a container that represents a graph's own base level
+	 *									(eg, the job's own graph, or a shot's own dedicated graph preset), since there restricted variables are
+	 *									still meant to be settable.
 	 */
-	MOVIERENDERPIPELINECORE_API TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner);
+	MOVIERENDERPIPELINECORE_API TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables = false);
 
-	/** Refreshes the variable assignments for the given graph and its associated subgraphs. */
-	MOVIERENDERPIPELINECORE_API void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner);
+	/** Refreshes the variable assignments for the given graph and its associated subgraphs. See GetOrCreateJobVariableAssignmentsForGraph() for bExcludeJobOnlyVariables. */
+	MOVIERENDERPIPELINECORE_API void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables = false);
 	
 	/**
 	 * Helps duplicate graph configs. Prevents re-duplications, duplicates sub-graphs (updates subgraph nodes accordingly), and potentially more.

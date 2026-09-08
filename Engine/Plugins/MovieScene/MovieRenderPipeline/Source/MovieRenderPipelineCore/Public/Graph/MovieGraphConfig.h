@@ -136,6 +136,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API void SetCategory(const FString& InNewCategory);
 
+	/** Returns true if this variable is restricted to the job level (ie, shot-level overrides are disabled). */
+	UFUNCTION(BlueprintPure, Category = "Movie Graph")
+	UE_API bool IsRestrictedToJob() const;
+
+	/**
+	 * Sets whether this variable is restricted to the job level. When restricted, the variable can only be set at the job level;
+	 * its value will be identical for every shot and it will not be presented as an override at the shot level.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UE_API void SetRestrictedToJob(bool bInRestrictToJob);
+
 	//~ Begin UMovieGraphMember interface
 	UE_API virtual bool IsDeletable() const override;
 	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
@@ -154,6 +165,10 @@ private:
 	/** The category assigned to the variable. Defaults to empty, which means no category. */
 	UPROPERTY()
 	FString Category;
+
+	/** If true, this variable can only be set at the job level; overriding it at the shot level is disabled. */
+	UPROPERTY()
+	bool bRestrictToJob = false;
 };
 
 /**

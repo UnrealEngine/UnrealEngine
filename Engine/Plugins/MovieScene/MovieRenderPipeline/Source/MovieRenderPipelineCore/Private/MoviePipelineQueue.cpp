@@ -529,7 +529,11 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::GetOrCreateJob
 {
 	if (InGraph)
 	{
-		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments, this);
+		// Only exclude job-restricted variables when this container overrides the PRIMARY job's graph. The shot's own
+		// dedicated graph preset (bIsForPrimaryOverrides == false) has no job level to defer to, so restricted
+		// variables must still be settable there.
+		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments,
+			this, /*bExcludeJobOnlyVariables=*/ bIsForPrimaryOverrides);
 	}
 
 	return nullptr;
@@ -686,13 +690,15 @@ TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& UMoviePipelineExecutor
 
 void UMoviePipelineExecutorShot::RefreshAllVariableAssignments()
 {
-	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
+	// The shot's own dedicated graph preset has no job level to defer to, so restricted variables are not excluded.
+	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ false);
 
-	// Refresh the associated primary graph variable override assignments as well
+	// Refresh the associated primary graph variable override assignments as well. This container overrides the
+	// PRIMARY job's graph, so variables restricted to the job level are excluded from it.
 	if (const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
 	{
 		UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset();
-		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
+		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ true);
 	}
 }
 

@@ -312,7 +312,7 @@ bool UMovieJobVariableAssignmentContainer::GenerateVariableOverride(const UMovie
 }
 
 #if WITH_EDITOR
-void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides()
+void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bool bExcludeJobOnlyVariables)
 {
 	auto GetVariableGuidFromDesc = [](const FPropertyBagPropertyDesc& Desc) -> FGuid
 	{
@@ -339,6 +339,19 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides()
 		return;
 	}
 
+	// The set of graph variables this container should track overrides for. When the container holds a shot's override
+	// of a higher-level (job) graph, variables restricted to the job level are excluded so they aren't presented as
+	// shot overrides. Excluding them here also causes the removal sweep below to drop any override that was
+	// previously stored for them.
+	TArray<UMovieGraphVariable*> GraphVariables = LoadedPreset->GetVariables();
+	if (bExcludeJobOnlyVariables)
+	{
+		GraphVariables.RemoveAll([](const UMovieGraphVariable* Variable)
+		{
+			return Variable && Variable->IsRestrictedToJob();
+		});
+	}
+
 	// Get the existing property descs. Modify (update, add, remove) the descs as needed to reflect the variables in the
 	// graph preset. If the descs were changed, flag bNeedsToRegenerate to trigger rebuilding the property bag.
 	const UPropertyBag* PropertyBag = Value.GetPropertyBagStruct();
@@ -349,15 +362,15 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides()
 		ModifiedDescs = PropertyBag->GetPropertyDescs();
 	}
 
-	// First, do a sweep to remove any variable overrides which no longer correspond to graph variables. Bag migration will
-	// not remove properties from the bag, so this needs to be done as another step.
+	// First, do a sweep to remove any variable overrides which no longer correspond to a tracked graph variable. Bag
+	// migration will not remove properties from the bag, so this needs to be done as another step.
 	if (PropertyBag)
 	{
-		const int32 NumDescsRemoved = ModifiedDescs.RemoveAll([&GetVariableGuidFromDesc, LoadedPreset](const FPropertyBagPropertyDesc& Desc)
+		const int32 NumDescsRemoved = ModifiedDescs.RemoveAll([&GetVariableGuidFromDesc, &GraphVariables](const FPropertyBagPropertyDesc& Desc)
 		{
 			const FGuid VariableGUID = GetVariableGuidFromDesc(Desc);
-		
-			const bool bVariableExists = LoadedPreset->GetVariables().ContainsByPredicate([&VariableGUID](const UMovieGraphVariable* Variable)
+
+			const bool bVariableExists = GraphVariables.ContainsByPredicate([&VariableGUID](const UMovieGraphVariable* Variable)
 				{ return Variable && (Variable->GetGuid() == VariableGUID); });
 
 			return !bVariableExists;
@@ -368,8 +381,6 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides()
 			bNeedsToRegenerate = true;
 		}
 	}
-	
-	TArray<UMovieGraphVariable*> GraphVariables = LoadedPreset->GetVariables();
 
 	// Second, ensure all variables in the bag match all variables in the graph; if something doesn't match,
 	// update the desc and flag that the bag needs to be regenerated.
@@ -430,6 +441,18 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides()
 			{
 				bNeedsToRegenerate = true;
 				ToolTipMetaDataEntry->Value = Variable->Description;
+			}
+
+			// Check the DisplayName metadata
+			FPropertyBagPropertyDescMetaData* DisplayNameMetaDataEntry =
+				Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
+				{
+					return InMetaDataEntry.Key == DisplayNameMetaDataKey;
+				});
+			if (DisplayNameMetaDataEntry && (DisplayNameMetaDataEntry->Value != Variable->GetMemberName()))
+			{
+				bNeedsToRegenerate = true;
+				DisplayNameMetaDataEntry->Value = Variable->GetMemberName();
 			}
 
 			// Check the Category metadata
