@@ -293,7 +293,7 @@ namespace PCGGenerateLandscapeTextures
 				{
 					FRDGTextureDesc GrassMapDesc = FRDGTextureDesc::Create2DArray(
 						bGenerateGrassMaps ? OutputResolution : FIntPoint(1, 1), // No default system texture usable for UAV, so always create but with 1x1 resolution
-						PF_G8,
+						PCGComputeHelpers::GetUAVCompatibleOutputFormat(PF_G8),
 						FClearValueBinding(),
 						ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
 						NumOutputSlices);
