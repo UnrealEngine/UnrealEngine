@@ -43,15 +43,18 @@ template double RationalSmoothStepdown<5>(double, double, double);
 // Forward declare matrix build helpers
 void BuildBlockDiagonalDeltas(
 	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
-	TArray<double>& OutTargetWeights,
+	Eigen::MatrixXd& OutCoupledOffsets,
+	Eigen::MatrixXd& OutAnchorOffsets,
+	TArray<double>& OutTargetCoupledWeights,
+	TArray<double>& OutTargetAnchorWeights,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams);
 
 void BuildCoupledScaling(
 	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
+	Eigen::MatrixXd& OutCoupledOffsets,
+	Eigen::MatrixXd& OutAnchorOffsets,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams,
@@ -682,14 +685,55 @@ void SolveConstraints(
 	
 	// Setup matrix sizes
 	Eigen::MatrixXd Weights = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 3*NumTargets+NumScales);
-	Eigen::MatrixXd Offsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
+	Eigen::MatrixXd CoupledOffsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
+	Eigen::MatrixXd AnchorOffsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
 	
 	// Store diagonal weights (totals) since damping clears info
-	TArray<double> TargetWeights;
-	BuildBlockDiagonalDeltas(Weights, Offsets, TargetWeights, Constraints, SolverContext, SolveParams);
+	TArray<double> TargetCoupledWeights;
+	TArray<double> TargetAnchorWeights;
+	BuildBlockDiagonalDeltas(Weights, CoupledOffsets, AnchorOffsets, TargetCoupledWeights, TargetAnchorWeights, Constraints, SolverContext, SolveParams);
 	if (NumScales > 0)
 	{
-		BuildCoupledScaling(Weights, Offsets, Constraints, SolverContext, SolveParams, ScaleTargets);
+		BuildCoupledScaling(Weights, CoupledOffsets, AnchorOffsets , Constraints, SolverContext, SolveParams, ScaleTargets);
+	}
+	
+	// Make stable convex combination of anchor/coupled weights and offsets
+	// TODO: Potentially move this to reweight post-solve deltas instead of offsets
+	Eigen::MatrixXd Offsets = Eigen::MatrixXd::Zero(3*NumTargets+NumScales, 1);
+	TArray<double> TargetWeights;
+	TargetWeights.SetNumUninitialized(3*NumTargets);
+	for (int32 OffsetIdx = 0; OffsetIdx < 3*NumTargets; ++OffsetIdx)
+	{
+		const double AnchorWeight = TargetAnchorWeights[OffsetIdx];
+		const double CoupledWeight = TargetCoupledWeights[OffsetIdx];
+		
+		const double CoupledOffset = CoupledOffsets(OffsetIdx);
+		const double AnchorOffset = AnchorOffsets(OffsetIdx);
+		
+		const double MaxW = FMath::Max(CoupledWeight, AnchorWeight);
+		const double ScaleW = (!FMath::IsNearlyZero(MaxW)) ? (1.0 / MaxW) : 0.0;
+		
+		TargetWeights[OffsetIdx] = CoupledWeight + AnchorWeight;
+		Offsets(OffsetIdx) = ScaleW * (CoupledWeight * CoupledOffset + AnchorWeight * AnchorOffset);
+	}
+	
+	if (NumScales > 0)
+	{
+		const int32 ScaleOffsetIdx = 3*NumTargets;
+		for (int32 ScaleIdx = 0; ScaleIdx < NumScales; ++ScaleIdx)
+		{
+			const int32 OffsetIdx = ScaleIdx + ScaleOffsetIdx;
+			const int32 ScaleTargetIdx = ScaleTargets[ScaleIdx];
+			
+			// Approximate using max dim weights
+			const double AnchorWeight = FMath::Max3(TargetAnchorWeights[ScaleTargetIdx], TargetAnchorWeights[ScaleTargetIdx+NumTargets], TargetAnchorWeights[ScaleTargetIdx+2*NumTargets]);
+			const double CoupledWeight = FMath::Max3(TargetCoupledWeights[ScaleTargetIdx], TargetCoupledWeights[ScaleTargetIdx+NumTargets], TargetCoupledWeights[ScaleTargetIdx+2*NumTargets]);
+			
+			const double MaxW = FMath::Max(CoupledWeight, AnchorWeight);
+			const double ScaleW = (!FMath::IsNearlyZero(MaxW)) ? (1.0 / MaxW) : 0.0;
+			
+			Offsets(OffsetIdx) = ScaleW * (CoupledWeight * CoupledOffsets(OffsetIdx) + AnchorWeight * AnchorOffsets(OffsetIdx));
+		}
 	}
 	
 	if (bApplyDamping)
@@ -709,6 +753,20 @@ void SolveConstraints(
 				int32 OffsetIdx = NumTargets * Dim;
 				Offsets(TargetIdx+OffsetIdx) -= SolveParams.AttachRegularization * NodeDeltaData.AccumDeltaPos[Dim];
 			}
+		}
+	}
+	
+	if (NumScales > 0)
+	{
+		// Small Offset towards 0 (against total delta) for scale components
+		const int32 ScaleOffsetIdx = 3*NumTargets;
+		for (int32 ScaleIdx = 0; ScaleIdx < NumScales; ++ScaleIdx)
+		{
+			const int32 ScaleTargetIdx = ScaleTargets[ScaleIdx];
+			const int32 NodeIdx = TargetContainer.GetNodeIndex(ScaleTargetIdx);
+
+			const FNodeTargetDeltaData& NodeDeltaData = SolverContext.DeltaData[NodeIdx];
+			Offsets(ScaleOffsetIdx + ScaleIdx) -= SolveParams.AttachScaleRegularization * NodeDeltaData.AccumDeltaScale;
 		}
 	}
 	
@@ -822,8 +880,10 @@ void SolveConstraints(
 
 void BuildBlockDiagonalDeltas(
 	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
-	TArray<double>& OutTargetWeights,
+	Eigen::MatrixXd& OutCoupledOffsets,
+	Eigen::MatrixXd& OutAnchorOffsets,
+	TArray<double>& OutTargetCoupledWeights,
+	TArray<double>& OutTargetAnchorWeights,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams)
@@ -831,7 +891,9 @@ void BuildBlockDiagonalDeltas(
 	// Setup block in block-diagonal weight matrix (also accumulate relevant offset rows)
 	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
 	int32 NumTargets = TargetContainer.NumTargets();
-	OutTargetWeights.SetNumZeroed(3*NumTargets);
+	// Split total constraint weights/offsets into "anchor" (fixed) vs. "coupled" movable 
+	OutTargetCoupledWeights.SetNumZeroed(3*NumTargets);
+	OutTargetAnchorWeights.SetNumZeroed(3*NumTargets);
 	
 	// Add Regularization for standard terms
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
@@ -851,7 +913,8 @@ void BuildBlockDiagonalDeltas(
 	{
 		// Add weight (on diagonal) for each effect edge and -weight for each effect pair (off-diagonal)
 		// Also accumulate offsets for all effects regardless of target list
-		FVector TargetOffset = FVector::ZeroVector;
+		FVector TargetAnchorOffset = FVector::ZeroVector;
+		FVector TargetCoupledOffset = FVector::ZeroVector;
 		TArrayView<const int32> EffectEdgeNodes = TargetContainer.GetEffectIndices(TargetIdx);
 		for (int32 EdgeNodeIdx : EffectEdgeNodes)
 		{
@@ -860,6 +923,12 @@ void BuildBlockDiagonalDeltas(
 			{
 				continue;
 			}
+			
+			// Flip lowest bit to get the opposite edgenode index
+			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+			const int32 OtherEffectNodeIdx = SolverContext.GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+			const int32 EffectTargetIdx = TargetContainer.FindTargetIndex(OtherEffectNodeIdx);
+			const bool bCoupledConstraint = (EffectTargetIdx != INDEX_NONE);
 			
 			// Add all diagonal weights
 			for (int32 Dim=0; Dim < 3; ++Dim)
@@ -872,20 +941,20 @@ void BuildBlockDiagonalDeltas(
 				int32 OffsetIdx = NumTargets * Dim;
 				const double ConstraintWeight = NodeConstraint.Weight * NodeConstraint.WeightVec[Dim];
 				OutWeights(TargetIdx+OffsetIdx, TargetIdx+OffsetIdx) += ConstraintWeight;
-				OutTargetWeights[TargetIdx+OffsetIdx] += ConstraintWeight;
+				
+				OutTargetAnchorWeights[TargetIdx+OffsetIdx] += (!bCoupledConstraint) ? ConstraintWeight : 0.0;
+				OutTargetCoupledWeights[TargetIdx+OffsetIdx] += (bCoupledConstraint) ? ConstraintWeight : 0.0;
 			}
+
+			const FVector ConstraintOffset = NodeConstraint.Weight * NodeConstraint.WeightVec * NodeConstraint.Offset;
+			TargetAnchorOffset +=  (!bCoupledConstraint) ? ConstraintOffset : FVector::ZeroVector;
+			TargetCoupledOffset +=  (bCoupledConstraint) ? ConstraintOffset : FVector::ZeroVector;
 			
-			// Flip lowest bit to get the opposite edgenode index
-			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
-			const int32 OtherEffectNodeIdx = SolverContext.GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
-			int32 EffectTargetIdx = TargetContainer.FindTargetIndex(OtherEffectNodeIdx);
-			
-			TargetOffset += NodeConstraint.Weight * NodeConstraint.WeightVec * NodeConstraint.Offset;
-			if (EffectTargetIdx == INDEX_NONE)
+			if (!bCoupledConstraint)
 			{
 				continue;
 			}
-			
+
 			// Off-diagonal components for targets
 			for (int32 Dim=0; Dim < 3; ++Dim)
 			{
@@ -893,7 +962,7 @@ void BuildBlockDiagonalDeltas(
 				{
 					continue;
 				}
-				
+
 				int32 OffsetIdx = NumTargets * Dim;
 				OutWeights(TargetIdx+OffsetIdx, EffectTargetIdx+OffsetIdx) -= NodeConstraint.Weight * NodeConstraint.WeightVec[Dim];
 			}
@@ -902,14 +971,16 @@ void BuildBlockDiagonalDeltas(
 		for (int32 Dim=0; Dim < 3; ++Dim)
 		{
 			int32 OffsetIdx = NumTargets * Dim;
-			OutOffsets(TargetIdx+OffsetIdx) += TargetOffset[Dim];
+			OutAnchorOffsets(TargetIdx+OffsetIdx) += TargetAnchorOffset[Dim];
+			OutCoupledOffsets(TargetIdx+OffsetIdx) += TargetCoupledOffset[Dim];
 		}
 	}
 }
 
 void BuildCoupledScaling(
 	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
+	Eigen::MatrixXd& OutCoupledOffsets,
+	Eigen::MatrixXd& OutAnchorOffsets,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams,
@@ -927,7 +998,8 @@ void BuildCoupledScaling(
 		// Scale-factor regularization term
 		OutWeights(ScaleOffsetIdx+ScaleIdx, ScaleOffsetIdx+ScaleIdx) = SolveParams.AttachScaleRegularization;
 		
-		double TargetScaleOffset = 0.0;
+		double TargetCoupledScaleOffset = 0.0;
+		double TargetAnchorScaleOffset = 0.0;
 		TArrayView<const int32> EffectEdgeNodes = TargetContainer.GetEffectIndices(TargetIdx);
 		for (int32 EdgeNodeIdx : EffectEdgeNodes)
 		{
@@ -951,15 +1023,17 @@ void BuildCoupledScaling(
 			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
 			const int32 OtherEffectNodeIdx = SolverContext.GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
 			int32 EffectTargetIdx = TargetContainer.FindTargetIndex(OtherEffectNodeIdx);
+			const bool bCoupledConstraint = (EffectTargetIdx != INDEX_NONE);
 			
 			// Compute individual effect (x_s,y_s -> delta y_i) contributions to scale offset vector
 			for (int32 Dim=0; Dim < 3; ++Dim)
 			{
-				// TODO: Should we include weight vec?
-				TargetScaleOffset += NodeConstraint.Weight * NodeConstraint.WeightVec[Dim] * NodeConstraint.Offset[Dim] * RadialOffset[Dim];
+				const double ConstraintDimOffset = NodeConstraint.Weight * NodeConstraint.WeightVec[Dim] * NodeConstraint.Offset[Dim] * RadialOffset[Dim];
+				TargetAnchorScaleOffset += (!bCoupledConstraint) ? ConstraintDimOffset : 0.0;
+				TargetCoupledScaleOffset += (bCoupledConstraint) ? ConstraintDimOffset : 0.0;
 			}
 			
-			if (EffectTargetIdx == INDEX_NONE)
+			if (!bCoupledConstraint)
 			{
 				continue;
 			}
@@ -982,9 +1056,9 @@ void BuildCoupledScaling(
 			}
 		}
 		
-		int32 TargetNodeIdx = TargetContainer.GetNodeIndex(TargetIdx);
-		const FNodeTargetDeltaData& TargetDeltaData = SolverContext.DeltaData[TargetNodeIdx];
-		OutOffsets(ScaleOffsetIdx+ScaleIdx) += TargetScaleOffset - SolveParams.AttachScaleRegularization * TargetDeltaData.AccumDeltaScale;
+		// NOTE: Accumulator offset moved to main-solver loops to properly work with split offset data
+		OutAnchorOffsets(ScaleOffsetIdx+ScaleIdx) += TargetAnchorScaleOffset;
+		OutCoupledOffsets(ScaleOffsetIdx+ScaleIdx) += TargetCoupledScaleOffset;
 	}
 }
 
