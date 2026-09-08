@@ -122,7 +122,7 @@ namespace uba
 		void BuildSessionTooltip(TooltipReport& report, u32 sessionIndex);
 		void PaintSessionTooltip(PaintContext& context);
 		void PaintErrorTooltip(PaintContext& context);
-		void BuildErrorTooltip(TooltipReport& report);
+		void BuildErrorTooltip(TooltipReport& report, bool incremental = false);
 		bool AutoShowFirstError();
 		const SourceLocation* GetTooltipSourceLink(POINT point) const;
 		bool HandlePinnedTooltipClick(POINT point);
@@ -141,6 +141,7 @@ namespace uba
 		virtual void MarkSettingsDirty() {}
 		virtual void ExecutePlatformMenuCommand(u32) {}
 		void PaintTooltipReport(PaintContext& context, TooltipReport& report);
+		bool LayoutErrorReport(PaintContext& context, TooltipReport& report);
 		void PaintSessionHeader(PaintContext& context, TraceView::Session& session, u32 index, int top);
 		void PaintSessionInfoButton(PaintContext& context, u32 index, int top);
 		void PaintSessionLinkButton(PaintContext& context, u32 index, int top);
@@ -419,6 +420,7 @@ namespace uba
 		TooltipReport m_processReport;
 		TooltipReport m_sessionReport;
 		TooltipReport m_errorReport;
+		bool m_tooltipLayoutPending = false;
 		TooltipReport m_graphReport, m_workReport, m_activeGraphReport;
 		TooltipReport m_helpReport;
 		bool m_helpVisible = false;

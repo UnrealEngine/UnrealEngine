@@ -4,6 +4,147 @@
 
 namespace uba
 {
+	bool Visualizer::LayoutErrorReport(PaintContext& context, TooltipReport& report)
+	{
+		auto size = context.GetClientSize();
+		const int available = Max(1, int(size.cx) - 16);
+		const int line = m_tooltipFont.height + 3, headingLine = m_tooltipTitleFont.height + 1;
+		const int errorPadding = Max(8, line / 3), errorGap = Max(10, line / 2);
+		auto& progress = report.layoutProgress;
+		if (!report.layoutWidth || report.layoutAvailableWidth != available || report.layoutFontHeight != m_tooltipFont.height)
+		{
+			progress = {}; progress.pending = true;
+			// Error cards contain prose, not numeric columns. Choose their bounded
+			// width without first shaping every (potentially enormous) diagnostic.
+			report.layoutWidth = Min(available, report.maxWidth ? report.maxWidth : Max(320, int(size.cx) * 85 / 100));
+			report.layoutAvailableWidth = available; report.layoutFontHeight = m_tooltipFont.height;
+			report.layoutHeight = 0;
+			report.layoutRows.clear(); report.layoutRows.resize(report.rows.size());
+			report.tops.clear(); report.tops.reserve(report.rows.size());
+			report.copyText.clear();
+			size_t copySize = 0;
+			for (auto& row : report.rows) copySize += row.label.size() + size_t(row.indent) * 2 + 4;
+			report.copyText.reserve(copySize); // TString otherwise reallocates on each append.
+			m_tooltipCaretWidths.clear();
+		}
+		if (!progress.pending) return true;
+
+		const int inner = Max(1, report.layoutWidth - 24);
+		const u64 deadline = GetTime() + MsToTime(4);
+		u32 work = 0;
+		// Both limits matter: a fast/fake text backend must also yield, while
+		// DirectWrite can exhaust the time budget well before the operation budget.
+		auto exhausted = [&]() { return work >= 512 || GetTime() >= deadline; };
+		auto measure = [&](StringView text) { ++work; return int(context.GetTextSize(text).cx); };
+		while (progress.row < report.rows.size())
+		{
+			if (exhausted()) return false;
+			auto& row = report.rows[progress.row];
+			auto& layout = report.layoutRows[progress.row];
+			UBA_ASSERT(row.kind != TooltipReport::Pair && row.kind != TooltipReport::Stat);
+			if (progress.copying)
+			{
+				if (!progress.rowStarted)
+				{
+					if (progress.row && !row.copyContinuation)
+					{
+						report.copyText += TC("\r\n");
+						if (row.copyBlankLineBefore) report.copyText += TC("\r\n");
+					}
+					for (u32 i = 0; i < row.indent; ++i) report.copyText += TC("  ");
+					layout.copyOffset = u32(report.copyText.size());
+					progress.rowStarted = true;
+				}
+				u32 count = u32(Min(size_t(4096), row.label.size() - progress.offset));
+				report.copyText.append(row.label.data() + progress.offset, count);
+				progress.offset += count; ++work;
+				if (progress.offset != row.label.size()) continue;
+			}
+			else
+			{
+				auto* error = progress.error < report.errorGroups.size() ? &report.errorGroups[progress.error] : nullptr;
+				if (!progress.rowStarted)
+				{
+					if (error && error->firstRow == progress.row)
+					{
+						report.layoutHeight += errorGap;
+						error->top = report.layoutHeight;
+						report.layoutHeight += errorPadding;
+						layout.errorHeading = true;
+					}
+					report.tops.push_back(report.layoutHeight);
+					progress.rowStarted = true;
+				}
+				bool heading = row.kind == TooltipReport::Title || row.kind == TooltipReport::Section;
+				context.SetFont(heading ? m_tooltipTitleFont : m_tooltipFont);
+				if (row.kind != TooltipReport::Spacer && progress.offset < row.label.size())
+				{
+					// Resume even within one huge row. Never hand a full diagnostic
+					// to DirectWrite, nor scan the entire suffix before yielding.
+					const u32 offset = progress.offset;
+					u32 end = offset;
+					while (end < row.label.size() && end - offset < 512 && row.label[end] != '\r' && row.label[end] != '\n') ++end;
+					end = offset + TooltipTextBoundary(row.label.data() + offset, u32(row.label.size() - offset), end - offset);
+					u32 lo = 0, hi = Min(64u, end - offset);
+					while (hi)
+					{
+						u32 prefix = TooltipTextBoundary(row.label.data() + offset, end - offset, hi);
+						if (prefix && measure(StringView(row.label.data() + offset, prefix)) > inner) break;
+						lo = hi;
+						if (hi == end - offset) break;
+						hi += Min(hi, end - offset - hi);
+					}
+					while (lo < hi)
+					{
+						u32 mid = (lo + hi + 1) / 2;
+						u32 prefix = TooltipTextBoundary(row.label.data() + offset, end - offset, mid);
+						if (!prefix || measure(StringView(row.label.data() + offset, prefix)) <= inner) lo = mid; else hi = mid - 1;
+					}
+					u32 length = TooltipTextBoundary(row.label.data() + offset, end - offset, lo);
+					if (!length && end != offset)
+					{
+						length = 1;
+						while (length < end - offset && !TooltipTextBoundary(row.label.data() + offset, end - offset, length)) ++length;
+					}
+					if (length < end - offset)
+						for (u32 at = length; at > length / 2; --at)
+						{
+							tchar c = row.label[offset + at - 1];
+							if (c == ' ' || c == '\t' || c == '/' || c == '\\') { length = at; break; }
+						}
+					layout.labelOffsets.push_back(offset);
+					layout.label.push_back(row.label.substr(offset, length));
+					if (row.kind == TooltipReport::SourceLink)
+						layout.linkWidths.push_back(measure(layout.label.back()));
+					progress.offset += length;
+					if (progress.offset < row.label.size() && row.label[progress.offset] == '\r')
+					{
+						++progress.offset;
+						if (progress.offset < row.label.size() && row.label[progress.offset] == '\n') ++progress.offset;
+					}
+					else if (progress.offset < row.label.size() && row.label[progress.offset] == '\n') ++progress.offset;
+					++work;
+					if (progress.offset != row.label.size()) continue;
+				}
+				report.layoutHeight += row.kind == TooltipReport::Spacer ? Max(3, line / 3) :
+					Max(1, int(layout.label.size())) * (heading ? headingLine : line) +
+					(row.kind == TooltipReport::Title ? 4 : row.kind == TooltipReport::Section && !layout.errorHeading ? 12 : 0);
+				if (error && error->endRow == progress.row + 1)
+				{
+					report.layoutHeight += errorPadding; error->bottom = report.layoutHeight; ++progress.error;
+				}
+				++work;
+			}
+			++progress.row; progress.offset = 0; progress.rowStarted = false;
+			if (progress.row == report.rows.size() && !progress.copying)
+			{
+				progress.copying = true; progress.row = 0;
+			}
+		}
+		progress.pending = false;
+		return true;
+	}
+
 	void Visualizer::PaintTooltipReport(PaintContext& context, TooltipReport& report)
 	{
 		bool preserveSelection = m_selectionPinned && m_tooltipInteractionReport == &report;
@@ -19,7 +160,31 @@ namespace uba
 		const int labelGap = Max(18, m_tooltipFont.height + 3), numberGap = Max(16, m_tooltipFont.height);
 		const int sectionGap = report.diagnosticLayout ? 12 : 6;
 		const int availableWidth = Max(1, int(size.cx) - 16);
-		if (!report.layoutWidth || report.layoutAvailableWidth != availableWidth || report.layoutFontHeight != m_tooltipFont.height)
+		if (report.incrementalLayout && (report.buildProgress.pending || !LayoutErrorReport(context, report)))
+		{
+			m_tooltipLayoutPending = true;
+			// Do not expose partial copy text or hit-test offsets. Keep the card's
+			// anchor/bounds alive so hovering or pinning it survives preparation.
+			m_tooltipTextReport = nullptr;
+			POINT cursor = m_selectionPinned ? m_tooltipAnchor : context.GetCursorClientPos();
+			int width = report.layoutWidth ? report.layoutWidth : Min(availableWidth, Max(320, int(size.cx) * 85 / 100));
+			int height = line * 2 + padding * 2;
+			int x = cursor.x + 14, y = cursor.y + 16;
+			if (x + width > size.cx - 8) x = cursor.x - width - 14;
+			x = Max(8, Min(x, int(size.cx) - width - 8));
+			y = Max(8, Min(y, int(size.cy) - height - 8));
+			m_tooltipBounds = {x, y, x + width, y + height};
+			context.FillRect(m_tooltipBounds, m_tooltipBackgroundBrush);
+			context.SetPen(m_selectionPinned ? m_cursorPen : m_separatorPen);
+			context.Rectangle(x, y, x + width, y + height);
+			context.SetFont(m_tooltipFont); context.SetTextColor(m_textColor);
+			context.Text(x + padding, y + padding, TCV("Preparing diagnostics..."), &m_tooltipBounds);
+			context.SetTextColor(m_mutedColor);
+			context.Text(x + padding, y + padding + line, TCV("Esc to close"), &m_tooltipBounds);
+			context.SetFont(m_defaultFont); context.SetTextColor(m_textColor);
+			return;
+		}
+		if (!report.incrementalLayout && (!report.layoutWidth || report.layoutAvailableWidth != availableWidth || report.layoutFontHeight != m_tooltipFont.height))
 		{
 			if (!preserveSelection) ClearTooltipInteraction();
 			else { m_tooltipTextRuns.clear(); m_tooltipCaretWidths.clear(); }

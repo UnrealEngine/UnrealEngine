@@ -45,6 +45,20 @@ namespace uba
 		Vector<RowLayout> layoutRows;
 		Vector<int> tops;
 		int layoutWidth = 0, layoutAvailableWidth = 0, layoutFontHeight = 0, layoutHeight = 0;
+		// Large error cards are prepared over several paints. Keep this state with
+		// the report so switching cards or rebuilding a report cannot resume stale rows.
+		bool incrementalLayout = false;
+		struct LayoutProgress
+		{
+			bool pending = false, rowStarted = false, copying = false;
+			size_t row = 0, error = 0;
+			u32 offset = 0;
+		} layoutProgress;
+		struct BuildProgress
+		{
+			bool pending = false, groupStarted = false;
+			size_t failure = 0, failureCount = 0, log = 0, offset = 0;
+		} buildProgress;
 		int statWidths[4] = {};
 		int durationRow = -1;
 		bool interactive = false;
@@ -64,6 +78,6 @@ namespace uba
 		void AddStats(CacheFetchStats& stats, u64 frequency);
 		void AddStats(CacheSendStats& stats, u64 frequency);
 		void AddSummary(const SessionSummary& summary);
-		void AddDiagnosticText(const TString& log);
+		bool AddDiagnosticText(const TString& log, size_t* cursor = nullptr, u64 deadline = 0);
 	};
 }

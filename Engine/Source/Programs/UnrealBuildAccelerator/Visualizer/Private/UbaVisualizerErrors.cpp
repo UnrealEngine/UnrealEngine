@@ -33,7 +33,7 @@ namespace uba
 		return true;
 	}
 
-	void TooltipReport::AddDiagnosticText(const TString& log)
+	bool TooltipReport::AddDiagnosticText(const TString& log, size_t* cursor, u64 deadline)
 	{
 		auto& report = *this;
 		StringBuffer<> text;
@@ -87,7 +87,8 @@ namespace uba
 		};
 		// A log entry can contain several lines. Keep notes, source excerpts and
 		// caret lines as context; compiler errors aren't always tagged Error.
-		for (size_t begin = 0; begin < log.size();)
+		u32 lines = 0;
+		for (size_t begin = cursor ? *cursor : 0; begin < log.size();)
 		{
 			size_t end = begin;
 			while (end < log.size() && log[end] != '\n' && log[end] != '\r') ++end;
@@ -107,44 +108,71 @@ namespace uba
 			else report.Add(TooltipReport::Spacer, {});
 			begin = end;
 			if (begin < log.size() && log[begin++] == '\r' && begin < log.size() && log[begin] == '\n') ++begin;
+			if (cursor)
+			{
+				*cursor = begin;
+				if (begin < log.size() && (++lines == 64 || (deadline && GetTime() >= deadline))) return false;
+			}
 		}
+		return true;
 	}
 
-	void Visualizer::BuildErrorTooltip(TooltipReport& report)
+	void Visualizer::BuildErrorTooltip(TooltipReport& report, bool incremental)
 	{
-		report = {}; report.interactive = true; report.diagnosticLayout = true;
 		StringBuffer<> text;
-		u32 count = GetVisibleErrorCount();
-		report.Add(TooltipReport::Title, text.Appendf(TC("%u %s"), count, count == 1 ? TC("error") : TC("errors")));
-		if (m_traceView.failedProcesses.empty())
+		if (!incremental || !report.buildProgress.pending || report.buildProgress.failureCount > m_traceView.failedProcesses.size())
 		{
-			report.Add(TooltipReport::Text, TCV("The trace reports errors but contains no matching failed-process details yet."));
-			return;
+			report = {}; report.interactive = true; report.diagnosticLayout = true;
+			report.incrementalLayout = incremental;
+			report.buildProgress.pending = true;
+			report.buildProgress.failureCount = m_traceView.failedProcesses.size();
+			u32 count = GetVisibleErrorCount();
+			report.Add(TooltipReport::Title, text.Appendf(TC("%u %s"), count, count == 1 ? TC("error") : TC("errors")));
+			if (m_traceView.failedProcesses.empty())
+				report.Add(TooltipReport::Text, TCV("The trace reports errors but contains no matching failed-process details yet."));
+			else if (m_traceView.failedProcesses.size() != count)
+				report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%u recorded failed attempts. Retries or missing records can differ from the build error count."), u32(m_traceView.failedProcesses.size())));
 		}
-		if (m_traceView.failedProcesses.size() != count)
-			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%u recorded failed attempts. Retries or missing records can differ from the build error count."), u32(m_traceView.failedProcesses.size())));
-		for (auto& location : m_traceView.failedProcesses)
+		auto& progress = report.buildProgress;
+		const u64 deadline = incremental ? GetTime() + MsToTime(4) : 0;
+		u32 entries = 0;
+		while (progress.failure < progress.failureCount)
 		{
+			auto& location = m_traceView.failedProcesses[progress.failure];
 			auto& process = m_traceView.GetProcess(location);
-			auto& group = report.errorGroups.emplace_back();
-			group.firstRow = u32(report.rows.size());
-			report.Add(TooltipReport::Section, process.description);
-			report.rows.back().copyBlankLineBefore = report.errorGroups.size() > 1;
-			// Traces store the exit status as u32; display negative 32-bit codes as
-			// signed values (in particular, 0xffffffff is -1), without changing the trace.
-			report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%s \u00B7 process %u \u00B7 exit %d"), m_traceView.GetSession(location).name.c_str(), process.id, int(process.exitCode)));
-			if (process.logLines.empty()) report.Add(TooltipReport::Text, TCV("No diagnostic output was recorded for this process."));
-			for (auto& entry : process.logLines) report.AddDiagnosticText(entry.text);
-			group.endRow = u32(report.rows.size());
+			if (!progress.groupStarted)
+			{
+				report.errorGroups.emplace_back().firstRow = u32(report.rows.size());
+				report.Add(TooltipReport::Section, process.description);
+				report.rows.back().copyBlankLineBefore = report.errorGroups.size() > 1;
+				// Trace exit codes are u32; show negative Windows statuses as signed.
+				report.Add(TooltipReport::Note, text.Clear().Appendf(TC("%s \u00B7 process %u \u00B7 exit %d"), m_traceView.GetSession(location).name.c_str(), process.id, int(process.exitCode)));
+				if (process.logLines.empty()) report.Add(TooltipReport::Text, TCV("No diagnostic output was recorded for this process."));
+				progress.groupStarted = true;
+			}
+			while (progress.log < process.logLines.size())
+			{
+				if (!report.AddDiagnosticText(process.logLines[progress.log].text, incremental ? &progress.offset : nullptr, deadline)) return;
+				++progress.log; progress.offset = 0;
+				if (incremental && (++entries >= 64 || GetTime() >= deadline)) return;
+			}
+			report.errorGroups.back().endRow = u32(report.rows.size());
+			++progress.failure; progress.log = 0; progress.groupStarted = false;
+			if (incremental && (++entries >= 64 || GetTime() >= deadline)) return;
 		}
+		progress.pending = false;
 	}
 
 	void Visualizer::PaintErrorTooltip(PaintContext& context)
 	{
 		u32 errorCount = GetVisibleErrorCount();
-		if (m_errorReport.rows.empty() || (!IsTooltipSelectionHeld(m_errorReport) && (m_errorReportCount != errorCount || m_errorReportFailures != m_traceView.failedProcesses.size())))
+		// Finish the current snapshot before accepting another live revision.
+		// Otherwise incoming failures can restart a multi-paint layout indefinitely.
+		if (m_errorReport.buildProgress.pending)
+			BuildErrorTooltip(m_errorReport, true);
+		else if (!m_errorReport.layoutProgress.pending && (m_errorReport.rows.empty() || (!IsTooltipSelectionHeld(m_errorReport) && (m_errorReportCount != errorCount || m_errorReportFailures != m_traceView.failedProcesses.size()))))
 		{
-			BuildErrorTooltip(m_errorReport);
+			BuildErrorTooltip(m_errorReport, PLATFORM_WINDOWS);
 			m_errorReportCount = errorCount; m_errorReportFailures = m_traceView.failedProcesses.size();
 		}
 		PaintTooltipReport(context, m_errorReport);

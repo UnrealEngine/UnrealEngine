@@ -3143,7 +3143,7 @@ namespace uba
 		m_processReport.rows.clear();
 		m_sessionReport.rows.clear();
 		m_graphReport.rows.clear(); m_workReport.rows.clear(); m_activeGraphReport.rows.clear();
-		m_errorReport.rows.clear(); m_errorCountRect = {}; m_tooltipBounds = {};
+		m_errorReport = {}; m_errorCountRect = {}; m_tooltipBounds = {};
 		m_buildStatsReport = {};
 		m_selectionPinned = false;
 		m_contextMenuOpen = false; m_contextMenuRows.clear(); m_contextMenuBounds = {};

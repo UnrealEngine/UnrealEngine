@@ -951,6 +951,7 @@ namespace uba
 		case WM_PAINT:
 		{
 			u64 start = GetTime();
+			m_tooltipLayoutPending = false;
 			m_backend.Paint([&](PaintContext& context, RECT rect)
 				{
 					PaintAll(context, rect);
@@ -963,6 +964,9 @@ namespace uba
 #endif
 				});
 			m_lastPaintTimeMs = TimeToMs(GetTime() - start);
+			// Invalidate only after EndPaint, and only while a visible card has work.
+			// WM_PAINT is low priority: input/close messages run between layout slices.
+			if (m_tooltipLayoutPending && !IsIconic(m_hwnd)) Redraw(false);
 			break;
 		}
 		case WM_SIZE:
