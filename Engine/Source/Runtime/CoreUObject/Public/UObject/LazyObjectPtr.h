@@ -229,8 +229,10 @@ template <> struct TIsWeakPointerType<FLazyObjectPtr> { enum { Value = TIsWeakPo
  * NOTE: This will be deprecated in a future engine version and new features should use TSoftObjectPtr instead.
  */
 template<class T=UObject>
-struct TLazyObjectPtr : private FLazyObjectPtr
+struct UE_DEPRECATED(5.9, "Do not use, to be removed in 6.0. Use TSoftObjectPtr instead.")
+TLazyObjectPtr : private FLazyObjectPtr
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 public:
 	using ElementType = T;
 	
@@ -416,8 +418,10 @@ public:
 	{
 		return !IsValid();
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /** Hash function. */
 template<typename T>
 UE_FORCEINLINE_HINT uint32 GetTypeHash(const TLazyObjectPtr<T>& LazyObjectPtr)
@@ -434,3 +438,4 @@ FArchive& operator<<(FArchive& Ar, TLazyObjectPtr<T>& LazyObjectPtr)
 
 template<class T> struct TIsPODType<TLazyObjectPtr<T> > { enum { Value = TIsPODType<FLazyObjectPtr>::Value }; };
 template<class T> struct TIsWeakPointerType<TLazyObjectPtr<T> > { enum { Value = TIsWeakPointerType<FLazyObjectPtr>::Value }; };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
