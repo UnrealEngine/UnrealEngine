@@ -1747,9 +1747,11 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 	FArrayPropertyInfo Info(Property);
 	if (!Info.IsTrivial())
 	{
-		// Non Trivials are unique and not shared, just free the binding
-		IItemRangeBinding* Binding = const_cast<IItemRangeBinding*>(&RangeMember.RangeBindings[0].AsItemBinding());
-		FMemory::Free(Binding);
+		// Non Trivials are unique and not shared, so there is no refcount to drop
+		// Todo: leak, load plans reference the binding directly and blueprint regeneration
+		// drops mid-load, corrupting live batches. Leak it until load plans are handled
+		//IItemRangeBinding* Binding = const_cast<IItemRangeBinding*>(&RangeMember.RangeBindings[0].AsItemBinding());
+		//FMemory::Free(Binding);
 	}
 	// Shared leaf bindings are factory members and never released
 	else if (!HasAny<LeafMask>(Inner->GetCastFlags()) || Info.bFreezable)
@@ -1757,7 +1759,9 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 		FRefCountedItemRangeBinding*& Cached = Trivials.FindChecked(Info);
 		if (--Cached->RefCount == 0)
 		{
-			FMemory::Free(Cached);
+			// Todo: leak, load plans reference the binding directly and blueprint regeneration
+			// drops mid-load, corrupting live batches. Leak it until load plans are handled
+			//FMemory::Free(Cached);
 			Trivials.Remove(Info);
 		}
 	}
@@ -1781,7 +1785,9 @@ void FArrayPropertyBindings::RangeUnbindLargeStaticArray(uint64 Key)
 	FRefCountedItemRangeBinding*& Cached = LargeStaticArrays.FindChecked(Key);
 	if (--Cached->RefCount == 0)
 	{
-		FMemory::Free(Cached);
+		// Todo: leak, load plans reference the binding directly and blueprint regeneration
+		// drops mid-load, corrupting live batches. Leak it until load plans are handled
+		//FMemory::Free(Cached);
 		LargeStaticArrays.Remove(Key);
 	}
 }
@@ -5660,12 +5666,12 @@ private:
 	void					DispatchDefaultBinds();
 	bool					ShouldSkip(const UStruct* Struct) const;
 	bool					SuperShouldSkip(const UStruct* Struct) const;
-	FDelegateHandle			PostCDODelegateHandle;
+	FDelegateHandle						PostCDODelegateHandle;
 	FDelegateHandle			OnBpCdoCompiledHandle;
 	FDelegateHandle			OnEndLoadPackageHandle;
-	TArray<const UStruct*>	PendingDefaultBinds;
-	TArray<FBindId>			SkipStructs;
-	TSet<FName>				CompletedCompiledInPackages;
+	TArray<const UStruct*>				PendingDefaultBinds;
+	TArray<FBindId>						SkipStructs;
+	TSet<FName>							CompletedCompiledInPackages;
 };
 
 FNessBindingCapture::FNessBindingCapture(EBatchType BatchType)
@@ -5750,7 +5756,7 @@ void FNessBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
 		{
 			continue;
 		}
-			
+		
 		FType Type = IndexType(Struct);
 		FBindId BindId = GUE.Names.IndexBindId(Type);
 		if (BindStructSchema(BindId, Struct, &ReverseDependencies))
