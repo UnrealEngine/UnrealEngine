@@ -98,6 +98,8 @@ struct FRHIResourceStats
 	bool	bRayTracingAccelerationStructure = false;
 	bool	bHasFlags = false;
 
+	FRHIResourceStats() = default;
+
 	FRHIResourceStats(const FName& InName, const FName& InOwnerName, const FString& InType, const FString& InFlags, const uint64& InSizeInBytes,
 						bool bInResident, bool bInMarkedForDelete, bool bInTransient, bool bInStreaming, bool bInRT, bool bInDS, bool bInUAV, bool bInRTAS, bool bInHasFlags)
 		: Name(InName)
