@@ -1819,6 +1819,7 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 
 			// The original window is unknown; release the mode across all windows.
 			PlatformApplication->SetHighPrecisionMouseMode(false, nullptr);
+			bIsUsingHighPrecisionMouseModeThreadSafe.store(false, std::memory_order_relaxed);
 			PlatformApplication->SetCapture(nullptr);
 			if (CursorUser.IsValid())
 			{
