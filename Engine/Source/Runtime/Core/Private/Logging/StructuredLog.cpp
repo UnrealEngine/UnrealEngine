@@ -1882,7 +1882,8 @@ void DispatchDynamicLogRecord(const FLogRecord& Record)
 	}
 
 	if (const ELogVerbosity::Type Verbosity = ELogVerbosity::Type(Record.GetVerbosity() & ELogVerbosity::VerbosityMask);
-		Verbosity != ELogVerbosity::Fatal && Category && Category->IsSuppressed(Verbosity))
+		Verbosity != ELogVerbosity::Fatal &&
+		(Verbosity > ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY || (Category && Category->IsSuppressed(Verbosity))))
 	{
 		return;
 	}
