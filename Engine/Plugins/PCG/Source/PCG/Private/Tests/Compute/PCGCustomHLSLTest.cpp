@@ -871,6 +871,8 @@ bool FPCGCustomHLSLInputDataCollectionIsReadOnlyTest::RunTest(const FString& Par
     // Match the substring common to DXC ("use of undeclared identifier 'X'") and FXC ("X3004: undeclared identifier 'X'").
     // Occurrences=0 means "at least one" - tolerates multi-permutation builds that log the same error more than once.
     AddExpectedError(TEXT("undeclared identifier 'In_SetPosition'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+    // The compute kernel compiler logs its own summary line at Error, naming the kernel and shader platform.
+    AddExpectedError(TEXT("Errors while compiling ComputeKernel"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
 
     FPCGGPUGraphTestRunner Runner;
 

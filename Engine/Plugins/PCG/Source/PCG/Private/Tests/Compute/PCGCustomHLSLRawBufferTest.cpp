@@ -243,6 +243,8 @@ bool FPCGCustomHLSLRawBufferInputStoreErrorTest::RunTest(const FString& Paramete
 	// HLSL compiler must reject In_Store as undeclared. Match the substring common to DXC ("use of undeclared identifier 'X'")
 	// and FXC ("X3004: undeclared identifier 'X'").
 	AddExpectedError(TEXT("undeclared identifier 'In_Store'"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
+	// The compute kernel compiler logs its own summary line at Error, naming the kernel and shader platform.
+	AddExpectedError(TEXT("Errors while compiling ComputeKernel"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0, /*bIsRegex=*/false);
 
 	FPCGGPUGraphTestRunner Runner;
 
