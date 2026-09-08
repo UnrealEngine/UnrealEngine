@@ -3947,6 +3947,7 @@ public:
             TSRef<CModule> NewModule = ParentScope->RegisterModule(VerifyAddSymbol(AstModule, AstModule._Name));
             Module = NewModule.Get();
             CLogicalScope* ParentLogicalScope = &ParentScope->GetLogicalScope();
+            FileModules.Insert(Module);
             EnqueueDeferredTask(Deferred_Module, [ParentLogicalScope, NewModule]()
             {
                 // File modules are created in this synchronous pre-pass, before any sibling snippet-level definitions,
@@ -4413,26 +4414,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // True when asset reflection generated this definition rather than the creator writing it.
-    // A module counts as the creator's if they declare any part of it themselves.
-    bool IsGeneratedAssetDefinition(const CDefinition& Definition)
-    {
-        if (const CModule* Module = Definition.AsNullable<CModule>())
-        {
-            for (const CModulePart* Part : Module->GetParts())
-            {
-                if (!Part->GetPackage()->_bTreatModulesAsImplicit)
-                {
-                    return false;
-                }
-            }
-            return Module->HasParts();
-        }
-        const CAstPackage* Package = Definition._EnclosingScope.GetPackage();
-        return Package && Package->_bTreatModulesAsImplicit;
-    }
-
-    //-------------------------------------------------------------------------------------------------
     void CollectConflictingDefinitions(
         TArrayG<const CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
         const CDefinition& Definition,
@@ -4455,7 +4436,6 @@ private:
         const bool bIsImplicitModuleDefinition = DefinitionModule && !DefinitionModule->IsExplicitDefinition();
         const bool bDefinitionIsInExternalPackage = IsDefinitionInExternalPackage(Definition);
         const bool bDefinitionIsInTreatModulesAsImplicitPackage = IsDefinitionInTreatModulesAsImplicitPackage(Definition);
-        const bool bDefinitionIsGeneratedAsset = IsGeneratedAssetDefinition(Definition);
 
         for (const SResolvedDefinition& ExistingResolvedDefn : ResolvedDefns)
         {
@@ -4524,15 +4504,24 @@ private:
                 continue;
             }
 
-            // Before 42.20 a generated name yielded to an authored one, in any scope.
-            if (!VerseFN::UploadedAtFNVersion::DisallowGeneratedAssetNameConflicts(_Context._Package->_UploadedAtFNVersion)
-                && IsGeneratedAssetDefinition(*ExistingResolvedDefn._Definition) != bDefinitionIsGeneratedAsset)
-            {
-                continue;
-            }
-
             ConflictingDefinitions.Add(ExistingResolvedDefn._Definition);
         }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    bool DoesDefinitionPrecede(const CDefinition& Definition, const CDefinition& ConflictingDefinition) const
+    {
+        // Before 42.20, implicit file modules received lower ordinals than snippet definitions
+        if (!VerseFN::UploadedAtFNVersion::TreatImplicitFileModulesAsLowOrdinal(_Context._Package->_UploadedAtFNVersion))
+        {
+            const bool bIsFileModule = FileModules.Contains(&Definition);
+            const bool bIsConflictingFileModule = FileModules.Contains(&ConflictingDefinition);
+            if (bIsFileModule != bIsConflictingFileModule)
+            {
+                return bIsFileModule;
+            }
+        }
+        return Definition._ParentScopeOrdinal < ConflictingDefinition._ParentScopeOrdinal;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -4594,7 +4583,7 @@ private:
                 // the conflict for the second definition.
                 ULANG_ENSUREF(Definition._ParentScopeOrdinal != IndexNone && ConflictingDefinition._ParentScopeOrdinal != IndexNone, "Comparing an unset scope ordinal!");
                 if (&Definition._EnclosingScope.GetLogicalScope() == &ConflictingDefinition._EnclosingScope.GetLogicalScope()
-                    && Definition._ParentScopeOrdinal < ConflictingDefinition._ParentScopeOrdinal)
+                    && DoesDefinitionPrecede(Definition, ConflictingDefinition))
                 {
                     return;
                 }
@@ -22719,6 +22708,9 @@ private:
     // Memo for CalculateCombinedAvailableAttributeVersion -- avoids repeated scope-chain walks
     // during the @available checks. Accessed via GetCachedCombinedAvailableAttributeVersion.
     TMap<const CDefinition*, TOptional<uint64_t>> _CombinedAvailableCache;
+
+    // Modules created by the file-module pre-pass
+    TSet<const CDefinition*> FileModules;
 
     const CSymbol _UnknownTypeName;
     const CSymbol _LogicLitSym_True;
