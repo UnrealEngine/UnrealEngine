@@ -1440,6 +1440,27 @@ namespace uba
 	void SetSubReaper() { static bool subreaper = []() { prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); return true; }(); }
 	#endif
 
+	#if PLATFORM_WINDOWS
+	bool ProcessImpl::ResolveIsArmBinary(ProcessImpl& process)
+	{
+		Session& session = process.m_session;
+		SCOPED_FUTEX(session.m_isX64ApplicationLock, lock);
+		auto insres = session.m_isX64Application.try_emplace(process.m_realApplication);
+		if (insres.second)
+		{
+			ImageInfo imageInfo;
+			if (!GetImageInfo(imageInfo, session.m_logger, process.m_realApplication.c_str(), false))
+			{
+				session.m_isX64Application.erase(insres.first); // A failed read must not stay in the cache as an answer for later lookups
+				return false;
+			}
+			insres.first->second = imageInfo.isX64;
+		}
+		process.m_isArmBinary = !insres.first->second;
+		return true;
+	}
+	#endif
+
 	bool ProcessImpl::WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild)
 	{
 		if (!h.m_process)
@@ -1462,7 +1483,12 @@ namespace uba
 		writer.WriteU32(process.m_startInfo.rules->index);
 
 	#if PLATFORM_WINDOWS
-		// m_isArmBinary is not resolved until InternalCreateProcess runs, so this is always the x64 row, which an arm64 host can be missing
+		// A child is started by the parent's detoured CreateProcess rather than InternalCreateProcess, so m_isArmBinary is
+		// still unresolved here and an arm64 host would pick the x64 row, killing the child during loader init with
+		// STATUS_INVALID_IMAGE_FORMAT
+		if (IsRunningArm() && !ResolveIsArmBinary(process))
+			process.m_isArmBinary = IsHostArm; // Assume an unreadable image matches this binary so a loadable library is still selected
+
 		const char* detoursLib = m_session.m_detoursLibrary[u32(HostOperatingSystem)][process.m_isArmBinary].c_str();
 		if (!*detoursLib)
 			detoursLib = UBA_DETOURS_LIBRARY_ANSI;
@@ -2362,16 +2388,8 @@ namespace uba
 
 			if (IsRunningArm())
 			{
-				SCOPED_FUTEX(m_session.m_isX64ApplicationLock, lock);
-				auto insres = m_session.m_isX64Application.try_emplace(m_realApplication);
-				if (insres.second)
-				{
-					ImageInfo imageInfo;
-					if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), false))
-						return UBA_EXIT_CODE(19);
-					insres.first->second = imageInfo.isX64;
-				}
-				m_isArmBinary = !insres.first->second;
+				if (!ResolveIsArmBinary(*this))
+					return UBA_EXIT_CODE(19);
 
 				if (!m_isArmBinary)
 					allowCustomAllocator = false;

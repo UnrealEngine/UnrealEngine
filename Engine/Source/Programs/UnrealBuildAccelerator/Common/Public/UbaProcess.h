@@ -92,6 +92,11 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 		bool WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild);
 
+		#if PLATFORM_WINDOWS
+		// Sets process.m_isArmBinary from the image header. Returns false and leaves it untouched if the image can't be read
+		static bool ResolveIsArmBinary(ProcessImpl& process);
+		#endif
+
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
 		bool CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application);
 		bool OpenTempFile(BinaryReader& reader, BinaryWriter& writer, const tchar* application);
