@@ -733,6 +733,19 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 
 	const FRigVMByteCode& ByteCode = InstanceAssetEntry.VM->GetByteCode();
 	const TArray<const FRigVMFunction*>& Functions = InstanceAssetEntry.VM->GetFunctions();
+
+	// The VM serializes its function names and bytecode, and derives the function table from them.
+	// URigVM::PostLoad skips that derivation in the editor and leaves it to the asset recompile, and
+	// nothing in our own init path derives it either: InitEntry calls URigVM::InitializeInstance, while
+	// only URigVM::Initialize resolves functions. A nested synchronous package load can therefore reach
+	// us before the recompile runs, leaving serialized bytecode entries with an empty function table.
+	// Report no events rather than index the table with a bytecode CallableIndex it cannot answer; the
+	// caching above re-runs this once the asset compiles.
+	if (Functions.Num() != InstanceAssetEntry.VM->GetFunctionNames().Num())
+	{
+		return TConstArrayView<UE::UAF::FScriptEventInfo>();
+	}
+
 	FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
 	for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
 	{

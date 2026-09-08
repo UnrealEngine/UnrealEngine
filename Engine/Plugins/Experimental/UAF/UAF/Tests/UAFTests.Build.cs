@@ -20,6 +20,7 @@ public class UAFTests : TestModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"RigVM",
 				"UAF",
 				"UAFTestData",
 			}
