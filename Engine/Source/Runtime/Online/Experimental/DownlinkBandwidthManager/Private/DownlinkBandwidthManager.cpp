@@ -250,6 +250,13 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
+	static float GProtectionSimulationVarianceProportion = 0.0f;
+	static FAutoConsoleVariableRef CVarDLBWGProtectionSimulationVarianceProportion(
+		TEXT("net.DLBW.SimulatedVariance"),
+		GProtectionSimulationVarianceProportion,
+		TEXT("A 0-1 percentage. This value is used as a +/- variance when simulating packet loss and ping variance."),
+		ECVF_Default);
+
 	static float GGameplayQualityScoringDelta = 0.05f;
 	static FAutoConsoleVariableRef CVarDLBWGameplayQualityScoringDelta(
 		TEXT("net.DLBW.QualityScoringDelta"),
@@ -514,9 +521,14 @@ void FDownlinkBandwidthManager::Shutdown()
 
 void FDownlinkBandwidthManager::RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring)
 {
+	const float PacketLossSimVariationRange = DLBW::GProtectionSimulationVarianceProportion;
+	const float PingVarianceSimVariationRange = DLBW::GSimulateGameplayProtectionPingVarianceAvg * DLBW::GProtectionSimulationVarianceProportion;
+
 	UE::BandwidthManager::FGameplayBandwidthProtectionScoring SimulationScore = NewGameplayBandwidthScoring;
-	SimulationScore.PacketLossProportion = FMath::Clamp(DLBW::GSimulateGameplayProtectionPacketLossProportion, 0.0f, 1.0f);
-	SimulationScore.AveragePingVarianceMS = FMath::Max(DLBW::GSimulateGameplayProtectionPingVarianceAvg, 0.0f);
+	const float CalculatedPacketLossSimValue = FMath::RandRange(-1.0f * PacketLossSimVariationRange, PacketLossSimVariationRange) + DLBW::GSimulateGameplayProtectionPacketLossProportion;
+	SimulationScore.PacketLossProportion = FMath::Clamp(CalculatedPacketLossSimValue, 0.0f, 1.0f);
+	const float CalculatedPingVarianceSimValue = FMath::RandRange(-1.0f * PingVarianceSimVariationRange, PingVarianceSimVariationRange) + DLBW::GSimulateGameplayProtectionPingVarianceAvg;
+	SimulationScore.AveragePingVarianceMS = FMath::Max(CalculatedPingVarianceSimValue, 0.0f);
 	SimulationScore.BaselinePingMS = FMath::Max(DLBW::GSimulateGameplayProtectionBaselinePing, 0.0f);
 
 	const bool bIsSimulatingLatency = DLBW::GSimulateGameplayProtectionPingVarianceAvg > 0.0f && DLBW::GSimulateGameplayProtectionBaselinePing > 0.0f;
@@ -758,8 +770,12 @@ void FDownlinkBandwidthManager::EvaluateGameplayNetworkingPerformance()
 	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay && DefinedConfig.EnableAdditionalGameplayProtection)
 	{
 		CurrentGameplayPerformanceProportion = CalculateGameplayDegradationScore();
-		const float ScoringDeltaClamped = FMath::Clamp(DefinedConfig.GameplayQualityScoringDelta, 0.0f, 1.0f);
-		if (ScoringDeltaClamped <= GetGameplayProtectionScoringDifference())
+		const float ScoringDeltaThresholdClamped = FMath::Clamp(DefinedConfig.GameplayQualityScoringDelta, 0.0f, 1.0f);
+		const float CurrentScoringDelta = GetGameplayProtectionScoringDifference();
+		const bool bScoringDeltaWasMet = ScoringDeltaThresholdClamped <= CurrentScoringDelta;
+		const bool bCurrentScoreHasReachedAThreshold = FMath::IsNearlyEqual(CurrentGameplayPerformanceProportion, 0.0f) || FMath::IsNearlyEqual(CurrentGameplayPerformanceProportion, 1.0f);
+
+		if (bScoringDeltaWasMet || bCurrentScoreHasReachedAThreshold)
 		{
 			// We are in gameplay and should apply the gameplay padding values
 			int32 NetDriverReducedAvailableBandwidth = AvailableBandwidthKbps - ReservedGameplayBandwidthInKbpsToUse;
@@ -810,9 +826,9 @@ void FDownlinkBandwidthManager::EvaluateGameplayNetworkingPerformance()
 			}
 
 			GameplayBandwidthQualityPaddingKbps = FMath::Clamp(GameplayBandwidthQualityPaddingKbps, 0.0f, static_cast<float>(NetDriverReducedAvailableBandwidth));
-		}
 
-		PreviousGameplayPerformanceProportion = CurrentGameplayPerformanceProportion;
+			PreviousGameplayPerformanceProportion = CurrentGameplayPerformanceProportion;
+		}
 	}
 	else
 	{
