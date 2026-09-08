@@ -4,6 +4,8 @@
 
 #include "Concepts/CharType.h"
 #include "Concepts/CompatibleCharType.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/PreprocessorHelpers.h"
@@ -104,6 +106,51 @@ AUTORTFM_OPEN CORE_API void DynamicBasicLogV(const ANSICHAR* File, int32 Line, c
 
 UE_DEPRECATED_FORENGINE(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedLog() {}
 UE_DEPRECATED_FORENGINE(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
+
+template <ELogVerbosity::Type Verbosity>
+consteval bool IsVerbosityCompiledIn()
+{
+	static_assert((Verbosity > ELogVerbosity::NoLogging && Verbosity < ELogVerbosity::NumVerbosity) ||
+		Verbosity == ELogVerbosity::SetColor, "Verbosity must be a valid level or SetColor.");
+	// Error <= COMPILED_IN_MINIMUM_VERBOSITY disables SetColor when non-fatal logging is disabled.
+	return Verbosity == ELogVerbosity::Fatal ||
+		((Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY &&
+		 ELogVerbosity::Error <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY);
+}
+
+template <ELogVerbosity::Type Verbosity, CDerivedFrom<FLogCategoryBase> CategoryType>
+consteval bool IsLogActiveAtCompileTime()
+{
+	if constexpr (CStrictlyDerivedFrom<CategoryType, FLogCategoryBase>)
+	{
+		// Error <= CompileTimeVerbosity disables SetColor when non-fatal logging is disabled.
+		return IsVerbosityCompiledIn<Verbosity>() &&
+			(Verbosity == ELogVerbosity::Fatal ||
+			 ((Verbosity & ELogVerbosity::VerbosityMask) <= CategoryType::CompileTimeVerbosity &&
+		 	  ELogVerbosity::Error <= CategoryType::CompileTimeVerbosity));
+	}
+	else
+	{
+		return IsVerbosityCompiledIn<Verbosity>();
+	}
+}
+
+template <ELogVerbosity::Type Verbosity, CDerivedFrom<FLogCategoryBase> CategoryType>
+UE_REWRITE bool IsLogActive(const CategoryType& Category)
+{
+	if constexpr (Verbosity == ELogVerbosity::Fatal)
+	{
+		return true;
+	}
+	else if constexpr (IsLogActiveAtCompileTime<Verbosity, CategoryType>())
+	{
+		return !Category.IsSuppressed(Verbosity);
+	}
+	else
+	{
+		return false;
+	}
+}
 
 } // UE::Logging::Private
 
@@ -235,29 +282,13 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 
 #else
 
-	namespace UEAsserts_Private
-	{
-		template <int32 VerbosityToCheck, typename CategoryType>
-		UE_FORCEINLINE_HINT bool IsLogActive(const CategoryType& Category)
-		{
-			if constexpr (((VerbosityToCheck & ELogVerbosity::VerbosityMask) <= CategoryType::CompileTimeVerbosity &&
-				(VerbosityToCheck & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY))
-			{
-				return !Category.IsSuppressed((ELogVerbosity::Type)VerbosityToCheck);
-			}
-			else
-			{
-				return false;
-			}
-		}
-	}
-
 	/** 
-	 * A predicate that returns true if the given logging category is active (logging) at a given verbosity level 
-	 * @param CategoryName name of the logging category
-	 * @param Verbosity, verbosity level to test against
-	**/
-	#define UE_LOG_ACTIVE(CategoryName, Verbosity) (::UEAsserts_Private::IsLogActive<(int32)::ELogVerbosity::Verbosity>(CategoryName))
+	 * A predicate that returns true if the log category is active (logging) at the requested verbosity level.
+	 *
+	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+	 * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
+	 */
+	#define UE_LOG_ACTIVE(CategoryName, Verbosity) ::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryName)
 
 	#define UE_GET_LOG_VERBOSITY(CategoryName) \
 		CategoryName.GetVerbosity()
@@ -275,7 +306,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	#define UE_LOGF(CategoryName, Verbosity, Format, ...) \
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_PRIVATE_LOG(UE_EMPTY, constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+		UE_PRIVATE_LOG(UE_EMPTY, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
 	/**
@@ -291,7 +322,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	#define UE_CLOGF(Condition, CategoryName, Verbosity, Format, ...) \
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_PRIVATE_LOG(if (Condition), constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+		UE_PRIVATE_LOG(if (Condition), CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
 	/**
@@ -307,68 +338,60 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>()) \
 		{ \
-			::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
-			CA_ASSUME(false); \
-		} \
-		else if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY) \
-		{ \
-			if ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= CategoryRef.GetCompileTimeVerbosity()) \
+			if constexpr (::ELogVerbosity::Verbosity == ::ELogVerbosity::Fatal) \
 			{ \
-				if (!CategoryRef.IsSuppressed(::ELogVerbosity::Verbosity)) \
-				{ \
-					::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
-				} \
+				::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
+				CA_ASSUME(false); \
+			} \
+			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryRef)) \
+			{ \
+				::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
 			} \
 		} \
 	}
 
 	/** Private macro used to implement the public log macros. DO NOT CALL DIRECTLY! */
-	#define UE_PRIVATE_LOG(Condition, CategoryConst, Category, Verbosity, Format, ...) \
+	#define UE_PRIVATE_LOG(Condition, Category, Verbosity, Format, ...) \
 	{ \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> \
-			LOG_Static(Format UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION); \
-		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, decltype(Category)>()) \
 		{ \
-			Condition \
+			UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> \
+				LOG_Static(Format UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION); \
+			if constexpr (::ELogVerbosity::Verbosity == ::ELogVerbosity::Fatal) \
 			{ \
-				::UE::Logging::Private::BasicFatalLog(LOG_Static, &Category, ##__VA_ARGS__); \
-				CA_ASSUME(false); \
-			} \
-		} \
-		else if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY) \
-		{ \
-			if CategoryConst ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= Category.GetCompileTimeVerbosity()) \
-			{ \
-				if (!Category.IsSuppressed(::ELogVerbosity::Verbosity)) \
+				Condition \
 				{ \
-					Condition \
-					{ \
-						::UE::Logging::Private::BasicLog<::ELogVerbosity::Verbosity>(LOG_Static, &Category, ##__VA_ARGS__); \
-					} \
+					::UE::Logging::Private::BasicFatalLog(LOG_Static, &Category, ##__VA_ARGS__); \
+					CA_ASSUME(false); \
+				} \
+			} \
+			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(Category)) \
+			{ \
+				Condition \
+				{ \
+					::UE::Logging::Private::BasicLog<::ELogVerbosity::Verbosity>(LOG_Static, &Category, ##__VA_ARGS__); \
 				} \
 			} \
 		} \
 	}
 
 	/** 
-	 * A macro that executes some code within a scope if a given logging category is active at a given verbosity level
-	 * Also, withing the scope of the execution, the default category and verbosity is set up for the low level logging 
-	 * functions.
-	 * @param CategoryName name of the logging category
-	 * @param Verbosity, verbosity level to test against
-	 * @param ExecuteIfUnsuppressed, code to execute if the verbosity level for this category is being displayed
-	 ***/
+	 * A macro that executes code within a scope if the log category is active at the requested verbosity level.
+	 *
+	 * Within the scope of the execution, the default category and verbosity is set up for the low level logging functions.
+	 *
+	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+	 * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
+	 * @param ExecuteIfUnsuppressed   Code to execute if the category is active at the requested verbosity level.
+	 */
 	#define UE_SUPPRESS(CategoryName, Verbosity, ExecuteIfUnsuppressed) \
 	{ \
-		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
-		CA_CONSTANT_IF((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && (::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= FLogCategory##CategoryName::CompileTimeVerbosity) \
+		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryName)>>()) \
 		{ \
-			if (!CategoryName.IsSuppressed(::ELogVerbosity::Verbosity)) \
+			if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryName)) \
 			{ \
 				::FScopedCategoryAndVerbosityOverride TEMP__##CategoryName(CategoryName.GetCategoryName(), ::ELogVerbosity::Type(::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask)); \
 				ExecuteIfUnsuppressed; \
@@ -382,7 +405,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		::UE::Logging::Private::DeprecatedLog(); \
-		UE_PRIVATE_LOG(UE_EMPTY, constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+		UE_PRIVATE_LOG(UE_EMPTY, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
 	/** DO NOT USE. Use UE_CLOGF because this will be deprecated in 6.0. */
@@ -390,7 +413,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		::UE::Logging::Private::DeprecatedCLog(); \
-		UE_PRIVATE_LOG(if (Condition), constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+		UE_PRIVATE_LOG(if (Condition), CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
 	/** DO NOT USE. Use UE_LOGF_REF because this will be deprecated in 6.0. */
@@ -398,20 +421,16 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>()) \
 		{ \
-			::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
-			CA_ASSUME(false); \
-		} \
-		else if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= ::ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY) \
-		{ \
-			if ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) <= CategoryRef.GetCompileTimeVerbosity()) \
+			if constexpr (::ELogVerbosity::Verbosity == ::ELogVerbosity::Fatal) \
 			{ \
-				if (!CategoryRef.IsSuppressed(::ELogVerbosity::Verbosity)) \
-				{ \
-					::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
-				} \
+				::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
+				CA_ASSUME(false); \
+			} \
+			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryRef)) \
+			{ \
+				::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
 			} \
 		} \
 	}
