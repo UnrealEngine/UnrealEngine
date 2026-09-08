@@ -2176,7 +2176,6 @@ public:
 				// clang-format off
 				if (CalleeFunction.HasAttributeClass(Config.InProgram._constructorClass, Config.InProgram) ||
 					&CalleeFunction == Config.InProgram._MakeMessageInternalFunction.Get() ||
-					&CalleeFunction == Config.InProgram._MakeMessageLiteralFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeAssetFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get())
 				// clang-format on

@@ -17706,8 +17706,7 @@ private:
         {
             if (auto Function = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
             {
-                if (&Function->_Function != _Program->_MakeMessageInternalFunction.Get()
-                    && &Function->_Function != _Program->_MakeMessageLiteralFunction.Get())
+                if (&Function->_Function != _Program->_MakeMessageInternalFunction.Get())
                 {
                     AppendUnsupportedAttributeValueError();
                 }

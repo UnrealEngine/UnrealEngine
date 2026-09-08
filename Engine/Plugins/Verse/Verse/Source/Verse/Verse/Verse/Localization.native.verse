@@ -50,7 +50,3 @@ MakeLocalizableValue<epic_internal>(V:message):localizable_message = localizable
 # internals
 
 MakeMessageInternal<native><epic_internal>(K:string, D:string, S:[string]localizable_value)<converges>: message
-
-# Substitution-free variant of MakeMessageInternal. Desugared `<localizes>` definitions without
-# parameters call this so no empty `map{}` argument needs to be built and coerced.
-MakeMessageLiteral<native><epic_internal>(K:string, D:string)<converges>: message

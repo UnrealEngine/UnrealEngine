@@ -276,22 +276,12 @@ DEFINE_FUNCTION(USolarisMathLibrary_Float::execCheckConstrainedFloat)
 
 DEFINE_FUNCTION(USolarisMathLibrary_String::execMakeLiteral)
 {
-	verse::string* ResultString;
-	if (*Stack.Code == EX_StringConst)
-	{
-		// No destination operand was emitted so write to the address provided by the enclosing
-		// expression (ie, a field of an EX_StructConst)
-		ResultString = static_cast<verse::string*>(RESULT_PARAM);
-	}
-	else
-	{
-		Stack.MostRecentProperty = nullptr;
-		Stack.StepCompiledIn<FVerseStringProperty>(NULL);
-		void* StringAddr = Stack.MostRecentPropertyAddress;
-		ResultString = reinterpret_cast<verse::string*>(StringAddr);
-		FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
-		check(StringProperty);
-	}
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
+	void* StringAddr = Stack.MostRecentPropertyAddress;
+	verse::string* ResultString = reinterpret_cast<verse::string*>(StringAddr);
+	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	check(StringProperty);
 
 	ResultString->Reset();
 

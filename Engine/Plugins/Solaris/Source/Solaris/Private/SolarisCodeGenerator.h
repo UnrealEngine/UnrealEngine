@@ -1135,10 +1135,6 @@ private:
 	EEmitResult EmitInvocationFunctionSure(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
 	/** Emits an invocation of a module-scoped `var` `weak_map` ref call */
 	EEmitResult EmitPersistentVarWeakMapRefCall(const uLang::CExprInvocation*, const uLang::CFunction*);
-	/** Returns whether EmitMessageLiteral can handle the given MakeMessageLiteral invocation */
-	bool CanEmitMessageLiteral(const uLang::CExprInvocation* Expr);
-	/** Emits a MakeMessageLiteral invocation with literal arguments as a direct EX_FinalFunction call with an in-place argument tuple. The result destination must already have been emitted. */
-	void EmitMessageLiteral(const uLang::CExprInvocation* Expr);
 	/** Validates asset path arguments. */
 	void ValidateInvocationAssetPathArguments(const uLang::CExprInvocation* Expr);
 	/** Creates the asset validation task and adds it to the linker task graph */
