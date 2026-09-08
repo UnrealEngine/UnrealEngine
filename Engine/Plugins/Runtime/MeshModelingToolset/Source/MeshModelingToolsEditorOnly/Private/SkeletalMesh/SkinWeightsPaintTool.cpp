@@ -2667,12 +2667,29 @@ FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 			}
 	case EWeightEditMode::Mesh:
 		{
-			static const TArray<int32> Dummy;
-			const TArray<int32>& SelectedVertices = MeshSelector ? MeshSelector->GetSelectedVertices() : Dummy;
-			if (!SelectedVertices.IsEmpty())
+			// Frame the mesh the user is currently selecting on, can be source or target when transfering weights.
+			UToolMeshSelector* ActiveSelector = GetMainMeshSelector();
+			UPreviewMesh* SelectedPreviewMesh = PreviewMesh;
+			if (WeightToolProperties->MeshSelectMode == EMeshTransferOption::Source)
 			{
-				const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
-				const FTransform3d Transform(PreviewMesh->GetTransform());
+				// Fall back to the default (target) selection when no valid transfer source mesh exists.
+				UToolMeshSelector* const SourceSelector = GetWeightTransferManager()->GetMeshSelector();
+				UPreviewMesh* const SourcePreviewMesh = GetWeightTransferManager()->GetPreviewMesh();
+				if (SourceSelector && SourcePreviewMesh && SourcePreviewMesh->GetMesh())
+				{
+					ActiveSelector = SourceSelector;
+					SelectedPreviewMesh = SourcePreviewMesh;
+				}
+			}
+
+			const FDynamicMesh3* Mesh = SelectedPreviewMesh ? SelectedPreviewMesh->GetMesh() : nullptr;
+
+			static const TArray<int32> Dummy;
+			const TArray<int32>& SelectedVertices = ActiveSelector ? ActiveSelector->GetSelectedVertices() : Dummy;
+
+			if (Mesh && !SelectedVertices.IsEmpty())
+			{
+				const FTransform3d Transform(SelectedPreviewMesh->GetTransform());
 				FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
 				for (const int32 VertexID : SelectedVertices)
 				{
