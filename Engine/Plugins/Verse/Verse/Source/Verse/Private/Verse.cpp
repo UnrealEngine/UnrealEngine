@@ -223,6 +223,11 @@ namespace verse
 			return NewMessage;
 		}
 
+		TNonNullPtr<verse::message> MakeMessageLiteral(verse::string const& Key, verse::string const& DefaultText)
+		{
+			return MakeMessageInternal(Key, DefaultText, {});
+		}
+
 	namespace
 	{
 	static FDateTime TransactionTimeSinceEpoch;
