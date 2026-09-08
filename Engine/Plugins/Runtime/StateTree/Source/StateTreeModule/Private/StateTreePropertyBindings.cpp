@@ -104,7 +104,7 @@ namespace UE::StateTree::Deprecation
 			int32 PropertyNameLength = 0;
 			int32 ArrayIndex = INDEX_NONE;
 			PropertyPathHelpers::FindFieldNameAndArrayIndex(Segment.Len(), *Segment, PropertyNameLength, &PropertyNamePtr, ArrayIndex);
-			FString PropertyNameString(PropertyNameLength, PropertyNamePtr);
+			FString PropertyNameString = FString::ConstructFromPtrSize(PropertyNamePtr, PropertyNameLength);
 			const FName PropertyName(*PropertyNameString, FNAME_Find);
 			Path.AddPathSegment(PropertyName, ArrayIndex);
 		}
