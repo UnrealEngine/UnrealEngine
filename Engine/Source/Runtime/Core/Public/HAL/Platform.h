@@ -212,10 +212,6 @@
 #ifndef PLATFORM_SEH_EXCEPTIONS_DISABLED
 	#define PLATFORM_SEH_EXCEPTIONS_DISABLED	0
 #endif
-// Whether to look in the executable's directory first before looking into any other subfolder for module libraries
-#ifndef PLATFORM_PRIORITIZES_MODULES_BASE_DIR
-	#define PLATFORM_PRIORITIZES_MODULES_BASE_DIR	0
-#endif
 #ifndef PLATFORM_SUPPORTS_PRAGMA_PACK
 	#define PLATFORM_SUPPORTS_PRAGMA_PACK		0
 #endif
