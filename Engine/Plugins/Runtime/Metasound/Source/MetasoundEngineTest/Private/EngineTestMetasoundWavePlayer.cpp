@@ -11,6 +11,7 @@
 #include "Sound/SoundWave.h"
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -37,7 +38,7 @@ namespace Metasound::Test::Nodes::WavePlayer
 		constexpr FSampleRate SampleRate = 48000;
 		constexpr int32 BlockSize = 256;
 
-		// Enough to cover the decoder's initial stall and still see a second of a one-second asset.
+		// A second of a one-second asset, with headroom.
 		constexpr int32 MaxBlocksToRender = 400;
 
 		// Renders until it finds a non-zero sample or runs out of blocks, and returns the largest it saw.
@@ -70,6 +71,10 @@ namespace Metasound::Test::Nodes::WavePlayer
 	bool FMetasoundWavePlayerPlaysSoundWaveTest::RunTest(const FString&)
 	{
 		using namespace Private;
+
+		// Tests render without an audio wall clock, so they produce silence while waiting on the DDC, and the
+		// shared DDC is often unprimed. Flipping this cvar blocks on those loads, for these tests only.
+		const FScopedCVar<int32> BlockingChunkLoads(TEXT("au.streamcaching.ForceBlockForLoad"), 1);
 
 		USoundWave* Wave = LoadObject<USoundWave>(nullptr, TestWavePath);
 		UTEST_NOT_NULL(FString::Printf(TEXT("Loaded '%s'"), TestWavePath), Wave);
