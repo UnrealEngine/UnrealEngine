@@ -4,14 +4,47 @@
 
 #include "Async/ParallelFor.h"
 #include "Containers/StringFwd.h"
+#include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "Misc/VersePathBlob.h"
 #include "Serialization/Archive.h"
+#include "Serialization/CustomVersion.h"
+#include "UObject/StrongObjectPtr.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
+
+struct FVersePathRegistrySerializationVersion
+{
+	enum Type
+	{
+		Empty = 0,
+		Initial,
+
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	static const FGuid GUID;
+
+	FVersePathRegistrySerializationVersion() = delete;
+};
+const FGuid FVersePathRegistrySerializationVersion::GUID(0x7B3E1A42, 0x9C5D4F18, 0xA6E20B7C, 0x4D8F3E90);
+static FCustomVersionRegistration GRegisterVersePathRegistryVersion(
+	FVersePathRegistrySerializationVersion::GUID,
+	FVersePathRegistrySerializationVersion::LatestVersion,
+	TEXT("VersePathRegistrySerializationVersion"));
+
+static bool GEnableRegistrationFromSerializedPayloads = true;
+static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulationFromPayloads(
+	TEXT("VersePathRegistry.EnableRegistrationFromSerializedPayloads"),
+	GEnableRegistrationFromSerializedPayloads,
+	TEXT("Enable the VersePathRegistry to populate itself when loading cooked registry payload objects"),
+	ECVF_Default
+);
 
 FAutoConsoleCommand StaticVersePathRegistryDump(
 	TEXT("VersePathRegistry.Dump"), 
@@ -1024,13 +1057,13 @@ void FVersePathRegistry::AddBuilderPathsNoLock(FRegistryBuilder& Builder, FPathT
 	}
 }
 
-void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
+void FVersePathRegistry::RegisterPackagePaths(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
 {
 	FRegistryBuilder* BuilderPtr = &Builder;
 	AppendBuilders(MakeArrayView(&BuilderPtr, 1), OutEvents);
 }
 
-void FVersePathRegistry::Append(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents)
+void FVersePathRegistry::RegisterPackagePaths(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents)
 {
 	TArray<FRegistryBuilder*, TInlineAllocator<16>> BuilderPtrs;
 	BuilderPtrs.Reserve(Builders.Num());
@@ -1039,6 +1072,74 @@ void FVersePathRegistry::Append(TSet<FRegistryBuilder>& Builders, FRegistryEvent
 		BuilderPtrs.Add(&Builder);
 	}
 	AppendBuilders(BuilderPtrs, OutEvents);
+}
+
+void FVersePathRegistry::UnregisterPackagePaths(const FName PackageName, FRegistryEvents* OutEvents)
+{
+	if (PackageName.IsNone())
+	{
+		return;
+	}
+
+	FRegistryEvents LocalEvents;
+	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
+
+	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths);
+		UE::TWriteScopeLock _(Lock);
+
+		TSet<uint32> PackageRoots;
+		if (!PackageToRoots.RemoveAndCopyValue(PackageName, PackageRoots))
+		{
+			return; // Package was never registered.
+		}
+
+		// An empty builder with package name drives module reference removal
+		FRegistryBuilder RemovalBuilder(PackageName);
+		const FPathToUpdatedHandlesMap EmptyUpdatedHandles;
+
+		for (const uint32 RootIndex : PackageRoots)
+		{
+			const uint32 ParentIndex = PathDatas[RootIndex].Parent.Index;
+			if (RemoveSubtreeNoLock(RootIndex, RemovalBuilder, EmptyUpdatedHandles, RemovedHandlesToPath))
+			{
+				Roots.Remove(RootIndex);
+
+				// We are not guaranteed to have removed the root's parent, so detach ourselves from it
+				if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
+				{
+					Children->Remove(RootIndex);
+				}
+			}
+		}
+
+		ShrinkNoLock();
+	}
+
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths_Broadcast);
+	UE::TReadScopeLock _(Lock);
+	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
+	Events->AddedPaths.Reset();
+	Events->UpdatedPaths.Reset();
+
+	if (Events->Num())
+	{
+		// Mirror the broadcast done in RegisterPackagePaths
+		if (IsInGameThread())
+		{
+			OnRegistryUpdatedEvent.Broadcast(*Events);
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("Deferred FVersePathRegistry::Unregister Broadcast"), [this, EventCopy = *Events]()
+				{
+					OnRegistryUpdatedEvent.Broadcast(EventCopy);
+				});
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents)
@@ -1141,6 +1242,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 		ShrinkNoLock();
 	}
 
+#if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append_Broadcast);
 	UE::TReadScopeLock _(Lock);
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
@@ -1149,8 +1251,20 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 
 	if (Events->Num())
 	{
-		OnRegistryUpdatedEvent.Broadcast(*Events);
+		// Mirror the broadcast done in UnregisterPackagePaths
+		if (IsInGameThread())
+		{
+			OnRegistryUpdatedEvent.Broadcast(*Events);
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("Deferred FVersePathRegistry::Append Broadcast"), [this, EventCopy = *Events]()
+				{
+					OnRegistryUpdatedEvent.Broadcast(EventCopy);
+				});
+		}
 	}
+#endif // WITH_EDITOR
 }
 
 void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const
@@ -1231,6 +1345,38 @@ void FVersePathRegistry::Export(FPathHandle FromHandle, FRegistryBuilder& ToBuil
 			}
 		}
 	}
+}
+
+FString FVersePathRegistry::GenerateComponentNameForBlueprintPrefab(const UClass* ComponentClass)
+{
+	FString ClassPath = ComponentClass->GetPathName();
+	const uint32 ClassPathHash = CityHash32((const char*)*ClassPath, (uint32)ClassPath.NumBytesWithoutNull());
+	return FString::Printf(TEXT("generated_'%s-%08u'"), *ComponentClass->GetName(), ClassPathHash);
+}
+
+FString FVersePathRegistry::GenerateEntityNameForBlueprintPrefab(const UObject* EntityInstance)
+{
+	return FString::Printf(TEXT("generated_'%s'"), *EntityInstance->GetName());
+}
+
+void FVersePathRegistry::RegisterCompilationPayload(FName VersePackagePath, UVersePathRegistryPayload* Payload)
+{
+	if (VersePackagePath.IsNone() || Payload == nullptr)
+	{
+		return;
+	}
+	CompilationPayloads.Add(VersePackagePath, TStrongObjectPtr<UVersePathRegistryPayload>(Payload));
+}
+
+UVersePathRegistryPayload* FVersePathRegistry::FindCompilationPayload(FName VersePackagePath)
+{
+	const TStrongObjectPtr<UVersePathRegistryPayload> Found = CompilationPayloads.FindRef(VersePackagePath);
+	return Found.Get();
+}
+
+void FVersePathRegistry::ClearCompilationPayloads()
+{
+	CompilationPayloads.Empty();
 }
 
 void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
@@ -1859,10 +2005,14 @@ private:
 
 FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FVersePathRegistrySerializationVersion::GUID);
+
+	Ar << PackageName;
+
 	UE::Core::FVersePathBlob PathBlob;
 	TArray<FSerializedPathDesc> SerializedPathDescs;
 
-	if (!Ar.IsLoading())
+	if (Ar.IsSaving())
 	{
 		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
 		SerializedPathDescs.Reserve(PathDescs.Num());
@@ -1888,6 +2038,38 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 	}
 
 	return Ar;
+}
+
+void UVersePathRegistryPayload::Serialize(FArchive& Ar)
+{
+	Ar << Builder;
+
+	if (GEnableRegistrationFromSerializedPayloads && Ar.IsLoading())
+	{
+		// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be populated by the time
+		// Verse code from this package can be executed since it may rely on the registry for access checks
+		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
+
+		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can
+		// unregister on unmount. FRegistryBuilder::Empty() intentionally preserves PackageName.
+		Builder.Empty();
+	}
+}
+
+void UVersePathRegistryPayload::BeginDestroy()
+{
+	// Remove any registered paths that came from the loaded payload now that we are being GC'd.
+	if (GEnableRegistrationFromSerializedPayloads && HasAnyFlags(RF_WasLoaded) && !Builder.GetPackageName().IsNone())
+	{
+		FVersePathRegistry::Get().UnregisterPackagePaths(Builder.GetPackageName());
+	}
+
+	Super::BeginDestroy();
+}
+
+void UVersePathRegistryPayload::SetBuilder(const UE::VersePathRegistry::FRegistryBuilder& InBuilder)
+{
+	Builder = InBuilder;
 }
 
 } // namespace VersePathRegistry

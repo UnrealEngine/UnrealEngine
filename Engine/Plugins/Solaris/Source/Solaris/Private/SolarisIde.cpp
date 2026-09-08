@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CoreGlobals.h"
 #include "UObject/Package.h"
 #include "UObject/NameTypes.h" // for GetTypeHash(FName)
 #include "UObject/UObjectGlobals.h" // for NewObject<>
@@ -1432,12 +1433,12 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 				UpdateUsedAssetDependencies();
 			}
 			UpdateUsedPluginDependencies();
-			UpdateVersePathRegistry();
 			UpdateExportedMetadata();
 			// In step with the fingerprints above: a package is only ever skipped on a build that cached it.
 			UpdateCachedBuildDiagnostics(*Diagnostics);
 			UpdateCachedBuildStatistics(*Diagnostics);
 		}
+		UpdateVersePathRegistry(bSuccess);
 
 // Temporarily disabled until we have decided on an ABI for Verse
 #if 0 && WITH_EDITORONLY_DATA && (!defined(VALKYRIE_GENERAL_PUBLIC) || !VALKYRIE_GENERAL_PUBLIC)
@@ -1481,7 +1482,7 @@ void FSolarisIde::SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::C
 	}
 }
 
-void FSolarisIde::UpdateVersePathRegistry()
+void FSolarisIde::UpdateVersePathRegistry(bool bBuildSuccess)
 {
 	using namespace UE::VersePathRegistry;
 	if (!VersePathInjection)
@@ -1489,17 +1490,47 @@ void FSolarisIde::UpdateVersePathRegistry()
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateVersePathRegistry);
-
-	FRegistryEvents Events;
-	FVersePathRegistry& Registry = FVersePathRegistry::Get();
-	for (FRegistryBuilder& RegistryBuilder : VersePathInjection->PackageRegistryBuilders)
+	if (bBuildSuccess)
 	{
-		// Before appending, add any prefabs that were imported. Since we are past linking, all imported prefabs should be in memory now.
-		VersePathInjection->PopulatePrefabRegistry(RegistryBuilder);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateVersePathRegistry);
+
+		FRegistryEvents Events;
+		FVersePathRegistry& Registry = FVersePathRegistry::Get();
+		for (FRegistryBuilder& RegistryBuilder : VersePathInjection->PackageRegistryBuilders)
+		{
+			// Before appending, add any prefabs that were imported. Since we are past linking, all imported prefabs should be in memory now.
+			VersePathInjection->PopulatePrefabRegistry(RegistryBuilder);
+
+			// Find the _Verse (or _Verse/Assets) UPackage to outer our payload to.
+			// The payload was created during FVersePathInjection::Ingest (with a temporary outer) so codegen could reference it from 
+			// the package's procedures/functions. Now that codegen has produced the _Verse UPackage, re-outer it into that package
+			if (UPackage* VerseUPackage = FindPackage(nullptr /*Outer*/, *RegistryBuilder.GetPackageName().ToString()))
+			{
+				if (UVersePathRegistryPayload* Payload = Registry.FindCompilationPayload(RegistryBuilder.GetPackageName()))
+				{
+					const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+					if (UVersePathRegistryPayload* ExistingPayload = FindObject<UVersePathRegistryPayload>(VerseUPackage, UVersePathRegistryPayload::PayloadObjectName))
+					{
+						UE_CLOGF(ExistingPayload->HasAnyFlags(RF_WasLoaded), LogSolarisIde, Warning,
+							"Replacing the VersePaths for loaded payload '%ls'. It is unexpected to be compiling the source for an already loaded verse package.",
+							*ExistingPayload->GetPathName());
+
+						// Move any existing payload we compiled to the side as we are replacing it.
+						ExistingPayload->Rename(nullptr/*NewName*/, GetTransientPackage(), RenameFlags);
+						ExistingPayload->ClearFlags(RF_Standalone);
+					}
+					Payload->Rename(UVersePathRegistryPayload::PayloadObjectName, VerseUPackage, RenameFlags);
+					Payload->SetBuilder(RegistryBuilder);
+					Payload->SetFlags(RF_Public);
+					Payload->SetFlags(RF_Standalone);
+				}
+			}
+		}
+
+		Registry.RegisterPackagePaths(VersePathInjection->PackageRegistryBuilders, &Events);
 	}
 
-	Registry.Append(VersePathInjection->PackageRegistryBuilders, &Events);
+	// Always empty the injection
 	VersePathInjection->Empty();
 }
 

@@ -19,6 +19,7 @@ template <typename TVisitor>
 void VNativeProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Name, TEXT("Name"));
+	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
 }
 
 void VNativeProcedure::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
@@ -46,6 +47,7 @@ void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArch
 {
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(Name, TEXT("Name"));
+	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
 }
 
 void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
