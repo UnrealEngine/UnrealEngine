@@ -30,6 +30,15 @@ namespace UE::Analytics::Streaming
 		int32 NumAtWanted = 0;	// resident level >= wanted        (at the wanted detail)
 		int32 NumWithin1 = 0;	// resident level >= wanted - 1    (one level short)
 		int32 NumWithin2 = 0;	// resident level >= wanted - 2    (two levels short)
+
+		/**
+		 * Get the wanting ratio for the stats.
+		 * @return The ratio of wanted assets to total tracked. 0 if no assets are tracked.
+		 */
+		float GetWantingRatio() const
+		{
+			return NumTracked > 0 ? (FMath::Max(0, NumTracked - NumAtWanted) / static_cast<float>(NumTracked))  : 0.0f;
+		}
 	};
 
 	/**
