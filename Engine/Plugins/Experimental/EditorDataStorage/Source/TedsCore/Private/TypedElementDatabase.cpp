@@ -195,6 +195,15 @@ void UEditorDataStorage::Initialize()
 		ContextEnvironment.Environment = Environment.Get();
 		ContextEnvironment.DirectContext = this;
 		
+		RegisterCooperativeUpdate("TEDS Row Compaction", ECooperativeTaskPriority::Low,
+			[WeakEntityManager = ActiveEditorEntityManager.ToWeakPtr()](FTimespan TimeAllowance)
+			{
+				if (TSharedPtr<FMassEntityManager> EntityManager = WeakEntityManager.Pin())
+				{
+					EntityManager->DoEntityCompaction(TimeAllowance.GetTotalSeconds());
+				}
+			});
+
 		using PhaseType = std::underlying_type_t<EQueryTickPhase>;
 		for (PhaseType PhaseId = 0; PhaseId < static_cast<PhaseType>(EQueryTickPhase::Max); ++PhaseId)
 		{
@@ -2484,6 +2493,8 @@ void UEditorDataStorage::Reset()
 	}
 	OnPostMassTickHandle.Reset();
 	OnPreMassTickHandle.Reset();
+
+	UnregisterCooperativeUpdate("TEDS Row Compaction");
 
 	if (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 	{
