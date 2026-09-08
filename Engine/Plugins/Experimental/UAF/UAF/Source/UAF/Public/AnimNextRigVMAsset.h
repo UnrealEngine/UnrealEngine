@@ -38,6 +38,7 @@ namespace UE::UAF::Tests
 	class FSystemReference_Creation;
 	struct FInputVariableContextTestFixture;
 	struct FInternalVariableRegistryTestFixture;
+	struct FRigVMComponentScriptEventsTestFixture;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -80,6 +81,7 @@ protected:
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend UE::UAF::Tests::FInputVariableContextTestFixture;
 	friend UE::UAF::Tests::FInternalVariableRegistryTestFixture;
+	friend UE::UAF::Tests::FRigVMComponentScriptEventsTestFixture;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
 	friend struct FAnimNextModuleInstance;
