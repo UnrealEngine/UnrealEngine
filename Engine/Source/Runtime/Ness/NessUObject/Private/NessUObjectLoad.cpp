@@ -267,6 +267,8 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 	IdentifyMetaTypes(EnumIndices, StructIndices);
 	BindMetaTypes(EnumIndices, StructIndices);
 
+	SchemaBindPendingDataDefinedTypes();
+
 	// Create load plans
 	Plans = CreateLoadPlans(Batch.MountedBatch, Customs, GUE.Schemas, Batch.LoadStructIds, ESchemaFormat::StableNames);
 

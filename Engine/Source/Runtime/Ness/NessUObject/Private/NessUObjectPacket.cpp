@@ -209,8 +209,6 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 	Archive << Marker;
 	check(Marker == ENessMarker::Close);
 
-	SchemaBindPendingDataDefinedTypes();
-
 	FUObjectPacket Packet(MoveTemp(Data));
 	return Packet;
 }
