@@ -412,6 +412,10 @@ void FPlatformWriteDebugModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityM
 			{
 				WaitStr = FString::Printf(TEXT("  deferred (%s)"), Subscriber.DelayReasonMsg);
 			}
+			else if (!Subscriber.bIsRegistered)
+			{
+				WaitStr = TEXT("  (inactive)");
+			}
 			else
 			{
 				WaitStr = TEXT("  ready");

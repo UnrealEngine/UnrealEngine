@@ -38,7 +38,7 @@ public:
 		Idle,        // low demand; smaller writes may not get permission
 		Normal,      // generally writes at recommended rate
 		Burst,       // used when a write is critical (i.e. buffer is nearly full)... eligible for a short duration of additional write rate
-		Unthrottled, // use this with great care because it bypasses most write limit guardrails... only ops rate is honored and the byte write rate is ignored
+		Unthrottled, // use this with great care because it bypasses both byte and ops write rate pacing entirely... hard byte/ops budget limits are still enforced
 	};
 
 	struct FSubscriberConfig
@@ -61,7 +61,7 @@ public:
 	using FSubscriberHandle = int32;
 	static constexpr FSubscriberHandle InvalidSubscriberHandle = INDEX_NONE;
 
-	// Register a subscriber; returns a handle. Name is for logging only.
+	// Register a subscriber by unique name; returns a handle.
 	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) = 0;
 
 	// Unregister and clear Handle. No-op if Handle is InvalidSubscriberHandle.
@@ -92,6 +92,7 @@ public:
 	struct FSubscriberDebugInfo
 	{
 		FString       Name;
+		bool          bIsRegistered     = true;
 		EWriteUrgency Urgency           = EWriteUrgency::Normal;
 
 		EWriteUrgency LastUrgency       = EWriteUrgency::Normal;

@@ -270,6 +270,8 @@ private:
 		double            LastWriteRate       = 0.0; // bytes/s
 		double            LastOpsRate         = 0.0; // ops/min
 
+		bool              bIsRegistered       = true;
+
 #if !UE_BUILD_SHIPPING
 		FSubscriberDebugInfo DebugInfo;
 #endif // !UE_BUILD_SHIPPING
@@ -277,6 +279,7 @@ private:
 
 	mutable FCriticalSection SubscribersLock;
 	TMap<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>> Subscribers;
+	TMap<FString, FSubscriberHandle> NameToHandle; // every subscriber ever registered by name, active or not
 	int32 NextSubscriberId = 0;
 
 	double ComputeWriteIntervalSeconds(const FPlatformWriteInfo& Info, double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const;
@@ -313,6 +316,31 @@ IPlatformWriteMonitorModule::FSubscriberHandle FPlatformWriteMonitorModule::Regi
 	const TCHAR* Name,
 	const FSubscriberConfig& Config)
 {
+	FScopeLock Lock(&SubscribersLock);
+
+	if (FSubscriberHandle* ExistingHandle = NameToHandle.Find(Name))
+	{
+		TSharedPtr<FWriteSubscriberState>& ExistingState = Subscribers.FindChecked(*ExistingHandle);
+
+		if (ensureMsgf(!ExistingState->bIsRegistered, TEXT("RegisterWriteSubscriber: '%ls' is already actively registered - unregister it first"), Name))
+		{
+			// retain the pacing & debug history. just reset the config and urgency.
+			ExistingState->Config              = Config;
+			ExistingState->bIsRegistered       = true;
+			ExistingState->Urgency             = EWriteUrgency::Normal;
+			ExistingState->NextLowDemandCycles = 0;
+#if !UE_BUILD_SHIPPING
+			ExistingState->DebugInfo.bIsRegistered = true;
+			ExistingState->DebugInfo.Urgency  = EWriteUrgency::Normal;
+#endif // !UE_BUILD_SHIPPING
+
+			UE_LOGF(LogPlatformWriteMonitor, Log, "RegisterWriteSubscriber: %ls (reactivated)", Name);
+			return *ExistingHandle;
+		}
+
+		return InvalidSubscriberHandle;
+	}
+
 	TSharedPtr<FWriteSubscriberState> State = MakeShared<FWriteSubscriberState>();
 	State->Name   = Name;
 	State->Config = Config;
@@ -320,11 +348,11 @@ IPlatformWriteMonitorModule::FSubscriberHandle FPlatformWriteMonitorModule::Regi
 	State->DebugInfo.Name = Name;
 #endif // !UE_BUILD_SHIPPING
 
-	FScopeLock Lock(&SubscribersLock);
 	const int32 Handle = ++NextSubscriberId;
-	Subscribers.Add(Handle, MoveTemp(State));
+	Subscribers.Add(Handle, State);
+	NameToHandle.Add(Name, Handle);
 
-	UE_LOGF(LogPlatformWriteMonitor, Log, "RegisterWriteSubscriber: %ls", Name);
+	UE_LOGF(LogPlatformWriteMonitor, Log, "RegisterWriteSubscriber: %ls (new)", Name);
 	return Handle;
 }
 
@@ -332,7 +360,15 @@ IPlatformWriteMonitorModule::FSubscriberHandle FPlatformWriteMonitorModule::Regi
 void FPlatformWriteMonitorModule::UnregisterWriteSubscriber(FSubscriberHandle& Handle)
 {
 	FScopeLock Lock(&SubscribersLock);
-	Subscribers.Remove(Handle);
+
+	if (TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle))
+	{
+		(*StatePtr)->bIsRegistered = false;
+#if !UE_BUILD_SHIPPING
+		(*StatePtr)->DebugInfo.bIsRegistered = false;
+#endif // !UE_BUILD_SHIPPING
+	}
+
 	Handle = InvalidSubscriberHandle;
 }
 
@@ -341,7 +377,7 @@ void FPlatformWriteMonitorModule::UpdateDemand(const FSubscriberHandle& Handle, 
 {
 	FScopeLock Lock(&SubscribersLock);
 	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
-	if (!StatePtr)
+	if (!StatePtr || !(*StatePtr)->bIsRegistered)
 	{
 		return;
 	}
@@ -424,7 +460,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 
 	FScopeLock Lock(&SubscribersLock);
 	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
-	if (!StatePtr)
+	if (!StatePtr || !(*StatePtr)->bIsRegistered)
 	{
 		UE_LOGF(LogPlatformWriteMonitor, Warning, "TryBeginWrite called with invalid subscriber handle");
 		return Result;
@@ -444,13 +480,13 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	{
 		Info.AdvisedOpsRate = State->Config.FixedOpsRate;
 	}
-	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled; // only the ops limit is honored but write rate is ignored. hard byte limits are still applied
+	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled;
 	const bool bByteLimited        = Info.ByteLimit > 0;
 	const bool bOpsLimited         = Info.OpsLimit > 0;
 
-	// calculate the effective write rate: burst urgency allows writing at Max write rate instead of the Advised
+	// calculate the effective write/ops rate: burst urgency allows writing at Max write rate instead of the Advised
 	double WriteRate = double(MAX_int32);
-	double OpsRate   = double(Info.AdvisedOpsRate);
+	double OpsRate   = double(MAX_int32);
 	if (!bUnthrottled && Info.AdvisedWriteRate != MAX_uint64)
 	{
 		WriteRate = double(Info.AdvisedWriteRate);
@@ -459,13 +495,17 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 			WriteRate = double(Info.MaxWriteRate);
 		}
 	}
+	if (!bUnthrottled)
+	{
+		OpsRate = double(Info.AdvisedOpsRate);
+	}
 
 	// narrow the advised rates returned to the caller
 	if (!bUnthrottled && bByteLimited && WriteRate < double(MAX_int32))
 	{
 		Result.AdvisedBytesPerSec = uint64(WriteRate);
 	}
-	if (bOpsLimited && OpsRate > 0.0)
+	if (!bUnthrottled && bOpsLimited && OpsRate > 0.0)
 	{
 		Result.AdvisedOpsPerMin = uint32(OpsRate);
 	}
@@ -628,7 +668,7 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 {
 	FScopeLock Lock(&SubscribersLock);
 	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
-	if (!StatePtr)
+	if (!StatePtr || !(*StatePtr)->bIsRegistered)
 	{
 		UE_LOGF(LogPlatformWriteMonitor, Warning, "EndWrite called with invalid subscriber handle");
 		return 0;
