@@ -56,6 +56,7 @@ public class MovieRenderPipelineCore : ModuleRules
 			        "Layers",
 			        "SceneOutliner",
 			        "UnrealEd",
+			        "RenderResourceViewer",
 					"SettingsEditor",
 					"Slate",
 					"SlateCore",

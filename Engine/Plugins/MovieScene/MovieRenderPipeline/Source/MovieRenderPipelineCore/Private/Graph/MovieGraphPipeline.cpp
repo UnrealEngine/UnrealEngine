@@ -14,7 +14,9 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
+#include "Graph/MovieGraphMemreport.h"
 #include "Graph/MovieGraphOutputMerger.h"
+#include "Graph/MovieGraphRHIResourceSnapshot.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/MovieGraphUtils.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
@@ -35,7 +37,6 @@
 #include "RenderingThread.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
-#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
@@ -67,6 +68,8 @@ UMovieGraphPipeline::UMovieGraphPipeline()
 	OutputMerger = MakeShared<UE::MovieGraph::FMovieGraphOutputMerger>(this);
 	CustomEngineTimeStep = CreateDefaultSubobject<UMovieGraphEngineTimeStep>("MovieGraphEngineTimeStep");
 }
+
+UMovieGraphPipeline::~UMovieGraphPipeline() = default;
 
 void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig)
 {
@@ -1247,7 +1250,20 @@ void UMovieGraphPipeline::RenderFrame()
 
 	const FMovieGraphTimeStepData& TimeStepData = GetTimeStepInstance()->GetCalculatedTimeData();
 
+#if !UE_BUILD_SHIPPING
+	const UE::MovieGraph::Private::FMovieGraphRHIResourceSnapshotFrameState RHIResourceSnapshotFrameState =
+		UE::MovieGraph::Private::PrepareRHIResourceSnapshotForFrame(this, TimeStepData, RHIResourceSnapshotter);
+#endif
+
 	GraphRendererInstance->Render(TimeStepData);
+
+#if !UE_BUILD_SHIPPING
+	UE::MovieGraph::Private::WriteRHIResourceSnapshotForFrame(RHIResourceSnapshotFrameState, LastRHIResourceSnapshotPath);
+
+	// Runs after the snapshot write so the memreport's rendering flush also completes the snapshot's enqueued
+	// render command when both fire on the same frame.
+	UE::MovieGraph::Private::CaptureMemreportForFrame(this, TimeStepData);
+#endif
 }
 
 int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig)
@@ -1329,6 +1345,7 @@ void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
 void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 {
 	check(IsInGameThread());
+	UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
 
 	// We flag this so you can check if the shutdown was requested even when we do a stall-stop.
 	bShutdownRequested = true;
@@ -1417,6 +1434,7 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 		if (InNewState == EMovieRenderPipelineState::Finalize)
 		{
 			bInvalidTransition = false;
+			UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
@@ -1464,6 +1482,10 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 			{
 				UE_LOGF(LogMovieRenderPipeline, Warning, "Generating a post-render evaluated graph failed for job '%ls'. Post-render exports will not run. Evaluation error: %ls", *GetCurrentJob()->JobName, *FlattenError);
 			}
+
+#if WITH_EDITOR
+			bOpenRHIResourceSnapshotInRenderResourceViewer = UE::MovieGraph::Private::ShouldOpenRHIResourceSnapshotInRenderResourceViewer(PostRenderEvaluatedGraph);
+#endif
 
 			// This is called once notifying output containers that all frames that will be submitted have been submitted.
 			PipelineState = EMovieRenderPipelineState::Finalize;
@@ -1594,6 +1616,13 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 
 	OnMoviePipelineWorkFinishedDelegateNative.Broadcast(Params);
 	OnMoviePipelineWorkFinishedDelegate.Broadcast(Params);
+
+#if WITH_EDITOR
+	if (Params.bSuccess && bOpenRHIResourceSnapshotInRenderResourceViewer)
+	{
+		UE::MovieGraph::Private::OpenRHIResourceSnapshotInRenderResourceViewer(*LastRHIResourceSnapshotPath);
+	}
+#endif
 }
 
 //void UMovieGraphPipeline::PrintVerboseLogForFiles(const TArray<FMoviePipelineShotOutputData>& InOutputData) const
@@ -1888,6 +1917,8 @@ bool UMovieGraphPipeline::IsPostShotCallbackNeeded() const
 
 void UMovieGraphPipeline::BeginDestroy()
 {
+	UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
+
 	// Ask the output merger to clean up. It can hold strong obj pointers, and those should not stick around after the pipeline shuts down. Generally
 	// this shouldn't be needed, but could be necessary if pending frames were not flushed for some reason.
 	if (OutputMerger.IsValid())
