@@ -3686,7 +3686,7 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 			TOON_ANISOTROPY(this) = clamp(TOON_ANISOTROPY(this), -1.0, 1.0);
 			break;
 		}
-		default: {} // Fall through, avoids shader warnings.
+		default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -3725,7 +3725,7 @@ void FSubstrateBSDF::PostProcessBSDFBeforeLighting(bool bIsSubstrateOpaqueMateri
 		this.PostProcessSlabBeforeLighting(bIsSubstrateOpaqueMaterial);
 		break;
 	}
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -3902,7 +3902,7 @@ float3 SubstrateGetBSDFBaseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_BASECOLOR(BSDF);
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -3916,7 +3916,7 @@ float3 SubstrateGetBSDFDiffuseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_BASECOLOR(BSDF);
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -3930,7 +3930,7 @@ void SubstrateSetBSDFDiffuseColor(inout FSubstrateBSDF BSDF, float3 InColor)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				EYE_DIFFUSEALBEDO(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_BASECOLOR(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_BASECOLOR(BSDF) = InColor; break;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -3943,7 +3943,7 @@ float3 SubstrateGetBSDFSpecularF0(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_F0(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return DielectricSpecularToF0(SLW_SPECULAR(BSDF));
 	case SUBSTRATE_BSDF_TYPE_TOON:				return DielectricSpecularToF0(TOON_SPECULAR(BSDF));
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -3956,7 +3956,7 @@ float3 SubstrateGetBSDFSpecularF90(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return 1.0f;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_F90(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 1.0f;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -3970,7 +3970,7 @@ void SubstrateSetBSDFSpecularF0(in FSubstrateBSDF BSDF, float3 F0)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				/* EYE_F0 us hardcoded */ break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
 	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -3982,7 +3982,7 @@ void SubstrateSetBSDFSpecularF90(in FSubstrateBSDF BSDF, float3 F90)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				break;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	break;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -4006,7 +4006,7 @@ float3 SubstrateGetBSDFSubSurfaceColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return 0;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF); // Eye only has SSS via SubsurfaceProfile, so simply give the diffuse.
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -4019,7 +4019,7 @@ uint SubstrateGetBSDFSubSurfaceProfileID(in FSubstrateBSDF BSDF)
 		{
 			case SUBSTRATE_BSDF_TYPE_SLAB:	return SLAB_SSSPROFILEID(BSDF);
 			case SUBSTRATE_BSDF_TYPE_EYE:	return EYE_SSSPROFILEID(BSDF);
-			default: {} // Fall through, avoids shader warnings.
+			default: { break; } // Fall through, avoids shader warnings.
 		}
 	}
 	return 0;
@@ -4034,7 +4034,7 @@ float SubstrateGetBSDFSpecular(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return F0ToDielectricSpecular(EYE_F0(BSDF).x);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_SPECULAR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_SPECULAR(BSDF);
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -4048,7 +4048,7 @@ float SubstrateGetBSDFMetallic(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return 0;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
 	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_METALLIC(BSDF);
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -4062,7 +4062,7 @@ float SubstrateGetBSDFRoughness(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE:				return EYE_ROUGHNESS(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_ROUGHNESS(BSDF);
 	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_ROUGHNESS(BSDF);
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -4076,7 +4076,7 @@ void FSubstrateBSDF::SubstrateSetBSDFRoughness(in float Roughness)
 	case SUBSTRATE_BSDF_TYPE_EYE:				EYE_ROUGHNESS(this)  = Roughness; break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_ROUGHNESS(this)  = Roughness; break;
 	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_ROUGHNESS(this)  = Roughness; break;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 }
 
@@ -4089,7 +4089,7 @@ float SubstrateGetBSDFAnisotropy(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_EYE:				return 0;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
 	case SUBSTRATE_BSDF_TYPE_TOON:				return BSDF_GETHASANISOTROPY(BSDF) ? TOON_ANISOTROPY(BSDF) : 0.f;
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
@@ -4194,7 +4194,7 @@ float SubstrateGetLegacyShadingModels(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:					{ return SHADINGMODELID_SINGLELAYERWATER; }
 	case SUBSTRATE_BSDF_TYPE_UNLIT:								{ return SHADINGMODELID_UNLIT; } // This in fact does not show up because unlit does not write any information as it is not needed for any lighting passes down the line.
 	case SUBSTRATE_BSDF_TYPE_TOON:								{ return SHADINGMODELID_SUBSTRATE_TOON; }
-	default: {} // Fall through, avoids shader warnings.
+	default: { break; } // Fall through, avoids shader warnings.
 	}
 	return 0.f;
 }
