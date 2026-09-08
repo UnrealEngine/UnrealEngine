@@ -652,6 +652,9 @@ template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value)
 {
 	check(Buffer);
+
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.FillBuffer(Buffer, Range, Value);
 	EndBlitEncoder();
@@ -660,6 +663,8 @@ void TMetalRHICommandContext<TEnc>::FillBuffer(MTL::Buffer* Buffer, NS::Range Ra
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromTextureToBuffer(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, FMetalBufferPtr toBuffer, uint32 destinationOffset, uint32 destinationBytesPerRow, uint32 destinationBytesPerImage, MTL::BlitOption options)
 {
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.CopyFromTextureToBuffer(Texture, sourceSlice, sourceLevel, sourceOrigin, sourceSize, toBuffer, destinationOffset, destinationBytesPerRow, destinationBytesPerImage, options);
 	EndBlitEncoder();
@@ -668,6 +673,8 @@ void TMetalRHICommandContext<TEnc>::CopyFromTextureToBuffer(MTL::Texture* Textur
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromBufferToTexture(FMetalBufferPtr Buffer, uint32 sourceOffset, uint32 sourceBytesPerRow, uint32 sourceBytesPerImage, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin, MTL::BlitOption options)
 {
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.CopyFromBufferToTexture(Buffer, sourceOffset, sourceBytesPerRow, sourceBytesPerImage, sourceSize, toTexture, destinationSlice, destinationLevel, destinationOrigin, options);
 	EndBlitEncoder();
@@ -676,6 +683,8 @@ void TMetalRHICommandContext<TEnc>::CopyFromBufferToTexture(FMetalBufferPtr Buff
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin)
 {
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.CopyFromTextureToTexture(Texture, sourceSlice, sourceLevel, sourceOrigin, sourceSize, toTexture, destinationSlice, destinationLevel, destinationOrigin);
 	EndBlitEncoder();
@@ -684,6 +693,8 @@ void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Textu
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Texture, MTL::Texture* toTexture)
 {
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.CopyFromTextureToTexture(Texture, toTexture);
 	EndBlitEncoder();
@@ -692,6 +703,8 @@ void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Textu
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestinationBuffer, NS::UInteger DestinationOffset, NS::UInteger Size)
 {
+	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit);
+
 	BeginBlitEncoder();
 	Encoder.CopyFromBufferToBuffer(SourceBuffer, SourceOffset, DestinationBuffer, DestinationOffset, Size);
 	EndBlitEncoder();
