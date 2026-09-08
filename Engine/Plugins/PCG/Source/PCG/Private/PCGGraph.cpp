@@ -785,7 +785,11 @@ bool UPCGGraph::IsEditorOnly() const
 		return EmbeddedParentGraph->IsEditorOnly();
 	}
 
-	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || !AnyPlatformShouldCook());
+	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || !AnyPlatformShouldCook()
+#if WITH_EDITOR
+		|| IsStandaloneGraph()
+#endif // WITH_EDITOR
+		);
 
 	if (!bIsCurrentlyEditorOnly)
 	{
