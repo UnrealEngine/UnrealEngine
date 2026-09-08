@@ -184,7 +184,7 @@ only those phases.
 | Action | Default | Description |
 |--------|---------|-------------|
 | `clean` | no | Deletes build/install/test directories before building |
-| `genpgo` | no | Builds a PGO-instrumented compiler, compiles FortniteServer targets with it, and merges the resulting profraw files into profdata |
+| `genpgo` | no | Builds a PGO-instrumented compiler, compiles the profiling targets with it, and merges the resulting profraw files into profdata |
 | `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` (Windows x64/arm64, Linux x64/arm64) |
 | `test` | yes | Runs the lit test suite (both with and without `-autortfm-verify`) |
 | `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them |
@@ -373,8 +373,7 @@ The build supports PGO to optimize the compiler itself:
 1. Run `build.bat genpgo` to:
    - Build a PGO-instrumented version of Clang
    - Temporarily deploy it
-   - Compile FortniteServerVkPlay for Win64 and LinuxArm64 (Shipping) to collect
-     profiles
+   - Compile the profiling targets to collect profiles
    - Merge the `.profraw` files into `llvm20-instrumented.profdata`
 2. Subsequent `build` runs will automatically use the profdata if it exists.
 

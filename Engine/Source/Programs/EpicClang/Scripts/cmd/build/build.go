@@ -2062,13 +2062,26 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 	defer os.RemoveAll(profrawDir)
 
 	b.do("instrumenting build", func() error {
-		targets := []string{`-Target=FortniteServerVkPlay Win64 Shipping`, `-Target=FortniteServerVkPlay LinuxArm64 Shipping`}
-		cleanArgs := append([]string{"/C", "RunUBT.bat", "-Clean"}, targets...)
+		// The targets compiled to collect profiles. UBT splits each `-Target=`
+		// value into its own argument list, so an option written inside one of
+		// these strings applies to that target alone and cannot affect the
+		// others.
+		targets := []string{
+			`-Target=FortniteServerVkPlay Win64 Shipping`,
+			`-Target=FortniteServerVkPlay LinuxArm64 Shipping`,
+			`-Target=UnrealEditorFortnite Win64 Development -VkLinkType=Modular`,
+		}
+		// Spell out the full path to RunUBT.bat. cmd resolves a bare name against
+		// the working directory only when NoDefaultCurrentDirectoryInExePath is
+		// unset, and some shells set it.
+		runUBT := filepath.Join(b.paths.ProjectRoot, "RunUBT.bat")
+
+		cleanArgs := append([]string{"/C", runUBT, "-Clean"}, targets...)
 		if _, err := b.invoke("cmd", b.paths.ProjectRoot, cleanArgs...); err != nil {
 			return err
 		}
 
-		buildArgs := append([]string{"/C", "RunUBT.bat", "-NoUBA"}, targets...)
+		buildArgs := append([]string{"/C", runUBT, "-NoUBA"}, targets...)
 		buildEnv := map[string]string{"LLVM_PROFILE_FILE": path.Join(profrawDir, "%p.profraw")}
 		_, err := b.invokeWithEnv("cmd", b.paths.ProjectRoot, buildEnv, buildArgs...)
 		return err
