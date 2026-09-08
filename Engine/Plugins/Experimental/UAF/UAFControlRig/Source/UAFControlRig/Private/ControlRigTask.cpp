@@ -230,6 +230,25 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 			// UpdateGetAssetUserDataDelegate(Params.ControlRig); // Removed in AnimNext, do we need an equivalent ?
 			Params.ControlRig->Evaluate_AnyThread();
 
+			// Construction can run inside Evaluate_AnyThread, after the IsUpdateToDate check above
+			// already passed. Recompiling the rig is one way in: UControlRig::Initialize calls
+			// RequestConstruction, and the construction event calls URigHierarchy::ResetToDefault,
+			// which unlinks the pose adapter and drops its cached storage indices. Re-commit the
+			// mapping before reading the pose back out, the same way
+			// FAnimNode_ControlRigBase::ExecuteControlRig does.
+			if (!Params.ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+			{
+				Params.ControlRigHierarchyMappings.PerformUpdateToDate(Params.ControlRig
+					, Hierarchy
+					, RefPose
+					, CurrentLOD
+					, nullptr
+					, Params.bTransferPoseInGlobalSpace
+					, Params.bResetInputPoseToInitial);
+
+				Params.ControlRigHierarchyMappings.UpdateDirtyStatesAfterEvaluate(Hierarchy);
+			}
+
 #if ENABLE_ANIM_DEBUG
 #if UE_ENABLE_DEBUG_DRAWING
 			// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.

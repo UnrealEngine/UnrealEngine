@@ -181,6 +181,13 @@ void FControlRigPoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 	ElementIndexToPoseIndex.Reset();
 	PoseIndexToElementIndex.Reset();
 
+	// These two are per-bone rather than per-storage-slot, so they do not reference the hierarchy.
+	// Clear them anyway: ConvertToLocalPose and ConvertToGlobalPose assert that all four per-bone
+	// arrays agree in length. Leaving these populated while the storage-index arrays are empty
+	// breaks that invariant, and any convert before the next mapping rebuild asserts.
+	ParentPoseIndices.Reset();
+	RequiresHierarchyForSpaceConversion.Reset();
+
 	FRigHierarchyPoseAdapter::PreUnlinked(InHierarchy);
 }
 

@@ -239,6 +239,25 @@ namespace UE::UAF
 			InputPoseDataSource->ClearEvaluationState();
 		}
 
+		// Construction can run inside Evaluate_AnyThread, after the IsUpdateToDate check above
+		// already passed. Recompiling the rig is one way in: UControlRig::Initialize calls
+		// RequestConstruction, and the construction event calls URigHierarchy::ResetToDefault,
+		// which unlinks the pose adapter and drops its cached storage indices. Re-commit the
+		// mapping before reading the pose back out, the same way
+		// FAnimNode_ControlRigBase::ExecuteControlRig does.
+		if (!ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+		{
+			ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
+				, Hierarchy
+				, Input
+				, CurrentLOD
+				, nullptr
+				, Settings->bTransferPoseInGlobalSpace
+				, Settings->bResetInputPoseToInitial);
+
+			ControlRigHierarchyMappings.UpdateDirtyStatesAfterEvaluate(Hierarchy);
+		}
+
 #if ENABLE_ANIM_DEBUG && UE_ENABLE_DEBUG_DRAWING
 		// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.
 		const bool bShowDebug =

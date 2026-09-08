@@ -519,6 +519,11 @@ bool FAnimNextControlRigHierarchyMappings::IsUpdateToDate(const URigHierarchy* I
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
+	if (!PoseAdapter.IsValid())
+	{
+		return false;
+	}
+
 	if (!PoseAdapter->IsUpdateToDate(InHierarchy))
 	{
 		return false;
@@ -537,8 +542,8 @@ void FAnimNextControlRigHierarchyMappings::PerformUpdateToDate(UControlRig* Cont
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::PerformUpdateToDate);
 
-	if (!PoseAdapter->IsUpdateToDate(InHierarchy) ||
-		PoseAdapter->GetNumBones() != InRefPose.GetNumBonesForLOD(InCurrentLOD))
+	if (PoseAdapter && (!PoseAdapter->IsUpdateToDate(InHierarchy) ||
+		PoseAdapter->GetNumBones() != InRefPose.GetNumBonesForLOD(InCurrentLOD)))
 	{
 		InHierarchy->UnlinkPoseAdapter();
 
@@ -570,6 +575,23 @@ void FAnimNextControlRigHierarchyMappings::PerformUpdateToDate(UControlRig* Cont
 		PoseAdapter->UpdateInputOutputMappingIfRequired(NodeNames, InHierarchy, InPose, InCurrentLOD, InNodeMappingContainer, bInTransferPoseInGlobalSpace, bInResetInputPoseToInitial);
 		InHierarchy->LinkPoseAdapter(PoseAdapter);
 	}
+}
+
+void FAnimNextControlRigHierarchyMappings::UpdateDirtyStatesAfterEvaluate(URigHierarchy* InHierarchy)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextControlRigHierarchyMappings::UpdateDirtyStatesAfterEvaluate);
+
+	if (!PoseAdapter.IsValid() || InHierarchy == nullptr)
+	{
+		return;
+	}
+
+	// PerformUpdateToDate left local=not-dirty/global=dirty (the input-copy state).
+	// FK has run -- globals are now authoritative. Flip to global=not-dirty/local=dirty
+	// so ConvertToLocalPose re-derives locals from FK-computed globals.
+	static constexpr bool bLocalIsPrimary = false;
+	PoseAdapter->UpdateDirtyStates(InHierarchy, bLocalIsPrimary);
 }
 
 } // namespace UE::UAF::ControlRig
