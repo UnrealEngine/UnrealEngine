@@ -29,6 +29,9 @@ public:
 	static constexpr uint32 NumInstancesItemBits = PrefixBits + 1U;
 	static constexpr uint32 NumInstancesItemMask = (1U << NumInstancesItemBits) - 1U;
 
+	// Payload bits an item can carry alongside the prefix sum, see PackItem
+	static constexpr uint32 PayloadBits = 32U - PrefixBits;
+
 
 	struct FPackedBatch
 	{
@@ -55,7 +58,7 @@ public:
 		checkSlow(NumInstances < (1U << NumInstancesItemBits));
 		checkSlow(InstanceDataOffset < (1U << (32U - NumInstancesItemBits)));
 		checkSlow(BatchPrefixSum < (1U << PrefixBits));
-		checkSlow(Payload < (1U << (32U - PrefixBits)));
+		checkSlow(Payload < (1U << PayloadBits));
 
 		return FPackedItem
 		{

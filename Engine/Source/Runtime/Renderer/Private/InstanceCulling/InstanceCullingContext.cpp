@@ -122,6 +122,39 @@ static bool IsInstanceOrderPreservationAllowed()
 	return GInstanceCullingAllowOrderPreservation != 0; 
 }
 
+// Draw-relative primitive slots the payload field can address (UBO path only)
+static constexpr uint32 GMaxPrimitiveSlotsInDraw = (1U << PAYLOAD_PRIMSLOT_UBO_BITS);
+
+// Extended payload: bit 31 is the dynamic flag, then PrimitiveSlotInDraw, then IndirectArgsIndex in the low bits.
+// Only the UBO path carries a slot, so off it the args index takes every bit below the flag.
+static uint32 PackPayloadFlagsAndIndices(bool bDynamicInstanceDataOffset, uint32 IndirectArgsIndex, uint32 PrimitiveSlotInDraw, bool bUsesUniformBufferView)
+{
+	const uint32 SlotBits = bUsesUniformBufferView ? PAYLOAD_PRIMSLOT_UBO_BITS : 0u;
+	const uint32 ArgsBits = 31u - SlotBits; // 1 bit for dynamic flag
+
+	checkSlow(PrimitiveSlotInDraw < (1u << SlotBits));
+	checkSlow(IndirectArgsIndex < (1u << ArgsBits));
+
+	return (IndirectArgsIndex & INSTANCE_CULLING_MASK(ArgsBits))
+		| ((PrimitiveSlotInDraw & INSTANCE_CULLING_MASK(SlotBits)) << ArgsBits)
+		| (bDynamicInstanceDataOffset ? (1u << (ArgsBits + SlotBits)) : 0u);
+}
+
+FInstanceCullingContext::FPayloadData::FPayloadData(
+	bool bInDynamicInstanceDataOffset,
+	uint32 InIndirectArgsIndex,
+	uint32 InInstanceDataOffset,
+	uint32 InRunInstanceOffset,
+	uint32 InCompactionDataIndex,
+	uint32 InPrimitiveSlotInDraw,
+	bool bInUsesUniformBufferView)
+	: PackedFlagsAndIndices(PackPayloadFlagsAndIndices(bInDynamicInstanceDataOffset, InIndirectArgsIndex, InPrimitiveSlotInDraw, bInUsesUniformBufferView))
+	, InstanceDataOffset(InInstanceDataOffset)
+	, RunInstanceOffset(InRunInstanceOffset)
+	, CompactionDataIndex(InCompactionDataIndex)
+{
+}
+
 static FUintVector2 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bMaterialAlwaysEvaluatesWorldPositionOffset, bool bMaterialUsesDitheredLODTransition, FMeshDrawCommandCullingPayload CullingPayload, EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags)
 {
 	uint32 PackedData = bMaterialUsesWorldPositionOffset ? (1U << DRAW_CMD_DESC_WPO_BIT) : 0U;
@@ -359,20 +392,19 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 		// We need to provide full payload data for these instances
 		// NOTE: The extended payload data flag is in the lowest bit instead of the highest because the payload is not a full dword, see FInstanceCullingLoadBalancerBase::PackItem
 		Payload |= (INSTANCE_CULLING_PRESERVE_INSTANCE_ORDER_BIT_MASK | (uint32(PayloadData.Num()) << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS));
-		PayloadData.Emplace(bDynamicInstanceDataOffset, IndirectArgsOffset, InstanceDataOffset, RunOffset, DrawCommandCompactionData.Num(), uint32(PrimitiveSlotInDraw));
-	}
-	else if (bUsesUniformBufferView)
-	{
-		// Mobile UBO compact layout
-		//   bits 2-7  : PrimitiveSlotInDraw (6 bits, max 63 bounded by MaxInstanceBatchSize)
-		//   bits 8-25 : IndirectArgsOffset (18 bits, max ~262K draws)
-		Payload |= ((uint32(PrimitiveSlotInDraw) & 0x3Fu) << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS);
-		Payload |= (IndirectArgsOffset << (INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS + 6u));
+		PayloadData.Emplace(bDynamicInstanceDataOffset, IndirectArgsOffset, InstanceDataOffset, RunOffset, DrawCommandCompactionData.Num(), uint32(PrimitiveSlotInDraw), bUsesUniformBufferView);
 	}
 	else
 	{
 		// Conserve space by packing the relevant payload information into the dword
-		Payload |= (IndirectArgsOffset << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS);
+		const uint32 SlotBits = bUsesUniformBufferView ? PAYLOAD_PRIMSLOT_UBO_BITS : 0u;
+		const uint32 ArgsBits = FInstanceCullingLoadBalancerBase::PayloadBits - INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS - SlotBits;
+
+		checkSlow(uint32(PrimitiveSlotInDraw) < (1u << SlotBits));
+		checkSlow(IndirectArgsOffset < (1u << ArgsBits));
+
+		Payload |= (uint32(PrimitiveSlotInDraw) & INSTANCE_CULLING_MASK(SlotBits)) << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS;
+		Payload |= (IndirectArgsOffset & INSTANCE_CULLING_MASK(ArgsBits)) << (INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS + SlotBits);
 	}
 
 	// We special-case the single-instance (i.e., regular primitives) as they don't need culling (again), except where explicitly specified.
@@ -1648,7 +1680,9 @@ void FInstanceCullingContext::SetupDrawCommands(
 	const int32 NumViews = ViewIds.Num();
 	const bool bAlwaysUseIndirectDraws = (SingleInstanceProcessingMode != EBatchProcessingMode::UnCulled);
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
+	// On UBO platforms, the maximum UBO size limits how many primitives and instances can be batched together
 	const uint32 MaxInstanceBatchSize = bUsesUniformBufferView ? (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE) : MAX_uint32;
+	const uint32 MaxCompactedDrawCommands = bUsesUniformBufferView ? FMath::Min(MaxInstanceBatchSize, GMaxPrimitiveSlotsInDraw) : MAX_uint32;
 	
 	// Used to detect when we change between direct and indirect draws and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
 	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
@@ -1679,7 +1713,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bUseIndirectDraw = bFetchInstanceCountFromScene || bAlwaysUseIndirectDraws || bForceInstanceCulling || (VisibleMeshDrawCommand.NumRuns > 0 || MeshDrawCommand->NumInstances > 1);
 		// UniformBufferView path and instance order preservation do not support merging ISM draws atm
 		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !(bUseIndirectDraw && bPreserveInstanceOrder) 
-			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxInstanceBatchSize && !bUseIndirectDraw) : true);
+			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxCompactedDrawCommands && !bUseIndirectDraw) : true);
 
 		const bool bChangedDrawMode = bPrevUseIndirectDraw != bUseIndirectDraw;
 		bPrevUseIndirectDraw = bUseIndirectDraw;

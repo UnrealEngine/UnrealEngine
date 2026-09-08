@@ -11,6 +11,11 @@
 #define INSTANCE_CULLING_FLAGS_ALLOW_OCCLUSION_CULLING	(1u << 0u)
 #define INSTANCE_CULLING_FLAGS_DRAW_ONLY_SELECTED		(1u << 1u)
 
+#define INSTANCE_CULLING_MASK(Bits) ((1U << (Bits)) - 1U)
+
+// Draw-relative primitive slot carried by both payload layouts
+#define PAYLOAD_PRIMSLOT_UBO_BITS 8U
+
 // FDrawCommandDesc packed bit layout in PackedData.x.
 #define DRAW_CMD_DESC_WPO_BIT                  0U   // bMaterialUsesWorldPositionOffset
 #define DRAW_CMD_DESC_ALWAYS_WPO_BIT           1U   // bMaterialAlwaysEvaluatesWorldPositionOffset

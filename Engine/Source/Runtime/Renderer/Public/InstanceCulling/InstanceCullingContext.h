@@ -283,10 +283,6 @@ public:
 
 	struct FPayloadData
 	{
-		// Packed:
-		//   bit 31      : bDynamicInstanceDataOffset
-		//   bits 25-30  : PrimitiveSlotInDraw (6 bits, max 63, bounded by PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_PRIMITIVE_DATA_STRIDE = 64)
-		//   bits 0-24   : IndirectArgsIndex (25 bits, max ~33M)
 		uint32 PackedFlagsAndIndices;
 		uint32 InstanceDataOffset;
 		uint32 RunInstanceOffset;
@@ -299,15 +295,8 @@ public:
 			uint32 InInstanceDataOffset,
 			uint32 InRunInstanceOffset,
 			uint32 InCompactionDataIndex,
-			uint32 InPrimitiveSlotInDraw)
-			: PackedFlagsAndIndices((InIndirectArgsIndex & 0x01FFFFFFu) | ((InPrimitiveSlotInDraw & 0x3Fu) << 25u) | (bInDynamicInstanceDataOffset ? (1u << 31u) : 0u))
-			, InstanceDataOffset(InInstanceDataOffset)
-			, RunInstanceOffset(InRunInstanceOffset)
-			, CompactionDataIndex(InCompactionDataIndex)
-		{
-			checkSlow(InIndirectArgsIndex < (1u << 25u));
-			checkSlow(InPrimitiveSlotInDraw < 64u);
-		}
+			uint32 InPrimitiveSlotInDraw,
+			bool bInUsesUniformBufferView);
 	};
 
 	// Mobile UBO path: one entry per unique primitive in the pass
