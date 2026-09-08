@@ -64,9 +64,11 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 	{
 		.BypassNativeIdenticalStructs
 		{
+			"AnimNextVariableReference",       // FAnimNextVariableReference::Identical compares Object pointer
 			"FontData",							// Native FFontData::operator== with object pointers
 			"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
 			"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
+			"PoseSearchDatabaseAnimationAsset",// Native operator== compares AnimAsset object pointer
 		},
 		.IgnoreStructs
 		{
