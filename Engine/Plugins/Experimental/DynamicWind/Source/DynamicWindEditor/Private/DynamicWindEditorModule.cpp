@@ -3,6 +3,7 @@
 #include "DynamicWindEditorModule.h"
 
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "DynamicWindForceComponent.h"
 #include "DynamicWindMassDebugEditMode.h"
 #include "DynamicWindSkeletalData.h"
@@ -121,6 +122,11 @@ const FName FDynamicWindMassViewerTabSummoner::TabName = SDynamicWindMassViewerP
 
 void FDynamicWindEditorModule::StartupModule()
 {
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 	PropertyEditorModule.RegisterCustomClassLayout(
 		UDynamicWindForceComponent::StaticClass()->GetFName(),
@@ -160,6 +166,11 @@ void FDynamicWindEditorModule::RegisterAssetOpenedDelegate()
 
 void FDynamicWindEditorModule::ShutdownModule()
 {
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
