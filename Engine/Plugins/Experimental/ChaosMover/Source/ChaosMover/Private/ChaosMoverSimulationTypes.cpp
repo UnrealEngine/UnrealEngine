@@ -34,6 +34,7 @@ namespace UE::ChaosMover
 	{
 		if (Chaos::FPhysicsObjectHandle PhysicsObject = InFloorResult.HitResult.PhysicsObject)
 		{
+			GroundProxyHandle.Set(Chaos::FPhysicsObjectInterface::GetProxy({ PhysicsObject }));
 			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 			if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = Interface.GetRigidParticle(PhysicsObject))
 			{

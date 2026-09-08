@@ -293,19 +293,30 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	if (bFoundFloorResult && FloorResult.bBlockingHit)
 	{
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
-		if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
+
+		// Since the query for the floor might have happened at a different frame, it's possible the ground particle
+		// no longer exists, making access to it crash. For that reason, we have stored a proxy handle for the ground
+		// in the ground dynamics info corresponding to that hit result. Proxy handles have a safer mechanism for checking
+		// whether the underlying particle has been deleted, so we first check that. If the crash we are thus chasing is fixed
+		// we will want to move that proxy handle directly into FFloorCheckResult
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+		Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+		if (GroundDynamicsInfo.GroundProxyHandle.IsValid())
 		{
-			if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
+			if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
 			{
-				Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-				if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
+				if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
 				{
-					GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
-					if (ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+					if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
 					{
-						Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-						WriteInterface.WakeUp({ GroundPhysicsObject });
-					}
+						GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
+						if (GroundParticle && ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+						{
+							Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+							WriteInterface.WakeUp({ GroundPhysicsObject });
+						}
+					}	
 				}
 			}
 		}

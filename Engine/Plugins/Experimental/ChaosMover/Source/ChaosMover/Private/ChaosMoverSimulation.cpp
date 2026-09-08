@@ -530,9 +530,10 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 	// Can be missing input when shutting down. The async simulation can be still active while
 	// the game thread is no longer producing inputs.
 	// TODO: Detect this in a different way other than relying on a specific input struct as the signal
-	const bool bMissingInput = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>() == nullptr;
+	const bool bMissingSimInput = (LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>() == nullptr);
+	const bool bMissingCharacterInput = (InputData.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>() == nullptr);
 	const bool bIsBubbleResim = Chaos::ResimConsoleVars::bIsBubbleResimEnabled && TimeStep.bIsResimulating;
-	const bool bShouldTick = bInitialized && (!bIsBubbleResim || ShouldResim()) && !bMissingInput;
+	const bool bShouldTick = bInitialized && (!bIsBubbleResim || ShouldResim()) && !bMissingSimInput && !bMissingCharacterInput;
 
 	if (bShouldTick)
 	{
@@ -544,7 +545,7 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 
 		RollbackBlackboard->EndSimulationFrame();
 	}
-	else if (bInitialized && bMissingInput)
+	else if (bInitialized && (bMissingSimInput || bMissingCharacterInput))
 	{
 		if (UMoverBlackboard* BB = GetBlackboard_Mutable())
 		{

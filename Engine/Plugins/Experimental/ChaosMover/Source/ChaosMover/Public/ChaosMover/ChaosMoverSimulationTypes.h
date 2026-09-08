@@ -5,6 +5,7 @@
 #include "Chaos/Declares.h"
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/PhysicsObject.h"
+#include "Chaos/PhysicsProxyHandle.h"
 #include "CollisionQueryParams.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -74,6 +75,8 @@ namespace UE::ChaosMover
 		uint32 bIsMoving : 1;
 		uint32 bIsDynamic : 1;
 		uint32 bIsGravityEnabled : 1;
+		// Weak handle to the ground proxy, captured at floor query time for deferred validity checks.
+		Chaos::FPhysicsProxyHandle GroundProxyHandle;
 	};
 
 } // namespace UE::ChaosMover
