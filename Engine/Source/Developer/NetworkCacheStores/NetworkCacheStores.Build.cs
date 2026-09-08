@@ -25,11 +25,6 @@ public class NetworkCacheStores : ModuleRules
 			"Analytics"
 		});
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
-
-		PrivateDefinitions.Add($"WITH_S3_DDC_BACKEND={(Target.Platform == UnrealTargetPlatform.Win64 ? 1 : 0)}");
-
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 

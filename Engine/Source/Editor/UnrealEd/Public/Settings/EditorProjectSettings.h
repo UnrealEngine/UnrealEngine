@@ -320,18 +320,6 @@ public:
 	bool RecommendEveryoneSetupAGlobalSharedDDCPath=false;
 
 	/**
-	 * 
-	 */
-	UPROPERTY(EditAnywhere, config, Category= Warnings)
-	bool RecommendEveryoneSetupAGlobalS3DDCPath = false;
-
-	/**
-	 *
-	 */
-	UPROPERTY(EditAnywhere, config, Category = Warnings)
-	bool RecommendEveryoneEnableS3DDC = false;
-
-	/**
 	 *
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Warnings)

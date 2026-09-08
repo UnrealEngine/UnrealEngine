@@ -29,32 +29,16 @@ UEditorSettings::UEditorSettings(const FObjectInitializer& ObjectInitializer)
 	// Read the current state of the environment variables and cache it.
 	GlobalLocalDDCPath.Path = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-LocalDataCachePath"));
 	GlobalSharedDDCPath.Path = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-SharedDataCachePath"));
-	GlobalS3DDCPath.Path = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-S3DataCachePath"));
 
 	// If the user has set the stored value we'll stomp the environmental variable's influence, otherwise the environment variable option reigns.
 	FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-LocalDataCachePath"), GlobalLocalDDCPath.Path);
 	FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-SharedDataCachePath"), GlobalSharedDDCPath.Path);
-	FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-S3DataCachePath"), GlobalS3DDCPath.Path);
 
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
 	if (DesktopPlatform != nullptr)
 	{
 		DesktopPlatform->GetHordeUrl(HordeUrl);
 	}
-}
-
-bool UEditorSettings::CanEditChange(const FProperty* InProperty) const
-{
-	if (InProperty->GetFName().IsEqual(GET_MEMBER_NAME_CHECKED(UEditorSettings, bEnableS3DDC)))
-	{
-		bool bValue = false;
-		if (!GConfig->GetBool(TEXT("EditorSettings"), TEXT("bShowEnableS3DDC"), bValue, GEditorIni) || !bValue)
-		{
-			return false;
-		}
-	}
-
-	return Super::CanEditChange(InProperty);
 }
 
 void UEditorSettings::PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -110,20 +94,6 @@ void UEditorSettings::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 		else
 		{
 			FPlatformMisc::SetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-SharedDataCachePath"), GlobalSharedDDCPath.Path);
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UEditorSettings, GlobalS3DDCPath))
-	{
-		if (GlobalS3DDCPath.Path.IsEmpty())
-		{
-			FPlatformMisc::DeleteStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-S3DataCachePath"));
-			
-			// empty registry key means use environment, so re-fetch it now
-			GlobalS3DDCPath.Path = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-S3DataCachePath"));
-		}
-		else
-		{
-			FPlatformMisc::SetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), TEXT("UE-S3DataCachePath"), GlobalS3DDCPath.Path);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UEditorSettings, HordeUrl))

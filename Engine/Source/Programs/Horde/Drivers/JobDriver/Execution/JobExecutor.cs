@@ -2313,13 +2313,6 @@ namespace JobDriver.Execution
 			// Set up the shared working dir
 			newEnvVars[HordeEnvKeys.SharedDirPath] = DirectoryReference.Combine(WorkingDir, "Saved").FullName;
 
-			// Disable the S3DDC. This is technically a Fortnite-specific setting, but affects a large number of branches and is hard to retrofit. 
-			// Setting here for now, since it's likely to be temporary.
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-			{
-				newEnvVars["UE-S3DataCachePath"] = "None";
-			}
-
 			// Log all the environment variables to the log
 			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys.Select(credentialKey => ConformEnvironmentVariableName(credentialKey)), StringComparer.OrdinalIgnoreCase);
 			credentialKeys.Add(ConformEnvironmentVariableName(HordeEnvKeys.HordeToken));

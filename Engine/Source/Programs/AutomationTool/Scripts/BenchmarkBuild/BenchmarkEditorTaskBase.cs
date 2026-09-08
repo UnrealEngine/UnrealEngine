@@ -327,10 +327,6 @@ namespace AutomationTool.Benchmark
 				{
 					DirectoryReference ProjectDDC = DirectoryReference.Combine(ProjectTarget.ProjectFile.Directory, "DerivedDataCache");
 					CommandUtils.DeleteDirectory_NoExceptions(ProjectDDC.FullName);
-
-					// remove S3 files
-					DirectoryReference S3DDC = DirectoryReference.Combine(ProjectTarget.ProjectFile.Directory, "Saved", "S3DDC");
-					CommandUtils.DeleteDirectory_NoExceptions(S3DDC.FullName);
 				}
 			}
 

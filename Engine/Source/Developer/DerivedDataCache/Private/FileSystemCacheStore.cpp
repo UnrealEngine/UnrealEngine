@@ -40,7 +40,6 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
-#include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -773,66 +772,6 @@ void FFileSystemCacheStoreMaintainer::DeleteDirectory(const TCHAR* Path)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FAccessLogWriter
-{
-public:
-	FAccessLogWriter(const TCHAR* FileName, const FString& CachePath);
-
-	void Append(const FIoHash& RawHash, FStringView Path);
-	void Append(const FCacheKey& CacheKey, FStringView Path);
-
-private:
-	void AppendPath(FStringView Path);
-
-	TUniquePtr<FArchive> Archive;
-	FString BasePath;
-	FCriticalSection CriticalSection;
-	TSet<FIoHash> ContentKeys;
-	TSet<FCacheKey> RecordKeys;
-};
-
-FAccessLogWriter::FAccessLogWriter(const TCHAR* const FileName, const FString& CachePath)
-	: Archive(IFileManager::Get().CreateFileWriter(FileName, FILEWRITE_AllowRead))
-	, BasePath(CachePath / TEXT(""))
-{
-}
-
-void FAccessLogWriter::Append(const FIoHash& RawHash, const FStringView Path)
-{
-	FScopeLock Lock(&CriticalSection);
-
-	bool bIsAlreadyInSet = false;
-	ContentKeys.FindOrAdd(RawHash, &bIsAlreadyInSet);
-	if (!bIsAlreadyInSet)
-	{
-		AppendPath(Path);
-	}
-}
-
-void FAccessLogWriter::Append(const FCacheKey& CacheKey, const FStringView Path)
-{
-	FScopeLock Lock(&CriticalSection);
-
-	bool bIsAlreadyInSet = false;
-	RecordKeys.FindOrAdd(CacheKey, &bIsAlreadyInSet);
-	if (!bIsAlreadyInSet)
-	{
-		AppendPath(Path);
-	}
-}
-
-void FAccessLogWriter::AppendPath(const FStringView Path)
-{
-	if (Path.StartsWith(BasePath))
-	{
-		const FTCHARToUTF8 PathUtf8(Path.RightChop(BasePath.Len()));
-		Archive->Serialize(const_cast<ANSICHAR*>(PathUtf8.Get()), PathUtf8.Length());
-		Archive->Serialize(const_cast<ANSICHAR*>(LINE_TERMINATOR_ANSI), sizeof(LINE_TERMINATOR_ANSI) - 1);
-	}
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 struct FFileSystemCacheStoreParams
 {
 	/** Name of the cache, e.g., Local, Shared. */
@@ -840,9 +779,6 @@ struct FFileSystemCacheStoreParams
 
 	/** Root path under which cache files are stored. */
 	FString CachePath;
-
-	/** Path to the optional access log that records every accessed file. */
-	FString AccessLogPath;
 
 	/** Optional name of a file containing redirection information so that if the file is present and valid, another cache store can be used in place of this FileSystemCacheStore. */
 	FString RedirectionFileName;
@@ -1056,9 +992,6 @@ private:
 	uint64		MaxRecordSizeKB = 256;
 	/** Maximum total size of compressed data stored within a value package, or a record package with one attachment. */
 	uint64		MaxValueSizeKB = 1024;
-
-	/** Access log to write to */
-	TUniquePtr<FAccessLogWriter> AccessLogWriter;
 
 	/** Speed stats */
 	FDerivedDataCacheSpeedStats SpeedStats;
@@ -1321,11 +1254,6 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 				Maintainer->WaitForIdle();
 			}
 		}
-	}
-
-	if (!Params.AccessLogPath.IsEmpty())
-	{
-		AccessLogWriter.Reset(new FAccessLogWriter(*Params.AccessLogPath, CachePath));
 	}
 
 	ECacheStoreFlags Flags = ECacheStoreFlags::None;
@@ -2091,11 +2019,6 @@ FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 			[](const FCbAttachment& Attachment) { return Attachment.AsCompressedBinary().GetRawSize(); }, uint64(0));
 	}
 
-	if (AccessLogWriter)
-	{
-		AccessLogWriter->Append(Key, Path);
-	}
-
 	// Load the value content if requested.
 	EStatus Status;
 	const FCacheRecordPolicy GetPolicy = Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
@@ -2160,11 +2083,6 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
-	}
-
-	if (AccessLogWriter)
-	{
-		AccessLogWriter->Append(Key, Path);
 	}
 
 	bDeletePackage = false;
@@ -2364,11 +2282,6 @@ TOptional<FValue> FFileSystemCacheStore::PutCacheValue(
 		Stats.LogicalWriteSize += LogicalPackageSize;
 	}
 
-	if (AccessLogWriter)
-	{
-		AccessLogWriter->Append(Key, Path);
-	}
-
 	// Load the value content if requested.
 	if (!bSavePackage)
 	{
@@ -2470,11 +2383,6 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 		OutValue = FValue(RawHash, RawSize);
 	}
 
-	if (AccessLogWriter)
-	{
-		AccessLogWriter->Append(Key, Path);
-	}
-
 	bDeletePackage = false;
 	return true;
 }
@@ -2505,10 +2413,6 @@ bool FFileSystemCacheStore::PutCacheContent(
 			return false;
 		}
 		Stats.LogicalWriteSize += Content.GetRawSize();
-	}
-	if (AccessLogWriter)
-	{
-		AccessLogWriter->Append(RawHash, Path);
 	}
 	return true;
 }
@@ -2549,10 +2453,6 @@ bool FFileSystemCacheStore::GetCacheContent(
 	{
 		if (FileExists(Path, Stats))
 		{
-			if (AccessLogWriter)
-			{
-				AccessLogWriter->Append(RawHash, Path);
-			}
 			OutValue = Value;
 			return true;
 		}
@@ -2564,10 +2464,6 @@ bool FFileSystemCacheStore::GetCacheContent(
 		{
 			if (CompressedBuffer.GetRawHash() == RawHash)
 			{
-				if (AccessLogWriter)
-				{
-					AccessLogWriter->Append(RawHash, Path);
-				}
 				OutValue = FValue(MoveTemp(CompressedBuffer));
 				return true;
 			}
@@ -2640,10 +2536,6 @@ bool FFileSystemCacheStore::GetCacheContent(
 	{
 		if (FileExists(Path, Stats))
 		{
-			if (AccessLogWriter)
-			{
-				AccessLogWriter->Append(RawHash, Path);
-			}
 			return true;
 		}
 	}
@@ -2659,10 +2551,6 @@ bool FFileSystemCacheStore::GetCacheContent(
 			Reader.SetSource(*OutArchive);
 			if (Reader.GetRawHash() == RawHash)
 			{
-				if (AccessLogWriter)
-				{
-					AccessLogWriter->Append(RawHash, Path);
-				}
 				return true;
 			}
 			UE_LOGF(LogDerivedDataCache, Display,
@@ -3193,7 +3081,6 @@ void FFileSystemCacheStoreParams::Parse(FStringView Name, FStringView Config)
 
 	// Other Params
 
-	Config::TryParseValue(Config, TEXTVIEW("WriteAccessLog"), AccessLogPath);
 	Config::TryParseValue(Config, TEXTVIEW("MaxRecordSizeKB"), MaxRecordSizeKB);
 	Config::TryParseValue(Config, TEXTVIEW("MaxValueSizeKB"), MaxValueSizeKB);
 	Config::TryParseValue(Config, TEXTVIEW("UnusedFileAge"), MaxFileAgeInDays);

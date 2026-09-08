@@ -101,21 +101,6 @@ class UEditorSettings : public UObject
 	UPROPERTY(EditAnywhere, config, Category = "Derived Data Cache Notifications", meta = (DisplayName = "Notify Setup DDC Path", ConfigRestartRequired = false, EditCondition = "bEnableDDCNotifications"))
 	bool bNotifySetupDDCPath = true;
 
-	/** Whether to enable the DDC path notification */
-	UPROPERTY(EditAnywhere, config, Category = "Derived Data Cache Notifications", meta = (DisplayName = "Notify Enable S3 DDC", ConfigRestartRequired = false, EditCondition = "bEnableDDCNotifications"))
-	bool bNotifyEnableS3DD = true;
-
-	/** Whether to enable the S3 derived data cache backend */
-	UPROPERTY(EditAnywhere, config, Category="Derived Data Cache S3", meta = (DisplayName = "Enable AWS S3 Cache", ConfigRestartRequired = true))
-	bool bEnableS3DDC = true;
-
-	/**
-	 * Adjusts the Local Cache location for AWS/S3 downloaded package bundles.
-	 * This affects every project and workspace used from your user profile that accepts the UE-S3DataCachePath environment variable override.
-	 */
-	UPROPERTY(EditAnywhere, Category="Derived Data Cache S3", meta = (DisplayName = "Local S3DDC Path", ConfigRestartRequired = true, EditCondition = "bEnableS3DDC"))
-	FDirectoryPath GlobalS3DDCPath;
-
 	// Horde Settings
 	// =====================================================================
 
@@ -172,7 +157,6 @@ class UEditorSettings : public UObject
 	UNREALED_API bool IsScalabilityBenchmarkValid() const;
 
 	//~ Begin UObject Interface
-	UNREALED_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UNREALED_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
