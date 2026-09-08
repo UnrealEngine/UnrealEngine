@@ -145,6 +145,7 @@ static void ClusterModifiers(const TArray<UModifierComponent*>& Modifiers, bool 
 	if (SeedMeshPartition != nullptr)
 	{
 		Cluster->SetAffectedMeshPartition(SeedMeshPartition);
+		Cluster->AttachToActor(SeedMeshPartition, FAttachmentTransformRules::KeepWorldTransform);
 	}
 	if (const AActor* FirstOwner = Modifiers[0]->GetOwner())
 	{
