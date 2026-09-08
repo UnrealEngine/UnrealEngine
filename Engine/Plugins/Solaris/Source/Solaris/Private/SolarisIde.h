@@ -89,7 +89,7 @@ private:
 	void SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::CSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams);
 
 	/** Updates the global Verse Path Registry with the path information gathered from a successful compilation. */
-	void UpdateVersePathRegistry();
+	void UpdateVersePathRegistry(bool bBuildSuccess);
 
 	/** Updates the exported metadata cache with the `exported_metadata` usage information gathered from a successful compilation. */
 	void UpdateExportedMetadata();
