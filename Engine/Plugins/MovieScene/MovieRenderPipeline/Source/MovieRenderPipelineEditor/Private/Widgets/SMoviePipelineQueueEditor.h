@@ -49,7 +49,7 @@ public:
 	TSharedRef<SWidget> OnGenerateNewJobFromAssetMenu();
 
 	TArray<TSharedPtr<IMoviePipelineQueueTreeItem>> GetSelectedItems() const { return TreeView->GetSelectedItems(); }
-	void SetSelectedJobs(const TArray<UMoviePipelineExecutorJob*>& InJobs) { PendingJobsToSelect = InJobs; }
+	void SetSelectedJobs(const TArray<UMoviePipelineExecutorJob*>& InJobs);
 
 	/** Returns the currently selected jobs. */
 	TArray<UMoviePipelineExecutorJob*> GetSelectedJobs() const;

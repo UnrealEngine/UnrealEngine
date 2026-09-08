@@ -53,6 +53,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_RenderGraphMembers(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_RenderGraphDetails(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_RenderGraphActiveRenderSettings(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_RenderGraphQueue(const FSpawnTabArgs& Args);
 
 	/** Register sections used by the graph's details panel. */
 	void RegisterDetailsViewSections();
@@ -111,6 +112,9 @@ private:
 
 	/** The widget which encapsulates all of the content in the Active Render Settings tab */
 	TSharedPtr<class SMovieGraphActiveRenderSettingsTabContent> ActiveRenderSettingsTabContent;
+
+	/** The widget which encapsulates all of the content in the queue tab. */
+	TSharedPtr<class SMoviePipelineQueuePanel> QueueTabContent;
 	
 	/** The graph that the editor was initialized with */
 	TObjectPtr<UMovieGraphConfig> InitialGraph;
@@ -123,4 +127,5 @@ private:
 	static const FName DetailsTabId;
 	static const FName MembersTabId;
 	static const FName ActiveRenderSettingsTabId;
+	static const FName QueueTabId;
 };
