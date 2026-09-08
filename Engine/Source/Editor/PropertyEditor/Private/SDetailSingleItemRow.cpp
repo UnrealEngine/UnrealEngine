@@ -553,6 +553,7 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					SNew(SEditConditionWidget)
 					.EditConditionValue(WidgetRow.EditConditionValue)
 					.OnEditConditionValueChanged(WidgetRow.OnEditConditionValueChanged)
+					.Visibility(WidgetRow.EditConditionToggleVisibilityOverride)
 				];
 
 			if (bHasMultipleColumns)

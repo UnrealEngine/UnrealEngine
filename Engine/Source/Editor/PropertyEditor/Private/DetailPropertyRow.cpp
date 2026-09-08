@@ -993,6 +993,7 @@ void FDetailPropertyRow::SetWidgetRowProperties(FDetailWidgetRow& Row) const
 		Row.OnCopyToTextDelegate = CustomPropertyWidget->OnCopyToTextDelegate;
         Row.OnPasteFromTextDelegate = CustomPropertyWidget->OnPasteFromTextDelegate;
 		Row.FilterTextString = CustomPropertyWidget->FilterTextString;
+		Row.EditConditionToggleVisibilityOverride = CustomPropertyWidget->EditConditionToggleVisibilityOverride;
 
 		if (CustomPropertyWidget->CustomResetToDefault.IsSet())
 		{
