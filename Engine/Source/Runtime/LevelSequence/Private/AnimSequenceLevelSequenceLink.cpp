@@ -6,6 +6,19 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequenceLevelSequenceLink)
 
 
+void UAnimSequenceLevelSequenceLink::PostDuplicate(const bool bInDuplicateForPIE)
+{
+	Super::PostDuplicate(bInDuplicateForPIE);
+
+#if WITH_EDITOR
+	if (!bInDuplicateForPIE)
+	{
+		PathToLevelSequence.Reset();
+		SkelTrackGuid.Invalidate();
+	}
+#endif
+}
+
 void UAnimSequenceLevelSequenceLink::SetLevelSequence(ULevelSequence* InLevelSequence)
 {
 	PathToLevelSequence = FSoftObjectPath(InLevelSequence);
