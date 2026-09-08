@@ -44,6 +44,7 @@ public class VerseAssetsEditor : ModuleRules
 				"VerseColors",
 				"VerseNative",
 				"VerseAssets",
+				"VerseSpatialMath",
 				"EpicGamesTemporary",
 			}
 		);

@@ -2,10 +2,18 @@
 
 #include "VerseMaterialLikeCustomization.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/ManifestGenerationUtils.h"
+#include "Containers/UnrealString.h"
+#include "VerseLogging.h"
+#include "Math/Vector2D.h"
+#include "SpatialMath/Vector3.h"
+#include "SpatialMath/VerseScreenCoords.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "VerseLogging.h"
 
 namespace VerseMaterialLikeCustomizationsPrivate
 {
@@ -120,4 +128,27 @@ void FVerseMaterialLikeCustomization::GetSupportedVerseAssetClasses(
 	}
 
 	VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
+}
+
+void FVerseMaterialLikeCustomization::InitializeNewVerseAsset(const FAssetData& AssetData, verse::asset* NewVerseAsset) const
+{
+#if WITH_VERSE_COMPILER
+	verse::texture* TextureAsset = Cast<verse::texture>(NewVerseAsset);
+	if (!TextureAsset)
+	{
+		return;
+	}
+
+	int32 PixelWidth = 0;
+	int32 PixelHeight = 0;
+	if (!verse::VerseAssetsReflection::TryParseTextureDimensions(AssetData, PixelWidth, PixelHeight))
+	{
+		UE_LOGF(LogVerse, Warning, "Unable to extract texture dimensions for %ls", *AssetData.GetObjectPathString());
+		return;
+	}
+
+	const FVVector3 SizeInCentimetres = VerseScreenCoords::SizePixelsToCm(FVector2D(PixelWidth, PixelHeight), 1.0f);
+	TextureAsset->Width.Init(SizeInCentimetres.Left, TextureAsset);
+	TextureAsset->Height.Init(SizeInCentimetres.Up, TextureAsset);
+#endif
 }

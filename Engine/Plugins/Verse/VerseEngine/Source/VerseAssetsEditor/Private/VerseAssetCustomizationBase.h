@@ -13,6 +13,11 @@ class FObjectProperty;
 class IPropertyHandle;
 class UClass;
 
+namespace verse
+{
+	class asset;
+}
+
 class FVerseAssetCustomizationBase : public IPropertyTypeCustomization
 {
 protected:
@@ -28,9 +33,18 @@ protected:
 		TArray<TObjectKey<UClass>>& OutBaseClasses,
 		TArray<UClass*>& OutAllClasses) const = 0;
 
+	/**
+	 * Initialize any asset-type specific property on creation/before it is registered.
+	 * It runs before SetFromAsset, so the asset path is still empty here, and the targeted
+	 * properties are immutable so Init() is the only legal write.
+	 */
+	virtual void InitializeNewVerseAsset(const FAssetData& AssetData, verse::asset* NewVerseAsset) const {}
+
 private:
 	void OnAssetPicked(const FAssetData& AssetData) const;
 	bool TryApplyAsset(const FAssetData& AssetData, const FText& TransactionText) const;
+	void SetValueAsNewVerseAsset(const TSharedRef<IPropertyHandle>& InPropertyHandle,
+		const UClass* VerseAssetPtrClass, const FAssetData& AssetData) const;
 
 	void OnCopy() const;
 	void OnPaste() const;
@@ -54,4 +68,3 @@ namespace VerseAssetCustomizationUtils
 	/** Expands accepted base classes into themselves plus every subclass, which is the set the picker filters against. */
 	void ExpandVerseAssetBaseClasses(const TArray<TObjectKey<UClass>>& BaseClasses, TArray<UClass*>& OutAllClasses);
 }
-

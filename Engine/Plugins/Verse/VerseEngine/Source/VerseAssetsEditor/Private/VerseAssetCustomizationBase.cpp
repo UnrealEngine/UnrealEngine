@@ -2,7 +2,6 @@
 
 #include "VerseAssetCustomizationBase.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
@@ -130,44 +129,6 @@ namespace VerseAssetCustomizationBasePrivate
 				Row->DisplayName(FText::FromName(PublicName));
 			}
 		}
-	}
-
-	// Allocates a fresh verse::asset wrapper per property target so the picker and Paste paths produce
-	// locally-outered subobjects rather than cross-prefab references.
-	static void SetValueAsNewVerseAsset(
-		const TSharedRef<IPropertyHandle>& InPropertyHandle,
-		const UClass* VerseAssetPtrClass,
-		const FAssetData& AssetData)
-	{
-		TArray<UObject*> Outers;
-		InPropertyHandle->GetOuterObjects(Outers);
-
-		TArray<FString> PerObjectValues;
-		PerObjectValues.Reserve(Outers.Num());
-
-		for (UObject* OuterObject : Outers)
-		{
-			// If we are operating on an IDO, fetch the actual instance to use as outer for the verse asset.
-			UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
-			Outer = Outer ? Outer : OuterObject;
-			verse::asset* Asset = NewObject<verse::asset>(Outer, VerseAssetPtrClass, NAME_None, Outer->GetMaskedFlags(RF_PropagateToSubObjects));
-
-			// Always populate the asset path on the new wrapper. We previously skipped this when FoundAssetClass
-			// was non-null, on the assumption that the matched verse subclass CDO would already carry the path.
-			// That is not true for verse::material - see the MaterialPath workaround in CustomizeHeader; MaterialPath
-			// does not sync with the lower-level verse::asset::AssetPathName at init, so a freshly NewObject'd
-			// subclass instance has an empty AssetPathName and the property would otherwise commit a wrapper that
-			// the editor renders as None.
-			Asset->SetFromAsset(AssetData);
-
-			if (FOverridableManager::Get().IsEnabled(Asset))
-			{
-				FOverridableManager::Get().OverrideAllObjectProperties(Asset);
-			}
-			PerObjectValues.Push(Asset->GetPathName());
-		}
-
-		InPropertyHandle->SetPerObjectValues(PerObjectValues);
 	}
 
 	static bool TryParsePickedAsset(const FAssetData& AssetData,
@@ -393,11 +354,52 @@ bool FVerseAssetCustomizationBase::TryApplyAsset(const FAssetData& AssetData, co
 	if (VerseAssetCustomizationBasePrivate::TryParsePickedAsset(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap, VerseAssetPtrClass))
 	{
 		FScopedTransaction Transaction(TransactionText);
-		VerseAssetCustomizationBasePrivate::SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData);
+		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData);
 		return true;
 	}
 
 	return false;
+}
+
+void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
+	const TSharedRef<IPropertyHandle>& InPropertyHandle,
+	const UClass* VerseAssetPtrClass,
+	const FAssetData& AssetData) const
+{
+	TArray<UObject*> Outers;
+	InPropertyHandle->GetOuterObjects(Outers);
+
+	TArray<FString> PerObjectValues;
+	PerObjectValues.Reserve(Outers.Num());
+
+	for (UObject* OuterObject : Outers)
+	{
+		// If we are operating on an IDO, fetch the actual instance to use as outer for the verse asset.
+		UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
+		Outer = Outer ? Outer : OuterObject;
+
+		// Allocates a fresh verse::asset wrapper per property target so the picker and Paste paths produce
+		// locally-outered subobjects rather than cross-prefab references.
+		verse::asset* Asset = NewObject<verse::asset>(Outer, VerseAssetPtrClass, NAME_None, Outer->GetMaskedFlags(RF_PropagateToSubObjects));
+
+		InitializeNewVerseAsset(AssetData, Asset);
+
+		// Always populate the asset path on the new wrapper. We previously skipped this when FoundAssetClass
+		// was non-null, on the assumption that the matched verse subclass CDO would already carry the path.
+		// That is not true for verse::material - see the MaterialPath workaround in CustomizeHeader; MaterialPath
+		// does not sync with the lower-level verse::asset::AssetPathName at init, so a freshly NewObject'd
+		// subclass instance has an empty AssetPathName and the property would otherwise commit a wrapper that
+		// the editor renders as None.
+		Asset->SetFromAsset(AssetData);
+
+		if (FOverridableManager::Get().IsEnabled(Asset))
+		{
+			FOverridableManager::Get().OverrideAllObjectProperties(Asset);
+		}
+		PerObjectValues.Push(Asset->GetPathName());
+	}
+
+	InPropertyHandle->SetPerObjectValues(PerObjectValues);
 }
 
 void FVerseAssetCustomizationBase::OnCopy() const
