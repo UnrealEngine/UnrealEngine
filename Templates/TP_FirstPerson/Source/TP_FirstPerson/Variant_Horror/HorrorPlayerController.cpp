@@ -82,7 +82,7 @@ void AHorrorPlayerController::SetupInputComponent()
 
 			} else {
 
-				UE_LOG(LogTP_FirstPerson, Error, TEXT("Could not spawn mobile controls widget."));
+				UE_LOGF(LogTP_FirstPerson, Error, "Could not spawn mobile controls widget.");
 
 			}
 

@@ -72,7 +72,7 @@ void ATimeTrialPlayerController::SetupInputComponent()
 
 			} else {
 
-				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
+				UE_LOGF(LogTP_VehicleAdv, Error, "Could not spawn mobile controls widget.");
 
 			}
 		}
@@ -89,7 +89,7 @@ void ATimeTrialPlayerController::SetupInputComponent()
 
 		} else {
 
-			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn Time Trial UI widget."));
+			UE_LOGF(LogTP_VehicleAdv, Error, "Could not spawn Time Trial UI widget.");
 
 		}
 		
@@ -103,7 +103,7 @@ void ATimeTrialPlayerController::SetupInputComponent()
 
 		} else {
 
-			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
+			UE_LOGF(LogTP_VehicleAdv, Error, "Could not spawn vehicle UI widget.");
 
 		}
 	}

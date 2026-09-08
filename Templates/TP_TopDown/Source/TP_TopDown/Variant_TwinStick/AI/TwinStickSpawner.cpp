@@ -29,7 +29,7 @@ void ATwinStickSpawner::BeginPlay()
 		NavData = Cast<ARecastNavMesh>(ActorList[0]);
 	} else {
 
-		UE_LOG(LogTemp, Log, TEXT("Could not find recast navmesh"));
+		UE_LOGF(LogTemp, Log, "Could not find recast navmesh");
 
 	}
 

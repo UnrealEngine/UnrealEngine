@@ -152,7 +152,7 @@ void APlatformingCharacter::MultiJump()
 				// are we still within coyote time frames?
 				if (GetWorld()->GetTimeSeconds() - LastFallTime < MaxCoyoteTime)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Coyote Jump"));
+					UE_LOGF(LogTemp, Warning, "Coyote Jump");
 
 					// use the built-in CMC functionality to do the jump
 					Jump();

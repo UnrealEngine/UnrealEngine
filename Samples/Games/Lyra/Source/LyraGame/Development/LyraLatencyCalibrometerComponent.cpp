@@ -106,7 +106,7 @@ void ULyraLatencyCalibrometerComponent::UpdateCalibrometerWidget()
 		}
 		else
 		{
-			UE_LOG(LogLyra, Error, TEXT("Failed to create calibrometer widget for controller %s"), *GetNameSafe(PC));
+			UE_LOGF(LogLyra, Error, "Failed to create calibrometer widget for controller %ls", *GetNameSafe(PC));
 		}
 	}
 	else if (!bShouldShow && CalibrometerWidget)

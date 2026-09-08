@@ -57,7 +57,7 @@ void ACombatPlayerController::SetupInputComponent()
 
 		} else {
 
-			UE_LOG(LogTP_ThirdPerson, Error, TEXT("Could not spawn mobile controls widget."));
+			UE_LOGF(LogTP_ThirdPerson, Error, "Could not spawn mobile controls widget.");
 
 		}
 

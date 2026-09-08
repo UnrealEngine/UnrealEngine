@@ -30,7 +30,7 @@ void ATwinStickPlayerController::BeginPlay()
 
 		} else {
 
-			UE_LOG(LogTP_TopDown, Error, TEXT("Could not spawn mobile controls widget."));
+			UE_LOGF(LogTP_TopDown, Error, "Could not spawn mobile controls widget.");
 
 		}
 
