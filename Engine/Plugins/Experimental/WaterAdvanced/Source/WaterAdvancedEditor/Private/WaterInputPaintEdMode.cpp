@@ -5,6 +5,7 @@
 #include "WaterInputPaintTool.h"
 #include "WaterInputPaintCommands.h"
 #include "WaterInputPaintEdModeToolkit.h"
+#include "WaterAdvancedEditorModule.h" // LogWaterAdvancedEditor
 #include "InteractiveToolManager.h"
 #include "Modules/ModuleManager.h"
 
@@ -35,7 +36,14 @@ void UWaterInputPaintEdMode::Enter()
 
 	// Auto-start the tool so painting works immediately on entering the mode (no palette click needed).
 	GetToolManager()->SelectActiveToolType(EToolSide::Left, PaintToolName);
-	GetToolManager()->ActivateTool(EToolSide::Left);
+	if (!GetToolManager()->ActivateTool(EToolSide::Left))
+	{
+		// The mode stays active with no tool, which looks like nothing happened apart from the details
+		// panel's button flipping to "Stop Painting". Name the actual cause - the builder only refuses
+		// when the selection holds no ShallowWaterRiver - rather than leaving the generic
+		// "CanBuildTool returned false" from the tool manager as the only clue.
+		UE_LOGF(LogWaterAdvancedEditor, Warning, "Water Input Paint: tool did not activate - no selected actor has a ShallowWaterRiverComponent. Select the river actor and try again.");
+	}
 }
 
 void UWaterInputPaintEdMode::CreateToolkit()

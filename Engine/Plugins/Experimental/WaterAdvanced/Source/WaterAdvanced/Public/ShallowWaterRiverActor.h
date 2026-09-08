@@ -377,6 +377,10 @@ public:
 
 	UE_API void Rebuild();
 
+	/** Add InActor plus the actors carrying its geometry (level instance contents, child actors, and attached
+	 *  actors when bRecursivelyAddAttachedActors is set) to a scene capture list. Recursive; dedupes via VisitedActors. */
+	UE_API void CollectCaptureActors(AActor* InActor, TArray<AActor*>& OutActorsRawPtr, TSet<const AActor*>& VisitedActors);
+
 	UE_API void AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
 
 	UE_API void AddTaggedActorsToArray(TArray<FName>& TagsToUse, TArray<AActor*>& BottomContourActorsRawPtr);

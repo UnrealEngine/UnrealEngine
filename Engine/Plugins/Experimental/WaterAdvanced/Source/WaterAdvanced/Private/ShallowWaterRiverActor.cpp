@@ -51,8 +51,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Landscape.h"
 #include "LandscapeStreamingProxy.h"
-#include "LevelInstance/LevelInstanceActor.h"
-#include "LevelInstance/LevelInstanceSubsystem.h"
 
 #include "EngineUtils.h"
 
@@ -876,13 +874,8 @@ void UShallowWaterRiverComponent::Rebuild()
 					ActorsToExcludeArray.AddUnique(DilatedActor);
 				}
 			}
-			for (const TSoftObjectPtr<AActor>& ExcludedActor : ExcludedCaptureActors)
-			{
-				if (AActor* Actor = ExcludedActor.Get())
-				{
-					ActorsToExcludeArray.AddUnique(Actor);
-				}
-			}
+			// Flatten containers: HiddenActors hides an actor's own components only (see CollectCaptureActors).
+			AddActorsToRawArray(ExcludedCaptureActors, ActorsToExcludeArray);
 
 			// Full resolution regardless of count: an exclusion list has no sentinel, and an empty one means
 			// "capture everything", which is the opposite of the ShowOnly case - there is always scene to draw.
@@ -1186,9 +1179,58 @@ void UShallowWaterRiverComponent::Rebuild()
 	bIsInitialized = true;
 }
 
+void UShallowWaterRiverComponent::CollectCaptureActors(AActor* InActor, TArray<AActor*>& OutActorsRawPtr, TSet<const AActor*>& VisitedActors)
+{
+	if (InActor == nullptr)
+	{
+		return;
+	}
+
+	// Level instances share contents and can nest; this also terminates recursion on an attachment cycle.
+	bool bAlreadyVisited = false;
+	VisitedActors.Add(InActor, &bAlreadyVisited);
+	if (bAlreadyVisited)
+	{
+		return;
+	}
+
+	OutActorsRawPtr.Add(InActor);
+
+	// A scene capture resolves ShowOnly/Hidden actor lists through AActor::GetComponents() alone, so container
+	// actors must be flattened into the list. Via the virtual, not Cast<ALevelInstance>: ABuildingLevelInstance
+	// and the Fort/Juno prefabs implement ILevelInstanceInterface on ABuildingActor and would be missed.
+	TSet<AActor*> UnderlyingActors;
+	InActor->EditorGetUnderlyingActors(UnderlyingActors);
+	for (AActor* UnderlyingActor : UnderlyingActors)
+	{
+		CollectCaptureActors(UnderlyingActor, OutActorsRawPtr, VisitedActors);
+	}
+
+	if (bRecursivelyAddAttachedActors)
+	{
+		TArray<AActor*> AttachedActors;
+		InActor->GetAttachedActors(AttachedActors);
+		for (AActor* AttachedActor : AttachedActors)
+		{
+			CollectCaptureActors(AttachedActor, OutActorsRawPtr, VisitedActors);
+		}
+	}
+}
+
 void UShallowWaterRiverComponent::AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>> &ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr)
 {
-	for (TSoftObjectPtr<AActor> CurrActor : ActorsArray)
+	// Seed from what the caller already added so a hand-built entry isn't duplicated by an expansion reaching it.
+	TSet<const AActor*> VisitedActors;
+	VisitedActors.Reserve(BottomContourActorsRawPtr.Num());
+	for (const AActor* ExistingActor : BottomContourActorsRawPtr)
+	{
+		if (ExistingActor != nullptr)
+		{
+			VisitedActors.Add(ExistingActor);
+		}
+	}
+
+	for (const TSoftObjectPtr<AActor>& CurrActor : ActorsArray)
 	{
 		AActor* CurrActorRawPtr = CurrActor.Get();
 
@@ -1201,31 +1243,7 @@ void UShallowWaterRiverComponent::AddActorsToRawArray(const TArray<TSoftObjectPt
 			continue;
 		}
 
-		// if we have a level instance, break it up and add each actor
-		if (ALevelInstance* LevelInstancePtr = Cast<ALevelInstance>(CurrActorRawPtr))
-		{
-			const ULevelInstanceSubsystem* LevelInstanceSubsystem = GetWorld()->GetSubsystem<ULevelInstanceSubsystem>();
-			check(LevelInstanceSubsystem);
-
-			LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstancePtr, [&](AActor* SubActor)
-				{
-					BottomContourActorsRawPtr.Add(SubActor);
-					return true;
-				});
-		}
-		else if (bRecursivelyAddAttachedActors)
-		{
-			TArray<AActor*> Meshes;
-			CurrActorRawPtr->GetAttachedActors(Meshes);
-			for (AActor* AttachedMesh : Meshes)
-			{
-				BottomContourActorsRawPtr.Add(AttachedMesh);
-			}
-		}
-		else
-		{
-			BottomContourActorsRawPtr.Add(CurrActorRawPtr);
-		}
+		CollectCaptureActors(CurrActorRawPtr, BottomContourActorsRawPtr, VisitedActors);
 	}
 }
 
@@ -1244,6 +1262,16 @@ void UShallowWaterRiverComponent::AddTaggedActorsToArray(TArray<FName> &TagsToUs
 		GetWorld()->OverlapMultiByChannel(Overlaps, SystemPos, FQuat::Identity, ECollisionChannel::ECC_WorldStatic,
 			FCollisionShape::MakeBox(0.5f * FVector(WorldGridSize.X, WorldGridSize.Y, 100000)), Params);
 
+		TSet<const AActor*> VisitedActors;
+		VisitedActors.Reserve(BottomContourActorsRawPtr.Num() + Overlaps.Num());
+		for (const AActor* ExistingActor : BottomContourActorsRawPtr)
+		{
+			if (ExistingActor != nullptr)
+			{
+				VisitedActors.Add(ExistingActor);
+			}
+		}
+
 		for (const FOverlapResult& OverlapResult : Overlaps)
 		{
 			if (UPrimitiveComponent* PrimitiveComponent = OverlapResult.GetComponent())
@@ -1252,22 +1280,7 @@ void UShallowWaterRiverComponent::AddTaggedActorsToArray(TArray<FName> &TagsToUs
 				{
 					if (TagsToUse.ContainsByPredicate([&](const FName& Tag) { return Tag == NAME_None || ComponentActor->Tags.Contains(Tag); }))
 					{
-						// if we have a level instance, break it up and add each actor
-						if (ALevelInstance* LevelInstancePtr = Cast<ALevelInstance>(ComponentActor))
-						{
-							const ULevelInstanceSubsystem* LevelInstanceSubsystem = GetWorld()->GetSubsystem<ULevelInstanceSubsystem>();
-							check(LevelInstanceSubsystem);
-
-							LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstancePtr, [&](AActor* SubActor)
-								{
-									BottomContourActorsRawPtr.Add(SubActor);
-									return true;
-								});
-						}
-						else
-						{
-							BottomContourActorsRawPtr.Add(ComponentActor);
-						}
+						CollectCaptureActors(ComponentActor, BottomContourActorsRawPtr, VisitedActors);
 					}
 				}
 			}

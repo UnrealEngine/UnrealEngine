@@ -20,6 +20,7 @@
 #include "IDetailPropertyRow.h"
 #include "ShallowWaterRiverActor.h"
 #include "EditorModeManager.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
@@ -161,16 +162,33 @@ FReply FShallowWaterRiverDetails::OnPaintInputs()
 {
 	// Toggle the editor mode by ID (defined in WaterAdvancedEditor's UWaterInputPaintEdMode).
 	// Decoupled by name so this runtime-module customization needn't depend on the editor module.
-	// The mode's tool reads the current actor selection to find the ShallowWaterRiver component.
 	// Deactivating runs the tool's Shutdown, which restores the water materials and bakes the canvases.
 	static const FEditorModeID WaterInputPaintModeId = TEXT("EM_WaterInputPaint");
 	if (GLevelEditorModeTools().IsModeActive(WaterInputPaintModeId))
 	{
 		GLevelEditorModeTools().DeactivateMode(WaterInputPaintModeId);
+		return FReply::Handled();
 	}
-	else
+
+	// The tool builder resolves its target river from the actor selection and won't build without one,
+	// leaving the mode active with no tool - the button flips but nothing paints. This panel outlives the
+	// selection (property edits that reregister components, level instance streaming, a viewport click), so
+	// select the river the button belongs to rather than trusting whatever is selected.
+	UShallowWaterRiverComponent* RiverComponent = Component.Get();
+	AActor* RiverActor = (RiverComponent != nullptr) ? RiverComponent->GetOwner() : nullptr;
+	if (RiverActor != nullptr)
 	{
-		GLevelEditorModeTools().ActivateMode(WaterInputPaintModeId);
+		// bSelectEvenIfHidden: the debug render states hide the river's water bodies.
+		GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
+		GEditor->SelectActor(RiverActor, /*bInSelected=*/true, /*bNotify=*/false, /*bSelectEvenIfHidden=*/true);
+	}
+
+	GLevelEditorModeTools().ActivateMode(WaterInputPaintModeId);
+
+	if (RiverActor != nullptr)
+	{
+		// Deferred to last: the broadcast rebuilds this panel, destroying this customization.
+		GEditor->NoteSelectionChange();
 	}
 	return FReply::Handled();
 }
