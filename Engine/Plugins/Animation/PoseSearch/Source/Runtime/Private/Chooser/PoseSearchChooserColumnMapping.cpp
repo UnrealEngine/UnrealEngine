@@ -85,6 +85,73 @@ namespace UE::PoseSearch
 		}
 	}
 
+	static const TArray<FInstancedStruct>& GetResults(TNotNull<const UChooserTable*> Chooser)
+	{
+#if WITH_EDITORONLY_DATA
+		if (!Chooser->IsCookedData())
+		{
+			return Chooser->ResultsStructs;
+		}
+#endif // WITH_EDITORONLY_DATA
+		return Chooser->CookedResults;
+	}
+
+	static void CollectPoseSearchColumns(UChooserTable* Chooser, FPoseSearchColumnPtrs& OutPoseSearchColumnPtrs)
+	{
+		const int32 NumRows = GetResults(Chooser).Num();
+		for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+		{
+			if (FPoseSearchColumn* PoseSearchColumn = ColumnData.GetMutablePtr<FPoseSearchColumn>())
+			{
+				// adding only columns that has already been upgraded / correcly set up
+				if (NumRows == PoseSearchColumn->GetNumRows())
+				{
+#if WITH_EDITOR
+					// making sure Initialize has been called on PoseSearchColumn
+					ensure(PoseSearchColumn->GetChooser());
+#endif // WITH_EDITOR
+					OutPoseSearchColumnPtrs.Add(PoseSearchColumn);
+				}
+				else
+				{
+					UE_LOGF(LogPoseSearch, Log, "CollectPoseSearchColumns - Mismatch between PoseSearchColumn NumRows (%d) and Chooser '%ls' NumRows (%d)", PoseSearchColumn->GetNumRows(), *Chooser->GetName(), NumRows);
+				}
+			}
+		}
+	}
+
+	void CollectPoseSearchColumnsRecursive(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, FPoseSearchColumnPtrs& OutPoseSearchColumnPtrs)
+	{
+		if (!Chooser)
+		{
+			return;
+		}
+
+		bool bAlreadyVisited = false;
+		VisitedChoosers.Add(Chooser, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			return;
+		}
+
+		CollectPoseSearchColumns(Chooser, OutPoseSearchColumnPtrs);
+
+		// descending into the nested choosers referenced by disabled rows as well: every column of the tree holds a copy of
+		// the same whole tree FMapping, so they all need to be kept in sync, even the ones currently not being evaluated
+		for (const FInstancedStruct& ResultsStruct : GetResults(Chooser))
+		{
+			if (const FNestedChooser* NestedChooser = ResultsStruct.GetPtr<FNestedChooser>())
+			{
+				CollectPoseSearchColumnsRecursive(NestedChooser->Chooser, VisitedChoosers, OutPoseSearchColumnPtrs);
+			}
+		}
+
+		if (const FNestedChooser* NestedChooser = Chooser->FallbackResult.GetPtr<FNestedChooser>())
+		{
+			CollectPoseSearchColumnsRecursive(NestedChooser->Chooser, VisitedChoosers, OutPoseSearchColumnPtrs);
+		}
+	}
+
 	void IterateChooserRows(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, const FProcessRow& ProcessRow)
 	{
 		if (!ensure(Chooser))
@@ -99,38 +166,8 @@ namespace UE::PoseSearch
 			return;
 		}
 
-		int32 NumRows = 0;
-#if WITH_EDITORONLY_DATA
-		if (!Chooser->IsCookedData())
-		{
-			NumRows = Chooser->ResultsStructs.Num();
-		}
-		else
-#endif
-		{
-			NumRows = Chooser->CookedResults.Num();
-		}
-
 		FPoseSearchColumnPtrs PoseSearchColumnPtrs;
-		for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-		{
-			if (FPoseSearchColumn* PoseSearchColumn = ColumnData.GetMutablePtr<FPoseSearchColumn>())
-			{
-				// adding only columns that has already been upgraded / correcly set up
-				if (NumRows == PoseSearchColumn->GetNumRows())
-				{
-#if WITH_EDITOR
-					// making sure Initialize has been called on PoseSearchColumn
-					ensure(PoseSearchColumn->GetChooser());
-#endif // WITH_EDITOR
-					PoseSearchColumnPtrs.Add(PoseSearchColumn);
-				}
-				else
-				{
-					UE_LOGF(LogPoseSearch, Log, "IterateChooserRows - Mismatch between PoseSearchColumn NumRows (%d) and Chooser '%ls' NumRows (%d)", PoseSearchColumn->GetNumRows(), *Chooser->GetName(), NumRows);
-				}
-			}
-		}
+		CollectPoseSearchColumns(Chooser, PoseSearchColumnPtrs);
 
 #if WITH_EDITORONLY_DATA
 		if (!Chooser->IsCookedData())

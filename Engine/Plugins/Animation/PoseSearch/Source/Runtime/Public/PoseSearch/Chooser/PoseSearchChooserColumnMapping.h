@@ -138,6 +138,9 @@ namespace UE::PoseSearch
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	bool Validate(const PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FMapping PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & Mapping, UChooserTable* Chooser);
 
+	UE_EXPERIMENTAL(6.0, "This feature might be removed without warning, not for production use")
+	void CollectPoseSearchColumnsRecursive(UChooserTable* Chooser, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FVisitedChoosers PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & VisitedChoosers, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FPoseSearchColumnPtrs PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & OutPoseSearchColumnPtrs);
+
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	template <typename AllocatorType>
 	const TMapping<AllocatorType>::FTableCells* TMapping<AllocatorType>::Find(const UPoseSearchDatabase* Database) const
@@ -305,14 +308,18 @@ namespace UE::PoseSearch
 	{
 		if (ensure(Chooser))
 		{
-			const TMapping<AllocatorType> NewMapping(Chooser);
+			UChooserTable* RootChooser = Chooser->GetRootChooser();
+			check(RootChooser);
 
-			for (const FDatabaseTableCells& DatabaseTableCells : NewMapping.Mapping)
+			const TMapping<AllocatorType> NewMapping(RootChooser);
+
+			FVisitedChoosers VisitedChoosers;
+			FPoseSearchColumnPtrs PoseSearchColumnPtrs;
+			CollectPoseSearchColumnsRecursive(RootChooser, VisitedChoosers, PoseSearchColumnPtrs);
+
+			for (FPoseSearchColumn* PoseSearchColumn : PoseSearchColumnPtrs)
 			{
-				for (const FTableCell& TableCell : DatabaseTableCells.TableCells)
-				{
-					UpdateMapping(TableCell.Column, NewMapping);
-				}
+				UpdateMapping(PoseSearchColumn, NewMapping);
 			}
 		}
 	}
