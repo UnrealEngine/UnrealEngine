@@ -27,6 +27,7 @@
 #include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "UAF/EntityUAFSystemImpl.h"
 #include "UAF/UAFAssetFactory.h"
 
 DEFINE_LOG_CATEGORY(LogEntitySkeletalAnimation);
@@ -99,6 +100,13 @@ const IEntitySkeletonModifierImplInterface* skeletal_animation::GetImplForModifi
 
 const IEntitySkeletonModifierImplInterface* skeletal_animation::CacheModifierImpl(TObjectPtr<UStruct> InStructType) const
 {
+	// Avoid caching until we our asset has been replicated on the client.
+	const TValueOrError<UObject*, EAssetError> AssetOrError = GetUEAsset();
+	if (!AssetOrError.HasValue())
+	{
+		ensure(!GetWorld() || IsInNetworkedWorld());
+		return nullptr;
+	}
 	// Use the asset class as our impl key
 	return Cast<IEntitySkeletonModifierImplInterface>(EntityModifiers::GetModifierImpl(modifier::StaticClass(), InStructType, GetAsset()->GetClass()));
 }
