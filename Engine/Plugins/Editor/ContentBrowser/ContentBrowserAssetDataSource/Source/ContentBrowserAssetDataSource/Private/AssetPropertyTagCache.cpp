@@ -14,7 +14,7 @@ FAssetPropertyTagCache& FAssetPropertyTagCache::Get()
 
 const FAssetPropertyTagCache::FClassPropertyTagCache* FAssetPropertyTagCache::FindCacheForClass(FTopLevelAssetPath InClassName)
 {
-	FReadScopeLock ReadScope(Lock);
+	UE::TReadScopeLock ReadScope(Lock);
 	TSharedPtr<FClassPropertyTagCache> ClassCache = ClassToCacheMap.FindRef(InClassName);
 	return ClassCache.Get();
 }
@@ -23,7 +23,7 @@ const FAssetPropertyTagCache::FClassPropertyTagCache& FAssetPropertyTagCache::Ge
 {
 	TSharedPtr<FClassPropertyTagCache> ClassCache;
 	{
-		FReadScopeLock ReadScope(Lock);
+		UE::TReadScopeLock ReadScope(Lock);
 		ClassCache = ClassToCacheMap.FindRef(InClassName);
 	}
 	if (ClassCache.IsValid())
@@ -32,7 +32,7 @@ const FAssetPropertyTagCache::FClassPropertyTagCache& FAssetPropertyTagCache::Ge
 	}
 	TryCacheClass(InClassName);
 	{
-		FReadScopeLock ReadScope(Lock);
+		UE::TReadScopeLock ReadScope(Lock);
 		ClassCache = ClassToCacheMap.FindRef(InClassName);
 	}
 	checkf(ClassCache.IsValid(), TEXT("Failed to create property tag cache for class %s"), *WriteToString<256>(InClassName));
@@ -43,7 +43,7 @@ void FAssetPropertyTagCache::CachePendingClasses()
 {
 	TSet<FTopLevelAssetPath> PendingCopy;
 	{ 
-		FWriteScopeLock WriteScope(Lock);
+		UE::TWriteScopeLock WriteScope(Lock);
 		PendingCopy = PendingClasses;
 	}
 
@@ -58,7 +58,7 @@ void FAssetPropertyTagCache::TryCacheClass(FTopLevelAssetPath InClassName)
 	TSharedPtr<FClassPropertyTagCache> ClassCache;
 	
 	{
-		FReadScopeLock ReadScope(Lock);
+		UE::TReadScopeLock ReadScope(Lock);
 		ClassCache = ClassToCacheMap.FindRef(InClassName);
 	}
 
@@ -146,7 +146,7 @@ void FAssetPropertyTagCache::TryCacheClass(FTopLevelAssetPath InClassName)
 			}
 		}
 
-		FWriteScopeLock WriteScope(Lock);
+		UE::TWriteScopeLock WriteScope(Lock);
 		ClassToCacheMap.Add(ActualClassPath, ClassCache);
 		PendingClasses.Remove(ActualClassPath);
 		if (InClassName != ActualClassPath)
@@ -158,7 +158,7 @@ void FAssetPropertyTagCache::TryCacheClass(FTopLevelAssetPath InClassName)
 	else 
 	{
 		// Some assets may be scanned before their modules are initialized
-		FWriteScopeLock WriteScope(Lock);
+		UE::TWriteScopeLock WriteScope(Lock);
 		PendingClasses.Add(InClassName);
 	}
 }

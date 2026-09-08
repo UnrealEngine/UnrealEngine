@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/Object.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -74,7 +76,7 @@ public:
 	UE_API const FClassPropertyTagCache* FindCacheForClass(FTopLevelAssetPath InClassName);
 
 private:
-	mutable FRWLock Lock;
+	mutable FTransactionallySafeRWLock Lock;
 
 	/** 
 	 * Mapping of the asset class name to its cache. 
