@@ -1801,21 +1801,6 @@ template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<TCHAR> Log, cons
 template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
 template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
 
-template <UE::CCharType FormatCharType>
-FORCENOINLINE void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...)
-{
-#if !NO_LOGGING
-	va_list Args;
-	va_start(Args, ProgramCounter);
-	BasicFatalLogV(Log, ProgramCounter, Args);
-	va_end(Args);
-#endif
-}
-
-template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
-template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
-template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
-
 void DynamicBasicLogV(
 	const ANSICHAR* const File,
 	const int32 Line,
