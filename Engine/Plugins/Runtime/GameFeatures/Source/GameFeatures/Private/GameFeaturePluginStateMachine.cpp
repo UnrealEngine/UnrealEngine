@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Engine/StreamableManager.h"
 #include "GameFeatureData.h"
+#include "GameFeatureTypes.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameplayTagsManager.h"
 #include "Engine/AssetManager.h"
@@ -36,6 +37,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeTryLock.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/WildcardString.h"
 #include "Algo/Accumulate.h"
@@ -49,7 +52,9 @@
 #include "String/LexFromString.h"
 #include "Tasks/Pipe.h"
 #include "GameFeaturesProjectPolicies.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectRename.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -3532,7 +3537,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 	TSharedPtr<FStreamableHandle> GameFeatureDataHandle;
 	ELoadState LoadGFDState = ELoadState::Pending;
-	std::atomic<ELoadState> LoadARState = ELoadState::Pending;
+	ELoadState LoadARState = ELoadState::Pending;
 	bool bCheckedRealtimeMode = false;
 	TArray<FString, TInlineAllocator<2>> GameFeatureDataPaths;
 	float ARLoadStartTime = 0.f;
@@ -3741,65 +3746,48 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		{
 			ARLoadStartTime = FPlatformTime::Seconds();
 
-			FSharedEventRef WaitOnComplete;
-			const bool bAsyncLoading = UseAsyncLoading();
-
-			UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
-			auto OnActiveMountRegisterComplete = [this, WaitCopy = WaitOnComplete, WeakObject = TWeakObjectPtr<UObject>(CurrentMachine), PluginName = StateProperties.PluginName, MountedPath = Plugin->GetMountedAssetPath(), bAsyncLoading](bool bCanceled) {
-				bool bIsObjectValid = false;
-				TStrongObjectPtr<UObject> Pin = WeakObject.TryPin(bIsObjectValid);
-				if (!bIsObjectValid)
-				{
-					UE_LOGF(LogGameFeatures, Warning, 
-						"AR Active Mount tried starting for URL %ls, but state machine is gone. Unloading active mount.", 
-						*PluginName);
-					IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountedPath});
-					return;
-				}
-				if (!bAsyncLoading)
-				{
-					// It is safe to set AR state here because GT wait for event.
-					if (bCanceled)
-					{
-						LoadARState = IAssetRegistry::GetChecked().ActiveMountsIsEnabled() ? ELoadState::Failed : ELoadState::Cancelled; 
-					}
-					else
-					{
-						LoadARState = ELoadState::Success;
-					}
-					WaitCopy->Trigger();
-				}
-				else
-				{
-					// Have to force strict ordering of LoadARState by setting it on GT
-					// otherwise the GT will race with this callback in timeout handling.
+			if (UseAsyncLoading())
+			{
+				UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
+				check(CurrentMachine);
+				auto OnActiveMountRegisterComplete = [this, WeakObject = TWeakObjectPtr<UObject>(CurrentMachine), PluginName = StateProperties.PluginName, MountedPath = Plugin->GetMountedAssetPath()](bool bCanceled) {
+					// We can't safely access WeakObject (running GC can prevent pinning)
+					// or the state properties inside the worker thread (race with GC in timeout processing),
+					// so schedule everything into the GT and handle AR unmounts there. 
 					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bCanceled, WeakObject, PluginName, MountedPath] () {
-						// don't need to pin on GT.
+						// Don't need to pin on GT. We use it only to protect access to "this" pointer.
 						if (!WeakObject.IsValid())
 						{
 							UE_LOGF(LogGameFeatures, Warning, 
-								"AR Active Mount finished for URL %ls, but state machine is gone. Unloading active mount.", 
+								"AR Active Mount register finished for plugin %ls, but associated state machine is gone. Unloading active mount.", 
 								*PluginName);
 							IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountedPath});
 							return;
 						}
-						if (bCanceled)
+
+						if (StateProperties.CurrentState >= EGameFeaturePluginState::Registering)
 						{
-							LoadARState = IAssetRegistry::GetChecked().ActiveMountsIsEnabled() ? ELoadState::Failed : ELoadState::Cancelled; 
+							// Skip update if the LoadARState was already timed out.
+							if (LoadARState == ELoadState::Pending)
+							{
+								ensure(IAssetRegistry::GetChecked().ActiveMountsIsEnabled());
+								LoadARState = bCanceled ? ELoadState::Failed : ELoadState::Success;
+								const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+								UE_LOGF(LogGameFeatures, Verbose, "AR Active Mount finished for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+								UpdateStateMachineImmediate();
+							}
 						}
 						else
 						{
-							LoadARState = ELoadState::Success;
+							UE_CLOGF(!bCanceled, LogGameFeatures, Error, "AR active mount loaded successfully while \"%ls\" gets below the Registering stage. Nothing canceled in-flight register request! Forcing unmount.", *PluginName);
+							IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountedPath});
 						}
-						const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-						UE_LOGF(LogGameFeatures, Verbose, "AR Active Mount finished for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
-						UpdateStateMachineImmediate();
 					});
-				}
-			};
-			IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
+				};
 
-			if (!bAsyncLoading)
+				IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
+			}
+			else
 			{
 				FScopedSlowTask LoadingAssetRegistry(1.0f, 
 					FText::Format(
@@ -3807,13 +3795,57 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 						FText::FromString(StateProperties.PluginName)));
 				LoadingAssetRegistry.Visibility = ESlowTaskVisibility::Important;
 
+				enum class ECallback
+				{
+					Pending,
+					CompleteCalled,
+					TimeoutCalled
+				};
+				// Need this shared tri-state to handle cases where state machine died but ActiveMountsUnloadAsync did not cancel this request yet.
+				auto TimeoutState = MakeShared<std::atomic<ECallback>>(ECallback::Pending);
+				FSharedEventRef WaitOnComplete;
+				auto OnActiveMountRegisterComplete = [this, WaitOnComplete, TimeoutState](bool bCanceled) {
+					ECallback Expected = ECallback::Pending;
+					// Failed CAS means that timeout has been reached and ActiveMountsUnloadAsync is issued.
+					// Nothing we can do now - we can't "uncancel" ActiveMountsUnloadAsync.
+					// Increase timeout tolerance.
+					if (TimeoutState->compare_exchange_strong(Expected, ECallback::CompleteCalled))
+					{
+						LoadARState = bCanceled ? ELoadState::Failed : ELoadState::Success;
+						const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+						UE_LOGF(LogGameFeatures, Verbose, "AR Active Mount finished for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+					}
+					else
+					{
+						ensure(Expected == ECallback::TimeoutCalled);
+						UE_LOGF(LogGameFeatures, Warning, 
+							"AR Active mount finished loading, but GameThread already decided that timeout has been exceeded. "
+							"Increase timeout tolerance via `GameFeaturePlugin.ActiveMountsTimeoutSeconds` if you encounter this.");
+					}
+					WaitOnComplete->Trigger();
+				};
+				IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
 				const uint32 MillisecondsToWait = UE::GameFeatures::CVarActiveMountsTimeoutSeconds->GetFloat() * 1000.f;
 				if (!WaitOnComplete->Wait(MillisecondsToWait))
 				{
-					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-					UE_LOGF(LogGameFeatures, Error, "Timeout exceeded for loading AR Active Mount for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
-					LoadARState = ELoadState::Failed;
+					ECallback Expected = ECallback::Pending;
+					if (TimeoutState->compare_exchange_strong(Expected, ECallback::TimeoutCalled))
+					{
+						LoadARState = ELoadState::Cancelled;
+						const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+						UE_LOGF(LogGameFeatures, Error, "Timeout exceeded while loading AR Active Mount for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+						IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({Plugin->GetMountedAssetPath()});
+					}
+					else
+					{
+						// Failed CAS means that OnActiveMountRegisterComplete is doing its job, but didn't call WaitOnComplete->Trigger() yet.
+						ensure(Expected == ECallback::CompleteCalled);
+						// wait infinitely after timeout condition reached to make sure the callback has finished
+						// and set proper LoadARState before we can read it.
+						WaitOnComplete->Wait();
+					}
 				}
+				ensure(LoadARState != ELoadState::Pending);
 			}
 		}
 		else
@@ -3885,21 +3917,33 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 		}
 
+		if (LoadARState == ELoadState::Pending)
+		{
+			const float TimeoutSeconds = UE::GameFeatures::CVarActiveMountsTimeoutSeconds->GetFloat();
+			const bool bTimeoutExceeded = (FPlatformTime::Seconds() - ARLoadStartTime) > TimeoutSeconds;
+			if (bTimeoutExceeded)
+			{
+				LoadARState = ELoadState::Cancelled;
+				TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
+				if (ensure(Plugin.IsValid()))
+				{
+					// Cancel async load request
+					IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({Plugin->GetMountedAssetPath()});
+				}
+			}
+		}
+
 		switch (LoadARState)
 		{
 			case ELoadState::Failed:
 				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Failed_AssetRegistry")));
 				return;
-			case ELoadState::Pending:
-			{
-				const float TimeoutSeconds = UE::GameFeatures::CVarActiveMountsTimeoutSeconds->GetFloat();
-				const bool bTimeoutExceeded = (FPlatformTime::Seconds() - ARLoadStartTime) > TimeoutSeconds;
-				if (bTimeoutExceeded)
-				{
-					StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Timeout_AssetRegistry")));
-				}
+			case ELoadState::Cancelled:
+				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Timeout_AssetRegistry")));
 				return;
-			}
+			case ELoadState::Pending:
+				// Still waiting
+				return;
 		}
 
 		if (!StateProperties.GameFeatureData)
