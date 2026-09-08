@@ -3,12 +3,12 @@
 #pragma once
 
 #include "SGraphNode.h"
+#include "UAF/AnimNodeCore/SUAFAnimNodeDescSelector.h"
 
 class IAssetReferenceFilter;
 class IPropertyRowGenerator;
 class SBox;
 class UUAFAnimTreeEdGraphNode;
-struct FAssetData;
 
 namespace UE::UAF::AnimNodeEditor
 {
@@ -45,13 +45,11 @@ namespace UE::UAF::AnimNodeEditor
 
 		UUAFAnimTreeEdGraphNode* GetAnimTreeNode() const;
 
-		/** Path of the asset the node currently carries, which is what the selector displays. */
-		FString GetAssetPath() const;
+		/** The descriptor the node currently carries, which is what the selector displays. */
+		FUAFAnimNodeDescSelection GetSelectorSelection() const;
 
-		/** True hides the asset from the picker: anything the tree can't reference or has no node factory for. */
-		bool ShouldFilterAsset(const FAssetData& AssetData) const;
-
-		void OnAssetChanged(const FAssetData& AssetData);
+		/** Swaps the node's descriptor for the one the asset's factory builds. */
+		void OnAssetSelected(UObject* Asset);
 
 		/** Creates the row generator if this node doesn't have one yet. */
 		void EnsurePropertyRowGenerator();

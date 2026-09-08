@@ -2,94 +2,26 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeDescExDetails.h"
 
-#include "AssetRegistry/ARFilter.h"
-#include "AssetThumbnail.h"
-#include "ContentBrowserModule.h"
+#include "AssetRegistry/AssetData.h"
 #include "DetailWidgetRow.h"
-#include "DragAndDrop/AssetDragDropOp.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "HAL/PlatformApplicationMisc.h"
-#include "IContentBrowserSingleton.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
 #include "InstancedStructDetails.h"
-#include "IWorkspaceEditor.h"
-#include "IWorkspaceEditorModule.h"
-#include "Misc/PackageName.h"
-#include "Modules/ModuleManager.h"
-#include "MRUFavoritesList.h"
-#include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
-#include "SDropTarget.h"
-#include "Styling/SlateIconFinder.h"
-#include "Styling/StyleDefaults.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Textures/SlateIcon.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierListController.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAFAnimNodeDescFactory.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SComboButton.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
-#include "Widgets/Text/STextBlock.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeDescExDetails"
 
 namespace UE::UAF::AnimNodeEditor
 {
-	//////////////////////////////////////////////////////////////////////////
-	// Wrapper widget to pop up a context menu
-	class SContextMenuWrapper : public SCompoundWidget
-	{
-	public:
-		DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetContextMenu)
-
-		SLATE_BEGIN_ARGS(SContextMenuWrapper) {}
-			SLATE_DEFAULT_SLOT(FArguments, Content)
-			SLATE_EVENT(FOnGetContextMenu, OnGetContextMenu)
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs)
-		{
-			OnGetContextMenu = InArgs._OnGetContextMenu;
-			ChildSlot
-			[
-				InArgs._Content.Widget
-			];
-		}
-
-		virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-		{
-			if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && OnGetContextMenu.IsBound())
-			{
-				const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
-				FSlateApplication::Get().PushMenu(
-					AsShared(),
-					WidgetPath,
-					OnGetContextMenu.Execute(),
-					MouseEvent.GetScreenSpacePosition(),
-					FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
-
-				return FReply::Handled();
-			}
-			return FReply::Unhandled();
-		}
-
-	private:
-		FOnGetContextMenu OnGetContextMenu;
-	};
-
 	//////////////////////////////////////////////////////////////////////////
 	// Base node inner-property builder
 	//
@@ -197,65 +129,29 @@ namespace UE::UAF::AnimNodeEditor
 		return CachedAllowedStructs;
 	}
 
-	// Does this FUAFAnimNodeDesc implement IUAFAnimNodeDescHasAsset
-	static bool IsAssetBackedNodeType(const UScriptStruct* StructType)
+	// The base node types the selector may offer, which is every type a base node is allowed to be: the single-child
+	// ones are modifiers, and they are authored through the modifier list instead.
+	static TArray<const UScriptStruct*> GetBaseNodeSelectableStructs()
 	{
-		if (StructType == nullptr || !StructType->IsChildOf(FUAFAnimNodeDesc::StaticStruct()))
-		{
-			return false;
-		}
-		
-		FInstancedStruct Temp;
-		Temp.InitializeAs(StructType);
-		return Temp.Get<FUAFAnimNodeDesc>().GetInterface<IUAFAnimNodeDescHasAsset>() != nullptr;
-	}
+		TArray<const UScriptStruct*> Structs;
+		Structs.Reserve(GetBaseNodeAllowedStructs().Num());
 
-	// A quick-filter button shown above the asset picker
-	struct FAssetFilterButtonInfo
-	{
-		const UClass* AssetClass = nullptr;
-		FText Label;
-	};
-
-	// Builds a list of asset-type quick-filter buttons info, in display order.
-	// we could move these to be registered externally, but for now, hard coded types (which will be hidden if the associated plugin isn't loaded)
-	static TArray<FAssetFilterButtonInfo> GetBaseNodeAssetTypeButtons()
-	{
-		const TPair<FName, FText> FilterButtonTypes[] =
+		for (const TSoftObjectPtr<const UScriptStruct>& StructPtr : GetBaseNodeAllowedStructs())
 		{
-			{ TEXT("AnimSequence"),        LOCTEXT("FilterAnimSequence", "Anim Sequence") },
-			{ TEXT("BlendSpace"),          LOCTEXT("FilterBlendSpace", "Blend Space") },
-			{ TEXT("AnimNextStateTree"),   LOCTEXT("FilterStateTree", "State Tree") },
-			{ TEXT("UAFLayerStack"),       LOCTEXT("FilterLayerStack", "Layer Stack") },
-			{ TEXT("UAFAnimChooserTable"), LOCTEXT("FilterChooserTable", "Chooser Table") },
-			{ TEXT("ProxyAsset"),          LOCTEXT("FilterProxyAsset", "Proxy Asset") },
-		};
-
-		TMap<FName, const UClass*> RegisteredByName;
-		for (const UClass* Class : FUAFAnimNodeDataFactory::GetRegisteredObjectClasses())
-		{
-			if (Class != nullptr)
+			if (const UScriptStruct* Struct = StructPtr.Get())
 			{
-				RegisteredByName.Add(Class->GetFName(), Class);
+				Structs.Add(Struct);
 			}
 		}
 
-		TArray<FAssetFilterButtonInfo> Buttons;
-		for (const TPair<FName, FText>& DesiredType : FilterButtonTypes)
-		{
-			if (const UClass* const* Found = RegisteredByName.Find(DesiredType.Key))
-			{
-				Buttons.Add({ *Found, DesiredType.Value });
-			}
-		}
-		return Buttons;
+		return Structs;
 	}
 
 	FUAFAnimNodeDescExDetails::FUAFAnimNodeDescExDetails(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak)
 		: WeakWorkspaceEditor(InWorkspaceEditorWeak)
 	{
 	}
-	
+
 	void FUAFAnimNodeDescExDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 	{
 		CachedUtils = StructCustomizationUtils.GetPropertyUtilities();
@@ -270,15 +166,10 @@ namespace UE::UAF::AnimNodeEditor
 		AssetReferenceFilterContext.AddReferencingAssets(OuterObjects);
 		AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
 
-		// Thumbnail for the currently-selected asset
-		FAssetData CurrentAssetData;
-		GetCommonBaseNodeAssetData(CurrentAssetData);
-		BaseNodeThumbnail = MakeShared<FAssetThumbnail>(CurrentAssetData, 46, 46, StructCustomizationUtils.GetThumbnailPool());
-
 		// The struct's own header row hosts the base node UI:
 		//  - name side: just the FUAFAnimNodeDescEx property name
-		//  - value side: a single selector dropdown that lists registered assets and, under an "Other Nodes" submenu,
-		//    the node types that aren't backed by an asset
+		//  - value side: the shared node desc selector, which lists registered assets and, under an "Other Nodes"
+		//    submenu, the node types that aren't backed by an asset
 		// Selecting an asset (or dragging/pasting one onto the row) swaps the node type to match the asset's factory.
 		HeaderRow
 			.NameContent()
@@ -289,128 +180,17 @@ namespace UE::UAF::AnimNodeEditor
 			.ValueContent()
 			.HAlign(HAlign_Fill)
 			[
-				// Drop target so registered assets can be dragged directly onto the row
-				SNew(SDropTarget)
-					.OnAllowDrop_Lambda([this](TSharedPtr<FDragDropOperation> DragDropOperation)
-						{
-							return OnAllowBaseNodeAssetDrop(DragDropOperation);
-						})
-					.OnDropped_Lambda([this](const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
-						{
-							return OnBaseNodeAssetDropped(Geometry, DragDropEvent);
-						})
-					[
-						// Right-click still offers asset Copy/Paste, matching the old asset selector
-						SNew(SContextMenuWrapper)
-							.OnGetContextMenu(this, &FUAFAnimNodeDescExDetails::MakeBaseNodeAssetContextMenu)
-							[
-								SNew(SHorizontalBox)
-								
-								// Left Side: Thumbnail, with double click to open
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(0.0f, 3.0f, 5.0f, 0.0f)
-								[
-									// Drop-shadowed tile with a rounded border overlay, matching the regular asset selector
-									SNew(SBorder)
-										.Visibility(EVisibility::SelfHitTestInvisible)
-										.Padding(FMargin(0.0f, 0.0f, 4.0f, 4.0f))
-										.BorderImage(FAppStyle::Get().GetBrush("PropertyEditor.AssetTileItem.DropShadow"))
-										[
-											SNew(SOverlay)
-											+ SOverlay::Slot()
-											.Padding(1.0f)
-											[
-												SAssignNew(BaseNodeThumbnailBorder, SBorder)
-													.Padding(0.0f)
-													.BorderImage(FStyleDefaults::GetNoBrush())
-													.OnMouseDoubleClick(this, &FUAFAnimNodeDescExDetails::OnBaseNodeThumbnailDoubleClick)
-													[
-														SNew(SBox)
-															.WidthOverride(46.0f)
-															.HeightOverride(46.0f)
-															[
-																SNew(SWidgetSwitcher)
-																	.WidgetIndex(this, &FUAFAnimNodeDescExDetails::GetBaseNodeThumbnailWidgetIndex)
-																	// 0: asset thumbnail
-																	+ SWidgetSwitcher::Slot()
-																	[
-																		BaseNodeThumbnail->MakeThumbnailWidget()
-																	]
-																	// 1: node desc struct icon (asset-less node types)
-																	+ SWidgetSwitcher::Slot()
-																	.HAlign(HAlign_Center)
-																	.VAlign(VAlign_Center)
-																	[
-																		SNew(SImage)
-																			.Image(this, &FUAFAnimNodeDescExDetails::GetBaseNodeStructIcon)
-																	]
-															]
-													]
-											]
-											// Rounded border drawn on top of the thumbnail, brightening on hover
-											+ SOverlay::Slot()
-											[
-												SNew(SImage)
-													.Image(this, &FUAFAnimNodeDescExDetails::GetBaseNodeThumbnailBorder)
-													.Visibility(EVisibility::SelfHitTestInvisible)
-											]
-										]
-								]
-								// Right side: Asset/Node selector dropdown on top, content browser buttons below
-								+ SHorizontalBox::Slot()
-								.FillWidth(1.0f)
-								.VAlign(VAlign_Center)
-								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.VAlign(VAlign_Center)
-									[
-										SNew(SComboButton)
-											.OnGetMenuContent(this, &FUAFAnimNodeDescExDetails::MakeBaseNodeSelectorMenu)
-											.ToolTipText(LOCTEXT("BaseNodeSelectorTooltip", "Select a base node asset, or Other Node type"))
-											.ContentPadding(FMargin(0.0f, 0.0f))
-											.ButtonContent()
-											[
-												SNew(STextBlock)
-													.Text(this, &FUAFAnimNodeDescExDetails::GetBaseNodeButtonText)
-													.Font(StructCustomizationUtils.GetRegularFont())
-											]
-									]
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.VAlign(VAlign_Center)
-									.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-									[
-										SNew(SHorizontalBox)
-										// "Use Selected Asset from Content Browser"
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.VAlign(VAlign_Center)
-										.Padding(2.0f, 0.0f, 2.0f, 0.0f)
-										[
-											PropertyCustomizationHelpers::MakeUseSelectedButton(
-												FSimpleDelegate::CreateSP(this, &FUAFAnimNodeDescExDetails::OnUseSelectedBaseNodeAsset),
-												FText(),
-												TAttribute<bool>::CreateSP(this, &FUAFAnimNodeDescExDetails::CanUseSelectedBaseNodeAsset))
-										]
-										// "Browse to Asset in Content Browser"
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.VAlign(VAlign_Center)
-										.Padding(2.0f, 0.0f, 2.0f, 0.0f)
-										[
-											PropertyCustomizationHelpers::MakeBrowseButton(
-												FSimpleDelegate::CreateSP(this, &FUAFAnimNodeDescExDetails::OnBrowseToBaseNodeAsset),
-												FText(),
-												TAttribute<bool>::CreateSP(this, &FUAFAnimNodeDescExDetails::IsBaseNodeAssetSelected))
-										]
-									]
-								]
-							]
-					]
+				SNew(SUAFAnimNodeDescSelector)
+					.OnGetSelection(this, &FUAFAnimNodeDescExDetails::GetBaseNodeSelection)
+					.OnSetAsset(this, &FUAFAnimNodeDescExDetails::SetBaseNodeFromAsset)
+					.OnSetStruct(this, &FUAFAnimNodeDescExDetails::OnBaseNodeTypePicked)
+					.OnGetNodeTypes_Static(&GetBaseNodeSelectableStructs)
+					.OnClear(this, &FUAFAnimNodeDescExDetails::OnClearBaseNode)
+					.AssetReferenceFilter(AssetReferenceFilter)
+					.ThumbnailPool(StructCustomizationUtils.GetThumbnailPool())
+					.PropertyHandle(DataListHandle)
+					.WorkspaceEditor(WeakWorkspaceEditor)
+					.Font(StructCustomizationUtils.GetRegularFont())
 			];
 	}
 
@@ -500,44 +280,6 @@ namespace UE::UAF::AnimNodeEditor
 
 	}
 
-	bool FUAFAnimNodeDescExDetails::OnAllowBaseNodeAssetDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const
-	{
-		if (DragDropOperation.IsValid())
-		{
-			if (DragDropOperation->IsOfType<FAssetDragDropOp>())
-			{
-				const TSharedPtr<FAssetDragDropOp> AssetOp = StaticCastSharedPtr<FAssetDragDropOp>(DragDropOperation);
-				if (AssetOp->GetAssets().Num() == 1)
-				{
-					if (const UClass* AssetClass = AssetOp->GetAssets()[0].GetClass())
-					{
-						// Accept the drop if any dragged asset has a registered anim node factory.
-						if (FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
-						{
-							return true;
-						}
-					}
-				}
-			}
-		}
-
-		return false;
-	}
-
-	FReply FUAFAnimNodeDescExDetails::OnBaseNodeAssetDropped(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent)
-	{
-		if (const TSharedPtr<FAssetDragDropOp> AssetOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
-		{
-			if (AssetOp->GetAssets().Num() == 1)
-			{
-				SetBaseNodeFromAsset(AssetOp->GetAssets()[0].GetAsset());
-				return FReply::Handled();
-			}
-		}
-		
-		return FReply::Unhandled();
-	}
-
 	void FUAFAnimNodeDescExDetails::SetBaseNodeFromAsset(UObject* Asset)
 	{
 		check(DataListHandle);
@@ -546,14 +288,14 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			FScopedTransaction ScopedTransaction(LOCTEXT("UAFSetBaseNodeFromAsset", "Set Base Node From Asset"));
 			DataListHandle->NotifyPreChange();
-			
+
 			DataListHandle->EnumerateRawData([Asset](void* RawData, const int32 DataIndex, const int32 NumDatas)
 				{
 					FUAFAnimNodeDescEx* DataList = static_cast<FUAFAnimNodeDescEx*>(RawData);
 					DataList->SetBase(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(Asset, DataList->GetBase()));
 					return true;
 				});
-			
+
 			DataListHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 			DataListHandle->NotifyFinishedChangingProperties();
 
@@ -565,73 +307,29 @@ namespace UE::UAF::AnimNodeEditor
 		}
 	}
 
-	bool FUAFAnimNodeDescExDetails::GetCommonBaseNodeAssetPath(FString& OutCommonPath) const
+	FUAFAnimNodeDescSelection FUAFAnimNodeDescExDetails::GetBaseNodeSelection() const
 	{
-		OutCommonPath.Reset();
+		FUAFAnimNodeDescSelection Selection;
 
 		if (!DataListHandle.IsValid() || !DataListHandle->IsValidHandle())
 		{
-			// in case the DataListHandle is invalid (can happen on details rebuilds)
-			// return true, because there aren't "Multiple Values", which is what false return value means.
-			return true;
-		}
-
-		bool bFirst = true;
-		bool bAllAssetsIdentical = true;
-
-		DataListHandle->EnumerateConstRawData([&OutCommonPath, &bFirst, &bAllAssetsIdentical](const void* RawData, const int32 DataIndex, const int32 NumDatas)
-			{
-				if  (const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData))
-				{
-					FString ThisPath;
-					if (const FUAFAnimNodeDesc* BaseDesc = DataList->GetBase().GetPtr())
-					{
-						if (const IUAFAnimNodeDescHasAsset* HasAsset = BaseDesc->GetInterface<IUAFAnimNodeDescHasAsset>())
-						{
-							if (const UObject* Asset = HasAsset->GetAsset())
-							{
-								ThisPath = Asset->GetPathName();
-							}
-						}
-					}
-
-					if (bFirst)
-					{
-						OutCommonPath = ThisPath;
-						bFirst = false;
-					}
-					else if (OutCommonPath != ThisPath)
-					{
-						bAllAssetsIdentical = false;
-						OutCommonPath.Reset();
-						return false; // values differ; no need to keep enumerating
-					}
-				}
-
-				return true;
-			});
-
-		return bAllAssetsIdentical;
-	}
-
-	bool FUAFAnimNodeDescExDetails::GetCommonBaseNodeAssetData(FAssetData& OutAssetData) const
-	{
-		OutAssetData = FAssetData();
-
-		if (!DataListHandle.IsValid() || !DataListHandle->IsValidHandle())
-		{
-			return true;
+			// The handle can be invalid on details rebuilds; an empty selection is still a uniform one, which is what
+			// keeps the selector from reading "Multiple Values".
+			return Selection;
 		}
 
 		const UObject* CommonAsset = nullptr;
 		bool bFirst = true;
-		bool bUniform = true;
 
-		DataListHandle->EnumerateConstRawData([&CommonAsset, &bFirst, &bUniform](const void* RawData, const int32, const int32)
+		DataListHandle->EnumerateConstRawData([&Selection, &CommonAsset, &bFirst](const void* RawData, const int32, const int32)
 			{
+				const UScriptStruct* ThisStruct = nullptr;
 				const UObject* ThisAsset = nullptr;
+
 				if (const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData))
 				{
+					ThisStruct = DataList->GetBase().GetScriptStruct();
+
 					if (const FUAFAnimNodeDesc* BaseDesc = DataList->GetBase().GetPtr())
 					{
 						if (const IUAFAnimNodeDescHasAsset* HasAsset = BaseDesc->GetInterface<IUAFAnimNodeDescHasAsset>())
@@ -643,201 +341,28 @@ namespace UE::UAF::AnimNodeEditor
 
 				if (bFirst)
 				{
+					Selection.Struct = ThisStruct;
 					CommonAsset = ThisAsset;
 					bFirst = false;
 				}
-				else if (CommonAsset != ThisAsset)
+				else if (Selection.Struct != ThisStruct || CommonAsset != ThisAsset)
 				{
-					bUniform = false;
+					// The descs disagree, so there is nothing to show but "Multiple Values".
+					Selection = FUAFAnimNodeDescSelection();
+					Selection.bUniform = false;
 					CommonAsset = nullptr;
-					return false; // values differ; no need to keep enumerating
+					return false; // no need to keep enumerating
 				}
+
 				return true;
 			});
 
-		if (bUniform && CommonAsset != nullptr)
+		if (CommonAsset != nullptr)
 		{
-			OutAssetData = FAssetData(CommonAsset);
-		}
-		return bUniform;
-	}
-
-	bool FUAFAnimNodeDescExDetails::IsBaseNodeAssetSelected() const
-	{
-		FAssetData AssetData;
-		return GetCommonBaseNodeAssetData(AssetData) && AssetData.IsValid();
-	}
-
-	const UScriptStruct* FUAFAnimNodeDescExDetails::GetUniformBaseNodeStruct() const
-	{
-		const UScriptStruct* CommonStruct = nullptr;
-		bool bFirst = true;
-		bool bUniform = true;
-
-		if (DataListHandle.IsValid() && DataListHandle->IsValidHandle())
-		{
-			DataListHandle->EnumerateConstRawData([&CommonStruct, &bFirst, &bUniform](const void* RawData, const int32, const int32)
-				{
-					const UScriptStruct* StructType = nullptr;
-					if (const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData))
-					{
-						StructType = DataList->GetBase().GetScriptStruct();
-					}
-
-					if (bFirst)
-					{
-						CommonStruct = StructType;
-						bFirst = false;
-					}
-					else if (CommonStruct != StructType)
-					{
-						bUniform = false;
-						return false;
-					}
-					return true;
-				});
+			Selection.Asset = FAssetData(CommonAsset);
 		}
 
-		return bUniform ? CommonStruct : nullptr;
-	}
-
-	bool FUAFAnimNodeDescExDetails::IsNonAssetNodeSelected() const
-	{
-		const UScriptStruct* CommonStruct = GetUniformBaseNodeStruct();
-		return CommonStruct != nullptr && !IsAssetBackedNodeType(CommonStruct);
-	}
-
-	int32 FUAFAnimNodeDescExDetails::GetBaseNodeThumbnailWidgetIndex() const
-	{
-		// 0: asset thumbnail (asset-backed node), 1: the node type's struct icon (asset-less / empty / mixed)
-		return IsBaseNodeAssetSelected() ? 0 : 1;
-	}
-
-	const FSlateBrush* FUAFAnimNodeDescExDetails::GetBaseNodeStructIcon() const
-	{
-		const UScriptStruct* CommonStruct = GetUniformBaseNodeStruct();
-		const UStruct* StructForIcon = (CommonStruct != nullptr) ? static_cast<const UStruct*>(CommonStruct) : UStruct::StaticClass();
-		return FSlateIconFinder::FindIconBrushForClass(StructForIcon, "ClassIcon.Object");
-	}
-
-	const FSlateBrush* FUAFAnimNodeDescExDetails::GetBaseNodeThumbnailBorder() const
-	{
-		static const FName HoveredBorderName("PropertyEditor.AssetThumbnailBorderHovered");
-		static const FName RegularBorderName("PropertyEditor.AssetThumbnailBorder");
-
-		const bool bHovered = BaseNodeThumbnailBorder.IsValid() && BaseNodeThumbnailBorder->IsHovered();
-		return FAppStyle::Get().GetBrush(bHovered ? HoveredBorderName : RegularBorderName);
-	}
-
-	FReply FUAFAnimNodeDescExDetails::OnBaseNodeThumbnailDoubleClick(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
-	{
-		FAssetData AssetData;
-		if (GetCommonBaseNodeAssetData(AssetData) && AssetData.IsValid() && GEditor != nullptr)
-		{
-			if (UObject* Asset = AssetData.GetAsset())
-			{
-				// Prefer opening the asset as a document within the existing workspace editor if that workspace can open the type.
-				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
-				{
-					const UE::Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-					if (WorkspaceEditorModule.IsDocumentTypeRegisteredForObject(Asset))
-					{
-						WorkspaceEditor->OpenObjects({Asset});
-						return FReply::Handled();
-					}
-				}
-				
-				// Otherwise, fall back to the default asset editor.
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
-			}
-		}
-		return FReply::Handled();
-	}
-
-	bool FUAFAnimNodeDescExDetails::CanUseSelectedBaseNodeAsset() const
-	{
-		// Replacing the node with a content-browser selection doesn't apply to deliberately asset-less node types
-		return !IsNonAssetNodeSelected();
-	}
-
-	void FUAFAnimNodeDescExDetails::OnUseSelectedBaseNodeAsset()
-	{
-		FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
-
-		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-		TArray<FAssetData> SelectedAssets;
-		ContentBrowserModule.Get().GetSelectedAssets(SelectedAssets);
-
-		for (const FAssetData& AssetData : SelectedAssets)
-		{
-			const UClass* AssetClass = AssetData.GetClass();
-			if (AssetClass != nullptr && FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
-			{
-				SetBaseNodeFromAsset(AssetData.GetAsset());
-				break;
-			}
-		}
-	}
-
-	void FUAFAnimNodeDescExDetails::OnBrowseToBaseNodeAsset()
-	{
-		FAssetData AssetData;
-		if (GetCommonBaseNodeAssetData(AssetData) && AssetData.IsValid() && GEditor != nullptr)
-		{
-			GEditor->SyncBrowserToObjects(TArray<FAssetData>{ AssetData });
-		}
-	}
-
-	FText FUAFAnimNodeDescExDetails::GetBaseNodeButtonText() const
-	{
-		// Resolve the uniformly-selected node type (null when nothing is set, mixed when the selection differs)
-		const UScriptStruct* CommonStruct = nullptr;
-		bool bFirst = true;
-		bool bUniformType = true;
-
-		if (DataListHandle.IsValid() && DataListHandle->IsValidHandle())
-		{
-			DataListHandle->EnumerateConstRawData([&CommonStruct, &bFirst, &bUniformType](const void* RawData, const int32, const int32)
-				{
-					if (const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData))
-					{
-						const UScriptStruct* StructType = DataList->GetBase().GetScriptStruct();
-						if (bFirst)
-						{
-							CommonStruct = StructType;
-							bFirst = false;
-						}
-						else if (CommonStruct != StructType)
-						{
-							bUniformType = false;
-							return false;
-						}
-					}
-					return true;
-				});
-		}
-
-		if (!bUniformType)
-		{
-			return NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
-		}
-		if (CommonStruct == nullptr)
-		{
-			return LOCTEXT("SelectBaseNode", "Select Node...");
-		}
-
-		// Same type across the selection: show the asset name when asset-backed (or "Multiple Values" if the assets
-		// themselves differ), otherwise the type's display name.
-		FAssetData AssetData;
-		if (!GetCommonBaseNodeAssetData(AssetData))
-		{
-			return NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
-		}
-		if (AssetData.IsValid())
-		{
-			return FText::FromName(AssetData.AssetName);
-		}
-		return CommonStruct->GetDisplayNameText();
+		return Selection;
 	}
 
 	void FUAFAnimNodeDescExDetails::OnClearBaseNode()
@@ -865,404 +390,8 @@ namespace UE::UAF::AnimNodeEditor
 		}
 	}
 
-	void FUAFAnimNodeDescExDetails::OnBaseNodeAssetPicked(const FAssetData& AssetData)
-	{
-		// The picker lives in a menu; close it before the panel rebuilds
-		FSlateApplication::Get().DismissAllMenus();
-
-		// SetBaseNodeFromAsset ignores assets without a registered factory (the picker already filters these out)
-		SetBaseNodeFromAsset(AssetData.GetAsset());
-	}
-
-	void FUAFAnimNodeDescExDetails::OnBaseNodeAssetEnterPressed(const TArray<FAssetData>& SelectedAssets)
-	{
-		if (SelectedAssets.Num() > 0)
-		{
-			OnBaseNodeAssetPicked(SelectedAssets[0]);
-		}
-	}
-
-	namespace
-	{
-		// Resolves an asset from clipboard text if it's Class has a registered NodeDesc factory
-		UObject* ResolveRegisteredAssetFromClipboard()
-		{
-			FString ClipboardText;
-			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-			ClipboardText.TrimStartAndEndInline();
-
-			if (ClipboardText.IsEmpty())
-			{
-				return nullptr;
-			}
-
-			// Accept both raw object paths ("/Game/Foo.Foo") and export-text references ("Class'/Game/Foo.Foo'")
-			const FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ClipboardText);
-			const FSoftObjectPath SoftObjectPath(ObjectPath);
-			if (!SoftObjectPath.IsAsset())
-			{
-				return nullptr;
-			}
-
-			UObject* Asset = SoftObjectPath.TryLoad();
-			if (Asset == nullptr || Asset->GetClass() == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(Asset->GetClass()))
-			{
-				return nullptr;
-			}
-
-			return Asset;
-		}
-	}
-
-	bool FUAFAnimNodeDescExDetails::CanCopyBaseNodeAsset() const
-	{
-		// Copy is available when the selection shares a single, non-empty base node asset
-		FString CommonPath;
-		return GetCommonBaseNodeAssetPath(CommonPath) && !CommonPath.IsEmpty();
-	}
-
-	void FUAFAnimNodeDescExDetails::OnCopyBaseNodeAsset() const
-	{
-		FString CommonPath;
-		if (!GetCommonBaseNodeAssetPath(CommonPath) || CommonPath.IsEmpty())
-		{
-			return;
-		}
-
-		// Write a paste-compatible export-text reference
-		FString ClipboardText = CommonPath;
-		if (const UObject* Asset = FSoftObjectPath(CommonPath).ResolveObject())
-		{
-			ClipboardText = FString::Printf(TEXT("%s'%s'"), *Asset->GetClass()->GetName(), *CommonPath);
-		}
-
-		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
-	}
-
-	bool FUAFAnimNodeDescExDetails::CanPasteBaseNodeAsset() const
-	{
-		return ResolveRegisteredAssetFromClipboard() != nullptr;
-	}
-
-	void FUAFAnimNodeDescExDetails::OnPasteBaseNodeAsset()
-	{
-		// Pasting an asset behaves the same as dropping one: build the base node from the asset's factory,
-		// retaining existing settings when the type is unchanged.
-		if (UObject* Asset = ResolveRegisteredAssetFromClipboard())
-		{
-			SetBaseNodeFromAsset(Asset);
-		}
-	}
-
-	TSharedRef<SWidget> FUAFAnimNodeDescExDetails::MakeBaseNodeAssetContextMenu()
-	{
-		// Asset-only Copy/Paste menu for the asset selector (distinct from the row's whole-struct copy/paste).
-		FMenuBuilder MenuBuilder(/*bCloseAfterSelection*/ true, /*CommandList*/ nullptr);
-
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("BaseNodeAssetSection", "Asset"));
-		{
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("CopyAsset", "Copy"),
-				LOCTEXT("CopyAssetTooltip", "Copy the base node's asset reference"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnCopyBaseNodeAsset),
-					FCanExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::CanCopyBaseNodeAsset)));
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("PasteAsset", "Paste"),
-				LOCTEXT("PasteAssetTooltip", "Replace the base node from the asset reference on the clipboard"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnPasteBaseNodeAsset),
-					FCanExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::CanPasteBaseNodeAsset)));
-		}
-		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
-	}
-
-	TSharedRef<SWidget> FUAFAnimNodeDescExDetails::MakeBaseNodeSelectorMenu()
-	{
-		const bool bCloseAfterSelection = true;
-		FMenuBuilder MenuBuilder(bCloseAfterSelection, /*CommandList*/ nullptr);
-
-		// Node types that aren't backed by an asset are chosen from a submenu, keeping them out of the asset list below.
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimNodesSection", "Anim Nodes"));
-		{
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("OtherNodes", "Other Nodes"),
-				LOCTEXT("OtherNodesTooltip", "Select a base node type that is not backed by an asset"),
-				FNewMenuDelegate::CreateSP(this, &FUAFAnimNodeDescExDetails::BuildOtherNodesSubMenu));
-		}
-		MenuBuilder.EndSection();
-
-		// Copy/Paste/Clear of the current base node asset
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("CurrentAssetSection", "Current Asset"));
-		{
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("CopyAsset", "Copy"),
-				LOCTEXT("CopyAssetTooltip", "Copy the base node's asset reference"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnCopyBaseNodeAsset),
-					FCanExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::CanCopyBaseNodeAsset)));
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("PasteAsset", "Paste"),
-				LOCTEXT("PasteAssetTooltip", "Replace the base node from the asset reference on the clipboard"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnPasteBaseNodeAsset),
-					FCanExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::CanPasteBaseNodeAsset)));
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("ClearBaseNodeEntry", "Clear"),
-				LOCTEXT("ClearBaseNodeEntryTooltip", "Clear the base node"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
-				FUIAction(FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnClearBaseNode)));
-		}
-		MenuBuilder.EndSection();
-
-		// Asset-backed node types are picked by selecting their asset from the content browser
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("BrowseAssets", "Browse"));
-		{
-			MenuBuilder.AddWidget(MakeBaseNodeAssetPickerWidget(), FText::GetEmpty(), /*bNoIndent*/ true);
-		}
-		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
-	}
-
-	void FUAFAnimNodeDescExDetails::BuildOtherNodesSubMenu(FMenuBuilder& MenuBuilder)
-	{
-		for (const TSoftObjectPtr<const UScriptStruct>& StructPtr : GetBaseNodeAllowedStructs())
-		{
-			const UScriptStruct* StructType = StructPtr.Get();
-			if (StructType == nullptr || IsAssetBackedNodeType(StructType))
-			{
-				continue; // asset-backed types are selected via the asset picker
-			}
-
-			if (StructType->HasMetaData(TEXT("Hidden")))
-			{
-				continue; // node types opted out of the selector via meta = (Hidden)
-			}
-
-			MenuBuilder.AddMenuEntry(
-				StructType->GetDisplayNameText(),
-				StructType->GetToolTipText(),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &FUAFAnimNodeDescExDetails::OnBaseNodeTypePicked, static_cast<const UScriptStruct*>(StructType))));
-		}
-	}
-
-	TSharedRef<SWidget> FUAFAnimNodeDescExDetails::MakeBaseNodeAssetPickerWidget()
-	{
-		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-
-		FAssetData CurrentAssetData;
-		GetCommonBaseNodeAssetData(CurrentAssetData);
-
-		const TSharedPtr<IAssetReferenceFilter> LocalReferenceFilter = AssetReferenceFilter;
-
-		// The picker is rebuilt each time the dropdown opens; start with no asset-type quick filter applied
-		ActiveAssetTypeFilter = nullptr;
-		bRecentFilterActive = false;
-
-		FAssetPickerConfig AssetPickerConfig;
-		// No class filter (registered asset classes are arbitrary); narrow via OnShouldFilterAsset instead.
-		// The asset-type buttons push a class filter at runtime through SetFilterDelegates.
-		AssetPickerConfig.Filter.bRecursiveClasses = true;
-		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([LocalReferenceFilter](const FAssetData& AssetData)
-			{
-				// Filter out assets that can't be referenced (e.g. unrelated game feature plugins)
-				if (LocalReferenceFilter.IsValid() && !LocalReferenceFilter->PassesFilter(AssetData))
-				{
-					return true;
-				}
-
-				// Only allow assets that have a registered anim node factory
-				const UClass* AssetClass = AssetData.GetClass();
-				return AssetClass == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
-			});
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &FUAFAnimNodeDescExDetails::OnBaseNodeAssetPicked);
-		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &FUAFAnimNodeDescExDetails::OnBaseNodeAssetEnterPressed);
-		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-		AssetPickerConfig.InitialAssetSelection = CurrentAssetData;
-		AssetPickerConfig.bAllowNullSelection = false; // clearing is handled by the explicit Clear entry
-		AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
-		AssetPickerConfig.bAllowDragging = false;
-		AssetPickerConfig.SaveSettingsName = TEXT("UAFBaseNodeAssetPicker");
-		AssetPickerConfig.PropertyHandle = DataListHandle;
-		// Lets the asset-type buttons replace the class filter after the picker is created
-		AssetPickerConfig.SetFilterDelegates.Add(&SetBaseNodeAssetFilter);
-
-		return SNew(SBox)
-			.WidthOverride(300.0f)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(2.0f)
-				[
-					// Row of asset-type quick filters above the asset list
-					MakeAssetTypeFilterBar()
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SBox)
-						.HeightOverride(300.0f)
-						[
-							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
-						]
-				]
-			];
-	}
-
-	TSharedRef<SWidget> FUAFAnimNodeDescExDetails::MakeAssetTypeFilterBar()
-	{
-		TSharedRef<SHorizontalBox> FilterBar = SNew(SHorizontalBox);
-
-		for (const FAssetFilterButtonInfo& Button : GetBaseNodeAssetTypeButtons())
-		{
-			const UClass* AssetClass = Button.AssetClass;
-			FilterBar->AddSlot()
-				.Padding(2.0)
-				.AutoWidth()
-				[
-					SNew(SCheckBox)
-						.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-						.Padding(FMargin(2.0f))
-						.ToolTipText(Button.Label)
-						.IsChecked_Lambda([this, AssetClass]()
-							{
-								return ActiveAssetTypeFilter.Get() == AssetClass ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-						.OnCheckStateChanged_Lambda([this, AssetClass](ECheckBoxState NewState)
-							{
-								OnAssetTypeFilterToggled(AssetClass, NewState);
-							})
-						[
-							SNew(SBox)
-								.WidthOverride(16.0f)
-								.HeightOverride(16.0f)
-								[
-									SNew(SImage)
-										.Image(FSlateIconFinder::FindIconBrushForClass(AssetClass))
-								]
-						]
-				];
-		}
-
-		// Recent assets filter
-		FilterBar->AddSlot()
-			.Padding(2.0)
-			.AutoWidth()
-			[
-				SNew(SCheckBox)
-					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-					.Padding(FMargin(2.0f))
-					.ToolTipText(LOCTEXT("FilterRecent", "Recently accessed assets"))
-					.IsChecked_Lambda([this]()
-						{
-							return bRecentFilterActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						})
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
-						{
-							OnRecentFilterToggled(NewState);
-						})
-					[
-						SNew(SBox)
-							.WidthOverride(16.0f)
-							.HeightOverride(16.0f)
-							[
-								SNew(SImage)
-									.Image(FAppStyle::GetBrush("Icons.Recent"))
-							]
-					]
-			];
-
-		return FilterBar;
-	}
-
-	void FUAFAnimNodeDescExDetails::OnAssetTypeFilterToggled(const UClass* AssetClass, ECheckBoxState NewState)
-	{
-		// Acts like a radio group: checking a type replaces any active one (including Recent), unchecking clears to all
-		if (NewState == ECheckBoxState::Checked)
-		{
-			ActiveAssetTypeFilter = AssetClass;
-			bRecentFilterActive = false;
-		}
-		else
-		{
-			ActiveAssetTypeFilter = nullptr;
-		}
-		ApplyBaseNodeAssetTypeFilter();
-	}
-
-	void FUAFAnimNodeDescExDetails::OnRecentFilterToggled(ECheckBoxState NewState)
-	{
-		// Part of the same radio group as the type buttons
-		bRecentFilterActive = (NewState == ECheckBoxState::Checked);
-		if (bRecentFilterActive)
-		{
-			ActiveAssetTypeFilter = nullptr;
-		}
-		ApplyBaseNodeAssetTypeFilter();
-	}
-
-	void FUAFAnimNodeDescExDetails::ApplyBaseNodeAssetTypeFilter()
-	{
-		// SetFilterDelegates replaces the picker's class filter; OnShouldFilterAsset (registered + referenceable) still
-		// applies on top, so an empty filter still shows only valid base node assets.
-		FARFilter Filter;
-		Filter.bRecursiveClasses = true;
-
-		if (bRecentFilterActive)
-		{
-			Filter.PackageNames = GetRecentAssetPackageNames();
-			if (Filter.PackageNames.IsEmpty())
-			{
-				// No recent assets: restrict to a package that can't exist so the picker shows nothing rather than all
-				Filter.PackageNames.Add(FName(TEXT("/UAFAnimNode/__NoRecentAssets__")));
-			}
-		}
-		else if (const UClass* ActiveClass = ActiveAssetTypeFilter.Get())
-		{
-			Filter.ClassPaths.Add(ActiveClass->GetClassPathName());
-		}
-
-		SetBaseNodeAssetFilter.ExecuteIfBound(Filter);
-	}
-
-	TArray<FName> FUAFAnimNodeDescExDetails::GetRecentAssetPackageNames() const
-	{
-		// The UAF Browser's "Recent" section is backed by the editor's global recently-opened assets MRU list
-		TArray<FName> PackageNames;
-		if (GEditor != nullptr)
-		{
-			if (const UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-			{
-				if (const FMainMRUFavoritesList* RecentList = AssetEditorSubsystem->GetRecentlyOpenedAssets())
-				{
-					const int32 NumItems = RecentList->GetNumItems();
-					PackageNames.Reserve(NumItems);
-					for (int32 Index = 0; Index < NumItems; ++Index)
-					{
-						PackageNames.Add(FName(*RecentList->GetMRUItem(Index)));
-					}
-				}
-			}
-		}
-		return PackageNames;
-	}
-
 	void FUAFAnimNodeDescExDetails::OnBaseNodeTypePicked(const UScriptStruct* InStruct)
 	{
-		FSlateApplication::Get().DismissAllMenus();
-
 		check(DataListHandle);
 
 		FScopedTransaction Transaction(LOCTEXT("UAFSetBaseNodeType", "Set Base Node Type"));
