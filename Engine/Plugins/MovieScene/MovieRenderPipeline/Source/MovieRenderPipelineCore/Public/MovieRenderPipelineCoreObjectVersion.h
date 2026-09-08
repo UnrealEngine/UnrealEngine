@@ -29,6 +29,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Changed the Set Console Variable graph node from one CVar to an array of CVars. */
 		SetCVarNodeUsesArray,
 
+		/** Replaced expanded CVar property-bag names with compact, node-local identifiers. */
+		SetCVarNodeUsesCompactPropertyIds,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -24,9 +24,9 @@ public:
 	UE_API virtual TArray<FPropertyBagPropertyDesc> GetDynamicPropertyDescriptions() const override;
 	
 	/**
-	 * CVar names contain characters that property bags reject, so they are encoded for storage. Pins and node-level
-	 * dynamic-property APIs use the original CVar name. GetDynamicPropertiesView() is a direct property-bag view and
-	 * therefore returns and accepts the encoded names exposed by these mapping functions.
+	 * CVar names contain characters that property bags reject, so compact node-local identifiers are used for storage.
+	 * Pins and node-level dynamic-property APIs use the original CVar name. GetDynamicPropertiesView() is a direct
+	 * property-bag view and therefore returns and accepts the compact names exposed by these mapping functions.
 	 */
 	UE_API virtual FName GetDynamicPropertyStorageName(const FName& InExposedName) const override;
 
@@ -34,11 +34,32 @@ public:
 	UE_API virtual bool GetDynamicPropertyValue(FName PropertyName, FString& OutValue) override;
 	UE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const override;
 	UE_API virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) override;
+	UE_API virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 
+	/** Returns the typed, pin-resolved value for each enabled, non-empty CVar name. Later duplicates take precedence. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_API TArray<FMoviePipelineConsoleVariableEntry> GetResolvedConsoleVariables() const;
+
 	/** Returns one resolved value for each enabled, non-empty CVar name. Later duplicate entries take precedence. */
 	UE_API TArray<TPair<FString, float>> GetConsoleVariableValues() const;
+
+	/** Sets the last matching entry, or adds a new one if the name is not already present. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_API bool SetConsoleVariableFloat(const FString& InName, float InValue, bool bInIsEnabled = true);
+
+	/** Sets the last matching entry, or adds a new one if the name is not already present. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_API bool SetConsoleVariableInt(const FString& InName, int32 InValue, bool bInIsEnabled = true);
+
+	/** Sets the last matching entry, or adds a new one if the name is not already present. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_API bool SetConsoleVariableBool(const FString& InName, bool bInValue, bool bInIsEnabled = true);
+
+	/** Sets the last matching entry, or adds a new one if the name is not already present. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_API bool SetConsoleVariableString(const FString& InName, const FString& InValue, bool bInIsEnabled = true);
 
 #if WITH_EDITOR
 	UE_API virtual FString GetNodeInstanceNameForDisplay() const override;
@@ -80,6 +101,17 @@ public:
 	float Value = 0.f;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend struct FMovieGraphSetCVarValueNodeTestAccessor;
+#endif
+
+	/** Stable node-local IDs used to keep property-bag names compact and valid. Cvar names contain periods, and those cannot be used in property bags. */
+	UPROPERTY()
+	mutable TMap<FName, uint64> CVarPropertyStorageIds;
+
+	/** Monotonic allocator for CVarPropertyStorageIds. Zero is reserved as invalid. */
+	UPROPERTY()
+	mutable uint64 NextCVarPropertyStorageId = 1;
 
 #if WITH_EDITORONLY_DATA
 	/** Previous row names, used to reconcile dynamic pins after array edits. */
@@ -90,14 +122,29 @@ private:
 	/** Migrates the deprecated single-CVar properties and exposed pins into the array representation. */
 	void MigrateLegacyProperties();
 
+	/** Migrates expanded legacy property-bag names to compact IDs without losing values or override state. */
+	UE_API void MigrateLegacyDynamicPropertyStorage();
+
 	/** Rebuilds the dynamic property bag and pins from the current CVar entries. */
 	void RefreshDynamicProperties();
+
+	/** Returns a stable compact ID for a CVar name, allocating one if needed. */
+	uint64 FindOrAddCVarPropertyStorageId(FName CVarName) const;
+
+	/** Transfers or removes a compact ID when an exposed CVar name changes. */
+	void RenameCVarPropertyStorageId(FName OldName, FName NewName);
 
 	/** Returns array entries plus any active deprecated entry, ordered for evaluation precedence. */
 	TArray<FMoviePipelineConsoleVariableEntry> GetConsoleVariablesForEvaluation() const;
 
 	/** Returns the effective row default for a CVar, preferring the last enabled duplicate. */
-	float GetDefaultValueForCVar(FName CVarName) const;
+	FMoviePipelineConsoleVariableEntry GetDefaultEntryForCVar(FName CVarName) const;
+
+	/** Updates the last entry with the same normalized name, or adds a new entry. */
+	bool SetConsoleVariableEntry(FMoviePipelineConsoleVariableEntry&& InEntry);
+
+	/** Keeps exposed property and pin types synchronized with their effective rows. */
+	void ReconcileConsoleVariableTypes();
 
 #if WITH_EDITOR
 	/** Reconciles cached and current row names so exposed pins survive renames and disappear after deletion. */
