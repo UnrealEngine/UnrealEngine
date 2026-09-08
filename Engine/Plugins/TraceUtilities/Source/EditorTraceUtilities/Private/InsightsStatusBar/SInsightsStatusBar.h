@@ -3,7 +3,6 @@
 #pragma once
 
 #include "EditorTraceUtilities.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
@@ -17,6 +16,12 @@ TSharedRef<SWidget> CreateInsightsStatusBarWidget();
 
 namespace UE::EditorTraceUtilities
 {
+/**
+ * Creates the command list holding the trace commands. The actions drive global trace state rather than any one
+ * status bar, so FSharedTraceStatusBarState owns the single list every bar builds its menu from.
+ */
+TSharedRef<FUICommandList> MakeTraceCommandList();
+
 struct FTraceFileInfo
 {
 	FString FilePath;
@@ -32,6 +37,10 @@ struct FTraceFileInfo
 /**
  *  Status bar widget for Unreal Insights.
  *  Shows buttons to start tracing either to a file or to the trace store and allows saving a snapshot to file.
+ *
+ *  One instance exists per status bar, so this widget covers presentation only. Anything that acts on global
+ *  trace state - reacting to the trace lifecycle events, the command list bound into the main frame - belongs to
+ *  the FSharedTraceStatusBarState every bar holds, otherwise it would run once per bar.
  */
 class SInsightsStatusBarWidget : public SCompoundWidget
 {
@@ -43,18 +52,11 @@ class SInsightsStatusBarWidget : public SCompoundWidget
 		bool bIsReadOnly = false;
 	};
 
-	enum class ESelectLatestTraceCriteria : uint32
-	{
-		None,
-		CreatedTime,
-		ModifiedTime,
-	};
-
 public:
 
 	/** Settings this widget uses. */
 	static FStatusBarTraceSettings StatusBarTraceSettings;
-	
+
 	SLATE_BEGIN_ARGS(SInsightsStatusBarWidget) {}
 	SLATE_END_ARGS()
 
@@ -64,20 +66,15 @@ public:
 
 private:
 	FText	GetTitleToolTipText() const;
-	
+
 	void LaunchUnrealInsights_OnClicked();
-	
+
 	void OpenLiveSession_OnClicked();
-	void OpenLiveSession(const FString& InTraceDestination);
 
 	void OpenProfilingDirectory_OnClicked();
 	void OpenProfilingDirectory();
 
 	void OpenTraceStoreDirectory_OnClicked();
-	void OpenTraceStoreDirectory(ESelectLatestTraceCriteria Criteria);
-
-	void OpenLatestTraceFromFolder(const FString& InFolder, ESelectLatestTraceCriteria InCriteria);
-	FString GetLatestTraceFileFromFolder(const FString& InFolder, ESelectLatestTraceCriteria InCriteria);
 
 	void SetTraceDestination_Execute(ETraceDestination InDestination);
 	bool SetTraceDestination_CanExecute();
@@ -89,30 +86,15 @@ private:
 	FText GetTraceMenuItemText() const;
 	FText GetTraceMenuItemTooltipText() const;
 
-	void ToggleTrace_OnClicked();
-	bool ToggleTrace_CanExecute() const;
-
 	bool PauseTrace_CanExecute();
 	FText GetPauseTraceMenuItemTooltipText() const;
 	void TogglePauseTrace_OnClicked();
-
-	bool StartTracing();
 
 	TSharedRef<SWidget> MakeTraceMenu();
 	void Channels_BuildMenu(FMenuBuilder& MenuBuilder);
 	void Traces_BuildMenu(FMenuBuilder& MenuBuilder);
 
-	void LogMessage(const FText& Text);
 	void ShowNotification(const FText& Text, const FText& SubText);
-
-	bool GetBooleanSettingValue(const TCHAR* InSettingName);
-	void ToggleBooleanSettingValue(const TCHAR* InSettingName);
-
-	void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-	void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-	void OnSnapshotSaved(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-
-	void CacheTraceStorePath();
 
 	void ToggleChannel_Execute(int32 Index);
 	bool ToggleChannel_IsChecked(int32 Index);
@@ -120,16 +102,10 @@ private:
 	void CreateChannelsInfo();
 	void UpdateChannelsInfo();
 
-	void InitCommandList();
-
-	bool TraceScreenshot_CanExecute() const;
-	void TraceScreenshot_Execute();
 	FText GetTraceScreenshotTooltipText() const;
 
-	bool TraceBookmark_CanExecute() const;
-	void TraceBookmark_Execute();
 	FText GetTraceBookmarkTooltipText() const;
-	
+
 	FText GetTraceRegionName();
 	FText TraceRegionName = FText();
 	FText GetTraceRegionNameDesc();
@@ -139,8 +115,8 @@ private:
 	bool RegionIsActive() const;
 	FText GetRegionSwitchLabelText() const;
 	FText GetRegionSwitchDescText() const;
-	
-	void PopulateRecentTracesList();
+
+	void PopulateRecentTracesList(const FString& InTraceStorePath);
 
 	void OpenTrace(int32 Index);
 
@@ -150,32 +126,20 @@ private:
 	static const TCHAR* TaskGraphPreset;
 	static const TCHAR* ContextSwitchesPreset;
 
-	static const TCHAR* SettingsCategory;
-	static const TCHAR* OpenLiveSessionOnTraceStartSettingName;
-	static const TCHAR* OpenInsightsAfterTraceSettingName;
-	static const TCHAR* TraceRegionSettingName;
-	static const TCHAR* ShowInExplorerAfterTraceSettingName;
-
 	bool bIsTraceRecordButtonHovered = false;
 	mutable double ConnectionStartTime = 0.0f;
-
-	FString TraceStorePath;
 
 	TArray<FChannelData> ChannelsInfo;
 	bool bShouldUpdateChannels = false;
 
 	TSharedPtr<FLiveSessionTracker> LiveSessionTracker;
 
-	TSharedPtr<FUICommandList> CommandList;
-	
+	TSharedPtr<FSharedTraceStatusBarState> SharedState;
+
 	TArray<UE::Insights::FTraceServerControl> ServerControls;
 
 	TArray<TSharedPtr<FTraceFileInfo>> Traces;
-	FName LogListingName;
 
 	uint64 RegionId = 0;
-
-	bool bShouldTryOpenLiveSession = false;
-	double OpenLiveSessionScheduledTime = 0.0f;
 };
 }

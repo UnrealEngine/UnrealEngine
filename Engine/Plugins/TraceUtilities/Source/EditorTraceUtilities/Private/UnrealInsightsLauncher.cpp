@@ -7,8 +7,6 @@
 #include "Styling/AppStyle.h"
 #include "IUATHelperModule.h"
 #include "Logging/LogMacros.h"
-#include "Logging/MessageLog.h"
-#include "MessageLogModule.h"
 #include "ToolMenus.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -92,18 +90,6 @@ public:
 	TSharedPtr<FLiveSessionTaskData> OutData;
 };
 
-
-FUnrealInsightsLauncher::FUnrealInsightsLauncher()
-	: LogListingName(TEXT("UnrealInsights"))
-{
-
-}
-
-FUnrealInsightsLauncher::~FUnrealInsightsLauncher()
-{
-
-}
-	
 FString FUnrealInsightsLauncher::GetInsightsApplicationPath()
 {
 	FString Path = FPlatformProcess::GenerateApplicationPath(TEXT("UnrealInsights"), EBuildConfiguration::Development);
@@ -135,10 +121,13 @@ void FUnrealInsightsLauncher::StartUnrealInsights(const FString& Path, const FSt
 
 	void* PipeWriteChild = nullptr;
 	void* PipeReadChild = nullptr;
-	UnrealInsightsHandle = FPlatformProcess::CreateProc(*Path, *Parameters, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, &ProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild);
+	FProcHandle NewHandle = FPlatformProcess::CreateProc(*Path, *Parameters, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, &ProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild);
 
-	if (UnrealInsightsHandle.IsValid())
+	if (NewHandle.IsValid())
 	{
+		CleanFinishedProcesses();
+		UnrealInsightsHandles.Add(NewHandle);
+
 		UE_LOGF(LogTraceUtilities, Log, "Launched Unreal Insights executable: %ls %ls", *Path, *Parameters);
 		Callback(EStartInsightsResult::Completed);
 	}
@@ -151,16 +140,34 @@ void FUnrealInsightsLauncher::StartUnrealInsights(const FString& Path, const FSt
 	}
 }
 
+void FUnrealInsightsLauncher::CleanFinishedProcesses()
+{
+	for (int32 Index = UnrealInsightsHandles.Num() - 1; Index >= 0; --Index)
+	{
+		FProcHandle& Handle = UnrealInsightsHandles[Index];
+		if (!FPlatformProcess::IsProcRunning(Handle))
+		{
+			FPlatformProcess::CloseProc(Handle);
+			UnrealInsightsHandles.RemoveAt(Index);
+		}
+	}
+}
+
 void FUnrealInsightsLauncher::CloseUnrealInsights()
 {
-	if (UnrealInsightsHandle.IsValid())
-	{
-		FPlatformProcess::TerminateProc(UnrealInsightsHandle);
-	}
-	else
+	if (UnrealInsightsHandles.IsEmpty())
 	{
 		UE_LOGF(LogTraceUtilities, Log, "Could not find the Unreal Insights process handler");
+		return;
 	}
+
+	for (FProcHandle& Handle : UnrealInsightsHandles)
+	{
+		FPlatformProcess::TerminateProc(Handle);
+		FPlatformProcess::CloseProc(Handle);
+	}
+
+	UnrealInsightsHandles.Empty();
 }
 
 void FUnrealInsightsLauncher::BuildUnrealInsights(const FString& Path, const FString& LaunchParameters, StartUnrealInsightsCallback Callback)
@@ -202,16 +209,7 @@ void FUnrealInsightsLauncher::BuildUnrealInsights(const FString& Path, const FSt
 
 void FUnrealInsightsLauncher::LogMessage(const FText& Message)
 {
-	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-	if (!MessageLogModule.IsRegisteredLogListing(LogListingName))
-	{
-		MessageLogModule.RegisterLogListing(LogListingName, LOCTEXT("UnrealInsights", "Unreal Insights"));
-	}
-	
-	FMessageLog ReportMessageLog(LogListingName);
-	TSharedRef<FTokenizedMessage> TokenizedMessage = FTokenizedMessage::Create(EMessageSeverity::Error, Message);
-	ReportMessageLog.AddMessage(TokenizedMessage);
-	ReportMessageLog.Notify();
+	UE::EditorTraceUtilities::InsightsMessageLog::LogError(Message);
 }
 
 void FUnrealInsightsLauncher::LogMessageOnGameThread(const FText& Message)

@@ -22,8 +22,8 @@ public:
 
 	typedef TFunction<void(const EStartInsightsResult /*Result*/)> StartUnrealInsightsCallback;
 
-	UE_API FUnrealInsightsLauncher();
-	UE_API ~FUnrealInsightsLauncher();
+	FUnrealInsightsLauncher() = default;
+	~FUnrealInsightsLauncher() = default;
 
 	static UE_API TSharedPtr<FUnrealInsightsLauncher> Instance;
 	
@@ -59,7 +59,7 @@ public:
 	UE_API void StartUnrealInsights(const FString& Path, const FString& Parameters, StartUnrealInsightsCallback Callback);
 
 	/**
-	* Closes UnrealInsights.exe.
+	* Terminates every UnrealInsights.exe this launcher started and is still tracking.
 	*/
 	UE_API void CloseUnrealInsights();
 
@@ -106,12 +106,12 @@ private:
 	/// Logs an error message to the MessageLog window using a task that is ran on the Game Thread.
 	UE_API void LogMessageOnGameThread(const FText& Message);
 
-private:
-	/** The name of the Unreal Insights log listing. */
-	FName LogListingName;
+	/// Closes the handles of the tracked processes that have since exited.
+	UE_API void CleanFinishedProcesses();
 
-	/** The proccess handler of the Unreal Insights. */
-	FProcHandle UnrealInsightsHandle;
+private:
+	/** The process handles of every Unreal Insights this launcher started that may still be running. */
+	TArray<FProcHandle> UnrealInsightsHandles;
 };
 
 typedef TMap<FString, uint32> FLiveSessionsMap;

@@ -10,11 +10,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
-#include "Interfaces/IMainFrameModule.h"
-#include "Logging/MessageLog.h"
-#include "Logging/TokenizedMessage.h"
+#include "HAL/PlatformProcess.h"
 #include "Math/Color.h"
-#include "MessageLogModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
@@ -22,11 +19,11 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "ProfilingDebugging/PlatformEvents.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "ProfilingDebugging/TraceScreenshot.h"
 #include "Styling/StyleColors.h"
 #include "ToolMenus.h"
 #include "Trace/Detail/Channel.h"
-#include "Trace/StoreClient.h"
 #include "Trace/Trace.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -45,6 +42,7 @@
 #include "EditorTraceUtilities.h"
 #include "EditorTraceUtilitiesStyle.h"
 #include "SRecentTracesList.h"
+#include "TraceStoreUtils.h"
 #include "UnrealInsightsLauncher.h"
 
 #define LOCTEXT_NAMESPACE "InsightsEditor"
@@ -58,12 +56,6 @@ const TCHAR* SInsightsStatusBarWidget::DefaultPreset = TEXT("default");
 const TCHAR* SInsightsStatusBarWidget::MemoryPreset = TEXT("default,memory");
 const TCHAR* SInsightsStatusBarWidget::TaskGraphPreset = TEXT("default,task");
 const TCHAR* SInsightsStatusBarWidget::ContextSwitchesPreset = TEXT("default,contextswitches");
-
-const TCHAR* SInsightsStatusBarWidget::SettingsCategory = TEXT("EditorTraceUtilities");
-const TCHAR* SInsightsStatusBarWidget::OpenLiveSessionOnTraceStartSettingName = TEXT("OpenLiveSessionOnTraceStart");
-const TCHAR* SInsightsStatusBarWidget::OpenInsightsAfterTraceSettingName = TEXT("OpenInsightsAfterTrace");
-const TCHAR* SInsightsStatusBarWidget::TraceRegionSettingName = TEXT("InsightsToolbarTraceRegion");
-const TCHAR* SInsightsStatusBarWidget::ShowInExplorerAfterTraceSettingName = TEXT("ShowInExplorerAfterTrace");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FInsightsStatusBarWidgetCommands
@@ -101,6 +93,123 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Trace commands
+//
+// These act on global trace state rather than on a particular status bar, so they are free functions shared by
+// the widget's own controls and by the command list bound into the main frame bindings.
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static bool CanToggleTrace()
+{
+#if UE_TRACE_MINIMAL_ENABLED
+	return true;
+#else
+	return false;
+#endif
+}
+
+static bool StartTracing()
+{
+	if (SInsightsStatusBarWidget::StatusBarTraceSettings.TraceDestination == ETraceDestination::TraceStore)
+	{
+		return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), nullptr);
+	}
+	else if (SInsightsStatusBarWidget::StatusBarTraceSettings.TraceDestination == ETraceDestination::File)
+	{
+		return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, nullptr, nullptr);
+	}
+
+	return false;
+}
+
+static void ToggleTrace()
+{
+	if (UE::Trace::IsTracing())
+	{
+		FString TraceDestinationStr = FTraceAuxiliary::GetTraceDestinationString();
+		bool bResult = FTraceAuxiliary::Stop();
+
+		if (bResult)
+		{
+			UE_LOGF(LogTraceUtilities, Log, "Stopped tracing to %ls.", *TraceDestinationStr);
+		}
+		else
+		{
+			InsightsMessageLog::LogError(LOCTEXT("TraceStopFailedMsg", "Failed to stop tracing!"));
+		}
+	}
+	else
+	{
+		bool bResult = StartTracing();
+		if (bResult)
+		{
+			FString TraceDestinationStr = FTraceAuxiliary::GetTraceDestinationString();
+			if (TraceDestinationStr.IsEmpty())
+			{
+				TraceDestinationStr = TEXT("External Target");
+			}
+
+			UE_LOGF(LogTraceUtilities, Log, "Trace started. Trace is now active and saving to the following location (file or trace store): %ls", *TraceDestinationStr);
+		}
+		else
+		{
+			if (SInsightsStatusBarWidget::StatusBarTraceSettings.TraceDestination == ETraceDestination::TraceStore)
+			{
+				InsightsMessageLog::LogError(LOCTEXT("TraceFailedToStartTraceStoreMsg", "Trace failed to start. The Unreal Trace Server may not be running. Restart it from the Trace status bar menu > Unreal Trace Server > Start."));
+			}
+			else
+			{
+				InsightsMessageLog::LogError(LOCTEXT("TraceFailedToStartFileMsg", "Trace failed to start. Verify the profiling directory is accessible and writable."));
+			}
+		}
+	}
+}
+
+static bool CanTraceScreenshot()
+{
+	return SHOULD_TRACE_SCREENSHOT();
+}
+
+static void TraceScreenshot()
+{
+#if UE_SCREENSHOT_TRACE_ENABLED
+	FTraceScreenshot::RequestScreenshot(TEXT(""), false);
+#endif
+}
+
+static bool CanTraceBookmark()
+{
+	return SHOULD_TRACE_BOOKMARK();
+}
+
+static void TraceBookmark()
+{
+	const FString Bookmark = FDateTime::Now().ToString(TEXT("Bookmark_%Y%m%d_%H%M%S"));
+	TRACE_BOOKMARK(TEXT("%s"), *Bookmark);
+}
+
+TSharedRef<FUICommandList> MakeTraceCommandList()
+{
+	FInsightsStatusBarWidgetCommands::Register();
+
+	TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+
+	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceScreenshot,
+		FExecuteAction::CreateStatic(&TraceScreenshot),
+		FCanExecuteAction::CreateStatic(&CanTraceScreenshot));
+
+	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceBookmark,
+		FExecuteAction::CreateStatic(&TraceBookmark),
+		FCanExecuteAction::CreateStatic(&CanTraceBookmark));
+
+	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceToggle,
+		FExecuteAction::CreateStatic(&ToggleTrace),
+		FCanExecuteAction::CreateStatic(&CanToggleTrace));
+
+	return CommandList;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedRef<SWidget> CreateInsightsStatusBarWidget()
 {
@@ -109,6 +218,9 @@ TSharedRef<SWidget> CreateInsightsStatusBarWidget()
 
 void RegisterInsightsStatusWidgetWithToolMenu()
 {
+	// Stamps the section and its entry with this module as their owner, so ShutdownModule can drop both in one call.
+	FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.StatusBar.ToolBar"));
 
 	FToolMenuSection& InsightsSection = Menu->AddSection(TEXT("Insights"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
@@ -129,19 +241,6 @@ void SInsightsStatusBarWidget::Tick(const FGeometry& AllottedGeometry, const dou
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	bShouldUpdateChannels = true;
-
-	if (bShouldTryOpenLiveSession)
-	{
-		constexpr double Delay = 1.0;
-		OpenLiveSessionScheduledTime = InCurrentTime + Delay;
-		bShouldTryOpenLiveSession = false;
-	}
-
-	if (OpenLiveSessionScheduledTime > 0.0 && OpenLiveSessionScheduledTime <= InCurrentTime)
-	{
-		OpenLiveSessionScheduledTime = 0.0;
-		FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(FTraceAuxiliary::GetTraceDestinationString());
-	}
 }
 
 void SInsightsStatusBarWidget::Construct(const FArguments& InArgs)
@@ -189,10 +288,10 @@ void SInsightsStatusBarWidget::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(UE::TraceTools::SToggleTraceButton)
-			.OnToggleTraceRequested(this, &SInsightsStatusBarWidget::ToggleTrace_OnClicked)
+			.OnToggleTraceRequested(UE::TraceTools::SToggleTraceButton::FOnToggleTraceRequested::CreateStatic(&ToggleTrace))
 			.IsTraceRunning_Lambda([]() { return UE::Trace::IsTracing(); })
 			.ButtonSize(UE::TraceTools::SToggleTraceButton::EButtonSize::StatusBar)
-			.IsEnabled(this, &SInsightsStatusBarWidget::ToggleTrace_CanExecute)
+			.IsEnabled(TAttribute<bool>::CreateStatic(&CanToggleTrace))
 		]
 
 		+ SHorizontalBox::Slot()
@@ -224,20 +323,13 @@ void SInsightsStatusBarWidget::Construct(const FArguments& InArgs)
 		StatusBarTraceSettings.TraceDestination = ETraceDestination::File;
 	}
 
-	LogListingName = TEXT("UnrealInsights");
-	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-	if (!MessageLogModule.IsRegisteredLogListing(LogListingName))
-	{
-		MessageLogModule.RegisterLogListing(LogListingName, LOCTEXT("UnrealInsights", "Unreal Insights"));
-	}
-
-	FTraceAuxiliary::OnTraceStarted.AddSP(this, &SInsightsStatusBarWidget::OnTraceStarted);
-	FTraceAuxiliary::OnTraceStopped.AddSP(this, &SInsightsStatusBarWidget::OnTraceStopped);
-	FTraceAuxiliary::OnSnapshotSaved.AddSP(this, &SInsightsStatusBarWidget::OnSnapshotSaved);
+	InsightsMessageLog::Register();
 
 	LiveSessionTracker = MakeShared<FLiveSessionTracker>();
 
-	InitCommandList();
+	// Holding this keeps the trace lifecycle hooks and the command list alive for as long as any status bar exists,
+	// while ensuring they are set up once rather than once per bar.
+	SharedState = FModuleManager::GetModuleChecked<FEditorTraceUtilitiesModule>("EditorTraceUtilities").AcquireTraceStatusBarState();
 }
 
 TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
@@ -249,7 +341,7 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 		ServerControls.Emplace(TEXT("127.0.0.1"), 0, FEditorTraceUtilitiesStyle::Get().GetStyleSetName());
 	}
 
-	FMenuBuilder MenuBuilder(true, CommandList.ToSharedRef());
+	FMenuBuilder MenuBuilder(true, SharedState->CommandList);
 
 	MenuBuilder.BeginSection("TraceData", LOCTEXT("TraceMenu_Section_Data", "Trace Data"));
 	{
@@ -287,7 +379,8 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 			FOnTextCommitted::CreateLambda(
 				[](const FText& NewRegionName, ETextCommit::Type)
 				{
-					GConfig->SetText(SettingsCategory, TraceRegionSettingName, NewRegionName, FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
+					GConfig->SetText(TraceUtilitiesSettings::SettingsCategory, TraceUtilitiesSettings::TraceRegion, NewRegionName,
+						FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
 				}),
 			FOnTextChanged(),
 			RegionIsActive());
@@ -394,9 +487,9 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 			LOCTEXT("OpenLiveSessionOnTraceStart", "Open Live Session on Trace Start"),
 			LOCTEXT("OpenLiveSessionOnTraceStartDesc", "When set, the live session will be automatically opened in Unreal Insights when tracing is started.\nThis option will only apply when tracing to the trace store."),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::ToggleBooleanSettingValue, OpenLiveSessionOnTraceStartSettingName),
+			FUIAction(FExecuteAction::CreateStatic(&TraceUtilitiesSettings::ToggleBool, TraceUtilitiesSettings::OpenLiveSessionOnTraceStart),
 					  FCanExecuteAction(),
-					  FIsActionChecked::CreateSP(this, &SInsightsStatusBarWidget::GetBooleanSettingValue, OpenLiveSessionOnTraceStartSettingName)),
+					  FIsActionChecked::CreateStatic(&TraceUtilitiesSettings::GetBool, TraceUtilitiesSettings::OpenLiveSessionOnTraceStart)),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
@@ -405,9 +498,9 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 			LOCTEXT("OpenInsightsAfterTrace", "Open Insights after Trace"),
 			LOCTEXT("OpenInsightsAfterTraceDesc", "When set, the session will be automatically opened in Unreal Insights when tracing is stopped or when a snapshot is saved."),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::ToggleBooleanSettingValue, OpenInsightsAfterTraceSettingName),
+			FUIAction(FExecuteAction::CreateStatic(&TraceUtilitiesSettings::ToggleBool, TraceUtilitiesSettings::OpenInsightsAfterTrace),
 					  FCanExecuteAction(),
-					  FIsActionChecked::CreateSP(this, &SInsightsStatusBarWidget::GetBooleanSettingValue, OpenInsightsAfterTraceSettingName)),
+					  FIsActionChecked::CreateStatic(&TraceUtilitiesSettings::GetBool, TraceUtilitiesSettings::OpenInsightsAfterTrace)),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
@@ -416,9 +509,9 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 			LOCTEXT("ShowInExplorerAfterTrace", "Show in Explorer after Trace"),
 			LOCTEXT("ShowInExplorerAfterTraceDesc", "When set, folder containing the recorded session will be opened automatically when trace is stopped or when a snapshot is saved."),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::ToggleBooleanSettingValue, ShowInExplorerAfterTraceSettingName),
+			FUIAction(FExecuteAction::CreateStatic(&TraceUtilitiesSettings::ToggleBool, TraceUtilitiesSettings::ShowInExplorerAfterTrace),
 					  FCanExecuteAction(),
-					  FIsActionChecked::CreateSP(this, &SInsightsStatusBarWidget::GetBooleanSettingValue, ShowInExplorerAfterTraceSettingName)),
+					  FIsActionChecked::CreateStatic(&TraceUtilitiesSettings::GetBool, TraceUtilitiesSettings::ShowInExplorerAfterTrace)),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
@@ -533,8 +626,9 @@ void SInsightsStatusBarWidget::Channels_BuildMenu(FMenuBuilder& MenuBuilder)
 
 void SInsightsStatusBarWidget::Traces_BuildMenu(FMenuBuilder& MenuBuilder)
 {
-	CacheTraceStorePath();
-	PopulateRecentTracesList();
+	const FString& TraceStorePath = TraceStoreUtils::GetTraceStorePath();
+
+	PopulateRecentTracesList(TraceStorePath);
 
 	for (int32 Index = 0; Index < Traces.Num(); ++Index)
 	{
@@ -546,29 +640,6 @@ void SInsightsStatusBarWidget::Traces_BuildMenu(FMenuBuilder& MenuBuilder)
 			FText::FromString(Traces[Index]->FilePath),
 			EUserInterfaceActionType::Button);
 	}
-}
-
-void SInsightsStatusBarWidget::InitCommandList()
-{
-	FInsightsStatusBarWidgetCommands::Register();
-
-	CommandList = MakeShared<FUICommandList>();
-
-	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceScreenshot,
-		FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::TraceScreenshot_Execute),
-		FCanExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::TraceScreenshot_CanExecute));
-
-	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceBookmark,
-		FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::TraceBookmark_Execute),
-		FCanExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::TraceBookmark_CanExecute));
-
-	CommandList->MapAction(FInsightsStatusBarWidgetCommands::Get().Command_TraceToggle,
-		FExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::ToggleTrace_OnClicked),
-		FCanExecuteAction::CreateSP(this, &SInsightsStatusBarWidget::ToggleTrace_CanExecute));
-
-	// Ensures the actions are globally accessible.
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
-	MainFrame.GetMainFrameCommandBindings()->Append(CommandList.ToSharedRef());
 }
 
 FText SInsightsStatusBarWidget::GetTitleToolTipText() const
@@ -597,14 +668,6 @@ FText SInsightsStatusBarWidget::GetTitleToolTipText() const
 #endif
 }
 
-void SInsightsStatusBarWidget::LogMessage(const FText& Text)
-{
-	FMessageLog ReportMessageLog(LogListingName);
-	TSharedRef<FTokenizedMessage> TokenizedMessage = FTokenizedMessage::Create(EMessageSeverity::Error, Text);
-	ReportMessageLog.AddMessage(TokenizedMessage);
-	ReportMessageLog.Notify();
-}
-
 void SInsightsStatusBarWidget::ShowNotification(const FText& Text, const FText& SubText)
 {
 	FNotificationInfo Info(Text);
@@ -624,12 +687,7 @@ void SInsightsStatusBarWidget::LaunchUnrealInsights_OnClicked()
 
 void SInsightsStatusBarWidget::OpenLiveSession_OnClicked()
 {
-	OpenLiveSession(FTraceAuxiliary::GetTraceDestinationString());
-}
-
-void SInsightsStatusBarWidget::OpenLiveSession(const FString& InTraceDestination)
-{
-	FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(InTraceDestination);
+	FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(FTraceAuxiliary::GetTraceDestinationString());
 }
 
 void SInsightsStatusBarWidget::OpenProfilingDirectory_OnClicked()
@@ -651,65 +709,7 @@ void SInsightsStatusBarWidget::OpenProfilingDirectory()
 
 void SInsightsStatusBarWidget::OpenTraceStoreDirectory_OnClicked()
 {
-	OpenTraceStoreDirectory(ESelectLatestTraceCriteria::None);
-}
-
-void SInsightsStatusBarWidget::OpenTraceStoreDirectory(ESelectLatestTraceCriteria Criteria)
-{
-	CacheTraceStorePath();
-	FString Path = TraceStorePath;
-
-	if (Criteria != ESelectLatestTraceCriteria::None)
-	{
-		Path = GetLatestTraceFileFromFolder(TraceStorePath, Criteria);
-	}
-
-	FPlatformProcess::ExploreFolder(*Path);
-}
-
-void SInsightsStatusBarWidget::OpenLatestTraceFromFolder(const FString& InFolder, ESelectLatestTraceCriteria InCriteria)
-{
-	FString Path = GetLatestTraceFileFromFolder(InFolder, InCriteria);
-
-	if (!Path.IsEmpty())
-	{
-		FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(Path);
-	}
-}
-
-FString SInsightsStatusBarWidget::GetLatestTraceFileFromFolder(const FString& InFolder, ESelectLatestTraceCriteria InCriteria)
-{
-	FString Result;
-	FString MostRecentTraceName;
-	FDateTime LatestDateTime;
-
-	auto Visitor = [&MostRecentTraceName, &LatestDateTime, InCriteria](const TCHAR* Filename, const FFileStatData& StatData)
-	{
-		if (FPaths::GetExtension(Filename) == TEXT("utrace"))
-		{
-			if (InCriteria == ESelectLatestTraceCriteria::ModifiedTime && LatestDateTime < StatData.ModificationTime)
-			{
-				LatestDateTime = StatData.ModificationTime;
-				MostRecentTraceName = Filename;
-			}
-
-			if (InCriteria == ESelectLatestTraceCriteria::CreatedTime && LatestDateTime < StatData.CreationTime)
-			{
-				LatestDateTime = StatData.CreationTime;
-				MostRecentTraceName = Filename;
-			}
-		}
-		return true;
-	};
-
-	IFileManager::Get().IterateDirectoryStat(*InFolder, Visitor);
-
-	if (!MostRecentTraceName.IsEmpty())
-	{
-		Result = FPaths::ConvertRelativePathToFull(MostRecentTraceName);
-	}
-
-	return Result;
+	TraceStoreUtils::ExploreTraceStoreDirectory(TraceStoreUtils::ESelectLatestTraceCriteria::None);
 }
 
 void SInsightsStatusBarWidget::SetTraceDestination_Execute(ETraceDestination InDestination)
@@ -747,7 +747,7 @@ void SInsightsStatusBarWidget::SaveSnapshot()
 			return;
 		}
 	}
-	LogMessage(LOCTEXT("SnapshotSavedError", "The snapshot could not be saved."));
+	InsightsMessageLog::LogError(LOCTEXT("SnapshotSavedError", "The snapshot could not be saved."));
 }
 
 bool SInsightsStatusBarWidget::SaveSnapshot_CanExecute() const
@@ -783,58 +783,6 @@ FText SInsightsStatusBarWidget::GetTraceMenuItemTooltipText() const
 #endif
 }
 
-bool SInsightsStatusBarWidget::ToggleTrace_CanExecute() const
-{
-#if UE_TRACE_MINIMAL_ENABLED
-	return true;
-#else
-	return false;
-#endif
-}
-
-void SInsightsStatusBarWidget::ToggleTrace_OnClicked()
-{
-	if (UE::Trace::IsTracing())
-	{
-		FString TraceDestinationStr = FTraceAuxiliary::GetTraceDestinationString();
-		bool bResult = FTraceAuxiliary::Stop();
-
-		if (bResult)
-		{
-			UE_LOGF(LogTraceUtilities, Log, "Stopped tracing to %ls.", *TraceDestinationStr);
-		}
-		else
-		{
-			LogMessage(LOCTEXT("TraceStopFailedMsg", "Failed to stop tracing!"));
-		}
-	}
-	else
-	{
-		bool bResult = StartTracing();
-		if (bResult)
-		{
-			FString TraceDestinationStr = FTraceAuxiliary::GetTraceDestinationString();
-			if (TraceDestinationStr.IsEmpty())
-			{
-				TraceDestinationStr = TEXT("External Target");
-			}
-
-			UE_LOGF(LogTraceUtilities, Log, "Trace started. Trace is now active and saving to the following location (file or trace store): %ls", *TraceDestinationStr);
-		}
-		else
-		{
-			if (StatusBarTraceSettings.TraceDestination == ETraceDestination::TraceStore)
-			{
-				LogMessage(LOCTEXT("TraceFailedToStartTraceStoreMsg", "Trace failed to start. The Unreal Trace Server may not be running. Restart it from the Trace status bar menu > Unreal Trace Server > Start."));
-			}
-			else
-			{
-				LogMessage(LOCTEXT("TraceFailedToStartFileMsg", "Trace failed to start. Verify the profiling directory is accessible and writable."));
-			}
-		}
-	}
-}
-
 bool SInsightsStatusBarWidget::PauseTrace_CanExecute()
 {
 	return UE::Trace::IsTracing();
@@ -864,111 +812,6 @@ void SInsightsStatusBarWidget::TogglePauseTrace_OnClicked()
 	else
 	{
 		FTraceAuxiliary::Pause();
-	}
-}
-
-bool SInsightsStatusBarWidget::StartTracing()
-{
-	if (StatusBarTraceSettings.TraceDestination == ETraceDestination::TraceStore)
-	{
-		return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), nullptr);
-	}
-	else if (StatusBarTraceSettings.TraceDestination == ETraceDestination::File)
-	{
-		return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, nullptr, nullptr);
-	}
-
-	return false;
-}
-
-bool SInsightsStatusBarWidget::GetBooleanSettingValue(const TCHAR* InSettingName)
-{
-	bool Value = false;
-	GConfig->GetBool(SettingsCategory, InSettingName, Value, FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
-	return Value;
-}
-
-void SInsightsStatusBarWidget::ToggleBooleanSettingValue(const TCHAR* InSettingName)
-{
-	bool Value = false;
-	GConfig->GetBool(SettingsCategory, InSettingName, Value, FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
-	GConfig->SetBool(SettingsCategory, InSettingName, !Value, FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
-}
-
-void SInsightsStatusBarWidget::OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
-{
-	if (InTraceType == FTraceAuxiliary::EConnectionType::Network && GetBooleanSettingValue(OpenLiveSessionOnTraceStartSettingName))
-	{
-		bShouldTryOpenLiveSession = true;
-	}
-}
-
-void SInsightsStatusBarWidget::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
-{
-	if (GetBooleanSettingValue(OpenInsightsAfterTraceSettingName))
-	{
-		OpenLiveSession(InTraceDestination);
-	}
-	if (GetBooleanSettingValue(ShowInExplorerAfterTraceSettingName))
-	{
-		if (InTraceType == FTraceAuxiliary::EConnectionType::Network)
-		{
-			OpenTraceStoreDirectory(ESelectLatestTraceCriteria::ModifiedTime);
-		}
-		else if (InTraceType == FTraceAuxiliary::EConnectionType::File)
-		{
-			FPlatformProcess::ExploreFolder(*InTraceDestination);
-		}
-	}
-}
-
-void SInsightsStatusBarWidget::OnSnapshotSaved(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
-{
-	if (GetBooleanSettingValue(OpenInsightsAfterTraceSettingName))
-	{
-		if (InTraceType == FTraceAuxiliary::EConnectionType::Network)
-		{
-			CacheTraceStorePath();
-			OpenLatestTraceFromFolder(TraceStorePath, ESelectLatestTraceCriteria::CreatedTime);
-		}
-		else if (InTraceType == FTraceAuxiliary::EConnectionType::File)
-		{
-			FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(InTraceDestination);
-		}
-	}
-	if (GetBooleanSettingValue(ShowInExplorerAfterTraceSettingName))
-	{
-		if (InTraceType == FTraceAuxiliary::EConnectionType::Network)
-		{
-			OpenTraceStoreDirectory(ESelectLatestTraceCriteria::CreatedTime);
-		}
-		else if (InTraceType == FTraceAuxiliary::EConnectionType::File)
-		{
-			FPlatformProcess::ExploreFolder(*InTraceDestination);
-		}
-	}
-}
-
-void SInsightsStatusBarWidget::CacheTraceStorePath()
-{
-	if (TraceStorePath.IsEmpty())
-	{
-		using UE::Trace::FStoreClient;
-		TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(TEXT("localhost"));
-
-		if (!StoreClient)
-		{
-			LogMessage(LOCTEXT("FailedConnectionToStoreMsg", "Failed to connect to the store client."));
-			return;
-		}
-
-		const FStoreClient::FStatus* Status = StoreClient->GetStatus();
-		if (!Status)
-		{
-			LogMessage(LOCTEXT("FailedToGetStoreStatusMsg", "Failed to get the status of the store client."));
-			return;
-		}
-		TraceStorePath = FString(Status->GetStoreDir());
 	}
 }
 
@@ -1059,32 +902,9 @@ bool SInsightsStatusBarWidget::ToggleChannel_IsChecked(int32 Index)
 	return false;
 }
 
-bool SInsightsStatusBarWidget::TraceScreenshot_CanExecute() const
-{
-	return SHOULD_TRACE_SCREENSHOT();
-}
-
-void SInsightsStatusBarWidget::TraceScreenshot_Execute()
-{
-#if UE_SCREENSHOT_TRACE_ENABLED
-	FTraceScreenshot::RequestScreenshot(TEXT(""), false);
-#endif
-}
-
-bool SInsightsStatusBarWidget::TraceBookmark_CanExecute() const
-{
-	return SHOULD_TRACE_BOOKMARK();
-}
-
-void SInsightsStatusBarWidget::TraceBookmark_Execute()
-{
-	const FString Bookmark = FDateTime::Now().ToString(TEXT("Bookmark_%Y%m%d_%H%M%S"));
-	TRACE_BOOKMARK(TEXT("%s"), *Bookmark);
-}
-
 FText SInsightsStatusBarWidget::GetTraceRegionName()
 {
-	return GConfig->GetTextOrDefault(SettingsCategory, TraceRegionSettingName, FText::FromString("ToolbarCustomRegion"), FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
+	return GConfig->GetTextOrDefault(TraceUtilitiesSettings::SettingsCategory, TraceUtilitiesSettings::TraceRegion, FText::FromString("ToolbarCustomRegion"), FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
 }
 
 FText SInsightsStatusBarWidget::GetTraceRegionNameDesc()
@@ -1141,7 +961,7 @@ FText SInsightsStatusBarWidget::GetRegionSwitchDescText() const
 	return LOCTEXT("TraceBeginRegionDesc", "Marks the beginning of a trace region with the name input above.");
 }
 
-void SInsightsStatusBarWidget::PopulateRecentTracesList()
+void SInsightsStatusBarWidget::PopulateRecentTracesList(const FString& InTraceStorePath)
 {
 	Traces.Empty();
 	bool bIsFromTraceStore = true;
@@ -1160,7 +980,7 @@ void SInsightsStatusBarWidget::PopulateRecentTracesList()
 		return true;
 	};
 
-	IFileManager::Get().IterateDirectoryStat(*TraceStorePath, Visitor);
+	IFileManager::Get().IterateDirectoryStat(*InTraceStorePath, Visitor);
 
 	bIsFromTraceStore = false;
 	IFileManager::Get().IterateDirectoryStat(*FPaths::ProfilingDir(), Visitor);
@@ -1200,7 +1020,7 @@ void SInsightsStatusBarWidget::OpenTrace(int32 Index)
 
 FText SInsightsStatusBarWidget::GetTraceScreenshotTooltipText() const
 {
-	if (TraceScreenshot_CanExecute())
+	if (CanTraceScreenshot())
 	{
 		return LOCTEXT("TraceScreenshotTooltip1", "Takes a screenshot and sends it to the trace.");
 	}
@@ -1212,7 +1032,7 @@ FText SInsightsStatusBarWidget::GetTraceScreenshotTooltipText() const
 
 FText SInsightsStatusBarWidget::GetTraceBookmarkTooltipText() const
 {
-	if (TraceBookmark_CanExecute())
+	if (CanTraceBookmark())
 	{
 		return LOCTEXT("TraceBookmarkTooltip1", "Traces a bookmark.");
 	}
