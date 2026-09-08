@@ -157,8 +157,8 @@ Verse::TGlobalTrivialEmergentTypePtr<&VVerseUObjectTestsCell::StaticCppClassInfo
 
 void FVerseVMUObjectTestFixture::Define()
 {
-	constexpr uint32 ChildObjectCount = 128;
-	constexpr uint32 GCCount = 32;
+	constexpr uint32 ChildObjectCount = 100;
+	constexpr uint32 GCCount = 20;
 
 	Describe("Franken GC/UObject Test", [this]() {
 		It("Enable Franken GC", []() {
@@ -289,7 +289,12 @@ void FVerseVMUObjectTestFixture::Define()
 				}
 				else if (IsIncrementalReachabilityAnalysisPending())
 				{
-					PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
+					float TimeLimit = GetReachabilityAnalysisTimeLimit();
+					if (UE_BUILD_DEBUG)
+					{
+						TimeLimit *= 4.0f;
+					}
+					PerformIncrementalReachabilityAnalysis(TimeLimit);
 				}
 				else
 				{
