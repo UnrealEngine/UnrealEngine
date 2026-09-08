@@ -1601,12 +1601,18 @@ void FLinuxApplication::SetHighPrecisionMouseMode( const bool Enable, const TSha
 	
 	if (!bNoRelativeMouseMode)
 	{
-		if(!InWindow.Get())
+		if (InWindow.IsValid())
 		{
-			return;
+			SDL_SetWindowRelativeMouseMode(((FLinuxWindow*)InWindow.Get())->GetHWnd(), Enable);
 		}
-			
-		SDL_SetWindowRelativeMouseMode(((FLinuxWindow*)InWindow.Get())->GetHWnd(), Enable);
+		else if (!Enable)
+		{
+			// No owning window was supplied; clear relative mode on all windows.
+			for (const TSharedRef<FLinuxWindow>& Window : Windows)
+			{
+				SDL_SetWindowRelativeMouseMode(Window->GetHWnd(), false);
+			}
+		}
 	}
 }
 

@@ -142,6 +142,13 @@ static FAutoConsoleVariableRef CVarSlateSkipWidgetDrawingInHeadlessMode(
 	TEXT("Skip drawing the widgets when running without rendering (e.g. -nullrhi). On by default, disable if there's non-visual logic in widget's Tick function (as this also skips ticking them).")
 );
 
+static bool GSlateReleaseHighPrecisionMouseWithoutCapture = true;
+static FAutoConsoleVariableRef CVarSlateReleaseHighPrecisionMouseWithoutCapture(
+	TEXT("Slate.ReleaseHighPrecisionMouseWithoutCapture"),
+	GSlateReleaseHighPrecisionMouseWithoutCapture,
+	TEXT("Disable high-precision mouse mode when no widget holds cursor capture.")
+);
+
 //////////////////////////////////////////////////////////////////////////
 
 /** 
@@ -1798,6 +1805,25 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 			// Slate when the modal closes / debugging ends. On a normal frame PollGameDeviceState owns the
 			// Game queue, so we leave it alone here.
 			PlatformApplication->DiscardGameInputEvents();
+		}
+	}
+
+	// Capture can be lost without a release reply, leaving high-precision mode enabled.
+	// Restore the capture requirement documented by FReply::UseHighPrecisionMouseMovement.
+	if (GSlateReleaseHighPrecisionMouseWithoutCapture && PlatformApplication->IsUsingHighPrecisionMouseMode())
+	{
+		TSharedPtr<FSlateUser> CursorUser = GetCursorUser();
+		if (!CursorUser.IsValid() || !CursorUser->HasCursorCapture())
+		{
+			UE_LOGF(LogSlate, Warning, "Releasing high-precision mouse mode: no cursor capture");
+
+			// The original window is unknown; release the mode across all windows.
+			PlatformApplication->SetHighPrecisionMouseMode(false, nullptr);
+			PlatformApplication->SetCapture(nullptr);
+			if (CursorUser.IsValid())
+			{
+				CursorUser->RequestCursorQuery();
+			}
 		}
 	}
 
