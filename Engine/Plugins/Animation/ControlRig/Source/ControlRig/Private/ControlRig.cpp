@@ -1531,35 +1531,8 @@ bool UControlRig::Execute(const FName& InEventName)
 
 #if WITH_EDITOR
 
-	// for the last event in the queue - clear the log message queue
-	if (RigVMLog != nullptr && bEnableLogging)
-	{
-		if (bJustRanInit)
-		{
-			RigVMLog->KnownMessages.Reset();
-			LoggedMessages.Reset();
-		}
-		else if(bIsEventLastInQueue)
-		{
-			for (const FRigVMLog::FLogEntry& Entry : RigVMLog->Entries)
-			{
-				if (Entry.FunctionName == NAME_None || Entry.InstructionIndex == INDEX_NONE || Entry.Message.IsEmpty())
-				{
-					continue;
-				}
+	ReportLogEntries(bJustRanInit, bIsEventLastInQueue);
 
-				FString PerInstructionMessage = 
-					FString::Printf(
-						TEXT("Instruction[%d] '%s': '%s'"),
-						Entry.InstructionIndex,
-						*Entry.FunctionName.ToString(),
-						*Entry.Message
-					);
-
-				LogOnce(Entry.Severity, Entry.InstructionIndex, PerInstructionMessage);
-			}
-		}
-	}
 #endif
 
 	// close remaining undo brackets from hierarchy

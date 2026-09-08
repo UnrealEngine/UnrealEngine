@@ -722,35 +722,8 @@ bool URigVMHost::Execute(const FName& InEventName)
 
 #if WITH_EDITOR
 
-	// for the last event in the queue - clear the log message queue
-	if (RigVMLog != nullptr && bEnableLogging)
-	{
-		if (bJustRanInit)
-		{
-			RigVMLog->KnownMessages.Reset();
-			LoggedMessages.Reset();
-		}
-		else if(bIsEventLastInQueue)
-		{
-			for (const FRigVMLog::FLogEntry& Entry : RigVMLog->Entries)
-			{
-				if (Entry.FunctionName == NAME_None || Entry.InstructionIndex == INDEX_NONE || Entry.Message.IsEmpty())
-				{
-					continue;
-				}
+	ReportLogEntries(bJustRanInit, bIsEventLastInQueue);
 
-				FString PerInstructionMessage = 
-					FString::Printf(
-						TEXT("Instruction[%d] '%s': '%s'"),
-						Entry.InstructionIndex,
-						*Entry.FunctionName.ToString(),
-						*Entry.Message
-					);
-
-				LogOnce(Entry.Severity, Entry.InstructionIndex, PerInstructionMessage);
-			}
-		}
-	}
 #endif
 
 	if(!bIsEventInQueue || bIsEventLastInQueue) 
@@ -1847,13 +1820,8 @@ const TArray<UAssetUserData*>* URigVMHost::GetAssetUserDataArray() const
 
 #if WITH_EDITOR	
 
-void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage)
+void URigVMHost::Log(EMessageSeverity::Type InSeverity, const FString& InMessage)
 {
-	if(LoggedMessages.Contains(InMessage))
-	{
-		return;
-	}
-
 	switch (InSeverity)
 	{
 		case EMessageSeverity::Error:
@@ -1877,8 +1845,96 @@ void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionI
 			break;
 		}
 	}
+}
+
+void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage)
+{
+	if(LoggedMessages.Contains(InMessage))
+	{
+		return;
+	}
+
+	Log(InSeverity, InMessage);
 
 	LoggedMessages.Add(InMessage, true);
+}
+
+void URigVMHost::ReportLogEntries(bool bInJustRanInit, bool bInIsEventLastInQueue)
+{
+	if (RigVMLog == nullptr)
+	{
+		return;
+	}
+
+	if (bInJustRanInit)
+	{
+		RigVMLog->KnownMessages.Reset();
+		RigVMLog->ClearReportedFlags();
+		LoggedMessages.Reset();
+		return;
+	}
+
+	if (!bInIsEventLastInQueue)
+	{
+		return;
+	}
+
+	// counts how many times each message has been seen in this report, so that the repeated
+	// iterations of one evaluation can be told apart from the same message arriving again on the
+	// next evaluation. Only entries gathered since the last report are counted.
+	TMap<FString, int32> OccurrencesInReport;
+
+	for (FRigVMLog::FLogEntry& Entry : RigVMLog->Entries)
+	{
+		// entries outlive the evaluation that reported them, since they also drive the notes shown
+		// on the nodes, so only the ones gathered since the last report are forwarded
+		if (Entry.bReported)
+		{
+			continue;
+		}
+
+		// marked before the entry is filtered out below, so that every entry this pass has walked is
+		// left free for FRigVMLog::RemoveRedundantEntries() to collapse
+		Entry.bReported = true;
+
+		if (!bEnableLogging)
+		{
+			continue;
+		}
+
+		if (Entry.FunctionName == NAME_None || Entry.InstructionIndex == INDEX_NONE || Entry.Message.IsEmpty())
+		{
+			continue;
+		}
+
+		const FString PerInstructionMessage =
+			FString::Printf(
+				TEXT("Instruction[%d] '%s': '%s'"),
+				Entry.InstructionIndex,
+				*Entry.FunctionName.ToString(),
+				*Entry.Message
+			);
+
+		if (Entry.bLogOnce)
+		{
+			LogOnce(Entry.Severity, Entry.InstructionIndex, PerInstructionMessage);
+			continue;
+		}
+
+		// an entry which opted out of log-once asked to be reported for each of its executions - a
+		// print node driven by a loop reports every iteration, and those messages are identical
+		// whenever the printed value does not change - so the deduplication key carries the number
+		// of times the message has already been logged. Ten iterations log ten lines, and the same
+		// ten arriving on the next evaluation are recognised and dropped.
+		const int32 Occurrence = OccurrencesInReport.FindOrAdd(PerInstructionMessage, 0)++;
+		const FString DeduplicationKey = FString::Printf(TEXT("%s [%d]"), *PerInstructionMessage, Occurrence);
+
+		if (!LoggedMessages.Contains(DeduplicationKey))
+		{
+			LoggedMessages.Add(DeduplicationKey, true);
+			Log(Entry.Severity, PerInstructionMessage);
+		}
+	}
 }
 
 #endif
