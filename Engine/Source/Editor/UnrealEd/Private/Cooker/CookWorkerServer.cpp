@@ -1292,18 +1292,11 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		DiscoveredPackage.NormalizedFileName);
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
-	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms;
 	EReachability DiscoveredReachability =
 		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
-	if (!COTFS.bSkipOnlyEditorOnly)
-	{
-		DiscoveredPlatforms = OrderedSessionAndSpecialPlatforms;
-	}
-	else
-	{
-		DiscoveredPlatforms = Platforms.GetPlatforms(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
-			DiscoveredReachability, BufferPlatforms);
-	}
+	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms
+		= Platforms.GetPlatforms(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
+		DiscoveredReachability, BufferPlatforms);
 
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
 		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
@@ -1313,15 +1306,15 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		return;
 	}
 
-	if (COTFS.bSkipOnlyEditorOnly &&
-		Instigator.Category == EInstigator::Unsolicited &&
+	if (Instigator.Category == EInstigator::Unsolicited &&
 		Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator &&
 		PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime))
 	{
 		// The CookWorker thought this package was new (previously unreachable even by editoronly references),
-		// and it is not marked as a known used-in-game or editor-only issue, so it fell back to reporting it
-		// as used-in-game-because-its-not-a-known-issue (see UCookOnTheFlyServer::ProcessUnsolicitedPackages's
-		// use of PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime)).
+		// and it is not marked as a known used-in-game or editor-only discovered reference, so it fell back to
+		// reporting it as used-in-game-because-its-not-a-known-reference (see
+		// UCookOnTheFlyServer::ProcessUnsolicitedPackages's use of
+		// PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime)).
 		// But we only do that fall back for unexpected packages not found by the search of editor-only AssetRegistry
 		// dependencies. And this package was found by that search; the director has already marked it as reachable by
 		// editoronly references. Correct the heuristic: ignore the unmarked load because the load is expected as an

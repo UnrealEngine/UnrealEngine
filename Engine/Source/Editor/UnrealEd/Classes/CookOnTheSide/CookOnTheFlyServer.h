@@ -173,7 +173,16 @@ enum class EMPCookGeneratorSplit : uint8
 	SomeOnSameWorker,
 	NoneOnSameWorker,
 };
-}
+
+/** Setting that determines what kind of references are followed to decide what gets cooked. */
+enum class ERequiredReachability : uint8
+{
+	Editor,
+	UsedInGame,
+	Count,
+};
+
+} // namespace UE::Cook
 
 namespace UE::Cook
 {
@@ -1583,6 +1592,8 @@ private:
 	ELogVerbosity::Type CookerIdleWarningSeverity = ELogVerbosity::Warning;
 	ELogVerbosity::Type UnexpectedLoadWarningSeverity = ELogVerbosity::Warning;
 	UE::Cook::EMPCookGeneratorSplit MPCookGeneratorSplit = UE::Cook::EMPCookGeneratorSplit::AnyWorker;
+	/** Config value that specifies what kind of references are followed to decide what gets cooked. */
+	UE::Cook::ERequiredReachability RequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
 	/** True when PumpLoads has detected it is blocked on async work and CookOnTheFlyServer should do work elsewhere. */
 	bool bLoadBusy = false;
 	/** True when PumpSaves has detected it is blocked on async work and CookOnTheFlyServer should do work elsewhere. */
@@ -1624,7 +1635,6 @@ private:
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;
-	bool bOnlyEditorOnlyDebug = false;
 	bool bHiddenDependenciesClassPathFilterListIsAllowList = true;
 	bool bFirstCookInThisProcessInitialized = false;
 	bool bFirstCookInThisProcess = true;
@@ -1635,8 +1645,6 @@ private:
 	bool bZenStore = false;
 	/** Multithreaded synchronization of Pollables, accessible only inside PollablesLock. */
 	bool bPollablesInTick = false;
-	/** Config value that specifies whether the Skip-Only-Editor-Only feature is enabled. */
-	bool bSkipOnlyEditorOnly = false;
 	/** True if we're running cooklist; tweak output */
 	bool bCookListMode = false;
 	/**

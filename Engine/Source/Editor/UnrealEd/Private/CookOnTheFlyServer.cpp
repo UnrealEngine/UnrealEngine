@@ -2865,7 +2865,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 				TMap<FPackageData*, TArray<FPackageData*>> RequestGraph;
 				RequestCluster.ClearAndDetachOwnedPackageDatas(RequestsToLoad, RequestsToDemote, RequestGraph);
 				// Some packages might be reachable only on the CookerLoadingPlatform, or on previous cooked packages,
-				// because they are OnlyEditorOnly or are excluded for the newly reachable platform.
+				// because they are excluded on the newly reachable platform.
 				// Demote any packages that do not have any platforms needing cooking.
 				for (FPackageData*& PackageData : RequestsToLoad)
 				{
@@ -2873,7 +2873,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 					if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 					{
 						ESuppressCookReason SuppressCookReason = PackageData->HasAnyCookedPlatform() ? ESuppressCookReason::AlreadyCooked :
-							ESuppressCookReason::OnlyEditorOnly;
+							ESuppressCookReason::NotReachableOnTarget;
 						RequestsToDemote.Add(TPair<FPackageData*,ESuppressCookReason>(PackageData, SuppressCookReason));
 						PackageData = nullptr; // Do not RemoveSwap; need to maintain order of the other elements in the list
 					}
@@ -2988,7 +2988,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
 		{
 			ESuppressCookReason SuppressCookReason = PackageData->HasAnyCommittedPlatforms()
-				? ESuppressCookReason::AlreadyCooked : ESuppressCookReason::OnlyEditorOnly;
+				? ESuppressCookReason::AlreadyCooked : ESuppressCookReason::NotReachableOnTarget;
 			DemoteToIdle(*PackageData, ESendFlags::QueueAdd, SuppressCookReason);
 			continue;
 		}
@@ -3099,7 +3099,7 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			TStringBuilder<256> PackageNameStr(InPlace, PackageData.GetPackageName());
 
 			// ExternalActors: Do not send a message for every NeverCook external Actor package; too much spam
-			if ((Reason == ESuppressCookReason::NeverCook) || (Reason == ESuppressCookReason::OnlyEditorOnly))
+			if ((Reason == ESuppressCookReason::NeverCook) || (Reason == ESuppressCookReason::NotReachableOnTarget))
 			{
 				bPrintDiagnostic &= UE::String::FindFirst(PackageNameStr.ToView(),
 					ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
@@ -3108,7 +3108,7 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			}
 
 			// Reachability: Suppress the diagnostic that were found via cookload reference traversal but are not reachable on the target platforms
-			bPrintDiagnostic &= (PackageData.HasInstigator(EReachability::Runtime) || Reason != ESuppressCookReason::OnlyEditorOnly);
+			bPrintDiagnostic &= (PackageData.HasInstigator(EReachability::Runtime) || Reason != ESuppressCookReason::NotReachableOnTarget);
 
 			if (bPrintDiagnostic)
 			{
@@ -3627,20 +3627,10 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 	using namespace UE::Cook;
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
-	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms;
 	EReachability DiscoveredReachability =
 		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
-	if (!bSkipOnlyEditorOnly)
-	{
-		BufferPlatforms = PlatformManager->GetSessionPlatforms();
-		BufferPlatforms.Add(CookerLoadingPlatformKey);
-		DiscoveredPlatforms = BufferPlatforms;
-	}
-	else
-	{
-		DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
-			TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
-	}
+	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
+		TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
 		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
 	{
@@ -4953,8 +4943,9 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		if (Instigator.Category == EInstigator::EditorOnlyLoad)
 		{
 			// This load was expected so we do not need to add a hidden dependency for it.
-			// If we are using legacy WhatGetsCookedRules, queue the package for cooking because it was loaded.
-			if (!bSkipOnlyEditorOnly)
+			// If we are allowing editor-only references, queue the package for cooking because it was loaded; it may have been
+			// skipped during CookRequestCluster traversal.
+			if (RequiredReachability == ERequiredReachability::Editor)
 			{
 				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
 				AddToOutDiscovered(PackageData, Instigator);
@@ -4989,15 +4980,14 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			continue;
 		}
 
-		if (bSkipOnlyEditorOnly
-			&& Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency
+		if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency
 			&& PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName())
 			&& (INDEX_NONE != UE::String::FindFirst(PackageNameStr,
 				ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
 				|| INDEX_NONE != UE::String::FindFirst(PackageNameStr,
 					FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase)))
 		{
-			// ONLYEDITORONLY_TODO: WorldPartition should mark these loads as ForceExplorableSaveTimeSoftDependency
+			// COOKREACHABILITY_TODO: WorldPartition should mark these loads as ForceExplorableSaveTimeSoftDependency
 			// rather than needing to use a naming convention. We should also mark them once, during Save, rather than
 			// marking them and reexploring them every time they are loaded. 
 			Instigator.Category = EInstigator::ForceExplorableSaveTimeSoftDependency;
@@ -6148,7 +6138,7 @@ private:
 
 bool UCookOnTheFlyServer::IsDebugRecordUnsolicited() const
 {
-	return bOnlyEditorOnlyDebug | bHiddenDependenciesDebug;
+	return bHiddenDependenciesDebug;
 }
 
 void UCookOnTheFlyServer::RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies)
@@ -6628,25 +6618,74 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// Report the memory settings
 	UE_LOGF(LogCook, Display, "CookSettings for Memory:%ls", *GetCookSettingsForMemoryLogText());
 
-	// Debugging hidden dependencies
-	bOnlyEditorOnlyDebug = FParse::Param(CommandLine, TEXT("OnlyEditorOnlyDebug"));
-	bSkipOnlyEditorOnly = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni);
-	ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly);
-	bSkipOnlyEditorOnly |= bOnlyEditorOnlyDebug;
-	if (bSkipOnlyEditorOnly)
+	UE::Cook::ERequiredReachability ParsedRequiredReachability = UE::Cook::ERequiredReachability::Count;
+	FString ParamText;
+	if (FParse::Value(CommandLine, TEXT("-Cook.RequiredReachability="), ParamText))
 	{
-		UE_LOGF(LogCook, Display,
-			"SkipOnlyEditorOnly is enabled, unsolicited packages will not be cooked unless they are referenced from the cooked version of the instigator package.");
+		if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
+		{
+			UE_LOGF(LogCook, Error,
+				"Invalid commandline argument for -Cook.RequiredReachability=%ls. Valid values are:%ls",
+				*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
+		}
 	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		bool bSkipOnlyEditorOnly = false;
+		bool bSkipOnlyEditorOnlyParamExists = false;
+		ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, &bSkipOnlyEditorOnlyParamExists);
+		if (bSkipOnlyEditorOnlyParamExists)
+		{
+			UE_LOGF(LogCook, Warning,
+				"-SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
+				"The remaining functionality is activated by -Cook.RequiredReachability=Editor, and includes only the ability to follow declared editoronly references. "
+				"Unexpected loads are no longer added to the cook. Change your commandline argument -Cook.RequiredReachability=<Value>. "
+				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
+			if (!bSkipOnlyEditorOnly)
+			{
+				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+			}
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		if (GConfig->GetString(TEXT("CookSettings"), TEXT("RequiredReachability"), ParamText, GEditorIni))
+		{
+			if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
+			{
+				UE_LOGF(LogCook, Error,
+					"Invalid config value Editor.ini:[CookSettings]:RequiredReachability=%ls. Valid values are:%ls",
+					*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
+			}
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		bool bSkipOnlyEditorOnly = false;
+		if (GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni))
+		{
+			UE_LOGF(LogCook, Warning,
+				"Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
+				"The remaining functionality is activated by Editor.ini:[CookSettings]:RequiredReachability=Editor and includes only the ability to follow declared editoronly references. "
+				"Unexpected loads are no longer added to the cook. Change your Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false setting to RequiredReachability=<Value>. "
+				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
+			if (!bSkipOnlyEditorOnly)
+			{
+				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+			}
+		}
+	}
+	if (ParsedRequiredReachability != UE::Cook::ERequiredReachability::Count)
+	{
+		RequiredReachability = ParsedRequiredReachability;
+	}
+	UE_LOGF(LogCook, Display, "Cook.RequiredReachability = %ls", LexToString(RequiredReachability));
 
+	// Debugging hidden dependencies
 	bHiddenDependenciesDebug = FParse::Param(CommandLine, TEXT("HiddenDependenciesDebug"));
 	if (bHiddenDependenciesDebug)
 	{
 		UE_LOGF(LogCook, Display, "HiddenDependenciesDebug is enabled.");
-
-		// HiddenDependencies diagnostics rely on using SkipOnlyEditorOnly
-		bSkipOnlyEditorOnly = true;
 
 		FScopeLock HiddenDependenciesScopeLock(&HiddenDependenciesLock);
 

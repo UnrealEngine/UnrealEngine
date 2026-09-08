@@ -966,20 +966,9 @@ void FSaveCookedPackageContext::FinishPackage()
 	{
 		if (COTFS.IsDebugRecordUnsolicited())
 		{
-			TMap<FPackageData*, EInstigator> AllPlatformDependenciesBuffer;
-			TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0].RuntimeDependencies;
-			if (PlatformsForPackage.Num() > 1)
-			{
-				AllPlatformDependencies = &AllPlatformDependenciesBuffer;
-				for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
-				{
-					AllPlatformDependenciesBuffer.Append(PlatformDependencies[LocalIndex].RuntimeDependencies);
-				}
-			}
-
 			FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData,
 				PackageData.GetDiscoveredDependencies(nullptr /* PlatformAgnostic TargetPlatform*/),
-				*AllPlatformDependencies, PlatformsForPackage, COTFS.bOnlyEditorOnlyDebug, COTFS.bHiddenDependenciesDebug);
+				PlatformsForPackage);
 		}
 
 		if (!bHasRetryErrorCode)
@@ -1042,35 +1031,30 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 		}
 	}
 
-	// When using legacy WhatGetsCookedRules, add all the SoftObjectPaths discovered during the package's load, plus any added on
-	// during save, to the cook for all platforms
-	TSet<FName> SoftObjectPackages;
-	GRedirectCollector.ProcessSoftObjectPathPackageList(PackageFName, false /* bGetEditorOnly */, SoftObjectPackages);
-	for (FName SoftObjectPackage : SoftObjectPackages)
+	// MRPTODO: Verify this code and then remove
 	{
-		TMap<FSoftObjectPath, FSoftObjectPath> RedirectedPaths;
-
-		// If this is a redirector, extract destination from asset registry
-		if (COTFS.ContainsRedirector(SoftObjectPackage, RedirectedPaths))
+		TSet<FName> SoftObjectPackages;
+		GRedirectCollector.ProcessSoftObjectPathPackageList(PackageFName, false /* bGetEditorOnly */, SoftObjectPackages);
+		for (FName SoftObjectPackage : SoftObjectPackages)
 		{
-			for (TPair<FSoftObjectPath, FSoftObjectPath>& RedirectedPath : RedirectedPaths)
-			{
-				GRedirectCollector.AddAssetPathRedirection(RedirectedPath.Key, RedirectedPath.Value);
-			}
-		}
+			TMap<FSoftObjectPath, FSoftObjectPath> RedirectedPaths;
 
-		UE::Cook::FPackageData* SoftObjectPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(SoftObjectPackage);
-		if (SoftObjectPackageData)
-		{
-			if (!COTFS.bSkipOnlyEditorOnly)
+			// If this is a redirector, extract destination from asset registry
+			if (COTFS.ContainsRedirector(SoftObjectPackage, RedirectedPaths))
 			{
-				AddDependency(PlatformAgnosticDependencies, SoftObjectPackageData, false /* bHard */);
-			}
+				for (TPair<FSoftObjectPath, FSoftObjectPath>& RedirectedPath : RedirectedPaths)
+				{
+					FSoftObjectPath Existing = GRedirectCollector.GetAssetPathRedirection(RedirectedPath.Key);
+					if (Existing.IsNull())
+					{
+						UE_LOGF(LogCook, Error, "SkipOnlyEditorOnly Removal: ProcessSoftObjectPathList found an unregistered redirector when saving package %ls."
+							"\n\tSource: %ls"
+							"\n\tTarget: %ls",
+							*PackageData.GetPackageName().ToString(), *RedirectedPath.Key.ToString(), *RedirectedPath.Value.ToString());
+					}
 
-			if (COTFS.IsDebugRecordUnsolicited())
-			{
-				PackageData.AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator,	SoftObjectPackageData,
-					EInstigator::Unspecified);
+					GRedirectCollector.AddAssetPathRedirection(RedirectedPath.Key, RedirectedPath.Value);
+				}
 			}
 		}
 	}

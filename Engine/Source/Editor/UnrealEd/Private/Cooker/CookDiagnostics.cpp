@@ -108,9 +108,8 @@ public:
 };
 
 void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
-	TMap<FPackageData*, EInstigator>* DiscoveredDependencies, TMap<FPackageData*, EInstigator>& SaveReferences,
-	TConstArrayView<const ITargetPlatform*> ReachablePlatforms, bool bOnlyEditorOnlyDebug,
-	bool bHiddenDependenciesDebug)
+	TMap<FPackageData*, EInstigator>* DiscoveredDependencies,
+	TConstArrayView<const ITargetPlatform*> ReachablePlatforms)
 {
 	TOptional<TArray<FName>> ExpectedDependencies;
 	TOptional<TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>>> ExportsUsingPackageName;
@@ -119,10 +118,7 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 	UPackage* Package = PackageData.GetPackage();
 	check(Package); // We are called from SavePackage so the PackageData still has a pointer to it
 
-	// Unsolicited packages are added to the cook when not using OnlyEditorOnly.
-	// When using OnlyEditorOnly, only packages referenced by the cooked SavePackage are added.
-	// For the period where we are transitioning the engine to always run OnlyEditorOnly, there will be
-	// some false negatives: OnlyEditorOnly will fail to add a package that is necessary.
+	// We should not load any unsolicited packages; doing so is a hidden dependency.
 	// This function investigates each unsolicited package that was not added and writes information about
 	// why it was not added. Each of these needs to be investigated, and either fixed somehow so that it is
 	// referenced from the cooked SavePackage, or marked as an expected correct difference using FCookLoadScope.
@@ -134,15 +130,9 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 	{
 		const FPackageData* Unsolicited = UnsolicitedPair.Key;
 		EInstigator Instigator = UnsolicitedPair.Value;
-		if (!bHiddenDependenciesDebug && SaveReferences.Contains(Unsolicited))
+		if (Instigator != EInstigator::Unsolicited)
 		{
-			// This package is included by OnlyEditorOnly as well. Remove it from our list to investigate.
-			continue;
-		}
-		if (!bOnlyEditorOnlyDebug && Instigator != EInstigator::Unsolicited)
-		{
-			// Dependencies are only hidden if they're detected as Unsolicited; other instigator types
-			// are reported only for comparing SkipOnlyEditorOnly to legacy WhatGetsCooked rules.
+			// Dependencies are only hidden if they're detected as Unsolicited
 			continue;
 		}
 		FName UnsolicitedPackageName = Unsolicited->GetPackageName();
@@ -178,8 +168,9 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 
 		if (PackageData.GetGenerationHelper())
 		{
-			// TODO: Collect SaveReferences for all generated packages and collect Unsolicited from all externalactor packages
-			// and run the missing solicited test when the GeneratorPackage finishes saving all generated
+			// TODO: Collect references from the saved package for all generated packages and collect Unsolicited from
+			// all externalactor packages and run the missing solicited test when the GeneratorPackage finishes saving
+			// all generated
 			continue;
 		}
 
@@ -201,8 +192,7 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 		// Maybe the unsolicited package was a used by a previous version the source package, but postload steps
 		// removed it. Or maybe it was previously undeclared as a dependency but new code in savepackage declares it.
 		// Try resaving the source package, and if the unsolicited package was an import but is no longer, or it is
-		// now an editor-only import, then it would no longer be unsolicited at head version and it is correct that
-		// OnlyEditorOnly removes it.
+		// now an editor-only import, then it would no longer be unsolicited at head version.
 		FLinkerLoad* LinkerLoad = Package->GetLinker();
 		FName ClassNameOfUPackage = UPackage::StaticClass()->GetFName();
 		FName ClassPackageOfUPackage = UPackage::StaticClass()->GetOuter()->GetFName();
@@ -282,165 +272,156 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 
 		// No more filtering, we're going to log this as an unexpected difference.
 		// Try to find out how it was loaded so we can give information about what code needs to
-		// be modified to support OnlyEditorOnly.
+		// be modified to declare or remove the loaded package.
 
-		if (bOnlyEditorOnlyDebug)
+		// Serialize all referenced exports in the source package and record all the packages each one
+		// references. If any of those packages is the unsolicited package, print out the export and property
+		// that refers to it.
+		if (!ExportsUsingPackageName)
 		{
-			// Serialize all referenced exports in the source package and record all the packages each one
-			// references. If any of those packages is the unsolicited package, print out the export and property
-			// that refers to it.
-			if (!ExportsUsingPackageName)
-			{
-				ExportsUsingPackageName.Emplace();
-				TSet<UObject*> Exports;
-				TRingBuffer<UObject*> ExportsQueue;
-				ForEachObjectWithPackage(Package, [&Exports, &ExportsQueue](UObject* Object)
-					{
-						if (Object->HasAnyFlags(RF_Public))
-						{
-							bool bAlreadyExists;
-							Exports.Add(Object, &bAlreadyExists);
-							if (!bAlreadyExists)
-							{
-								ExportsQueue.Add(Object);
-							}
-						}
-						return true;
-					});
-				FWhyImportedCollector Collector(Package);
-				while (!ExportsQueue.IsEmpty())
+			ExportsUsingPackageName.Emplace();
+			TSet<UObject*> Exports;
+			TRingBuffer<UObject*> ExportsQueue;
+			ForEachObjectWithPackage(Package, [&Exports, &ExportsQueue](UObject* Object)
 				{
-					UObject* Export = ExportsQueue.PopFrontValue();
-					Export->Serialize(Collector);
-					for (UObject* Dependency : Collector.Exports)
+					if (Object->HasAnyFlags(RF_Public))
 					{
 						bool bAlreadyExists;
-						Exports.Add(Dependency, &bAlreadyExists);
+						Exports.Add(Object, &bAlreadyExists);
 						if (!bAlreadyExists)
 						{
-							ExportsQueue.Add(Dependency);
+							ExportsQueue.Add(Object);
 						}
 					}
-					for (FPackageReferenceAndPropertyChain& ImportChain : Collector.Imports)
-					{
-						TArray<FProperty*, TInlineAllocator<1>>& ExistingChain = ExportsUsingPackageName->FindOrAdd(ImportChain.PackageName).FindOrAdd(Export);
-						if (ExistingChain.IsEmpty())
-						{
-							ExistingChain = MoveTemp(ImportChain.Properties);
-						}
-					}
-					Collector.Reset();
-				}
-			}
-			TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>* ExportsUsingUnsolicited = ExportsUsingPackageName->Find(UnsolicitedPackageName);
-			TStringBuilder<256> WhyReferenced;
-
-			int32 PackageNameLen = Package->GetName().Len();
-			if (ExportsUsingUnsolicited)
+					return true;
+				});
+			FWhyImportedCollector Collector(Package);
+			while (!ExportsQueue.IsEmpty())
 			{
-				int32 Count = 0;
-				constexpr int32 MaxCount = 3;
-				WhyReferenced << TEXT("\n\tReferencers:");
-				for (TPair<UObject*, TArray<FProperty*, TInlineAllocator<1>>>&Pair : *ExportsUsingUnsolicited)
+				UObject* Export = ExportsQueue.PopFrontValue();
+				Export->Serialize(Collector);
+				for (UObject* Dependency : Collector.Exports)
 				{
-					UObject* Export = Pair.Key;
-					WhyReferenced << TEXT("\n\t\t");
-					if (Count++ == MaxCount)
+					bool bAlreadyExists;
+					Exports.Add(Dependency, &bAlreadyExists);
+					if (!bAlreadyExists)
 					{
-						WhyReferenced << TEXT("...");
-						break;
-					}
-					WhyReferenced << Export->GetClass()->GetPathName() << TEXT(" ");
-					WhyReferenced << Export->GetPathName().RightChop(PackageNameLen + 1);
-					WhyReferenced << TEXT("#");
-					if (Pair.Value.IsEmpty())
-					{
-						WhyReferenced << TEXT("<UnknownProperty>");
-					}
-					else
-					{
-						int32 NumProperties = Pair.Value.Num();
-						bool bAddedSeparator = false;
-						for (int32 PropertyIndex = 0; PropertyIndex < NumProperties; ++PropertyIndex)
-						{
-							FProperty* Property = Pair.Value[PropertyIndex];
-							if (PropertyIndex < NumProperties - 1 && Property->GetFName() == Pair.Value[PropertyIndex + 1]->GetFName() &&
-								Property->IsA(FArrayProperty::StaticClass()))
-							{
-								// Omit adding a duplicate entry for inner property of an array which has the same name as its array property
-								continue;
-							}
-							WhyReferenced << Property->GetName() << TEXT("#");
-							bAddedSeparator = true;
-						}
-						if (bAddedSeparator)
-						{
-							WhyReferenced.RemoveSuffix(1);
-						}
+						ExportsQueue.Add(Dependency);
 					}
 				}
-			}
-			else
-			{
-				// If we didn't find any exports referring to the unsolicited package, then just print out the list of class types
-				// in the package to show which code needs to be investigated.
-				enum class EClassPriority
+				for (FPackageReferenceAndPropertyChain& ImportChain : Collector.Imports)
 				{
-					PrimaryUAsset,
-					Asset,
-					Public,
-					Private,
-					Count,
-				};
-				TMap<UClass*, EClassPriority> ObjectClasses;
-				FName PackageLeafName = FName(*FPaths::GetBaseFilename(Package->GetName(), true /* bRemovePath */));
-				ForEachObjectWithPackage(Package, [&ObjectClasses, PackageLeafName](UObject* Object)
+					TArray<FProperty*, TInlineAllocator<1>>& ExistingChain = ExportsUsingPackageName->FindOrAdd(ImportChain.PackageName).FindOrAdd(Export);
+					if (ExistingChain.IsEmpty())
 					{
-						UClass* Class = Object->GetClass();
-						EClassPriority NewPriority = EClassPriority::Private;
-						if (Object->IsAsset())
-						{
-							NewPriority = Object->GetFName() == PackageLeafName ? EClassPriority::PrimaryUAsset : EClassPriority::Asset;
-						}
-						else
-						{
-							NewPriority = Object->HasAnyFlags(RF_Public) ? EClassPriority::Public : EClassPriority::Private;
-						}
-						EClassPriority& OldPriority = ObjectClasses.FindOrAdd(Class, NewPriority);
-						OldPriority = static_cast<EClassPriority>(FMath::Min(static_cast<int32>(OldPriority), static_cast<int32>(NewPriority)));
-						return true;
-					});
-				WhyReferenced << TEXT("\n\tNo exports found referencing the dependency. Classes in the referencer package:");
-				int32 ClassCount = 0;
-				constexpr int32 MaxClassCount = 10;
-				ObjectClasses.ValueSort([](EClassPriority A, EClassPriority B)
-					{
-						if (A != B)
-						{
-							return (int32)A < (int32)B;
-						}
-						return false;
-					});
-				for (TPair<UClass*, EClassPriority>& ClassPair : ObjectClasses)
-				{
-					if (ClassCount++ >= MaxClassCount)
-					{
-						break;
+						ExistingChain = MoveTemp(ImportChain.Properties);
 					}
-					WhyReferenced << TEXT("\n\t\t") << ClassPair.Key->GetPathName();
 				}
+				Collector.Reset();
 			}
+		}
+		TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>* ExportsUsingUnsolicited = ExportsUsingPackageName->Find(UnsolicitedPackageName);
+		TStringBuilder<256> WhyReferenced;
 
-			UE_LOGF(LogHiddenDependencies, Display, "Skipped adding %ls -> (%ls) %ls%ls",
-				*WriteToString<256>(PackageData.GetPackageName()), LexToString(Instigator),
-				*WriteToString<256>(Unsolicited->GetPackageName()), *WhyReferenced);
+		int32 PackageNameLen = Package->GetName().Len();
+		if (ExportsUsingUnsolicited)
+		{
+			int32 Count = 0;
+			constexpr int32 MaxCount = 3;
+			WhyReferenced << TEXT("\n\tReferencers:");
+			for (TPair<UObject*, TArray<FProperty*, TInlineAllocator<1>>>&Pair : *ExportsUsingUnsolicited)
+			{
+				UObject* Export = Pair.Key;
+				WhyReferenced << TEXT("\n\t\t");
+				if (Count++ == MaxCount)
+				{
+					WhyReferenced << TEXT("...");
+					break;
+				}
+				WhyReferenced << Export->GetClass()->GetPathName() << TEXT(" ");
+				WhyReferenced << Export->GetPathName().RightChop(PackageNameLen + 1);
+				WhyReferenced << TEXT("#");
+				if (Pair.Value.IsEmpty())
+				{
+					WhyReferenced << TEXT("<UnknownProperty>");
+				}
+				else
+				{
+					int32 NumProperties = Pair.Value.Num();
+					bool bAddedSeparator = false;
+					for (int32 PropertyIndex = 0; PropertyIndex < NumProperties; ++PropertyIndex)
+					{
+						FProperty* Property = Pair.Value[PropertyIndex];
+						if (PropertyIndex < NumProperties - 1 && Property->GetFName() == Pair.Value[PropertyIndex + 1]->GetFName() &&
+							Property->IsA(FArrayProperty::StaticClass()))
+						{
+							// Omit adding a duplicate entry for inner property of an array which has the same name as its array property
+							continue;
+						}
+						WhyReferenced << Property->GetName() << TEXT("#");
+						bAddedSeparator = true;
+					}
+					if (bAddedSeparator)
+					{
+						WhyReferenced.RemoveSuffix(1);
+					}
+				}
+			}
 		}
 		else
 		{
-			UE_LOGF(LogHiddenDependencies, Display, "HiddenDependency %ls -> (%ls) %ls",
-				*WriteToString<256>(PackageData.GetPackageName()), LexToString(Instigator),
-				*WriteToString<256>(Unsolicited->GetPackageName()));
+			// If we didn't find any exports referring to the unsolicited package, then just print out the list of class types
+			// in the package to show which code needs to be investigated.
+			enum class EClassPriority
+			{
+				PrimaryUAsset,
+				Asset,
+				Public,
+				Private,
+				Count,
+			};
+			TMap<UClass*, EClassPriority> ObjectClasses;
+			FName PackageLeafName = FName(*FPaths::GetBaseFilename(Package->GetName(), true /* bRemovePath */));
+			ForEachObjectWithPackage(Package, [&ObjectClasses, PackageLeafName](UObject* Object)
+				{
+					UClass* Class = Object->GetClass();
+					EClassPriority NewPriority = EClassPriority::Private;
+					if (Object->IsAsset())
+					{
+						NewPriority = Object->GetFName() == PackageLeafName ? EClassPriority::PrimaryUAsset : EClassPriority::Asset;
+					}
+					else
+					{
+						NewPriority = Object->HasAnyFlags(RF_Public) ? EClassPriority::Public : EClassPriority::Private;
+					}
+					EClassPriority& OldPriority = ObjectClasses.FindOrAdd(Class, NewPriority);
+					OldPriority = static_cast<EClassPriority>(FMath::Min(static_cast<int32>(OldPriority), static_cast<int32>(NewPriority)));
+					return true;
+				});
+			WhyReferenced << TEXT("\n\tNo exports found referencing the dependency. Classes in the referencer package:");
+			int32 ClassCount = 0;
+			constexpr int32 MaxClassCount = 10;
+			ObjectClasses.ValueSort([](EClassPriority A, EClassPriority B)
+				{
+					if (A != B)
+					{
+						return (int32)A < (int32)B;
+					}
+					return false;
+				});
+			for (TPair<UClass*, EClassPriority>& ClassPair : ObjectClasses)
+			{
+				if (ClassCount++ >= MaxClassCount)
+				{
+					break;
+				}
+				WhyReferenced << TEXT("\n\t\t") << ClassPair.Key->GetPathName();
+			}
 		}
+
+		UE_LOGF(LogHiddenDependencies, Display, "HiddenDependency %ls -> (%ls) %ls%ls",
+			*WriteToString<256>(PackageData.GetPackageName()), LexToString(Instigator),
+			*WriteToString<256>(Unsolicited->GetPackageName()), *WhyReferenced);
 	}
 }
 

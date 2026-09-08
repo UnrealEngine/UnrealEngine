@@ -46,7 +46,7 @@
 	<!--========================================-->
 	<Property Name="EditorPlatform" Value="Win64"/>
 	<!-- Base cook args shared by the (optional) priming cook and the verify cook. -->
-	<Property Name="BaseCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCGraphArgs) -skiponlyeditoronly=true"/>
+	<Property Name="BaseCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCGraphArgs)"/>
 	<Property Name="DDCVerifyCookArgs" Value="$(DDCVerifyArgs) $(BaseCookArgs)"/>
 	<!-- Priming cook populates the DDC without performing verification. -->
 	<Property Name="PrimingCookArgs" Value="$(BaseCookArgs)"/>

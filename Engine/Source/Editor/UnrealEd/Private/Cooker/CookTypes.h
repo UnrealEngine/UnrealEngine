@@ -135,7 +135,7 @@ namespace UE::Cook
 		LoadError,
 		ValidationError,
 		SaveError,
-		OnlyEditorOnly,
+		NotReachableOnTarget,
 		CookCanceled,
 		MultiprocessAssignmentError,
 		RetractedByCookDirector,
@@ -300,6 +300,14 @@ namespace UE::Cook
 		Count,
 	};
 	const TCHAR* LexToString(UE::Cook::ECookPhase Phase);
+
+	/**
+	 * Parses RequiredReachability from string and returns whether it succeeded.
+	 * Does not modify OutRequiredReachability if parse fails.
+	 */
+	bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachability& OutRequiredReachability);
+	const TCHAR* LexToString(UE::Cook::ERequiredReachability RequiredReachability);
+	const TCHAR* GetRequiredReachabilityValidValuesDisplayText();
 
 	/** Used as a helper to timeslice cooker functions. */
 	struct FCookerTimer
@@ -843,5 +851,7 @@ void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severit
  * Else If -Param is found, bInOutValue is set to true.
  * If multiple occurrences of -Param= are found, the first value is used.
  * If neither -Param nor -Param= is found, bInOutValue is unchanged.
+ * OutExists if provided is set to true if either form is present, set to false otherwise.
  */
-void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue);
+void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
+	bool* bOutExists = nullptr);

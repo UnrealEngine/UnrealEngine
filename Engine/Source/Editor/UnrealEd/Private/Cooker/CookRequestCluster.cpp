@@ -218,11 +218,6 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 {
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> ImmediateAddPlatforms;
-	if (!COTFS.bSkipOnlyEditorOnly)
-	{
-		BufferPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
-		BufferPlatforms.Add(CookerLoadingPlatformKey);
-	}
 
 	while (!DiscoveryQueue.IsEmpty())
 	{
@@ -233,16 +228,9 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 		};
 		FPackageData& PackageData = *Discovery->PackageData;
 
-		TConstArrayView<const ITargetPlatform*> NewReachablePlatforms;
-		if (COTFS.bSkipOnlyEditorOnly)
-		{
-			NewReachablePlatforms = Discovery->ReachablePlatforms.GetPlatforms(COTFS, &Discovery->Instigator,
-				TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, BufferPlatforms);
-		}
-		else
-		{
-			NewReachablePlatforms = BufferPlatforms;
-		}
+		TConstArrayView<const ITargetPlatform*> NewReachablePlatforms =
+			Discovery->ReachablePlatforms.GetPlatforms(COTFS, &Discovery->Instigator,
+			TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, BufferPlatforms);
 
 		FPackageData* Referencer = COTFS.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
 		if (Referencer)
@@ -2054,8 +2042,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDe
 		return;
 	}
 
-	EDependencyQuery FlagsForHardDependencyQuery;
-	if (Cluster.COTFS.bSkipOnlyEditorOnly)
+	if (Cluster.COTFS.RequiredReachability != ERequiredReachability::Editor)
 	{
 		Cluster.AssetRegistry.GetDependencies(PackageName, HardGameDependencies, EDependencyCategory::Package,
 			EDependencyQuery::Game | EDependencyQuery::Hard);
@@ -2064,7 +2051,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDe
 	else
 	{
 		// We're not allowed to skip editoronly imports, so include all hard dependencies
-		FlagsForHardDependencyQuery = EDependencyQuery::Hard;
 		Cluster.AssetRegistry.GetDependencies(PackageName, HardGameDependencies, EDependencyCategory::Package,
 			EDependencyQuery::Game | EDependencyQuery::Hard);
 		Cluster.AssetRegistry.GetDependencies(PackageName, HardEditorDependencies, EDependencyCategory::Package,
@@ -2074,12 +2060,17 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDe
 	}
 	if (Cluster.bAllowSoftDependencies)
 	{
-		// bSkipOnlyEditorOnly is always true for soft dependencies; skip editoronly soft dependencies
+		// To match legacy behavior, EditorOnly soft dependencies are skipped even in the
+		// RequiredReachability=Editor case. They do not block the packages from loading in an Editor environment,
+		// so the CookedEditor platforms that use RequiredReachability=Editor do not need them.
 		Cluster.AssetRegistry.GetDependencies(PackageName, SoftGameDependencies, EDependencyCategory::Package,
 			EDependencyQuery::Game | EDependencyQuery::Soft);
 
 		// Even if we're following soft references in general, we need to check with the SoftObjectPath registry
-		// for any startup packages that marked their softobjectpaths as excluded, and not follow those
+		// for any startup packages that marked their softobjectpaths as excluded, and not follow those. This exclusion
+		// is only detected when loading the package, so it only consistently works for startup packages, and it
+		// has a race condition where it also works for packages that loaded on the CookDirector after startup and
+		// before they were explored in a RequestCluster.
 		if (GRedirectCollector.RemoveAndCopySoftObjectPathExclusions(PackageName, SkippedPackages))
 		{
 			SoftGameDependencies.RemoveAll([this](FName SoftDependency)

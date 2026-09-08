@@ -434,7 +434,7 @@ void FPackageStreamInstancedPackage::FlattenReferencer(FReadScopeLock& CalledIns
 			|| INDEX_NONE != UE::String::FindFirst(PackageNameStr,
 				FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase))
 		{
-			// ONLYEDITORONLY_TODO: WorldPartition should mark these loads as ForceExplorableSaveTimeSoftDependency
+			// COOKREACHABILITY_TODO: WorldPartition should mark these loads as ForceExplorableSaveTimeSoftDependency
 			// rather than needing to use a naming convention. We should also mark them once, during Save, rather than
 			// marking them and reexploring them every time they are loaded. 
 			Instigator.Category = EInstigator::ForceExplorableSaveTimeSoftDependency;

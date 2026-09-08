@@ -82,7 +82,7 @@ const TCHAR* LexToString(ESuppressCookReason Reason)
 	case ESuppressCookReason::LoadError: return TEXT("LoadError");
 	case ESuppressCookReason::ValidationError: return TEXT("ValidationError");
 	case ESuppressCookReason::SaveError: return TEXT("SaveError");
-	case ESuppressCookReason::OnlyEditorOnly: return TEXT("OnlyEditorOnly");
+	case ESuppressCookReason::NotReachableOnTarget: return TEXT("NotReachableOnTarget");
 	case ESuppressCookReason::CookCanceled: return TEXT("CookCanceled");
 	case ESuppressCookReason::MultiprocessAssignmentError: return TEXT("MultiprocessAssignmentError");
 	case ESuppressCookReason::RetractedByCookDirector: return TEXT("RetractedByCookDirector");
@@ -171,6 +171,38 @@ const TCHAR* LexToString(UE::Cook::ECookPhase Phase)
 	}
 }
 
+const TCHAR* GetRequiredReachabilityValidValuesDisplayText()
+{
+	return TEXT("\n\tEditor: Packages reachable by any reference, even Editor-Only references, will be cooked.")
+		TEXT("\n\tUsedInGame: Only packages reachable by UsedInGame references will be cooked.");
+}
+
+bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachability& OutRequiredReachability)
+{
+	Text.TrimStartAndEndInline();
+	if (Text.Equals(TEXT("Editor"), ESearchCase::IgnoreCase))
+	{
+		OutRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+		return true;
+	}
+	if (Text.Equals(TEXT("UsedInGame"), ESearchCase::IgnoreCase))
+	{
+		OutRequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
+		return true;
+	}
+	return false;
+}
+
+const TCHAR* LexToString(UE::Cook::ERequiredReachability RequiredReachability)
+{
+	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 2);
+	switch (RequiredReachability)
+	{
+	case UE::Cook::ERequiredReachability::Editor: return TEXT("Editor");
+	case UE::Cook::ERequiredReachability::UsedInGame: return TEXT("UsedInGame");
+	default: return TEXT("<Invalid>");
+	}
+}
 
 EStateChangeReason ConvertToStateChangeReason(ESuppressCookReason Reason)
 {
@@ -1196,19 +1228,32 @@ const TCHAR* LexToString(UE::Cook::ECookResult CookResult)
 	}
 }
 
-void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue)
+void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
+	bool* bOutExists)
 {
 	FString ParamText;
 	TStringBuilder<256> ParamStr(InPlace, TEXT("-"), ParamNameNoDashOrEquals, TEXT("="));
 	if (FParse::Value(CommandLine, *ParamStr, ParamText))
 	{
 		LexFromString(bInOutValue, *ParamText);
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
 		return;
 	}
 	bool bParamWithNoValuePresent = FParse::Param(CommandLine, ParamNameNoDashOrEquals);
 	if (bParamWithNoValuePresent)
 	{
 		bInOutValue = true;
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
 		return;
+	}
+	if (bOutExists)
+	{
+		*bOutExists = false;
 	}
 }

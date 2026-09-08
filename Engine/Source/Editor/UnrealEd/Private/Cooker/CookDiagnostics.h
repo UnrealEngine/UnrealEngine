@@ -23,14 +23,11 @@ class FDiagnostics
 {
 public:
 	/**
-	 * Compares packages that would be added to the cook when using legacy WhatGetsCookedRules to the packages that
-	 * are added to the cook using OnlyEditorOnly rules. Silently ignores expected differences, but logs a message
-	 * with diagnostics for unexpected differences.
+	 * Investigates Unsolicited packages. Silently ignores packages that turned out to be expected, and logs a message
+	 * with diagnostics for unexpected.
 	 */
 	static void AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
-		TMap<FPackageData*, EInstigator>* DiscoveredDependencies, TMap<FPackageData*, EInstigator>& SaveReferences,
-		TConstArrayView<const ITargetPlatform*> ReachablePlatforms, bool bOnlyEditorOnlyDebug,
-		bool bHiddenDependenciesDebug);
+		TMap<FPackageData*, EInstigator>* DiscoveredDependencies, TConstArrayView<const ITargetPlatform*> ReachablePlatforms);
 
 };
 

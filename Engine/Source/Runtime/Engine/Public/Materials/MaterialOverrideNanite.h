@@ -57,7 +57,8 @@ struct FMaterialOverrideNanite
 #if WITH_EDITORONLY_DATA
 	/** 
 	 * EditorOnly version of the OverrideMaterial reference.
-	 * This is a hard reference, but is editoronly. We rely on -skiponlyeditoronly to avoid pulling this editoronly hard reference into the cook.
+	 * This is a hard reference, but is editoronly. We rely on Cook.RequiredReachability!=Editor to avoid pulling
+	 * this editoronly hard reference into the cook.
 	 */
 	UPROPERTY(EditAnywhere, Category = Nanite, meta = (DisplayName = "Nanite Override Material"))
 	TObjectPtr<UMaterialInterface> OverrideMaterialEditor;
