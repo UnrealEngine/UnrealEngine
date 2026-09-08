@@ -2,12 +2,15 @@
 
 #include "SaveContext.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Algo/Unique.h"
 #include "Cooker/CookDependency.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "Serialization/PackageWriter.h"
 #include "String/Find.h"
 #include "UObject/ObjectSaveContext.h"
@@ -531,8 +534,62 @@ const TSet<UObject*>& FSaveContext::GetPostSaveObjectsToSerialize() const
 
 namespace
 {
-	// Use Soft Class Ptr to gather all asset types even if they are not yet loaded.
-	TArray<TSoftClassPtr<UObject>> AutomaticOptionalInclusionAssetTypeList;
+	struct FAutomaticOptionalInclusionEntry
+	{
+		// Use Soft Class Ptr to gather all asset types even if they are not yet loaded.
+		TSoftClassPtr<UObject> AssetType;
+		// Package paths the asset type is restricted to; empty allows every package.
+		TArray<FString> PackagePaths;
+	};
+
+	TArray<FAutomaticOptionalInclusionEntry> AutomaticOptionalInclusionAssetTypeList;
+
+	bool ParseAutomaticOptionalInclusionEntry(const FString& InEntryString, FAutomaticOptionalInclusionEntry& OutEntry)
+	{
+		// Clear potential previous data.
+		OutEntry.PackagePaths.SetNum(0, EAllowShrinking::No);
+
+		const FString EntryString = InEntryString.TrimStartAndEnd();
+		FString ClassPath = EntryString;
+
+		// Structured entries restrict the asset type to a set of package paths,
+		// ie. (Class=/Script/Module.Class, PackagePaths=("/PluginA", "/PluginB")).
+		// Plain entries are a class path alone and apply to every package.
+		if (EntryString.StartsWith(TEXT("(")))
+		{
+			if (!FParse::Value(*EntryString, TEXT("Class="), ClassPath))
+			{
+				return false;
+			}
+
+			const int32 PathsKeyIndex = EntryString.Find(TEXT("PackagePaths="));
+			if (PathsKeyIndex != INDEX_NONE)
+			{
+				const int32 OpenParenIndex = EntryString.Find(TEXT("("), ESearchCase::CaseSensitive, ESearchDir::FromStart, PathsKeyIndex);
+				const int32 CloseParenIndex = OpenParenIndex != INDEX_NONE
+					? EntryString.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, OpenParenIndex)
+					: INDEX_NONE;
+				if (CloseParenIndex == INDEX_NONE)
+				{
+					return false;
+				}
+
+				TArray<FString> RawPaths;
+				EntryString.Mid(OpenParenIndex + 1, CloseParenIndex - OpenParenIndex - 1).ParseIntoArray(RawPaths, TEXT(","));
+				for (FString& RawPath : RawPaths)
+				{
+					FString PackagePath = RawPath.TrimStartAndEnd().TrimQuotes();
+					if (!PackagePath.IsEmpty())
+					{
+						OutEntry.PackagePaths.Add(MoveTemp(PackagePath));
+					}
+				}
+			}
+		}
+
+		OutEntry.AssetType = TSoftClassPtr<UObject>(ClassPath);
+		return !OutEntry.AssetType.IsNull();
+	}
 }
 
 void FSaveContext::SetupHarvestingRealms()
@@ -544,7 +601,7 @@ void FSaveContext::SetupHarvestingRealms()
 	CurrentHarvestingRealm = IsCooking() ? ESaveRealm::Game : ESaveRealm::Editor;
 
 	// Generate the automatic optional context inclusion asset list
-	static bool bAssetListGenerated = [](TArray<TSoftClassPtr<UObject>>& OutAssetList)
+	static bool bAssetListGenerated = [](TArray<FAutomaticOptionalInclusionEntry>& OutAssetList)
 		{
 			UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 
@@ -552,14 +609,14 @@ void FSaveContext::SetupHarvestingRealms()
 			GConfig->GetArray(TEXT("CookSettings"), TEXT("AutomaticOptionalInclusionAssetType"), AssetList, GEditorIni);
 			for (const FString& AssetType : AssetList)
 			{
-				TSoftClassPtr<UObject> SoftClassPath(AssetType);
-				if (!SoftClassPath.IsNull())
+				FAutomaticOptionalInclusionEntry Entry;
+				if (ParseAutomaticOptionalInclusionEntry(AssetType, Entry))
 				{
-					OutAssetList.Add(MoveTemp(SoftClassPath));
+					OutAssetList.Add(MoveTemp(Entry));
 				}
 				else
 				{
-					UE_LOGF(LogSavePackage, Warning, "The asset type '%ls' found while building the allowlist for automatic optional data inclusion list is not a valid class path.", *AssetType);
+					UE_LOGF(LogSavePackage, Warning, "The asset type '%ls' found while building the allowlist for automatic optional data inclusion list is not a valid class path or (Class=..., PackagePaths=(...)) entry.", *AssetType);
 				}
 			}
 			return true;
@@ -570,10 +627,27 @@ void FSaveContext::SetupHarvestingRealms()
 		// if the asset type itself is a class (ie. BP) use that to check for auto optional
 		UClass* AssetType = Cast<UClass>(Asset);
 		AssetType = AssetType ? AssetType : Asset->GetClass();
-		bool bAllowedClass = Algo::FindByPredicate(AutomaticOptionalInclusionAssetTypeList, [AssetType](const TSoftClassPtr<UObject>& InAssetClass)
+		bool bAllowedClass = Algo::FindByPredicate(AutomaticOptionalInclusionAssetTypeList,
+			[this, AssetType](const FAutomaticOptionalInclusionEntry& InEntry)
 			{
-				const UClass* AssetClass = InAssetClass.Get();
-				return AssetClass && AssetType->IsChildOf(AssetClass);
+				const UClass* AssetClass = InEntry.AssetType.Get();
+				if (!AssetClass || !AssetType->IsChildOf(AssetClass))
+				{
+					return false;
+				}
+
+				if (InEntry.PackagePaths.IsEmpty())
+				{
+					return true;
+				}
+
+				// Only compute the package name if there is a package filter.
+				const FString PackageName = GetPackage()->GetName();
+
+				return Algo::AnyOf(InEntry.PackagePaths, [&PackageName](const FString& PackagePath)
+					{
+						return FPathViews::IsParentPathOf(PackagePath, PackageName);
+					});
 			}) != nullptr;
 		bIsSaveAutoOptional = IsCooking() && IsSaveOptional() && bAllowedClass;
 	}
