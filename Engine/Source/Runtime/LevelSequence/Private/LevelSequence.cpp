@@ -322,7 +322,8 @@ void ULevelSequence::PostDuplicate(bool bDuplicateForPIE)
 #endif
 
 #if WITH_EDITOR
-	if (PostDuplicateEvent.IsBound())
+	// Asset-management fixups only: PIE object duplication must not rewrite or duplicate linked anim sequences
+	if (!bDuplicateForPIE && PostDuplicateEvent.IsBound())
 	{
 		PostDuplicateEvent.Execute(this);
 	}
