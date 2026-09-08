@@ -1142,17 +1142,24 @@ bool FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 
 		if (bUseMultiplier) 
 		{
-			int32 Rate = AnimSequence->VariableFrameStrippingSettings->FrameStrippingRate.GetValueForPlatform(TargetPlatformName);
-			for (FRawAnimSequenceTrack& Track : RawAnimationData)
+			// The ClampMin on FrameStrippingRate is editor UI metadata. It does not constrain a value
+			// driven from config or script, so clamp before dividing by it below.
+			const int32 Rate = FMath::Max(2, AnimSequence->VariableFrameStrippingSettings->FrameStrippingRate.GetValueForPlatform(TargetPlatformName));
+
+			// StripFramesMultipler only strips a track holding more than Rate keys, and it always
+			// emits at least the first and last key. Mirror both conditions here, so NumberOfKeys
+			// keeps describing what the tracks actually hold.
+			if (Rate < NumberOfKeys)
 			{
-				StripFramesMultipler(Track.PosKeys, NumberOfKeys, Rate);
-				StripFramesMultipler(Track.RotKeys, NumberOfKeys, Rate);
-				StripFramesMultipler(Track.ScaleKeys, NumberOfKeys, Rate);
+				for (FRawAnimSequenceTrack& Track : RawAnimationData)
+				{
+					StripFramesMultipler(Track.PosKeys, NumberOfKeys, Rate);
+					StripFramesMultipler(Track.RotKeys, NumberOfKeys, Rate);
+					StripFramesMultipler(Track.ScaleKeys, NumberOfKeys, Rate);
+				}
+
+				NumberOfKeys = FMath::Max(2, NumberOfKeys / Rate);
 			}
-
-			const int32 ActualKeys = NumberOfKeys - 1; // strip bookmark end frame
-
-			NumberOfKeys = (ActualKeys * Rate) + 1;
 		}
 		else 
 		{
