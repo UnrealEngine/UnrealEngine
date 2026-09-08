@@ -38,6 +38,8 @@ public:
 	// End of UWidget interface
 
 	bool IsTriggeringInputActionActive() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Button|Input")
 	void SetTriggeringEnhancedInputAction(UInputAction* InInputAction);
 
 	FSimpleDelegate OnTouchLongPress;
