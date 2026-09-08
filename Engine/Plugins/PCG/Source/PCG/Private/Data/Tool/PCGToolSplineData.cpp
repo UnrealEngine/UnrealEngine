@@ -104,7 +104,7 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveTo
 
 void FPCGInteractiveToolWorkingData_Spline::OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (OnToolStartSplineComponent)
+	if (::IsValid(OnToolStartSplineComponent))
 	{
 		OnToolStartSplineComponent->MarkAsGarbage();
 		OnToolStartSplineComponent = nullptr;
