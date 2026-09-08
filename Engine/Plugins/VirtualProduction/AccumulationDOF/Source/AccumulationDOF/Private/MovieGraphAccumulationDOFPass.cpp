@@ -19,6 +19,7 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
+#include "MoviePipelineQueue.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
@@ -938,12 +939,19 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 			CurrentTileIndex.X * InResolutionInfo.TileSize.X - CurrentTileOverlappedPad.X,
 			CurrentTileIndex.Y * InResolutionInfo.TileSize.Y - CurrentTileOverlappedPad.Y);
 
+		// ADOF replaces the deferred pass's spatial samples with GPU-accumulated aperture samples, so the
+		// finished injection result submitted here is the only sample this pass produces per temporal step.
+		// Restricted to the Rendering state to match FMovieGraphDeferredPass::Render(): warm-up/cool-down
+		// sample indexes aren't propagated, so those writes would overwrite each other.
+		const bool bWriteAllSamples = ParentNodeThisFrame->GetWriteAllSamples()
+			&& InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::Rendering;
+
 		SampleState.TraversalContext = MoveTemp(UpdatedTraversalContext);
 		SampleState.OverscannedResolution = AccumulatorResolution;
 		SampleState.UnpaddedTileSize = InResolutionInfo.TileSize;
 		SampleState.BackbufferResolution = BackbufferResolution;
 		SampleState.AccumulatorResolution = AccumulatorResolution;
-		SampleState.bWriteSampleToDisk = false;
+		SampleState.bWriteSampleToDisk = bWriteAllSamples;
 		SampleState.bRequiresAccumulator = InTimeData.bRequiresAccumulator || bHasTiles;
 		SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame && bIsLastTile;
 		SampleState.OverlappedPad = CurrentTileOverlappedPad;
