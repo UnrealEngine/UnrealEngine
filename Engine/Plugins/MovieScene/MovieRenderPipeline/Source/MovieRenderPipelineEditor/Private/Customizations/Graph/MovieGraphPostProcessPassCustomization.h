@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyTypeCustomization.h"
@@ -27,7 +28,11 @@ protected:
 		FDetailWidgetRow& HeaderRow,
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
+		// While the owning pin is connected, the value comes from the connection, so hide this element's rows.
+		ConnectedPinRowVisibility = UE::MovieRenderPipelineEditor::MakeConnectedPinVisibilityAttribute(InStructPropertyHandle);
+
 		HeaderRow
+			.Visibility(ConnectedPinRowVisibility)
 			.NameContent()
 			[
 				InStructPropertyHandle->CreatePropertyNameWidget()
@@ -55,6 +60,7 @@ protected:
 		{
 			TSharedPtr<IPropertyHandle> ChildHandle = InStructPropertyHandle->GetChildHandle(Index);
 			IDetailPropertyRow& PropertyRow = StructBuilder.AddProperty(ChildHandle.ToSharedRef());
+			PropertyRow.Visibility(ConnectedPinRowVisibility);
 
 			// Give the "Name" property the token autocomplete widget
 			if (ChildHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, Name))
@@ -64,6 +70,10 @@ protected:
 		}
 	}
 	//~ End IPropertyTypeCustomization interface
+
+private:
+	/** Collapses this element's rows while the owning pin is connected (value comes from the connection). */
+	TAttribute<EVisibility> ConnectedPinRowVisibility = EVisibility::Visible;
 };
 
 #undef LOCTEXT_NAMESPACE

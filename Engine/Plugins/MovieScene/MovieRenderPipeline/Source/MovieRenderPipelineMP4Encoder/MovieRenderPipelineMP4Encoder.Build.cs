@@ -23,6 +23,12 @@ namespace UnrealBuildTool.Rules
                 }
             );
 			
+			// The MP4 encoder node's details customization reuses the Movie Render Graph connected-pin lock helper (editor only).
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.Add("MovieRenderPipelineEditor");
+			}
+
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
 				PublicDelayLoadDLLs.Add("mfreadwrite.dll");

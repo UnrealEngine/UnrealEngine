@@ -44,6 +44,9 @@ public class AccumulationDOF : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("PropertyEditor");
+
+			// The Accumulation DOF modifier node's details customization reuses the Movie Render Graph connected-pin lock helper.
+			PrivateDependencyModuleNames.Add("MovieRenderPipelineEditor");
 		}
 	}
 }

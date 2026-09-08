@@ -6,6 +6,7 @@
 
 #include "Graph/MovieGraphMP4EncoderNode.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "PropertyHandle.h"
@@ -60,6 +61,8 @@ protected:
 			DetailBuilder.EditDefaultProperty(ConstantRateFactorHandle)
 				->Visibility(ConstantRateFactorVisibleAttr);
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

@@ -2,6 +2,7 @@
 
 #include "MovieGraphCollectionsCustomization.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -994,6 +995,9 @@ void FMovieGraphCollectionsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	{
 		return;
 	}
+
+	// Disable any node property whose input pin is connected (the value comes from the connection, not the details panel).
+	UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(InDetailBuilder);
 
 	const TObjectPtr<UMovieGraphCollection> Collection = CollectionNode->Collection;
 	WeakCollection = Collection;

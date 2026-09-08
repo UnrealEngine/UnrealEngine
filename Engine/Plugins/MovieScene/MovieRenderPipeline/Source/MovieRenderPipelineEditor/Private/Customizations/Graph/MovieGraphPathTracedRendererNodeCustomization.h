@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
 #include "IDetailCustomization.h"
@@ -70,6 +71,8 @@ protected:
 					})
 			);
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -37,6 +38,9 @@ void FMovieGraphAccumulationDOFModifierCustomization::CustomizeDetails(IDetailLa
 	{
 		return;
 	}
+
+	// Disable any node property whose input pin is connected (the value comes from the connection, not the details panel).
+	UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(InDetailBuilder);
 
 	// Add a "Collections" category with a custom whole-row widget which indicates that all cameras will be matched
 	IDetailCategoryBuilder& CollectionsCategory =
