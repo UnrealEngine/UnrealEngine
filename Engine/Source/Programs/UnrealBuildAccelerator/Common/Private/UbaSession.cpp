@@ -1663,8 +1663,22 @@ namespace uba
 		UBA_ASSERT(m_fileMappingTableMem);
 		m_fileMappingTableLookup.reserve(70000);
 
+		// Every detoured process reserves this whole size to map the buffer. Free on windows, but a real mmap
+		// under wine and on posix, where the kernel refuses a single mapping bigger than ram plus swap
 		u64 capacity = 92ull*1024*1024*1024;
-		m_fileMappingBuffer.Init(TC("FileDataNoDelete"), capacity, 1ull*1024*1024); // 32 slots to be able to add multiple files in parallel
+		if (!IsWindows || IsRunningWine())
+		{
+			u64 memAvail;
+			u64 memTotal;
+			if (GetMemoryInfo(m_logger, memAvail, memTotal))
+			{
+				// Round down to the nearest GB, since a mapping the exact size of ram is still refused, but never to nothing
+				u64 gigabyte = 1024ull*1024*1024;
+				capacity = Min(capacity, Max(gigabyte, (memAvail / gigabyte) * gigabyte));
+			}
+		}
+		if (!m_fileMappingBuffer.Init(TC("FileDataNoDelete"), capacity, 1ull*1024*1024)) // 32 slots to be able to add multiple files in parallel
+			return m_logger.Error(TC("Failed to reserve %s for permanent file data"), BytesToText(capacity).str);
 
 		u64 maxSlotCount = IsWindows ? 512ull : 4096ull; // 512 slots (64 MB on Linux) was too tight for big concurrent AOSP builds.
 		
