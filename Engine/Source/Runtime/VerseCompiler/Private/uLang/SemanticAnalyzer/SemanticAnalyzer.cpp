@@ -12217,16 +12217,15 @@ private:
                         GetQualifiedNameString(*Source).AsCString());
                 };
 
-                if (bIsDeprecated && !bAllowDeprecated)
+                const bool bIsAtOrAboveCutoff = bIsDeprecated
+                    && ClassifyDeprecatedUsage(DeprecatedUsage, _Context._Package->_UploadedAtFNVersion) == EDeprecatedUsageStatus::Discontinued;
+
+                if (bIsDeprecated && (bIsAtOrAboveCutoff || !bAllowDeprecated))
                 {
                     // The payload lives on whichever definition carries @deprecated.
                     const TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DeprecatedSource->GetAttributes());
                     const TOptional<uint64_t> DiscontinuedAtFNVersion = DeprecatedUsage._DiscontinuedAtFNVersion;
                     const CUTF8String PropagationClause = MakePropagationClause(DefinitionAccessibilityRoot, DeprecatedSource);
-                    // At or past the cutoff this escalates to a hard compile error, which blocks
-                    // publishing since no bytecode is produced. Below it, a warning gives advance notice.
-                    const bool bIsAtOrAboveCutoff = ClassifyDeprecatedUsage(DeprecatedUsage, _Context._Package->_UploadedAtFNVersion)
-                        == EDeprecatedUsageStatus::Discontinued;
                     const EDiagnostic DiagCode = bIsAtOrAboveCutoff
                         ? EDiagnostic::ErrSemantic_UseOfDiscontinuedDefinition
                         : EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition;
