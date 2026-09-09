@@ -3428,8 +3428,7 @@ FRefCountedItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemb
 		return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 	}
 
-	// Todo: captures Property->KeyProp/ValueProp for struct/range inners,
-	// should own duplicates to survive the creating class
+	// Todo: Property and its inners are owned and leaked by the factory, not the creating class.
 	TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
 
 	if (Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic))
@@ -3539,8 +3538,13 @@ FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMem
 		return BothMap.BindId;
 	}
 
+	// Todo: clone and leak a factory owned property (the creating class may go out of scope)
+	FMapProperty* Clone = CastFieldChecked<FMapProperty>(FField::Duplicate(Property, GetTransientPackage()));
+	// PostDuplicate copies the layout and inner properties, but not the allocator flags.
+	Clone->MapFlags = Property->MapFlags;
+
 	FRefCountedCustomBinding* Custom = nullptr;
-	New(Property, Members, &BothMap, Inners, /* out */ &Custom);
+	New(Clone, Members, &BothMap, Inners, /* out */ &Custom);
 	NormalBindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, !bIsOverridable});
 	return BothMap.BindId;
 }
