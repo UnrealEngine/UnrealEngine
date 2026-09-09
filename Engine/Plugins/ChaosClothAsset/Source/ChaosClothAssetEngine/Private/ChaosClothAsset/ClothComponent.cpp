@@ -8,12 +8,14 @@
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "ChaosDeformableBase/CollisionSources.h"
+#include "ChaosDeformableBase/DeformableSkeletalMeshSceneProxy.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ClothingSimulationTeleportHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "HAL/IConsoleManager.h"
 #include "PSOPrecache.h"
+#include "PSOPrecacheComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Dataflow/DataflowSimulationManager.h"
@@ -889,6 +891,29 @@ void UChaosClothComponent::UpdateComponentSpaceTransforms()
 			bHasValidBoneTransform = true;
 		}
 	}
+}
+
+FPrimitiveSceneProxy* UChaosClothComponent::CreateSceneProxy()
+{
+	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		return nullptr;  // Delay the proxy while its PSOs are still compiling
+	}
+	FPrimitiveSceneProxy* SceneProxyResult = nullptr;
+	// Cloth uses a proxy that skips the draw of a simulation-only LOD (no render vertices).
+	// No Nanite branch, cloth render data never builds Nanite resources.
+	FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetSkeletalMeshRenderData();
+	if (SkeletalMeshRenderData &&
+		SkeletalMeshRenderData->LODRenderData.IsValidIndex(GetPredictedLODLevel()) &&
+		!bHideSkin &&
+		MeshObject)
+	{
+		SceneProxyResult = ::new UE::Chaos::Deformable::FDeformableSkeletalMeshSceneProxy(this, SkeletalMeshRenderData);
+	}
+#if UE_ENABLE_DEBUG_DRAWING
+	SendRenderDebugPhysics(SceneProxyResult);  // Kept for parity with the base path, no effect on cloth debug rendering
+#endif
+	return SceneProxyResult;
 }
 
 void UChaosClothComponent::UpdateVisibility()

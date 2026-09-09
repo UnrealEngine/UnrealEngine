@@ -337,6 +337,10 @@ public:
 	}
 #endif
 
+	//~ Begin UPrimitiveComponent Interface
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	//~ End UPrimitiveComponent Interface
+
 protected:
 	
 	//~ Begin UObject Interface
