@@ -122,6 +122,8 @@ public:
 		EndArray();
 	}
 
+	void Write(const FString&, const void*) = delete; // We never want pointers of forward declared types to be cast to bool so we pick them up with this
+
 	void Write(const FString& Identifier, bool Boolean)
 	{
 		SetIdentifier(Identifier);
