@@ -82,7 +82,6 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
 	// Check if notifications are allowed if min iOS version is < 10
 	UE_DEPRECATED(4.21, "IsAllowedRemoteNotifications is deprecated. Use FIOSLocalNotificationService::CheckAllowedNotifications instead.")
 	static CORE_API bool IsAllowedRemoteNotifications();
-	static CORE_API void SetBadgeCount(int32 Count);
 
 	enum EIOSAuthNotificationStatus
 	{
