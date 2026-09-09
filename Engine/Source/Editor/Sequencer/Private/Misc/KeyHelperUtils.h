@@ -48,6 +48,12 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWea
 	, EMovieSceneTransformChannel InChannel);
 
 /**
+ * Determines if any channel model in the provided set matches the specified transform channel mask.
+ */
+bool HasAnyTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, EMovieSceneTransformChannel InChannel);
+
+/**
  * Gathers all keyable channel models underneath the specified outliner nodes.
  */
 TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes);

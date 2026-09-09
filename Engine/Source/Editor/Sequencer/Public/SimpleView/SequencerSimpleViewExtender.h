@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
 #include "MVVM/ViewModelPtr.h"
@@ -104,6 +105,35 @@ public:
 
 	/** @return the array of currently registered SimpleView overlay-widget delegates. */
 	UE_API static TArrayView<const FOnCreateSimpleViewOverlayWidget> GetRegisteredOverlayWidgets();
+
+	/**
+	 * Requests that one Sequencer's Simple View timeline revalidate its registered channel filters. The
+	 * timeline drops its filter result now and refilters on its next tick, rebuilding its channel models
+	 * when the results changed or when a channel model in the stored gather was destroyed.
+	 *
+	 * @param InSequencer The Sequencer to revalidate.
+	 */
+	UE_API static void RequestRevalidateSimpleViewChannelFilters(const ISequencer& InSequencer);
+
+	/**
+	 * Retrieves the channel models the Simple View timeline gathered for its current key display, before the
+	 * registered channel filters ran.
+	 *
+	 * @param InSequencer The Sequencer to query.
+	 * @return The gathered channel models, or an empty set when the Sequencer has no Simple View timeline or
+	 *         the gather was itself empty. The filters never run for "All" and never run when none are
+	 *         registered, so both cases return the channel models that no filter narrowed.
+	 */
+	UE_API static const TSet<TWeakViewModelPtr<FChannelModel>>& GetSimpleViewPreFilterChannelModels(const ISequencer& InSequencer);
+
+	/**
+	 * Retrieves a number that changes every time the Simple View timeline recaches its channel models.
+	 *
+	 * @param InSequencer The Sequencer to query.
+	 * @return The timeline's channel models serial number, which is zero both for a timeline that has not
+	 *         recached yet and for a Sequencer with no Simple View timeline.
+	 */
+	UE_API static uint32 GetSimpleViewChannelModelsSerialNumber(const ISequencer& InSequencer);
 
 private:
 	friend class ToolableTimeline::FToolableTimelineChannelCache;

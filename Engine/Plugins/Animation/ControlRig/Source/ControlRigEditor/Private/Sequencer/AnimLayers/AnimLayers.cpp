@@ -743,6 +743,27 @@ void UAnimLayer::GetSections(TArray<UMovieSceneSection*>& OutSections) const
 	}
 }
 
+bool UAnimLayer::HasSection(const UMovieSceneSection& InSection) const
+{
+	for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+	{
+		if (Pair.Key == nullptr)
+		{
+			continue;
+		}
+
+		for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+		{
+			if (SectionItem.Section.Get() == &InSection)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelection, bool bInValue)
 {
 	if (bIsSelectedInList != bInValue)

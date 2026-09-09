@@ -5,6 +5,7 @@
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "AnimDetails/AnimDetailsSettings.h"
 #include "AnimDetails/Widgets/SAnimDetailsOptions.h"
+#include "AnimLayers/AnimLayers.h"
 #include "AnimLayers/SAnimLayerComboBox.h"
 #include "ControlRigEditorStyle.h"
 #include "EditMode/ControlRigEditMode.h"
@@ -12,11 +13,13 @@
 #include "ISequencer.h"
 #include "LevelSequence.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
-#include "Sequencer/ControlRigSelectionUtils.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "SequencerToolMenuContext.h"
 #include "SimpleView/SequencerSimpleViewExtender.h"
 #include "ToolMenu.h"
@@ -34,6 +37,118 @@ static FDelegateHandle AnimDetailsChannelFilterDelegateHandle;
 static FDelegateHandle AnimDetailsSelectionChangedDelegateHandle;
 static FDelegateHandle AnimDetailsSettingChangedDelegateHandle;
 static FDelegateHandle AdditionalSelectedModelsDelegateHandle;
+
+/** @return true when any anim layer claims the section */
+static bool IsSectionInAnimLayers(const UAnimLayers& InAnimLayers, const UMovieSceneSection& InSection)
+{
+	for (const UAnimLayer* const AnimLayer : InAnimLayers.AnimLayers)
+	{
+		if (!AnimLayer)
+		{
+			continue;
+		}
+
+		if (AnimLayer->HasSection(InSection))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Routes a Control Rig channel to the section its control keys into. Channels the section owns rather than a
+ * control, such as the Weight or a constraint, have no control name to look up and nothing routes them, so
+ * their keys always land on their own section.
+ */
+static UMovieSceneSection* ResolveControlRigSectionToKey(UMovieSceneControlRigParameterSection& InControlRigSection
+	, const FMovieSceneChannel* const InChannel)
+{
+	const UMovieSceneControlRigParameterTrack* const ControlRigTrack = InControlRigSection.GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+	if (!ControlRigTrack)
+	{
+		return &InControlRigSection;
+	}
+
+	const MovieScene::FControlRigChannelMetaData ChannelMetaData = InControlRigSection.GetChannelMetaData(InChannel);
+	if (!ChannelMetaData)
+	{
+		return &InControlRigSection;
+	}
+
+	if (UMovieSceneSection* const SectionToKey = ControlRigTrack->GetSectionToKey(ChannelMetaData.GetControlName()))
+	{
+		return SectionToKey;
+	}
+
+	return &InControlRigSection;
+}
+
+UMovieSceneSection* ResolveSectionToKey(UMovieSceneSection& InChannelSection, const FMovieSceneChannel* const InChannel)
+{
+	if (UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(&InChannelSection))
+	{
+		return ResolveControlRigSectionToKey(*ControlRigSection, InChannel);
+	}
+
+	const UMovieSceneTrack* const Track = InChannelSection.GetTypedOuter<UMovieSceneTrack>();
+	if (!Track)
+	{
+		return &InChannelSection;
+	}
+
+	if (UMovieSceneSection* const SectionToKey = Track->GetSectionToKey())
+	{
+		return SectionToKey;
+	}
+
+	return &InChannelSection;
+}
+
+bool IsSectionOwnedChannel(UMovieSceneSection& InChannelSection, const FMovieSceneChannel* const InChannel)
+{
+	if (UMovieScene3DTransformSection* const TransformSection = Cast<UMovieScene3DTransformSection>(&InChannelSection))
+	{
+		return InChannel == TransformSection->GetWeightChannel();
+	}
+
+	const UMovieSceneControlRigParameterSection* const ControlRigSection =
+		Cast<UMovieSceneControlRigParameterSection>(&InChannelSection);
+	if (!ControlRigSection)
+	{
+		return false;
+	}
+
+	return !ControlRigSection->GetChannelMetaData(InChannel);
+}
+
+/** @return true when the channel's keys land on its own section, or when no anim layer claims that section */
+static bool ShouldChannelPassSectionToKeyFilter(const UAnimLayers& InAnimLayers, const Sequencer::FChannelModel& InChannelModel)
+{
+	UMovieSceneSection* const ChannelSection = InChannelModel.GetSection();
+	if (!ChannelSection)
+	{
+		return false;
+	}
+
+	const FMovieSceneChannel* const Channel = InChannelModel.GetChannel();
+
+	// A channel the section owns keys onto its own section, whatever the track routes for its properties
+	if (IsSectionOwnedChannel(*ChannelSection, Channel))
+	{
+		return true;
+	}
+
+	if (ResolveSectionToKey(*ChannelSection, Channel) == ChannelSection)
+	{
+		return true;
+	}
+
+	// A section no anim layer claims is left alone, whatever its blend type. That covers multi section
+	// tracks outside the anim layer system, whose extra sections would otherwise be hidden.
+	return !IsSectionInAnimLayers(InAnimLayers, *ChannelSection);
+}
 
 void FSequencerSimpleViewExtension::Register()
 {
@@ -184,70 +299,8 @@ void FSequencerSimpleViewExtension::RemoveSequencerSimpleViewChannelFilters()
 
 bool FSequencerSimpleViewExtension::IsChannelVisibleForAnimLayers(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel)
 {
-	const UMovieSceneSection* const ChannelSection = InChannelModel.GetSection();
-	if (!ChannelSection)
-	{
-		return false;
-	}
-
 	const UAnimLayers* const AnimLayers = UAnimLayers::GetAnimLayers(&InSequencer);
-	if (!AnimLayers)
-	{
-		return true;
-	}
-
-	TSet<const UMovieSceneSection*> SelectedLayerSections;
-	bool bHasAnySelectedLayer = false;
-	bool bBaseLayerSelected = false;
-
-	for (UAnimLayer* const AnimLayer : AnimLayers->AnimLayers)
-	{
-		if (!AnimLayer || !AnimLayer->GetSelectedInList())
-		{
-			continue;
-		}
-
-		bHasAnySelectedLayer = true;
-		if (AnimLayer->GetType() == EAnimLayerType::Base)
-		{
-			bBaseLayerSelected = true;
-		}
-
-		TArray<UMovieSceneSection*> LayerSections;
-		AnimLayer->GetSections(LayerSections);
-
-		for (UMovieSceneSection* const Section : LayerSections)
-		{
-			if (Section)
-			{
-				SelectedLayerSections.Add(Section);
-			}
-		}
-	}
-
-	// No layer selected in the Anim Layers list => no anim-layer filtering
-	if (!bHasAnySelectedLayer)
-	{
-		return true;
-	}
-
-	if (SelectedLayerSections.Contains(ChannelSection))
-	{
-		return true;
-	}
-
-	// The Base layer represents all base (absolute-blend) animation, but it only records its own
-	// sections when other layers exist (see UAnimLayers::SetUpBaseLayerSections), so GetSections()
-	// under-reports - and is empty when the Base layer is the only layer. Match absolute sections
-	// directly so the base keys stay visible and keyable.
-	if (bBaseLayerSelected
-		&& ChannelSection->GetBlendType().IsValid()
-		&& ChannelSection->GetBlendType() == EMovieSceneBlendType::Absolute)
-	{
-		return true;
-	}
-
-	return false;
+	return AnimLayers ? ShouldChannelPassSectionToKeyFilter(*AnimLayers, InChannelModel) : true;
 }
 
 bool FSequencerSimpleViewExtension::IsChannelVisibleForAnimDetails(ISequencer& InSequencer, const Sequencer::FChannelModel& InChannelModel)

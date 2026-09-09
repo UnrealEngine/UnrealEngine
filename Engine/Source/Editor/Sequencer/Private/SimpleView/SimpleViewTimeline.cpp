@@ -25,8 +25,6 @@ FSimpleViewTimeline::FSimpleViewTimeline(const FPrivateToken& InToken)
 
 	AddToolFactory<FSimpleViewMoveFrameKeysToolFactory>();
 	AddToolFactory<FSimpleViewRetimeToolFactory>();
-
-	ChannelFilters = FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
 }
 
 void FSimpleViewTimeline::Initialize()
@@ -156,7 +154,7 @@ void FSimpleViewTimeline::NotifyToolDeactivated()
 {
 }
 
-TArray<ToolableTimeline::FRegisteredChannelFilter>& FSimpleViewTimeline::GetChannelFilters()
+const TArray<ToolableTimeline::FRegisteredChannelFilter>& FSimpleViewTimeline::GetChannelFilters() const
 {
 	return FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
 }
@@ -308,8 +306,6 @@ void FSimpleViewTimeline::HandleToggleTemporarilySidebaredTabs(const bool bInSid
 
 void FSimpleViewTimeline::HandleChannelFiltersChanged()
 {
-	ChannelFilters = FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
-
 	RequestRecacheChannels();
 }
 
@@ -346,7 +342,7 @@ void FSimpleViewTimeline::TransformKeys(const FFrameNumber InDeltaTime, const fl
 	}
 
 	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
-		, GetChannelModels(), KeySelection.GetSelectedKeys(), InDeltaTime, InScale);
+		, GetFilteredChannelModelsToKey(), KeySelection.GetSelectedKeys(), InDeltaTime, InScale);
 }
 
 void FSimpleViewTimeline::TranslateKeyLeft()

@@ -175,6 +175,27 @@ bool DoesChannelNameMatchTransformMask(const FName InChannelName, const EMovieSc
 		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::Weight, { TEXT("Weight") });
 }
 
+static bool IsTransformChannelModel(const TSharedPtr<FChannelModel>& InChannelModel, const EMovieSceneTransformChannel InChannel)
+{
+	if (!InChannelModel.IsValid())
+	{
+		return false;
+	}
+
+	const TViewModelPtr<ITrackExtension> TrackModel = InChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
+	if (!TrackModel.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
+
+	return TrackEditor.IsValid()
+		&& TrackEditor->HasTransformKeyBindings()
+		&& InChannelModel->GetKeyArea().IsValid()
+		&& DoesChannelNameMatchTransformMask(InChannelModel->GetChannelName(), InChannel);
+}
+
 TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
 	, const EMovieSceneTransformChannel InChannel)
 {
@@ -182,29 +203,27 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWea
 
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
 	{
-		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
-		if (!ChannelModel.IsValid())
-		{
-			continue;
-		}
-
-		const TViewModelPtr<ITrackExtension> TrackModel = ChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
-		if (!TrackModel.IsValid())
-		{
-			continue;
-		}
-
-		const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
-		if (TrackEditor.IsValid()
-			&& TrackEditor->HasTransformKeyBindings()
-			&& ChannelModel->GetKeyArea().IsValid()
-			&& DoesChannelNameMatchTransformMask(ChannelModel->GetChannelName(), InChannel))
+		if (IsTransformChannelModel(WeakChannelModel.Pin(), InChannel))
 		{
 			OutChannelModels.Add(WeakChannelModel);
 		}
 	}
 
 	return OutChannelModels;
+}
+
+bool HasAnyTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, const EMovieSceneTransformChannel InChannel)
+{
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		if (IsTransformChannelModel(WeakChannelModel.Pin(), InChannel))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes)

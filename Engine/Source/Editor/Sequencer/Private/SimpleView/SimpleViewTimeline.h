@@ -35,7 +35,7 @@ public:
 	virtual void NotifyToolActivated() override;
 	virtual void NotifyToolDeactivated() override;
 
-	virtual TArray<ToolableTimeline::FRegisteredChannelFilter>& GetChannelFilters() override;
+	virtual const TArray<ToolableTimeline::FRegisteredChannelFilter>& GetChannelFilters() const override;
 
 	//~ End FToolableTimeline
 

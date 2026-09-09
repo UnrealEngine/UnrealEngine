@@ -206,6 +206,8 @@ private:
 	UPROPERTY()
 	TMap<FName, TWeakObjectPtr<UMovieSceneSection>> SectionToKeyPerControl;
 public:
+	const TMap<FName, TWeakObjectPtr<UMovieSceneSection>>& GetSectionToKeyPerControl() const { return SectionToKeyPerControl; }
+
 	bool bSetSectionToKeyPerControl = true;// set up the map when calling the UMovieSceneTrack::SetSectionToKey()
 private:
 	//get the rotation orderm will not be set if it's default FRotator order. If bCurrent is true, it uses what's set

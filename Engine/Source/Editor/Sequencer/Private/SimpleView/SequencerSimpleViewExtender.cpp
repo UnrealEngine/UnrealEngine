@@ -2,6 +2,10 @@
 
 #include "SimpleView/SequencerSimpleViewExtender.h"
 
+#include "Sequencer.h"
+#include "SimpleView/SimpleViewTimeline.h"
+#include "ToolableTimeline/ToolableTimeline.h"
+
 namespace UE::Sequencer::SimpleView
 {
 
@@ -96,6 +100,50 @@ void FSequencerSimpleViewExtender::UnregisterOverlayWidget(const FDelegateHandle
 TArrayView<const FOnCreateSimpleViewOverlayWidget> FSequencerSimpleViewExtender::GetRegisteredOverlayWidgets()
 {
 	return Private::GetRegisteredOverlayWidgetDelegates();
+}
+
+void FSequencerSimpleViewExtender::RequestRevalidateSimpleViewChannelFilters(const ISequencer& InSequencer)
+{
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return;
+	}
+
+	Timeline->RequestRevalidateChannelFilters();
+}
+
+const TSet<TWeakViewModelPtr<FChannelModel>>& FSequencerSimpleViewExtender::GetSimpleViewPreFilterChannelModels(const ISequencer& InSequencer)
+{
+	static const TSet<TWeakViewModelPtr<FChannelModel>> EmptyChannelModels;
+
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return EmptyChannelModels;
+	}
+
+	return Timeline->GetPreFilterChannelModels();
+}
+
+uint32 FSequencerSimpleViewExtender::GetSimpleViewChannelModelsSerialNumber(const ISequencer& InSequencer)
+{
+	// FSequencer is the only ISequencer implementation
+	const FSequencer& Sequencer = static_cast<const FSequencer&>(InSequencer);
+
+	const TSharedPtr<FSimpleViewTimeline> Timeline = Sequencer.GetSimpleViewTimeline();
+	if (!Timeline.IsValid())
+	{
+		return 0;
+	}
+
+	return Timeline->GetChannelModelsSerialNumber();
 }
 
 } // UE::Sequencer::SimpleView
