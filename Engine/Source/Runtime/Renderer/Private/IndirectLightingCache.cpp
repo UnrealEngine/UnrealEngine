@@ -506,13 +506,11 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 				}
 
 				// Any visible primitives with an indirect shadow need their ILC updated, since that determines the indirect shadow direction
-				for (int32 IndirectPrimitiveIndex = 0; IndirectPrimitiveIndex < View.IndirectShadowPrimitives.Num(); IndirectPrimitiveIndex++)
+				for (FPersistentPrimitiveIndex IndirectShadowPrimitiveId : View.IndirectShadowPrimitives)
 				{
-					const FPrimitiveSceneInfo* IndirectPrimitiveSceneInfo = View.IndirectShadowPrimitives[IndirectPrimitiveIndex];
-
-					if (!View.PrimitiveVisibilityMap[IndirectPrimitiveSceneInfo->GetPersistentIndex()])
+					if (!View.PrimitiveVisibilityMap[IndirectShadowPrimitiveId])
 					{
-						ProcessPrimitiveUpdate(Scene, View, IndirectPrimitiveSceneInfo->GetPersistentIndex(), bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+						ProcessPrimitiveUpdate(Scene, View, IndirectShadowPrimitiveId, bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 					}
 				}
 			}

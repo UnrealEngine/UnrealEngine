@@ -8,11 +8,11 @@
 
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "PersistentPrimitiveIndex.h"
 #include "RenderUtils.h"
 #include "RenderGraphFwd.h"
 #include "SceneExtensions.h"
 
-class FPrimitiveSceneInfo;
 class FLightSceneInfo;
 class FProjectedShadowInfo;
 class FViewInfo;
@@ -42,7 +42,7 @@ private:
 	friend class FCapsuleShadowSceneExtensionRenderer;
 
 	/** Potential capsule shadow casters registered to the scene. Only maintained while capsule indirect shadows are enabled. */
-	TArray<FPrimitiveSceneInfo*> DynamicIndirectCasterPrimitives;
+	TArray<FPersistentPrimitiveIndex> DynamicIndirectCasterPrimitives;
 	bool bTrackingCasters = false;
 };
 

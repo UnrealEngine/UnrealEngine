@@ -71,11 +71,14 @@ public:
 			return;
 		}
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
+		FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
+		const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
-			if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
+			if (Proxies[ScenePrimitiveId]->CastsDynamicIndirectShadow())
 			{
-				Extension.DynamicIndirectCasterPrimitives.RemoveSingleSwap(PrimitiveSceneInfo);
+				Extension.DynamicIndirectCasterPrimitives.RemoveSingleSwap(ScenePrimitiveId);
 			}
 		}
 	}
@@ -87,24 +90,24 @@ public:
 			return;
 		}
 
+		FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
+
+		auto Filter = PrimitiveData.MakeFilter()
+			.IncludeAdded();
+
 		if (!Extension.bTrackingCasters)
 		{
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.Scene.PrimitiveData.SceneInfos.GetReadView())
-			{
-				if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
-				{
-					Extension.DynamicIndirectCasterPrimitives.Add(PrimitiveSceneInfo);
-				}
-			}
+			// Previously disabled, re-scan everything
+			Filter.IncludeEverything();
 			Extension.bTrackingCasters = true;
-			return;
 		}
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+		const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
-			if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
+			if (Proxies[ScenePrimitiveId]->CastsDynamicIndirectShadow())
 			{
-				Extension.DynamicIndirectCasterPrimitives.Add(PrimitiveSceneInfo);
+				Extension.DynamicIndirectCasterPrimitives.Add(ScenePrimitiveId);
 			}
 		}
 	}
@@ -594,6 +597,8 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 		RayTracedShadowsRT = GraphBuilder.CreateTexture(Desc, TEXT("CapsuleShadows.ShadowFactors"));
 	}
 
+	const auto Proxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		const FViewInfo& View = Views[ViewIndex];
@@ -615,11 +620,11 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 
 			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
+				const FPrimitiveSceneProxy* ShadowGroupProxy = Proxies[ShadowGroupPrimitiveId];
 
-				if (PrimitiveSceneInfo->Proxy->CastsDynamicShadow())
+				if (ShadowGroupProxy->CastsDynamicShadow())
 				{
-					PrimitiveSceneInfo->Proxy->GetShadowShapes(PreViewTranslation, CapsuleShapeData);
+					ShadowGroupProxy->GetShadowShapes(PreViewTranslation, CapsuleShapeData);
 				}
 			}
 
@@ -807,25 +812,28 @@ void FCapsuleShadowSceneExtensionRenderer::CreateIndirectCapsuleShadows()
 
 	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene.GetExtension<FLightingAttachmentGroupSceneExtension>();
 
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.DynamicIndirectCasterPrimitives)
+	const auto Proxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : Extension.DynamicIndirectCasterPrimitives)
 	{
-		FPrimitiveSceneProxy* PrimitiveProxy = PrimitiveSceneInfo->Proxy;
+		const FPrimitiveSceneProxy* PrimitiveProxy = Proxies[ScenePrimitiveId];
 
 		if (PrimitiveProxy->CastsDynamicShadow() && PrimitiveProxy->CastsDynamicIndirectShadow())
 		{
 			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
-			AttachmentGroups.GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
+			AttachmentGroups.GatherLightingAttachmentGroupPrimitives(ScenePrimitiveId, ShadowGroupPrimitiveIds);
 
 			// Compute the composite bounds of this group of shadow primitives.
-			FBoxSphereBounds LightingGroupBounds = PrimitiveProxy->GetBounds();
+			FBoxSphereBounds LightingGroupBounds = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds;
 
 			for (int32 ChildIndex = 1; ChildIndex < ShadowGroupPrimitiveIds.Num(); ChildIndex++)
 			{
-				const FPrimitiveSceneInfo* ShadowChild = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveIds[ChildIndex]);
+				const FPersistentPrimitiveIndex ChildScenePrimitiveId = ShadowGroupPrimitiveIds[ChildIndex];
 
-				if (ShadowChild->Proxy->CastsDynamicShadow())
+				if (Proxies[ChildScenePrimitiveId]->CastsDynamicShadow())
 				{
-					LightingGroupBounds = LightingGroupBounds + ShadowChild->Proxy->GetBounds();
+					LightingGroupBounds = LightingGroupBounds + PrimitiveBounds[ChildScenePrimitiveId].BoxSphereBounds;
 				}
 			}
 
@@ -844,7 +852,7 @@ void FCapsuleShadowSceneExtensionRenderer::CreateIndirectCapsuleShadows()
 
 				if (View.ViewFrustum.IntersectBox(LightingGroupBounds.Origin, LightingGroupBounds.BoxExtent + FVector(EffectiveMaxIndirectOcclusionDistance)))
 				{
-					View.IndirectShadowPrimitives.Add(PrimitiveSceneInfo);
+					View.IndirectShadowPrimitives.Add(ScenePrimitiveId);
 				}
 			}
 		}
@@ -890,11 +898,13 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 	const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
 
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < View.IndirectShadowPrimitives.Num(); PrimitiveIndex++)
+	const auto Proxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : View.IndirectShadowPrimitives)
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = View.IndirectShadowPrimitives[PrimitiveIndex];
+		const FPrimitiveSceneProxy* PrimitiveProxy = Proxies[ScenePrimitiveId];
 		const FIndirectLightingCacheAllocation* Allocation = IndirectLightingExtension
-			? IndirectLightingExtension->GetAllocation(PrimitiveSceneInfo->GetPersistentIndex())
+			? IndirectLightingExtension->GetAllocation(ScenePrimitiveId)
 			: nullptr;
 
 		FVector4f PackedLightDirection(0, 0, 1, PI / 16);
@@ -903,7 +913,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		if (bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance)
 		{
 			// Encode object position for ComputeLightDirectionsFromVolumetricLightmapCS
-			PackedLightDirection = FVector4f((FVector3f)PrimitiveSceneInfo->Proxy->GetBounds().Origin, 0);
+			PackedLightDirection = FVector4f((FVector3f)PrimitiveProxy->GetBounds().Origin, 0);
 		}
 		else if (SkyLight 
 			&& !SkyLight->bHasStaticLighting
@@ -954,17 +964,17 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 			const int32 OriginalNumMeshDistanceFieldCasters = MeshDistanceFieldCasterIndices.Num();
 
 			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ShadowGroupPrimitiveIds;
-			Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(PrimitiveSceneInfo->GetPersistentIndex(), ShadowGroupPrimitiveIds);
+			Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GatherLightingAttachmentGroupPrimitives(ScenePrimitiveId, ShadowGroupPrimitiveIds);
 
 			for (FPersistentPrimitiveIndex ShadowGroupPrimitiveId : ShadowGroupPrimitiveIds)
 			{
-				const FPrimitiveSceneInfo* GroupPrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ShadowGroupPrimitiveId);
+				const FPrimitiveSceneProxy* GroupPrimitiveProxy = Proxies[ShadowGroupPrimitiveId];
 
-				if (GroupPrimitiveSceneInfo->Proxy->CastsDynamicShadow())
+				if (GroupPrimitiveProxy->CastsDynamicShadow())
 				{
-					GroupPrimitiveSceneInfo->Proxy->GetShadowShapes(PreViewTranslation, CapsuleShapeData);
+					GroupPrimitiveProxy->GetShadowShapes(PreViewTranslation, CapsuleShapeData);
 
-					if (bMeshDistanceFieldsAvailable && GroupPrimitiveSceneInfo->Proxy->HasDistanceFieldRepresentation())
+					if (bMeshDistanceFieldsAvailable && GroupPrimitiveProxy->HasDistanceFieldRepresentation())
 					{
 						// Instances rejected by the DF scene (degenerate scale, instance count overflow) hold -1,
 						// which must not reach the GPU as an object index.
@@ -981,7 +991,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 			// Pack both values into a single float to keep float4 alignment
 			const FFloat16 LightAngle16f = FFloat16(PackedLightDirection.W);
-			const FFloat16 MinVisibility16f = FFloat16(PrimitiveSceneInfo->Proxy->GetDynamicIndirectShadowMinVisibility());
+			const FFloat16 MinVisibility16f = FFloat16(PrimitiveProxy->GetDynamicIndirectShadowMinVisibility());
 			const uint32 PackedWInt = ((uint32)LightAngle16f.Encoded) | ((uint32)MinVisibility16f.Encoded << 16);
 			PackedLightDirection.W = *(float*)&PackedWInt;
 

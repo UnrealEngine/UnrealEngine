@@ -1618,7 +1618,7 @@ public:
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
 	const FTexture2DResource* FilmGrainTexture = nullptr;
 
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> IndirectShadowPrimitives;
+	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> IndirectShadowPrimitives;
 
 	FLensDistortionLUT LensDistortionLUT;
 
