@@ -2730,6 +2730,10 @@ private:
 			ULANG_GRAMMAR_LET(Id,
 				QualIdentQualified(*InsertExpr, PostfixStart, Block0));
 			ULANG_GRAMMAR_RUN(UpdateSpaceTrailing(*InsertExpr->QualIdentTarget, Id));
+			// Attribute scanning is finished at this point, no need to consider more syntax
+			InsertExpr->ExprStop = true;
+			if (!InsertExpr->Finished)
+				ULANG_GRAMMAR_RUN(InsertExpr->OnFinish(*this));
 			return SNothing{};
 		}
 		ULANG_GRAMMAR_RUN(RequireClose(PostfixStart, u8"(", u8")", &CParser::S82));
