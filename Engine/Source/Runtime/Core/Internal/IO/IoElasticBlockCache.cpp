@@ -120,6 +120,11 @@ static uint64 MsToCycles(int32 Ms)
 	return uint64(double(Ms) / 1000.0 / FPlatformTime::GetSecondsPerCycle64());
 }
 
+static float BytesToMB(uint64 SizeBytes)
+{
+	return float(double(SizeBytes) / (1024.0 * 1024.0));
+}
+
 std::atomic<uint64> FIoElasticBlockCache::CommittedBytes = 0;
 
 FIoElasticBlockCache& FIoElasticBlockCache::Get()
@@ -377,23 +382,26 @@ void FIoElasticBlockCache::OnCsvEndFrame()
 		CsvBaseline = Counters;
 	}
 
-	const double ToMB = 1.0 / (1024.0 * 1024.0);
-
-	CSV_CUSTOM_STAT(ElasticIoCache, CommittedMB, float(double(uint64(LocalNumCommittedPages) * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY) * ToMB), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, SlotsUsed, int32(LocalNumUsedSlots), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(ElasticIoCache, CommittedMB, BytesToMB(uint64(LocalNumCommittedPages) * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, Hits, int32(Delta.Hits), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, Misses, int32(Delta.Misses), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, ServedMB, float(double(Delta.Hits * LocalBlockSize) * ToMB), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, SlotEvictions, int32(Delta.SlotEvictions), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesCommitted, int32(Delta.PageCommits), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, CommitMs, float(FPlatformTime::ToMilliseconds64(Delta.CommitCycles)), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitFailures, int32(Delta.CommitFailures), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitBackoffSkips, int32(Delta.CommitBackoffSkips), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesDecommitted, int32(Delta.PageDecommits), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, Shrinks, int32(Delta.Shrinks), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(ElasticIoCache, ShrinkMs, float(FPlatformTime::ToMilliseconds64(Delta.ShrinkCycles)), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinks, int32(Delta.ThresholdShrinks), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinkMB, float(double(Delta.ThresholdShrinkPages * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY) * ToMB), ECsvCustomStatOp::Set);
+
+	if (FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(ElasticIoCacheDetail)))
+	{
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, SlotsUsed, int32(LocalNumUsedSlots), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ServedMB, BytesToMB(Delta.Hits * LocalBlockSize), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, SlotEvictions, int32(Delta.SlotEvictions), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesCommitted, int32(Delta.PageCommits), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitFailures, int32(Delta.CommitFailures), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitBackoffSkips, int32(Delta.CommitBackoffSkips), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesDecommitted, int32(Delta.PageDecommits), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinks, int32(Delta.ThresholdShrinks), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinkMB, BytesToMB(Delta.ThresholdShrinkPages * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, HeadroomMB, BytesToMB(FPlatformMemory::GetPhysicalHeadroomFast()), ECsvCustomStatOp::Set);
+	}
 }
 #endif // ELASTIC_CACHE_CSV_STATS
 
