@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IMetaHumanCoreTechLib.h"
+#include "MetaHumanPluginResourceLoader.h"
 
 #include "Misc/OutputDeviceRedirector.h"
 #include "Windows/WindowsPlatformApplicationMisc.h"
 
+#include "resourceloader/MetaHumanResourceLoaderHub.h"
 #include "carbon/common/External.h"
 #include "carbon/common/Logger.h"
 #include "Logging/LogMacros.h"
@@ -53,16 +55,24 @@ class FMetaHumanCoreTechLib : public IMetaHumanCoreTechLib
 	virtual void StartupModule() override
 	{
 		MemoryResource = MakeUnique<FMemoryResource>();
+
+		PluginResourceLoader = MakeUnique<FMetaHumanPluginResourceLoader>();
+		TITAN_NAMESPACE::FMetaHumanResourceLoaderHub::Install(PluginResourceLoader.Get());
+
 		TITAN_NAMESPACE::GetIntegrationParams() = { TITAN_NAMESPACE::Logger(AutoriggerLogFunction), MemoryResource.Get() };
 	}
 
 	virtual void ShutdownModule() override
 	{
+		TITAN_NAMESPACE::FMetaHumanResourceLoaderHub::Install(nullptr);
+		PluginResourceLoader.Reset();
+
 		MemoryResource.Reset();
 	}
 
 private:
 	TUniquePtr<class FMemoryResource> MemoryResource = nullptr;
+	TUniquePtr<FMetaHumanPluginResourceLoader> PluginResourceLoader = nullptr;
 };
 
 IMPLEMENT_MODULE( FMetaHumanCoreTechLib, MetaHumanCoreTechLib )
