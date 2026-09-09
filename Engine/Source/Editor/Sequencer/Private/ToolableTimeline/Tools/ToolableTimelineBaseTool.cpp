@@ -53,6 +53,7 @@ TSet<FSequencerSelectedKey> FToolableTimelineBaseTool::GetToolRangeKeys() const
 		return OutKeys;
 	}
 
+	// These become the key selection, so gather every drawn key the way a click does
 	const TSet<TWeakViewModelPtr<FChannelModel>>& ChannelModels = GetTimelineChecked()->GetChannelModels();
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : ChannelModels)
 	{

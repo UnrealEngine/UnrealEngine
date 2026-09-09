@@ -119,6 +119,7 @@ namespace UE
 		namespace SimpleView
 		{
 			class FSimpleViewTimeline;
+			class FSequencerSimpleViewExtender;
 		} // namespace SimpleView
 
 	} // namespace Sequencer
@@ -139,6 +140,7 @@ class FSequencer final
 	using FViewModel = UE::Sequencer::FViewModel;
 
 	friend class UE::Sequencer::ToolableTimeline::FToolableTimeline;
+	friend class UE::Sequencer::SimpleView::FSequencerSimpleViewExtender;
 
 public:
 	UE_API static const FName SelectionDrawerId;

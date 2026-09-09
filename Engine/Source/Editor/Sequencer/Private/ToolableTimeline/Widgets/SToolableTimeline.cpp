@@ -5,7 +5,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ISequencerWidgetsModule.h"
 #include "ITimeSlider.h"
+#include "Misc/Optional.h"
 #include "MVVM/CurveEditorExtension.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "SimpleView/Tools/SimpleViewMoveFrameKeysTool.h"
 #include "SSequencer.h"
@@ -60,6 +62,11 @@ void SToolableTimeline::Construct(const FArguments& InArgs, const TSharedRef<FTo
 void SToolableTimeline::RequestRecacheChannels()
 {
 	bRequestRecacheChannels = true;
+}
+
+void SToolableTimeline::RequestRevalidateChannelFilters()
+{
+	bRequestRevalidateChannelFilters = true;
 }
 
 FVector2D SToolableTimeline::ComputeDesiredSize(float) const
@@ -140,19 +147,43 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 {
 	SCompoundWidget::Tick(InGeometry, InCurrentTime, InDeltaTime);
 
-	if (bRequestRecacheChannels && Timeline.IsValid())
+	if (Timeline.IsValid())
 	{
-		// Defer a channel rebuild while a tool is mid-drag: it would reallocate the view models the drag caches by
-		// weak pointer and abort the drag. Leave the flag set so the rebuild runs on the first Tick after the drag ends.
-		const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = Timeline->GetActiveTool();
-		const bool bDeferForActiveDrag = ActiveTool.IsValid()
-			&& ActiveTool->IsDragging()
-			&& ActiveTool->ShouldDeferChannelRecacheWhileDragging();
+		Timeline->RequestRevalidateChannelFiltersIfMovieSceneChanged();
 
-		if (!bDeferForActiveDrag)
+		TOptional<TSet<TWeakViewModelPtr<FChannelModel>>> RefilteredChannelModels;
+
+		if (!bRequestRecacheChannels && bRequestRevalidateChannelFilters
+			&& Timeline->ShouldRecacheForChannelFilters(RefilteredChannelModels))
 		{
-			Timeline->RecacheChannelModels();
-			bRequestRecacheChannels = false;
+			bRequestRecacheChannels = true;
+		}
+
+		bRequestRevalidateChannelFilters = false;
+
+		if (bRequestRecacheChannels)
+		{
+			// Defer a channel rebuild while a tool is mid-drag: it would reallocate the view models the drag caches by
+			// weak pointer and abort the drag. Leave the flag set so the rebuild runs on the first Tick after the drag ends.
+			const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = Timeline->GetActiveTool();
+			const bool bDeferForActiveDrag = ActiveTool.IsValid()
+				&& ActiveTool->IsDragging()
+				&& ActiveTool->ShouldDeferChannelRecacheWhileDragging();
+
+			if (!bDeferForActiveDrag)
+			{
+				// The revalidation already refiltered the stored gather, so reuse it rather than walking the tree again
+				if (RefilteredChannelModels.IsSet())
+				{
+					Timeline->RecacheChannelModelsFromFilterResult(MoveTemp(RefilteredChannelModels.GetValue()));
+				}
+				else
+				{
+					Timeline->RecacheChannelModels();
+				}
+
+				bRequestRecacheChannels = false;
+			}
 		}
 	}
 

@@ -39,6 +39,8 @@ public:
 
 	void RequestRecacheChannels();
 
+	void RequestRevalidateChannelFilters();
+
 	void OnResized(const FVector2D& InOldSize, const FVector2D& InNewSize);
 
 	TSharedPtr<FTimeToPixelSpace> GetTimeToPixel() const { return TimeToPixel; }
@@ -67,6 +69,9 @@ private:
 
 	/** Flag indicating if a channel model recache is requested on next tick */
 	bool bRequestRecacheChannels = false;
+
+	/** Flag indicating if an extended channel filter revalidation is requested on next tick */
+	bool bRequestRevalidateChannelFilters = false;
 
 	/** Input handler stack responsible for routing input to the different handlers */
 	FInputHandlerStack InputStack;

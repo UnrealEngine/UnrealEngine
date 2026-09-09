@@ -241,6 +241,9 @@ public:
 	void GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const;
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) const;
 
+	/** Whether any of this layer's items reference the given section */
+	bool HasSection(const UMovieSceneSection& InSection) const;
+
 	UFUNCTION(BlueprintCallable, Category = "State")
 	ECheckBoxState GetKeyed() const;
 	UFUNCTION(BlueprintCallable, Category = "State")
