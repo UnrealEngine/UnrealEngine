@@ -8,10 +8,12 @@
 #include "Graph/MovieGraphConfig.h"
 #include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineBasicConfig.h"
+#include "PackageTools.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -37,6 +39,7 @@ bool SaveBasicConfigAsGraphConfig(UMoviePipelineBasicConfig* InBasicConfig, UMov
 	SaveDialogConfig.DialogTitleOverride = NSLOCTEXT("MoviePipelineEditorBasicConfigUtils", "SaveAsGraph_DialogTitle", "Save As Movie Render Graph Config");
 	SaveDialogConfig.DefaultPath = TEXT("/Game/");
 	SaveDialogConfig.DefaultAssetName = TEXT("NewMovieRenderGraphConfig");
+	SaveDialogConfig.AssetClassNames.Add(UMovieGraphConfig::StaticClass()->GetClassPathName());
 	SaveDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
 
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
@@ -50,7 +53,32 @@ bool SaveBasicConfigAsGraphConfig(UMoviePipelineBasicConfig* InBasicConfig, UMov
 	const FString NewAssetName = FPaths::GetBaseFilename(NewPackageName);
 
 	UPackage* NewPackage = CreatePackage(*NewPackageName);
-	NewPackage->MarkAsFullyLoaded();
+	const TArray<UPackage*> PackagesToSave = { NewPackage };
+
+	// Force the target package fully loaded before the class check below, which only sees objects already in memory. An existing
+	// package that is still on disk would otherwise pass that check and get silently overwritten by the save. For a package that
+	// does not exist on disk this is also what marks it fully loaded, so it covers the new-asset case too.
+	if (!UPackageTools::HandleFullyLoadingPackages(
+		PackagesToSave, NSLOCTEXT("MoviePipelineEditorBasicConfigUtils", "SaveAsGraph_FullyLoadOperation", "Save Movie Render Graph Config")))
+	{
+		return false;
+	}
+
+	// StaticDuplicateObject() is fatal, not recoverable, when an object of an incompatible class already occupies the target path, so
+	// refuse the save instead of reaching it. The dialog above validates against the asset registry, but duplication cares about every
+	// object in memory, including objects that were never registered as assets.
+	if (const UObject* ExistingObject = FindObject<UObject>(NewPackage, *NewAssetName))
+	{
+		if (!ExistingObject->GetClass()->IsChildOf(GeneratedGraph->GetClass()))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
+				NSLOCTEXT("MoviePipelineEditorBasicConfigUtils", "SaveAsGraph_IncompatibleExistingObject",
+					"Cannot save the Movie Render Graph config to '{0}' because an object of type '{1}' already exists there. Choose a different name or location."),
+				FText::FromString(SaveObjectPath), FText::FromName(ExistingObject->GetClass()->GetFName())));
+
+			return false;
+		}
+	}
 
 	// The runtime graph is authoritative here. Discard the duplicated editor graph so it is rebuilt from runtime data when opened.
 	if (GeneratedGraph->PipelineEdGraph)
@@ -68,8 +96,6 @@ bool SaveBasicConfigAsGraphConfig(UMoviePipelineBasicConfig* InBasicConfig, UMov
 	SavedGraph->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 	SavedGraph->MarkPackageDirty();
 
-	TArray<UPackage*> PackagesToSave;
-	PackagesToSave.Add(NewPackage);
 	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true))
 	{
 		return false;
