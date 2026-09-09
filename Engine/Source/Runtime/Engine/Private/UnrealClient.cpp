@@ -2642,15 +2642,23 @@ ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& C
 	DrawLine(TEXT("Active Paper White:"), FString::Printf(TEXT("%g nits (%s)"), InViewport.GetHDRPaperWhiteInNits(),
 		bPaperWhiteFromPlatform ? TEXT("platform") : TEXT("r.HDR.PaperWhite")));
 
-	// Must match the Slate HDR composite in SlateRHIRenderer.cpp: base luminance per r.HDR.UI.Luminance.Mode, scaled by r.HDR.UI.Level.
+	// Must match GetSlateHDRCompositeUILuminance() in SlatePostProcessor.cpp: base luminance per r.HDR.UI.Luminance.Mode,
+	// re-targeted above the 1000-nit UI reference, scaled by r.HDR.UI.Level, clamped to the display.
 	static const IConsoleVariable* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
 	static const IConsoleVariable* const CVarHDRUILuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
 	static const IConsoleVariable* const CVarHDRUILevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Level"));
+	static const IConsoleVariable* const CVarHDRUILuminanceRetarget = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Retarget"));
 	const bool bUILuminanceFromCVar = CVarHDRUILuminanceMode != nullptr && CVarHDRUILuminanceMode->GetInt() != 0 && CVarHDRUILuminance != nullptr;
 	const float UILuminanceBase = bUILuminanceFromCVar ? CVarHDRUILuminance->GetFloat() : InViewport.GetHDRPaperWhiteInNits();
 	const float UILevel = CVarHDRUILevel != nullptr ? CVarHDRUILevel->GetFloat() : 1.0f;
-	DrawLine(TEXT("Active UI Lum:"), FString::Printf(TEXT("%g nits (%s x UI.Level %g)"), UILuminanceBase * UILevel,
-		bUILuminanceFromCVar ? TEXT("r.HDR.UI.Luminance") : TEXT("paper white"), UILevel));
+	const bool bUILuminanceRetargeted = CVarHDRUILuminanceRetarget != nullptr && CVarHDRUILuminanceRetarget->GetInt() != 0
+		&& ActiveMaxLuminance > UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+	const float UILuminance = bUILuminanceRetargeted
+		? HDRRetargetLuminance(UILuminanceBase, UE_HDR_DEFAULT_MAX_LUMINANCE_NITS, ActiveMaxLuminance)
+		: UILuminanceBase;
+	DrawLine(TEXT("Active UI Lum:"), FString::Printf(TEXT("%g nits (%s%s x UI.Level %g)"), FMath::Min(UILuminance * UILevel, ActiveMaxLuminance),
+		bUILuminanceFromCVar ? TEXT("r.HDR.UI.Luminance") : TEXT("paper white"),
+		bUILuminanceRetargeted ? TEXT(" re-targeted") : TEXT(""), UILevel));
 }
 
 #endif // !UE_BUILD_SHIPPING
