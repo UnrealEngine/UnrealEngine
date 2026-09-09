@@ -139,12 +139,16 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 		if (UVCache && UVCache->Cache.Num() > 0)
 		{
 			// Build from the persistent cache — no per-primitive proxy calls needed.
-			PrimitiveIndirections = FRDGUploadData<FUintPoint>(GraphBuilder, UVCache->MaxPersistentIndex + 1);
+			FScenePrimitiveDataRenderer& PrimitiveData = RenderScene->PrimitiveData;
+			const auto CacheView = UVCache->Cache.GetReadView();
+
+			PrimitiveIndirections = FRDGUploadData<FUintPoint>(GraphBuilder, PrimitiveData.Num());
 			FMemory::Memset(PrimitiveIndirections.GetData(), 0xFF, PrimitiveIndirections.GetTotalSize());
 
-			for (const auto& [PrimitiveIdx, Entry] : UVCache->Cache)
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(UVCache->Cache)))
 			{
-				PrimitiveIndirections[PrimitiveIdx] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), Entry.NumCoordinates };
+				const FPCGRayTracingUVCacheExtension::FCachedEntry& Entry = CacheView[ScenePrimitiveId];
+				PrimitiveIndirections[ScenePrimitiveId.Index] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), Entry.NumCoordinates };
 				PrimitiveUVCollectionMembers.Add(FRHIResourceCollectionMember(Entry.BufferSRV));
 			}
 		}

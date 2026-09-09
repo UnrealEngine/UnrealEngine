@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RHIResources.h"
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataEngine.h"
 
 #if RHI_RAYTRACING
 
@@ -30,9 +31,10 @@ public:
 	bool IsEnabled() const { return bEnabled; }
 	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
 
-	/** Keyed by FPersistentPrimitiveIndex::Index. */
-	TMap<int32, FCachedEntry> Cache;
-	uint32 MaxPersistentIndex = 0;
+	/** Cached UV data per primitive. Entries are freed automatically with the persistent id. */
+	FScenePrimitiveData::TDataArraySparse<FCachedEntry> Cache;
+
+	using FCacheWriteView = decltype(Cache.GetWriteView());
 
 private:
 	friend class FPCGRayTracingUVCacheUpdater;

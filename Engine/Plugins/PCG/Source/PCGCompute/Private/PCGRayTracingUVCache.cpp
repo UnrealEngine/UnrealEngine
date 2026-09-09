@@ -11,7 +11,6 @@
 #include "PCGComputeModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
-#include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -27,9 +26,8 @@ IMPLEMENT_SCENE_EXTENSION(FPCGRayTracingUVCacheExtension);
 
 namespace PCGRayTracingUVCache
 {
-	void AddPrimitiveToCache(FPCGRayTracingUVCacheExtension& Extension, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+	void AddPrimitiveToCache(FPCGRayTracingUVCacheExtension::FCacheWriteView& CacheRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveSceneProxy* Proxy)
 	{
-		FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo ? PrimitiveSceneInfo->Proxy : nullptr;
 		if (!Proxy || !Proxy->HasRayTracingRepresentation())
 		{
 			return;
@@ -42,16 +40,9 @@ namespace PCGRayTracingUVCache
 			return;
 		}
 
-		const int32 Index = PrimitiveSceneInfo->GetPersistentIndex().Index;
-
-		FPCGRayTracingUVCacheExtension::FCachedEntry Entry;
+		FPCGRayTracingUVCacheExtension::FCachedEntry& Entry = CacheRW[ScenePrimitiveId];
 		Entry.BufferSRV = VFData.Sections[0].UV.BufferSRV;
 		Entry.NumCoordinates = VFData.Sections[0].UV.NumCoordinates;
-
-		Extension.Cache.Add(Index, MoveTemp(Entry));
-
-		// MaxPersistentIndex grows monotonically.
-		Extension.MaxPersistentIndex = FMath::Max(Extension.MaxPersistentIndex, static_cast<uint32>(Index));
 	}
 }
 
@@ -65,20 +56,6 @@ public:
 	{
 	}
 
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override
-	{
-		if (!Extension.bEnabled)
-		{
-			return;
-		}
-
-		LLM_SCOPE_BYTAG(PCGCompute);
-		for (const FPersistentPrimitiveIndex& Id : ChangeSet.RemovedPrimitiveIds)
-		{
-			Extension.Cache.Remove(Id.Index);
-		}
-	}
-
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
 		if (!Extension.bEnabled)
@@ -88,9 +65,13 @@ public:
 
 		LLM_SCOPE_BYTAG(PCGCompute);
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+		FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
+		const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		auto CacheRW = Extension.Cache.GetWriteView();
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
-			PCGRayTracingUVCache::AddPrimitiveToCache(Extension, PrimitiveSceneInfo);
+			PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
 		}
 	}
 
@@ -100,6 +81,7 @@ private:
 
 FPCGRayTracingUVCacheExtension::FPCGRayTracingUVCacheExtension(FScene& InScene)
 	: ISceneExtension(InScene)
+	, Cache(InScene.PrimitiveData)
 {
 }
 
@@ -140,9 +122,12 @@ void PCGRayTracingUVCache::RequestEnable_GameThread(FSceneInterface* SceneInterf
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTracingUVCache::Initialize);
 		LLM_SCOPE_BYTAG(PCGCompute);
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : RenderScene->PrimitiveData.SceneInfos.GetReadView())
+		const auto Proxies = RenderScene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		auto CacheRW = Ext->Cache.GetWriteView();
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : RenderScene->PrimitiveData.GetIdView())
 		{
-			PCGRayTracingUVCache::AddPrimitiveToCache(*Ext, PrimitiveSceneInfo);
+			PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
 		}
 
 		Ext->SetEnabled(true);
