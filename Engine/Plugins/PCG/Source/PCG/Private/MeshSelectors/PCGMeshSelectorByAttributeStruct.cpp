@@ -10,6 +10,7 @@
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
@@ -183,7 +184,8 @@ bool FPCGMeshSelectorByAttributeStruct::SelectMeshInstances(
 	}
 
 	// The attribute already holds one mesh path per point, so it can go straight to the output pin.
-	if (OutPointData && OutPointData->GetNumPoints() == 0)
+	// Only on the first call, since selection is time-sliced and the copy below covers every point in one shot.
+	if (OutPointData && Context.CurrentPointIndex == 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSelectorByAttributeStruct::SetupOutPointData);
 

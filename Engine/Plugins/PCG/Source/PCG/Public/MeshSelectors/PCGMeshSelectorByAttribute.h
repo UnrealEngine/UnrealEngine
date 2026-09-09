@@ -7,8 +7,10 @@
 
 #include "PCGMeshSelectorByAttribute.generated.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGMeshSelectorByAttribute : public UPCGMeshSelectorBase 
+class UE_DEPRECATED(6.0, "Use FPCGMeshSelectorByAttributeStruct instead.") UPCGMeshSelectorByAttribute : public UPCGMeshSelectorBase
 {
 	GENERATED_BODY()
 
@@ -23,6 +25,8 @@ public:
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
+
+	PCG_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
@@ -65,3 +69,5 @@ public:
 	int32 WorldPositionOffsetDisableDistance_DEPRECATED = 0;
 #endif // WITH_EDITORONLY_DATA
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

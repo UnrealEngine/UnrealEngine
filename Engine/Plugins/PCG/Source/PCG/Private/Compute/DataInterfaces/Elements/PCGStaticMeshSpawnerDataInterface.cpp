@@ -15,9 +15,11 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
-#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
-#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
-#include "MeshSelectors/PCGMeshSelectorWeighted.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
+#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "SceneDefinitions.h"
@@ -40,6 +42,7 @@ namespace PCGStaticMeshSpawnerDataInterface
 	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadStaticMesh", "Could not load static mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
+	static const FText NoTemplateDescriptorFormat = LOCTEXT("NoTemplateDescriptor", "The mesh selector has no template descriptor set.");
 
 	static TAutoConsoleVariable<bool> CVarCreatePrimitivesComponentless(
 		TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"),
@@ -64,8 +67,8 @@ void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
-	bSpawningByAttribute = !!Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters);
-	bSpawningByPrimitiveData = !!Cast<UPCGMeshSelectorPrimitiveData>(Settings->MeshSelectorParameters);
+	bSpawningByAttribute = !!Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
+	bSpawningByPrimitiveData = !!Settings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>();
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
@@ -474,12 +477,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return true;
 	}
 
-	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters);
-	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(Settings->MeshSelectorParameters);
+	const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
+	const FPCGMeshSelectorPrimitiveDataStruct* SelectorPrimitiveData = Settings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>();
 
 	if (SelectorAttributeId == INDEX_NONE && (SelectorByAttribute || SelectorPrimitiveData))
 	{
-		const FName SelectorName = SelectorByAttribute ? SelectorByAttribute->AttributeName : SelectorPrimitiveData->PrimitiveIndexAttribute;
+		const FName SelectorName = SelectorByAttribute ? SelectorByAttribute->MeshAttribute.GetAttributeName() : SelectorPrimitiveData->PrimitiveIndexAttribute;
 
 		ResolveSelectorAttributeId(Context, InBinding, SelectorName, /*bAllowIntegerSelector=*/true);
 
@@ -625,7 +628,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
-	if (!ensure(Settings->MeshSelectorParameters))
+	if (!ensure(Settings->GetMeshSelector()))
 	{
 		return;
 	}
@@ -661,9 +664,14 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		ValidateAndComputeCustomFloatPacking(InContext, InputDataDesc, AttributeSelectors.GetValue());
 	}
 
-	if (const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters))
+	if (const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
 	{
-		const FName SelectorName = SelectorByAttribute->AttributeName;
+		const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorByAttribute->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
+		if (!TemplateWrapper)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
+			return;
+		}
 
 		PrimitiveInfos.Reserve(PrimitiveIdToInstanceRanges.Num());
 
@@ -700,7 +708,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			}
 
 			FPCGProceduralISMComponentDescriptor Descriptor;
-			Descriptor = SelectorByAttribute->TemplateDescriptor;
+			Descriptor = TemplateWrapper->Descriptor;
 			Descriptor.NumInstances = TotalInstanceCount;
 			Descriptor.NumCustomFloats = CustomFloatCount;
 			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
@@ -730,10 +738,17 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveInfos.Num());
 	}
-	else if (const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(Settings->MeshSelectorParameters))
+	else if (const FPCGMeshSelectorPrimitiveDataStruct* SelectorPrimitiveData = Settings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>())
 	{
 		if (PrimitiveIdToInstanceRanges.IsEmpty())
 		{
+			return;
+		}
+
+		const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorPrimitiveData->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
+		if (!TemplateWrapper)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
 			return;
 		}
 
@@ -761,7 +776,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		const FPCGMetadataAttribute<FSoftObjectPath>* MeshAttributeSoftObjectPath = bIsSoftObjectPath ? static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(MeshAttributeBase) : nullptr;
 
 		FPCGProceduralISMComponentDescriptor Descriptor;
-		Descriptor = SelectorPrimitiveData->TemplateDescriptor;
+		Descriptor = TemplateWrapper->Descriptor;
 		Descriptor.NumCustomFloats = CustomFloatCount;
 
 		FPCGObjectOverrides PropertyOverrides(&Descriptor);
@@ -855,7 +870,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveInfos.Num());
 	}
-	else if (const UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters))
+	else if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = Settings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
 	{
 		if (SelectorWeighted->MeshEntries.IsEmpty())
 		{
@@ -866,7 +881,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		float CumulativeWeight = 0.0f;
 
 		float TotalWeight = 0.0f;
-		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
 		{
 			TotalWeight += Entry.Weight;
 		}
@@ -880,11 +895,12 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveInfos.Reserve(SelectorWeighted->MeshEntries.Num());
 
-		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
 		{
-			if (Entry.Descriptor.StaticMesh.IsNull())
+			const FPCGStaticMeshDescriptorWrapper* EntryWrapper = Entry.Descriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
+			if (!EntryWrapper || EntryWrapper->Descriptor.StaticMesh.IsNull())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(Entry.Descriptor.StaticMesh.ToString())));
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(EntryWrapper ? EntryWrapper->Descriptor.StaticMesh.ToString() : FString())));
 				continue;
 			}
 
@@ -907,14 +923,14 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			PrimitiveSelectionCDF.Add(CumulativeWeight);
 
 			// For weighted spawning, primitive ID is the string key value.
-			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(Entry.Descriptor.StaticMesh.ToString());
+			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(EntryWrapper->Descriptor.StaticMesh.ToString());
 			PrimitiveIds.Add(StringKeyValue);
 			PrimitiveStringKeys.Add(StringKeyValue);
 
 			FPCGProceduralISMComponentDescriptor Descriptor;
-			Descriptor = Entry.Descriptor;
+			Descriptor = EntryWrapper->Descriptor;
 			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
+			Descriptor.StaticMesh = EntryWrapper->Descriptor.StaticMesh;
 
 			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(StringKeyValue);
 			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
