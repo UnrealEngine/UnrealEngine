@@ -8,6 +8,7 @@ Notes:
 =============================================================================*/
 
 #include "IpConnection.h"
+#include "Net/TrafficControl.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "IpNetDriver.h"
 #include "Engine/Engine.h"
@@ -128,7 +129,7 @@ void UIpConnection::InitBase(UNetDriver* InDriver, class FSocket* InSocket, cons
 
 	if (CVarNetEnableCongestionControl.GetValueOnAnyThread() > 0)
 	{
-		NetworkCongestionControl.Emplace(CurrentNetSpeed, uint32(FNetPacketNotify::SequenceHistoryT::Size));
+		NetworkCongestionControl = MakeUnique<FNetworkCongestionControl>(CurrentNetSpeed, uint32(FNetPacketNotify::SequenceHistoryT::Size));
 	}
 }
 

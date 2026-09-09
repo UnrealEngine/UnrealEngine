@@ -32,8 +32,8 @@
 #include "Net/NetAnalyticsTypes.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Connection/NetCloseResult.h"
-#include "Net/TrafficControl.h"
 #include "Net/NetDormantHolder.h"
+#include "Templates/UniquePtr.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "GameFramework/Actor.h"
 
@@ -44,6 +44,7 @@
 LLM_DECLARE_TAG_API(NetConnection, ENGINE_API);
 
 class FInternetAddr;
+class FNetworkCongestionControl;
 class FObjectReplicator;
 class StatelessConnectHandlerComponent;
 class UActorChannel;
@@ -56,6 +57,7 @@ enum class EEngineNetworkRuntimeFeatures : uint16;
 
 namespace UE::Net
 {
+	class FCongestionController;
 	class FNetPing;
 	class FNetConnectionFaultRecovery;
 	struct FStatelessHandshakeFailureInfo;
@@ -486,7 +488,7 @@ public:
 
 	/** 
 	 * The amount of bits allowed to be sent in a given tick to respect the bandwidth per second net speed.
-	 * Starts negative and increases with every serialized bits. When >0 it means we sent more bits then allowed.
+	 * Starts negative and increases with every serialized bits. When >0 it means we sent more bits than allowed.
 	 * Set at the end of every Tick based on the data sent that tick.
 	 */
 	int32			QueuedBits;
@@ -2017,10 +2019,10 @@ private:
 	 */
 	void TryClosePendingGracefulClose();
 
-	TOptional<UE::Net::FCongestionController> CongestionController;
+	TUniquePtr<UE::Net::FCongestionController> CongestionController;
 
 protected:
-	TOptional<FNetworkCongestionControl> NetworkCongestionControl;
+	TUniquePtr<FNetworkCongestionControl> NetworkCongestionControl;
 
 	void InitChannelData();
 

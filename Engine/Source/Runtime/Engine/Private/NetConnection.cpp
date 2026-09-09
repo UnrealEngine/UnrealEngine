@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Engine/NetConnection.h"
+#include "Net/TrafficControl.h"
 #include "Engine/ReplicationDriver.h"
 #include "Engine/GameInstance.h"
 #include "EngineStats.h"
@@ -432,7 +433,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (CVarCongestionControl.GetValueOnAnyThread())
 	{
-		CongestionController.Emplace();
+		CongestionController = MakeUnique<UE::Net::FCongestionController>();
 	}
 }
 
@@ -2596,9 +2597,9 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 			CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes));
 		}
 
-		if (NetworkCongestionControl.IsSet())
+		if (NetworkCongestionControl)
 		{
-			NetworkCongestionControl.GetValue().OnSend({ PacketSentTimeInS, OutPacketId, PacketBytes });
+			NetworkCongestionControl->OnSend({ PacketSentTimeInS, OutPacketId, PacketBytes });
 		}
 		
 		++OutPacketId; 
@@ -2792,9 +2793,9 @@ bool UNetConnection::IsNetReady() const
 		}
 	}
 
-	if (NetworkCongestionControl.IsSet())
+	if (NetworkCongestionControl)
 	{
-		return NetworkCongestionControl.GetValue().IsReadyToSend(Driver->GetElapsedTime());
+		return NetworkCongestionControl->IsReadyToSend(Driver->GetElapsedTime());
 	}
 
 	return QueuedBits + SendBuffer.GetNumBits() <= 0;
@@ -3226,9 +3227,9 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 			NetPing->UpdatePing(EPingType::RoundTripExclFrame, CurrentTime, PacketPing);
 		}
 
-		if (NetworkCongestionControl.IsSet())
+		if (NetworkCongestionControl)
 		{
-			NetworkCongestionControl.GetValue().OnAck({ CurrentTime, AckId });
+			NetworkCongestionControl->OnAck({ CurrentTime, AckId });
 		}
 	}
 
