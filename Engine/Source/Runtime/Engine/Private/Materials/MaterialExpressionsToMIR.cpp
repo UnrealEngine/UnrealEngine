@@ -7701,65 +7701,9 @@ FValueRef EmitSubstrateSharedLocalBasis(MIR::FEmitter& Em, const FSubstrateRegis
 	return Em.Extern<FSubstrateSharedLocalBasisExtern>({ SharedLocalBasis.GraphSharedLocalBasisIndex, Context });
 }
 
-// Fan out support -- need separate call to SubstratePromoteToOperator for each unique non-parameter-blended (!IsDiscarded())
-// BSDF operator index, as the operator index is a member of MIR::FSubstratePromoteToOperator.
-static void SubstrateEmitAliasPromotions(MIR::FEmitter& Em, const FSubstrateOperator& SourceOperator, FValueRef RawBSDF)
-{
-	if (!SourceOperator.MaterialExpressionGuid.IsValid())
-	{
-		return;
-	}
-
-	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
-
-	for (FSubstrateOperator& Operator : SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators)
-	{
-		if (Operator.Index != SourceOperator.Index
-			&& Operator.OperatorType == SUBSTRATE_OPERATOR_BSDF
-			&& Operator.BSDFIndex != INDEX_NONE
-			&& !Operator.IsDiscarded()
-			&& Operator.MaterialExpressionGuid == SourceOperator.MaterialExpressionGuid
-			&& !SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Contains(Operator.Index))
-		{
-			FValueRef AliasPromotion = Em.SubstratePromoteToOperator(
-				RawBSDF,
-				Em.ConstantInt(Operator.Index),
-				Em.ConstantInt(Operator.BSDFIndex),
-				Em.ConstantInt(Operator.LayerDepth),
-				Em.ConstantInt(Operator.bIsBottom ? 1 : 0));
-			SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Add(Operator.Index, AliasPromotion);
-		}
-	}
-}
-
-static void SubstrateRecordPromotion(MIR::FEmitter& Em, const FSubstrateOperator& ResolvedOperator, FValueRef PromotedValue, FValueRef RawBSDF)
-{
-	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
-
-	SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Add(ResolvedOperator.Index, PromotedValue);
-
-	SubstrateEmitAliasPromotions(Em, ResolvedOperator, RawBSDF);
-}
-
-// A promoted (non-parameter-blending) operator needs to read its children by unique operator index, to handle fan out
-// (multiple uses of the underlying slab), taking precedence over DirectValue, which will be the value from the first index.
-static FValueRef SubstrateResolveChildOperand(MIR::FEmitter& Em, int32 ChildOperatorIndex, FValueRef DirectValue)
-{
-	if (ChildOperatorIndex == INDEX_NONE)
-	{
-		return DirectValue;
-	}
-	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
-	if (FValueRef* Found = SubstrateCtx.SubstrateOperatorIndexToPromotedOperator.Find(ChildOperatorIndex))
-	{
-		return *Found;
-	}
-	return DirectValue;
-}
-
+// A BSDF is built once per Substrate operator position, so the operator is exactly the position being built.
+// A single promotion, with that position's indices, is all the tree needs.
+// A BSDF inside a parameter blended sub tree is consumed by value by the blending operator and is not promoted.
 static FValueRef FinalizeBSDFAndPromoteToOperatorIfNeeded(MIR::FEmitter& Em, FSubstrateOperator& SubstrateOperator, FValueRef BSDF)
 {
 	FSubstrateOperator* PromoteToOperator = !SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr;
@@ -7779,18 +7723,9 @@ static FValueRef FinalizeBSDFAndPromoteToOperatorIfNeeded(MIR::FEmitter& Em, FSu
 			Em.ConstantInt(PromoteToOperator->LayerDepth),
 			Em.ConstantInt(PromoteToOperator->bIsBottom ? 1 : 0));
 
-		// Records this promotion, and emits promotions for any fan out sibling operators, so every operator position that
-		// consumes this BSDF gets its own closure (the promoted node is otherwise only built once).
-		SubstrateRecordPromotion(Em, *PromoteToOperator, PromototedSlab, BSDF);
-
 		Em.Output(0, PromototedSlab);
 		return PromototedSlab;
 	}
-
-	// This build resolved to a parameter-blended operator, so the BSDF is consumed by value by the blend function and is
-	// not promoted here.  But the same source expression can fan out to non-parameter-blending operator positions,
-	// so check for aliases.
-	SubstrateEmitAliasPromotions(Em, SubstrateOperator, BSDF);
 
 	Em.Output(0, BSDF);
 	return BSDF;
@@ -7817,8 +7752,7 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	// This expression opts into on-demand input resolution (see GetBuildParams), so the builder does not
 	// pre-build our inputs. Batch-request our own inputs (mirroring the builder's default pre-pass), plus
@@ -8006,8 +7940,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef SubsurfaceProfileIdArg;
 	if (bHasSSS && SSSProfile != nullptr)
@@ -8143,8 +8076,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 void UMaterialExpressionSubstrateShadingModels::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
 	const bool bHasSSS = HasSSS();
@@ -8158,7 +8090,7 @@ void UMaterialExpressionSubstrateShadingModels::Build(MIR::FEmitter& Em)
 		bHasAnisotropy, Anisotropy,
 		Normal, Tangent,
 		ClearCoatNormal, CustomTangent,
-		bHasSSS, SubsurfaceProfile/*, EditorOnlyData = nullptr*/);
+		bHasSSS, SubsurfaceProfile);
 }
 
 void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter& Em)
@@ -8184,8 +8116,7 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 		return Em.Subscript(AttrValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 	};
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
 
@@ -8299,8 +8230,7 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	const float DefaultSpecular = 0.5f;
 	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
@@ -8374,8 +8304,7 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef DiffuseColorArg		= CompileWithDefaultFloat3(Em, DiffuseColor,	0.18f, 0.18f, 0.18f);
 	FValueRef RoughnessArg			= CompileWithDefaultFloat1(Em, Roughness,		0.5f);
@@ -8414,8 +8343,7 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef EmissiveColorArg	= CompileWithDefaultFloat3(Em, EmissiveColor,	0.0f, 0.0f, 0.0f);
 	FValueRef BaseColorArg		= CompileWithDefaultFloat3(Em, BaseColor,		0.18f, 0.18f, 0.18f);
@@ -8449,8 +8377,7 @@ void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Build(MIR::FEmitter& Em
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 	
 	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,		0.0f, 0.0f, 0.0f);
 	FValueRef AlbedoArg				= CompileWithDefaultFloat3(Em, Albedo,				0.0f, 0.0f, 0.0f);
@@ -8500,8 +8427,7 @@ void UMaterialExpressionSubstrateSingleLayerWaterBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	if (SubstrateOperator.bUseParameterBlending)
 	{
@@ -8552,8 +8478,7 @@ void UMaterialExpressionSubstrateUnlitBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
 	FValueRef TransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);
@@ -8575,8 +8500,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
@@ -8631,8 +8555,7 @@ void UMaterialExpressionSubstrateVolumetric6AxisBSDF::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	// This BSDF does not expose any normal input, it always relies on the vertex normal.
 	FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(Em);
@@ -8696,8 +8619,7 @@ MIR::FValueRef UMaterialExpressionSubstrateLightFunction::BuildCommon(MIR::FEmit
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
 	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Light function color
@@ -8725,8 +8647,7 @@ MIR::FValueRef UMaterialExpressionSubstratePostProcess::BuildCommon(MIR::FEmitte
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef OpacityArg = CompileWithDefaultFloat1(Em, Opacity, 1.0f, EditorOnlyData ? &EditorOnlyData->Opacity : nullptr);
 	FValueRef TransmittanceColorArg = Em.Saturate(Em.Subtract(Em.ConstantFloat(1.0f), OpacityArg));	// Transmittance from Opacity
@@ -8755,8 +8676,7 @@ void UMaterialExpressionSubstrateUI::Build(MIR::FEmitter& Em)
 MIR::FValueRef UMaterialExpressionSubstrateUI::BuildCommon(MIR::FEmitter& Em, FExpressionInput& Color, FExpressionInput& Opacity, const UMaterialEditorOnlyData* EditorOnlyData)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	// For the substrate hidden conversion path the root node EmissiveColor pin feeds Color, so its default also comes from EditorOnlyData.
 	FValueRef ColorArg = CompileWithDefaultFloat3(Em, Color, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr); // Color
@@ -8779,14 +8699,12 @@ void UMaterialExpressionSubstrateConvertToDecal::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing ConvertToDecal node input."));
 	}
 
-	FValueRef CoverageArg = CompileWithDefaultFloat1(Em, Coverage, 1.0f);
-
-	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-	FValueRef DecalMaterialArg = Em.TryInput(&DecalMaterial);
-
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
+
+	FValueRef DecalMaterialArg = Em.TrySubstrateInput(&DecalMaterial, SubstrateOperator.LeftIndex);
+	FValueRef CoverageArg = CompileWithDefaultFloat1(Em, Coverage, 1.0f);
+	UE_MIR_CHECK(Em);
 
 	if (!SubstrateOperator.bUseParameterBlending)
 	{
@@ -8849,13 +8767,13 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing Background input"));
 	}
 
-	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-	FValueRef BackgroundArg = Em.TryInput(&Background);
-	FValueRef ForegroundArg = Em.TryInput(&Foreground);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
+	FValueRef BackgroundArg = Em.TrySubstrateInput(&Background, SubstrateOperator.LeftIndex);
+	FValueRef ForegroundArg = Em.TrySubstrateInput(&Foreground, SubstrateOperator.RightIndex);
 	FValueRef HorizontalMixArg = CompileWithDefaultFloat1(Em, Mix, 0.5f);
+	UE_MIR_CHECK(Em);
 
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
 	if (SubstrateOperator.bUseParameterBlending)
 	{
 		if (!ForegroundArg.IsValid())
@@ -8970,8 +8888,8 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef MixedSlabs = Em.SubstrateHorizontalMixing(
-				SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, BackgroundArg),
-				SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, ForegroundArg),
+				BackgroundArg,
+				ForegroundArg,
 				HorizontalMixArg,
 				Em.ConstantInt(SubstrateOperator.Index),
 				Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
@@ -8994,13 +8912,12 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing Background input"));
 	}
 
-	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-	FValueRef TopArg = Em.TryInput(&Top);
-	FValueRef BaseArg = Em.TryInput(&Base);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
+	FValueRef TopArg = Em.TrySubstrateInput(&Top, SubstrateOperator.LeftIndex);
+	FValueRef BaseArg = Em.TrySubstrateInput(&Base, SubstrateOperator.RightIndex);
 	FValueRef ThicknessArg = CompileWithDefaultFloat1(Em, Thickness, SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
-
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	UE_MIR_CHECK(Em);
 
 	if (SubstrateOperator.bUseParameterBlending)
 	{
@@ -9105,8 +9022,8 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef LayeredSlabs = Em.SubstrateVerticalLayering(
-				SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, TopArg),
-				SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, BaseArg),
+				TopArg,
+				BaseArg,
 				Em.ConstantInt(SubstrateOperator.Index),
 				Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 
@@ -9122,11 +9039,11 @@ void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing A input"));
 	}
 
-	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-	FValueRef AInputArg = Em.TryInput(&A);
-	FValueRef WeightArg = CompileWithDefaultFloat1(Em, Weight, 1.0f);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	FValueRef AInputArg = Em.TrySubstrateInput(&A, SubstrateOperator.LeftIndex);
+	FValueRef WeightArg = CompileWithDefaultFloat1(Em, Weight, 1.0f);
+	UE_MIR_CHECK(Em);
 
 	if (!AInputArg.IsValid())
 	{
@@ -9176,7 +9093,7 @@ void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
 	else
 	{
 		FValueRef LayeredSlabs = Em.SubstrateCoverageWeight(
-			SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, AInputArg),
+			AInputArg,
 			WeightArg,
 			Em.ConstantInt(SubstrateOperator.Index),
 			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
@@ -9198,11 +9115,12 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing B input"));
 	}
 
-	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-	FValueRef BArg = Em.TryInput(&B);
-	FValueRef AArg = Em.TryInput(&A);
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	FValueRef AArg = Em.TrySubstrateInput(&A, SubstrateOperator.LeftIndex);
+	FValueRef BArg = Em.TrySubstrateInput(&B, SubstrateOperator.RightIndex);
+	UE_MIR_CHECK(Em);
+
 	if (SubstrateOperator.bUseParameterBlending)
 	{
 		if (!AArg.IsValid())
@@ -9215,12 +9133,12 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef NormalMixArg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("AddParameterBlendingBSDFCoverageToNormalMix($0, $1)") },
-			BArg,
-			AArg);
+			AArg,
+			BArg);
 
-		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
-		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
-		if (!BBSDFOperator || !ABSDFOperator)
+		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
+		if (!ABSDFOperator || !BBSDFOperator)
 		{
 			UE_MIR_ERROR(Em, TEXT("Missing input on Add blending node."));
 		}
@@ -9270,12 +9188,12 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 			check(PromoteToOperator->BSDFIndex != INDEX_NONE);
 
 			FValueRef AddedSlabs = Em.SubstrateAddParameterBlending(
-				BArg,
 				AArg,
+				BArg,
 				NormalMixArg,
 				SharedLocalBasisIndexMacroArg,
-				BNoV,
-				ANoV);
+				ANoV,
+				BNoV);
 
 			FValueRef PromotedSlab = Em.SubstratePromoteToOperator(
 				AddedSlabs,
@@ -9289,12 +9207,12 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		else
 		{
 			FValueRef AddedSlabs = Em.SubstrateAddParameterBlending(
-				BArg,
 				AArg,
+				BArg,
 				NormalMixArg,
 				SharedLocalBasisIndexMacroArg,
-				BNoV,
-				ANoV);
+				ANoV,
+				BNoV);
 
 			Em.Output(0, AddedSlabs);
 		}
@@ -9310,8 +9228,8 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		}
 
 		FValueRef AddedSlabs = Em.SubstrateAdd(
-			SubstrateResolveChildOperand(Em, SubstrateOperator.LeftIndex, BArg),
-			SubstrateResolveChildOperand(Em, SubstrateOperator.RightIndex, AArg),
+			AArg,
+			BArg,
 			Em.ConstantInt(SubstrateOperator.Index),
 			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 
@@ -9331,13 +9249,16 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 	}
 
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
+
+	FValueRef AArg = Em.TrySubstrateInput(&A, SubstrateOperator.LeftIndex);
+	FValueRef BArg = Em.TrySubstrateInput(&B, SubstrateOperator.RightIndex);
+	// If SelectValue is not pluggedin, then needs to be 0. Otherwise it must be a float value.
+	FValueRef SelectValueArg = CompileWithDefaultFloat1(Em, SelectValue, 0.0f);
+	UE_MIR_CHECK(Em);
+
 	if (SubstrateOperator.bUseParameterBlending)
 	{
-		// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
-		FValueRef BArg = Em.TryInput(&B);
-		FValueRef AArg = Em.TryInput(&A);
-
 		if (!AArg.IsValid())
 		{
 			UE_MIR_ERROR(Em, TEXT("A input graphs could not be evaluated for parameter blending."));
@@ -9346,9 +9267,6 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 		{
 			UE_MIR_ERROR(Em, TEXT("B input graphs could not be evaluated for parameter blending."));
 		}
-
-		// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
-		FValueRef SelectValueArg = CompileWithDefaultFloat1(Em, SelectValue, 0.0f);
 
 		FValueRef ThresholdArg = Em.ConstantFloat(Threshold);
 		FValueRef FinalSelectValueArg = Em.Select(Em.LessThanOrEquals(SelectValueArg, ThresholdArg), Em.ConstantZero(MIR::EScalarKind::Float), Em.ConstantOne(MIR::EScalarKind::Float));
@@ -9363,9 +9281,9 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 				return Em.Select(Em.LessThanOrEquals(SelectValueArg, ThresholdArg), NormalA, NormalB);
 			};
 
-		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
-		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
-		if (!BBSDFOperator || !ABSDFOperator)
+		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
+		if (!ABSDFOperator || !BBSDFOperator)
 		{
 			UE_MIR_ERROR(Em, TEXT("Missing input on Select node."));
 		}
@@ -9379,13 +9297,13 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 		}
 
 		// Compute the new Normal and Tangent resulting from the blending using code chunk
-		FValueRef NewNormalArg = SubstrateSelectNormal(BBasis.BasisInfo.NormalArg, ABasis.BasisInfo.NormalArg);
+		FValueRef NewNormalArg = SubstrateSelectNormal(ABasis.BasisInfo.NormalArg, BBasis.BasisInfo.NormalArg);
 
 		// The tangent is optional so we treat it differently if INDEX_NONE is specified
 		FValueRef NewTangentArg;
 		if (ABasis.BasisInfo.TangentArg && BBasis.BasisInfo.TangentArg)
 		{
-			NewTangentArg = SubstrateSelectNormal(BBasis.BasisInfo.TangentArg, ABasis.BasisInfo.TangentArg);
+			NewTangentArg = SubstrateSelectNormal(ABasis.BasisInfo.TangentArg, BBasis.BasisInfo.TangentArg);
 		}
 		else if (ABasis.BasisInfo.TangentArg)
 		{

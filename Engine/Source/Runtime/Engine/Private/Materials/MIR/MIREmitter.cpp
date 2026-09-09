@@ -692,7 +692,16 @@ FValueRef FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* 
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	TOptional<FValue*> Result = Internal::RequestInputValue(ModuleBuilder, InInput);
+	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput));
+}
+
+FValueRef FEmitter::TrySubstrateInput(const FExpressionInput* InInput, int32 ChildOperatorIndex)
+{
+	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput, ChildOperatorIndex));
+}
+
+FValueRef FEmitter::ResolveRequestedInput(const FExpressionInput* InInput, TOptional<FValue*> Result)
+{
 	if (!Result.IsSet())
 	{
 		check(bExpressionRequestsInputsOnDemand);
@@ -6489,6 +6498,40 @@ EMaterialQualityLevel::Type FEmitter::GetQualityLevel() const
 Substrate::FSubstrateTranslatorData* FEmitter::GetSubstrateTranslatorData() const
 {
 	return SubstrateTranslatorData;
+}
+
+FSubstrateOperator& FEmitter::GetSubstrateOperator()
+{
+	FSubstrateOperator* Operator = nullptr;
+	if (SubstrateOperatorIndex != INDEX_NONE)
+	{
+		Operator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperatorIndex);
+	}
+
+	if (Operator)
+	{
+		return *Operator;
+	}
+
+	// This returns an FSubstrateOperator&, so there is no value slot to flow a deferred error through. Report
+	// unconditionally at the module level, like the Substrate topology and builder subgraph resolution errors:
+	// an expression built at no valid operator position is material fatal and must never be dropped by the
+	// compatibility profile's dead code elimination. The invalid module also stops the build drain, so the
+	// scratch operator returned below never reaches a shader.
+	FString Message;
+	if (SubstrateOperatorIndex == INDEX_NONE)
+	{
+		Message = TEXT("Substrate node built outside of any Substrate operator position, its SubstrateData output must feed the FrontMaterial pin or a Substrate operator input.");
+	}
+	else
+	{
+		Message = FString::Printf(TEXT("Substrate node built for Substrate operator position %d, which the topology pass never registered."), SubstrateOperatorIndex);
+	}
+
+	check(NextReportIndex != MAX_uint32);
+	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder), MoveTemp(Message), NextReportIndex++);
+
+	return SubstrateTranslatorData->GetOperatorOnError();
 }
 
 void FEmitter::Initialize()

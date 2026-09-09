@@ -49,6 +49,75 @@ namespace MIR {
 constexpr FStringView SubstrateFrontMaterialName = TEXTVIEW("SubstrateFrontMaterial");
 constexpr FStringView SubstrateFrontMaterialFullySimplifiedName = TEXTVIEW("SubstrateFrontMaterialFullySimplified");
 
+namespace Internal {
+
+// Substrate operator position an expression is built for. The Substrate topology pass registers one FSubstrateOperator
+// per position in the tree, so a node whose SubstrateData output fans out to several operator inputs occupies several
+// positions, each with its own operator and closure indices, thickness and layer flags. Such a node is built once per
+// position, and only outputs carrying SubstrateData are keyed by position, everything else is built once and shared
+// across positions.
+struct FSubstratePosition
+{
+	int32 OperatorIndex = INDEX_NONE;
+	Substrate::ESubstrateCompilationContext CompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
+
+	bool IsSet() const { return OperatorIndex != INDEX_NONE; }
+
+	bool operator==(const FSubstratePosition& Other) const
+	{
+		return OperatorIndex == Other.OperatorIndex && CompilationContext == Other.CompilationContext;
+	}
+
+	friend uint32 GetTypeHash(const FSubstratePosition& Position)
+	{
+		return HashCombineFast(GetTypeHash(Position.OperatorIndex), GetTypeHash(static_cast<uint8>(Position.CompilationContext)));
+	}
+};
+
+// Identifies one build of an expression in FModuleBuilder. The same expression builds separately per subgraph
+// instantiation and per Substrate operator position.
+struct FExpressionKey
+{
+	UMaterialExpression* Expression{};
+	FSubgraphContext* Context{};
+	FSubstratePosition Position;
+
+	bool operator==(const FExpressionKey& Other) const
+	{
+		return Expression == Other.Expression && Context == Other.Context && Position == Other.Position;
+	}
+
+	bool operator!=(const FExpressionKey& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend uint32 GetTypeHash(const FExpressionKey& Key)
+	{
+		return HashCombineFast(HashCombineFast(GetTypeHash(Key.Expression), GetTypeHash(Key.Context)), GetTypeHash(Key.Position));
+	}
+};
+
+// Identifies one value produced by an expression output in FModuleBuilder, see FExpressionKey.
+struct FOutputKey
+{
+	const FExpressionOutput* Output{};
+	FSubgraphContext* Context{};
+	FSubstratePosition Position;
+
+	bool operator==(const FOutputKey& Other) const
+	{
+		return Output == Other.Output && Context == Other.Context && Position == Other.Position;
+	}
+
+	friend uint32 GetTypeHash(const FOutputKey& Key)
+	{
+		return HashCombineFast(HashCombineFast(GetTypeHash(Key.Output), GetTypeHash(Key.Context)), GetTypeHash(Key.Position));
+	}
+};
+
+} // namespace Internal
+
 // Main implementation struct for the MIR graph builder.
 struct MIR::Internal::FModuleBuilder
 {
@@ -84,10 +153,13 @@ struct MIR::Internal::FModuleBuilder
 	// Context currently being processed.
 	FSubgraphContext* CurrentContext{};
 
-	// Expression build stack, entries from any context interleave naturally.
-	TArray<TPair<UMaterialExpression*, FSubgraphContext*>> ExpressionStack;
+	// Substrate position currently being processed, unset outside the Substrate tree.
+	FSubstratePosition CurrentPosition;
 
-	// Depth-first build state for each (expression, context) the builder has encountered.
+	// Expression build stack, entries from any context interleave naturally.
+	TArray<FExpressionKey> ExpressionStack;
+
+	// Depth-first build state for each (expression, context, position) the builder has encountered.
 	// Queued vs Building lets us tell a not-yet-visited stack entry apart from a true ancestor:
 	// only Building entries are currently inside Build, so only those flag real cycles.
 	enum class EExpressionBuildState : uint8
@@ -96,9 +168,9 @@ struct MIR::Internal::FModuleBuilder
 		Building, // BuildTopMaterialExpression has entered Build; dependencies still resolving
 		Built,    // Build() ran to completion, output values bound
 	};
-	TMap<TPair<UMaterialExpression*, FSubgraphContext*>, EExpressionBuildState> ExpressionStates;
+	TMap<FExpressionKey, EExpressionBuildState> ExpressionStates;
 
-	// Outcome of trying to enqueue an (expression, context) onto the build stack.
+	// Outcome of trying to enqueue an (expression, context, position) onto the build stack.
 	enum class EPushResult : uint8
 	{
 		Pushed,  // first time we've seen it — now queued at the top of the stack
@@ -107,12 +179,12 @@ struct MIR::Internal::FModuleBuilder
 		Built,   // already done; the value is ready to read from OutputValues
 	};
 
-	// Maps expression outputs to their produced IR values, keyed by context.
-	TMap<TPair<const FExpressionOutput*, FSubgraphContext*>, MIR::FValue*> OutputValues;
+	// Maps expression outputs to their produced IR values, keyed by context and Substrate position.
+	TMap<FOutputKey, MIR::FValue*> OutputValues;
 
-	// Maps an expression output to the source value it was pre-masked from, keyed by context.
+	// Maps an expression output to the source value it was pre-masked from, keyed by context and Substrate position.
 	// Used in compatibility profile to honor legacy connection-mask form on source/consumer mask mismatches.
-	TMap<TPair<const FExpressionOutput*, FSubgraphContext*>, MIR::FValue*> PreMaskOutputValues;
+	TMap<FOutputKey, MIR::FValue*> PreMaskOutputValues;
 
 	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation.
 	TMap<TPair<UMaterialExpression*, FSubgraphContext*>, FSubgraphContext*> SubgraphContexts;
@@ -191,7 +263,7 @@ struct MIR::Internal::FModuleBuilder
 
 		// Root scope for values emitted at the material level.
 		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, NAME_None, nullptr, 0, {});
-		CurrentContext = RootContext;
+		ResetToRootScope();
 		Params.MetadataBuilder->OnSubgraphContextCreated(RootContext, nullptr, nullptr);
 		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
 
@@ -260,7 +332,7 @@ struct MIR::Internal::FModuleBuilder
 
 			// Re-seeds root dependencies after each drain because DeclareSubgraph may have registered
 			// new subgraph contexts that change how root inputs resolve (two-pass resolution).
-			CurrentContext = RootContext;
+			ResetToRootScope();
 			PushRootExpressionDependencies();
 		}
 		while (Module->IsValid() && !ExpressionStack.IsEmpty());
@@ -311,30 +383,31 @@ struct MIR::Internal::FModuleBuilder
 		}
 	}
 
-	// New that we have generated the IR for the front material output, we store it on a custom output used explicitely later in materials.
-	// We also generate the IR for the fully simplified version of the front material output (reprocess all the substrate nodes with the FullySimplified context).
+	// Now that we have generated the IR for the front material output, we store it on a custom output used explicitly later in materials.
+	// We also generate the IR for the fully simplified version of the front material output by building the Substrate tree again at
+	// the root position of the SCC_FullySimplified context, which keys every Substrate node separately from its SCC_Default build.
 	// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
-	//
-	// Produces the Substrate front material custom output, then re-processes BSDFs for the fully-simplified pass.
 	bool Step_BuildSubstrateFrontMaterialOutput()
 	{
 		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
 
 		// Emissions in this step are synthesized by the translator; attribute them at root.
 		Emitter.Expression = nullptr;
-		CurrentContext = RootContext;
+		ResetToRootScope();
 		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
-		
+
 		// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
+		// Requested from the root scope, a SubstrateData producer resolves to the root operator of the given compilation context.
 		//
 		// Use the same two-pass treatment as the main build loop in Step_BuildMaterialExpressionsToIRGraph, because DeclareSubgraph
 		// can register subgraph contexts that change how the input resolves. Drain and re-request until it settles.
-		auto GetFrontMaterialValue = [this]() -> MIR::FValue*
+		auto GetFrontMaterialValue = [this, &SubstrateTranslatorData](Substrate::ESubstrateCompilationContext CompilationContext) -> MIR::FValue*
 		{
 			FMaterialInputDescription FrontMaterialInputDesc;
 			GetExpressionInputDescription(MP_FrontMaterial, FrontMaterialInputDesc);
 
-			CurrentContext = RootContext;
+			SubstrateTranslatorData.CurrentSubstrateCompilationContext = CompilationContext;
+			ResetToRootScope();
 			TOptional<MIR::FValue*> ValueOpt = RequestInputValue(FrontMaterialInputDesc.Input);
 
 			while (!ValueOpt.IsSet() && Module->IsValid() && !ExpressionStack.IsEmpty())
@@ -347,7 +420,8 @@ struct MIR::Internal::FModuleBuilder
 					BuildTopMaterialExpression();
 				}
 
-				CurrentContext = RootContext;
+				SubstrateTranslatorData.CurrentSubstrateCompilationContext = CompilationContext;
+				ResetToRootScope();
 				ValueOpt = RequestInputValue(FrontMaterialInputDesc.Input);
 			}
 
@@ -356,62 +430,17 @@ struct MIR::Internal::FModuleBuilder
 
 		if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
-			// Save the FrontMaterial to a custom output.
-			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue());
+			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue(Substrate::ESubstrateCompilationContext::SCC_Default));
 			Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+
+			MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue(Substrate::ESubstrateCompilationContext::SCC_FullySimplified));
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+
+			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
+			ResetToRootScope();
 		}
 
-		// Un-mark Substrate BSDF nodes so they can be re-processed for the fully simplified pass.
-		bool bNeedSubstrateExpressionProcessing = false;
-		{
-			// Collect entries to un-mark (can't modify TMap while iterating)
-			TArray<TPair<UMaterialExpression*, FSubgraphContext*>> ToUnmark;
-			for (const TPair<TPair<UMaterialExpression*, FSubgraphContext*>, EExpressionBuildState>& Entry : ExpressionStates)
-			{
-				if (Entry.Value == EExpressionBuildState::Built && Entry.Key.Key->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()))
-				{
-					ToUnmark.Add(Entry.Key);
-					bNeedSubstrateExpressionProcessing = SubstrateTranslatorData.FrontMaterialExpr != nullptr;
-				}
-			}
-			for (const TPair<UMaterialExpression*, FSubgraphContext*>& Entry : ToUnmark)
-			{
-				ExpressionStates.Remove(Entry);
-			}
-		}
-
-		// Process the graph once again to generate IR for the FullySimplifiedFrontMaterial output.
-		if (bNeedSubstrateExpressionProcessing)
-		{
-			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
-
-			// Clear the expression stack and re-enqueue the front material expression. If it was
-			// un-marked above (BSDF case), PushDependencyOnStack pushes it as Queued; otherwise
-			// the existing Built marker remains and the loop below is a no-op.
-			ExpressionStack.Reset();
-			CurrentContext = RootContext;
-			PushDependencyOnStack(SubstrateTranslatorData.FrontMaterialExpr, RootContext);
-
-			while (!ExpressionStack.IsEmpty())
-			{
-				FMemMark MemMark { FMemStack::Get() };
-				BuildTopMaterialExpression();
-			}
-
-				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
-				MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
-				Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
-
-				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
-			}
-		else if (SubstrateTranslatorData.FrontMaterialExpr)
-		{
-			// No BSDF nodes to re-process. Use the default value for the fully simplified output too.
-			MIR::FValueRef Fallback = MIR::FValueRef(GetFrontMaterialValue());
-			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &Fallback, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
-		}
-
-		// SubstrateFrontMaterial must always be registered when Substrate is enabled. 
+		// SubstrateFrontMaterial must always be registered when Substrate is enabled.
 		// Because GeneratePixelInputInitializerHLSLCode() unconditionally references it.
 		// Fall back to a default slab when no FrontMaterial or hidden conversion provided one.
 		if (SubstrateTranslatorData.bSubstrateEnabled
@@ -426,21 +455,72 @@ struct MIR::Internal::FModuleBuilder
 		return Module->IsValid();
 	}
 
+	// Returns the builder to the root material scope: root subgraph context and no Substrate position. Requests made from
+	// here resolve SubstrateData producers to the root operator of the active compilation context.
+	void ResetToRootScope()
+	{
+		CurrentContext = RootContext;
+		SetCurrentPosition(FSubstratePosition{});
+	}
+
+	// Makes Position the active Substrate position. The emitter resolves GetSubstrateOperator() against it, and the
+	// translator data switches to its compilation context, which every Substrate emit function and lookup reads.
+	void SetCurrentPosition(FSubstratePosition Position)
+	{
+		CurrentPosition = Position;
+		Emitter.SubstrateOperatorIndex = Position.OperatorIndex;
+		if (Position.IsSet())
+		{
+			Params.SubstrateTranslatorData->CurrentSubstrateCompilationContext = Position.CompilationContext;
+		}
+	}
+
+	// Root position of the Substrate tree in the given compilation context, unset when the topology pass registered no root.
+	FSubstratePosition RootSubstratePosition(Substrate::ESubstrateCompilationContext CompilationContext) const
+	{
+		FSubstratePosition Position;
+		Position.CompilationContext = CompilationContext;
+		if (const FSubstrateOperator* RootOperator = Params.SubstrateTranslatorData->SubstrateCompilationContext[CompilationContext].SubstrateMaterialRootOperator)
+		{
+			Position.OperatorIndex = RootOperator->Index;
+		}
+		return Position;
+	}
+
+	// Position a SubstrateData producer is built at when requested from the current expression. Operator nodes name the
+	// child position explicitly (their operator's LeftIndex or RightIndex), pass-through nodes such as reroutes, switches
+	// and function calls inherit the requester's position, and a request from outside the Substrate tree (the FrontMaterial
+	// pin, a MaterialAttributes node) resolves to the root of the active compilation context.
+	FSubstratePosition ResolveChildSubstratePosition(int32 ChildOperatorIndex) const
+	{
+		if (ChildOperatorIndex != INDEX_NONE)
+		{
+			FSubstratePosition Position;
+			Position.OperatorIndex = ChildOperatorIndex;
+			Position.CompilationContext = CurrentPosition.IsSet() ? CurrentPosition.CompilationContext : Params.SubstrateTranslatorData->CurrentSubstrateCompilationContext;
+			return Position;
+		}
+		if (CurrentPosition.IsSet())
+		{
+			return CurrentPosition;
+		}
+		return RootSubstratePosition(Params.SubstrateTranslatorData->CurrentSubstrateCompilationContext);
+	}
+
 	// Builds one expression from the top of the stack, or defers if its dependencies aren't ready.
 	void BuildTopMaterialExpression()
 	{
-		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
-
-		const auto& Top = ExpressionStack.Last();
-		Emitter.Expression = Top.Key;
-		CurrentContext = Top.Value;
-		Params.MetadataBuilder->OnEnteredExpression(Top.Key, Top.Value);
+		const FExpressionKey Top = ExpressionStack.Last();
+		Emitter.Expression = Top.Expression;
+		CurrentContext = Top.Context;
+		SetCurrentPosition(Top.Position);
+		Params.MetadataBuilder->OnEnteredExpression(Top.Expression, Top.Context);
 
 		// Built means this is a stale duplicate, pop and bail. Otherwise transition Queued to
 		// Building on first visit, marking the expression as a real ancestor for cycle detection.
 		// Building means we're resuming after a deferral and continue as-is.
 		EExpressionBuildState TopState;
-		if (MIR::Find(ExpressionStates, { Emitter.Expression, CurrentContext }, TopState))
+		if (MIR::Find(ExpressionStates, Top, TopState))
 		{
 			if (TopState == EExpressionBuildState::Built)
 			{
@@ -449,7 +529,7 @@ struct MIR::Internal::FModuleBuilder
 			}
 			if (TopState == EExpressionBuildState::Queued)
 			{
-				ExpressionStates.Add({ Emitter.Expression, CurrentContext }, EExpressionBuildState::Building);
+				ExpressionStates.Add(Top, EExpressionBuildState::Building);
 			}
 		}
 
@@ -470,13 +550,11 @@ struct MIR::Internal::FModuleBuilder
 			Algo::Reverse(MakeArrayView(ExpressionStack).RightChop(FirstDependencyIndex));
 
 			// If top expression on the stack changed, some new dependency was pushed. Defer.
-			if (ExpressionStack.Last().Key != Emitter.Expression || ExpressionStack.Last().Value != CurrentContext)
+			if (ExpressionStack.Last() != Top)
 			{
 				return;
 			}
 		}
-
-		UpdateSubstrateNodeIdentifierStack();
 
 		// Invoke the expression build function. This will perform semantic analysis, error reporting and
 		// emit IR values for its outputs (which will flow into connected expressions inputs).
@@ -493,187 +571,29 @@ struct MIR::Internal::FModuleBuilder
 			// propagate the failure rather than treating it as a missing input.
 			for (FExpressionOutput& Output : Emitter.Expression->GetOutputs())
 			{
-				OutputValues.FindOrAdd({ &Output, CurrentContext }, MIR::FInvalid::Get());
+				OutputValues.FindOrAdd({ &Output, CurrentContext, CurrentPosition }, MIR::FInvalid::Get());
 			}
 		}
 		else
 		{
 			// Populate the insight information about this expression pins.
 			PushExpressionConnectionInsights(Emitter.Expression);
-
-			// A Substrate BSDF expression is built only once, but its SubstrateData output may fan out to several operator inputs.
-			// Only the path we just built received its shared local basis (used by parameter blending nodes), so we need to copy it
-			// onto the node's other operator instances.
-			if (Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
-			{
-				FSubstrateOperator& BuiltOperator = SubstrateTranslatorData.SubstrateCompilationGetOperator(SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId());
-				SubstrateTranslatorData.PropagateSharedLocalBasisToAliasOperators(BuiltOperator.MaterialExpressionGuid, BuiltOperator.BSDFRegisteredSharedLocalBasis, BuiltOperator.Index);
-			}
 		}
 
 		// Take the top expression out of the stack as ready for analysis. Also mark it as built
 		// (overwrites the Building entry created when the expression first entered this function).
 		ExpressionStack.Pop();
-		ExpressionStates.Add({ Emitter.Expression, CurrentContext }, EExpressionBuildState::Built);
+		ExpressionStates.Add(Top, EExpressionBuildState::Built);
 	}
 
-	// Maintains the Substrate node identity chain needed for unique BSDF GUIDs.
-	void UpdateSubstrateNodeIdentifierStack()
-	{
-		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
-
-		// Build the Substrate expressions unique GUID as if we had a SubstrateTreeStack.
-		// It needs to be done each time because expression are appended breath first while we need position Top-1 to be the parent
-		if (UMaterialExpressionSubstrateBSDF* NewSubstrateExpr = Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
-		{
-			Substrate::FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_Default];
-			SubstrateCtx.SubstrateNodeIdentifierStack.Reset();
-
-			FSubgraphContext* SearchCtx = CurrentContext;
-
-			UMaterialExpression* TrackedNode = NewSubstrateExpr;
-			struct FWalkedTree
-			{
-				UMaterialExpression* Expression = nullptr;
-				uint32 InputIndex = 0;
-			};
-			TArray<FWalkedTree> WalkedNodeStack;
-			// Walk the unified expression stack, filtering entries by the current search context.
-			// If WalkedNodeStack is empty then we are only dealing with a single BSDF, otherwise we chain all operator from the BSDF to the root
-			for (int32 Index = ExpressionStack.Num() - 1; Index >= 0; Index--)
-			{
-				UMaterialExpression* Expression = ExpressionStack[Index].Key;
-				FSubgraphContext* Context = ExpressionStack[Index].Value;
-				if (Context != SearchCtx)
-				{
-					continue;
-				}
-
-				if (UMaterialExpressionSubstrateHorizontalMixing* SubstrateHorizontalExpr = Cast<UMaterialExpressionSubstrateHorizontalMixing>(Expression))
-				{
-					if (SubstrateHorizontalExpr->Background.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateHorizontalExpr , 0 });
-						TrackedNode = SubstrateHorizontalExpr;
-					}
-					else if (SubstrateHorizontalExpr->Foreground.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateHorizontalExpr , 1 });
-						TrackedNode = SubstrateHorizontalExpr;
-					}
-					// Else, cannot error since it could be another mixing from another branch we never walk from there
-				}
-				else if (UMaterialExpressionSubstrateConvertToDecal* SubstrateDecalExpr = Cast<UMaterialExpressionSubstrateConvertToDecal>(Expression))
-				{
-					if (SubstrateDecalExpr->DecalMaterial.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateDecalExpr , 0 });
-						TrackedNode = SubstrateDecalExpr;
-					}
-				}
-				else if (UMaterialExpressionSubstrateVerticalLayering* SubstrateVerticalExpr = Cast<UMaterialExpressionSubstrateVerticalLayering>(Expression))
-				{
-					if (SubstrateVerticalExpr->Top.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateVerticalExpr , 0 });
-						TrackedNode = SubstrateVerticalExpr;
-					}
-					else if (SubstrateVerticalExpr->Base.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateVerticalExpr , 1 });
-						TrackedNode = SubstrateVerticalExpr;
-					}
-				}
-				else if (UMaterialExpressionSubstrateAdd* SubstrateAddExpr = Cast<UMaterialExpressionSubstrateAdd>(Expression))
-				{
-					if (SubstrateAddExpr->A.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateAddExpr , 0 });
-						TrackedNode = SubstrateAddExpr;
-					}
-					else if (SubstrateAddExpr->B.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateAddExpr , 1 });
-						TrackedNode = SubstrateAddExpr;
-					}
-				}
-				else if (UMaterialExpressionSubstrateWeight* SubstrateWeightExpr = Cast<UMaterialExpressionSubstrateWeight>(Expression))
-				{
-					if (SubstrateWeightExpr->A.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateWeightExpr , 0 });
-						TrackedNode = SubstrateWeightExpr;
-					}
-				}
-				else if (UMaterialExpressionSubstrateSelect* SubstrateSelectExpr = Cast<UMaterialExpressionSubstrateSelect>(Expression))
-				{
-					if (SubstrateSelectExpr->A.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateSelectExpr , 0 });
-						TrackedNode = SubstrateSelectExpr;
-					}
-					else if (SubstrateSelectExpr->B.GetTracedInput().Expression == TrackedNode)
-					{
-						WalkedNodeStack.Push( { SubstrateSelectExpr , 1 });
-						TrackedNode = SubstrateSelectExpr;
-					}
-				}
-				else if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
-				{
-					// We need to select another context
-					if (SearchCtx->SubgraphExpression == nullptr)
-					{
-						break; // we are done
-					}
-					else
-					{
-						// Update the tracked node to the subgraph expression and search in the parent context
-						TrackedNode = SearchCtx->SubgraphExpression;
-						SearchCtx = SearchCtx->Parent;
-					}
-				}
-			}
-
-			// Now update the stack on the context
-			SubstrateCtx.SubstrateNodeIdentifierStack.Push(FGuid(0x7AEE, 0xBAD, 0xDEAD, 0xBEEF));
-			for (int32 Index = WalkedNodeStack.Num() - 1; Index >= 0; Index--)
-			{
-				FWalkedTree& SubstrateExpr = WalkedNodeStack[Index];
-
-				// Create an md5 hash for the parent, its input pin index and current node to represent the path.
-				uint32 IntputHashBuffer[9];
-				FGuid PreviousNodeGuid = SubstrateCtx.SubstrateNodeIdentifierStack.Top();
-				FGuid NodeGuid = SubstrateExpr.Expression->MaterialExpressionGuid;
-				IntputHashBuffer[0] = PreviousNodeGuid.A;
-				IntputHashBuffer[1] = PreviousNodeGuid.B;
-				IntputHashBuffer[2] = PreviousNodeGuid.C;
-				IntputHashBuffer[3] = PreviousNodeGuid.D;
-				IntputHashBuffer[4] = SubstrateExpr.InputIndex;
-				IntputHashBuffer[5] = NodeGuid.A;
-				IntputHashBuffer[6] = NodeGuid.B;
-				IntputHashBuffer[7] = NodeGuid.C;
-				IntputHashBuffer[8] = NodeGuid.D;
-
-				uint32 OutputHashBuffer[] { 0, 0, 0, 0 };
-				FMD5 IdentifierStringHash;
-				IdentifierStringHash.Update((uint8*)IntputHashBuffer, sizeof(IntputHashBuffer));
-				IdentifierStringHash.Final((uint8*)&OutputHashBuffer);
-
-				SubstrateCtx.SubstrateNodeIdentifierStack.Push(FGuid(OutputHashBuffer[0], OutputHashBuffer[1], OutputHashBuffer[2], OutputHashBuffer[3]));
-			}
-
-			// Simply copy for now to the fully simplified as it should be the same. SUBSTRATE_TODO: simplify, move the stack onto the SubstrateTranslatorData instead of context.
-			check(Substrate::ESubstrateCompilationContext::SCC_MAX == 2);
-			SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_FullySimplified].SubstrateNodeIdentifierStack = SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_Default].SubstrateNodeIdentifierStack;
-		}
-	}
-	
 	// Resolves the value for a given expression input. If the expression has declared a subgraph
 	// scope (via Subgraph), resolves through to the mapped inner expression in the
 	// subgraph context. Pushes unbuilt dependencies and returns an empty TOptional (caller should
 	// defer). Returns TOptional with the value (possibly nullptr for disconnected inputs) when
 	// available.
-	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input)
+	// A producer whose connected output carries SubstrateData is built at a Substrate operator position, see
+	// ResolveChildSubstratePosition. SubstrateChildOperatorIndex names it explicitly, INDEX_NONE inherits.
+	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, int32 SubstrateChildOperatorIndex = INDEX_NONE)
 	{
 		if (!Input->Expression)
 		{
@@ -684,6 +604,12 @@ struct MIR::Internal::FModuleBuilder
 		int32 CurrentOutputIndex = Input->GetConnectedOutputIndex();
 		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 		FSubgraphContext* Context = CurrentContext;
+
+		FSubstratePosition Position;
+		if (Expression->IsResultSubstrateMaterial(CurrentOutputIndex, {}))
+		{
+			Position = ResolveChildSubstratePosition(SubstrateChildOperatorIndex);
+		}
 
 		// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
 		// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
@@ -709,20 +635,21 @@ struct MIR::Internal::FModuleBuilder
 			CurrentOutputIndex = OutputMapping.OutputIndex;
 		}
 
-		switch (PushDependencyOnStack(Expression, Context))
+		const FExpressionKey Key{ Expression, Context, Position };
+		switch (PushDependencyOnStack(Key))
 		{
 			case EPushResult::Cycle:
-				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Expression, Context)));
+				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Key)));
 				return MIR::FInvalid::Get();
 
 			case EPushResult::Built:
 			{
-				MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
+				MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context, Position });
 				MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
 
 				if (Emitter.IsCompatibilityProfile())
 				{
-					Value = ApplyLegacyComponentMask(Input, Output, Context, Value);
+					Value = ApplyLegacyComponentMask(Input, { Output, Context, Position }, Value);
 				}
 
 				return Value;
@@ -740,8 +667,9 @@ struct MIR::Internal::FModuleBuilder
 	// MIR pre-masks at producer time, so to mirror legacy we re-fetch the unmasked source and apply
 	// Input->Mask as a swizzle. Returns the remapped value when the legacy mask applies, or the
 	// original value otherwise.
-	MIR::FValue* ApplyLegacyComponentMask(FExpressionInput const* Input, FExpressionOutput const* Output, FSubgraphContext* Context, MIR::FValue* Value)
+	MIR::FValue* ApplyLegacyComponentMask(FExpressionInput const* Input, FOutputKey const& OutputKey, MIR::FValue* Value)
 	{
+		FExpressionOutput const* Output = OutputKey.Output;
 		if (!Value || !Output || Input->Mask == 0)
 		{
 			return Value;
@@ -759,7 +687,7 @@ struct MIR::Internal::FModuleBuilder
 			return Value;
 		}
 
-		MIR::FValue** PreMaskValue = PreMaskOutputValues.Find({Output, Context});
+		MIR::FValue** PreMaskValue = PreMaskOutputValues.Find(OutputKey);
 		if (!PreMaskValue)
 		{
 			return Value;
@@ -789,6 +717,15 @@ struct MIR::Internal::FModuleBuilder
 	// Registers the current expression as a subgraph with its own scope.
 	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{})
 	{
+		// A subgraph is instantiated once per (expression, parent context) whatever Substrate positions request it. Once
+		// declared, RequestInputValue resolves through the scope to the inner expressions and never pushes the declaring
+		// expression again, but two positions can queue it before either has built. Keep the first scope so that values
+		// bound under it stay reachable.
+		if (SubgraphContexts.Contains({ Emitter.Expression, CurrentContext }))
+		{
+			return;
+		}
+
 		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, Name, CurrentContext, NumInputs, Outputs, ParameterOwner);
 		SubgraphContexts.Add({Emitter.Expression, CurrentContext}, Ctx);
 		Params.MetadataBuilder->OnSubgraphContextCreated(Ctx, CurrentContext, Emitter.Expression);
@@ -850,7 +787,7 @@ struct MIR::Internal::FModuleBuilder
 	}
 
 	// Formats the cycle as a callstack: error Expression, then its consumers walked outward, closed back on the target.
-	FString FormatCycle(UMaterialExpression* CycleTarget, FSubgraphContext* CycleTargetContext)
+	FString FormatCycle(const FExpressionKey& CycleTarget)
 	{
 		auto FormatExpressionLine = [](int32 CycleIndex, UMaterialExpression* Expr, FSubgraphContext* Ctx) -> FString
 		{
@@ -887,7 +824,7 @@ struct MIR::Internal::FModuleBuilder
 		int32 TargetIndex = INDEX_NONE;
 		for (int32 Index = 0; Index < ExpressionStack.Num(); ++Index)
 		{
-			if (ExpressionStack[Index].Key == CycleTarget && ExpressionStack[Index].Value == CycleTargetContext)
+			if (ExpressionStack[Index] == CycleTarget)
 			{
 				TargetIndex = Index;
 				break;
@@ -896,7 +833,7 @@ struct MIR::Internal::FModuleBuilder
 
 		int32 CycleIndex = 0;
 		FString Result = TEXT("\n");
-		Result.Append(FormatExpressionLine(CycleIndex++, CycleTarget, CycleTargetContext));
+		Result.Append(FormatExpressionLine(CycleIndex++, CycleTarget.Expression, CycleTarget.Context));
 
 		if (TargetIndex == INDEX_NONE)
 		{
@@ -910,22 +847,26 @@ struct MIR::Internal::FModuleBuilder
 			if (MIR::Find(ExpressionStates, ExpressionStack[Index], State) && State == EExpressionBuildState::Building)
 			{
 				Result.Append(TEXT("\n"));
-				Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index].Key, ExpressionStack[Index].Value));
+				Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index].Expression, ExpressionStack[Index].Context));
 			}
 		}
 
 		Result.Append(TEXT("\n"));
-		Result.Append(FormatExpressionLine(CycleIndex, CycleTarget, CycleTargetContext));
+		Result.Append(FormatExpressionLine(CycleIndex, CycleTarget.Expression, CycleTarget.Context));
 		return Result;
 	}
 
-	// Enqueues (Expression, Context) for building if it isn't already known, and classifies the
+	EPushResult PushDependencyOnStack(UMaterialExpression* Expression, FSubgraphContext* Context)
+	{
+		return PushDependencyOnStack(FExpressionKey{ Expression, Context, FSubstratePosition{} });
+	}
+
+	// Enqueues the (Expression, Context, Position) key for building if it isn't already known, and classifies the
 	// result for the caller, distinguishing already-built deps, ancestors (cycles), and fresh
 	// pushes. A Queued entry deep in the stack is re-pushed so it surfaces before the caller
 	// resumes; only Building entries represent true ancestors.
-	EPushResult PushDependencyOnStack(UMaterialExpression* Expression, FSubgraphContext* Context)
+	EPushResult PushDependencyOnStack(const FExpressionKey& Key)
 	{
-		TPair<UMaterialExpression*, FSubgraphContext*> Key{ Expression, Context };
 		EExpressionBuildState State;
 		if (MIR::Find(ExpressionStates, Key, State))
 		{
@@ -983,7 +924,7 @@ struct MIR::Internal::FModuleBuilder
 
 		// Emissions in this step are synthesized by the translator; attribute them at root.
 		Emitter.Expression = nullptr;
-		CurrentContext = RootContext;
+		ResetToRootScope();
 		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
 
 		if (!Data->PendingErrors.IsEmpty())
@@ -1026,7 +967,7 @@ struct MIR::Internal::FModuleBuilder
 
 		// Emissions in this step are synthesized by the translator; attribute them at root.
 		Emitter.Expression = nullptr;
-		CurrentContext = RootContext;
+		ResetToRootScope();
 		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
 
 		// First, if the material is flagged to use the material attributes aggregate, read its value now
@@ -1377,9 +1318,13 @@ struct MIR::Internal::FModuleBuilder
 				// BuildTopMaterialExpression sets CurrentContext (and Emitter.Expression) to each expression it processes, so after
 				// the drain they are left pointing at the last-built expression, which can be part of a subgraph context.  The BuildCommon
 				// calls below read these values, and assume root material scope, so restore the root context before those run.
-				CurrentContext = RootContext;
+				// They also resolve their operator through the emitter, so the synthesised root operator becomes the active position.
+				ResetToRootScope();
+				SetCurrentPosition(RootSubstratePosition(Substrate::ESubstrateCompilationContext::SCC_Default));
 				Emitter.Expression = nullptr;
 			};
+
+			SetCurrentPosition(RootSubstratePosition(Substrate::ESubstrateCompilationContext::SCC_Default));
 
 			if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
 			{
@@ -1551,7 +1496,7 @@ struct MIR::Internal::FModuleBuilder
 	{
 		for (FExpressionOutput& Output : Expression->GetOutputs())
 		{
-			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext });
+			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext, CurrentPosition });
 			if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsInvalid())
 			{
 				return *ValuePtr;
@@ -1584,10 +1529,30 @@ struct MIR::Internal::FModuleBuilder
 			Context = SubgraphCtx;
 		}
 
-		MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context });
-		if (ValuePtr)
+		// A SubstrateData producer was built at an operator position. A pass-through consumer shares the producer's position,
+		// while an operator node's children sit at its own operator's child positions. Any position's value serves the insight.
+		TArray<FSubstratePosition, TInlineAllocator<3>> CandidatePositions;
+		CandidatePositions.Add(FSubstratePosition{});
+		if (Input->Expression->IsResultSubstrateMaterial(OutputIndex, {}))
 		{
-			Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
+			CandidatePositions[0] = ResolveChildSubstratePosition(INDEX_NONE);
+			if (CurrentPosition.IsSet())
+			{
+				if (const FSubstrateOperator* Operator = Params.SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(CurrentPosition.OperatorIndex))
+				{
+					CandidatePositions.Add(ResolveChildSubstratePosition(Operator->LeftIndex));
+					CandidatePositions.Add(ResolveChildSubstratePosition(Operator->RightIndex));
+				}
+			}
+		}
+
+		for (const FSubstratePosition& Position : CandidatePositions)
+		{
+			if (MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context, Position }))
+			{
+				Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
+				return;
+			}
 		}
 	}
 
@@ -1638,24 +1603,24 @@ struct MIR::Internal::FModuleBuilder
 
 namespace Internal {
 
-	TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input)
+	TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, int32 SubstrateChildOperatorIndex)
 	{
-		return Builder->RequestInputValue(Input);
+		return Builder->RequestInputValue(Input, SubstrateChildOperatorIndex);
 	}
-	
+
 	void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
+		Builder->OutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
 	}
 
 	void BindValueToExpressionOutputIfUnset(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->OutputValues.FindOrAdd({Output, Builder->CurrentContext}, Value);
+		Builder->OutputValues.FindOrAdd({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
 	}
 
 	void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->PreMaskOutputValues.Add({Output, Builder->CurrentContext}, Value);
+		Builder->PreMaskOutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
 	}
 
 	void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)

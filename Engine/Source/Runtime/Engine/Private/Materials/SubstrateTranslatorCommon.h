@@ -119,11 +119,6 @@ struct FSubstrateCompilationContext
 	TMap<FGuid, int32> SubstrateMaterialExpressionToOperatorIndex;
 	TArray<FSubstrateOperator> SubstrateMaterialExpressionRegisteredOperators;
 
-	/** Tracks promoted operators for each operator index.  A BSDF whose output fans out to multiple operator positions is built once
-	* but must present a distinct MIR::FSubstratePromoteToOperator instance for each unique (non-parameter-blended) operator index.
-	*/
-	TMap<int32, MIR::FValueRef> SubstrateOperatorIndexToPromotedOperator;
-
 	FSubstrateOperator* SubstrateMaterialRootOperator;
 	uint32 SubstrateMaterialEffectiveClosureCount; // Also acts as requested 
 	uint32 SubstrateMaterialRequestedSizeByte;
@@ -176,8 +171,8 @@ private:
 *		  This functions also calls SubstrateGenerateDerivedMaterialOperatorData which verifies the validitiy of the tree, 
 *		  simplifies it if needed and generate the fully simplified Substrate tree.
 *		b- The generated FrontMaterial pixel input is stored in a custom output called SubstrateFrontMaterial.
-*		b- We then removed all the Substrate node from the Context.BuiltExpressions for all the contexts. 
-*		  We want to generate IR for them but this time for the fully simplified material with the substrate context SCC_FullySimplified.
+*		c- The FrontMaterial is then requested again at the root operator of the SCC_FullySimplified context, which builds every
+*		  Substrate node a second time for the fully simplified material (nodes are keyed by operator position, see below).
 *		  The generated FrontMaterial pixel input is stored in a custom output called SubstrateFrontMaterialFullySimplified.
 * 3- From Step_EmitSetMaterialPropertyInstructions, this is where we assigne the FrontMaterial IR using BuildCommon function when hidden conversion is enabled.
 *	The result is then assigned to SubstrateFrontMaterial and SubstrateFrontMaterialFullySimplified custom output, similarly to Step2 above.
@@ -189,7 +184,11 @@ private:
 *	- Substrate in the new translator heavily relied on named customOutput as temporary storage for intermediate data such as
 *	  FSubstrateData for front material, the fully simplified version as well as all the shared local bases.
 *	- We do not call SubstrateTreeStackPush and Pop since the way the Build() function on the nodes is not done using depth first but using a stack per context.
-*	  So it is not possible to build a valid SubstrateTree stack unique GUID using those functions. Instead it is generated for each Substrate node from from BuildTopMaterialExpression.
+*	  So it is not possible to build a valid SubstrateTree stack unique GUID using those functions, and SubstrateCompilationGetOperator's path based key
+*	  cannot be used here. Instead the builder keys every SubstrateData producing expression by the operator position it is built for, and
+*	  operator nodes request their children at their own LeftIndex/RightIndex positions (MIR::FEmitter::TrySubstrateInput). A node is thus
+*	  built once per position it occupies, exactly like the legacy translator recompiles it per path, and reads its operator through
+*	  MIR::FEmitter::GetSubstrateOperator.
 * 
 **/
 struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
@@ -227,6 +226,9 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 
 	bool bSubstrateUsesConversionFromLegacy;
 	bool bSubstrateMaterialOutputOpaqueRoughRefractions;
+
+	/** Scratch operator returned by GetOperatorOnError. */
+	FSubstrateOperator OperatorOnError;
 
 	// Some more data needed for defines
 	bool bSubstratePremultipliedAlphaOpacityOverridden = false;
@@ -322,8 +324,11 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	virtual FSubstrateOperator& SubstrateCompilationGetOperator(FGuid SubstrateExpressionGuid) override;
 	virtual FSubstrateOperator* SubstrateCompilationGetOperatorFromIndex(int32 OperatorIndex) override;
 
-	// Propagate shared local basis to sibling operators originating from the same source expression.
-	void PropagateSharedLocalBasisToAliasOperators(const FGuid& MaterialExpressionGuid, const FSubstrateRegisteredSharedLocalBasis& Basis, int32 SourceOperatorIndex);
+	/** Operator handed back when a lookup fails. Callers write through the returned reference, so it belongs to this
+	* translation rather than being a shared static, and it is reset on every use so a failed lookup never reads state
+	* left by an earlier one.
+	*/
+	FSubstrateOperator& GetOperatorOnError();
 
 	virtual class FMaterialCompiler* GetCompilerLegacy() override;
 

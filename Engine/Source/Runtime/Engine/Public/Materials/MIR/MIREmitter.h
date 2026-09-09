@@ -43,6 +43,7 @@
 
 struct FMaterialAggregateAttribute;
 struct FMaterialCacheTagLayout;
+struct FSubstrateOperator;
 
 namespace MIR {
 
@@ -448,6 +449,12 @@ public:
 	// 
 	// Keep in mind that a reference can be null or hold FInvalid.
 	[[nodiscard]] UE_API FValueRef TryInput(const FExpressionInput* Input);
+
+	// TryInput for a SubstrateData input of a Substrate operator node. Substrate nodes are built once per operator
+	// position, so the operator names the position its child occupies (its FSubstrateOperator LeftIndex or RightIndex)
+	// and the producer is built for exactly that operator. Requires on-demand input resolution, the builder cannot know
+	// the child position when it pre-builds inputs.
+	UE_API FValueRef TrySubstrateInput(const FExpressionInput* Input, int32 ChildOperatorIndex);
 
 	// Retrieves the value flowing into given input.
 	// If the value is missing, it returns the error value (see Error).
@@ -1152,6 +1159,12 @@ public:
 	// Returns the Substrate translator data in use.
 	UE_API Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
+	// Returns the Substrate operator the current expression is being built for, in the active compilation context.
+	// When the expression is not at a valid Substrate operator position, reports a module-level error in both
+	// profiles (there is no value slot to defer through, and a broken topology is material fatal) and returns a
+	// scratch operator the caller may safely read: the invalidated module stops the build before it is used.
+	UE_API FSubstrateOperator& GetSubstrateOperator();
+
 	// Internal
 	struct FPrivate;
 
@@ -1170,6 +1183,9 @@ private:
 
 	// For internal use. Exposed to UE_API because directly called from inline Extern template below.
 	[[nodiscard]] UE_API FValueRef EmitPrototype_Internal(FValue& Value);
+
+	// Shared tail of TryInput and TrySubstrateInput, turns the builder's answer into a value reference and emitter state.
+	FValueRef ResolveRequestedInput(const FExpressionInput* Input, TOptional<FValue*> Result);
 
 private:
 	// Non-owning pointer to the module's user data, wired up during emitter initialization.
@@ -1254,6 +1270,9 @@ private:
 
 	// Whether the current expression opts into on-demand input resolution via UMaterialExpression::GetBuildParams.
 	bool bExpressionRequestsInputsOnDemand = false;
+
+	// Substrate operator position the current expression is built for, INDEX_NONE outside the Substrate tree. Set by the builder.
+	int32 SubstrateOperatorIndex = INDEX_NONE;
 
 	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.
 	uint64 CustomAttributesBitmask = 0;

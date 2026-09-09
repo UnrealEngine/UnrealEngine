@@ -2503,7 +2503,7 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateCompilationRegisterOperat
 		OperatorType = SUBSTRATE_OPERATOR_BSDF;
 	}
 
-	static FSubstrateOperator DefaultOperatorOnError = FSubstrateOperator();
+	FSubstrateOperator& DefaultOperatorOnError = GetOperatorOnError();
 
 	if (SubstrateCtx.SubstrateMaterialExpressionToOperatorIndex.Find(SubstrateExpressionGuid))
 	{
@@ -2578,10 +2578,15 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateCompilationGetOperator(FG
 	auto* OperatorIndex = SubstrateCtx.SubstrateMaterialExpressionToOperatorIndex.Find(SubstrateExpressionGuid);
 	if (!(OperatorIndex && *OperatorIndex >= 0 && *OperatorIndex < SUBSTRATE_MAX_COMPILER_REGISTERED_OPERATOR_COUNT))
 	{
-		static FSubstrateOperator DefaultOperatorOnError = FSubstrateOperator();
-		return DefaultOperatorOnError;
+		return GetOperatorOnError();
 	};
 	return SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators[*OperatorIndex];
+}
+
+FSubstrateOperator& FSubstrateTranslatorData::GetOperatorOnError()
+{
+	OperatorOnError = FSubstrateOperator();
+	return OperatorOnError;
 }
 
 FSubstrateOperator* FSubstrateTranslatorData::SubstrateCompilationGetOperatorFromIndex(int32 OperatorIndex)
@@ -2594,23 +2599,6 @@ FSubstrateOperator* FSubstrateTranslatorData::SubstrateCompilationGetOperatorFro
 		return nullptr;
 	};
 	return &SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators[OperatorIndex];
-}
-
-void FSubstrateTranslatorData::PropagateSharedLocalBasisToAliasOperators(const FGuid& MaterialExpressionGuid, const FSubstrateRegisteredSharedLocalBasis& Basis, int32 SourceOperatorIndex)
-{
-	if (!MaterialExpressionGuid.IsValid())
-	{
-		return;
-	}
-
-	FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
-	for (FSubstrateOperator& Operator : SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators)
-	{
-		if (Operator.Index != SourceOperatorIndex && Operator.MaterialExpressionGuid == MaterialExpressionGuid)
-		{
-			Operator.BSDFRegisteredSharedLocalBasis = Basis;
-		}
-	}
 }
 
 int32 FSubstrateTranslatorData::SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input)

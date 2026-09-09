@@ -58,7 +58,9 @@ namespace MIR::Internal {
 // Resolves the value for a given expression input, following through call scope boundaries.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).
 // Returns TOptional with the value (possibly nullptr for disconnected inputs) when available.
-TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input);
+// SubstrateChildOperatorIndex names the Substrate operator position the producer is built for when the input carries
+// SubstrateData, see FEmitter::TrySubstrateInput. INDEX_NONE lets the producer inherit the requester's position.
+TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, int32 SubstrateChildOperatorIndex = INDEX_NONE);
 
 // Flows a value into a given expression output.
 void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
