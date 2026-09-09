@@ -12,7 +12,6 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMArray.h"
@@ -1499,7 +1498,7 @@ void FVerseVMBasicTestFixture::Define()
 
 			FRunningContext::Create([this, MyInt](FRunningContext Context) {
 				check(GVerseVMTestFixedGlobals->StrongCell.Get() == MyInt);
-				check(GVerseVMTestFixedGlobals->WeakCell.Get() == MyInt);
+				check(GVerseVMTestFixedGlobals->WeakCell.Get(Context) == MyInt);
 			});
 
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
@@ -1519,7 +1518,7 @@ void FVerseVMBasicTestFixture::Define()
 
 			FRunningContext::Create([this](FRunningContext Context) {
 				check(!GVerseVMTestFixedGlobals->StrongCell);
-				check(!GVerseVMTestFixedGlobals->WeakCell);
+				check(!GVerseVMTestFixedGlobals->WeakCell.Get(Context));
 			});
 
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
@@ -1540,7 +1539,7 @@ void FVerseVMBasicTestFixture::Define()
 
 			FRunningContext::Create([this, MyInt](FRunningContext Context) {
 				check(GVerseVMTestFixedGlobals->StrongValue.Get() == *MyInt);
-				check(GVerseVMTestFixedGlobals->WeakValue.Get() == *MyInt);
+				check(GVerseVMTestFixedGlobals->WeakValue.Get(Context) == *MyInt);
 			});
 
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
@@ -1560,7 +1559,7 @@ void FVerseVMBasicTestFixture::Define()
 
 			FRunningContext::Create([this](FRunningContext Context) {
 				check(!GVerseVMTestFixedGlobals->StrongValue);
-				check(!GVerseVMTestFixedGlobals->WeakValue);
+				check(!GVerseVMTestFixedGlobals->WeakValue.Get(Context));
 			});
 
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
@@ -1714,7 +1713,7 @@ void FVerseVMBasicTestFixture::Define()
 				FHeap::RequestFreshCollectionCycle().Wait(Context);
 			});
 			FRunningContext::Create([this, Handle, MyCell](FRunningContext Context) {
-				check(Handle->Value.Get() == *MyCell);
+				check(Handle->Value.Get(Context) == *MyCell);
 			});
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
 		});
@@ -1760,7 +1759,7 @@ void FVerseVMBasicTestFixture::Define()
 						Context.CheckForHandshake();
 					}
 					check(!CollectionCycleRequest.IsDone());
-					check(GVerseVMTestFixedGlobals->WeakCell.Get() == &Cell);
+					check(GVerseVMTestFixedGlobals->WeakCell.Get(Context) == &Cell);
 					while (!CollectionCycleRequest.IsDone())
 					{
 						Context.CheckForHandshake();
@@ -1789,7 +1788,7 @@ void FVerseVMBasicTestFixture::Define()
 					});
 				}
 
-				check(!GVerseVMTestFixedGlobals->WeakCell.Get());
+				check(!GVerseVMTestFixedGlobals->WeakCell.Get(Context));
 			});
 
 			// Now check that a fresh context won't have the manual stack scanning behavior.
@@ -1814,7 +1813,7 @@ void FVerseVMBasicTestFixture::Define()
 						CollectionCycleRequest.Wait(Context);
 					});
 				}
-				check(GVerseVMTestFixedGlobals->WeakCell.Get() == &Cell);
+				check(GVerseVMTestFixedGlobals->WeakCell.Get(Context) == &Cell);
 			});
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
 		});
@@ -1835,7 +1834,7 @@ void FVerseVMBasicTestFixture::Define()
 						Context.CheckForHandshake();
 					}
 					check(!CollectionCycleRequest.IsDone());
-					check(GVerseVMTestFixedGlobals->WeakCell.Get() == &Cell);
+					check(GVerseVMTestFixedGlobals->WeakCell.Get(Context) == &Cell);
 					Context.SetIsInManuallyEmptyStack(true);
 					while (!CollectionCycleRequest.IsDone())
 					{
@@ -1856,7 +1855,7 @@ void FVerseVMBasicTestFixture::Define()
 						CollectionCycleRequest.Wait(Context);
 					});
 				}
-				check(!GVerseVMTestFixedGlobals->WeakCell.Get());
+				check(!GVerseVMTestFixedGlobals->WeakCell.Get(Context));
 			});
 
 			// Now check that a fresh context won't have the manual stack scanning behavior.
@@ -1881,7 +1880,7 @@ void FVerseVMBasicTestFixture::Define()
 						CollectionCycleRequest.Wait(Context);
 					});
 				}
-				check(GVerseVMTestFixedGlobals->WeakCell.Get() == &Cell);
+				check(GVerseVMTestFixedGlobals->WeakCell.Get(Context) == &Cell);
 			});
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
 		});
@@ -1892,18 +1891,18 @@ void FVerseVMBasicTestFixture::Define()
 			});
 
 			// Check that the GC won't run unless we let it.
-			uint64 ExpectedCycle = FHeap::GetSnapshot().CompletedCycleVersion;
-			check(FHeap::IsExternallyControlled());
 			FRunningContext::Create([this](FRunningContext Context) {
+				uint64 ExpectedCycle = FHeap::GetSnapshot().CompletedCycleVersion;
+				check(FHeap::IsExternallyControlled());
 				GVerseVMTestFixedGlobals->WeakValue.Set(VHeapInt::FromInt64(Context, 666));
 				for (unsigned Count = 10000000; Count--;)
 				{
 					VHeapInt::FromInt64(Context, Count);
 					Context.CheckForHandshake();
 				}
+				check(FHeap::GetSnapshot().CompletedCycleVersion == ExpectedCycle);
+				check(GVerseVMTestFixedGlobals->WeakValue.Get(Context));
 			});
-			check(FHeap::GetSnapshot().CompletedCycleVersion == ExpectedCycle);
-			check(GVerseVMTestFixedGlobals->WeakValue);
 
 			// Check that the GC will run if we tell it to.
 			FIOContext::Create([this](FIOContext Context) {
@@ -1923,7 +1922,10 @@ void FVerseVMBasicTestFixture::Define()
 					CycleRequest.Wait(Context);
 				}
 			});
-			check(!GVerseVMTestFixedGlobals->WeakValue);
+
+			FRunningContext::Create([this](FRunningContext Context) {
+				check(!GVerseVMTestFixedGlobals->WeakValue.Get(Context));
+			});
 
 			// Check that it's possible to start the GC externally even if there's no other reason to do so.
 			FIOContext::Create([this](FIOContext Context) {
@@ -1945,7 +1947,9 @@ void FVerseVMBasicTestFixture::Define()
 			FIOContext::Create([this](FIOContext Context) {
 				FHeap::RequestFreshCollectionCycle().Wait(Context);
 			});
-			check(!GVerseVMTestFixedGlobals->WeakValue);
+			FRunningContext::Create([this](FRunningContext Context) {
+				check(!GVerseVMTestFixedGlobals->WeakValue.Get(Context));
+			});
 			ResetVerseVMTestGlobalsAtEndOfGCTest();
 		});
 
@@ -2374,37 +2378,46 @@ void FVerseVMBasicTestFixture::Define()
 			FRunningContext::Create([this](FRunningContext Context) FORCENOINLINE {
 				static constexpr int32 NumRepeats = 1000;
 				const TArray<FUtf8StringView> Strings{"StringA", "StringB", "StringC", "StringD"};
-				TSet<VUniqueString*> UniqueStrings;
-				UniqueStrings.Reserve(Strings.Num());
-				for (const FUtf8StringView& CurrentString : Strings)
+				TArray<VUniqueString*> UniqueStrings;
+				for (const FUtf8StringView& String : Strings)
 				{
-					UniqueStrings.Add(&VUniqueString::New(Context, CurrentString));
+					UniqueStrings.Add(&VUniqueString::New(Context, String));
 				}
 
 				// This should still yield the same set even though the strings are in a different order.
-				const VUniqueStringSet& UniqueStringSetLookup = VUniqueStringSet::New(Context, {"StringB", "StringA", "StringD", "StringC"});
+				TArray<VUniqueString*> ReorderedUniqueStrings;
+				ReorderedUniqueStrings.Add(&VUniqueString::New(Context, "StringB"));
+				ReorderedUniqueStrings.Add(&VUniqueString::New(Context, "StringA"));
+				ReorderedUniqueStrings.Add(&VUniqueString::New(Context, "StringD"));
+				ReorderedUniqueStrings.Add(&VUniqueString::New(Context, "StringC"));
+				const VUniqueStringSet& UniqueStringSetLookup = VUniqueStringSet::New(Context, ReorderedUniqueStrings);
 
 				for (int32 Count = 0; Count < NumRepeats; ++Count)
 				{
 					VUniqueStringSet& UniqueStringSet = VUniqueStringSet::New(Context, UniqueStrings);
+
 					TArray<FUtf8StringView> TmpStrings;
 					TmpStrings.Reserve(Strings.Num());
-					for (const TWriteBarrier<VUniqueString>& String : UniqueStringSet)
+					for (const TWriteBarrier<VUniqueString>& String : UniqueStringSet.GetStrings())
 					{
 						TmpStrings.Add(String->AsStringView());
 					}
-					TestTrue("Check that the unique string sets are matched in size", TmpStrings.Num() == Strings.Num());
 
-					for (const FUtf8StringView& CurrentString : TmpStrings)
+					TestTrue("Check that the unique string sets are matched in size", TmpStrings.Num() == Strings.Num());
+					for (const FUtf8StringView& String : TmpStrings)
 					{
-						TestTrue("Check that the unique string sets actually have the same strings", Strings.Contains(CurrentString));
+						TestTrue("Check that the unique string sets actually have the same strings", Strings.Contains(String));
 					}
 
-					TestTrue("Check that we aren't creating duplicate empty unique string sets", &UniqueStringSet == &UniqueStringSetLookup);
+					TestTrue("Check that we aren't creating duplicate unique string sets", &UniqueStringSet == &UniqueStringSetLookup);
 				}
 
 				// Make sure that unique string subsets don't compare to be equal either.
-				const VUniqueStringSet& UniqueStringSubSetLookup = VUniqueStringSet::New(Context, {"StringB", "StringC", "StringD"});
+				TArray<VUniqueString*> Subset;
+				Subset.Add(&VUniqueString::New(Context, "StringB"));
+				Subset.Add(&VUniqueString::New(Context, "StringC"));
+				Subset.Add(&VUniqueString::New(Context, "StringD"));
+				const VUniqueStringSet& UniqueStringSubSetLookup = VUniqueStringSet::New(Context, Subset);
 				TestFalse("Check that a unique string subset isn't the same as its superset", &UniqueStringSubSetLookup == &UniqueStringSetLookup);
 			});
 		});

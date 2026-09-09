@@ -245,7 +245,7 @@ void FClient::SetStackTrace(FAccessContext Context, const FOp& PC, VFrame& Frame
 void FClient::AddTask(FAccessContext Context, VTask& Task)
 {
 	FScopeLock Lock{&TasksCriticalSection};
-	Tasks.Emplace(&Task);
+	WeakTasks.Emplace(&Task);
 }
 
 FClient::EState FClient::GetState()
@@ -610,9 +610,9 @@ TOptional<int32> FClient::FillThreads(FAccessContext Context)
 			NativeFrames.Emplace(I->Task, I);
 		}
 	}
-	for (auto I = Tasks.CreateIterator(); I; ++I)
+	for (auto I = WeakTasks.CreateIterator(); I; ++I)
 	{
-		const TWeakBarrier<VTask>& Task = *I;
+		VTask* Task = static_cast<VTask*>(Context.RunWeakReadBarrier(*I));
 		if (!Task || IsCompleted(*Task) || IsCanceled(*Task))
 		{
 			I.RemoveCurrent();
@@ -635,7 +635,7 @@ TOptional<int32> FClient::FillThreads(FAccessContext Context)
 				*Task,
 				nullptr);
 		}
-		else if (const FNativeFrame** NativeFrame = NativeFrames.Find(Task.Get()))
+		else if (const FNativeFrame** NativeFrame = NativeFrames.Find(Task))
 		{
 			AllocateThread(
 				Context,

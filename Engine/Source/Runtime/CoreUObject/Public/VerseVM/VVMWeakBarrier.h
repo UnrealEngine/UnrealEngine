@@ -94,18 +94,6 @@ struct TWeakBarrier
 	}
 
 	TValue Get(FAccessContext Context) const { return RunReadBarrier(Context, Value); }
-	TValue Get() const { return RunReadBarrier(FAccessContextPromise(), Value); }
-
-	// nb: operators "*" and "->" disabled for TWeakBarrier<VValue>;
-	//     use Get() + VValue member functions to check/access boxed values
-
-	template <typename TResult = TValue>
-	std::enable_if_t<!bIsVValue && !bIsAux, TResult> operator->() const { return Get(); }
-
-	template <typename TResult = T>
-	std::enable_if_t<!bIsVValue && !bIsAux, TResult&> operator*() const { return *Get(); }
-
-	explicit operator bool() const { return !!Get(); }
 
 	/**
 	 * Clears out weak references that are unmarked (i.e. non-live).
@@ -195,17 +183,9 @@ private:
 	}
 };
 
+// Concurrent GC means TWeakBarrier can become null at arbitrary times, before census has a chance to run.
+// This means TWeakBarrier does not have a stable hash value, and does not make sense as a hash table key.
 template <typename T>
-uint32 GetTypeHash(const TWeakBarrier<T>& WeakBarrier)
-{
-	using ::GetTypeHash;
-	return GetTypeHash(WeakBarrier.Get());
-}
-
-// Define a TWeakBarrierSet that uses TSparseSet to avoid TCompactSet's need to compute hashes on removal.
-// This could also alternatively use TSet/TCompactSet, but wrap the element type in a TStoredHash element type.
-template <typename InElementType, typename KeyFuncs = DefaultKeyFuncs<TWeakBarrier<InElementType>>, typename Allocator = FDefaultSparseSetAllocator>
-using TWeakBarrierSet = TSparseSet<TWeakBarrier<InElementType>, KeyFuncs, Allocator>;
-
+uint32 GetTypeHash(const TWeakBarrier<T>& WeakBarrier) = delete;
 } // namespace Verse
 #endif // WITH_VERSE_VM

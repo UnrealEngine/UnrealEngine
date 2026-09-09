@@ -26,7 +26,6 @@
 #include "VerseVM/Inline/VVMRationalInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
-#include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"

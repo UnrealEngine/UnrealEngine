@@ -21,7 +21,6 @@
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMCVars.h"

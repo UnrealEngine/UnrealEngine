@@ -103,6 +103,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMGlobalHeapCensusRoot.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #endif

@@ -79,8 +79,6 @@ struct FClient final : FRunnable
 
 	void SetStackTrace(FAccessContext, const FOp&, VFrame&, VTask&);
 
-	void ShrinkTasks();
-
 	void AddTask(FAccessContext, VTask&);
 
 	enum class EState
@@ -223,7 +221,7 @@ private:
 	FCriticalSection TasksCriticalSection;
 	// Set of all tasks ever passed to `Notify`.  Cancelled tasks are removed on
 	// access.
-	TWeakBarrierSet<VTask> Tasks;
+	TSet<VTask*> WeakTasks;
 
 	FCriticalSection VariablesReferencesCriticalSection;
 	// `VTask`s referenced while the interpreter is suspended and cleared when
@@ -257,9 +255,9 @@ inline void Visit(TVisitor& Visitor, FClient& Value)
 inline void FClient::ConductCensus()
 {
 	FScopeLock Lock{&TasksCriticalSection};
-	for (auto I = Tasks.CreateIterator(); I; ++I)
+	for (auto I = WeakTasks.CreateIterator(); I; ++I)
 	{
-		if (I->ClearWeakDuringCensus())
+		if (!FHeap::IsMarked(*I))
 		{
 			I.RemoveCurrent();
 		}

@@ -24,7 +24,6 @@
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMAccessor.h"
@@ -621,35 +620,29 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 		}
 	});
 
-	TSet<VUniqueString*> ObjectFields;
+	TArray<VUniqueString*> ObjectFields;
 	ObjectFields.Reserve(InArchetype.NumEntries);
-	for (auto& Pair : ShapeFields)
+	for (TPair<TWriteBarrier<VUniqueString>, VShape::VEntry>& Pair : ShapeFields)
 	{
 		if (Pair.Value.Type == EFieldType::Offset)
 		{
-			ObjectFields.FindOrAdd(Pair.Key.Get());
+			ObjectFields.Add(Pair.Key.Get());
 		}
 	}
+	VUniqueStringSet& ObjectFieldSet = VUniqueStringSet::New(Context, ObjectFields);
 
-	// At this point, we have all the fields and their types, so we can now create an emergent type representing it.
-	VUniqueStringSet& ObjectFieldNames = VUniqueStringSet::New(Context, ObjectFields);
-	const uint32 ArcheTypeHash = GetSetVUniqueStringTypeHash(ObjectFields);
 	// Note: We can look up the emergent type without locking our Mutex since this thread is the only one mutating the hash table
-	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(ArcheTypeHash, ObjectFieldNames))
+	uint32 ObjectFieldsHash = GetTypeHash(ObjectFieldSet);
+	if (TWriteBarrier<VEmergentType>* ExistingEmergentType = EmergentTypesCache.FindByHash(ObjectFieldsHash, ObjectFieldSet))
 	{
 		return *ExistingEmergentType->Get();
 	}
 
-	// Compute the shape by interning the set of fields.
 	VShape* NewShape = VShape::New(Context, MoveTemp(ShapeFields));
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, NewShape, this, CppClassInfo);
-	V_DIE_IF(NewEmergentType == nullptr);
 
 	FCellUniqueLock Lock(Mutex);
-
-	// This new type will then be kept alive in the cache to re-vend if ever the exact same set of fields are used for
-	// archetype instantiation of a different object.
-	EmergentTypesCache.AddByHash(ArcheTypeHash, {Context, ObjectFieldNames}, {Context, *NewEmergentType});
+	EmergentTypesCache.AddByHash(ObjectFieldsHash, {Context, ObjectFieldSet}, {Context, *NewEmergentType});
 
 	return *NewEmergentType;
 }
@@ -682,8 +675,6 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
 
 	FCellUniqueLock Lock(Mutex);
-
-	// Keep alive in cache for future requests
 	EmergentTypesCache.AddByHash(SingleHash, {Context, nullptr}, {Context, NewEmergentType});
 
 	return *NewEmergentType;

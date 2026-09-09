@@ -54,11 +54,11 @@ private:
 	{
 	}
 
-	VTask* GetAnyTask();
+	VTask* GetAnyTask(FAccessContext Context);
 
 	void ConductCensusImpl();
 
-	TWeakBarrierSet<VTask> ActiveTasks;
+	TSet<VTask*> WeakActiveTasks;
 };
 
 } // namespace Verse

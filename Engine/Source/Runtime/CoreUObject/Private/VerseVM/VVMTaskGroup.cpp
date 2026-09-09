@@ -19,29 +19,27 @@ TGlobalTrivialEmergentTypePtr<&VTaskGroup::StaticCppClassInfo> VTaskGroup::Globa
 void VTaskGroup::ConductCensusImpl()
 {
 	FCellUniqueLock Lock(Mutex);
-
-	for (auto Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	for (auto It = WeakActiveTasks.CreateIterator(); It; ++It)
 	{
-		// If the cell that the VTask is allocated in is not marked (i.e. non-live) during GC marking,
-		// the weak reference will be removed; thus, we can remove the task from our group.
-		// This can happen if a task is garbage-collected after it starts but before ending naturally.
-		if (Iter->ClearWeakDuringCensus())
+		if (!FHeap::IsMarked(*It))
 		{
-			Iter.RemoveCurrent();
+			It.RemoveCurrent();
 		}
 	}
 }
 
 int64 VTaskGroup::GetNumActive() const
 {
+	FAccessContext Context = FAccessContextPromise{};
+
 	FCellUniqueLock Lock(Mutex);
 
 	int64 Num = 0;
-	for (auto Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
+	for (auto It = WeakActiveTasks.CreateConstIterator(); It; ++It)
 	{
-		if (VTask* RootTask = Iter->Get())
+		if (VCell* RootTask = Context.RunWeakReadBarrier(*It))
 		{
-			Num += RootTask->GetNumChildrenRecursively() + 1;
+			Num += static_cast<VTask*>(RootTask)->GetNumChildrenRecursively() + 1;
 		}
 	}
 	return Num;
@@ -50,8 +48,7 @@ int64 VTaskGroup::GetNumActive() const
 bool VTaskGroup::HasActiveTasks() const
 {
 	FCellUniqueLock Lock(Mutex);
-
-	return !ActiveTasks.IsEmpty();
+	return !WeakActiveTasks.IsEmpty();
 }
 
 bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
@@ -64,8 +61,7 @@ bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
 	}
 
 	FCellUniqueLock Lock(Mutex);
-
-	ActiveTasks.Emplace(InPlace, Task);
+	WeakActiveTasks.Add(&Task);
 
 	return true;
 }
@@ -80,9 +76,8 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 	}
 
 	FCellUniqueLock Lock(Mutex);
-
 	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task] {
-		ActiveTasks.Emplace(InPlace, Task);
+		WeakActiveTasks.Add(&Task);
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
@@ -92,8 +87,7 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 {
 	FCellUniqueLock Lock(Mutex);
-
-	return ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
+	return WeakActiveTasks.Remove(&Task) > 0;
 }
 
 bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
@@ -102,7 +96,7 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 
 	bool bFoundTask = false;
 	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
-		bFoundTask = ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
+		bFoundTask = WeakActiveTasks.Remove(&Task) > 0;
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
@@ -111,17 +105,27 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 
 void VTaskGroup::TerminateAll(FAllocationContext Context)
 {
-	while (VTask* Task = GetAnyTask())
+	while (VTask* Task = GetAnyTask(Context))
 	{
 		Task->Terminate(Context);
 	}
 }
 
-VTask* VTaskGroup::GetAnyTask()
+VTask* VTaskGroup::GetAnyTask(FAccessContext Context)
 {
 	FCellUniqueLock Lock(Mutex);
-	TWeakBarrier<VTask>* Task = ActiveTasks.FindArbitraryElement();
-	return Task ? Task->Get() : nullptr;
+	while (VTask** Element = WeakActiveTasks.FindArbitraryElement())
+	{
+		if (VTask* Task = static_cast<VTask*>(Context.RunWeakReadBarrier(*Element)))
+		{
+			return Task;
+		}
+		else
+		{
+			WeakActiveTasks.Remove(*Element);
+		}
+	}
+	return nullptr;
 }
 
 } // namespace Verse

@@ -26,6 +26,7 @@
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsReplication.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMGlobalHeapCensusRoot.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE
