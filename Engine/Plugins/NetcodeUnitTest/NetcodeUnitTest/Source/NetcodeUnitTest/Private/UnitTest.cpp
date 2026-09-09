@@ -501,7 +501,7 @@ void UUnitTest::UnitTick(float DeltaTime)
 			CurTask->Cleanup();
 			UnitTasks.RemoveAt(0);
 
-			CurTask = (UnitTasks.Num() > 0 ? UnitTasks[0] : nullptr);
+			CurTask = (UnitTasks.Num() > 0 ? UnitTasks[0].Get() : nullptr);
 		}
 
 

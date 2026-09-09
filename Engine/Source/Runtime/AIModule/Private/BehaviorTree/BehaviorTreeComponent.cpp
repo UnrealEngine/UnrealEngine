@@ -875,7 +875,7 @@ void UBehaviorTreeComponent::ResumeBranchActions()
 				{
 					const UBTCompositeNode* BranchRoot = CastChecked<UBTCompositeNode>(Info.Node);
 
-					const UBTNode* RootNode = InstanceStack.Num() ? InstanceStack[ActiveInstanceIdx].RootNode : nullptr;
+					const UBTNode* RootNode = InstanceStack.Num() ? InstanceStack[ActiveInstanceIdx].RootNode.Get() : nullptr;
 					if (RootNode != BranchRoot)
 					{
 						UE_VLOG(GetOwner(), LogBehaviorTree, Verbose, TEXT("Sub tree evaluation skipped because node(%s) is not active anymore"), *UBehaviorTreeTypes::DescribeNodeHelper(BranchRoot));

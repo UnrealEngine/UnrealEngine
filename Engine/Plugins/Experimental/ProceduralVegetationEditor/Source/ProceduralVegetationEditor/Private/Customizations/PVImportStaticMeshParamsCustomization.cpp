@@ -70,7 +70,7 @@ namespace PVImportStaticMeshParamsCustomization
 			return false;
 		}
 
-		const UStaticMesh* FirstMesh = AllParams[0] ? AllParams[0]->StaticMeshAsset : nullptr;
+		const UStaticMesh* FirstMesh = AllParams[0] ? AllParams[0]->StaticMeshAsset.Get() : nullptr;
 		if (!FirstMesh)
 		{
 			return false;

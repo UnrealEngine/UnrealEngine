@@ -333,7 +333,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 	Context->InitializePerIterationStates(OriginsInputData.Num(), [Context, Settings, &OriginsInputData, &EndPointsInputData, &FilterActorInputData](IterStateType& OutState, const ExecStateType&, int32 Index)
 	{
 		const UPCGData* OriginsData = OriginsInputData[Index].Data;
-		const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[Index % FilterActorInputData.Num()].Data : nullptr;
+		const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[Index % FilterActorInputData.Num()].Data.Get() : nullptr;
 
 		// Accept only point or param data
 		if (!OriginsData || (!OriginsData->IsA<UPCGBasePointData>() && !OriginsData->IsA<UPCGParamData>()))

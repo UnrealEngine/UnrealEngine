@@ -155,10 +155,7 @@ TArray<FName> FPCGSettingsOverridableParam::GenerateAllPossibleAliases() const
 		}
 		else if (Result.IsEmpty())
 		{
-			if (CurrentAliases)
-			{
-				Result = *CurrentAliases;
-			}
+			Result = *CurrentAliases;
 
 			// Also need to add the property name
 			Result.Add(PropertyName);
@@ -1087,7 +1084,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (HasDynamicPins() && InPin->IsOutputPin() && !GetClass()->ImplementsInterface(UPCGDynamicPinsProvider::StaticClass()))
 	{
 		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
-		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
+		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0].Get() : nullptr;
 
 		if (FirstPin != nullptr && !FirstPin->Properties.IsAdvancedPin() && !FirstPin->Properties.IsDatalessPin())
 		{

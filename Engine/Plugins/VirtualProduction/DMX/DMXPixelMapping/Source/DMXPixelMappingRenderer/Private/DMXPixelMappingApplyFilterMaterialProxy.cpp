@@ -119,7 +119,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			const int32 NumDownsamplePasses = DownsampleRenderTargets.Num();
 			for (int32 DownsamplePass = 0; DownsamplePass < NumDownsamplePasses; DownsamplePass++)
 			{
-				UTexture* SourceTexture = DownsamplePass == 0 ? InputTexture : DownsampleRenderTargets[DownsamplePass - 1];
+				UTexture* SourceTexture = DownsamplePass == 0 ? InputTexture : DownsampleRenderTargets[DownsamplePass - 1].Get();
 				UTextureRenderTarget2D* DownsampleRenderTarget = DownsampleRenderTargets[DownsamplePass].Get();
 
 				const bool bApplyFilterMaterial = MaterialInstanceDynamic && (bApplyFilterMaterialEachDownsamplePass || DownsampleRenderTarget == DownsampleRenderTargets.Last());
@@ -136,7 +136,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 			}
 
 			// Scale to output size
-			UTexture* LastSourceTexture = DownsampleRenderTargets.IsEmpty() ? InputTexture : DownsampleRenderTargets.Last();
+			UTexture* LastSourceTexture = DownsampleRenderTargets.IsEmpty() ? InputTexture : DownsampleRenderTargets.Last().Get();
 			RenderTextureToTarget(LastSourceTexture, OutputRenderTarget);
 		}
 	}

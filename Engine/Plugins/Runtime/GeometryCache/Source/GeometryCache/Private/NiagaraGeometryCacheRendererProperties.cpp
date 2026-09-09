@@ -37,7 +37,7 @@ FNiagaraGeometryCacheReference::FNiagaraGeometryCacheReference()
 
 UMaterialInterface* FNiagaraGeometryCacheReference::ResolveMaterial(UGeometryCache* ResolvedCache, int32 MaterialIndex) const
 {
-	UMaterialInterface* Material = OverrideMaterials.IsValidIndex(MaterialIndex) ? OverrideMaterials[MaterialIndex] : nullptr;
+	UMaterialInterface* Material = OverrideMaterials.IsValidIndex(MaterialIndex) ? OverrideMaterials[MaterialIndex].Get() : nullptr;
 	if (Material == nullptr && GeometryCache->Materials.IsValidIndex(MaterialIndex))
 	{
 		Material = GeometryCache->Materials[MaterialIndex];
@@ -527,7 +527,7 @@ void UNiagaraGeometryCacheRendererProperties::UpdateMICs()
 			const int32 MaxIndex = FMath::Max(GeometryCache->Materials.Num(), GeoCache.OverrideMaterials.Num());
 			for (int i=0; i < MaxIndex; ++i)
 			{
-				UMaterialInterface* OriginalMaterial = GeoCache.OverrideMaterials.IsValidIndex(i) ? GeoCache.OverrideMaterials[i] : nullptr;
+				UMaterialInterface* OriginalMaterial = GeoCache.OverrideMaterials.IsValidIndex(i) ? GeoCache.OverrideMaterials[i].Get() : nullptr;
 				if (OriginalMaterial == nullptr && GeometryCache->Materials.IsValidIndex(i))
 				{
 					OriginalMaterial = GeometryCache->Materials[i];
@@ -538,7 +538,7 @@ void UNiagaraGeometryCacheRendererProperties::UpdateMICs()
 				}
 
 				const int32 MICIndex = Materials.IndexOfByKey(OriginalMaterial);
-				UMaterialInstanceConstant* MIC = MICMaterials.IsValidIndex(MICIndex) ? MICMaterials[MICIndex] : nullptr;
+				UMaterialInstanceConstant* MIC = MICMaterials.IsValidIndex(MICIndex) ? MICMaterials[MICIndex].Get() : nullptr;
 				if (MIC)
 				{
 					FNiagaraGeometryCacheMICOverride& MICOverride = GeoCache.MICOverrideMaterials.AddDefaulted_GetRef();

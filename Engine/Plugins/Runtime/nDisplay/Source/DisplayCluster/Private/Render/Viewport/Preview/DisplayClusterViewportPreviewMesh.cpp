@@ -21,7 +21,7 @@ namespace UE::DisplayCluster::ViewportPreviewMesh
 			if (const UMeshComponent* MeshArchetype = Cast<UMeshComponent>(InMeshComponent->GetArchetype()))
 			{
 				// Retrieve material on the preview mesh from an archetype or OrigMaterial.
-				if (UMaterialInterface* OrigMaterial = MeshArchetype->OverrideMaterials.IsValidIndex(0) ? MeshArchetype->OverrideMaterials[0] : nullptr)
+				if (UMaterialInterface* OrigMaterial = MeshArchetype->OverrideMaterials.IsValidIndex(0) ? MeshArchetype->OverrideMaterials[0].Get() : nullptr)
 				{
 					InMeshComponent->SetMaterial(0, OrigMaterial);
 

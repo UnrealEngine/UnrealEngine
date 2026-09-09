@@ -30,7 +30,7 @@ namespace PCGWorldQuery
 				PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGWorldRayHitConstants::FilterActorPinLabel, Context);
 			}
 
-			const UPCGData* ActorFilterData = ActorFilterTaggedData.IsEmpty() ? nullptr : ActorFilterTaggedData[0].Data;
+			const UPCGData* ActorFilterData = ActorFilterTaggedData.IsEmpty() ? nullptr : ActorFilterTaggedData[0].Data.Get();
 			if (ActorFilterData && !QueryParams.ExtractObjectFiltersIfNeeded(ActorFilterData, WorldQueryData->GetMutableFilteredObjects(), Context))
 			{
 				PCGLog::LogWarningOnGraph(LOCTEXT("FailExtractActorFilters", "Failed to extract actor filters."));
