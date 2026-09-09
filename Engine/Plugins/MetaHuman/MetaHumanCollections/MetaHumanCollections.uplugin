@@ -25,6 +25,11 @@
 			"Name": "MetaHumanCharacterPalette",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MetaHumanCollectionUtils",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

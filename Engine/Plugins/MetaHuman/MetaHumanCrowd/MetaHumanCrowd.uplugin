@@ -29,6 +29,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "MetaHumanCollections",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaHumanCharacter",
 			"Enabled": true
 		},

@@ -23,6 +23,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanSDKEditor",
 			"MetaHumanCoreTech",
 			"MetaHumanCharacter",
+			"MetaHumanCollectionUtils",
 			"ScriptableToolsFramework",
 			"InteractiveToolsFramework"
 		});

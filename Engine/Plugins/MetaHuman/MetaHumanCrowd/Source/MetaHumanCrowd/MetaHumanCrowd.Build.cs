@@ -34,6 +34,7 @@ public class MetaHumanCrowd : ModuleRules
 			"Mover",
 			"MoverMassIntegration",
 			"MetaHumanCharacterPalette",
+			"MetaHumanCollectionUtils",
 			"MetaHumanDefaultPipeline",
 			"NavigationSystem",
 			"MassSmartObjects",

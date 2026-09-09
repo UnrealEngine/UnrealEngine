@@ -13,6 +13,8 @@ class FText;
 class USkeletalMesh;
 class UTexture2D;
 
+#define UE_API METAHUMANCOLLECTIONUTILS_API
+
 namespace UE::MetaHuman::GeometryRemoval
 {
 	/**
@@ -24,7 +26,7 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * Returns false if the inputs are invalid in some way (e.g. zero size source texture) and sets
 	 * OutFailureReason to an explanation for the failure.
 	 */
-	bool METAHUMANCHARACTEREDITOR_API TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, FHiddenFaceMapImage& OutDestinationMap, FText& OutFailureReason);
+	UE_API bool TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, FHiddenFaceMapImage& OutDestinationMap, FText& OutFailureReason);
 
 	/**
 	 * Converts the provided textures to images and copies the accompanying settings over.
@@ -35,7 +37,8 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * Any failures in retrieving the image data from a non-null texture will cause this function
 	 * to fail and return false. OutFailureReason will be set to an explanation for the failure.
 	 */
-	bool METAHUMANCHARACTEREDITOR_API TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTexture> SourceMaps, TArray<FHiddenFaceMapImage>& OutImages, FText& OutFailureReason);
+#if WITH_EDITOR
+	UE_API bool TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTexture> SourceMaps, TArray<FHiddenFaceMapImage>& OutImages, FText& OutFailureReason);
 
 	/**
 	 * Copies the image contents into the given texture.
@@ -43,7 +46,7 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * Texture only needs to be a valid UTexture2D object. It doesn't need to be initialized 
 	 * in any particular way.
 	 */
-	void METAHUMANCHARACTEREDITOR_API UpdateHiddenFaceMapTextureFromImage(const FImage& Image, TNotNull<UTexture2D*> Texture);
+	UE_API void UpdateHiddenFaceMapTextureFromImage(const FImage& Image, TNotNull<UTexture2D*> Texture);
 
 	/**
 	 * Removes and shrinks geometry in a skeletal mesh LOD according to the given HiddenFaceMap.
@@ -72,11 +75,12 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * To understand how the hidden face map pixel values are used, see the comments on
 	 * FHiddenFaceMapSettings.
 	 */
-	bool METAHUMANCHARACTEREDITOR_API RemoveAndShrinkGeometry(
+	UE_API bool RemoveAndShrinkGeometry(
 		TNotNull<USkeletalMesh*> SkeletalMesh, 
 		int32 LODIndex,
 		const FHiddenFaceMapImage& HiddenFaceMap,
 		TConstArrayView<FName> MaterialSlotsToProcess = TConstArrayView<FName>());
+#endif // WITH_EDITOR
 
 	// --------------------------------------------------------------------------------
 	// Low-level utilities shared with other code that needs to remove hidden geometry
@@ -88,12 +92,12 @@ namespace UE::MetaHuman::GeometryRemoval
 	/**
 	 * Samples a hidden face map image at the given pixel coordinates.
 	 */
-	float METAHUMANCHARACTEREDITOR_API SampleHiddenFaceMap(const FImage& Image, int32 PixelX, int32 PixelY);
+	UE_API float SampleHiddenFaceMap(const FImage& Image, int32 PixelX, int32 PixelY);
 
 	/**
 	 * Converts a UV coordinate to pixel coordinates in a hidden face map image.
 	 */
-	FIntVector2 METAHUMANCHARACTEREDITOR_API GetHiddenFaceMapPixelForUV(const FVector2f& UV, float ResX, float ResY);
+	UE_API FIntVector2 GetHiddenFaceMapPixelForUV(const FVector2f& UV, float ResX, float ResY);
 
 	/**
 	 * Returns true if the triangle (identified by its three UV coordinates) should be
@@ -105,7 +109,7 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * UVs are wrapped to the 0-1 range internally. Triangles that cross an integer UV
 	 * boundary will be handled incorrectly (known limitation).
 	 */
-	bool METAHUMANCHARACTEREDITOR_API ShouldHideTriangle(
+	UE_API bool ShouldHideTriangle(
 		const FVector2f& UvA,
 		const FVector2f& UvB,
 		const FVector2f& UvC,
@@ -119,7 +123,7 @@ namespace UE::MetaHuman::GeometryRemoval
 	 * 1 if at or below MaxCullValue (fully hidden / max shrink),
 	 * and linearly interpolates in between.
 	 */
-	float METAHUMANCHARACTEREDITOR_API ComputeShrinkWeight(float PixelValue, float MaxCullValue, float MinKeepValue);
+	UE_API float ComputeShrinkWeight(float PixelValue, float MaxCullValue, float MinKeepValue);
 
 	/**
 	 * Returns true if the pixel value indicates the geometry should be culled (fully hidden).
@@ -130,3 +134,5 @@ namespace UE::MetaHuman::GeometryRemoval
 	}
 
 } // namespace UE::MetaHuman::GeometryRemoval
+
+#undef UE_API

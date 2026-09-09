@@ -2,17 +2,21 @@
 
 #include "MetaHumanGeometryRemoval.h"
 
-#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCollectionUtilsLog.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"
 #include "Logging/StructuredLog.h"
+
+// RemoveAndShrinkGeometry edits imported skeletal mesh data, which is editor-only.
+#if WITH_EDITOR
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshTypes.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "MetaHumanGeometryRemoval"
 
@@ -181,6 +185,7 @@ bool TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, F
 	return true;
 }
 
+#if WITH_EDITOR
 bool TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTexture> SourceMaps, TArray<FHiddenFaceMapImage>& OutImages, FText& OutFailureReason)
 {
 	OutImages.Reset(SourceMaps.Num());
@@ -219,6 +224,7 @@ void UpdateHiddenFaceMapTextureFromImage(const FImage& Image, TNotNull<UTexture2
 
 	Texture->PostEditChange();
 }
+#endif // WITH_EDITOR
 
 // The following code has been adapted from FLODUtilities::StripLODGeometry
 
@@ -409,6 +415,7 @@ float ComputeShrinkWeight(float PixelValue, float MaxCullValue, float MinKeepVal
 	return 1.0f - FMath::Clamp((PixelValue - MaxCullValue) / (MinKeepValue - MaxCullValue), 0.0f, 1.0f);
 }
 
+#if WITH_EDITOR
 bool RemoveAndShrinkGeometry(
 	TNotNull<USkeletalMesh*> SkeletalMesh, 
 	const int32 LODIndex,
@@ -417,7 +424,7 @@ bool RemoveAndShrinkGeometry(
 {
 	if (LODIndex < 0 || LODIndex >= SkeletalMesh->GetLODNum() || !SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}", SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGFMT(LogMetaHumanCollectionUtils, Error, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}", SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 
@@ -430,7 +437,7 @@ bool RemoveAndShrinkGeometry(
 		|| MaxCullValue > MinKeepValue
 		|| MinKeepValue > 1.0f)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}. MaxCullValue and MinKeepValue must be in the range 0..1, and MinKeepValue must be greater than or equal to MaxCullValue.",
+		UE_LOGFMT(LogMetaHumanCollectionUtils, Error, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}. MaxCullValue and MinKeepValue must be in the range 0..1, and MinKeepValue must be greater than or equal to MaxCullValue.",
 			SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
@@ -442,7 +449,7 @@ bool RemoveAndShrinkGeometry(
 	if (bIsReductionActive && LODInfo.ReductionSettings.BaseLOD < LODIndex)
 	{
 		// No need to strip if the LOD is reduce using another LOD as the source data
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because this LOD is generated. Strip the source instead.",
+		UE_LOGFMT(LogMetaHumanCollectionUtils, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because this LOD is generated. Strip the source instead.",
 			SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
@@ -452,14 +459,14 @@ bool RemoveAndShrinkGeometry(
 	const float ResY = static_cast<float>(HiddenFaceMap.Image.SizeY);
 	if (HiddenFaceMap.Image.GetNumPixels() == 0)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image size is 0.", SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGFMT(LogMetaHumanCollectionUtils, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image size is 0.", SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 
 	const ERawImageFormat::Type RawFormat = HiddenFaceMap.Image.Format;
 	if (RawFormat >= ERawImageFormat::MAX)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image format is invalid.", SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGFMT(LogMetaHumanCollectionUtils, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image format is invalid.", SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 
@@ -483,7 +490,7 @@ bool RemoveAndShrinkGeometry(
 		}
 		else
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletalmesh {Mesh} LOD {LOD}, because it has no mesh description", SkeletalMesh->GetPathName(), LODIndex);
+			UE_LOGFMT(LogMetaHumanCollectionUtils, Warning, "Cannot strip triangle for skeletalmesh {Mesh} LOD {LOD}, because it has no mesh description", SkeletalMesh->GetPathName(), LODIndex);
 			return false;
 		}
 		SkeletalMesh->Modify();
@@ -795,6 +802,7 @@ bool RemoveAndShrinkGeometry(
 	}
 	return true;
 }
+#endif // WITH_EDITOR
 
 } // namespace UE::MetaHuman::GeometryRemoval
 

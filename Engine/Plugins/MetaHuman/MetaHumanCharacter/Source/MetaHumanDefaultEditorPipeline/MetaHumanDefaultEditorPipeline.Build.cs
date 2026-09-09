@@ -21,6 +21,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"MetaHumanCharacterEditor",
 			"MetaHumanCharacterPalette",
 			"MetaHumanCharacterPaletteEditor",
+			"MetaHumanCollectionUtils",
 			"MetaHumanDefaultPipeline",
 			"MetaHumanSDKRuntime",
 			"MetaHumanCoreTech",

@@ -19,6 +19,7 @@ public class MetaHumanDefaultPipeline : ModuleRules
 			"ChaosOutfitAssetEngine",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
+			"MetaHumanCollectionUtils",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

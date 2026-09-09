@@ -26,6 +26,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"MetaHumanCharacter",
 			"MetaHumanCharacterEditor",
 			"MetaHumanCharacterPalette",
+			"MetaHumanCollectionUtils",
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
 			"MetaHumanDefaultEditorPipeline",
