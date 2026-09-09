@@ -424,12 +424,12 @@ struct FAxisConstraintDatas
 
 		inline FReal GetLinearViolationSq() const
 		{
-			return -1.f;
+			return LinearViolationSq;
 		}
 
 		inline FReal GetAngularViolation() const
 		{
-			return -1.f;
+			return AngularViolation;
 		}
 
 		inline int32 GetNumActiveConstraints() const
@@ -654,6 +654,10 @@ struct FAxisConstraintDatas
 		void ApplyPositionConstraints(
 			const FReal Dt);
 		
+		bool ShouldSolveAxisPositionConstraint(
+			const int32 ConstraintIndex,
+			FReal& OutDeltaPosition) const;
+
 		void ApplyAxisPositionConstraint(
 			const int32 ConstraintIndex,
 			const FReal Dt);
@@ -765,7 +769,11 @@ struct FAxisConstraintDatas
 
 		void ApplyRotationConstraints(
 			const FReal Dt);
-		
+
+		bool ShouldSolveAxisRotationConstraint(
+			const int32 ConstraintIndex,
+			FReal& OutDeltaAngle) const;
+
 		void ApplyRotationConstraint(
 			const int32 ConstraintIndex,
 			const FReal Dt);
@@ -932,6 +940,9 @@ struct FAxisConstraintDatas
 
 		FAxisConstraintDatas PositionDrives;
 		FAxisConstraintDatas RotationDrives;
+
+		FReal LinearViolationSq = 0.0f;
+		FReal AngularViolation = 0.0f;
 
 		bool bIsBroken;
 		bool bIsViolating;

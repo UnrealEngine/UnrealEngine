@@ -3,6 +3,7 @@
 #include "HeadlessChaos.h"
 
 #include "Chaos/Utilities.h"
+#include "Chaos/Joint/PBDJointCachedSolverGaussSeidel.h"
 #include "Chaos/Joint/PBDJointSolverGaussSeidel.h"
 #include "ChaosLog.h"
 
@@ -743,6 +744,145 @@ namespace ChaosTest
 		EXPECT_NEAR(TwistAngle, InitTwistAngle, UE_KINDA_SMALL_NUMBER);
 		EXPECT_NEAR(Swing1Angle, 0, UE_KINDA_SMALL_NUMBER);
 		EXPECT_NEAR(Swing2Angle, 0, UE_KINDA_SMALL_NUMBER);
+	}
+
+	// Cached linear-solver SIMD vs non-SIMD: locked 3-axis joint with an initial XYZ offset.
+	// SIMD records TotalSq = sum of the three pre-correction axis errors from the same body
+	// state. Non-SIMD previously recorded Max(per-axis DeltaPosition^2) and would fail this
+	// if it still applied Gauss-Seidel while measuring.
+	GTEST_TEST(JointSolverTests, TestCachedJointSolver_LockedLinear_SimdVsNonSimd_ViolationParity)
+	{
+		auto MakeLockedCachedSolverTest = [](const bool bUseSimd)
+		{
+			FPBDJointCachedSolver Solver;
+			FSolverBody Body0 = FSolverBody::MakeInitialized();
+			FSolverBody Body1 = FSolverBody::MakeInitialized();
+
+			const FReal Mass1 = 10.f;
+			Body1.SetInvM(1.f / Mass1);
+			Body1.SetInvILocal(FVec3(0.1f, 0.1f, 0.1f));
+
+			const FVec3 Offset(3.f, 4.f, 12.f);
+			Body0.SetX(FVec3(0));
+			Body0.SetP(FVec3(0));
+			Body0.SetR(FRotation3::FromIdentity());
+			Body0.SetQ(FRotation3::FromIdentity());
+			Body1.SetX(Offset);
+			Body1.SetP(Offset);
+			Body1.SetR(FRotation3::FromIdentity());
+			Body1.SetQ(FRotation3::FromIdentity());
+
+			FPBDJointSolverSettings SolverSettings;
+			SolverSettings.bUseSimd = bUseSimd;
+			SolverSettings.PositionTolerance = 0.f;
+			SolverSettings.AngleTolerance = 0.f;
+			SolverSettings.MinSolverStiffness = 1.f;
+			SolverSettings.MaxSolverStiffness = 1.f;
+
+			FPBDJointSettings JointSettings;
+			JointSettings.LinearMotionTypes = { EJointMotionType::Locked, EJointMotionType::Locked, EJointMotionType::Locked };
+			JointSettings.AngularMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
+			JointSettings.bMassConditioningEnabled = false;
+			JointSettings.bProjectionEnabled = false;
+
+			const FRigidTransform3 Connector0(FVec3(0), FRotation3::FromIdentity());
+			const FRigidTransform3 Connector1(FVec3(0), FRotation3::FromIdentity());
+			const FReal Dt = 0.016f;
+
+			Solver.SetSolverBodies(&Body0, &Body1);
+			Solver.Init(Dt, SolverSettings, JointSettings, Connector0, Connector1);
+			Solver.ApplyConstraints(Dt, 1.f, SolverSettings, JointSettings);
+
+			return Solver.GetLinearViolationSq();
+		};
+
+		const FReal SimdViolationSq = MakeLockedCachedSolverTest(true);
+		const FReal ScalarViolationSq = MakeLockedCachedSolverTest(false);
+
+		const FVec3 Offset(3.f, 4.f, 12.f);
+		const FReal ExpectedSeparationSq = Offset.SizeSquared();
+
+		EXPECT_GT(SimdViolationSq, 0.f);
+		EXPECT_NEAR(SimdViolationSq, ExpectedSeparationSq, 1.e-3f);
+		EXPECT_NEAR(SimdViolationSq, ScalarViolationSq, 1.e-3f);
+	}
+
+	// Cached angular-solver SIMD vs non-SIMD: 3-axis Limited + soft limits with an
+	// initial twist/swing offset. Angular SIMD is only enabled for that combination
+	// (Locked axes stay on the scalar path), so this is the angular analogue of
+	// TestCachedJointSolver_LockedLinear_SimdVsNonSimd_ViolationParity.
+	// SIMD records AngularViolation as the max pre-correction |DeltaAngle| of all
+	// three axes from the same body DQ. Non-SIMD currently measures inside the
+	// Gauss-Seidel apply loop, so later axes see DQ already corrected by earlier
+	// ones and under-report relative to SIMD.
+	GTEST_TEST(JointSolverTests, TestCachedJointSolver_LimitedAngular_SimdVsNonSimd_ViolationParity)
+	{
+		auto MakeLimitedAngularCachedSolverTest = [](const bool bUseSimd)
+		{
+			FPBDJointCachedSolver Solver;
+			FSolverBody Body0 = FSolverBody::MakeInitialized();
+			FSolverBody Body1 = FSolverBody::MakeInitialized();
+
+			const FReal Mass1 = 10.f;
+			Body1.SetInvM(1.f / Mass1);
+			// Anisotropic inertia so a correction on axis 0 has a DQ component on
+			// later axes (isotropic InvI + orthogonal axes would hide the defect
+			// in AngularViolation's Max()).
+			Body1.SetInvILocal(FVec3(0.05f, 0.5f, 5.f));
+
+			const FRotation3 OffsetQ =
+				FRotation3::FromAxisAngle(FVec3(0, 0, 1), FMath::DegreesToRadians(50.f))
+				* FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(25.f))
+				* FRotation3::FromAxisAngle(FVec3(1, 0, 0), FMath::DegreesToRadians(20.f));
+
+			Body0.SetX(FVec3(0));
+			Body0.SetP(FVec3(0));
+			Body0.SetR(FRotation3::FromIdentity());
+			Body0.SetQ(FRotation3::FromIdentity());
+			Body1.SetX(FVec3(0));
+			Body1.SetP(FVec3(0));
+			Body1.SetR(OffsetQ);
+			Body1.SetQ(OffsetQ);
+
+			FPBDJointSolverSettings SolverSettings;
+			SolverSettings.bUseSimd = bUseSimd;
+			SolverSettings.PositionTolerance = 0.f;
+			SolverSettings.AngleTolerance = 0.f;
+			SolverSettings.MinSolverStiffness = 1.f;
+			SolverSettings.MaxSolverStiffness = 1.f;
+
+			FPBDJointSettings JointSettings;
+			JointSettings.LinearMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
+			JointSettings.AngularMotionTypes = { EJointMotionType::Limited, EJointMotionType::Limited, EJointMotionType::Limited };
+			JointSettings.AngularLimits = FVec3(
+				FMath::DegreesToRadians(10.f),
+				FMath::DegreesToRadians(10.f),
+				FMath::DegreesToRadians(5.f));
+			JointSettings.bSoftTwistLimitsEnabled = true;
+			JointSettings.bSoftSwingLimitsEnabled = true;
+			JointSettings.SoftTwistStiffness = 1000.f;
+			JointSettings.SoftSwingStiffness = 1000.f;
+			JointSettings.SoftTwistDamping = 0.f;
+			JointSettings.SoftSwingDamping = 0.f;
+			JointSettings.bMassConditioningEnabled = false;
+			JointSettings.bProjectionEnabled = false;
+
+			const FRigidTransform3 Connector0(FVec3(0), FRotation3::FromIdentity());
+			const FRigidTransform3 Connector1(FVec3(0), FRotation3::FromIdentity());
+			const FReal Dt = 0.016f;
+
+			Solver.SetSolverBodies(&Body0, &Body1);
+			Solver.Init(Dt, SolverSettings, JointSettings, Connector0, Connector1);
+			Solver.ApplyConstraints(Dt, 1.f, SolverSettings, JointSettings);
+
+			return Solver.GetAngularViolation();
+		};
+
+		const FReal SimdViolation = MakeLimitedAngularCachedSolverTest(true);
+		const FReal ScalarViolation = MakeLimitedAngularCachedSolverTest(false);
+
+		EXPECT_GT(SimdViolation, 0.f);
+		EXPECT_NEAR(SimdViolation, ScalarViolation, 1.e-3f);
 	}
 
 }

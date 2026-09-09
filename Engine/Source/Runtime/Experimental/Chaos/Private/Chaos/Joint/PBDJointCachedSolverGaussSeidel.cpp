@@ -198,6 +198,8 @@ void FPBDJointCachedSolver::Init(
 	bIsActive = true;
 	bIsBroken = false;
 	bIsViolating = false;
+	LinearViolationSq = 0.f;
+	AngularViolation = 0.f;
 	bUseSimd = SolverSettings.bUseSimd;
 	bUsePositionBasedDrives = SolverSettings.bUsePositionBasedDrives;
 
@@ -293,6 +295,9 @@ void FPBDJointCachedSolver::ApplyConstraints(
 {
 	NumActiveConstraints = 0;
 	SolverStiffness = InSolverStiffness;
+
+	LinearViolationSq = 0.f;
+	AngularViolation = 0.f;
 
 	if (SolverSettings.bSolvePositionLast)
 	{
@@ -715,6 +720,23 @@ void FPBDJointCachedSolver::ApplyPositionConstraints(
 	}
 	else
 	{
+		// Match the SIMD path: accumulate the full 3-axis pre-correction error from the same body
+		// state (Jacobi) before any axis is applied. Applying while measuring would make this a
+		// Gauss-Seidel pass and under-report TotalSq relative to SIMD.
+		FReal TotalSq = 0.f;
+		for (int32 ConstraintIndex = 0; ConstraintIndex < 3; ++ConstraintIndex)
+		{
+			FReal AxisDeltaPosition = 0.f;
+			if (PositionConstraints.GetValidDatas(ConstraintIndex)
+				&& ShouldSolveAxisPositionConstraint(ConstraintIndex, AxisDeltaPosition))
+			{
+				TotalSq += AxisDeltaPosition * AxisDeltaPosition;
+			}
+		}
+
+		LinearViolationSq = FMath::Max(LinearViolationSq, TotalSq);
+
+		// Apply remains Gauss-Seidel: each axis re-reads Body DP/DQ after the previous correction.
 		for (int32 ConstraintIndex = 0; ConstraintIndex < 3; ++ConstraintIndex)
 		{
 			if (PositionConstraints.GetValidDatas(ConstraintIndex))
@@ -783,10 +805,10 @@ void FPBDJointCachedSolver::SolvePositionConstraintSoft(
 	SolvePositionConstraintDelta(ConstraintIndex, DeltaLambda, PositionConstraints);
 }
 
-void FPBDJointCachedSolver::ApplyAxisPositionConstraint(
-	const int32 ConstraintIndex, const FReal Dt)
+bool FPBDJointCachedSolver::ShouldSolveAxisPositionConstraint(
+	const int32 ConstraintIndex,
+	FReal& OutDeltaPosition) const
 {
-
 	check(PositionConstraints.bUseSimd == false);
 	const FVec3 CX = Body(1).DP() - Body(0).DP() +
 		FVec3::CrossProduct(Body(1).DQ(), PositionConstraints.Data.ConstraintArms[ConstraintIndex][1]) -
@@ -808,16 +830,33 @@ void FPBDJointCachedSolver::ApplyAxisPositionConstraint(
 			NeedsSolve = true;
 		}
 	}
+
 	if (!PositionConstraints.GetLimitsCheck(ConstraintIndex) || (PositionConstraints.GetLimitsCheck(ConstraintIndex) && NeedsSolve && FMath::Abs(DeltaPosition) > PositionTolerance))
 	{
-		if ((PositionConstraints.GetMotionType(ConstraintIndex) == EJointMotionType::Limited) && PositionConstraints.GetSoftLimit(ConstraintIndex))
-		{
-			SolvePositionConstraintSoft(ConstraintIndex, DeltaPosition, Dt, 0.0f);
-		}
-		else if (PositionConstraints.GetMotionType(ConstraintIndex) != EJointMotionType::Free)
-		{
-			SolvePositionConstraintHard(ConstraintIndex, DeltaPosition);
-		}
+		OutDeltaPosition = DeltaPosition;
+		return true;
+	}
+
+	OutDeltaPosition = 0.f;
+	return false;
+}
+
+void FPBDJointCachedSolver::ApplyAxisPositionConstraint(
+	const int32 ConstraintIndex, const FReal Dt)
+{
+	FReal DeltaPosition = 0.f;
+	if (!ShouldSolveAxisPositionConstraint(ConstraintIndex, DeltaPosition))
+	{
+		return;
+	}
+
+	if ((PositionConstraints.GetMotionType(ConstraintIndex) == EJointMotionType::Limited) && PositionConstraints.GetSoftLimit(ConstraintIndex))
+	{
+		SolvePositionConstraintSoft(ConstraintIndex, DeltaPosition, Dt, 0.0f);
+	}
+	else if (PositionConstraints.GetMotionType(ConstraintIndex) != EJointMotionType::Free)
+	{
+		SolvePositionConstraintHard(ConstraintIndex, DeltaPosition);
 	}
 }
 
@@ -845,6 +884,19 @@ void FPBDJointCachedSolver::ApplyPositionConstraintsSimd(
 	DeltaPosition = VectorMoveLh(DeltaPosition, DeltaPositions[2]);
 
 	DeltaPosition = VectorAdd(DeltaPosition, PositionConstraints.Simd.ConstraintCX);
+
+	// Track the pre-correction violation as the delta position - note this does not include the stiffness which is applied below.
+	// Note that delta position includes the positional DPDiff and the rotational DQ x Arm difference.
+	{
+		FRealSingle DeltaPositionf[4];
+		VectorStore(DeltaPosition, DeltaPositionf);
+		FReal TotalSq = 0;
+		for (int32 i = 0; i < 3; i++)
+		{
+			TotalSq += FReal(DeltaPositionf[i] * DeltaPositionf[i]);
+		}
+		LinearViolationSq = FMath::Max(LinearViolationSq, TotalSq);
+	}
 
 	const FRealSingle SolverStiffnessf = FRealSingle(SolverStiffness);
 	VectorRegister4Float Stiffness = VectorLoadFloat1(&SolverStiffnessf);
@@ -1495,6 +1547,24 @@ void FPBDJointCachedSolver::ApplyRotationConstraints(
 	}
 	else
 	{
+		// Match the SIMD path: take AngularViolation as the max pre-correction |DeltaAngle|
+		// of all three axes from the same body DQ (Jacobi) before any axis is applied.
+		// Applying while measuring would make this a Gauss-Seidel pass and report a
+		// different AngularViolation relative to SIMD.
+		FReal MaxAbsDelta = 0.f;
+		for (int32 ConstraintIndex = 0; ConstraintIndex < 3; ++ConstraintIndex)
+		{
+			FReal AxisDeltaAngle = 0.f;
+			if (RotationConstraints.GetValidDatas(ConstraintIndex)
+				&& ShouldSolveAxisRotationConstraint(ConstraintIndex, AxisDeltaAngle))
+			{
+				MaxAbsDelta = FMath::Max(MaxAbsDelta, FMath::Abs(AxisDeltaAngle));
+			}
+		}
+
+		AngularViolation = FMath::Max(AngularViolation, MaxAbsDelta);
+
+		// Apply remains Gauss-Seidel: each axis re-reads Body DQ after the previous correction.
 		for (int32 ConstraintIndex = 0; ConstraintIndex < 3; ++ConstraintIndex)
 		{
 			if (RotationConstraints.GetValidDatas(ConstraintIndex))
@@ -1561,10 +1631,12 @@ void FPBDJointCachedSolver::SolveRotationConstraintSoft(
 	SolveRotationConstraintDelta(ConstraintIndex, DeltaLambda, false, RotationConstraints);
 }
 
-void FPBDJointCachedSolver::ApplyRotationConstraint(
+bool FPBDJointCachedSolver::ShouldSolveAxisRotationConstraint(
 	const int32 ConstraintIndex,
-	const FReal Dt)
+	FReal& OutDeltaAngle) const
 {
+	check(RotationConstraints.bUseSimd == false);
+
 	FReal DeltaAngle = RotationConstraints.Data.ConstraintCX[ConstraintIndex] +
 		FVec3::DotProduct(Body(1).DQ() - Body(0).DQ(), RotationConstraints.Data.ConstraintAxis[ConstraintIndex]);
 
@@ -1580,20 +1652,36 @@ void FPBDJointCachedSolver::ApplyRotationConstraint(
 		{
 			DeltaAngle += RotationConstraints.Data.ConstraintLimits[ConstraintIndex];
 			NeedsSolve = true;
-
 		}
 	}
 
 	if (!RotationConstraints.GetLimitsCheck(ConstraintIndex) || (RotationConstraints.GetLimitsCheck(ConstraintIndex) && NeedsSolve && FMath::Abs(DeltaAngle) > AngleTolerance))
 	{
-		if (RotationConstraints.GetSoftLimit(ConstraintIndex))
-		{
-			SolveRotationConstraintSoft(ConstraintIndex, DeltaAngle, Dt, 0.0f);
-		}
-		else
-		{
-			SolveRotationConstraintHard(ConstraintIndex, DeltaAngle);
-		}
+		OutDeltaAngle = DeltaAngle;
+		return true;
+	}
+
+	OutDeltaAngle = 0.f;
+	return false;
+}
+
+void FPBDJointCachedSolver::ApplyRotationConstraint(
+	const int32 ConstraintIndex,
+	const FReal Dt)
+{
+	FReal DeltaAngle = 0.f;
+	if (!ShouldSolveAxisRotationConstraint(ConstraintIndex, DeltaAngle))
+	{
+		return;
+	}
+
+	if (RotationConstraints.GetSoftLimit(ConstraintIndex))
+	{
+		SolveRotationConstraintSoft(ConstraintIndex, DeltaAngle, Dt, 0.0f);
+	}
+	else
+	{
+		SolveRotationConstraintHard(ConstraintIndex, DeltaAngle);
 	}
 }
 
@@ -1627,6 +1715,19 @@ void FPBDJointCachedSolver::ApplyRotationSoftConstraintsSimd(
 
 	if (VectorMaskBits(NeedsSolve))
 	{
+		// Track pre-correction angular violation past the limits of the most violated axis.
+		// Does not use stiffness adjusted values below. 
+		{
+			const VectorRegister4Float AbsDeltaAngle = VectorAbs(DeltaAngle);
+			const VectorRegister4Float FilteredAngles = VectorSelect(NeedsSolve, AbsDeltaAngle, VectorZeroFloat());
+			FRealSingle FilteredAnglesf[4];
+			VectorStore(FilteredAngles, FilteredAnglesf);
+			for (int32 i = 0; i < 3; i++)
+			{
+				AngularViolation = FMath::Max(AngularViolation, FReal(FilteredAnglesf[i]));
+			}
+		}
+
 		VectorRegister4Float AngVelDts[3];
 		VectorRegister4Float WDiff = VectorSubtract(ConnectorWDtsSimd[0], VectorAdd(DQDiff, ConnectorWDtsSimd[1]));
 		for (int32 CIndex = 0; CIndex < 3; ++CIndex)
