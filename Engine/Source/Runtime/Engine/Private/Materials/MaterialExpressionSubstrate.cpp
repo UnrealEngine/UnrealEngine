@@ -3670,7 +3670,7 @@ int32 UMaterialExpressionSubstrateSelect::Compile(class FMaterialCompiler* Compi
 	int32 NewTangentCodeChunk = INDEX_NONE;
 	if (OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE && OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE)
 	{
-		NewTangentCodeChunk = SubstrateSelectNormal(OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk, OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk);
+		NewTangentCodeChunk = SubstrateSelectNormal(OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk, OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk);
 	}
 	else if (OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE)
 	{
