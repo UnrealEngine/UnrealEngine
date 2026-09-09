@@ -18,6 +18,8 @@
 
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
@@ -51,7 +53,9 @@ void FInterchangeOpenUSDChaosClothAssetImportModule::StartupModule()
 	// When injecting, we'll try putting our pipelines right after the generic assets pipelines.
 	if (UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>())
 	{
-		auto EnsurePipelineRegistered = [](FInterchangePipelineStack& Stack)
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		auto EnsurePipelineRegistered = [&AssetRegistry](FInterchangePipelineStack& Stack)
 		{
 			for (FInterchangeTranslatorPipelines& PerTranslatorPipeline : Stack.PerTranslatorPipelines)
 			{
@@ -67,16 +71,26 @@ void FInterchangeOpenUSDChaosClothAssetImportModule::StartupModule()
 				{
 					const FSoftObjectPath& PipelinePath = PerTranslatorPipeline.Pipelines[Index];
 
-					UInterchangePipelineBase* Pipeline = Cast<UInterchangePipelineBase>(PipelinePath.TryLoad());
-					if (Cast<UInterchangeChaosClothAssetPipeline>(Pipeline))
+					// Identify the entries from the asset registry rather than by loading them. The stack can
+					// reference pipelines owned by plugins whose modules have not started up yet, and a load that
+					// cannot resolve the pipeline class leaves the package resident with a failed export
+					// (FObjectExport::bExportLoadFailed is never cleared), which means that pipeline can no longer be
+					// loaded at import time for the rest of the session.
+					AssetRegistry.WaitForPackage(PipelinePath.GetLongPackageName());
+					const FAssetData PipelineAsset = AssetRegistry.GetAssetByObjectPath(PipelinePath);
+
+					// The classes we test against belong to this module's own dependencies, so they are always loaded
+					// by this point. Anything we cannot identify is a pipeline we don't care about: leave it alone
+					// instead of pulling its module in.
+					if (PipelineAsset.IsInstanceOf(UInterchangeChaosClothAssetPipeline::StaticClass()))
 					{
 						ChaosClothPipelineIndex = Index;
 					}
-					else if (Cast<UInterchangeOpenUSDChaosClothAssetPipeline>(Pipeline))
+					else if (PipelineAsset.IsInstanceOf(UInterchangeOpenUSDChaosClothAssetPipeline::StaticClass()))
 					{
 						OpenUSDChaosClothAssetPipelineIndex = Index;
 					}
-					else if (Cast<UInterchangeGenericAssetsPipeline>(Pipeline) || Cast<UInterchangeUsdPipeline>(Pipeline))
+					else if (PipelineAsset.IsInstanceOf(UInterchangeGenericAssetsPipeline::StaticClass()) || PipelineAsset.IsInstanceOf(UInterchangeUsdPipeline::StaticClass()))
 					{
 						BasePipelineIndex = Index;
 					}
