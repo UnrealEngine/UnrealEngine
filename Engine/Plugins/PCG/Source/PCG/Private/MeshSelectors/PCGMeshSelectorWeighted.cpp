@@ -9,7 +9,6 @@
 #include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 
 #include "Engine/StaticMesh.h"
 #include "Math/RandomStream.h"
@@ -17,8 +16,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorWeighted)
 
 #define LOCTEXT_NAMESPACE "PCGMeshSelectorWeighted"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace PCGMeshSelectorWeighted
 {
@@ -382,31 +379,5 @@ void UPCGMeshSelectorWeighted::RefreshDisplayNames()
 	}
 }
 #endif // WITH_EDITOR
-
-bool UPCGMeshSelectorWeighted::MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const
-{
-	if (GetClass() != UPCGMeshSelectorWeighted::StaticClass())
-	{
-		return false;
-	}
-
-	FPCGMeshSelectorWeightedStruct Selector;
-	Selector.bUseAttributeMaterialOverrides = bUseAttributeMaterialOverrides;
-	Selector.MaterialOverrideAttributes = MaterialOverrideAttributes;
-	Selector.MeshEntries.Reserve(MeshEntries.Num());
-
-	for (const FPCGMeshSelectorWeightedEntry& LegacyEntry : MeshEntries)
-	{
-		FPCGMeshSelectorWeightedStructEntry& Entry = Selector.MeshEntries.Emplace_GetRef();
-		Entry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>(LegacyEntry.Descriptor);
-		Entry.Weight = LegacyEntry.Weight;
-	}
-
-	OutSelector.InitializeAs<FPCGMeshSelectorWeightedStruct>(MoveTemp(Selector));
-
-	return true;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

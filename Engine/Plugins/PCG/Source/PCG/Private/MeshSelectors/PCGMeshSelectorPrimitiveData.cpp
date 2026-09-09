@@ -6,7 +6,6 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
-#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 
 #include "Algo/Compare.h"
 #include "Engine/StaticMesh.h"
@@ -14,8 +13,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorPrimitiveData)
 
 #define LOCTEXT_NAMESPACE "PCGMeshSelectorPrimitiveData"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace PCGMeshSelectorPrimitiveData
 {
@@ -220,27 +217,5 @@ void UPCGMeshSelectorPrimitiveData::PackCustomPrimitiveData(const UPCGData* Inpu
 		PCGInstanceDataPackerBase::PackCustomData(Params);
 	}
 }
-
-bool UPCGMeshSelectorPrimitiveData::MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const
-{
-	if (GetClass() != UPCGMeshSelectorPrimitiveData::StaticClass())
-	{
-		return false;
-	}
-
-	FPCGMeshSelectorPrimitiveDataStruct Selector;
-	Selector.PrimitiveIndexAttribute = PrimitiveIndexAttribute;
-	Selector.MeshAttribute = MeshAttribute;
-	Selector.MaterialOverrideAttributes = MaterialOverrideAttributes;
-	Selector.PrimitiveOverrideAttributes = PrimitiveOverrideAttributes;
-	Selector.CustomPrimitiveDataAttributes = CustomPrimitiveDataAttributes;
-	Selector.TemplateDescriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>(TemplateDescriptor);
-
-	OutSelector.InitializeAs<FPCGMeshSelectorPrimitiveDataStruct>(MoveTemp(Selector));
-
-	return true;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

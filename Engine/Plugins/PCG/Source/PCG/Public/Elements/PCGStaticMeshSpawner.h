@@ -44,10 +44,18 @@ public:
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
-	UE_API virtual void RefreshMeshSelectorState() override;
+
+#if WITH_EDITOR
+	// @todo_pcg: Migrate to the new mesh selector struct.
+	virtual bool DisplayMeshSelector() const override { return false; }
+#endif // WITH_EDITOR
 	// ~End UPCGMeshSpawnerSettingsBase interface
 
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	UE_API virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+#endif
 	// ~End UPCGSettings interface
 
 public:
@@ -57,12 +65,19 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
-
-protected:
-	void MigrateLegacyMeshSelector();
 #endif
 
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	UE_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
+
 public:
+	/** Defines the method of mesh selection per input data */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector)
+	TSubclassOf<UPCGMeshSelectorBase> MeshSelectorType;
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = MeshSelector)
+	TObjectPtr<UPCGMeshSelectorBase> MeshSelectorParameters;
+
 	/** Allows PCG to make some changes on the descriptors as situation arises (using ISM instead of HISM for nanite meshes, etc.) */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = MeshSelector)
 	bool bAllowDescriptorChanges = true;
@@ -79,22 +94,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
 	int32 CullingCellSize = 2048;
 
+	UE_API void RefreshMeshSelector();
+
 public:
 	// Deprecated section
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(6.0, "Use SetMeshSelector instead.")
-	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DeprecatedFunction, DeprecationMessage = "Use SetMeshSelector instead."))
-	UE_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
-
-	UE_DEPRECATED(6.0, "Use MeshSelector instead.")
-	UPROPERTY(BlueprintReadOnly, Category = MeshSelector, meta = (DeprecatedProperty, DeprecationMessage = "Use MeshSelector instead."))
-	TSubclassOf<UPCGMeshSelectorBase> MeshSelectorType;
-
-	UE_DEPRECATED(6.0, "Use MeshSelector instead.")
-	UPROPERTY(BlueprintReadOnly, Instanced, Category = MeshSelector, meta = (DeprecatedProperty, DeprecationMessage = "Use MeshSelector instead."))
-	TObjectPtr<UPCGMeshSelectorBase> MeshSelectorParameters;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(6.0, "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead.")
 	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))

@@ -12,8 +12,7 @@
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByRegex.h"
-#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
+#include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -204,14 +203,11 @@ bool FPCGStaticMeshSpawnerInstancePackerByAttributeTest::RunTest(const FString& 
 
 	Settings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
 	UPCGInstanceDataPackerByAttribute* InstancePacker = CastChecked<UPCGInstanceDataPackerByAttribute>(Settings->InstancePackerParameters);
-	FPCGMeshSelectorWeightedStruct& MeshSelector = Settings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
+	UPCGMeshSelectorWeighted* MeshSelector = CastChecked<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters);
 
 	const FString CubePath = TEXT("StaticMesh'/Engine/BasicShapes/Cube.Cube'");
 	UStaticMesh* CubeMesh = Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), NULL, *CubePath));
-
-	FPCGMeshSelectorWeightedStructEntry& MeshEntry = MeshSelector.MeshEntries.Emplace_GetRef();
-	MeshEntry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
-	MeshEntry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = CubeMesh;
+	MeshSelector->MeshEntries.Add(FPCGMeshSelectorWeightedEntry(CubeMesh, 1));
 
 	bool bTestPassed = true;
 
@@ -376,14 +372,11 @@ bool FPCGStaticMeshSpawnerInstancePackerByRegexTest::RunTest(const FString& Para
 
 	Settings->SetInstancePackerType(UPCGInstanceDataPackerByRegex::StaticClass());
 	UPCGInstanceDataPackerByRegex* InstancePacker = CastChecked<UPCGInstanceDataPackerByRegex>(Settings->InstancePackerParameters);
-	FPCGMeshSelectorWeightedStruct& MeshSelector = Settings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
+	UPCGMeshSelectorWeighted* MeshSelector = CastChecked<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters);
 
 	const FString CubePath = TEXT("StaticMesh'/Engine/BasicShapes/Cube.Cube'");
 	UStaticMesh* CubeMesh = Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), NULL, *CubePath));
-
-	FPCGMeshSelectorWeightedStructEntry& MeshEntry = MeshSelector.MeshEntries.Emplace_GetRef();
-	MeshEntry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
-	MeshEntry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = CubeMesh;
+	MeshSelector->MeshEntries.Add(FPCGMeshSelectorWeightedEntry(CubeMesh, 1));
 
 	bool bTestPassed = true;
 

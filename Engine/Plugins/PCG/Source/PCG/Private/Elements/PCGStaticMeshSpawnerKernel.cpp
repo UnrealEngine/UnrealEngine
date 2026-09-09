@@ -18,10 +18,9 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
-#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
-#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
-#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
+#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
+#include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "ShaderCompilerCore.h"
 #include "Engine/StaticMesh.h"
@@ -58,18 +57,12 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 		TArray<int32> UniqueStringKeys;
 
 		// Create unique value keys for the output string.
-		if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 		{
 			// Weighted selection - add explicit strings from settings.
-			for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+			for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 			{
-				const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
-				if (!DescriptorWrapper)
-				{
-					continue;
-				}
-
-				const FString Value = DescriptorWrapper->GetMeshPath().ToString();
+				const FString Value = Entry.Descriptor.StaticMesh.ToString();
 				const int32 StringIndex = InBinding->GetStringTable().IndexOfByKey(Value);
 				if (ensureAlways(StringIndex != INDEX_NONE))
 				{
@@ -79,15 +72,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 
 			OutDataDesc->AddAttributeToAllData(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &UniqueStringKeys);
 		}
-		else if (const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
+		else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(SMSettings->MeshSelectorParameters))
 		{
 			// By-attribute selection - pass on strings from input attribute.
-			// Selectors that only resolve against input data, such as '@Last', do not name an attribute here.
-			const FPCGAttributePropertyInputSelector& MeshAttribute = SelectorByAttribute->MeshAttribute;
-			if (MeshAttribute.IsBasicAttribute() && !MeshAttribute.IsReservedAttribute())
+			if (SelectorByAttribute->AttributeName != NAME_None)
 			{
-				const FName MeshAttributeName = MeshAttribute.GetAttributeName();
-
 				TArray<int32> StringKeys;
 
 				for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
@@ -96,7 +85,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 
 					for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.GetAttributeDescriptions())
 					{
-						if (AttrDesc.GetAttributeKey().GetIdentifier().Name == MeshAttributeName)
+						if (AttrDesc.GetAttributeKey().GetIdentifier().Name == SelectorByAttribute->AttributeName)
 						{
 							StringKeys = AttrDesc.GetUniqueStringKeys();
 							break;
@@ -112,7 +101,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 				}
 			}
 		}
-		else if (const FPCGMeshSelectorPrimitiveDataStruct* SelectorPrimitiveData = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>())
+		else if (UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(SMSettings->MeshSelectorParameters))
 		{
 			TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 			FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
@@ -157,9 +146,9 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 				DataDesc.AddAttribute(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &UniqueStringKeys);
 			}
 		}
-		else if (const UScriptStruct* SelectorStruct = SMSettings->MeshSelector.GetScriptStruct())
+		else if (SMSettings->MeshSelectorParameters)
 		{
-			UE_LOGF(LogPCG, Error, "Mesh selector not supported by GPU Static Mesh Spawner: %ls", *SelectorStruct->GetName());
+			UE_LOGF(LogPCG, Error, "Mesh selector not supported by GPU Static Mesh Spawner: %ls", *SMSettings->MeshSelectorParameters->GetName());
 		}
 
 		// Allocate bounds if the spawner will write more than one unique value for the mesh bounds.
@@ -223,14 +212,11 @@ bool UPCGStaticMeshSpawnerKernel::UploadInputPinDataToGPU(FName InPinLabel) cons
 void UPCGStaticMeshSpawnerKernel::AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const
 {
 	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
-	if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 	{
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 		{
-			if (const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>())
-			{
-				InOutStringTable.AddUnique(DescriptorWrapper->GetMeshPath().ToString());
-			}
+			InOutStringTable.AddUnique(Entry.Descriptor.StaticMesh.ToString());
 		}
 	}
 }
@@ -282,7 +268,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 
 	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
 
-	if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 	{
 		if (SelectorWeighted->MeshEntries.IsEmpty())
 		{
@@ -292,10 +278,9 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 			return false;
 		}
 
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 		{
-			const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
-			if (!DescriptorWrapper || DescriptorWrapper->GetMeshPath().IsNull())
+			if (Entry.Descriptor.StaticMesh.IsNull())
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				AddStaticLogEntry(LOCTEXT("UnassignedMesh", "Unassigned mesh."), EPCGKernelLogVerbosity::Error);
@@ -304,20 +289,10 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 			}
 		}
 	}
-	else if (const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
-	{
-		if (!SelectorByAttribute->MeshAttribute.IsBasicAttribute() || SelectorByAttribute->MeshAttribute.IsReservedAttribute())
-		{
-#if PCG_KERNEL_LOGGING_ENABLED
-			AddStaticLogEntry(LOCTEXT("UnresolvedMeshAttribute", "GPU Static Mesh Spawner nodes require the mesh attribute to name an attribute directly."), EPCGKernelLogVerbosity::Error);
-#endif
-			return false;
-		}
-	}
-	else if (!SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>())
+	else if (!SMSettings->MeshSelectorParameters || (!SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>() && !SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorPrimitiveData>()))
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use the Weighted, By Attribute or Primitive Data mesh selector."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute or UPCGMeshSelectorPrimitiveData as the mesh selector type."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}

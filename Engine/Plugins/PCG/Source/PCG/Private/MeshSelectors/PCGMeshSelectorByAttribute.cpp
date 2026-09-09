@@ -9,7 +9,6 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
-#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -21,8 +20,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorByAttribute)
 
 #define LOCTEXT_NAMESPACE "PCGMeshSelectorByAttribute"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace PCGMeshSelectorAttribute
 {
@@ -373,25 +370,5 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 	Context.CurrentPointIndex = CurrentPartitionIndex; // misnomer, but we're using the same context
 	return CurrentPartitionIndex == Context.AttributeOverridePartition.Num();
 }
-
-bool UPCGMeshSelectorByAttribute::MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const
-{
-	if (GetClass() != UPCGMeshSelectorByAttribute::StaticClass())
-	{
-		return false;
-	}
-
-	FPCGMeshSelectorByAttributeStruct Selector;
-	Selector.MeshAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(AttributeName);
-	Selector.bUseAttributeMaterialOverrides = bUseAttributeMaterialOverrides;
-	Selector.MaterialOverrideAttributes = MaterialOverrideAttributes;
-	Selector.TemplateDescriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>(TemplateDescriptor);
-
-	OutSelector.InitializeAs<FPCGMeshSelectorByAttributeStruct>(MoveTemp(Selector));
-
-	return true;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -18,9 +18,9 @@
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
-#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
-#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
+#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
+#include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "GrassInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -129,16 +129,20 @@ namespace PCGStaticMeshSpawner
 
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
+	MeshSelectorType = UPCGMeshSelectorWeighted::StaticClass();
+	// Implementation note: this should not have been done here (it should have been null), as it causes issues with copy & paste
+	// when the thing to paste does not have that class for its instance.
+	// However, removing it makes it that any object actually using the instance created by default would be lost.
 	if (!this->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
+		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGMeshSelectorWeighted>(this, TEXT("DefaultSelectorInstance"));
 	}
 }
 
 #if WITH_EDITOR
 void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	const FPCGMeshSelectorPrimitiveDataStruct* SelectorPrimitiveData = MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>();
+	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters);
 
 	// Only the by-primitive-data selector supports the raw buffer optimization, for which the analysis data contains table indices.
 	// For by-attribute spawning the analysis data contains upstream string keys which we can't currently remap to the downstream graph string keys.
@@ -151,7 +155,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 		// If spawning by-primitive-data, wire up the primitive data.
-		if (SelectorPrimitiveData)
+		if (const UPCGMeshSelectorPrimitiveData* Selector = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters))
 		{
 			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
 		}
@@ -171,7 +175,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	}
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
-	const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
+	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters);
 	if (SelectorByAttribute || SelectorPrimitiveData)
 	{
 		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
@@ -180,7 +184,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		CreateParams.NodeOutputPinsToWire.Empty();
 
 		UPCGSMSpawnerAnalysisKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGSMSpawnerAnalysisKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		CountKernel->SetAttributeName(SelectorByAttribute ? SelectorByAttribute->MeshAttribute.GetAttributeName() : SelectorPrimitiveData->PrimitiveIndexAttribute);
+		CountKernel->SetAttributeName(SelectorByAttribute ? SelectorByAttribute->AttributeName : SelectorPrimitiveData->PrimitiveIndexAttribute);
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
 		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
@@ -222,11 +226,45 @@ void UPCGStaticMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	Super::ApplyDeprecation(InOutNode);
 }
 
+EPCGChangeType UPCGStaticMeshSpawnerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, MeshSelectorType))
+	{
+		// Mesh selectors can drive node pins.
+		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
 #endif
 
 int32 UPCGStaticMeshSpawnerSettings::GetCullingCellSize() const
 {
 	return bSetupCullingCells ? PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize) : 0;
+}
+
+TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() const
+{
+	// Note: If executing on the GPU, we need to prevent multiple connections on inputs, since it is not supported at this time.
+	// Also note: Since the ShouldExecuteOnGPU() is already tied to structural changes, we don't need to implement any logic for this in GetChangeTypeForProperty()
+	const bool bAllowMultipleConnections = !ShouldExecuteOnGPU();
+
+	TArray<FPCGPinProperties> Properties;
+	FPCGPinProperties& InputPinProperty = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point, bAllowMultipleConnections);
+	InputPinProperty.SetRequiredPin();
+
+	if (MeshSelectorType && MeshSelectorType->IsChildOf(UPCGMeshSelectorPrimitiveData::StaticClass()))
+	{
+		FPCGPinProperties& PrimitiveDataPin = Properties.Emplace_GetRef(PCGStaticMeshSpawner::PrimitiveTablePinLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/false);
+		PrimitiveDataPin.SetRequiredPin();
+#if WITH_EDITOR
+		PrimitiveDataPin.Tooltip = LOCTEXT("PrimitiveDataPinTooltip", "Table of attributes that drive primitive properties. The primitive index attribute on the input points index into rows of this table. This data is only used on the CPU; GPU data will be read back to CPU.");
+#endif
+	}
+
+	return Properties;
 }
 
 FPCGElementPtr UPCGStaticMeshSpawnerSettings::CreateElement() const
@@ -247,9 +285,9 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	const UPCGStaticMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGStaticMeshSpawnerSettings>();
 	check(Settings);
 
-	if (!Settings->GetMeshSelector())
+	if (!Settings->MeshSelectorParameters)
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidMeshSelectorInstance", "No mesh selector is set on the Static Mesh Spawner"));
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidMeshSelectorInstance", "Invalid MeshSelector instance, try reselecting the MeshSelector type"));
 		return true;
 	}
 
@@ -500,9 +538,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		if (!Context->bSelectionDone)
 		{
 			check(Context->CurrentPointData);
-			const FPCGMeshSelectorStructBase* Selector = Settings->GetMeshSelector();
-			check(Selector);
-			Context->bSelectionDone = Selector->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
+			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
 		}
 
 		if (!Context->bSelectionDone)
@@ -914,12 +950,15 @@ void UPCGStaticMeshSpawnerSettings::PostLoad()
 	Super::PostLoad();
 
 	const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional;
-
-#if WITH_EDITOR
-	MigrateLegacyMeshSelector();
-#endif // WITH_EDITOR
-
-	PostLoadMeshSelector();
+	
+	if (!MeshSelectorParameters)
+	{
+		RefreshMeshSelector();
+	}
+	else
+	{
+		MeshSelectorParameters->SetFlags(Flags);
+	}
 
 	if (!InstancePackerParameters)
 	{
@@ -939,25 +978,23 @@ void UPCGStaticMeshSpawnerSettings::PostLoad()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UPCGStaticMeshSpawnerSettings::RefreshMeshSelectorState()
-{
-	Super::RefreshMeshSelectorState();
-
-#if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// The legacy object only backs the legacy selector, so picking any other selector drops it.
-	if (MeshSelectorParameters && !MeshSelector.GetPtr<FPCGMeshSelectorLegacyObjectStruct>())
-	{
-		MeshSelectorParameters = nullptr;
-		MeshSelectorType = nullptr;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
-}
-
 #if WITH_EDITOR
 void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
 {
+	if (PropertyChangedEvent.Property)
+	{
+		const FName& PropertyName = PropertyChangedEvent.Property->GetFName();
+
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, MeshSelectorType))
+		{
+			RefreshMeshSelector();
+		} 
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
+		{
+			RefreshInstancePacker();
+		}
+	}
+
 	CullingCellSize = PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -968,7 +1005,7 @@ bool UPCGStaticMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) c
 	// TODO: In place temporarily, until the other two modes are supported
 	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, ComponentPropertyOverrides))
 	{
-		if (!MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
+		if (!MeshSelectorType->IsChildOf(UPCGMeshSelectorByAttribute::StaticClass()))
 		{
 			return false;
 		}
@@ -976,54 +1013,43 @@ bool UPCGStaticMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) c
 
 	return Super::CanEditChange(InProperty);
 }
+#endif
 
-void UPCGStaticMeshSpawnerSettings::MigrateLegacyMeshSelector()
+void UPCGStaticMeshSpawnerSettings::SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType) 
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!MeshSelectorParameters)
+	if (!MeshSelectorParameters || InMeshSelectorType != MeshSelectorType)
 	{
-		return;
+		if (InMeshSelectorType != MeshSelectorType)
+		{
+			MeshSelectorType = InMeshSelectorType;
+		}
+		
+		RefreshMeshSelector();
 	}
-
-	// PostLoad order between an object and its subobjects is not guaranteed, and the selector applies its own deprecations to the data read below.
-	MeshSelectorParameters->ConditionalPostLoad();
-
-	if (MeshSelectorParameters->MigrateToMeshSelectorStruct(MeshSelector))
-	{
-		MeshSelectorParameters = nullptr;
-		MeshSelectorType = nullptr;
-		return;
-	}
-
-	// Selectors with no shared equivalent have nothing to migrate to, so they stay on the deprecated property and keep running.
-	UE_LOGF(LogPCG, Warning, "[%ls] Mesh selector '%ls' has no struct equivalent and keeps running through the deprecated selector path. Rebuild the selection using one of the built-in mesh selectors or implement a struct equivalent of the desired selector.",
-		*GetPathName(), *MeshSelectorParameters->GetClass()->GetName());
-
-	if (!MeshSelector.GetPtr<FPCGMeshSelectorLegacyObjectStruct>())
-	{
-		MeshSelector.InitializeAs<FPCGMeshSelectorLegacyObjectStruct>();
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-#endif // WITH_EDITOR
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UPCGStaticMeshSpawnerSettings::SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType)
+void UPCGStaticMeshSpawnerSettings::RefreshMeshSelector()
 {
-	if (!InMeshSelectorType)
+	if (MeshSelectorType)
 	{
-		return;
-	}
+		ensure(IsInGameThread());
 
-	if (GetDefault<UPCGMeshSelectorBase>(InMeshSelectorType)->MigrateToMeshSelectorStruct(MeshSelector))
-	{
-		RefreshMeshSelectorState();
+		if (MeshSelectorParameters)
+		{
+#if WITH_EDITOR
+			MeshSelectorParameters->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+#endif
+			MeshSelectorParameters->MarkAsGarbage();
+			MeshSelectorParameters = nullptr;
+		}
+
+		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
+		MeshSelectorParameters = NewObject<UPCGMeshSelectorBase>(this, MeshSelectorType, NAME_None, Flags);
 	}
 	else
 	{
-		UE_LOGF(LogPCG, Warning, "[%ls] Mesh selector type '%ls' has no shared equivalent, the mesh selector was left unchanged.", *GetName(), *InMeshSelectorType->GetName());
+		MeshSelectorParameters = nullptr;
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

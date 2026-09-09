@@ -8,24 +8,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerSettingsBase)
 
-TArray<FPCGPinProperties> UPCGMeshSpawnerSettingsBase::InputPinProperties() const
-{
-	// Note: If executing on the GPU, we need to prevent multiple connections on inputs, since it is not supported at this time.
-	// Also note: Since the ShouldExecuteOnGPU() is already tied to structural changes, we don't need to implement any logic for this in GetChangeTypeForProperty()
-	const bool bAllowMultipleConnections = !ShouldExecuteOnGPU();
-
-	TArray<FPCGPinProperties> Properties;
-	FPCGPinProperties& InputPinProperty = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point, bAllowMultipleConnections);
-	InputPinProperty.SetRequiredPin();
-
-	if (const FPCGMeshSelectorStructBase* Selector = GetMeshSelector())
-	{
-		Selector->AddInputPins(Properties);
-	}
-
-	return Properties;
-}
-
 const FPCGMeshSelectorStructBase* UPCGMeshSpawnerSettingsBase::GetMeshSelector() const
 {
 	return MeshSelector.GetPtr<FPCGMeshSelectorStructBase>();
@@ -53,38 +35,6 @@ void UPCGMeshSpawnerSettingsBase::RefreshMeshSelectorState()
 #endif // WITH_EDITOR
 	}
 }
-
-#if WITH_EDITOR
-void UPCGMeshSpawnerSettingsBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PropertyChangedEvent.Property)
-	{
-		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
-		{
-			RefreshInstancePacker();
-		}
-		else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
-		{
-			RefreshMeshSelectorState();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-EPCGChangeType UPCGMeshSpawnerSettingsBase::GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyChangedEvent);
-
-	// Mesh selectors can drive node pins.
-	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
-	{
-		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
-	}
-
-	return ChangeType;
-}
-#endif // WITH_EDITOR
 
 void UPCGMeshSpawnerSettingsBase::SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType)
 {

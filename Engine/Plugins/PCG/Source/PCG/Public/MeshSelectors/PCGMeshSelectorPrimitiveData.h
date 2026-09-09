@@ -16,11 +16,9 @@ struct FPCGMeshInstanceList;
 struct FPCGPackedCustomData;
 struct FPCGStaticMeshSpawnerContext;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /** Selector type that uses a table of primitive data (one row per primitive) and expects a table row index on the input points. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UE_DEPRECATED(6.0, "Use FPCGMeshSelectorPrimitiveDataStruct instead.") UPCGMeshSelectorPrimitiveData : public UPCGMeshSelectorBase
+class UPCGMeshSelectorPrimitiveData : public UPCGMeshSelectorBase
 {
 	GENERATED_BODY()
 
@@ -31,8 +29,6 @@ public:
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
-
-	PCG_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
 
 	void PackCustomPrimitiveData(const UPCGData* InputData, int32 NumInstances, FPCGPackedCustomData& OutCustomPrimitiveData, FPCGContext* OptionalContext = nullptr) const;
 
@@ -60,5 +56,3 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Primitive Setup")
 	TArray<FPCGAttributePropertyInputSelector> CustomPrimitiveDataAttributes;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

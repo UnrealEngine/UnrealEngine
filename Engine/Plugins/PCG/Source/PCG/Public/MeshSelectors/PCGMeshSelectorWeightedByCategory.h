@@ -34,10 +34,8 @@ struct FPCGWeightedByCategoryEntryList
 	TArray<FPCGMeshSelectorWeightedEntry> WeightedMeshEntries;
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UE_DEPRECATED(6.0, "Use FPCGMeshSelectorWeightedByCategoryStruct instead.") UPCGMeshSelectorWeightedByCategory : public UPCGMeshSelectorBase
+class UPCGMeshSelectorWeightedByCategory : public UPCGMeshSelectorBase 
 {
 	GENERATED_BODY()
 
@@ -48,8 +46,6 @@ public:
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
-
-	UE_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
 
 	// ~Begin UObject interface
 	virtual void PostLoad() override;
@@ -76,7 +72,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, DisplayName = "By Attribute Material Overrides", Category = MeshSelector, meta = (EditCondition = "bUseAttributeMaterialOverrides"))
 	TArray<FName> MaterialOverrideAttributes;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

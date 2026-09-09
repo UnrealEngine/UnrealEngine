@@ -7,7 +7,6 @@
 #include "MeshSelectors/PCGISMDescriptor.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
-#include "MeshSelectors/PCGMeshSelectorStruct.h"
 #include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 #include "Metadata/PCGMetadata.h"
 #include "StructUtils/InstancedStruct.h"
@@ -90,10 +89,8 @@ struct FPCGMeshInstanceList
 	FPCGSoftISMComponentDescriptor Descriptor;
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
-class UE_DEPRECATED(6.0, "Use the FPCGMeshSelectorStructBase selectors instead.") UPCGMeshSelectorBase : public UObject
+class UPCGMeshSelectorBase : public UObject 
 {
 	GENERATED_BODY()
 
@@ -112,25 +109,4 @@ public:
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const;
-
-	/** Populates OutSelector with the mesh selector struct equivalent of this selector, and returns whether one exists. */
-	virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const { return false; }
 };
-
-/** Drives a legacy mesh selector object that has no mesh selector struct equivalent, so that data authored against a custom selector keeps spawning until it is rebuilt. */
-USTRUCT(BlueprintType, DisplayName = "Legacy Selector (Deprecated)", meta = (Hidden))
-struct FPCGMeshSelectorLegacyObjectStruct final : public FPCGMeshSelectorStructBase
-{
-	GENERATED_BODY()
-
-	// ~Begin FPCGMeshSelectorStructBase interface
-	PCG_API virtual bool SelectMeshInstances(
-		FPCGMeshSpawnerContextBase& Context,
-		const UPCGMeshSpawnerSettingsBase* Settings,
-		const UPCGBasePointData* InPointData,
-		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGBasePointData* OutPointData) const override;
-	// ~End FPCGMeshSelectorStructBase interface
-};
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

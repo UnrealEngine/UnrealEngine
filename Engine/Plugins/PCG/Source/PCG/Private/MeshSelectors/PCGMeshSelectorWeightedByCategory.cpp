@@ -9,7 +9,6 @@
 #include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedByCategoryStruct.h"
 
 #include "Engine/StaticMesh.h"
 #include "Math/RandomStream.h"
@@ -17,8 +16,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorWeightedByCategory)
 
 #define LOCTEXT_NAMESPACE "PCGMeshSelectorWeightedByCategory"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 void FPCGWeightedByCategoryEntryList::ApplyDeprecation()
@@ -392,40 +389,5 @@ void UPCGMeshSelectorWeightedByCategory::RefreshDisplayNames()
 	}
 }
 #endif // WITH_EDITOR
-
-bool UPCGMeshSelectorWeightedByCategory::MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const
-{
-	if (GetClass() != UPCGMeshSelectorWeightedByCategory::StaticClass())
-	{
-		return false;
-	}
-
-	FPCGMeshSelectorWeightedByCategoryStruct Selector;
-	Selector.CategoryAttribute = CategoryAttribute;
-	Selector.bUseAttributeMaterialOverrides = bUseAttributeMaterialOverrides;
-	Selector.MaterialOverrideAttributes = MaterialOverrideAttributes;
-	Selector.Entries.Reserve(Entries.Num());
-
-	for (const FPCGWeightedByCategoryEntryList& LegacyList : Entries)
-	{
-		FPCGWeightedByCategoryStructEntryList& EntryList = Selector.Entries.Emplace_GetRef();
-		EntryList.CategoryEntry = LegacyList.CategoryEntry;
-		EntryList.IsDefault = LegacyList.IsDefault;
-		EntryList.WeightedMeshEntries.Reserve(LegacyList.WeightedMeshEntries.Num());
-
-		for (const FPCGMeshSelectorWeightedEntry& LegacyEntry : LegacyList.WeightedMeshEntries)
-		{
-			FPCGMeshSelectorWeightedStructEntry& Entry = EntryList.WeightedMeshEntries.Emplace_GetRef();
-			Entry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>(LegacyEntry.Descriptor);
-			Entry.Weight = LegacyEntry.Weight;
-		}
-	}
-
-	OutSelector.InitializeAs<FPCGMeshSelectorWeightedByCategoryStruct>(MoveTemp(Selector));
-
-	return true;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

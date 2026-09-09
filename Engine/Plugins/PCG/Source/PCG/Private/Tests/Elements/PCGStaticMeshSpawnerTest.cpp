@@ -10,10 +10,9 @@
 #include "Data/PCGPointData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 
-#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
-#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedByCategoryStruct.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
+#include "MeshSelectors/PCGMeshSelectorWeighted.h"
+#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGMeshSelectorWeightedByCategory.h"
 
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -46,34 +45,6 @@ namespace
 		UStaticMesh* Mesh;
 		int ExpectedCount;
 	};
-
-	/** A weighted entry whose descriptor spawns InMesh. */
-	FPCGMeshSelectorWeightedStructEntry MakeWeightedEntry(TSoftObjectPtr<UStaticMesh> InMesh, int InWeight)
-	{
-		FPCGMeshSelectorWeightedStructEntry Entry;
-		Entry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
-		Entry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = InMesh;
-		Entry.Weight = InWeight;
-
-		return Entry;
-	}
-
-	FPCGWeightedByCategoryStructEntryList MakeCategoryEntryList(const FString& InCategoryEntry, const TArray<FPCGMeshSelectorWeightedStructEntry>& InWeightedMeshEntries)
-	{
-		FPCGWeightedByCategoryStructEntryList EntryList;
-		EntryList.CategoryEntry = InCategoryEntry;
-		EntryList.WeightedMeshEntries = InWeightedMeshEntries;
-
-		return EntryList;
-	}
-
-	/** The static mesh the entry's descriptor spawns, or null when the entry holds no static mesh descriptor. */
-	const UStaticMesh* GetEntryMesh(const FPCGMeshSelectorWeightedStructEntry& InEntry)
-	{
-		const FPCGStaticMeshDescriptorWrapper* Wrapper = InEntry.Descriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
-
-		return Wrapper ? Wrapper->Descriptor.StaticMesh.Get() : nullptr;
-	}
 }
 
 /** Finds the output UPCGBasePointData and builds a mapping from world-space position to each Point Index */
@@ -163,8 +134,9 @@ void TestMeshSelectorByAttribute(
 
 	// set the MeshSelector
 	UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(TestData.Settings);
-	FPCGMeshSelectorByAttributeStruct& MeshSelector = Settings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>();
-	MeshSelector.MeshAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(AttributeName);
+	Settings->SetMeshSelectorType(UPCGMeshSelectorByAttribute::StaticClass());
+	UPCGMeshSelectorByAttribute* MeshSelector = CastChecked<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters);
+	MeshSelector->AttributeName = AttributeName;
 
 	// initialize and execute the StaticMeshSpawner
 	FPCGElementPtr StaticMeshSpawner = Settings->GetElement();
@@ -277,7 +249,7 @@ void TestMeshSelectorByAttribute(
 void TestMeshSelectorWeighted(
 	FPCGStaticMeshSpawnerWeightedTest* Test, 
 	const PCGTestsCommon::FTestData& TestData, 
-	const TArray<FPCGMeshSelectorWeightedStructEntry>& Entries, 
+	const TArray<FPCGMeshSelectorWeightedEntry>& Entries, 
 	int PointCount,
 	bool bValidateOutput=false)
 {
@@ -285,8 +257,9 @@ void TestMeshSelectorWeighted(
 
 	// set the MeshSelector
 	UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(TestData.Settings);
-	FPCGMeshSelectorWeightedStruct& MeshSelector = Settings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
-	MeshSelector.MeshEntries = Entries;
+	Settings->SetMeshSelectorType(UPCGMeshSelectorWeighted::StaticClass());
+	UPCGMeshSelectorWeighted* MeshSelector = CastChecked<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters);
+	MeshSelector->MeshEntries = Entries;
 
 	// initialize and execute the StaticMeshSpawner
 	FPCGElementPtr StaticMeshSpawner = Settings->GetElement();
@@ -304,7 +277,7 @@ void TestMeshSelectorWeighted(
 	}
 
 	int TotalWeight = 0;
-	for (const FPCGMeshSelectorWeightedStructEntry& Entry : Entries)
+	for (const FPCGMeshSelectorWeightedEntry& Entry : Entries)
 	{
 		TotalWeight += Entry.Weight;
 	}
@@ -331,8 +304,8 @@ void TestMeshSelectorWeighted(
 
 		TObjectPtr<UStaticMesh> StaticMesh = ISMC->GetStaticMesh();
 
-		FPCGMeshSelectorWeightedStructEntry* Entry = MeshSelector.MeshEntries.FindByPredicate([StaticMesh](const FPCGMeshSelectorWeightedStructEntry& Entry) {
-			return GetEntryMesh(Entry) == StaticMesh.Get();
+		FPCGMeshSelectorWeightedEntry* Entry = MeshSelector->MeshEntries.FindByPredicate([StaticMesh](const FPCGMeshSelectorWeightedEntry& Entry) {
+			return Entry.Descriptor.StaticMesh == StaticMesh.Get();
 			});
 
 		if (Test->TestNotNull("Validate instanced mesh exists in MeshEntries", Entry))
@@ -361,7 +334,7 @@ void TestMeshSelectorWeightedByCategory(
 	FPCGStaticMeshSpawnerWeightedByCategoryTest* Test, 
 	const PCGTestsCommon::FTestData& TestData, 
 	const FName& AttributeName, 
-	const TArray<FPCGWeightedByCategoryStructEntryList>& Entries, 
+	const TArray<FPCGWeightedByCategoryEntryList>& Entries, 
 	const TArray<FPCGWeightedByCategoryValidationData>& ValidationDataEntries,
 	int PointCount,
 	bool bValidateOutput=false)
@@ -370,9 +343,10 @@ void TestMeshSelectorWeightedByCategory(
 
 	// set the MeshSelector
 	UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(TestData.Settings);
-	FPCGMeshSelectorWeightedByCategoryStruct& MeshSelector = Settings->SetMeshSelector<FPCGMeshSelectorWeightedByCategoryStruct>();
-	MeshSelector.CategoryAttribute = AttributeName;
-	MeshSelector.Entries = Entries;
+	Settings->SetMeshSelectorType(UPCGMeshSelectorWeightedByCategory::StaticClass());
+	UPCGMeshSelectorWeightedByCategory* MeshSelector = CastChecked<UPCGMeshSelectorWeightedByCategory>(Settings->MeshSelectorParameters);
+	MeshSelector->CategoryAttribute = AttributeName;
+	MeshSelector->Entries = Entries;
 
 	// initialize and execute the StaticMeshSpawner
 	FPCGElementPtr StaticMeshSpawner = Settings->GetElement();
@@ -567,10 +541,10 @@ bool FPCGStaticMeshSpawnerWeightedTest::RunTest(const FString& Parameters)
 	TaggedDataPoints.Data = PointData;
 
 	// Test 1: even distribution
-	TArray<FPCGMeshSelectorWeightedStructEntry> Entries;
-	Entries.Add(MakeWeightedEntry(CubeMesh, 1));
-	Entries.Add(MakeWeightedEntry(SphereMesh, 1));
-	Entries.Add(MakeWeightedEntry(CylinderMesh, 1));
+	TArray<FPCGMeshSelectorWeightedEntry> Entries;
+	Entries.Emplace(CubeMesh, 1);
+	Entries.Emplace(SphereMesh, 1);
+	Entries.Emplace(CylinderMesh, 1);
 	TestMeshSelectorWeighted(this, TestData, Entries, PointCount);
 
 	// Test 2: skewed distribution
@@ -690,13 +664,13 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, CubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, SphereWeight));
-		IgneousEntries.Add(MakeWeightedEntry(CylinderMesh, CylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, CubeWeight);
+		IgneousEntries.Emplace(SphereMesh, SphereWeight);
+		IgneousEntries.Emplace(CylinderMesh, CylinderWeight);
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
 
 		const int CubeCount = (IgneousCategorySize * CubeWeight / IgneousCategoryTotalWeight);
 		const int SphereCount = (IgneousCategorySize * SphereWeight / IgneousCategoryTotalWeight);
@@ -727,22 +701,22 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize + SedimentaryCategorySize + MetamorphicCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, IgneousCubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, IgneousSphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, IgneousCubeWeight);
+		IgneousEntries.Emplace(SphereMesh, IgneousSphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
-		SedimentaryEntries.Add(MakeWeightedEntry(CubeMesh, SedimentaryCubeWeight));
-		SedimentaryEntries.Add(MakeWeightedEntry(CylinderMesh, SedimentaryCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
+		SedimentaryEntries.Emplace(CubeMesh, SedimentaryCubeWeight);
+		SedimentaryEntries.Emplace(CylinderMesh, SedimentaryCylinderWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> MetamorphicEntries;
-		MetamorphicEntries.Add(MakeWeightedEntry(SphereMesh, MetamorphicSphereWeight));
-		MetamorphicEntries.Add(MakeWeightedEntry(CylinderMesh, MetamorphicCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> MetamorphicEntries;
+		MetamorphicEntries.Emplace(SphereMesh, MetamorphicSphereWeight);
+		MetamorphicEntries.Emplace(CylinderMesh, MetamorphicCylinderWeight);
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
-		Entries.Add(MakeCategoryEntryList(MetamorphicRockType, MetamorphicEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntries);
+		Entries.Emplace(MetamorphicRockType, MetamorphicEntries);
 
 		const int CubeCount = (IgneousCategorySize * IgneousCubeWeight / IgneousCategoryTotalWeight) + (SedimentaryCategorySize * SedimentaryCubeWeight / SedimentaryCategoryTotalWeight);
 		const int SphereCount = (IgneousCategorySize * IgneousSphereWeight / IgneousCategoryTotalWeight) + (MetamorphicCategorySize * MetamorphicSphereWeight / MetamorphicCategoryTotalWeight);
@@ -768,20 +742,20 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize + MetamorphicCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, CubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, IgneousSphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, CubeWeight);
+		IgneousEntries.Emplace(SphereMesh, IgneousSphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> MetamorphicEntries;
-		MetamorphicEntries.Add(MakeWeightedEntry(SphereMesh, MetamorphicSphereWeight));
-		MetamorphicEntries.Add(MakeWeightedEntry(CylinderMesh, CylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> MetamorphicEntries;
+		MetamorphicEntries.Emplace(SphereMesh, MetamorphicSphereWeight);
+		MetamorphicEntries.Emplace(CylinderMesh, CylinderWeight);
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
-		Entries.Add(MakeCategoryEntryList(MetamorphicRockType, MetamorphicEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntries);
+		Entries.Emplace(MetamorphicRockType, MetamorphicEntries);
 
 		const int CubeCount = (IgneousCategorySize * CubeWeight / IgneousCategoryTotalWeight);
 		const int SphereCount = (IgneousCategorySize * IgneousSphereWeight / IgneousCategoryTotalWeight) + (MetamorphicCategorySize * MetamorphicSphereWeight / MetamorphicCategoryTotalWeight);
@@ -805,19 +779,19 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize + SedimentaryCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, CubeWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, CubeWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
-		SedimentaryEntries.Add(MakeWeightedEntry(SphereMesh, SphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
+		SedimentaryEntries.Emplace(SphereMesh, SphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntriesDuplicate;
-		SedimentaryEntriesDuplicate.Add(MakeWeightedEntry(SphereMesh, 10000)); // heavily skewed to ensure its effect on the data is noticeable
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntriesDuplicate;
+		SedimentaryEntriesDuplicate.Emplace(SphereMesh, 10000); // heavily skewed to ensure its effect on the data is noticeable
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntriesDuplicate));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntriesDuplicate);
 
 		const int CubeCount = (IgneousCategorySize * CubeWeight / IgneousCategoryTotalWeight);
 		const int SphereCount = (SedimentaryCategorySize * SphereWeight / SedimentaryCategoryTotalWeight);
@@ -839,16 +813,16 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 		const int CategoryTotalWeight = 2;
 		const int TotalSize = IgneousCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, 1));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, 1));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, 1);
+		IgneousEntries.Emplace(SphereMesh, 1);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> InvalidEntries;
-		InvalidEntries.Add(MakeWeightedEntry(SphereMesh, 10000)); // heavily skewed to ensure its effect on the data is noticeable
+		TArray<FPCGMeshSelectorWeightedEntry> InvalidEntries;
+		InvalidEntries.Emplace(SphereMesh, 10000); // heavily skewed to ensure its effect on the data is noticeable
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(InvalidRockType, InvalidEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(InvalidRockType, InvalidEntries);
 
 		const int CubeCount = (IgneousCategorySize * CubeWeight / CategoryTotalWeight);
 		const int SphereCount = (IgneousCategorySize * SphereWeight / CategoryTotalWeight);
@@ -877,27 +851,27 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize + SedimentaryCategorySize + MetamorphicCategorySize + DefaultCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, IgneousCubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, IgneousSphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, IgneousCubeWeight);
+		IgneousEntries.Emplace(SphereMesh, IgneousSphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
-		SedimentaryEntries.Add(MakeWeightedEntry(CubeMesh, SedimentaryCubeWeight));
-		SedimentaryEntries.Add(MakeWeightedEntry(CylinderMesh, SedimentaryCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
+		SedimentaryEntries.Emplace(CubeMesh, SedimentaryCubeWeight);
+		SedimentaryEntries.Emplace(CylinderMesh, SedimentaryCylinderWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> MetamorphicEntries;
-		MetamorphicEntries.Add(MakeWeightedEntry(SphereMesh, MetamorphicSphereWeight));
-		MetamorphicEntries.Add(MakeWeightedEntry(CylinderMesh, MetamorphicCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> MetamorphicEntries;
+		MetamorphicEntries.Emplace(SphereMesh, MetamorphicSphereWeight);
+		MetamorphicEntries.Emplace(CylinderMesh, MetamorphicCylinderWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> DuplicateDefault;
-		DuplicateDefault.Add(MakeWeightedEntry(CubeMesh, 10000)); // heavily skewed to ensure its effect on the data is noticeable
+		TArray<FPCGMeshSelectorWeightedEntry> DuplicateDefault;
+		DuplicateDefault.Emplace(CubeMesh, 10000); // heavily skewed to ensure its effect on the data is noticeable
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(MetamorphicRockType, MetamorphicEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(MetamorphicRockType, MetamorphicEntries);
 
-		FPCGWeightedByCategoryStructEntryList& DefaultEntryList = Entries.Add_GetRef(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
-		FPCGWeightedByCategoryStructEntryList& DefaultEntryListDuplicate = Entries.Add_GetRef(MakeCategoryEntryList(MetamorphicRockType, DuplicateDefault));
+		FPCGWeightedByCategoryEntryList& DefaultEntryList = Entries.Emplace_GetRef(SedimentaryRockType, SedimentaryEntries);
+		FPCGWeightedByCategoryEntryList& DefaultEntryListDuplicate = Entries.Emplace_GetRef(MetamorphicRockType, DuplicateDefault);
 
 		DefaultEntryList.IsDefault = true;
 		DefaultEntryListDuplicate.IsDefault = true;
@@ -936,17 +910,17 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = SedimentaryCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, CubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, SphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, CubeWeight);
+		IgneousEntries.Emplace(SphereMesh, SphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
-		SedimentaryEntries.Add(MakeWeightedEntry(CylinderMesh, CylinderWeight));
-		SedimentaryEntries.Add(MakeWeightedEntry(ConeMesh, ConeWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
+		SedimentaryEntries.Emplace(CylinderMesh, CylinderWeight);
+		SedimentaryEntries.Emplace(ConeMesh, ConeWeight);
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntries);
 
 		const int CubeCount = 0;
 		const int SphereCount = 0;
@@ -979,22 +953,22 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 
 		const int TotalSize = IgneousCategorySize + SedimentaryCategorySize + MetamorphicCategorySize;
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> IgneousEntries;
-		IgneousEntries.Add(MakeWeightedEntry(CubeMesh, IgneousCubeWeight));
-		IgneousEntries.Add(MakeWeightedEntry(SphereMesh, IgneousSphereWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> IgneousEntries;
+		IgneousEntries.Emplace(CubeMesh, IgneousCubeWeight);
+		IgneousEntries.Emplace(SphereMesh, IgneousSphereWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> SedimentaryEntries;
-		SedimentaryEntries.Add(MakeWeightedEntry(CubeMesh, SedimentaryCubeWeight));
-		SedimentaryEntries.Add(MakeWeightedEntry(CylinderMesh, SedimentaryCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> SedimentaryEntries;
+		SedimentaryEntries.Emplace(CubeMesh, SedimentaryCubeWeight);
+		SedimentaryEntries.Emplace(CylinderMesh, SedimentaryCylinderWeight);
 
-		TArray<FPCGMeshSelectorWeightedStructEntry> MetamorphicEntries;
-		MetamorphicEntries.Add(MakeWeightedEntry(SphereMesh, MetamorphicSphereWeight));
-		MetamorphicEntries.Add(MakeWeightedEntry(CylinderMesh, MetamorphicCylinderWeight));
+		TArray<FPCGMeshSelectorWeightedEntry> MetamorphicEntries;
+		MetamorphicEntries.Emplace(SphereMesh, MetamorphicSphereWeight);
+		MetamorphicEntries.Emplace(CylinderMesh, MetamorphicCylinderWeight);
 
-		TArray<FPCGWeightedByCategoryStructEntryList> Entries;
-		Entries.Add(MakeCategoryEntryList(IgneousRockType, IgneousEntries));
-		Entries.Add(MakeCategoryEntryList(SedimentaryRockType, SedimentaryEntries));
-		Entries.Add(MakeCategoryEntryList(MetamorphicRockType, MetamorphicEntries));
+		TArray<FPCGWeightedByCategoryEntryList> Entries;
+		Entries.Emplace(IgneousRockType, IgneousEntries);
+		Entries.Emplace(SedimentaryRockType, SedimentaryEntries);
+		Entries.Emplace(MetamorphicRockType, MetamorphicEntries);
 
 		const int CubeCount = (IgneousCategorySize * IgneousCubeWeight / IgneousCategoryTotalWeight) + (SedimentaryCategorySize * SedimentaryCubeWeight / SedimentaryCategoryTotalWeight);
 		const int SphereCount = (IgneousCategorySize * IgneousSphereWeight / IgneousCategoryTotalWeight) + (MetamorphicCategorySize * MetamorphicSphereWeight / MetamorphicCategoryTotalWeight);

@@ -3,7 +3,6 @@
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 
 #include "PCGElement.h"
-#include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorBase)
@@ -25,6 +24,7 @@ FPCGMeshInstanceList::FPCGMeshInstanceList(const TInstancedStruct<FPCGMeshDescri
 	: DescriptorWrapper(InDescriptorWrapper)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPCGMeshSelectorBase::SelectMeshInstances(
 	FPCGStaticMeshSpawnerContext& Context,
@@ -41,7 +41,9 @@ bool UPCGMeshSelectorBase::SelectMeshInstances(
 	if (TypedInPointData && TypedOutPointData)
 	{
 		PCGE_LOG_C(Warning, GraphAndLog, &Context, Message);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return SelectInstances(Context, Settings, TypedInPointData, OutMeshInstances, TypedOutPointData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -49,26 +51,6 @@ bool UPCGMeshSelectorBase::SelectMeshInstances(
 		return true;
 	}
 }
-
-bool FPCGMeshSelectorLegacyObjectStruct::SelectMeshInstances(
-	FPCGMeshSpawnerContextBase& Context,
-	const UPCGMeshSpawnerSettingsBase* Settings,
-	const UPCGBasePointData* InPointData,
-	TArray<FPCGMeshInstanceList>& OutMeshInstances,
-	UPCGBasePointData* OutPointData) const
-{
-	const UPCGStaticMeshSpawnerSettings* SpawnerSettings = Cast<UPCGStaticMeshSpawnerSettings>(Settings);
-	UPCGMeshSelectorBase* LegacySelector = SpawnerSettings ? SpawnerSettings->MeshSelectorParameters : nullptr;
-
-	if (!LegacySelector)
-	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, LOCTEXT("MissingLegacySelector", "The legacy mesh selector is missing. Rebuild the selection using one of the built-in mesh selectors."));
-		return true;
-	}
-
-	return LegacySelector->SelectMeshInstances(static_cast<FPCGStaticMeshSpawnerContext&>(Context), SpawnerSettings, InPointData, OutMeshInstances, OutPointData);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGMeshMaterialOverrideHelper::Initialize(
 	FPCGContext& InContext,
