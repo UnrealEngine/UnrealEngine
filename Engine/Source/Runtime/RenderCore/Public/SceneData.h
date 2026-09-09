@@ -840,7 +840,6 @@ public:
 
 	virtual SIZE_T GetAllocatedSize() const = 0;
 
-
 	int32 GetRegistrationId() const { return RegistrationId; }
 
 	const TCHAR* GetDataTypeName() const { return DataTypeName; }
@@ -1346,8 +1345,12 @@ public:
 	/**
 	 * Note: Access through write view marks the element dirty.
 	 * For Sparse arrays this also default-constructs the element if absent (get-or-add semantics).
+	 * Element arrays return FData&; the bit-backed bool array returns an assignable proxy.
 	 */
-	SCENE_DATA_FORCEINLINE FData& operator[](FId Id) { return Array.GetWriteReferenceInternal(Id, ProcessingStage); }
+	SCENE_DATA_FORCEINLINE decltype(auto) operator[](FId Id)
+	{
+		return Array.GetWriteReferenceInternal(Id, ProcessingStage);
+	}
 
 	/**
 	 * Marks an element dirty without writing it.
@@ -1371,7 +1374,7 @@ public:
 
 		SCENE_DATA_FORCEINLINE bool operator!=(const FIterator& Other) const { return CurrentIndex != Other.CurrentIndex; }
 
-		SCENE_DATA_FORCEINLINE FData& operator*() { return View[FId{CurrentIndex}]; }
+		SCENE_DATA_FORCEINLINE decltype(auto) operator*() { return View[FId{CurrentIndex}]; }
 
 		SCENE_DATA_FORCEINLINE FIterator& operator++()
 		{
@@ -2165,8 +2168,9 @@ struct TDataArray<DataType, EMapping::Sparse, ManagerType>
 };
 
 /**
- * Specialization for bool stored data: bit-array backing, reads by value, writes through Set()
- * which marks dirty only on value change. No CoW support.
+ * Specialization for bool stored data: bit-array backing. 
+ * Writes mark dirty only on value change. 
+ * No CoW support.
  */
 template <typename ManagerType>
 struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<ManagerType>
@@ -2180,6 +2184,9 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 	using TBaseDataArray<ManagerType>::DataManager;
 	using TBaseDataArray<ManagerType>::MarkDirty;
 	using TBaseDataArray<ManagerType>::IsValidId;
+
+	// The write view reaches the protected dirty-marking on TBaseDataArray through this type (see TDataArrayImpl).
+	template <typename> friend class TDataArrayWriteView;
 
 	explicit TDataArray(ManagerType& InDataManager)
 		: TBaseDataArray<ManagerType>(InDataManager, TEXT("bool"))
@@ -2202,29 +2209,39 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
-		const int32 Index = DataManager.IdToIndex(Id);
-		if (Bits[Index] != bValue)
-		{
-			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::None)
-			{
-				FDebug::DumpStackTraceToLog(TEXT("TDataArray<bool>: write outside update window"), ELogVerbosity::Warning);
-			}
-
-			if (bValue)
-			{
-				Bits.SetBit(Index);
-				// Set-side is on the fly: the summary must never have false negatives.
-				ChunkSummary.SetBit(FChunkBitMask::WordIndex(Index));
-			}
-			else
-			{
-				// Clear-side is deferred: false positives are healed in UpdateAllocations.
-				Bits.ClearBit(Index);
-				bSummaryHasFalsePositives = true;
-			}
-			TBaseDataArray<ManagerType>::MarkDirtyInternal(Id);
-		}
+		SetInternal(Id, bValue, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
 	}
+
+	/** Assignable element handle handed out by write views - a bit array cannot return bool&. */
+	struct FWriteReference
+	{
+		TDataArray& Array;
+		FId Id;
+		EProcessingStage ProcessingStage;
+
+		SCENE_DATA_FORCEINLINE operator bool() const
+		{
+			return Array.Bits[Array.DataManager.IdToIndex(Id)];
+		}
+
+		SCENE_DATA_FORCEINLINE FWriteReference& operator=(bool bValue)
+		{
+			Array.SetInternal(Id, bValue, ProcessingStage);
+			return *this;
+		}
+	};
+
+	/** Write-view backend; the view's scope already validated the access, so this only writes. */
+	SCENE_DATA_FORCEINLINE FWriteReference GetWriteReferenceInternal(FId Id, EProcessingStage ProcessingStage)
+	{
+		return FWriteReference{ *this, Id, ProcessingStage };
+	}
+
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView(FAccessContext& AccessContext)
+	{
+		return TDataArrayWriteView<TDataArray>(*this, AccessContext);
+	}
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView() { return GetWriteView(DataManager.ResolveAccessContext()); }
 
 	SCENE_DATA_FORCEINLINE int32 Num() const { return Bits.Num(); }
 
@@ -2250,6 +2267,32 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 	}
 
 protected:
+	SCENE_DATA_FORCEINLINE void SetInternal(FId Id, bool bValue, EProcessingStage ProcessingStage)
+	{
+		const int32 Index = DataManager.IdToIndex(Id);
+		if (Bits[Index] != bValue)
+		{
+			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && ProcessingStage == EProcessingStage::None)
+			{
+				FDebug::DumpStackTraceToLog(TEXT("TDataArray<bool>: write outside update window"), ELogVerbosity::Warning);
+			}
+
+			if (bValue)
+			{
+				Bits.SetBit(Index);
+				// Set-side is on the fly: the summary must never have false negatives.
+				ChunkSummary.SetBit(FChunkBitMask::WordIndex(Index));
+			}
+			else
+			{
+				// Clear-side is deferred: false positives are healed in UpdateAllocations.
+				Bits.ClearBit(Index);
+				bSummaryHasFalsePositives = true;
+			}
+			TBaseDataArray<ManagerType>::MarkDirtyInternal(Id);
+		}
+	}
+
 	virtual void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask) override
 	{
 		const int32 OldNum = Bits.Num();
@@ -2388,7 +2431,7 @@ private:
 #endif
 };
 
-/** 
+/**
  * A task's access rights and race-detector identity as an explicit, copyable value. 
  */
 struct FTaskAccessHandle
@@ -2762,14 +2805,16 @@ public:
 	// Sparse array: only a subset of IDs carry data; elements are constructed lazily on first write.
 	template <typename DataType>
 	using TDataArraySparse = SceneData::TDataArray<DataType, SceneData::EMapping::Sparse, FDataManager>;
+	// Defined as what GetReadView/GetWriteView actually return so specializations resolve too: the general
+	// arrays inherit the views from TDataArrayImpl, while e.g. TDataArray<bool> provides its own view type.
 	template <typename DataType>
-	using TReadViewSparse = TDataArrayReadView<TDataArrayImpl<DataType, TSparseStorage<DataType>, TDataManager>>;
+	using TReadViewSparse = decltype(DeclVal<const TDataArraySparse<DataType>>().GetReadView());
 	template <typename DataType>
-	using TReadViewDirect = TDataArrayReadView<TDataArrayImpl<DataType, TDenseStorage<DataType>, TDataManager>>;
+	using TReadViewDirect = decltype(DeclVal<const TDataArrayDirect<DataType>>().GetReadView());
 	template <typename DataType>
-	using TWriteViewSparse = TDataArrayWriteView<TDataArrayImpl<DataType, TSparseStorage<DataType>, TDataManager>>;
+	using TWriteViewSparse = decltype(DeclVal<TDataArraySparse<DataType>>().GetWriteView());
 	template <typename DataType>
-	using TWriteViewDirect = TDataArrayWriteView<TDataArrayImpl<DataType, TDenseStorage<DataType>, TDataManager>>;
+	using TWriteViewDirect = decltype(DeclVal<TDataArrayDirect<DataType>>().GetWriteView());
 
 	using FAccessContext = FDataManagerAccessContext;
 	using FParameters    = SceneData::FParameters;
@@ -2979,6 +3024,8 @@ public:
 
 	struct TFilteredIdView
 	{
+		using FIdType = FId;
+
 		const TDataManager& SceneData;
 
 		const FChunkBitMask* AllocatedMask = nullptr;
