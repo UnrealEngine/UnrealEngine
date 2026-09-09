@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "Math/Color.h"
 #include "Misc/FrameNumber.h"
 #include "MovieSceneFrameMigration.h"
@@ -13,8 +14,21 @@
 
 struct FFrameRate;
 
+/**
+ * A user marked frame: either a single frame or a half-open [Start, End) mark range.
+ *
+ * A mark is also a decoration container, so a feature can attach its own data to a mark without the mark
+ * knowing about it (see FMovieSceneDecorationContainer). Only struct decorations belong on a mark: they are
+ * stored by value and copy with the mark, so they survive sorting, SetMarkedFrame's canonicalizing copy and
+ * Blueprint round trips. A UObject decoration would be shared between those copies, and a mark has no stable
+ * identity to outer one to.
+ *
+ * The copy overload of UMovieScene::SetMarkedFrame replaces the decorations along with the rest of the mark,
+ * which is also how they are edited: copy the stored mark, change its decorations and set it back.
+ */
 USTRUCT(BlueprintType)
 struct FMovieSceneMarkedFrame
+	: public FMovieSceneDecorationContainer
 {
 	GENERATED_BODY()
 
