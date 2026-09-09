@@ -50,7 +50,14 @@ void SNavigationToolTime::Construct(const FArguments& InArgs
 bool SNavigationToolTime::CanEdit() const
 {
 	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
-	return Item.IsValid() && Item->CanEdit();
+	if (!Item.IsValid() || !Item->CanEdit())
+	{
+		return false;
+	}
+
+	// Frame moves are the one edit the marks lock blocks, and this column moves frames
+	const TViewModelPtr<FNavigationToolMarker> Marker = WeakItem.ImplicitPin();
+	return !Marker.IsValid() || Marker->CanEditMarkedFrame();
 }
 
 void SNavigationToolTime::Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime)

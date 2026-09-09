@@ -123,7 +123,7 @@ void SMarkedFrameEdit::OpenDialogForNew(const TSharedRef<FSequencer>& InSequence
 {
 	const UMovieSceneSequence* const FocusedSequence = InSequencer->GetFocusedMovieSceneSequence();
 	UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-	if (!MovieScene || !FSequencerMarkedFrameHelper::CanEditMarkedFrames(MovieScene, /*bInShowError=*/false))
+	if (!MovieScene || !FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false))
 	{
 		return;
 	}

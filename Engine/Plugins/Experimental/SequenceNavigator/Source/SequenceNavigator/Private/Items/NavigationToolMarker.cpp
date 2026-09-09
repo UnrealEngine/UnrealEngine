@@ -150,7 +150,9 @@ bool FNavigationToolMarker::CanDelete() const
 
 bool FNavigationToolMarker::IsReadOnly() const
 {
-	return !CanEditMarkedFrame();
+	// Not the lock-aware check: the marks lock only blocks frame moves, which the time columns and
+	// ModifyMarkedFrameTime gate themselves
+	return !CanEditMarkedFrameIgnoringLock();
 }
 
 bool FNavigationToolMarker::Delete()
@@ -166,7 +168,7 @@ bool FNavigationToolMarker::Delete()
 		return false;
 	}
 
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(MovieScene, /*bInShowError=*/false))
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false))
 	{
 		return false;
 	}
@@ -219,7 +221,7 @@ bool FNavigationToolMarker::CanRename() const
 		return false;
 	}
 
-	return MovieScene->CanModify() && CanEditMarkedFrame();
+	return MovieScene->CanModify() && CanEditMarkedFrameIgnoringLock();
 }
 
 void FNavigationToolMarker::Rename(const FText& InNewName)
@@ -286,7 +288,9 @@ void FNavigationToolMarker::ModifyMarkedFrame(const FText& InTransactionText, co
 		return;
 	}
 
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(MovieScene, /*bInShowError=*/false))
+	// Not the lock-aware check: rename and color edits arriving here must still commit while the marks
+	// are locked. Frame moves are gated by ModifyMarkedFrameTime.
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false))
 	{
 		return;
 	}
@@ -384,6 +388,12 @@ void FNavigationToolMarker::ModifyMarkedFrameTime(const FFrameNumber& InTime, co
 	, const FText& InTransactionText, const TFunctionRef<void(FMovieSceneMarkedFrame&, bool, FFrameNumber)>& InMutate)
 {
 	if (InTime == InCurrentTime)
+	{
+		return;
+	}
+
+	// Frame moves are the one edit the marks lock blocks
+	if (!CanEditMarkedFrame())
 	{
 		return;
 	}
@@ -539,6 +549,11 @@ void FNavigationToolMarker::EndInteractiveEdit()
 bool FNavigationToolMarker::CanEditMarkedFrame() const
 {
 	return FSequencerMarkedFrameHelper::CanEditMarkedFrames(GetParentMovieScene(), /*bInShowError=*/false);
+}
+
+bool FNavigationToolMarker::CanEditMarkedFrameIgnoringLock() const
+{
+	return FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(GetParentMovieScene(), /*bInShowError=*/false);
 }
 
 FMovieSceneMarkedFrame* FNavigationToolMarker::GetMarkedFrame() const

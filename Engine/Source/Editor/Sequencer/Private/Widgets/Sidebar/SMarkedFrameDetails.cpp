@@ -147,7 +147,9 @@ void SMarkedFrameDetails::Construct(const FArguments& InArgs, const int32 InMark
 		DetailsView->GetWidget().ToSharedRef()
 	];
 
-	SetEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrame));
+	// The marks lock only disables the Start Frame and End Frame rows (see AddStartFrameRow and
+	// AddEndFrameRow); the rest of the panel stays editable while locked
+	SetEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrameIgnoringLock));
 
 	// Anything can edit or reorder the marked frames while this panel is alive, so follow this panel's
 	// mark through external changes (see HandleMovieSceneDataChanged and OnMarkedFrameChanged)
@@ -298,6 +300,12 @@ bool SMarkedFrameDetails::CanEditMarkedFrame() const
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	return Sequencer.IsValid() && FSequencerMarkedFrameHelper::CanEditMarkedFrames(*Sequencer, /*bInShowError=*/false);
+}
+
+bool SMarkedFrameDetails::CanEditMarkedFrameIgnoringLock() const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	return Sequencer.IsValid() && FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(*Sequencer, /*bInShowError=*/false);
 }
 
 bool SMarkedFrameDetails::IsRange() const
@@ -495,7 +503,7 @@ void SMarkedFrameDetails::CustomizeMarkedFrameDetails(IDetailLayoutBuilder& InDe
 	AddProperty(InclusiveTimeProperty).IsEnabled(bEnabledForMarkOnly);
 }
 
-void SMarkedFrameDetails::AddWidgetRow(IDetailCategoryBuilder& InCategoryBuilder, const TSharedRef<SWidget>& InNameWidget, const TSharedRef<SWidget>& InValueWidget, const TSharedPtr<SWidget>& InExtensionWidget)
+FDetailWidgetRow& SMarkedFrameDetails::AddWidgetRow(IDetailCategoryBuilder& InCategoryBuilder, const TSharedRef<SWidget>& InNameWidget, const TSharedRef<SWidget>& InValueWidget, const TSharedPtr<SWidget>& InExtensionWidget)
 {
 	FDetailWidgetRow& Row = InCategoryBuilder.AddCustomRow(FText::GetEmpty());
 
@@ -520,6 +528,8 @@ void SMarkedFrameDetails::AddWidgetRow(IDetailCategoryBuilder& InCategoryBuilder
 			InExtensionWidget.ToSharedRef()
 		];
 	}
+
+	return Row;
 }
 
 void SMarkedFrameDetails::AddFillWidthProperty(IDetailPropertyRow& InPropertyRow)
@@ -543,7 +553,9 @@ void SMarkedFrameDetails::AddFillWidthProperty(IDetailPropertyRow& InPropertyRow
 
 void SMarkedFrameDetails::AddStartFrameRow(IDetailCategoryBuilder& InCategoryBuilder)
 {
-	AddWidgetRow(InCategoryBuilder, MakeRowLabel(LOCTEXT("StartFrameLabel", "Start Frame")), MakeStartFrameInput()
+	AddWidgetRow(InCategoryBuilder
+		, MakeRowLabel(LOCTEXT("StartFrameLabel", "Start Frame"), TAttribute<FText>::CreateSP(this, &SMarkedFrameDetails::GetFrameRowToolTipText))
+		, MakeStartFrameInput()
 		, MakeSetToPlayheadButton(/*InIsEnabled=*/true
 			, LOCTEXT("SetStartFrameToPlayheadToolTip", "Set the start frame to the playhead's current frame")
 			, [this](const FFrameNumber InFrame)
@@ -553,7 +565,9 @@ void SMarkedFrameDetails::AddStartFrameRow(IDetailCategoryBuilder& InCategoryBui
 					{
 						ApplyStartFrame(InFrame, /*bInKeepSingleFrameMark=*/!bIsRange, /*bInCreateTransaction=*/true, /*bInAllowStructureRefresh=*/true);
 					}
-				}));
+				}))
+		// The marks lock disables only the frame rows; the rest of the panel stays editable
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrame));
 }
 
 void SMarkedFrameDetails::AddEndFrameRow(IDetailCategoryBuilder& InCategoryBuilder)
@@ -571,14 +585,28 @@ void SMarkedFrameDetails::AddEndFrameRow(IDetailCategoryBuilder& InCategoryBuild
 					{
 						ApplyEndFrame(InFrame, /*bInCreateTransaction=*/true, /*bInAllowStructureRefresh=*/true);
 					}
-				}));
+				}))
+		// See AddStartFrameRow. Also disables the End Frame checkbox, so the lock blocks mark/range conversion
+		.IsEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrame));
 }
 
-TSharedRef<SWidget> SMarkedFrameDetails::MakeRowLabel(const FText& InText)
+TSharedRef<SWidget> SMarkedFrameDetails::MakeRowLabel(const FText& InText, const TAttribute<FText>& InToolTipText)
 {
 	return SNew(STextBlock)
 		.Text(InText)
+		.ToolTipText(InToolTipText)
 		.Font(IDetailLayoutBuilder::GetDetailFont());
+}
+
+FText SMarkedFrameDetails::GetFrameRowToolTipText() const
+{
+	// Only explain the lock. Read-only disables the whole panel, so no row-specific explanation applies.
+	if (CanEditMarkedFrameIgnoringLock() && !CanEditMarkedFrame())
+	{
+		return LOCTEXT("FrameRowLockedToolTip", "Locked marks and mark ranges cannot be moved. Unlock them with Lock All Marks and Mark Ranges.");
+	}
+
+	return FText::GetEmpty();
 }
 
 TSharedRef<SEditableTextBox> SMarkedFrameDetails::MakeTextInput(FString FMovieSceneMarkedFrame::* const InTextProperty)
@@ -605,6 +633,7 @@ TSharedRef<SWidget> SMarkedFrameDetails::MakeFrameInput(const TAttribute<bool>& 
 {
 	return SNew(SSpinBox<double>)
 		.IsEnabled(InIsEnabled)
+		.ToolTipText(this, &SMarkedFrameDetails::GetFrameRowToolTipText)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>(TEXT("SpinBox")))
 		.TypeInterface(NumericTypeInterface)
 		.MinValue(TOptional<double>())
@@ -816,6 +845,7 @@ TSharedRef<SWidget> SMarkedFrameDetails::MakeEndFrameLabel()
 		[
 			SNew(STextBlock)
 			.Text(LOCTEXT("EndFrameLabel", "End Frame"))
+			.ToolTipText(this, &SMarkedFrameDetails::GetFrameRowToolTipText)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		+ SHorizontalBox::Slot()
@@ -830,7 +860,13 @@ TSharedRef<SWidget> SMarkedFrameDetails::MakeEndFrameLabel()
 					return bIsRange ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
 			.OnCheckStateChanged(this, &SMarkedFrameDetails::OnEndFrameEnabledChanged)
-			.ToolTipText(LOCTEXT("EndFrameCheckboxTooltip", "Enable the end frame to make this a mark range. Disable to collapse it back to a single-frame mark."))
+			.ToolTipText_Lambda([this]
+				{
+					const FText LockedToolTip = GetFrameRowToolTipText();
+					return LockedToolTip.IsEmpty()
+						? LOCTEXT("EndFrameCheckboxTooltip", "Enable the end frame to make this a mark range. Disable to collapse it back to a single-frame mark.")
+						: LockedToolTip;
+				})
 		];
 }
 
@@ -886,8 +922,10 @@ void SMarkedFrameDetails::ApplyFrameEditLive(TFunctionRef<void(FMovieSceneMarked
 		return;
 	}
 
+	// Not the lock-aware check: the marks lock only disables the frame rows, and label, comment, and
+	// color edits arriving here must still commit while locked
 	UMovieScene* const MovieScene = WeakMovieSceneToModify.Get();
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(MovieScene, /*bInShowError=*/false))
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false))
 	{
 		return;
 	}
@@ -1191,9 +1229,9 @@ void SMarkedFrameDetails::OnTextPropertyCommitted(FString FMovieSceneMarkedFrame
 
 EActiveTimerReturnType SMarkedFrameDetails::FocusLabelTextBox(const double InCurrentTime, const float InDeltaTime)
 {
-	// The panel is disabled while marks are locked and cannot take focus. Give up instead of retrying
-	// forever and stealing focus whenever the marks are later unlocked.
-	if (!CanEditMarkedFrame())
+	// The panel is disabled while the sequence is read-only and cannot take focus. Give up instead of
+	// retrying forever and stealing focus whenever it later becomes editable.
+	if (!CanEditMarkedFrameIgnoringLock())
 	{
 		return EActiveTimerReturnType::Stop;
 	}
@@ -1442,8 +1480,10 @@ void SMarkedFrameDetails::WriteStructDataToMovieScene()
 		return;
 	}
 
+	// Not the lock-aware check: the generic rows writing back here (color, determinism fence, sidebar
+	// label and comment) stay editable while the marks are locked
 	UMovieScene* const MovieScene = WeakMovieSceneToModify.Get();
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(MovieScene, /*bInShowError=*/false)
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false)
 		|| !MovieScene->GetMarkedFrames().IsValidIndex(MarkedFrameIndex))
 	{
 		return;

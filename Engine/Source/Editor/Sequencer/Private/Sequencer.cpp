@@ -11079,7 +11079,7 @@ void FSequencer::ToggleMarkAtPlayPosition(const bool bInOpenEditDialog)
 		return;
 	}
 
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene))
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(FocusedMovieScene))
 	{
 		return;
 	}
@@ -11120,7 +11120,7 @@ void FSequencer::ToggleMarkRangeAtPlayPosition()
 		return;
 	}
 
-	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene))
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(FocusedMovieScene))
 	{
 		return;
 	}
@@ -11140,7 +11140,7 @@ void FSequencer::ToggleMarkRangeAtPlayPosition()
 
 bool FSequencer::CanAddMarkedFrameFromSelection() const
 {
-	return UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(*this, /*bInShowError=*/false)
+	return UE::Sequencer::FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(*this, /*bInShowError=*/false)
 		&& GetSelectionBoundsForMarkRange().IsSet();
 }
 
@@ -11390,6 +11390,8 @@ void FSequencer::AddMarkedFrameRange(const FFrameNumber InStartFrame, const FFra
 
 void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText, const bool bInOpenEditDialog)
 {
+	using namespace UE::Sequencer;
+
 	const UMovieSceneSequence* const FocusedMovieSequence = GetFocusedMovieSceneSequence();
 	if (!FocusedMovieSequence)
 	{
@@ -11402,7 +11404,7 @@ void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFr
 		return;
 	}
 
-	if (!UE::Sequencer::FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene))
+	if (!FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(FocusedMovieScene))
 	{
 		return;
 	}
@@ -11413,11 +11415,11 @@ void FSequencer::AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFr
 		&& !IsRunningCommandlet()
 		&& !GIsRunningUnattendedScript)
 	{
-		UE::Sequencer::SMarkedFrameEdit::OpenDialogForNew(SharedThis(this), InMarkedFrame);
+		SMarkedFrameEdit::OpenDialogForNew(SharedThis(this), InMarkedFrame);
 		return;
 	}
 
-	UE::Sequencer::FSequencerMarkedFrameHelper::AddMarkedFrame(*this, *FocusedMovieScene, InMarkedFrame, InTransactionText);
+	FSequencerMarkedFrameHelper::AddMarkedFrame(*this, *FocusedMovieScene, InMarkedFrame, InTransactionText);
 }
 
 void FSequencer::DeleteMarkedFramesByType(const EMarkedFrameType InMarkedFrameType)
