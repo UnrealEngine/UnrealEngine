@@ -1932,13 +1932,14 @@ void CompileShaderOffline_Mali(const FShaderCompilerInput& Input,
 	const ANSICHAR* VulkanSpirVEntryPoint)
 {
 	static FOfflineShaderCompilerOptions Options;
+
 	if (bVulkanSpirV)
 	{
-		Options.CommonOptions = TEXT(" -p");
+		Options.CommonOptions = TEXT(" --vulkan --spirv");
 	}
 	else
 	{
-		Options.CommonOptions = TEXT(" -s");
+		Options.CommonOptions = TEXT(" --opengles");
 	}
 
 	if (Options.SpirVExt.IsEmpty())
@@ -1950,15 +1951,15 @@ void CompileShaderOffline_Mali(const FShaderCompilerInput& Input,
 		Options.FrequencyGLSLExts.Emplace(SF_Geometry, TEXT(".geom"));
 		Options.FrequencyGLSLExts.Emplace(SF_Compute, TEXT(".comp"));
 
-		Options.FrequencyOptions.Emplace(SF_Vertex, FString(" -v"));
-		Options.FrequencyOptions.Emplace(SF_Pixel, FString(" -f"));
-		Options.FrequencyOptions.Emplace(SF_Geometry, FString(" -g"));
-		Options.FrequencyOptions.Emplace(SF_Compute, FString(" -C"));
+		Options.FrequencyOptions.Emplace(SF_Vertex, FString(" --vertex"));
+		Options.FrequencyOptions.Emplace(SF_Pixel, FString(" --fragment"));
+		Options.FrequencyOptions.Emplace(SF_Geometry, FString(" --geometry"));
+		Options.FrequencyOptions.Emplace(SF_Compute, FString(" --compute"));
 
-		Options.FrequencyEntryPoints.Emplace(SF_Vertex, TEXT(" -y"));
-		Options.FrequencyEntryPoints.Emplace(SF_Pixel, TEXT(" -y"));
-		Options.FrequencyEntryPoints.Emplace(SF_Geometry, TEXT(" -y"));
-		Options.FrequencyEntryPoints.Emplace(SF_Compute, TEXT(" -y"));
+		Options.FrequencyEntryPoints.Emplace(SF_Vertex, TEXT(" -n"));
+		Options.FrequencyEntryPoints.Emplace(SF_Pixel, TEXT(" -n"));
+		Options.FrequencyEntryPoints.Emplace(SF_Geometry, TEXT(" -n"));
+		Options.FrequencyEntryPoints.Emplace(SF_Compute, TEXT(" -n"));
 
 		Options.NumInstructionNames.Add("Instructions Emitted:");
 		Options.NumInstructionNames.Add("Total instruction cycles:");
