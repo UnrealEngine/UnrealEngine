@@ -30,7 +30,6 @@ namespace LoreDriver.Execution;
 /// <param name="LoreExecutablePath">Path to Lore binary (optional, defaults to discovery)</param>
 /// <param name="Repository">Lore repository name (e.g., "MyRepo"). Passed via Method query string from the server.</param>
 /// <param name="Branch">Lore branch name to sync from (e.g., "main"). If not specified, derived from stream name.</param>
-/// <param name="DirectFileIo">Use direct file I/O instead of memory mapping. Fixes macOS signed executable issues with sparse files on APFS. Defaults to true on macOS.</param>
 /// <param name="MaxConnections">Cap on parallel connections during transfers (CLI --max-connections). Null leaves the CLI default. The Lore counterpart of the Perforce syncThreads knob.</param>
 /// <param name="FileCountLimit">Cap on files open in parallel (CLI --file-count-limit). Null leaves the CLI default.</param>
 /// <param name="FileSizeLimit">Cap on total bytes open in parallel (CLI --file-size-limit). Null leaves the CLI default.</param>
@@ -48,7 +47,6 @@ public record LoreMaterializerOptions(
 	string? LoreExecutablePath = null,
 	string? Repository = null,
 	string? Branch = null,
-	bool DirectFileIo = false,
 	int? MaxConnections = null,
 	int? FileCountLimit = null,
 	long? FileSizeLimit = null,
@@ -57,8 +55,8 @@ public record LoreMaterializerOptions(
 	string? SharedStorePath = null,
 	bool CacheFragments = false)
 {
-	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Boolean, Nullable{Int32}, Nullable{Int32}, Nullable{Int64}, Nullable{Int32}, Boolean, String, Boolean)"/>
-	public LoreMaterializerOptions(string dirPath, RpcAgentWorkspace agentWorkspace, string? hostName = null, IReadOnlyDictionary<string, string>? envVars = null, int? maxFileConcurrency = null, int? maxFileScanConcurrency = null, string? loreExecutablePath = null, string? repository = null, string? branch = null, bool? directFileIo = null)
+	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Nullable{Int32}, Nullable{Int32}, Nullable{Int64}, Nullable{Int32}, Boolean, String, Boolean)"/>
+	public LoreMaterializerOptions(string dirPath, RpcAgentWorkspace agentWorkspace, string? hostName = null, IReadOnlyDictionary<string, string>? envVars = null, int? maxFileConcurrency = null, int? maxFileScanConcurrency = null, string? loreExecutablePath = null, string? repository = null, string? branch = null)
 		: this(
 			  dirPath,
 			  agentWorkspace,
@@ -68,8 +66,7 @@ public record LoreMaterializerOptions(
 			  maxFileScanConcurrency ?? GetDefaultThreadCount(4),
 			  loreExecutablePath,
 			  repository,
-			  branch,
-			  directFileIo ?? OperatingSystem.IsMacOS())  // Default to true on macOS to fix signed executable issues
+			  branch)
 	{ }
 
 	static int GetDefaultThreadCount(int defaultValue)
@@ -191,7 +188,6 @@ public record LoreMaterializerOptions(
 	/// - name: Materializer name (required, must be "Lore")
 	/// - repository: Lore repository name (e.g., "MyRepo")
 	/// - branch: Lore branch name to sync from (e.g., "main")
-	/// - directIo: Use direct file I/O instead of memory mapping (true/false). Defaults to true on macOS.
 	/// - maxConnections, fileCountLimit, fileSizeLimit, compressLimit: transfer parallelism caps,
 	///   forwarded as the matching lore global flags. Unset leaves the CLI defaults. These are the
 	///   Lore counterparts of the Perforce syncThreads/syncBatch/syncBatchSize knobs.
@@ -211,15 +207,7 @@ public record LoreMaterializerOptions(
 
 		NameValueCollection queryParams = HttpUtility.ParseQueryString(agentWorkspace.Method);
 
-		// directIo defaults to true on macOS to fix signed executable issues
-		bool? directFileIo = null;
-		string? directIoStr = queryParams["directIo"];
-		if (!String.IsNullOrEmpty(directIoStr))
-		{
-			directFileIo = ParseBoolValue(directIoStr);
-		}
-
-		LoreMaterializerOptions options = new LoreMaterializerOptions(dirPath, agentWorkspace, repository: queryParams["repository"], branch: queryParams["branch"], directFileIo: directFileIo);
+		LoreMaterializerOptions options = new LoreMaterializerOptions(dirPath, agentWorkspace, repository: queryParams["repository"], branch: queryParams["branch"]);
 
 		// Transfer parallelism caps
 		if (Int32.TryParse(queryParams["maxConnections"], out int maxConnections))
@@ -977,13 +965,6 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		{
 			args.Add("--view");
 			args.Add(ViewFilePath);
-		}
-
-		// Use direct file I/O instead of memory mapping to avoid sparse file issues on macOS
-		// (sparse files cause signed executables to hang when loaded)
-		if (_options.DirectFileIo)
-		{
-			args.Add("--direct-file-io");
 		}
 
 		// Back the clone with the machine-wide shared immutable store: content survives

@@ -85,13 +85,13 @@ namespace HordeServer.Tests
 		public void UpdateMethodWithBranch_PreservesOtherParameters()
 		{
 			// Parse query string with multiple parameters
-			NameValueCollection queryParams = HttpUtility.ParseQueryString("name=Lore&directIo=true");
+			NameValueCollection queryParams = HttpUtility.ParseQueryString("name=Lore&cache=true");
 			queryParams["branch"] = "feature-branch";
 			string result = queryParams.ToString()!;
 
 			// Assert - Should preserve existing parameters
 			Assert.IsTrue(result.Contains("name=Lore", StringComparison.Ordinal), $"Expected 'name=Lore' in '{result}'");
-			Assert.IsTrue(result.Contains("directIo=", StringComparison.Ordinal), $"Expected 'directIo' in '{result}'");
+			Assert.IsTrue(result.Contains("cache=", StringComparison.Ordinal), $"Expected 'cache' in '{result}'");
 			Assert.IsTrue(result.Contains("branch=feature-branch", StringComparison.Ordinal), $"Expected 'branch=feature-branch' in '{result}'");
 		}
 

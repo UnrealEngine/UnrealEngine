@@ -26,9 +26,6 @@ namespace LoreDriver.Tests.Execution
 			Assert.IsNull(options.EnvVars);
 			Assert.IsNull(options.LoreExecutablePath);
 			Assert.IsNull(options.Branch);
-			// DirectFileIo defaults to true on macOS, false on other platforms
-			bool expectedDirectIo = OperatingSystem.IsMacOS();
-			Assert.AreEqual(expectedDirectIo, options.DirectFileIo);
 		}
 
 		[TestMethod]
@@ -186,87 +183,6 @@ namespace LoreDriver.Tests.Execution
 		}
 
 		[TestMethod]
-		public void FromMethodString_ParsesDirectIo_True()
-		{
-			// Arrange
-			RpcAgentWorkspace workspace = new RpcAgentWorkspace
-			{
-				Method = "name=Lore&directIo=true"
-			};
-
-			// Act
-			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
-
-			// Assert
-			Assert.IsTrue(options.DirectFileIo);
-		}
-
-		[TestMethod]
-		public void FromMethodString_ParsesDirectIo_False()
-		{
-			// Arrange
-			RpcAgentWorkspace workspace = new RpcAgentWorkspace
-			{
-				Method = "name=Lore&directIo=false"
-			};
-
-			// Act
-			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
-
-			// Assert
-			Assert.IsFalse(options.DirectFileIo);
-		}
-
-		[TestMethod]
-		public void FromMethodString_ParsesDirectIo_1()
-		{
-			// Arrange
-			RpcAgentWorkspace workspace = new RpcAgentWorkspace
-			{
-				Method = "name=Lore&directIo=1"
-			};
-
-			// Act
-			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
-
-			// Assert
-			Assert.IsTrue(options.DirectFileIo);
-		}
-
-		[TestMethod]
-		public void FromMethodString_ParsesDirectIo_0()
-		{
-			// Arrange
-			RpcAgentWorkspace workspace = new RpcAgentWorkspace
-			{
-				Method = "name=Lore&directIo=0"
-			};
-
-			// Act
-			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
-
-			// Assert
-			Assert.IsFalse(options.DirectFileIo);
-		}
-
-		[TestMethod]
-		public void FromMethodString_DefaultsDirectIoOnMacOS()
-		{
-			// Arrange - No directIo parameter
-			RpcAgentWorkspace workspace = new RpcAgentWorkspace
-			{
-				Method = "name=Lore"
-			};
-
-			// Act
-			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
-
-			// Assert - Should default to true on macOS, false on other platforms
-			bool expectedDefault = OperatingSystem.IsMacOS();
-			Assert.AreEqual(expectedDefault, options.DirectFileIo);
-		}
-
-		[TestMethod]
 		public void FromMethodString_HandlesEmptyMethod()
 		{
 			// Arrange
@@ -280,7 +196,6 @@ namespace LoreDriver.Tests.Execution
 
 			// Assert - Should use defaults
 			Assert.IsNull(options.Branch);
-			Assert.AreEqual(OperatingSystem.IsMacOS(), options.DirectFileIo);
 		}
 
 		[TestMethod]
@@ -295,7 +210,6 @@ namespace LoreDriver.Tests.Execution
 
 			// Assert - Should use defaults
 			Assert.IsNull(options.Branch);
-			Assert.AreEqual(OperatingSystem.IsMacOS(), options.DirectFileIo);
 		}
 
 		[TestMethod]
@@ -315,19 +229,35 @@ namespace LoreDriver.Tests.Execution
 		}
 
 		[TestMethod]
-		public void FromMethodString_ParsesDirectIo_CaseInsensitive()
+		public void FromMethodString_ParsesBoolKnob_CaseInsensitive()
 		{
 			// Arrange
 			RpcAgentWorkspace workspace = new RpcAgentWorkspace
 			{
-				Method = "name=Lore&directIo=TRUE"
+				Method = "name=Lore&useSharedStore=TRUE"
 			};
 
 			// Act
 			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
 
 			// Assert
-			Assert.IsTrue(options.DirectFileIo);
+			Assert.IsTrue(options.UseSharedStore);
+		}
+
+		[TestMethod]
+		public void FromMethodString_ParsesBoolKnob_FalseForms()
+		{
+			// Arrange - both spellings a bool knob accepts for "off"
+			RpcAgentWorkspace named = new RpcAgentWorkspace { Method = "name=Lore&useSharedStore=false" };
+			RpcAgentWorkspace numeric = new RpcAgentWorkspace { Method = "name=Lore&useSharedStore=0" };
+
+			// Act
+			LoreMaterializerOptions namedOptions = LoreMaterializerOptions.FromMethodString("/test", named);
+			LoreMaterializerOptions numericOptions = LoreMaterializerOptions.FromMethodString("/test", numeric);
+
+			// Assert
+			Assert.IsFalse(namedOptions.UseSharedStore);
+			Assert.IsFalse(numericOptions.UseSharedStore);
 		}
 
 		[TestMethod]
@@ -355,8 +285,8 @@ namespace LoreDriver.Tests.Execution
 		{
 			// Arrange
 			RpcAgentWorkspace workspace = new RpcAgentWorkspace();
-			LoreMaterializerOptions options1 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main", true);
-			LoreMaterializerOptions options2 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main", true);
+			LoreMaterializerOptions options1 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main");
+			LoreMaterializerOptions options2 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main");
 
 			// Act & Assert
 			Assert.AreEqual(options1, options2);
@@ -367,8 +297,8 @@ namespace LoreDriver.Tests.Execution
 		{
 			// Arrange
 			RpcAgentWorkspace workspace = new RpcAgentWorkspace();
-			LoreMaterializerOptions options1 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main", true);
-			LoreMaterializerOptions options2 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "develop", true);
+			LoreMaterializerOptions options1 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "main");
+			LoreMaterializerOptions options2 = new LoreMaterializerOptions("/test", workspace, null, null, 4, 4, null, "MyRepo", "develop");
 
 			// Act & Assert
 			Assert.AreNotEqual(options1, options2);
