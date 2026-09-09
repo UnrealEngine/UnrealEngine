@@ -2168,14 +2168,6 @@ public:
 	[[nodiscard]] static CORE_API double TruncateToHalfIfClose(double F, double Tolerance = UE_SMALL_NUMBER);
 
 	/**
-	* Converts a floating point number to the nearest integer, equidistant ties go to the value which is closest to an even value: 1.5 becomes 2, 0.5 becomes 0
-	* @param F		Floating point value to convert
-	* @return		The rounded integer
-	*/
-	[[nodiscard]] static CORE_API float RoundHalfToEven(float F);
-	[[nodiscard]] static CORE_API double RoundHalfToEven(double F);
-
-	/**
 	* Converts a floating point number to the nearest integer, equidistant ties go to the value which is further from zero: -0.5 becomes -1.0, 0.5 becomes 1.0
 	* @param F		Floating point value to convert
 	* @return		The rounded integer

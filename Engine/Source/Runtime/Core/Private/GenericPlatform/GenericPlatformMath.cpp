@@ -30,6 +30,30 @@ float FGenericPlatformMath::SRand()
 	return FPlatformMath::Fractional( Result.f );
 } 
 
+float FGenericPlatformMath::RoundHalfToEven(float F)
+{
+	// Assume our FP environment state has rounding mode set to "nearest" (the default).
+	// If that's not the case, all kinds of other things break anyway. It's not ideal
+	// but rounds using explicit rounding modes are non-standard and changing rounding
+	// modes via fesetround()/fegetround() is FP environment access which is also not safe
+	// to do without extra FP prgramas that are not standard C++.
+	//
+	// It's a mess.
+	return nearbyintf(F);
+}
+
+double FGenericPlatformMath::RoundHalfToEven(double F)
+{
+	// Assume our FP environment state has rounding mode set to "nearest" (the default).
+	// If that's not the case, all kinds of other things break anyway. It's not ideal
+	// but rounds using explicit rounding modes are non-standard and changing rounding
+	// modes via fesetround()/fegetround() is FP environment access which is also not safe
+	// to do without extra FP prgramas that are not standard C++.
+	//
+	// It's a mess.
+	return nearbyint(F);
+}
+
 float FGenericPlatformMath::Atan2(float Y, float X)
 {
 	//return atan2f(Y,X);

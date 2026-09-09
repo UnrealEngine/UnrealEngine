@@ -1131,7 +1131,7 @@ bool FMath::LineExtentBoxIntersection(const FBox& inBox,
 		HitTime = 0;
 		return 1;
 	}
-	// Otherwise, calculate when hit occured
+	// Otherwise, calculate when hit occurred
 	else
 	{	
 		if(Time.Y > Time.Z)
@@ -2994,100 +2994,34 @@ double FMath::TruncateToHalfIfClose(double F, double Tolerance)
 	}
 }
 
-float FMath::RoundHalfToEven(float F)
-{
-	F = FMath::TruncateToHalfIfClose(F);
-
-	const bool bIsNegative = F < 0.0f;
-	const bool bValueIsEven = static_cast<uint32>(FloorToFloat(((bIsNegative) ? -F : F))) % 2 == 0;
-	if (bValueIsEven)
-	{
-		// Round towards value (eg, value is -2.5 or 2.5, and should become -2 or 2)
-		return (bIsNegative) ? FloorToFloat(F + 0.5f) : CeilToFloat(F - 0.5f);
-	}
-	else
-	{
-		// Round away from value (eg, value is -3.5 or 3.5, and should become -4 or 4)
-		return (bIsNegative) ? CeilToFloat(F - 0.5f) : FloorToFloat(F + 0.5f);
-	}
-}
-
-double FMath::RoundHalfToEven(double F)
-{
-	F = FMath::TruncateToHalfIfClose(F);
-
-	const bool bIsNegative = F < 0.0;
-	const bool bValueIsEven = static_cast<uint64>(FMath::FloorToDouble(((bIsNegative) ? -F : F))) % 2 == 0;
-	if (bValueIsEven)
-	{
-		// Round towards value (eg, value is -2.5 or 2.5, and should become -2 or 2)
-		return (bIsNegative) ? FloorToDouble(F + 0.5) : CeilToDouble(F - 0.5);
-	}
-	else
-	{
-		// Round away from value (eg, value is -3.5 or 3.5, and should become -4 or 4)
-		return (bIsNegative) ? CeilToDouble(F - 0.5) : FloorToDouble(F + 0.5);
-	}
-}
-
 float FMath::RoundHalfFromZero(float F)
 {
-	float ValueToFudgeIntegralPart = 0.0f;
-	float ValueToFudgeFractionalPart = FMath::Modf(F, &ValueToFudgeIntegralPart);
-
-	if (F < 0.0f)
-	{
-		return ValueToFudgeFractionalPart > -0.5f ? ValueToFudgeIntegralPart : ValueToFudgeIntegralPart - 1.0f;
-	}
-	else
-	{
-		return ValueToFudgeFractionalPart < 0.5f ? ValueToFudgeIntegralPart : ValueToFudgeIntegralPart + 1.0f;
-	}
+	return roundf(F);
 }
 
 double FMath::RoundHalfFromZero(double F)
 {
-	double ValueToFudgeIntegralPart = 0.0;
-	double ValueToFudgeFractionalPart = FMath::Modf(F, &ValueToFudgeIntegralPart);
-
-	if (F < 0.0)
-	{
-		return ValueToFudgeFractionalPart > -0.5 ? ValueToFudgeIntegralPart : ValueToFudgeIntegralPart - 1.0;
-	}
-	else
-	{
-		return ValueToFudgeFractionalPart < 0.5 ? ValueToFudgeIntegralPart : ValueToFudgeIntegralPart + 1.0f;
-	}
+	return round(F);
 }
 
 float FMath::RoundHalfToZero(float F)
 {
-	float ValueToFudgeIntegralPart = 0.0f;
-	float ValueToFudgeFractionalPart = FMath::Modf(F, &ValueToFudgeIntegralPart);
-
-	if (F < 0.0f)
-	{
-		return ValueToFudgeFractionalPart < -0.5f ? ValueToFudgeIntegralPart - 1.0f : ValueToFudgeIntegralPart;
-	}
-	else
-	{
-		return ValueToFudgeFractionalPart > 0.5f ? ValueToFudgeIntegralPart + 1.0f : ValueToFudgeIntegralPart;
-	}
+	float Truncated = FMath::TruncToFloat(F);
+	float Remainder = F - Truncated;
+	// Abs(Remainder) > 0.5 implies F's exponent is such that there are floats with
+	// F's exponent with fractional part in (0.5,1). This is sufficient to guarantee
+	// that Truncated +- 1.0f is exact.
+	return (FMath::Abs(Remainder) > 0.5f) ? Truncated + FMath::CopySign(1.0f, F) : Truncated;
 }
 
 double FMath::RoundHalfToZero(double F)
 {
-	double ValueToFudgeIntegralPart = 0.0;
-	double ValueToFudgeFractionalPart = FMath::Modf(F, &ValueToFudgeIntegralPart);
-
-	if (F < 0.0)
-	{
-		return ValueToFudgeFractionalPart < -0.5 ? ValueToFudgeIntegralPart - 1.0 : ValueToFudgeIntegralPart;
-	}
-	else
-	{
-		return ValueToFudgeFractionalPart > 0.5 ? ValueToFudgeIntegralPart + 1.0 : ValueToFudgeIntegralPart;
-	}
+	double Truncated = FMath::TruncToDouble(F);
+	double Remainder = F - Truncated;
+	// Abs(Remainder) > 0.5 implies F's exponent is such that there are doubles with
+	// F's exponent with fractional part in (0.5,1). This is sufficient to guarantee
+	// that Truncated +- 1.0 is exact.
+	return (FMath::Abs(Remainder) > 0.5) ? Truncated + FMath::CopySign(1.0, F) : Truncated;
 }
 
 FString FMath::FormatIntToHumanReadable(int32 Val)

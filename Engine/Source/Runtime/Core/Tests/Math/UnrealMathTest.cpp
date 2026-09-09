@@ -2324,10 +2324,10 @@ bool RunDoubleVectorTest()
 
 		M0 = Q0 * FMatrix44d::Identity;
 		M1 = UE::Math::TQuatRotationMatrix<double>(Q0);
-		LogTest<double>(TEXT("QuaterionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001));
+		LogTest<double>(TEXT("QuaternionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001));
 		M0 = Q1.ToMatrix();
 		M1 = UE::Math::TQuatRotationMatrix<double>(Q1);
-		LogTest<double>(TEXT("QuaterionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001));
+		LogTest<double>(TEXT("QuaternionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001));
 
 		Q0 = FQuat4d(FRotator3d(0.0f, 180.0f, 45.0f));
 		Q1 = FQuat4d(FRotator3d(-120.0f, -90.0f, 0.0f));
@@ -2342,10 +2342,10 @@ bool RunDoubleVectorTest()
 
 		M0 = (-Q0) * FMatrix44d::Identity;
 		M1 = (-Q0).ToMatrix();
-		LogTest<double>(TEXT("QuaterionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001));
+		LogTest<double>(TEXT("QuaternionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001));
 		M0 = (Q1.Inverse().Inverse()) * IdentityInverse;
 		M1 = Q1.ToMatrix();
-		LogTest<double>(TEXT("QuaterionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001));
+		LogTest<double>(TEXT("QuaternionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001));
 	}
 
 	return GPassing;
@@ -3893,10 +3893,10 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 
 		M0 = Q0 * FMatrix44f::Identity;
 		M1 = UE::Math::TQuatRotationMatrix<float>(Q0);
-		LogTest<float>(TEXT("QuaterionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001f));
+		LogTest<float>(TEXT("QuaternionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001f));
 		M0 = Q1.ToMatrix();
 		M1 = UE::Math::TQuatRotationMatrix<float>(Q1);
-		LogTest<float>(TEXT("QuaterionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001f));
+		LogTest<float>(TEXT("QuaternionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001f));
 
 		Q0 = FQuat4f(FRotator3f(0.0f, 180.0f, 45.0f));
 		Q1 = FQuat4f(FRotator3f(-120.0f, -90.0f, 0.0f));
@@ -3911,10 +3911,10 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 
 		M0 = (-Q0) * FMatrix44f::Identity;
 		M1 = (-Q0).ToMatrix();
-		LogTest<float>(TEXT("QuaterionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001f));
+		LogTest<float>(TEXT("QuaternionMatrixConversion Q0"), TestMatricesEqual(M0, M1, 0.000001f));
 		M0 = (Q1.Inverse().Inverse()) * IdentityInverse;
 		M1 = Q1.ToMatrix();
-		LogTest<float>(TEXT("QuaterionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001f));
+		LogTest<float>(TEXT("QuaternionMatrixConversion Q1"), TestMatricesEqual(M0, M1, 0.000001f));
 	}
 
 	// Bounds
@@ -4100,8 +4100,6 @@ class FMathVectorRoundToIntHalfToEvenTestsClass {
 public:
 	bool MathVectorRoundToIntHalfToEvenTest()
 	{
-		const bool bSkipScalar = false;
-
 		struct FMathVectorRoundToIntHalfToEvenTestsRoundToInt
 		{
 			static int RoundToInt(float F)
@@ -4139,23 +4137,23 @@ public:
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388607.5f, 8388608);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388608.0f, 8388608);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388608.5f, 8388608);
-		//TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388609.0f, 8388609, bSkipScalar); // FMath::RoundHalfToEven incorrectly rounds 8388609.0f to 8388610.0f, so skip it.
+		TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388609.0f, 8388609);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-OneToZeroBitPrecision"), 8388609.5f, 8388610);
 
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388607.0f, -8388607);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388607.5f, -8388608);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388608.0f, -8388608);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388608.5f, -8388608);
-		//TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388609.0f, -8388609, bSkipScalar); // FMath::RoundHalfToEven incorrectly rounds -8388609.0f to -8388610.0f, so skip it.
+		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388609.0f, -8388609);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegOneToZeroBitPrecision"), -8388609.5f, -8388610);
 
-		//TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777215.0f, 16777215, bSkipScalar); // FMath::RoundHalfToEven incorrectly rounds 16777215.0f to 16777216.0f, so skip it.
+		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777215.0f, 16777215);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777215.5f, 16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777216.0f, 16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777216.5f, 16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777217.0f, 16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-ZeroBitPrecision"), 16777217.5f, 16777218);
-		//TestEqualAfterVectorRounding(TEXT("VectorRound32-NegZeroBitPrecision"), -16777215.0f, -16777215, bSkipScalar); // FMath::RoundHalfToEven incorrectly rounds -16777215.0f to -16777216.0f, so skip it.
+		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegZeroBitPrecision"), -16777215.0f, -16777215);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegZeroBitPrecision"), -16777215.5f, -16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegZeroBitPrecision"), -16777216.0f, -16777216);
 		TestEqualAfterVectorRounding(TEXT("VectorRound32-NegZeroBitPrecision"), -16777216.5f, -16777216);

@@ -58,6 +58,17 @@ namespace SSE4
 	{
 		return _mm_cvtsd_f64(_mm_ceil_pd(_mm_set_sd(F)));
 	}
+
+	UE_FORCEINLINE_HINT float RoundHalfToEvenFloat(float F)
+	{
+		return _mm_cvtss_f32(_mm_round_ps(_mm_set_ss(F), 8));
+	}
+
+	UE_FORCEINLINE_HINT double RoundHalfToEvenDouble(double F)
+	{
+		return _mm_cvtsd_f64(_mm_round_pd(_mm_set_sd(F), 8));
+	}
+
 }
 }
 
@@ -116,6 +127,18 @@ struct TUnrealPlatformMathSSE4Base : public TUnrealPlatformMathSSEBase<Base>
 	static UE_FORCEINLINE_HINT double CeilToDouble(double F)
 	{
 		return UE4::SSE4::CeilToDouble(F);
+	}
+
+	// RoundHalfToEven
+
+	static UE_FORCEINLINE_HINT float RoundHalfToEven(float F)
+	{
+		return UE4::SSE4::RoundHalfToEvenFloat(F);
+	}
+
+	static UE_FORCEINLINE_HINT double RoundHalfToEven(double F)
+	{
+		return UE4::SSE4::RoundHalfToEvenDouble(F);
 	}
 
 

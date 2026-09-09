@@ -402,6 +402,14 @@ struct FGenericPlatformMath
 	}
 
 	/**
+	* Converts a floating point number to the nearest integer, equidistant ties go to the value which is closest to an even value: 1.5 becomes 2, 0.5 becomes 0
+	* @param F		Floating point value to convert
+	* @return		The rounded integer
+	*/
+	[[nodiscard]] static CORE_API float RoundHalfToEven(float F);
+	[[nodiscard]] static CORE_API double RoundHalfToEven(double F);
+
+	/**
 	 * Converts a double to nearest int64 with ties rounding to nearest even
 	 * May incur a performance penalty. Asserts on platforms that do not support this mode.
 	 * @param F		Double precision floating point value to convert

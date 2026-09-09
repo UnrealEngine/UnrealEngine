@@ -187,6 +187,20 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	{
 		return !__builtin_mul_overflow(A, B, &OutResult);
 	}
+
+#if __has_builtin(__builtin_roundevenf)
+	static UE_FORCEINLINE_HINT float RoundHalfToEven(float F)
+	{
+		return __builtin_roundevenf(F);
+	}
+#endif
+
+#if __has_builtin(__builtin_roundeven)
+	static UE_FORCEINLINE_HINT double RoundHalfToEven(double F)
+	{
+		return __builtin_roundeven(F);
+	}
+#endif
 };
 
 #endif //~__clang__
