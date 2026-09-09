@@ -72,6 +72,16 @@ protected:
 		FMovieGraphResolveArgs& OutMergedFormatArgs,
 		FString& OutFrameTemplatedFileName) const;
 
+	/** Convenience function to create the output file name for a format not handled by ImageWriteQueue. */
+	UE_API FString CreateFileName(
+		UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
+		const UMovieGraphImageSequenceOutputNode* InParentNode,
+		const UMovieGraphPipeline* InPipeline,
+		const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
+		const FString& InExtension,
+		FMovieGraphResolveArgs& OutMergedFormatArgs,
+		FString& OutFrameTemplatedFileName) const;
+
 	/** Gets a "frame-number templated" filename (eg, Seq.Shot.{frame_placeholder}.exr) where '{frame_placeholder}' is used in place of the frame number. */
 	UE_API FString GetFrameTemplatedFileName(
 		const FMovieGraphFilenameResolveParams& InParams,

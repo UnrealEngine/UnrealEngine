@@ -17,8 +17,6 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 				"ImageWriteQueue",
                 "SignalProcessing", // Needed for wave writer.
 				"AudioMixer",
-				"Imath",
-				"UEOpenExr", // Needed for multilayer EXRs
 				"UEOpenExrRTTI", // Needed for EXR metadata
 				"ImageWrapper",				
 				"CinematicCamera", // For metadata
@@ -39,6 +37,7 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 				"RHI",
 				"OpenColorIO",
 				"ActorLayerUtilities", // For Layering
+				"UEOpenExr", // Exposed by MoviePipelineEXROutput.h
 			}
         );
 

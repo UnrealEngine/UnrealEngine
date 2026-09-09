@@ -381,19 +381,17 @@ void UMovieGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Context
 	for (UClass* PipelineNodeClass : MoviePipelineNodeClasses)
 	{
 		const UMovieGraphNode* PipelineNode = PipelineNodeClass->GetDefaultObject<UMovieGraphNode>();
+		if (!PipelineNode->CanBeAddedByUser())
+		{
+			continue;
+		}
+
 		if (PipelineNodeClass == UMovieGraphVariableNode::StaticClass())
 		{
 			// Add variable actions separately
 			continue;
 		}
 		
-		if (PipelineNodeClass == UMovieGraphInputNode::StaticClass() ||
-			PipelineNodeClass == UMovieGraphOutputNode::StaticClass())
-		{
-			// Can't place Input and Output nodes manually.
-			continue;
-		}
-
 		// Determine if this node type can be created in the branch that FromPin is in. FromPin is non-null if the node is being created and connected
 		// to an existing pin in one step (ie, the user is currently creating a connection).
 		bool bCanAppearInMenu = true;

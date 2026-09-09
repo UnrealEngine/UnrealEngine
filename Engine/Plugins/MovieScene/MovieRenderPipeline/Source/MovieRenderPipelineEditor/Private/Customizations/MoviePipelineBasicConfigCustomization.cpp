@@ -249,7 +249,7 @@ void AddBasicConfigOutputTypeProperties(
 			return false;
 		}
 		const UMovieGraphFileOutputNode* CDO = Cast<UMovieGraphFileOutputNode>(Class->GetDefaultObject());
-		return CDO && !CDO->GetBasicConfigShortDisplayName().IsEmpty();
+		return CDO && CDO->CanBeAddedByUser() && !CDO->GetBasicConfigShortDisplayName().IsEmpty();
 	};
 
 	auto SortByDisplayName = [](const UClass& A, const UClass& B)

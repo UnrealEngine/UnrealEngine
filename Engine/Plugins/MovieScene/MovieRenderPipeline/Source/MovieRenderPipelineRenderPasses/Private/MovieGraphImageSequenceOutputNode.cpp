@@ -55,6 +55,7 @@
 		BurnInNode->bOverride_BurnInClass = true;																\
 		BurnInNode->bOverride_LayerNameFormat = true;															\
 		BurnInNode->OutputName = OUTPUT_NAME;																	\
+		BurnInNode->bRenderOnlyOnce = true;																		\
 		BurnInNode->FileNameFormat = BurnInFileNameFormat;														\
 		BurnInNode->OutputRestriction = FSoftClassPath(GetClass());												\
 		BurnInNode->bCompositeOntoFinalImage = false;															\
@@ -168,6 +169,18 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	case EImageFormat::EXR: Extension = TEXT("exr"); break;
 	}
 
+	return CreateFileName(InRawFrameData, InParentNode, InPipeline, InRenderData, Extension, OutMergedFormatArgs, OutFrameTemplatedFileName);
+}
+
+FString UMovieGraphImageSequenceOutputNode::CreateFileName(
+	UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
+	const UMovieGraphImageSequenceOutputNode* InParentNode,
+	const UMovieGraphPipeline* InPipeline,
+	const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
+	const FString& InExtension,
+	FMovieGraphResolveArgs& OutMergedFormatArgs,
+	FString& OutFrameTemplatedFileName) const
+{
 	UMovieGraphGlobalOutputSettingNode* OutputSettingNode = InRawFrameData->EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName);
 	if (!OutputSettingNode)
 	{
@@ -197,7 +210,7 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	
 	// Map the .ext to be specific to our output data.
 	TMap<FString, FString> AdditionalFormatArgs;
-	AdditionalFormatArgs.Add(TEXT("ext"), Extension);
+	AdditionalFormatArgs.Add(TEXT("ext"), InExtension);
 
 	FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
 		InRenderData.Key,
