@@ -1598,7 +1598,7 @@ static uint32 GetPackedNibble(TConstArrayView<uint32> InArray, int32 Index)
 {
 	const uint32 BitArrayIndex = Index / 8;
 	const uint32 BitIndex = (Index * 4) % 32;
-	return InArray.IsValidIndex(BitArrayIndex) ? (InArray[BitArrayIndex] >> BitIndex) & 0xf : 0u;
+	return InArray.IsValidIndex(BitArrayIndex) ? (InArray[BitArrayIndex] >> BitIndex) & 0xf : 0u; //-V610
 }
 
 /** Format a component mask nibble as an RGBA_ string. */
@@ -1661,8 +1661,8 @@ static void GetPropertyValuesFromAssetData(
 
 		if (ensure(AssetData.ComponentMaskOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.ComponentMaskOverrideMask.IsValidIndex(BitArrayIndex)))
 		{
-			const uint32 Value = (AssetData.ComponentMaskOverrideValues[BitArrayIndex] >> BitIndex) & 0xf;
-			const bool bModified = ((AssetData.ComponentMaskOverrideMask[BitArrayIndex] >> BitIndex) & 0xf) != 0;
+			const uint32 Value = (AssetData.ComponentMaskOverrideValues[BitArrayIndex] >> BitIndex) & 0xf; //-V610
+			const bool bModified = ((AssetData.ComponentMaskOverrideMask[BitArrayIndex] >> BitIndex) & 0xf) != 0; //-V610
 			OutValues.Add({ .Value = MaterialValidationLibrary::FormatComponentMask(Value), .bIsModifiedFromParent = bModified });
 		}
 		else
