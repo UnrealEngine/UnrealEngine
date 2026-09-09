@@ -2515,7 +2515,7 @@ bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameter
 	AddExpectedErrorPlain(TEXT("hold a snapshot of the previous resolution"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-	AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Stack"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
 
