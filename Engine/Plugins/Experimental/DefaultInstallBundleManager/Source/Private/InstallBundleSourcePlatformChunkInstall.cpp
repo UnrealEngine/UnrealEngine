@@ -311,7 +311,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 					FBundleInfo& BundleInfo = Context->BundleInfoMap.FindChecked(BundleFName);
 					TArray<FString>* BundleSubsets = Context->BundleToSubsetMap.Find(BundleFName);
 
-					const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : Context->BundleManager->SelectBundleSubset(BundleName, *BundleSubsets);
+					const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : InstallBundleUtil::SelectBundleSubset(Context->BundleManager, BundleName, *BundleSubsets);
 
 					if (!BundleSubsets || !BundleSubsets->IsValidIndex(iSubset) ||
 						InstallBundleUtil::MatchBundleSubsetRegex((*BundleSubsets)[iSubset], Context->BundleSubsetRegexList, Path))

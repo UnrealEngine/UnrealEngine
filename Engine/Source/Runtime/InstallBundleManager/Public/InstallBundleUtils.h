@@ -4,6 +4,7 @@
 
 #include "Async/AsyncWork.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
 #include "Containers/Ticker.h"
@@ -26,6 +27,7 @@
 #include "Internationalization/Regex.h"
 
 class FQueuedThreadPool;
+class IInstallBundleManager;
 
 namespace InstallBundleUtil
 {
@@ -84,6 +86,17 @@ namespace InstallBundleUtil
 		const FString& BundleSubset,
 		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleSubsetRegexList,
 		const FString& Path);
+
+	// Returns the index into BundleSubsets that BundleManager selected, or INDEX_NONE if no subset applies.
+	// A null BundleManager selects no subset; IInstallBundleManager::GetPlatformInstallBundleManager() returns
+	// null when GEngineIni configures no InstallBundleManager module.
+	// BundleManager is a parameter rather than resolved here because callers that run on worker threads must
+	// resolve it on the game thread beforehand - GetPlatformInstallBundleManager caches its module in
+	// non-atomic function statics.
+	INSTALLBUNDLEMANAGER_API int32 SelectBundleSubset(
+		const TSharedPtr<IInstallBundleManager>& BundleManager,
+		const FString& BundleName,
+		TConstArrayView<FString> BundleSubsets);
 
 	constexpr float MinimumBundleWeight = 0.05f;
 

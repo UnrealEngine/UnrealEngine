@@ -469,7 +469,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 
 					TArray<FString> BundleSubsets;
 					InstallBundleConfig->GetArray(*Section, TEXT("Subsets"), BundleSubsets);
-					const int32 iSubset = BundleSubsets.IsEmpty() ? INDEX_NONE : BundleManger->SelectBundleSubset(BundleName, BundleSubsets);
+					const int32 iSubset = InstallBundleUtil::SelectBundleSubset(BundleManger, BundleName, BundleSubsets);
 
 					TArray<FString> StrSubsetSearchRegexPatterns;
 					if (BundleSubsets.IsValidIndex(iSubset))

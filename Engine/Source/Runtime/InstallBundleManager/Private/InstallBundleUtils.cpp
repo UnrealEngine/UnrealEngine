@@ -3,6 +3,8 @@
 #include "InstallBundleUtils.h"
 
 #include "InstallBundleManagerError.h"
+// SelectBundleSubset() calls through IInstallBundleManager, which InstallBundleUtils.h only forward-declares.
+#include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerPrivate.h"
 #include "Misc/App.h"
 
@@ -336,6 +338,19 @@ namespace InstallBundleUtil
 			});
 
 		return !!BundleRegexPair;
+	}
+
+	int32 SelectBundleSubset(
+		const TSharedPtr<IInstallBundleManager>& BundleManager,
+		const FString& BundleName,
+		TConstArrayView<FString> BundleSubsets)
+	{
+		if (!BundleManager || BundleSubsets.IsEmpty())
+		{
+			return INDEX_NONE;
+		}
+
+		return BundleManager->SelectBundleSubset(BundleName, BundleSubsets);
 	}
 
 	FName FInstallBundleManagerKeepAwake::Tag(TEXT("InstallBundleManagerKeepAwake"));

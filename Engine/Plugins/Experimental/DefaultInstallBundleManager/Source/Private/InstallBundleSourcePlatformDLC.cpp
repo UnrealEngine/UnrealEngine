@@ -776,7 +776,7 @@ TArray<FString> FInstallBundleSourcePlatformDLC::GetContentPathsForDLC( FName DL
 			{
 				TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 				TArray<FString>* BundleSubsets = BundleToSubsetMap.Find(BundleName);
-				const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : BundleManager->SelectBundleSubset(BundleName.ToString(), *BundleSubsets);
+				const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : InstallBundleUtil::SelectBundleSubset(BundleManager, BundleName.ToString(), *BundleSubsets);
 
 				// DLC root directory is often an unusual path outside of the game's root
 				FString NormalizedDLCRoot = DLCRoot;
