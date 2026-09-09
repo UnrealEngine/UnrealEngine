@@ -92,6 +92,9 @@ public:
 	/** True while the parent scene allows marked frame edits (not read-only, marks not locked) */
 	UE_API bool CanEditMarkedFrame() const;
 
+	/** As CanEditMarkedFrame but ignores the marks lock, which only blocks frame moves */
+	UE_API bool CanEditMarkedFrameIgnoringLock() const;
+
 	UE_API FMovieSceneMarkedFrame* GetMarkedFrame() const;
 
 	UE_API UMovieSceneSequence* GetParentSequence() const;

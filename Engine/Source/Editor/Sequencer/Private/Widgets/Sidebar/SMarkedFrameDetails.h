@@ -14,6 +14,7 @@
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FDetailWidgetRow;
 class FSequencer;
 class FStructOnScope;
 class IDetailCategoryBuilder;
@@ -90,6 +91,9 @@ public:
 
 	bool CanEditMarkedFrame() const;
 
+	/** As CanEditMarkedFrame but ignores the marks lock, which only disables the frame rows */
+	bool CanEditMarkedFrameIgnoringLock() const;
+
 	/** True when the edited marked frame currently spans a range (Start != End) */
 	bool IsRange() const;
 
@@ -115,7 +119,7 @@ private:
 
 	void CustomizeMarkedFrameDetails(IDetailLayoutBuilder& InDetailBuilder);
 
-	void AddWidgetRow(IDetailCategoryBuilder& InCategoryBuilder, const TSharedRef<SWidget>& InNameWidget, const TSharedRef<SWidget>& InValueWidget, const TSharedPtr<SWidget>& InExtensionWidget = nullptr);
+	FDetailWidgetRow& AddWidgetRow(IDetailCategoryBuilder& InCategoryBuilder, const TSharedRef<SWidget>& InNameWidget, const TSharedRef<SWidget>& InValueWidget, const TSharedPtr<SWidget>& InExtensionWidget = nullptr);
 	void AddStartFrameRow(IDetailCategoryBuilder& InCategoryBuilder);
 	void AddEndFrameRow(IDetailCategoryBuilder& InCategoryBuilder);
 
@@ -123,7 +127,10 @@ private:
 	void AddFillWidthProperty(IDetailPropertyRow& InPropertyRow);
 
 	/** Plain detail-font text label for a custom row's name column */
-	static TSharedRef<SWidget> MakeRowLabel(const FText& InText);
+	static TSharedRef<SWidget> MakeRowLabel(const FText& InText, const TAttribute<FText>& InToolTipText = TAttribute<FText>());
+
+	/** Explains that the marks lock disables the frame rows. Empty unless disabled by the lock alone. */
+	FText GetFrameRowToolTipText() const;
 
 	/** Build the focusable text box the dialog layout uses for its string properties, wired into the Enter-to-close flow */
 	TSharedRef<SEditableTextBox> MakeTextInput(FString FMovieSceneMarkedFrame::* const InTextProperty);

@@ -47,6 +47,13 @@ static void SetRangeFromTransformedTimes(FMovieSceneMarkedFrame& InOutMarkedFram
 	InOutMarkedFrame.SetRange(StartFrame, EndFrame);
 }
 
+/** The movie scene of the sequencer's focused sequence, or null if there is no focused sequence */
+static UMovieScene* GetFocusedMovieScene(const ISequencer& InSequencer)
+{
+	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
+	return FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+}
+
 /** Recursively gathers marked frames from a sequence and its sub-sequences into root-time entries */
 static void FindGlobalMarkedFrames(const ISequencer& InSequencer
 	, const FMovieSceneSequenceHierarchy* const InSequenceHierarchy
@@ -173,17 +180,8 @@ bool FMarkedFrameDragState::IsUnchanged(const FFrameNumber InFrame, const int32 
 
 bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError)
 {
-	if (!InMovieScene)
+	if (!CanAddDeleteMarkedFrames(InMovieScene, bInShowError))
 	{
-		return false;
-	}
-
-	if (InMovieScene->IsReadOnly())
-	{
-		if (bInShowError)
-		{
-			FSequencerUtilities::ShowReadOnlyError();
-		}
 		return false;
 	}
 
@@ -201,14 +199,32 @@ bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const UMovieScene* const I
 
 bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const ISequencer& InSequencer, const bool bInShowError)
 {
-	if (InSequencer.IsReadOnly())
+	return !InSequencer.IsReadOnly() && CanEditMarkedFrames(SequencerPrivate::GetFocusedMovieScene(InSequencer), bInShowError);
+}
+
+bool FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError)
+{
+	if (!InMovieScene)
 	{
 		return false;
 	}
 
-	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
-	const UMovieScene* const FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-	return CanEditMarkedFrames(FocusedMovieScene, bInShowError);
+	if (InMovieScene->IsReadOnly())
+	{
+		if (bInShowError)
+		{
+			FSequencerUtilities::ShowReadOnlyError();
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(const ISequencer& InSequencer, const bool bInShowError)
+{
+	return !InSequencer.IsReadOnly()
+		&& CanAddDeleteMarkedFrames(SequencerPrivate::GetFocusedMovieScene(InSequencer), bInShowError);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -304,8 +320,7 @@ FSequencerNearestMarkedFrame FSequencerMarkedFrameHelper::FindNearestMarkedFrame
 
 void FSequencerMarkedFrameHelper::StepToMarkedFrame(FSequencer& InSequencer, const bool bInForwards)
 {
-	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
+	UMovieScene* const FocusedMovieScene = SequencerPrivate::GetFocusedMovieScene(InSequencer);
 	if (!FocusedMovieScene)
 	{
 		return;
@@ -391,8 +406,7 @@ int32 FSequencerMarkedFrameHelper::SortMarkedFramesAndRemapSelection(ISequencer&
 TSharedPtr<FSequencerSelection> FSequencerMarkedFrameHelper::GetSequencerSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene)
 {
 	// The mark selection indexes the focused scene's marks, so it only applies to that scene
-	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
-	if (!FocusedSequence || FocusedSequence->GetMovieScene() != &InMovieScene)
+	if (SequencerPrivate::GetFocusedMovieScene(InSequencer) != &InMovieScene)
 	{
 		return nullptr;
 	}
@@ -493,7 +507,7 @@ static FText GetDeleteMarkedFramesTransactionText(const EMarkedFrameType InMarke
 void FSequencerMarkedFrameHelper::DeleteMarkedFramesByType(ISequencer& InSequencer
 	, UMovieScene& InMovieScene, const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly)
 {
-	if (!CanEditMarkedFrames(&InMovieScene))
+	if (!CanAddDeleteMarkedFrames(&InMovieScene))
 	{
 		return;
 	}
@@ -590,13 +604,7 @@ void FSequencerMarkedFrameHelper::VisitSelectedMarkedFrameBounds(const FSequence
 
 void FSequencerMarkedFrameHelper::ToggleMarkedFramesLocked(ISequencer& InSequencer)
 {
-	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
-	if (!FocusedMovieSequence)
-	{
-		return;
-	}
-
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	UMovieScene* const FocusedMovieScene = SequencerPrivate::GetFocusedMovieScene(InSequencer);
 	if (!FocusedMovieScene)
 	{
 		return;

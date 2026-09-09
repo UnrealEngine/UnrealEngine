@@ -56,7 +56,8 @@ class FSequencerMarkedFrameHelper
 {
 public:
 	/**
-	 * Determines if marked frames in the given movie scene can be edited
+	 * Determines if marked frames in the given movie scene can be edited. False when the movie scene
+	 * is read-only or its marked frames are locked.
 	 *
 	 * @param InMovieScene A pointer to the UMovieScene being checked. If null, editing is not allowed.
 	 * @param bInShowError Specifies whether to show an error message if editing is not allowed. A null
@@ -68,6 +69,22 @@ public:
 	/** As above, resolving the marked frames of the sequencer's focused sequence. Also false for a
 	 * read-only sequencer. */
 	static bool CanEditMarkedFrames(const ISequencer& InSequencer, const bool bInShowError = true);
+
+	/**
+	 * Determines if marked frames can be added to or deleted from the given movie scene. Unlike
+	 * CanEditMarkedFrames this ignores the marked frames lock, which only prevents moving and editing
+	 * existing marks and mark ranges.
+	 *
+	 * @param InMovieScene A pointer to the UMovieScene being checked. If null, adding and deleting is not allowed.
+	 * @param bInShowError Specifies whether to show an error message if adding and deleting is not
+	 *        allowed. A null movie scene returns false with no error shown.
+	 * @return True if marked frames can be added and deleted
+	 */
+	static UE_API bool CanAddDeleteMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError = true);
+
+	/** As above, resolving the marked frames of the sequencer's focused sequence. Also false for a
+	 * read-only sequencer. */
+	static bool CanAddDeleteMarkedFrames(const ISequencer& InSequencer, const bool bInShowError = true);
 
 #if WITH_EDITORONLY_DATA
 	/**
