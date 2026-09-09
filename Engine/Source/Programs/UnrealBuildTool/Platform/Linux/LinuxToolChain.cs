@@ -1633,7 +1633,7 @@ namespace UnrealBuildTool
 			// version script denies it root status and --gc-sections strips it.
 			if (binaryType == UEBuildBinaryType.Executable && Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
 			{
-				return ["__asan_default_options"];
+				return ["__asan_default_options*"];
 			}
 
 			return base.GetExtraLinkFileAdditionalSymbols(binaryType);
