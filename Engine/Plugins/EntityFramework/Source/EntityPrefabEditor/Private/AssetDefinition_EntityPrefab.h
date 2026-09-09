@@ -2,16 +2,21 @@
 
 #pragma once
 
-#include "AssetDefinitionDefault.h"
+#include "Script/AssetDefinition_ClassTypeBase.h"
 #include "AssetDefinition_EntityPrefab.generated.h"
 
 /**
  * Class to define entity prefab asset association with its editor.
  */
 UCLASS()
-class UAssetDefinition_EntityPrefab : public UAssetDefinitionDefault
+class UAssetDefinition_EntityPrefab : public UAssetDefinition_ClassTypeBase
 {
 	GENERATED_BODY()
+
+public:
+	// UAssetDefinition_ClassTypeBase Implementation
+	virtual TWeakPtr<IClassTypeActions> GetClassTypeActions(const FAssetData& AssetData) const override;
+	// UAssetDefinition_ClassTypeBase End
 
 protected:
 	// UAssetDefinition Begin

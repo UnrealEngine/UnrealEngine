@@ -31,4 +31,11 @@ public:
 	}
 
 	ENGINEASSETDEFINITIONS_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+
+protected:
+	/**
+	 * Opens each asset through its resolved IClassTypeActions, if any. Assets with no match or whose actions
+	 * declined are appended to OutUnhandledAssets, for the caller to handle
+	 */
+	ENGINEASSETDEFINITIONS_API void OpenAssetsWithClassTypeActions(const FAssetOpenArgs& OpenArgs, TArray<FAssetData>& OutUnhandledAssets) const;
 };

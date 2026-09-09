@@ -18,11 +18,10 @@ TSharedPtr<SWidget> UAssetDefinition_ClassTypeBase::GetThumbnailOverlay(const FA
 	return nullptr;
 }
 
-EAssetCommandResult UAssetDefinition_ClassTypeBase::OpenAssets(const FAssetOpenArgs& OpenArgs) const
+void UAssetDefinition_ClassTypeBase::OpenAssetsWithClassTypeActions(const FAssetOpenArgs& OpenArgs, TArray<FAssetData>& OutUnhandledAssets) const
 {
 	// Group the selection by whichever native root's IClassTypeActions each asset resolves to for multi-open support
 	TMap<TSharedPtr<IClassTypeActions>, TArray<FAssetData>> AssetsByClassTypeActions;
-	TArray<FAssetData> UnhandledAssets;
 
 	// Map assets to registered IClassTypeActions
 	for (const FAssetData& Asset : OpenArgs.Assets)
@@ -30,14 +29,12 @@ EAssetCommandResult UAssetDefinition_ClassTypeBase::OpenAssets(const FAssetOpenA
 		const TSharedPtr<IClassTypeActions> ClassTypeActions = GetClassTypeActions(Asset).Pin();
 		if (!ClassTypeActions)
 		{
-			UnhandledAssets.Add(Asset);
+			OutUnhandledAssets.Add(Asset);
 			continue;
 		}
 
 		AssetsByClassTypeActions.FindOrAdd(ClassTypeActions).Add(Asset);
 	}
-
-	EAssetCommandResult Result = EAssetCommandResult::Unhandled;
 
 	// Delegate to IClassTypeActions OpenAssets overrides
 	for (TPair<TSharedPtr<IClassTypeActions>, TArray<FAssetData>>& Pair : AssetsByClassTypeActions)
@@ -45,29 +42,32 @@ EAssetCommandResult UAssetDefinition_ClassTypeBase::OpenAssets(const FAssetOpenA
 		FAssetOpenArgs GroupArgs = OpenArgs;
 		GroupArgs.Assets = Pair.Value;
 
-		if (Pair.Key->OpenAssets(GroupArgs) != EAssetCommandResult::Unhandled)
+		if (Pair.Key->OpenAssets(GroupArgs) == EAssetCommandResult::Unhandled)
 		{
-			Result = EAssetCommandResult::Handled;
-		}
-		else
-		{
-			UnhandledAssets.Append(Pair.Value);
+			OutUnhandledAssets.Append(Pair.Value);
 		}
 	}
+}
 
-	// Fallback to default asset open behavior
+EAssetCommandResult UAssetDefinition_ClassTypeBase::OpenAssets(const FAssetOpenArgs& OpenArgs) const
+{
+	TArray<FAssetData> UnhandledAssets;
+	OpenAssetsWithClassTypeActions(OpenArgs, UnhandledAssets);
+	if (UnhandledAssets.Num() == OpenArgs.Assets.Num())
+	{
+		// No assets were claimed by IClassTypeAction implementations so forward all to the default behavior
+		return Super::OpenAssets(OpenArgs);
+	}
+
+	// Send assets not yet handled through the default behavior
 	if (UnhandledAssets.Num() > 0)
 	{
 		FAssetOpenArgs UnhandledArgs = OpenArgs;
 		UnhandledArgs.Assets = UnhandledAssets;
-
-		if (Super::OpenAssets(UnhandledArgs) != EAssetCommandResult::Unhandled)
-		{
-			Result = EAssetCommandResult::Handled;
-		}
+		Super::OpenAssets(UnhandledArgs);
 	}
 
-	return Result;
+	return EAssetCommandResult::Handled;
 }
 
 #undef LOCTEXT_NAMESPACE

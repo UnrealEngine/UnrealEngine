@@ -3,6 +3,7 @@
 #include "AssetDefinition_EntityPrefab.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "IAssetTools.h"
+#include "IClassTypeActions.h"
 #include "EntityPrefabEditor.h"
 #include "EntityPrefab.h"
 #include "EntityEditorStyle.h"
@@ -115,11 +116,22 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_EntityPrefab::GetAssetCateg
 
 EAssetCommandResult UAssetDefinition_EntityPrefab::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
+	// Let specific IClassTypeActions customizations claim the asset before falling back to the default EntityPrefab behavior
+	TArray<FAssetData> UnhandledAssets;
+	OpenAssetsWithClassTypeActions(OpenArgs, UnhandledAssets);
+	if (UnhandledAssets.IsEmpty())
+	{
+		return EAssetCommandResult::Handled;
+	}
+
+	FAssetOpenArgs UnhandledArgs = OpenArgs;
+	UnhandledArgs.Assets = UnhandledAssets;
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 
-	for (UEntityPrefab* Prefab : OpenArgs.LoadObjects<UEntityPrefab>())
+	for (UEntityPrefab* Prefab : UnhandledArgs.LoadObjects<UEntityPrefab>())
 	{
-		if(Prefab->GeneratedClass)
+		if (Prefab->GeneratedClass)
 		{
 			UEntityPrefabEditor* AssetEditor = NewObject<UEntityPrefabEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
 			AssetEditor->SetObjectToEdit(Prefab);
@@ -133,6 +145,26 @@ EAssetCommandResult UAssetDefinition_EntityPrefab::OpenAssets(const FAssetOpenAr
 		}
 	}
 	return EAssetCommandResult::Handled;
+}
+
+TWeakPtr<IClassTypeActions> UAssetDefinition_EntityPrefab::GetClassTypeActions(const FAssetData& AssetData) const
+{
+	// Resolve by the prefab's native ancestor so a subclass can register its own IClassTypeActions
+	FString ParentClassName;
+	if (!AssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, ParentClassName))
+	{
+		AssetData.GetTagValue(FBlueprintTags::ParentClassPath, ParentClassName);
+	}
+
+	if (!ParentClassName.IsEmpty())
+	{
+		if (UClass* ParentClass = UClass::TryFindTypeSlow<UClass>(FPackageName::ExportTextPathToObjectPath(ParentClassName)))
+		{
+			return IAssetTools::Get().GetClassTypeActionsForClass(ParentClass);
+		}
+	}
+
+	return TWeakPtr<IClassTypeActions>();
 }
 
 const FSlateBrush* UAssetDefinition_EntityPrefab::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const

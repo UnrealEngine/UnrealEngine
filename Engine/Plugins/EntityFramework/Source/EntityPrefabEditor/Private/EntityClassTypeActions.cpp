@@ -37,8 +37,11 @@ EAssetCommandResult FEntityClassTypeActions::OpenAssets(const FAssetOpenArgs& Op
 
 	for (const FAssetData& FailedAsset : AssetsThatFailedToLoad)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
-			LOCTEXT("FailedToLoadEntityPrefab", "'{0}' could not be loaded."), FText::FromName(FailedAsset.AssetName)));
+		if (FailedAsset.IsInstanceOf(UBlueprintGeneratedClass::StaticClass()))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
+				LOCTEXT("FailedToLoadEntityPrefab", "'{0}' could not be loaded."), FText::FromName(FailedAsset.AssetName)));
+		}
 	}
 
 	return LoadedClasses.Num() > 0 ? EAssetCommandResult::Handled : EAssetCommandResult::Unhandled;
