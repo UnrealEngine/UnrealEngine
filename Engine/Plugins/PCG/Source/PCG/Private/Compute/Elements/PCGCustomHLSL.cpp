@@ -1238,7 +1238,22 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 			"float3 CreateGrid2D(uint ElementIndex, uint NumPoints, float3 Min, float3 Max);\n"
 			"float3 CreateGrid2D(uint ElementIndex, uint NumPoints, uint NumX, float3 Min, float3 Max);\n"
 			"float3 CreateGrid3D(uint ElementIndex, uint NumPoints, float3 Min, float3 Max);\n"
-			"float3 CreateGrid3D(uint ElementIndex, uint NumPoints, uint NumX, uint NumY, float3 Min, float3 Max);\n");
+			"float3 CreateGrid3D(uint ElementIndex, uint NumPoints, uint NumX, uint NumY, float3 Min, float3 Max);\n"
+			"\n"
+			"// Axis aligned intersection, exclusive on +(X,Y,Z). Bounds are world space.\n"
+			"bool IntersectAABB(float3 WorldPosition, float3 WorldMin, float3 WorldMax);\n"
+			"bool IntersectAABB(float3 WorldMinA, float3 WorldMaxA, float3 WorldMinB, float3 WorldMaxB);\n"
+			"\n"
+			"// Distance to a world space box. Positive outside, negative inside.\n"
+			"float SignedDistanceToAABB(float3 WorldPosition, float3 WorldMin, float3 WorldMax);\n"
+			"float SignedDistanceToAABB(float3 WorldMinA, float3 WorldMaxA, float3 WorldMinB, float3 WorldMaxB);\n"
+			"\n"
+			"// Oriented intersection, exclusive on the box's local +(X,Y,Z). Bounds are local, placed by a column major transform (as GetPointTransform returns).\n"
+			"bool IntersectOBB(float3 WorldPosition, float4x4 Transform, float3 BoundsMin, float3 BoundsMax);\n"
+			"bool IntersectOBB(float4x4 TransformA, float3 BoundsMinA, float3 BoundsMaxA, float4x4 TransformB, float3 BoundsMinB, float3 BoundsMaxB);\n"
+			"\n"
+			"// Distance to an oriented box. Positive outside, negative inside.\n"
+			"float SignedDistanceToOBB(float3 WorldPosition, float4x4 Transform, float3 BoundsMin, float3 BoundsMax);\n");
 
 		if (bPrintShaderDebugValues)
 		{

@@ -123,3 +123,162 @@ float3 CreateGrid3D(uint ElementIndex, uint NumPoints, float3 Min, float3 Max)
 	
 	return CreateGrid3D(ElementIndex, NumPoints, NumPerDim, NumPerDim, Min, Max);
 }
+
+/** True if InWorldPosition lies inside the world space box InWorldMin..InWorldMax, exclusive on +(X,Y,Z). */
+bool IntersectAABB(float3 InWorldPosition, float3 InWorldMin, float3 InWorldMax)
+{
+	return all(InWorldPosition >= InWorldMin) && all(InWorldPosition < InWorldMax);
+}
+
+/** True if the two world space boxes overlap, exclusive on +(X,Y,Z). */
+bool IntersectAABB(float3 InWorldMinA, float3 InWorldMaxA, float3 InWorldMinB, float3 InWorldMaxB)
+{
+	return all(InWorldMinA < InWorldMaxB) && all(InWorldMinB < InWorldMaxA);
+}
+
+/** Distance from InWorldPosition to the world space box InWorldMin..InWorldMax. Positive outside, negative inside. */
+float SignedDistanceToAABB(float3 InWorldPosition, float3 InWorldMin, float3 InWorldMax)
+{
+	const float3 AxisGap = max(InWorldMin - InWorldPosition, InWorldPosition - InWorldMax);
+
+	// Only the axes with a real gap contribute to the outside distance. When there are none, the least negative axis is the closest face.
+	return length(max(AxisGap, 0.0f)) + min(max(AxisGap.x, max(AxisGap.y, AxisGap.z)), 0.0f);
+}
+
+/** Distance between the two world space boxes. Positive when apart, negative when overlapping. */
+float SignedDistanceToAABB(float3 InWorldMinA, float3 InWorldMaxA, float3 InWorldMinB, float3 InWorldMaxB)
+{
+	const float3 AxisGap = max(InWorldMinA - InWorldMaxB, InWorldMinB - InWorldMaxA);
+
+	// Only the axes with a real gap contribute to the outside distance. When there are none, the least negative axis is the closest face.
+	return length(max(AxisGap, 0.0f)) + min(max(AxisGap.x, max(AxisGap.y, AxisGap.z)), 0.0f);
+}
+
+/** True if InWorldPosition lies inside the box InBoundsMin..InBoundsMax placed by InTransform (column major), exclusive on the box's local +(X,Y,Z). */
+bool IntersectOBB(float3 InWorldPosition, float4x4 InTransform, float3 InBoundsMin, float3 InBoundsMax)
+{
+	const float3 ScaledAxisX = InTransform._m00_m10_m20;
+	const float3 ScaledAxisY = InTransform._m01_m11_m21;
+	const float3 ScaledAxisZ = InTransform._m02_m12_m22;
+	const float3 AxisLengthSquared = float3(dot(ScaledAxisX, ScaledAxisX), dot(ScaledAxisY, ScaledAxisY), dot(ScaledAxisZ, ScaledAxisZ));
+
+	if (any(AxisLengthSquared == 0.0f))
+	{
+		return false;
+	}
+
+	const float3 Delta = InWorldPosition - InTransform._m03_m13_m23;
+	const float3 LocalPosition = float3(dot(Delta, ScaledAxisX), dot(Delta, ScaledAxisY), dot(Delta, ScaledAxisZ)) / AxisLengthSquared;
+
+	return IntersectAABB(LocalPosition, InBoundsMin, InBoundsMax);
+}
+
+/** True if the two oriented boxes overlap, placed by their transforms (column major), exclusive so boxes that exactly touch do not count. */
+bool IntersectOBB(float4x4 InTransformA, float3 InBoundsMinA, float3 InBoundsMaxA, float4x4 InTransformB, float3 InBoundsMinB, float3 InBoundsMaxB)
+{
+	// Columns of a transform are the box axes with the scale folded in, so their lengths give the scale and their directions give the face normals.
+	const float3x3 ScaledAxesA = float3x3(InTransformA._m00_m10_m20, InTransformA._m01_m11_m21, InTransformA._m02_m12_m22);
+	const float3x3 ScaledAxesB = float3x3(InTransformB._m00_m10_m20, InTransformB._m01_m11_m21, InTransformB._m02_m12_m22);
+
+	const float3 ScaleA = float3(length(ScaledAxesA[0]), length(ScaledAxesA[1]), length(ScaledAxesA[2]));
+	const float3 ScaleB = float3(length(ScaledAxesB[0]), length(ScaledAxesB[1]), length(ScaledAxesB[2]));
+
+	const float3 ExtentA = (InBoundsMaxA - InBoundsMinA) * 0.5f * ScaleA;
+	const float3 ExtentB = (InBoundsMaxB - InBoundsMinB) * 0.5f * ScaleB;
+
+	if (any(ExtentA <= 0.0f) || any(ExtentB <= 0.0f))
+	{
+		return false;
+	}
+
+	const float3x3 AxesA = float3x3(ScaledAxesA[0] / ScaleA.x, ScaledAxesA[1] / ScaleA.y, ScaledAxesA[2] / ScaleA.z);
+	const float3x3 AxesB = float3x3(ScaledAxesB[0] / ScaleB.x, ScaledAxesB[1] / ScaleB.y, ScaledAxesB[2] / ScaleB.z);
+
+	// The rotation of box B relative to box A: element [i][j] is B's axis j projected onto A's axis i, so the matrix re-expresses a vector from B's frame in A's frame.
+	float3x3 RelativeRotation;
+
+	[unroll]
+	for (int RowIndex = 0; RowIndex < 3; ++RowIndex)
+	{
+		[unroll]
+		for (int ColumnIndex = 0; ColumnIndex < 3; ++ColumnIndex)
+		{
+			RelativeRotation[RowIndex][ColumnIndex] = dot(AxesA[RowIndex], AxesB[ColumnIndex]);
+		}
+	}
+
+	// A box spans both directions along each of its axes, so the radius it projects onto a candidate axis sums its extents against absolute dot products rather than signed ones.
+	const float3x3 AbsRelativeRotation = abs(RelativeRotation);
+
+	// Offset between the box centers, in box A's axes.
+	const float3 CenterA = mul(InTransformA, float4((InBoundsMaxA + InBoundsMinA) * 0.5f, 1.0f)).xyz;
+	const float3 CenterB = mul(InTransformB, float4((InBoundsMaxB + InBoundsMinB) * 0.5f, 1.0f)).xyz;
+	const float3 WorldCenterDelta = CenterB - CenterA;
+
+	const float3 CenterDeltaInA = float3(dot(WorldCenterDelta, AxesA[0]), dot(WorldCenterDelta, AxesA[1]), dot(WorldCenterDelta, AxesA[2]));
+
+	// Box A's three face normals.
+	[unroll]
+	for (int FaceA = 0; FaceA < 3; ++FaceA)
+	{
+		if (abs(CenterDeltaInA[FaceA]) >= ExtentA[FaceA] + dot(ExtentB, AbsRelativeRotation[FaceA]))
+		{
+			return false;
+		}
+	}
+
+	// Box B's three face normals.
+	[unroll]
+	for (int FaceB = 0; FaceB < 3; ++FaceB)
+	{
+		const float3 RelativeRotationColumn = float3(RelativeRotation[0][FaceB], RelativeRotation[1][FaceB], RelativeRotation[2][FaceB]);
+		const float3 AbsRelativeRotationColumn = float3(AbsRelativeRotation[0][FaceB], AbsRelativeRotation[1][FaceB], AbsRelativeRotation[2][FaceB]);
+
+		if (abs(dot(CenterDeltaInA, RelativeRotationColumn)) >= dot(ExtentA, AbsRelativeRotationColumn) + ExtentB[FaceB])
+		{
+			return false;
+		}
+	}
+
+	// The nine edge cross products AxesA[EdgeA] x AxesB[EdgeB], on which each box spans only its two other extents: A's measured against column EdgeB, B's against row EdgeA.
+	[unroll]
+	for (int EdgeA = 0; EdgeA < 3; ++EdgeA)
+	{
+		const int NextA = (EdgeA + 1) % 3;
+		const int PrevA = (EdgeA + 2) % 3;
+
+		[unroll]
+		for (int EdgeB = 0; EdgeB < 3; ++EdgeB)
+		{
+			const int NextB = (EdgeB + 1) % 3;
+			const int PrevB = (EdgeB + 2) % 3;
+
+			const float AxisLengthSquared = 1.0f - RelativeRotation[EdgeA][EdgeB] * RelativeRotation[EdgeA][EdgeB];
+			const float RadiusA = ExtentA[NextA] * AbsRelativeRotation[PrevA][EdgeB] + ExtentA[PrevA] * AbsRelativeRotation[NextA][EdgeB];
+			const float RadiusB = ExtentB[NextB] * AbsRelativeRotation[EdgeA][PrevB] + ExtentB[PrevB] * AbsRelativeRotation[EdgeA][NextB];
+
+			const float CenterOffsetOnAxis = abs(CenterDeltaInA[PrevA] * RelativeRotation[NextA][EdgeB] - CenterDeltaInA[NextA] * RelativeRotation[PrevA][EdgeB]);
+
+			if (AxisLengthSquared > 1e-6f && CenterOffsetOnAxis >= RadiusA + RadiusB)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+/** Distance from InWorldPosition to the box InBoundsMin..InBoundsMax placed by InTransform (column major). Positive outside, negative inside. */
+float SignedDistanceToOBB(float3 InWorldPosition, float4x4 InTransform, float3 InBoundsMin, float3 InBoundsMax)
+{
+	const float3x3 ScaledAxes = float3x3(InTransform._m00_m10_m20, InTransform._m01_m11_m21, InTransform._m02_m12_m22);
+	const float3 Scale = float3(length(ScaledAxes[0]), length(ScaledAxes[1]), length(ScaledAxes[2]));
+
+	// Measured along the box's own unit axes, which leaves it axis aligned with distances already in world units.
+	const float3 Delta = InWorldPosition - mul(InTransform, float4((InBoundsMax + InBoundsMin) * 0.5f, 1.0f)).xyz;
+	const float3 Offset = float3(dot(Delta, ScaledAxes[0]), dot(Delta, ScaledAxes[1]), dot(Delta, ScaledAxes[2])) / Scale;
+	const float3 Extent = (InBoundsMax - InBoundsMin) * 0.5f * Scale;
+
+	return SignedDistanceToAABB(Offset, -Extent, Extent);
+}

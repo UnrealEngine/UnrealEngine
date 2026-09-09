@@ -26,10 +26,12 @@ void PCGCullPointsOutsideActorBoundsCS(uint3 GroupId : SV_GroupID, uint GroupInd
 	}
 
 	const float BoundsExpansion = CullPointsOutsideActorBounds_GetBoundsExpansion();
-	const float3 InPosition = In_GetPosition(InDataIndex, InElemIndex);
-	const float3 ComponentBoundsMin = GetComponentBoundsMin() - BoundsExpansion;
-	const float3 ComponentBoundsMax = GetComponentBoundsMax() + BoundsExpansion;
-	const bool bInsideBounds = all(InPosition >= ComponentBoundsMin) && all(InPosition < ComponentBoundsMax);
+
+	// Cull on the point's bounds center, not its position. These differ whenever the local bounds are not centered on the point origin.
+	const float3 LocalCenter = (In_GetBoundsMin(InDataIndex, InElemIndex) + In_GetBoundsMax(InDataIndex, InElemIndex)) / 2.0f;
+	const float3 PointCenter = mul(In_GetPointTransform(InDataIndex, InElemIndex), float4(LocalCenter, 1.0f)).xyz;
+
+	const bool bInsideBounds = IntersectAABB(PointCenter, GetComponentBoundsMin() - BoundsExpansion, GetComponentBoundsMax() + BoundsExpansion);
 
 	if (!bInsideBounds)
 	{
