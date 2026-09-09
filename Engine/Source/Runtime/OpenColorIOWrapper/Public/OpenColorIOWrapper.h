@@ -236,8 +236,25 @@ public:
 		const FOpenColorIOWrapperSourceColorSettings& InSourceColorSettings
 	);
 
+	/**
+	 * Create a processor that applies a LUT file (CLF, .cube, .spi1d, .spi3d, .3dl, .csp).
+	 * Requests OCIO's best interpolation (linear for 1D LUTs and tetrahedral for 3D LUTs).
+	 * Explicit CLF interpolation settings are honored.
+	 * 
+	 * Clears OCIO's process-global LUT/CDL file caches, including unrelated entries, so
+	 * repeated calls read current source contents. Subsequent file loads may need to reparse
+	 * those entries. Existing Config and Processor instance-specific caches are not cleared.
+	 *
+	 * @param InLutFilePath Absolute path to the LUT file.
+	 * @return Processor of the transform; check IsValid().
+	 */
+	OPENCOLORIOWRAPPER_API static FOpenColorIOWrapperProcessor CreateFromLUTFile(FStringView InLutFilePath);
+
 	/** Valid when the processor has been successfully created and isn't null. */
 	OPENCOLORIOWRAPPER_API bool IsValid() const;
+
+	/** Returns the edge length when the processor contains only a forward unit-domain 3D LUT, or zero otherwise. */
+	OPENCOLORIOWRAPPER_API int32 GetStandaloneLUT3DGridSize() const;
 
 	/** Get the string hash of the processor. */
 	OPENCOLORIOWRAPPER_API FString GetCacheID() const;

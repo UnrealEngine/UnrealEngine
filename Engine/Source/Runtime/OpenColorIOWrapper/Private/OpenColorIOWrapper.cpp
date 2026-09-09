@@ -989,6 +989,55 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 	return FOpenColorIOWrapperProcessor(&BuiltInConfig, TransformName);
 }
 
+FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateFromLUTFile(FStringView InLutFilePath)
+{
+	using namespace OCIO_NAMESPACE;
+
+	FOpenColorIOWrapperProcessor Result;
+	const FString LutFilePath(InLutFilePath);
+
+	OCIO_EXCEPTION_HANDLING_TRY();
+		// Reimport must reread changed files. This clears OCIO's process-global LUT/CDL
+		// file caches, including unrelated entries, but not instance-specific processor caches.
+		OCIO_NAMESPACE::ClearAllCaches();
+		ConstConfigRcPtr RawConfig = Config::CreateRaw();
+		FileTransformRcPtr FileXform = FileTransform::Create();
+		FileXform->setSrc(TCHAR_TO_UTF8(*LutFilePath));
+		// OCIO resolves best to linear for 1D LUTs and tetrahedral for 3D LUTs.
+		FileXform->setInterpolation(INTERP_BEST);
+		FileXform->setDirection(TRANSFORM_DIR_FORWARD);
+
+		Result.Pimpl->Processor = RawConfig->getProcessor(FileXform);
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to create LUT file transform for [%ls]. Error message: %s", *LutFilePath);
+
+	return Result;
+}
+
+int32 FOpenColorIOWrapperProcessor::GetStandaloneLUT3DGridSize() const
+{
+	OCIO_EXCEPTION_HANDLING_TRY();
+		using namespace OCIO_NAMESPACE;
+
+		if (IsValid())
+		{
+			// Inspect before CPU/GPU optimization can remove or combine LUT operations.
+			const ConstGroupTransformRcPtr Group = Pimpl->Processor->createGroupTransform();
+			if (Group->getNumTransforms() == 1)
+			{
+				const ConstTransformRcPtr Transform = Group->getTransform(0);
+				if (Transform->getTransformType() == TRANSFORM_TYPE_LUT3D
+					&& Transform->getDirection() == TRANSFORM_DIR_FORWARD)
+				{
+					const Lut3DTransform& LUT = static_cast<const Lut3DTransform&>(*Transform);
+					return static_cast<int32>(LUT.getGridSize());
+				}
+			}
+		}
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Failed to inspect 3D LUT grid size. Error message: %s");
+
+	return 0;
+}
+
 bool FOpenColorIOWrapperProcessor::IsValid() const
 {
 	return Pimpl->Processor != nullptr;
