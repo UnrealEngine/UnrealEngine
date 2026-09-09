@@ -47,9 +47,7 @@ void FMovieSceneDecorationContainerCustomization::CustomizeChildren(TSharedRef<I
 			TSet<UClass*> CompatibleClasses;
 			IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Container, CompatibleClasses);
 
-			for (UObject* DecorationObject : Container->GetDecorations())
-			{
-				if (DecorationObject)
+			Container->ForEachObjectDecoration([this, Container, &CompatibleClasses, &LayoutBuilder](UObject* const DecorationObject)
 				{
 					UClass* DecorationClass = DecorationObject->GetClass();
 
@@ -78,8 +76,7 @@ void FMovieSceneDecorationContainerCustomization::CustomizeChildren(TSharedRef<I
 					// Add the object as external
 					DecorationCategory.AddExternalObjects(TArray<UObject*>({DecorationObject}), EPropertyLocation::Default,
 						FAddPropertyParams().HideRootObjectNode(true).AllowChildren(true));
-				}
-			}
+				});
 
 			// Add UI for adding compatible decorations
 			AddCompatibleDecorationsUI(Container, LayoutBuilder);
@@ -94,14 +91,10 @@ void FMovieSceneDecorationContainerCustomization::AddCompatibleDecorationsUI(UMo
 	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Container, CompatibleClasses);
 
 	// Filter out already added decorations (only one of each type allowed)
-	TArrayView<const TObjectPtr<UObject>> ExistingDecorations = Container->GetDecorations();
-	for (const TObjectPtr<UObject>& Decoration : ExistingDecorations)
-	{
-		if (Decoration)
+	Container->ForEachObjectDecoration([&CompatibleClasses](UObject* const InDecoration)
 		{
-			CompatibleClasses.Remove(Decoration->GetClass());
-		}
-	}
+			CompatibleClasses.Remove(InDecoration->GetClass());
+		});
 
 	// Only show the UI if there are compatible decorations to add
 	if (CompatibleClasses.Num() == 0)

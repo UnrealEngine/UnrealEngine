@@ -1162,13 +1162,15 @@ bool SequencerHelpers::HasCompatibleDecorations(const UMovieSceneDecorationConta
 	TSet<UClass*> CompatibleDecorations;
 	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
 
+	const TArray<TObjectPtr<UObject>> ExistingDecorations = DecorationContainer->GetDecorationObjects();
+
 	// Check if any decoration is not already added
 	for (UClass* DecorationClass : CompatibleDecorations)
 	{
-		bool bAlreadyExists = DecorationContainer->GetDecorations().ContainsByPredicate(
+		bool bAlreadyExists = ExistingDecorations.ContainsByPredicate(
 			[DecorationClass](const TObjectPtr<UObject>& Existing)
 			{
-				return Existing && Existing->GetClass() == DecorationClass;
+				return Existing->GetClass() == DecorationClass;
 			});
 		if (!bAlreadyExists)
 		{
@@ -1185,21 +1187,19 @@ bool SequencerHelpers::HasOutlinerVisibleDecorations(const UMovieSceneDecoration
 		return false;
 	}
 
-	for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
-	{
-		if (!Decoration)
+	bool bFound = false;
+	Container->ForEachObjectDecorationBreakable([&bFound](UObject* const Decoration)
 		{
-			continue;
-		}
-
-		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
-			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()))
-		{
+			if (Cast<IMovieSceneChannelDecoration>(Decoration) ||
+				Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				bFound = true;
+				return false;
+			}
 			return true;
-		}
-	}
+		});
 
-	return false;
+	return bFound;
 }
 
 void SequencerHelpers::BuildDecorationMenu(
@@ -1275,12 +1275,14 @@ void SequencerHelpers::BuildDecorationMenu(
 			}
 		}
 
+		const TArray<TObjectPtr<UObject>> ExistingDecorations = DecorationContainer->GetDecorationObjects();
+
 		for (UClass* DecorationClass : CompatibleDecorations)
 		{
-			const TObjectPtr<UObject>* ExistingDecoration = DecorationContainer->GetDecorations().FindByPredicate(
+			const TObjectPtr<UObject>* ExistingDecoration = ExistingDecorations.FindByPredicate(
 				[DecorationClass](const TObjectPtr<UObject>& Existing)
 				{
-					return Existing && Existing->GetClass() == DecorationClass;
+					return Existing->GetClass() == DecorationClass;
 				});
 
 			IMovieSceneSectionProviderDecoration* SectionProvider = ExistingDecoration ? Cast<IMovieSceneSectionProviderDecoration>(ExistingDecoration->Get()) : nullptr;

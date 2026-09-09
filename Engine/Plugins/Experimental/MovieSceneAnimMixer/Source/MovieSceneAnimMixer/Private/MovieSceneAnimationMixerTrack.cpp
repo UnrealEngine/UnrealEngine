@@ -1676,20 +1676,20 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 
 		// Update decoration section row indices to match the layer so
 		// per-row mute/disable applies correctly after reordering.
-		for (UObject* Decoration : Layer->GetDecorations())
-		{
-			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+		Layer->ForEachObjectDecoration([LayerIndex](UObject* const Decoration)
 			{
-				for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
+				if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 				{
-					if (DecSection)
+					for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
 					{
-						DecSection->Modify();
-						DecSection->SetRowIndex(LayerIndex);
+						if (DecSection)
+						{
+							DecSection->Modify();
+							DecSection->SetRowIndex(LayerIndex);
+						}
 					}
 				}
-			}
-		}
+			});
 
 		// Update child track row index if this layer has one
 		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())

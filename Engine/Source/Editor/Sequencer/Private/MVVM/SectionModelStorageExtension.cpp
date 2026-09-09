@@ -108,16 +108,13 @@ void FSectionModelStorageExtension::NotifyDecorationEditors(UMovieSceneSection* 
 		return;
 	}
 
-	for (TObjectPtr<UObject> Decoration : InSection->GetDecorations())
-	{
-		if (Decoration)
+	InSection->ForEachObjectDecoration([InSection, &SequencerPtr, &WeakSequencer](UObject* Decoration)
 		{
 			if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(Decoration->GetClass()))
 			{
 				Editor->OnSectionInterfaceCreated(*InSection, *Decoration, WeakSequencer);
 			}
-		}
-	}
+		});
 }
 
 } // namespace UE::Sequencer

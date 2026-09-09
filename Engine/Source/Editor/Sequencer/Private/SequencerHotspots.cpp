@@ -50,18 +50,13 @@ static void BuildDecorationContextMenu(
 		return;
 	}
 
-	for (TObjectPtr<UObject> DecorationObject : Section->GetDecorations())
-	{
-		if (!DecorationObject)
+	Section->ForEachObjectDecoration([&MenuBuilder, Section, &ObjectBinding, &Sequencer, &SequencerPtr](UObject* DecorationObject)
 		{
-			continue;
-		}
-
-		if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(DecorationObject->GetClass()))
-		{
-			Editor->BuildSectionContextMenu(MenuBuilder, *Section, *DecorationObject, ObjectBinding, Sequencer);
-		}
-	}
+			if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(DecorationObject->GetClass()))
+			{
+				Editor->BuildSectionContextMenu(MenuBuilder, *Section, *DecorationObject, ObjectBinding, Sequencer);
+			}
+		});
 }
 
 namespace UE

@@ -153,13 +153,7 @@ void UMovieSceneSection::OnAddedToTrack(UMovieSceneTrack* Track)
 
 	if (UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>())
 	{
-		for (UObject* Decoration : GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnReconstruct(MovieScene);
-			}
-		}
+		ReconstructLifetimeDecorations(MovieScene);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -173,13 +167,7 @@ void UMovieSceneSection::OnRemovedFromTrack()
 
 	if (UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
 	{
-		for (UObject* Decoration : GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnDestroy(MovieScene);
-			}
-		}
+		DestroyLifetimeDecorations(MovieScene);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -250,14 +238,8 @@ void UMovieSceneSection::PostRename(UObject* OldOuter, const FName OldName)
 	UMovieScene* NewMovieScene = GetTypedOuter<UMovieScene>();
 	if (NewMovieScene && NewMovieScene != OldOuter->GetTypedOuter<UMovieScene>())
 	{
-		for (UObject* Decoration : GetDecorations())
-		{
-			// If this is being renamed into a movie scene structure, call reconstruct on its decorations
-			if (IMovieSceneLifetimeDecoration* DecorationInterface = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				DecorationInterface->OnReconstruct(NewMovieScene);
-			}
-		}
+		// If this is being renamed into a movie scene structure, call reconstruct on its decorations
+		ReconstructLifetimeDecorations(NewMovieScene);
 	}
 
 	Super::PostRename(OldOuter, OldName);
@@ -1162,13 +1144,14 @@ void UMovieSceneSection::PostPaste()
 		DefaultEaseOut->ClearFlags(RF_Transient);
 	}
 
-	for (UObject* Decoration : GetDecorations())
-	{
-		if (!Decoration->GetClass() || !Decoration->GetClass()->HasAnyClassFlags(CLASS_Transient))
+	ForEachObjectDecoration([](UObject* Decoration)
 		{
-			Decoration->ClearFlags(RF_Transient);
-		}
-	}
+			const UClass* const DecorationClass = Decoration->GetClass();
+			if (!DecorationClass || !DecorationClass->HasAnyClassFlags(CLASS_Transient))
+			{
+				Decoration->ClearFlags(RF_Transient);
+			}
+		});
 }
 
 ECookOptimizationFlags UMovieSceneSection::GetCookOptimizationFlags() const

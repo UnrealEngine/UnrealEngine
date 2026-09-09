@@ -399,3 +399,54 @@ public:
 	}
 };
 
+/**
+ * Mirrors the pre-instanced-struct layout of FMovieSceneDecorationContainer so tests can produce
+ * legacy-format archives. The property name and type must continue to match what
+ * FMovieSceneDecorationContainer::Decorations serialized as before the FInstancedStruct conversion.
+ */
+USTRUCT()
+struct FTestMovieSceneLegacyDecorationContainer
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Decorations;
+};
+
+/** Plain struct decoration type for exercising the struct decoration container API. */
+USTRUCT()
+struct FTestMovieSceneDecorationStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+/** Derived object decoration for the base class matching tests */
+UCLASS(MinimalAPI)
+class UTestMovieSceneDerivedObject : public UTestMovieSceneObject
+{
+	GENERATED_BODY()
+};
+
+/** Track whose removal handler removes another decoration, so removal can be tested with a re-entrant callback */
+UCLASS(MinimalAPI)
+class UTestReentrantRemovalTrack : public UTestMovieSceneTrack
+{
+	GENERATED_BODY()
+
+public:
+
+	TArray<UObject*> RemovedDecorations;
+
+private:
+
+	virtual void OnDecorationRemoved(UObject* Decoration) override
+	{
+		Super::OnDecorationRemoved(Decoration);
+
+		RemovedDecorations.Add(Decoration);
+		RemoveDecoration<UTestMovieSceneLifetimeDecoration>();
+	}
+};

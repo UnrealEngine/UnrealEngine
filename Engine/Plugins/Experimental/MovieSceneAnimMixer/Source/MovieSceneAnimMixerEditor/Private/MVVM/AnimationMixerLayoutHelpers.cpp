@@ -285,30 +285,30 @@ void UpdateLayerRowIndices(
 
 	// Update decoration section row indices to match the layer so
 	// per-row mute/disable applies correctly after reordering.
-	for (UObject* Decoration : Layer->GetDecorations())
-	{
-		IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
-		if (!SectionProvider)
+	Layer->ForEachObjectDecoration([NewRowIndex, ExcludeSections](UObject* const Decoration)
 		{
-			continue;
-		}
-
-		for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
-		{
-			if (!DecSection)
+			IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
+			if (!SectionProvider)
 			{
-				continue;
+				return;
 			}
 
-			if (ExcludeSections && ExcludeSections->Contains(DecSection))
+			for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
 			{
-				continue;
-			}
+				if (!DecSection)
+				{
+					continue;
+				}
 
-			DecSection->Modify();
-			DecSection->SetRowIndex(NewRowIndex);
-		}
-	}
+				if (ExcludeSections && ExcludeSections->Contains(DecSection))
+				{
+					continue;
+				}
+
+				DecSection->Modify();
+				DecSection->SetRowIndex(NewRowIndex);
+			}
+		});
 }
 
 } // namespace UE::Sequencer::AnimationMixerHelpers

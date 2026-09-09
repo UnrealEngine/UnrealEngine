@@ -931,13 +931,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (ensure(MovieScene))
 	{
-		for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
-		{
-			if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+		MovieScene->ForEachObjectDecoration<IMovieSceneDecoration>([](IMovieSceneDecoration* Decoration)
 			{
 				Decoration->OnPreDecorationCompiled();
-			}
-		}
+			});
 
 		MovieScene->ResetGeneratedConditions();
 	}
@@ -1068,13 +1065,10 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	CompiledDataEntries[DataID.Value] = Entry;
 	++ReallocationVersion;
 
-	for (TObjectPtr<UObject> DecorationObject : Sequence->GetMovieScene()->GetDecorations())
-	{
-		if (IMovieSceneDecoration* Decoration = Cast<IMovieSceneDecoration>(DecorationObject))
+	Sequence->GetMovieScene()->ForEachObjectDecoration<IMovieSceneDecoration>([](IMovieSceneDecoration* Decoration)
 		{
 			Decoration->OnPostDecorationCompiled();
-		}
-	}
+		});
 
 #if 0
 #if !NO_LOGGING
@@ -1109,14 +1103,11 @@ void UMovieSceneCompiledDataManager::Gather(const FMovieSceneCompiledDataEntry& 
 		if (OutCompilerData->EntityField)
 		{
 			FMovieSceneEntityComponentFieldBuilder FieldBuilder(OutCompilerData->EntityField);
-			for (TObjectPtr<UObject> DecorationObject : MovieScene->GetDecorations())
-			{
-				if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(DecorationObject))
+			MovieScene->ForEachObjectDecoration<IMovieSceneEntityProvider>([&FieldBuilder](IMovieSceneEntityProvider* Provider)
 				{
 					FMovieSceneEvaluationFieldEntityMetaData MetaData;
 					Provider->PopulateEvaluationField(TRange<FFrameNumber>::All(), MetaData, &FieldBuilder);
-				}
-			}
+				});
 		}
 
 		if (UMovieSceneTrack* Track = MovieScene->GetCameraCutTrack())

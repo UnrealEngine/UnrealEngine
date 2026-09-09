@@ -2,20 +2,42 @@
 
 #include "Decorations/MovieSceneDecorationContainer.h"
 
-#include "MovieScene.h"
-#include "MovieSceneTrack.h"
-#include "MovieSceneSection.h"
+#include "Decorations/IMovieSceneLifetimeDecoration.h"
+#include "UObject/PropertyTag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDecorationContainer)
 
+bool FMovieSceneDecorationEntry::SerializeFromMismatchedTag(const FPropertyTag& InPropertyTag, FStructuredArchive::FSlot InSlot)
+{
+	if (InPropertyTag.Type == NAME_ObjectProperty)
+	{
+		TObjectPtr<UObject> OldDecorationObject = nullptr;
+		InSlot << OldDecorationObject;
+
+		if (OldDecorationObject)
+		{
+			Struct.InitializeAs<FMovieSceneDecorationObject>().Decoration = OldDecorationObject;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+UObject* FMovieSceneDecorationEntry::GetDecorationObject() const
+{
+	const FMovieSceneDecorationObject* const DecorationObject = Struct.GetPtr<FMovieSceneDecorationObject>();
+	return DecorationObject ? DecorationObject->Decoration : nullptr;
+}
 
 UObject* FMovieSceneDecorationContainer::FindDecoration(const TSubclassOf<UObject>& InClass) const
 {
 	if (UClass* Class = InClass.Get())
 	{
-		// Do an exact match - we intentionally do not support derived decorations
-		for (UObject* Decoration : Decorations)
+		for (const FMovieSceneDecorationEntry& DecorationEntry : Decorations)
 		{
+			UObject* const Decoration = DecorationEntry.GetDecorationObject();
 			if (Decoration && Decoration->IsA(Class))
 			{
 				return Decoration;
@@ -25,54 +47,131 @@ UObject* FMovieSceneDecorationContainer::FindDecoration(const TSubclassOf<UObjec
 	return nullptr;
 }
 
-void FMovieSceneDecorationContainer::AddDecoration(UObject* InDecoration, UObject* Outer, TFunctionRef<void(UObject*)> Event)
+void FMovieSceneDecorationContainer::AddDecoration(UObject* InDecoration, UObject* InOuter, TFunctionRef<void(UObject*)> InEvent)
 {
-	check(InDecoration && Outer);
+	check(InDecoration && InOuter);
 
 	if (!ensureMsgf(FindDecoration(InDecoration->GetClass()) == nullptr, TEXT("Attempting to add a decoration when one of the same type already exists. This request will be ignored.")))
 	{
 		return;
 	}
 
-	if (!ensureMsgf(InDecoration->IsIn(Outer->GetOutermost()), TEXT("Attempting to add a decoration from a different pacakge - this is not allowed.")))
+	if (!ensureMsgf(InDecoration->IsIn(InOuter->GetOutermost()), TEXT("Attempting to add a decoration from a different package - this is not allowed.")))
 	{
 		return;
 	}
 
-	Decorations.Add(InDecoration);
-	Event(InDecoration);
+	Decorations.AddDefaulted_GetRef().Struct.InitializeAs<FMovieSceneDecorationObject>(InDecoration);
+	InEvent(InDecoration);
 }
 
-UObject* FMovieSceneDecorationContainer::GetOrCreateDecoration(const TSubclassOf<UObject>& InClass, UObject* Outer, TFunctionRef<void(UObject*)> Event)
+UObject* FMovieSceneDecorationContainer::GetOrCreateDecoration(const TSubclassOf<UObject>& InClass, UObject* InOuter, TFunctionRef<void(UObject*)> InEvent)
 {
 	UObject* Found = FindDecoration(InClass);
 	if (!Found)
 	{
-		Found = NewObject<UObject>(Outer, InClass, NAME_None, RF_Transactional);
-		Decorations.Add(Found);
-		Event(Found);
+		Found = NewObject<UObject>(InOuter, InClass, NAME_None, RF_Transactional);
+		Decorations.AddDefaulted_GetRef().Struct.InitializeAs<FMovieSceneDecorationObject>(Found);
+		InEvent(Found);
 	}
 	return Found;
 }
 
-void FMovieSceneDecorationContainer::RemoveDecoration(const TSubclassOf<UObject>& InClass, TFunctionRef<void(UObject*)> Event)
+void FMovieSceneDecorationContainer::RemoveDecoration(const TSubclassOf<UObject>& InClass, TFunctionRef<void(UObject*)> InEvent)
 {
-	if (UClass* Class = InClass.Get())
+	UClass* const Class = InClass.Get();
+	if (!Class)
 	{
-		for (int32 Index = Decorations.Num()-1; Index >= 0; --Index)
+		return;
+	}
+
+	// Settle the array before notifying, because a notification may itself add or remove decorations
+	TArray<UObject*, TInlineAllocator<1>> RemovedDecorations;
+
+	for (int32 Index = Decorations.Num() - 1; Index >= 0; --Index)
+	{
+		UObject* const Decoration = Decorations[Index].GetDecorationObject();
+		if (Decoration && Decoration->IsA(Class))
 		{
-			if (Decorations[Index] && Decorations[Index]->IsA(Class))
-			{
-				Event(Decorations[Index]);
-				Decorations.RemoveAtSwap(Index);
-			}
+			RemovedDecorations.Add(Decoration);
+			Decorations.RemoveAtSwap(Index);
+		}
+	}
+
+	for (UObject* const RemovedDecoration : RemovedDecorations)
+	{
+		InEvent(RemovedDecoration);
+	}
+}
+
+bool FMovieSceneDecorationContainer::RemoveDecoration(const UScriptStruct* const InStruct)
+{
+	if (!InStruct)
+	{
+		return false;
+	}
+
+	const int32 NumRemoved = Decorations.RemoveAllSwap([InStruct](const FMovieSceneDecorationEntry& DecorationEntry)
+		{
+			return DecorationEntry.Struct.GetScriptStruct() == InStruct;
+		});
+
+	return NumRemoved > 0;
+}
+
+TArray<TObjectPtr<UObject>> FMovieSceneDecorationContainer::GetDecorationObjects() const
+{
+	TArray<TObjectPtr<UObject>> OutArray;
+	OutArray.Reserve(Decorations.Num());
+	ForEachObjectDecoration([&OutArray](UObject* const InDecoration)
+		{
+			OutArray.Add(InDecoration);
+		});
+	return OutArray;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+TArray<TObjectPtr<UObject>> FMovieSceneDecorationContainer::GetDecorations() const
+{
+	return GetDecorationObjects();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FMovieSceneDecorationContainer::ForEachObjectDecoration(TFunctionRef<void(UObject*)> InCallback) const
+{
+	for (const FMovieSceneDecorationEntry& DecorationEntry : Decorations)
+	{
+		if (UObject* const Decoration = DecorationEntry.GetDecorationObject())
+		{
+			InCallback(Decoration);
 		}
 	}
 }
 
-TArrayView<const TObjectPtr<UObject>> FMovieSceneDecorationContainer::GetDecorations() const
+void FMovieSceneDecorationContainer::ForEachObjectDecorationBreakable(TFunctionRef<bool(UObject*)> InCallback) const
 {
-	return Decorations;
+	for (const FMovieSceneDecorationEntry& DecorationEntry : Decorations)
+	{
+		UObject* const Decoration = DecorationEntry.GetDecorationObject();
+		if (Decoration && !InCallback(Decoration))
+		{
+			return;
+		}
+	}
+}
+
+bool FMovieSceneDecorationContainer::RemoveNulls()
+{
+	const int32 NumRemoved = Decorations.RemoveAll([](const FMovieSceneDecorationEntry& InEntry)
+		{
+			// An object entry goes away when its decoration is null. An empty entry always goes away, but a valid struct decoration is kept.
+			if (const FMovieSceneDecorationObject* const DecorationObject = InEntry.Struct.GetPtr<FMovieSceneDecorationObject>())
+			{
+				return DecorationObject->Decoration == nullptr;
+			}
+			return !InEntry.Struct.IsValid();
+		});
+	return NumRemoved > 0;
 }
 
 void UMovieSceneDecorationContainerObject::Serialize(FArchive& Ar)
@@ -89,97 +188,145 @@ void UMovieSceneDecorationContainerObject::Serialize(FArchive& Ar)
 	}
 }
 
-void UMovieSceneDecorationContainerObject::AddDecoration(UObject* InDecoration)
+void UMovieSceneDecorationContainerObject::AddDecoration(UObject* const InDecoration)
 {
-	Decorations.AddDecoration(InDecoration, this, [this](UObject* Decoration){
-		this->OnDecorationAdded(Decoration);
-	});
-	MarkAsChanged();
+	bool bAdded = false;
+
+	Decorations.AddDecoration(InDecoration, this, [this, &bAdded](UObject* Decoration)
+		{
+			bAdded = true;
+			this->OnDecorationAdded(Decoration);
+		});
+
+	if (bAdded)
+	{
+		MarkAsChanged();
+	}
 }
 
 UObject* UMovieSceneDecorationContainerObject::GetOrCreateDecoration(const TSubclassOf<UObject>& InClass)
 {
-	UObject* Result = Decorations.GetOrCreateDecoration(InClass, this, [this](UObject* Decoration){
-		this->OnDecorationAdded(Decoration);
-	});
-	MarkAsChanged();
+	bool bCreated = false;
+
+	UObject* const Result = Decorations.GetOrCreateDecoration(InClass, this, [this, &bCreated](UObject* Decoration)
+		{
+			bCreated = true;
+			this->OnDecorationAdded(Decoration);
+		});
+
+	if (bCreated)
+	{
+		MarkAsChanged();
+	}
+
 	return Result;
 }
 
 void UMovieSceneDecorationContainerObject::RemoveDecoration(const TSubclassOf<UObject>& InClass)
 {
-	Decorations.RemoveDecoration(InClass, [this](UObject* Decoration){
-		MutedDecorations.Remove(Decoration);
-		DisabledDecorations.Remove(Decoration);
-		this->OnDecorationRemoved(Decoration);
-	});
-	MarkAsChanged();
-}
+	bool bRemoved = false;
 
-bool UMovieSceneDecorationContainerObject::IsDecorationMuted(const UObject* Decoration) const
-{
-	return MutedDecorations.Contains(Decoration);
-}
+	Decorations.RemoveDecoration(InClass, [this, &bRemoved](UObject* Decoration)
+		{
+			bRemoved = true;
+			MutedDecorations.Remove(Decoration);
+			DisabledDecorations.Remove(Decoration);
+			this->OnDecorationRemoved(Decoration);
+		});
 
-void UMovieSceneDecorationContainerObject::SetDecorationMuted(UObject* Decoration, bool bMuted)
-{
-	if (bMuted)
+	if (bRemoved)
 	{
-		if (MutedDecorations.Add(Decoration).IsValidId())
+		MarkAsChanged();
+	}
+}
+
+bool UMovieSceneDecorationContainerObject::IsDecorationMuted(const UObject* const InDecoration) const
+{
+	return MutedDecorations.Contains(InDecoration);
+}
+
+void UMovieSceneDecorationContainerObject::SetDecorationMuted(UObject* const InDecoration, const bool bInMuted)
+{
+	if (bInMuted)
+	{
+		if (MutedDecorations.Add(InDecoration).IsValidId())
 		{
 			MarkAsChanged();
 		}
 	}
 	else
 	{
-		if (MutedDecorations.Remove(Decoration) > 0)
+		if (MutedDecorations.Remove(InDecoration) > 0)
 		{
 			MarkAsChanged();
 		}
 	}
 }
 
-bool UMovieSceneDecorationContainerObject::IsDecorationDisabled(const UObject* Decoration) const
+bool UMovieSceneDecorationContainerObject::IsDecorationDisabled(const UObject* const InDecoration) const
 {
-	return DisabledDecorations.Contains(Decoration);
+	return DisabledDecorations.Contains(InDecoration);
 }
 
-void UMovieSceneDecorationContainerObject::SetDecorationDisabled(UObject* Decoration, bool bDisabled)
+void UMovieSceneDecorationContainerObject::SetDecorationDisabled(UObject* const InDecoration, const bool bInDisabled)
 {
-	const bool bCurrentlyDisabled = DisabledDecorations.Contains(Decoration);
-	if (bDisabled == bCurrentlyDisabled)
+	const bool bCurrentlyDisabled = DisabledDecorations.Contains(InDecoration);
+	if (bInDisabled == bCurrentlyDisabled)
 	{
 		return;
 	}
 
 	Modify();
 
-	if (bDisabled)
+	if (bInDisabled)
 	{
-		DisabledDecorations.Add(Decoration);
+		DisabledDecorations.Add(InDecoration);
 	}
 	else
 	{
-		DisabledDecorations.Remove(Decoration);
+		DisabledDecorations.Remove(InDecoration);
 	}
 
 	MarkAsChanged();
 }
 
-bool UMovieSceneDecorationContainerObject::IsDecorationActive(const UObject* Decoration) const
+bool UMovieSceneDecorationContainerObject::IsDecorationActive(const UObject* const InDecoration) const
 {
-	return !IsDecorationMuted(Decoration) && !IsDecorationDisabled(Decoration);
+	return !IsDecorationMuted(InDecoration) && !IsDecorationDisabled(InDecoration);
 }
 
 TArray<UObject*> UMovieSceneDecorationContainerObject::GetActiveDecorations() const
 {
 	TArray<UObject*> Result;
-	for (const TObjectPtr<UObject>& Decoration : Decorations.GetDecorations())
-	{
-		if (Decoration && IsDecorationActive(Decoration))
+	Result.Reserve(Decorations.GetDecorationEntries().Num());
+	Decorations.ForEachObjectDecoration([this, &Result](UObject* const InDecoration)
 		{
-			Result.Add(Decoration);
-		}
-	}
+			if (IsDecorationActive(InDecoration))
+			{
+				Result.Add(InDecoration);
+			}
+		});
 	return Result;
+}
+
+void UMovieSceneDecorationContainerObject::ReconstructLifetimeDecorations(UMovieScene* const InMovieScene)
+{
+	Decorations.ForEachObjectDecoration([InMovieScene](UObject* const InDecoration)
+		{
+			if (IMovieSceneLifetimeDecoration* const Lifetime = Cast<IMovieSceneLifetimeDecoration>(InDecoration))
+			{
+				Lifetime->OnReconstruct(InMovieScene);
+			}
+		});
+}
+
+void UMovieSceneDecorationContainerObject::DestroyLifetimeDecorations(UMovieScene* const InMovieScene)
+{
+	Decorations.ForEachObjectDecoration([InMovieScene](UObject* const InDecoration)
+		{
+			if (IMovieSceneLifetimeDecoration* const Lifetime = Cast<IMovieSceneLifetimeDecoration>(InDecoration))
+			{
+				Lifetime->OnDestroy(InMovieScene);
+			}
+		});
 }
