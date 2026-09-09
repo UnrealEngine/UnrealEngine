@@ -174,11 +174,21 @@ enum class EMPCookGeneratorSplit : uint8
 	NoneOnSameWorker,
 };
 
-/** Setting that determines what kind of references are followed to decide what gets cooked. */
+/**
+ * Setting that determines what kind of references are followed to decide what gets cooked.
+ * @see comments on [CookSettings]:RequiredReachability in BaseEditor.ini.
+ */
 enum class ERequiredReachability : uint8
 {
 	Editor,
 	UsedInGame,
+	/**
+	 * We are supposed to cook only references from the output cooked package, but we don't know that up-front during
+	 * a full recook. So instead we guess based on the UsedInGame references from AssetRegistry. We do a second
+	 * search of the references from each cooked package as we find them, and mark those packages as the ReferencedSet.
+	 * Some of our initially guessed packages are unnecessarily cooked; those are not added to the ReferencedSet.
+	 */
+	TargetPlatform,
 	Count,
 };
 

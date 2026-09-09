@@ -173,12 +173,15 @@ const TCHAR* LexToString(UE::Cook::ECookPhase Phase)
 
 const TCHAR* GetRequiredReachabilityValidValuesDisplayText()
 {
+	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
 	return TEXT("\n\tEditor: Packages reachable by any reference, even Editor-Only references, will be cooked.")
-		TEXT("\n\tUsedInGame: Only packages reachable by UsedInGame references will be cooked.");
+		TEXT("\n\tUsedInGame: Only packages reachable by UsedInGame references will be cooked.")
+		TEXT("\n\tTargetPlatform: Only packages reachable by the references the cooked packages contain will be staged.");
 }
 
 bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachability& OutRequiredReachability)
 {
+	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
 	Text.TrimStartAndEndInline();
 	if (Text.Equals(TEXT("Editor"), ESearchCase::IgnoreCase))
 	{
@@ -190,16 +193,22 @@ bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachabil
 		OutRequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
 		return true;
 	}
+	if (Text.Equals(TEXT("TargetPlatform"), ESearchCase::IgnoreCase))
+	{
+		OutRequiredReachability = UE::Cook::ERequiredReachability::TargetPlatform;
+		return true;
+	}
 	return false;
 }
 
 const TCHAR* LexToString(UE::Cook::ERequiredReachability RequiredReachability)
 {
-	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 2);
+	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
 	switch (RequiredReachability)
 	{
 	case UE::Cook::ERequiredReachability::Editor: return TEXT("Editor");
 	case UE::Cook::ERequiredReachability::UsedInGame: return TEXT("UsedInGame");
+	case UE::Cook::ERequiredReachability::TargetPlatform: return TEXT("TargetPlatform");
 	default: return TEXT("<Invalid>");
 	}
 }
@@ -909,11 +918,12 @@ void FInitializeConfigSettings::MoveToLocal(UCookOnTheFlyServer& COTFS)
 
 void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 {
+	FParse::Value(FCommandLine::Get(), TEXT("-CookShowInstigator="), CookShowInstigator); // We don't store this on COTFS, so reparse it from commandLine
+	RequiredReachability = COTFS.RequiredReachability;
 	bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = COTFS.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = COTFS.bDependencyTrackingEnabled;
 	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
-	FParse::Value(FCommandLine::Get(), TEXT("-CookShowInstigator="), CookShowInstigator); // We don't store this on COTFS, so reparse it from commandLine
 	TSet<FName> COTFSNeverCookPackageList;
 	COTFS.PackageTracker->NeverCookPackageList.GetValues(COTFSNeverCookPackageList);
 	NeverCookPackageList = COTFSNeverCookPackageList.Array();
@@ -947,11 +957,12 @@ FString LexToString(FPlatformMemoryStats::EMemoryPressureStatus Value)
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value)
 {
 	Writer.BeginObject();
+	Writer << "CookShowInstigator" << Value.CookShowInstigator;
+	Writer << "RequiredReachability" << static_cast<uint8>(Value.RequiredReachability);
 	Writer << "LegacyBuildDependencies" << Value.bLegacyBuildDependencies;
 	Writer << "LegacyBuildDependenciesDueToNoZenStore" << Value.bLegacyBuildDependenciesDueToNoZenStore;
 	Writer << "DependencyTrackingEnabled" << Value.bDependencyTrackingEnabled;
 	Writer << "CookIncrementalAllowAllClasses" << Value.bCookIncrementalAllowAllClasses;
-	Writer << "CookShowInstigator" << Value.CookShowInstigator;
 	Writer << "NeverCookPackageList" << Value.NeverCookPackageList;
 	
 	Writer.BeginArray("PlatformSpecificNeverCookPackages");
@@ -971,11 +982,22 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& OutValue)
 {
 	bool bOk = Field.IsObject();
+	bOk = LoadFromCompactBinary(Field["CookShowInstigator"], OutValue.CookShowInstigator) & bOk;
+	uint8 RequiredReachabilityInt = static_cast<uint8>(UE::Cook::ERequiredReachability::UsedInGame);
+	if (LoadFromCompactBinary(Field["RequiredReachability"], RequiredReachabilityInt)
+		&& RequiredReachabilityInt < static_cast<uint8>(UE::Cook::ERequiredReachability::Count))
+	{
+		OutValue.RequiredReachability = static_cast<UE::Cook::ERequiredReachability>(RequiredReachabilityInt);
+	}
+	else
+	{
+		OutValue.RequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
+		bOk = false;
+	}
 	bOk = LoadFromCompactBinary(Field["LegacyBuildDependencies"], OutValue.bLegacyBuildDependencies) & bOk;
 	bOk = LoadFromCompactBinary(Field["LegacyBuildDependenciesDueToNoZenStore"], OutValue.bLegacyBuildDependenciesDueToNoZenStore) & bOk;
 	bOk = LoadFromCompactBinary(Field["DependencyTrackingEnabled"], OutValue.bDependencyTrackingEnabled) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookIncrementalAllowAllClasses"], OutValue.bCookIncrementalAllowAllClasses) & bOk;
-	bOk = LoadFromCompactBinary(Field["CookShowInstigator"], OutValue.CookShowInstigator) & bOk;
 	bOk = LoadFromCompactBinary(Field["NeverCookPackageList"], OutValue.NeverCookPackageList) & bOk;
 
 	ITargetPlatformManagerModule& TPM(GetTargetPlatformManagerRef());

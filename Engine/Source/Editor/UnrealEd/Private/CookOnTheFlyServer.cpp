@@ -6618,69 +6618,6 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// Report the memory settings
 	UE_LOGF(LogCook, Display, "CookSettings for Memory:%ls", *GetCookSettingsForMemoryLogText());
 
-	UE::Cook::ERequiredReachability ParsedRequiredReachability = UE::Cook::ERequiredReachability::Count;
-	FString ParamText;
-	if (FParse::Value(CommandLine, TEXT("-Cook.RequiredReachability="), ParamText))
-	{
-		if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
-		{
-			UE_LOGF(LogCook, Error,
-				"Invalid commandline argument for -Cook.RequiredReachability=%ls. Valid values are:%ls",
-				*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
-		}
-	}
-	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
-	{
-		bool bSkipOnlyEditorOnly = false;
-		bool bSkipOnlyEditorOnlyParamExists = false;
-		ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, &bSkipOnlyEditorOnlyParamExists);
-		if (bSkipOnlyEditorOnlyParamExists)
-		{
-			UE_LOGF(LogCook, Warning,
-				"-SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
-				"The remaining functionality is activated by -Cook.RequiredReachability=Editor, and includes only the ability to follow declared editoronly references. "
-				"Unexpected loads are no longer added to the cook. Change your commandline argument -Cook.RequiredReachability=<Value>. "
-				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
-			if (!bSkipOnlyEditorOnly)
-			{
-				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
-			}
-		}
-	}
-	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
-	{
-		if (GConfig->GetString(TEXT("CookSettings"), TEXT("RequiredReachability"), ParamText, GEditorIni))
-		{
-			if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
-			{
-				UE_LOGF(LogCook, Error,
-					"Invalid config value Editor.ini:[CookSettings]:RequiredReachability=%ls. Valid values are:%ls",
-					*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
-			}
-		}
-	}
-	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
-	{
-		bool bSkipOnlyEditorOnly = false;
-		if (GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni))
-		{
-			UE_LOGF(LogCook, Warning,
-				"Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
-				"The remaining functionality is activated by Editor.ini:[CookSettings]:RequiredReachability=Editor and includes only the ability to follow declared editoronly references. "
-				"Unexpected loads are no longer added to the cook. Change your Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false setting to RequiredReachability=<Value>. "
-				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
-			if (!bSkipOnlyEditorOnly)
-			{
-				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
-			}
-		}
-	}
-	if (ParsedRequiredReachability != UE::Cook::ERequiredReachability::Count)
-	{
-		RequiredReachability = ParsedRequiredReachability;
-	}
-	UE_LOGF(LogCook, Display, "Cook.RequiredReachability = %ls", LexToString(RequiredReachability));
-
 	// Debugging hidden dependencies
 	bHiddenDependenciesDebug = FParse::Param(CommandLine, TEXT("HiddenDependenciesDebug"));
 	if (bHiddenDependenciesDebug)
@@ -10678,6 +10615,10 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	FParse::Value(CommandLine, TEXT("-CookShowInstigator="), CookShowInstigator);
 	LoadNeverCookLocal(BeginContext);
 
+	// LoadRequiredReachability must come after FDependencyTrackingConfigParser assignments above, those fields
+	// are used for validation.
+	LoadRequiredReachabilityLocal(BeginContext);
+
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
 		FConfigFile PlatformEngineIni;
@@ -10696,6 +10637,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 
 void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings)
 {
+	RequiredReachability = Settings.RequiredReachability;
 	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = Settings.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = Settings.bDependencyTrackingEnabled;
@@ -10740,7 +10682,7 @@ void FBeginCookConfigSettings::LoadNeverCookLocal(FBeginCookContext& BeginContex
 	}
 }
 
-}
+} // namespace UE::Cook
 
 void UCookOnTheFlyServer::SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings)
 {
@@ -11002,6 +10944,109 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		}
 	}
 }
+
+namespace UE::Cook
+{
+
+void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& BeginContext)
+{
+	const TCHAR* CommandLine = FCommandLine::Get();
+	UE::Cook::ERequiredReachability ParsedRequiredReachability = UE::Cook::ERequiredReachability::Count;
+	FString ParamText;
+	if (FParse::Value(CommandLine, TEXT("-Cook.RequiredReachability="), ParamText))
+	{
+		if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
+		{
+			UE_LOGF(LogCook, Error,
+				"Invalid commandline argument for -Cook.RequiredReachability=%ls. Valid values are:%ls",
+				*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		bool bSkipOnlyEditorOnly = false;
+		bool bSkipOnlyEditorOnlyParamExists = false;
+		ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, &bSkipOnlyEditorOnlyParamExists);
+		if (bSkipOnlyEditorOnlyParamExists)
+		{
+			UE_LOGF(LogCook, Warning,
+				"-SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
+				"The remaining functionality is activated by -Cook.RequiredReachability=Editor, and includes only the ability to follow declared editoronly references. "
+				"Unexpected loads are no longer added to the cook. Change your commandline argument -Cook.RequiredReachability=<Value>. "
+				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
+			if (!bSkipOnlyEditorOnly)
+			{
+				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+			}
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		if (GConfig->GetString(TEXT("CookSettings"), TEXT("RequiredReachability"), ParamText, GEditorIni))
+		{
+			if (!UE::Cook::TryParseRequiredReachability(ParamText, ParsedRequiredReachability))
+			{
+				UE_LOGF(LogCook, Error,
+					"Invalid config value Editor.ini:[CookSettings]:RequiredReachability=%ls. Valid values are:%ls",
+					*ParamText, UE::Cook::GetRequiredReachabilityValidValuesDisplayText());
+			}
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		bool bSkipOnlyEditorOnly = false;
+		if (GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni))
+		{
+			UE_LOGF(LogCook, Warning,
+				"Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false is no longer fully supported; its behavior has changed, see the 6.0 release notes. "
+				"The remaining functionality is activated by Editor.ini:[CookSettings]:RequiredReachability=Editor and includes only the ability to follow declared editoronly references. "
+				"Unexpected loads are no longer added to the cook. Change your Editor.ini:[CookSettings]:SkipOnlyEditorOnly=false setting to RequiredReachability=<Value>. "
+				"<Value> is Editor for the remaining functionality of SkipOnlyEditorOnly=false or UsedInGame for SkipOnlyEditorOnly=true.");
+			if (!bSkipOnlyEditorOnly)
+			{
+				ParsedRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+			}
+		}
+	}
+	if (ParsedRequiredReachability == UE::Cook::ERequiredReachability::Count)
+	{
+		ParsedRequiredReachability = BeginContext.COTFS.RequiredReachability; // Take the default from UCOTFS's header.
+	}
+
+	if (ParsedRequiredReachability != ERequiredReachability::TargetPlatform)
+	{
+		// Nothing further to validate.
+	}
+	else if (bLegacyBuildDependencies)
+	{
+		UE_LOGF(LogCook, Display,
+			"Cook.RequiredReachability downgraded to UsedInGame because incremental cook dependencies are disabled.");
+		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
+	}
+	else if (!bDependencyTrackingEnabled)
+	{
+		UE_LOGF(LogCook, Display,
+			"Cook.RequiredReachability downgraded to UsedInGame because dependency tracking is not enabled.");
+		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
+	}
+	else if (BeginContext.COTFS.bSkipSave)
+	{
+		UE_LOGF(LogCook, Display,
+			"Cook.RequiredReachability downgraded to UsedInGame because -SkipSave is enabled.");
+		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
+	}
+	else if (BeginContext.COTFS.IsCookOnTheFlyMode())
+	{
+		UE_LOGF(LogCook, Display,
+			"Cook.RequiredReachability downgraded to UsedInGame because the cooker is running in CookOnTheFly mode.");
+		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
+	}
+	RequiredReachability = ParsedRequiredReachability;
+
+	UE_LOGF(LogCook, Display, "Cook.RequiredReachability = %ls", LexToString(RequiredReachability));
+}
+
+} // namespace UE::Cook
 
 void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 {

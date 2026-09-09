@@ -502,10 +502,15 @@ namespace UE::Cook
 	{
 		/** Initialize NeverCookPackageList from packaging settings and platform-specific sources. */
 		void LoadLocal(FBeginCookContext& BeginContext);
+		/** Helper for LoadLocal: Loads the nevercook settings. */
 		void LoadNeverCookLocal(FBeginCookContext& BeginContext);
+		/** Helper for LoadLocal: Loads and validates the TargetReachability settings. */
+		void LoadRequiredReachabilityLocal(FBeginCookContext& BeginContext);
+		/** Helper for FCookWorkerServer: populate *this by copying from COTFS's copy of the settings. */
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
 		FString CookShowInstigator;
+		ERequiredReachability RequiredReachability = ERequiredReachability::UsedInGame;
 		bool bLegacyBuildDependencies = false;
 		bool bLegacyBuildDependenciesDueToNoZenStore = false;
 		bool bDependencyTrackingEnabled = true;
