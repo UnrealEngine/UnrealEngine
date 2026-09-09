@@ -3,34 +3,31 @@
 #include "AndroidPlatformElectraDecoders.h"
 #include "IElectraCodecRegistry.h"
 
+#include "common_video/VideoDecoder_Android.h"
+#include "common_video/VideoDecoderCapabilities_Android.h"
+#include "aac/AAC_AudioDecoder_Android.h"
+
+// Old decoder implementations, remove soon.
 #include "h264/H264_VideoDecoder_Android.h"
 #include "h265/H265_VideoDecoder_Android.h"
 #include "vpx/VPx_VideoDecoder_Android.h"
-#include "aac/AAC_AudioDecoder_Android.h"
-
-#include "HAL/IConsoleManager.h"
 
 
 namespace PlatformElectraDecodersAndroid
 {
 	static TArray<TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe>> Factories;
-
-	TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS(
-		TEXT("ElectraDecoders.AndroidRebasePTS"),
-		true,
-		TEXT("Rebase PTS to zero for Android decoders.\n")
-		TEXT(" true: rebase so values start at 0, false use original values"),
-		ECVF_Default);
 }
-
 
 void FPlatformElectraDecodersAndroid::Startup()
 {
+	// Ask the device which video decoders it has and what they are capable of.
+	ElectraAndroidVideoCodecCapabilities::Startup();
 }
 
 void FPlatformElectraDecodersAndroid::Shutdown()
 {
 	PlatformElectraDecodersAndroid::Factories.Empty();
+	ElectraAndroidVideoCodecCapabilities::Shutdown();
 }
 
 void FPlatformElectraDecodersAndroid::RegisterWithCodecFactory(IElectraCodecRegistry* InCodecFactoryToRegisterWith)
@@ -47,14 +44,14 @@ void FPlatformElectraDecodersAndroid::RegisterWithCodecFactory(IElectraCodecRegi
 			}
 		};
 
-		// H.264 video decoder
-		RegisterFactory(FH264VideoDecoderAndroid::CreateFactory());
-		// H.265 video decoder
-		RegisterFactory(FH265VideoDecoderAndroid::CreateFactory());
-		// VP8/VP9 video decoder
-		RegisterFactory(FVPxVideoDecoderAndroid::CreateFactory());
+		// Common video decoder for H.264, H.265, VP8, VP9 and AV1.
+		RegisterFactory(FVideoDecoderAndroid::CreateFactory());
 		// AAC audio decoder
 		RegisterFactory(FAACAudioDecoderAndroid::CreateFactory());
 
+		// Register old implementations for now. Remove soon.
+		RegisterFactory(FH264VideoDecoderAndroid::CreateFactory());
+		RegisterFactory(FH265VideoDecoderAndroid::CreateFactory());
+		RegisterFactory(FVPxVideoDecoderAndroid::CreateFactory());
 	}
 }

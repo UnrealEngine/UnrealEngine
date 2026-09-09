@@ -26,6 +26,27 @@
 	<!-- optional additions to proguard -->
 	<proguardAdditions>
 		<insert>
+-keep class com.epicgames.unreal.ElectraDecoderVideoCapabilities {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCapabilities$FCodecCapabilities {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCommon {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCommon$FCreateParameters {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCommon$FDecoderInformation {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCommon$FOutputFormatInfo {
+	public *;
+}
+-keep class com.epicgames.unreal.ElectraDecoderVideoCommon$FOutputBufferInfo {
+	public *;
+}
 -keep class com.epicgames.unreal.ElectraDecoderVideoH264 {
 	public *;
 }
