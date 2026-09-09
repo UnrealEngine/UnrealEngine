@@ -634,12 +634,21 @@ ESplinePointType::Type ConvertInterpCurveModeToSplinePointType(EInterpCurveMode 
 
 void USplineComponent::Serialize(FArchive& Ar)
 {
+	// LastAuthority is only read back on load (see Synchronize below), so stamp it for the write and
+	// restore it afterwards. Leaving it assigned makes the component's serialized text depend on whether
+	// anything serialized it earlier in the process, which is not stable across cooks.
+	const ELastAuthority PreSaveLastAuthority = LastAuthority;
 	if (Ar.IsSaving())
 	{
 		LastAuthority = ShouldUseSplineCurves() ? ELastAuthority::SplineCurves : ELastAuthority::Spline;
 	}
-	
+
 	Super::Serialize(Ar);
+
+	if (Ar.IsSaving())
+	{
+		LastAuthority = PreSaveLastAuthority;
+	}
 
 #if WITH_EDITOR
 	// Stamp the owning pathname into SplineCurves / FTangentSpline so any warnings fired by the
