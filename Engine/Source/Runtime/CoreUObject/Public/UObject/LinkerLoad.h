@@ -134,7 +134,7 @@ protected:
 	/** Linker loading status. */
 	enum ELinkerStatus
 	{
-		/** Error occured when loading. */
+		/** Error occurred when loading. */
 		LINKER_Failed = 0,
 		/** Operation completed successfully. */
 		LINKER_Loaded = 1,
@@ -145,7 +145,7 @@ protected:
 	/** Verify result. */
 	enum EVerifyResult
 	{
-		/** Error occured when verifying import (can be fatal). */
+		/** Error occurred when verifying import (can be fatal). */
 		VERIFY_Failed = 0,
 		/** Verify completed successfully. */
 		VERIFY_Success = 1,
