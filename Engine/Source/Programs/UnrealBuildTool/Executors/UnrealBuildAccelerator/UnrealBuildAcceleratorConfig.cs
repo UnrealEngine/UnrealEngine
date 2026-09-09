@@ -137,6 +137,7 @@ namespace UnrealBuildTool
 		/// The amount of gigabytes UBA is allowed to use to store workset and cached data. It is a good idea to have this >10gb
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "StoreCapacityGb")]
 		[CommandLine("-UBAStoreCapacityGb")]
 		public int StoreCapacityGb { get; set; } = 40;
 
