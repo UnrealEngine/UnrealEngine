@@ -6,6 +6,7 @@
 #include "Internationalization/Text.h"
 #include "LocalizableMessage.h"
 #include "LocalizationContext.h"
+#include "LocalizationOverrides.h"
 
 DEFINE_LOG_CATEGORY(LogLocalizableMessageProcessor);
 
@@ -42,7 +43,20 @@ FText FLocalizableMessageProcessor::Localize(const FLocalizableMessage& Message,
 	{
 		if (ensure(Substitution.Value.IsValid()))
 		{
-			if (const LocalizeValueFnc* Functor = LocalizeValueMapping.Find(Substitution.Value.GetScriptStruct()->GetFName()))
+			FName TypeName = Substitution.Value.GetScriptStruct()->GetFName();
+
+			const LocalizationOverrides::FOverrideFunction* OverrideFn = LocalizationOverrides::FindOverride(TypeName);
+			if (OverrideFn != nullptr)
+			{
+				TOptional<FFormatArgumentValue> OverrideResult = (*OverrideFn)(Substitution.Value, Context);
+				if (OverrideResult.IsSet())
+				{
+					FormatArguments.Add(Substitution.Key, MoveTemp(OverrideResult.GetValue()));
+					continue;
+				}
+			}
+
+			if (const LocalizeValueFnc* Functor = LocalizeValueMapping.Find(TypeName))
 			{
 				FFormatArgumentValue SubstitutionResult = (*Functor)(Substitution.Value, Context);
 				FormatArguments.Add(Substitution.Key, MoveTemp(SubstitutionResult));
