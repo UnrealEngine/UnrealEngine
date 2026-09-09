@@ -201,15 +201,15 @@ namespace UE::ControlRig::Promises
 			return {};
 		}
 
-		const FRigResolvedPromise* const Resolved = Resolution.FindResolution(*Promise);
-		if (!Resolved)
+		const FRigResolvedPromise* const ResolvedPromise = Resolution.FindResolvedPromise(*Promise);
+		if (!ResolvedPromise)
 		{
 			return {};
 		}
 
 		if (const bool bWholeRange = !Address->Index.IsSet())
 		{
-			return Resolved->Elements;
+			return ResolvedPromise->Elements;
 		}
 
 		if (Address->bWithoutBrackets)
@@ -229,11 +229,80 @@ namespace UE::ControlRig::Promises
 		// When the index is negative, count back from the end, so -1 reaches the last element. 
 		// An index past either end reaches nothing.
 		const int32 ElementIndex = Address->Index.GetValue() < 0 ?
-			Resolved->Elements.Num() + *Address->Index :
+			ResolvedPromise->Elements.Num() + *Address->Index :
 			*Address->Index;
 
-		const TOptional<FRigElementKey> Element = Resolved->FindElement(ElementIndex);
+		const TOptional<FRigElementKey> Element = ResolvedPromise->FindElement(ElementIndex);
 
 		return Element.IsSet() ? TArray<FRigElementKey>({ *Element }) : TArray<FRigElementKey>();
+	}
+
+	const TOptional<FString> FRigPromiseSemanticResolution::FindPromisedElementLabel(
+		const FRigElementKey& Element,
+		const bool bConsiderUntenablePromises) const
+	{
+		TOptional<FString> Result;
+
+		const FRigPromiseKey* PromiseKeyPtr = Resolution.FindPromise(Element);
+		if (!PromiseKeyPtr)
+		{
+			return Result;
+		}
+
+		const FRigPromise* PromisePtr = [PromiseKeyPtr, bConsiderUntenablePromises, this]() -> const FRigPromise*
+			{
+				const FRigPromise* TenablePromisePtr = PromiseStore.TenablePromises.FindByPredicate(
+					[PromiseKeyPtr](const FRigPromise& Promise)
+					{
+						return Promise.Key == *PromiseKeyPtr;
+					});
+				if (TenablePromisePtr)
+				{
+					return TenablePromisePtr;
+				}
+
+				if (!bConsiderUntenablePromises)
+				{
+					return nullptr;
+				}
+
+				const FRigPromise* UntenablePromisePtr = PromiseStore.UntenablePromises.FindByPredicate(
+					[PromiseKeyPtr](const FRigPromise& Promise)
+					{
+						return Promise.Key == *PromiseKeyPtr;
+					});
+
+				return UntenablePromisePtr;
+			}();
+		if (!PromisePtr)
+		{
+			return Result;
+		}
+
+		const FRigResolvedPromise* ResolvedPromisePtr = Resolution.FindResolvedPromise(*PromisePtr);
+		if (!ResolvedPromisePtr)
+		{
+			return Result;
+		}
+
+		const int32 ElementIndex =
+			ResolvedPromisePtr->Elements.IndexOfByPredicate([&Element](const FRigElementKey& PromisedElement)
+			{
+				return PromisedElement == Element;
+			});
+
+		if (ElementIndex != INDEX_NONE)
+		{
+			if (PromisePtr->Key.ModuleName.IsNone())
+			{
+				Result = FString::Printf(TEXT("%s<%i>"), *PromisePtr->Name.ToString(), ElementIndex);
+			}
+			else
+			{
+				Result = FString::Printf(TEXT("%s/%s<%i>"), *PromisePtr->Key.ModuleName.ToString(), *PromisePtr->Name.ToString(), ElementIndex);
+			}
+		}
+
+		return Result;
 	}
 }

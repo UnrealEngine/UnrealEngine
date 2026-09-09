@@ -55,7 +55,7 @@ namespace UE::ControlRig::Promises
 		UE_API const FRigPromiseKey* FindPromise(const FRigElementKey& Element) const;
 
 		/** Returns the promise's resolution, or nullptr where the store held no promise under its key. */
-		[[nodiscard]] UE_API const FRigResolvedPromise* FindResolution(const FRigPromise& InPromise) const;
+		[[nodiscard]] UE_API const FRigResolvedPromise* FindResolvedPromise(const FRigPromise& InPromise) const;
 
 		/** Returns the promise keys mapped to their resolution */
 		const TMap<FRigPromiseKey, FRigResolvedPromise>& GetPromiseKeyToResolutionMap() const { return PromiseKeyToResolutionMap; }

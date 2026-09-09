@@ -171,7 +171,7 @@ namespace UE::ControlRig::Promises
 		return ResultPtr ? &ResultPtr->Key : nullptr;
 	}
 
-	const FRigResolvedPromise* FRigPromiseResolution::FindResolution(const FRigPromise& InPromise) const
+	const FRigResolvedPromise* FRigPromiseResolution::FindResolvedPromise(const FRigPromise& InPromise) const
 	{
 		return PromiseKeyToResolutionMap.Find(InPromise.Key);
 	}

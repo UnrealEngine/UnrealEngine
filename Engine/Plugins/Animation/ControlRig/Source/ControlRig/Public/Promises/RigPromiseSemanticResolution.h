@@ -46,6 +46,16 @@ namespace UE::ControlRig::Promises
 		 */
 		[[nodiscard]] UE_API TArray<FRigElementKey> Resolve(const FString& InAddress) const;
 
+		/**
+		 * Returns the element label of the promise that promised the label, for example "spine<1>",
+		 * or an unset optional if the element couldn't be found.
+		 *
+		 * When a new element is added, it's promised element label will only be available once the rig was compiled.
+		 */
+		UE_API const TOptional<FString> FindPromisedElementLabel(
+			const FRigElementKey& Element,
+			const bool bConsiderUntenablePromises) const;
+
 	private:
 		/** The store being resolved */
 		const FRigPromiseStore& PromiseStore;
