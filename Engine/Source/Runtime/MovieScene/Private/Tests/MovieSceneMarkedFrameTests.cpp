@@ -11,6 +11,8 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Tests/MovieSceneTestObjects.h"
 #include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UnrealType.h"
@@ -551,5 +553,86 @@ bool FMovieSceneMarkedFrameEventTest::RunTest(const FString& InParameters)
 }
 
 #endif // UE_MOVIESCENE_EVENTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneMarkedFrameDecorationTest
+	, "System.Engine.Sequencer.MarkedFrames.Decorations"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneMarkedFrameDecorationTest::RunTest(const FString& InParameters)
+{
+	UMovieScene* const MovieScene = NewObject<UMovieScene>(GetTransientPackage());
+
+	FMovieSceneMarkedFrame LateRange(30, 40);
+	LateRange.Label = TEXT("Late");
+	FTestMovieSceneDecorationStruct* const Decoration = LateRange.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>();
+	UTEST_NOT_NULL(TEXT("A struct decoration can be created on a mark"), Decoration);
+	Decoration->Value = 7;
+
+	const int32 LateIndex = MovieScene->AddMarkedFrame(LateRange);
+	{
+		const FTestMovieSceneDecorationStruct* const Stored = MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>();
+		UTEST_NOT_NULL(TEXT("AddMarkedFrame keeps the decoration"), Stored);
+		UTEST_EQUAL(TEXT("AddMarkedFrame keeps the decoration's data"), Stored->Value, 7);
+	}
+
+	// Decoration edits copy the stored mark, change the copy and set it back
+	{
+		FMovieSceneMarkedFrame Edited = MovieScene->GetMarkedFrames()[LateIndex];
+		Edited.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>()->Value = 8;
+		MovieScene->SetMarkedFrame(LateIndex, Edited);
+		UTEST_EQUAL(TEXT("A decoration edit set back through SetMarkedFrame is stored")
+			, MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>()->Value, 8);
+		UTEST_EQUAL(TEXT("Setting the mark back does not move it")
+			, MovieScene->GetMarkedFrames()[LateIndex].GetRange(), TRange<FFrameNumber>(30, 40));
+	}
+
+	// A range edit keeps the decoration
+	MovieScene->SetMarkedFrame(LateIndex, FFrameNumber(31), FFrameNumber(41));
+	UTEST_NOT_NULL(TEXT("A range edit keeps the decoration")
+		, MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+
+	// Sorting moves the decoration with its mark
+	FMovieSceneMarkedFrame EarlyRange(10, 20);
+	EarlyRange.Label = TEXT("Early");
+	MovieScene->AddMarkedFrame(EarlyRange);
+	MovieScene->SortMarkedFrames();
+	const int32 SortedLateIndex = MovieScene->FindMarkedFrameByLabel(TEXT("Late"));
+	const int32 SortedEarlyIndex = MovieScene->FindMarkedFrameByLabel(TEXT("Early"));
+	UTEST_TRUE(TEXT("Sorting placed the early range first"), SortedEarlyIndex < SortedLateIndex);
+	UTEST_NOT_NULL(TEXT("Sorting keeps the decoration on its mark")
+		, MovieScene->GetMarkedFrames()[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+	UTEST_NULL(TEXT("Sorting does not spread the decoration to other marks")
+		, MovieScene->GetMarkedFrames()[SortedEarlyIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+
+	// The copy overload replaces the decorations along with the rest of the mark
+	MovieScene->SetMarkedFrame(SortedLateIndex, FMovieSceneMarkedFrame(31, 41));
+	UTEST_NULL(TEXT("SetMarkedFrame's copy overload replaces the decorations")
+		, MovieScene->GetMarkedFrames()[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+
+	// A struct decoration serializes with its mark
+	FMovieSceneMarkedFrame SavedMark(10, 20);
+	SavedMark.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>()->Value = 42;
+
+	UScriptStruct* const MarkedFrameStruct = FMovieSceneMarkedFrame::StaticStruct();
+	TArray<uint8> SavedBytes;
+	FMemoryWriter SavingArchive(SavedBytes);
+	// A decoration's FInstancedStruct writes its script struct as an object reference, which a plain
+	// memory archive rejects, so names stand in for object pointers like the decoration tests do
+	FObjectAndNameAsStringProxyArchive SavingProxy(SavingArchive, /*bInLoadIfFindFails=*/false);
+	MarkedFrameStruct->SerializeItem(SavingProxy, &SavedMark, /*Defaults=*/nullptr);
+
+	FMemoryReader LoadingArchive(SavedBytes);
+	LoadingArchive.SetCustomVersions(SavingArchive.GetCustomVersions());
+	FObjectAndNameAsStringProxyArchive LoadingProxy(LoadingArchive, /*bInLoadIfFindFails=*/true);
+	FMovieSceneMarkedFrame LoadedMark;
+	MarkedFrameStruct->SerializeItem(LoadingProxy, &LoadedMark, /*Defaults=*/nullptr);
+
+	const FTestMovieSceneDecorationStruct* const LoadedDecoration = LoadedMark.FindDecoration<FTestMovieSceneDecorationStruct>();
+	UTEST_NOT_NULL(TEXT("A struct decoration round-trips through serialization"), LoadedDecoration);
+	UTEST_EQUAL(TEXT("A round-tripped decoration keeps its data"), LoadedDecoration->Value, 42);
+	UTEST_EQUAL(TEXT("A round-tripped decorated mark keeps its range"), LoadedMark.GetEndFrame(), FFrameNumber(20));
+
+	return true;
+}
 
 #endif // WITH_DEV_AUTOMATION_TESTS

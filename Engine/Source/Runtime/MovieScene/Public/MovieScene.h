@@ -1134,7 +1134,9 @@ public:
 	/*
 	 * Sets the marked frame for the given index. Does not maintain sort. Call SortMarkedFrames.
 	 * The struct is canonicalized before being stored, so a legacy struct lands at its deprecated
-	 * FrameNumber and a non-canonical range shape is repaired.
+	 * FrameNumber and a non-canonical range shape is repaired. Replaces the whole marked frame, its
+	 * decorations included. To edit a mark's decorations, copy the stored mark from GetMarkedFrames,
+	 * change the copy and set it back here.
 	 *
 	 * @InMarkIndex The given user marked frame index to edit
 	 * @InMarkedFrame The marked frame data
