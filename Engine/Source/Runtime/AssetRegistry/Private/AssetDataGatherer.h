@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/PackageReader.h"
+#include "Async/EventCount.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/DirectoryTree.h"
@@ -329,11 +330,11 @@ public:
 		FPackageDependencyData& DependencyData, TArray<FString>& CookedPackagesToLoadUponDiscovery,
 		FPackageReader::EReadOptions Options);
 
-	/** Callable by the main thread to request that this thread pause/resume processing data. Gathering can 
+	/** Callable by the main thread to request that this thread pause/resume processing data. Gathering can
 	 *  still proceed during this time.
 	 */
-	void PauseProcessing() { IsProcessingPaused.fetch_add(1, std::memory_order_relaxed); }
-	void ResumeProcessing() { IsProcessingPaused.fetch_sub(1, std::memory_order_relaxed); }
+	void PauseProcessing();
+	void ResumeProcessing();
 	bool IsProcessingPauseRequested() const { return IsProcessingPaused.load(std::memory_order_relaxed) != 0; }
 
 	void SetGatherOnGameThreadOnly(bool bValue);
@@ -349,6 +350,8 @@ private:
 	{
 		KeepTicking,
 		PollDiscovery,
+		/** Reads outstanding, none ready. Wait before ticking again. */
+		WaitForReads,
 		Idle,
 		Interrupt,
 	};
@@ -361,7 +364,8 @@ private:
 	 * Tick function to pump scanning and push results into the search results structure. May be called from devoted
 	 * thread or inline from synchronous functions on other threads.
 	 */
-	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick = nullptr);
+	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick = nullptr,
+		bool* bOutShouldRequestAsyncCacheSave = nullptr);
 	/**
 	* Conditionally Ticks the AssetRegistry from the background thread returning the result of gathering. Return the new status of the
 	* AssetRegistry's gather. If the background thread should not currently perfom ticking, EGatherStatus::Complete is returned.
@@ -439,12 +443,17 @@ private:
 	/* Adds the given pair into NewCachedAssetDataMap. Detects collisions for multiple files with the same PackageName */
 	void AddToCache(FName PackageName, FDiskCachedAssetData* DiskCachedAssetData);
 
+	/** Mark that the gatherer has become idle. Caller must hold the ResultsLock. */
+	void SetIdle(double& TickStartTime);
 	/**
-	 * Mark that the gatherer has become idle or has become active. Called from tick function and configuration functions
-	 * when they note a possible state change. Caller is responsible for holding the ResultsLock.
+	 * Mark that the gatherer has become active. Caller must hold the ResultsLock.
+	 * Sets bOutShouldNotify on an idle-to-active transition; the caller must then Notify after
+	 * releasing the lock.
 	 */
-	void SetIsIdle(bool IsIdle);
-	void SetIsIdle(bool IsIdle, double& TickStartTime);
+	void SetActive(bool& bOutShouldNotify);
+
+	/** Takes the ResultsLock internally and does the Notify itself. */
+	void SetActiveAndNotify();
 
 	/** Minimize memory usage in the buffers used during gathering. */
 	void Shrink();
@@ -512,6 +521,12 @@ private:
 	mutable std::atomic<uint32> IsProcessingPaused;
 
 	/**
+	 * Notified on gather state changes.
+	 * Mutable: FScopedGatheringPause notifies from a const scope.
+	 */
+	mutable UE::FEventCount GatherStateChanged;
+
+	/**
 	 * Discovery subsystem; decides which paths to search and queries the FileManager to search directories.
 	 * Pointer is constant during threading. Object pointed to internally provides threadsafety.
 	 */
@@ -572,7 +587,11 @@ private:
 	std::atomic<int32> NumAssetsFromDiskCache{ 0 };
 	/** The total number of files in the search results that were not in the cache and were read by parsing the file. */
 	int32 NumUncachedAssetFiles = 0;
-	/** The total number of files in the search results that were not in the cache and are currently being read off disk. */
+	/**
+	 * The total number of files in the search results that were not in the cache and are currently
+	 * being read off disk.
+	 * TickInternal's wait condition reads this without ResultsLock; a stale value costs one extra wait.
+	 */
 	int32 NumUncachedAssetFilesOutstanding = 0;
 	/** Track whether the cache has been loaded. */
 	bool bHasLoadedCache;
@@ -645,6 +664,8 @@ inline bool FAssetDataGatherer::IsCacheSaveRequested(double* OutSaveRequestTime)
 inline void FAssetDataGatherer::RequestAsyncCacheSave()
 {
 	DelayedSaveAsyncCacheStartTime.store(-UE_DOUBLE_BIG_NUMBER, std::memory_order_relaxed);
+	// IsCacheSaveReady gates whether Run() enters its idle/paused wait, so this must wake a thread already parked there.
+	GatherStateChanged.Notify();
 }
 
 inline void FAssetDataGatherer::RequestDelayedAsyncCacheSave()

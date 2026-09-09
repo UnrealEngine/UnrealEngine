@@ -199,7 +199,8 @@ struct FReadContext
 class FFileReadScheduler
 {
 public:
-	FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData);
+	FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData,
+		UE::FEventCount* InOnResultsUpdated);
 	~FFileReadScheduler();
 
 	/** Returns true if AssetPackageData should be gathered. Constant during threading. */
@@ -213,6 +214,22 @@ public:
 	* Returns true if all scheduled directories have been completed, false otherwise.
 	*/
 	bool Wait(FTimespan Timeout = FTimespan::MaxValue());
+	/**
+	* Waits until at least one completed read is available to collect, or the timeout elapses. Returns true if one is
+	* available. Unlike Wait, never executes read tasks on the calling thread.
+	* Only called while the gatherer holds TickLock, which serializes ReadyReadContexts' consumer side.
+	*/
+	bool WaitForCompletedReads(FTimespan Timeout);
+	/**
+	* As WaitForCompletedReads, but guarantees forward progress if all task threads end up blocked on the gatherer: after
+	* StallFallbackSeconds with nothing completing, fall back to the retracting Wait() and run the reads here.
+	* The threshold is elapsed time, not summed waits, because GatherStateChanged is shared and can
+	* wake this early with nothing completed.
+	* Only called while the gatherer holds TickLock; the timestamps are unguarded without it.
+	*/
+	void WaitForCompletedReadsWithStallFallback(FTimespan Timeout);
+	/** True if a read is ready to collect. Same TickLock constraint as WaitForCompletedReads. */
+	bool HasCompletedReads() const { return !ReadyReadContexts.IsEmpty(); }
 	/** 
 	* Schedule immediately and waits for all reads for the directories listed in WaitBatchDirectories. The 
 	* list will be updated with all child directories waited on if the passed in directory was listed as recursive.
@@ -274,10 +291,25 @@ private:
 	* allowing for > NumReadTaskThreads to possibly be in flight at once.)
 	*/
 	int32 NumReadTaskThreads;
+	/**
+	* The gatherer's GatherStateChanged; notified once per ProcessReadContexts batch of completed reads. Never null;
+	* constant during threading.
+	*/
+	UE::FEventCount* OnResultsUpdated;
 	/** True if AssetPackageData should be gathered. Constant during threading. */
 	bool bGatherAssetPackageData;
 	/** True if dependency data should be gathered. Constant during threading. */
 	bool bGatherDependsData;
+	/**
+	* Start of the current run of zero-completion waits, or 0 if reads are still completing. Read and written only by
+	* WaitForCompletedReadsWithStallFallback, guarded by TickLock.
+	*/
+	double SyncTickZeroCompletionStartSeconds = 0.;
+	/**
+	* Time WaitForCompletedReadsWithStallFallback last ran without a completed read; a gap since then restarts
+	* SyncTickZeroCompletionStartSeconds.
+	*/
+	double LastSyncTickZeroCompletionSeconds = 0.;
 };
 
 /** A container to efficiently receive files from discovery and search the container to raise priority of a path */
@@ -705,6 +737,17 @@ public:
 	bool IsIdle() const;
 	void OnInitialSearchCompleted();
 	void OnAdditionalMountSearchCompleted();
+	/**
+	 * Set the event to notify when results are published or discovery goes idle. A setter rather than a constructor
+	 * argument because the preloaded discovery thread may already be running. Set once; the event must outlive the
+	 * discovery thread.
+	 */
+	void SetOnResultsUpdated(UE::FEventCount* InEvent)
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		check(OnResultsUpdated == nullptr && InEvent != nullptr);
+		OnResultsUpdated = InEvent;
+	}
 
 	/** Optionally set some scan properties for the given paths and then wait for their scans to finish. */
 	void SetPropertiesAndWait(TArrayView<FPathExistence> QueryPaths, bool bAddToAllowList, bool bForceRescan,
@@ -854,6 +897,9 @@ private:
 	FEventRef PriorityDataUpdated{ EEventMode::ManualReset };
 
 	// Variable section for variables that are read/writable only within ResultsLock.
+
+	/** Notified when results are published or discovery goes idle; see SetOnResultsUpdated. */
+	UE::FEventCount* OnResultsUpdated = nullptr;
 
 	/** Directories found in the scan; may be empty. */
 	TArray<FString> DiscoveredDirectories;

@@ -571,11 +571,10 @@ private:
 	bool ClassRequiresGameThreadProcessing(const UClass* Class) const;
 
 	friend UAssetRegistryImpl;
-	/** This exists purely for use during shutdown to enable the UAssetRegistryImpl to
-	 *  avoid waiting for the gatherer to terminate while holding the interface lock.
-	 *  See UAssetRegistryImpl::OnEnginePreExit 
+	/** Detached so it can be destroyed without holding the interface lock.
+	 *  See UAssetRegistryImpl::OnPreExit.
 	 */
-	TUniquePtr<FAssetDataGatherer>& AccessGlobalGatherer() { return GlobalGatherer; }
+	FAssetDataGatherer* DetachGlobalGatherer() { return GlobalGatherer.Release(); }
 
 	void UpdateMaxSecondsPerFrame();
 

@@ -1759,7 +1759,7 @@ void UAssetRegistryImpl::OnPreExit()
 	{
 		FScopeLock GatheredDataGuard(&GatheredDataProcessingLock);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GlobalGatherer = MoveTemp(GuardedData.AccessGlobalGatherer());
+		GlobalGatherer.Reset(GuardedData.DetachGlobalGatherer());
 		if (GlobalGatherer.IsValid())
 		{
 			GlobalGatherer->Stop();

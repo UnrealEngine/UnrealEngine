@@ -2572,35 +2572,44 @@ void FAssetDataDiscovery::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 	{
 		return;
 	}
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	bIsIdle = bInIsIdle;
-	if (!IsSynchronous())
+	UE::FEventCount* LocalOnResultsUpdated = nullptr;
 	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		bIsIdle = bInIsIdle;
+		if (!IsSynchronous())
+		{
+			if (bIsIdle)
+			{
+				if (TickStartTime >= 0.)
+				{
+					CurrentDiscoveryTime += FPlatformTime::Seconds() - TickStartTime;
+					TickStartTime = -1.;
+				}
+
+				CumulativeDiscoveryTime += static_cast<float>(CurrentDiscoveryTime);
+				CumulativeDiscoveredFiles += NumDiscoveredFiles;
+				UE_LOGF(LogAssetRegistry, Verbose,
+					"Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d.",
+					CurrentDiscoveryTime, NumDiscoveredFiles, CumulativeDiscoveryTime, CumulativeDiscoveredFiles);
+				CurrentDiscoveryTime = 0.;
+			}
+			else
+			{
+				NumDiscoveredFiles = 0;
+			}
+		}
+
 		if (bIsIdle)
 		{
-			if (TickStartTime >= 0.)
-			{
-				CurrentDiscoveryTime += FPlatformTime::Seconds() - TickStartTime;
-				TickStartTime = -1.;
-			}
-
-			CumulativeDiscoveryTime += static_cast<float>(CurrentDiscoveryTime);
-			CumulativeDiscoveredFiles += NumDiscoveredFiles;
-			UE_LOGF(LogAssetRegistry, Verbose,
-				"Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d.",
-				CurrentDiscoveryTime, NumDiscoveredFiles, CumulativeDiscoveryTime, CumulativeDiscoveredFiles);
-			CurrentDiscoveryTime = 0.;
-		}
-		else
-		{
-			NumDiscoveredFiles = 0;
+			check(TickOwner.IsOwnedByCurrentThread());
+			Shrink();
+			LocalOnResultsUpdated = OnResultsUpdated;
 		}
 	}
 
-	if (bIsIdle)
+	if (LocalOnResultsUpdated)
 	{
-		check(TickOwner.IsOwnedByCurrentThread());
-		Shrink();
+		LocalOnResultsUpdated->Notify();
 	}
 }
 
@@ -2848,6 +2857,7 @@ void FPathExistence::SetConfirmedExists(bool bValue)
 void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryPaths, bool bAddToAllowList,
 	bool bForceRescan, bool bIgnoreDenyListScanFilters)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataDiscovery::SetPropertiesAndWait);
 	struct FScanDirAndQueryPath
 	{
 		TRefCountPtr<FScanDir> ScanDir;
@@ -3589,34 +3599,52 @@ void FAssetDataDiscovery::AddDiscovered(FStringView DirAbsPath, FStringView DirP
 {
 	// This function is inside the critical section so we have moved filtering results outside of it
 	// Caller is responsible for filtering SubDirs and Files by ShouldScan and packagename validity
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
+	UE::FEventCount* LocalOnResultsUpdated = nullptr;
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
-	if (UE::AssetDataGather::Private::bIgnoreEmptyDirectories)
-	{
-		// Only register this directory, this will get called for anything that has files or subdirectories
-		DiscoveredDirectories.Add(FString(DirPackagePath));
-	}
-	else 
-	{
-		// Register all of the subdirectories even if they are empty
-		for (const FDiscoveredPathData& SubDir : SubDirs)
+		if (UE::AssetDataGather::Private::bIgnoreEmptyDirectories)
 		{
-			DiscoveredDirectories.Add(FString(SubDir.LongPackageName));
+			// Only register this directory, this will get called for anything that has files or subdirectories
+			DiscoveredDirectories.Add(FString(DirPackagePath));
 		}
+		else
+		{
+			// Register all of the subdirectories even if they are empty
+			for (const FDiscoveredPathData& SubDir : SubDirs)
+			{
+				DiscoveredDirectories.Add(FString(SubDir.LongPackageName));
+			}
+		}
+
+		if (Files.Num())
+		{
+			DiscoveredFiles.Emplace(DirAbsPath, Files);
+			NumDiscoveredFiles += Files.Num();
+		}
+		LocalOnResultsUpdated = OnResultsUpdated;
 	}
 
-	if (Files.Num())
+	if (LocalOnResultsUpdated)
 	{
-		DiscoveredFiles.Emplace(DirAbsPath, Files);
-		NumDiscoveredFiles += Files.Num();
+		LocalOnResultsUpdated->Notify();
 	}
 }
 
 void FAssetDataDiscovery::AddDiscoveredFile(FDiscoveredPathData&& File)
 {
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	DiscoveredSingleFiles.Emplace(MoveTemp(File));
-	NumDiscoveredFiles++;
+	UE::FEventCount* LocalOnResultsUpdated = nullptr;
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		DiscoveredSingleFiles.Emplace(MoveTemp(File));
+		NumDiscoveredFiles++;
+		LocalOnResultsUpdated = OnResultsUpdated;
+	}
+
+	if (LocalOnResultsUpdated)
+	{
+		LocalOnResultsUpdated->Notify();
+	}
 }
 
 EGatherableFileType FAssetDataDiscovery::GetFileType(FStringView FilePath)
@@ -4175,14 +4203,20 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	{
 		Discovery = MakeUnique<UE::AssetDataGather::Private::FAssetDataDiscovery>();
 	}
+	Discovery->SetOnResultsUpdated(&GatherStateChanged);
 
 	FilesToSearch = MakeUnique<UE::AssetDataGather::Private::FFilesToSearch>();
-	FileReadScheduler = MakeUnique<FFileReadScheduler>(GetNumberOfReadTaskThreadsToAllow(), bGatherAssetPackageData, bGatherDependsData);
+	FileReadScheduler = MakeUnique<FFileReadScheduler>(GetNumberOfReadTaskThreadsToAllow(), bGatherAssetPackageData,
+		bGatherDependsData, &GatherStateChanged);
 }
 
 FAssetDataGatherer::~FAssetDataGatherer()
 {
 	EnsureCompletion();
+	// Stop callbacks into GatherStateChanged before members destruct.
+	FileReadScheduler.Reset();
+	Discovery.Reset();
+
 	NewCachedAssetDataMap.Empty();
 	DiskCachedAssetDataMap.Empty();
 
@@ -4280,6 +4314,7 @@ void FAssetDataGatherer::OnInitialSearchCompleted()
 
 	bIsInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
+	GatherStateChanged.Notify();
 }
 
 void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
@@ -4295,6 +4330,7 @@ void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
 	RequestDelayedAsyncCacheSave();
 	bIsAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
+	GatherStateChanged.Notify();
 }
 
 void FAssetDataGatherer::StartAsync()
@@ -4315,12 +4351,42 @@ bool FAssetDataGatherer::Init()
 
 uint32 FAssetDataGatherer::Run()
 {
-	constexpr float IdleSleepTime = 0.1f;
-	constexpr float PausedSleepTime = 0.005f;
+	// The waits below use a timeout as a fallback, so a missed Notify costs one timeout rather than a stall.
+	constexpr float IdleWaitTimeoutSeconds = 0.1f;
+	constexpr float PausedWaitTimeoutSeconds = 0.005f;
+	constexpr float ReadsWaitTimeoutSeconds = 0.1f;
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
 	while (!IsStopped || IsCacheSaveReady())
 	{
+		bool bDrainWork = false;
+		if (ShouldBackgroundGatherThreadPauseGathering(bDrainWork))
+		{
+			if (bDrainWork)
+			{
+				UE::AssetRegistry::Impl::EGatherStatus Status = TryTickOnBackgroundThread();
+				if (Status == UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherActive
+					|| Status == UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherIdle)
+				{
+					continue;
+				}
+			}
+
+			UE::FEventCountToken WaitToken = GatherStateChanged.PrepareWait();
+			bool bStillIdle = false;
+			if (ShouldBackgroundGatherThreadPauseGathering(bStillIdle))
+			{
+				const bool bInitialSearchCompleted = bIsInitialSearchCompleted.load(std::memory_order_relaxed);
+				const bool bAdditionalMountSearchInProgress = bIsAdditionalMountSearchInProgress.load(std::memory_order_relaxed);
+				const bool bShouldLog = !bInitialSearchCompleted || bAdditionalMountSearchInProgress;
+
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetDataGatherer Sleep", bShouldLog);
+				GatherStateChanged.WaitFor(WaitToken, UE::FMonotonicTimeSpan::FromSeconds(
+					bStillIdle ? IdleWaitTimeoutSeconds : PausedWaitTimeoutSeconds));
+			}
+			continue;
+		}
+
 		bool bShouldRequestAssetRegistryTick = false;
 		ETickResult TickResult = InnerTickLoop(false /* bInSynchronousTick */, true /* bContributeToCacheSave */,
 			-1. /* EndTimeSeconds */, &bShouldRequestAssetRegistryTick);
@@ -4330,40 +4396,17 @@ uint32 FAssetDataGatherer::Run()
 			TryTickOnBackgroundThread();
 		}
 
-		bool bLocalIdle = false;
-		while (ShouldBackgroundGatherThreadPauseGathering(bLocalIdle))
-		{
-			UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
-			// The pause loop already sleeps as needed; clear the pre-pause tick result so we do not
-			// also sleep on a stale PollDiscovery verdict after the loop exits.
-			TickResult = ETickResult::KeepTicking;
-			if (bLocalIdle)
-			{
-				Status = TryTickOnBackgroundThread();
-			}
-
-			// TODO: Need IsGatheringPaused to be a condition variable so we avoid sleeping while waiting for it and then taking a long time to wake after it is unset.
-			if ((Status != UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherActive)
-				&& (Status != UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherIdle))
-			{
-				const bool bInitialSearchCompleted = bIsInitialSearchCompleted.load(std::memory_order_relaxed);
-				const bool bAdditionalMountSearchInProgress = bIsAdditionalMountSearchInProgress.load(std::memory_order_relaxed);
-				const bool bShouldLog = !bInitialSearchCompleted || bAdditionalMountSearchInProgress;
-
-				TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetDataGatherer Sleep", bShouldLog);
-				FPlatformProcess::Sleep(bLocalIdle ? IdleSleepTime : PausedSleepTime);
-			}
-		}
-
 		if (TickResult == ETickResult::PollDiscovery)
 		{
 			using namespace UE::AssetDataGather::Private;
-			// The gatherer thread is waiting on results from the discovery thread, and we should sleep rather
-			// than busy wait on it, to reduce contention. TODO: Change this to an event triggered by discovery
-			// results, rather than sleeping for a fixed time interval.
-			// NOTE: this must be outside the pause loop above - the active-gather case (not paused, not idle)
-			// never enters that loop, which left the sleep unreachable and InnerTickLoop busy-spinning.
-			FPlatformProcess::Sleep(FGatherSettings::PollDiscoveryPeriodSeconds);
+			UE::FEventCountToken WaitToken = GatherStateChanged.PrepareWait();
+			GatherStateChanged.WaitFor(WaitToken,
+				UE::FMonotonicTimeSpan::FromSeconds(FGatherSettings::PollDiscoveryPeriodSeconds));
+		}
+		else if (TickResult == ETickResult::WaitForReads)
+		{
+			UE::FEventCountToken WaitToken = GatherStateChanged.PrepareWait();
+			GatherStateChanged.WaitFor(WaitToken, UE::FMonotonicTimeSpan::FromSeconds(ReadsWaitTimeoutSeconds));
 		}
 	}
 	return 0;
@@ -4381,6 +4424,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 
 	bool bShouldSaveCache = false;
 	TArray<TPair<FName, FDiskCachedAssetData*>> AssetsToSave;
+	bool bShouldRequestAsyncCacheSave = false;
 	{
 		CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
 		FGathererScopeLock RunScopeLock(&TickLock);
@@ -4392,7 +4436,8 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 
 		for (;;)
 		{
-			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery, bShouldRequestAssetRegistryTick);
+			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery, bShouldRequestAssetRegistryTick,
+				&bShouldRequestAsyncCacheSave);
 			if (EndTimeSeconds > 0. && FPlatformTime::Seconds() > EndTimeSeconds)
 			{
 				Result = ETickResult::Interrupt;
@@ -4405,7 +4450,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 			}
 			if (TickResult != ETickResult::KeepTicking && TickResult != ETickResult::PollDiscovery)
 			{
-				Result = TickResult; // Interrupt or Idle
+				Result = TickResult; // Interrupt, Idle, or WaitForReads
 				break;
 			}
 			double CurrentTimeSeconds = FPlatformTime::Seconds();
@@ -4450,6 +4495,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 	if (bShouldSaveCache)
 	{
 		TrySaveCacheFile(AssetsToSave, true /*bRequestSaveOnFailure*/);
+	}
+	if (bShouldRequestAsyncCacheSave)
+	{
+		RequestAsyncCacheSave();
 	}
 	return Result;
 }
@@ -4656,7 +4705,10 @@ FAssetDataGatherer::FScopedGatheringPause::FScopedGatheringPause(const FAssetDat
 {
 	if (!Owner.IsSynchronous())
 	{
-		Owner.IsGatheringPaused++;
+		if (Owner.IsGatheringPaused.fetch_add(1, std::memory_order_relaxed) == 0)
+		{
+			Owner.GatherStateChanged.Notify();
+		}
 	}
 }
 
@@ -4665,7 +4717,29 @@ FAssetDataGatherer::FScopedGatheringPause::~FScopedGatheringPause()
 	if (!Owner.IsSynchronous())
 	{
 		check(Owner.IsGatheringPaused > 0)
-		Owner.IsGatheringPaused--;
+		if (Owner.IsGatheringPaused.fetch_sub(1, std::memory_order_relaxed) == 1)
+		{
+			Owner.GatherStateChanged.Notify();
+		}
+	}
+}
+
+void FAssetDataGatherer::PauseProcessing()
+{
+	IsProcessingPaused.fetch_add(1, std::memory_order_relaxed);
+}
+
+void FAssetDataGatherer::ResumeProcessing()
+{
+	uint32 PrevPauseCount = IsProcessingPaused.fetch_sub(1, std::memory_order_relaxed);
+	if (!ensureMsgf(PrevPauseCount > 0, TEXT("ResumeProcessing called without a matching PauseProcessing")))
+	{
+		IsProcessingPaused.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+	if (PrevPauseCount == 1)
+	{
+		GatherStateChanged.Notify();
 	}
 }
 
@@ -4673,6 +4747,7 @@ void FAssetDataGatherer::Stop()
 {
 	Discovery->Stop();
 	IsStopped++;
+	GatherStateChanged.Notify();
 }
 
 void FAssetDataGatherer::Exit()
@@ -4703,7 +4778,8 @@ void FAssetDataGatherer::EnsureCompletion()
 	}
 }
 
-FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick)
+FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick,
+	bool* bOutShouldRequestAsyncCacheSave)
 {
 	using namespace UE::AssetDataGather::Private;
 	using namespace UE::Tasks;
@@ -4764,7 +4840,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 					TickResult = ETickResult::Idle;
 				}
 				const bool bWasInitialDiscoveryFinished = bFinishedInitialDiscovery;
-				SetIsIdle(true, TickStartTime);
+				SetIdle(TickStartTime);
 			}
 			else if (TickResult == ETickResult::KeepTicking)
 			{
@@ -4966,12 +5042,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	// Call Schedule to push any recently added uncached files to the read queue, and also give it a list of any new directory priorities we have
 	FileReadScheduler->Schedule(LocalPriorityDirectories);
 
-	if (bSynchronousTick && !IsAsyncLoading())
+	// On a synchronous tick a caller is blocked on this gather, so wait for reads to land instead of returning empty.
+	// Skip while async loading is in progress: a blocking inline read on the loader/flush path stalls FlushAsyncLoading and trips the loader stall watchdog.
+	if (bSynchronousTick && !IsAsyncLoading() && (NumUncachedAssetFilesOutstanding + NewOutstandingReads) > 0)
 	{
-		// If we are in a synchronous tick, wait and retract jobs so we can ensure forward 
-		// progress within the gatherer in the event all task threads are blocked waiting on the gatherer.
-		// Skip while async loading is in progress: a blocking inline read on the loader/flush path stalls FlushAsyncLoading and trips the loader stall watchdog.
-		FileReadScheduler->Wait(FTimespan::FromMilliseconds(100.0));
+		FileReadScheduler->WaitForCompletedReadsWithStallFallback(FTimespan::FromMilliseconds(100.0));
 	}
 
 	// Collect any completed reads for processing on this thread
@@ -5074,6 +5149,9 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		}
 	}
 
+	int32 NumOutstandingAfterTick = 0;
+	int32 NumAvailableFilesAfterTick = 0;
+	bool bShouldRequestAsyncCacheSave = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
@@ -5089,8 +5167,9 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		NumUncachedAssetFiles += NewUncachedAssetFiles;
 		NumCachedAssetFiles += NewCachedAssetFiles;
 		NumUncachedAssetFilesOutstanding += NewOutstandingReads - CompletedReadContexts.Num();
+		NumOutstandingAfterTick = NumUncachedAssetFilesOutstanding;
 
-		// Pop all ready contexts so they can be destroyed and we can 
+		// Pop all ready contexts so they can be destroyed and we can
 		// cleanup our DirectoryReadTaskData as necessary
 		while (!CompletedReadContexts.IsEmpty())
 		{
@@ -5102,7 +5181,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				FString Directory = FPaths::GetPath(ReadContext->AssetFileData.LocalAbsPath);
 				check(!Directory.IsEmpty());
 
-				// Only remove directories from the wait batch when we know they were completed fully (i.e. 
+				// Only remove directories from the wait batch when we know they were completed fully (i.e.
 				// didn't contain a canceled read that will need the directory to be rescheduled)
 				if (bInWaitBatch && !ReadContext->DirectoryReadTaskData->bHasCanceledRead)
 				{
@@ -5121,6 +5200,8 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				FilesToSearch->AddFileForLaterRetry(MoveTemp(ReadContext->AssetFileData));
 			}
 		}
+		// A canceled read re-adds itself via AddFileAgainAfterTimeout and must be counted here.
+		NumAvailableFilesAfterTick = FilesToSearch->GetNumAvailable();
 
 		if (bInWaitBatch)
 		{
@@ -5130,13 +5211,24 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		}
 
 		const int32 NumAssetsReadSinceLastCacheWrite = NumUncachedAssetFiles - LastCacheSaveNumUncachedAssetFiles;
-		if (bCacheWriteEnabled && !bIsSavingAsyncCache 
+		if (bCacheWriteEnabled && !bIsSavingAsyncCache
 			&& FPlatformTime::Seconds() - LocalLastCacheWriteTime >= FGatherSettings::MinSecondsToElapseBeforeCacheWrite
 			&& NumAssetsReadSinceLastCacheWrite >= FGatherSettings::MinAssetReadsBeforeCacheWrite)
 		{
-			RequestAsyncCacheSave();
+			bShouldRequestAsyncCacheSave = true;
 			TickResult = ETickResult::Interrupt;
 		}
+	}
+	if (bShouldRequestAsyncCacheSave && bOutShouldRequestAsyncCacheSave)
+	{
+		*bOutShouldRequestAsyncCacheSave = true;
+	}
+
+	if (!bSynchronousTick && TickResult == ETickResult::KeepTicking
+		&& NumOutstandingAfterTick > 0 && NumAvailableFilesAfterTick == 0
+		&& !FileReadScheduler->HasCompletedReads() && IsGatheringPaused.load(std::memory_order_relaxed) == 0)
+	{
+		TickResult = ETickResult::WaitForReads;
 	}
 	return TickResult;
 }
@@ -5441,16 +5533,14 @@ void FAssetDataGatherer::ScanPathsSynchronous(const TArray<FString>& InLocalPath
 
 	Discovery->SetPropertiesAndWait(QueryPaths, true /* bAddToAllowList */, bForceRescan, bIgnoreDenyListScanFilters);
 
-	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
-	}
+	SetActiveAndNotify();
 
 	WaitOnPathsInternal(QueryPaths);
 }
 
 void FAssetDataGatherer::WaitOnPathsInternal(TArrayView<UE::AssetDataGather::Private::FPathExistence> QueryPaths)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::WaitOnPathsInternal);
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
 	// Request a halt to the async tick
@@ -5464,8 +5554,8 @@ void FAssetDataGatherer::WaitOnPathsInternal(TArrayView<UE::AssetDataGather::Pri
 			FGathererScopeLock ResultsScopeLock(&ResultsLock);
 			IngestDiscoveryResults();
 
-			// Set WaitBatchCount to valid (set) but possibly to empty. If it is empty we still want to call TickInternal
-			// to SetIsIdle(false) if necessary.
+			// Give WaitBatchDirectories a value, even an empty one, so TickInternal bounds itself to the caller's
+			// batch and clears it when done, rather than gathering unbounded.
 			if (!WaitBatchDirectories.IsSet())
 			{
 				WaitBatchDirectories.Emplace();
@@ -5572,8 +5662,7 @@ bool FAssetDataGatherer::HasSerializedDiscoveryCache() const
 
 void FAssetDataGatherer::SetInitialPluginsLoaded()
 {
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	SetIsIdle(false);
+	SetActiveAndNotify();
 }
 
 bool FAssetDataGatherer::IsGatheringDependencies() const
@@ -6198,8 +6287,7 @@ void FAssetDataGatherer::AddMountPoint(FStringView LocalPath, FStringView LongPa
 
 	if (!bAlreadyExisted)
 	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
+		SetActiveAndNotify();
 	}
 }
 
@@ -6226,18 +6314,14 @@ void FAssetDataGatherer::AddRequiredMountPoints(TArrayView<FString> LocalPaths)
 
 	if (!bAllExisted)
 	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
+		SetActiveAndNotify();
 	}
 }
 
 void FAssetDataGatherer::OnDirectoryCreated(FStringView LocalPath)
 {
 	Discovery->OnDirectoryCreated(NormalizeLocalPath(LocalPath));
-	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
-	}
+	SetActiveAndNotify();
 }
 
 void FAssetDataGatherer::OnFilesCreated(TConstArrayView<FString> LocalPaths)
@@ -6249,10 +6333,7 @@ void FAssetDataGatherer::OnFilesCreated(TConstArrayView<FString> LocalPaths)
 		LocalAbsPaths.Add(NormalizeLocalPath(LocalPath));
 	}
 	Discovery->OnFilesCreated(LocalAbsPaths);
-	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
-	}
+	SetActiveAndNotify();
 }
 
 void FAssetDataGatherer::PrioritizeSearchPath(const FString& PathToPrioritize)
@@ -6270,13 +6351,18 @@ void FAssetDataGatherer::PrioritizeSearchPath(const FString& PathToPrioritize)
 		EPriority Priority = EPriority::High;
 		Discovery->PrioritizeSearchPath(LocalFilenamePathToPrioritize, Priority);
 
+		bool bWakeGatherer = false;
 		{
 			FGathererScopeLock ResultsScopeLock(&ResultsLock);
-			SetIsIdle(false);
+			SetActive(bWakeGatherer);
 			int32 NumPrioritizedPaths;
 			UE::AssetDataGather::Private::FPathExistence QueryPath(LocalFilenamePathToPrioritize);
 			SortPathsByPriority(TArrayView<UE::AssetDataGather::Private::FPathExistence>(&QueryPath, 1),
 				Priority, NumPrioritizedPaths);
+		}
+		if (bWakeGatherer)
+		{
+			GatherStateChanged.Notify();
 		}
 	}
 }
@@ -6291,10 +6377,7 @@ void FAssetDataGatherer::SetDirectoryProperties(FStringView LocalPath, const UE:
 
 	Discovery->TrySetDirectoryProperties(LocalAbsPath, InProperties, false);
 
-	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		SetIsIdle(false);
-	}
+	SetActiveAndNotify();
 }
 
 void FAssetDataGatherer::SortPathsByPriority(
@@ -6355,48 +6438,62 @@ TConstArrayView<const TCHAR*> FAssetDataGatherer::GetVerseFileExtensions()
 	return TConstArrayView<const TCHAR*>(VerseExtensions, UE_ARRAY_COUNT(VerseExtensions));
 }
 
-void FAssetDataGatherer::SetIsIdle(bool bInIsIdle)
-{
-	double TickStartTime = -1.;
-	SetIsIdle(bInIsIdle, TickStartTime);
-}
-
-void FAssetDataGatherer::SetIsIdle(bool bInIsIdle, double& TickStartTime)
+void FAssetDataGatherer::SetActive(bool& bOutShouldNotify)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
-	if (bInIsIdle == bIsIdle)
+	bOutShouldNotify = false;
+	if (!bIsIdle)
 	{
 		return;
 	}
 
-	bIsIdle = bInIsIdle;
+	bIsIdle = false;
+	bIsComplete = false;
+	bDiscoveryIsComplete = false;
+	bFirstTickAfterIdle = true;
+	bOutShouldNotify = true;
+}
+
+void FAssetDataGatherer::SetIdle(double& TickStartTime)
+{
+	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
 	if (bIsIdle)
 	{
-		// bIsComplete will be set in GetAndTrimSearchResults
-		if (TickStartTime >= 0.)
-		{
-			CurrentSearchTime += FPlatformTime::Seconds() - TickStartTime;
-			TickStartTime = -1.;
-		}
-		// Finishing the initial discovery is blocked until IsEngineStartupModuleLoadingComplete because plugins can
-		// be mounted during startup up until that point, and we need to wait for all the plugins that will load
-		// before declaring completion.
-		if (!bFinishedInitialDiscovery && IsEngineStartupModuleLoadingComplete())
-		{
-			bFinishedInitialDiscovery = true;
-
-			UE_LOGF(LogAssetRegistry, Verbose, "Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)",
-				(float)CurrentSearchTime, NumCachedAssetFiles, NumUncachedAssetFiles);
-		}
-		SearchTimes.Add(CurrentSearchTime);
-		CumulativeGatherTime += static_cast<float>(CurrentSearchTime);
-		CurrentSearchTime = 0.;
+		return;
 	}
-	else
+
+	bIsIdle = true;
+	// bIsComplete will be set in GetAndTrimSearchResults
+	if (TickStartTime >= 0.)
 	{
-		bIsComplete = false;
-		bDiscoveryIsComplete = false;
-		bFirstTickAfterIdle = true;
+		CurrentSearchTime += FPlatformTime::Seconds() - TickStartTime;
+		TickStartTime = -1.;
+	}
+	// Finishing the initial discovery is blocked until IsEngineStartupModuleLoadingComplete because plugins can
+	// be mounted during startup up until that point, and we need to wait for all the plugins that will load
+	// before declaring completion.
+	if (!bFinishedInitialDiscovery && IsEngineStartupModuleLoadingComplete())
+	{
+		bFinishedInitialDiscovery = true;
+
+		UE_LOGF(LogAssetRegistry, Verbose, "Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)",
+			(float)CurrentSearchTime, NumCachedAssetFiles, NumUncachedAssetFiles);
+	}
+	SearchTimes.Add(CurrentSearchTime);
+	CumulativeGatherTime += static_cast<float>(CurrentSearchTime);
+	CurrentSearchTime = 0.;
+}
+
+void FAssetDataGatherer::SetActiveAndNotify()
+{
+	bool bWakeGatherer = false;
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		SetActive(bWakeGatherer);
+	}
+	if (bWakeGatherer)
+	{
+		GatherStateChanged.Notify();
 	}
 }
 
@@ -6424,19 +6521,28 @@ FStringView FAssetDataGatherer::NormalizeLongPackageName(FStringView LongPackage
 namespace UE::AssetDataGather::Private
 {
 
-FFileReadScheduler::FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData)
+FFileReadScheduler::FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData,
+	UE::FEventCount* InOnResultsUpdated)
 	: ReadConcurrencyLimiter(InNumReadThreads, UE::Tasks::ETaskPriority::BackgroundLow)
 	, NumReadTaskThreads(InNumReadThreads)
+	, OnResultsUpdated(InOnResultsUpdated)
 	, bGatherAssetPackageData(InGatherAssetPackageData)
 	, bGatherDependsData(InGatherDependsData)
 {
+	check(OnResultsUpdated != nullptr);
 	ScheduledDirectories = MakeUnique<TDirectoryTree<TSharedPtr<FDirectoryReadTaskData>>>();
 }
 
 FFileReadScheduler::~FFileReadScheduler()
 {
-	// Ensure all read tasks are complete
 	ReadConcurrencyLimiter.Wait();
+	for (const TPair<FStringView, TSharedPtr<FDirectoryReadTaskData>&> DirectoryAndTaskData : *ScheduledDirectories)
+	{
+		if (DirectoryAndTaskData.Value.IsValid())
+		{
+			DirectoryAndTaskData.Value->LastScheduledReadTask.Wait();
+		}
+	}
 
 	// Free all allocated read buffers
 	FreeReadTaskLoaders();
@@ -6567,6 +6673,8 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 	{
 		ReadTaskLoaderFreeList.Push(Loader);
 	}
+
+	OnResultsUpdated->Notify();
 }
 
 void FFileReadScheduler::AddFile(const FName PackageName, FGatheredPathData&& AssetFileData)
@@ -6639,7 +6747,58 @@ void FFileReadScheduler::ScheduleDirectory(UE::Tasks::FTaskConcurrencyLimiter& T
 
 bool FFileReadScheduler::Wait(FTimespan Timeout)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFileReadScheduler::Wait);
 	return ReadConcurrencyLimiter.Wait(Timeout);
+}
+
+bool FFileReadScheduler::WaitForCompletedReads(FTimespan Timeout)
+{
+	if (!ReadyReadContexts.IsEmpty())
+	{
+		return true;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFileReadScheduler::WaitForCompletedReads);
+	UE::FEventCountToken WaitToken = OnResultsUpdated->PrepareWait();
+	if (ReadyReadContexts.IsEmpty())
+	{
+		OnResultsUpdated->WaitFor(WaitToken, UE::FMonotonicTimeSpan::FromSeconds(Timeout.GetTotalSeconds()));
+	}
+	return !ReadyReadContexts.IsEmpty();
+}
+
+void FFileReadScheduler::WaitForCompletedReadsWithStallFallback(FTimespan Timeout)
+{
+	constexpr double StallFallbackSeconds = 0.5;
+	const double WaitStartTime = FPlatformTime::Seconds();
+
+	// Already confirmed stalled: skip WaitForCompletedReads below and retract now, rather than risk paying its
+	// timeout on top of the retraction's every round.
+	if (SyncTickZeroCompletionStartSeconds != 0.
+		&& WaitStartTime - SyncTickZeroCompletionStartSeconds >= StallFallbackSeconds
+		&& WaitStartTime - LastSyncTickZeroCompletionSeconds <= StallFallbackSeconds)
+	{
+		LastSyncTickZeroCompletionSeconds = WaitStartTime;
+		Wait(Timeout);
+		return;
+	}
+
+	if (WaitForCompletedReads(Timeout))
+	{
+		SyncTickZeroCompletionStartSeconds = 0.;
+		return;
+	}
+
+	// Restart if we were not called recently: that gap was not spent waiting, so it must not count toward StallFallbackSeconds.
+	const double Now = FPlatformTime::Seconds();
+	if (SyncTickZeroCompletionStartSeconds == 0. || Now - LastSyncTickZeroCompletionSeconds > StallFallbackSeconds)
+	{
+		SyncTickZeroCompletionStartSeconds = WaitStartTime;
+	}
+	LastSyncTickZeroCompletionSeconds = Now;
+	if (Now - SyncTickZeroCompletionStartSeconds >= StallFallbackSeconds)
+	{
+		Wait(Timeout);
+	}
 }
 
 void FFileReadScheduler::WaitOnDirectoriesAndUpdateWaitList(FWaitBatchDirectorySet& WaitBatchDirectories)
@@ -6713,6 +6872,7 @@ void FFileReadScheduler::WaitOnDirectoriesAndUpdateWaitList(FWaitBatchDirectoryS
 
 void FFileReadScheduler::Schedule(const TArray<FString>& PriorityDirectories)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFileReadScheduler::Schedule);
 	for (const FString& PriorityDirectory : PriorityDirectories)
 	{
 		TArray<TUniquePtr<FReadContext>> ReadContexts;
