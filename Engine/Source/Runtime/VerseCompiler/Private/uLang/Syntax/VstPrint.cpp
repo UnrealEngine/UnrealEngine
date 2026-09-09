@@ -108,26 +108,27 @@ namespace Verse
 
         void PrintElement(const Vst::TNodeRef<Vst::Node>& InNode)
         {
-            const Vst::TNodePtr<Vst::Clause>& Aux = InNode->GetAux();
-            bool bPrintAuxAfter = InNode->IsA<Vst::Identifier>() || InNode->IsA<Vst::PrePostCall>();
-            bool bPrintAnyAux = Aux.IsValid() && !InNode->IsA<Vst::Mutation>();
-            
-            if (bPrintAnyAux && !bPrintAuxAfter && Aux)
+            // Gather all attributes into their prepend/append containers
+            Vst::NodeArray PrefixAux, PostfixAux;
+            Vst::PopulatePrePostfixAux(InNode, PrefixAux, PostfixAux);
+
+            // Print @attributes
+            if (!PrefixAux.IsEmpty())
             {
                 int ByteLen = os.ByteLen();
-                VisitClauseWithFormat(*Aux, EFormat::AtAttributes);
+                VisitExpressionListWithFormat(PrefixAux, EFormat::AtAttributes);
                 if (ByteLen < os.ByteLen())
                 {
                     DoNewline();
                 }
-
             }
 
             VisitWith(InNode, Format);
 
-            if (bPrintAnyAux && bPrintAuxAfter && Aux)
+            // Print <specifiers>
+            if (!PostfixAux.IsEmpty())
             {
-                VisitClauseWithFormat(*Aux, EFormat::Attributes);
+                VisitExpressionListWithFormat(PostfixAux, EFormat::Attributes);
             }
         }
 

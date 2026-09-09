@@ -215,7 +215,6 @@ assert_auto_qualification(
 }
 
 
-# Treatment of @doc comments could be improved, but this is ok for the parser. 
 assert_auto_qualification(
     vpackage(P0, /Verse.org/Test, ?Scope:=InternalAPI):
       snippet:
@@ -234,8 +233,12 @@ using{
 @doc("An enum")
 (/Verse.org/Test:)e := 
         enum{
-            V1<doc("First value")>
-            V2<doc("Second value")>
+            
+            @doc("First value")
+            V1
+            
+            @doc("Second value")
+            V2
         }
 }
 
