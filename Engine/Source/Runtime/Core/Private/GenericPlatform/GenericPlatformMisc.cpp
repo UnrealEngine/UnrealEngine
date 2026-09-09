@@ -2293,6 +2293,11 @@ void FGenericPlatformMisc::UnregisterForRemoteNotifications()
 	// not implemented by default
 }
 
+void FGenericPlatformMisc::SetBadgeCount(int32 Count)
+{
+	// not implemented by default
+}
+
 FDelegateHandle FGenericPlatformMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
 {
 	// not implemented by default
