@@ -277,10 +277,48 @@ bool FLinuxApplication::RequiresPerWindowTooltips() const
 
 TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
 {
-	// If we are drag and dropping the current window under the cursor will always be the DnD window
-	// fallback to the SlateApplication finding the top most in DnD situations
-	if (CurrentUnderCursorWindow.IsValid() && CurrentUnderCursorWindow->IsDragAndDropWindow())
+	// Slate creates a cursor decorator for every drag carrying one, so this covers asset and tab drags
+	// alike, not just docking.
+	bool bDragAndDropInProgress = false;
+	for (const TSharedRef< FLinuxWindow >& Window : Windows)
 	{
+		if (Window->IsDragAndDropWindow())
+		{
+			bDragAndDropInProgress = true;
+			break;
+		}
+	}
+
+	if (bDragAndDropInProgress)
+	{
+		// The pointer grab stops the crossing events that keep CurrentUnderCursorWindow current, so the
+		// cache is stale mid-drag. The cursor position is still trustworthy here, so let Slate hit-test.
+		if (!FLinuxPlatformApplicationMisc::IsUsingWayland())
+		{
+			return nullptr;
+		}
+
+		// Wayland reports every top-level at (0,0), and the cursor relative to whichever window has
+		// pointer focus, so both sides of the bounds check below sit in that same per-window space.
+		// A position alone cannot tell windows apart, so SDL's focus is the only reliable answer, and
+		// only while the cursor really is inside it; mid-drag it often is not.
+		if (CurrentUnderCursorWindow.IsValid())
+		{
+			int32 WindowX = 0;
+			int32 WindowY = 0;
+			int WindowWidth = 0;
+			int WindowHeight = 0;
+			GetWindowScreenPosition(CurrentUnderCursorWindow->GetHWnd(), WindowX, WindowY);
+			SDL_GetWindowSize(CurrentUnderCursorWindow->GetHWnd(), &WindowWidth, &WindowHeight);
+
+			const FVector2D CursorPosition = Cursor->GetPosition();
+			if (CursorPosition.X >= WindowX && CursorPosition.X < (WindowX + WindowWidth) &&
+				CursorPosition.Y >= WindowY && CursorPosition.Y < (WindowY + WindowHeight))
+			{
+				return CurrentUnderCursorWindow;
+			}
+		}
+
 		return nullptr;
 	}
 
@@ -1502,6 +1540,15 @@ TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, 
 		{
 			return Window;
 		}
+	}
+
+	// A release we cannot attribute to a window still has to reach Slate, or it keeps believing the
+	// button is down and a widget holds mouse capture forever. Do not narrow this to windowID 0, a
+	// torn-down window's id is just as unresolvable, and any button can end a drag (UE-386727).
+	// Presses still need a real window.
+	if (Event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+	{
+		bOutWindowlessEvent = true;
 	}
 
 	return TSharedPtr< FLinuxWindow >(nullptr);

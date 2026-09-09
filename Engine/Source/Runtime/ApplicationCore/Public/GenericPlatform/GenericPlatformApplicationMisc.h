@@ -234,6 +234,16 @@ struct FGenericPlatformApplicationMisc
 	}
 
 	/*
+	 * Return true if dock-tab dragging should be represented by the mouse cursor instead of a
+	 * top-level decorator window that follows the pointer. Needed where a cursor-following top-level
+	 * cannot be positioned (pure Wayland) or steals input focus from the drag source (X11).
+	 */
+	static bool RequiresCursorBasedTabDrag()
+	{
+		return false;
+	}
+
+	/*
 	* Set whether gamepads are allowed at the platform level.
 	*/
 	static void SetGamepadsAllowed(bool bAllowed)

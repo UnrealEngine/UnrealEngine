@@ -572,19 +572,34 @@ void SDockingArea::CleanUp( ELayoutModification RemovalMethod )
 				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
 				ParentWindow->RequestDestroyWindow();
 			}
-			else if ( RemovalMethod == TabRemoval_DraggedOut )
+			// An interrupted drag can reach this twice for the same area, once from the tab well and
+			// again from the drag operation's destructor. Announcing the area twice files it twice in
+			// the saved layout, so only the first pass does the work.
+			else if ( RemovalMethod == TabRemoval_DraggedOut && !bCleanUpUponTabRelocation )
 			{
 				// We can't actually destroy this due to limitations of some platforms.
 				// Just hide the window. We will destroy it when the drag and drop is done.
 				bCleanUpUponTabRelocation = true;
-				ParentWindow->HideWindow();
-				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				// A cursor-based tab drag keeps the source window visible: hiding it unmaps the window
+				// holding the button grab and ends the drag. The drop destroys it (OnTabFoundNewHome).
+				if (!FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+				{
+					ParentWindow->HideWindow();
+				}
+				// The drag-operation destructor can reach here during teardown, when the tab manager may
+				// already be gone.
+				if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+				{
+					TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				}
 			}
 		}
 	}
 	else
 	{
 		bIsCenterTargetVisible = false;
+		// The area has tabs again, so it is no longer awaiting the relocation that destroys its window.
+		bCleanUpUponTabRelocation = false;
 	}
 
 	// In some cases a dock area will control the window,

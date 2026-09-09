@@ -268,8 +268,10 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		!bShouldActivate && !Definition->SizeWillChangeOften)
 	{
-		// TODO Experimental (The SDL_WINDOW_DND sets focus)
-		SDLWindowType = "_NET_WM_WINDOW_TYPE_DND";
+		// Slate's cursor decorator. SDL properties work on both backends, unlike the X11-only
+		// _NET_WM_WINDOW_TYPE_DND hint, and non-focusable stops it stealing the drag source's focus.
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, false );
 		bIsDragAndDropWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Drag and Drop Window ***");
 	}
@@ -750,6 +752,14 @@ void FLinuxWindow::Restore()
  */
 void FLinuxWindow::Show()
 {
+	// Wayland cannot position a top-level, so a cursor-following decorator would sit wherever the
+	// compositor put it. Better hidden than misleading, at the cost of losing decorator feedback for
+	// every drag there until decorators can be parented popups. X11 can position it, so it stays.
+	if (bIsDragAndDropWindow && FLinuxPlatformApplicationMisc::IsUsingWayland())
+	{
+		return;
+	}
+
 	if ( IsMinimized() )
 	{
 		Restore();
