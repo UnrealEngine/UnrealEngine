@@ -6513,11 +6513,8 @@ FSubstrateOperator& FEmitter::GetSubstrateOperator()
 		return *Operator;
 	}
 
-	// This returns an FSubstrateOperator&, so there is no value slot to flow a deferred error through. Report
-	// unconditionally at the module level, like the Substrate topology and builder subgraph resolution errors:
-	// an expression built at no valid operator position is material fatal and must never be dropped by the
-	// compatibility profile's dead code elimination. The invalid module also stops the build drain, so the
-	// scratch operator returned below never reaches a shader.
+	// This returns an FSubstrateOperator&, so there is no value slot to flow a deferred error through.
+	// An expression built at no valid operator position is fatal and shouldn't be dropped by the compatibility profile's dead code elimination.
 	FString Message;
 	if (SubstrateOperatorIndex == INDEX_NONE)
 	{

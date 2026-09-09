@@ -1160,9 +1160,7 @@ public:
 	UE_API Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
 	// Returns the Substrate operator the current expression is being built for, in the active compilation context.
-	// When the expression is not at a valid Substrate operator position, reports a module-level error in both
-	// profiles (there is no value slot to defer through, and a broken topology is material fatal) and returns a
-	// scratch operator the caller may safely read: the invalidated module stops the build before it is used.
+	// When the expression is not at a valid Substrate operator position, this reports a module level error and returns a scratch operator which the caller may safely read.
 	UE_API FSubstrateOperator& GetSubstrateOperator();
 
 	// Internal
