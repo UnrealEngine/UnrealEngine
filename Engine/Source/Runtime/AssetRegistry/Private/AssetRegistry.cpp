@@ -347,6 +347,27 @@ public:
 };
 FAssetRegistryInterface GAssetRegistryInterface;
 
+IAssetRegistry::FPauseBackgroundProcessingScope::FPauseBackgroundProcessingScope()
+{
+	UE_AUTORTFM_OPEN
+	{
+		IAssetRegistry::GetChecked().RequestPauseBackgroundProcessing();
+	};
+	AutoRTFM::PushOnAbortHandler(this, []
+		{
+			IAssetRegistry::GetChecked().RequestResumeBackgroundProcessing();
+		});
+}
+
+IAssetRegistry::FPauseBackgroundProcessingScope::~FPauseBackgroundProcessingScope()
+{
+	UE_AUTORTFM_OPEN
+	{
+		IAssetRegistry::GetChecked().RequestResumeBackgroundProcessing();
+	};
+	AutoRTFM::PopOnAbortHandler(this);
+}
+
 // Caching is permanently enabled in editor because memory is not that constrained, disabled by default otherwise
 #define ASSETREGISTRY_CACHE_ALWAYS_ENABLED (WITH_EDITOR)
 
@@ -8976,7 +8997,11 @@ void UAssetRegistryImpl::OnAssetLoaded(UObject *AssetLoaded)
 
 void UAssetRegistryImpl::AddLoadedAssetToProcess(const UObject& AssetLoaded)
 {
-	LoadedAssetsToProcess.Enqueue(&AssetLoaded);
+	TWeakObjectPtr<const UObject> WeakAsset(&AssetLoaded);
+	AutoRTFM::OnCommit([this, WeakAsset]()
+	{
+		LoadedAssetsToProcess.Enqueue(WeakAsset);
+	});
 }
 
 void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Impl::FEventContext& EventContext,

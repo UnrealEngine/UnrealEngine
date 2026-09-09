@@ -1296,8 +1296,9 @@ public:
 	 */
 	struct FPauseBackgroundProcessingScope
 	{
-		FPauseBackgroundProcessingScope() { IAssetRegistry::GetChecked().RequestPauseBackgroundProcessing(); }
-		~FPauseBackgroundProcessingScope() { IAssetRegistry::GetChecked().RequestResumeBackgroundProcessing(); }
+		UE_NONCOPYABLE(FPauseBackgroundProcessingScope)
+		ASSETREGISTRY_API FPauseBackgroundProcessingScope();
+		ASSETREGISTRY_API ~FPauseBackgroundProcessingScope();
 	};
 
 	/**
