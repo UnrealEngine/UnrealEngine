@@ -33,6 +33,7 @@ public:
 		ContributingLUTs.Reserve(8);
 
 		SetLUT(0);
+		ContributingLookTransforms.Add({ 1.0f, nullptr });
 	}
 	
 	struct FCubemapEntry
@@ -96,11 +97,10 @@ public:
 		}
 	}
 
-	// @param InTexture - must not be 0
+	// @param InTexture - nullptr blends toward neutral
 	// @param Weight - 0..1
 	void LerpTo(UTexture* InTexture, float Weight)
 	{
-		check(InTexture);
 		check(Weight >= 0.0f && Weight <= 1.0f);
 
 		if(Weight > 254.0f/255.0f || !ContributingLUTs.Num())
@@ -167,6 +167,9 @@ public:
 	// was not merged during blending unlike e.g. BloomThreshold 
 	TArray<FCubemapEntry> ContributingCubemaps;
 	TArray<FLUTBlenderEntry> ContributingLUTs;
+
+	/** Scene-referred ACES Look Transform contributions, blended independently of ContributingLUTs. */
+	TArray<FLUTBlenderEntry, TInlineAllocator<8>> ContributingLookTransforms;
 
 	// List of materials to use in the buffer visualization overview
 	TArray<UMaterialInterface*> BufferVisualizationOverviewMaterials;

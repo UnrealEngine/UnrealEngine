@@ -241,6 +241,17 @@ float3 ApplyInvEOTF(float3 Color, int InvEOTF)
 	return Color;
 }
 
+#if USE_LOOK_TRANSFORMS
+Texture3D LookTransformTextures_0;
+Texture3D LookTransformTextures_1;
+Texture3D LookTransformTextures_2;
+Texture3D LookTransformTextures_3;
+uint LookTransformCount;
+float4 LookTransformWeights;            // slots 0..3, normalised on the CPU
+float  LookTransformWeightNeutral;
+float4 LookTransformGridSize;           // per-slot edge length
+#endif
+
 Texture3D InnerLUT;
 SamplerState InnerLUTSampler;
 
@@ -294,7 +305,7 @@ float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)
 	if (bOutputDeviceIsHDR)
 	{
 		// Gamma shaper (FilmicHDRLUTGamma): over this 0-1 domain it favors shadow index precision
-		// while keeping the region near SDR white, where the inverse ODT is steepest, well sampled.
+		// while keeping the region near SDR white, where the inverse output transform is steepest, well sampled.
 		// Must match the decode in PostProcessCombineLUTsInner.usf.
 		float3 LUTEncodedColor;
 
@@ -330,6 +341,93 @@ float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)
 
 	return OutputGamutColor;
 }
+
+#if USE_LOOK_TRANSFORMS
+// Sampling mode: 0 = hardware trilinear, >= 1 = tetrahedral with eight loads.
+#define LOOK_TRANSFORM_TETRAHEDRAL 0
+
+float3 SampleLookTransform(Texture3D LUT, float3 UVW, float GridSize)
+{
+#if LOOK_TRANSFORM_TETRAHEDRAL == 0
+	// Map the input domain to texel centers and interpolate within mip 0.
+	float3 TextureUVW = (UVW * (GridSize - 1.0) + 0.5) / GridSize;
+	return LUT.SampleLevel(InnerLUTSampler, TextureUVW, 0).rgb;
+#elif LOOK_TRANSFORM_TETRAHEDRAL >= 1
+	float3 P  = UVW * (GridSize - 1.0);
+	int3   I0 = clamp((int3)floor(P), 0, (int)GridSize - 2);
+	float3 F  = P - (float3)I0;
+
+	float3 C000 = LUT.Load(int4(I0 + int3(0, 0, 0), 0)).rgb;
+	float3 C001 = LUT.Load(int4(I0 + int3(0, 0, 1), 0)).rgb;
+	float3 C010 = LUT.Load(int4(I0 + int3(0, 1, 0), 0)).rgb;
+	float3 C011 = LUT.Load(int4(I0 + int3(0, 1, 1), 0)).rgb;
+	float3 C100 = LUT.Load(int4(I0 + int3(1, 0, 0), 0)).rgb;
+	float3 C101 = LUT.Load(int4(I0 + int3(1, 0, 1), 0)).rgb;
+	float3 C110 = LUT.Load(int4(I0 + int3(1, 1, 0), 0)).rgb;
+	float3 C111 = LUT.Load(int4(I0 + int3(1, 1, 1), 0)).rgb;
+
+	if (F.r > F.g)
+	{
+		if (F.g > F.b)       // r > g > b
+		{
+			return C000 + (C100 - C000) * F.r + (C110 - C100) * F.g + (C111 - C110) * F.b;
+		}
+		else if (F.r > F.b)  // r > b > g
+		{
+			return C000 + (C100 - C000) * F.r + (C111 - C101) * F.g + (C101 - C100) * F.b;
+		}
+		else                 // b > r > g
+		{
+			return C000 + (C101 - C001) * F.r + (C111 - C101) * F.g + (C001 - C000) * F.b;
+		}
+	}
+	else
+	{
+		if (F.b > F.g)       // b > g > r
+		{
+			return C000 + (C111 - C011) * F.r + (C011 - C001) * F.g + (C001 - C000) * F.b;
+		}
+		else if (F.b > F.r)  // g > b > r
+		{
+			return C000 + (C111 - C011) * F.r + (C010 - C000) * F.g + (C011 - C010) * F.b;
+		}
+		else                 // g > r > b
+		{
+			return C000 + (C110 - C010) * F.r + (C010 - C000) * F.g + (C111 - C110) * F.b;
+		}
+	}
+#endif
+}
+
+/**
+ * Applies the blended scene-referred ACES Look Transform stack.
+ * Input and output are linear AP1. Sampling uses the fixed [0,1] ACEScct input domain;
+ * blending accumulates encoded samples so there is a single decode at the end.
+ */
+float3 ApplyLookTransform(float3 ColorAP1)
+{
+	// Preserve graded colors in the neutral contribution; clamp only LUT sampling coordinates.
+	float3 Cct = LinearAP1ToACEScct(ColorAP1);
+
+	float3 Acc = LookTransformWeightNeutral * Cct;
+	// ACEScct 1.0 is linear AP1 222.86; full-weight looks clip input components above this to the LUT edge.
+	Acc += LookTransformWeights.x * SampleLookTransform(LookTransformTextures_0, saturate(Cct), LookTransformGridSize.x);
+	BRANCH if (LookTransformCount > 1)
+	{
+		Acc += LookTransformWeights.y * SampleLookTransform(LookTransformTextures_1, saturate(Cct), LookTransformGridSize.y);
+	}
+	BRANCH if (LookTransformCount > 2)
+	{
+		Acc += LookTransformWeights.z * SampleLookTransform(LookTransformTextures_2, saturate(Cct), LookTransformGridSize.z);
+	}
+	BRANCH if (LookTransformCount > 3)
+	{
+		Acc += LookTransformWeights.w * SampleLookTransform(LookTransformTextures_3, saturate(Cct), LookTransformGridSize.w);
+	}
+
+	return ACEScctToLinearAP1(Acc);
+}
+#endif
 
 float4 CombineLUTsCommon(float3 LUTEncodedColor)
 {
@@ -402,7 +500,12 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 
 	ColorAP1 = ColorCorrectAll( ColorAP1 );
 
-	// Note: Any changes to the following device encoding logic must also be made 
+#if USE_LOOK_TRANSFORMS
+	// Apply Look Transforms after engine color grading and before the output transform.
+	ColorAP1 = ApplyLookTransform( ColorAP1 );
+#endif
+
+	// Note: Any changes to the following device encoding logic must also be made
 	// in PostProcessDeviceEncodingOnly.usf's corresponding pixel shader.
 	half3 OutDeviceColor = 0;
 

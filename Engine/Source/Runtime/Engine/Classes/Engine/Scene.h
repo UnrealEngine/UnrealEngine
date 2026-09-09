@@ -2299,8 +2299,20 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category="Color Grading|Misc", meta=(ClampMin = "0", ClampMax = "1.0", editcondition = "bOverride_ColorGradingIntensity", DisplayName = "Color Grading LUT Intensity"))
 	float ColorGradingIntensity;
 
-	/** Look up table texture to use or none of not used*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT"))
+	/**
+	 * Color grading lookup table. The texture type selects the path:
+	 *
+	 * - Texture2D: Legacy display-referred LUT, applied after tone mapping.
+	 *   Input/output gamut: project working color space (sRGB/Rec.709 by default).
+	 *   Input/output encoding: sRGB transfer function.
+	 *   Not supported with Standard ACES.
+	 *
+	 * - VolumeTexture: Scene-referred ACES Look Transform, applied before the output transform.
+	 *   Input/output gamut: ACES AP1 (D60 white point).
+	 *   Input/output encoding: ACEScct (log).
+	 *   Requires a cubic HDR texture with sRGB and mipmaps disabled.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT", AllowedClasses = "/Script/Engine.Texture2D,/Script/Engine.VolumeTexture"))
 	TObjectPtr<class UTexture> ColorGradingLUT;
 
 	/** When false, post-process depth of field will not be used. When true, DoF may be used depending on lens and scalability settings. */

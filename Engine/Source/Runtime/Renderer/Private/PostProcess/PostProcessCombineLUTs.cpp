@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessCombineLUTs.h"
+#include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/VolumeTexture.h"
 #include "Engine/Texture.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -93,6 +95,10 @@ TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
 
 // Including the neutral one at index 0
 const uint32 GMaxLUTBlendCount = 5;
+
+// Number of Look Transform texture slots. Unlike the 2D path there is no neutral slot in this array —
+// the neutral weight is a separate scalar, so LookTransformTextures[0] is a real texture.
+const uint32 GMaxLookTransformBlendCount = 4;
 
 struct FColorTransform
 {
@@ -259,6 +265,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER(uint32, bIsTemperatureWhiteBalance)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FColorRemapParameters, ColorRemap)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
+	SHADER_PARAMETER(uint32, LookTransformCount)
+	SHADER_PARAMETER_TEXTURE_ARRAY(Texture3D, LookTransformTextures, [GMaxLookTransformBlendCount])
+	SHADER_PARAMETER(FVector4f, LookTransformWeights)
+	SHADER_PARAMETER(float, LookTransformWeightNeutral)
+	SHADER_PARAMETER(FVector4f, LookTransformGridSize)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FInnerLUTParameters, )
@@ -348,6 +359,13 @@ float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETo
 	return LUTMax;
 }
 
+uint32 GenerateFinalLookTransformTable(
+	const FFinalPostProcessSettings& Settings,
+	TArrayView<const FTexture*> OutTextures,
+	TArrayView<float> OutGridSizes,
+	TArrayView<float> OutWeights,
+	float& OutNeutralWeight);
+
 struct FCachedLUTSettings
 {
 	uint32 UniqueID = 0;
@@ -361,13 +379,13 @@ struct FCachedLUTSettings
 	// through Parameters.LUTSize.)
 	bool bUseFloatOutput = false;
 
-	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseFloatOutput)
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, bool bColorGradingEnabled, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseFloatOutput)
 	{
 		bool bHasChanged = false;
 		// The tone curve is an output transform rather than a grading setting, so it always comes from the view even
 		// when color grading is disabled and Settings is FPostProcessSettings::GetDefault().
 		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(View.FinalPostProcessSettings), bHasChanged);
-		GetCombineLUTParameters(GraphBuilder, View, Settings, Textures, Weights, BlendCount, bHasChanged);
+		GetCombineLUTParameters(GraphBuilder, View, Settings, bColorGradingEnabled, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(bUseFloatOutput, bInUseFloatOutput, bHasChanged);
@@ -392,6 +410,7 @@ struct FCachedLUTSettings
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
 		const FPostProcessSettings& Settings,
+		bool bColorGradingEnabled,
 		const FTexture* const* Textures,
 		const float* Weights,
 		uint32 BlendCount,
@@ -413,6 +432,40 @@ struct FCachedLUTSettings
 			}
 
 			UPDATE_CACHE_SETTINGS(GET_SCALAR_ARRAY_ELEMENT(Parameters.LUTWeights, BlendIndex), Weights[BlendIndex], bHasChanged);
+		}
+
+		{
+			const FTexture* LookTransformTextures[GMaxLookTransformBlendCount] = {};
+			float LookTransformGridSizes[GMaxLookTransformBlendCount] = {};
+			float LookTransformWeights[GMaxLookTransformBlendCount] = {};
+			float LookTransformNeutralWeight = 1.0f;
+
+			uint32 LookTransformCount = 0;
+			if (bColorGradingEnabled)
+			{
+				LookTransformCount = GenerateFinalLookTransformTable(
+					View.FinalPostProcessSettings, LookTransformTextures, LookTransformGridSizes, LookTransformWeights,
+					LookTransformNeutralWeight);
+			}
+
+			for (uint32 Index = 0; Index < GMaxLookTransformBlendCount; ++Index)
+			{
+				// Every slot must be bound: unused ones get a valid texture at weight 0.
+				FRHITexture* TextureRHI = (Index < LookTransformCount && LookTransformTextures[Index])
+					? LookTransformTextures[Index]->TextureRHI
+					: GBlackVolumeTexture->GetTextureRHI();
+
+				UPDATE_CACHE_SETTINGS(Parameters.LookTransformTextures[Index], TextureRHI, bHasChanged);
+			}
+
+			UPDATE_CACHE_SETTINGS(Parameters.LookTransformWeights,
+				FVector4f(LookTransformWeights[0], LookTransformWeights[1], LookTransformWeights[2], LookTransformWeights[3]), bHasChanged);
+			UPDATE_CACHE_SETTINGS(Parameters.LookTransformGridSize,
+				FVector4f(FMath::Max(2.f, LookTransformGridSizes[0]), FMath::Max(2.f, LookTransformGridSizes[1]),
+				          FMath::Max(2.f, LookTransformGridSizes[2]), FMath::Max(2.f, LookTransformGridSizes[3])), bHasChanged);
+			UPDATE_CACHE_SETTINGS(Parameters.LookTransformWeightNeutral, LookTransformNeutralWeight, bHasChanged);
+
+			UPDATE_CACHE_SETTINGS(Parameters.LookTransformCount, LookTransformCount, bHasChanged);
 		}
 
 		Parameters.WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
@@ -492,7 +545,8 @@ public:
 	class FBlendCount : SHADER_PERMUTATION_RANGE_INT("BLENDCOUNT", 1, 5);
 	class FOutputDeviceSRGB : SHADER_PERMUTATION_BOOL("OUTPUT_DEVICE_SRGB");
 	class FTonemappingMethod : SHADER_PERMUTATION_ENUM_CLASS("TONEMAPPING_METHOD", ETonemappingMethod);
-	using FPermutationDomain = TShaderPermutationDomain<FBlendCount, FOutputDeviceSRGB, FTonemappingMethod>;
+	class FUseLookTransforms : SHADER_PERMUTATION_BOOL("USE_LOOK_TRANSFORMS");
+	using FPermutationDomain = TShaderPermutationDomain<FBlendCount, FOutputDeviceSRGB, FTonemappingMethod, FUseLookTransforms>;
 
 	DECLARE_GLOBAL_SHADER(FLUTBlenderCS);
 	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderCS, FGlobalShader);
@@ -815,6 +869,98 @@ uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FText
 	return LocalCount;
 }
 
+/**
+ * Keeps the strongest valid Look Transforms with weights of at least 1/512, up to the output capacity.
+ * Excluded contributions become neutral. Normalizes retained and neutral weights to sum to 1.
+ */
+uint32 GenerateFinalLookTransformTable(
+	const FFinalPostProcessSettings& Settings,
+	TArrayView<const FTexture*> OutTextures,
+	TArrayView<float> OutGridSizes,
+	TArrayView<float> OutWeights,
+	float& OutNeutralWeight)
+{
+	check(OutTextures.Num() == OutGridSizes.Num() && OutTextures.Num() == OutWeights.Num());
+	const uint32 MaxCount = static_cast<uint32>(OutTextures.Num());
+	OutNeutralWeight = 0.0f;
+	uint32 LocalCount = 0;
+
+	// Matches the legacy LUT path's minimum contribution weight.
+	const float WeightThreshold = 1.0f / 512.0f;
+	TArray<FFinalPostProcessSettings::FLUTBlenderEntry, TInlineAllocator<8>> Candidates;
+	for (const FFinalPostProcessSettings::FLUTBlenderEntry& Entry : Settings.ContributingLookTransforms)
+	{
+		if (Entry.LUTTexture == nullptr || Entry.Weight < WeightThreshold)
+		{
+			OutNeutralWeight += Entry.Weight;
+			continue;
+		}
+
+		UVolumeTexture* Texture = CastChecked<UVolumeTexture>(Entry.LUTTexture);
+#if WITH_EDITOR
+		// Async compilation can expose a cubic checkerboard resource, which is not a LUT.
+		if (Texture->IsDefaultTexture())
+		{
+			OutNeutralWeight += Entry.Weight;
+			continue;
+		}
+#endif
+		const int32 GridSize = Texture->GetSizeX();
+		if (!Texture->GetResource() || GridSize < 2 || GridSize != Texture->GetSizeY() || GridSize != Texture->GetSizeZ()
+			|| Texture->GetNumMips() != 1 || Texture->SRGB
+			|| (Texture->GetPixelFormat() != PF_FloatRGBA && Texture->GetPixelFormat() != PF_A32B32G32R32F))
+		{
+			// Unusable or still async-loading: treat its weight as neutral for now. The
+			// cached-settings comparison re-runs this pass once the asset is ready.
+			OutNeutralWeight += Entry.Weight;
+			continue;
+		}
+
+		Candidates.Add(Entry);
+	}
+
+	// Strongest first.
+	Candidates.Sort([](const FFinalPostProcessSettings::FLUTBlenderEntry& A, const FFinalPostProcessSettings::FLUTBlenderEntry& B) { return A.Weight > B.Weight; });
+
+	float WeightsSum = OutNeutralWeight;
+
+	for (const FFinalPostProcessSettings::FLUTBlenderEntry& Entry : Candidates)
+	{
+		if (LocalCount >= MaxCount)
+		{
+			// Anything dropped here contributes as neutral so the sum still reaches 1.
+			OutNeutralWeight += Entry.Weight;
+			WeightsSum += Entry.Weight;
+			continue;
+		}
+
+		UVolumeTexture* Texture = CastChecked<UVolumeTexture>(Entry.LUTTexture);
+		OutTextures[LocalCount] = Texture->GetResource();
+		OutGridSizes[LocalCount] = (float)Texture->GetSizeX();
+		OutWeights[LocalCount] = Entry.Weight;
+		WeightsSum += Entry.Weight;
+		++LocalCount;
+	}
+
+	if (WeightsSum > 0.001f)
+	{
+		// Normalize retained weights, including neutral.
+		const float InvSum = 1.0f / WeightsSum;
+		OutNeutralWeight *= InvSum;
+		for (uint32 Index = 0; Index < LocalCount; ++Index)
+		{
+			OutWeights[Index] *= InvSum;
+		}
+	}
+	else
+	{
+		OutNeutralWeight = 1.0f;
+		LocalCount = 0;
+	}
+
+	return LocalCount;
+}
+
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	// Views without persistent state compare against a transient cache. The short-circuit below excludes them
@@ -854,14 +1000,15 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const int32 LUTSize = CVarLUTSize->GetInt();
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
-	const FPostProcessSettings& Settings = 
-		(ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
+	const bool bColorGradingEnabled = ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0;
+	const FPostProcessSettings& Settings = bColorGradingEnabled
 		? View.FinalPostProcessSettings
 		: FPostProcessSettings::GetDefault();
 
 	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
 	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, ColorGradingBlendCount, bUseFloatOutput);
-	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, ColorGradingBlendCount, bUseFloatOutput);
+	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, bColorGradingEnabled, LocalTextures, LocalWeights, ColorGradingBlendCount, bUseFloatOutput);
+
 	// Only take the cache short-circuit if the ViewState has actually computed the LUT at least once. View.GetTonemappingLUT() returns nullptr until SetValidTonemappingLUT() has fired.
 	if (!bHasInnerChanged && !bHasChanged && OutputTexture && View.GetTonemappingLUT() != nullptr && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
@@ -929,6 +1076,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	FLUTBlenderCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(ColorGradingBlendCount);
 	PermutationVector.Set<FLUTBlenderCS::FTonemappingMethod>(CachedLUTSettings.TonemappingMethod);
+	PermutationVector.Set<FLUTBlenderCS::FUseLookTransforms>(CachedLUTSettings.Parameters.LookTransformCount > 0);
 
 	FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
 	PassParameters->CombineLUT = CachedLUTSettings.Parameters;

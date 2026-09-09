@@ -298,3 +298,24 @@ float sigmoid_shaper(float x)
 	return 0.5 * y;
 }
 
+// ACEScct, per ACES specification S-2016-001.
+// Used by the symmetric encoding contract of color-grading 3D LUTs.
+static const float ACEScct_A    = 10.5402377416545;
+static const float ACEScct_B    = 0.0729055341958355;
+static const float ACEScct_XBrk = 0.0078125;
+static const float ACEScct_YBrk = 0.155251141552511;
+
+float3 LinearAP1ToACEScct(float3 x)
+{
+	return select(x <= ACEScct_XBrk,
+	              ACEScct_A * x + ACEScct_B,
+	              (log2(max(x, 1e-10)) + 9.72) / 17.52);
+}
+
+float3 ACEScctToLinearAP1(float3 y)
+{
+	// Limit decoded values to the ACEScct specification's maximum of 65504.
+	return select(y > ACEScct_YBrk,
+	              exp2(min(y * 17.52 - 9.72, log2(65504.0))),
+	              (y - ACEScct_B) / ACEScct_A);
+}

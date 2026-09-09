@@ -9,6 +9,7 @@
 #include "BufferVisualizationData.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
+#include "Engine/VolumeTexture.h"
 #include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
 #include "Engine/TextureCube.h"
@@ -76,6 +77,39 @@ static TAutoConsoleVariable<float> CVarGlobalMinRoughnessOverride(
 	TEXT("This can be used to limit the amount of fireflies caused by low roughness, in particular when AA is not in use.\n")
 	TEXT(" 0.0: no change (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+// Blend toward this look (or neutral for nullptr) by reducing existing contributions and adding its weight.
+static void LerpToLookTransform(FFinalPostProcessSettings& Settings, UVolumeTexture* Texture, float Weight)
+{
+	check(Weight >= 0.0f && Weight <= 1.0f);
+
+	auto& Contributing = Settings.ContributingLookTransforms;
+	if (Weight > 254.0f / 255.0f || Contributing.IsEmpty())
+	{
+		Contributing.Reset();
+		Contributing.Add({ 1.0f, Texture });
+		return;
+	}
+
+	for (FFinalPostProcessSettings::FLUTBlenderEntry& Entry : Contributing)
+	{
+		Entry.Weight *= 1.0f - Weight;
+	}
+
+	FFinalPostProcessSettings::FLUTBlenderEntry* Existing = Contributing.FindByPredicate(
+		[Texture](const FFinalPostProcessSettings::FLUTBlenderEntry& Entry)
+		{
+			return Entry.LUTTexture == Texture;
+		});
+	if (Existing)
+	{
+		Existing->Weight += Weight;
+	}
+	else
+	{
+		Contributing.Add({ Weight, Texture });
+	}
+}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -1946,10 +1980,20 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 			Dest.UpdateEntry(Entry, Weight);
 		}
 
+		// Blend the selected path toward the source LUT and the opposite path toward neutral.
 		IF_PP(ColorGradingLUT)
 		{
-			float ColorGradingIntensity = FMath::Clamp(Src.ColorGradingIntensity, 0.0f, 1.0f);
-			Dest.LerpTo(Src.ColorGradingLUT, ColorGradingIntensity * Weight);
+			const float ColorGradingIntensity = FMath::Clamp(Src.ColorGradingIntensity, 0.0f, 1.0f);
+			if (UVolumeTexture* LookTransform = Cast<UVolumeTexture>(Src.ColorGradingLUT))
+			{
+				LerpToLookTransform(Dest, LookTransform, ColorGradingIntensity * Weight);
+				Dest.LerpTo(nullptr, ColorGradingIntensity * Weight);
+			}
+			else
+			{
+				Dest.LerpTo(Src.ColorGradingLUT, ColorGradingIntensity * Weight);
+				LerpToLookTransform(Dest, nullptr, ColorGradingIntensity * Weight);
+			}
 		}
 
 		// actual texture cannot be blended but the intensity can be blended
