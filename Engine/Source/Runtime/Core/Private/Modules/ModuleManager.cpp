@@ -1966,7 +1966,12 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 	// Find all the directories to search through, including the base directory
 	TArray<FString> SearchDirectoryNames;
 	IFileManager::Get().FindFilesRecursive(SearchDirectoryNames, *InDirectoryName, TEXT("*"), false, true);
+	
+#if PLATFORM_PRIORITIZES_MODULES_BASE_DIR
+	SearchDirectoryNames.Add(InDirectoryName);
+#else
 	SearchDirectoryNames.Insert(InDirectoryName, 0);
+#endif // PLATFORM_PRIORITIZES_MODULES_BASE_DIR
 
 	// Enumerate the modules in each directory
 	for (const FString& SearchDirectoryName : SearchDirectoryNames)
