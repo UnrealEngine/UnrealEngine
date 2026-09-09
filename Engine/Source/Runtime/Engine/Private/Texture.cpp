@@ -528,6 +528,25 @@ void UTexture::BlockOnAnyAsyncBuild()
 	}
 }
 
+// Block on this texture's async build, and on any other textures using it as a composite.
+static void BlockOnAnyAsyncBuildIncludingCompositeTextures(UTexture* InTexture)
+{
+	// Make sure no compilation is still ongoing for this texture.
+	InTexture->BlockOnAnyAsyncBuild();
+
+#if WITH_EDITORONLY_DATA
+	{
+		// if other textures are using it as a Composite, also block on THEM
+		//	 their build action may be reading from it on other threads, must block them before it is modified/serialized
+		FObjectCacheContextScope ObjectCache;
+		for (UTexture* AffectedTexture : ObjectCache.GetContext().GetTexturesAffectedByTexture(InTexture))
+		{
+			AffectedTexture->BlockOnAnyAsyncBuild();
+		}
+	}
+#endif
+}
+
 bool UTexture::Modify(bool bAlwaysMarkDirty)
 {
 	if (!IsAsyncCacheComplete())
@@ -536,22 +555,9 @@ bool UTexture::Modify(bool bAlwaysMarkDirty)
 		FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
 	}
 
-	// Before applying any modification to the texture
-	// make sure no compilation is still ongoing.
-	BlockOnAnyAsyncBuild();
-		
-#if WITH_EDITORONLY_DATA
-	{
-		// if other textures are using me as a Composite , also block on THEM
-		//	 their build action may be reading from me on other threads, must block them before I am modified
-
-		FObjectCacheContextScope ObjectCache;
-		for (UTexture* Texture : ObjectCache.GetContext().GetTexturesAffectedByTexture(this))
-		{
-			Texture->BlockOnAnyAsyncBuild();
-		}
-	}
-#endif
+	// Before applying any modification to the texture make sure no compilation is still
+	// ongoing (for this texture or any texture using it as a composite).
+	BlockOnAnyAsyncBuildIncludingCompositeTextures(this);
 
 	return Super::Modify(bAlwaysMarkDirty);
 }
@@ -1443,9 +1449,8 @@ void UTexture::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// because it invalidates the texture build due to source hash change
 	// and could cause another build to be triggered during PostCompilation
 	// causing reentrancy problems.
-	//BlockOnAnyAsyncBuild();
-	// use Modify(false) so that we also block on other textures that use us as a composite
-	Modify(false);
+	// We also block on other textures that use us as a composite.
+	BlockOnAnyAsyncBuildIncludingCompositeTextures(this);
 
 	bool bIsAutosaving = GEngine && GEngine->IsAutosaving();
 	if (!bIsAutosaving && !ObjectSaveContext.IsProceduralSave())
