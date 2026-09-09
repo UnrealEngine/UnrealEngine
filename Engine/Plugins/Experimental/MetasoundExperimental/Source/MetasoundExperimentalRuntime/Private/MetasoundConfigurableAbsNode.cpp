@@ -18,7 +18,7 @@
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalRuntime"
+#define LOCTEXT_NAMESPACE "MetasoundExperimental_ConfigurableAbsNode"
 
 namespace Metasound::Experimental
 {
@@ -182,4 +182,4 @@ namespace Metasound::Experimental
 #endif // WITH_EDITOR
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE // MetasoundExperimental_ConfigurableAbsNode
