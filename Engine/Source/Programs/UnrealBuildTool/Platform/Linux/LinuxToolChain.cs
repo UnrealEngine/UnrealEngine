@@ -740,12 +740,8 @@ namespace UnrealBuildTool
 
 					foreach (string Sanitizer in SanitizerNames)
 					{
-						// Target filename always matches the SONAME the linker baked into DT_NEEDED.
-						string TargetName = $"libclang_rt.{Sanitizer}-{ArchSuffix}.so";
-						FileReference TargetLib = FileReference.Combine(ExeDir, TargetName);
-
 						// Source may live under either layout; prefer the arch-suffixed name when present.
-						FileReference ArchSuffixedSource = FileReference.Combine(RuntimeDir, TargetName);
+						FileReference ArchSuffixedSource = FileReference.Combine(RuntimeDir, $"libclang_rt.{Sanitizer}-{ArchSuffix}.so");
 						FileReference UnsuffixedSource = FileReference.Combine(RuntimeDir, $"libclang_rt.{Sanitizer}.so");
 						FileReference? SourceLib = FileReference.Exists(ArchSuffixedSource) ? ArchSuffixedSource
 							: FileReference.Exists(UnsuffixedSource) ? UnsuffixedSource
@@ -753,12 +749,13 @@ namespace UnrealBuildTool
 
 						if (SourceLib != null)
 						{
+							FileReference TargetLib = FileReference.Combine(ExeDir, SourceLib.GetFileName());
 							RuntimeDependencies.Add(new RuntimeDependency(TargetLib, StagedFileType.NonUFS));
 							TargetFileToSourceFile[TargetLib] = SourceLib;
 						}
 						else
 						{
-							Logger.LogWarning("Sanitizer runtime {Lib} not found in {Dir} - deployed binary will fail to load", TargetName, RuntimeDir);
+							Logger.LogWarning("Sanitizer runtime {Lib1} or {Lib2} not found in {Dir} - deployed binary will fail to load", ArchSuffixedSource.GetFileName(), UnsuffixedSource.GetFileName(), RuntimeDir);
 						}
 					}
 				}
@@ -1620,11 +1617,26 @@ namespace UnrealBuildTool
 
 		public override IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
 		{
-			// A merged modules .so file that's dynamically loaded on demand using FUnixPlatformProcess::GetDllHandle 
+			// A merged modules .so file that's dynamically loaded on demand using FUnixPlatformProcess::GetDllHandle
 			// checks for the "ThisIsAnUnrealEngineModule" symbol (originally defined in PerModuleInline.inl). This,
 			// however, is stripped during dynamically library link due to it being unused. In this case, force
 			// add the symbol into the extra exports list.
-			return binaryType == UEBuildBinaryType.DynamicLinkLibrary ? ["ThisIsAnUnrealEngineModule"] : base.GetExtraLinkFileAdditionalSymbols(binaryType);
+			if (binaryType == UEBuildBinaryType.DynamicLinkLibrary)
+			{
+				return ["ThisIsAnUnrealEngineModule"];
+			}
+			
+			// The sanitizer runtime resolves __asan_default_options() by dynamic symbol lookup during its own init.
+			// But with a -MergedModules build, the definition for __asan_default_options is moved out into the Engine
+			// module. The executable is first in the loader's global scope, so with -shared-libsan a definition exported
+			// from the Engine module loses to the runtime's own weak stub. Without forcing it into the exports list, the
+			// version script denies it root status and --gc-sections strips it.
+			if (binaryType == UEBuildBinaryType.Executable && Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
+			{
+				return ["__asan_default_options"];
+			}
+
+			return base.GetExtraLinkFileAdditionalSymbols(binaryType);
 		}
 	}
 }
