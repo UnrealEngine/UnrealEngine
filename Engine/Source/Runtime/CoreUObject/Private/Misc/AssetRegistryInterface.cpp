@@ -5,6 +5,8 @@
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
@@ -30,7 +32,7 @@ namespace Private
 }
 
 #if WITH_ENGINE && WITH_EDITOR
-	FRWLock                  SkipClassesLock;
+	FTransactionallySafeRWLock SkipClassesLock;
 	TSet<FTopLevelAssetPath> SkipUncookedClasses;
 	TSet<FTopLevelAssetPath> SkipCookedClasses;
 	bool bInitializedSkipClasses = false;
