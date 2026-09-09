@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
+#include "SceneViewStateReference.h"
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
 
@@ -100,9 +101,6 @@ namespace UE::MovieGraph::Rendering
 
 		/** Unique identifier passed in GatherOutputPasses and with each render that identifies the data produced by this renderer. */
 		FMovieGraphRenderDataIdentifier RenderDataIdentifier;
-
-		UE_DEPRECATED(5.6, "SceneViewState is no longer used. Use SceneViewStates instead with reference at FIntPoint(0,0).")
-		FSceneViewStateReference SceneViewState;
 
 		// Scene View history used by the renderer. When using an auto-exposure pass it'll use (-1, -1), otherwise one-per tile (and one at 0,0 if not using tiling).
 		TMap<FIntPoint, FSceneViewStateReference> SceneViewStates;

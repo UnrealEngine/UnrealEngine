@@ -12,6 +12,7 @@
 #include "SceneTypes.h"
 #include "Camera/CameraTypes.h"
 #include "SceneManagement.h"
+#include "SceneViewStateReference.h"
 #include "Components/ContentWidget.h"
 #include "ViewportClient.h"
 

@@ -11,6 +11,7 @@
 class FDisplayClusterViewport;
 class FDisplayClusterViewportPreviewMesh;
 class FDisplayClusterViewportResource;
+class FSceneViewStateReference;
 
 /**
 * Store and manage preview resources of the viewport

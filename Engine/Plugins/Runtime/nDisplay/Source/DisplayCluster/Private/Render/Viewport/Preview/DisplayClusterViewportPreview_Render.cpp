@@ -10,6 +10,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
+#include "SceneViewStateReference.h"
 
 #include "Engine/Scene.h"
 #include "GameFramework/WorldSettings.h"

@@ -8,6 +8,7 @@
 #include "Engine/Scene.h"
 #include "SceneTypes.h"
 #include "SceneView.h"
+#include "SceneViewStateReference.h"
 #include "UObject/Object.h"
 
 #include "ApertureSamplingRenderer.generated.h"

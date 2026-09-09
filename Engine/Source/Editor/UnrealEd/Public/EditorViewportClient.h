@@ -9,6 +9,7 @@
 #include "UObject/GCObject.h"
 #include "Editor/UnrealEdTypes.h"
 #include "SceneTypes.h"
+#include "SceneViewStateReference.h"
 #include "Engine/Scene.h"
 #include "Camera/CameraTypes.h"
 #include "UnrealWidgetFwd.h"

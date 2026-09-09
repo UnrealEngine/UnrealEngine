@@ -14,6 +14,7 @@
 #include "RendererInterface.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
+#include "SceneViewStateReference.h"
 #include "TextureResource.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"

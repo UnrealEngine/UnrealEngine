@@ -30,6 +30,7 @@
 #include "Camera/CameraComponent.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
+#include "SceneViewStateReference.h"
 #include "Net/DataChannel.h"
 
 #include "GameDelegates.h"

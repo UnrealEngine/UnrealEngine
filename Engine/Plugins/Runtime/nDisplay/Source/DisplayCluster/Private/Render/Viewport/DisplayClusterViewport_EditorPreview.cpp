@@ -11,6 +11,7 @@
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
 
 #include "SceneManagement.h"
+#include "SceneViewStateReference.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport

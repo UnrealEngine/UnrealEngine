@@ -8,6 +8,7 @@
 #include "Misc/FrameNumber.h"
 #include "MovieSceneToolHelpers.h"
 #include "SceneTypes.h"
+#include "SceneViewStateReference.h"
 #include "Exporters/FbxExportOption.h"
 
 #include "MovieSceneToolsUserSettings.generated.h"

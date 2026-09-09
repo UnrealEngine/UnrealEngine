@@ -14,6 +14,7 @@
 
 class AActor;
 class FSceneViewStateInterface;
+class FSceneViewStateReference;
 class UMaterialParameterCollection;
 class UPrimitiveComponent;
 

@@ -25,6 +25,7 @@
 
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
+#include "SceneViewStateReference.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Framework/Application/SlateApplication.h"

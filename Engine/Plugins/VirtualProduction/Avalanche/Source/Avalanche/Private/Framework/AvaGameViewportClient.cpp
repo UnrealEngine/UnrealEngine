@@ -25,10 +25,13 @@
 #include "Misc/EngineVersionComparison.h"
 #include "SceneManagement.h"
 #include "SceneViewExtension.h"
+#include "SceneViewStateReference.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UnrealEngine.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AvaGameViewportClient)
 
 /** Util to find named canvas in transient package, and create if not found */
 static UCanvas* GetCanvasByName(FName CanvasName)

@@ -32,6 +32,7 @@ class FViewport;
 class UGameInstance;
 class UGameViewportClient;
 class ULocalPlayer;
+class FSceneViewStateReference;
 class UScriptViewportClient;
 struct FMinimalViewInfo;
 struct FSceneViewProjectionData;

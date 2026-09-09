@@ -5,6 +5,7 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "SceneTypes.h"
 #include "SceneView.h"
+#include "SceneViewStateReference.h"
 #include "MoviePipelineSurfaceReader.h"
 #include "UObject/GCObject.h"
 #include "Async/AsyncWork.h"

@@ -8,6 +8,7 @@
 
 class FViewElementDrawer;
 class UTextureRenderTarget2D;
+class FSceneViewStateReference;
 struct FSceneViewInitOptions;
 struct FSceneViewProjectionData;
 

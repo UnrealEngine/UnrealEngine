@@ -237,13 +237,6 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 		}
 	}
 
-	// Continue to allocate this in case derived classes used it. The allocation
-	// doesn't cost that much (until a scene view is rendered with it) so we don't
-	// pay the overhead in our default implementations here.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SceneViewState.Allocate(InRenderer->GetWorld()->GetShaderPlatform());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (ParentNode->GetEnableHistoryPerTile())
 	{
 		if (ParentNode->GetEnablePageToSystemMemory())
@@ -294,15 +287,6 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 
 void FMovieGraphDeferredPass::Teardown()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FSceneViewStateInterface* SceneViewRef = SceneViewState.GetReference();
-	if (SceneViewRef)
-	{
-		SceneViewRef->ClearMIDPool();
-	}
-	SceneViewState.Destroy();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	for (TPair<FIntPoint, FSceneViewStateReference>& ViewState : SceneViewStates)
 	{
 		FSceneViewStateInterface* SceneViewInterface = ViewState.Value.GetReference();
@@ -344,14 +328,6 @@ void FMovieGraphDeferredPass::GatherOutputPasses(UMovieGraphEvaluatedConfig* InC
 void FMovieGraphDeferredPass::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FMovieGraphImagePassBase::AddReferencedObjects(Collector);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FSceneViewStateInterface* SceneViewRef = SceneViewState.GetReference();
-	if (SceneViewRef)
-	{
-		SceneViewRef->AddReferencedObjects(Collector);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (TPair<FIntPoint, FSceneViewStateReference>& ViewState : SceneViewStates)
 	{

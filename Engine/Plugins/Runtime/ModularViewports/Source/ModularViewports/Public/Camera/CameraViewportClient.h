@@ -8,6 +8,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/GCObject.h"
 #include "SceneTypes.h"
+#include "SceneViewStateReference.h"
 
 #define UE_API MODULARVIEWPORTS_API
 
