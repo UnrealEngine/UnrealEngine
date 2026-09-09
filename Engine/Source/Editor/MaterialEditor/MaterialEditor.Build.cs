@@ -28,6 +28,7 @@ public class MaterialEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "AppFramework",
+				"CommonMenuExtensions",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"Core",

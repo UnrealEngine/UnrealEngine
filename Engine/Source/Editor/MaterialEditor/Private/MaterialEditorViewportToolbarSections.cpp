@@ -1,14 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEditorViewportToolbarSections.h"
+#include "BufferVisualizationMenuCommands.h"
+#include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MaterialEditorActions.h"
 #include "Materials/Material.h"
 #include "SEditorViewport.h"
 #include "SMaterialEditorViewport.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
-#include "Styling/SlateIconFinder.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
@@ -134,6 +138,58 @@ void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 	MaterialSlotsEntry.Icon = FSlateIconFinder::FindIconForClass(UMaterial::StaticClass());
 	MaterialSlotsEntry.SetShowInToolbarTopLevel(true);
 	MaterialSlotsEntry.ToolBarData = ToolbarData;
+}
+
+void UE::MaterialEditor::ExtendViewModesSubmenu(FName InViewModesSubmenuName)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InViewModesSubmenuName);
+	if (!Submenu)
+	{
+		return;
+	}
+
+	Submenu->AddDynamicSection(
+		"MaterialEditorViewModesExtensionDynamicSection",
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InDynamicMenu)
+			{
+				UUnrealEdViewportToolbarContext* const Context = InDynamicMenu->FindContext<UUnrealEdViewportToolbarContext>();
+				if (!Context)
+				{
+					return;
+				}
+
+				FToolMenuSection& Section = InDynamicMenu->FindOrAddSection("ViewMode");
+				Section.AddSubMenu(
+					"VisualizeBufferViewMode",
+					LOCTEXT("VisualizeBufferViewModeDisplayName", "Buffer Visualization"),
+					LOCTEXT("BufferVisualizationMenu_ToolTip", "Select a mode for buffer visualization"),
+					FNewMenuDelegate::CreateStatic(&FBufferVisualizationMenuCommands::BuildVisualisationSubMenu),
+					FUIAction(
+						FExecuteAction(),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda(
+							[WeakViewport = Context->Viewport]()
+							{
+								if (const TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+								{
+									if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
+									{
+										return ViewportClient->IsViewModeEnabled(VMI_VisualizeBuffer);
+									}
+								}
+
+								return false;
+							}
+						)
+					),
+					EUserInterfaceActionType::RadioButton,
+					/* bInOpenSubMenuOnClick = */ false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeBufferMode")
+				);
+			}
+		)
+	);
 }
 
 #undef LOCTEXT_NAMESPACE

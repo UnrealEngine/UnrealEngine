@@ -48,6 +48,7 @@
 #include "ISettingsModule.h"
 #include "Framework/Layout/ScrollyZoomy.h"
 #include "MaterialEditorViewportToolbarSections.h"
+#include "BufferVisualizationMenuCommands.h"
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "AssetThumbnail.h"
@@ -838,6 +839,8 @@ void SMaterialEditor3DPreviewViewport::BindCommands()
 {
 	SEditorViewport::BindCommands();
 
+	FBufferVisualizationMenuCommands::Get().BindCommands(*CommandList, Client);
+
 	const FMaterialEditorCommands& Commands = FMaterialEditorCommands::Get();
 
 	if(MaterialEditorPtr.IsValid())
@@ -1169,7 +1172,12 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			// Add the "Camera" submenu.
 			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowLensControls()));
 
-			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			// Add the "View Modes" submenu.
+			{
+				UE::MaterialEditor::ExtendViewModesSubmenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "ViewModes"));
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			}
+
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 
 			// Add Preview Scene Submenu
