@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "CompositeActor.h"
 #include "CompositeAssetUserData.h"
+#include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCVarOverrideManager.h"
 #include "CompositeMediaProfileSource.h"
@@ -57,7 +58,7 @@ namespace UE
 			}
 
 			/** Convenience function to handle state on removed composite meshes. Restores visibility when bInControlMeshVisibility is enabled. */
-			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bInControlMeshVisibility)
+			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bInControlMeshVisibility, const UCompositeLayerPlate* DepartingPlate)
 			{
 				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
@@ -75,6 +76,7 @@ namespace UE
 							if (IsValid(PrimitiveComponent))
 							{
 								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+								UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*PrimitiveComponent, DepartingPlate);
 
 								if (bInControlMeshVisibility)
 								{
@@ -310,6 +312,24 @@ void UCompositeLayerPlate::PostLoad()
 
 void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 {
+	// BeginDestroy repeats OnRemoved for resource cleanup; never mutate scene objects during GC.
+	if (!HasAnyFlags(RF_BeginDestroyed))
+	{
+		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
+		{
+			if (MeshActor.IsValid())
+			{
+				for (UActorComponent* Component : MeshActor->GetComponents())
+				{
+					if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component); IsValid(Primitive))
+					{
+						UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*Primitive, this);
+					}
+				}
+			}
+		}
+	}
+
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
@@ -371,7 +391,7 @@ bool UCompositeLayerPlate::RefreshCompositeMeshActors(TConstArrayView<TSoftObjec
 		}
 	}
 
-	UE::Composite::Private::HandleRemovedCompositeMeshes(PreviousMeshes, CompositeMeshes, bControlMeshVisibility);
+	UE::Composite::Private::HandleRemovedCompositeMeshes(PreviousMeshes, CompositeMeshes, bControlMeshVisibility, this);
 	CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
 	{
 		return !CompositeMeshes.Contains(Item.CompositeMeshActor);
@@ -883,6 +903,7 @@ void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive
 	{
 		return;
 	}
+	const TArray<UPrimitiveComponent*> PreviousPrimitives = GetPrimitivesForActor(PrimitiveOwner);
 	
 	// If there are no included primitives in the list before adding the new primitive, we must unregister all the actor's valid primitives
 	if (bInIncluded && PrimitiveReference->CompositeMeshPrimitives.IsEmpty())
@@ -936,6 +957,15 @@ void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive
 			AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
 			Primitive->AddAssetUserData(AssetUserData);
 			UpdatePrimitiveComponent(*Primitive);
+		}
+	}
+
+	const TArray<UPrimitiveComponent*> CurrentPrimitives = GetPrimitivesForActor(PrimitiveOwner);
+	for (UPrimitiveComponent* PreviousPrimitive : PreviousPrimitives)
+	{
+		if (!CurrentPrimitives.Contains(PreviousPrimitive))
+		{
+			UCompositeMaterialOverrideAssetUserData::RestoreMaterials(*PreviousPrimitive, this);
 		}
 	}
 }
