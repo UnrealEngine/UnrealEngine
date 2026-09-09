@@ -274,7 +274,6 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 			{
 				WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRenderTransform;
 			}
-				
 		}
 		bWidgetNeedsUpdate = true;
 	}
@@ -295,6 +294,30 @@ void FWidgetProxy::MarkProxyUpdatedThisFrame(FSlateInvalidationWidgetPostHeap& P
 namespace UE::Slate
 {
 	/**
+	 * Works out what the widget's full geometry should be, from its paint parent's current geometry plus its
+	 * own layout and render transform. Same math paint does.
+	 * @param Widget The widget we're using to get our transform change.
+	 * @param MyState The currently stored state for the widget from last paint.
+	 * @return Unset if there is no paint parent to derive from.
+	 */
+	TOptional<FGeometry> ComputeTargetGeometry(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
+	{
+		TSharedPtr<const SWidget> ParentWidget = MyState.PaintParent.Pin();
+		if (!ParentWidget.IsValid())
+		{
+			return TOptional<FGeometry>();
+		}
+		const FGeometry& ParentGeometry = ParentWidget->GetPersistentState().AllottedGeometry;
+
+		const FSlateLayoutTransform LocalLayout = MyState.AllottedGeometry.GetAccumulatedLayoutTransform().Concatenate(ParentGeometry.GetAccumulatedLayoutTransform().Inverse());
+		const TOptional<FSlateRenderTransform> NewRenderTransform = Widget->GetRenderTransformWithRespectToFlowDirection();
+
+		return NewRenderTransform.IsSet()
+			? ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout, NewRenderTransform.GetValue(), UE::Slate::CastToVector2f(Widget->GetRenderTransformPivotWithRespectToFlowDirection()))
+			: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout);
+	}
+
+	/**
 	 * Works out where the widget's accumulated render transform should be, from its paint parent's current
 	 * geometry plus its own layout and render transform. Same math paint does.
 	 * @param Widget The widget we're using to get our transform change.
@@ -303,19 +326,8 @@ namespace UE::Slate
 	 */
 	TOptional<FSlateRenderTransform> ComputeTargetRenderTransform(SWidget* Widget, const FSlateWidgetPersistentState& MyState)
 	{
-		TSharedPtr<const SWidget> ParentWidget = MyState.PaintParent.Pin();
-		if (!ParentWidget.IsValid())
-		{
-			return TOptional<FSlateRenderTransform>();
-		}
-		const FGeometry& ParentGeometry = ParentWidget->GetPersistentState().AllottedGeometry;
-
-		const FSlateLayoutTransform LocalLayout = MyState.AllottedGeometry.GetAccumulatedLayoutTransform().Concatenate(ParentGeometry.GetAccumulatedLayoutTransform().Inverse());
-		const TOptional<FSlateRenderTransform> NewRenderTransform = Widget->GetRenderTransformWithRespectToFlowDirection();
-
-		return NewRenderTransform.IsSet()
-			? ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout, NewRenderTransform.GetValue(), UE::Slate::CastToVector2f(Widget->GetRenderTransformPivotWithRespectToFlowDirection())).GetAccumulatedRenderTransform()
-			: ParentGeometry.MakeChild(MyState.AllottedGeometry.GetLocalSize(), LocalLayout).GetAccumulatedRenderTransform();
+		TOptional<FGeometry> TargetGeometry = ComputeTargetGeometry(Widget, MyState);
+		return TargetGeometry.IsSet() ? TargetGeometry->GetAccumulatedRenderTransform() : TOptional<FSlateRenderTransform>();
 	}
 
 	/** Whether a delta can be derived from where the widget currently is. */
@@ -368,9 +380,18 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 		}
 		else if (!UE::Slate::CanDeriveRenderTransformDelta(MyState))
 		{
-			// if we cannot apply the transform, we need to invalidate layout so our parent can properly paint.
-			WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
+			// Geometry was zero. See if we can rederive it from the parent.
+			if (TOptional<FGeometry> TargetGeometry = UE::Slate::ComputeTargetGeometry(WidgetPtr, MyState))
+			{
+				WidgetPtr->PersistentState.AllottedGeometry = TargetGeometry.GetValue();
+			}
+			else
+			{
+				// No persistent state paint parent set, fall back to getting our parent to layout this widget.
+				WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
+			}
 		}
+
 		WidgetPtr->RemoveUpdateFlags(EWidgetUpdateFlags::NeedsRenderTransform);
 	}
 
@@ -458,11 +479,17 @@ FWidgetProxy::FUpdateResult FWidgetProxy::UpdateRenderTransform(const FPaintArgs
 	}
 	else if (!UE::Slate::CanDeriveRenderTransformDelta(MyState))
 	{
-		// Zero-area geometry has no inverse, so no delta exists and there is nothing cached to move. Take the
-		// route the fast path takes when it is disabled: a layout invalidation, which rebuilds this widget's
-		// geometry from its parent. A paint invalidation would repaint against the same degenerate cached
-		// geometry and never recover the widget.
-		WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
+		// Geometry was zero. See if we can rederive it from the parent.
+		if (TOptional<FGeometry> TargetGeometry = UE::Slate::ComputeTargetGeometry(WidgetPtr, MyState))
+		{
+			WidgetPtr->PersistentState.AllottedGeometry = TargetGeometry.GetValue();
+			WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRepaint;
+		}
+		else
+		{
+			// No persistent state paint parent set, fall back to getting our parent to layout this widget.
+			WidgetPtr->Invalidate(EInvalidateWidgetReason::Layout);
+		}
 	}
 
 	return Result;
