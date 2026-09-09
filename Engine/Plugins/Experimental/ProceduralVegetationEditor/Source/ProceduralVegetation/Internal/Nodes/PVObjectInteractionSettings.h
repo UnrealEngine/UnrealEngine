@@ -33,6 +33,14 @@ struct FPVColliderParams
 
 	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1, Tooltip="Strength of the smoothing per iteration.\n\n1.0 = full smoothing per iteration. Lower values produce more subtle smoothing."))
 	float SmoothnessFactor = 1.0f;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(PCGNoHash, EditCondition = "CollisionType == EPVCollisionType::TRIM_OUTSIDE", EditConditionHides, Tooltip="Draw the trim volume with a translucent preview material.\n\nOn: the volume is drawn see-through so the plant inside stays visible. Off: it renders with the collider mesh's own materials. Editor preview only; has no effect on growth."))
+	bool bTranslucent = true;
+	
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(PCGNoHash, EditCondition = "CollisionType == EPVCollisionType::TRIM_OUTSIDE && bTranslucent", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1, Tooltip="Viewport transparency of the trim volume preview.\n\n0 = fully transparent, so the volume is invisible but the plant inside is unobstructed. 1 = fully opaque. Editor preview only; has no effect on growth."))
+	float Opacity = 0.9f;
+#endif
 };
 
 USTRUCT()
@@ -82,6 +90,10 @@ protected:
 	virtual bool HasDynamicPins() const override { return true; }
 
 	virtual FPCGElementPtr CreateElement() const override;
+
+#if WITH_EDITOR
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+#endif
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Object Interaction", meta = (ShowOnlyInnerProperties))
