@@ -141,7 +141,6 @@ public class Engine : ModuleRules
 				"AnimationCore",
 				"AutoRTFM",
 				"AppFramework",
-				"BandwidthMeasurementTool",
 				"BuildSettings",
 				"Networking",
 				"Projects",

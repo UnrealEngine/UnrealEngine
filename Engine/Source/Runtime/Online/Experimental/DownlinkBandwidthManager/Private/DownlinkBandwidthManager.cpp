@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DownlinkBandwidthManager.h"
-#include "BandwidthMeasurementTool.h"
 #include "BandwidthDebugDelegates.h"
 #include "DownlinkBandwidthManagerConfig.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectGlobals.h"
+
+#include "BandwidthMeasurementToolFeature.h"
 
 #if CSV_PROFILER_STATS
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -296,20 +298,11 @@ FString LexToString(UE::BandwidthManager::EBandwidthPriority Value)
 	}
 }
 
-// ---------------------------
-// Singleton backing pointer
-// ---------------------------
-TUniquePtr<FDownlinkBandwidthManager> FDownlinkBandwidthManager::Instance = nullptr;
-
 /// Static Functions
 FDownlinkBandwidthManager& FDownlinkBandwidthManager::Get()
 {
-	if (!Instance)
-	{
-		Instance = MakeUnique<FDownlinkBandwidthManager>();
-	}
-	check(Instance);
-	return *Instance.Get();
+	static FDownlinkBandwidthManager Singleton;
+	return Singleton;
 }
 
 bool FDownlinkBandwidthManager::IsEnforcementEnabled() const
@@ -479,17 +472,18 @@ void FDownlinkBandwidthManager::Initialize()
 	// Set an initial value
 	SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
 	
-	// Due to this Initialize call happening before CVar overrides are applied, callbacks for CVars can 
-	//happen in an order-dependent way, so instead of updating values in lambdas, we flag bAvailableBandwidthChanged and update the bandwidth in a single place inside Tick()
-	FBandwidthMeasurementTool& BandwidthTool = FBandwidthMeasurementTool::Get();
-	BandwidthTool.RegisterForCompletedMeasurement([this](uint64 MeasurementInBps)
-		{
-			UE::TScopeLock Lock(BandwidthChangedMutex);
-			bAvailableBandwidthChanged = true;
-			LastBandwidthMeasurementBps = MeasurementInBps;
-			LastMeasurementTimeSec = FPlatformTime::Seconds();
-		});
+	// Bind to ModularFeatures to access the BandwidthMeasurementTool
+	ModularFeatureRegisteredHandle = IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(
+		this, &FDownlinkBandwidthManager::HandleModularFeatureRegistered);
 
+	//If modular feature is already available, then call the registration on it now
+	if (IModularFeature* MeasurementToolFeature = GetMeasurementToolFeature())
+	{
+		HandleModularFeatureRegistered(IBandwidthMeasurementToolFeature::GetModuleFeatureName(), MeasurementToolFeature);
+	}
+
+	// Due to this Initialize call happening before CVar overrides are applied, callbacks for CVars can
+	//happen in an order-dependent way, so instead of updating values in lambdas, we flag bAvailableBandwidthChanged and update the bandwidth in a single place inside Tick()
 	DLBW::CVarDLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
@@ -517,6 +511,42 @@ void FDownlinkBandwidthManager::Shutdown()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	PriorityBucketMapping.Empty();
+
+	if (ModularFeatureRegisteredHandle.IsValid())
+	{
+		IModularFeatures::Get().OnModularFeatureRegistered().Remove(ModularFeatureRegisteredHandle);
+		ModularFeatureRegisteredHandle.Reset();
+	}
+}
+
+IBandwidthMeasurementToolFeature* FDownlinkBandwidthManager::GetMeasurementToolFeature() const
+{
+	const FName FeatureName = IBandwidthMeasurementToolFeature::GetModuleFeatureName();
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (ModularFeatures.GetModularFeatureImplementationCount(FeatureName) == 0)
+	{
+		return nullptr;
+	}
+
+	return static_cast<IBandwidthMeasurementToolFeature*>(ModularFeatures.GetModularFeatureImplementation(FeatureName, 0));
+}
+
+void FDownlinkBandwidthManager::HandleModularFeatureRegistered(const FName& Type, IModularFeature* Feature)
+{
+	if (Type != IBandwidthMeasurementToolFeature::GetModuleFeatureName())
+	{
+		return;
+	}
+
+	static_cast<IBandwidthMeasurementToolFeature*>(Feature)->RegisterForCompletedMeasurement(
+		[this](uint64 MeasurementInBps)
+		{
+			UE::TScopeLock Lock(BandwidthChangedMutex);
+			bAvailableBandwidthChanged = true;
+			LastBandwidthMeasurementBps = MeasurementInBps;
+			LastMeasurementTimeSec = FPlatformTime::Seconds();
+		});
 }
 
 void FDownlinkBandwidthManager::RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring)
@@ -1409,10 +1439,10 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 	Telemetry.GameplayNetworkingScoreDeltaPercentage = DefinedConfig.GameplayQualityScoringDelta * 100.0f;
 	Telemetry.AdditionalGameplayBandwidthPaddingKbps = GameplayBandwidthQualityPaddingKbps;
 
-	if (LastMeasurementTimeSec > 0.0)
+	IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature();
+	if (LastMeasurementTimeSec > 0.0 && MeasurementTool)
 	{
-		const FBandwidthMeasurementTool& BWTool = FBandwidthMeasurementTool::Get();
-		const FBandwidthMeasurementTool::FBandwidthSnapshotData& MeasurementData = BWTool.GetTelemetryData();
+		const FBandwidthSnapshotData& MeasurementData = MeasurementTool->GetTelemetryData();
 
 		Telemetry.bMeasurementSuccess = (MeasurementData.RecentMeasurementInBps > 0);
 		Telemetry.MeasurementResult = Telemetry.bMeasurementSuccess ? TEXT("Success") : TEXT("Failed");
@@ -1423,7 +1453,7 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.MeasurementHistoryCount = static_cast<int32>(MeasurementData.RecentMeasurementCount);
 		Telemetry.MeasurementAverageKbps = static_cast<int32>(MeasurementData.RecentAverageInBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 
-		if (const TOptional<FBandwidthMeasurementTool::FMeasurementQualityStats> QualityStats = BWTool.ComputeMeasurementQuality())
+		if (const TOptional<IBandwidthMeasurementToolFeature::FMeasurementQualityStats> QualityStats = MeasurementTool->ComputeMeasurementQuality())
 		{
 			Telemetry.MeasurementVariancePercent = QualityStats->VariancePercent;
 			Telemetry.MeasurementMinKbps = static_cast<int32>(QualityStats->MinBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
@@ -1441,12 +1471,23 @@ double FDownlinkBandwidthManager::GetLastMeasurementTimeSec() const
 
 bool FDownlinkBandwidthManager::IsMeasurementInProgress() const
 {
-	return FBandwidthMeasurementTool::Get().IsBandwidthBeingMeasured();
+	if (IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature())
+	{
+		return MeasurementTool->IsBandwidthBeingMeasured();
+	}
+	return false;
 }
 
 void FDownlinkBandwidthManager::RequestMeasurement()
 {
-	FBandwidthMeasurementTool::Get().BeginMeasurement();
+	if (IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature())
+	{
+		MeasurementTool->BeginMeasurement();
+	}
+	else
+	{
+		UE_LOGF(LogDownlinkBandwidthManager, Verbose, "RequestMeasurement ignored, no bandwidth measurement tool is registered.");
+	}
 }
 
 TArray<FBandwidthServiceSnapshot> FDownlinkBandwidthManager::GetServiceSnapshots() const

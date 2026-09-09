@@ -18,6 +18,9 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(DOWNLINKBANDWIDTHMANAGER_API, BandwidthAlloca
 // Usage for this callback will receive a parameter in Kbps
 using FOnBandwidthUpdate = TUniqueFunction<void(int32&&)>;
 
+class IBandwidthMeasurementToolFeature;
+class IModularFeature;
+
 namespace UE::BandwidthManager
 {
 	enum EBandwidthPriority : uint8
@@ -357,8 +360,11 @@ private:
 	// Maps Ping Variance to thresholds for scoring
 	float ScoreLatencyAccordingToThresholds() const;
 
-	// Singleton instance pointer
-	static TUniquePtr<FDownlinkBandwidthManager> Instance;
+	// Returns the currently registered bandwidth measurement tool, or nullptr when none is registered
+	IBandwidthMeasurementToolFeature* GetMeasurementToolFeature() const;
+
+	// Binds for completed measurements as soon as a measurement tool registers itself
+	void HandleModularFeatureRegistered(const FName& Type, IModularFeature* Feature);
 
 	mutable FTransactionallySafeCriticalSection Mutex;
 
@@ -447,6 +453,9 @@ private:
 
 	// Delegate to be triggered when rollout CVars are set
 	UE::BandwidthManager::FOnCVarSetSubscription CVarSubscriptionDelegate;
+
+	// Subscription to IModularFeatures, used to bind the MeasurementTool
+	FDelegateHandle ModularFeatureRegisteredHandle;
 };
 
 #undef UE_API

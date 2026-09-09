@@ -13,7 +13,11 @@ public class DownlinkBandwidthMeasurementTool : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"BandwidthMeasurementTool",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"HTTP",
+			"BandwidthDebugDelegates",
 		});
 	}
 }

@@ -14,8 +14,12 @@ public class DownlinkBandwidthManager : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"CoreUObject",
-			"BandwidthMeasurementTool",
 			"BandwidthDebugDelegates",
+		});
+
+		// BandwidthMeasurementToolFeature.h is required without linking its implementation
+		PrivateIncludePathModuleNames.AddRange(new string[] {
+			"DownlinkBandwidthMeasurementTool",
 		});
 	}
 }

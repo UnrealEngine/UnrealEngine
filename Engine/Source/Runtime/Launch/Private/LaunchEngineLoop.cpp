@@ -2937,7 +2937,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 #if UE_CLIENT || UE_EDITOR
 	FModuleManager::Get().LoadModule("BandwidthDebugDelegates");
-	FModuleManager::Get().LoadModule("BandwidthMeasurementTool");
+	FModuleManager::Get().LoadModule("DownlinkBandwidthMeasurementTool");
 	FModuleManager::Get().LoadModule("DownlinkBandwidthManager");
 #endif // UE_CLIENT || UE_EDITOR
 
