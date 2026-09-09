@@ -28,6 +28,7 @@
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data.gen.h"
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data_native_override.gen.h"
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data_override.gen.h"
+#include "VerseRuntimeTests.native_class_with_interface_with_var_data_subclass.gen.h"
 #include "VerseRuntimeTests.native_class_with_non_native_member.gen.h"
 #include "VerseRuntimeTests.native_class_with_var_data.gen.h"
 #include "VerseRuntimeTests.native_derived_class_with_initialized_var_data.gen.h"
@@ -889,12 +890,26 @@ public:
 	TPtr<int64> DerivedProperty;
 };
 
+class native_class_with_interface_with_var_data_subclass;
+
 class native_class_with_interface_with_var_data : public UObject
 {
 	NATIVE_CLASS_WITH_INTERFACE_WITH_VAR_DATA_BODY()
+
+	friend native_class_with_interface_with_var_data_subclass;
+
 public:
 	int64 GetInterfaceValue() const;
 	void SetInterfaceValue(int64 X);
+};
+
+class native_class_with_interface_with_var_data_subclass : public native_class_with_interface_with_var_data
+{
+	NATIVE_CLASS_WITH_INTERFACE_WITH_VAR_DATA_SUBCLASS_BODY()
+
+	// This class overrides an interface field which it inherits from its superclass.
+	// It must reuse that superclass's definition of the interface field.
+	static_assert(&native_class_with_interface_with_var_data::__VerseOnly_InterfaceValue == &native_class_with_interface_with_var_data_subclass::__VerseOnly_InterfaceValue);
 };
 
 class native_class_with_interface_with_var_data_override : public UObject

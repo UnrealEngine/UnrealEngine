@@ -333,9 +333,6 @@ public:
         return _NextDefinitionOrdinal++;
     }
 
-    /// Get the matching override definition in this class for the argument, if there is any
-    UE_API const CDefinition* FindOverrideFor(const CDefinition& Definition) const;
-
     // CScope interface.
     virtual const CLogicalScope* AsLogicalScopeNullable() const override { return this; }
     virtual CLogicalScope* AsLogicalScopeNullable() override { return this; }

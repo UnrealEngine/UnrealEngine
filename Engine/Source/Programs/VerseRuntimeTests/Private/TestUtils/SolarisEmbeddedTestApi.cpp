@@ -49,6 +49,7 @@
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data.gen.ipp"
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data_native_override.gen.ipp"
 #include "VerseRuntimeTests.native_class_with_interface_with_var_data_override.gen.ipp"
+#include "VerseRuntimeTests.native_class_with_interface_with_var_data_subclass.gen.ipp"
 #include "VerseRuntimeTests.native_class_with_non_native_member.gen.ipp"
 #include "VerseRuntimeTests.native_class_with_var_data.gen.ipp"
 #include "VerseRuntimeTests.native_derived_class_with_initialized_var_data.gen.ipp"

@@ -948,18 +948,6 @@ void CLogicalScope::SetRevision(SemanticRevision Revision)
     }
 }
 
-const CDefinition* CLogicalScope::FindOverrideFor(const CDefinition& Definition) const
-{
-    for (const uLang::CDefinition* LocalDefinition : GetDefinitions())
-    {
-        if (LocalDefinition->GetOverriddenDefinition() == &Definition)
-        {
-            return LocalDefinition;
-        }
-    }
-    return nullptr;
-}
-
 SQualifier CLogicalScope::AsQualifier() const
 {
     if (IsControlScope())

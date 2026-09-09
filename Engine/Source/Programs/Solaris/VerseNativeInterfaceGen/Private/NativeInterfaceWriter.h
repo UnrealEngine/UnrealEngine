@@ -83,7 +83,8 @@ private:
 	*/
 	void WriteClassDataMembersDueToInterfaces(
 		const uLang::CClass& Class,
-		uLang::TArray<uLang::CClass*>& AlreadyDone,
+		uLang::TArray<uLang::CClass*>& InheritedInterfaces,
+		const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides,
 		uLang::CClass* Interface,
 		FVniBlockWriter& DataMemberHasBlock,
 		FVniBlockWriter& DataMemberStaticAssertBlock);

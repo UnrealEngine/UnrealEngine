@@ -1304,17 +1304,18 @@ AUTORTFM_DISABLE static uLang::TArray<const uLang::CFunction*> GetSortedFunction
 void FSolClassGenerator::PopulateDataMembersFromInterfaces(
 	FSolarisScopeBindingData* BindingData,
 	const uLang::CClass* SemanticClass,
+	const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides,
 	FSolPropertyGenerator& PropertyGenerator,
-	uLang::TArray<uLang::CClass*>& AlreadyDone,
+	uLang::TArray<uLang::CClass*>& InheritedInterfaces,
 	uLang::CClass* Interface)
 {
 	// Only look for data properties in interfaces that is included for the "First" time, i.e., not in any superclass or through some already done path.
-	if (!AlreadyDone.Contains(Interface))
+	if (!InheritedInterfaces.Contains(Interface))
 	{
-		AlreadyDone.Add(Interface);
+		InheritedInterfaces.Add(Interface);
 		for (uLang::CClass* SuperInterface : Interface->_SuperInterfaces)
 		{
-			PopulateDataMembersFromInterfaces(BindingData, SemanticClass, PropertyGenerator, AlreadyDone, SuperInterface);
+			PopulateDataMembersFromInterfaces(BindingData, SemanticClass, ImmediateOverrides, PropertyGenerator, InheritedInterfaces, SuperInterface);
 		}
 		for (uLang::TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
 		{
@@ -1324,12 +1325,14 @@ void FSolClassGenerator::PopulateDataMembersFromInterfaces(
 				continue;
 			}
 
-			// Don't generate a property from the interface if the property is overridden in the destination class
-			if (!SemanticClass->FindOverrideFor(*DataMember))
+			// Don't generate a property that is overridden by the class.
+			if (ImmediateOverrides.Contains(DataMember))
 			{
-				checkSlow(DataMember->HasInitializer() || !SemanticClass->IsExplicitlyConcrete());
-				CreateDataProperty(BindingData, SemanticClass->Definition(), PropertyGenerator, DataMember);
+				continue;
 			}
+
+			checkSlow(DataMember->HasInitializer() || !SemanticClass->IsExplicitlyConcrete());
+			CreateDataProperty(BindingData, SemanticClass->Definition(), PropertyGenerator, DataMember);
 		}
 	}
 	return;
@@ -1347,28 +1350,43 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 	{
 		// Scan interfaces for any data members that must be added to this class,
 		// ignore those that are defined in any superclass
-		uLang::TArray<uLang::CClass*> AlreadyDone;
+		uLang::TArray<uLang::CClass*> InheritedInterfaces;
 		if (SemanticClass->_Superclass)
 		{
-			AlreadyDone = SemanticClass->_Superclass->GetImplementedInterfaces();
+			InheritedInterfaces = SemanticClass->_Superclass->GetImplementedInterfaces();
+		}
+
+		uLang::TArray<const uLang::CDataDefinition*> DataMembers;
+		uLang::TArray<const uLang::CDataDefinition*> ImmediateOverrides;
+		for (const uLang::CDataDefinition* DataMember : SemanticClass->GetDefinitionsOfKind<uLang::CDataDefinition>())
+		{
+			if (const uLang::CDataDefinition* OverriddenDefinition = DataMember->GetOverriddenDefinition())
+			{
+				if (uLang::CClass* Interface = OverriddenDefinition->_EnclosingScope.AsClass(uLang::EClassKind::Interface))
+				{
+					if (!InheritedInterfaces.Contains(Interface))
+					{
+						// Allow the super-most class that inherits from an interface to control the creation of its properties.
+						// TODO: Is this necessary? Or should we just skip these like we do any other inherited property?
+						DataMembers.Add(DataMember);
+						ImmediateOverrides.Add(OverriddenDefinition);
+					}
+				}
+			}
+			else
+			{
+				// Create properties for new (non-override) definitions.
+				DataMembers.Add(DataMember);
+			}
 		}
 
 		for (uLang::CClass* Interface : SemanticClass->_SuperInterfaces)
 		{
-			PopulateDataMembersFromInterfaces(ClassBindingData, SemanticClass, PropertyGenerator, AlreadyDone, Interface);
+			PopulateDataMembersFromInterfaces(ClassBindingData, SemanticClass, ImmediateOverrides, PropertyGenerator, InheritedInterfaces, Interface);
 		}
 
-		for (const uLang::CDataDefinition* DataMember : SemanticClass->GetDefinitionsOfKind<uLang::CDataDefinition>())
+		for (const uLang::CDataDefinition* DataMember : DataMembers)
 		{
-			// Only create the data property if this definition is not an override,
-			// unless it's overriding a data property in an interface.
-			// (The data property should only exist in the most-base class.)
-			if (DataMember->GetOverriddenDefinition() != nullptr
-				&& !DataMember->GetOverriddenDefinition()->_EnclosingScope.AsClass(uLang::EClassKind::Interface))
-			{
-				continue;
-			}
-
 			// don't generate a property for data members that have getters/setters
 			if (DataMember->_OptionalAccessors)
 			{
@@ -1376,7 +1394,6 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 			}
 
 			checkSlow(DataMember->HasInitializer() || !SemanticClass->IsExplicitlyConcrete());
-
 			CreateDataProperty(ClassBindingData, SemanticClass->Definition(), PropertyGenerator, DataMember);
 		}
 	}
@@ -1492,24 +1509,19 @@ bool FSolClassGenerator::PopulateDataMemberInitializer(FSolarisScopeBindingData*
 
 	const uLang::CExpressionBase* ValueExpr{ nullptr };
 	FProperty* DataProperty{ nullptr };
-	// When the data definition is from an interface, use the given binding data ...
-	FSolarisScopeBindingData* BaseScopeBindingData = ScopeBindingData;
 	if (DataMember->_EnclosingScope.AsClass(uLang::EClassKind::Interface))
 	{
+		// When DataMember is a non-overridden interface field, ScopeBindingData represents the
+		// super-most class to inherit from that interface, so it is also the one to own the property.
 		ValueExpr = DataMember->GetPrototypeDefinition()->DefaultValue;
-		DataProperty = FindPropertyForDataDef(*DataMember, BaseScopeBindingData);
+		DataProperty = FindPropertyForDataDef(*DataMember, ScopeBindingData);
 	}
 	else
 	{
+		// DataMember may either be defined in this module or class, a superclass, or an interface.
+		// This overload of FindPropertyForDataDef searches the class hierarchy for the property.
 		ValueExpr = DataMember->GetPrototypeDefinition()->GetIrNode()->Value();
-		// ... otherwise we need to find the binding data for the base class if it isn't overridden.
-		if (DataMember->GetOverriddenDefinition() != nullptr)
-		{
-			const uLang::CDataDefinition& BaseDataDefinition = *DataMember->GetBaseClassOverriddenDefinition().GetPrototypeDefinition();
-			BaseScopeBindingData = FindBindingDataForScope(&BaseDataDefinition._EnclosingScope);
-			ULANG_ASSERTF(BaseScopeBindingData, "could not find binding data for data definition");
-		}
-		DataProperty = FindPropertyForDataDef(*DataMember, BaseScopeBindingData);
+		DataProperty = FindPropertyForDataDef(*DataMember);
 	}
 	if (DataProperty == nullptr)
 	{
@@ -1596,25 +1608,25 @@ bool FSolClassGenerator::PopulateDataMembersFromInterfaceInitializer(
 	FSolarisScopeBindingData* ScopeBindingData,
 	const uLang::CAstPackage* Package,
 	const uLang::CClass* SemanticClass,
-	uLang::TArray<uLang::CClass*>& AlreadyDone,
+	const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides,
+	uLang::TArray<uLang::CClass*>& InheritedInterfaces,
 	uLang::CClass* Interface)
 {
 	// Only look for data properties in interfaces that is included for the "First" time, i.e., not in any superclass.
-	if (!AlreadyDone.Contains(Interface))
+	if (!InheritedInterfaces.Contains(Interface))
 	{
-		AlreadyDone.Add(Interface);
+		InheritedInterfaces.Add(Interface);
 		for (uLang::CClass* SuperInterface : Interface->_SuperInterfaces)
 		{
-			if (!PopulateDataMembersFromInterfaceInitializer(ScopeBindingData, Package, SemanticClass, AlreadyDone, SuperInterface))
+			if (!PopulateDataMembersFromInterfaceInitializer(ScopeBindingData, Package, SemanticClass, ImmediateOverrides, InheritedInterfaces, SuperInterface))
 			{
 				return false;
 			}
 		}
 		for (uLang::TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
 		{
-			// Data properties that are overridden in the current class will be initialized 
-			// when iterating over the current class.
-			if (SemanticClass->FindOverrideFor(*DataMember))
+			// Don't initialize a property that will be initialized by the class.
+			if (ImmediateOverrides.Contains(DataMember))
 			{
 				continue;
 			}
@@ -1673,14 +1685,30 @@ bool FSolClassGenerator::PopulateClassDataMemberInitializers(const uLang::CClass
 
 	// Scan interfaces for any data members that must be added to this class,
 	// ignore those that are defined in any superclass
-	uLang::TArray<uLang::CClass*> AlreadyDone;
+	uLang::TArray<uLang::CClass*> InheritedInterfaces;
 	if (SemanticClass->_Superclass)
 	{
-		AlreadyDone = SemanticClass->_Superclass->GetImplementedInterfaces();
+		InheritedInterfaces = SemanticClass->_Superclass->GetImplementedInterfaces();
 	}
+
+	uLang::TArray<const uLang::CDataDefinition*> ImmediateOverrides;
+	for (const uLang::CDataDefinition* DataMember : SemanticClass->GetDefinitionsOfKind<uLang::CDataDefinition>())
+	{
+		if (const uLang::CDataDefinition* OverriddenDefinition = DataMember->GetOverriddenDefinition())
+		{
+			if (uLang::CClass* Interface = OverriddenDefinition->_EnclosingScope.AsClass(uLang::EClassKind::Interface))
+			{
+				if (!InheritedInterfaces.Contains(Interface))
+				{
+					ImmediateOverrides.Add(OverriddenDefinition);
+				}
+			}
+		}
+	}
+
 	for (uLang::CClass* Interface : SemanticClass->_SuperInterfaces)
 	{
-		if (!PopulateDataMembersFromInterfaceInitializer(ScopeBindingData, Package, SemanticClass, AlreadyDone, Interface))
+		if (!PopulateDataMembersFromInterfaceInitializer(ScopeBindingData, Package, SemanticClass, ImmediateOverrides, InheritedInterfaces, Interface))
 		{
 			return false;
 		}
@@ -2621,10 +2649,30 @@ bool FSolClassGenerator::FindOrCreateInitFunctionForStruct(FSolarisScopeBindingD
 FProperty* FSolClassGenerator::FindPropertyForDataDef(const uLang::CDataDefinition& DataDef) const
 {
 	// Get the most base class that contains this data definition
+	// It may be necessary to search up the inheritance hierarchy starting from BaseClassDataDef,
+	// in case a superclass inherited the definition from an interface without overriding it.
 	const uLang::CDataDefinition& BaseClassDataDef = *DataDef.GetBaseClassOverriddenDefinition().GetPrototypeDefinition();
-	const FSolarisScopeBindingData* ClassBindingData = FindBindingDataForScope(&BaseClassDataDef._EnclosingScope);
-	check(ClassBindingData);
-	return FindPropertyForDataDef(DataDef, ClassBindingData);
+	uLang::CScope* Scope = &BaseClassDataDef._EnclosingScope;
+	while (true)
+	{
+		const FSolarisScopeBindingData* ClassBindingData = FindBindingDataForScope(Scope);
+		check(ClassBindingData);
+		if (FProperty* Property = FindPropertyForDataDef(DataDef, ClassBindingData))
+		{
+			return Property;
+		}
+
+		if (uLang::CClass* Class = Scope->AsClass(uLang::EClassKind::Class))
+		{
+			if (uLang::CClass* Superclass = Class->_Superclass)
+			{
+				Scope = Superclass->_Generalized;
+				continue;
+			}
+		}
+
+		return nullptr;
+	}
 }
 
 FProperty* FSolClassGenerator::FindPropertyForDataDef(const uLang::CDataDefinition& DataDef, const FSolarisScopeBindingData* ClassBindingData) const

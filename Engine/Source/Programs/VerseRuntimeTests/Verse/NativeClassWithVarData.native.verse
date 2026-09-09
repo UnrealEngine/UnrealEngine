@@ -26,6 +26,9 @@ native_class_with_interface_with_var_data<native> := class(interface_with_var_da
     GetInterfaceValue<native>():int
     SetInterfaceValue<native>(X:int):void
 
+native_class_with_interface_with_var_data_subclass<native> := class(native_class_with_interface_with_var_data):
+    var InterfaceValue<override>:int = 3
+
 native_class_with_interface_with_var_data_override<native> := class(interface_with_var_data):
     var InterfaceValue<override> : int = 10
     var ClassValue: int = 20

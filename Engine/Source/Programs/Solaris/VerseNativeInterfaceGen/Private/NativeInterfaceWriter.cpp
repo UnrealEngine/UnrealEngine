@@ -468,27 +468,30 @@ namespace %s { namespace %s
 // Only scan each interface once.
 void FNativeInterfaceWriter::WriteClassDataMembersDueToInterfaces(
 	const uLang::CClass& Class,
-	uLang::TArray<uLang::CClass*>& AlreadyDone,
+	uLang::TArray<uLang::CClass*>& InheritedInterfaces,
+	const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides,
 	uLang::CClass* Interface,
 	FVniBlockWriter& DataMemberHasBlock,
 	FVniBlockWriter& DataMemberStaticAssertBlock
 	)
 {
 	// Only look for data properties in interfaces that is included for the "First" time, i.e., not in any superclass or through some already done path.
-	if (!AlreadyDone.Contains(Interface))
+	if (!InheritedInterfaces.Contains(Interface))
 	{
-		AlreadyDone.Add(Interface);
+		InheritedInterfaces.Add(Interface);
 		for (uLang::CClass* SuperInterface : Interface->_SuperInterfaces)
 		{
-			WriteClassDataMembersDueToInterfaces(Class, AlreadyDone, SuperInterface, DataMemberHasBlock, DataMemberStaticAssertBlock);
+			WriteClassDataMembersDueToInterfaces(Class, InheritedInterfaces, ImmediateOverrides, SuperInterface, DataMemberHasBlock, DataMemberStaticAssertBlock);
 		}
 		for (uLang::TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
 		{
-			// Don't generate a property from the interface if the property is overridden in the destination class
-			if (!Class.FindOverrideFor(*DataMember))
+			// Don't generate a property that is overridden by the class.
+			if (ImmediateOverrides.Contains(DataMember))
 			{
-				WriteClassDataMember(*DataMember, Class, DataMemberHasBlock, DataMemberStaticAssertBlock);
+				continue;
 			}
+
+			WriteClassDataMember(*DataMember, Class, DataMemberHasBlock, DataMemberStaticAssertBlock);
 		}
 	}
 }
@@ -585,17 +588,42 @@ void FNativeInterfaceWriter::WriteClass(
 			}
 
 			// Add instances for all DataMembers in interfaces that has their first include here.
-			uLang::TArray<uLang::CClass*> AlreadyDone;
+			uLang::TArray<uLang::CClass*> InheritedInterfaces;
+			uLang::TArray<const uLang::CDataDefinition*> ImmediateOverrides;
 			if (Class._Superclass)
 			{
-				AlreadyDone = Class._Superclass->GetImplementedInterfaces();
-			}
-			for (CClass* Interface : Class._SuperInterfaces)
-			{
-				WriteClassDataMembersDueToInterfaces(Class, AlreadyDone, Interface, DataMemberHasBlock, DataMemberStaticAssertBlock);
+				InheritedInterfaces = Class._Superclass->GetImplementedInterfaces();
 			}
 
-			for (const CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
+			uLang::TArray<const uLang::CDataDefinition*> DataMembers;
+			for (const uLang::CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
+			{
+				if (const uLang::CDataDefinition* OverriddenDefinition = DataMember->GetOverriddenDefinition())
+				{
+					if (uLang::CClass* Interface = OverriddenDefinition->_EnclosingScope.AsClass(uLang::EClassKind::Interface))
+					{
+						if (!InheritedInterfaces.Contains(Interface))
+						{
+							// Allow the first class in the hierarchy that inherits from an interfaces to define its properties.
+							// TODO: Is this necessary? Or should we just skip these like we do any other inherited property?
+							DataMembers.Add(DataMember);
+							ImmediateOverrides.Add(OverriddenDefinition);
+						}
+					}
+				}
+				else
+				{
+					// Define properties for new (non-override) definitions.
+					DataMembers.Add(DataMember);
+				}
+			}
+
+			for (CClass* Interface : Class._SuperInterfaces)
+			{
+				WriteClassDataMembersDueToInterfaces(Class, InheritedInterfaces, ImmediateOverrides, Interface, DataMemberHasBlock, DataMemberStaticAssertBlock);
+			}
+
+			for (const CDataDefinition* DataMember : DataMembers)
 			{
 				WriteClassDataMember(*DataMember, Class, DataMemberHasBlock, DataMemberStaticAssertBlock);
 			}
@@ -855,13 +883,10 @@ void FNativeInterfaceWriter::WriteClassDataMember(const uLang::CDataDefinition& 
 
 	// Don't emit overrides of data definitions, unless they override a data definition in an interface.
 	const uLang::CDataDefinition* BaseDataMember = &DataMember;
-	if (DataMember.GetOverriddenDefinition())
+	if (const uLang::CDataDefinition* OverriddenDefinition = DataMember.GetOverriddenDefinition())
 	{
-		if (!DataMember.GetOverriddenDefinition()->_EnclosingScope.AsClass(EClassKind::Interface))
-		{
-			return;
-		}
-		BaseDataMember = DataMember.GetOverriddenDefinition();
+		ULANG_ASSERT(OverriddenDefinition->_EnclosingScope.AsClass(EClassKind::Interface));
+		BaseDataMember = OverriddenDefinition;
 	}
 
 	// skip proxy vars (they don't have associated FProperty's)
