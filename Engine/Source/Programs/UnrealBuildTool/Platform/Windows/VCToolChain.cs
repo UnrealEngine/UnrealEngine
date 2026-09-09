@@ -1516,20 +1516,29 @@ namespace UnrealBuildTool
 				Arguments.Add("/GR-");
 			}
 
+			string ClangCppStandard;
 			switch (CompileEnvironment.CppStandard)
 			{
 				case CppStandardVersion.Cpp20:
 					Arguments.Add("/std:c++20");
+					ClangCppStandard = "c++20";
 					break;
 				case CppStandardVersion.Cpp23:
 					Arguments.Add("/std:c++23preview");
+					ClangCppStandard = "c++23";
 					break;
 				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
 					Arguments.Add("/std:c++latest");
+					ClangCppStandard = "c++26";
 					break;
 				default:
 					throw new BuildException($"Unsupported C++ standard type set: {CompileEnvironment.CppStandard}");
+			}
+
+			if (Target.IntermediateEnvironment == UnrealIntermediateEnvironment.GenerateClangDatabase && Target.WindowsPlatform.Compiler.IsClang())
+			{
+				Arguments.Add($"-Xclang -std={ClangCppStandard}");
 			}
 
 			if (CompileEnvironment.CppStandard >= CppStandardVersion.Cpp20)
