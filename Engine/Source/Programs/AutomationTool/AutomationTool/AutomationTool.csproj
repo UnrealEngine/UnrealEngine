@@ -69,11 +69,13 @@
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
-  <!-- This set of dependencies should be kept as small as possible -->
+  <!-- This set of dependencies should be kept as small as possible. -->
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="all" />
+    <!-- NB. This also gets discovered and built as a plugin for now. -->
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" />
   </ItemGroup>
 
   <!-- Various batch files and shell scripts that build or run AutomationTool -->

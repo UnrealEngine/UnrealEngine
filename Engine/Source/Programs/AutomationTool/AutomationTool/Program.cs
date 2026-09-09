@@ -15,6 +15,7 @@ using System.IO;
 using System.Collections.Generic;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using AutomationTool;
 
 namespace AutomationToolDriver
 {
@@ -103,21 +104,16 @@ namespace AutomationToolDriver
 				}
 			}
 			else if (CurrentParam.StartsWith(Option_AutomationProjects + "=", StringComparison.InvariantCultureIgnoreCase))
-            {
+			{
 				string AutomationProjectString = CurrentParam.Substring(CurrentParam.IndexOf('=') + 1);
 				List<string> AutomationProjects = AutomationProjectString.Split("+".ToCharArray()).ToList();
 				if (AutomationProjects.Count > 0)
 				{
-					// AutomationUtils is a necessity, see MainProc()
-					if (!AutomationProjects.Contains("AutomationUtils"))
-					{
-						AutomationProjects.Add("AutomationUtils");
-					}
 					AutomationToolCommandLine.SetUnchecked(Option_AutomationProjects, AutomationProjects);
 				}
 			}
 			else if (CurrentParam.StartsWith(Option_Telemetry + "=", StringComparison.InvariantCultureIgnoreCase))
-            {
+			{
 				string TelemetryPath = CurrentParam.Substring(CurrentParam.IndexOf('=') + 1);
 				AutomationToolCommandLine.SetUnchecked(Option_Telemetry, TelemetryPath);
 			}
@@ -519,7 +515,7 @@ namespace AutomationToolDriver
 					AutomationProjects,
 					bForceCompile,
 					bNoCompile,
-					bUseBuildRecords, 
+					bUseBuildRecords,
 					out bBuildSuccess,
 					Logger);
 
@@ -528,27 +524,14 @@ namespace AutomationToolDriver
 				return ExitCode.Error_Unknown;
 			}
 
-			// when the engine is installed, or UAT is invoked with -NoCompile, we expect to find at least one script module (AutomationUtils is a necessity)
+			// when the engine is installed, or UAT is invoked with -NoCompile, we expect to find at least one script module
 			if (ScriptModuleAssemblyPaths.Count == 0)
 			{
 				throw new Exception("Found no script module records.");
 			}
 
-			// Load AutomationUtils.Automation.dll
-			FileReference AssemblyPath = ScriptModuleAssemblyPaths.FirstOrDefault(x => x.GetFileNameWithoutExtension().Contains("AutomationUtils.Automation"));
-			AssemblyUtils.InstallRecursiveAssemblyResolver(AssemblyPath.Directory.FullName);
-			Assembly AutomationUtilsAssembly = AssemblyPath != null ? Assembly.LoadFrom(AssemblyPath.FullName) : null;
-
-			if (AutomationUtilsAssembly == null)
-			{
-				throw new Exception("Did not find an AutomationUtils.Automation.dll");
-			}
-
-			// Call into AutomationTool.Automation.ProcessAsync()
-			Type AutomationTools_Automation = AutomationUtilsAssembly.GetType("AutomationTool.Automation");
-			MethodInfo Automation_Process = AutomationTools_Automation.GetMethod("ProcessAsync");
 			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", Timer.Elapsed.TotalSeconds);
-			return await (Task<ExitCode>) Automation_Process.Invoke(null, [AutomationToolCommandLine, ScriptModuleAssemblyPaths]);
+			return await Automation.ProcessAsync(AutomationToolCommandLine, ScriptModuleAssemblyPaths);
 		}
 	}
 }
