@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "PersistentPrimitiveIndex.h"
 #include "SceneExtensions.h"
 
-class FPrimitiveSceneInfo;
 class FViewInfo;
 
 // Holds collective bounds of all FirstPerson/WorldSpaceRepresentation primitives for a given view. This assumes that these primitives are all very close together in world space,
@@ -40,8 +40,8 @@ public:
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
-	const TArray<FPrimitiveSceneInfo*>& GetFirstPersonPrimitives() const;
-	const TArray<FPrimitiveSceneInfo*>& GetWorldSpaceRepresentationPrimitives() const;
+	const TArray<FPersistentPrimitiveIndex>& GetFirstPersonPrimitives() const;
+	const TArray<FPersistentPrimitiveIndex>& GetWorldSpaceRepresentationPrimitives() const;
 
 private:
 
@@ -61,8 +61,8 @@ private:
 		FFirstPersonSceneExtension& SceneExtension;
 	};
 
-	TArray<FPrimitiveSceneInfo*> FirstPersonPrimitives;
-	TArray<FPrimitiveSceneInfo*> WorldSpaceRepresentationPrimitives;
+	TArray<FPersistentPrimitiveIndex> FirstPersonPrimitives;
+	TArray<FPersistentPrimitiveIndex> WorldSpaceRepresentationPrimitives;
 };
 
 // First person "renderer" class, calculating the per-view bounds when a frame is rendered.
