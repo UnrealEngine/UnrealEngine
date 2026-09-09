@@ -15,15 +15,19 @@ class Tool(object):
         self._bundles = {}
         self._root_dir = None
         self._version = None
+        self._url = None
         self._source = (None, None)
 
-    def bundle(self, name="$", *, platform=None):
+    def bundle(self, name="$", *, platform=None, **kwargs):
         if platform: name += f"-{platform}"
         bundle = self._bundles.setdefault(name, Tool._Bundle())
         if platform: bundle.platform(platform)
+        for key, value in kwargs.items():
+            getattr(bundle, key)(value)
         return bundle
 
     def version(self, version):               self._version = version
+    def url(self, url):                       self._url = url
     def source(self, url, ver_regex):         self._source = (url, ver_regex)
     def root_dir(self, root_dir):             self._root_dir = root_dir
     def payload(self, url, *, filetype=None): self.bundle().payload(url, filetype=filetype)
@@ -31,7 +35,7 @@ class Tool(object):
     def bin(self, bin_path, *, alias=None):   self.bundle().bin(bin_path, alias=alias)
     def sha1(self, sha1):                     self.bundle().sha1(sha1)
 
-    # Implemented elsewhere.
+    # Implemented elsewhere, can override if one wishes.
     #def extract(self, src_path, dest_dir):
         #pass
 

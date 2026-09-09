@@ -249,8 +249,9 @@ def _manifest_tool(name, tool):
         return bundle_platform == host_platform
 
     bundles = {}
+    url = tool._url or ""
     for bundle_name, bundle in tool._bundles.items():
-        payloads = ((u.replace("$VERSION", tool._version),ft) for u,ft in bundle._payloads)
+        payloads = (((url + u).replace("$VERSION", tool._version),ft) for u,ft in bundle._payloads)
         bundles[bundle_name] = {
             "enabled"   : is_enabled(bundle),
             "payloads"  : tuple(payloads),

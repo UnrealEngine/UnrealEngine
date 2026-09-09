@@ -52,7 +52,7 @@ class GetBuild(unrealcmd.Cmd):
     sync                = unrealcmd.Opt(False, "Use P4 to sync to the specified changelist.")
     buildgroup          = unrealcmd.Opt("", "The build group to filter, this is frequently globally unique and thus allows you to uniquely specify a build without any other options")
     config              = unrealcmd.Opt("", "The Configuration to filter")
-    nobins              = unrealcmd.Opt(False, "Add an exclusion for executable files (exe/dll/pdb/etc...)")
+    nobins              = unrealcmd.Opt(False, "Add an exclusion for executable files (exe/pdb/etc...)")
     dest                = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Saved/<StagedBuilds/PackagedBuilds>/<platform>`")
     match               = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value separate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
 
@@ -456,7 +456,7 @@ class GetBuild(unrealcmd.Cmd):
 
         if self.args.nobins:
             parts = self.args.excludes.split(";")
-            parts = (*parts, "*.exe", "*.dll", "*.self", "*.nss", "*.pdb", "*.map")
+            parts = (*parts, "*.exe", "*.self", "*.nss", "*.pdb", "*.map")
             self.args.excludes = ";".join(parts)
 
         host = None

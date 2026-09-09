@@ -303,6 +303,9 @@ class _BuildCmd(unrealcmd.Cmd):
 
         builder.add_args("-SingleFile=" + file_or_module)
         builder.add_args("-SkipDeploy")
+        builder.add_args("-NoUba")
+        builder.add_args("-NoXge")
+        builder.add_args("-NoVfs")
 
     def is_constrained_build(self):
         return getattr(self, "_constrained_build", False)
@@ -453,7 +456,6 @@ class Editor(_BuildCmd, unrealcmd.MultiPlatformCmd):
     only        = unrealcmd.Opt(False, "Only the editor - infer all the --no* options")
     noscw       = unrealcmd.Opt(False, "Skip building ShaderCompileWorker")
     nopak       = unrealcmd.Opt(False, "Do not build UnrealPak")
-    nointworker = unrealcmd.Opt(False, "Exclude the implicit InterchangeWorker dependency")
     platform    = unrealcmd.Opt("", "Platform to build the editor for")
 
     @unrealcmd.Cmd.summarise
@@ -480,8 +482,6 @@ class Editor(_BuildCmd, unrealcmd.MultiPlatformCmd):
                 targets_to_add.append("ShaderCompileWorker")
             if not self.args.nopak:
                 targets_to_add.append("UnrealPak")
-            if not self.args.nointworker:
-                targets_to_add.append("InterchangeWorker")
 
             for name in targets_to_add:
                 prog_target = ue_context.get_target_by_name(name)

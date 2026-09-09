@@ -4,24 +4,6 @@ import flow.describe
 import sys
 
 #-------------------------------------------------------------------------------
-fzf = flow.describe.Tool()
-fzf.version("0.56.3")
-if bundle := fzf.bundle(platform="linux"):
-    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-linux_amd64.tar.gz")
-    bundle.bin("fzf")
-    bundle.sha1("e8cc2ff14b0a39d1ba0c87e8f350557dcc56ac51")
-if bundle := fzf.bundle(platform="darwin-amd64"):
-    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_amd64.tar.gz")
-    bundle.bin("fzf")
-    bundle.sha1("40a234fa002071aab34e24b86a43bf93cf99e067")
-if bundle := fzf.bundle(platform="darwin-arm64"):
-    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_arm64.tar.gz")
-    bundle.bin("fzf")
-    bundle.sha1("59c4cb882cab45ee58586870a1a74022da43400c")
-
-
-
-#-------------------------------------------------------------------------------
 ripgrep = flow.describe.Tool()
 ripgrep.version("14.1.1")
 ripgrep.source("https://github.com/BurntSushi/ripgrep/releases/latest", r"ripgrep-(\d+\.\d+\.\d+)-x86_64")

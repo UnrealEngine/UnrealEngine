@@ -205,17 +205,22 @@ class _Target(object):
     _type       :TargetType
     _name       :str
     _ufs_mount  :_UfsMount
+    _explicit   :bool
 
-    def __init__(self, name:str, type:TargetType, ufs_mount:_UfsMount):
+    def __init__(self, name:str, type:TargetType, ufs_mount:_UfsMount, explicit:bool=False):
         self._name = name
         self._type = type
         self._ufs_mount = ufs_mount
+        self._explicit = explicit
 
     def get_name(self) -> str:
         return self._name
 
     def get_type(self) -> TargetType:
         return self._type
+
+    def is_explicit_for_type(self) -> bool:
+        return self._explicit
 
     def exists(self) -> bool:
         path = self._ufs_mount.get_dir() / "Source" / (self.get_name() + ".Target.cs")
@@ -277,31 +282,36 @@ class _UfsNode(object):
 
     def _read_targets(self, targets_dir:str, **kwargs) -> Iterator[_Target]:
         def parse_target_cs(target_cs):
-            def find_line(regex, line_iter):
-                for line in line_iter:
-                    m = re.search(regex, line)
-                    if m: return m.group(1)
-
             with target_cs.open("rt") as cs:
-                line_iter = (x for x in cs)
-                name = find_line(r"class\s+(\S+)Target[\s:]", line_iter)
-                if name:
-                    type = find_line(r"=\s*TargetType\.(.+)\s*;", line_iter)
-                    return name, type or "UNKNOWN"
+                text = cs.read()
+
+            class_match = re.search(r"class\s+(\S+)Target[\s:]", text)
+            if not class_match:
+                return
+
+            type_match = re.search(r"=\s*TargetType\.(.+)\s*;", text)
+            explicit_match = re.search(r"bExplicitTargetForType\s*=\s*true\s*;", text)
+            return class_match.group(1), type_match.group(1) if type_match else "UNKNOWN", bool(explicit_match)
 
         pattern = str(Path(targets_dir) / "*.Target.cs")
-        for target_cs in self.glob(pattern, **kwargs):
+        items = list(self.glob(pattern, **kwargs))
+
+        # loosely infer some priority over the candidate files
+        name_target_re = re.compile(self.get_name() + r"[A-Z][^A-Z]+\.")
+        items.sort(key=lambda x: 0 if name_target_re.match(x.stem) else len(x.stem))
+
+        for target_cs in items:
             if info := parse_target_cs(target_cs):
-                name, type = info
+                name, type, explicit = info
                 type = TargetType.parse(type)
-                yield _Target(name, type, target_cs.get_mount())
+                yield _Target(name, type, target_cs.get_mount(), explicit)
 
     def get_target_by_type(self, target_type:TargetType) -> _Target|None:
         if target_type.value <= TargetType.PROGRAM.value:
             return
 
         for target in self._read_targets("Source"):
-            if target.get_type() == target_type:
+            if target.get_type() == target_type and not target.is_explicit_for_type():
                 return target
 
     def get_target_by_name(self, target_name:str) -> _Target|None:
@@ -372,6 +382,9 @@ class _Engine(_UfsNode):
     def __init__(self, dir:Path):
         super().__init__(dir)
 
+    def get_name(self):
+        return "Unreal"
+
     def get_ubt(self) -> BuildTool:
         return BuildTool(self)
 
@@ -437,7 +450,7 @@ class _Project(_UfsNode):
             return ret
 
         for target in self._read_targets("Source", ancestors=False, shallow=True):
-            if target.get_type() == target_type:
+            if target.get_type() == target_type and not target.is_explicit_for_type():
                 return target
 
         type_name = target_type.name.title()

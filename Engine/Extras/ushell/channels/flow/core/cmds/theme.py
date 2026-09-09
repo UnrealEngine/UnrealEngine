@@ -273,6 +273,34 @@ class Random(_ThemeCmd):
                 print("\x1bM", end="")
 
 #-------------------------------------------------------------------------------
+class Print(_ThemeCmd):
+    """ Outputs the ANSI codes for the theme """
+    theme = flow.cmd.Arg(str, "Name of the theme to output")
+
+    def main(self):
+        schemes = self.get_schemes()
+        try:
+            scheme = schemes[self.args.theme]
+        except KeyError:
+            self.print_error(f"Unknown theme '{self.args.theme}'")
+            return False
+
+        def print_osc(swatch, *params):
+            r, g, b = swatch.get_rgb_ints()
+            xparsecolor = f"rgb:{r:02x}/{g:02x}/{b:02x}"
+            params = ";".join(str(x) for x in params)
+            print(r"\x1b]", params, ";", xparsecolor, r"\x07", sep="")
+
+        fg = scheme.get_fg()
+        bg = scheme.get_bg()
+        palette = scheme.get_palette()
+
+        print_osc(fg, 10)
+        print_osc(bg, 11)
+        for i, swatch in enumerate(palette):
+            print_osc(swatch, 4, i)
+
+#-------------------------------------------------------------------------------
 class Showcase(_ThemeCmd):
     """ Showcase all the available colour themes """
 

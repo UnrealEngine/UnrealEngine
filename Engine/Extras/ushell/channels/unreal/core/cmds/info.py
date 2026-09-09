@@ -98,12 +98,10 @@ class Info(InfoBase):
             "name" : "?no active project"
         }
 
-        if not project:
-            return info
-
-        info["name"] = project.get_name()
-        info["path"] = str(project.get_path())
-        info["dir"] = str(project.get_dir())
+        if project:
+            info["name"] = project.get_name()
+            info["path"] = str(project.get_path())
+            info["dir"] = str(project.get_dir())
 
         targets_info = {}
         known_targets = (

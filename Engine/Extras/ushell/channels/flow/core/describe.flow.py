@@ -34,6 +34,11 @@ debug_sha1s.source("cmds/debug.py", "Sha1s")
 debug_sha1s.invoke("debug", "tools", "sha1s")
 debug_sha1s.prefix("$")
 
+debug_tool_updates = flow.describe.Command()
+debug_tool_updates.source("cmds/debug.py", "ToolUpdates")
+debug_tool_updates.invoke("debug", "tools", "updates")
+debug_tool_updates.prefix("$")
+
 debug_args = flow.describe.Command()
 debug_args.source("cmds/debug.py", "Arguments")
 debug_args.invoke("debug", "args")
@@ -75,6 +80,10 @@ theme_random.invoke("ushell", "theme", "random")
 theme_showcase = flow.describe.Command()
 theme_showcase.source("cmds/theme.py", "Showcase")
 theme_showcase.invoke("ushell", "theme", "showcase")
+
+theme_print = flow.describe.Command()
+theme_print.source("cmds/theme.py", "Print")
+theme_print.invoke("ushell", "theme", "print")
 
 #-------------------------------------------------------------------------------
 complete = flow.describe.Command()
