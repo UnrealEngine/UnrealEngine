@@ -196,7 +196,9 @@ namespace Gauntlet
 			return Devices;
 		}
 
-		public void MarkProblemDevice(ITargetDevice Device, string ErrorMessage)
+		/// <param name="bReportToService">Whether to also report the device to the reservation service, which takes it out of the shared pool for every other job until its cooldown expires. 
+		/// Pass false for failures that say nothing about device health, such as a transfer that ran out of time on a slow link. This session still skips the device either way.</param>
+		public void MarkProblemDevice(ITargetDevice Device, string ErrorMessage, bool bReportToService = true)
 		{
 			if (ProblemDevices.Where(D => D.Name == Device.Name && D.Platform == Device.Platform).Count() > 0)
 			{
@@ -204,7 +206,10 @@ namespace Gauntlet
 			}
 
 			// report device has a problem to the pool
-			DevicePool.Instance.ReportDeviceError(Device, ErrorMessage);
+			if (bReportToService)
+			{
+				DevicePool.Instance.ReportDeviceError(Device, ErrorMessage);
+			}
 
 			if (Device.Platform != null)
 			{

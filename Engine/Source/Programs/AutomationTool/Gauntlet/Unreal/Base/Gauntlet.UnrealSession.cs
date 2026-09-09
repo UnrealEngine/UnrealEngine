@@ -1875,7 +1875,8 @@ namespace Gauntlet
 							// Warn, ignore the device, and do not continue
 							if (Ex is DeviceException)
 							{
-								UnrealDeviceReservation.MarkProblemDevice(Device, ErrorMessage);
+								// A transfer that ran out of budget is a slow link, not a faulty device: skip it for this session, but leave it in the shared pool rather than blackholing it for every other job (UE-395476).
+								UnrealDeviceReservation.MarkProblemDevice(Device, ErrorMessage, bReportToService: Ex is not DeviceTransferTimeoutException);
 							}
 							else
 							{
@@ -2217,7 +2218,8 @@ namespace Gauntlet
 					}
 					else if (Ex is DeviceException && !IsHostPlatform)
 					{
-						UnrealDeviceReservation.MarkProblemDevice(Device, Message);
+						// See the install path above: a transfer that ran out of budget says nothing about device health.
+						UnrealDeviceReservation.MarkProblemDevice(Device, Message, bReportToService: Ex is not DeviceTransferTimeoutException);
 					}
 					else
 					{

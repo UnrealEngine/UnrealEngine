@@ -116,8 +116,13 @@ namespace Gauntlet
 		[AutoParam((int)(60 * 15))]
 		public int MaxInstallTime { get; protected set; }
 
-		/// <summary>Slowest install throughput we tolerate before calling the transfer hung. Calibrate against observed rack throughput.</summary>
-		private const long MinInstallBytesPerSecond = 1024 * 1024;
+		/// <summary>Slowest install throughput we tolerate before calling the transfer hung. Calibrate against observed rack throughput, must sit below the slowest device in the pool.
+		/// Measured: The slow tail sustained only 0.94MB/s where a top end device managed 9.0MB/s on the same payload, so a 1MiB/s floor sat above the slowest devices and killed transfers that were still making progress. 
+		/// Raise this only against a fresh slow-tail measurement.</summary>
+		private const long MinInstallBytesPerSecond = 768 * 1024;
+
+		/// <summary>Stamped on an adb/AFS result we killed for exceeding its transfer budget, so callers can tell a slow link from a broken device.</summary>
+		public const int TransferTimeoutExitCode = -2;
 
 		/// <summary>MaxInstallTime is a floor, so large transfers (APK install or AFS/adb push) scale past it instead of tripping a constant that nobody revisits as the build grows.</summary>
 		private int GetTransferTimeout(string FilePath)
@@ -623,7 +628,10 @@ namespace Gauntlet
 					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(ApkPath));
 					if (AdbResult.ExitCode != 0)
 					{
-						throw new DeviceException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output);
+						// Budget exhausted is a slow link, not a broken device - see FailTransfer in CopyFileToDevice.
+						throw AdbResult.ExitCode == TransferTimeoutExitCode
+							? new DeviceTransferTimeoutException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output)
+							: new DeviceException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output);
 					}
 				}
 			}
@@ -866,7 +874,9 @@ namespace Gauntlet
 		/// <summary>
 		/// Kills a timed-out process; treats "already exited before the kill" as benign and warns on any other kill failure.
 		/// </summary>
-		private static void KillTimedOutProcess(System.Diagnostics.Process ProcessHandle, string Label)
+		/// <returns>False only when the process had already exited on its own, in which case its own exit code is the truth
+		/// and callers must not overwrite it. A kill that throws for any other reason still counts as us intervening.</returns>
+		private static bool KillTimedOutProcess(System.Diagnostics.Process ProcessHandle, string Label)
 		{
 			try
 			{
@@ -877,11 +887,14 @@ namespace Gauntlet
 			{
 				// Benign race: process already exited between the HasExited check and this call.
 				Log.Verbose("{0} had already exited by the time it was killed.", Label);
+				return false;
 			}
 			catch (Exception Ex)
 			{
 				Log.Warning("{0} threw killing a timed-out process: {1}", Label, Ex.Message);
 			}
+
+			return true;
 		}
 
 		/// <summary>
@@ -944,11 +957,16 @@ namespace Gauntlet
 							{
 								Log.Info("ADB Command 'adb {Args}' timed out after {Timeout} sec.", Args, TimeoutSec);
 
-								KillTimedOutProcess(ProcessHandle, string.Format("ADB Command 'adb {0}'", Args));
-
-								if (!HasExitedSafe(Process))
+								if (KillTimedOutProcess(ProcessHandle, string.Format("ADB Command 'adb {0}'", Args)))
 								{
-									Log.Warning("ADB Command 'adb {0}' is still running after a kill attempt. The returned result may reflect a still-running process.", Args);
+									if (!HasExitedSafe(Process))
+									{
+										Log.Warning("ADB Command 'adb {0}' is still running after a kill attempt. The returned result may reflect a still-running process.", Args);
+									}
+
+									// Overwrite whatever the kill left behind: callers only test for non-zero, and this keeps "we ran out of budget" distinguishable from a device error. 
+									// Only stamped when we actually killed it. A command that finished in the race window keeps its own exit code, so a transfer that just landed still reads as success.
+									Process.ExitCode = TransferTimeoutExitCode;
 								}
 							}
 						}
@@ -1036,14 +1054,17 @@ namespace Gauntlet
 								SendAFSDisconnect(Args);
 
 								// SendAFSDisconnect's own wait/kill can take long enough for this process to have exited on its own by now.
-								if (!HasExitedSafe(Process))
+								if (!HasExitedSafe(Process) && KillTimedOutProcess(ProcessHandle, string.Format("AFS Command 'UnrealAndroidFileTool {0}'", Args)))
 								{
-									KillTimedOutProcess(ProcessHandle, string.Format("AFS Command 'UnrealAndroidFileTool {0}'", Args));
-
 									if (!HasExitedSafe(Process))
 									{
 										Log.Warning("AFS Command 'UnrealAndroidFileTool {0}' is still running after a kill attempt. The returned result may reflect a still-running process.", Args);
 									}
+
+									// Overwrite whatever the kill left behind: callers only test for non-zero, and this keeps "we ran out of
+									// budget" distinguishable from a device error. Only stamped when we actually killed it - a push that
+									// finished during SendAFSDisconnect, or in the kill race, keeps its own exit code.
+									Process.ExitCode = TransferTimeoutExitCode;
 								}
 							}
 						}
@@ -1276,8 +1297,18 @@ namespace Gauntlet
 				LogToHost(string.Format("{0} : FAILED - {1}", StepLabel, Message), LogEventType.Error);
 				return new DeviceException("{0}", Message); // Message holds raw device output; pass as an arg so braces in it aren't re-parsed as a format string
 			}
+			// As Fail, but a transfer we killed for exceeding its budget is a slow link rather than a broken device: report it as a
+			// distinct type so the session still fails over without the device being flagged pool-wide for every other job (UE-395476).
+			DeviceException FailTransfer(string Format, params object[] Args)
+			{
+				string Message = string.Format(Format, Args);
+				LogToHost(string.Format("{0} : FAILED - {1}", StepLabel, Message), LogEventType.Error);
+				return AdbResult?.ExitCode == TransferTimeoutExitCode
+					? new DeviceTransferTimeoutException("{0}", Message)
+					: new DeviceException("{0}", Message);
+			}
 			// Reported from both retry sites (post-reconnect retry + generic-failure retry); keep the message in one place.
-			DeviceException PushFailed() => Fail("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+			DeviceException PushFailed() => FailTransfer("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
 
 			// for the APK there's no easy/reliable way to get the date of the version installed, so
 			// we write this out to a dependency file in the demote dir and check it each time.
@@ -1375,7 +1406,7 @@ namespace Gauntlet
 
 					if (AdbResult.ExitCode != 0)
 					{
-						throw Fail("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
+						throw FailTransfer("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
 					}
 
 					// for APK query the package info and get the update time

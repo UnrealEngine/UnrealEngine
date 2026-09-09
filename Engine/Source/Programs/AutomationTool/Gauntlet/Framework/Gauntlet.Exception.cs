@@ -55,6 +55,23 @@ namespace Gauntlet
 		}
 	}
 
+	/// <summary>
+	/// A file transfer to a device was killed for exceeding its time budget. The link was too slow, which is not the 
+	/// same as the device being faulty, so callers should fail over without reporting the device to the reservation service.
+	/// </summary>
+	public class DeviceTransferTimeoutException : DeviceException
+	{
+		public DeviceTransferTimeoutException(string Msg)
+				: base(Msg)
+		{
+		}
+
+		public DeviceTransferTimeoutException(string Format, params object[] Args)
+				: base(Format, Args)
+		{
+		}
+	}
+
     /// <summary>
 	/// Exception class to be used for errors that stop the test case, but are not specifically a
 	/// failure of the behavior being tested.  For instance, setup issues or system/environment problems.
