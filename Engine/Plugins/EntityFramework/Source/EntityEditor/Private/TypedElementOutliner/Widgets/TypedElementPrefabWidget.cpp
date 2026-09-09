@@ -92,6 +92,11 @@ namespace TypedElementPrefabWidgetHelpers
 			return LOCTEXT("FTypedElementPrefabWidgetSorter", "PrefabSorter");
 		}
 
+		virtual FName GetIdentifier() const override
+		{
+			return "EntityEditor.Prefab";
+		}
+
 		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
 			const FString LeftString = GetLabel(Storage, Left);
@@ -103,6 +108,29 @@ namespace TypedElementPrefabWidgetHelpers
 		{
 			const FString LabelString = GetLabel(Storage, Row);
 			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, LabelString));
+		}
+
+		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
+			FScratchEntry RightScratch) const override
+		{
+			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+			return 0;
+		}
+
+		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
+			uint32 ByteIndex) const override
+		{
+			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+			return FPrefixInfo{};
+		}
+
+		virtual const UScriptStruct* GetScratchType() const override
+		{
+			return nullptr;
+		}
+
+		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
+		{
 		}
 	};
 }

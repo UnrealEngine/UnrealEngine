@@ -182,9 +182,11 @@ namespace UE::Editor::DataStorage
 		}
 		
 		// If the sorting nodes have been made and are just being reset to a new query stack, persist the sorting state
-		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, QueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
+		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, QueryStack,
+			RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
 		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, RowSecondaryInversionNode ? RowSecondaryInversionNode->IsEnabled() : false);
-		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
+		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode,
+			RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 		RowQueryStack = RowPrimaryInversionNode;
 		

@@ -10,6 +10,14 @@ namespace UE::Editor::DataStorage::Sorters
 		: ColumnType(MoveTemp(ColumnType))
 		, Property(Property)
 	{
+		// Generated sorters have no type of their own to be named after, so the column and property they were generated from
+		// stand in for one. Built once here rather than per call because both are fixed for the sorter's lifetime.
+		if (const UScriptStruct* Column = this->ColumnType.Get(); Column != nullptr && Property != nullptr)
+		{
+			Identifier = FName(*FString::Printf(TEXT("Property.%s.%s"), *Column->GetName(), *Property->GetName()));
+		}
+
+		checkf(!Identifier.IsNone(), TEXT("A property sorter was built without a column and property to name it after."));
 	}
 
 	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
@@ -46,6 +54,34 @@ namespace UE::Editor::DataStorage::Sorters
 	}
 
 	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
+	int32 TPropertySorterBase<SortType, CompareType, PropertyType>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
+	FPrefixInfo TPropertySorterBase<SortType, CompareType, PropertyType>::CachedCalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
+	const UScriptStruct* TPropertySorterBase<SortType, CompareType, PropertyType>::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
+	void TPropertySorterBase<SortType, CompareType, PropertyType>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
+	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
 	FColumnSorterInterface::ESortType TPropertySorterBase<SortType, CompareType, PropertyType>::GetSortType() const
 	{
 		return SortType;
@@ -56,6 +92,12 @@ namespace UE::Editor::DataStorage::Sorters
 	{
 		// The property is part of the column type, so if the column type is valid then the property pointer is save to use.
 		return ColumnType.IsValid() ? Property->GetDisplayNameText() : FText::GetEmpty();
+	}
+
+	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>
+	FName TPropertySorterBase<SortType, CompareType, PropertyType>::GetIdentifier() const
+	{
+		return Identifier;
 	}
 
 	template<FColumnSorterInterface::ESortType SortType, typename CompareType, typename PropertyType>

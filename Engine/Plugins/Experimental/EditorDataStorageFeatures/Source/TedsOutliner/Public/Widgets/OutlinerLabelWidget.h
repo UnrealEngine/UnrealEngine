@@ -2,30 +2,52 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "UObject/ObjectMacros.h"
 
 #include "OutlinerLabelWidget.generated.h"
 
-struct FTypedElementLabelColumn;
+/** What FOutlinerLabelWidgetSorter caches per row during the prepare pass, so no sort phase reads a column or builds a key. */
+USTRUCT()
+struct FOutlinerLabelSortScratch
+{
+	GENERATED_BODY()
+
+	/**
+	 * The label's natural-order key with the raw label appended after a 0x00 separator, as BuildNaturalSortKey produces.
+	 * Byte-wise comparison of the whole thing orders rows correctly, which is what lets the prefix and the compare agree.
+	 * Left empty for a row without a label column.
+	 */
+	FString SortKey;
+
+	/** Bucket from GetTypeInfoPriorityForRow, or -1 for a row without a label column, which sorts those ahead of the rest. */
+	int32 Priority = -1;
+};
 
 namespace UE::Editor::DataStorage
 {
-	class FOutlinerLabelWidgetSorter : public FColumnSorterInterface
+	class FOutlinerLabelWidgetSorter
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FOutlinerLabelSortScratch,
+			FTypedElementLabelColumn>
 	{
 	public:
-		TEDSOUTLINER_API virtual ESortType GetSortType() const override;
-		
 		TEDSOUTLINER_API virtual FText GetShortName() const override;
-
-		TEDSOUTLINER_API virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
-		
-		TEDSOUTLINER_API virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
-		
-		TEDSOUTLINER_API virtual int32 GetSortBatchSize() const override;
+		TEDSOUTLINER_API virtual FName GetIdentifier() const override;
 
 	protected:
+		TEDSOUTLINER_API virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+			const FTypedElementLabelColumn* Column, FOutlinerLabelSortScratch& OutScratch) const override;
+
+		TEDSOUTLINER_API virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left,
+			const FOutlinerLabelSortScratch& LeftScratch, RowHandle Right,
+			const FOutlinerLabelSortScratch& RightScratch) const override;
+
+		TEDSOUTLINER_API virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+			const FOutlinerLabelSortScratch& Scratch, uint32 ByteIndex) const override;
+
 		TEDSOUTLINER_API int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
 	};
 }

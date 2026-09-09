@@ -5,27 +5,81 @@
 
 namespace UE::Editor::DataStorage
 {
+	namespace Private
+	{
+		/**
+		 * Shared body for TCachingColumnSorterInterface::CacheRows. Checks that the storage handed over matches what the sorter
+		 * declared, then pairs every row with the instance at the same index. Looking the columns up is left to the caller, as that
+		 * is where their types are known.
+		 */
+		template<typename ScratchType, typename CacheFunction>
+		void CacheScratchForRows(TConstArrayView<RowHandle> Rows, FStructArrayView Scratch, CacheFunction&& Cache)
+		{
+			checkf(Scratch.GetScriptStruct() == ScratchType::StaticStruct(),
+				TEXT("The scratch storage holds '%s' rather than the type this sorter declared."),
+				Scratch.GetScriptStruct() != nullptr ? *Scratch.GetScriptStruct()->GetName() : TEXT("none"));
+			checkf(Scratch.Num() >= Rows.Num(),
+				TEXT("The scratch storage holds %i instances, which isn't enough for the %i rows in this batch."),
+				Scratch.Num(), Rows.Num());
+
+			int32 Index = 0;
+			for (RowHandle Row : Rows)
+			{
+				Cache(Row, *static_cast<ScratchType*>(Scratch.GetDataAt(Index)));
+				Index++;
+			}
+		}
+	} // namespace Private
+
 	//
-	// FixedSizeOnly Sort
+	// FixedSize64 Sort
 	//
 
-	template<typename ColumnType>
-	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType > ::Compare(
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::Compare(
 		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
 		return 0;
 	}
 
-	template<typename ColumnType>
-	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType>::CalculatePrefix(
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::CalculatePrefix(
 		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
-		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
-		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+		return OnCalculatePrefix(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., ByteIndex);
 	}
 
-	template<typename ColumnType>
-	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType>::GetSortType() const
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::CachedCalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	const UScriptStruct* TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	void TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...>::GetSortType() const
 	{
 		return FColumnSorterInterface::ESortType::FixedSize64;
 	}
@@ -33,88 +87,353 @@ namespace UE::Editor::DataStorage
 
 
 	//
-	// FixedSizeOnly Sort
+	// FixedSizeOnly Sort without caching
 	//
 
-	template<typename ColumnType>
-	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType > ::Compare(
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::Compare(
 		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
 		return 0;
 	}
 
-	template<typename ColumnType>
-	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType>::CalculatePrefix(
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::CalculatePrefix(
 		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
-		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
-		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+		return OnCalculatePrefix(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., ByteIndex);
 	}
 
-	template<typename ColumnType>
-	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType>::GetSortType() const
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::CachedCalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	const UScriptStruct* TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	void TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...>::GetSortType() const
 	{
 		return FColumnSorterInterface::ESortType::FixedSizeOnly;
 	}
 
-	
-	
+
+
 	//
-	// Comparative Sort
+	// Comparative Sort without caching
 	//
 
-	template<typename ColumnType>
-	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType > ::Compare(
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::Compare(
 		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
-		const ColumnType* LeftColumn = Storage.GetColumn<ColumnType>(Left);
-		const ColumnType* RigthColumn = Storage.GetColumn<ColumnType>(Right);
-
-		return (LeftColumn && RigthColumn)
-			? Compare(*LeftColumn, *RigthColumn)
-			: ((LeftColumn == nullptr) - (RigthColumn == nullptr));
+		return OnCompare(Storage, Left, Storage.GetColumn<ColumnTypes>(Left)..., Right, Storage.GetColumn<ColumnTypes>(Right)...);
 	}
 
-	template<typename ColumnType>
-	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType>::CalculatePrefix(
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::CalculatePrefix(
 		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
 		return FPrefixInfo{};
 	}
 
-	template<typename ColumnType>
-	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType>::GetSortType() const
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::CachedCalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		return FPrefixInfo{};
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	const UScriptStruct*
+		TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	void TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...>::GetSortType() const
 	{
 		return FColumnSorterInterface::ESortType::ComparativeSort;
 	}
 
 
+
 	//
-	// Hybrid Sort
+	// Hybrid Sort without caching
 	//
-	
-	template<typename ColumnType>
-	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::Compare(
+
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::Compare(
 		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
-		const ColumnType* LeftColumn = Storage.GetColumn<ColumnType>(Left);
-		const ColumnType* RigthColumn = Storage.GetColumn<ColumnType>(Right);
-
-		return (LeftColumn && RigthColumn)
-			? Compare(*LeftColumn, *RigthColumn)
-			: ((LeftColumn == nullptr) - (RigthColumn == nullptr));
+		return OnCompare(Storage, Left, Storage.GetColumn<ColumnTypes>(Left)..., Right, Storage.GetColumn<ColumnTypes>(Right)...);
 	}
 
-	template<typename ColumnType>
-	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::CalculatePrefix(
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::CalculatePrefix(
 		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
-		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
-		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+		return OnCalculatePrefix(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., ByteIndex);
 	}
 
-	template<typename ColumnType>
-	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::GetSortType() const
+	template<TDataColumnType... ColumnTypes>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::CachedCalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	const UScriptStruct* TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	void TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
+	template<TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::HybridSort;
+	}
+
+
+
+	//
+	// FixedSizeOnly Sort with caching
+	//
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32 TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return 0;
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::CalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter with a scratch type only ever calculates prefixes through the version that takes one."));
+		return FPrefixInfo{};
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::CachedCompare(
+			const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		return 0;
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType,
+		ColumnTypes...>::CachedCalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		return OnCalculatePrefix(Storage, Row, Scratch.Get<ScratchType>(), ByteIndex);
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	const UScriptStruct*
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::GetScratchType() const
+	{
+		return ScratchType::StaticStruct();
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	void TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+		Private::CacheScratchForRows<ScratchType>(Rows, Scratch,
+			[this, &Storage](RowHandle Row, ScratchType& OutScratch)
+			{
+				OnCacheScratch(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., OutScratch);
+			});
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::FixedSizeOnly;
+	}
+
+
+
+	//
+	// Comparative Sort with caching
+	//
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32 TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		checkf(false, TEXT("A sorter with a scratch type is only ever compared through the version that takes one."));
+		return 0;
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::CalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		return FPrefixInfo{};
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::CachedCompare(
+			const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		return OnCompare(Storage, Left, LeftScratch.Get<ScratchType>(), Right, RightScratch.Get<ScratchType>());
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType,
+		ColumnTypes...>::CachedCalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		return FPrefixInfo{};
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	const UScriptStruct*
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::GetScratchType() const
+	{
+		return ScratchType::StaticStruct();
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	void TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+		Private::CacheScratchForRows<ScratchType>(Rows, Scratch,
+			[this, &Storage](RowHandle Row, ScratchType& OutScratch)
+			{
+				OnCacheScratch(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., OutScratch);
+			});
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::ComparativeSort;
+	}
+
+
+
+	//
+	// Hybrid Sort with caching
+	//
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32 TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		checkf(false, TEXT("A sorter with a scratch type is only ever compared through the version that takes one."));
+		return 0;
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::CalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter with a scratch type only ever calculates prefixes through the version that takes one."));
+		return FPrefixInfo{};
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	int32 TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::CachedCompare(
+		const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const
+	{
+		return OnCompare(Storage, Left, LeftScratch.Get<ScratchType>(), Right, RightScratch.Get<ScratchType>());
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FPrefixInfo TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType,
+		ColumnTypes...>::CachedCalculatePrefix(
+			const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		return OnCalculatePrefix(Storage, Row, Scratch.Get<ScratchType>(), ByteIndex);
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	const UScriptStruct*
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::GetScratchType() const
+	{
+		return ScratchType::StaticStruct();
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	void TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::CacheRows(
+		const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+		Private::CacheScratchForRows<ScratchType>(Rows, Scratch,
+			[this, &Storage](RowHandle Row, ScratchType& OutScratch)
+			{
+				OnCacheScratch(Storage, Row, Storage.GetColumn<ColumnTypes>(Row)..., OutScratch);
+			});
+	}
+
+	template<typename ScratchType, TDataColumnType... ColumnTypes>
+	FColumnSorterInterface::ESortType
+		TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>::GetSortType() const
 	{
 		return FColumnSorterInterface::ESortType::HybridSort;
 	}
@@ -150,9 +469,8 @@ namespace UE::Editor::DataStorage
 			else if constexpr (std::is_signed_v<Numeric>)
 			{
 				using Unsigned = std::make_unsigned_t<Numeric>;
-				
-				Numeric mask = static_cast<Numeric>(-(Value >> BitShift) | (Unsigned(1) << BitShift));
-				return static_cast<Unsigned>(Value ^ mask);
+
+				return static_cast<Unsigned>(static_cast<Unsigned>(Value) ^ (Unsigned(1) << BitShift));
 			}
 			else
 			{
@@ -162,7 +480,7 @@ namespace UE::Editor::DataStorage
 		}
 
 		template<bool bCaseSensitive, typename CharType>
-		CharType ToUpper(CharType Input)
+		CharType FoldCase(CharType Input)
 		{
 			if constexpr (bCaseSensitive)
 			{
@@ -170,7 +488,8 @@ namespace UE::Editor::DataStorage
 			}
 			else
 			{
-				return TChar<CharType>::ToUpper(Input);
+				// ToLower to match the default behavior of Stricmp.
+				return TChar<CharType>::ToLower(Input);
 			}
 		}
 
@@ -453,21 +772,21 @@ namespace UE::Editor::DataStorage
 			switch (Min)
 			{
 			case 8:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 8])) << 56);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 8])) << 56);
 			case 7:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 7])) << 48);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 7])) << 48);
 			case 6:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 6])) << 40);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 6])) << 40);
 			case 5:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 5])) << 32);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 5])) << 32);
 			case 4:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 4])) << 24);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 4])) << 24);
 			case 3:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 3])) << 16);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 3])) << 16);
 			case 2:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 2])) << 8);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 2])) << 8);
 			case 1:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 1])));
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 1])));
 			}
 			Result <<= 64 - (BytesIntoResult + Min) * 8;
 			bHasRemainingCharacters = StringIndex + Min < Value.View.Len();
@@ -479,13 +798,13 @@ namespace UE::Editor::DataStorage
 			switch (Min)
 			{
 			case 4:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 4])) << 48);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 4])) << 48);
 			case 3:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 3])) << 32);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 3])) << 32);
 			case 2:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 2])) << 16);
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 2])) << 16);
 			case 1:
-				Result |= (static_cast<uint64>(Private::ToUpper<bIsCaseSensitive>(Value.View[StringIndex + Min - 1])));
+				Result |= (static_cast<uint64>(Private::FoldCase<bIsCaseSensitive>(Value.View[StringIndex + Min - 1])));
 			}
 			Result <<= 64 - (BytesIntoResult + (Min *2)) * 8;
 			bHasRemainingCharacters = StringIndex + Min < Value.View.Len();

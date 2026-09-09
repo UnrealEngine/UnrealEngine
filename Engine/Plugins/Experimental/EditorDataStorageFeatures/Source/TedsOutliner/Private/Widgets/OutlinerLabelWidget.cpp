@@ -9,7 +9,6 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Layout/Margin.h"
-#include "Misc/StringBuilder.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -22,64 +21,38 @@
 
 namespace UE::Editor::DataStorage
 {
-	FColumnSorterInterface::ESortType FOutlinerLabelWidgetSorter::GetSortType() const
-	{
-		return ESortType::HybridSort;
-	}
-	
 	FText FOutlinerLabelWidgetSorter::GetShortName() const
 	{
 		return LOCTEXT("OutlinerLabelWidgetSorter", "Outliner Label Sorter");
 	}
 
-	int32 FOutlinerLabelWidgetSorter::GetSortBatchSize() const
+	FName FOutlinerLabelWidgetSorter::GetIdentifier() const
 	{
-		// decrease the floor for when we should switch over to comparative sort
-		return 500;
+		return "TedsOutliner.Label";
 	}
 
-	int32 FOutlinerLabelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	void FOutlinerLabelWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+		const FTypedElementLabelColumn* Column, FOutlinerLabelSortScratch& OutScratch) const
 	{
-		const int32 LeftTypePriority = GetTypeInfoPriorityForRow(Storage, Left);
-		const int32 RightTypePriority = GetTypeInfoPriorityForRow(Storage, Right);
-		if (LeftTypePriority != RightTypePriority)
+		if (Column != nullptr)
 		{
-			return LeftTypePriority - RightTypePriority;
+			OutScratch.SortKey = BuildNaturalSortKey(Column->Label);
+			OutScratch.Priority = GetTypeInfoPriorityForRow(Storage, Row);
 		}
-
-		const FTypedElementLabelColumn* LeftLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Left);
-		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
-		if (LeftLabelColumn && RightLabelColumn)
-		{
-			TStringBuilder<128> LeftKey;
-			TStringBuilder<128> RightKey;
-			AppendNaturalSortKey(LeftKey, LeftLabelColumn->Label);
-			AppendNaturalSortKey(RightKey, RightLabelColumn->Label);
-
-			const int32 NaturalOrderResult = CompareNaturalSortKeys(LeftKey.ToView(), RightKey.ToView());
-			if (NaturalOrderResult != 0)
-			{
-				return NaturalOrderResult;
-			}
-			
-			return LeftLabelColumn->Label.Compare(RightLabelColumn->Label, ESearchCase::CaseSensitive);
-		}
-		
-		return 0;
 	}
 
-	FPrefixInfo FOutlinerLabelWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	int32 FOutlinerLabelWidgetSorter::OnCompare(const ICoreProvider& Storage, RowHandle Left,
+		const FOutlinerLabelSortScratch& LeftScratch, RowHandle Right, const FOutlinerLabelSortScratch& RightScratch) const
 	{
-		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
-		{
-			TStringBuilder<128> SortKey;
-			AppendNaturalSortKey(SortKey, LabelColumn->Label);
-			SortKey.AppendChar(static_cast<TCHAR>(0x00));
-			SortKey.Append(LabelColumn->Label);
+		return LeftScratch.Priority != RightScratch.Priority
+			? LeftScratch.Priority - RightScratch.Priority
+			: CompareNaturalSortKeys(LeftScratch.SortKey, RightScratch.SortKey);
+	}
 
-			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey.ToView()));
-		}
-		return CreateSortPrefix(ByteIndex, -1);
+	FPrefixInfo FOutlinerLabelWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+		const FOutlinerLabelSortScratch& Scratch, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, Scratch.Priority, TSortStringView(FSortCaseSensitive{}, Scratch.SortKey));
 	}
 
 	int32 FOutlinerLabelWidgetSorter::GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const

@@ -21,6 +21,34 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("UnsavedWidgetSorter", "Unsaved Sorter");
 	}
 
+	FName FUnsavedWidgetSorter::GetIdentifier() const
+	{
+		return "TedsOutliner.Unsaved";
+	}
+
+	int32 FUnsavedWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
+		RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	FPrefixInfo FUnsavedWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
+		uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	const UScriptStruct* FUnsavedWidgetSorter::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	void FUnsavedWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
+	{
+	}
+
 	FColumnSorterInterface::ESortType FUnsavedWidgetSorter::GetSortType() const
 	{
 		return ESortType::FixedSize64;
