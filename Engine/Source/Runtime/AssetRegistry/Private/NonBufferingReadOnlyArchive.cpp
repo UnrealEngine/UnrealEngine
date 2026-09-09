@@ -63,8 +63,12 @@ bool FNonBufferingReadOnlyArchive::SeekLowLevel(int64 InPos)
 
 void FNonBufferingReadOnlyArchive::OpenFileLowLevel(const TCHAR* InFilename)
 {
-	Close();
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FNonBufferingReadOnlyArchive::OpenFileLowLevel_Close);
+		Close();
+	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNonBufferingReadOnlyArchive::OpenFileLowLevel_OpenReadNoBuffering);
 	FFileOpenResult FileResult = FPlatformFileManager::Get().GetPlatformFile().OpenReadNoBuffering(InFilename, IPlatformFile::EOpenReadFlags::NoBuffering);
 	if (!FileResult.HasError())
 	{
