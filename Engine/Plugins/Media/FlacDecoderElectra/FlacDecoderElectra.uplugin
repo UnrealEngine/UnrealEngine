@@ -17,7 +17,8 @@
 			"Type": "Runtime",
 			"LoadingPhase": "PostEngineInit",
 			"PlatformAllowList": [ "Win64" ],
-			"TargetDenyList": [ "Server" ]
+			"TargetDenyList": [ "Server" ],
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		}
 	],
 	"Plugins": [

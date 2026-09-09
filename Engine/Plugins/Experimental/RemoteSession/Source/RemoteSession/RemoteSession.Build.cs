@@ -76,10 +76,19 @@ public class RemoteSession : ModuleRules
 			//PrivateDependencyModuleNames.Add("PixelStreamingServers");
 			//PrivateDependencyModuleNames.Add("PixelStreamingEditor");
 
-			PrivateDependencyModuleNames.Add("PixelStreaming2");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Settings");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Servers");
-			PrivateDependencyModuleNames.Add("PixelStreaming2Editor");
+
+			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64)
+			{
+				// libepicrtc.lib is missing for arm64
+				PrivateDefinitions.Add("MISSING_LIBEPICRTC");
+			}
+			else
+			{
+				PrivateDependencyModuleNames.Add("PixelStreaming2");
+				PrivateDependencyModuleNames.Add("PixelStreaming2Settings");
+				PrivateDependencyModuleNames.Add("PixelStreaming2Servers");
+				PrivateDependencyModuleNames.Add("PixelStreaming2Editor");
+			}
 		}
 	}
 }
