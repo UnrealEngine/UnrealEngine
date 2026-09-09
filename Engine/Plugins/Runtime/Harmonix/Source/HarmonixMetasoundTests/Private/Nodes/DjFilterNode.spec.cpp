@@ -31,10 +31,11 @@ namespace HarmonixMetasoundTests::MorphingLFONode
 	void GenerateSaw(Metasound::FAudioBuffer* Buffer, float Frequency, float SampleRate, float& Phase)
 	{
 		const float PhaseInc = Frequency / SampleRate;
-		
-		for (int32 SampleIdx = 0; SampleIdx < Buffer->Num(); ++SampleIdx)
+		const TArrayView<float> BufferView = Buffer->GetOrCreateView();
+
+		for (int32 SampleIdx = 0; SampleIdx < BufferView.Num(); ++SampleIdx)
 		{
-			Buffer->GetData()[SampleIdx] = Phase * 2 - 1;
+			BufferView[SampleIdx] = Phase * 2 - 1;
 
 			Phase += PhaseInc;
 
@@ -86,8 +87,8 @@ namespace HarmonixMetasoundTests::MorphingLFONode
 						GenerateSaw((*InputBuffer).Get(), Frequency, Generator->OperatorSettings.GetSampleRate(), Phase);
 
 						Audio::FAlignedFloatBuffer ExpectedOutput;
-						ExpectedOutput.SetNumZeroed((*InputBuffer)->Num());
-						FilterForComparison.Process(*(*InputBuffer), ExpectedOutput);
+						ExpectedOutput.SetNumZeroed((*InputBuffer)->GetView().Num());
+						FilterForComparison.Process((*InputBuffer)->GetView(), ExpectedOutput);
 
 						Audio::FAlignedFloatBuffer ActualOutput;
 						ActualOutput.SetNumZeroed(ExpectedOutput.Num());

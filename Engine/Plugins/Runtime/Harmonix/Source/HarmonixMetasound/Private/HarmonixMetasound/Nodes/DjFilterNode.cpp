@@ -198,7 +198,7 @@ namespace HarmonixMetasound::Nodes::DjFilter
 			Filter.HighPassMinFrequency = *Inputs.HighPassMinFreq;
 			Filter.HighPassMaxFrequency = *Inputs.HighPassMaxFreq;
 			Filter.DeadZoneSize = *Inputs.DeadZoneSize;
-			Filter.Process(*Inputs.Audio, *Outputs.Audio);
+			Filter.Process(Inputs.Audio->GetView(), Outputs.Audio->GetOrCreateView());
 		}
 
 	private:

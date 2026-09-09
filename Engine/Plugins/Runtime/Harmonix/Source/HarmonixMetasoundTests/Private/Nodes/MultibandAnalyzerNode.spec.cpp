@@ -124,13 +124,14 @@ namespace HarmonixMetasoundTests::MultibandAnalyzerNode
 
 					for (int32 i = 0; i < NumBlocksToRender; ++i)
 					{
+						const TArrayView<float> InputBufferView = (*InputBuffer)->GetOrCreateView();
 						HarmonixDsp::GenerateSine(
-							(*InputBuffer)->GetData(),
-							(*InputBuffer)->Num(),
+							InputBufferView.GetData(),
+							InputBufferView.Num(),
 							SineFreq,
 							Generator->OperatorSettings.GetSampleRate(),
 							SinePhase);
-						
+
 						Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
 					}
 
@@ -220,9 +221,10 @@ namespace HarmonixMetasoundTests::MultibandAnalyzerNode
 					}
 					
 					// Generate a block with some sound and expect some energy immediately
+					const TArrayView<float> InputBufferView = (*InputBuffer)->GetOrCreateView();
 					HarmonixDsp::GenerateSine(
-						(*InputBuffer)->GetData(),
-						(*InputBuffer)->Num(),
+						InputBufferView.GetData(),
+						InputBufferView.Num(),
 						SineFreq,
 						Generator->OperatorSettings.GetSampleRate(),
 						SinePhase);

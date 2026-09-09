@@ -79,12 +79,30 @@ namespace HarmonixMetasound::DelayNode
 			FEnumDelayStereoTypeReadReference StereoType;
 			FFloatReadRef StereoSpreadLeft;
 			FFloatReadRef StereoSpreadRight;
+
+			using FViews = TArray<TArrayView<const float>, TInlineAllocator<Constants::NumChannels>>;
+
+			/** Takes a read view of every channel. The views are only good for the block they were
+			 *  taken in, so keep the result local to the function that uses them. */
+			FViews MakeViews() const
+			{
+				return { AudioLeft->GetView(), AudioRight->GetView() };
+			}
 		};
 
 		struct FOutputs
 		{
 			FAudioBufferWriteRef AudioLeft;
 			FAudioBufferWriteRef AudioRight;
+
+			using FViews = TArray<TArrayView<float>, TInlineAllocator<Constants::NumChannels>>;
+
+			/** Takes a write view of every channel. The views are only good for the block they were
+			 *  taken in, so keep the result local to the function that uses them. */
+			FViews MakeViews() const
+			{
+				return { AudioLeft->GetOrCreateView(), AudioRight->GetOrCreateView() };
+			}
 		};
 		
 		FDelayOperator(const FBuildOperatorParams& Params, FInputs&& Inputs, FOutputs&& Outputs)
@@ -340,9 +358,14 @@ namespace HarmonixMetasound::DelayNode
 			Delay.SetStereoType(*Inputs.StereoType);
 			Delay.SetStereoSpreadLeft(*Inputs.StereoSpreadLeft);
 			Delay.SetStereoSpreadRight(*Inputs.StereoSpreadRight);
-
-			const int32 NumSamplesInBlock = Outputs.AudioLeft->Num();
 			
+			// Take the views once for the block and slice them per sub-block. They stay local to Execute
+			// because a view is only good for the block it was taken in.
+			const FInputs::FViews InputViews = Inputs.MakeViews();
+			const FOutputs::FViews OutputViews = Outputs.MakeViews();
+
+			const int32 NumSamplesInBlock = OutputViews[0].Num();
+
 			// if there's a clock, update tempo and process in chunks
 			if (Inputs.MidiClock.IsSet())
 			{
@@ -371,9 +394,9 @@ namespace HarmonixMetasound::DelayNode
 
 					if (ShouldRenderNow)
 					{
-						// render the delay
+						// render the delay up to the change, not to the end of the block
 						const int32 SamplesToRender = ClockEvent.BlockFrameIndex - SamplesRendered;
-						RenderSubBlock(SamplesRendered, SamplesToRender);
+						RenderSubBlock(InputViews, OutputViews, SamplesRendered, SamplesToRender);
 						SamplesRendered += SamplesToRender;
 
 						// set the tempo and speed *after* rendering, because we're rendering up to the change
@@ -385,40 +408,53 @@ namespace HarmonixMetasound::DelayNode
 				// if there are left over samples in the block (or there were no tempo changes), render the last bit
 				if (SamplesRendered < NumSamplesInBlock)
 				{
-					// alias the buffers, then process
 					const int32 NumSamples = NumSamplesInBlock - SamplesRendered;
-					RenderSubBlock(SamplesRendered, NumSamples);
+					RenderSubBlock(InputViews, OutputViews, SamplesRendered, NumSamples);
 				}
 			}
 			// otherwise, process in one pass
 			else
 			{
-				RenderSubBlock(0, NumSamplesInBlock);
+				RenderSubBlock(InputViews, OutputViews, 0, NumSamplesInBlock);
 			}
 		}
 
 	private:
-		void RenderSubBlock(int32 StartSample, int32 NumSamples)
+
+		void RenderSubBlock(
+			const FInputs::FViews& InputViews,
+			const FOutputs::FViews& OutputViews,
+			int32 StartSample,
+			int32 NumSamples)
 		{
 			check(StartSample >= 0);
 			check(NumSamples >= 0);
-			
+			check(InputViews.Num() == Constants::NumChannels);
+			check(OutputViews.Num() == Constants::NumChannels);
+
 			if (NumSamples == 0)
 			{
 				return;
 			}
 
 			// copy the input audio to the output, then process in place
-			FMemory::Memcpy(Outputs.AudioLeft->GetData() + StartSample, Inputs.AudioLeft->GetData() + StartSample, NumSamples * sizeof(float));
-			FMemory::Memcpy(Outputs.AudioRight->GetData() + StartSample, Inputs.AudioRight->GetData() + StartSample, NumSamples * sizeof(float));
-			BufferView.Reset();
-			BufferView.Emplace(Outputs.AudioLeft->GetData() + StartSample, NumSamples);
-			BufferView.Emplace(Outputs.AudioRight->GetData() + StartSample, NumSamples);
-			Delay.Process(BufferView);
+			OutputSubBlockViews.Reset(OutputViews.Num());
+
+			for (int32 ChannelIndex = 0; ChannelIndex < OutputViews.Num(); ++ChannelIndex)
+			{
+				const TArrayView<float> OutputSlice = OutputViews[ChannelIndex].Slice(StartSample, NumSamples);
+				const TArrayView<const float> InputSlice = InputViews[ChannelIndex].Slice(StartSample, NumSamples);
+				FMemory::Memcpy(OutputSlice.GetData(), InputSlice.GetData(), NumSamples * sizeof(float));
+				OutputSubBlockViews.Add(OutputSlice);
+			}
+
+			Delay.Process(OutputSubBlockViews);
 		}
-		
+
 		Harmonix::Dsp::Effects::FDelay Delay;
-		Audio::FMultichannelBufferView BufferView;
+		/** Scratch for the sub-block being rendered. Held as a member only to reuse the allocation;
+		 *  it is refilled by every RenderSubBlock call and never read outside one. */
+		Audio::FMultichannelBufferView OutputSubBlockViews;
 		float LastTempo{ -1 };
 		float LastSpeed{ -1 };
 		FInputs Inputs;

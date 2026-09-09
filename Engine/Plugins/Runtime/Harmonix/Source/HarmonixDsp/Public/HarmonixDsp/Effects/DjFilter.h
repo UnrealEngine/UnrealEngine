@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "DSP/Filter.h"
 
 #include "HarmonixDsp/Parameters/Parameter.h"
@@ -58,7 +59,7 @@ namespace Harmonix::Dsp::Effects
 		
 		UE_API void Reset(float InSampleRate);
 
-		UE_API void Process(const Audio::FAlignedFloatBuffer& InBuffer, Audio::FAlignedFloatBuffer& OutBuffer);
+		UE_API void Process(TArrayView<const float> InBuffer, TArrayView<float> OutBuffer);
 
 	private:
 		Audio::FStateVariableFilter Filter;

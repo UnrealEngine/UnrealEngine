@@ -153,7 +153,7 @@ namespace HarmonixMetasound::Nodes::Peak
 		{
 			if (*Inputs.Enable)
 			{
-				*Outputs.Peak = Audio::ArrayMaxAbsValue(*Inputs.Audio);
+				*Outputs.Peak = Audio::ArrayMaxAbsValue(Inputs.Audio->GetView());
 			}
 			else
 			{

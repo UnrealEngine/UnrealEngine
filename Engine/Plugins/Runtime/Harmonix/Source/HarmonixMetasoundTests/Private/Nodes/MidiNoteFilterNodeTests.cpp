@@ -39,7 +39,8 @@ namespace HarmonixMetasound::Nodes::MidiNoteFilter::Tests
 			InputStream.AddMidiEvent(NoteOnEvent);
 			InputStream.AddMidiEvent(CCEvent);
 			
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			FilterForComparison.Process(InputStream, OutputStream);
 
@@ -53,7 +54,8 @@ namespace HarmonixMetasound::Nodes::MidiNoteFilter::Tests
 		{
 			// keep the same inputs from the previous block
 			Generator->SetInputValue<bool>(Inputs::EnableName, false);
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 			UTEST_EQUAL("No events", (*NodeMidiOutput)->GetEventsInBlock().Num(), 0);
 		}
 
@@ -63,7 +65,8 @@ namespace HarmonixMetasound::Nodes::MidiNoteFilter::Tests
 			
 			Generator->SetInputValue(Inputs::EnableName, true);
 			Generator->SetInputValue(Inputs::MaxVelocityName, NoteOnEvent.MidiMessage.GetStdData2() - 1);
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			FilterForComparison.MaxVelocity = NoteOnEvent.MidiMessage.GetStdData2() - 1;
 			FilterForComparison.Process(InputStream, OutputStream);

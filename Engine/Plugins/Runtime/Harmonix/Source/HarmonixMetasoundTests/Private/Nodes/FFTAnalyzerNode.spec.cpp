@@ -55,12 +55,13 @@ namespace HarmonixMetasoundTests::FFTAnalyzerNode
 				for (int32 i = 0; i < NumBlocksToRender; ++i)
 				{
 					FMemory::Memcpy(
-						(*GeneratorInputBuffer)->GetData(),
+						(*GeneratorInputBuffer)->GetOrCreateView().GetData(),
 						InputBuffer.GetData(),
 						InputBuffer.Num() * sizeof(float));
 				
 					// Process the node
-					Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
+					const TArrayView<float> OutputBufferView = OutputBuffer.GetOrCreateView();
+					Generator->OnGenerateAudio(OutputBufferView.GetData(), OutputBufferView.Num());
 
 					// Process the raw DSP
 					FFTAnalyzerForComparison.Process(InputBuffer, RawResults);
@@ -119,11 +120,13 @@ namespace HarmonixMetasoundTests::FFTAnalyzerNode
 				for (int32 i = 0; i < NumBlocksToRender; ++i)
 				{
 					// Make some noise
-					HarmonixDsp::GenerateWhiteNoise((*GeneratorInputBuffer)->GetData(), (*GeneratorInputBuffer)->Num());
+					const TArrayView<float> GeneratorInputView = (*GeneratorInputBuffer)->GetOrCreateView();
+					HarmonixDsp::GenerateWhiteNoise(GeneratorInputView.GetData(), GeneratorInputView.Num());
 
 					// Process the node
-					Metasound::FAudioBuffer OutputBuffer{ (*GeneratorInputBuffer)->Num() };
-					Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
+					Metasound::FAudioBuffer OutputBuffer{ GeneratorInputView.Num() };
+					const TArrayView<float> OutputBufferView = OutputBuffer.GetOrCreateView();
+					Generator->OnGenerateAudio(OutputBufferView.GetData(), OutputBufferView.Num());
 				}
 				
 				if (!TestTrue("More than zero result bins", (*GeneratorResults)->Spectrum.Num() > 0))
@@ -153,11 +156,13 @@ namespace HarmonixMetasoundTests::FFTAnalyzerNode
 				for (int32 i = 0; i < NumBlocksToRender; ++i)
 				{
 					// Make some noise
-					HarmonixDsp::GenerateWhiteNoise((*GeneratorInputBuffer)->GetData(), (*GeneratorInputBuffer)->Num());
+					const TArrayView<float> GeneratorInputView = (*GeneratorInputBuffer)->GetOrCreateView();
+					HarmonixDsp::GenerateWhiteNoise(GeneratorInputView.GetData(), GeneratorInputView.Num());
 
 					// Process the node
-					Metasound::FAudioBuffer OutputBuffer{ (*GeneratorInputBuffer)->Num() };
-					Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
+					Metasound::FAudioBuffer OutputBuffer{ GeneratorInputView.Num() };
+					const TArrayView<float> OutputBufferView = OutputBuffer.GetOrCreateView();
+					Generator->OnGenerateAudio(OutputBufferView.GetData(), OutputBufferView.Num());
 
 					if (!TestTrue("Zero result bins", (*GeneratorResults)->Spectrum.Num() == 0))
 					{
@@ -169,11 +174,13 @@ namespace HarmonixMetasoundTests::FFTAnalyzerNode
 				for (int32 i = 0; i < NumBlocksToRender; ++i)
 				{
 					// Make some noise
-					HarmonixDsp::GenerateWhiteNoise((*GeneratorInputBuffer)->GetData(), (*GeneratorInputBuffer)->Num());
+					const TArrayView<float> GeneratorInputView = (*GeneratorInputBuffer)->GetOrCreateView();
+					HarmonixDsp::GenerateWhiteNoise(GeneratorInputView.GetData(), GeneratorInputView.Num());
 
 					// Process the node
-					Metasound::FAudioBuffer OutputBuffer{ (*GeneratorInputBuffer)->Num() };
-					Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
+					Metasound::FAudioBuffer OutputBuffer{ GeneratorInputView.Num() };
+					const TArrayView<float> OutputBufferView = OutputBuffer.GetOrCreateView();
+					Generator->OnGenerateAudio(OutputBufferView.GetData(), OutputBufferView.Num());
 				}
 				
 				if (!TestTrue("More than zero result bins", (*GeneratorResults)->Spectrum.Num() > 0))

@@ -288,7 +288,7 @@ namespace HarmonixMetasound::Nodes::MorphingLFO
 	{
 		check(nullptr != Outputs.LFO.Get());
 
-		float* Output = Outputs.LFO->GetData() + StartSample;
+		const TArrayView<float> Output = Outputs.LFO->GetOrCreateView().Slice(StartSample, NumSamples);
 
 		if (Inputs.MidiClock.IsSet())
 		{
@@ -305,11 +305,11 @@ namespace HarmonixMetasound::Nodes::MorphingLFO
 			{
 				MusicTimingInfo.TimeSignature = *TimeSigPtr;
 			}
-			LFO.Advance(Output, NumSamples, &MusicTimingInfo);
+			LFO.Advance(Output.GetData(), NumSamples, &MusicTimingInfo);
 		}
 		else
 		{
-			LFO.Advance(Output, NumSamples);
+			LFO.Advance(Output.GetData(), NumSamples);
 		}
 	}
 

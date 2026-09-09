@@ -102,7 +102,8 @@ namespace HarmonixMetasoundTests::MidiNoteTriggerNode
 
 			// Render a block
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Make sure we got the right stuff out the other side
 			UTEST_EQUAL("Number of Note On triggers", (*OutputNoteOn)->NumTriggeredInBlock(), 1);
@@ -136,7 +137,8 @@ namespace HarmonixMetasoundTests::MidiNoteTriggerNode
 
 			// Render a block
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Make sure we got the right stuff out the other side
 			UTEST_EQUAL("Number of Note On triggers", (*OutputNoteOn)->NumTriggeredInBlock(), 0);
@@ -175,7 +177,8 @@ namespace HarmonixMetasoundTests::MidiNoteTriggerNode
 
 			// Render a block
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Make sure we got the right stuff out the other side
 			UTEST_EQUAL("Number of Note On triggers", (*OutputNoteOn)->NumTriggeredInBlock(), 0);

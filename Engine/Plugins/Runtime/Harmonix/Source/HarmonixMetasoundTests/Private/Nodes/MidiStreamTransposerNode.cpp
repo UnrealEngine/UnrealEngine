@@ -51,7 +51,8 @@ namespace HarmonixMetasoundTests::MidiNoteTransposeNode
 				});
 
 			// Process
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// The notes should be unchanged in the output
 			const TArray<FMidiStreamEvent>& Events = (*NodeMidiOutput)->GetEventsInBlock();
@@ -78,7 +79,8 @@ namespace HarmonixMetasoundTests::MidiNoteTransposeNode
 			// Set transposition
 			Generator->SetInputValue<int32>(Nodes::MidiNoteTranspose::Inputs::TranspositionName, TranspositionAmount);
 			// Process
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// The notes should be transposed, but clamped to MIDI note range (0-127)
 			const TArray<FMidiStreamEvent>& Events = (*NodeMidiOutput)->GetEventsInBlock();

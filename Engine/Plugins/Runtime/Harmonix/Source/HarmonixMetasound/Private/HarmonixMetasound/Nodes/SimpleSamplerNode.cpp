@@ -140,12 +140,47 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			FBoolReadRef        Reverse;
 			FTriggerReadRef     Reset;
 			TArray<FAudioBufferReadRef> AudioInputs;
+
+			int32 GetNumChannels() const
+			{
+				return AudioInputs.Num();
+			}
+
+			int32 GetNumFrames() const
+			{
+				return AudioInputs.IsEmpty() ? 0 : AudioInputs[0]->GetView().Num();
+			}
 		};
 
 		struct FOutputs
 		{
+			using FViews = TArray<TArrayView<float>, TInlineAllocator<kMaxChannels>>;
+
 			FBoolWriteRef        InputAudioInUse;
 			TArray<FAudioBufferWriteRef> AudioOutputs;
+
+			int32 GetNumChannels() const
+			{
+				return AudioOutputs.Num();
+			}
+
+			int32 GetNumFrames()
+			{
+				return AudioOutputs.IsEmpty() ? 0 : AudioOutputs[0]->GetOrCreateView().Num();
+			}
+
+			/** Takes a write view of every output channel. The views are only good for the block they were
+			 *  taken in, so call this from the function that uses them rather than caching the result. */
+			FViews GetViews()
+			{
+				FViews Views;
+				Views.Reserve(AudioOutputs.Num());
+				for (FAudioBufferWriteRef& Out : AudioOutputs)
+				{
+					Views.Add(Out->GetOrCreateView());
+				}
+				return Views;
+			}
 		};
 		
 		FSimpleSamplerOperator(const FBuildOperatorParams& Params, FInputs&& Inputs, FOutputs&& Outputs)
@@ -225,7 +260,7 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			InVertexData.BindReadVertex(Inputs::PlayDurationName, Inputs.PlayDuration);
 			InVertexData.BindReadVertex(Inputs::ReverseName, Inputs.Reverse);
 			InVertexData.BindReadVertex(Inputs::ResetName, Inputs.Reset);
-			for (int32 ChannelIndex = 0; ChannelIndex < Inputs.AudioInputs.Num(); ++ChannelIndex)
+			for (int32 ChannelIndex = 0; ChannelIndex < Inputs.GetNumChannels(); ++ChannelIndex)
 			{
 				InVertexData.BindReadVertex(AudioInputNames[ChannelIndex], Inputs.AudioInputs[ChannelIndex]);
 			}
@@ -234,7 +269,7 @@ namespace HarmonixMetasound::SimpleSamplerNode
 		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override
 		{
 			InVertexData.BindReadVertex(Outputs::InputAudioInUseName, Outputs.InputAudioInUse);
-			for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
+			for (int32 ChannelIndex = 0; ChannelIndex < Outputs.GetNumChannels(); ++ChannelIndex)
 			{
 				InVertexData.BindReadVertex(AudioOutputNames[ChannelIndex], Outputs.AudioOutputs[ChannelIndex]);
 			}
@@ -243,9 +278,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 		void Reset(const FResetParams& Params)
 		{
 			int32 NumFrames = FMath::CeilToInt32(Params.OperatorSettings.GetSampleRate() * MaxCaptureSeconds);
-			CaptureBuffer.Configure(Inputs.AudioInputs.Num(), NumFrames, EAudioBufferCleanupMode::Delete, Params.OperatorSettings.GetSampleRate(), false);
+			CaptureBuffer.Configure(Inputs.GetNumChannels(), NumFrames, EAudioBufferCleanupMode::Delete, Params.OperatorSettings.GetSampleRate(), false);
 			CaptureBuffer.SetNumValidFrames(0);
-			CaptureBuffer.SetNumValidChannels(Inputs.AudioInputs.Num());
+			CaptureBuffer.SetNumValidChannels(Inputs.GetNumChannels());
 			bCurrentlyPlaying = bCurrentlyCapturing = bFullyCaptured = false;
 			bPlayingReverse = bHavePlayedThisCapture = false;
 			CaptureLengthFrames = PlayLengthFrames = NextPlayFrame = 0;
@@ -266,13 +301,15 @@ namespace HarmonixMetasound::SimpleSamplerNode
 		{
 			StartFrameIndexInBlock = FMath::Max(StartFrameIndexInBlock, 0);
 
+			const int32 NumFramesInBlock = Outputs.GetNumFrames();
+
 			if (NumFrames == -1)
 			{
-				NumFrames = Outputs.AudioOutputs[0]->Num() - StartFrameIndexInBlock;
+				NumFrames = NumFramesInBlock - StartFrameIndexInBlock;
 			}
 			else
 			{
-				NumFrames = FMath::Min(NumFrames, Outputs.AudioOutputs[0]->Num() - StartFrameIndexInBlock);
+				NumFrames = FMath::Min(NumFrames, NumFramesInBlock - StartFrameIndexInBlock);
 			}
 
 			if (NumFrames <= 0)
@@ -280,19 +317,23 @@ namespace HarmonixMetasound::SimpleSamplerNode
 				return;
 			}
 
+			const FOutputs::FViews OutputViews = Outputs.GetViews();
+
 			if (Mode == EInputOrSilence::Input)
 			{
 				*Outputs.InputAudioInUse = true;
-				for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
+				const int32 NumChannelsToCopy = FMath::Min(OutputViews.Num(), Inputs.GetNumChannels());
+				for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToCopy; ++ChannelIndex)
 				{
-					FMemory::Memcpy(Outputs.AudioOutputs[ChannelIndex]->GetData() + StartFrameIndexInBlock, Inputs.AudioInputs[ChannelIndex]->GetData() + StartFrameIndexInBlock, sizeof(float) * NumFrames);
+					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+					FMemory::Memcpy(OutputViews[ChannelIndex].GetData() + StartFrameIndexInBlock, InputView.GetData() + StartFrameIndexInBlock, sizeof(float) * NumFrames);
 				}
 			}
 			else
 			{
-				for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
+				for (int32 ChannelIndex = 0; ChannelIndex < OutputViews.Num(); ++ChannelIndex)
 				{
-					FMemory::Memset(Outputs.AudioOutputs[ChannelIndex]->GetData() + StartFrameIndexInBlock, 0, sizeof(float) * NumFrames);
+					FMemory::Memset(OutputViews[ChannelIndex].GetData() + StartFrameIndexInBlock, 0, sizeof(float) * NumFrames);
 				}
 			}
 		}
@@ -335,6 +376,8 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			if (Inputs.Play->IsTriggeredInBlock() || bCurrentlyPlaying)
 			{
 				bHavePlayedThisCapture = true;
+
+				const int32 NumFramesInBlock = Outputs.GetNumFrames();
 
 				if (Inputs.Play->IsTriggeredInBlock()) // a new trigger in this block...
 				{
@@ -386,14 +429,14 @@ namespace HarmonixMetasound::SimpleSamplerNode
 					// We will be starting (or restarting) so set up some things...
 					bCurrentlyPlaying = false;
 					NextPlayFrame = 0;
-					int32 NumSamplesToRenderThisBlock = Outputs.AudioOutputs[0]->Num() - NewPlayPosition;
+					int32 NumSamplesToRenderThisBlock = NumFramesInBlock - NewPlayPosition;
 
 					// Now render...
 					bRenderedOutput = DoPlay(NewPlayPosition, NumSamplesToRenderThisBlock) || bRenderedOutput ;
 				}
 				else // we must be currently playing... so continue...
 				{
-					bRenderedOutput = DoPlay(0, Outputs.AudioOutputs[0]->Num());
+					bRenderedOutput = DoPlay(0, NumFramesInBlock);
 				}
 			}
 
@@ -423,20 +466,22 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			NextPlayFrame = 0;
 			CaptureBuffer.SetNumValidFrames(0);
 			// Make sure we have at least enough frames to fade in...
-			if (Outputs.AudioOutputs[0]->Num() - FromFrame < kNumFadeFrames)
+			const int32 NumFramesInBlock = Outputs.GetNumFrames();
+			if (NumFramesInBlock - FromFrame < kNumFadeFrames)
 			{
-				FromFrame = Outputs.AudioOutputs[0]->Num() - kNumFadeFrames;
+				FromFrame = NumFramesInBlock - kNumFadeFrames;
 			}
 			// Now write un-faded frames...
 			BulkOutput(EInputOrSilence::Input, FromFrame);
 			// Now fade...
+			const FOutputs::FViews OutputViews = Outputs.GetViews();
 			float Fade = 0.0f;
 			for (int32 FadeFrame = 0; FadeFrame < kNumFadeFrames; ++FadeFrame)
 			{
 				Fade = float(FadeFrame) / float(kNumFadeFrames);
-				for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
+				for (int32 ChannelIndex = 0; ChannelIndex < OutputViews.Num(); ++ChannelIndex)
 				{
-					*(Outputs.AudioOutputs[ChannelIndex]->GetData() + FromFrame + FadeFrame) *= Fade;
+					OutputViews[ChannelIndex][FromFrame + FadeFrame] *= Fade;
 				}
 			}
 		}
@@ -458,22 +503,25 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			int32 FramesAvailableToPlay = PlayLengthFrames - NextPlayFrame;
 			int32 FramesToPlay = FMath::Min(FramesWriteableInOutput, FramesAvailableToPlay);
 
+			const FOutputs::FViews OutputViews = Outputs.GetViews();
+			const int32 NumChannelsToRender = FMath::Min(CaptureBuffer.GetNumValidChannels(), OutputViews.Num());
+
 			if (FramesToPlay > 0)
 			{
 				bCurrentlyPlaying = true;
 				if (!bPlayingReverse)
 				{
-					for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+					for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToRender; ++ChannelIndex)
 					{
-						FMemory::Memcpy(Outputs.AudioOutputs[ChannelIndex]->GetData() + DestinationFrame, CaptureBuffer.GetValidChannelData(ChannelIndex) + NextPlayFrame, FramesToPlay * sizeof(float));
+						FMemory::Memcpy(OutputViews[ChannelIndex].GetData() + DestinationFrame, CaptureBuffer.GetValidChannelData(ChannelIndex) + NextPlayFrame, FramesToPlay * sizeof(float));
 					}
 				}
 				else
 				{
-					for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+					for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToRender; ++ChannelIndex)
 					{
 						float* CapturedData = CaptureBuffer.GetValidChannelData(ChannelIndex);
-						float* DestinationAddress = Outputs.AudioOutputs[ChannelIndex]->GetData() + DestinationFrame;
+						float* DestinationAddress = OutputViews[ChannelIndex].GetData() + DestinationFrame;
 						for (int32 SourceIndex = PlayLengthFrames - NextPlayFrame - 1, FrameCount = 0; FrameCount < FramesToPlay; ++FrameCount, --SourceIndex)
 						{
 							*(DestinationAddress + FrameCount) = CapturedData[SourceIndex];
@@ -488,9 +536,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 					static float constexpr FadeInc = 1.0f/float(kNumFadeFrames);
 					for (int32 FrameIndex = DestinationFrame; FrameIndex < DestinationFrame + FadeFrames; ++FrameIndex)
 					{
-						for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+						for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToRender; ++ChannelIndex)
 						{
-							Outputs.AudioOutputs[ChannelIndex]->GetData()[FrameIndex] *= CurrentFade;
+							OutputViews[ChannelIndex][FrameIndex] *= CurrentFade;
 						}
 						CurrentFade += FadeInc;
 					}
@@ -507,9 +555,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 					int32 FadeAtIndex = DestinationFrame + FramesToPlay - 1;
 					for (int32 FadeIndex = 0; FadeIndex < MaxFramesToFade; ++FadeIndex)
 					{
-						for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+						for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToRender; ++ChannelIndex)
 						{
-							Outputs.AudioOutputs[ChannelIndex]->GetData()[FadeAtIndex] *= CurrentFade;
+							OutputViews[ChannelIndex][FadeAtIndex] *= CurrentFade;
 						}
 						--FadeAtIndex;
 						CurrentFade = FMath::Clamp(CurrentFade + FadeInc, 0.0f, 1.0f);
@@ -528,10 +576,11 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			if (!bCurrentlyPlaying)
 			{
 				int32 SilentFrameIndex = DestinationFrame + FramesToPlay;
-				for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+				for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToRender; ++ChannelIndex)
 				{
-					int32 NumSilentFrames = Outputs.AudioOutputs[ChannelIndex]->Num() - SilentFrameIndex;
-					FMemory::Memset(Outputs.AudioOutputs[ChannelIndex]->GetData() + SilentFrameIndex, 0, NumSilentFrames * sizeof(float));
+					const TArrayView<float> OutputView = OutputViews[ChannelIndex];
+					int32 NumSilentFrames = OutputView.Num() - SilentFrameIndex;
+					FMemory::Memset(OutputView.GetData() + SilentFrameIndex, 0, NumSilentFrames * sizeof(float));
 				}
 			}
 
@@ -558,7 +607,7 @@ namespace HarmonixMetasound::SimpleSamplerNode
 				bCurrentlyCapturing = true;
 			}
 
-			int32 FramesAvailableAtInput = Inputs.AudioInputs[0]->Num() - FirstFrameInBlockToCapture;
+			int32 FramesAvailableAtInput = Inputs.GetNumFrames() - FirstFrameInBlockToCapture;
 			int32 FramesWriteableInBuffer = CaptureLengthFrames - CaptureBuffer.GetNumValidFrames();
 			int32 NumFramesToCapture = FMath::Min(FramesAvailableAtInput, FramesWriteableInBuffer);
 
@@ -569,9 +618,11 @@ namespace HarmonixMetasound::SimpleSamplerNode
 				return false; // we did not render anything to the output.
 			}
 
-			for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+			const int32 NumChannelsToCapture = FMath::Min(CaptureBuffer.GetNumValidChannels(), Inputs.GetNumChannels());
+			for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToCapture; ++ChannelIndex)
 			{
-				FMemory::Memcpy(CaptureBuffer.GetValidChannelData(ChannelIndex) + CaptureBuffer.GetNumValidFrames(), Inputs.AudioInputs[ChannelIndex]->GetData() + FirstFrameInBlockToCapture, NumFramesToCapture * sizeof(float));
+				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+				FMemory::Memcpy(CaptureBuffer.GetValidChannelData(ChannelIndex) + CaptureBuffer.GetNumValidFrames(), InputView.GetData() + FirstFrameInBlockToCapture, NumFramesToCapture * sizeof(float));
 			}
 
 			CaptureBuffer.SetNumValidFrames(CaptureBuffer.GetNumValidFrames() + NumFramesToCapture);
@@ -585,6 +636,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			// we still have input data to copy to the output...
 			if (!bCurrentlyPlaying && !bHavePlayedThisCapture)
 			{
+				const FOutputs::FViews OutputViews = Outputs.GetViews();
+				const int32 NumChannelsToFade = FMath::Min(CaptureBuffer.GetNumValidChannels(), OutputViews.Num());
+
 				if (FirstFrameOfPlay > -1)
 				{
 					// We WILL be playing this block... so limit "capture output thru" up to that point...
@@ -598,9 +652,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 					int32 FadeAtIndex = FrameToFinish - 1;
 					for (int32 FadeIndex = 0; FadeIndex < kNumFadeFrames; ++FadeIndex)
 					{
-						for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+						for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToFade; ++ChannelIndex)
 						{
-							Outputs.AudioOutputs[ChannelIndex]->GetData()[FadeAtIndex] *= CurrentFade;
+							OutputViews[ChannelIndex][FadeAtIndex] *= CurrentFade;
 						}
 						--FadeAtIndex;
 						CurrentFade = FMath::Clamp(CurrentFade + FadeInc, 0.0f, 1.0f);
@@ -624,9 +678,9 @@ namespace HarmonixMetasound::SimpleSamplerNode
 							int32 FadeAtIndex = FirstFrameInBlockToCapture + NumFramesToCapture - 1;
 							for (int32 FadeIndex = 0; FadeIndex < kNumFadeFrames; ++FadeIndex)
 							{
-								for (int32 ChannelIndex = 0; ChannelIndex < CaptureBuffer.GetNumValidChannels(); ++ChannelIndex)
+								for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToFade; ++ChannelIndex)
 								{
-									Outputs.AudioOutputs[ChannelIndex]->GetData()[FadeAtIndex] *= CurrentFade;
+									OutputViews[ChannelIndex][FadeAtIndex] *= CurrentFade;
 								}
 								--FadeAtIndex;
 								CurrentFade = FMath::Clamp(CurrentFade + FadeInc, 0.0f, 1.0f);

@@ -38,7 +38,8 @@ namespace HarmonixMetasound::Nodes::MidiClockSubdivisionTriggerNode::Tests
 			(*Clock)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
 
 			// Process
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			TArray<int32> PulseGeneratorTriggers;
 			PulseGenerator.Process(*Clock.GetValue(),

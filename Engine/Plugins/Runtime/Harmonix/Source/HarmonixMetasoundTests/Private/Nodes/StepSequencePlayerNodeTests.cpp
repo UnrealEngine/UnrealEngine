@@ -54,7 +54,8 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		(*ClockInput)->PrepareBlock();
 		(*ClockInput)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
 		Metasound::FAudioBuffer Buffer{ NumSamplesPerBlock };
-		Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+		const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+		Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 		auto MidiOutput = Generator->GetOutputReadReference<HarmonixMetasound::FMidiStream>(Outputs::MidiStreamName);
 		UTEST_TRUE("Got MIDI output", MidiOutput.IsSet());
@@ -92,7 +93,7 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		{
 			(*ClockInput)->PrepareBlock();
 			(*ClockInput)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			for (const auto& Event : (*MidiOutput)->GetEventsInBlock())
 			{
@@ -168,7 +169,8 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		{
 			(*ClockInput)->PrepareBlock();
 			(*ClockInput)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 			for (const auto& Event : (*MidiOutput)->GetEventsInBlock())
 			{
 				if (Event.MidiMessage.IsNoteOn())
@@ -199,7 +201,8 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		{
 			(*ClockInput)->PrepareBlock();
 			(*ClockInput)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 			for (const auto& Event : (*MidiOutput)->GetEventsInBlock())
 			{
 				if (Event.MidiMessage.IsNoteOn())
@@ -224,7 +227,8 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		{
 			(*ClockInput)->PrepareBlock();
 			(*ClockInput)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 			for (const auto& Event : (*MidiOutput)->GetEventsInBlock())
 			{
 				if (Event.MidiMessage.IsNoteOn())

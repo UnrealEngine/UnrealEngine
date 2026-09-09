@@ -60,7 +60,7 @@ namespace Harmonix::Dsp::Effects
 		FMath::SinCos(WetGain, DryGain, Amount * HALF_PI);
 	}
 
-	void FDjFilter::Process(const Audio::FAlignedFloatBuffer& InBuffer, Audio::FAlignedFloatBuffer& OutBuffer)
+	void FDjFilter::Process(TArrayView<const float> InBuffer, TArrayView<float> OutBuffer)
 	{
 		// Cache the amount and dead zone in case it changes mid-block
 		const float CurrentAmount = Amount.Get();

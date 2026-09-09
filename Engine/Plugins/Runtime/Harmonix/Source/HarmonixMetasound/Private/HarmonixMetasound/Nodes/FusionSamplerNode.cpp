@@ -414,9 +414,10 @@ namespace HarmonixMetasound
 			int32 CopySizeBytes = sizeof(float) * CopyFrames;
 			for (int32 i = 0; i < NUM_CHANNELS; ++i)
 			{
-				check(CopyFrames <= AudioOuts[i]->Num() - OutputOffset);
+				const TArrayView<float> OutputView = AudioOuts[i]->GetOrCreateView();
+				check(CopyFrames <= OutputView.Num() - OutputOffset);
 				const float* SourceSamples = InputBuffer.GetRawChannelData(i);
-				FMemory::Memcpy(AudioOuts[i]->GetData() + OutputOffset, SourceSamples, CopySizeBytes);
+				FMemory::Memcpy(OutputView.GetData() + OutputOffset, SourceSamples, CopySizeBytes);
 			}
 			return CopyFrames;
 		}
@@ -426,7 +427,7 @@ namespace HarmonixMetasound
 			float* ChannelDataPtrs[NUM_CHANNELS];
 			for (int32 i = 0; i < NUM_CHANNELS; ++i)
 			{
-				ChannelDataPtrs[i] = AudioOuts[i]->GetData() + Offset;
+				ChannelDataPtrs[i] = AudioOuts[i]->GetOrCreateView().GetData() + Offset;
 			}
 			AliasBuffer.AliasChannelDataPointers(FAudioBufferConfig(NUM_CHANNELS, AudioRendering::kFramesPerRenderBuffer), ChannelDataPtrs);
 		}

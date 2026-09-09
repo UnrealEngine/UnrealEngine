@@ -66,7 +66,8 @@ namespace HarmonixMetasoundTests::MidiCCTriggerNode
 			
 			// Process
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Check that we got the CC info out the other side
 			UTEST_EQUAL("Got correct value", **OutputControlChangeValueInt32, Value);
@@ -81,7 +82,8 @@ namespace HarmonixMetasoundTests::MidiCCTriggerNode
 		{
 			// Process
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Check that we got nothing new out the other side
 			UTEST_EQUAL("Got correct value", **OutputControlChangeValueInt32, Value);
@@ -100,7 +102,8 @@ namespace HarmonixMetasoundTests::MidiCCTriggerNode
 			
 			// Process
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Check that we got the CC info out the other side
 			UTEST_EQUAL("Got correct value", **OutputControlChangeValueInt32, Value);
@@ -123,7 +126,8 @@ namespace HarmonixMetasoundTests::MidiCCTriggerNode
 			
 			// Process
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Check that we got the CC info out the other side
 			UTEST_EQUAL("Got correct value", **OutputControlChangeValueInt32, Value);

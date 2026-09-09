@@ -111,9 +111,11 @@ namespace HarmonixMetasoundTests::DelayNode
 				ComparisonBuffer[0][0] = 1;
 				ComparisonBuffer[1][0] = 1;
 
-				check((*InputAudioLeft)->Num() == (*InputAudioRight)->Num());
-				(*InputAudioLeft)->GetData()[0] = 1;
-				(*InputAudioRight)->GetData()[0] = 1;
+				const TArrayView<float> InputAudioLeftView = (*InputAudioLeft)->GetOrCreateView();
+				const TArrayView<float> InputAudioRightView = (*InputAudioRight)->GetOrCreateView();
+				check(InputAudioLeftView.Num() == InputAudioRightView.Num());
+				InputAudioLeftView[0] = 1;
+				InputAudioRightView[0] = 1;
 			}
 
 			// render

@@ -122,7 +122,7 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 			}
 		}
 
-		void Process(const Metasound::FAudioBuffer& InBufferMono, TArray<Audio::FAlignedFloatBuffer>& OutBuffers)
+		void Process(TArrayView<const float> InBufferMono, TArray<Audio::FAlignedFloatBuffer>& OutBuffers)
 		{
 			const int32 NumBands = BandFilters.Num();
 			check(NumBands >= 2);
@@ -340,8 +340,9 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 
 		void Execute()
 		{
-			const int32 NumFrames = Inputs.Audio->Num();
-			
+			const TArrayView<const float> AudioView = Inputs.Audio->GetView();
+			const int32 NumFrames = AudioView.Num();
+
 			if (!*Inputs.Enable)
 			{
 				if (!BypassedOutputValid)
@@ -361,7 +362,7 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 				Buffer.SetNumUninitialized(NumFrames);
 			}
 			
-			BandSplitter.Process(*Inputs.Audio, BandBuffers);
+			BandSplitter.Process(AudioView, BandBuffers);
 
 			// If enabled, for each band, find the envelope value for the block and set the output
 			if (Inputs.ApplySmoothing)

@@ -54,7 +54,7 @@ namespace Harmonix::Dsp::AudioAnalysis
 		State = FState{};
 	}
 
-	void FFFTAnalyzer::Process(const Audio::FAlignedFloatBuffer& InBuffer, FHarmonixFFTAnalyzerResults& InOutResults)
+	void FFFTAnalyzer::Process(TArrayView<const float> InBuffer, FHarmonixFFTAnalyzerResults& InOutResults)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Harmonix::Dsp::AudioAnalysis::FFFTAnalyzer::Process);
 		

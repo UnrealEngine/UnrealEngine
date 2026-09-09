@@ -53,7 +53,8 @@ namespace HarmonixMetasoundTests::MidiStreamMergeNode
 		// execute a block
 		{
 			FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 		}
 
 		// expect to see those messages at the output

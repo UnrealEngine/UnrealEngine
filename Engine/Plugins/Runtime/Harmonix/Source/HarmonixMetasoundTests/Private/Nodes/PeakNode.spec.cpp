@@ -56,9 +56,10 @@ namespace HarmonixMetasoundTests::PeakNode
 					float Value = -PeakValue;
 					constexpr float Inc = 0.123f;
 									
-					for (int32 i = 0; i < (*InputAudio)->Num(); ++i)
+					const TArrayView<float> InputAudioView = (*InputAudio)->GetOrCreateView();
+					for (int32 i = 0; i < InputAudioView.Num(); ++i)
 					{
-						(*InputAudio)->GetData()[i] = Value;
+						InputAudioView[i] = Value;
 
 						// Wrap around in range [-PeakValue, PeakValue]
 						Value += Inc;
@@ -70,7 +71,8 @@ namespace HarmonixMetasoundTests::PeakNode
 
 					// Process
 					Metasound::FAudioBuffer OutputBuffer{ Generator->OperatorSettings };
-					Generator->OnGenerateAudio(OutputBuffer.GetData(), OutputBuffer.Num());
+					const TArrayView<float> OutputBufferView = OutputBuffer.GetOrCreateView();
+					Generator->OnGenerateAudio(OutputBufferView.GetData(), OutputBufferView.Num());
 
 					// Make sure the peak matches
 					TOptional<Metasound::FFloatReadRef> OutputPeak =

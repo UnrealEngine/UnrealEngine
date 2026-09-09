@@ -171,8 +171,6 @@ namespace HarmonixMetasound
 			, FilterSettings{ InFilterSettings1, InFilterSettings2, InFilterSettings3 }
 			, AudioOut(FAudioBufferWriteRef::CreateNew(InParams.OperatorSettings))
 		{
-			check(AudioOut->Num() == InParams.OperatorSettings.GetNumFramesPerBlock());
-
 			SampleRate = InParams.OperatorSettings.GetSampleRate();
 			FramesPerBlock = InParams.OperatorSettings.GetNumFramesPerBlock();
 			FDistortionSettingsV2 DistortionSettings;
@@ -322,8 +320,6 @@ namespace HarmonixMetasound
 				InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::Passes, Index), FilterSettings[Index].Passes);
 			}
 
-			InputBufferView.Reset();
-			InputBufferView.Emplace(*AudioIn);
 		}
 
 		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override
@@ -331,8 +327,6 @@ namespace HarmonixMetasound
 			using namespace Effects::Distortion::PinNames;
 			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::AudioOut), AudioOut);
 
-			OutputBufferView.Reset();
-			OutputBufferView.Emplace(*AudioOut);
 			AudioOut->Zero();
 		}
 
@@ -346,10 +340,6 @@ namespace HarmonixMetasound
 			Distortion.Reset();
 			Distortion.Setup(DistortionSettings, SampleRate, FramesPerBlock, true);
 
-			InputBufferView.Reset();
-			InputBufferView.Emplace(*AudioIn);
-			OutputBufferView.Reset();
-			OutputBufferView.Emplace(*AudioOut);
 			AudioOut->Zero();
 		}
 
@@ -380,6 +370,12 @@ namespace HarmonixMetasound
 				Distortion.SetupFilter(Index, Settings);
 			}
 
+			// Take the views fresh for this block; a view is only good for the block it was taken in.
+			InputBufferView.Reset(1);
+			InputBufferView.Emplace(AudioIn->GetView());
+			OutputBufferView.Reset(1);
+			OutputBufferView.Emplace(AudioOut->GetOrCreateView());
+
 			Distortion.Process(InputBufferView, OutputBufferView);
 		}
 
@@ -401,6 +397,8 @@ namespace HarmonixMetasound
 		FAudioBufferWriteRef AudioOut;
 
 		// DATA
+		/** Scratch for the block being processed. Held as members only to reuse the allocations;
+		 *  both are refilled by every Execute and never read outside one. */
 		TArray<TArrayView<const float>> InputBufferView;
 		TArray<TArrayView<float>> OutputBufferView;
 		int32 FramesPerBlock = 0;

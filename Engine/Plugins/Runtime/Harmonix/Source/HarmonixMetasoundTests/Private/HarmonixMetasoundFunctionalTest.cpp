@@ -377,7 +377,8 @@ void AHarmonixMetasoundFunctionalTest::PrepareTest()
 				&& AnalyzerOutputName == AudioOutAnalyzerAddress.AnalyzerMemberName)
 			{
 				const Metasound::FAudioBuffer& AudioBuffer = static_cast<Metasound::TOutputStorage<Metasound::FAudioBuffer>*>(OutputData.Get())->Get();
-				AudioCaptureOutput.Append(AudioBuffer.GetData(), AudioBuffer.Num());
+				const TArrayView<const float> AudioBufferView = AudioBuffer.GetView();
+				AudioCaptureOutput.Append(AudioBufferView.GetData(), AudioBufferView.Num());
 			}
 		});
 	

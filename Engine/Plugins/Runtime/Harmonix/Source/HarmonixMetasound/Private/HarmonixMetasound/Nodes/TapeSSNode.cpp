@@ -254,7 +254,10 @@ namespace HarmonixMetasound::TapeSSNode
 				*Outputs.InputAudioInUse = true;
 				for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
 				{
-					FMemory::Memcpy(Outputs.AudioOutputs[ChannelIndex]->GetData(), Inputs.AudioInputs[ChannelIndex]->GetData(), sizeof(float) * Outputs.AudioOutputs[ChannelIndex]->Num());
+					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+					const TArrayView<float> OutputView = Outputs.AudioOutputs[ChannelIndex]->GetOrCreateView();
+					check(InputView.Num() == OutputView.Num());
+					FMemory::Memcpy(OutputView.GetData(), InputView.GetData(), sizeof(float) * OutputView.Num());
 				}
 				return;
 			}
@@ -268,13 +271,23 @@ namespace HarmonixMetasound::TapeSSNode
 				TapeSS.SetState(FTapeStopStart::EState::Play, FMath::Min(*Inputs.RampDuration, MaxRampSeconds));
 			}
 
+			int32 NumFramesInBlock = 0;
+
 			for (int32 ChannelIndex = 0; ChannelIndex < Inputs.AudioInputs.Num(); ++ChannelIndex)
 			{
-				ChannelInputPointers[ChannelIndex] = Inputs.AudioInputs[ChannelIndex]->GetData();
-				ChannelOutputPointers[ChannelIndex] = Outputs.AudioOutputs[ChannelIndex]->GetData();
+				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+				const TArrayView<float> OutputView = Outputs.AudioOutputs[ChannelIndex]->GetOrCreateView();
+				check(InputView.Num() == OutputView.Num());
+				ChannelInputPointers[ChannelIndex] = InputView.GetData();
+				ChannelOutputPointers[ChannelIndex] = OutputView.GetData();
+
+				if (ChannelIndex == 0)
+				{
+					NumFramesInBlock = InputView.Num();
+				}
 			}
 
-			FTapeStopStart::EPhase CurrentPhase = TapeSS.Process(ChannelInputPointers, ChannelOutputPointers, Inputs.AudioInputs[0]->Num());
+			FTapeStopStart::EPhase CurrentPhase = TapeSS.Process(ChannelInputPointers, ChannelOutputPointers, NumFramesInBlock);
 			if (CurrentPhase != LastPhase)
 			{
 				if (CurrentPhase == FTapeStopStart::EPhase::Playing)

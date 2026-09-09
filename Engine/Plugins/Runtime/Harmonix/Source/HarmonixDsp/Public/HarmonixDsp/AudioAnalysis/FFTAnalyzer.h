@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "DSP/AudioFFT.h"
 #include "DSP/SlidingWindow.h"
 #include "HarmonixDsp/AudioAnalysis/OutputSettings.h"
@@ -88,7 +89,7 @@ namespace Harmonix::Dsp::AudioAnalysis
 		 * @param InBuffer - The audio buffer to analyze
 		 * @param InOutResults - The results from the analysis
 		 */
-		UE_API void Process(const Audio::FAlignedFloatBuffer& InBuffer, FHarmonixFFTAnalyzerResults& InOutResults);
+		UE_API void Process(TArrayView<const float> InBuffer, FHarmonixFFTAnalyzerResults& InOutResults);
 		
 	private:
 		const float SampleRate;

@@ -203,7 +203,7 @@ namespace HarmonixMetasound
 			}
 			
 			RefreshParams();
-			FFTAnalyzer.Process(*Inputs.Audio, *ResultsOut);
+			FFTAnalyzer.Process(Inputs.Audio->GetView(), *ResultsOut);
 		}
 
 	private:

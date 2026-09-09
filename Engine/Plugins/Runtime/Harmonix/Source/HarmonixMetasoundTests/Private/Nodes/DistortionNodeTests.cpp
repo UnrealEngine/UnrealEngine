@@ -66,7 +66,8 @@ namespace HarmonixMetasoundTests::DistortionNode
 			// fill the input with white noise
 			TOptional<FAudioBufferWriteRef> InputAudio = Generator->GetInputWriteReference<FAudioBuffer>("In");
 			UTEST_TRUE("Got input audio", InputAudio.IsSet());
-			HarmonixDsp::GenerateWhiteNoise((*InputAudio)->GetData(), (*InputAudio)->Num());
+			const TArrayView<float> InputAudioView = (*InputAudio)->GetOrCreateView();
+			HarmonixDsp::GenerateWhiteNoise(InputAudioView.GetData(), InputAudioView.Num());
 			Generator->SetInputValue("Wet Gain", 1.0f);
 			// render
 			TAudioBuffer<float> Buffer{ Generator->GetNumChannels(), NumSamplesPerBlock, EAudioBufferCleanupMode::Delete };

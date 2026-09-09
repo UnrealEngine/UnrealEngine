@@ -38,7 +38,8 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode::Tests
 			(*Clock)->Advance(0, Generator->OperatorSettings.GetNumFramesPerBlock());
 
 			// Process
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 			PulseGeneratorMidiOutput.PrepareBlock();
 			PulseGenerator.Process(*Clock.GetValue(), PulseGeneratorMidiOutput);
 

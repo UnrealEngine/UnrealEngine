@@ -41,7 +41,8 @@ namespace HarmonixMetasound::Nodes::MidiChannelFilter::Tests
 
 			// Process the node
 			Metasound::FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Process the filter
 			InputStream.AddMidiEvent(NoteOnEvent);
@@ -62,7 +63,8 @@ namespace HarmonixMetasound::Nodes::MidiChannelFilter::Tests
 
 			// Process the node
 			Metasound::FAudioBuffer Buffer{ Generator->OperatorSettings };
-			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+			const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+			Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 			// Process the filter
 			FilterForComparison.Process(InputStream, OutputStream);

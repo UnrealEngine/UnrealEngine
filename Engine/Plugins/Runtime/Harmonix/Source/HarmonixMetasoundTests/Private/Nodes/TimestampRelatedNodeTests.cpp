@@ -119,7 +119,8 @@ namespace HarmonixMetasoundTests::TimestampRelated
 		*(*TestTSDenomInput) = TimeSigDenominator;
 		(*StartTestTrigger)->TriggerFrame(0);
 
-		Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+		const TArrayView<float> BufferView = Buffer.GetOrCreateView();
+		Generator->OnGenerateAudio(BufferView.GetData(), BufferView.Num());
 
 		float TotalBeats = ((Bar - 1) * TimeSigNumerator) + (Beat - 1);
 		float SecsPerQuarter = 60.0f / Tempo;
