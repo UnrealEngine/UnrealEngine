@@ -29442,6 +29442,15 @@
             Revision of the config file 
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Streams.GetStreamResponse.Vcs">
+            <summary>
+            Version control system backing this stream, matching an <c>IVersionControlService.Name</c>.
+            </summary>
+            <remarks>
+            Lets a client tell a changelist-numbered stream from a content-addressed one. Treat empty
+            as "Perforce": it means a server predating this field, not a stream with no VCS.
+            </remarks>
+        </member>
         <member name="P:EpicGames.Horde.Streams.GetStreamResponse.Order">
             <summary>
             Order to display in the list

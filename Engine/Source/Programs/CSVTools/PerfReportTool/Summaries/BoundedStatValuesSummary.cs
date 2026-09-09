@@ -438,7 +438,7 @@ namespace PerfSummaries
 						t += tInc;
 					}
 				}
-				else if (col.formula == "ratio")
+				else if (col.formula == "ratio" || col.formula == "sumratio")
 				{
 					double numerator = 0.0;
 					for (int i = startFrame; i < colEndFrame; i++)
@@ -449,6 +449,11 @@ namespace PerfSummaries
 					for (int i = startFrame; i < colEndFrame; i++)
 					{
 						denominator += otherStatValues[i];
+					}
+					if (col.formula == "sumratio")
+					{
+						// Ratio is of statA/(statA+statB)
+						denominator += numerator;
 					}
 					// Guard against divide by 0 as json serialization cannot handle Inf.
 					value = denominator != 0.0 ? numerator / denominator : 0.0;
