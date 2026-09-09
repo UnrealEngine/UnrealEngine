@@ -74,6 +74,15 @@ public:
 		return false;
 	}
 
+	/**
+	 * Returns true when the provider writes instance local bounds from the GPU. Per-instance bounds storage
+	 * must then be allocated even if no CPU bounds are available yet.
+	 */
+	virtual bool HasDynamicInstanceBounds() const
+	{
+		return false;
+	}
+
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
 	{
 		return 0u;

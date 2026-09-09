@@ -386,5 +386,8 @@ UE5_MAIN_VERSION(PostProcessProjectDefaultTonemappingMethod, 124)
 // FMovieSceneMarkedFrame stores its position as a start/end range instead of a single FrameNumber
 UE5_MAIN_VERSION(MarkedFrameRangeAdded, 125)
 
+// Sequence slot pool serialization for ASTP instances
+UE5_MAIN_VERSION(AnimSequenceTransformProviderSequenceSlots, 126)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

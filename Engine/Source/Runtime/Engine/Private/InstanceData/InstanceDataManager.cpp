@@ -215,6 +215,7 @@ protected:
 FInstanceDataManager::FInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent)
 	: bNumCustomDataChanged(false)
 	, bTransformChangedAllInstances(false)
+	, bLocalBoundsChanged(false)
 	, bPrimitiveTransformChanged(false)
 	, bAnyInstanceChange(false)
 	, PrimitiveComponent(InPrimitiveComponent) 
@@ -425,6 +426,17 @@ void FInstanceDataManager::TransformsChangedAll()
 	MarkComponentRenderInstancesDirty();
 }
 
+void FInstanceDataManager::LocalBoundsChanged()
+{
+	if (GetState() == ETrackingState::Disabled)
+	{
+		return;
+	}
+
+	bLocalBoundsChanged = true;
+	MarkComponentRenderInstancesDirty();
+}
+
 void FInstanceDataManager::CustomDataChanged(int32 InstanceIndex)
 {
 	LOG_INST_DATA(TEXT("CustomDataChanged(IDX: %d)"), InstanceIndex);
@@ -513,7 +525,7 @@ void FInstanceDataManager::ClearInstances()
 
 bool FInstanceDataManager::HasAnyInstanceChanges() const
 {
-	return bAnyInstanceChange || bNumCustomDataChanged || AllChangedFlags.Packed != 0u || bTransformChangedAllInstances
+	return bAnyInstanceChange || bNumCustomDataChanged || AllChangedFlags.Packed != 0u || bTransformChangedAllInstances || bLocalBoundsChanged
 		|| InstanceUpdateTracker.HasAnyChanges();
 }
 
@@ -637,11 +649,15 @@ bool FInstanceDataManager::FlushChanges(FInstanceDataManagerSourceDataDesc&& Com
 		ChangeDesc.bMaxDisplacementChanged = AbsMaxDisplacement != NewAbsMaxDisplacement;
 		ChangeDesc.bStaticMeshBoundsChanged = !MeshBounds.Equals(ComponentData.MeshBounds);
 		ChangeDesc.ChangedFlags.Packed = Flags.Packed ^ ComponentData.Flags.Packed;
+		if (bLocalBoundsChanged)
+		{
+			ChangeDesc.ChangedFlags.bHasPerInstanceLocalBounds = true;
+		}
 	}
-	
+
 	//TBD: leave in the proxy?
 	// FMatrix PrevPrimitiveLocalToWorld = PrimitiveLocalToWorld;
-	
+
 	// Update the tracked state
 	// PrimitiveLocalToWorld = ComponentData.PrimitiveLocalToWorld;
 	AbsMaxDisplacement = NewAbsMaxDisplacement;
@@ -809,6 +825,7 @@ void FInstanceDataManager::ClearChangeTracking()
 	bNumCustomDataChanged = false;
 	AllChangedFlags.Packed = 0u;
 	bTransformChangedAllInstances = false;
+	bLocalBoundsChanged = false;
 	bPrimitiveTransformChanged = false;
 	bAnyInstanceChange = false;
 }

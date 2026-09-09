@@ -32,6 +32,9 @@
 #include "VisualizeTexturePresent.h"
 #include "MeshPassProcessor.inl"
 #include "DebugViewModeRendering.h"
+#if UE_ENABLE_DEBUG_DRAWING
+#include "Skinning/AnimSequenceTransformProviderDebugView.h"
+#endif
 #include "EditorPrimitivesRendering.h"
 #include "VisualizeTexturePresent.h"
 #include "ScreenSpaceDenoise.h"
@@ -187,6 +190,9 @@ void FRendererModule::StartupModule()
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();
 			InitVisualizeColorGradingExtension();
+#if UE_ENABLE_DEBUG_DRAWING
+			FAnimSequenceTransformProviderDebugView::Init();
+#endif
 		});
 	}
 
@@ -200,6 +206,10 @@ void FRendererModule::StartupModule()
 
 void FRendererModule::ShutdownModule()
 {
+#if UE_ENABLE_DEBUG_DRAWING
+	FAnimSequenceTransformProviderDebugView::Shutdown();
+#endif
+
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
 
 #if WITH_STATE_STREAM

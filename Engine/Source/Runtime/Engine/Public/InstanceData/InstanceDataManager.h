@@ -96,6 +96,7 @@ public:
 	void TransformChanged(int32 InstanceIndex);
 	void TransformChanged(FPrimitiveInstanceId InstanceId);
 	void TransformsChangedAll();
+	void LocalBoundsChanged();
 
 	void CustomDataChanged(int32 InstanceIndex);
 
@@ -223,6 +224,7 @@ protected:
 	FInstanceDataFlags AllChangedFlags;
 	uint8 bNumCustomDataChanged : 1;
 	uint8 bTransformChangedAllInstances : 1;
+	uint8 bLocalBoundsChanged : 1;
 	uint8 bPrimitiveTransformChanged : 1;
 	uint8 bAnyInstanceChange : 1;
 

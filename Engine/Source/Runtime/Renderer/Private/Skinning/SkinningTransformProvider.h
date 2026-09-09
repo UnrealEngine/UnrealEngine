@@ -13,6 +13,8 @@
 #include "GameTime.h"
 #include "SkinningSceneExtensionInterface.h"
 
+using FSkinningSpanAllocator = FSpanAllocator;
+
 struct FSkeletonBatch
 {
 	FSkinningAssetBatchKey BatchKey;

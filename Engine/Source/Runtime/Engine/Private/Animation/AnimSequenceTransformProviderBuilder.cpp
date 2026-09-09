@@ -1,0 +1,282 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Animation/AnimSequenceTransformProviderBuilder.h"
+
+#include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/Skeleton.h"
+#include "Animation/SkeletonRemappingRegistry.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Skinning/AnimSequenceTransformProviderCommon.h"
+
+#define LOCTEXT_NAMESPACE "AnimSequenceTransformProviderBuilder"
+
+UAnimSequenceTransformProviderBuilder* UAnimSequenceTransformProviderBuilder::MakeBuilder(USkinnedAsset* SkinnedAsset)
+{
+	UAnimSequenceTransformProviderBuilder* Builder = NewObject<UAnimSequenceTransformProviderBuilder>();
+	Builder->TargetSkinnedAsset = SkinnedAsset;
+	return Builder;
+}
+
+UAnimSequenceTransformProviderBuilder* UAnimSequenceTransformProviderBuilder::MakeBuilderFromProvider(UAnimSequenceTransformProviderData* ProviderData)
+{
+	if (!ProviderData || !ProviderData->GetSkinnedAsset())
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: cannot build from a null provider or provider without a skinned asset.");
+		return nullptr;
+	}
+
+	UAnimSequenceTransformProviderBuilder* Builder = MakeBuilder(ProviderData->GetSkinnedAsset());
+	Builder->PendingLayers = ProviderData->GetLayers();
+	Builder->PendingBlendSpaces = ProviderData->GetBlendSpaces();
+
+	// Copied verbatim rather than through AddSequence: declaration indices have to line up with the
+	// source provider for the copied blend spaces to resolve, so a null entry must survive to be
+	// rejected by Validate rather than silently shifting everything after it.
+	Builder->PendingSequences = ProviderData->GetSequences();
+
+	Builder->bEnableBlendTracking = ProviderData->bEnableBlendTracking;
+	Builder->SetBoundsQuality(ProviderData->GetBoundsQuality());
+	return Builder;
+}
+
+int32 UAnimSequenceTransformProviderBuilder::AddLayer(const FAnimSequenceTransformProviderLayer& Layer)
+{
+	return PendingLayers.Add(Layer);
+}
+
+int32 UAnimSequenceTransformProviderBuilder::AddSequence(const FAnimSequenceTransformProviderSequence& Sequence)
+{
+	if (!Sequence.Sequence)
+	{
+		return INDEX_NONE;
+	}
+
+	// Duplicates are legal: the same asset may appear twice with different play rates, and
+	// declaration indices must mirror the source order so blend space samples resolve.
+	return PendingSequences.Add(Sequence);
+}
+
+int32 UAnimSequenceTransformProviderBuilder::AddBlendSpace(const FAnimSequenceTransformProviderBlendSpace& BlendSpace)
+{
+	if (!BlendSpace.BlendSpace)
+	{
+		return INDEX_NONE;
+	}
+
+	return PendingBlendSpaces.Add(BlendSpace);
+}
+
+void UAnimSequenceTransformProviderBuilder::SetEnableBlendTracking(bool bEnable)
+{
+	bEnableBlendTracking = bEnable;
+}
+
+void UAnimSequenceTransformProviderBuilder::SetBoundsQuality(EAnimSequenceBoundsQuality InQuality)
+{
+	BoundsQuality = InQuality;
+}
+
+int32 UAnimSequenceTransformProviderBuilder::FindSequence(const UAnimSequence* Sequence) const
+{
+	return PendingSequences.IndexOfByPredicate([Sequence](const FAnimSequenceTransformProviderSequence& Pending)
+	{
+		return Pending.Sequence == Sequence;
+	});
+}
+
+void UAnimSequenceTransformProviderBuilder::ValidateBlendSpaces(TArray<FText>& OutErrors) const
+{
+	for (int32 BlendSpaceIndex = 0; BlendSpaceIndex < PendingBlendSpaces.Num(); ++BlendSpaceIndex)
+	{
+		const UBlendSpace* BlendSpace = PendingBlendSpaces[BlendSpaceIndex].BlendSpace;
+		if (!BlendSpace)
+		{
+			OutErrors.Add(FText::Format(LOCTEXT("NullBuilderBlendSpace", "Blend space {0} is null."), BlendSpaceIndex));
+			continue;
+		}
+
+		for (const FBlendSample& Sample : BlendSpace->GetBlendSamples())
+		{
+			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Sample.Animation);
+			if (!SampleSequence || FindSequence(SampleSequence) == INDEX_NONE)
+			{
+				OutErrors.Add(FText::Format(LOCTEXT("UnresolvedBuilderBlendSpaceSample", "Blend space {0} contains a sample that is not a declared builder sequence."), BlendSpaceIndex));
+				break;
+			}
+		}
+	}
+}
+
+bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) const
+{
+	OutErrors.Reset();
+
+	if (!TargetSkinnedAsset)
+	{
+		OutErrors.Add(LOCTEXT("NoSkinnedAsset", "No skinned asset was supplied."));
+	}
+
+	if (PendingSequences.IsEmpty())
+	{
+		OutErrors.Add(LOCTEXT("NoSequences", "At least one sequence is required."));
+	}
+
+	for (const FAnimSequenceTransformProviderSequence& Pending : PendingSequences)
+	{
+		const USkeleton* SourceSkeleton = Pending.Sequence ? Pending.Sequence->GetSkeleton() : nullptr;
+		const USkeleton* TargetSkeleton = TargetSkinnedAsset ? TargetSkinnedAsset->GetSkeleton() : nullptr;
+		const bool bHasCompatibleSkeleton = SourceSkeleton && TargetSkeleton &&
+			(SourceSkeleton == TargetSkeleton || UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton).IsValid());
+
+		if (!bHasCompatibleSkeleton)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("InvalidSequence", "Sequence '{0}' has no compatible skeleton."),
+				FText::FromString(Pending.Sequence ? Pending.Sequence->GetName() : TEXT("None"))));
+		}
+	}
+
+	if (PendingSequences.Num() > FAnimSequenceTrackPackedData::MaxSequenceIndex + 1)
+	{
+		OutErrors.Add(FText::Format(
+			LOCTEXT("TooManySequences", "The provider declares {0} sequences, which exceeds the {1} sequence limit."),
+			PendingSequences.Num(),
+			FAnimSequenceTrackPackedData::MaxSequenceIndex + 1));
+	}
+
+	if (PendingBlendSpaces.Num() > FAnimSequenceTrackPackedData::MaxBlendSpaceIndex + 1)
+	{
+		OutErrors.Add(FText::Format(
+			LOCTEXT("TooManyBlendSpaces", "The provider declares {0} blend spaces, which exceeds the {1} blend space limit."),
+			PendingBlendSpaces.Num(),
+			FAnimSequenceTrackPackedData::MaxBlendSpaceIndex + 1));
+	}
+
+	ValidateBlendSpaces(OutErrors);
+
+	if (!PendingLayers.IsEmpty())
+	{
+		const FAnimSequenceTransformProviderLayer& BaseLayer = PendingLayers[0];
+		if (BaseLayer.BlendMode != EAnimSequenceTransformProviderLayerBlendMode::Override ||
+			BaseLayer.BoneMaskProfileName != NAME_None || BaseLayer.bMeshSpaceRotation)
+		{
+			OutErrors.Add(LOCTEXT("InvalidBaseLayer", "Layer 0 must be the default override layer."));
+		}
+	}
+
+	if (PendingLayers.Num() > ASTP_MAX_ANIM_SEQUENCE_LAYERS)
+	{
+		OutErrors.Add(FText::Format(
+			LOCTEXT("TooManyLayers", "The provider exceeds the {0} layer limit."),
+			ASTP_MAX_ANIM_SEQUENCE_LAYERS));
+	}
+
+	const bool bHasAdditiveLayer = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
+	{
+		return Layer.BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive;
+	});
+
+	if (BoundsQuality == EAnimSequenceBoundsQuality::PerSequence && bHasAdditiveLayer)
+	{
+		OutErrors.Add(LOCTEXT("PerSequenceBoundsWithAdditiveLayer", "PerSequence bounds cannot be used with additive layers. Use Conservative or PerPose bounds."));
+	}
+
+	if (TargetSkinnedAsset)
+	{
+		const bool bMeshSpace = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
+		{
+			return Layer.bMeshSpaceRotation;
+		});
+
+		constexpr int32 MaxBones = ASTP_MAX_BONES_PER_GROUP;
+		constexpr int32 MaxMeshSpaceBones = ASTP_MAX_BONES_PER_GROUP_MESHSPACE;
+		constexpr int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
+		const int32 BoneLimit = bMeshSpace ? MaxMeshSpaceBones : MaxBones;
+		const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
+		if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering())
+		{
+			for (int32 LODIndex = TargetSkinnedAsset->GetMinLodIdx(); LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
+			{
+				const int32 NumRequiredBones = RenderData->LODRenderData[LODIndex].RequiredBones.Num();
+				if (NumRequiredBones > BoneLimit)
+				{
+					OutErrors.Add(FText::Format(
+						LOCTEXT("TooManyBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone limit."),
+						LODIndex,
+						NumRequiredBones,
+						BoneLimit));
+				}
+				else if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose && NumRequiredBones > PerPoseBoneLimit)
+				{
+					OutErrors.Add(FText::Format(
+						LOCTEXT("TooManyPerPoseBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone PerPose bounds limit."),
+						LODIndex,
+						NumRequiredBones,
+						PerPoseBoneLimit));
+				}
+			}
+		}
+	}
+
+	return OutErrors.IsEmpty();
+}
+
+UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilder::Build(UInstancedSkinnedMeshComponent* Owner, TArray<FText>& OutErrors)
+{
+	if (!Validate(OutErrors))
+	{
+		return nullptr;
+	}
+
+	if (!Owner)
+	{
+		OutErrors.Add(LOCTEXT("MissingOwner", "An owner component is required."));
+		return nullptr;
+	}
+
+	if (Owner->GetSkinnedAsset() != TargetSkinnedAsset)
+	{
+		OutErrors.Add(LOCTEXT("OwnerMeshMismatch", "The owner component uses a different skinned asset."));
+		return nullptr;
+	}
+
+	UAnimSequenceTransformProviderDataInstance* Instance = NewObject<UAnimSequenceTransformProviderDataInstance>(Owner);
+	Instance->SkinnedAsset = TargetSkinnedAsset;
+	Instance->CachedOwnerComponent = Owner;
+	Instance->Layers = PendingLayers;
+	if (Instance->Layers.IsEmpty())
+	{
+		Instance->Layers.Add(FAnimSequenceTransformProviderLayer());
+	}
+	Instance->BlendSpaces = PendingBlendSpaces;
+	Instance->bEnableBlendTracking = bEnableBlendTracking;
+	Instance->BoundsQuality = BoundsQuality;
+
+	for (const FAnimSequenceTransformProviderSequence& Pending : PendingSequences)
+	{
+		const int32 SequenceIndex = Instance->AllocateSequence(Pending);
+		if (SequenceIndex == INDEX_NONE)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("SequenceAllocationFailed", "Failed to allocate sequence '{0}'."),
+				FText::FromString(Pending.Sequence->GetName())));
+			return nullptr;
+		}
+
+		// Builder entries are declaration slots: blend spaces resolve against their indices.
+		Instance->SequenceSlots.GetData(SequenceIndex).bUserAllocated = false;
+
+		FAnimSequenceTransformProviderSequence& Entry = Instance->Sequences[SequenceIndex];
+		Entry.PlayRate = Pending.PlayRate;
+		Entry.Position = Pending.Position;
+	}
+
+	Instance->InitLayerPools(false);
+	Instance->BuildSequenceSlotBounds();
+	return Instance;
+}
+
+#undef LOCTEXT_NAMESPACE

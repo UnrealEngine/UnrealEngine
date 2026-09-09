@@ -406,6 +406,13 @@ UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() c
 	return TransformProvider.Get();
 }
 
+void UInstancedSkinnedMeshComponent::MarkAnimationBoundsDirty()
+{
+	InvalidateCachedBounds();
+	InstanceDataManager.LocalBoundsChanged();
+	MarkRenderInstancesDirty();
+}
+
 void UInstancedSkinnedMeshComponent::SetTransformProvider(UTransformProviderData* InTransformProvider)
 {
 	if (TransformProvider == InTransformProvider)

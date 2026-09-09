@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimSequenceTransformProviderData.h"
+#include "Skinning/AnimSequenceTransformProviderCommon.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/AnimSequence.h"
+#include "AnimSequenceBoundsSweep.h"
 #include "Animation/Skeleton.h"
 #include "Animation/BlendSpace.h"
 #include "SceneInterface.h"
+#include "Engine/World.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "ObjectCacheContext.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -239,24 +243,47 @@ void FAnimSequenceTrackRenderData::Tick(float DeltaTime, double WorldTime)
 
 FAnimSequenceTransformProviderRenderData::~FAnimSequenceTransformProviderRenderData()
 {
-	check(Proxies.Num() == 0);
+	check(ExtensionProxies.Num() == 0);
+	check(ProviderProxies.Num() == 0);
 }
 
 void FAnimSequenceTransformProviderRenderData::InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
 {
-	Proxies.FindOrAdd(Proxy);
+	ExtensionProxies.FindOrAdd(Proxy);
 }
 
 void FAnimSequenceTransformProviderRenderData::RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
 {
-	Proxies.Remove(Proxy);
+	ExtensionProxies.Remove(Proxy);
+}
+
+void FAnimSequenceTransformProviderRenderData::InsertProviderProxy(FAnimSequenceTransformProviderProxy* Proxy)
+{
+	ProviderProxies.FindOrAdd(Proxy);
+}
+
+void FAnimSequenceTransformProviderRenderData::RemoveProviderProxy(FAnimSequenceTransformProviderProxy* Proxy)
+{
+	ProviderProxies.Remove(Proxy);
+}
+
+void FAnimSequenceTransformProviderRenderData::PatchSequenceSlots(
+	const FAnimSequenceSlotPool::FPatch& Patch,
+	TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Entries)
+{
+	check(Entries.Num() == Patch.ActivateOps.Num());
+
+	for (FAnimSequenceTransformProviderProxy* Proxy : ProviderProxies)
+	{
+		Proxy->ApplySlotPatch(Patch, Entries);
+	}
 }
 
 void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime)
 {
 	check(!InLayers.IsEmpty());
 	check(InPatches.Num() == InLayers.Num());
-	check(InLayers.Num() <= MAX_ANIM_SEQUENCE_LAYERS);
+	check(InLayers.Num() <= ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	Layers.SetNum(InLayers.Num());
 	MeshSpaceMask = 0;
 	LayerModeMask = 0;
@@ -271,13 +298,13 @@ void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPo
 			MeshSpaceMask |= (1u << LayerIndex);
 		}
 
-		const uint32 Mode = Layers[LayerIndex].Layer.BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive ? SKINNING_LAYER_MODE_ADDITIVE : SKINNING_LAYER_MODE_OVERRIDE;
-		LayerModeMask |= (Mode << (LayerIndex * SKINNING_LAYER_MODE_BITS_PER_LAYER));
+		const uint32 Mode = Layers[LayerIndex].Layer.BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive ? ASTP_LAYER_MODE_ADDITIVE : ASTP_LAYER_MODE_OVERRIDE;
+		LayerModeMask |= (Mode << (LayerIndex * ASTP_LAYER_MODE_BITS_PER_LAYER));
 	}
 
 	if (InPatches[0].GetNumTracks() != Layers[0].Tracks.GetNumTracks())
 	{
-		for (FInstancedSkinningSceneExtensionProxy* Proxy : Proxies)
+		for (FInstancedSkinningSceneExtensionProxy* Proxy : ExtensionProxies)
 		{
 			Proxy->SetUniqueAnimationCount(InPatches[0].GetNumTracks());
 		}
@@ -297,18 +324,41 @@ void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPo
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
+namespace UE::Anim::Private
+{
+
+static EAnimSequenceBoundsQuality ResolveSupportedBoundsQuality(const FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, EAnimSequenceBoundsQuality RequestedQuality)
+{
+	if (RequestedQuality == EAnimSequenceBoundsQuality::Conservative)
+	{
+		return RequestedQuality;
+	}
+
+	const FSkeletalMeshObject* MeshObject = SceneExtensionProxy ? SceneExtensionProxy->GetMeshObject() : nullptr;
+	if (MeshObject && MeshObject->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
+	{
+		return RequestedQuality;
+	}
+
+	return EAnimSequenceBoundsQuality::Conservative;
+}
+
+} // namespace UE::Anim::Private
+
+FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, EAnimSequenceBoundsQuality InBoundsQuality, UAnimSequenceTransformProviderDataInstance* InBoundsOwner)
 	: Sequences(InSequences)
 	, RenderData(new FAnimSequenceTransformProviderRenderData())
 	, SceneExtensionProxy(InSceneExtensionProxy)
 	, bOwnsRenderData(true)
+	, BoundsQuality(UE::Anim::Private::ResolveSupportedBoundsQuality(InSceneExtensionProxy, InBoundsQuality))
+	, BoundsOwner(InBoundsOwner)
 {
 	FAnimSequenceTransformProviderRenderLayer& BaseLayer = RenderData->Layers.Emplace_GetRef();
 	BaseLayer.Tracks.Reserve(Sequences.Num());
 
 	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
+		const FAnimSequenceTransformProviderRenderSequence& Sequence = Sequences[SequenceIndex];
 
 		FAnimSequenceTrackAutoPlayData Data;
 		Data.SequenceIndex = SequenceIndex;
@@ -319,18 +369,70 @@ FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstA
 	}
 }
 
-FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimSequenceTransformProviderRenderData& InRenderData)
+FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimSequenceTransformProviderRenderData& InRenderData, EAnimSequenceBoundsQuality InBoundsQuality, UAnimSequenceTransformProviderDataInstance* InBoundsOwner)
 	: Sequences(InSequences)
 	, RenderData(&InRenderData)
 	, SceneExtensionProxy(InSceneExtensionProxy)
+	, BoundsQuality(UE::Anim::Private::ResolveSupportedBoundsQuality(InSceneExtensionProxy, InBoundsQuality))
+	, BoundsOwner(InBoundsOwner)
 {
 }
 
 FAnimSequenceTransformProviderProxy::~FAnimSequenceTransformProviderProxy()
 {
+	if (RenderData)
+	{
+		RenderData->RemoveProviderProxy(this);
+	}
+
 	if (bOwnsRenderData)
 	{
 		delete RenderData;
+	}
+}
+
+void FAnimSequenceTransformProviderProxy::ApplySlotPatch(
+	const FAnimSequenceSlotPool::FPatch& Patch,
+	TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Entries)
+{
+	check(IsInRenderingThread());
+	check(Entries.Num() == Patch.ActivateOps.Num());
+
+	for (const FAnimSequenceSlotPool::FPatch::FDeactivateOp& Op : Patch.DeactivateOps)
+	{
+		const int32 SlotIndex = static_cast<int32>(Op.Index);
+		if (!Sequences.IsValidIndex(SlotIndex))
+		{
+			continue;
+		}
+
+		if (AnimSequenceTransformProvider)
+		{
+			AnimSequenceTransformProvider->UnregisterProxySequence(this, SlotIndex);
+		}
+
+		Sequences[SlotIndex] = FAnimSequenceTransformProviderRenderSequence();
+	}
+
+	for (int32 ActivateIndex = 0; ActivateIndex < Patch.ActivateOps.Num(); ++ActivateIndex)
+	{
+		const FAnimSequenceSlotPool::FPatch::FActivateOp& Op = Patch.ActivateOps[ActivateIndex];
+		const int32 SlotIndex = static_cast<int32>(Op.Index);
+		if (Sequences.Num() <= SlotIndex)
+		{
+			Sequences.SetNum(SlotIndex + 1);
+		}
+
+		if (Sequences[SlotIndex].Sequence && AnimSequenceTransformProvider)
+		{
+			AnimSequenceTransformProvider->UnregisterProxySequence(this, SlotIndex);
+		}
+
+		Sequences[SlotIndex] = Entries[ActivateIndex];
+		if (Sequences[SlotIndex].Sequence && AnimSequenceTransformProvider)
+		{
+			AnimSequenceTransformProvider->RegisterProxySequence(this, SlotIndex);
+		}
 	}
 }
 
@@ -339,6 +441,7 @@ void FAnimSequenceTransformProviderProxy::CreateRenderThreadResources(FSceneInte
 	if (RenderData)
 	{
 		RenderData->InsertProxy(SceneExtensionProxy);
+		RenderData->InsertProviderProxy(this);
 	}
 
 	AnimSequenceTransformProvider = Scene.GetAnimSequenceTransformProvider();
@@ -353,6 +456,7 @@ void FAnimSequenceTransformProviderProxy::DestroyRenderThreadResources()
 {
 	if (RenderData)
 	{
+		RenderData->RemoveProviderProxy(this);
 		RenderData->RemoveProxy(SceneExtensionProxy);
 	}
 
@@ -365,15 +469,68 @@ void FAnimSequenceTransformProviderProxy::DestroyRenderThreadResources()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool UAnimSequenceTransformProviderData::IsSequenceValid(int32 SequenceIndex) const
+{
+	return Sequences.IsValidIndex(SequenceIndex);
+}
+
+bool UAnimSequenceTransformProviderData::IsSequenceSlotActive(int32 SequenceIndex) const
+{
+	return IsSequenceValid(SequenceIndex);
+}
+
+TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProviderData::BuildRenderSequences() const
+{
+	TArray<FAnimSequenceTransformProviderRenderSequence> Entries;
+	Entries.Reserve(Sequences.Num());
+	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
+	{
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		FAnimSequenceTransformProviderRenderSequence& Out = Entries.AddDefaulted_GetRef();
+		Out.Sequence = Entry.Sequence;
+		Out.PlayRate = Entry.PlayRate;
+		Out.Position = Entry.Position;
+		Out.Bounds = CachedData.SequenceBounds.IsValidIndex(SequenceIndex) ? CachedData.SequenceBounds[SequenceIndex] : FBoxSphereBounds(ForceInit);
+		Out.BoundsQuality = BoundsQuality;
+	}
+	return Entries;
+}
+
+bool UAnimSequenceTransformProviderData::HasAnySequences() const
+{
+	return !Sequences.IsEmpty();
+}
+
+static TAutoConsoleVariable<int32> CVarAnimSequenceTransformProviderComputeBoundsMode(
+	TEXT("r.AnimSequenceTransformProvider.ComputeBoundsMode"),
+	1,
+	TEXT("How bounds are produced for sequences added without explicit bounds.\n")
+	TEXT("  0: CPU  - swept inline when the sequence is added.\n")
+	TEXT("  1: GPU  - seeded conservatively, then refined from a readback."),
+	ECVF_Default);
+
+EAnimSequenceBoundsComputeMode UAnimSequenceTransformProviderData::GetComputeBoundsMode()
+{
+	return CVarAnimSequenceTransformProviderComputeBoundsMode.GetValueOnGameThread() != 0
+		? EAnimSequenceBoundsComputeMode::GPU
+		: EAnimSequenceBoundsComputeMode::CPU;
+}
+
 bool UAnimSequenceTransformProviderData::IsEnabled() const
 {
-	if (Sequences.IsEmpty())
+	if (!HasAnySequences())
 	{
 		return false;
 	}
 
-	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
+	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
+		if (!IsSequenceValid(SequenceIndex))
+		{
+			continue;
+		}
+
+		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
 		if (Sequence.Sequence == nullptr)
 		{
 			return false;
@@ -412,6 +569,11 @@ bool UAnimSequenceTransformProviderData::GetAnimationBounds(uint32 AnimationInde
 		return true;
 	}
 	return false;
+}
+
+bool UAnimSequenceTransformProviderData::HasDynamicInstanceBounds() const
+{
+	return BoundsQuality != EAnimSequenceBoundsQuality::Conservative;
 }
 
 bool UAnimSequenceTransformProviderData::IsCompiling() const
@@ -459,6 +621,12 @@ bool UAnimSequenceTransformProviderData::IsReadyForFinishDestroy()
 
 bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const
 {
+	if (!HasAnySequences())
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: provider '%ls' has no playable sequences.", *GetPathName());
+		return false;
+	}
+
 	if (!SkinnedAsset || !ExtensionProxy->GetSkinnedAsset())
 	{
 		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: null skinned asset for provider '%ls'", *GetPathName());
@@ -495,7 +663,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	}
 
 	const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
-	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
+	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
 	const int32 MinLODLevel = ExtensionProxy->GetMeshObject() ? ExtensionProxy->GetMeshObject()->GetMinLOD() : 0;
 	for (int32 LODIndex = MinLODLevel; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
 	{
@@ -508,8 +676,14 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		}
 	}
 
-	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
+	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
+		if (!IsSequenceSlotActive(SequenceIndex))
+		{
+			continue;
+		}
+
+		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
 		if (Sequence.Sequence == nullptr)
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Invalid null sequence in provider '%ls' for skinned asset '%ls'",
@@ -578,7 +752,7 @@ FTransformProviderRenderProxy* UAnimSequenceTransformProviderData::CreateRenderP
 {
 	if (IsValidFor(SceneExtensionProxy))
 	{
-		return new FAnimSequenceTransformProviderProxy(Sequences, SceneExtensionProxy);
+		return new FAnimSequenceTransformProviderProxy(BuildRenderSequences(), SceneExtensionProxy, BoundsQuality, nullptr);
 	}
 	return nullptr;
 }
@@ -641,15 +815,24 @@ void UAnimSequenceTransformProviderData::ForEachReferencingProvider(
 	TFunctionRef<bool(const UAnimSequenceTransformProviderData*)> Predicate,
 	TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action)
 {
-	ForEachObjectOfClass(UAnimSequenceTransformProviderData::StaticClass(), [&Predicate, &Action](UObject* Obj)
+	// Gather before mutating. Retriggering the cook resolves the sequence key material, which can
+	// load anim sequences, and creating objects while iterating the object array is not safe.
+	TArray<UAnimSequenceTransformProviderData*> Providers;
+	ForEachObjectOfClass(UAnimSequenceTransformProviderData::StaticClass(), [&Predicate, &Providers](UObject* Obj)
 	{
 		UAnimSequenceTransformProviderData* Provider = CastChecked<UAnimSequenceTransformProviderData>(Obj);
-		if (!Predicate(Provider))
+		if (Predicate(Provider))
 		{
-			return;
+			Providers.Add(Provider);
 		}
+	});
 
+	for (UAnimSequenceTransformProviderData* Provider : Providers)
+	{
 		Action(Provider);
+
+		// The action mutates the data the derived data key is built from, so the cook has to be retriggered.
+		Provider->BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
 		if (UAnimSequenceTransformProviderDataInstance* Instance = Cast<UAnimSequenceTransformProviderDataInstance>(Provider))
 		{
@@ -663,7 +846,7 @@ void UAnimSequenceTransformProviderData::ForEachReferencingProvider(
 				Component->MarkRenderStateDirty();
 			}
 		}
-	});
+	}
 }
 
 void UAnimSequenceTransformProviderLayerStack::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -677,9 +860,9 @@ void UAnimSequenceTransformProviderLayerStack::PostEditChangeProperty(FPropertyC
 
 	Layers[0] = FAnimSequenceTransformProviderLayer();
 
-	if (Layers.Num() > MAX_ANIM_SEQUENCE_LAYERS)
+	if (Layers.Num() > ASTP_MAX_ANIM_SEQUENCE_LAYERS)
 	{
-		Layers.SetNum(MAX_ANIM_SEQUENCE_LAYERS);
+		Layers.SetNum(ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	}
 
 	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
@@ -691,9 +874,27 @@ void UAnimSequenceTransformProviderSequenceList::PostEditChangeProperty(FPropert
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	// Update parent assets before rebuilding instances so every instance inherits the new list.
 	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
-		[this](const UAnimSequenceTransformProviderData* Provider) { return Provider->SequenceList == this; },
-		[this](UAnimSequenceTransformProviderData* Provider) { Provider->Sequences = Sequences; });
+		[this](const UAnimSequenceTransformProviderData* Provider)
+		{
+			return Provider->SequenceList == this && !Provider->IsA<UAnimSequenceTransformProviderDataInstance>();
+		},
+		[this](UAnimSequenceTransformProviderData* Provider)
+		{
+			Provider->Sequences = Sequences;
+		});
+
+	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
+		[this](const UAnimSequenceTransformProviderData* Provider)
+		{
+			return Provider->SequenceList == this && Provider->IsA<UAnimSequenceTransformProviderDataInstance>();
+		},
+		[](UAnimSequenceTransformProviderData* Provider)
+		{
+			UAnimSequenceTransformProviderDataInstance* Instance = CastChecked<UAnimSequenceTransformProviderDataInstance>(Provider);
+			Instance->RefreshFromParentProvider();
+		});
 }
 
 void UAnimSequenceTransformProviderBlendSpaceList::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -818,9 +1019,9 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 	Layers[0] = FAnimSequenceTransformProviderLayer();
 
 	// Ensure we stay under the maximum layer limit.
-	if (Layers.Num() > MAX_ANIM_SEQUENCE_LAYERS)
+	if (Layers.Num() > ASTP_MAX_ANIM_SEQUENCE_LAYERS)
 	{
-		Layers.SetNum(MAX_ANIM_SEQUENCE_LAYERS);
+		Layers.SetNum(ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	}
 
 	ForEachObjectOfClass(UAnimSequenceTransformProviderDataInstance::StaticClass(), [this](UObject* Obj)
@@ -955,6 +1156,25 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
+#if WITH_EDITORONLY_DATA
+	const TArray<FAnimSequenceTransformProviderLayer>& EffectiveLayers = LayerStack ? LayerStack->GetLayers() : Layers;
+#else
+	const TArray<FAnimSequenceTransformProviderLayer>& EffectiveLayers = Layers;
+#endif
+	const bool bHasAdditiveLayer = EffectiveLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
+	{
+		return Layer.BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive;
+	});
+
+	if (BoundsQuality == EAnimSequenceBoundsQuality::PerSequence && bHasAdditiveLayer)
+	{
+		Context.AddError(FText::Format(LOCTEXT("PerSequenceBoundsWithAdditiveLayer",
+			"AnimSequenceTransformProvider {0} cannot use PerSequence bounds with additive layers. Use Conservative or PerPose bounds."),
+			FText::FromString(GetPathName())
+		));
+		Result = EDataValidationResult::Invalid;
+	}
+
 	if (SkinnedAsset)
 	{
 		const FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
@@ -970,8 +1190,9 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 				Result = EDataValidationResult::Invalid;
 			}
 
-			const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
-			const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
+			const bool bHasMeshSpaceLayer = EffectiveLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
+			const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
+			const int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
 			for (const FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
 			{
 				if (LODData.RequiredBones.Num() > MaxBonesPerGroup)
@@ -984,14 +1205,31 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 						FText::AsNumber(MaxBonesPerGroup),
 						bHasMeshSpaceLayer ? LOCTEXT("MeshSpaceNote", " Limit is reduced due to mesh-space rotation layer.") : FText::GetEmpty()
 					));
-					break;
+				}
+
+				if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose
+					&& LODData.RequiredBones.Num() > MaxPerPoseBones)
+				{
+					Context.AddWarning(FText::Format(LOCTEXT("TooManyPerPoseBones",
+						"AnimSequenceTransformProvider {0} skinned asset {1} LOD has {2} bones, exceeding the PerPose bounds limit of {3}."),
+						FText::FromString(GetPathName()),
+						FText::FromString(SkinnedAsset->GetPathName()),
+						FText::AsNumber(LODData.RequiredBones.Num()),
+						FText::AsNumber(MaxPerPoseBones)
+					));
 				}
 			}
 		}
 	}
 
-	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
+	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
+		if (!IsSequenceValid(SequenceIndex))
+		{
+			continue;
+		}
+
+		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
 		if (Sequence.Sequence == nullptr)
 		{
 			Context.AddError(FText::Format(LOCTEXT("NullSequence",
@@ -1004,14 +1242,14 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 
 		const FFrameRate SampleRate = Sequence.Sequence->GetSamplingFrameRate();
 		const int32 NumFrames = SampleRate.AsFrameTime(Sequence.Sequence->GetPlayLength()).RoundToFrame().Value;
-		if (NumFrames > SKINNING_MAX_KEY_INDEX)
+		if (NumFrames > ASTP_MAX_KEY_INDEX)
 		{
 			Context.AddWarning(FText::Format(LOCTEXT("TooManyFrames",
 				"AnimSequenceTransformProvider {0} sequence {1} has {2} frames which exceeds the maximum of {3}. Frames will be clamped."),
 				FText::FromString(GetPathName()),
 				FText::FromString(Sequence.Sequence->GetPathName()),
 				FText::AsNumber(NumFrames),
-				FText::AsNumber(SKINNING_MAX_KEY_INDEX)
+				FText::AsNumber(ASTP_MAX_KEY_INDEX)
 			));
 		}
 
@@ -1095,6 +1333,12 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Sample.Animation);
 			if (!SampleSequence)
 			{
+				Context.AddError(FText::Format(LOCTEXT("BlendSpaceSampleNotSequence",
+					"AnimSequenceTransformProvider {0} blend space {1} contains a sample that is not an animation sequence."),
+					FText::FromString(GetPathName()),
+					FText::FromString(BlendSpace->GetPathName())
+				));
+				Result = EDataValidationResult::Invalid;
 				continue;
 			}
 
@@ -1314,12 +1558,24 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderDataIn
 	return nullptr;
 }
 
+void UAnimSequenceTransformProviderDataInstance::RefreshFromParentProvider()
+{
+	if (ParentProvider)
+	{
+		SetParentProvider(ParentProvider);
+	}
+}
+
 void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequenceTransformProviderData* ProviderData)
 {
 	check(ProviderData);
 	ParentProvider = ProviderData;
 	SkinnedAsset = ProviderData->SkinnedAsset;
-	Sequences = ProviderData->Sequences;
+	if (BoundsQuality != ProviderData->BoundsQuality)
+	{
+		SequenceBoundsCache.Reset();
+	}
+	BoundsQuality = ProviderData->BoundsQuality;
 	Layers = ProviderData->Layers;
 	BlendSpaces = ProviderData->BlendSpaces;
 	bEnableBlendTracking = ProviderData->bEnableBlendTracking;
@@ -1330,12 +1586,177 @@ void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequence
 	BlendSpaceList = ProviderData->BlendSpaceList;
 #endif
 
+	InheritParentSequences();
 	InitLayerPools();
+}
+
+void UAnimSequenceTransformProviderDataInstance::InheritParentSequences()
+{
+	check(ParentProvider);
+
+	struct FPreservedSequence
+	{
+		int32 OldIndex = INDEX_NONE;
+		FAnimSequenceTransformProviderSequence Sequence;
+		FAnimSequenceSlotData SlotData;
+	};
+
+	const TArray<FAnimSequenceTransformProviderSequence>& ParentSequences = ParentProvider->GetSequences();
+	const bool bParentBoundsReady = !ParentProvider->IsCompiling();
+
+	TArray<FPreservedSequence> PreservedSequences;
+	TArray<int32> ActiveSequenceIndices;
+	SequenceSlots.EnumerateActiveTracks([this, &ParentSequences, &PreservedSequences, &ActiveSequenceIndices](int32 SequenceIndex)
+	{
+		ActiveSequenceIndices.Add(SequenceIndex);
+
+		const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SequenceIndex);
+		if (!Sequences.IsValidIndex(SequenceIndex))
+		{
+			return;
+		}
+
+		if (SlotData.bUserAllocated)
+		{
+			PreservedSequences.Add({ SequenceIndex, Sequences[SequenceIndex], SlotData });
+			return;
+		}
+
+		const UAnimSequence* OldSequence = Sequences[SequenceIndex].Sequence;
+		const bool bStillDeclared = ParentSequences.IsValidIndex(SequenceIndex)
+			&& ParentSequences[SequenceIndex].Sequence == OldSequence;
+		if (OldSequence && !bStillDeclared)
+		{
+			QueueSequenceRelease(SequenceIndex);
+		}
+	});
+
+	for (const int32 SequenceIndex : ActiveSequenceIndices)
+	{
+		verify(SequenceSlots.DeallocateTrack(SequenceIndex));
+	}
+
+	const FBoxSphereBounds FallbackBounds = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
+
+	Sequences = ParentSequences;
+
+	for (int32 SequenceIndex = 0; SequenceIndex < ParentSequences.Num(); ++SequenceIndex)
+	{
+		const bool bHasCookedBounds = bParentBoundsReady
+			&& ParentProvider->CachedData.SequenceBounds.IsValidIndex(SequenceIndex)
+			&& ParentProvider->CachedData.SequenceBounds[SequenceIndex].SphereRadius > 0.0f;
+
+		FAnimSequenceSlotData SlotData;
+		SlotData.bUserAllocated = false;
+		SlotData.Bounds = bHasCookedBounds ? ParentProvider->CachedData.SequenceBounds[SequenceIndex] : FallbackBounds;
+
+		const bool bNeedsRefinement = !bHasCookedBounds;
+		const bool bForceNewGeneration = true;
+		SetBoundsPendingState(SlotData, bNeedsRefinement, bForceNewGeneration);
+
+		SequenceSlots.AllocateTrack(SlotData);
+	}
+
+	TMap<int32, int32> UserSequenceRemap;
+	for (const FPreservedSequence& Preserved : PreservedSequences)
+	{
+		int32 NewIndex = SequenceSlots.AllocateTrackAt(Preserved.OldIndex, Preserved.SlotData);
+		if (NewIndex == INDEX_NONE)
+		{
+			NewIndex = SequenceSlots.AllocateTrack(Preserved.SlotData);
+		}
+
+		if (NewIndex == INDEX_NONE || NewIndex > FAnimSequenceTrackPackedData::MaxSequenceIndex)
+		{
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: dropped user sequence %d on instance '%ls' during parent re-inherit.",
+				Preserved.OldIndex, *GetPathName());
+			continue;
+		}
+
+		if (Sequences.Num() <= NewIndex)
+		{
+			Sequences.SetNum(NewIndex + 1);
+		}
+
+		Sequences[NewIndex] = Preserved.Sequence;
+
+		if (NewIndex != Preserved.OldIndex)
+		{
+			UserSequenceRemap.Add(Preserved.OldIndex, NewIndex);
+		}
+	}
+
+	if (!UserSequenceRemap.IsEmpty())
+	{
+		for (FAnimSequenceTrackPool& Pool : TrackPools)
+		{
+			Pool.EnumerateActiveTracks([&Pool, &UserSequenceRemap](int32 TrackIndex)
+				{
+					FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
+					if (const int32* NewIndex = Data.IsBlendSpace() ? nullptr : UserSequenceRemap.Find(Data.GetSequenceIndex()))
+					{
+						Data.SetSequenceIndex(*NewIndex);
+						Pool.SetDirty(TrackIndex);
+					}
+				});
+		}
+	}
+
+	SequenceBoundsCache.Reset();
+	BuildSequenceSlotBounds();
+}
+
+bool UAnimSequenceTransformProviderDataInstance::IsSequenceValid(int32 SequenceIndex) const
+{
+	return SequenceSlots.IsActiveIndex(SequenceIndex)
+		&& Sequences.IsValidIndex(SequenceIndex)
+		&& Sequences[SequenceIndex].Sequence;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::IsSequenceSlotActive(int32 SequenceIndex) const
+{
+	return SequenceSlots.IsActiveIndex(SequenceIndex);
+}
+
+TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProviderDataInstance::BuildRenderSequences() const
+{
+	TArray<FAnimSequenceTransformProviderRenderSequence> Entries = Super::BuildRenderSequences();
+	for (int32 SequenceIndex = 0; SequenceIndex < Entries.Num(); ++SequenceIndex)
+	{
+		if (SequenceSlots.IsActiveIndex(SequenceIndex))
+		{
+			const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SequenceIndex);
+			Entries[SequenceIndex].Bounds = SlotData.Bounds;
+			Entries[SequenceIndex].bBoundsPending = SlotData.bBoundsPending;
+			Entries[SequenceIndex].BoundsGeneration = SlotData.BoundsGeneration;
+			Entries[SequenceIndex].BoundsQuality = BoundsQuality;
+		}
+	}
+	return Entries;
 }
 
 bool UAnimSequenceTransformProviderDataInstance::IsEnabled() const
 {
-	return !TrackPools.IsEmpty() && TrackPools[0].GetNumTracks() != 0 && Super::IsEnabled();
+	// An instance without tracks, a skinned asset, or active sequence slots cannot render.
+	if (TrackPools.IsEmpty() || TrackPools[0].GetNumTracks() == 0 || !SkinnedAsset)
+	{
+		return false;
+	}
+
+	// Released slots are tombstones and are skipped; only live entries have to be playable. An
+	// instance whose slots have all been released has nothing to drive the tracks with.
+	if (!SequenceSlots.HasActiveTracks())
+	{
+		return false;
+	}
+
+	bool bAllActiveSlotsValid = true;
+	SequenceSlots.EnumerateActiveTracks([this, &bAllActiveSlotsValid](int32 SequenceIndex)
+	{
+		bAllActiveSlotsValid &= Sequences.IsValidIndex(SequenceIndex) && Sequences[SequenceIndex].Sequence != nullptr;
+	});
+
+	return bAllActiveSlotsValid;
 }
 
 uint32 UAnimSequenceTransformProviderDataInstance::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
@@ -1356,16 +1777,18 @@ uint32 UAnimSequenceTransformProviderDataInstance::GetSkinningDataOffset(int32 I
 
 bool UAnimSequenceTransformProviderDataInstance::HasAnimationBounds() const
 {
-	return ParentProvider && ParentProvider->HasAnimationBounds();
+	return SequenceBoundsUnion.SphereRadius > 0.0f;
 }
 
-bool UAnimSequenceTransformProviderDataInstance::GetAnimationBounds(uint32 TrackIndex, FRenderBounds& OutBounds) const
+bool UAnimSequenceTransformProviderDataInstance::GetAnimationBounds(uint32 /*TrackIndex*/, FRenderBounds& OutBounds) const
 {
-	if (!ParentProvider)
+	if (SequenceBoundsUnion.SphereRadius <= 0.0f)
 	{
 		return false;
 	}
-	return ParentProvider->GetAnimationBounds(TrackIndex, OutBounds);
+
+	OutBounds = FRenderBounds(SequenceBoundsUnion);
+	return true;
 }
 
 UTransformProviderData* UAnimSequenceTransformProviderDataInstance::GetRootTransformProvider()
@@ -1387,20 +1810,26 @@ FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::Creat
 {
 	if (IsValidFor(SceneExtensionProxy))
 	{
-		return new FAnimSequenceTransformProviderProxy(Sequences, SceneExtensionProxy, *RenderData);
+		return new FAnimSequenceTransformProviderProxy(BuildRenderSequences(), SceneExtensionProxy, *RenderData, BoundsQuality, const_cast<UAnimSequenceTransformProviderDataInstance*>(this));
 	}
 	return nullptr;
 }
 
 void UAnimSequenceTransformProviderDataInstance::BeginDestroy()
 {
+	if (WorldTickEndHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldTickEnd.Remove(WorldTickEndHandle);
+		WorldTickEndHandle.Reset();
+	}
+	PendingBoundsResults.Reset();
+
 	ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceRelease)([RenderData = MoveTemp(RenderData)](FRHICommandList&) mutable
 	{
 		// Move destruction onto the render thread.
 	});
 
 	PlaybackTracker.Reset();
-
 	Super::BeginDestroy();
 }
 
@@ -1420,6 +1849,206 @@ void UAnimSequenceTransformProviderDataInstance::MarkOwnerRenderStateDirty()
 	{
 		CachedOwnerComponent->MarkRenderInstancesDirty();
 		bPendingRenderStateDirty = true;
+	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::EnqueueBoundsFromRenderThread(TConstArrayView<FAnimSequenceTransformProviderBoundsResult> Results)
+{
+	check(IsInGameThread());
+	if (HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		return;
+	}
+
+	PendingBoundsResults.Append(Results.GetData(), Results.Num());
+
+	if (!WorldTickEndHandle.IsValid())
+	{
+		WorldTickEndHandle = FWorldDelegates::OnWorldTickEnd.AddUObject(this, &UAnimSequenceTransformProviderDataInstance::DrainPendingBounds);
+	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	check(IsInGameThread());
+
+	FWorldDelegates::OnWorldTickEnd.Remove(WorldTickEndHandle);
+	WorldTickEndHandle.Reset();
+
+	TArray<FAnimSequenceTransformProviderBoundsResult> Results = MoveTemp(PendingBoundsResults);
+	PendingBoundsResults.Reset();
+	bool bAppliedAnyResult = false;
+
+	for (const FAnimSequenceTransformProviderBoundsResult& Result : Results)
+	{
+		const int32 SlotIndex = Result.SequenceIndex;
+		if (!IsSequenceValid(SlotIndex)
+			|| Sequences[SlotIndex].Sequence != Result.Sequence.Get()
+			|| SequenceSlots.GetData(SlotIndex).BoundsGeneration != Result.Generation
+			|| !Result.bHasAcceptedShapes
+			|| Result.Bounds.ContainsNaN()
+			|| Result.Bounds.SphereRadius <= 0.0f)
+		{
+			continue;
+		}
+
+		FAnimSequenceSlotData SlotData = SequenceSlots.GetData(SlotIndex);
+		SlotData.Bounds = SlotData.BoundsSampleStep == 0 ? Result.Bounds : SlotData.Bounds + Result.Bounds;
+		SlotData.BoundsSampleStep = Result.SampleStep;
+		SlotData.bBoundsPending = Result.SampleStep > 1;
+
+		const bool bDirty = false;
+		SequenceSlots.UpdateTrack(SlotIndex, SlotData, bDirty);
+		if (Result.SampleStep <= 1u)
+		{
+			SequenceBoundsCache.Add(TObjectKey<UAnimSequence>(Result.Sequence.Get()), SlotData.Bounds);
+		}
+		bAppliedAnyResult = true;
+	}
+
+	if (bAppliedAnyResult)
+	{
+		MarkSequenceDataChanged();
+	}
+}
+
+bool UAnimSequenceTransformProviderDataInstance::BuildSequenceSlotBounds()
+{
+	const FBoxSphereBounds PreviousBounds = SequenceBoundsUnion;
+
+	SequenceBoundsUnion = BoundsQuality == EAnimSequenceBoundsQuality::Conservative
+		? GetProvisionalBoundsSeed()
+		: FBoxSphereBounds(ForceInit);
+
+	bool bHasBounds = SequenceBoundsUnion.SphereRadius > 0.0f;
+	SequenceSlots.EnumerateActiveTracks([this, &bHasBounds](int32 SlotIndex)
+	{
+		const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SlotIndex);
+		const FBoxSphereBounds SlotBounds = SlotData.Bounds.SphereRadius > 0.0f
+			? SlotData.Bounds
+			: GetProvisionalBoundsSeed();
+		SequenceBoundsUnion = bHasBounds ? SequenceBoundsUnion + SlotBounds : SlotBounds;
+		bHasBounds |= SlotBounds.SphereRadius > 0.0f;
+	});
+
+	return !SequenceBoundsUnion.Origin.Equals(PreviousBounds.Origin)
+		|| !SequenceBoundsUnion.BoxExtent.Equals(PreviousBounds.BoxExtent)
+		|| !FMath::IsNearlyEqual(SequenceBoundsUnion.SphereRadius, PreviousBounds.SphereRadius);
+}
+
+void UAnimSequenceTransformProviderDataInstance::MarkSequenceDataChanged()
+{
+	if (BuildSequenceSlotBounds())
+	{
+		MarkOwnerBoundsDirty();
+	}
+
+	MarkOwnerRenderStateDirty();
+}
+
+bool UAnimSequenceTransformProviderDataInstance::ShouldUseGpuBoundsRefinement() const
+{
+	return GetComputeBoundsMode() == EAnimSequenceBoundsComputeMode::GPU;
+}
+
+void UAnimSequenceTransformProviderDataInstance::SetBoundsPendingState(
+	FAnimSequenceSlotData& SlotData,
+	bool bNeedsRefinement,
+	bool bForceNewGeneration)
+{
+	const bool bShouldBePending = bNeedsRefinement && ShouldUseGpuBoundsRefinement();
+	if (!bShouldBePending)
+	{
+		SlotData.bBoundsPending = false;
+		SlotData.BoundsGeneration = 0;
+		return;
+	}
+
+	if (bForceNewGeneration || !SlotData.bBoundsPending || SlotData.BoundsGeneration == 0)
+	{
+		SlotData.BoundsGeneration = NextBoundsGeneration++;
+	}
+	SlotData.bBoundsPending = true;
+}
+
+FBoxSphereBounds UAnimSequenceTransformProviderDataInstance::GetProvisionalBoundsSeed() const
+{
+	if (ParentProvider && ParentProvider->CachedData.ConservativeBounds.SphereRadius > 0.0f)
+	{
+		return ParentProvider->CachedData.ConservativeBounds;
+	}
+
+	return SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
+}
+
+bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
+	UAnimSequence* Sequence,
+	FBoxSphereBounds& OutBounds,
+	bool& bOutRequestRefinement)
+{
+	check(IsInGameThread());
+	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
+	bOutRequestRefinement = false;
+
+	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(TObjectKey<UAnimSequence>(Sequence)))
+	{
+		OutBounds = *CachedBounds;
+		return true;
+	}
+
+	if (!bGpuMode && BuildSequenceBounds(Sequence, OutBounds))
+	{
+		return true;
+	}
+
+	OutBounds = GetProvisionalBoundsSeed();
+	if (OutBounds.SphereRadius <= 0.0f)
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: no bounds seed available for instance '%ls'.", *GetPathName());
+		return false;
+	}
+
+	// CPU mode has no pass to resolve a pending fit, so a failed sweep keeps the conservative seed.
+	bOutRequestRefinement = bGpuMode;
+	return true;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds)
+{
+	check(IsInGameThread());
+	if (!Sequence || !SkinnedAsset)
+	{
+		return false;
+	}
+
+	const TObjectKey<UAnimSequence> Key(Sequence);
+	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(Key))
+	{
+		OutBounds = *CachedBounds;
+		return true;
+	}
+
+	FAnimSequenceBoundsSweepSettings Settings;
+	Settings.TargetSampleRate = 0.0f;
+	if (!::BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, Settings, OutBounds))
+	{
+		return false;
+	}
+
+	SequenceBoundsCache.Add(Key, OutBounds);
+	return true;
+}
+
+void UAnimSequenceTransformProviderDataInstance::MarkOwnerBoundsDirty()
+{
+	if (!CachedOwnerComponent)
+	{
+		CachedOwnerComponent = GetTypedOuter<UInstancedSkinnedMeshComponent>();
+	}
+
+	if (CachedOwnerComponent)
+	{
+		CachedOwnerComponent->MarkAnimationBoundsDirty();
 	}
 }
 
@@ -1469,6 +2098,17 @@ bool UAnimSequenceTransformProviderDataInstance::IsValidTrackAndLayer(int32 Trac
 	return TrackPools.IsValidIndex(LayerIndex) && TrackPools[LayerIndex].IsActiveIndex(TrackIndex);
 }
 
+bool UAnimSequenceTransformProviderDataInstance::IsAdditiveCompatible(int32 LayerIndex, const UAnimationAsset* Animation) const
+{
+	if (!Layers.IsValidIndex(LayerIndex) || !Animation)
+	{
+		return false;
+	}
+
+	const bool bAdditiveLayer = Layers[LayerIndex].BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive;
+	return Animation->IsValidAdditive() == bAdditiveLayer;
+}
+
 void UAnimSequenceTransformProviderDataInstance::BuildBlendSpaceCaches()
 {
 	BlendSpaceCaches.SetNum(BlendSpaces.Num());
@@ -1497,10 +2137,24 @@ void UAnimSequenceTransformProviderDataInstance::BuildBlendSpaceCaches()
 
 			if (SampleSequence)
 			{
+				// Blend spaces may only bind declared entries; user entries can be released underneath them.
 				for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); SequenceIndex++)
 				{
+					if (!SequenceSlots.IsActiveIndex(SequenceIndex) || SequenceSlots.GetData(SequenceIndex).bUserAllocated)
+					{
+						continue;
+					}
+
 					if (Sequences[SequenceIndex].Sequence == SampleSequence)
 					{
+						// Samples pack the index into 16 bits, so anything beyond that cannot be addressed.
+						if (SequenceIndex > FAnimSequenceTrackPackedData::MaxBlendSpaceSampleSequenceIndex)
+						{
+							UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: blend space '%ls' sample resolves to sequence %d which exceeds the %d packed sample limit.",
+								*BlendSpace->GetPathName(), SequenceIndex, FAnimSequenceTrackPackedData::MaxBlendSpaceSampleSequenceIndex);
+							break;
+						}
+
 						Cache.SampleToSequenceIndex[SampleIndex] = SequenceIndex;
 						NumSamplesFound++;
 						break;
@@ -1568,6 +2222,7 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	UE::TScopeLock Lock(SubmitChangesMutex);
 
 	check(TrackPools.Num() == Layers.Num());
+	CompleteSequenceReleaseFence();
 
 	if (bNeedsPostLoadInit)
 	{
@@ -1605,7 +2260,8 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	}
 
 	const int32 NumLayers = Layers.Num();
-	bool bAnyDirty = bTrackPoolsDirty;
+
+	bool bAnyDirty = bTrackPoolsDirty || SequenceSlots.GetNumDirtyTracks() > 0;
 	for (const FAnimSequenceTrackPool& Pool : TrackPools)
 	{
 		bAnyDirty |= Pool.GetNumDirtyTracks() > 0;
@@ -1613,6 +2269,26 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 	if (bAnyDirty)
 	{
+		FAnimSequenceSlotPool::FPatch SlotPatch = SequenceSlots.Finalize();
+
+		TArray<FAnimSequenceTransformProviderRenderSequence> SlotEntries;
+		SlotEntries.Reserve(SlotPatch.ActivateOps.Num());
+
+		for (FAnimSequenceSlotPool::FPatch::FActivateOp& Op : SlotPatch.ActivateOps)
+		{
+			const FAnimSequenceTransformProviderSequence& Source = Sequences[Op.Index];
+			const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(Op.Index);
+
+			FAnimSequenceTransformProviderRenderSequence& Entry = SlotEntries.AddDefaulted_GetRef();
+			Entry.Sequence = Source.Sequence;
+			Entry.PlayRate = Source.PlayRate;
+			Entry.Position = Source.Position;
+			Entry.Bounds = SlotData.Bounds;
+			Entry.bBoundsPending = SlotData.bBoundsPending;
+			Entry.BoundsGeneration = SlotData.BoundsGeneration;
+			Entry.BoundsQuality = BoundsQuality;
+		}
+
 		TArray<FAnimSequenceTrackPool::FPatch> Patches;
 		Patches.SetNumZeroed(NumLayers);
 
@@ -1635,19 +2311,25 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)(
 			[
 				  &RenderData  = *RenderData
+				, SlotPatch    = MoveTemp(SlotPatch)
+				, SlotEntries  = MoveTemp(SlotEntries)
 				, Patches      = MoveTemp(Patches)
 				, InLayers     = MoveTemp(PatchLayers)
 				, WorldTime    = GetWorldTime()
 			](FRHICommandList&) mutable
 		{
+			RenderData.PatchSequenceSlots(SlotPatch, SlotEntries);
 			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), WorldTime);
 		});
+
+		SignalSequenceReleaseFence();
 	}
 }
 
 void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Super::Serialize(Ar);
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTransformProviderLayers)
@@ -1674,11 +2356,103 @@ void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 		TrackPools[0] = MoveTemp(LegacyPool);
 	}
 
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::AnimSequenceTransformProviderSequenceSlots)
+	{
+		SequenceSlots.Serialize(Ar);
+
+		// Persisted so a reused generation can never make a stale readback look current.
+		Ar << NextBoundsGeneration;
+	}
+	else if (Ar.IsLoading())
+	{
+		SequenceSlots.Empty();
+		for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
+		{
+			// Bounds are seeded in PostLoad, once the mesh and parent have finished loading.
+			FAnimSequenceSlotData SlotData;
+			SlotData.bUserAllocated = false;
+			SequenceSlots.AllocateTrack(SlotData);
+		}
+	}
+	else
+	{
+		checkf(false, TEXT("AnimSequenceTransformProvider: cannot save an instance below the sequence slot version."));
+	}
+
 	if (Ar.IsLoading())
 	{
 		InitLayerPools(false);
+		BuildSequenceSlotBounds();
 		bNeedsPostLoadInit = true;
 	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::PostLoad()
+{
+	const TArray<FAnimSequenceTransformProviderSequence> SerializedSequences = Sequences;
+	Super::PostLoad();
+
+	Sequences = SerializedSequences;
+
+	if (SkinnedAsset)
+	{
+		SkinnedAsset->ConditionalPostLoad();
+	}
+
+	if (ParentProvider)
+	{
+		// Cooked bounds live on the parent, so it has to finish loading before they can be read.
+		ParentProvider->ConditionalPostLoad();
+
+		// The parent owns its declarations outright and may have changed while this instance was on
+		// disk, so rebuild from it rather than trusting the serialized copy. User entries survive and
+		// are remapped when a parent declaration now occupies their index.
+		SetParentProvider(ParentProvider);
+	}
+
+	RefreshLoadedSequenceBounds();
+}
+
+void UAnimSequenceTransformProviderDataInstance::RefreshLoadedSequenceBounds()
+{
+	const FBoxSphereBounds ProvisionalBounds = GetProvisionalBoundsSeed();
+	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
+
+	SequenceSlots.EnumerateActiveTracks([this, &ProvisionalBounds, bGpuMode](int32 SequenceIndex)
+	{
+		FAnimSequenceSlotData SlotData = SequenceSlots.GetData(SequenceIndex);
+		bool bNeedsRefinement = false;
+
+		const bool bHasCookedBounds = !SlotData.bUserAllocated
+			&& ParentProvider
+			&& ParentProvider->CachedData.SequenceBounds.IsValidIndex(SequenceIndex)
+			&& ParentProvider->CachedData.SequenceBounds[SequenceIndex].SphereRadius > 0.0f;
+
+		if (bHasCookedBounds)
+		{
+			SlotData.Bounds = ParentProvider->CachedData.SequenceBounds[SequenceIndex];
+			SlotData.BoundsSampleStep = 1;
+		}
+		else
+		{
+			// Only the GPU path refines after the fact. CPU mode has to produce the fit inline or fall
+			// back to the conservative seed, otherwise the pending flag would never be resolved.
+			FBoxSphereBounds SweptBounds;
+			const bool bBuiltInline = !bGpuMode &&
+				Sequences.IsValidIndex(SequenceIndex) &&
+				BuildSequenceBounds(Sequences[SequenceIndex].Sequence, SweptBounds);
+
+			SlotData.Bounds = bBuiltInline ? SweptBounds : ProvisionalBounds;
+			SlotData.BoundsSampleStep = bBuiltInline ? 1 : 0;
+			bNeedsRefinement = !bBuiltInline;
+		}
+
+		const bool bForceNewGeneration = false;
+		SetBoundsPendingState(SlotData, bNeedsRefinement, bForceNewGeneration);
+		SequenceSlots.UpdateTrack(SequenceIndex, SlotData);
+	});
+
+	BuildSequenceSlotBounds();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1706,6 +2480,159 @@ float UAnimSequenceTransformProviderDataInstance::GetLayerWeight(int32 TrackInde
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool UAnimSequenceTransformProviderDataInstance::IsValidSequenceInput(const UAnimSequence* Sequence, const FBoxSphereBounds& Bounds) const
+{
+	if (!IsValid(Sequence) || Bounds.ContainsNaN() || Bounds.SphereRadius <= 0.0f)
+	{
+		return false;
+	}
+
+	const USkeleton* SourceSkeleton = Sequence->GetSkeleton();
+	const USkeleton* TargetSkeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr;
+	if (!SourceSkeleton || !TargetSkeleton || (SourceSkeleton != TargetSkeleton && !UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton).IsValid()))
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: rejected sequence '%ls' due to incompatible skeletons (source '%ls', target '%ls').",
+			*Sequence->GetPathName(),
+			SourceSkeleton ? *SourceSkeleton->GetPathName() : TEXT("None"),
+			TargetSkeleton ? *TargetSkeleton->GetPathName() : TEXT("None"));
+		return false;
+	}
+
+	return true;
+}
+
+int32 UAnimSequenceTransformProviderDataInstance::AllocateSequence(const FAnimSequenceTransformProviderSequence& Sequence)
+{
+	UAnimSequence* SequenceAsset = Sequence.Sequence;
+	FBoxSphereBounds EffectiveBounds;
+	bool bBoundsPending = true;
+	if (!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending)
+		|| !IsValidSequenceInput(SequenceAsset, EffectiveBounds))
+	{
+		return INDEX_NONE;
+	}
+
+	FAnimSequenceSlotData SlotData;
+	SlotData.Bounds = EffectiveBounds;
+	SlotData.BoundsSampleStep = 0;
+	SlotData.bUserAllocated = true;
+
+	const int32 SlotIndex = SequenceSlots.AllocateTrack(SlotData);
+
+	if (SlotIndex > FAnimSequenceTrackPackedData::MaxSequenceIndex)
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: sequence slot %d exceeds the %d packed track limit on instance '%ls'.",
+			SlotIndex, FAnimSequenceTrackPackedData::MaxSequenceIndex, *GetPathName());
+		SequenceSlots.DeallocateTrack(SlotIndex);
+		return INDEX_NONE;
+	}
+
+	const bool bNeedsRefinement = bBoundsPending;
+	const bool bForceNewGeneration = true;
+	SetBoundsPendingState(SlotData, bNeedsRefinement, bForceNewGeneration);
+	verify(SequenceSlots.UpdateTrack(SlotIndex, SlotData));
+
+	if (Sequences.Num() <= SlotIndex)
+	{
+		Sequences.SetNum(SlotIndex + 1);
+	}
+
+	Sequences[SlotIndex] = Sequence;
+
+	MarkSequenceDataChanged();
+	return SlotIndex;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::SetSequence(
+	int32 SlotIndex,
+	const FAnimSequenceTransformProviderSequence& Sequence)
+{
+	UAnimSequence* SequenceAsset = Sequence.Sequence;
+	FBoxSphereBounds EffectiveBounds;
+	bool bBoundsPending = true;
+	if (!IsSequenceSlotActive(SlotIndex) ||
+		!SequenceSlots.GetData(SlotIndex).bUserAllocated ||
+		!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending) ||
+		!IsValidSequenceInput(SequenceAsset, EffectiveBounds))
+	{
+		return false;
+	}
+
+	QueueSequenceRelease(SlotIndex);
+
+	FAnimSequenceSlotData SlotData;
+	SlotData.Bounds = EffectiveBounds;
+	SlotData.BoundsSampleStep = 0;
+	SlotData.bUserAllocated = true;
+	const bool bNeedsRefinement = bBoundsPending;
+	const bool bForceNewGeneration = true;
+	SetBoundsPendingState(SlotData, bNeedsRefinement, bForceNewGeneration);
+
+	Sequences[SlotIndex] = Sequence;
+	SequenceSlots.UpdateTrack(SlotIndex, SlotData);
+
+	MarkSequenceDataChanged();
+	return true;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::DeallocateSequence(int32 SlotIndex)
+{
+	if (!IsSequenceSlotActive(SlotIndex) || !SequenceSlots.GetData(SlotIndex).bUserAllocated)
+	{
+		return false;
+	}
+
+#if !UE_BUILD_SHIPPING
+	for (int32 LayerIndex = 0; LayerIndex < TrackPools.Num(); ++LayerIndex)
+	{
+		const FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
+		for (int32 TrackIndex = 0; TrackIndex < Pool.GetNumTracks(); ++TrackIndex)
+		{
+			if (Pool.IsActiveIndex(TrackIndex))
+			{
+				ensureMsgf(Pool.GetData(TrackIndex).GetSequenceIndex() != SlotIndex,
+					TEXT("ASTP: sequence slot %d released while set on track %d layer %d"), SlotIndex, TrackIndex, LayerIndex);
+			}
+		}
+	}
+#endif
+
+	QueueSequenceRelease(SlotIndex);
+	Sequences[SlotIndex] = FAnimSequenceTransformProviderSequence();
+	SequenceSlots.DeallocateTrack(SlotIndex);
+
+	MarkSequenceDataChanged();
+	return true;
+}
+
+void UAnimSequenceTransformProviderDataInstance::QueueSequenceRelease(int32 SlotIndex)
+{
+	if (UAnimSequence* OutgoingSequence = Sequences[SlotIndex].Sequence)
+	{
+		PendingSequenceReleases.Add(OutgoingSequence);
+	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::SignalSequenceReleaseFence()
+{
+	if (PendingSequenceReleases.Num() > 0)
+	{
+		// Only the entries queued so far are released by the command enqueued above. Entries
+		// queued later must wait for a subsequent signal and fence.
+		FencedReleaseCount = PendingSequenceReleases.Num();
+		SequenceReleaseFence.BeginFence();
+	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::CompleteSequenceReleaseFence()
+{
+	if (SequenceReleaseFence.IsFenceComplete() && FencedReleaseCount > 0)
+	{
+		PendingSequenceReleases.RemoveAt(0, FencedReleaseCount);
+		FencedReleaseCount = 0;
+	}
+}
 
 int32 UAnimSequenceTransformProviderDataInstance::AllocateTrack()
 {
@@ -1744,7 +2671,9 @@ bool UAnimSequenceTransformProviderDataInstance::DeallocateTrack(int32 TrackInde
 
 bool UAnimSequenceTransformProviderDataInstance::SetAutoPlayData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackAutoPlayData& Data)
 {
-	if (!TrackPools.IsValidIndex(LayerIndex) || !Sequences.IsValidIndex(Data.SequenceIndex))
+	if (!TrackPools.IsValidIndex(LayerIndex) ||
+		!IsSequenceValid(Data.SequenceIndex) ||
+		!IsAdditiveCompatible(LayerIndex, Sequences[Data.SequenceIndex].Sequence))
 	{
 		return false;
 	}
@@ -1770,7 +2699,9 @@ bool UAnimSequenceTransformProviderDataInstance::SetAutoPlayData(int32 TrackInde
 
 bool UAnimSequenceTransformProviderDataInstance::SetManualData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackManualData& Data)
 {
-	if (!TrackPools.IsValidIndex(LayerIndex) || !Sequences.IsValidIndex(Data.SequenceIndex))
+	if (!TrackPools.IsValidIndex(LayerIndex) ||
+		!IsSequenceValid(Data.SequenceIndex) ||
+		!IsAdditiveCompatible(LayerIndex, Sequences[Data.SequenceIndex].Sequence))
 	{
 		return false;
 	}
@@ -1932,7 +2863,18 @@ bool UAnimSequenceTransformProviderDataInstance::SetBlendSpaceData(int32 TrackIn
 	}
 
 	const int32 BlendSpaceIndex = InData.BlendSpaceIndex;
-	if (!BlendSpaces.IsValidIndex(BlendSpaceIndex) || !BlendSpaceCaches.IsValidIndex(BlendSpaceIndex) || !BlendSpaceCaches[BlendSpaceIndex].bValid || BlendSpaceCaches[BlendSpaceIndex].SampleToSequenceIndex.IsEmpty())
+	if (BlendSpaceIndex > FAnimSequenceTrackPackedData::MaxBlendSpaceIndex)
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: blend space index %d exceeds the %d packed limit on instance '%ls'.",
+			BlendSpaceIndex, FAnimSequenceTrackPackedData::MaxBlendSpaceIndex, *GetPathName());
+		return false;
+	}
+
+	if (!BlendSpaces.IsValidIndex(BlendSpaceIndex) ||
+		!BlendSpaceCaches.IsValidIndex(BlendSpaceIndex) ||
+		!BlendSpaceCaches[BlendSpaceIndex].bValid ||
+		 BlendSpaceCaches[BlendSpaceIndex].SampleToSequenceIndex.IsEmpty() ||
+		!IsAdditiveCompatible(LayerIndex, BlendSpaces[BlendSpaceIndex].BlendSpace))
 	{
 		return false;
 	}
