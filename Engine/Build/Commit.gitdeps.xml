@@ -90575,6 +90575,7 @@
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ExtrudeEdge.svg" Hash="e8e6f7d1b3fd42fb5eed4bca4886f125b757b56e" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/HeightSculpt_40x.png" Hash="b47dd464ee2ad12a7e5167692ac1c47193f9dcfc" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/HeightmapImport.svg" Hash="2a1def57889e4b94021e48c9683d8d9a1e434921" />
+    <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/Layer_16.svg" Hash="12647d51367db77859a42b1a753d1194c6ecc750" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModelingRectangle_x40.png" Hash="7951710941c9d8f46ddf6487fede68459fbf5526" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModelingSphere.svg" Hash="ccee5aec11ca6a6a852072edb1da21658f2767dd" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierBoolean_16.svg" Hash="87582c67b43024bdcbc8bdf690c38f8aa6160218" />

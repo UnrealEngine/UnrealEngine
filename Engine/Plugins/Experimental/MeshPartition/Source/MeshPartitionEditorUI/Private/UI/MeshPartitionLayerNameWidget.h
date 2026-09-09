@@ -160,7 +160,6 @@ public:
 
 protected:
 
-	EVisibility GetIconVisibility() const;
 	const FSlateBrush* GetBrush() const;
 	FText GetLabel() const;
 

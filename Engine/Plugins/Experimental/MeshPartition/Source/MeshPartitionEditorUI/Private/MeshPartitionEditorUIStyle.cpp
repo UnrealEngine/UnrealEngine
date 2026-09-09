@@ -93,6 +93,8 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	Style->Set("BuildToHeader", new SVG_PLUGIN_BRUSH("Icons/BuildToHeader", Icon16x16));
 	Style->Set("BoundingBoxHeader", new SVG_PLUGIN_BRUSH("Icons/ModifierBounds_16", Icon16x16));
 
+	Style->Set("LayerIcon", new SVG_PLUGIN_BRUSH("Icons/Layer_16", Icon16x16));
+
 	Style->Set("VisibleAutoColor", FSlateColor(FLinearColor::Yellow));
 	Style->Set("VisibleColor", FSlateColor(FLinearColor::Green));
 	Style->Set("HiddenColor", FSlateColor(FLinearColor::Red));

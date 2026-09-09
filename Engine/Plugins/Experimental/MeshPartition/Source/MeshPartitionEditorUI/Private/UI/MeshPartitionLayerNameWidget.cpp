@@ -269,8 +269,7 @@ void SMegaMeshLayerNameWidget::Construct(const FArguments& InArgs, const RowHand
 			.Padding(0, 0, 3, 0)
 			[
 				SNew(SImage)
-				.Visibility(this, &SMegaMeshLayerNameWidget::GetIconVisibility)
-				.Image(this, &SMegaMeshLayerNameWidget::GetBrush)					
+				.Image(this, &SMegaMeshLayerNameWidget::GetBrush)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -281,28 +280,6 @@ void SMegaMeshLayerNameWidget::Construct(const FArguments& InArgs, const RowHand
 	];
 }
 
-
-
-EVisibility SMegaMeshLayerNameWidget::GetIconVisibility() const
-{
-	Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage();
-	if(DataStorage)
-	{
-		bool bIsLayer = DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow);
-		if (bIsLayer)
-		{
-			bool bIsActive = DataStorage->HasColumns<FMegaMeshActiveLayerTag>(TargetRow);
-			return bIsActive ? EVisibility::Visible : EVisibility::Hidden;
-		}
-		else
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Hidden;
-}
-
 const FSlateBrush* SMegaMeshLayerNameWidget::GetBrush() const
 {
 	Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage();
@@ -311,9 +288,7 @@ const FSlateBrush* SMegaMeshLayerNameWidget::GetBrush() const
 		bool bIsLayer = DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow);
 		if (bIsLayer)
 		{
-			static const FName ActiveIcon = TEXT("Icons.Star");
-			const FSlateBrush* ActiveIconBrush = FAppStyle::Get().GetBrush(ActiveIcon);
-			return ActiveIconBrush;
+			return FMegaMeshEditorUIStyle::Get()->GetBrush("LayerIcon");
 		}
 		else if (OutlinerHierarchy::IsClusterRow(*DataStorage, TargetRow))
 		{
