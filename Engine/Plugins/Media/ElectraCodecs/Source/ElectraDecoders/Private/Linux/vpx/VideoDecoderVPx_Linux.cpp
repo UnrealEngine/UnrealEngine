@@ -459,7 +459,7 @@ bool FElectraVideoDecoderVPx_Linux::InternalDecoderCreate(const TMap<FString, FV
 	bNewDecoderRequired = false;
 
 	TMap<FString, FVariant> Options;
-	Options.Add(TEXT("hw_priority"), FVariant(FString("cuda;vdpau;vaapi")));
+	Options.Add(TEXT("hw_priority"), FVariant(FString("cuda;vaapi;vdpau")));
 	if (ActiveCodec == ECodec::VP8)
 	{
 		if (!ILibavDecoderVP8::IsAvailable())

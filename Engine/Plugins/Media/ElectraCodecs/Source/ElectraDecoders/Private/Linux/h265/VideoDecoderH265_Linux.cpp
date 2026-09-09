@@ -542,7 +542,7 @@ bool FElectraVideoDecoderH265_Linux::InternalDecoderCreate(const TMap<FString, F
 		return PostError(0, "libavcodec does not support this video format", ERRCODE_INTERNAL_DECODER_NOT_SUPPORTED);
 	}
 	TMap<FString, FVariant> Options;
-	Options.Add(TEXT("hw_priority"), FVariant(FString("cuda;vdpau;vaapi")));
+	Options.Add(TEXT("hw_priority"), FVariant(FString("cuda;vaapi;vdpau")));
 	DecoderInstance = ILibavDecoderH265::Create(this, Options);
 	int32 ErrorCode = 0;
 	if (DecoderInstance.IsValid() && ((ErrorCode = DecoderInstance->GetLastLibraryError())==0))

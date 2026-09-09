@@ -206,6 +206,20 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 	// Reset if this was initialized before.
 	InternalReset();
 
+	// Check if this codec is supported.
+	CodecID = (enum AVCodecID)InCodecID;
+	Codec = avcodec_find_decoder(CodecID);
+	if (!Codec)
+	{
+		return ILibavDecoder::EDecoderError::NotSupported;
+	}
+	VideoResourceAllocator = InVideoResourceAllocator;
+	Context = avcodec_alloc_context3(Codec);
+	if (!Context)
+	{
+		return ILibavDecoder::EDecoderError::NotSupported;
+	}
+
 	// Get options
 	TArray<FString> HWPriorities;
 	bool bUseHW = true;
@@ -237,55 +251,48 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 		HWPriorities[i].TrimStartAndEndInline();
 	}
 
-	// Select the desired hardware accelerator.
-	HWDevType = AV_HWDEVICE_TYPE_NONE;
-	if (bUseHW)
+	while(1)
 	{
-		// See if we can get one of the desired HW accelerators.
-		AVHWDeviceType DevType = AV_HWDEVICE_TYPE_NONE;
-		for(auto& Pri : HWPriorities)
+		// Select the desired hardware accelerator.
+		HWDevType = AV_HWDEVICE_TYPE_NONE;
+		HWPixelFormat = AV_PIX_FMT_NONE;
+
+		if (HWPriorities.IsEmpty())
 		{
-			if ((DevType = av_hwdevice_find_type_by_name(TCHAR_TO_ANSI(*Pri))) != AV_HWDEVICE_TYPE_NONE)
+			bUseHW = false;
+		}
+		FString PrioDevName;
+		if (bUseHW)
+		{
+			// See if we can get one of the desired HW accelerators.
+			AVHWDeviceType DevType = AV_HWDEVICE_TYPE_NONE;
+			PrioDevName = HWPriorities[0];
+			if ((DevType = av_hwdevice_find_type_by_name(TCHAR_TO_ANSI(*PrioDevName))) != AV_HWDEVICE_TYPE_NONE)
 			{
 				HWDevType = DevType;
-				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" found", *Pri);
-				break;
+				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" found", *PrioDevName);
 			}
 			else
 			{
-				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" not supported", *Pri);
+				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" not supported", *PrioDevName);
+				// Remove from the list and continue with the next one.
+				HWPriorities.Remove(PrioDevName);
+				continue;
 			}
 		}
-		// None found, see if the "vdpau" is there and use it.
-		if (HWDevType == AV_HWDEVICE_TYPE_NONE)
-		{
-			DevType = AV_HWDEVICE_TYPE_NONE;
-			while((DevType = av_hwdevice_iterate_types(DevType)) != AV_HWDEVICE_TYPE_NONE)
-			{
-				if (DevType == AV_HWDEVICE_TYPE_VDPAU)
-				{
-					HWDevType = DevType;
-					break;
-				}
-			}
-		}
-	}
 
-	CodecID = (enum AVCodecID)InCodecID;
-	VideoResourceAllocator = InVideoResourceAllocator;
-	Codec = avcodec_find_decoder(CodecID);
-	if (Codec)
-	{
 		// Should use hardware?
 		if (HWDevType != AV_HWDEVICE_TYPE_NONE)
 		{
 			HWPixelFormat = AV_PIX_FMT_NONE;
+			bool bRemoveUnsupported = false;
 			for(int32 i=0; ; ++i)
 			{
 				const AVCodecHWConfig* HWConfig = avcodec_get_hw_config(Codec, i);
 				if (!HWConfig)
 				{
 					UE_LOGF(LogLibAV, Warning, "Decoder %ls does not support device type %ls", *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
+					bRemoveUnsupported = true;
 					break;
 				}
 				if ((HWConfig->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0 && HWConfig->device_type == HWDevType)
@@ -294,40 +301,40 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 					break;
 				}
 			}
-		}
-
-		Context = avcodec_alloc_context3(Codec);
-		if (Context)
-		{
-			if (HWPixelFormat != AV_PIX_FMT_NONE)
+			// If this type of device is not supported remove it from the list and continue with the next one.
+			if (bRemoveUnsupported)
 			{
-				LastError = av_hwdevice_ctx_create(&HWDeviceContext, HWDevType, nullptr, nullptr, 0);
-				if (LastError == 0)
-				{
-					Context->hw_device_ctx = av_buffer_ref(HWDeviceContext);
-				}
-				else
-				{
-					// HW decoding not possible
-					UE_LOGF(LogLibAV, Error, "Could not create %ls hardware context for decoder %ls", *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
-					return ILibavDecoder::EDecoderError::Error;
-				}
+				HWPriorities.Remove(PrioDevName);
+				continue;
 			}
-
-			Context->opaque = this;
-			Context->flags = AV_CODEC_FLAG_LOW_DELAY;
-#ifdef AV_CODEC_FLAG_COPY_OPAQUE
-			Context->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
-#endif
-			Context->get_format = &FLibavDecoderVideoCommon::_SelectOutputFormat;
-			AVDictionary* Opts = nullptr;
-			LastError = avcodec_open2(Context, Codec, &Opts);
-			av_dict_free(&Opts);
-			return LastError == 0 ? ILibavDecoder::EDecoderError::None : ILibavDecoder::EDecoderError::Error;
 		}
-		return ILibavDecoder::EDecoderError::NotSupported;
+
+		if (HWPixelFormat != AV_PIX_FMT_NONE)
+		{
+			LastError = av_hwdevice_ctx_create(&HWDeviceContext, HWDevType, nullptr, nullptr, 0);
+			if (LastError == 0)
+			{
+				Context->hw_device_ctx = av_buffer_ref(HWDeviceContext);
+			}
+			else
+			{
+				// HW decoding not possible, remove this one from the candidate list and continue.
+				HWPriorities.Remove(PrioDevName);
+				continue;
+			}
+		}
+
+		Context->opaque = this;
+		Context->flags = AV_CODEC_FLAG_LOW_DELAY;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+		Context->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+#endif
+		Context->get_format = &FLibavDecoderVideoCommon::_SelectOutputFormat;
+		AVDictionary* Opts = nullptr;
+		LastError = avcodec_open2(Context, Codec, &Opts);
+		av_dict_free(&Opts);
+		return LastError == 0 ? ILibavDecoder::EDecoderError::None : ILibavDecoder::EDecoderError::Error;
 	}
-	return ILibavDecoder::EDecoderError::NotSupported;
 }
 
 void FLibavDecoderVideoCommon::Reset()
