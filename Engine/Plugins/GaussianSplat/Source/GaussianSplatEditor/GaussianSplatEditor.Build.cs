@@ -12,7 +12,9 @@ namespace UnrealBuildTool.Rules
 			);
 
 			// We don't have zstd available on all platforms
-			bool bHasZstd = Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64;
+			bool bHasZstd = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) 
+				|| Target.Platform == UnrealTargetPlatform.Linux
+				|| Target.Platform == UnrealTargetPlatform.LinuxArm64;
 			if (bHasZstd)
 			{
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "zstd");
