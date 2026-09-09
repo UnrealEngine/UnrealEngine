@@ -164,7 +164,6 @@ namespace uba
 
 	private:
 		struct CacheFetchInfo;
-		struct ExitProcessInfo;
 		struct ProcessStartInfo2;
 
 		enum RunStatus : u8
@@ -198,6 +197,21 @@ namespace uba
 			UBA_PROCESS_CATEGORIES
 			#undef UBA_PROCESS_CATEGORY
 		};
+
+		struct ExitProcessInfo
+		{
+			Scheduler* scheduler = nullptr;
+			ProcessStartInfo2* startInfo;
+			Atomic<u32> refCount = 1;
+			u32 processIndex = ~0u;
+			Atomic<u32> processCount = 1; // Remote and local racing exit callbacks can overlap.
+			float weight = 1.0f;
+			bool wasReturned = false;
+			bool hasCheckedWasReturned = false;
+			Category runningCategory = Category_Local;
+		};
+
+		friend struct SchedulerTestAccess;
 
 		UBA_NOINLINE void ThreadLoop();
 

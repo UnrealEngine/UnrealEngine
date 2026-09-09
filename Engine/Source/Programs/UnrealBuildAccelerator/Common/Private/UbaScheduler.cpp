@@ -100,21 +100,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct Scheduler::ExitProcessInfo
-	{
-		Scheduler* scheduler = nullptr;
-		ProcessStartInfo2* startInfo;
-		Atomic<u32> refCount = 1;
-		u32 processIndex = ~0u;
-		u32 processCount = 1;
-		float weight = 1.0f;
-		bool wasReturned = false;
-		bool hasCheckedWasReturned = false;
-		Category runningCategory = Category_Local;
-	};
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	struct Scheduler::MemGroupStats
 	{
 		u64 baseline = 0;
@@ -1171,7 +1156,10 @@ namespace uba
 		else
 		{
 			processIndex = ei.processIndex; // Must be fetched before cancel
+
+			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			ei.wasReturned = true;
+			lock.Leave();
 
 			bool res = process.Cancel(); // Cancel will call ProcessExited
 			UBA_ASSERTF(res, TC("Failed to cancel remote process?"));(void)res;
@@ -1337,15 +1325,21 @@ namespace uba
 					break;
 				}
 
-				// Turn it into real process adding weight
-				const Category prevRunningCategory = info->runningCategory;
-				info->runningCategory = Category_Local;
+				// A watchdog can finish returning the local race while we wait
+				// for m_racingProcessesLock. It then leaves requeueing to the
+				// remote owner. Do not hand ownership back to an exited process:
+				// both ProcessReturned calls would otherwise skip the requeue.
+				if (info->processCount != 0)
+				{
+					const Category prevRunningCategory = info->runningCategory;
+					info->runningCategory = Category_Local;
 
-				m_activeLocalProcessWeight += weight;
+					m_activeLocalProcessWeight += weight;
 
-				SCOPED_FUTEX(m_processEntriesLock, entriesLock);
-				StatsRunning(m_stats, prevRunningCategory, -1, weight);
-				StatsRunning(m_stats, Category_Local, 1, weight);
+					SCOPED_FUTEX(m_processEntriesLock, entriesLock);
+					StatsRunning(m_stats, prevRunningCategory, -1, weight);
+					StatsRunning(m_stats, Category_Local, 1, weight);
+				}
 			}
 
 			m_activeRacingProcessWeight -= weight;

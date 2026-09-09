@@ -4,6 +4,7 @@
 #include "UbaFile.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkServer.h"
+#include "UbaProcess.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaTest.h"
@@ -24,6 +25,178 @@ namespace uba
 			return false;
 		memcpy(file.GetData(), data.data(), data.size());
 		return file.Close();
+	}
+
+	// Exercise real scheduler callbacks without depending on a network outage or
+	// memory pressure to cancel the local copy at exactly the wrong moment.
+	struct SchedulerTestAccess
+	{
+		enum ReturnOrder { LocalFirst, RemoteFirst, Overlapping };
+
+		class ReturningProcess final : public Process
+		{
+		public:
+			ReturningProcess(Scheduler& scheduler, const ProcessStartInfo& info, bool remote, Event* atTransfer = nullptr, Event* allowTransfer = nullptr)
+			: m_scheduler(scheduler), m_info(info), m_remote(remote), m_atTransfer(atTransfer), m_allowTransfer(allowTransfer) {}
+
+			const ProcessStartInfo& GetStartInfo() const override { return m_info; }
+			const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
+			const Vector<u8>& GetTrackedInputs() const override { return m_files; }
+			const Vector<u8>& GetTrackedOutputs() const override { return m_files; }
+			u32 GetExitCode() override { return ProcessCancelExitCode; }
+			bool HasExited() override { return m_exited; }
+			bool IsRemote() const override
+			{
+				// ProcessExited queries IsRemote a second time after decrementing
+				// processCount, just before taking m_racingProcessesLock.
+				if (m_remote && ++m_remoteQueries == 2 && m_atTransfer)
+				{
+					m_atTransfer->Set();
+					m_allowTransfer->IsSet();
+				}
+				return m_remote;
+			}
+			bool Cancel() override
+			{
+				// A remote cancellation calls back inline. A local cancellation
+				// completes after ProcessReturned releases m_wasReturnedLock.
+				if (m_remote)
+					Complete();
+				return true;
+			}
+			bool WaitForExit(u32) override { Complete(); return true; }
+
+		private:
+			void Complete()
+			{
+				if (m_exited)
+					return;
+				ProcessHandle handle(this);
+				m_scheduler.ProcessExited((Scheduler::ExitProcessInfo*)m_info.userData, handle);
+				m_exited = true;
+			}
+
+			Scheduler& m_scheduler;
+			ProcessStartInfo m_info;
+			bool m_remote;
+			bool m_exited = false;
+			mutable u32 m_remoteQueries = 0;
+			Event* m_atTransfer;
+			Event* m_allowTransfer;
+			Vector<ProcessLogLine> m_logLines;
+			Vector<u8> m_files;
+		};
+
+		static bool RunReturnedRace(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, ReturnOrder order)
+		{
+			SchedulerCreateInfo createInfo(session);
+			createInfo.memWatchdog = false;
+			createInfo.maxRacingPercent = 0;
+			Scheduler scheduler(createInfo);
+
+			ProcessStartInfo processInfo;
+			processInfo.application = GetSystemApplication();
+			processInfo.arguments = GetSystemArguments();
+			processInfo.workingDir = workingDir;
+			processInfo.description = TC("Disconnect racing regression");
+			EnqueueProcessInfo enqueueInfo(processInfo);
+			u32 index = scheduler.EnqueueProcess(enqueueInfo);
+			auto& entry = scheduler.m_processEntries[index];
+			scheduler.EraseFromQueue(scheduler.GetReadyToRunQueue(entry), index);
+			entry.runStatus = Scheduler::RunStatus_Running;
+			scheduler.TransitionStats(entry, Scheduler::StatsState_Active, 1.0f);
+			scheduler.StatsRunning(scheduler.m_stats, Scheduler::Category_Remote, 1, 1.0f);
+			scheduler.m_activeRacingProcessWeight = 1.0f;
+
+			// Keep one reference ourselves, in addition to the two exit callbacks.
+			Scheduler::ExitProcessInfo exitInfo;
+			exitInfo.scheduler = &scheduler;
+			exitInfo.startInfo = entry.info;
+			exitInfo.refCount = 3;
+			exitInfo.processIndex = index;
+			exitInfo.processCount = 2;
+			exitInfo.runningCategory = Scheduler::Category_Remote;
+			processInfo.userData = &exitInfo;
+
+			// Make a RED failure report normally instead of asserting during Stop.
+			auto cleanup = MakeGuard([&]() { entry.runStatus = Scheduler::RunStatus_Skipped; });
+			Event atTransfer(EventResetType_Manual);
+			Event allowTransfer(EventResetType_Manual);
+			auto localProcess = new ReturningProcess(scheduler, processInfo, false);
+			auto remoteProcess = new ReturningProcess(scheduler, processInfo, true,
+				order == Overlapping ? &atTransfer : nullptr, &allowTransfer);
+			ProcessHandle local(localProcess);
+			ProcessHandle remote(remoteProcess);
+
+			bool localReturned = false;
+			bool remoteReturned = false;
+			if (order == Overlapping)
+			{
+				// The memory/racing watchdog holds this lock until local
+				// ProcessReturned finishes. Pause the disconnect's first exit
+				// callback while the local callback consumes the last process.
+				SCOPED_FUTEX(scheduler.m_racingProcessesLock, lock);
+				Thread disconnect([&]() { remoteReturned = scheduler.ProcessReturned(*remoteProcess, false); return 0; }, TC("UbaTestDisconnect"));
+				atTransfer.IsSet();
+				localReturned = scheduler.ProcessReturned(*localProcess, true);
+				lock.Leave();
+				allowTransfer.Set();
+				disconnect.Wait();
+			}
+			else if (order == LocalFirst)
+			{
+				localReturned = scheduler.ProcessReturned(*localProcess, true);
+				remoteReturned = scheduler.ProcessReturned(*remoteProcess, false);
+			}
+			else
+			{
+				remoteReturned = scheduler.ProcessReturned(*remoteProcess, false);
+				localReturned = scheduler.ProcessReturned(*localProcess, true);
+			}
+
+			CHECK_TRUE(localReturned && remoteReturned);
+			CHECK_TRUE(exitInfo.processCount == 0);
+			CHECK_TRUE(exitInfo.refCount == 1);
+			CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_QueuedForRun);
+			CHECK_TRUE(scheduler.GetQueueCount(scheduler.GetReadyToRunQueue(entry)) == 1);
+			CHECK_TRUE(scheduler.m_activeLocalProcessWeight == 0.0f);
+			CHECK_TRUE(scheduler.m_activeRacingProcessWeight == 0.0f);
+			CHECK_TRUE(scheduler.m_stats.runningLocalCount == 0);
+			CHECK_TRUE(scheduler.m_stats.runningRemoteCount == 0);
+			CHECK_TRUE(scheduler.m_updateThreadWakeup.IsSet(0));
+			scheduler.m_updateThreadWakeup.Set(); // Restore the auto-reset wakeup consumed by the check.
+
+			// Finally run the returned entry for real and require exactly one
+			// completion, rather than merely checking an internal queue flag.
+			cleanup.Cancel();
+			Event finished(EventResetType_Manual);
+			Atomic<u32> completionCount = 0;
+			scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle&) { ++completionCount; finished.Set(); });
+			scheduler.Start();
+			finished.IsSet();
+			scheduler.Stop();
+			CHECK_TRUE(completionCount == 1);
+			CHECK_TRUE(scheduler.m_finishedProcesses == 1);
+			return true;
+		}
+	};
+
+	UBA_TEST(Scheduler, DisconnectRacingLocalFirst)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunReturnedRace(logger, session, workingDir, SchedulerTestAccess::LocalFirst); });
+	}
+
+	UBA_TEST(Scheduler, DisconnectRacingRemoteFirst)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunReturnedRace(logger, session, workingDir, SchedulerTestAccess::RemoteFirst); });
+	}
+
+	UBA_TEST(Scheduler, DisconnectRacingOverlapping)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunReturnedRace(logger, session, workingDir, SchedulerTestAccess::Overlapping); });
 	}
 
 	UBA_TEST(Scheduler, Local)
