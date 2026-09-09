@@ -1,6 +1,6 @@
 /*********************************************************************************************************\
 |*                                                                                                        *|
-|* SPDX-FileCopyrightText: Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
+|* SPDX-FileCopyrightText: Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
 |* SPDX-License-Identifier: MIT                                                                           *|
 |*                                                                                                        *|
 |* Permission is hereby granted, free of charge, to any person obtaining a                                *|
@@ -29,7 +29,10 @@
 
 #include "nvShaderExtnEnums.h"
 
+// BEGIN EPIC MOD
 #ifndef __spirv__
+// END EPIC MOD
+
 struct NvShaderExtnStruct
 {
     uint   opcode;                  // opcode
@@ -954,4 +957,7 @@ void __NvRtCommitNonOpaqueBuiltinPrimitiveHit(uint rqFlags)
 }
 
 #endif
+
+// BEGIN EPIC MOD
 #endif
+// END EPIC MOD

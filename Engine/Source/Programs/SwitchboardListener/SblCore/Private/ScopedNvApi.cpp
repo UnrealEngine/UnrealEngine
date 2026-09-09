@@ -7,6 +7,7 @@
 #include "Async/RecursiveMutex.h"
 #include "SwitchboardListenerApp.h"
 
+#include "Async/UniqueLock.h"
 #include "nvapi.h"
 
 
@@ -176,7 +177,7 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 
 		// allocate memory for data
 		TArray<NV_GSYNC_GPU> GSyncGPUs;
-		TArray<NV_GSYNC_DISPLAY> GSyncDisplays;
+		TArray<NV_GSYNC_DISPLAY_V1> GSyncDisplays;
 		{
 			GSyncGPUs.SetNumUninitialized(GSyncGPUCount, EAllowShrinking::No);
 
@@ -189,13 +190,14 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 
 			for (NvU32 GSyncDisplayIdx = 0; GSyncDisplayIdx < GSyncDisplayCount; GSyncDisplayIdx++)
 			{
-				GSyncDisplays[GSyncDisplayIdx].version = NV_GSYNC_DISPLAY_VER;
+				GSyncDisplays[GSyncDisplayIdx].version = NV_GSYNC_DISPLAY_VER1;
 			}
 		}
 
 		// get real info
 		{
-			const NvAPI_Status Result = NvAPI_GSync_GetTopology(GSyncHandles[GSyncIdx], &GSyncGPUCount, GSyncGPUs.GetData(), &GSyncDisplayCount, GSyncDisplays.GetData());
+			// The entry point is typed against the newest struct, but the driver dispatches on the version field, so passing V1 is safe.
+			const NvAPI_Status Result = NvAPI_GSync_GetTopology(GSyncHandles[GSyncIdx], &GSyncGPUCount, GSyncGPUs.GetData(), &GSyncDisplayCount, reinterpret_cast<NV_GSYNC_DISPLAY*>(GSyncDisplays.GetData()));
 
 			if (Result != NVAPI_OK)
 			{
@@ -284,10 +286,10 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 
 		// Sync Control Parameters
 		{
-			NV_GSYNC_CONTROL_PARAMS GSyncControlParams;
-			GSyncControlParams.version = NV_GSYNC_CONTROL_PARAMS_VER;
+			NV_GSYNC_CONTROL_PARAMS_V1 GSyncControlParams;
+			GSyncControlParams.version = NV_GSYNC_CONTROL_PARAMS_VER1;
 
-			const NvAPI_Status Result = NvAPI_GSync_GetControlParameters(GSyncHandles[GSyncIdx], &GSyncControlParams);
+			const NvAPI_Status Result = NvAPI_GSync_GetControlParameters(GSyncHandles[GSyncIdx], reinterpret_cast<NV_GSYNC_CONTROL_PARAMS*>(&GSyncControlParams));
 
 			if (Result != NVAPI_OK)
 			{
