@@ -75,6 +75,12 @@ DECLARE_DELEGATE_OneParam(
 	FOnTableViewScrolled,
 	double );	/** Scroll offset from the beginning of the list in items */
 
+enum class EScrollPageDirection : uint8
+{
+	Previous,
+	Next
+};
+
 
 /** Abstracts away the need to distinguish between X or Y when calculating table layout elements */
 struct FTableViewDimensions
@@ -161,6 +167,19 @@ public:
 	/** @return Returns true if the user is currently interactively scrolling the view by holding
 		        either mouse button and dragging. */
 	SLATE_API bool IsUserScrolling() const;
+
+	/** Returns the whole number of lines that fit in the viewport. */
+	SLATE_API int32 GetNumLinesPerPage() const;
+
+	/** Returns whether a page remains in the requested direction. */
+	SLATE_API bool CanScrollPage(EScrollPageDirection Direction) const;
+
+	/** Scrolls one page and returns whether the target offset changed. */
+	SLATE_API bool ScrollPage(EScrollPageDirection Direction);
+
+
+	DECLARE_EVENT(STableViewBase, FOnTableViewLayoutChanged);
+	FOnTableViewLayoutChanged& OnTableViewLayoutChanged() { return OnTableViewLayoutChangedEvent; }
 
 	/**
 	 * Mark the list as dirty so that it will refresh its widgets on next tick.
@@ -353,6 +372,9 @@ protected:
 
 	/** @return the number of items that can fit on the screen */
 	SLATE_API virtual float GetNumLiveWidgets() const;
+
+	/** Returns the maximum valid scroll offset in item units. Fractional, so the last line can sit flush. */
+	SLATE_API double GetMaxScrollOffset() const;
 
 	/**
 	 * Get the number of items that can fit in the view along the line axis (orthogonal to the scroll axis) before creating a new line.
@@ -605,6 +627,9 @@ protected:
 
 	/** Delegate to invoke after the children have been regenerated. */
 	FSimpleDelegate OnItemsRebuilt;
+
+	/** Delegate to invoke after layout regeneration, including geometry changes. */
+	FOnTableViewLayoutChanged OnTableViewLayoutChangedEvent;
 
 #if WITH_EDITORONLY_DATA
 	/** The selection mode that this tree/list is in. Note that it is up to the generated ITableRows to respect this setting. */

@@ -97,6 +97,45 @@ void UListViewBase::EndInertialScrolling()
 	}
 }
 
+int32 UListViewBase::GetNumLinesPerPage() const
+{
+	return MyTableViewBase.IsValid() ? MyTableViewBase->GetNumLinesPerPage() : 1;
+}
+
+bool UListViewBase::CanScrollPagePrevious() const
+{
+	return MyTableViewBase.IsValid() && MyTableViewBase->CanScrollPage(EScrollPageDirection::Previous);
+}
+
+bool UListViewBase::CanScrollPageNext() const
+{
+	return MyTableViewBase.IsValid() && MyTableViewBase->CanScrollPage(EScrollPageDirection::Next);
+}
+
+bool UListViewBase::ScrollPagePrevious()
+{
+	if (!MyTableViewBase.IsValid())
+	{
+		return false;
+	}
+
+	const bool bScrolled = MyTableViewBase->ScrollPage(EScrollPageDirection::Previous);
+	BroadcastPageableStateIfChanged();
+	return bScrolled;
+}
+
+bool UListViewBase::ScrollPageNext()
+{
+	if (!MyTableViewBase.IsValid())
+	{
+		return false;
+	}
+
+	const bool bScrolled = MyTableViewBase->ScrollPage(EScrollPageDirection::Next);
+	BroadcastPageableStateIfChanged();
+	return bScrolled;
+}
+
 void UListViewBase::SetWheelScrollMultiplier(float NewWheelScrollMultiplier)
 {
 	WheelScrollMultiplier = NewWheelScrollMultiplier;
@@ -252,6 +291,7 @@ TSharedRef<SWidget> UListViewBase::RebuildWidget()
 	}
 
 	MyTableViewBase = RebuildListWidget();
+	TableViewLayoutChangedHandle = MyTableViewBase->OnTableViewLayoutChanged().AddUObject(this, &UListViewBase::HandleTableViewLayoutChanged);
 	MyTableViewBase->SetIsScrollAnimationEnabled(bEnableScrollAnimation);
 	MyTableViewBase->SetScrollingAnimationInterpolationSpeed(ScrollingAnimationInterpolationSpeed);
 	MyTableViewBase->SetEnableTouchAnimatedScrolling(bInEnableTouchAnimatedScrolling);
@@ -264,8 +304,37 @@ TSharedRef<SWidget> UListViewBase::RebuildWidget()
 	return MyTableViewBase.ToSharedRef();
 }
 
+void UListViewBase::HandleTableViewLayoutChanged()
+{
+	BroadcastPageableStateIfChanged();
+}
+
+void UListViewBase::BroadcastPageableStateIfChanged()
+{
+	// Broadcast once after layout, then only when either pageable direction changes.
+	const bool bNewCanScrollPagePrevious = CanScrollPagePrevious();
+	const bool bNewCanScrollPageNext = CanScrollPageNext();
+	if (bHasPageableState && bCanScrollPagePrevious == bNewCanScrollPagePrevious && bCanScrollPageNext == bNewCanScrollPageNext)
+	{
+		return;
+	}
+
+	bHasPageableState = true;
+	bCanScrollPagePrevious = bNewCanScrollPagePrevious;
+	bCanScrollPageNext = bNewCanScrollPageNext;
+	OnPageableStateChanged.Broadcast(bCanScrollPagePrevious, bCanScrollPageNext);
+}
+
 void UListViewBase::ReleaseSlateResources(bool bReleaseChildren)
 {
+	if (MyTableViewBase.IsValid() && TableViewLayoutChangedHandle.IsValid())
+	{
+		MyTableViewBase->OnTableViewLayoutChanged().Remove(TableViewLayoutChangedHandle);
+		TableViewLayoutChangedHandle.Reset();
+	}
+
+	bHasPageableState = false;
+
 	Super::ReleaseSlateResources(bReleaseChildren);
 
 	const TArray<UUserWidget*> ActiveEntryWidgets = EntryWidgetPool.GetActiveWidgets();

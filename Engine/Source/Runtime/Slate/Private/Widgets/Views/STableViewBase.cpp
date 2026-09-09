@@ -548,6 +548,7 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			}
 
 			OnItemsRebuilt.ExecuteIfBound();
+			OnTableViewLayoutChangedEvent.Broadcast();
 		}
 	}
 }
@@ -1400,6 +1401,72 @@ void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignme
 float STableViewBase::GetNumLiveWidgets() const
 {
 	return ItemsPanel->GetChildren()->Num();
+}
+
+int32 STableViewBase::GetNumLinesPerPage() const
+{
+	// An exact-multiple viewport lands on an integer, where float noise flips the floor between N and N-1 and silently pages one line short.
+	const double NumLinesOnScreen = LastGenerateResults.ExactNumLinesOnScreen + UE_KINDA_SMALL_NUMBER;
+	return FMath::Max(1, FMath::FloorToInt32(NumLinesOnScreen));
+}
+
+double STableViewBase::GetMaxScrollOffset() const
+{
+	const int32 NumItemsPerLine = FMath::Max(1, GetNumItemsPerLine());
+
+	// Round up so a partial final line still counts as a whole one, rather than relying on the observed item count already being line-aligned.
+	const int32 NumLines = FMath::DivideAndRoundUp(GetNumItemsBeingObserved(), NumItemsPerLine);
+
+	// Zeroed until the first regenerate pass. Use the measured value after that: a row taller than the viewport is legitimately under one line.
+	const double VisibleLines = LastGenerateResults.ExactNumLinesOnScreen > 0.0
+		? LastGenerateResults.ExactNumLinesOnScreen
+		: 1.0;
+
+	return FMath::Max(0.0, (NumLines - VisibleLines) * NumItemsPerLine);
+}
+
+bool STableViewBase::CanScrollPage(EScrollPageDirection Direction) const
+{
+	// DesiredScrollOffset rather than GetTargetScrollOffset, which folds in the FixedLineScrollOffset presentation bias.
+	return Direction == EScrollPageDirection::Previous
+		? DesiredScrollOffset > UE_DOUBLE_KINDA_SMALL_NUMBER
+		: LastGenerateResults.ExactNumLinesOnScreen > 0.0 && !bWasAtEndOfList;
+}
+
+bool STableViewBase::ScrollPage(EScrollPageDirection Direction)
+{
+	if (!CanScrollPage(Direction))
+	{
+		return false;
+	}
+
+	// Offsets are in items, so page in lines and convert back. Floor forward, ceil back, so a page overlaps rather than skips.
+	// Page from DesiredScrollOffset: GetTargetScrollOffset subtracts FixedLineScrollOffset, which would shorten every page by a line.
+	const int32 NumItemsPerLine = FMath::Max(1, GetNumItemsPerLine());
+	const double MaxOffset = GetMaxScrollOffset();
+	const double CurrentLineOffset = DesiredScrollOffset / NumItemsPerLine;
+	const double AlignedLineOffset = Direction == EScrollPageDirection::Previous
+		? FMath::CeilToDouble(CurrentLineOffset)
+		: FMath::FloorToDouble(CurrentLineOffset);
+
+	const double DirectionMultiplier = Direction == EScrollPageDirection::Previous ? -1.0 : 1.0;
+	const double NewLineOffset = AlignedLineOffset + DirectionMultiplier * GetNumLinesPerPage();
+	double NewOffset = FMath::Clamp(NewLineOffset * NumItemsPerLine, 0.0, MaxOffset);
+
+	// Absorb only a remainder smaller than the partial line already showing, so finishing the scroll cannot hide a line of content.
+	// Overshoot by a line because MaxOffset drifts once the view moves; Tick's end-of-list correction settles the exact offset.
+	const double PartialLine = (LastGenerateResults.ExactNumLinesOnScreen - GetNumLinesPerPage()) * NumItemsPerLine;
+	const double RemainderToEnd = Direction == EScrollPageDirection::Previous ? NewOffset : MaxOffset - NewOffset;
+	if (RemainderToEnd < PartialLine)
+	{
+		NewOffset = Direction == EScrollPageDirection::Previous ? 0.0 : MaxOffset + NumItemsPerLine;
+	}
+
+	// The bool overload arms bShouldStopScrollNow, which makes Tick discard the target set below. ScrollToTop/ScrollToBottom avoid it the same way.
+	const double PreviousDesiredOffset = DesiredScrollOffset;
+	EndInertialScrolling();
+	SetScrollOffset(static_cast<float>(NewOffset));
+	return !FMath::IsNearlyEqual(PreviousDesiredOffset, DesiredScrollOffset);
 }
 
 int32 STableViewBase::GetNumItemsPerLine() const

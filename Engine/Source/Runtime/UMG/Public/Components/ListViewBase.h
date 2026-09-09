@@ -20,6 +20,7 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntryGeneratedDynamic, UUserWidget*, Widget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntryReleasedDynamic, UUserWidget*, Widget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntriesGeneratedDynamic, int32, NumEntries);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPageableStateChangedDynamic, bool, bCanScrollPagePrevious, bool, bCanScrollPageNext);
 
 //////////////////////////////////////////////////////////////////////////
 // ITypedUMGListView<T>
@@ -647,9 +648,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void SetScrollOffset(const float InScrollOffset);
 
-	/** Stops the scroll inertia */
-	UFUNCTION(BlueprintCallable, Category = ListView)
+	/** Stops the scroll inertia. */
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void EndInertialScrolling();
+
+	/** The number of whole lines that fit on screen, which is one page of scrolling. Always at least 1, even for an entry taller than the viewport. */
+	UFUNCTION(BlueprintPure, Category = ListViewBase)
+	UMG_API int32 GetNumLinesPerPage() const;
+
+	/** Whether the list is scrolled far enough from the start to page backward. */
+	UFUNCTION(BlueprintPure, Category = ListViewBase)
+	UMG_API bool CanScrollPagePrevious() const;
+
+	/** Whether the list can page forward. False before the first layout pass and once the end of the list is reached. */
+	UFUNCTION(BlueprintPure, Category = ListViewBase)
+	UMG_API bool CanScrollPageNext() const;
+
+	/** Scrolls back one page, overlapping a partially visible line rather than skipping it. Returns false if the scroll offset did not change. */
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API bool ScrollPagePrevious();
+
+	/** Scrolls forward one page, overlapping a partially visible line rather than skipping it. Returns false if the scroll offset did not change. */
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API bool ScrollPageNext();
+
+	/** Called when the ability to page in either direction changes. Fires only on an actual change, including after a resize. */
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Pageable State Changed"))
+	FOnPageableStateChangedDynamic OnPageableStateChanged;
 
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetWheelScrollMultiplier(float NewWheelScrollMultiplier);
@@ -714,6 +739,11 @@ protected:
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override final;
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	UMG_API virtual void SynchronizeProperties() override;
+
+	void HandleTableViewLayoutChanged();
+	void BroadcastPageableStateIfChanged();
+
+	FDelegateHandle TableViewLayoutChangedHandle;
 
 	/** Implement in child classes to construct the actual ListView Slate widget */
 	UMG_API virtual TSharedRef<STableViewBase> RebuildListWidget();
@@ -971,6 +1001,10 @@ private:
 	FOnEntryWidgetReleased OnEntryWidgetReleasedEvent;
 	FOnContainedWidgetChanged ContainedWidgetAddedEvent;
 	FOnContainedWidgetChanged ContainedWidgetRemovedEvent;
+
+	bool bHasPageableState = false;
+	bool bCanScrollPagePrevious = false;
+	bool bCanScrollPageNext = false;
 
 	TSharedPtr<STableViewBase> MyTableViewBase;
 
