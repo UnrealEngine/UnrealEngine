@@ -102,8 +102,6 @@ bool LoadSkinningModelBinary(const std::string& filename,
         regionsIncluded.push_back(regionData.name);
     }
 
-    ModelData.release();
-
     return success;
 }
 
@@ -120,46 +118,42 @@ bool LoadGeneCodeBinary(const std::string& filename,
         CARBON_CRITICAL("Missing file {}. Check your database.", filename);
     }
 
-    auto pFile = OpenUtf8File(filename, "rb");
-    if (pFile)
-    {
-        int readNumOfRegions = 0;
-        size_t itemsRead = fread(&readNumOfRegions, sizeof(readNumOfRegions), 1, pFile);
-        if (itemsRead == 0)
-        {
-            CARBON_CRITICAL("Failed to read binary file {}", filename);
-        }
+    auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(filename);
 
-        bool fileRead = true;
-
-        for (int r = 0; r < readNumOfRegions; r++)
-        {
-            int readNumOfExpressions = 0;
-            itemsRead = fread(&readNumOfExpressions, sizeof(readNumOfExpressions), 1, pFile);
-            if (itemsRead == 0)
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", filename);
-            }
-            std::string regionName;
-            fileRead &= io::FromBinaryFile(pFile, regionName);
-            fileRead &= io::FromBinaryFile(pFile, geneCodeMatrix[regionName].first);
-            fileRead &= io::FromBinaryFile(pFile, geneCodeMatrix[regionName].second);
-            for (int e = 0; e < readNumOfExpressions; e++)
-            {
-                std::string expressionName;
-                fileRead &= io::FromBinaryFile(pFile, expressionName);
-                Eigen::Vector2i range;
-                fileRead &= io::FromBinaryFile(pFile, range);
-                expressionRanges[regionName][expressionName] = std::pair<int, int>(range[0], range[1]);
-            }
-        }
-
-        return fileRead;
-    }
-    else
+    if (!ModelData)
     {
         return false;
     }
+
+    ModelData->open();
+
+    int readNumOfRegions = 0;
+    if (!io::FromBinaryFile(ModelData.get(), readNumOfRegions))
+    {
+        return false;
+    }
+
+    bool fileRead = true;
+    for (int r = 0; r < readNumOfRegions; r++)
+    {
+        int readNumOfExpressions = 0;
+        fileRead &= io::FromBinaryFile(ModelData.get(), readNumOfExpressions);
+
+        std::string regionName;
+        fileRead &= io::FromBinaryFile(ModelData.get(), regionName);
+        fileRead &= io::FromBinaryFile(ModelData.get(), geneCodeMatrix[regionName].first);
+        fileRead &= io::FromBinaryFile(ModelData.get(), geneCodeMatrix[regionName].second);
+        for (int e = 0; e < readNumOfExpressions; e++)
+        {
+            std::string expressionName;
+            fileRead &= io::FromBinaryFile(ModelData.get(), expressionName);
+            Eigen::Vector2i range;
+            fileRead &= io::FromBinaryFile(ModelData.get(), range);
+            expressionRanges[regionName][expressionName] = std::pair<int, int>(range[0], range[1]);
+        }
+    }
+
+    return fileRead;
 }
 
 struct ModelData::Private
