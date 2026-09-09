@@ -27,6 +27,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Containers/StripedMap.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
@@ -3557,7 +3558,7 @@ namespace PlatformInvariantShaderFileHash
 {
 	// Shader source files are treated as immutable after startup (matches GShaderHashCache), so
 	// no invalidation path is provided.
-	static FRWLock                 GCacheLock;
+	static FTransactionallySafeRWLock GCacheLock;
 	static TMap<FString, FSHAHash> GCache;
 } // namespace PlatformInvariantShaderFileHash
 
@@ -3566,14 +3567,14 @@ FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 	using namespace PlatformInvariantShaderFileHash;
 
 	{
-		FRWScopeLock ReadLock(GCacheLock, SLT_ReadOnly);
+		UE::TReadScopeLock ReadLock(GCacheLock);
 		if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
 		{
 			return *Cached;
 		}
 	}
 
-	FRWScopeLock WriteLock(GCacheLock, SLT_Write);
+	UE::TWriteScopeLock WriteLock(GCacheLock);
 
 	// Another thread may have populated the entry while we waited for the write lock.
 	if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
