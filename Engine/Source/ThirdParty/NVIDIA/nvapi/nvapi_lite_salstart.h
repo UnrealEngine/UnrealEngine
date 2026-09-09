@@ -1,6 +1,6 @@
 /*********************************************************************************************************\
 |*                                                                                                        *|
-|* SPDX-FileCopyrightText: Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
+|* SPDX-FileCopyrightText: Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
 |* SPDX-License-Identifier: MIT                                                                           *|
 |*                                                                                                        *|
 |* Permission is hereby granted, free of charge, to any person obtaining a                                *|
@@ -804,9 +804,9 @@
     #define __nvapi__Post_writable_byte_size_
     #define _Post_writable_byte_size_(n)
 #endif
-#ifndef _Outptr_ 
-    #define __nvapi_Outptr_ 
-    #define _Outptr_ 
+#ifndef _Outptr_
+    #define __nvapi_Outptr_
+    #define _Outptr_
 #endif
 
 

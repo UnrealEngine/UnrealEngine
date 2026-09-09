@@ -1,6 +1,6 @@
 /*********************************************************************************************************\
 |*                                                                                                        *|
-|* SPDX-FileCopyrightText: Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
+|* SPDX-FileCopyrightText: Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
 |* SPDX-License-Identifier: MIT                                                                           *|
 |*                                                                                                        *|
 |* Permission is hereby granted, free of charge, to any person obtaining a                                *|
@@ -32,7 +32,9 @@
 
 #include "nvHLSLExtnsInternal.h"
 
+// BEGIN EPIC MOD
 #ifndef __spirv__
+// END EPIC MOD
 //----------------------------------------------------------------------------//
 //------------------------- Warp Shuffle Functions ---------------------------//
 //----------------------------------------------------------------------------//
@@ -162,6 +164,7 @@ int NvGetLaneId()
     g_NvidiaExt[index].opcode   =  NV_EXTN_OP_GET_LANE_ID;
     return g_NvidiaExt.IncrementCounter();
 }
+// BEGIN EPIC MOD
 #endif
 
 // returns value of special register - specify subopcode from any of NV_SPECIALOP_* specified in nvShaderExtnEnums.h - other opcodes undefined behavior
@@ -195,6 +198,8 @@ uint NvGetSpecial(uint subOpCode)
 #endif
 
 #ifndef __spirv__
+// END EPIC MOD
+
 //----------------------------------------------------------------------------//
 //----------------------------- FP16 Atmoic Functions-------------------------//
 //----------------------------------------------------------------------------//
@@ -2603,4 +2608,7 @@ do { \
 } while(0)
 
 #endif
+
+// BEGIN EPIC MOD
 #endif
+// END EPIC MOD
