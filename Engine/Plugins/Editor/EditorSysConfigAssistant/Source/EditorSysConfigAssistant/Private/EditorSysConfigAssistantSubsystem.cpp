@@ -6,6 +6,7 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "EditorSysConfigAssistantModule.h"
+#include "EditorSysConfigAssistantSettings.h"
 #include "EditorSysConfigColumns.h"
 #include "EditorSysConfigFeature.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -125,11 +126,16 @@ bool UEditorSysConfigAssistantSubsystem::ShouldCreateSubsystem(UObject* Outer) c
 	return false;
 #endif
 	
-	if (FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript || IsUsingCookedEditorContent() || !FSlateApplication::IsInitialized())
+	if (FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript || !FSlateApplication::IsInitialized())
 	{
 		return false;
 	}
-	
+
+	if (IsUsingCookedEditorContent() && !GetDefault<UEditorSysConfigAssistantSettings>()->bAllowedInCookedEditor)
+	{
+		return false;
+	}
+
 	return Super::ShouldCreateSubsystem(Outer);
 }
 
