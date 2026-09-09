@@ -106,18 +106,15 @@ UE_DEPRECATED_FORENGINE(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, 
 UE_DEPRECATED_FORENGINE(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
 
 template <ELogVerbosity::Type Verbosity>
-consteval bool IsFatal()
-{
-	static_assert((Verbosity > ELogVerbosity::NoLogging && Verbosity < ELogVerbosity::NumVerbosity) ||
-		Verbosity == ELogVerbosity::SetColor, "Verbosity must be a valid level or SetColor.");
-	return Verbosity == ELogVerbosity::Fatal;
-}
+inline constexpr bool bIsFatal = Verbosity == ELogVerbosity::Fatal;
 
 template <ELogVerbosity::Type Verbosity>
 consteval bool IsVerbosityCompiledIn()
 {
+	static_assert((Verbosity > ELogVerbosity::NoLogging && Verbosity < ELogVerbosity::NumVerbosity) ||
+		Verbosity == ELogVerbosity::SetColor, "Verbosity must be a valid level or SetColor.");
 	// Error <= COMPILED_IN_MINIMUM_VERBOSITY disables SetColor when non-fatal logging is disabled.
-	return IsFatal<Verbosity>() ||
+	return bIsFatal<Verbosity> ||
 		((Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY &&
 		 ELogVerbosity::Error <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY);
 }
@@ -129,7 +126,7 @@ consteval bool IsLogActiveAtCompileTime()
 	{
 		// Error <= CompileTimeVerbosity disables SetColor when non-fatal logging is disabled.
 		return IsVerbosityCompiledIn<Verbosity>() &&
-			(IsFatal<Verbosity>() ||
+			(bIsFatal<Verbosity> ||
 			 ((Verbosity & ELogVerbosity::VerbosityMask) <= CategoryType::CompileTimeVerbosity &&
 		 	  ELogVerbosity::Error <= CategoryType::CompileTimeVerbosity));
 	}
@@ -142,7 +139,7 @@ consteval bool IsLogActiveAtCompileTime()
 template <ELogVerbosity::Type Verbosity, CDerivedFrom<FLogCategoryBase> CategoryType>
 UE_REWRITE bool IsLogActive(const CategoryType& Category)
 {
-	if constexpr (IsFatal<Verbosity>())
+	if constexpr (bIsFatal<Verbosity>)
 	{
 		return true;
 	}
@@ -344,7 +341,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
 		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>()) \
 		{ \
-			if constexpr (::UE::Logging::Private::IsFatal<::ELogVerbosity::Verbosity>()) \
+			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
 			{ \
 				::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
 				CA_ASSUME(false); \
@@ -364,7 +361,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		{ \
 			UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> \
 				LOG_Static(Format UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION); \
-			if constexpr (::UE::Logging::Private::IsFatal<::ELogVerbosity::Verbosity>()) \
+			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
 			{ \
 				Condition \
 				{ \
@@ -427,7 +424,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
 		if constexpr (::UE::Logging::Private::IsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>()) \
 		{ \
-			if constexpr (::UE::Logging::Private::IsFatal<::ELogVerbosity::Verbosity>()) \
+			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
 			{ \
 				::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
 				CA_ASSUME(false); \
