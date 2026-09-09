@@ -28,12 +28,17 @@ namespace verse
 						return Party;
 					}
 				}
+				else
+				{
+					checkf(false, TEXT("Calling GetLocalParty from Verse but USocialSynergySubsystem has not been initialized!"));
+				}
 			}
 			
-			// we have to return a valid something here due to TInterfaceInstance not allowing for returning nullptr.
-			// in the very unlikely scenario that the subsystem is invalid, return a new dummy group.
-			// we also have a check here, as this is likely uncovering a bug condition that needs to be investigated.
-			checkNoEntry();
+			// if we're here then the situation is likely going to be one of the following:
+			// 	a) the subsystem is invalid and we have bigger problems
+			//	b) the player is valid but has an invalid world or player controller because they've disconnected from the session
+			// in the case it's the latter, we want to intentionally return an empty dummy group.
+			// a disconnected player cannot belong to a local party group, so the fact it's empty is not a concern.
 			return NewObject<agent_group_party>();
 		}
 	}
