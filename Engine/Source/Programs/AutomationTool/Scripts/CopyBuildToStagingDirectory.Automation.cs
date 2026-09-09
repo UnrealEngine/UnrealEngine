@@ -3443,6 +3443,9 @@ namespace AutomationScripts
 			// So for now we should exclude anything under /Map/ directories which should solve most problems.
 			PakRules.Filter.AddRule("-.../Map/*");
 
+			// IAS does not support memory mapped bulkdata payloads
+			PakRules.Filter.AddRule("-*.m.ubulk");
+
 			RulesList.Add(PakRules);
 
 			return RulesList;
