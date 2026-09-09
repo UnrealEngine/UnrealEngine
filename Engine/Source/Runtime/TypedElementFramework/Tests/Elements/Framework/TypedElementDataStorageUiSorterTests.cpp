@@ -13,13 +13,37 @@
 namespace UE::Editor::DataStorage::Tests
 {
 	template<typename T>
-	class FSingleValueTestSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort>
+	class FSingleValueTestSorter : public FColumnSorterInterface
 	{
 	public:
 		virtual ~FSingleValueTestSorter() override = default;
 
-		virtual FText GetShortName() const override { return FText::FromString(TEXT("Single value")); }
-		virtual FName GetIdentifier() const override { return "Test.SingleValue"; }
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
+		{
+			if (Values[static_cast<int32>(Left)] == Values[static_cast<int32>(Right)])
+			{
+				return 0;
+			}
+			else
+			{
+				return Values[static_cast<int32>(Left)] < Values[static_cast<int32>(Right)] ? -1 : 1;
+			}
+		}
+
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		{
+			return CreateSortPrefix(ByteIndex, Values[static_cast<int32>(Row)]);
+		}
+
+		virtual ESortType GetSortType() const override
+		{
+			return ESortType::HybridSort;
+		}
+
+		virtual FText GetShortName() const override
+		{
+			return FText::GetEmpty();
+		}
 
 		void SortByPrefix(const ICoreProvider& Storage, uint32 ByteIndex)
 		{
@@ -62,9 +86,15 @@ namespace UE::Editor::DataStorage::Tests
 		}
 
 		TArray<T> Values;
+	};
 
-	protected:
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
+	template<typename... Types>
+	class FMultiValueTestSorter : public FColumnSorterInterface
+	{
+	public:
+		virtual ~FMultiValueTestSorter() override = default;
+
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
 			if (Values[static_cast<int32>(Left)] == Values[static_cast<int32>(Right)])
 			{
@@ -76,20 +106,23 @@ namespace UE::Editor::DataStorage::Tests
 			}
 		}
 
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			return CreateSortPrefix(ByteIndex, Values[static_cast<int32>(Row)]);
+			return Values[static_cast<int32>(Row)].ApplyAfter([this, ByteIndex](auto&&... TupleValues)
+				{
+					return CreateSortPrefix(ByteIndex, TupleValues...);
+				});
 		}
-	};
 
-	template<typename... Types>
-	class FMultiValueTestSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort>
-	{
-	public:
-		virtual ~FMultiValueTestSorter() override = default;
+		virtual ESortType GetSortType() const override
+		{
+			return ESortType::HybridSort;
+		}
 
-		virtual FText GetShortName() const override { return FText::FromString(TEXT("Multi value")); }
-		virtual FName GetIdentifier() const override { return "Test.MultiValue"; }
+		virtual FText GetShortName() const override
+		{
+			return FText::GetEmpty();
+		}
 
 		void SortByPrefix(const ICoreProvider& Storage, uint32 ByteIndex, int32 RangeStart, int32 RangeEnd)
 		{
@@ -135,27 +168,6 @@ namespace UE::Editor::DataStorage::Tests
 		}
 
 		TArray<TTuple<Types...>> Values;
-
-	protected:
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
-		{
-			if (Values[static_cast<int32>(Left)] == Values[static_cast<int32>(Right)])
-			{
-				return 0;
-			}
-			else
-			{
-				return Values[static_cast<int32>(Left)] < Values[static_cast<int32>(Right)] ? -1 : 1;
-			}
-		}
-
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
-		{
-			return Values[static_cast<int32>(Row)].ApplyAfter([this, ByteIndex](auto&&... TupleValues)
-				{
-					return CreateSortPrefix(ByteIndex, TupleValues...);
-				});
-		}
 	};
 
 	TEST_CASE_NAMED(FEditorDataStorageUiSorter_Prefix_UInt64, 
@@ -212,7 +224,7 @@ namespace UE::Editor::DataStorage::Tests
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			FSingleValueTestSorter<int64> Sorter;
-			Sorter.Values.Append({ 1, -1, -2, -8, -7, 42, TNumericLimits<int64>::Min(), TNumericLimits<int64>::Max(), 7, -53221, 33, 1024 });
+			Sorter.Values.Append({ 1, -1, -8, 42, TNumericLimits<int64>::Min(), TNumericLimits<int64>::Max(), 7, -53221, 33, 1024 });
 			Sorter.SortByPrefix(*DataStorage, 0);
 			CHECK(Sorter.Verify(*DataStorage));
 		}
@@ -224,7 +236,7 @@ namespace UE::Editor::DataStorage::Tests
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			FSingleValueTestSorter<int32> Sorter;
-			Sorter.Values.Append({ 1, -1, -2, -8, -7, 42, TNumericLimits<int32>::Min(), TNumericLimits<int32>::Max(), 7, -53221, 33, 1024 });
+			Sorter.Values.Append({ 1, -1, -8, 42, TNumericLimits<int32>::Min(), TNumericLimits<int32>::Max(), 7, -53221, 33, 1024 });
 			Sorter.SortByPrefix(*DataStorage, 0);
 			CHECK(Sorter.Verify(*DataStorage));
 		}
@@ -236,7 +248,7 @@ namespace UE::Editor::DataStorage::Tests
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			FSingleValueTestSorter<int16> Sorter;
-			Sorter.Values.Append({ 1, -1, -2, -8, -7, 42, TNumericLimits<int16>::Min(), TNumericLimits<int16>::Max(), 7, -3221, 33, 1024 });
+			Sorter.Values.Append({ 1, -1, -8, 42, TNumericLimits<int16>::Min(), TNumericLimits<int16>::Max(), 7, -3221, 33, 1024 });
 			Sorter.SortByPrefix(*DataStorage, 0);
 			CHECK(Sorter.Verify(*DataStorage));
 		}
@@ -248,7 +260,7 @@ namespace UE::Editor::DataStorage::Tests
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			FSingleValueTestSorter<int8> Sorter;
-			Sorter.Values.Append({ 1, -1, -2, -8, -7, 42, TNumericLimits<int8>::Min(), TNumericLimits<int8>::Max(), 7, -128, 33, 127 });
+			Sorter.Values.Append({ 1, -1, -8, 42, TNumericLimits<int8>::Min(), TNumericLimits<int8>::Max(), 7, -128, 33, 127 });
 			Sorter.SortByPrefix(*DataStorage, 0);
 			CHECK(Sorter.Verify(*DataStorage));
 		}
@@ -625,8 +637,7 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			// '_' sits between the upper and lower case letters, so it orders differently depending on which way the prefix folds.
-			TArray<FString> Strings{ TEXT("a"), TEXT("bba"), TEXT("Aba"), TEXT("cba"), TEXT("ABac"), TEXT("Aba_c"), TEXT("longstring") };
+			TArray<FString> Strings{ TEXT("a"), TEXT("bba"), TEXT("Aba"), TEXT("cba"), TEXT("ABac"), TEXT("longstring") };
 			FSingleValueTestSorter<TSortStringView<FSortCaseInsensitive, FStringView>> Sorter;
 			Sorter.Values.Append(Strings);
 			Sorter.SortByPrefix(*DataStorage, 0);
@@ -660,15 +671,13 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			// '_' sits between the upper and lower case letters, so it orders differently depending on which way the prefix folds.
 			TArray<FWideString> Strings
-			{
-				TEXT("a"),
-				TEXT("bba"),
-				TEXT("Aba"),
-				TEXT("cba"),
-				TEXT("ABac"),
-				TEXT("Aba_c"),
+			{ 
+				TEXT("a"), 
+				TEXT("bba"), 
+				TEXT("Aba"), 
+				TEXT("cba"), 
+				TEXT("ABac"), 
 				TEXT("longstring")
 			};
 			FSingleValueTestSorter<TSortStringView<FSortCaseInsensitive, FWideStringView>> Sorter;
@@ -696,8 +705,7 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			// '_' sits between the upper and lower case letters, so it orders differently depending on which way the prefix folds.
-			TArray<FAnsiString> Strings{ "a", "bba", "Aba", "cba", "ABac", "Aba_c", "longstring" };
+			TArray<FAnsiString> Strings{ "a", "bba", "Aba", "cba", "ABac", "longstring" };
 			FSingleValueTestSorter<TSortStringView<FSortCaseInsensitive, FAnsiStringView>> Sorter;
 			Sorter.Values.Append(Strings);
 			Sorter.SortByPrefix(*DataStorage, 0);
@@ -710,15 +718,13 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			// '_' sits between the upper and lower case letters, so it orders differently depending on which way the prefix folds.
 			TArray<FText> Strings
-			{
-				FText::FromString("a"),
-				FText::FromString("bba"),
-				FText::FromString("Aba"),
-				FText::FromString("cba"),
-				FText::FromString("ABac"),
-				FText::FromString("Aba_c"),
+			{ 
+				FText::FromString("a"), 
+				FText::FromString("bba"), 
+				FText::FromString("Aba"), 
+				FText::FromString("cba"), 
+				FText::FromString("ABac"), 
 				FText::FromString("longstring")
 			};
 			FSingleValueTestSorter<TSortStringView<FSortCaseInsensitive, FStringView>> Sorter;

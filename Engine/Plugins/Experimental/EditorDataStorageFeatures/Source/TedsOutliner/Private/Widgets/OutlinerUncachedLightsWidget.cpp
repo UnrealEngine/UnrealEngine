@@ -51,11 +51,6 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("OutlinerUncachedLightsWidgetSorter", "Outliner Uncached Lights Sorter");
 	}
 
-	FName FUncachedLightsWidgetSorter::GetIdentifier() const
-	{
-		return "TedsOutliner.UncachedLights";
-	}
-
 	int32 FUncachedLightsWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
 		return 0;
@@ -76,30 +71,6 @@ namespace UE::Editor::DataStorage
 		}
 		
 		return CreateSortPrefix(ByteIndex, -1);
-	}
-
-	int32 FUncachedLightsWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FUncachedLightsWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-		FScratchEntry Scratch, uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FUncachedLightsWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FUncachedLightsWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows,
-		FStructArrayView Scratch) const
-	{
 	}
 }
 

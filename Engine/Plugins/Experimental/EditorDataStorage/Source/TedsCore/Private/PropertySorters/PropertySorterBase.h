@@ -22,15 +22,8 @@ namespace UE::Editor::DataStorage::Sorters
 
 		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
 		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
 		ESortType GetSortType() const override final;
 		FText GetShortName() const override final;
-		FName GetIdentifier() const override final;
 
 	protected:
 		virtual int32 Compare(const CompareType& Left, const CompareType& Right) const = 0;
@@ -41,7 +34,6 @@ namespace UE::Editor::DataStorage::Sorters
 
 		TWeakObjectPtr<const UScriptStruct> ColumnType;
 		const PropertyType* Property;
-		FName Identifier;
 	};
 } // namespace UE::Editor::DataStorage::Sorters
 

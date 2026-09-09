@@ -18,6 +18,7 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "LevelEditor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneOutlinerModule.h"
@@ -56,24 +57,65 @@ namespace UE::Editor::DataStorage
 		return FString();
 	}
 	
+	int32 FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetSortBatchSize() const
+	{
+		return 250;
+	}
+	
+
 	FText FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetShortName() const
 	{
 		return LOCTEXT("FEntityEditorTedsSceneOutlinerLabelWidgetSorter", "Teds Scene Outliner Label Sorter");
 	}
 
-	FName FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetIdentifier() const
+	int32 FEntityEditorTedsSceneOutlinerLabelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
-		return "EntityEditor.SceneOutlinerLabel";
+		const int32 LeftTypePriority = GetTypeInfoPriorityForRow(Storage, Left);
+		const int32 RightTypePriority = GetTypeInfoPriorityForRow(Storage, Right);
+		if (LeftTypePriority != RightTypePriority)
+		{
+			return LeftTypePriority - RightTypePriority;
+		}
+
+		const FTypedElementLabelColumn* LeftLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Left);
+		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
+		if (LeftLabelColumn && RightLabelColumn)
+		{
+			// If Left or Right are entities, strip the GUID before comparison
+			FString LeftLabel = GetGuidStrippedLabel(Storage, Left, LeftLabelColumn);
+			FString RightLabel = GetGuidStrippedLabel(Storage, Right, RightLabelColumn);
+			
+			TStringBuilder<128> LeftKey;
+			TStringBuilder<128> RightKey;
+			AppendNaturalSortKey(LeftKey, LeftLabel);
+			AppendNaturalSortKey(RightKey, RightLabel);
+
+			const int32 NaturalOrderResult = CompareNaturalSortKeys(LeftKey.ToView(), RightKey.ToView());
+			if (NaturalOrderResult != 0)
+			{
+				return NaturalOrderResult;
+			}
+
+			return LeftLabel.Compare(RightLabel, ESearchCase::CaseSensitive);
+		}
+		return 0;
 	}
 
-	void FEntityEditorTedsSceneOutlinerLabelWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
-		const FTypedElementLabelColumn* Column, FOutlinerLabelSortScratch& OutScratch) const
+	FPrefixInfo FEntityEditorTedsSceneOutlinerLabelWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
-		if (Column != nullptr)
+		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
 		{
-			OutScratch.SortKey = BuildNaturalSortKey(GetGuidStrippedLabel(Storage, Row, Column));
-			OutScratch.Priority = GetTypeInfoPriorityForRow(Storage, Row);
+			// strip Guid if row is an entity
+			FString Label = GetGuidStrippedLabel(Storage, Row, LabelColumn);
+
+			TStringBuilder<128> SortKey;
+			AppendNaturalSortKey(SortKey, Label);
+			SortKey.AppendChar(static_cast<TCHAR>(0x00));
+			SortKey.Append(Label);
+
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey.ToView()));
 		}
+		return CreateSortPrefix(ByteIndex, -1);
 	}
 }
 

@@ -3,19 +3,21 @@
 #pragma once
 
 #include <type_traits>
-#include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
-#include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "Internationalization/Text.h"
 #include "Math/NumericLimits.h"
 #include "Misc/EnumClassFlags.h"
-#include "StructUtils/StructArrayView.h"
-#include "StructUtils/StructView.h"
 
 namespace UE::Editor::DataStorage
 {
-
+	
+	namespace Private
+	{
+		static constexpr int32 PrefixBatchSize = 2500;
+		static constexpr int32 SortBatchSize = 2500;
+	} // namespace Private
+	
 	/**
 	 * @section Sort provider
 	 *
@@ -29,12 +31,6 @@ namespace UE::Editor::DataStorage
 		uint64 Prefix = TNumericLimits<uint64>::Max();
 		bool bHasRemainingBytes = false;
 	};
-
-	/**
-	 * A single row's scratch instance, resolved by the framework so a sorter never handles a slot index itself. Empty when the
-	 * sorter declared no scratch type. Retrieve the value with Get<ScratchType>().
-	 */
-	using FScratchEntry = FConstStructView;
 
 	/** Interface to provide sorting of rows by column. */
 	class FColumnSorterInterface
@@ -82,14 +78,8 @@ namespace UE::Editor::DataStorage
 		/** Returns the type of sorting required for this column. */
 		virtual ESortType GetSortType() const = 0;
 
-		/** If set, returns a short name to identify the sorter. */
+		/** If set, this can be used. */
 		virtual FText GetShortName() const = 0;
-
-		/**
-		 * Recognizes the sorter across the instances it's constructed as. It's recommended to namespace it to keep it unique, for example
-		 * "TedsAssetData.AssetName.NoSlash".
-		 */
-		virtual FName GetIdentifier() const = 0;
 
 		/**
 		 * Compare the content of the left row to the right row and return a negative number if left is smaller than right, zero if left
@@ -98,252 +88,89 @@ namespace UE::Editor::DataStorage
 		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const = 0;
 
 		/**
-		 * Version of Compare used once the caching pass has run. Each row arrives with the scratch instance CacheRows filled for it.
-		 * Only called on a sorter that declared a scratch type, so one that caches nothing has nothing to answer here.
-		 */
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left,
-			FScratchEntry LeftScratch, RowHandle Right, FScratchEntry RightScratch) const = 0;
-
-		/**
 		 * The numeric prefix for the column. For numeric values this typically the number itself. For strings it's typically the next 8
-		 * characters or 4 wide characters starting at the provided byte index. The utility function can `CreateSortPrefix` be used to
+		 * characters or 4 wide characters starting at the provided byte index. The utility function can `CreateSortPrefix` be used to 
 		 * help create a prefix from one or more variables.
 		 * Note that using a prefix is limited to only one value that has a variable length (e.g. strings) and has to be the last value
 		 * to be sorted.
 		 */
 		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const = 0;
 
-		/**
-		 * Version of CalculatePrefix used once the caching pass has run. The row arrives with the scratch instance CacheRows filled
-		 * for it. Only called on a sorter that declared a scratch type, so one that caches nothing has nothing to answer here.
-		 */
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-			FScratchEntry Scratch, uint32 ByteIndex) const = 0;
-
-		/** The struct type used for per-row scratch storage, or nullptr when the sorter caches nothing between sort phases. */
-		virtual const UScriptStruct* GetScratchType() const = 0;
 
 		/**
-		 * Fill the scratch instances for a batch of rows before any prefix or compare calls run on them. Called on worker threads over
-		 * non-overlapping ranges, with Scratch narrowed to this batch, so the row at Rows[N] owns the instance at Scratch[N]. Only
-		 * called on a sorter that declared a scratch type.
+		 * The number of rows processed per parallel task when collecting prefixes (used by FixedSize64, FixedSizeOnly, and HybridSort)
 		 */
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows,
-			FStructArrayView Scratch) const = 0;
+		virtual int32 GetPrefixBatchSize() const { return Private::PrefixBatchSize; }
+
+		/**
+		 * Sorters whose Compare() is expensive relative to CalculatePrefix() (builds/compares multiple strings or 
+		 * complex conditions) can override this to a much smaller value, so the non-comparison-based radix pass
+		 * is used at smaller row counts too.
+		 */
+		virtual int32 GetSortBatchSize() const { return Private::SortBatchSize; }
 	};
 
-	/**
-	 * Implements everything a column sorter needs except the comparisons themselves, which are left as protected pure virtuals that
-	 * receive the named columns already looked up, alongside the storage and row for whatever else a sorter reads. Each column
-	 * arrives as a pointer because the hooks run for every row, including those missing it, so the sorter decides where those rows
-	 * sort. Name no columns at all and the hooks lose the arguments entirely rather than gaining ones that are always null.
-	 * The hooks a sorter implements are the On-prefixed ones. Everything without the prefix is supplied here and sealed, so the
-	 * protected section of a specialization is the complete list of what deriving from it obliges a sorter to write.
-	 * A sorter that wants to cache per-row work derives from TCachingColumnSorterInterface below instead.
-	 */
-	template<FColumnSorterInterface::ESortType SortType, TDataColumnType... ColumnTypes>
+	template<FColumnSorterInterface::ESortType SortType, typename ColumnType>
 	class TColumnSorterInterface : public FColumnSorterInterface
 	{
 		static_assert(static_cast<uint32>(SortType) < static_cast<uint32>(ESortType::Max), "Unexpected sort type for TColumnSorterInterface.");
 	};
 
-	template<TDataColumnType... ColumnTypes>
-	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnTypes...> : public FColumnSorterInterface
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType> : public FColumnSorterInterface
 	{
 	public:
 		virtual ~TColumnSorterInterface() override = default;
 
 		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
 		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
 		ESortType GetSortType() const override final;
 
 	protected:
-		/** Called for every row, with a null pointer for any named column the row doesn't have. */
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			uint32 ByteIndex) const = 0;
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
 	};
 
-	template<TDataColumnType... ColumnTypes>
-	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnTypes...> : public FColumnSorterInterface
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType> : public FColumnSorterInterface
 	{
 	public:
 		virtual ~TColumnSorterInterface() override = default;
 
 		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
 		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
 		ESortType GetSortType() const override final;
 
 	protected:
-		/** Called for every row, with a null pointer for any named column the row doesn't have. */
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			uint32 ByteIndex) const = 0;
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
 	};
 
-	template<TDataColumnType... ColumnTypes>
-	class TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnTypes...> : public FColumnSorterInterface
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType> : public FColumnSorterInterface
 	{
 	public:
 		virtual ~TColumnSorterInterface() override = default;
 
 		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
 		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
 		ESortType GetSortType() const override final;
 
 	protected:
-		/** Called for every pair, with a null pointer for any named column a row doesn't have. */
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const ColumnTypes*... LeftColumns,
-			RowHandle Right, const ColumnTypes*... RightColumns) const = 0;
+		virtual int32 Compare(const ColumnType& Left, const ColumnType& Right) const = 0;
 	};
 
-	template<TDataColumnType... ColumnTypes>
-	class TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnTypes...> : public FColumnSorterInterface
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType> : public FColumnSorterInterface
 	{
 	public:
 		virtual ~TColumnSorterInterface() override = default;
 
 		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
 		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
 		ESortType GetSortType() const override final;
 
 	protected:
-		/** Called for every pair, with a null pointer for any named column a row doesn't have. */
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const ColumnTypes*... LeftColumns,
-			RowHandle Right, const ColumnTypes*... RightColumns) const = 0;
-		/** Called for every row, with a null pointer for any named column the row doesn't have. */
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			uint32 ByteIndex) const = 0;
-	};
-
-	/**
-	 * TColumnSorterInterface for a sorter that caches per-row work rather than redoing it on every comparison. OnCacheScratch
-	 * receives the named columns and fills one ScratchType instance per row during the caching pass, after which the comparisons are
-	 * handed that instance instead of the columns. They still receive the storage and row, but reading a column there defeats the
-	 * point of preparing at all, so treat it as the exception for work too rare to be worth caching for every row.
-	 */
-
-	template<FColumnSorterInterface::ESortType SortType, typename ScratchType, TDataColumnType... ColumnTypes>
-	class TCachingColumnSorterInterface : public FColumnSorterInterface
-	{
-		static_assert(static_cast<uint32>(SortType) < static_cast<uint32>(ESortType::Max),
-			"Unexpected sort type for TCachingColumnSorterInterface.");
-	};
-
-	template<typename ScratchType, TDataColumnType... ColumnTypes>
-	class TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ScratchType, ColumnTypes...>
-	{
-		static_assert(sizeof(ScratchType) == 0,
-			"FixedSize64 calls OnCalculatePrefix exactly once per row, so filling a scratch that is then read once is strictly more "
-			"work than not having one. Use FixedSizeOnly or HybridSort if the sorter needs scratch.");
-	};
-
-	template<typename ScratchType, TDataColumnType... ColumnTypes>
-	class TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ScratchType, ColumnTypes...>
-		: public FColumnSorterInterface
-	{
-	public:
-		virtual ~TCachingColumnSorterInterface() override = default;
-
-		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
-		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
-		ESortType GetSortType() const override final;
-
-	protected:
-		/**
-		 * Called for every row, with a null pointer for any named column the row doesn't have. OutScratch arrives default
-		 * constructed, so a row with nothing to record can leave it untouched.
-		 */
-		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			ScratchType& OutScratch) const = 0;
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const ScratchType& Scratch,
-			uint32 ByteIndex) const = 0;
-	};
-
-	template<typename ScratchType, TDataColumnType... ColumnTypes>
-	class TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ScratchType, ColumnTypes...>
-		: public FColumnSorterInterface
-	{
-	public:
-		virtual ~TCachingColumnSorterInterface() override = default;
-
-		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
-		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
-		ESortType GetSortType() const override final;
-
-	protected:
-		/**
-		 * Called for every row, with a null pointer for any named column the row doesn't have. OutScratch arrives default
-		 * constructed, so a row with nothing to record can leave it untouched.
-		 */
-		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			ScratchType& OutScratch) const = 0;
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const ScratchType& LeftScratch,
-			RowHandle Right, const ScratchType& RightScratch) const = 0;
-	};
-
-	template<typename ScratchType, TDataColumnType... ColumnTypes>
-	class TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ScratchType, ColumnTypes...>
-		: public FColumnSorterInterface
-	{
-	public:
-		virtual ~TCachingColumnSorterInterface() override = default;
-
-		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
-		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
-		int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override final;
-		FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override final;
-		const UScriptStruct* GetScratchType() const override final;
-		void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override final;
-		ESortType GetSortType() const override final;
-
-	protected:
-		/**
-		 * Called for every row, with a null pointer for any named column the row doesn't have. OutScratch arrives default
-		 * constructed, so a row with nothing to record can leave it untouched.
-		 */
-		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, const ColumnTypes*... Columns,
-			ScratchType& OutScratch) const = 0;
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const ScratchType& LeftScratch,
-			RowHandle Right, const ScratchType& RightScratch) const = 0;
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const ScratchType& Scratch,
-			uint32 ByteIndex) const = 0;
+		virtual int32 Compare(const ColumnType& Left, const ColumnType& Right) const = 0;
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
 	};
 
 	namespace Private

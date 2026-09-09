@@ -187,9 +187,7 @@ namespace UE::Editor::DataStorage
 		if (IsTableValid(Table))
 		{
 			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Table);
-			// Read the archetype's bit set directly. A composition descriptor is returned by value and carries five further
-			// bitsets it never populates, so going through one copies and destroys all six to answer what is a bit test.
-			const FMassElementBitSet& Composition = Tables[TableHandleAsIndex].Archetype.GetCompositionBitSetChecked();
+			FMassArchetypeCompositionDescriptor Composition = MassEntityManager.GetArchetypeComposition(Tables[TableHandleAsIndex].Archetype);
 			for (const UScriptStruct* Column : Columns)
 			{
 				if (!Composition.Contains(Column))
@@ -331,7 +329,8 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* TableIdTag = nullptr;
 			const UScriptStruct* RelationTag = nullptr;
 
-			const FMassElementBitSet& Columns = Archetype.GetCompositionBitSetChecked();
+			FMassArchetypeCompositionDescriptor Composition = MassEntityManager.GetArchetypeComposition(Archetype);
+			const FMassElementBitSet& Columns = Composition.GetElementsBitSet();
 			Columns.ExportTypes([&TableIdTag, &RelationTag](const UScriptStruct* Type)
 				{
 					if (Type->IsChildOf(FTableIdDynamicTag::StaticStruct()))

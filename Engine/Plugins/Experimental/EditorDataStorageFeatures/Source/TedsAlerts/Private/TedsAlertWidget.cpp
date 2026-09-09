@@ -25,18 +25,9 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("AlertWidgetSorter", "Alert Sorter");
 	}
 
-	FName FAlertWidgetSorter::GetIdentifier() const
+	FPrefixInfo FAlertWidgetSorter::CalculatePrefix(const FAlertColumn& Column, uint32 ByteIndex) const
 	{
-		return "TedsAlerts.Alert";
-	}
-
-	FPrefixInfo FAlertWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const FAlertColumn* Column,
-		uint32 ByteIndex) const
-	{
-		// Rows without an alert sort last.
-		return Column != nullptr
-			? CreateSortPrefix(ByteIndex, -static_cast<int32>(Column->AlertType), Column->Priority)
-			: FPrefixInfo{};
+		return CreateSortPrefix(ByteIndex, -static_cast<int32>(Column.AlertType), Column.Priority);
 	}
 }
 

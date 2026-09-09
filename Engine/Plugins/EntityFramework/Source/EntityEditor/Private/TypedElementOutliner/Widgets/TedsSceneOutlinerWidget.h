@@ -19,12 +19,9 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		virtual FText GetShortName() const override;
-		virtual FName GetIdentifier() const override;
-
-	protected:
-		/** Same key as the base builds, except an entity's label has its GUID stripped first. */
-		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, const FTypedElementLabelColumn* Column,
-			FOutlinerLabelSortScratch& OutScratch) const override;
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		virtual int32 GetSortBatchSize() const override;
 	};
 }
 

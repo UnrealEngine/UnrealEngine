@@ -46,34 +46,6 @@ namespace UE::Editor::DataStorage::Private
 		{
 			return LOCTEXT("FavoriteWidgetSorter", "Favorite Sorter");
 		}
-
-		virtual FName GetIdentifier() const override
-		{
-			return "UnifiedFavorites.Favorite";
-		}
-
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-			return 0;
-		}
-
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-			return FPrefixInfo{};
-		}
-
-		virtual const UScriptStruct* GetScratchType() const override
-		{
-			return nullptr;
-		}
-
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
-		{
-		}
 	};
 
 	//

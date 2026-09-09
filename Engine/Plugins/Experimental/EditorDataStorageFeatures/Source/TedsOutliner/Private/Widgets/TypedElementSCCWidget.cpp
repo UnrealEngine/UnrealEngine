@@ -27,34 +27,6 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("SCCWidgetSorter", "SCC Sorter");
 	}
 
-	FName FSCCWidgetSorter::GetIdentifier() const
-	{
-		return "TedsOutliner.SourceControl";
-	}
-
-	int32 FSCCWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FSCCWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-		uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FSCCWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FSCCWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
-	{
-	}
-
 	FColumnSorterInterface::ESortType FSCCWidgetSorter::GetSortType() const
 	{
 		return ESortType::FixedSize64;

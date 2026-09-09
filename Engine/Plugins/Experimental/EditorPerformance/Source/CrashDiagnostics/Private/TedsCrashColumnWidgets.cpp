@@ -61,18 +61,10 @@ public:
 	{
 		return LOCTEXT("FEditorCrashTimeWidgetSorter", "Editor Crash Time Sorter");
 	}
-	virtual FName GetIdentifier() const override
-	{
-		return "CrashDiagnostics.EditorCrashTime";
-	}
 protected:
-	virtual UE::Editor::DataStorage::FPrefixInfo OnCalculatePrefix(const UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle Row, const FEditorCrashTimeColumn* Column, uint32 ByteIndex) const override
+	virtual UE::Editor::DataStorage::FPrefixInfo CalculatePrefix(const FEditorCrashTimeColumn& Column, uint32 ByteIndex) const override
 	{
-		// Rows without a crash time sort last.
-		return Column != nullptr
-			? UE::Editor::DataStorage::CreateSortPrefix(ByteIndex, Column->TimeOfCrash.GetTicks())
-			: UE::Editor::DataStorage::FPrefixInfo{};
+		return UE::Editor::DataStorage::CreateSortPrefix(ByteIndex, Column.TimeOfCrash.GetTicks());
 	}
 };
 

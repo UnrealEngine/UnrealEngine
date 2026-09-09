@@ -14,17 +14,8 @@ class FMeshPartitionLayerPrioritySorter : public UE::Editor::DataStorage::FColum
 {
 	virtual ESortType GetSortType() const override;
 	virtual FText GetShortName() const override;
-	virtual FName GetIdentifier() const override;
 	virtual int32 Compare(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Left, UE::Editor::DataStorage::RowHandle Right) const override;
 	virtual UE::Editor::DataStorage::FPrefixInfo CalculatePrefix(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, uint32 ByteIndex) const override;
-	virtual int32 CachedCompare(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Left,
-		UE::Editor::DataStorage::FScratchEntry LeftScratch, UE::Editor::DataStorage::RowHandle Right,
-		UE::Editor::DataStorage::FScratchEntry RightScratch) const override;
-	virtual UE::Editor::DataStorage::FPrefixInfo CachedCalculatePrefix(const UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::FScratchEntry Scratch, uint32 ByteIndex) const override;
-	virtual const UScriptStruct* GetScratchType() const override;
-	virtual void CacheRows(const UE::Editor::DataStorage::ICoreProvider& Storage,
-		TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, FStructArrayView Scratch) const override;
 };
 
 USTRUCT()

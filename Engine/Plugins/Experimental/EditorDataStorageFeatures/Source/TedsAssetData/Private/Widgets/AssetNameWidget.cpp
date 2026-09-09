@@ -32,26 +32,14 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("FAssetNameWidgetSorter_NoSlashName", "No slash");
 	}
 
-	FName FAssetNameWidgetSorter_NoSlash::GetIdentifier() const
+	int32 FAssetNameWidgetSorter_NoSlash::Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const
 	{
-		return "TedsAssetData.AssetName.NoSlash";
+		return TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Left.Name).Compare(Right.Name);
 	}
 
-	int32 FAssetNameWidgetSorter_NoSlash::OnCompare(const ICoreProvider& Storage, RowHandle Left, const FAssetNameColumn* LeftColumn,
-		RowHandle Right, const FAssetNameColumn* RightColumn) const
+	FPrefixInfo FAssetNameWidgetSorter_NoSlash::CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const
 	{
-		// Rows without a name sort last.
-		return (LeftColumn != nullptr && RightColumn != nullptr)
-			? TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, LeftColumn->Name).Compare(RightColumn->Name)
-			: static_cast<int32>(LeftColumn == nullptr) - static_cast<int32>(RightColumn == nullptr);
-	}
-
-	FPrefixInfo FAssetNameWidgetSorter_NoSlash::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-		const FAssetNameColumn* Column, uint32 ByteIndex) const
-	{
-		return Column != nullptr
-			? CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Column->Name))
-			: FPrefixInfo{};
+		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Column.Name));
 	}
 
 	//
@@ -63,26 +51,14 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("FAssetNameWidgetSorter_WithSlashName", "With slash");
 	}
 
-	FName FAssetNameWidgetSorter_WithSlash::GetIdentifier() const
+	int32 FAssetNameWidgetSorter_WithSlash::Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const
 	{
-		return "TedsAssetData.AssetName.WithSlash";
+		return TSortNameView(TSortByName<>{}, Left.Name).Compare(Right.Name);
 	}
 
-	int32 FAssetNameWidgetSorter_WithSlash::OnCompare(const ICoreProvider& Storage, RowHandle Left, const FAssetNameColumn* LeftColumn,
-		RowHandle Right, const FAssetNameColumn* RightColumn) const
+	FPrefixInfo FAssetNameWidgetSorter_WithSlash::CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const
 	{
-		// Rows without a name sort last.
-		return (LeftColumn != nullptr && RightColumn != nullptr)
-			? TSortNameView(TSortByName<>{}, LeftColumn->Name).Compare(RightColumn->Name)
-			: static_cast<int32>(LeftColumn == nullptr) - static_cast<int32>(RightColumn == nullptr);
-	}
-
-	FPrefixInfo FAssetNameWidgetSorter_WithSlash::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-		const FAssetNameColumn* Column, uint32 ByteIndex) const
-	{
-		return Column != nullptr
-			? CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<>{}, Column->Name))
-			: FPrefixInfo{};
+		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<>{}, Column.Name));
 	}
 } // namespace UE::Editor::DataStorage
 

@@ -17,10 +17,8 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		virtual FText GetShortName() const override;
-		virtual FName GetIdentifier() const override;
 	protected:
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const FAlertColumn* Column,
-			uint32 ByteIndex) const override;
+		virtual FPrefixInfo CalculatePrefix(const FAlertColumn& Column, uint32 ByteIndex) const override;
 	};
 }
 

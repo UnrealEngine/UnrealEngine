@@ -37,11 +37,6 @@ FText FMeshPartitionLayerPrioritySorter::GetShortName() const
 	return LOCTEXT("FMeshPartitionLayerPrioritySorter", "Priority");
 }
 
-FName FMeshPartitionLayerPrioritySorter::GetIdentifier() const
-{
-	return "MeshPartitionEditorUI.LayerPriority";
-}
-
 int32 FMeshPartitionLayerPrioritySorter::Compare(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Left, UE::Editor::DataStorage::RowHandle Right) const
 {
 	return 0;
@@ -66,32 +61,6 @@ UE::Editor::DataStorage::FPrefixInfo FMeshPartitionLayerPrioritySorter::Calculat
 	}
 
 	return Prefix;
-}
-
-int32 FMeshPartitionLayerPrioritySorter::CachedCompare(const UE::Editor::DataStorage::ICoreProvider& Storage,
-	UE::Editor::DataStorage::RowHandle Left, UE::Editor::DataStorage::FScratchEntry LeftScratch,
-	UE::Editor::DataStorage::RowHandle Right, UE::Editor::DataStorage::FScratchEntry RightScratch) const
-{
-	checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-	return 0;
-}
-
-UE::Editor::DataStorage::FPrefixInfo FMeshPartitionLayerPrioritySorter::CachedCalculatePrefix(
-	const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row,
-	UE::Editor::DataStorage::FScratchEntry Scratch, uint32 ByteIndex) const
-{
-	checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-	return UE::Editor::DataStorage::FPrefixInfo{};
-}
-
-const UScriptStruct* FMeshPartitionLayerPrioritySorter::GetScratchType() const
-{
-	return nullptr;
-}
-
-void FMeshPartitionLayerPrioritySorter::CacheRows(const UE::Editor::DataStorage::ICoreProvider& Storage,
-	TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, FStructArrayView Scratch) const
-{
 }
 
 TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FMeshPartitionLayerPriorityHeaderConstructor::ConstructColumnSorters(

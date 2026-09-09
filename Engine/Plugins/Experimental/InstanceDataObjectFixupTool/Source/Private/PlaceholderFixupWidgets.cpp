@@ -135,32 +135,8 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 				: FPrefixInfo{};
 		}
 
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-			return 0;
-		}
-
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-			return FPrefixInfo{};
-		}
-
-		virtual const UScriptStruct* GetScratchType() const override
-		{
-			return nullptr;
-		}
-
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
-		{
-		}
-
 		virtual ESortType GetSortType() const override { return ESortType::HybridSort; }
 		virtual FText GetShortName() const override { return FText::GetEmpty(); }
-		virtual FName GetIdentifier() const override { return "InstanceDataObjectFixupTool.RowLabel"; }
 
 	private:
 		bool ExtractLabel(const ICoreProvider& Storage, RowHandle Row, FString& OutLabel) const

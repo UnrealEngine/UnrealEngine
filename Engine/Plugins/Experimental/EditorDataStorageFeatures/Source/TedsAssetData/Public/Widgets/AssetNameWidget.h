@@ -21,26 +21,20 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		virtual FText GetShortName() const override;
-		virtual FName GetIdentifier() const override;
 
 	protected:
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const FAssetNameColumn* LeftColumn,
-			RowHandle Right, const FAssetNameColumn* RightColumn) const override;
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const FAssetNameColumn* Column,
-			uint32 ByteIndex) const override;
+		virtual int32 Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const override;
 	};
 
 	class FAssetNameWidgetSorter_WithSlash final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FAssetNameColumn>
 	{
 	public:
 		virtual FText GetShortName() const override;
-		virtual FName GetIdentifier() const override;
 
 	protected:
-		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const FAssetNameColumn* LeftColumn,
-			RowHandle Right, const FAssetNameColumn* RightColumn) const override;
-		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const FAssetNameColumn* Column,
-			uint32 ByteIndex) const override;
+		virtual int32 Compare(const FAssetNameColumn& Left, const FAssetNameColumn& Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const FAssetNameColumn& Column, uint32 ByteIndex) const override;
 	};
 }
 
