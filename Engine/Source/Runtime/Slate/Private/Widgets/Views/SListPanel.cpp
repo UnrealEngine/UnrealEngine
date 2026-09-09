@@ -396,8 +396,10 @@ FTableViewDimensions SListPanel::GetItemSize(const FGeometry& AllottedGeometry, 
 
 			if (ListItemAlignment == EListItemAlignment::EvenlySize)
 			{
-				// Negative extra means shrinking; scale the scroll axis proportionally since the enlarge ratio goes negative past 50% shrink.
-				ExtraDimensions.ScrollAxis = ExtraDimensions.LineAxis >= 0.f
+				// A fixed items-per-line count scales the scroll axis proportionally in both directions to preserve the tile aspect ratio.
+				// Auto-fit views keep the legacy enlarge ratio (and the proportional shrink ratio, which goes negative past 50% shrink).
+				const bool bPreserveAspectRatio = FixedNumItemsPerLineAttribute.Get() > 0 && ItemDimensions.LineAxis > 0.f;
+				ExtraDimensions.ScrollAxis = !bPreserveAspectRatio && ExtraDimensions.LineAxis >= 0.f
 					? ItemDimensions.ScrollAxis * (ExtraDimensions.LineAxis / (ItemDimensions.LineAxis + ExtraDimensions.LineAxis))
 					: ItemDimensions.ScrollAxis * (ExtraDimensions.LineAxis / ItemDimensions.LineAxis);
 			}
