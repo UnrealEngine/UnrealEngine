@@ -530,28 +530,31 @@ extern "C"
 
 // Inline simplified version of above that only works on character type.  Avoids elemsize multiply/divide math and call overhead.
 #define stbds_arrinline_suballoc_char(a, min_capacity) \
-	if (a && stbds_header(a)->inlinealloc)														\
-	{																							\
-		stbds_array_header* h = stbds_header(a);												\
-		char* used_end = a + ((h->length + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1));		\
-		char* capacity_end = a + h->capacity;													\
-		STB_COMMON_ASSERT(h->length >= 0 && h->capacity >= h->length);							\
-		h->capacity = h->length;																\
-		if (capacity_end - used_end < sizeof(stbds_array_header) + min_capacity)				\
-		{																						\
-			a = 0;																				\
-		}																						\
-		else																					\
-		{																						\
-			stbds_array_header* h_suballoc = (stbds_array_header*)used_end;						\
-			h_suballoc->length = 0;																\
-			h_suballoc->capacity = ((capacity_end - used_end) - sizeof(stbds_array_header));	\
-			h_suballoc->hash_table = 0;															\
-			h_suballoc->temp = 0;																\
-			h_suballoc->elemsize = 1;															\
-			h_suballoc->inlinealloc = 1;														\
-			a = (char*)(h_suballoc + 1);														\
-		}}   (void)0
+	do {																						    \
+		if (a && stbds_header(a)->inlinealloc)														\
+		{																							\
+			stbds_array_header* h = stbds_header(a);												\
+			char* used_end = a + ((h->length + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1));		\
+			char* capacity_end = a + h->capacity;													\
+			STB_COMMON_ASSERT(h->length >= 0 && h->capacity >= h->length);							\
+			h->capacity = h->length;																\
+			if (capacity_end - used_end < sizeof(stbds_array_header) + min_capacity)				\
+			{																						\
+				a = 0;																				\
+			}																						\
+			else																					\
+			{																						\
+				stbds_array_header* h_suballoc = (stbds_array_header*)used_end;						\
+				h_suballoc->length = 0;																\
+				h_suballoc->capacity = ((capacity_end - used_end) - sizeof(stbds_array_header));	\
+				h_suballoc->hash_table = 0;															\
+				h_suballoc->temp = 0;																\
+				h_suballoc->elemsize = 1;															\
+				h_suballoc->inlinealloc = 1;														\
+				a = (char*)(h_suballoc + 1);														\
+			}                                                                                       \
+		}																						    \
+	} while (0)
 
 
 #define stbds_arrsetcap(a, n) ((!(a) || stbds_arrcheckcount(n) > stbds_header(a)->capacity) ? (stbds_arrgrow(a, 0, n), 0) : 0)

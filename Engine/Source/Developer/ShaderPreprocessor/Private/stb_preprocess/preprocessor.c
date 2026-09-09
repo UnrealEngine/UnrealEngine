@@ -178,12 +178,6 @@ typedef struct
 	uint32 index;
 } table_entry;
 
-typedef struct
-{
-	char* key;
-	void* value;
-} shpair;
-
 static loadfile_callback_func loadfile_callback;
 static freefile_callback_func freefile_callback;
 static resolveinclude_callback_func resolveinclude_callback;
@@ -204,7 +198,6 @@ typedef struct
 	uint32 count_tombstones;
 	uint32 doubling_threshold;
 	struct stb_arena arena;
-	shpair* verify;
 } pphash;
 
 #define MACRO_BLOOM_FILTER_SIZE 128
@@ -812,14 +805,6 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 	void* vresult = 0;
 	table_entry* table = ht->table;
 
-	if (ht->verify)
-	{
-		char temp[1024];
-		memcpy(temp, key, keylen);
-		temp[keylen] = 0;
-		vresult = shget(ht->verify, temp);
-	}
-
 	if (hash <= HASH_TOMBSTONE)
 		hash += 2;
 	if (table[slot].hash == hash)
@@ -827,8 +812,6 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 		uint32 i = table[slot].index;
 		if (ht->pair[i].key_length == keylen && fast_preprocess_string_equals(key, ht->pair[i].key, keylen))
 		{
-			if (ht->verify)
-				STB_COMMON_ASSERT(vresult == ht->pair[i].value);
 			return ht->pair[i].value;
 		}
 	}
@@ -848,8 +831,6 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 			uint32 i = table[slot].index;
 			if (ht->pair[i].key_length == keylen && fast_preprocess_string_equals(key, ht->pair[i].key, keylen))
 			{
-				if (ht->verify)
-					STB_COMMON_ASSERT(vresult == ht->pair[i].value);
 				return ht->pair[i].value;
 			}
 		}
@@ -869,13 +850,6 @@ int stringhash_delete(pphash* ht, char* key, size_t keylen)
 	uint32 step, i;
 	table_entry* table = ht->table;
 
-	if (ht->verify)
-	{
-		char temp[1024];
-		memcpy(temp, key, keylen);
-		temp[keylen] = 0;
-		shdel(ht->verify, temp);
-	}
 
 	if (hash <= HASH_TOMBSTONE)
 		hash += 2;
@@ -947,17 +921,6 @@ void stringhash_put(pphash* ht, const char* key, size_t keylen, void* value)
 	if (hash <= HASH_TOMBSTONE)
 		hash += 2;
 
-	if (ht->verify)
-	{
-		STB_COMMON_ASSERT(stringhash_get(ht, key, keylen) == NULL);
-	}
-	if (ht->verify)
-	{
-		char temp[1024];
-		memcpy(temp, key, keylen);
-		temp[keylen] = 0;
-		shput(ht->verify, temp, value);
-	}
 
 	if (table[slot].hash > HASH_TOMBSTONE)
 	{
@@ -1015,8 +978,6 @@ void stringhash_create(pphash* ht, int init_size)  // must be power of two or 0
 	memset(ht, 0, sizeof(pphash));
 	ht->first_unused_pair = -1;
 	stringhash_init_table(ht, init_size < 4 ? 16 : init_size);
-	ht->verify = 0;
-	// sh_new_arena(ht->verify);
 }
 
 void stringhash_destroy(pphash* ht)
@@ -1024,8 +985,6 @@ void stringhash_destroy(pphash* ht)
 	stb_arena_free(&ht->arena);
 	arrfree(ht->pair);
 	STB_COMMON_FREE(ht->table);
-	if (ht->verify)
-		shfree(ht->verify);
 }
 
 #ifdef HASHTEST
@@ -3449,6 +3408,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		// macro has arguments, needs parenthesis
 		parse_state ncs = {0}, acs = {0};
 		char** arguments = NULL;
+		char* tmp = 0;	// declared here, not at step 4, so the shared exit below can release it from anywhere
 		int i;
 		int temp_lines;
 		int parse_rest = 0;
@@ -3528,7 +3488,10 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					int err = do_error_code(cs, PP_RESULT_too_many_arguments_to_macro, "Too many arguments supplied to macro '%s'; only %d expected",
 											md->symbol_name, md->num_parameters);
 					if (err)
-						return;
+					{
+						arrfree(copy);	// this argument hasn't been added to the array yet
+						goto release_arguments_and_return;
+					}
 					parse_rest = 1;
 				}
 			}
@@ -3537,7 +3500,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				if (i < md->num_parameters - 1)
 				{
 					do_error(cs, "Too few arguments supplied to macro '%s'; got %d, expected %d", md->symbol_name, i, md->num_parameters);
-					return;
+					arrfree(copy);	// this argument hasn't been added to the array yet
+					goto release_arguments_and_return;
 				}
 			}
 			else
@@ -3549,7 +3513,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					do_error(cs, "Macro '%s' argument list unterminated in expansion of outer macro '%s'", md->symbol_name, in_macro);
 				else
 					do_error(cs, "End-of-file in macro '%s' argument list", md->symbol_name);
-				return;
+				arrfree(copy);	// this argument hasn't been added to the array yet
+				goto release_arguments_and_return;
 			}
 
 			{
@@ -3625,10 +3590,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		}
 
 		if (c->diagnostics && c->stop)
-		{
-			arrfree(arguments);
-			return;
-		}
+			goto release_arguments_and_return;
 
 		//////////////////////////////////////////////////////////////////
 		//
@@ -3663,7 +3625,8 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 							do_error(cs, "Macro '%s' argument list unterminated in expansion of outer macro '%s'", md->symbol_name, in_macro);
 						else
 							do_error(cs, "End-of-file in macro '%s' argument list", md->symbol_name);
-						return;
+						arrfree(copy);	// the variadic argument hasn't been added to the array yet
+						goto release_arguments_and_return;
 					}
 					if (*s == ')')
 						break;
@@ -3725,7 +3688,6 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		acs.dest_will_be_rescanned = 1;
 
 		// populate temporary buffer
-		char* tmp = 0;
 		stbds_arrinline(tmp, char, 4096);
 		for (i = 0; i < arrlen(md->expansion) - 1; ++i)
 		{
@@ -3747,7 +3709,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			if (arguments == NULL || an >= arrlen(arguments))
 			{
 				do_error(cs, "Internal error; arguments array not constructed as expected");
-				return;
+				goto release_arguments_and_return;
 			}
 
 			if (md->expansion[i].eliminate_comma_before_empty_arg)
@@ -3818,7 +3780,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					memcpy(tmp + off, ffm->symbol_name, len);
 				}
 				if (cs->context->stop)
-					return;
+					goto release_arguments_and_return;
 			}
 		}
 
@@ -3855,6 +3817,16 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		arrfree(ncs.src);
 
 		md->disabled = 0;
+		return;
+
+	release_arguments_and_return:
+		// Shared exit for the error paths above. All of these start out on inline stack storage, so the
+		// frees are no-ops in the common case, but any of them can have grown onto the heap. 'tmp' is still
+		// null on the paths that fail before step 4 builds it.
+		for (i = 0; i < arrlen(arguments); ++i)
+			arrfree(arguments[i]);
+		arrfree(arguments);
+		arrfree(tmp);
 	}
 }
 
@@ -4087,8 +4059,10 @@ static int process_include(parse_state* cs, const char* start, conditional_state
 
 				if (data == NULL)
 				{
-					fprintf(stderr, "Preprocessor fatal internal error: was able to open '%s' once, but not the second time.\n", filename);
-					exit(1);
+					// the path resolved a moment ago, so this is an internal inconsistency rather than
+					// anything the shader author did; report it instead of terminating the process
+					do_error(cs, "Internal error: '%s' resolved successfully but could not be loaded.", filename);
+					return RETURN_BEHAVIOR_return;
 				}
 
 				c->num_includes += 1;
@@ -4232,14 +4206,14 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			p = preprocessor_skip_whitespace_simple(p);
 			if (strlen(p) == 0)
-				return;
+				goto line_done;
 
 			char* number_end = NULL;
 			long long int line_number = strtoll(p, &number_end, 10);
 			if (!number_end || number_end == p || llabs(line_number) >= INT_MAX)
 			{
 				do_error_code(cs, PP_RESULT_invalid_line_linenumber, "Invalid #line line number");
-				return;
+				goto line_done;
 			}
 
 			cs->src_line_number = (int)line_number;
@@ -4248,13 +4222,13 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			// file path next. optional - we're done if nothing provided.
 			if (char_is_end_of_line(*p))
-				return;
+				goto line_done;
 
 			// file path should be surrounded by quotes.
 			if (!char_is_quote(*p++))
 			{
 				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				return;
+				goto line_done;
 			}
 
 			// find end of file path
@@ -4265,19 +4239,24 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			if (*path_end != '"')
 			{
 				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				return;
+				goto line_done;
 			}
 
 			ptrdiff_t len = path_end - p;
 			if (len <= 0)
 			{
 				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				return;
+				goto line_done;
 			}
 
 			// apply new file path
 			cs->filename = stb_arena_alloc_string_length(&c->macro_arena, p, len);
 
+		line_done:
+			// every exit above lands here; the directive may have been long enough that
+			// copy_line_without_comments allocated rather than using the caller's buffer
+			if (alloc)
+				arrfree(alloc);
 			return;
 		}
 
@@ -5296,7 +5275,7 @@ char* preprocess_file(const char* filename,
 	c.custom_context = custom_context;
 
 	// allocate the macro definition dictionary very large so (a) it's unlikely to grow,
-	// and (b) so most things hit in there first slot. but going too much bigger can
+	// and (b) so most things hit in their first slot. but going too much bigger can
 	// backfire by slowing down the initialization
 	stringhash_create(&c.macro_map, 4096);
 	
@@ -5433,16 +5412,14 @@ static void init_directive(char* s, int hash)
 	for (i = 0; s[i] != 0; ++i)
 		sum += (uint8)s[i];
 	sum &= (DIRECTIVE_HASH_SIZE - 1);
-	if (sum != hash)
-	{
-		fprintf(stderr, "Preprocessor fatal internal error: hash initialization mismatch for '%s' (%s %d).\n", s, __FILE__, __LINE__);
-		exit(1);
-	}
-	if (directive_hash[hash].name[0] != 0)
-	{
-		fprintf(stderr, "Preprocessor fatal internal error: hash collision between '%s' and '%s' (%s %d).\n", s, directive_hash[hash].name, __FILE__, __LINE__);
-		exit(1);
-	}
+	// These are invariants of the compile-time directive table, so they can only break if that table is
+	// edited incorrectly. Assert rather than terminating the host process, and leave the slot unwritten;
+	// parse_directive_after_hash compares the scanned length against the slot's, and an unwritten slot has
+	// a length of zero, so it can never match a real directive.
+	STB_COMMON_ASSERTF(sum == hash, "Preprocessor directive '%s' hashes to %d, but is registered as %d", s, sum, hash);
+	STB_COMMON_ASSERTF(directive_hash[hash].name[0] == 0, "Preprocessor directive hash collision between '%s' and '%s'", s, directive_hash[hash].name);
+	if (sum != hash || directive_hash[hash].name[0] != 0)
+		return;
 
 	// name member is sized to fit the largest directive (7 characters plus null) -- use strncpy to avoid warnings
 	strncpy(directive_hash[hash].name, s, sizeof(directive_hash[hash].name));
