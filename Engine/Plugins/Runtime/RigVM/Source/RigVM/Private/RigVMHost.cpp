@@ -1868,9 +1868,13 @@ void URigVMHost::ReportLogEntries(bool bInJustRanInit, bool bInIsEventLastInQueu
 
 	if (bInJustRanInit)
 	{
-		RigVMLog->KnownMessages.Reset();
+		if (bEnableLogging)
+		{
+			RigVMLog->KnownMessages.Reset();
+			LoggedMessages.Reset();
+		}
+
 		RigVMLog->ClearReportedFlags();
-		LoggedMessages.Reset();
 		return;
 	}
 
