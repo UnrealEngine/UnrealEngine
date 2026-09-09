@@ -111,7 +111,16 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseMove>)
 		{
-			const bool bHandled = Handler.OnMouseMove();
+			bool bHandled = false;
+			if (Payload.CursorPos.IsSet())
+			{
+				bHandled = Handler.OnMouseMove(Payload.CursorPos.GetValue());
+			}
+			else
+			{
+				bHandled = Handler.OnMouseMove();
+			}
+			
 			UE_LOGF(LogGameThreadInput, VeryVerbose, "MouseMove Handled: %d", bHandled ? 1 : 0);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventRawMouseMove>)

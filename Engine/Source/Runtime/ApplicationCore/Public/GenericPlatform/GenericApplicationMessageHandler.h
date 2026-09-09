@@ -330,6 +330,20 @@ public:
 		return false;
 	}
 
+	/**
+	 * Mouse move whose absolute cursor position travels in the event instead of in ambient platform-cursor
+	 * state. 
+	 * 
+	 * Implementations apply the position to the platform cursor, then run the positionless move
+	 * path. Input sources whose dispatch may run off the game thread (e.g. an InputThreadSafe
+	 * IInputDevice) must use this instead of ICursor::SetPosition() + OnMouseMove(): the multi-threaded
+	 * input proxy captures it, so the cursor write happens at game-thread replay time 
+	 */
+	virtual bool OnMouseMove( const FVector2D CursorPos )
+	{
+		return OnMouseMove();
+	}
+
 	virtual bool OnRawMouseMove( const int32 X, const int32 Y )
 	{
 		return false;

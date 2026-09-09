@@ -36,6 +36,7 @@ public:
 	APPLICATIONCORE_API virtual bool OnMouseWheel(const float Delta) override;
 	APPLICATIONCORE_API virtual bool OnMouseWheel(const float Delta, const FVector2D CursorPos) override;
 	APPLICATIONCORE_API virtual bool OnMouseMove() override;
+	APPLICATIONCORE_API virtual bool OnMouseMove(const FVector2D CursorPos) override;
 	APPLICATIONCORE_API virtual bool OnRawMouseMove(const int32 X, const int32 Y) override;
 	APPLICATIONCORE_API virtual bool OnCursorSet() override;
 	APPLICATIONCORE_API virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, float AnalogValue) override;

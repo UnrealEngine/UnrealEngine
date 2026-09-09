@@ -108,6 +108,12 @@ bool FMultiThreadedInputMessageHandler::OnMouseMove()
 	return false;
 }
 
+bool FMultiThreadedInputMessageHandler::OnMouseMove(const FVector2D CursorPos)
+{
+	PropagateEventToConsumers<FInputEventMouseMove>(TOptional<FVector2D>{CursorPos});
+	return false;
+}
+
 bool FMultiThreadedInputMessageHandler::OnRawMouseMove(const int32 X, const int32 Y)
 {
 	PropagateEventToConsumers<FInputEventRawMouseMove>(X, Y);

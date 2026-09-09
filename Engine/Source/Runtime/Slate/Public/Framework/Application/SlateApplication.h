@@ -1760,6 +1760,7 @@ public:
 	SLATE_API virtual bool OnMouseWheel( const float Delta ) override;
 	SLATE_API virtual bool OnMouseWheel( const float Delta, const FVector2D CursorPos ) override;
 	SLATE_API virtual bool OnMouseMove() override;
+	SLATE_API virtual bool OnMouseMove( const FVector2D CursorPos ) override;
 	SLATE_API virtual bool OnRawMouseMove( const int32 X, const int32 Y ) override;
 	SLATE_API virtual bool OnCursorSet() override;
 	SLATE_API virtual bool OnTouchGesture( EGestureEvent GestureType, const FVector2D& Delta, float WheelDelta, bool bIsDirectionInvertedFromDevice ) override;

@@ -158,6 +158,16 @@ public:
 		return RealMessageHandler->OnMouseMove();
 	}
 
+	virtual bool OnMouseMove(const FVector2D CursorPos) override
+	{
+		if (!bAllowMessageHandling)
+		{
+			return false;
+		}
+
+		return RealMessageHandler->OnMouseMove(CursorPos);
+	}
+
 	virtual bool OnRawMouseMove(const int32 X, const int32 Y) override
 	{
 		if (!bAllowMessageHandling)

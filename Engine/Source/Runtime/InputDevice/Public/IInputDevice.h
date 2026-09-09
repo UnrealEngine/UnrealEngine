@@ -10,11 +10,9 @@ enum class FForceFeedbackChannelType;
 struct FInputDeviceProperty;
 
 /**
- * Governs which thread is allowed to call Tick() and SendControllerEvents() on an IInputDevice.
- * Output methods (SetChannelValue, SetChannelValues, SetLightColor, SetDeviceProperty, haptics, etc.)
- * are always called from the game thread regardless of this affinity declaration.
- *
- * Default is GameThreadOnly — existing third-party IInputDevice plugins require no changes.
+ * Selects the thread that calls the polled methods of an IInputDevice: Tick(), SendPlatformInputEvents()
+ * and SendControllerEvents(). The game thread always calls the output methods (SetChannelValue,
+ * SetChannelValues, SetLightColor, SetDeviceProperty, haptics), whatever the affinity.
  */
 enum class EInputDeviceThreadAffinity : uint8
 {
@@ -22,9 +20,8 @@ enum class EInputDeviceThreadAffinity : uint8
 	GameThreadOnly,
 
 	/**
-	 * Device may be ticked by the dedicated input thread. Tick() and SendControllerEvents()
-	 * must be thread-safe AND must not acquire any lock that the game thread holds across
-	 * the input thread's join. 
+	 * The dedicated input thread can tick the device. The polled methods must be thread-safe. They must
+	 * not take a lock that the game thread holds while it joins the input thread.
 	 */
 	InputThreadSafe,
 };
@@ -53,10 +50,7 @@ public:
 	virtual void SendPlatformInputEvents() {}
 
 	/**
-	 * Returns the thread affinity for this input device — which thread is permitted to call
-	 * Tick() and SendControllerEvents(). Defaults to GameThreadOnly so existing devices
-	 * require no changes. Override and return InputThreadSafe only if both methods are
-	 * fully thread-safe (no game-thread-only APIs, no UObjects, no Slate calls).
+	 * Returns the thread affinity of this device: the thread that can call the polled methods. 
 	 */
 	virtual EInputDeviceThreadAffinity GetThreadAffinity() const { return EInputDeviceThreadAffinity::GameThreadOnly; }
 

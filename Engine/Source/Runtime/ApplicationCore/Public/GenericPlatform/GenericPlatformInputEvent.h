@@ -95,6 +95,10 @@ struct FInputEventMouseWheel
 
 struct FInputEventMouseMove
 {
+	/**
+	 * Absolute cursor position for the OnMouseMove(CursorPos) overload. Unset for the positionless
+	 */
+	TOptional<FVector2D> CursorPos;
 };
 
 struct FInputEventRawMouseMove

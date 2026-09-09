@@ -5585,7 +5585,25 @@ bool FSlateApplication::ProcessMouseButtonDownEvent( const TSharedPtr< FGenericW
 		}
 		else
 		{
-			FWidgetPath WidgetsUnderCursor = LocateWindowUnderMouse( MouseEvent.GetScreenSpacePosition(), GetInteractiveTopLevelWindows(), false, SlateUser->GetUserIndex());
+			// Touch down events carry the producing platform window. Prefer hit-testing that window directly
+			// over a position-based window search. When there are multiple touch surfaces (see Android
+			// FAndroidInputInterface::RegisterSurfaceForTouch) the surfaces can overlap in screen space, so the
+			// topmost window under the point is not necessarily the one that produced the touch.
+			FWidgetPath WidgetsUnderCursor;
+			bool bHitTestedCarriedWindow = false;
+			if (MouseEvent.IsTouchEvent() && PlatformWindow.IsValid())
+			{
+				TSharedPtr<SWindow> TouchedWindow = FSlateWindowHelper::FindWindowByPlatformWindow(GetInteractiveTopLevelWindows(), PlatformWindow.ToSharedRef());
+				if (TouchedWindow.IsValid())
+				{
+					WidgetsUnderCursor = LocateWidgetInWindow(MouseEvent.GetScreenSpacePosition(), TouchedWindow.ToSharedRef(), false, SlateUser->GetUserIndex());
+					bHitTestedCarriedWindow = true;
+				}
+			}
+			if (!bHitTestedCarriedWindow)
+			{
+				WidgetsUnderCursor = LocateWindowUnderMouse(MouseEvent.GetScreenSpacePosition(), GetInteractiveTopLevelWindows(), false, SlateUser->GetUserIndex());
+			}
 
 			PopupSupport.SendNotifications( WidgetsUnderCursor );
 
@@ -6574,6 +6592,17 @@ bool FSlateApplication::OnMouseMove()
 	}
 
 	return Result;
+}
+
+bool FSlateApplication::OnMouseMove( const FVector2D CursorPos )
+{
+	// A move whose absolute position travels in the event instead of in ambient cursor state
+	// Apply it to the platform cursor here on the game thread
+	if (PlatformApplication->Cursor.IsValid())
+	{
+		PlatformApplication->Cursor->SetPosition(static_cast<int32>(CursorPos.X), static_cast<int32>(CursorPos.Y));
+	}
+	return OnMouseMove();
 }
 
 bool FSlateApplication::OnRawMouseMove( const int32 X, const int32 Y )
