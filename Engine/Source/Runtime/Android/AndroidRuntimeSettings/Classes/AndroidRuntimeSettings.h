@@ -651,6 +651,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Audio", meta = (ClampMin = "0", UIMin = "0", DisplayName = "Number of Source Workers"))
 	int32 AudioNumSourceWorkers;
 
+	/** Request audio focus again when the app returns to the foreground. Only has an effect while something is listening for audio focus changes. */
+	UPROPERTY(config, EditAnywhere, Category = "Audio", meta = (DisplayName = "Reacquire Audio Focus On Resume"))
+	bool bReacquireAudioFocusOnResume;
+
 	/** Which of the currently enabled spatialization plugins to use. */
 	UPROPERTY(config, EditAnywhere, Category = "Audio")
 	FString SpatializationPlugin;
