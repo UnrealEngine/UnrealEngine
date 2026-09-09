@@ -4,15 +4,15 @@
 
 #include "Logging/LogMacros.h"
 
-VERSE_API DECLARE_LOG_CATEGORY_EXTERN(LogVerse, Log, All);
+VERSE_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseFramework, Log, All);
 
 // Helper macro for ease of Verse-based logging
 #define VERSE_LOGF(Verbosity, Format, ...) \
 { \
-	UE_LOGF(LogVerse, Verbosity, Format, ##__VA_ARGS__); \
+	UE_LOGF(LogVerseFramework, Verbosity, Format, ##__VA_ARGS__); \
 }
 
 #define VERSE_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "VERSE_LOG has been deprecated, please use VERSE_LOGF instead.") \
 { \
-	UE_LOG(LogVerse, Verbosity, Format, ##__VA_ARGS__); \
+	UE_LOG(LogVerseFramework, Verbosity, Format, ##__VA_ARGS__); \
 }

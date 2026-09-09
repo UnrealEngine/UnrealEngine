@@ -143,7 +143,7 @@ void FVerseMaterialLikeCustomization::InitializeNewVerseAsset(const FAssetData& 
 	int32 PixelHeight = 0;
 	if (!verse::VerseAssetsReflection::TryParseTextureDimensions(AssetData, PixelWidth, PixelHeight))
 	{
-		UE_LOGF(LogVerse, Warning, "Unable to extract texture dimensions for %ls", *AssetData.GetObjectPathString());
+		UE_LOGF(LogVerseFramework, Warning, "Unable to extract texture dimensions for %ls", *AssetData.GetObjectPathString());
 		return;
 	}
 

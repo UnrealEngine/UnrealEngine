@@ -157,7 +157,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_SPHERE(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Center), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
+			UE_VLOG_SPHERE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Center), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -191,7 +191,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_CYLINDER(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
+			UE_VLOG_CYLINDER(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -228,7 +228,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_CONE(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Origin), VerseSpatialMath::ToFVector(Direction), Height.Get(DebugDraw::DefaultDrawSize), AngleWidthRadians.Get(UE_PI / 4.f), Color, TEXT(""));
+			UE_VLOG_CONE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Origin), VerseSpatialMath::ToFVector(Direction), Height.Get(DebugDraw::DefaultDrawSize), AngleWidthRadians.Get(UE_PI / 4.f), Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -267,7 +267,7 @@ namespace verse
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
 			const FBox Box(VerseSpatialMath::ToFVector(Center) - Extent, VerseSpatialMath::ToFVector(Center) + Extent);
-			UE_VLOG_OBOX(DebugOwner, LogVerse, Display, Box, Rotation.Quaternion.ToMatrix(), Color, TEXT(""));
+			UE_VLOG_OBOX(DebugOwner, LogVerseFramework, Display, Box, Rotation.Quaternion.ToMatrix(), Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -301,7 +301,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_CAPSULE(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Center), Height.Get(DebugDraw::DefaultDrawSize) * 0.5f, Radius.Get(25.f), Rotation.Quaternion, Color, TEXT(""));
+			UE_VLOG_CAPSULE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Center), Height.Get(DebugDraw::DefaultDrawSize) * 0.5f, Radius.Get(25.f), Rotation.Quaternion, Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -336,7 +336,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_SEGMENT_THICK(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Thickness.Get(DebugDraw::DefaultThickness), TEXT(""));
+			UE_VLOG_SEGMENT_THICK(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Thickness.Get(DebugDraw::DefaultThickness), TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -369,7 +369,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_LOCATION(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Position), Thickness.Get(DebugDraw::DefaultThickness), Color, TEXT(""));
+			UE_VLOG_LOCATION(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Position), Thickness.Get(DebugDraw::DefaultThickness), Color, TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -401,7 +401,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_ARROW_MAG(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Size.Get(25.f), TEXT(""));
+			UE_VLOG_ARROW_MAG(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Size.Get(25.f), TEXT(""));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -434,7 +434,7 @@ namespace verse
 #if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 		if (const UObject* DebugOwner = GetDebugOwnerObject())
 		{
-			UE_VLOG_WORLDTEXT(DebugOwner, LogVerse, Display, VerseSpatialMath::ToFVector(InPosition), Color, TEXT("%s"), *VerseStringToFString(InText));
+			UE_VLOG_WORLDTEXT(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(InPosition), Color, TEXT("%s"), *VerseStringToFString(InText));
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 

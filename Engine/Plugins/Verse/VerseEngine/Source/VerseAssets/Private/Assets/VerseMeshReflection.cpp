@@ -135,7 +135,7 @@ namespace MeshReflection
 		if (!UserData->IsValid(&ErrorMessage))
 		{
 			const FString ErrorMessageString = ErrorMessage.ToString();
-			UE_LOGF(LogVerse, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessageString);
+			UE_LOGF(LogVerseFramework, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessageString);
 			Output.DigestNotes.AppendFormat("\n%s<#> Mesh %s contains invalid mesh_parts. Validation error was: %s", *Input.Indent, *MeshName, *ErrorMessageString);
 			return;
 		}

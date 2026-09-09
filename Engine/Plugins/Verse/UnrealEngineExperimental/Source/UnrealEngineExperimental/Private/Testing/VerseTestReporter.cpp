@@ -43,13 +43,13 @@ namespace verse
 	void test_reporter::Reset()
 	{
 		ReportedTests.Empty();
-		UE_LOGF(LogVerse, VeryVerbose, "%s", __FUNCTION__);
+		UE_LOGF(LogVerseFramework, VeryVerbose, "%s", __FUNCTION__);
 	}
 
 	void test_reporter::Log(verse::string const& Message, TOptional<Elog_level> const& Level)
 	{
 		FString MessageStr = VerseStringToFString(Message);
-		UE_LOGF(LogVerse, VeryVerbose, "%ls", *MessageStr);
+		UE_LOGF(LogVerseFramework, VeryVerbose, "%ls", *MessageStr);
 	}
 
 	void test_reporter::Log(TNonNullPtr<verse::message> Message, TOptional<Elog_level> const& Level)
@@ -114,7 +114,7 @@ namespace verse
 			}
 		}
 
-		UE_LOGF(LogVerse, Log, "[%ls] %ls:\n\t%ls: - %ls\n\tSTART %.18f DURATION %.18f", 
+		UE_LOGF(LogVerseFramework, Log, "[%ls] %ls:\n\t%ls: - %ls\n\tSTART %.18f DURATION %.18f", 
 			*GetResultString(Result), 
 			*ReportedTests[CategoryStr]->Name, 
 			*ReportedTests[CategoryStr]->SubCategoriesMap[SubCategoryStr]->Name, 
@@ -183,7 +183,7 @@ namespace verse
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->Close();
 
-		UE_LOGF(LogVerse, Log, "VerseTestReporterResults=%ls", *SummaryJsonString);
+		UE_LOGF(LogVerseFramework, Log, "VerseTestReporterResults=%ls", *SummaryJsonString);
 	}
 
 	FString test_reporter::GetOptionalString(TOptional<verse::string> const& OptionalString, FString DefaultString)

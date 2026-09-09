@@ -10,6 +10,7 @@
 
 template<typename ObjectType>
 class TNonNullPtr;
+struct FLogCategoryBase;
 class UObject;
 
 namespace verse
@@ -20,6 +21,10 @@ namespace verse
 
 namespace DiagnosticUtils
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	UNREALENGINEEXPERIMENTAL_API FLogCategoryBase& GetVersePrintLogCategoryForTests();
+#endif
+
 	void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color);
 	void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color, const UObject* WorldContext);
 }

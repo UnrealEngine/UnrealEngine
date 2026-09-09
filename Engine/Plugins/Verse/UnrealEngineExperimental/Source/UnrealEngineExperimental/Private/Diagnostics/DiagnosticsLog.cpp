@@ -28,7 +28,22 @@
 #include "Temporary.Diagnostics.log.gen.ipp"
 #include "Temporary.Diagnostics.log_channel.gen.ipp"
 #include "Temporary.Diagnostics.log_level.gen.ipp"
-#include "VerseLogging.h"
+#include "Logging/LogMacros.h"
+
+// WARNING -------------------------------------------------------------------------
+// - this category is reserved exclusively for user-code-originated logging,
+//   eg. to implement verse's `Print` function.
+// - it must never be used for Verse-related epic-internal logging;
+//   use LogVerseFramework instead.
+DEFINE_LOG_CATEGORY_STATIC(LogVerse, Log, All);
+// ---------------------------------------------------------------------------------
+
+#if WITH_DEV_AUTOMATION_TESTS
+FLogCategoryBase& DiagnosticUtils::GetVersePrintLogCategoryForTests()
+{
+	return LogVerse;
+}
+#endif
 
 DECLARE_STATS_GROUP(TEXT("Verse Diagnostics"), STATGROUP_VerseDiagnostics, STATCAT_Advanced);
 
@@ -36,10 +51,6 @@ DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Time"), STAT_VerseDiagnosticLogTim
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Localized Time"), STAT_VerseDiagnosticLogLocalizedTime, STATGROUP_VerseDiagnostics);
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Time Commit Engine Log"), STAT_VerseDiagnosticLogTime_CommitEngineLog, STATGROUP_VerseDiagnostics);
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Time Commit Diagnostic"), STAT_VerseDiagnosticLogTime_CommitDiagnostic, STATGROUP_VerseDiagnostics);
-
-DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Callstack Screen Time"), STAT_VerseDiagnosticLogCallstackScreenTime, STATGROUP_VerseDiagnostics);
-DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Callstack Screen Time Commit"), STAT_VerseDiagnosticLogCallstackScreenTime_Commit, STATGROUP_VerseDiagnostics);
-DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Callstack Screen Time Error"), STAT_VerseDiagnosticLogCallstackScreenTime_Error, STATGROUP_VerseDiagnostics);
 
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Screen Time"), STAT_VerseDiagnosticLogScreenTime, STATGROUP_VerseDiagnostics);
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Localized Screen Time"), STAT_VerseDiagnosticLogLocalizedScreenTime, STATGROUP_VerseDiagnostics);
@@ -411,32 +422,6 @@ namespace verse
 					};
 
 					AddToTransactionWorklist(MoveTemp(BroadcastLogMessageFn), MoveTemp(RollbackFlag));
-				}
-			}
-
-			void LogCallstackToScreen(Elog_level vLogLevel, FStringView ChannelName, color const& Color, double Duration)
-			{
-				SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogCallstackScreenTime);
-				if (GAreScreenMessagesEnabled)
-				{
-					FLogLineBuilder Builder;
-					FStringView MessageView = Utils::FormatScriptCallstack(Builder, ChannelName);
-					if (MessageView.Len() > 0)
-					{
-						Duration = GetActualDuration(Duration);
-
-						::Verse::Stm::OnCommit([Duration, Color, Message = FString(MessageView)]
-						{
-							SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogCallstackScreenTime_Commit);
-							check(GEngine);
-							GEngine->AddOnScreenDebugMessage((uint64)-1, Duration, verse::Colors::ToFColor(Color), Message);
-						});
-					}
-				}
-				else
-				{
-					SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogCallstackScreenTime_Error);
-					UE_LOGF(LogVerse, VeryVerbose, "Cannot print to screen because screen messages disabled. Reason: CoreGlobals::GAreScreenMessagesEnabled is set to false.");
 				}
 			}
 

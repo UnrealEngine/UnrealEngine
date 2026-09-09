@@ -2,4 +2,4 @@
 
 #include "VerseLogging.h"
 
-VERSE_API DEFINE_LOG_CATEGORY(LogVerse);
+VERSE_API DEFINE_LOG_CATEGORY(LogVerseFramework);
