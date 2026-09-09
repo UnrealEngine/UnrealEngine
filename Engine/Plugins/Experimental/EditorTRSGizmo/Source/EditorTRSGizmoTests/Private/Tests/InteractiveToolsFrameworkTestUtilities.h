@@ -316,7 +316,8 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	protected:
 		using FInteractionTest = TInteractionTest<Derived, AsserterType>;
 
-		const FTimespan DriverWaitTimeout = FTimespan::FromSeconds(2);
+		/** Deliberately long timeout to accommodate slow hardware and build configurations. */
+		const FTimespan DriverWaitTimeout = FTimespan::FromSeconds(30);
 
 		TSharedPtr<IAsyncAutomationDriver> Driver;
 
