@@ -269,25 +269,14 @@ namespace Vst
         Nowhere
     };
 
-    /**
-     * Defines where a node's aux children (attributes) render by default, when the child itself does not
-     * declare a placement via Clause::EForm::IsPrependAttributeHolder.
-     */
-    enum class EDefaultAuxPlacement : uint8_t
-    {
-        None,        // the node overrides its own aux printing
-        Prefix,      // rendered before the node as @attribute
-        Postfix,     // rendered after the node as <specifier>
-    };
-
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom, DefaultAuxPlacement) NodeName,
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) NodeName,
     enum class NodeType : uint8_t
     {
         VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
     };
 #undef VISIT_VSTNODE
 
-#define VISIT_VSTNODE(NodeName, RequiredChildren, Precedence, SupportsManyChildren, ChildDeletionBehavior, IsCAtom, DefaultAuxPlacement) {#NodeName, RequiredChildren, Precedence, ESupportsManyChildren::SupportsManyChildren, EChildDeletionBehavior::ChildDeletionBehavior, IsCAtom, EDefaultAuxPlacement::DefaultAuxPlacement},
+#define VISIT_VSTNODE(NodeName, RequiredChildren, Precedence, SupportsManyChildren, ChildDeletionBehavior, IsCAtom) {#NodeName, RequiredChildren, Precedence, ESupportsManyChildren::SupportsManyChildren, EChildDeletionBehavior::ChildDeletionBehavior, IsCAtom},
     constexpr struct NodeInfo
     {
         const char* FormalName;
@@ -296,7 +285,6 @@ namespace Vst
         ESupportsManyChildren SupportsManyChildren;
         EChildDeletionBehavior ChildDeletionBehavior;
         bool bIsCAtom;
-        EDefaultAuxPlacement DefaultAuxPlacement;
     } NodeInfos[] = {
         VERSE_ENUM_VSTNODES(VISIT_VSTNODE)};
 #undef VISIT_VSTNODE
@@ -328,11 +316,6 @@ namespace Vst
     inline EChildDeletionBehavior GetChildDeletionBehavior(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].ChildDeletionBehavior;
-    }
-
-    inline EDefaultAuxPlacement GetDefaultAuxPlacement(const NodeType TypeOfNode)
-    {
-        return NodeInfos[static_cast<uint8_t>(TypeOfNode)].DefaultAuxPlacement;
     }
 
     struct Node
@@ -948,12 +931,11 @@ namespace Vst
             NoSemicolonOrNewline,     // The clause does not contains a semicolon or a newline: x or {x} or {x,y} but not {x;}
             HasSemicolonOrNewline,    // The clause does contain a semicolon or a newline: {x;} or {x;y,z} or \n\tx
 
-            /// Used for clauses that have a single attribute identifier VST node within it. This means the clause is
-            /// before the element it attributes, and so is written with a leading `@` and no brackets
-            /// (i.e. `@custom_attribute identifier`).
+            /// Used for clauses that have a single attribute identifier VST node within it. This means the clause should use angle brackets (i.e. `<`/`>`) instead of curly braces.
+            /// This also means that the clause is before the identifier (i.e. `<@custom_attribute>identifier`).
             IsPrependAttributeHolder,
-            /// Used for clauses that have a single attribute identifier VST node within it. This means the clause is
-            /// after the element it attributes, and so is written in angle brackets (i.e. `class<pure>`).
+            /// Used for clauses that have a single attribute identifier VST node within it. This means the clause should use angle brackets (i.e. `<`/`>`) instead of curly braces.
+            /// This also means that the clause is after the identifier (i.e. `class<pure>`).
             IsAppendAttributeHolder
         };
 
@@ -2221,9 +2203,9 @@ namespace Vst
         const Vst::NodeType node_type = node->GetElementType();
         switch (node_type)
         {
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom, DefaultAuxPlacement) \
-    case Vst::NodeType::NodeName:                                                                                                        \
-        return visit_policy.visit(node->As<Vst::NodeName>());                                                                            \
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) \
+    case Vst::NodeType::NodeName:                                                                                   \
+        return visit_policy.visit(node->As<Vst::NodeName>());                                                       \
         break;
             VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
 #undef VISIT_VSTNODE
@@ -2233,14 +2215,8 @@ namespace Vst
         }
     }
 
-    /**
-     * Populate the specified prefix (@attribute) and postfix (<specifier>) containers with the specified node's aux nodes
-     *     according to each aux node's prefix/postfix form, or falling back to the the node's default placement.
-     */
-    VERSECOMPILER_API void PopulatePrePostfixAux(const TNodeRef<Node>& InNode, NodeArray& OutPrefixAux, NodeArray& OutPostfixAux);
-
     // Verify all Vst::Node::StaticType are valid
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom, DefaultAuxPlacement) static_assert(NodeName::StaticType == NodeType::NodeName, #NodeName "::StaticType must be Vst::NodeType::" #NodeName);
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) static_assert(NodeName::StaticType == NodeType::NodeName, #NodeName "::StaticType must be Vst::NodeType::" #NodeName);
     VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
 #undef VISIT_VSTNODE
 

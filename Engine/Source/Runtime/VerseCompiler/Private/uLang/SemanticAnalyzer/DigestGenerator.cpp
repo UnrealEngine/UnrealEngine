@@ -1928,25 +1928,6 @@ private:
         return ResultValue.AsRef();
     }
 
-    // Return the necessary IsPrependAttributeHolder or IsAppendAttributeHolder form for the specified attribute class
-    // @todo: SOL-9981: This code should be formalized in the attribute class so that we don't need this special case code
-    Verse::Vst::Clause::EForm GetAttributeClauseForm(const CClass& AttributeClass) const
-    {
-        const CAttributable& AttributeClassAttributes = AttributeClass.GetAttributes();
-
-        const bool bIsAttribute = AttributeClassAttributes.HasAttributeClass(_Program._attributeScopeAttribute, _Program);
-        const bool bIsSpecifier = AttributeClassAttributes.HasAttributeClass(_Program._attributeScopeSpecifier, _Program);
-        if (bIsAttribute)
-        {
-            ULANG_ASSERTF(!bIsSpecifier, "Attribute class `%s` cannot be defined for both @attribute and <specifier> scopes.", AttributeClass.AsNameCString());
-            return Verse::Vst::Clause::EForm::IsPrependAttributeHolder;
-        }
-
-        // @todo: include this?
-        //ULANG_ASSERTF(bIsSpecifier, "Attribute class `%s` must be defined as either @attribute or <specifier>.", AttributeClass.AsNameCString());
-        return Verse::Vst::Clause::EForm::IsAppendAttributeHolder;
-    }
-
     template<typename Func>
     void GenerateForAttributeArchetype(TSPtr<uLang::CExprArchetypeInstantiation> AttributeExpr, const CClass* AttributeClass, const Func& SelectAttributable) const
     {
@@ -1967,7 +1948,7 @@ private:
         MacroInst->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
 
         // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-        TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(MacroInst.As<Node>(), NullWhence(), GetAttributeClauseForm(*AttributeClass));
+        TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(MacroInst.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
         Attributable->AppendAux(WrapperClause);
     }
 
@@ -2041,7 +2022,7 @@ private:
             Call->AppendChild(ValueClause);
             Call->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
             // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(Call.As<Node>(), NullWhence(), GetAttributeClauseForm(*AttributeClass));
+            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(Call.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
             Attributable->AppendAux(WrapperClause);
         }
         else
@@ -2054,7 +2035,7 @@ private:
             {
                 AttributeIdentifier->SetNewLineAfter(true);
             }
-            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(AttributeIdentifier.As<Node>(), NullWhence(), GetAttributeClauseForm(*AttributeClass));
+            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(AttributeIdentifier.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
             Attributable->AppendAux(WrapperClause);
         }
     }

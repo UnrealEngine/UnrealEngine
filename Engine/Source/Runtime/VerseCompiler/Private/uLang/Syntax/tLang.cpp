@@ -66,13 +66,9 @@ namespace Verse
             {
                 return;
             }
-            PrintAuxChildrenAfter(Aux->GetChildren());
-        }
 
-        void PrintAuxChildrenAfter(const Vst::NodeArray& AuxChildren)
-        {
-            for (const Vst::TNodeRef<Vst::Node>& CurrentChild : AuxChildren)
-            {
+            for (const Vst::TNodeRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
+            {                    
                 // the actual attribute node is wrapped in a dummy Clause (used to preserve comments in the VST)
                 ULANG_ASSERTF(CurrentChild->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
                 ULANG_ASSERTF(CurrentChild->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
@@ -140,10 +136,9 @@ namespace Verse
             {
                 do_indent();
             }
-            // Gather all attributes into their prepend/append containers
-            Vst::NodeArray PrefixAux, PostfixAux;
-            Vst::PopulatePrePostfixAux(InNode, PrefixAux, PostfixAux);
-
+            const Vst::TNodePtr<Vst::Clause>& Aux = InNode->GetAux();
+            bool bPrintAuxAfter = InNode->IsA<Vst::Identifier>() || InNode->IsA<Vst::PrePostCall>();
+            bool bPrintAnyAux = Aux.IsValid() && !InNode->IsA<Vst::Mutation>();
             bool bCanHaveLineBreak = true;
             if (InNode->HasParent())
             {
@@ -163,51 +158,53 @@ namespace Verse
                 do_indent();
                 bSpacingNewlinePending = false;
             }
-            // Print @attributes
-            for (const Vst::TNodeRef<Vst::Node>& CurrentChild : PrefixAux)
+            if (bPrintAnyAux && !bPrintAuxAfter)
             {
-                if (bNewlinePending)
+                for (const Vst::TNodeRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
                 {
-                    bNewlinePending = false;
-                    os.Append('\n');
-                    do_indent();
-                }
-                // Because each attribute will have a newline after itself, we take into account if a attribute
-                // was just printed with a newline, and add the necessary indentation.
-                else if (os.LastByte() == '\n')
-                {
-                    do_indent();
-                }
+                    if (bNewlinePending)
+                    {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
+                    // Because each attribute will have a newline after itself, we take into account if a attribute
+                    // was just printed with a newline, and add the necessary indentation.
+                    else if (os.LastByte() == '\n')
+                    {
+                        do_indent();
+                    }
 
-                // the actual attribute node is wrapped in a dummy Clause (used to preserve comments in the VST)
-                ULANG_ASSERTF(CurrentChild->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
-                ULANG_ASSERTF(CurrentChild->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
+                    // the actual attribute node is wrapped in a dummy Clause (used to preserve comments in the VST)
+                    ULANG_ASSERTF(CurrentChild->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
+                    ULANG_ASSERTF(CurrentChild->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
 
-                for (const Vst::TNodeRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
-                {
-                    Vst::Node::VisitWith(PreCommentNode, *this);
-                }
+                    for (const Vst::TNodeRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
+                    {
+                        Vst::Node::VisitWith(PreCommentNode, *this);
+                    }
 
-                if (bNewlinePending)
-                {
-                    bNewlinePending = false;
-                    os.Append('\n');
-                    do_indent();
-                }
-                os.Append('@');
-                const Vst::TNodeRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
-                PrintElement(AttributeNode);
-                // NOTE: (yiliang.siew) Force spaces between attributes or newlines, depending on the context.
-                if (!AttributeNode->HasNewLinesAfter()
-                    // If there is already a newline, do not add a space. This newline could have been printed by a postfix comment.
-                    && bCanHaveLineBreak && !HasTrailingNewLine(this->os))
-                {
-                    os.Append(' ');
-                }
+                    if (bNewlinePending)
+                    {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
+                    os.Append('@');
+                    const Vst::TNodeRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
+                    PrintElement(AttributeNode);
+                    // NOTE: (yiliang.siew) Force spaces between attributes or newlines, depending on the context.
+                    if (!AttributeNode->HasNewLinesAfter()
+                        // If there is already a newline, do not add a space. This newline could have been printed by a postfix comment.
+                        && bCanHaveLineBreak && !HasTrailingNewLine(this->os))
+                    {
+                        os.Append(' ');
+                    }
 
-                for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
-                {
-                    Vst::Node::VisitWith(PostCommentNode, *this);
+                    for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
+                    {
+                        Vst::Node::VisitWith(PostCommentNode, *this);
+                    }
                 }
             }
             // NOTE: (yiliang.siew) We print the prefix comments here because if a node has prepend attributes,
@@ -238,10 +235,9 @@ namespace Verse
                 do_indent();
             }
             Vst::Node::VisitWith(InNode, *this);
-            // Print <specifiers>
-            if (!PostfixAux.IsEmpty())
+            if (bPrintAnyAux && bPrintAuxAfter)
             {
-                PrintAuxChildrenAfter(PostfixAux);
+                PrintAuxAfter(Aux);
             }
             for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : InNode->GetPostfixComments())
             {
@@ -2965,34 +2961,6 @@ namespace Verse
         static_assert(sizeof(Parens) == 120);
         static_assert(sizeof(ParseError) == 120);
         static_assert(sizeof(Escape) == 112);
-
-        void PopulatePrePostfixAux(const TNodeRef<Node>& InNode, NodeArray& OutPrefixAux, NodeArray& OutPostfixAux)
-        {
-            const TNodePtr<Clause>& Aux = InNode->GetAux();
-            const EDefaultAuxPlacement DefaultPlacement = GetDefaultAuxPlacement(InNode->GetElementType());
-            if (!Aux.IsValid() || DefaultPlacement == EDefaultAuxPlacement::None)
-            {
-                return;
-            }
-
-            for (const TNodeRef<Node>& AuxChild : Aux->GetChildren())
-            {
-                const Clause* AuxChildClause = AuxChild->AsNullable<Clause>();
-                if (AuxChildClause && AuxChildClause->GetForm() == Clause::EForm::IsPrependAttributeHolder)
-                {
-                    OutPrefixAux.Add(AuxChild);
-                    continue;
-                }
-                else if (DefaultPlacement == EDefaultAuxPlacement::Postfix)
-                {
-                    OutPostfixAux.Add(AuxChild);
-                }
-                else
-                {
-                    OutPrefixAux.Add(AuxChild);
-                }
-            }
-        }
 
     } // namespace Vst
 
