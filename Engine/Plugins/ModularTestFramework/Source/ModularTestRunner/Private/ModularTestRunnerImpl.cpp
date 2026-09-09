@@ -193,8 +193,9 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
 	{
-		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code 0.");
-		FPlatformMisc::RequestExitWithStatus(true, 0);
+		const uint8 ExitCode = FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty() ? 0 : 1;
+		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code %u.", ExitCode);
+		FPlatformMisc::RequestExitWithStatus(true, ExitCode);
 	}
 }
 
@@ -587,6 +588,45 @@ static int32 ComputeSuiteEnvRank(UModularTestSuite* Suite)
 // Runs after all async discovery work completes.
 static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString> PluginNames)
 {
+	const TMap<FString, TMap<FString, FString>>& DiscoveryErrors = FModularTestRegistry::Get().GetDiscoveryErrors();
+	TSet<FString> DiscoveryFailedCompanions;
+	TSet<FString> DiscoveryFailedPlugins;
+
+	if (!DiscoveryErrors.IsEmpty())
+	{
+		TMap<FString, FString> ReasonsByCompanion;
+		for (const TPair<FString, TMap<FString, FString>>& CompanionErrors : DiscoveryErrors)
+		{
+			TArray<FString> Reasons;
+			for (const TPair<FString, FString>& Error : CompanionErrors.Value)
+			{
+				UE_LOGF(LogModularTest, Error, "[Executor] Test discovery failed for '%ls' in companion '%ls': %ls", *Error.Key, *CompanionErrors.Key, *Error.Value);
+				Reasons.Add(FString::Printf(TEXT("%s: %s"), *Error.Key, *Error.Value));
+			}
+
+			DiscoveryFailedCompanions.Add(CompanionErrors.Key);
+			ReasonsByCompanion.Add(CompanionErrors.Key, FString::Join(Reasons, TEXT("\n")));
+		}
+
+		for (const TPair<FString, FModularTestConfig>& Config : State->Configs)
+		{
+			for (const FModularTestConfigEntry& Entry : Config.Value.Entries)
+			{
+				const FString Companion = State->ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
+				if (const FString* Reason = ReasonsByCompanion.Find(Companion))
+				{
+					UE::MTF::RecordCompanionFailureReason(Entry.TestPlugin.ToString(), *Reason);
+					DiscoveryFailedPlugins.Add(Config.Key);
+				}
+			}
+		}
+
+		PluginNames.RemoveAll([&DiscoveryFailedPlugins](const FString& PluginName)
+		{
+			return DiscoveryFailedPlugins.Contains(PluginName) && !FModularTestRegistry::Get().FindRegistration(PluginName);
+		});
+	}
+
 	if (PluginNames.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
@@ -602,7 +642,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	TMap<FString, int32> NameToPriority;
 	FModularTestRunner::AssignSortPriorities(PluginNames, State->Configs, State->ResolvedNameCache, NameToPriority);
 
-	TArray<FModularTestBucket> AllBuckets = FModularTestScheduler::BuildBuckets(PluginNames);
+	TArray<FModularTestBucket> AllBuckets = FModularTestScheduler::BuildBuckets(PluginNames, State->Configs);
 	if (AllBuckets.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
@@ -617,6 +657,8 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	UE::MTF::Private::GRegisteredExecutor = MakeShared<FModularTestExecutor>();
 	UE::MTF::Private::GRegisteredExecutor->SetTestDependenciesEnabled(State->Params.bTestDependencies);
+	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins));
+
 	int32 TotalTests = 0;
 	int32 TotalSuitePhases = 0;
 

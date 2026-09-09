@@ -19,6 +19,11 @@ class UModularTestSuite : public UObject
 	GENERATED_BODY()
 
 public:
+	MODULARTESTFRAMEWORK_API void SetTestConfigOwner(const FString& Owner);
+
+	UFUNCTION(BlueprintPure, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API FString GetTestConfigOwner() const;
+
 	UFUNCTION(BlueprintNativeEvent, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API void SetupTestSuite();
 
@@ -128,6 +133,7 @@ private:
 	bool bShouldSkip = false;
 	bool bSkipFromFailure = false;
 	FString SkipReason;
+	FString TestConfigOwner;
 };
 
 /**

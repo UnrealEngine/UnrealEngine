@@ -157,6 +157,7 @@ bool FModularTestConfig::TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue
 {
 	OutConfig.SourceLabel = SourceLabel;
 	OutConfig.Entries.Reset();
+	OutConfig.OwnerPlugin = FModularTestUnresolvedPluginRef();
 
 	for (const TSharedPtr<FJsonValue>& Value : Values)
 	{
@@ -180,6 +181,8 @@ bool FModularTestConfig::TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue
 
 bool FModularTestConfig::TryParseTestConfigValue(const TSharedPtr<FJsonValue>& Value, const FString& SourceLabel, FModularTestConfig& OutConfig)
 {
+	OutConfig.OwnerPlugin = FModularTestUnresolvedPluginRef();
+
 	if (!Value.IsValid())
 	{
 		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig field is missing or null", *SourceLabel);
@@ -206,6 +209,8 @@ bool FModularTestConfig::TryParseTestConfigValue(const TSharedPtr<FJsonValue>& V
 
 bool FModularTestConfig::TryParseFromDescriptorJson(const TSharedPtr<FJsonObject>& DescriptorJson, const FString& SourceLabel, FModularTestConfig& OutConfig)
 {
+	OutConfig.OwnerPlugin = FModularTestUnresolvedPluginRef();
+
 	if (!DescriptorJson.IsValid())
 	{
 		return false;
@@ -217,5 +222,16 @@ bool FModularTestConfig::TryParseFromDescriptorJson(const TSharedPtr<FJsonObject
 		return false;
 	}
 
-	return TryParseTestConfigValue(TestConfigValue, SourceLabel, OutConfig);
+	if (!TryParseTestConfigValue(TestConfigValue, SourceLabel, OutConfig))
+	{
+		return false;
+	}
+
+	FString OwnerVersePath;
+	if (DescriptorJson->TryGetStringField(TEXT("VersePath"), OwnerVersePath))
+	{
+		OutConfig.OwnerPlugin = FModularTestUnresolvedPluginRef(MoveTemp(OwnerVersePath));
+	}
+
+	return true;
 }

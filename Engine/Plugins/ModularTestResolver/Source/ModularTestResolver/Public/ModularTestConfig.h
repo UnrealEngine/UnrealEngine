@@ -84,6 +84,9 @@ struct FModularTestConfig
 	// Origin label for parser error logs (uplugin path or "<file>:..." for standalone configs).
 	FString SourceLabel;
 
+	// Identity of the descriptor owner, independent of any installed plugin name.
+	FModularTestUnresolvedPluginRef OwnerPlugin;
+
 	UE_API bool IsValid() const;
 
 	// First entry whose TestPlugin matches TestCompanion, or null.

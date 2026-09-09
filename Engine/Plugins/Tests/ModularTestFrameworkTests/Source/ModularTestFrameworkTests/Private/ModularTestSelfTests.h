@@ -79,6 +79,33 @@ private:
 };
 
 UCLASS()
+class USelfTest_SuiteOwnerContext : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_DiscoveryErrorState : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_ResolverFallback : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
 class USelfTest_Discovery : public UModularTest
 {
 	GENERATED_BODY()

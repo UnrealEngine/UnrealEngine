@@ -31,6 +31,11 @@ void FModularTestRegistry::AddDiscoveredTest(const FString& PluginName, const FS
 		return;
 	}
 
+	if (DiscoveryErrors.Contains(TestCompanion))
+	{
+		return;
+	}
+
 	FModularTestRegistration& Registration = Registrations.FindOrAdd(PluginName);
 	Registration.PluginName = PluginName;
 
@@ -59,12 +64,22 @@ void FModularTestRegistry::Clear()
 	Registrations.Empty();
 	PluginDependencies.Empty();
 	CompanionDependencies.Empty();
+	DiscoveryErrors.Empty();
 }
 
-void FModularTestRegistry::RemoveCompanion(const FString& TestCompanionName)
+void FModularTestRegistry::RecordDiscoveryError(const FString& TestCompanionName, const FString& Source, const FString& Message)
 {
-	check(IsInGameThread());
+	DiscoveryErrors.FindOrAdd(TestCompanionName).Add(Source, Message);
+	RemoveCompanionRegistrations(TestCompanionName);
+}
 
+const TMap<FString, TMap<FString, FString>>& FModularTestRegistry::GetDiscoveryErrors() const
+{
+	return DiscoveryErrors;
+}
+
+void FModularTestRegistry::RemoveCompanionRegistrations(const FString& TestCompanionName)
+{
 	for (TMap<FString, FModularTestRegistration>::TIterator ParentIt(Registrations); ParentIt; ++ParentIt)
 	{
 		FModularTestRegistration& Registration = ParentIt.Value();
@@ -79,6 +94,13 @@ void FModularTestRegistry::RemoveCompanion(const FString& TestCompanionName)
 			ParentIt.RemoveCurrent();
 		}
 	}
+}
+
+void FModularTestRegistry::RemoveCompanion(const FString& TestCompanionName)
+{
+	check(IsInGameThread());
+
+	RemoveCompanionRegistrations(TestCompanionName);
 
 	CompanionDependencies.Remove(TestCompanionName);
 

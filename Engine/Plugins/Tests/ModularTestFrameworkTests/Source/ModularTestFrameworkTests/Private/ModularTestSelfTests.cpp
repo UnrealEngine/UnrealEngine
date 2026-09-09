@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestSelfTests.h"
+#include "IModularTestDiscoveryProvider.h"
+#include "ModularTestResolverHandles.h"
 #include "E2E/MTFAcc_SuiteHooks.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
@@ -43,6 +45,7 @@
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
 #include "MTFPluginMount.h"
+#include "MTFResolverWaterfall.h"
 #include "E2E/E2EAcceptanceTests.h"
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFBackendRequirement.h"
@@ -52,6 +55,292 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ModularTestFrameworkTests)
+
+void USelfTest_SuiteOwnerContext::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const FString FixtureId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString FirstParent = TEXT("SuiteOwnerContext_OwnerA_") + FixtureId;
+	const FString SecondParent = TEXT("SuiteOwnerContext_OwnerB_") + FixtureId;
+	const FString Companion = TEXT("SuiteOwnerContext_Companion_") + FixtureId;
+
+	TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+	Entry->SetStringField(TEXT("TestPlugin"), Companion);
+	TSharedRef<FJsonObject> Descriptor = MakeShared<FJsonObject>();
+	Descriptor->SetStringField(TEXT("VersePath"), TEXT("/example.com/OwnerA"));
+	Descriptor->SetObjectField(TEXT("TestConfig"), Entry);
+
+	FModularTestConfig Config;
+	TEST_REQUIRE_TRUE(TEXT("Owner descriptor parses"), FModularTestConfig::TryParseFromDescriptorJson(Descriptor, TEXT("OwnerA.uplugin"), Config));
+	AssertEqual_String(TEXT("Context identifies the owner, not its companion"), Config.OwnerPlugin.ToString(), TEXT("/example.com/OwnerA"));
+
+	TMap<FString, FModularTestConfig> Configs;
+	Configs.Add(FirstParent, Config);
+	Descriptor->SetStringField(TEXT("VersePath"), TEXT("/example.com/OwnerB"));
+	TEST_REQUIRE_TRUE(TEXT("Second owner descriptor parses"), FModularTestConfig::TryParseFromDescriptorJson(Descriptor, TEXT("OwnerB.uplugin"), Config));
+	Configs.Add(SecondParent, Config);
+
+	TEST_REQUIRE_TRUE(TEXT("Standalone config parses"), FModularTestConfig::TryParseTestConfigValue(Descriptor->TryGetField(TEXT("TestConfig")), TEXT("Standalone"), Config));
+	AssertTrue(TEXT("Reused parser output does not retain another descriptor's owner"), Config.OwnerPlugin.IsEmpty());
+
+	FModularTestRegistry& Registry = FModularTestRegistry::Get();
+	ON_SCOPE_EXIT
+	{
+		Registry.RemoveCompanion(Companion);
+	};
+
+	Registry.AddDiscoveredTest(FirstParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	Registry.AddDiscoveredTest(SecondParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	TArray<FModularTestBucket> Buckets = FModularTestScheduler::BuildBuckets({ FirstParent, SecondParent }, Configs);
+	TEST_REQUIRE_EQUAL_INT(TEXT("Shared companion and suite class retain separate owner buckets"), Buckets.Num(), 2);
+
+	FModularTestBucket& First = Buckets[0];
+	FModularTestBucket& Second = Buckets[1];
+	TEST_REQUIRE_TRUE(TEXT("Both buckets have suite instances"), First.Suite.IsValid() && Second.Suite.IsValid());
+	AssertEqual_String(TEXT("First bucket belongs to the first parent"), First.PluginName, FirstParent);
+	AssertEqual_String(TEXT("Second bucket belongs to the second parent"), Second.PluginName, SecondParent);
+	AssertTrue(TEXT("Owners do not share their suite instance"), First.Suite.Get() != Second.Suite.Get());
+	AssertTrue(TEXT("Both owners use the same suite class"), First.Suite->GetClass() == Second.Suite->GetClass());
+	AssertEqual_String(TEXT("First suite receives its descriptor owner"), First.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerA"));
+	AssertEqual_String(TEXT("Second suite receives its descriptor owner"), Second.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerB"));
+
+	TStrongObjectPtr<UModularTestSuite> OriginalSuite(First.Suite.Get());
+	FModularTestScheduler::RebuildBucket(First);
+	TEST_REQUIRE_TRUE(TEXT("Rebuilding creates a fresh suite"), First.Suite.IsValid() && First.Suite.Get() != OriginalSuite.Get());
+	AssertEqual_String(TEXT("Rebuilding preserves the owning reference"), First.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerA"));
+	AssertEqual_String(TEXT("Rebuilding one owner leaves the other untouched"), Second.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerB"));
+
+	const FString EmptyOwnerParent = TEXT("SuiteOwnerContext_EmptyOwner_") + FixtureId;
+	const FString MissingConfigParent = TEXT("SuiteOwnerContext_MissingConfig_") + FixtureId;
+	Configs.Add(EmptyOwnerParent, Config);
+	Registry.AddDiscoveredTest(EmptyOwnerParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	Registry.AddDiscoveredTest(MissingConfigParent, Companion, USelfTest_BasicAssertions::StaticClass());
+
+	TArray<FModularTestBucket> FallbackBuckets = FModularTestScheduler::BuildBuckets({ EmptyOwnerParent, MissingConfigParent }, Configs);
+	TEST_REQUIRE_EQUAL_INT(TEXT("Both owner fallback registrations produce buckets"), FallbackBuckets.Num(), 2);
+	TEST_REQUIRE_TRUE(TEXT("Both owner fallback buckets have suite instances"), FallbackBuckets[0].Suite.IsValid() && FallbackBuckets[1].Suite.IsValid());
+	AssertEqual_String(TEXT("An explicit config with no owner falls back to the parent plugin"), FallbackBuckets[0].Suite->GetTestConfigOwner(), EmptyOwnerParent);
+	AssertEqual_String(TEXT("An absent config falls back to the parent plugin"), FallbackBuckets[1].Suite->GetTestConfigOwner(), MissingConfigParent);
+
+	AssertTrue(TEXT("Ownership is not stored on the suite CDO"), GetDefault<UDefaultModularTestSuite>()->GetTestConfigOwner().IsEmpty());
+}
+
+void USelfTest_DiscoveryErrorState::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const auto HasBrokenClasses = [](const FModularTestRegistration* Registration)
+	{
+		return Registration && Registration->TestClasses.ContainsByPredicate([](const FRegisteredTestClass& Entry)
+		{
+			return Entry.TestCompanion == TEXT("BrokenCompanion");
+		});
+	};
+
+	for (const bool bRegisterValidFirst : { true, false })
+	{
+		FModularTestRegistry Registry;
+		AssertTrue(TEXT("Discovery begins without errors"), Registry.GetDiscoveryErrors().IsEmpty());
+		Registry.GetMutablePluginDependencies().FindOrAdd(TEXT("MixedParent")).Add(TEXT("OtherParent"));
+		Registry.GetMutablePluginDependencies().FindOrAdd(TEXT("OtherParent")).Add(TEXT("BaseParent"));
+		Registry.GetMutableCompanionDependencies().FindOrAdd(TEXT("HealthyCompanion")).Add(TEXT("BrokenCompanion"));
+		Registry.GetMutableCompanionDependencies().FindOrAdd(TEXT("BrokenCompanion")).Add(TEXT("BaseCompanion"));
+
+		if (bRegisterValidFirst)
+		{
+			Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("HealthyCompanion"), USelfTest_BasicAssertions::StaticClass());
+		}
+
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		Registry.AddDiscoveredTest(TEXT("OtherParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		TEST_REQUIRE_TRUE(TEXT("The failing companion has partial classes under both parents"), HasBrokenClasses(Registry.FindRegistration(TEXT("MixedParent"))) && HasBrokenClasses(Registry.FindRegistration(TEXT("OtherParent"))));
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("BrokenTest.py"), TEXT("Import failed"));
+		if (!bRegisterValidFirst)
+		{
+			Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("HealthyCompanion"), USelfTest_BasicAssertions::StaticClass());
+		}
+
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_AssertIsValid::StaticClass());
+		Registry.AddDiscoveredTest(TEXT("LateParent"), TEXT("BrokenCompanion"), USelfTest_AssertIsValid::StaticClass());
+		const FModularTestRegistration* HealthyRegistration = Registry.FindRegistration(TEXT("MixedParent"));
+		TEST_REQUIRE_TRUE(TEXT("The healthy companion remains registered regardless of discovery order"), HealthyRegistration != nullptr);
+		TEST_REQUIRE_EQUAL_INT(TEXT("The mixed parent retains only its healthy class"), HealthyRegistration->TestClasses.Num(), 1);
+		AssertEqual_String(TEXT("Quarantine preserves the healthy companion"), HealthyRegistration->TestClasses[0].TestCompanion, TEXT("HealthyCompanion"));
+		AssertTrue(TEXT("Quarantine preserves the healthy test class"), HealthyRegistration->TestClasses[0].TestClass.Get() == USelfTest_BasicAssertions::StaticClass());
+		for (const TPair<FString, FModularTestRegistration>& Registration : Registry.GetAllRegistrations())
+		{
+			AssertFalse(TEXT("Neither partial nor later classes from the failed companion survive under any parent"), HasBrokenClasses(&Registration.Value));
+		}
+
+		AssertEqual_Int(TEXT("Valid tests do not hide the failing companion"), Registry.GetDiscoveryErrors().Num(), 1);
+		const TMap<FString, FString>* InitialErrors = Registry.GetDiscoveryErrors().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("Errors are attributed to the resolved companion"), InitialErrors != nullptr);
+		const FString* InitialDiagnostic = InitialErrors->Find(TEXT("BrokenTest.py"));
+		TEST_REQUIRE_TRUE(TEXT("The failing source remains recorded regardless of discovery order"), InitialDiagnostic != nullptr);
+		AssertEqual_String(TEXT("Valid tests preserve the failing source's diagnostic"), *InitialDiagnostic, TEXT("Import failed"));
+
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("OtherBrokenTest.py"), TEXT("Other import failed"));
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("BrokenTest.py"), TEXT("Retry failed"));
+		const TMap<FString, FString>* CompanionErrors = Registry.GetDiscoveryErrors().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("The failing companion remains recorded after retry"), CompanionErrors != nullptr);
+		AssertEqual_Int(TEXT("Repeated failure is deduplicated without losing another source"), CompanionErrors->Num(), 2);
+		const FString* LatestDiagnostic = CompanionErrors->Find(TEXT("BrokenTest.py"));
+		const FString* OtherDiagnostic = CompanionErrors->Find(TEXT("OtherBrokenTest.py"));
+		TEST_REQUIRE_TRUE(TEXT("Both failing sources remain recorded after retry"), LatestDiagnostic != nullptr && OtherDiagnostic != nullptr);
+		AssertEqual_String(TEXT("The latest diagnostic is retained"), *LatestDiagnostic, TEXT("Retry failed"));
+		AssertEqual_String(TEXT("Retry preserves another source's diagnostic"), *OtherDiagnostic, TEXT("Other import failed"));
+
+		const TSet<FString>* MixedParentDependencies = Registry.GetPluginDependencies().Find(TEXT("MixedParent"));
+		const TSet<FString>* FailedParentDependencies = Registry.GetPluginDependencies().Find(TEXT("OtherParent"));
+		const TSet<FString>* HealthyDependencies = Registry.GetCompanionDependencies().Find(TEXT("HealthyCompanion"));
+		const TSet<FString>* FailedDependencies = Registry.GetCompanionDependencies().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("Quarantine retains parent and companion dependency records"), MixedParentDependencies && FailedParentDependencies && HealthyDependencies && FailedDependencies);
+		AssertTrue(TEXT("The healthy parent still depends on the failed parent"), MixedParentDependencies->Contains(TEXT("OtherParent")));
+		AssertTrue(TEXT("The failed parent's prerequisite remains recorded"), FailedParentDependencies->Contains(TEXT("BaseParent")));
+		AssertTrue(TEXT("The healthy companion still depends on the failed companion"), HealthyDependencies->Contains(TEXT("BrokenCompanion")));
+		AssertTrue(TEXT("The failed companion's prerequisite remains recorded"), FailedDependencies->Contains(TEXT("BaseCompanion")));
+
+		Registry.Clear();
+		AssertTrue(TEXT("The next discovery does not inherit stale failures"), Registry.GetDiscoveryErrors().IsEmpty());
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		AssertTrue(TEXT("Clearing discovery releases the companion quarantine"), HasBrokenClasses(Registry.FindRegistration(TEXT("MixedParent"))));
+	}
+}
+
+namespace UE::MTF::SelfTests
+{
+	class FMTFSelfTestFallbackResolver : public IModularTestResolver
+	{
+	public:
+		int32 GetPriority() const override
+		{
+			return 0;
+		}
+	};
+
+	class FMTFSelfTestFallbackHandle : public IModularTestResolvedPluginHandle, public IModularTestResolvedConfigHandle
+	{
+	public:
+		const FString& GetResolvedName() const override
+		{
+			return Name;
+		}
+
+		const FString& GetParentName() const override
+		{
+			return Name;
+		}
+
+		const FModularTestConfig& GetTestConfig() const override
+		{
+			return Config;
+		}
+
+		TSharedPtr<IModularTestResolver> GetResolver() const override
+		{
+			return nullptr;
+		}
+
+	private:
+		FString Name = TEXT("ResolvedFallbackProbe");
+		FModularTestConfig Config;
+	};
+
+	struct FMTFSelfTestFallbackCase
+	{
+		const TCHAR* Name;
+		bool bAllowFallback;
+		bool bLowerSucceeds;
+	};
+
+	template <typename HandleType>
+	void CheckMTFResolverFallback(UModularTest* Test, const TCHAR* HandleLabel, TSharedRef<HandleType> SuccessHandle)
+	{
+		const FMTFSelfTestFallbackCase Cases[] =
+		{
+			{ TEXT("deferred error then success"), true, true },
+			{ TEXT("deferred error then unhandled"), true, false },
+			{ TEXT("terminal error"), false, true },
+		};
+
+		for (const FMTFSelfTestFallbackCase& TestCase : Cases)
+		{
+			const FString Context = FString(HandleLabel) + TEXT(": ") + TestCase.Name;
+			const FModularTestUnresolvedPluginRef Input(TEXT("/example.com/FallbackProbe"));
+			const FString OriginalDiagnostic = TEXT("Preferred provider could not authenticate");
+			const TSharedRef<FMTFSelfTestFallbackResolver> FirstResolver = MakeShared<FMTFSelfTestFallbackResolver>();
+			const TSharedRef<FMTFSelfTestFallbackResolver> LowerResolver = MakeShared<FMTFSelfTestFallbackResolver>();
+			int32 FirstCalls = 0;
+			int32 LowerCalls = 0;
+			int32 CompletionCalls = 0;
+			bool bFirstReceivedInput = false;
+			bool bLowerReceivedInput = false;
+			TArray<TModularTestResolutionResult<HandleType>> CompletedResults;
+
+			TSharedRef<UE::MTF::Private::TResolverWaterfallState<HandleType>> State = MakeShared<UE::MTF::Private::TResolverWaterfallState<HandleType>>();
+			State->Resolvers = { &FirstResolver.Get(), &LowerResolver.Get() };
+			State->PendingInputs = { Input };
+			State->InvokeResolver = [FirstResolver, TestCase, Input, OriginalDiagnostic, SuccessHandle, &FirstCalls, &LowerCalls, &bFirstReceivedInput, &bLowerReceivedInput](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete)
+			{
+				TArray<TModularTestResolutionResult<HandleType>> Results;
+				if (Resolver == &FirstResolver.Get())
+				{
+					++FirstCalls;
+					bFirstReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+					TModularTestResolutionResult<HandleType> Failure{ Input, MakeError(FText::FromString(OriginalDiagnostic)) };
+					Failure.bAllowFallback = TestCase.bAllowFallback;
+					Results.Add(MoveTemp(Failure));
+				}
+				else
+				{
+					++LowerCalls;
+					bLowerReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+					if (TestCase.bLowerSucceeds)
+					{
+						Results.Add({ Input, MakeValue(SuccessHandle) });
+					}
+				}
+
+				OnComplete(MoveTemp(Results));
+			};
+			State->OnComplete = [&CompletionCalls, &CompletedResults](TArray<TModularTestResolutionResult<HandleType>> Results)
+			{
+				++CompletionCalls;
+				CompletedResults = MoveTemp(Results);
+			};
+
+			UE::MTF::Private::AdvanceResolverWaterfall<HandleType>(State);
+			Test->AssertEqual_Int(Context + TEXT(": preferred provider is invoked once"), FirstCalls, 1);
+			Test->AssertTrue(Context + TEXT(": preferred provider receives the requested input"), bFirstReceivedInput);
+			Test->AssertEqual_Int(Context + TEXT(": lower provider is invoked only when fallback is allowed"), LowerCalls, TestCase.bAllowFallback ? 1 : 0);
+			if (TestCase.bAllowFallback)
+			{
+				Test->AssertTrue(Context + TEXT(": deferred input reaches the lower provider"), bLowerReceivedInput);
+			}
+
+			Test->AssertEqual_Int(Context + TEXT(": waterfall completes exactly once"), CompletionCalls, 1);
+			TEST_REQUIRE_EQUAL_INT(*(Context + TEXT(": one terminal result is returned")), CompletedResults.Num(), 1);
+			const TModularTestResolutionResult<HandleType>& Result = CompletedResults[0];
+			Test->AssertTrue(Context + TEXT(": result identifies the requested input"), Result.UnresolvedName == Input);
+			if (TestCase.bAllowFallback && TestCase.bLowerSucceeds)
+			{
+				TEST_REQUIRE_TRUE(*(Context + TEXT(": lower success replaces the deferred error")), Result.HandleOrError.HasValue());
+				Test->AssertTrue(Context + TEXT(": result retains the lower provider's handle"), Result.HandleOrError.GetValue() == SuccessHandle);
+			}
+			else
+			{
+				TEST_REQUIRE_TRUE(*(Context + TEXT(": unresolved input retains its error")), Result.HandleOrError.HasError());
+				Test->AssertEqual_String(Context + TEXT(": original diagnostic is returned"), Result.HandleOrError.GetError().ToString(), OriginalDiagnostic);
+			}
+		}
+	}
+}
+
+void USelfTest_ResolverFallback::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::SelfTests;
+
+	const TSharedRef<FMTFSelfTestFallbackHandle> Handle = MakeShared<FMTFSelfTestFallbackHandle>();
+	CheckMTFResolverFallback<IModularTestResolvedPluginHandle>(this, TEXT("Plugin"), Handle);
+	CheckMTFResolverFallback<IModularTestResolvedConfigHandle>(this, TEXT("Config"), Handle);
+}
 
 void USelfTest_ExternalSessionRoleSpec::RunTest_Implementation(UModularTestSuite* Suite)
 {

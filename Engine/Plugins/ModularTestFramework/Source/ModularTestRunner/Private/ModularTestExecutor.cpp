@@ -549,6 +549,20 @@ FModularTestExecutor::~FModularTestExecutor()
 	Cleanup();
 }
 
+void FModularTestExecutor::SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins)
+{
+	DiscoveryFailedCompanions = MoveTemp(Companions);
+	DiscoveryFailedPlugins = MoveTemp(Plugins);
+
+	FailedCompanions = DiscoveryFailedCompanions;
+	FailedPlugins = DiscoveryFailedPlugins;
+}
+
+bool FModularTestExecutor::HasRunFailures() const
+{
+	return NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0 || !DiscoveryFailedCompanions.IsEmpty();
+}
+
 void FModularTestExecutor::RegisterBucket(const FString& BucketKey, TSharedRef<FModularTestBucket> Bucket, const TArray<FString>& TestPaths, const TArray<UModularTest*>& Tests, const TArray<FString>& InnerSpecPaths, int32 SortPriority)
 {
 	check(TestPaths.Num() == Tests.Num());
@@ -820,8 +834,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 		TeardownCurrentHotBucket();
 		RebuildBucketsForPassBoundary();
-		FailedPlugins.Reset();
-		FailedCompanions.Reset();
+		FailedPlugins = DiscoveryFailedPlugins;
+		FailedCompanions = DiscoveryFailedCompanions;
 		SkippedCompanions.Reset();
 		SetupFailedBucketsThisRun.Reset();
 		DispatchedPathsThisPass.Reset();
@@ -1315,7 +1329,7 @@ void FModularTestExecutor::Cleanup()
 		bLiveRunCompletedEmitted = true;
 
 		const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
-		const bool bHasFailures = NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0;
+		const bool bHasFailures = HasRunFailures();
 		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
 
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
@@ -2170,12 +2184,12 @@ void FModularTestExecutor::HandleOnTestsComplete()
 	// Field order is a scraped contract; append only. total/passed/failed/skipped include suite phases, and
 	// suite-phases breaks that share out; suite-teardown-failed failures landed on no row, so total excludes them.
 	UE_LOGF(LogModularTest, Display,
-		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed",
-		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed);
+		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed, %d discovery-failed",
+		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed, DiscoveryFailedCompanions.Num());
 
 	// Structured mirror of the aggregate summary for machine consumers.
 	UE_LOGFMT(LogModularTest, Display,
-		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s",
+		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s, {DiscoveryFailed} discovery-failed",
 		("SchemaVersion", MTFResultsSchemaVersion),
 		("Total", SummaryNumTotal),
 		("Passed", NumPassed),
@@ -2187,7 +2201,8 @@ void FModularTestExecutor::HandleOnTestsComplete()
 		("Warn", NumWarn),
 		("SuitePhases", NumLifecycleOutcomes),
 		("SuitePhaseFailed", SummaryNumSuitePhaseFailed),
-		("ElapsedSeconds", SummaryElapsedSeconds));
+		("ElapsedSeconds", SummaryElapsedSeconds),
+		("DiscoveryFailed", DiscoveryFailedCompanions.Num()));
 
 	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
 	{
@@ -2276,12 +2291,13 @@ void FModularTestExecutor::CompleteRunNotification()
 	// Formatted at close so every outcome the success flag reads - late teardown failures and xpass included -
 	// shows in the text, not just the color.
 	const int32 SuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
-	const bool bRunSucceeded = NumFailed == 0 && NumXPass == 0 && NumSuiteTeardownFailed == 0;
+	const bool bRunSucceeded = !HasRunFailures();
 
 	const FText XPassText = NumXPass > 0 ? FText::Format(LOCTEXT("RunCompleteXPassSegment", ", {0} xpass"), NumXPass) : FText::GetEmpty();
 	const FText PhaseFailedText = SuitePhaseFailed > 0 ? FText::Format(LOCTEXT("RunCompletePhaseFailedSegment", ", {0} suite phases failed"), SuitePhaseFailed) : FText::GetEmpty();
+	const FText DiscoveryFailedText = DiscoveryFailedCompanions.IsEmpty() ? FText::GetEmpty() : FText::Format(LOCTEXT("RunCompleteDiscoveryFailedSegment", ", {0} companions failed discovery"), DiscoveryFailedCompanions.Num());
 	const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), FPlatformTime::Seconds() - RunStartTime));
-	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText);
+	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5}{7} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText, DiscoveryFailedText);
 
 	RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
 	RunNotification.Reset();
@@ -2322,7 +2338,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 			("LateSuitePhaseFailed", LateSuitePhaseFailed));
 	}
 
-	const bool bHasFailures = (NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0);
+	const bool bHasFailures = HasRunFailures();
 
 	// The run ends here, so the progress surface retires here: the final teardown above is the last work it covers.
 	bFinalTeardownPending = false;

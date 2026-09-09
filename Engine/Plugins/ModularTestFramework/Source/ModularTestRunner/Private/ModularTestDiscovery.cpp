@@ -462,6 +462,7 @@ void FModularTestDiscovery::DiscoverPythonTests(const FString& TestCompanionPlug
 			if (PythonPlugin->IsPythonConfigured())
 			{
 				UE_LOGF(LogModularTest, Error, "Python force-enable failed. Cannot run Python tests from '%ls'.", *TestCompanionPluginName);
+				FModularTestRegistry::Get().RecordDiscoveryError(TestCompanionPluginName, TestCompanionPluginName, TEXT("Python initialization failed"));
 			}
 			else
 			{
@@ -641,6 +642,7 @@ void FModularTestDiscovery::DiscoverPythonTests(const FString& TestCompanionPlug
 			if (!bSuccess)
 			{
 				UE_LOGF(LogModularTest, Error, "Failed to execute Python test: %ls - %ls", *PyFile, *PythonCommand.CommandResult);
+				FModularTestRegistry::Get().RecordDiscoveryError(TestCompanionPluginName, PyFile, PythonCommand.CommandResult);
 			}
 			for (const FPythonLogOutputEntry& LogEntry : PythonCommand.LogOutput)
 			{

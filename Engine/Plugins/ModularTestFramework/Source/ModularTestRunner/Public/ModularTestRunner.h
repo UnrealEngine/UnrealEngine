@@ -105,8 +105,9 @@ struct FModularTestRunParams
 	 *  Module-level deps (Build.cs) are not queryable at runtime and won't be walked. */
 	bool bTestDependencies = false;
 
-	/** If true, RegisterWithAutomation requests engine exit when it produces zero registered tests
-	 *  (under -Unattended / commandlet). Set by Run/RunAll commands; false for Mount commands. */
+	/** Requests engine exit when discovery or selection leaves no runnable tests (under -Unattended / commandlet).
+	 *  Discovery errors and named companion failures exit nonzero; otherwise empty bulk sweeps exit zero.
+	 *  Set by Run/RunAll commands; false for Mount commands. */
 	bool bExitOnEmpty = false;
 
 	/** Run the same filter N times in the same process via FAutomation's pass loop. Counts
@@ -208,7 +209,7 @@ struct FModularTestRunner
 	/**
 	 * Discover tests and register them with FAutomationTestFramework without dispatching.
 	 * Used for UI/Session-Frontend browsing. RunTests() calls this internally.
-	 * OnComplete fires on the game thread with the resolved test-companion plugin list (empty on failure).
+	 * OnComplete fires on the game thread with the resolved parent list, possibly partial after companion discovery failures.
 	 * May span multiple frames if a registered IModularTestResolver is asynchronous.
 	 */
 	MODULARTESTRUNNER_API static void RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>)> OnComplete = {});

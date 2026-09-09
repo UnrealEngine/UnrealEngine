@@ -358,17 +358,15 @@ namespace ModularTestRunnerUICore
 			const FModularTestUnresolvedPluginRef ParentRef(Pair.Key);
 
 			EPluginMountState State = EPluginMountState::Unmounted;
-			if (MountedRefSet.Contains(ParentRef))
+			if (HasFailedCompanion(Pair.Value))
+			{
+				State = EPluginMountState::MountFailed;
+			}
+			else if (MountedRefSet.Contains(ParentRef))
 			{
 				// The runner reports the whole union empty when zero tests exist anywhere, so list-absence
 				// alone cannot distinguish "mounted, no tests" from a real failure; the companions say which.
 				State = HasMountedCompanion(Pair.Value) ? EPluginMountState::Mounted : EPluginMountState::MountFailed;
-			}
-			else if (HasFailedCompanion(Pair.Value))
-			{
-				// A resolver can fail a companion outside of an explicit MountPlugins() dispatch (eg during
-				// background registry refresh); MountedRefSet membership is not the only failure signal.
-				State = EPluginMountState::MountFailed;
 			}
 
 			States.Add(Pair.Key, State);
@@ -493,13 +491,7 @@ namespace ModularTestRunnerUICore
 
 			FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
 
-			// MountFailed can be classified from a recorded companion failure alone (see ClassifyParentMountStates),
-			// with the parent never having gone through an explicit MountPlugins() dispatch - that item still needs
-			// its message built, so the MountedRefSet gate can't be the only way in.
-			if (!MountedRefSet.Contains(Plugin.GetRef()) && Plugin.GetMountState() != EPluginMountState::MountFailed)
-			{
-				continue;
-			}
+			const bool bIncludeSkipReasons = MountedRefSet.Contains(Plugin.GetRef()) || Plugin.GetMountState() == EPluginMountState::MountFailed;
 
 			if (const FModularTestConfig* Config = ConfigsByParent.Find(Plugin.GetPluginName()))
 			{
@@ -509,9 +501,9 @@ namespace ModularTestRunnerUICore
 					// failed is more actionable than an earlier, now-superseded "intentionally skipped" record.
 					if (const FString* FailureReason = CompanionFailureReasons.Find(Entry.TestPlugin.ToString()))
 					{
-						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' failed to mount: %s"), *Entry.TestPlugin.ToString(), **FailureReason), EAutomationEventType::Error });
+						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' failed: %s"), *Entry.TestPlugin.ToString(), **FailureReason), EAutomationEventType::Error });
 					}
-					else if (const FString* Reason = CompanionSkipReasons.Find(Entry.TestPlugin.ToString()))
+					else if (const FString* Reason = bIncludeSkipReasons ? CompanionSkipReasons.Find(Entry.TestPlugin.ToString()) : nullptr)
 					{
 						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' skipped: %s."), *Entry.TestPlugin.ToString(), **Reason), EAutomationEventType::Warning });
 					}

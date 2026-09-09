@@ -5,11 +5,17 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "ModularTest.h"
+#include "ModularTestConfigRegistry.h"
 #include "ModularTestLog.h"
 #include "ModularTestSuite.h"
 #include "UObject/Package.h"
 
 TArray<FModularTestBucket> FModularTestScheduler::BuildBuckets(const TArray<FString>& FilterPlugins)
+{
+	return BuildBuckets(FilterPlugins, FModularTestConfigRegistry::Get().AllByParent());
+}
+
+TArray<FModularTestBucket> FModularTestScheduler::BuildBuckets(const TArray<FString>& FilterPlugins, const TMap<FString, FModularTestConfig>& Configs)
 {
 	// Outer for NewObject calls. Test/suite instances are transient (kept alive by
 	// TStrongObjectPtr, not by package ownership). If a custom suite ever needs a
@@ -111,6 +117,10 @@ TArray<FModularTestBucket> FModularTestScheduler::BuildBuckets(const TArray<FStr
 					NewObject<UModularTestSuite>(Outer, SuiteClass));
 				NewBucket.PluginName = Reg.PluginName;
 				NewBucket.TestCompanion = TestCompanion;
+
+				const FModularTestConfig* Config = Configs.Find(Reg.PluginName);
+				const FString Owner = Config && !Config->OwnerPlugin.IsEmpty() ? Config->OwnerPlugin.ToString() : Reg.PluginName;
+				NewBucket.Suite->SetTestConfigOwner(Owner);
 			}
 
 			FModularTestBucket& Bucket = BucketMap.FindChecked(Key);
@@ -148,8 +158,10 @@ void FModularTestScheduler::RebuildBucket(FModularTestBucket& Bucket)
 
 	if (UClass* SuiteClass = Bucket.Suite.IsValid() ? Bucket.Suite->GetClass() : nullptr)
 	{
+		const FString Owner = Bucket.Suite->GetTestConfigOwner();
 		Bucket.Suite = TStrongObjectPtr<UModularTestSuite>(
 			NewObject<UModularTestSuite>(Outer, SuiteClass));
+		Bucket.Suite->SetTestConfigOwner(Owner);
 	}
 
 	for (TStrongObjectPtr<UModularTest>& TestSlot : Bucket.Tests)

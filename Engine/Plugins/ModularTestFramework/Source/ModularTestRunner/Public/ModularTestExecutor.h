@@ -41,6 +41,8 @@ public:
 	/** Enables runtime dep-cascade skipping. When true, if a test's plugin dependency fails, dependents skip. */
 	void SetTestDependenciesEnabled(bool bEnabled);
 
+	MODULARTESTRUNNER_API void SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins);
+
 	/** True if ANY of Companion's "Then" prerequisites did not pass (prereq set is unioned across all declaring
 	 *  parents). A failed prereq takes precedence over a self-skipped one; bOutPrereqFailed reports which. */
 	static MODULARTESTRUNNER_API bool ShouldSkipForUnsatisfiedPrereq(const FString& Companion, const TMap<FString, TSet<FString>>& CompanionDependencies, const TSet<FString>& InFailedCompanions, const TSet<FString>& InSkippedCompanions, FString& OutPrereq, bool& bOutPrereqFailed);
@@ -85,6 +87,7 @@ public:
 	virtual void Cleanup() override;
 
 private:
+	bool HasRunFailures() const;
 	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
 	void QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey);
 	void FinishAndReport();
@@ -185,6 +188,8 @@ private:
 	bool bTestDependenciesEnabled = false;
 	TSet<FString> FailedPlugins;
 	TSet<FString> FailedCompanions;
+	TSet<FString> DiscoveryFailedPlugins;
+	TSet<FString> DiscoveryFailedCompanions;
 
 	// Prereq companions that self-skipped; kept apart from FailedCompanions for an accurate "did not run" cascade reason.
 	TSet<FString> SkippedCompanions;
