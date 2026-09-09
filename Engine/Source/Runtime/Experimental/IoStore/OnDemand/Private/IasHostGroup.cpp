@@ -168,7 +168,12 @@ bool FIASHostGroup::Disconnect()
 
 FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(bool bForce, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
-	if (!IsConnected() || bForce)
+	if (bForce)
+	{
+		Impl->HostGroup.SetPrimaryHost(INDEX_NONE);
+	}
+
+	if (!IsConnected())
 	{
 		if (Impl->TestPath.IsEmpty())
 		{
