@@ -525,9 +525,12 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 		RootObjects = {NativeClass, NativeClass->GetDefaultObject(false)};
 	}
 
+	// FilterUnstableMemberInitialization for the same reason HashNativeStruct filters the tag by
+	// hand: a CDO holding a member whose constructor mints a fresh value (FGuid::NewGuid()) hashes
+	// differently in every process, so the class reports as changed on every cook forever.
 	FUtf8String StringifiedClass = UE::JsonObjectGraph::Stringify(
 		RootObjects,
-		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData));
+		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData | EJsonStringifyFlags::FilterUnstableMemberInitialization));
 
 	static FString ClassToDump;
 	static bool bDumpNativeClass = FParse::Value(FCommandLine::Get(), TEXT("-DumpBPNativeClassSerialization="), ClassToDump);

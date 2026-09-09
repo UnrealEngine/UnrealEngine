@@ -569,6 +569,17 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 		return;
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (!!(WriteOptions.Flags & EJsonStringifyFlags::FilterUnstableMemberInitialization))
+	{
+		static const FName NAME_IgnoreForMemberInitializationTest(TEXT("IgnoreForMemberInitializationTest"));
+		if (Property->HasMetaData(NAME_IgnoreForMemberInitializationTest))
+		{
+			return;
+		}
+	}
+#endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// FVCellProperty (as opposed to FVRestValueProperty) is only used by UVerseClass/UVerseStruct,
 	// where it just points back to the VClass the UStruct was derived from. It can be safely ignored.

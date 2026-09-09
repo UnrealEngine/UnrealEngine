@@ -20,6 +20,12 @@ enum class EJsonStringifyFlags : uint8
 	DisableDeltaEncoding = 1 << 1,
 	/** Disables running the native serializers, reduces size and improves performance when the native data is less important */
 	DisableNativeSerializers = 1 << 2,
+	/**
+	 * Omits members tagged IgnoreForMemberInitializationTest, whose constructors hand them a fresh
+	 * value on every construction (FGuid::NewGuid() and friends). Needed by callers comparing the
+	 * output of two separate processes, which would otherwise always see a difference.
+	 */
+	FilterUnstableMemberInitialization = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EJsonStringifyFlags);
 

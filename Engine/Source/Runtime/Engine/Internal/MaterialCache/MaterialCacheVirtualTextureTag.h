@@ -51,7 +51,7 @@ public:
 	TArray<FMaterialCacheLayer> RuntimeLayers;
 
 	/** Internal guid for associations */
-	UPROPERTY(VisibleAnywhere, Category="Material Cache", AdvancedDisplay)
+	UPROPERTY(VisibleAnywhere, Category="Material Cache", AdvancedDisplay, meta = (IgnoreForMemberInitializationTest))
 	FGuid Guid = FGuid::NewGuid();
 
 public:
