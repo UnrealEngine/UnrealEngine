@@ -105,6 +105,14 @@ public:
 	{
 		ClearDelayedShowMainFrameDelegate();
 
+		// Save the visual state of the editor before we even
+		// ask whether we can shut down.
+		TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+		if (GlobalTabManager->CanSavePersistentLayouts())
+		{
+			GlobalTabManager->SaveAllVisualState();
+		}
+
 		if ( MainFrameHandler->CanCloseEditor() )
 		{
 			MainFrameHandler->ShutDownEditor();
