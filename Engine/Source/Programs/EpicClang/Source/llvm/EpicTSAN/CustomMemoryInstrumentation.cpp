@@ -152,6 +152,14 @@ bool IsRealStdAtomicImplicitLoad(StringRef DemangledName) {
 // it ends in `&` (after stripping trailing whitespace). The walk balances
 // nested angle brackets, so atomic_ref<MyTemplate<int>> is handled correctly
 // and atomic<MyTemplate<int>> is not misclassified.
+//
+// Parenthesis depth has to be balanced alongside the angle brackets: a
+// function-pointer value type carries its own parameter list, so
+// `std::_Atomic_storage<void * (__cdecl *)(int &, int), 8>` holds a comma at
+// angle-depth 1 that does not separate template arguments. Accepting it as the
+// separator truncates the argument to `void * (__cdecl *)(int &`, which ends
+// in `&` whenever the preceding parameter is a reference, and the caller then
+// loads through the atomic and operates on its contents rather than on itself.
 bool IsMSVCAtomicRefCallTarget(StringRef DemangledName) {
   auto IsAsciiSpace = [](char C) {
     return C == ' ' || C == '\t' || C == '\n' || C == '\r';
@@ -172,9 +180,16 @@ bool IsMSVCAtomicRefCallTarget(StringRef DemangledName) {
     return false;
   }
   int Depth = 1;
+  int ParenDepth = 0;
   for (size_t i = OpenAngle + 1; i < DemangledName.size(); ++i) {
     char C = DemangledName[i];
-    if (C == '<') {
+    if (C == '(') {
+      ++ParenDepth;
+    } else if (C == ')') {
+      --ParenDepth;
+    } else if (ParenDepth > 0) {
+      continue;
+    } else if (C == '<') {
       ++Depth;
     } else if (C == '>') {
       if (--Depth == 0) {
