@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-08-19
+Last updated: 2026-09-09
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -42,6 +42,7 @@ tree are in [StyleGuide.md](StyleGuide.md).
     - [Prerequisites](#prerequisites)
     - [Basic Usage](#basic-usage)
     - [Actions](#actions)
+    - [Running Specific Tests](#running-specific-tests)
     - [Flags](#flags)
     - [What the Build Does](#what-the-build-does)
     - [Directory Layout](#directory-layout)
@@ -186,7 +187,7 @@ only those phases.
 | `clean` | no | Deletes build/install/test directories before building |
 | `genpgo` | no | Builds a PGO-instrumented compiler, compiles the profiling targets with it, and merges the resulting profraw files into profdata |
 | `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` (Windows x64/arm64, Linux x64/arm64) |
-| `test` | yes | Runs the lit test suite (both with and without `-autortfm-verify`) |
+| `test` | yes | Runs the lit test suite (both with and without `-autortfm-verify`). Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests) |
 | `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them |
 
 Examples:
@@ -200,12 +201,54 @@ build.bat build
 # Run tests only (assumes a previous build exists)
 build.bat test
 
+# Run one test only
+build.bat test AutoRTFM/Linkage/ICFFoldSafety.cpp
+
 # Deploy only (copies previously built artifacts)
 build.bat deploy
 
 # Generate PGO profile data
 build.bat genpgo
 ```
+
+### Running Specific Tests
+
+Arguments that follow the `test` action, up to the next action, name the tests
+to run instead of the whole suite. This is the best way to run a single test.
+The script knows which `llvm-lit.py` to run, which built compiler to put on its
+path, and which `--param` values `lit.cfg` needs for the sysroots and the
+Windows system include paths. It also maps the virtual drive that the build
+directory sits on. A lit command line written by hand has to get all of that
+right.
+
+Each argument is a file glob, relative to the `Lit` directory, matching a test
+file or a directory of tests. A wildcard matches inside one path component,
+just as it does in a shell, so a pattern needs as many directories as the path
+to the test.
+
+```bash
+# Run one test
+build.bat test AutoRTFM/Linkage/ICFFoldSafety.cpp
+
+# Run one directory of tests
+build.bat test AutoRTFM/Linkage
+
+# Run one test without naming its directory
+build.bat test AutoRTFM/*/ICFFoldSafety.cpp
+
+# Run a directory and a single test from elsewhere in the tree
+build.bat test AutoRTFM/Linkage EpicTSAN/AutoRTFMInternal.cpp
+
+# Rebuild the compiler first, then run one test against it
+build.bat build test AutoRTFM/Linkage/ICFFoldSafety.cpp
+```
+
+A pattern that matches nothing is an error, so a mistyped path fails instead of
+quietly running fewer tests than were asked for. The `Inputs` directories never
+match, because they hold input files for the tests next to them rather than
+tests. Overlapping patterns are fine, and each test still runs once. The named
+tests run twice, once with `-autortfm-verify` and once without, just as they do
+in a full run.
 
 ### Flags
 
@@ -290,7 +333,9 @@ The build script performs these steps in order:
    The suite covers every hosted feature, with one top-level directory each for
    AutoRTFM, EpicTSAN and the Unreal Engine diagnostics. Tests run only for the
    native Windows x64 host; the cross-built hosts cannot execute on the build
-   machine.
+   machine. Naming tests after the action runs only those, which is how to run
+   a single test while working on it. See
+   [Running Specific Tests](#running-specific-tests).
 
 6. **Deploy** -- Copies the built binaries to the deployment directories, one
    root per host operating system:

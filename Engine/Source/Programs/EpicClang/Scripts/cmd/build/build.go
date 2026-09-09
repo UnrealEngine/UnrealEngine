@@ -60,6 +60,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -318,12 +319,22 @@ func run() error {
 
 usage:
 
-  build.bat [flags] [actions]    (or ./build.sh)
+  build.bat [flags] [actions] [tests]    (or ./build.sh)
 
 actions:
 
   any combination of: %v
   default:            %v
+
+tests:
+
+  Arguments that follow the test action, up to the next action, name the
+  tests to run in place of the whole suite. Each is a file glob matching a
+  test file or directory, relative to the Lit directory.
+
+    build.bat test AutoRTFM/Linkage/ICFFoldSafety.cpp
+    build.bat test AutoRTFM/Linkage
+    build.bat test AutoRTFM/*/ICFFoldSafety.cpp
 
 flags:
 
@@ -364,8 +375,12 @@ flags:
 		}
 	}
 
-	// Parse actions.
+	// Parse the positional arguments. Each one is either an action name or, when
+	// it follows the test action, a glob naming the tests to run. The globs can
+	// only be expanded once the project root is known, so they are gathered as
+	// written here and resolveTestPatterns reports any that matches nothing.
 	actions := defaultActions
+	testPatterns := []string{}
 	if args := flag.Args(); len(args) > 0 {
 		actionToField := map[string]reflect.Value{}
 		{
@@ -378,12 +393,19 @@ flags:
 		}
 
 		actions = Actions{}
-		for _, arg := range flag.Args() {
-			field, ok := actionToField[arg]
-			if !ok {
+		takingTests := false
+		for _, arg := range args {
+			if field, ok := actionToField[arg]; ok {
+				field.SetBool(true)
+				// The test action is the only one that takes arguments of its own,
+				// and they run out at the next action.
+				takingTests = field.Addr().Pointer() == reflect.ValueOf(&actions.Test).Pointer()
+				continue
+			}
+			if !takingTests {
 				return fmt.Errorf("unknown action: '%v'", arg)
 			}
-			field.SetBool(true)
+			testPatterns = append(testPatterns, arg)
 		}
 	}
 
@@ -459,6 +481,12 @@ flags:
 		return fmt.Errorf("-uba requested but UbaNinja.exe not found at '%v'", tools.ubaNinja)
 	}
 
+	// Expand the test globs into the paths that lit will be given.
+	testPaths, err := resolveTestPatterns(rootPaths.Lit, testPatterns)
+	if err != nil {
+		return err
+	}
+
 	// Construct the builder and build each LLVM version.
 	b := Builder{
 		isVerbose:       *isVerbose,
@@ -468,6 +496,8 @@ flags:
 		useUBA:          *useUBA,
 		tools:           tools,
 		paths:           rootPaths,
+		testPatterns:    testPatterns,
+		testPaths:       testPaths,
 		cmakeBuildType:  strings.ToLower(*buildType),
 	}
 
@@ -526,6 +556,8 @@ type Builder struct {
 	useUBA          bool
 	tools           Tools
 	paths           RootPaths
+	testPatterns    []string // the test globs as given on the command line, used in log messages
+	testPaths       []string // absolute paths of the lit tests to run, empty for the whole suite
 	err             error
 	stepDepth       int
 	cmakeBuildType  string // debug, release, etc
@@ -2125,40 +2157,138 @@ func (b *Builder) runIfHashDiffers(hash, hashCachePath string, lazyTask func() e
 	return nil
 }
 
-// runs tests for the given clang configuration
+// runs tests for the given clang configuration. When the command line named
+// specific tests, only those are run; otherwise lit is pointed at the root of
+// the suite and runs all of it.
 func (b *Builder) testClang(cfg ClangBuildConfig) error {
 	buildDir := b.buildDir(cfg.Version, clang, cfg.flavor())
 	testDir := b.testDir(cfg.Version, clang, cfg.flavor())
-	args := []string{
-		buildDir + `/bin/llvm-lit.py`,
-		`${Lit}`,
-		`--path=` + buildDir + `/bin`,
+
+	testPaths, what := b.testPaths, "lit tests"
+	if len(testPaths) == 0 {
+		testPaths = []string{b.paths.Lit}
+	} else {
+		what = "lit tests for " + strings.Join(b.testPatterns, ", ")
+	}
+
+	args := []string{buildDir + `/bin/llvm-lit.py`}
+	args = append(args, testPaths...)
+	args = append(args,
+		`--path=`+buildDir+`/bin`,
 		`--verbose`,
-		`--param`, `OUTPUT_DIR=` + testDir,
-		`--param`, `EPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
+		`--param`, `OUTPUT_DIR=`+testDir,
+		`--param`, `EPIC_CLANG_PROJECT_ROOT=`+b.paths.ProjectRoot,
 		`--param`, `SYSROOT_X64_DIR=${CarefullyRedistLinux}/x86_64-unknown-linux-gnu`,
 		`--param`, `SYSROOT_AARCH64_DIR=${CarefullyRedistLinux}/aarch64-unknown-linux-gnueabi`,
-		`--param`, `WINDOWS_SYSTEM_INCLUDES=` + strings.Join(b.windowsSystemIncludes(), ";"),
+		`--param`, `WINDOWS_SYSTEM_INCLUDES=`+strings.Join(b.windowsSystemIncludes(), ";"),
+	)
+
+	// Whatever is being run, it is run twice. The verifying run checks the IR
+	// after each pass phase, and the plain run exercises the configuration the
+	// compiler actually ships in.
+	runLit := func(extraArgs string) error {
+		args := append(slices.Clone(args), `--param`, `EXTRA_ARGS=`+extraArgs)
+		args, err := expandList(args, structToMap(b.paths))
+		if err != nil {
+			return err
+		}
+		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
+		return err
 	}
-	b.do("running lit tests with verification", func() error {
-		args := append(args, `--param`, `EXTRA_ARGS=" -Xclang -mllvm -Xclang -autortfm-verify"`)
-		args, err := expandList(args, structToMap(b.paths))
-		if err != nil {
-			return err
-		}
-		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
-		return err
+	b.do("running "+what+" with verification", func() error {
+		return runLit(`" -Xclang -mllvm -Xclang -autortfm-verify"`)
 	})
-	b.do("running lit tests without verification", func() error {
-		args := append(args, `--param`, `EXTRA_ARGS=""`)
-		args, err := expandList(args, structToMap(b.paths))
-		if err != nil {
-			return err
-		}
-		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
-		return err
+	b.do("running "+what+" without verification", func() error {
+		return runLit(`""`)
 	})
 	return b.err
+}
+
+// resolveTestPatterns expands the test globs given on the command line into the
+// test files and directories that lit should be pointed at. Each pattern is a
+// file glob in the syntax of filepath.Match, taken relative to litRoot, so
+// "AutoRTFM/Linkage" names a whole directory and "AutoRTFM/*/ICFFoldSafety.cpp"
+// finds one test without spelling out the directory it sits in. A wildcard
+// matches within a single path component, as it does in a shell, so the depth
+// of the pattern has to match the depth of the test.
+//
+// A pattern that matches nothing is an error, because the alternative is
+// silently running fewer tests than were asked for. Matches are returned in the
+// order the patterns were given, with any match that another one already covers
+// dropped. Handing lit the same test twice runs two copies of it at once, and
+// they collide over the output files they share.
+func resolveTestPatterns(litRoot string, patterns []string) ([]string, error) {
+	litRoot = strings.TrimSuffix(filepath.ToSlash(litRoot), "/")
+	paths, seen := []string{}, map[string]bool{}
+	for _, pattern := range patterns {
+		full := filepath.ToSlash(pattern)
+		if !filepath.IsAbs(full) {
+			full = path.Join(litRoot, full)
+		}
+		matches, err := filepath.Glob(full)
+		if err != nil {
+			return nil, fmt.Errorf("test pattern '%v' is malformed: %w", pattern, err)
+		}
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("test pattern '%v' matches no test file or directory under '%v'", pattern, litRoot)
+		}
+		kept := 0
+		for _, match := range matches {
+			match = filepath.ToSlash(match)
+			if !isUnderDir(litRoot, match) {
+				return nil, fmt.Errorf("test pattern '%v' matches '%v', which is outside the lit suite at '%v'", pattern, match, litRoot)
+			}
+			// The Inputs directories hold auxiliary files for the tests beside
+			// them rather than tests of their own, which is why lit.cfg excludes
+			// them from discovery. Neither a wildcard nor an explicit path drags
+			// them back in.
+			if path.Base(match) == litInputsDirName {
+				continue
+			}
+			kept++
+			if !seen[match] {
+				seen[match] = true
+				paths = append(paths, match)
+			}
+		}
+		if kept == 0 {
+			return nil, fmt.Errorf("test pattern '%v' matches only %v directories, which hold auxiliary files rather than tests", pattern, litInputsDirName)
+		}
+	}
+	return dropCoveredPaths(paths), nil
+}
+
+// dropCoveredPaths removes every path that another path in the list already
+// contains, keeping the order of those that remain. A directory covers the
+// tests beneath it, so naming both it and one of its tests would otherwise ask
+// lit to run that test twice.
+func dropCoveredPaths(paths []string) []string {
+	kept := make([]string, 0, len(paths))
+	for _, p := range paths {
+		covered := false
+		for _, other := range paths {
+			if other != p && isUnderDir(other, p) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+// litInputsDirName is the directory name that lit.cfg excludes from test
+// discovery.
+const litInputsDirName = "Inputs"
+
+// isUnderDir reports whether the slash-separated path p is dir or sits beneath
+// it. Both are compared case-insensitively, since the build only runs tests on
+// Windows, where the file system is too.
+func isUnderDir(dir, p string) bool {
+	dir, p = strings.ToLower(strings.TrimSuffix(dir, "/")), strings.ToLower(p)
+	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 // copyHostBinaries copies the compiler binaries for a single built host into its

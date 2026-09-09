@@ -1,6 +1,6 @@
 # EpicClang Style Guide
 
-Last updated: 2026-09-02
+Last updated: 2026-09-09
 
 This document sets out the conventions for comments, documentation and tests in
 the EpicClang tree. It covers the parts of the style that are easy to get wrong
@@ -101,8 +101,7 @@ of a bulleted list. State the point as a full sentence instead.
 The rules in this section apply to the FileCheck-based lit suite under
 `Engine/Source/Programs/EpicClang/Lit/`. Everything above applies to those tests
 as well. See [AutoRTFM.md](AutoRTFM.md#testing-and-debugging) for the
-substitutions a test's `RUN` line can use and for how to run a single test
-outside the build script.
+substitutions a test's `RUN` line can use.
 
 ### Directives First, Description After
 

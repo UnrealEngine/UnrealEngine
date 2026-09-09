@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-08-19
+Last updated: 2026-09-09
 
 AutoRTFM's compiler instrumentation is implemented across Clang and LLVM. This
 document covers the compilation pipeline, where the code lives, and the
@@ -719,15 +719,18 @@ per feature area. `build.bat test` runs the whole suite twice, once with
 `-autortfm-verify` and once without, for the native Windows x64 host only. See
 [Building the Compiler](EpicClang.md#building-the-compiler).
 
+To run one test, pass its path after the action, as in `build.bat test
+AutoRTFM/Linkage/ICFFoldSafety.cpp`. Each argument is a file glob relative to
+the `Lit` directory, and naming a directory runs every test in it. Always run
+tests this way. The build script gives lit the sysroots, the system include
+paths and the virtual drive it needs, and that command line is easy to get
+wrong by hand. See [Running Specific Tests](EpicClang.md#running-specific-tests).
+
 `Lit/lit.cfg` provides the `%windows_options`, `%linux_x64_options` and
 `%linux_aarch64_options` substitutions that a test's `RUN` line uses. Each
 already includes `-autortfm-mappings` for the runtime's own `.aem` files and
 the include path for `Engine/Source/Runtime/AutoRTFM/Public`, so a new test
-normally only needs to pick a substitution and add its own flags. To run a
-single test outside the build script, invoke the `llvm-lit.py` in the build
-directory with the same `--param` set that `testClang` in `build.go` passes,
-since `lit.cfg` reads the sysroot and system include paths from those
-parameters.
+normally only needs to pick a substitution and add its own flags.
 
 [StyleGuide.md](StyleGuide.md) covers how a test file is laid out and what its
 comments should say.
