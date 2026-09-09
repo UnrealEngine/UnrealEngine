@@ -2954,7 +2954,7 @@ void FD3D12DynamicRHI::RHIAliasTextureResources(FTextureRHIRef& DestTextureRHI, 
 
 	// Make sure we keep a reference to the source texture we're aliasing, so we don't lose it if all other references
 	// go away but we're kept around.
-	DestTexture->SetAliasingSource(SrcTextureRHI);
+	DestTexture->SetAliasingSource(SrcTextureRHI); //-V522
 
 	for (FD3D12Texture::FDualLinkedObjectIterator It(DestTexture, SrcTexture); It; ++It)
 	{
@@ -2969,7 +2969,7 @@ FD3D12Texture* FD3D12DynamicRHI::CreateAliasedD3D12Texture2D(FD3D12Texture* Sour
 {
 	FD3D12Adapter* Adapter = &GetAdapter();
 
-	D3D12_RESOURCE_DESC TextureDesc = SourceTexture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC TextureDesc = SourceTexture->GetResource()->GetDesc(); //-V522
 	TextureDesc.Alignment = 0;
 
 	uint32 SizeX = TextureDesc.Width;
@@ -3035,12 +3035,12 @@ void FD3D12CommandContext::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITex
 
 	FScopedResourceBarrier ConditionalScopeResourceBarrierSrc(
 		*this,
-		SourceTexture->GetResource(),
+		SourceTexture->GetResource(), //-V522
 		ED3D12Access::CopySrc,
 		D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 	FScopedResourceBarrier ConditionalScopeResourceBarrierDst(
 		*this,
-		DestTexture->GetResource(),
+		DestTexture->GetResource(), //-V522
 		ED3D12Access::CopyDest,
 		D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 

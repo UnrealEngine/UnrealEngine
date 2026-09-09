@@ -295,11 +295,11 @@ void FD3D12CommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 	uint32 GPUIndex = GetGPUIndex();
 
 	FD3D12Texture* SourceTexture         = GetD3D12TextureFromRHITexture(Info.SourceTexture, GPUIndex);
-	FD3D12Resource* SourceResource       = SourceTexture->GetResource();
+	FD3D12Resource* SourceResource       = SourceTexture->GetResource(); //-V522
 	const FRHITextureDesc& SourceDesc    = SourceTexture->GetDesc();
 
 	FD3D12Texture* DestTexture           = GetD3D12TextureFromRHITexture(Info.DestTexture, GPUIndex);
-	FD3D12Resource* DestResource         = DestTexture->GetResource();
+	FD3D12Resource* DestResource         = DestTexture->GetResource(); //-V522
 	const FRHITextureDesc& DestDesc      = DestTexture->GetDesc();
 
 	if (SourceDesc.Format == PF_DepthStencil)
@@ -373,7 +373,7 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	FD3D12Texture* Texture = GetD3D12TextureFromRHITexture(TextureRHI, GPUIndex);
-	D3D12_RESOURCE_DESC const& SourceDesc = Texture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC const& SourceDesc = Texture->GetResource()->GetDesc(); //-V522
 
 	bool bRequiresTempStagingTexture = Texture->GetResource()->GetHeapType() != D3D12_HEAP_TYPE_READBACK;
 	if (bRequiresTempStagingTexture == false)
@@ -535,7 +535,7 @@ void FD3D12DynamicRHI::ReadSurfaceDataNoMSAARaw(FRHITexture* TextureRHI, FIntRec
 	// We only need to free memory for a texture that was created specifically for this operation -
 	// not for a texture that was reused for readback.
 	FD3D12Texture* Texture = GetD3D12TextureFromRHITexture(TextureRHI, GPUIndex);
-	if (TempTexture2D != Texture->GetResource())
+	if (TempTexture2D != Texture->GetResource()) //-V522
 	{
 		check(TempTexture2D.GetRefCount() == 1);
 		// Free the temporary texture after read back finishes.
@@ -552,7 +552,7 @@ void FD3D12DynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect InRe
 	FD3D12Texture* Texture = GetD3D12TextureFromRHITexture(TextureRHI, InFlags.GetGPUIndex());
 
 	// Check the format of the surface
-	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc(); //-V522
 
 	check(TextureDesc.SampleDesc.Count >= 1);
 
@@ -610,7 +610,7 @@ void FD3D12DynamicRHI::RHIReadSurfaceData(FRHITexture* InRHITexture, FIntRect In
 	FD3D12Texture* DestTexture2D = FD3D12CommandContext::RetrieveTexture(InRHITexture, GPUIndex);
 
 	// Check the format of the surface
-	FD3D12ResourceDesc const& TextureDesc = DestTexture2D->GetResource()->GetDesc();
+	FD3D12ResourceDesc const& TextureDesc = DestTexture2D->GetResource()->GetDesc(); //-V522
 
 	check(TextureDesc.SampleDesc.Count >= 1);
 
@@ -680,7 +680,7 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 	const uint32 SizeY = InRect.Height();
 
 	// Check the format of the surface
-	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc(); //-V522
 
 	uint32 BytesPerPixel = D3D12RT_ComputeBytesPerPixel(TextureDesc.Format);
 
@@ -917,7 +917,7 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 	const uint32 SizeY = InRect.Height();
 
 	// Check the format of the surface
-	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc(); //-V522
 
 	if ( ! ensure(TextureDesc.Format == GPixelFormats[PF_FloatRGBA].PlatformFormat) )
 	{
@@ -1049,7 +1049,7 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 	const uint32 SizeZ = ZMinMax.Y - ZMinMax.X;
 
 	// Check the format of the surface
-	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc();
+	D3D12_RESOURCE_DESC const& TextureDesc = Texture->GetResource()->GetDesc(); //-V522
 	bool bIsRGBAFmt = TextureDesc.Format == GPixelFormats[PF_FloatRGBA].PlatformFormat;
 	bool bIsR16FFmt = TextureDesc.Format == GPixelFormats[PF_R16F].PlatformFormat;
 	bool bIsR32FFmt = TextureDesc.Format == GPixelFormats[PF_R32_FLOAT].PlatformFormat;

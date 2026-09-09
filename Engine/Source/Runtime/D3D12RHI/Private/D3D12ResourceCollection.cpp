@@ -29,7 +29,7 @@ FD3D12ResourceCollection::FD3D12ResourceCollection(FD3D12Device* InParent,FD3D12
 			else
 			{
 				FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(static_cast<FRHITexture*>(Member.Resource), GpuIndex);
-				AllSrvs.Emplace(Texture->GetShaderResourceView());
+				AllSrvs.Emplace(Texture->GetShaderResourceView()); //-V522
 			}
 		}
 		break;

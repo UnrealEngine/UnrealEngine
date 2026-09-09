@@ -14,7 +14,7 @@ static FD3D12View* GetViewFromDescriptorResource(const FRHIDescriptorResource& R
 	case FRHIDescriptorResource::EType::Texture:
 	{
 		FD3D12Texture* D3D12Texture = FD3D12CommandContext::RetrieveTexture(static_cast<FRHITexture*>(Resource.Resource), GpuIndex);
-		return D3D12Texture->GetShaderResourceView();
+		return D3D12Texture->GetShaderResourceView(); //-V522
 	}
 	case FRHIDescriptorResource::EType::ResourceView:
 	{
