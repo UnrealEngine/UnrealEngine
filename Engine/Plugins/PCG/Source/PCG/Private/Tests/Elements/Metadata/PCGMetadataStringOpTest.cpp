@@ -115,13 +115,13 @@ protected:
 		UTEST_EQUAL(*FormatText("Single output produced"), Context->OutputData.TaggedData.Num(), 1);
 
 		const UPCGData* OutputData = Context->OutputData.TaggedData[0].Data;
-		UTEST_TRUE(*FormatText("Valid output data"), OutputData != nullptr);
+		UTEST_NOT_NULL(*FormatText("Valid output data"), OutputData);
 
 		const UPCGMetadata* OutputMetadata = OutputData->ConstMetadata();
-		UTEST_TRUE(*FormatText("Valid output metadata"), OutputMetadata != nullptr);
+		UTEST_NOT_NULL(*FormatText("Valid output metadata"), OutputMetadata);
 
 		const FPCGMetadataAttributeBase* Attribute = OutputMetadata->GetConstAttribute(OutputAttributeName);
-		UTEST_TRUE(*FormatText("Output attribute was created"), Attribute != nullptr);
+		UTEST_NOT_NULL(*FormatText("Output attribute was created"), Attribute);
 		UTEST_TRUE(*FormatText("Output attribute is an array"), Attribute->GetAttributeDesc().IsArray());
 		UTEST_TRUE(*FormatText("Output attribute holds strings"), Attribute->GetAttributeDesc().ValueType == EPCGMetadataTypes::String);
 
@@ -137,7 +137,8 @@ protected:
 		for (int32 EntryIndex = 0; EntryIndex < ExpectedTokens.Num(); ++EntryIndex)
 		{
 			const PCGMetadataEntryKey* EntryKey = nullptr;
-			UTEST_TRUE(*FormatText(FString::Printf(TEXT("Entry key %d is valid"), EntryIndex)), Keys->GetKey(EntryIndex, EntryKey) && EntryKey);
+			UTEST_TRUE(*FormatText(FString::Printf(TEXT("Entry key %d was retrieved"), EntryIndex)), Keys->GetKey(EntryIndex, EntryKey));
+			UTEST_NOT_NULL(*FormatText(FString::Printf(TEXT("Entry key %d is valid"), EntryIndex)), EntryKey);
 
 			const TConstArrayView<FString> Tokens = Attribute->GetValueFromItemKey<TConstArrayView<FString>>(*EntryKey);
 			UTEST_EQUAL(*FormatText(FString::Printf(TEXT("Number of tokens for entry %d"), EntryIndex)), Tokens.Num(), ExpectedTokens[EntryIndex].Num());
@@ -320,10 +321,10 @@ bool FPCGMetadataStringOp_SplitDefaultValue::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Single output produced", Context->OutputData.TaggedData.Num(), 1);
 	const UPCGData* OutputData = Context->OutputData.TaggedData[0].Data;
-	UTEST_TRUE("Valid output data", OutputData != nullptr);
+	UTEST_NOT_NULL("Valid output data", OutputData);
 
 	const FPCGMetadataAttributeBase* Attribute = OutputData->ConstMetadata()->GetConstAttribute(OutputAttributeName);
-	UTEST_TRUE("Output attribute was created", Attribute != nullptr);
+	UTEST_NOT_NULL("Output attribute was created", Attribute);
 
 	const TConstArrayView<FString> DefaultTokens = Attribute->GetValueFromItemKey<TConstArrayView<FString>>(PCGInvalidEntryKey);
 	UTEST_EQUAL("Number of tokens in the default value", DefaultTokens.Num(), 1);
