@@ -152,7 +152,7 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 				GeneratedPackage.GenerationHash = CookPackage->GenerationHash;
 
 				CookContext.RegisterGeneratedPackage(CookPackage->GetFullGeneratedPath());
-				UE_LOGF(LogWorldPartition, Log, "Adding Cell %ls with GenerationHash: %ls to packages to generate", *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
+				UE_LOGF(LogWorldPartition, Verbose, "Adding Cell %ls with GenerationHash: %ls to packages to generate", *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
 
 				GeneratedPackage.SetCreateAsMap(CookPackage->Type == FWorldPartitionCookPackage::EType::Level);
 
