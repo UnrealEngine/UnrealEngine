@@ -9,15 +9,12 @@
 #include "AnimationUtils.h"
 #include "AsyncCompilationHelpers.h"
 #include "Async/AsyncWork.h"
-#include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "AssetCompilingManager.h"
 #include "SkinnedAssetCompiler.h"
 #include "AnimationRuntime.h"
-#include "BoneContainer.h"
-#include "ReferenceSkeleton.h"
+#include "AnimSequenceBoundsSweep.h"
 #include "Algo/NoneOf.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Misc/QueuedThreadPool.h"
@@ -346,8 +343,22 @@ void FAnimSequenceTransformProviderCompilingManager::PostCompilation(UAnimSequen
 		}
 
 		FObjectCacheContextScope ObjectCacheScope;
+		TSet<UAnimSequenceTransformProviderDataInstance*> RefreshedInstances;
 		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(Provider->GetRootTransformProvider()))
 		{
+			UAnimSequenceTransformProviderDataInstance* Instance = Cast<UAnimSequenceTransformProviderDataInstance>(Component->GetTransformProvider());
+			if (Instance && Instance->ParentProvider == Provider)
+			{
+				// The refresh can sweep bounds on the CPU, so it runs once per instance rather than
+				// once per component when an instance is shared.
+				bool bAlreadyRefreshed = false;
+				RefreshedInstances.Add(Instance, &bAlreadyRefreshed);
+				if (!bAlreadyRefreshed)
+				{
+					Instance->RefreshLoadedSequenceBounds();
+				}
+			}
+
 			Component->PostAssetCompilation();
 		}
 
@@ -789,88 +800,13 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 		Sequence->FinishAsyncTasks();
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildSequence);
-		const FReferenceSkeleton& MeshRefSkeleton = SkinnedAsset->GetRefSkeleton();
-		const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+		FAnimSequenceBoundsSweepSettings SweepSettings;
+		SweepSettings.TargetSampleRate = 0.0f;
 
-		FVector3f AnimatedBoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
-		FVector3f AnimatedBoundsMax(AssetBounds.Origin + AssetBounds.BoxExtent);
-
-		const int32 NumFrames = FMath::Max(1, Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value);
-
-		TArray<FBoneIndexType> BoneIndices;
-		BoneIndices.SetNumUninitialized(NumMeshBones);
-		for (int32 Index = 0; Index < NumMeshBones; ++Index)
+		if (!BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, SweepSettings, Data->SequenceBounds[SequenceIndex]))
 		{
-			BoneIndices[Index] = (FBoneIndexType)Index;
+			Data->SequenceBounds[SequenceIndex] = AssetBounds;
 		}
-
-		UPhysicsAsset* PhysicsAsset = SkinnedAsset->GetPhysicsAsset();
-
-		FBoneContainer BoneContainer(BoneIndices, UE::Anim::FCurveFilterSettings(), *SkinnedAsset);
-		const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
-		TArray<FTransform> SampledGlobalMeshPose;
-		SampledGlobalMeshPose.SetNumUninitialized(NumMeshBones);
-
-		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
-		{
-			// Some paths in the decompression code use mem stack, so make sure we put a mark here.
-			FMemMark Mark(FMemStack::Get());
-
-			const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(FrameIndex));
-
-			FCompactPose AnimPose;
-			AnimPose.SetBoneContainer(&BoneContainer);
-			FBlendedCurve AnimCurve;
-			AnimCurve.InitFrom(BoneContainer);
-			UE::Anim::FStackAttributeContainer AnimAttributes;
-
-			FAnimExtractContext ExtractionContext(SeekTime);
-			FAnimationPoseData AnimationPoseData(AnimPose, AnimCurve, AnimAttributes);
-			Sequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
-
-			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
-			{
-				const FCompactPoseBoneIndex CompactIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
-				const int32 ParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
-				if (SampledGlobalMeshPose.IsValidIndex(ParentIndex) && ParentIndex < MeshBoneIndex)
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = AnimationPoseData.GetPose()[CompactIndex] * SampledGlobalMeshPose[ParentIndex];
-				}
-				else
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = MeshLocalRefPose[MeshBoneIndex];
-				}
-			}
-
-			if (PhysicsAsset)
-			{
-				for (int32 BodyIdx : PhysicsAsset->BoundsBodies)
-				{
-					USkeletalBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIdx];
-					int32 BoneIndex = MeshRefSkeleton.FindBoneIndex(BodySetup->BoneName);
-
-					if (BoneIndex != INDEX_NONE && BoneIndex < SampledGlobalMeshPose.Num())
-					{
-						FTransform BoneTransform = SampledGlobalMeshPose[BoneIndex];
-						FBox BodyBounds = BodySetup->AggGeom.CalcAABB(BoneTransform);
-
-						AnimatedBoundsMin = FVector3f::Min(AnimatedBoundsMin, FVector3f(BodyBounds.Min));
-						AnimatedBoundsMax = FVector3f::Max(AnimatedBoundsMax, FVector3f(BodyBounds.Max));
-					}
-				}
-			}
-			else
-			{
-				for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
-				{
-					const FVector3f BonePosition = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
-					AnimatedBoundsMin = FVector3f::Min(AnimatedBoundsMin, BonePosition);
-					AnimatedBoundsMax = FVector3f::Max(AnimatedBoundsMax, BonePosition);
-				}
-			}
-		}
-
-		Data->SequenceBounds[SequenceIndex] = FBoxSphereBounds(FBox(FVector(AnimatedBoundsMin), FVector(AnimatedBoundsMax)));
 	}
 
 	if (Owner.IsCanceled())
@@ -893,7 +829,7 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
 {
 	FMemoryHasherBlake3 Writer;
-	FGuid VersionGuid(0xA3F7B2E1, 0x4D8C6F9A, 0xB84E5562, 0xC9D1E3A9);
+	FGuid VersionGuid(0xB6E8C3F2, 0x5E9D70AB, 0xC95F6674, 0xD8E2F4BA);
 	Writer << VersionGuid;
 
 	if (IsValid(SkinnedAsset))

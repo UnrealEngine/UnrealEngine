@@ -3,15 +3,20 @@
 #pragma once
 
 #include "Animation/AnimSequenceTransformProviderData.h"
+#include "Animation/AnimSequenceBoundsShapes.h"
 #include "Animation/Skeleton.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"
 #include "RendererPrivateUtils.h"
 #include "SceneExtensions.h"
 #include "SkinningTransformProvider.h"
+#include "Skinning/AnimSequenceTransformProviderCommon.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "UnifiedBuffer.h"
 #include "SpanAllocator.h"
+#include "RHIGPUReadback.h"
+
+class FRHIGPUBufferReadback;
 
 class FAnimSequenceTransformProvider
 	: public ISceneExtension
@@ -22,6 +27,8 @@ class FAnimSequenceTransformProvider
 	struct FDispatchGroupKey;
 	struct FDispatchGroup;
 	struct FTrackUpdateRequest;
+	struct FBoundsDispatchRequest;
+	struct FBoundsShapeRegistryKey;
 public:
 	FAnimSequenceTransformProvider(FScene& InScene);
 
@@ -31,6 +38,8 @@ public:
 
 	void RegisterProxy(FAnimSequenceTransformProviderProxy* Proxy) override;
 	void UnregisterProxy(FAnimSequenceTransformProviderProxy* Proxy) override;
+	void RegisterProxySequence(FAnimSequenceTransformProviderProxy* Proxy, int32 SequenceIndex) override;
+	void UnregisterProxySequence(FAnimSequenceTransformProviderProxy* Proxy, int32 SequenceIndex) override;
 
 	struct FBoneTransformWithUniformScale
 	{
@@ -67,11 +76,31 @@ public:
 	};
 
 private:
+#if UE_ENABLE_DEBUG_DRAWING
+	friend class FAnimSequenceTransformProviderDebugView;
+#endif
+
+	class FProxyUserData;
 	struct FMapping;
 	struct FSequence;
+	struct FSequenceBounds;
+	struct FBoundsShapeSet;
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	void UploadSequences(FRDGScatterUploader& ScatterUploader, uint32 NumTotalFramesRequested);
+	void AddBoundsDispatch(
+		FRDGBuilder& GraphBuilder,
+		const TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& Requests,
+		FRDGBuffer* SequenceTransformBuffer,
+		FRDGBuffer* RetargetingDataBuffer,
+		FRDGBuffer* BoundsBoneBuffer,
+		FRDGBuffer* BoundsShapeBuffer,
+		FRDGBuffer* BoundsSequenceBuffer);
+	void PollBoundsReadbacks();
+	void EnqueueBoundsReadbacks(FRDGBuilder& GraphBuilder);
+	void TryEnqueueBoundsRequest(FProxyUserData& ProxyUserData, int32 SequenceIndex, uint32 LODIndex, TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests);
+	void AllocateBoundsShapeSpans(FBoundsShapeSet& ShapeSet);
+	void ReleaseBoundsShapeSpans(FBoundsShapeSet& ShapeSet, const FBoundsShapeRegistryKey& RegistryKey);
 
 	static void UploadBlockHeaders(
 		FRHICommandList& RHICmdList,
@@ -84,9 +113,27 @@ private:
 		TConstArrayView<FTrackUpdateRequest> TrackUpdateRequests,
 		FRDGBuffer* LayerHeaderBuffer,
 		FRDGBuffer* SamplePoseBuffer,
+		FRDGBuffer* BoundsHeaderDataBuffer,
+		FRDGBuffer* BoundsSequenceReferenceBuffer,
 		uint32 NumTotalEntries,
 		uint32 NumTotalSamples,
+		uint32 NumPerSequenceBounds,
+		uint32 NumPerPoseBounds,
 		TMap<FDispatchGroupKey, FDispatchGroup>& DispatchGroups);
+
+	// Must mirror the BonesPerGroup shader permutation set.
+	static constexpr uint32 MinGroupSize = 64;
+	static constexpr uint32 MaxGroupSize = ASTP_MAX_BONES_PER_GROUP;
+
+	static uint32 GetGroupSize(uint32 NumCompactBones)
+	{
+		return FMath::Clamp(FMath::RoundUpToPowerOfTwo(NumCompactBones), MinGroupSize, MaxGroupSize);
+	}
+
+	static uint32 GetGroupSizeIndex(uint32 NumCompactBones)
+	{
+		return FMath::FloorLog2(GetGroupSize(NumCompactBones)) - FMath::FloorLog2(MinGroupSize);
+	}
 
 	static void ComputeGroupParams(
 		uint32 NumCompactBones,
@@ -95,28 +142,7 @@ private:
 		uint32& OutSlotsPerInstance)
 	{
 		OutSlotsPerInstance = FMath::RoundUpToPowerOfTwo(NumCompactBones);
-
-		if (NumCompactBones <= 64)
-		{
-			OutGroupSize = 64;
-		}
-		else if (NumCompactBones <= 128)
-		{
-			OutGroupSize = 128;
-		}
-		else if (NumCompactBones <= 256)
-		{
-			OutGroupSize = 256;
-		}
-		else if (NumCompactBones <= 512)
-		{
-			OutGroupSize = 512;
-		}
-		else
-		{
-			OutGroupSize = 1024;
-		}
-
+		OutGroupSize = GetGroupSize(NumCompactBones);
 		OutInstancesPerGroup = OutGroupSize / OutSlotsPerInstance;
 	}
 
@@ -194,6 +220,16 @@ private:
 
 	bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
 
+	FBoundsShapeSet BuildBoundsShapeSet(const FMapping& Mapping, const FBoneTables& BoneTables) const;
+	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence);
+	void ReleasePerSequenceBounds(FSequenceBounds& SequenceBounds);
+
+	struct FBoundsSpan
+	{
+		uint32 BaseOffset = 0;
+		uint32 Count = 0;
+	};
+
 	struct FBufferAllocation
 	{
 		bool IsValid() const
@@ -206,6 +242,53 @@ private:
 	};
 
 	using FSequenceRegistryKey = const UAnimSequence*;
+
+	struct FBoundsShapeRegistryKey
+	{
+		FBoundsShapeRegistryKey() = default;
+
+		FBoundsShapeRegistryKey(const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, bool bInHasSocketsInBoneMap)
+			: SkinnedAsset(InSkinnedAsset)
+			, LODIndex(InLODIndex)
+			, bHasSocketsInBoneMap(bInHasSocketsInBoneMap)
+		{}
+
+		const USkinnedAsset* SkinnedAsset = nullptr;
+		uint32 LODIndex = 0;
+		bool bHasSocketsInBoneMap = false;
+
+		bool operator==(const FBoundsShapeRegistryKey& Other) const
+		{
+			return SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap;
+		}
+
+		friend uint32 GetTypeHash(const FBoundsShapeRegistryKey& Key)
+		{
+			return PointerHash(Key.SkinnedAsset, HashCombine(Key.LODIndex, uint32(Key.bHasSocketsInBoneMap)));
+		}
+	};
+
+	struct FBoundsShapeSet
+	{
+		FBufferAllocation BufferAllocation;
+		FBufferAllocation DenseBoneBufferAllocation;
+		FBufferAllocation RangeBufferAllocation;
+		TArray<UE::HLSL::FBoundsShapeData> UploadData;
+		TArray<UE::HLSL::FBoundsShapeRange> ShapeRanges;
+		TArray<uint32> DenseBoneData;
+		uint32 RefCount = 0;
+		uint16 NumShapes = 0;
+		uint16 NumDenseBones = 0;
+		bool bCanFitBounds = false;
+
+		bool IsResident() const
+		{
+			return bCanFitBounds
+				&& BufferAllocation.IsValid()
+				&& DenseBoneBufferAllocation.IsValid()
+				&& (ShapeRanges.IsEmpty() || RangeBufferAllocation.IsValid());
+		}
+	};
 
 	struct FMappingRegistryKey
 	{
@@ -254,6 +337,9 @@ private:
 		uint32 CurrentSampleRateLevel = 0;
 		uint32 TargetSampleRateLevel = 0;
 		uint32 NextFrameToUpload = 0;
+		bool bBoundsPending = false;
+		bool bBoundsUploadDemand = false;
+		bool bPlaybackDemand = false;
 
 		uint32 GetFloat4sPerBone() const;
 
@@ -271,11 +357,24 @@ private:
 			CurrentSampleRateLevel = NumSampleRateLevels;
 			TargetSampleRateLevel = (NumSampleRateLevels > 0) ? NumSampleRateLevels - 1 : 0;
 			NextFrameToUpload = 0;
+			bPlaybackDemand = false;
+			bBoundsPending = false;
+			bBoundsUploadDemand = false;
 		}
 
 		uint32 GetNumAnimCompactBones() const
 		{
 			return AnimCompactBoneTable ? AnimCompactBoneTable->NumAnimCompactBones : NumAnimBones;
+		}
+
+		uint32 GetNumFramesAtStep(uint32 Step) const
+		{
+			return NumFrames > 0 ? (NumFrames + Step - 1) / Step : 0;
+		}
+
+		uint32 GetLastFrameAtStep(uint32 Step) const
+		{
+			return NumFrames > 0 ? ((NumFrames - 1) / Step) * Step : 0;
 		}
 
 		uint32 GetFirstMipUploadTransforms() const
@@ -285,13 +384,13 @@ private:
 				return 0;
 			}
 
-			const uint32 Step = GetSampleStep();
-			const uint32 FirstMipFrames = (NumFrames + Step - 1) / Step;
-			return FirstMipFrames * GetNumAnimCompactBones();
+			return GetNumFramesAtStep(GetSampleStep()) * GetNumAnimCompactBones();
 		}
 
 		int32 RequestFrame(int32 Index, uint32& OutTotalFramesRequested, uint32& OutTotalSequenceTransforms)
 		{
+			bPlaybackDemand = true;
+
 			if (!FramesUploaded[Index] && CurrentSampleRateLevel == NumSampleRateLevels)
 			{
 				auto Bit = FramesRequested[Index];
@@ -307,9 +406,79 @@ private:
 			return 0;
 		}
 
+		uint32 GetCoarsestFullyResidentSampleStep() const
+		{
+			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
+			for (uint32 Step = CoarsestStep; Step > 0; Step >>= 1)
+			{
+				if (AreFramesUploadedAtStep(Step))
+				{
+					return Step;
+				}
+			}
+			return 0u;
+		}
+
+		uint32 GetFinestFullyResidentSampleStep() const
+		{
+			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
+			for (uint32 Step = 1u; Step <= CoarsestStep; Step <<= 1)
+			{
+				if (AreFramesUploadedAtStep(Step))
+				{
+					return Step;
+				}
+			}
+			return 0u;
+		}
+
+		bool AreFramesUploadedAtStep(uint32 Step) const
+		{
+			if (NumFrames == 0)
+			{
+				return false;
+			}
+
+			const uint32 SafeStep = FMath::Max(1u, Step);
+			const uint32 LastFrame = GetLastFrameAtStep(SafeStep);
+			for (uint32 FrameIndex = 0; FrameIndex <= LastFrame; FrameIndex += SafeStep)
+			{
+				if (!FramesUploaded.IsValidIndex(static_cast<int32>(FrameIndex)) || !FramesUploaded[FrameIndex])
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		uint32 GetSampleStep() const;
 
 		void GetKeyIndicesFromTime(int32& OutKey0, int32& OutKey1, float& OutAlpha, float Time, EAnimSequenceTrackLoopMode LoopMode) const;
+	};
+
+	struct FSequenceBoundsKey
+	{
+		FSequence* Sequence = nullptr;
+		FBoundsShapeSet* ShapeSet = nullptr;
+
+		bool operator==(const FSequenceBoundsKey& Other) const
+		{
+			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet;
+		}
+
+		friend uint32 GetTypeHash(const FSequenceBoundsKey& Key)
+		{
+			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet));
+		}
+	};
+
+	struct FSequenceBounds
+	{
+		FSequenceBoundsKey RegistryKey;
+		FBufferAllocation Allocation;
+		FBoxSphereBounds Seed = FBoxSphereBounds(ForceInit);
+		uint32 RefCount = 0;
+		bool bSeedExact = false;
 	};
 
 	struct FMapping
@@ -339,6 +508,37 @@ private:
 		}
 	};
 
+	enum class EBoundsFitStage : uint8
+	{
+		Idle,
+		Pending,
+		InFlight,
+		Refining,
+		Complete
+	};
+
+	struct FBoundsFitState
+	{
+		uint32 Generation = 0;
+		uint32 LastSampleStep = 0;
+		uint32 InFlightSampleStep = 0;
+		EBoundsFitStage Stage = EBoundsFitStage::Idle;
+	};
+
+	struct FBoundsDispatchRequest
+	{
+		TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> Instance;
+		TWeakObjectPtr<UAnimSequence> SequenceObject;
+		FProxyUserData* ProxyUserData = nullptr;
+		const FSequence* Sequence = nullptr;
+		const FSequenceBounds* SequenceBounds = nullptr;
+		const FMapping* Mapping = nullptr;
+		const FBoundsShapeSet* BoundsShapeSet = nullptr;
+		uint32 SlotIndex = 0;
+		uint32 Generation = 0;
+		uint32 SampleStep = 1;
+	};
+
 	struct FTrackData
 	{
 		const FMapping& Mapping;
@@ -352,25 +552,102 @@ private:
 	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
 	{
 	public:
-		static constexpr uint32 InvalidBoneMaskOffset = SKINNING_INVALID_BONE_MASK_OFFSET;
+		static constexpr uint32 InvalidBoneMaskOffset = ASTP_INVALID_BONE_MASK_OFFSET;
 
 		FProxyUserData(FAnimSequenceTransformProviderProxy* Proxy);
+
+		static constexpr uint32 MaxDynamicBoundsCompactBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
+
+		void CompleteBoundsFitPass(int32 SequenceIndex, uint32 Generation, uint32 SampleStep, bool bAcceptedShapes)
+		{
+			if (!BoundsFitStates.IsValidIndex(SequenceIndex))
+			{
+				return;
+			}
+
+			FBoundsFitState& State = BoundsFitStates[SequenceIndex];
+			if (State.Generation != Generation || State.Stage != EBoundsFitStage::InFlight)
+			{
+				return;
+			}
+
+			State.LastSampleStep = SampleStep;
+			State.InFlightSampleStep = 0u;
+			if (!bAcceptedShapes || SampleStep <= 1u)
+			{
+				State.Stage = EBoundsFitStage::Complete;
+				check(NumPendingBoundsFits > 0u);
+				--NumPendingBoundsFits;
+
+				// A finished fit asks for no further frames, so it no longer holds upload demand.
+				if (FSequence* Sequence = Sequences[SequenceIndex])
+				{
+					Sequence->bBoundsUploadDemand = false;
+				}
+			}
+			else
+			{
+				State.Stage = EBoundsFitStage::Refining;
+			}
+		}
+
+		void ResetBoundsFit(int32 SequenceIndex, uint32 Generation)
+		{
+			if (SequenceIndex < 0)
+			{
+				return;
+			}
+
+			if (BoundsFitStates.Num() <= SequenceIndex)
+			{
+				BoundsFitStates.SetNum(SequenceIndex + 1);
+			}
+
+			FBoundsFitState& State = BoundsFitStates[SequenceIndex];
+
+			if (Generation != 0u && State.Generation == Generation)
+			{
+				return;
+			}
+
+			if (State.Generation != 0u && State.Stage != EBoundsFitStage::Complete)
+			{
+				check(NumPendingBoundsFits > 0u);
+				--NumPendingBoundsFits;
+			}
+
+			State = FBoundsFitState();
+			State.Generation = Generation;
+			State.Stage = Generation != 0u ? EBoundsFitStage::Pending : EBoundsFitStage::Idle;
+			if (Generation != 0u)
+			{
+				++NumPendingBoundsFits;
+			}
+		}
 
 		FAnimSequenceTransformProviderRenderData* GetRenderData() const
 		{
 			return RenderData;
 		}
 
+		FSequence* TryGetSequence(uint16 InSequenceIndex) const
+		{
+			return Sequences.IsValidIndex(InSequenceIndex) ? Sequences[InSequenceIndex] : nullptr;
+		}
+
 		FSequence& GetSequence(uint16 InSequenceIndex) const
 		{
-			return *Sequences[Sequences.IsValidIndex(InSequenceIndex) ? InSequenceIndex : 0];
+			check(Sequences.IsValidIndex(InSequenceIndex) && Sequences[InSequenceIndex]);
+			return *Sequences[InSequenceIndex];
 		}
 
 		const FMapping& GetMapping(uint16 InSequenceIndex, uint32 LODIndex) const
 		{
 			check(LODIndex >= MinLODLevel && LODIndex < (uint32)LODs.Num());
-			const int32 SeqIndex = Sequences.IsValidIndex(InSequenceIndex) ? InSequenceIndex : 0;
-			return *SequenceToMappingTable[SeqIndex * LODs.Num() + LODIndex];
+			check(Sequences.IsValidIndex(InSequenceIndex) && Sequences[InSequenceIndex]);
+			FMapping* Mapping = SequenceToMappingTable[InSequenceIndex * LODs.Num() + LODIndex];
+			check(Mapping);
+			return *Mapping;
 		}
 
 		FTrackData GetTrackDataForSequence(uint16 InSequenceIndex, double Position, uint32 LODIndex, EAnimSequenceTrackLoopMode LoopMode) const
@@ -393,6 +670,7 @@ private:
 		{
 			FBoneTables BoneTables;
 			FBufferAllocation BoneMapBufferAllocation;
+			FBoundsShapeSet* BoundsShapeSet = nullptr;
 			int32 BoneMapBufferOffset = 0;
 			bool bUploaded = false;
 
@@ -409,20 +687,39 @@ private:
 			}
 		};
 
+		bool ShouldBuildPerPoseBounds() const
+		{
+			return BoundsQuality == EAnimSequenceBoundsQuality::PerPose;
+		}
+
+		bool ShouldBuildDynamicBounds() const
+		{
+			return BoundsQuality != EAnimSequenceBoundsQuality::Conservative;
+		}
+
+		bool ShouldEvaluatePerPoseBounds(const FLOD& LOD) const;
+
 		FAnimSequenceTransformProviderRenderData* RenderData = nullptr;
-		TArray<const UBlendProfile*> BlendProfiles;
+		TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> BoundsOwner;
 		const FInstancedSkinningSceneExtensionProxy& SceneExtensionProxy;
+		TArray<const UBlendProfile*> BlendProfiles;
 		TArray<FSequence*> Sequences;
+		TArray<FSequenceBounds*> SequenceBounds;
+		TArray<FBoundsFitState> BoundsFitStates;
 		TArray<FMapping*> Mappings;
 		TArray<FMapping*> SequenceToMappingTable;
 		TArray<FLOD> LODs;
 		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
+		uint32 NumPendingBoundsFits = 0;
 		bool bIsNaniteMesh = false;
+		EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
+		FBoundsSpan PerSequenceBounds;
+		FBoundsSpan PerPoseBounds;
 
 		uint64 GetAllocatedSize() const
 		{
-			uint64 Size = Sequences.GetAllocatedSize() + Mappings.GetAllocatedSize()
+			uint64 Size = Sequences.GetAllocatedSize() + SequenceBounds.GetAllocatedSize() + Mappings.GetAllocatedSize()
 				+ SequenceToMappingTable.GetAllocatedSize() + BlendProfiles.GetAllocatedSize();
 			for (const FLOD& LOD : LODs)
 			{
@@ -436,7 +733,28 @@ private:
 		}
 	};
 
+	struct FProxyRegistrationContext
+	{
+		FProxyUserData* ProxyUserData = nullptr;
+		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = nullptr;
+		const USkinnedAsset* SkinnedAsset = nullptr;
+		TConstArrayView<FMatrix44f> InvGlobalRefPoseTransforms;
+		int32 MinLODIndex = 0;
+		int32 NumLODs = 0;
+	};
+
+	static uint32 GetBoundsLODIndex(const FProxyUserData& ProxyUserData);
+
+	void RegisterProxySequenceInternal(
+		const FProxyRegistrationContext& Context,
+		int32 SequenceIndex,
+		const FAnimSequenceTransformProviderRenderSequence& ProviderSequence);
+
+	void UnregisterProxySequenceInternal(FProxyUserData& ProxyUserData, int32 SequenceIndex, int32 NumLODs);
+
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
+	TMap<FBoundsShapeRegistryKey, TUniquePtr<FBoundsShapeSet>> BoundsShapeRegistry;
+	TMap<FSequenceBoundsKey, TUniquePtr<FSequenceBounds>> SequenceBoundsRegistry;
 	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
 	TMap<const USkeleton*, TUniquePtr<FAnimCompactBoneTable>> AnimCompactBoneTableRegistry;
 
@@ -444,10 +762,37 @@ private:
 	TSet<FMapping*> MappingsToUpload;
 	TSet<FAnimCompactBoneTable*> AnimCompactBoneTablesToUpload;
 	TSet<FProxyUserData*> ProxyUserDatasToUpload;
+	TSet<FBoundsShapeSet*> BoundsShapeSetsToUpload;
+	TSet<FSequenceBounds*> BoundsSequencesToUpload;
+
+	struct FBoundsReadback
+	{
+		TUniquePtr<FRHIGPUBufferReadback> Buffer;
+		TRefCountPtr<FRDGPooledBuffer> ResultBuffer;
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator> Requests;
+		uint32 NumResults = 0;
+		bool bCopyEnqueued = false;
+	};
+	TArray<FBoundsReadback> BoundsReadbacks;
 
 	FSkinningSpanAllocator SequenceTransformAllocator;
+	FSkinningSpanAllocator BoundsSequenceAllocator;
+	FSkinningSpanAllocator BoundsShapeAllocator;
+	FSkinningSpanAllocator BoundsShapeRangeAllocator;
+	FSkinningSpanAllocator BoundsBoneAllocator;
 	FRDGAsyncScatterUploadBuffer SequenceTransformUploadBuffer;
+	FRDGAsyncScatterUploadBuffer BoundsShapeUploadBuffer;
+	FRDGAsyncScatterUploadBuffer BoundsShapeRangeUploadBuffer;
+	FRDGAsyncScatterUploadBuffer BoundsBoneUploadBuffer;
+	FRDGAsyncScatterUploadBuffer BoundsSequenceUploadBuffer;
 	TPersistentStructuredBuffer<FVector4f> SequenceTransformPersistentBuffer;
+	TPersistentStructuredBuffer<UE::HLSL::FBoundsShapeData> BoundsShapePersistentBuffer;
+	TPersistentByteAddressBuffer<uint32> BoundsBonePersistentBuffer;
+	TPersistentByteAddressBuffer<UE::HLSL::FBoundsShapeRange> BoundsShapeRangePersistentBuffer;
+	TPersistentStructuredBuffer<UE::HLSL::FBoundsHeaderData> BoundsHeaderDataPersistentBuffer;
+	TPersistentStructuredBuffer<UE::HLSL::FBoundsTrackResult> BoundsTrackResultPersistentBuffer;
+	TPersistentStructuredBuffer<UE::HLSL::FBoundsSequenceData> BoundsSequencePersistentBuffer;
+	TPersistentStructuredBuffer<UE::HLSL::FBoundsSequenceReference> BoundsSequenceReferencePersistentBuffer;
 
 	FSkinningSpanAllocator RetargetingDataAllocator;
 	FRDGAsyncScatterUploadBuffer RetargetingDataUploadBuffer;
@@ -464,6 +809,8 @@ private:
 	uint64 TotalProxyMemory = 0;
 	uint64 TotalMappingMemory = 0;
 	uint64 TotalSequenceMemory = 0;
+	TArray<UE::HLSL::FBoundsSequenceData> BoundsSequenceSeeds;
+	bool bBoundsSequenceSeedsDirty = false;
 	bool bHalfPrecisionSequences = false;
 
 	uint32 GetFloat4sPerBone() const

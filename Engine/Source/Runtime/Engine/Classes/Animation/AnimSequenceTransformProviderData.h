@@ -22,6 +22,7 @@ class ITargetPlatform;
 class USkinnedAsset;
 class UAnimBankData;
 class UAnimSequence;
+class UAnimationAsset;
 class UBlendSpace;
 class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 class UAnimSequenceTransformProviderData;
@@ -178,6 +179,14 @@ struct FAnimSequenceTrackBlendSpaceData
 	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
 };
 
+UENUM(BlueprintType)
+enum class EAnimSequenceBoundsQuality : uint8
+{
+	Conservative,
+	PerSequence,
+	PerPose,
+};
+
 USTRUCT(BlueprintType)
 struct FAnimSequenceTransformProviderSequence
 {
@@ -195,6 +204,17 @@ struct FAnimSequenceTransformProviderSequence
 	float Position = 0.0f;
 };
 
+struct FAnimSequenceTransformProviderRenderSequence
+{
+	TObjectPtr<UAnimSequence> Sequence;
+	float PlayRate = 1.0f;
+	float Position = 0.0f;
+	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	uint32 BoundsGeneration = 0;
+	bool bBoundsPending = false;
+	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
+};
+
 USTRUCT(BlueprintType)
 struct FAnimSequenceTransformProviderBlendSpace
 {
@@ -206,6 +226,13 @@ struct FAnimSequenceTransformProviderBlendSpace
 
 class FAnimSequenceTransformProviderProxy;
 class UAnimSequenceTransformProviderDataInstance;
+class UAnimSequenceTransformProviderBuilder;
+
+enum class EAnimSequenceBoundsComputeMode : uint8
+{
+	CPU,
+	GPU,
+};
 
 enum class EAnimSequenceTrackPatchFlags : uint8
 {
@@ -219,6 +246,15 @@ ENUM_CLASS_FLAGS(EAnimSequenceTrackPatchFlags);
 class FAnimSequenceTrackPackedData
 {
 public:
+	/** Largest sequence index representable by the packed track field. */
+	static constexpr int32 MaxSequenceIndex = MAX_uint16;
+
+	/** Largest sequence index representable by a packed blend space sample. */
+	static constexpr int32 MaxBlendSpaceSampleSequenceIndex = MAX_uint16;
+
+	/** Largest blend space index representable by the packed track field. */
+	static constexpr int32 MaxBlendSpaceIndex = MAX_uint8;
+
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// AutoPlay
 
@@ -342,6 +378,13 @@ public:
 	int32 GetSequenceIndex() const
 	{
 		return bBlendSpace ? INDEX_NONE : static_cast<int32>(SequenceIndex);
+	}
+
+	void SetSequenceIndex(int32 InSequenceIndex)
+	{
+		check(InSequenceIndex >= 0 && InSequenceIndex <= MaxSequenceIndex);
+		SequenceIndex = static_cast<uint32>(InSequenceIndex);
+		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
 	}
 
 	// Returns the raw unwrapped time position. Caller must fmod against sequence play length.
@@ -622,6 +665,40 @@ private:
 
 using FAnimSequenceTrackRenderPool = TAnimTrackPool<FAnimSequenceTrackRenderData>;
 
+struct FAnimSequenceSlotData
+{
+	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	uint32 BoundsGeneration = 0;
+	uint32 BoundsSampleStep = 0;
+	bool bBoundsPending = false;
+	bool bUserAllocated = false;
+
+	void SetData(const FAnimSequenceSlotData& Other)
+	{
+		*this = Other;
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FAnimSequenceSlotData& Data)
+	{
+		// Only slot ownership persists. Bounds are a derived fit with no key tying them to the
+		// sequence, mesh, or quality they were produced from, so they are rebuilt on load.
+		Ar << Data.bUserAllocated;
+		return Ar;
+	}
+};
+
+struct FAnimSequenceTransformProviderBoundsResult
+{
+	TWeakObjectPtr<UAnimSequence> Sequence;
+	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	int32 SequenceIndex = INDEX_NONE;
+	uint32 Generation = 0;
+	uint32 SampleStep = 1;
+	bool bHasAcceptedShapes = false;
+};
+
+using FAnimSequenceSlotPool = TAnimTrackPool<FAnimSequenceSlotData>;
+
 UCLASS(BlueprintType, MinimalAPI)
 class UAnimSequenceTransformProviderLayerStack : public UDataAsset
 {
@@ -776,32 +853,33 @@ public:
 
 private:
 	void Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime);
+	void PatchSequenceSlots(const FAnimSequenceSlotPool::FPatch& Patch, TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Entries);
 	void InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 	void RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
+	void InsertProviderProxy(FAnimSequenceTransformProviderProxy* Proxy);
+	void RemoveProviderProxy(FAnimSequenceTransformProviderProxy* Proxy);
 
 	TArray<FAnimSequenceTransformProviderRenderLayer> Layers;
-	Experimental::TRobinHoodHashSet<FInstancedSkinningSceneExtensionProxy*> Proxies;
+	Experimental::TRobinHoodHashSet<FInstancedSkinningSceneExtensionProxy*> ExtensionProxies;
+	Experimental::TRobinHoodHashSet<FAnimSequenceTransformProviderProxy*> ProviderProxies;
 	uint32 MeshSpaceMask = 0;
 	uint32 LayerModeMask = 0;
 
-	friend FAnimSequenceTransformProviderProxy;
-	friend UAnimSequenceTransformProviderDataInstance;
+	friend class FAnimSequenceTransformProviderProxy;
+	friend class UAnimSequenceTransformProviderDataInstance;
 };
 
 class FAnimSequenceTransformProviderProxy : public FTransformProviderRenderProxy
 {
-	friend class UAnimSequenceTransformProviderDataInstance;
-	friend class UAnimSequenceTransformProviderData;
-
-	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy);
-	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceTransformProviderRenderData& RenderData);
+	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
+	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceTransformProviderRenderData& RenderData, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
 	ENGINE_API ~FAnimSequenceTransformProviderProxy();
 
 public:
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources() override;
 
-	TConstArrayView<FAnimSequenceTransformProviderSequence> GetSequences() const
+	TConstArrayView<FAnimSequenceTransformProviderRenderSequence> GetSequences() const
 	{
 		return Sequences;
 	}
@@ -816,6 +894,16 @@ public:
 		return RenderData;
 	}
 
+	EAnimSequenceBoundsQuality GetBoundsQuality() const
+	{
+		return BoundsQuality;
+	}
+
+	UAnimSequenceTransformProviderDataInstance* GetBoundsOwner() const
+	{
+		return BoundsOwner;
+	}
+
 	TConstArrayView<FAnimSequenceTransformProviderRenderLayer> GetLayers() const
 	{
 		return RenderData->GetLayers();
@@ -827,12 +915,20 @@ public:
 	}
 
 private:
-	TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences;
+	void ApplySlotPatch(const FAnimSequenceSlotPool::FPatch& Patch, TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Entries);
+
+	TArray<FAnimSequenceTransformProviderRenderSequence> Sequences;
 	FAnimSequenceTransformProviderRenderData* RenderData = nullptr;
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	IAnimSequenceTransformProvider* AnimSequenceTransformProvider = nullptr;
 	bool bOwnsRenderData = false;
+	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
+	UAnimSequenceTransformProviderDataInstance* BoundsOwner = nullptr;
+
+	friend class UAnimSequenceTransformProviderDataInstance;
+	friend class UAnimSequenceTransformProviderData;
+	friend class FAnimSequenceTransformProviderRenderData;
 };
 
 class IAnimSequenceTransformProvider
@@ -842,6 +938,9 @@ public:
 
 	virtual void RegisterProxy(FAnimSequenceTransformProviderProxy* Proxy) {}
 	virtual void UnregisterProxy(FAnimSequenceTransformProviderProxy* Proxy) {}
+
+	virtual void RegisterProxySequence(FAnimSequenceTransformProviderProxy* Proxy, int32 SequenceIndex) {}
+	virtual void UnregisterProxySequence(FAnimSequenceTransformProviderProxy* Proxy, int32 SequenceIndex) {}
 };
 
 struct FAnimSequenceTransformProviderCachedData
@@ -881,6 +980,7 @@ public:
 	virtual bool UsesSkeletonBatching() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	virtual bool HasDynamicInstanceBounds() const override;
 	virtual bool IsCompiling() const override;
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
@@ -956,6 +1056,12 @@ public:
 		return GetLayers().Num();
 	}
 
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	EAnimSequenceBoundsQuality GetBoundsQuality() const
+	{
+		return BoundsQuality;
+	}
+
 #if WITH_EDITOR
 	// Creates a transform provider data asset from an AnimBankData asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence", meta = (DevelopmentOnly))
@@ -968,6 +1074,19 @@ public:
 
 protected:
 	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
+
+	/** Whether the provider contains a valid sequence entry. */
+	virtual bool IsSequenceValid(int32 SequenceIndex) const;
+	virtual bool IsSequenceSlotActive(int32 SequenceIndex) const;
+
+	/** Whether the asset declares anything to play. An instance may legitimately hold none. */
+	virtual bool HasAnySequences() const;
+
+	/** Flattens the sequence list into what the render proxy consumes. */
+	virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const;
+
+	/** Reads r.AnimSequenceTransformProvider.ComputeBoundsMode. Game thread only. */
+	static ENGINE_API EAnimSequenceBoundsComputeMode GetComputeBoundsMode();
 
 private:
 #if WITH_EDITOR
@@ -1007,6 +1126,9 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
 	bool bEnableBlendTracking = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::PerSequence;
+
 	double GetWorldTime() const;
 
 	FRenderCommandFence DestroyFence;
@@ -1028,6 +1150,7 @@ private:
 #endif
 
 	friend class UAnimSequenceTransformProviderDataInstance;
+	friend class UAnimSequenceTransformProviderBuilder;
 	friend class FAnimSequenceTransformProviderCompilingManager;
 	friend class UAnimSequenceTransformProviderLayerStack;
 	friend class UAnimSequenceTransformProviderSequenceList;
@@ -1043,15 +1166,22 @@ public:
 	virtual bool IsEnabled() const override;
 	virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const override;
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
-	virtual bool HasAnimationBounds() const;
+	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	virtual bool IsSequenceValid(int32 SequenceIndex) const override;
+	virtual bool IsSequenceSlotActive(int32 SequenceIndex) const override;
+	virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const override;
 	virtual bool IsCompiling() const override;
 	virtual UTransformProviderData* GetRootTransformProvider() override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 	virtual void SubmitChanges() override;
-public:
+
+	// Rebuilds instance sequence slots after the shared sequence list changes.
+	ENGINE_API void RefreshFromParentProvider();
+
 	// Creates an instance from a provider data asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	static ENGINE_API UAnimSequenceTransformProviderDataInstance* CreateAnimSequenceTransformProviderDataInstance(UAnimSequenceTransformProviderData* ProviderData, UInstancedSkinnedMeshComponent* Owner);
@@ -1067,6 +1197,18 @@ public:
 	// Allocates a track slot across all layer pools with no animation data.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API int32 AllocateTrack();
+
+	// Adds a sequence and requests bounds generation. INDEX_NONE means the sequence was rejected.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API int32 AllocateSequence(const FAnimSequenceTransformProviderSequence& Sequence);
+
+	// Reassigns an existing sequence entry and requests new bounds generation.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool SetSequence(int32 SequenceIndex, const FAnimSequenceTransformProviderSequence& Sequence);
+
+	// Releases a sequence added by AllocateSequence. The index remains a stable tombstone and may be reused.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool DeallocateSequence(int32 SequenceIndex);
 
 	// Deallocates a track across all layer pools.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
@@ -1136,19 +1278,56 @@ private:
 	void MarkOwnerRenderStateDirty();
 	void InitLayerPools(bool bMarkDirty = true);
 	void SetParentProvider(UAnimSequenceTransformProviderData* ProviderData);
+	void InheritParentSequences();
 	bool IsValidTrackAndLayer(int32 TrackIndex, int32 LayerIndex) const;
+	bool IsAdditiveCompatible(int32 LayerIndex, const UAnimationAsset* Animation) const;
+	bool IsValidSequenceInput(const UAnimSequence* Sequence, const FBoxSphereBounds& Bounds) const;
+	void MarkOwnerBoundsDirty();
+	void MarkSequenceDataChanged();
+	ENGINE_API void EnqueueBoundsFromRenderThread(TConstArrayView<FAnimSequenceTransformProviderBoundsResult> Results);
+	void DrainPendingBounds(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	bool BuildSequenceSlotBounds();
+	FBoxSphereBounds GetProvisionalBoundsSeed() const;
+	bool ShouldUseGpuBoundsRefinement() const;
+	void SetBoundsPendingState(FAnimSequenceSlotData& SlotData, bool bNeedsRefinement, bool bForceNewGeneration);
+	bool ResolveSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
+	bool BuildSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds);
+	void RefreshLoadedSequenceBounds();
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
 
 	UInstancedSkinnedMeshComponent* CachedOwnerComponent = nullptr;
 	TArray<FAnimSequenceTrackPool> TrackPools;
+	FAnimSequenceSlotPool SequenceSlots;
 	TUniquePtr<FAnimSequenceTransformProviderRenderData> RenderData{ new FAnimSequenceTransformProviderRenderData };
-	FRenderCommandFence InstanceDestroyFence;
+
+	/** Cached union of runtime slot bounds, recomputed when slot occupancy changes. */
+	FBoxSphereBounds SequenceBoundsUnion = FBoxSphereBounds(ForceInit);
+	TMap<TObjectKey<UAnimSequence>, FBoxSphereBounds> SequenceBoundsCache;
+	uint32 NextBoundsGeneration = 1;
+	TArray<FAnimSequenceTransformProviderBoundsResult> PendingBoundsResults;
+	FDelegateHandle WorldTickEndHandle;
+
+	/** Retains replaced sequence roots until the render-thread release patch executes. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> PendingSequenceReleases;
+
+	/** Entries [0, FencedReleaseCount) are covered by the armed fence; later entries await the next signal. */
+	FRenderCommandFence SequenceReleaseFence;
+	int32 FencedReleaseCount = 0;
+
+	void QueueSequenceRelease(int32 SlotIndex);
+	void SignalSequenceReleaseFence();
+	void CompleteSequenceReleaseFence();
+
 	UE::FMutex SubmitChangesMutex;
 
 	class FPlaybackTracker;
 	TPimplPtr<FPlaybackTracker> PlaybackTracker;
+
+	void BuildBlendSpaceCaches();
+	void ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
 
 	// Per-blend-space resolution data (one per BlendSpaces entry)
 	struct FBlendSpaceCache
@@ -1157,12 +1336,15 @@ private:
 		bool bValid = false;
 	};
 	TArray<FBlendSpaceCache> BlendSpaceCaches;
-	void BuildBlendSpaceCaches();
-	void ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
+
 	bool bTrackPoolsDirty = false;
 	bool bPendingRenderStateDirty = false;
 	bool bNeedsPostLoadInit = false;
 
+	friend class FAnimSequenceTransformProviderCompilingManager;
 	friend class UAnimSequenceTransformProviderData;
+	friend class UAnimSequenceTransformProviderSequenceList;
+	friend class UAnimSequenceTransformProviderBuilder;
+	friend class FAnimSequenceTransformProvider;
 	friend class UAnimSequenceTransformProviderLayerStack;
 };

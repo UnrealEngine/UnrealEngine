@@ -364,6 +364,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void SetTransformProvider(class UTransformProviderData* InTransformProvider);
 
+	/** Marks animation-derived instance bounds dirty and schedules their render-thread update. */
+	ENGINE_API void MarkAnimationBoundsDirty();
+
 	/**
 	 * Optimize the instance data by performing sorting according to spatial hash on the _source_ data.
 	 * Note that this reorders the instances and thus any indexing will change. By default resets the ID mapping to identity.

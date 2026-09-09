@@ -147,11 +147,14 @@ public:
 		return Index;
 	}
 
-	bool UpdateTrack(int32 Index, const DataType& Data)
+	bool UpdateTrack(int32 Index, const DataType& Data, bool bDirty = true)
 	{
 		if (IsActiveIndex(Index))
 		{
-			SetDirty(Index);
+			if (bDirty)
+			{
+				SetDirty(Index);
+			}
 			Datas[Index].SetData(Data);
 			return true;
 		}
@@ -279,6 +282,11 @@ public:
 	int32 GetNumActiveTracks() const
 	{
 		return NumActiveTracks;
+	}
+
+	bool HasActiveTracks() const
+	{
+		return NumActiveTracks > 0;
 	}
 
 	int32 GetNumDirtyTracks() const

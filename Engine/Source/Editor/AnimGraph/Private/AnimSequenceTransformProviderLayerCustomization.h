@@ -2,7 +2,16 @@
 
 #pragma once
 
+#include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
+
+class FAnimSequenceTransformProviderDataCustomization : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+};
 
 class FAnimSequenceTransformProviderLayerCustomization : public IPropertyTypeCustomization
 {

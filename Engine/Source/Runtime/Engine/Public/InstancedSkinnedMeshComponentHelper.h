@@ -62,8 +62,12 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
 	TConstArrayView<FTransform3f> InstancePrevTransforms = InComponent.GetInstancePrevTransforms();
 
+	const bool bUseGpuInstanceBounds = IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5) &&
+		TransformProvider &&
+		TransformProvider->HasDynamicInstanceBounds();
+
 	Flags.bHasPerInstanceHierarchyOffset = false;
-	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
+	Flags.bHasPerInstanceLocalBounds = bUseGpuInstanceBounds || (TransformProvider && TransformProvider->HasAnimationBounds());
 	const bool bHasCPUPrevTransforms = InstancePrevTransforms.Num() > 0 && InstancePrevTransforms.Num() == InComponent.GetInstanceCount();
 	bool bHasAttachmentParent = false;
 	if constexpr (std::is_same_v<T, UInstancedSkinnedMeshComponent>)
@@ -94,7 +98,8 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		InstancePrevTransforms,
 		TransformProvider = bValidTransformProvider ? TransformProvider : nullptr,
 		MeshBounds = ComponentDesc.MeshBounds,
-		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds
+		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds,
+		bUseGpuInstanceBounds
 	] (FInstanceUpdateChangeSet& ChangeSet)
 	{
 		if (ChangeSet.Flags.bHasPerInstanceRandom)
@@ -138,17 +143,25 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 
 		if (TransformProvider && bHasPerInstanceLocalBounds)
 		{
-			ChangeSet.GetLocalBoundsWriter().Gather(
-				[&InComponent, TransformProvider, MeshBounds](int32 InstanceIndex) -> FRenderBounds
-				{
-					const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
-					FRenderBounds AnimationBounds;
-					if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
+			if (bUseGpuInstanceBounds)
+			{
+				FRenderBounds AnimationBounds;
+				ChangeSet.GetLocalBoundsWriter().Gather(TransformProvider->GetAnimationBounds(0, AnimationBounds) ? AnimationBounds : MeshBounds);
+			}
+			else
+			{
+				ChangeSet.GetLocalBoundsWriter().Gather(
+					[&InComponent, TransformProvider, MeshBounds](int32 InstanceIndex) -> FRenderBounds
 					{
-						return AnimationBounds;
-					}
-					return MeshBounds;
-				});
+						const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
+						FRenderBounds AnimationBounds;
+						if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
+						{
+							return AnimationBounds;
+						}
+						return MeshBounds;
+					});
+			}
 		}
 		else
 		{
