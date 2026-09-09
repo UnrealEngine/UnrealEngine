@@ -2080,17 +2080,11 @@ bool ALandscape::PrepareLayersResources(EShaderPlatform InShaderPlatform, bool b
 		}
 	}
 
-	FLandscapeTextureStreamingManager* TextureStreamingManager = GetWorld()->GetSubsystem<ULandscapeSubsystem>()->GetTextureStreamingManager();
-
+	// Start by processing materials since they might add dependencies of their own : 
 	bool bIsReady = true;
+	TSet<UTexture*> TextureDependencies;
 	for (UObject* Dependency : Dependencies)
 	{
-		// Streamable textures need to be fully streamed in : 
-		if (UTexture* Texture = Cast<UTexture>(Dependency))
-		{
-			bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(Texture, bInWaitForStreaming);
-		}
-
 		// Material shaders need to be fully compiled : 
 		if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Dependency))
 		{
@@ -2099,7 +2093,23 @@ bool ALandscape::PrepareLayersResources(EShaderPlatform InShaderPlatform, bool b
 				// Don't early-out because checking for the material resource actually requests the shaders to be loaded so we want to make sure to request them all at once instead of one by one :
 				bIsReady &= IsMaterialResourceCompiled(MaterialResource, bInWaitForStreaming);
 			}
+
+			// Additionally, materials might depend on textures themselves, so we need to declare them as dependencies too : 
+			TArray<UTexture*> UsedTextures;
+			MaterialInterface->GetUsedTextures(UsedTextures, /*InSpecificQualityLevel = */{}, InShaderPlatform);
+			TextureDependencies.Append(UsedTextures);
 		}
+		else if (UTexture* Texture = Cast<UTexture>(Dependency))
+		{
+			TextureDependencies.Add(Texture);
+		}
+	}
+
+	// Then streamable textures need to be fully streamed in : 
+	FLandscapeTextureStreamingManager* TextureStreamingManager = GetWorld()->GetSubsystem<ULandscapeSubsystem>()->GetTextureStreamingManager();
+	for (UTexture* Texture : TextureDependencies)
+	{
+		bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(Texture, bInWaitForStreaming);
 	}
 
 	return bIsReady;
