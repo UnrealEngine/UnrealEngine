@@ -42,11 +42,15 @@ TSharedRef<FJsonObject> UStatsFrameTreeResult::MakeJsonSchema() const
 	ChildrenProp->SetStringField(TEXT("type"), TEXT("array"));
 	ChildrenProp->SetObjectField(TEXT("items"), NodeRef);
 
+	TSharedRef<FJsonObject> TruncatedProp = MakeShared<FJsonObject>();
+	TruncatedProp->SetStringField(TEXT("type"), TEXT("boolean"));
+
 	TSharedRef<FJsonObject> NodeProperties = MakeShared<FJsonObject>();
 	NodeProperties->SetObjectField(TEXT("Name"), NameProp);
 	NodeProperties->SetObjectField(TEXT("InclusiveMs"), InclusiveProp);
 	NodeProperties->SetObjectField(TEXT("ExclusiveMs"), ExclusiveProp);
 	NodeProperties->SetObjectField(TEXT("Children"), ChildrenProp);
+	NodeProperties->SetObjectField(TEXT("Truncated"), TruncatedProp);
 
 	TArray<TSharedPtr<FJsonValue>> NodeRequired;
 	NodeRequired.Add(MakeShared<FJsonValueString>(TEXT("Name")));
@@ -152,51 +156,104 @@ namespace
 		return Out;
 	}
 
-	// Recursive DFS that builds a JSON object for Node and descends into
-	// surviving children. Children below CullInclusiveMs are dropped along
-	// with their subtrees.
-	TSharedRef<FJsonObject> BuildNode(const FRawStatStackNode& Node, float CullInclusiveMs)
+	// Emits Name/InclusiveMs/ExclusiveMs for a single node. AddSelf injects a
+	// NAME_Self synthetic child on non-leaf nodes carrying the parent's
+	// exclusive time; true leaves have no such child, but self == inclusive
+	// there by definition, so we can pull ExclusiveMs uniformly.
+	TSharedRef<FJsonObject> BuildNodeFields(const FRawStatStackNode& Node)
 	{
 		TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 		Out->SetStringField(TEXT("Name"), Node.Meta.NameAndInfo.GetShortName().ToString());
 		Out->SetField(TEXT("InclusiveMs"), MakeMsValue(FPlatformTime::ToMilliseconds64(
 			static_cast<uint64>(Node.Meta.GetValue_Duration()))));
 
-		// AddSelf injects a NAME_Self synthetic child on non-leaf nodes
-		// carrying the parent's exclusive time; true leaves have no such
-		// child, but self == inclusive there by definition. Emit ExclusiveMs
-		// unconditionally so scripts can read it without branching on
-		// whether the node has children.
 		const FRawStatStackNode* Self = Node.Children.FindRef(NAME_SelfChild);
 		const int64 ExclusiveCycles = Self
 			? Self->Meta.GetValue_Duration()
 			: Node.Meta.GetValue_Duration();
 		Out->SetField(TEXT("ExclusiveMs"), MakeMsValue(FPlatformTime::ToMilliseconds64(
 			static_cast<uint64>(ExclusiveCycles))));
+		return Out;
+	}
+
+	// Emits Node and every descendant, bounded by MinInclusiveMs and
+	// RemainingDepth. When depth runs out with surviving children below,
+	// "Truncated": true marks the boundary.
+	TSharedRef<FJsonObject> EmitFullSubtree(const FRawStatStackNode& Node, float CullInclusiveMs, int32 RemainingDepth)
+	{
+		TSharedRef<FJsonObject> Out = BuildNodeFields(Node);
 
 		const TArray<FChild> SortedChildren = GatherSurvivingChildren(Node, CullInclusiveMs);
 		if (!SortedChildren.IsEmpty())
 		{
-			TArray<TSharedPtr<FJsonValue>> ChildrenArr;
-			ChildrenArr.Reserve(SortedChildren.Num());
-			for (const FChild& Child : SortedChildren)
+			if (RemainingDepth > 1)
 			{
-				ChildrenArr.Add(MakeShared<FJsonValueObject>(BuildNode(*Child.Node, CullInclusiveMs)));
+				TArray<TSharedPtr<FJsonValue>> ChildrenArr;
+				ChildrenArr.Reserve(SortedChildren.Num());
+				for (const FChild& Child : SortedChildren)
+				{
+					ChildrenArr.Add(MakeShared<FJsonValueObject>(EmitFullSubtree(*Child.Node, CullInclusiveMs, RemainingDepth - 1)));
+				}
+				Out->SetArrayField(TEXT("Children"), ChildrenArr);
 			}
-			Out->SetArrayField(TEXT("Children"), ChildrenArr);
+			else
+			{
+				Out->SetBoolField(TEXT("Truncated"), true);
+			}
 		}
 
 		return Out;
 	}
 
-	TSharedRef<FJsonValue> BuildFrameJson(const FRawStatStackNode& FrameTree, float CullInclusiveMs)
+	// Searches under Node for descendants whose full dotted path contains
+	// PathFilter. On a self-match, the whole subtree is emitted. If a
+	// descendant matches, Node is returned wrapping the matched children as
+	// structural context. Returns null when no match is found under Node.
+	// An empty PathFilter self-matches immediately, degenerating to a full
+	// EmitFullSubtree of every root.
+	TSharedPtr<FJsonObject> SearchAndEmit(const FRawStatStackNode& Node, const FString& ParentPath, float CullInclusiveMs, int32 RemainingDepth, const FString& PathFilter)
+	{
+		const FString NodeName = Node.Meta.NameAndInfo.GetShortName().ToString();
+		const FString FullPath = ParentPath.IsEmpty() ? NodeName : ParentPath + TEXT(".") + NodeName;
+
+		if (PathFilter.IsEmpty() || FullPath.Contains(PathFilter, ESearchCase::IgnoreCase))
+		{
+			return EmitFullSubtree(Node, CullInclusiveMs, RemainingDepth);
+		}
+		if (RemainingDepth <= 1)
+		{
+			return nullptr;
+		}
+
+		TArray<TSharedPtr<FJsonValue>> ChildrenArr;
+		for (const FChild& Child : GatherSurvivingChildren(Node, CullInclusiveMs))
+		{
+			if (TSharedPtr<FJsonObject> Built = SearchAndEmit(*Child.Node, FullPath, CullInclusiveMs, RemainingDepth - 1, PathFilter))
+			{
+				ChildrenArr.Add(MakeShared<FJsonValueObject>(Built.ToSharedRef()));
+			}
+		}
+		if (ChildrenArr.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		TSharedRef<FJsonObject> Out = BuildNodeFields(Node);
+		Out->SetArrayField(TEXT("Children"), ChildrenArr);
+		return Out;
+	}
+
+	TSharedRef<FJsonValue> BuildFrameJson(const FRawStatStackNode& FrameTree, float CullInclusiveMs, int32 MaxDepth, const FString& PathFilter)
 	{
 		const TArray<FChild> SortedRoots = GatherSurvivingChildren(FrameTree, CullInclusiveMs);
 		TArray<TSharedPtr<FJsonValue>> RootArr;
 		RootArr.Reserve(SortedRoots.Num());
 		for (const FChild& Root : SortedRoots)
 		{
-			RootArr.Add(MakeShared<FJsonValueObject>(BuildNode(*Root.Node, CullInclusiveMs)));
+			if (TSharedPtr<FJsonObject> Built = SearchAndEmit(*Root.Node, FString(), CullInclusiveMs, MaxDepth, PathFilter))
+			{
+				RootArr.Add(MakeShared<FJsonValueObject>(Built.ToSharedRef()));
+			}
 		}
 		return MakeShared<FJsonValueArray>(MoveTemp(RootArr));
 	}
@@ -414,24 +471,28 @@ FFrameTimings UStatsToolset::GetFrameTimings()
 	return Out;
 }
 
-UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs)
+UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs, int32 MaxDepth, const FString& PathFilter)
 {
 	UStatsFrameTreeResult* Result = NewObject<UStatsFrameTreeResult>();
 
 #if STATS
 	TStrongObjectPtr<UStatsFrameTreeResult> StrongResult(Result);
-	const float Clamped = FMath::Max(0.f, MinInclusiveMs);
+	const float ClampedMinMs = FMath::Max(0.f, MinInclusiveMs);
+	// Each stat level adds two JSON containers (node object plus Children
+	// array); orjson refuses values nested past 254, so 127 stat levels is
+	// the hard ceiling. Cap the request comfortably below it.
+	const int32 ClampedMaxDepth = FMath::Clamp(MaxDepth, 1, 120);
 
 	// Self-managing: enables stats collection, defers by a few rendered
 	// frames, subscribes to NewFrameDelegate for the next completed frame,
 	// then deletes itself after firing the callback.
 	new FQueryState(
-		[Clamped](const FStatsThreadState& Stats, int64 Frame) -> TSharedPtr<FJsonValue>
+		[ClampedMinMs, ClampedMaxDepth, PathFilter](const FStatsThreadState& Stats, int64 Frame) -> TSharedPtr<FJsonValue>
 		{
 			FRawStatStackNode FrameTree;
 			Stats.UncondenseStackStats(Frame, FrameTree);
 			FrameTree.AddSelf();
-			return BuildFrameJson(FrameTree, Clamped);
+			return BuildFrameJson(FrameTree, ClampedMinMs, ClampedMaxDepth, PathFilter);
 		},
 		[StrongResult](TSharedPtr<FJsonValue> Tree) mutable
 		{
@@ -440,6 +501,8 @@ UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs)
 		});
 #else
 	(void)MinInclusiveMs;
+	(void)MaxDepth;
+	(void)PathFilter;
 	Result->SetError(TEXT("Frame tree capture requires the STATS system, which is not compiled in this build."));
 #endif // STATS
 

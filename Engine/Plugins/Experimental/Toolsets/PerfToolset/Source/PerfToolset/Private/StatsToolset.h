@@ -93,10 +93,12 @@ public:
 	 * (GameThread, RenderThread). On leaves, ExclusiveMs equals InclusiveMs.
 	 *
 	 * @param MinInclusiveMs  Drop nodes (and subtrees) below this. 0 = full tree.
+	 * @param MaxDepth        Maximum tree depth to emit - value clamped to [1,120] and counts from the tree root down
+	 * @param PathFilter      Case-insensitive substring. Only subtrees rooted at a matching node are emitted; ancestors are kept as context. Empty = no filter.
 	 * @return Async result that completes with the captured tree.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "StatsToolset")
-	static UStatsFrameTreeResult* GetFrameTree(float MinInclusiveMs = 0.05f);
+	static UStatsFrameTreeResult* GetFrameTree(float MinInclusiveMs = 0.05f, int32 MaxDepth = 32, const FString& PathFilter = TEXT(""));
 
 	/**
 	 * Enumerates registered stat groups. Names are STATGROUP_-prefixed and
