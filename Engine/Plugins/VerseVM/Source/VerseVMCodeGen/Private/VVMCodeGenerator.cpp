@@ -120,28 +120,6 @@ AUTORTFM_DISABLE static uLang::CUTF8String DecoratedName(const uLang::CDefinitio
 	return CUTF8String("(%s:)%s", EnclosingScope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), Name);
 }
 
-AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ProcedureDecoratedName(const uLang::CFunction& Function)
-{
-	CUTF8String Path = Function._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
-	CUTF8String Name = Function.GetDecoratedName();
-	return Names::GetDecoratedName<UTF8CHAR>(
-		FULangConversionUtils::ULangStrToFUtf8StringView(Path),
-		FULangConversionUtils::ULangStrToFUtf8StringView(Name),
-		"Procedure");
-}
-
-AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> NativeProcedureDecoratedName(const uLang::CFunction& NativeProcedure)
-{
-	// See VNativeProcedure::SetThunk for details on this choice of decorated name.
-	V_DIE_UNLESS(NativeProcedure.IsNative());
-	CUTF8String Path = NativeProcedure._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
-	CUTF8String Name = NativeProcedure.GetDecoratedName();
-	return Names::GetDecoratedName<UTF8CHAR>(
-		FULangConversionUtils::ULangStrToFUtf8StringView(Path),
-		FULangConversionUtils::ULangStrToFUtf8StringView(Name),
-		VNativeProcedure::DecoratorString);
-}
-
 AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> GeneratedDecoratedName(const uLang::CDefinition& Definition, FUtf8StringView DecoratorString)
 {
 	CUTF8String Path = Definition._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
@@ -161,14 +139,31 @@ AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> GeneratedDe
 		DecoratorString);
 }
 
-AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ConstructorDecoratedName(const uLang::CDefinition& Definition)
+AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ProcedureDecoratedName(const uLang::CFunction& Function)
 {
-	return GeneratedDecoratedName(Definition, "Constructor");
+	return GeneratedDecoratedName(Function, "Procedure");
+}
+
+AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> NativeProcedureDecoratedName(const uLang::CFunction& NativeProcedure)
+{
+	// See VNativeProcedure::SetThunk for details on this choice of decorated name.
+	V_DIE_UNLESS(NativeProcedure.IsNative());
+	return GeneratedDecoratedName(NativeProcedure, VNativeProcedure::DecoratorString);
+}
+
+AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ScopeDecoratedName(const uLang::CDefinition& Definition)
+{
+	return GeneratedDecoratedName(Definition, "Scope");
 }
 
 AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ArchetypeDecoratedName(const uLang::CDefinition& Definition)
 {
 	return GeneratedDecoratedName(Definition, "Archetype");
+}
+
+AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> ConstructorDecoratedName(const uLang::CDefinition& Definition)
+{
+	return GeneratedDecoratedName(Definition, "Constructor");
 }
 
 AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> BlocksDecoratedName(const uLang::CDefinition& Definition)
@@ -5117,6 +5112,10 @@ public:
 			VSuspension* Suspension = ClassPlaceholder.SetValue(Config.Context, NewClass);
 			V_DIE_IF(Suspension);
 
+			VPlaceholder& ScopePlaceholder = Outer->Lookup({&Definition, ESymbolEntryType::Scope}).AsValue().AsPlaceholder();
+			Suspension = ScopePlaceholder.SetValue(Config.Context, *NewClass.GetConstructor().ParentScope);
+			V_DIE_IF(Suspension);
+
 			VPlaceholder& ArchetypePlaceholder = Outer->Lookup({&Definition, ESymbolEntryType::Archetype}).AsValue().AsPlaceholder();
 			Suspension = ArchetypePlaceholder.SetValue(Config.Context, NewClass.GetArchetype());
 			V_DIE_IF(Suspension);
@@ -5163,6 +5162,7 @@ public:
 			}
 
 			FRegisterIndex NewClassRegister = Emitter.AllocateRegister(DefinitionLocation);
+			FRegisterIndex NewScopeRegister = Emitter.AllocateRegister(DefinitionLocation);
 			FRegisterIndex NewArchetypeRegister = Emitter.AllocateRegister(DefinitionLocation);
 			FRegisterIndex ConstructorFunction = Emitter.AllocateRegister(DefinitionLocation);
 			FRegisterIndex BlocksFunction = Emitter.AllocateRegister(DefinitionLocation);
@@ -5170,6 +5170,7 @@ public:
 				DefinitionLocation,
 				Config.Context,
 				NewClassRegister,
+				NewScopeRegister,
 				NewArchetypeRegister,
 				ConstructorFunction,
 				BlocksFunction,
@@ -5195,6 +5196,10 @@ public:
 			FRegisterIndex ClassRegister = Emitter.AllocateRegister(Config.Context, Name, DefinitionLocation);
 			Emitter.Move(DefinitionLocation, ClassRegister, NewClassRegister);
 			Emitter.Move(DefinitionLocation, ClassRegister, AsValueOperand(Outer->Lookup(&Definition)));
+
+			FRegisterIndex ScopeRegister = Emitter.AllocateRegister(DefinitionLocation);
+			Emitter.Move(DefinitionLocation, ScopeRegister, NewScopeRegister);
+			Emitter.Move(DefinitionLocation, ScopeRegister, AsValueOperand(Outer->Lookup({&Definition, ESymbolEntryType::Scope})));
 
 			FRegisterIndex ArchetypeRegister = Emitter.AllocateRegister(DefinitionLocation);
 			Emitter.Move(DefinitionLocation, ArchetypeRegister, NewArchetypeRegister);
@@ -6313,13 +6318,17 @@ public:
 					Environment.Prepare(&Class, ClassValue.Get(Config.Context));
 					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Class)), ClassValue.Get(Config.Context));
 
-					VRestValue Constructor(0);
-					Environment.Prepare({&Class, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
-					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Class)), Constructor.Get(Config.Context));
+					VRestValue ClassScope(0);
+					Environment.Prepare({&Class, ESymbolEntryType::Scope}, ClassScope.Get(Config.Context));
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ScopeDecoratedName(Class)), ClassScope.Get(Config.Context));
 
 					VRestValue Archetype(0);
 					Environment.Prepare({&Class, ESymbolEntryType::Archetype}, Archetype.Get(Config.Context));
 					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Class)), Archetype.Get(Config.Context));
+
+					VRestValue Constructor(0);
+					Environment.Prepare({&Class, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Class)), Constructor.Get(Config.Context));
 
 					if (!CVarUObjectLeniency.GetValueOnAnyThread())
 					{
@@ -6943,6 +6952,9 @@ CCodeResult* CSymbolToResult::LookupInternal(const CSymbolEntry& Entry, const bo
 				{
 					case ESymbolEntryType::Symbol:
 						DecoratedDefinitionName = FULangConversionUtils::ULangStrToFUtf8StringView(DecoratedName(*Definition));
+						break;
+					case ESymbolEntryType::Scope:
+						DecoratedDefinitionName = ScopeDecoratedName(*Definition);
 						break;
 					case ESymbolEntryType::Archetype:
 						DecoratedDefinitionName = ArchetypeDecoratedName(*Definition);

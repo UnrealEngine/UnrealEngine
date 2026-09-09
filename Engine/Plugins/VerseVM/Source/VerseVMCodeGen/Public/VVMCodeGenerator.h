@@ -154,6 +154,8 @@ enum class ESymbolEntryType : uint8
 	/// A regular definition that we lookup by name.
 	Symbol,
 
+	Scope,
+
 	/// For more information on these types, refer to the comment in `VVMCodeGenerator.cpp`, under [Extra placeholders].
 	Archetype,
 	Constructor,

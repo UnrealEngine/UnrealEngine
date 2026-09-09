@@ -3095,6 +3095,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Op.Blocks.Get());
 
 		DEF(Op.ClassDest, NewClass);
+		DEF(Op.ScopeDest, *NewClass.GetConstructor().ParentScope);
 		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
 		DEF(Op.ConstructorDest, NewClass.GetConstructor());
 		if (!CVarUObjectLeniency.GetValueOnAnyThread())

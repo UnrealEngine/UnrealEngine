@@ -1178,11 +1178,9 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			Inst("NewClass")
-				// This is what the newly-created class will unify to.
 				.Arg("ClassDest", Role.UnifyDef)
-				// This gets unified once the class finishes construction and clones the archetype with the new functions that are bound to new scopes.
+				.Arg("ScopeDest", Role.UnifyDef)
 				.Arg("ArchetypeDest", Role.UnifyDef)
-				// This is the placeholder for the `VFunction` that contains the bytecode initializing the class fields.
 				.Arg("ConstructorDest", Role.UnifyDef)
 				.Arg("BlocksDest", Role.UnifyDef)
 				.Arg("Package", Role.Immediate, Arity.Fixed, "VPackage")
