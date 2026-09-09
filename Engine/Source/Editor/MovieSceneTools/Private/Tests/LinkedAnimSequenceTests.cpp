@@ -153,6 +153,9 @@ bool FLinkedAnimSequenceDuplicateAnimSequenceTest::RunTest(const FString& InPara
 {
 	using namespace UE::Sequencer::LinkedAnimSequenceTests;
 
+	// Duplicating an anim sequence compresses it from PostLoad, before its own AssetImportData subobject is post-loaded, once per duplicate
+	AddExpectedMessagePlain(TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad Dependency]"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
 	UAnimSequence* AnimSequence = nullptr;
 	FGuid Binding;
 	ULevelSequence* const Original = MakeLinkedLevelSequence(AnimSequence, Binding);
