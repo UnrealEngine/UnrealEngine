@@ -1048,6 +1048,10 @@ namespace Electra
 					if (Handle->LocalByteStream->FileSizeToGo <= 0)
 					{
 						Request->ConnectionInfo.RequestEndTime = Request->ConnectionInfo.StatusInfo.OccurredAtUTC = MEDIAutcTime::Current();
+						if ((Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds() < 0.01)
+						{
+							Request->ConnectionInfo.RequestEndTime = Request->ConnectionInfo.RequestStartTime + FTimeValue(0.01);
+						}
 						RequestsCompleted.Enqueue(Request);
 					}
 				}
@@ -1085,6 +1089,10 @@ namespace Electra
 					if (Handle->LocalByteStream->FileSizeToGo <= 0)
 					{
 						Request->ConnectionInfo.RequestEndTime = Request->ConnectionInfo.StatusInfo.OccurredAtUTC = MEDIAutcTime::Current();
+						if ((Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds() < 0.01)
+						{
+							Request->ConnectionInfo.RequestEndTime = Request->ConnectionInfo.RequestStartTime + FTimeValue(0.01);
+						}
 						RequestsCompleted.Enqueue(Request);
 					}
 				}
@@ -1525,6 +1533,8 @@ namespace Electra
 			Request->ConnectionInfo.EffectiveURL = Request->Parameters.URL;
 			Request->ConnectionInfo.HTTPVersionReceived = 11;
 			Request->ConnectionInfo.bIsChunked = false;
+			Request->ConnectionInfo.TimeUntilConnected = 0.001;
+			Request->ConnectionInfo.TimeUntilFirstByte = 0.002;
 
 			if (Archive.IsValid())
 			{
