@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -131,6 +132,15 @@ namespace UnrealGameSync
 			entry.State = state;
 		}
 
+		/// <summary>
+		/// Attempts to read the state cached for a workspace, without monitoring it for changes. Use
+		/// <see cref="WorkspaceStateWrapper"/> instead if the state needs to be modified.
+		/// </summary>
+		public static bool TryLoad(DirectoryReference rootDir, [NotNullWhen(true)] out WorkspaceState? state)
+		{
+			return Utility.TryLoadJson(WorkspaceStateWrapper.GetConfigFile(rootDir), out state);
+		}
+
 		public void SetLastSyncState(WorkspaceUpdateResult result, WorkspaceUpdateContext context, string statusMessage)
 		{
 			LastSyncChangeNumber = context.ChangeNumber;
@@ -246,7 +256,7 @@ namespace UnrealGameSync
 			RootDir = rootDir;
 
 			DirectoryReference configDir = UserSettings.GetConfigDir(rootDir);
-			File = FileReference.Combine(configDir, "state.json");
+			File = GetConfigFile(rootDir);
 
 			UserSettings.CreateConfigDir(RootDir);
 
@@ -266,6 +276,14 @@ namespace UnrealGameSync
 		public void Dispose()
 		{
 			_watcher.Dispose();
+		}
+
+		/// <summary>
+		/// Gets the path of the state file for a workspace
+		/// </summary>
+		public static FileReference GetConfigFile(DirectoryReference rootDir)
+		{
+			return FileReference.Combine(UserSettings.GetConfigDir(rootDir), "state.json");
 		}
 
 		/// <summary>

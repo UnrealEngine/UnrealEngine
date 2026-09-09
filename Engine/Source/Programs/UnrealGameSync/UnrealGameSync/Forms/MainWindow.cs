@@ -111,6 +111,13 @@ namespace UnrealGameSync
 		int _tabMenuTabIdx = -1;
 		int _changingWorkspacesRefCount;
 
+		/// <summary>
+		/// Workspace info for projects which failed to open, keyed by local project path. 
+		/// Reading it searches the project's parent directories on disk.
+		/// A null value means the read is still in progress.
+		/// </summary>
+		readonly Dictionary<string, CachedWorkspaceInfo?> _errorTabWorkspaceInfo = new Dictionary<string, CachedWorkspaceInfo?>(StringComparer.OrdinalIgnoreCase);
+
 		bool _allowClose = false;
 
 		System.Threading.Timer? _scheduleTimer;
@@ -808,17 +815,7 @@ namespace UnrealGameSync
 
 			errorPanel.Set(lines, Enumerable.Empty<StatusLine>(), null, null, null);
 
-			string newProjectName = "Unknown";
-			if (project.Type == UserSelectedProjectType.Client && project.ClientPath != null)
-			{
-				newProjectName = project.ClientPath.Substring(project.ClientPath.LastIndexOf('/') + 1);
-			}
-			if (project.Type == UserSelectedProjectType.Local && project.LocalPath != null)
-			{
-				newProjectName = project.LocalPath.Substring(project.LocalPath.LastIndexOfAny(new char[] { '/', '\\' }) + 1);
-			}
-
-			string newTabName = String.Format("Error: {0}", newProjectName);
+			string newTabName = GetErrorTabName(project);
 			if (replaceTabIdx == -1)
 			{
 				int tabIdx = TabControl.InsertTab(-1, newTabName, errorPanel, errorPanel.TintColor);
@@ -830,6 +827,8 @@ namespace UnrealGameSync
 				TabControl.RemoveTab(replaceTabIdx);
 				TabControl.SelectTab(replaceTabIdx);
 			}
+
+			BeginReadCachedWorkspaceInfo(project);
 
 			UpdateProgress();
 		}
@@ -1455,6 +1454,211 @@ namespace UnrealGameSync
 			return tabName;
 		}
 
+		string GetErrorTabName(UserSelectedProjectSettings project)
+		{
+			return String.Format("Error: {0}", GetTabName(project));
+		}
+
+		/// <summary>
+		/// Gets the tab name for a project which failed to open. There's no Perforce connection at this point, so the
+		/// tab labels setting is resolved from the selected project paths and whatever state UGS has cached in the
+		/// workspace, falling back to the project file name if it can't be determined.
+		/// </summary>
+		string GetTabName(UserSelectedProjectSettings project)
+		{
+			CachedWorkspaceInfo? workspaceInfo = GetCachedWorkspaceInfo(project);
+
+			string? tabName = null;
+			switch (_settings.TabLabels)
+			{
+				case TabLabels.Stream:
+					tabName = workspaceInfo?.StreamName;
+					break;
+				case TabLabels.ProjectFile:
+					tabName = project.LocalPath ?? project.ClientPath;
+					break;
+				case TabLabels.WorkspaceName:
+					if (project.ClientPath == null || !PerforceUtils.TryGetClientName(project.ClientPath, out tabName))
+					{
+						tabName = workspaceInfo?.ClientName;
+					}
+					break;
+				case TabLabels.WorkspaceRoot:
+					tabName = workspaceInfo?.RootDir;
+					break;
+				default:
+					break;
+			}
+
+			if (String.IsNullOrEmpty(tabName))
+			{
+				if (workspaceInfo != null)
+				{
+					_logger.LogInformation("No TabName for {Project} for setting {TabSetting}. Defaulting to project file name", project.ToString(), _settings.TabLabels.ToString());
+				}
+
+				tabName = GetProjectFileName(project);
+			}
+
+			return tabName;
+		}
+
+		static string GetProjectFileName(UserSelectedProjectSettings project)
+		{
+			if (project.Type == UserSelectedProjectType.Client && project.ClientPath != null)
+			{
+				return project.ClientPath.Substring(project.ClientPath.LastIndexOf('/') + 1);
+			}
+			if (project.Type == UserSelectedProjectType.Local && project.LocalPath != null)
+			{
+				return project.LocalPath.Substring(project.LocalPath.LastIndexOfAny(new char[] { '/', '\\' }) + 1);
+			}
+			return "Unknown";
+		}
+
+		/// <summary>
+		/// The parts of a workspace's cached settings and state which can be used to label a tab.
+		/// </summary>
+		sealed class CachedWorkspaceInfo
+		{
+			public static CachedWorkspaceInfo Empty { get; } = new CachedWorkspaceInfo(null, null, null);
+
+			public string? StreamName { get; }
+			public string? ClientName { get; }
+			public string? RootDir { get; }
+
+			public CachedWorkspaceInfo(string? streamName, string? clientName, string? rootDir)
+			{
+				StreamName = streamName;
+				ClientName = clientName;
+				RootDir = rootDir;
+			}
+		}
+
+		/// <summary>
+		/// Gets the workspace info cached for a project, or null if it hasn't been read yet.
+		/// </summary>
+		CachedWorkspaceInfo? GetCachedWorkspaceInfo(UserSelectedProjectSettings project)
+		{
+			if (project.LocalPath == null)
+			{
+				return CachedWorkspaceInfo.Empty;
+			}
+
+			CachedWorkspaceInfo? workspaceInfo;
+			_errorTabWorkspaceInfo.TryGetValue(project.LocalPath, out workspaceInfo);
+
+			return workspaceInfo;
+		}
+
+		/// <summary>
+		/// Starts reading the workspace info for a project which failed to open, updating its error tabs once the
+		/// read completes. Does nothing if it has already been read, or is already being read.
+		/// </summary>
+		void BeginReadCachedWorkspaceInfo(UserSelectedProjectSettings project)
+		{
+			string? localPath = project.LocalPath;
+			if (localPath == null || _errorTabWorkspaceInfo.ContainsKey(localPath))
+			{
+				return;
+			}
+
+			_errorTabWorkspaceInfo[localPath] = null;
+
+			_ = Task.Run(() =>
+			{
+				CachedWorkspaceInfo workspaceInfo = ReadCachedWorkspaceInfo(project);
+				_mainThreadSynchronizationContext.Post((o) =>
+				{
+					if (!IsDisposed)
+					{
+						SetCachedWorkspaceInfo(localPath, workspaceInfo);
+					}
+				}, null);
+			});
+		}
+
+		void SetCachedWorkspaceInfo(string localPath, CachedWorkspaceInfo workspaceInfo)
+		{
+			_errorTabWorkspaceInfo[localPath] = workspaceInfo;
+
+			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
+			{
+				if (TabControl.GetTabData(idx) is ErrorPanel error && String.Equals(error.SelectedProject.LocalPath, localPath, StringComparison.OrdinalIgnoreCase))
+				{
+					TabControl.SetTabName(idx, GetErrorTabName(error.SelectedProject));
+				}
+			}
+		}
+
+		/// <summary>
+		/// Reads the settings and state that UGS has cached for the workspace containing the given project.
+		/// </summary>
+		static CachedWorkspaceInfo ReadCachedWorkspaceInfo(UserSelectedProjectSettings project)
+		{
+			UserWorkspaceSettings? settings = TryLoadCachedWorkspaceSettings(project);
+			if (settings == null)
+			{
+				return CachedWorkspaceInfo.Empty;
+			}
+
+			WorkspaceState? state;
+			WorkspaceState.TryLoad(settings.RootDir, out state);
+
+			return new CachedWorkspaceInfo(state?.StreamName, settings.ClientName, settings.RootDir.FullName);
+		}
+
+		/// <summary>
+		/// Finds the settings that UGS has cached for the workspace containing the given project, by searching for a
+		/// config directory in the project's parent directories.
+		/// </summary>
+		static UserWorkspaceSettings? TryLoadCachedWorkspaceSettings(UserSelectedProjectSettings project)
+		{
+			DirectoryReference? projectDir = null;
+			try
+			{
+				projectDir = (project.LocalPath == null) ? null : new FileReference(project.LocalPath).Directory;
+			}
+			catch
+			{
+				// Guard against paths which aren't valid anymore
+			}
+
+			for (DirectoryReference? dir = projectDir; dir != null; dir = dir.ParentDirectory)
+			{
+				try
+				{
+					UserWorkspaceSettings? settings;
+					if (UserWorkspaceSettings.TryLoad(dir, out settings))
+					{
+						return IsWorkspaceForProject(settings, project) ? settings : null;
+					}
+				}
+				catch
+				{
+					// Guard against directories we can't access, eg. /Users/.ugs
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Checks that the settings found by searching a project's parent directories describe the workspace
+		/// that project belongs to. The search has no natural stopping point short of the filesystem root, so a
+		/// project which is no longer on disk can otherwise match an unrelated workspace that happens to be rooted in
+		/// one of its ancestor directories, and be labelled with that workspace's stream, client or root.
+		/// </summary>
+		static bool IsWorkspaceForProject(UserWorkspaceSettings settings, UserSelectedProjectSettings project)
+		{
+			if (project.ClientPath != null)
+			{
+				return project.ClientPath.StartsWith($"//{settings.ClientName}{settings.BranchPath}/", FileReference.Comparison);
+			}
+
+			return project.LocalPath != null
+				&& FileReference.Combine(settings.RootDir, settings.ProjectPath.TrimStart('/')) == new FileReference(project.LocalPath);
+		}
+
 		public void SetTabNames(TabLabels newTabNames)
 		{
 			if (_settings.TabLabels != newTabNames)
@@ -1464,10 +1668,14 @@ namespace UnrealGameSync
 
 				for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
 				{
-					WorkspaceControl? workspace = TabControl.GetTabData(idx) as WorkspaceControl;
-					if (workspace != null)
+					object tabData = TabControl.GetTabData(idx);
+					if (tabData is WorkspaceControl workspace)
 					{
 						TabControl.SetTabName(idx, GetTabName(workspace));
+					}
+					else if (tabData is ErrorPanel error)
+					{
+						TabControl.SetTabName(idx, GetErrorTabName(error.SelectedProject));
 					}
 				}
 			}
