@@ -3799,13 +3799,16 @@ namespace UnrealBuildTool
 					{
 						if (EnvVars.ClangVersion >= new VersionNumber(22))
 						{
-							// DTLTO should generate remote arguments automatically, but clang-cl support is still fresh.
-							List<string> RemoteCompilerArguments = Target.OptimizationLevel switch
+							// Match lld's default -O2; size intent remains in bitcode optsize/minsize attributes.
+							// clang-cl's /O2, /Ox and /Ot select -O3, so use the clang spelling.
+							// Restore function/data sections: clang-cl ignores lld's GCC spellings.
+							// TODO: Remove -Wno-unknown-argument after llvm/llvm-project#220379 is fixed.
+							List<string> RemoteCompilerArguments = ["/clang:-O2", "/Gy", "/Gw", "-Wno-unknown-argument"];
+							if (EnvVars.ClangVersion >= new VersionNumber(23))
 							{
-								OptimizationMode.Size => ["-Xclang", "-Oz"],
-								OptimizationMode.SizeAndSpeed => (bPGOProfile || bPGOOptimize) ? ["-Xclang", "-Os"] : ["/Ox", "/Os"],
-								_ => (bPGOProfile || bPGOOptimize) ? ["-Xclang", "-Os"] : ["/Ox", "/Ot"],
-							};
+								// lld only requests loop interchange from LLVM 23, where the pipeline enables it by default.
+								RemoteCompilerArguments.Add("/clang:-floop-interchange");
+							}
 							AddThinLTODistributorArguments(Arguments, EnvVars.CompilerPath, LinkEnvironment.RootPaths, bLldLink: true, RemoteCompilerArguments);
 
 							if (Target.bMergeModules)
