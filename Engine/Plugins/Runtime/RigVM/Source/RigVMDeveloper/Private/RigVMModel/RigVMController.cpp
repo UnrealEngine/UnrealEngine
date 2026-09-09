@@ -7427,7 +7427,12 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 		
 		Graph->Nodes.Remove(InNode);
 #if WITH_EDITOR
-		Graph->NodeNames.Remove(InNode->GetFName());
+		// Only drop the name if no other live node still bears it (the set has no multiplicity).
+		const FName RemovedName = InNode->GetFName();
+		if (!Graph->GetNodes().ContainsByPredicate([RemovedName](const URigVMNode* Node){ return Node && Node->GetFName() == RemovedName; }))
+		{
+			Graph->NodeNames.Remove(RemovedName);
+		}
 #endif
 
 		Notify(ERigVMGraphNotifType::NodeRemoved, InNode);
@@ -23405,7 +23410,8 @@ bool URigVMController::RenameObject(UObject* InObjectToRename, const TCHAR* InNe
 #if WITH_EDITOR
 		if (NodeToRename)
 		{
-			if (OldGraph)
+			// Only drop the old name if no other live node still bears it (the set has no multiplicity).
+			if (OldGraph && !OldGraph->GetNodes().ContainsByPredicate([OldName](const URigVMNode* Node){ return Node && Node->GetFName() == OldName; }))
 			{
 				OldGraph->NodeNames.Remove(OldName);
 			}
@@ -23541,7 +23547,12 @@ bool URigVMController::AddGraphNode(URigVMNode* InNode, bool bNotify)
 	
 		Graph->Nodes.Remove(InNode);
 #if WITH_EDITOR
-		Graph->NodeNames.Remove(InNode->GetFName());
+		// Only drop the name if no other live node still bears it (the set has no multiplicity).
+		const FName RemovedName = InNode->GetFName();
+		if (!Graph->GetNodes().ContainsByPredicate([RemovedName](const URigVMNode* Node){ return Node && Node->GetFName() == RemovedName; }))
+		{
+			Graph->NodeNames.Remove(RemovedName);
+		}
 #endif
 		DestroyObject(InNode);
 		return false;
