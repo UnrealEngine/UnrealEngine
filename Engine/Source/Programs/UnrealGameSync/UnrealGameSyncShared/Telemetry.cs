@@ -2,12 +2,12 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Web;
@@ -49,10 +49,22 @@ namespace UnrealGameSync
 	/// </summary>
 	public sealed class EpicTelemetrySink : ITelemetrySink
 	{
+		/// <summary>
+		/// How long to accumulate events for before posting them, so that a burst of events is coalesced into a
+		/// single request rather than one request per event.
+		/// </summary>
+		static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(30.0);
+
+		/// <summary>
+		/// Approximate size at which a batch is posted without waiting for the rest of the flush interval.
+		/// </summary>
+		const int MaxPayloadSize = 16 * 1024;
+
 		readonly string _url;
 		readonly ILogger _logger;
 		readonly HttpClient _httpClient = new HttpClient();
 		readonly Channel<string> _channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions());
+		readonly CancellationTokenSource _shutdownSource = new CancellationTokenSource();
 		readonly Task _backgroundTask;
 
 		/// <summary>
@@ -71,6 +83,9 @@ namespace UnrealGameSync
 		/// <inheritdoc/>
 		public void Dispose()
 		{
+			// Cancelling cuts short the flush interval, so shutting down doesn't have to wait for the
+			// current accumulation window to expire before the last batch goes out.
+			_shutdownSource.Cancel();
 			_channel.Writer.TryComplete();
 			try
 			{
@@ -79,6 +94,7 @@ namespace UnrealGameSync
 			catch (OperationCanceledException)
 			{
 			}
+			_shutdownSource.Dispose();
 			_httpClient.Dispose();
 		}
 
@@ -101,12 +117,33 @@ namespace UnrealGameSync
 		async Task WriteEventsAsync()
 		{
 			string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0";
-			while (await _channel.Reader.WaitToReadAsync())
+			bool moreQueued = false;
+			while (moreQueued || await _channel.Reader.WaitToReadAsync())
 			{
 				try
 				{
-					// Generate the content for this event
-					List<string> events = await _channel.Reader.ReadAllAsync().ToListAsync();
+					// Accumulate events up till FlushInterval before posting to avoid flooding the telemetry backend with requests.
+					if (!moreQueued)
+					{
+						try
+						{
+							await Task.Delay(FlushInterval, _shutdownSource.Token);
+						}
+						catch (OperationCanceledException)
+						{
+						}
+					}
+
+					// Take everything that's queued now, up to the size limit.
+					List<string> events = new List<string>();
+					int payloadSize = 0;
+					while (payloadSize < MaxPayloadSize && _channel.Reader.TryRead(out string? evt))
+					{
+						events.Add(evt);
+						payloadSize += evt.Length + 1;
+					}
+
+					moreQueued = payloadSize >= MaxPayloadSize;
 					if (events.Count == 0)
 					{
 						continue;
