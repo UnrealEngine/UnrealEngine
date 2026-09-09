@@ -208,7 +208,11 @@ bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorCo
 		return false;
 	}
 
-	bInitialized = StereoCalibrator->Init(InConfig->BoardPatternWidth - 1, InConfig->BoardPatternHeight - 1, InConfig->BoardSquareSize);
+	PatternWidth = InConfig->BoardPatternWidth - 1;
+	PatternHeight = InConfig->BoardPatternHeight - 1;
+	PatternSquareSize = InConfig->BoardSquareSize;
+
+	bInitialized = StereoCalibrator->Init(PatternWidth, PatternHeight, PatternSquareSize);
 	return bInitialized;
 }
 
@@ -314,6 +318,13 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	FString FirstCameraName = GetCameraId(InCaptureData->ImageSequences[0]);
 	FString SecondCameraName = GetCameraId(InCaptureData->ImageSequences[1]);
 
+	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
+	{
+		.Width = PatternWidth,
+		.Height = PatternHeight,
+		.SquareSize = PatternSquareSize
+	};
+
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
 
 	FFrameCameraPaths AllFramePaths;
@@ -345,7 +356,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	}
 
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
-		FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(StereoCalibrator);
+		FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(StereoCalibrator, PatternInfo);
 
 	auto OnFailureLambda = [AllFramePaths = MoveTemp(AllFramePaths), &SelectedFramePaths](const FMetaHumanCalibrationPatternDetector::FFramePaths& InFailedPaths, int32 InTry)
 		-> TOptional<FMetaHumanCalibrationPatternDetector::FFramePaths>
@@ -393,7 +404,13 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 		FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(OnFailureLambda));
 
 	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFrames =
-		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, SelectedFramePaths, InOptions->SharpnessThreshold, MoveTemp(OnFailureFrameProvider));
+		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, 
+										SelectedFramePaths, 
+										{ 
+											.MaximumEdgeBlurRatio = InOptions->GetMaximumEdgeBlurRatio(), 
+											.LegacyAbsolutePixelThreshold = InOptions->GetLegacySharpnessThresholdPixels() 
+										}, 
+										MoveTemp(OnFailureFrameProvider));
 
 	PatternDetector = nullptr;
 

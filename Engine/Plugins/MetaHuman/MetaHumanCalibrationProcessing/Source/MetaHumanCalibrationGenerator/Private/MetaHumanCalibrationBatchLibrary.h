@@ -58,8 +58,8 @@ public:
 	 * Construct a default UMetaHumanCalibrationGeneratorOptions for a CaptureData asset.
 	 *
 	 * Sets AssetName to CC_<CaptureDataName>, PackagePath to the same directory as the
-	 * CaptureData asset, AreaOfInterest to full frame bounds per camera, SharpnessThreshold
-	 * to 5.0, and bAutoSaveAssets to true. SelectedFrames is left empty so that automatic
+	 * CaptureData asset, AreaOfInterest to full frame bounds per camera, MaximumEdgeBlurPercent
+	 * to 8.0, and bAutoSaveAssets to true. SelectedFrames is left empty so that automatic
 	 * frame selection will be used.
 	 *
 	 * The returned Options can be customised before passing to BatchGenerateCalibrationWithOptions.

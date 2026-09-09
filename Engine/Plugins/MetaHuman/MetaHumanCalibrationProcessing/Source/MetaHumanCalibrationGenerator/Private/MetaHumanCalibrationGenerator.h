@@ -49,4 +49,7 @@ private:
 
 	bool bInitialized = false;
 	bool bCamerasConfigured = false;
+	int32 PatternWidth = 0;
+	int32 PatternHeight = 0;
+	float PatternSquareSize = 0.0f;
 };

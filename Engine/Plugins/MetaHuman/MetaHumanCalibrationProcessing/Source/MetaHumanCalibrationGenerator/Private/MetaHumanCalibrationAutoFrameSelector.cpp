@@ -222,7 +222,10 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 			FDetectedFrames DetectedFramesFromPattern =
 				PatternDetector->DetectPatterns(CameraNames,
 												FilteredFramePaths,
-												InOptions->SharpnessThreshold,
+												{
+													.MaximumEdgeBlurRatio = InOptions->GetMaximumEdgeBlurRatio(),
+													.LegacyAbsolutePixelThreshold = InOptions->GetLegacySharpnessThresholdPixels()
+												},
 												FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(FailureFrameProviderLambda)));
 
 			Promise.SetValue(MoveTemp(DetectedFramesFromPattern));
