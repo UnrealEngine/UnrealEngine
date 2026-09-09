@@ -103,6 +103,9 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		/** Returns the part that a click at the given position would hit. Position is relative to the viewport centre. */
 		ETransformGizmoPartIdentifier GetHitPartAtViewportPosition(const FVector2D& InPosition);
 
+		/** Returns where to press to begin an indirect drag, clear of the gizmo, in viewport pixels relative to the viewport centre. */
+		TOptional<FVector2D> GetIndirectDragStartPosition();
+
 		/** Returns the length of the viewport diagonal in pixels, used as a "far enough to leave the viewport" distance. */
 		double GetViewportDiagonalLength() const;
 

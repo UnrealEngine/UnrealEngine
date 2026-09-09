@@ -226,6 +226,34 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	}
 
 	template <typename Derived, typename AsserterType>
+	TOptional<FVector2D> TTransformGizmoTest<Derived, AsserterType>::GetIndirectDragStartPosition()
+	{
+		const TOptional<FVector2D> OriginPosition = GetGizmoOriginViewportPosition();
+		if (!OriginPosition.IsSet())
+		{
+			return {};
+		}
+
+		// Walk outwards from the gizmo origin until the hit test comes back empty, bounded to stay inside the viewport.
+		static constexpr double StepPixels = 32.0;
+		static const FVector2D SearchDirection = FVector2D(1.0, 1.0).GetSafeNormal();
+
+		const FVector2D& ViewportSize = this->SharedEnvironment->EditorProvider->ViewportSize;
+		const double MaxDistance = FMath::Min(ViewportSize.X, ViewportSize.Y) * 0.5 - StepPixels;
+
+		for (double Distance = StepPixels; Distance <= MaxDistance; Distance += StepPixels)
+		{
+			const FVector2D Candidate = OriginPosition.GetValue() + SearchDirection * Distance;
+			if (GetHitPartAtViewportPosition(Candidate) == ETransformGizmoPartIdentifier::Default)
+			{
+				return Candidate;
+			}
+		}
+
+		return {};
+	}
+
+	template <typename Derived, typename AsserterType>
 	bool TTransformGizmoTest<Derived, AsserterType>::GetClickPositionForPart(const ETransformGizmoPartIdentifier InPartId, const FVector2D& InReferencePosition, FVector2D& OutClickPosition)
 	{
 		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
@@ -495,11 +523,17 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 		const FTransform InitialTransform = TestActor->GetTransform();
 
+		// Pressing at the viewport centre can land on a handle and let the direct behavior win the press instead.
+		const TOptional<FVector2D> StartPosition = GetIndirectDragStartPosition();
+		ASSERT_THAT(IsTrue(StartPosition.IsSet(), TEXT("Unable to resolve a drag start position clear of the gizmo")));
+
 		this->DoClickDrag(
 			this->TestCommandBuilder,
 			InModifierKeys,
 			InMouseButtons,
-			FLocator(this->SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef()),
+			FLocator::FromOffset(
+				this->SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef(),
+				FIntPoint(StartPosition.GetValue().X, StartPosition.GetValue().Y)),
 			FLocator::FromOffset(
 				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X * CVarDragScale.GetValueOnGameThread()),
 					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y * CVarDragScale.GetValueOnGameThread())),
