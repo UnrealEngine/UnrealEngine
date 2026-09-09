@@ -717,9 +717,7 @@ namespace EpicGames.MsBuild
 			// Skip the implicit NuGet restore when every project has been restored before; if that
 			// optimistic build fails, retry once with restore enabled.
 			// Directory.Build.props redirects BaseIntermediateOutputPath to uatobj whenever EpicGamesMsBuild is
-			// set, so that builds from here do not fight with Visual Studio over the same intermediate directory.
-			// The assets file to test for is therefore the one in that directory, not the one under obj that a
-			// Visual Studio or plain dotnet build would have written.
+			// set, so make sure to use the matching intermediate directory.
 			string intermediateDirectoryName = globalProperties.TryGetValue("EpicGamesMsBuild", out string? epicGamesMsBuild) && epicGamesMsBuild == "true" ? "uatobj" : "obj";
 			bool bAllProjectsRestored = projects.All(x => FileReference.Exists(FileReference.Combine(x.Directory, intermediateDirectoryName, "project.assets.json")));
 
