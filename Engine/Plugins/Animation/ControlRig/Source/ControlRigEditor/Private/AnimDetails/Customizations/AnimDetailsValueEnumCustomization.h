@@ -39,6 +39,9 @@ namespace UE::ControlRigEditor
 		/** Returns the enum type */
 		const UEnum* GetEnumType() const;
 
+		/** Returns the enum values the control's limits allow, or an empty array if the limits don't restrict the choice */
+		TArray<int32> GetLimitedEnumValues() const;
+
 		/** Returns the current enum index */
 		int32 GetEnumIndex() const;
 

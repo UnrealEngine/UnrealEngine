@@ -1626,6 +1626,16 @@ struct FControlSettingsTopology
 	/** Applies the limits expressed by these settings to a transform */
 	UE_API void ApplyLimits(FTransform& InOutValue) const;
 
+	/**
+	 * Returns the values of the control enum which are within the enabled limits.
+	 * The array is empty if these settings don't restrict an enum at all - that is if the control
+	 * is not an integer control with an enum, or if no limit is enabled - and also if the enabled
+	 * limits exclude every value of the enum, in which case the limits cannot be satisfied and are
+	 * treated as no restriction. Consumers offering the values to the user, such as SEnumComboBox,
+	 * offer every value of the enum for an empty array.
+	 */
+	UE_API TArray<int32> GetLimitedEnumValues() const;
+
 	UE_API FRigControlValue GetIdentityValue() const;
 
 	UE_API bool operator == (const FControlSettingsTopology& InOther) const;

@@ -6122,6 +6122,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 	}
 
 	UEnum* Enum = nullptr;
+	TArray<int32> EnumValueSubset;
 	for(const FRigElementKey& Key : Keys)
 	{
 		if(const FPerElementInfo& Info = FindElement(Key))
@@ -6132,6 +6133,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 				Enum = ControlElementSettings.ControlEnum.Get();
 				if(Enum)
 				{
+					EnumValueSubset = ControlElementSettings.GetLimitedEnumValues();
 					break;
 				}
 			}
@@ -6155,6 +6157,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 							Enum = ChildElementSettings.ControlEnum.Get();
 							if(Enum)
 							{
+								EnumValueSubset = ChildElementSettings.GetLimitedEnumValues();
 								break;
 							}
 						}
@@ -6190,6 +6193,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 	.ValueContent()
 	[
 		SNew(SEnumComboBox, Enum)
+		.EnumValueSubset(EnumValueSubset)
 		.CurrentValue_Lambda([ValueType, Keys, Hierarchy]() -> int32
 		{
 			const int32 FirstValue = Hierarchy->GetControlValue<int32>(Keys[0], ValueType);
