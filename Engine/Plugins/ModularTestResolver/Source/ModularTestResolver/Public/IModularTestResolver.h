@@ -23,6 +23,9 @@ struct TModularTestResolutionResult
 
 	/** The resolved handle on success, or error information on failure. */
 	TValueOrError<TSharedRef<T>, FText> HandleOrError;
+
+	/** Retain an unclaimed error only if no lower-priority resolver handles this input. */
+	bool bAllowFallback = false;
 };
 
 /**
@@ -109,7 +112,7 @@ public:
 	 * Resolve inputs (Verse paths or plugin names) to their test configurations.
 	 *
 	 * Each returned handle identifies the parent plugin whose TestConfig covers the input.
-	 * Inputs that cannot be handled by this resolver should be omitted from the result array so that lower-priority resolvers get a chance to handle them.
+	 * Inputs not owned by this resolver should be omitted, or returned as errors with bAllowFallback so lower-priority resolvers can try.
 	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
@@ -123,7 +126,7 @@ public:
 	 * @note If you override this function you MUST also override UnloadPlugins (even if a lower-priority resolver could handle the unload) as UnloadPlugins implementations ignore handles created by a different resolver.
 	 *
 	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
-	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
+	 * Inputs not owned by this resolver should be omitted, or returned as errors with bAllowFallback so lower-priority resolvers can try.
 	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
@@ -131,6 +134,9 @@ public:
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
 	 */
 	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) { OnComplete({}); }
+
+	/** Cooperatively stop new work; cancellation does not imply rollback of shared resources already acquired. */
+	virtual UE_API void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled);
 
 	/**
 	 * Unload a set of plugins that were previously resolved by ResolvePlugins.

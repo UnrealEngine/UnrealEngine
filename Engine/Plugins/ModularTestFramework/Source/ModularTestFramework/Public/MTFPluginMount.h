@@ -17,6 +17,9 @@
 
 namespace UE::MTF
 {
+	// Resolve through the registered providers, retaining their source/cooked policy.
+	MODULARTESTFRAMEWORK_API void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {});
+
 	MODULARTESTFRAMEWORK_API void TopoSortPlugins(
 		TArray<FString>& InOutNames,
 		const TSet<FString>& AllowedSet,

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Features/IModularFeatures.h"
 #include "IModularTestResolver.h"
 #include "Internationalization/Internationalization.h"
@@ -19,17 +20,33 @@ struct TResolverWaterfallState
 	int32 CurrentIndex = 0;
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs;
 	TArray<TModularTestResolutionResult<HandleType>> AllResults;
+	TMap<FModularTestUnresolvedPluginRef, FText> DeferredErrors;
 	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver;
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
 	TFunction<bool()> IsCancelled;
 	TUniquePtr<FAsyncTaskNotification> Notification;
 };
 
+// Surfaces an input's deferred error as its terminal result once no resolver will get another chance to claim it.
+template <typename HandleType>
+void FlushDeferredErrors(TResolverWaterfallState<HandleType>& State)
+{
+	for (const FModularTestUnresolvedPluginRef& Input : State.PendingInputs)
+	{
+		if (const FText* Error = State.DeferredErrors.Find(Input))
+		{
+			State.AllResults.Add({ Input, MakeError(*Error) });
+		}
+	}
+}
+
 template <typename HandleType>
 void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> State)
 {
 	if (State->IsCancelled && State->IsCancelled())
 	{
+		FlushDeferredErrors<HandleType>(*State);
+
 		if (State->Notification)
 		{
 			State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Canceled", "Canceled"));
@@ -41,6 +58,8 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 
 	if (State->CurrentIndex >= State->Resolvers.Num() || State->PendingInputs.IsEmpty())
 	{
+		FlushDeferredErrors<HandleType>(*State);
+
 		if (State->Notification)
 		{
 			State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Complete", "{0} {0}|plural(one=module,other=modules) resolved"), State->AllResults.Num()));
@@ -61,9 +80,21 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 		{
 			for (TModularTestResolutionResult<HandleType>& Result : Results)
 			{
+				if (Result.bAllowFallback && Result.HandleOrError.HasError())
+				{
+					if (!State->DeferredErrors.Contains(Result.UnresolvedName))
+					{
+						State->DeferredErrors.Add(Result.UnresolvedName, Result.HandleOrError.GetError());
+					}
+
+					continue;
+				}
+
 				State->PendingInputs.RemoveSwap(Result.UnresolvedName);
+				State->DeferredErrors.Remove(Result.UnresolvedName);
 				State->AllResults.Add(MoveTemp(Result));
 			}
+
 			State->CurrentIndex++;
 			AdvanceResolverWaterfall<HandleType>(State);
 		});

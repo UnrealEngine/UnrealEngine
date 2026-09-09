@@ -15,6 +15,21 @@
 
 namespace UE::MTF
 {
+	void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled)
+	{
+		const TFunction<bool()> IsCancelledForResolver = IsCancelled;
+
+		Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
+			NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
+			PluginNames,
+			[IsCancelledForResolver](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
+			{
+				Resolver->ResolvePlugins(Inputs, MoveTemp(Callback), IsCancelledForResolver);
+			},
+			MoveTemp(OnComplete),
+			MoveTemp(IsCancelled));
+	}
+
 	void TopoSortPlugins(TArray<FString>& InOutNames, const TSet<FString>& AllowedSet, TMap<FString, TSet<FString>>* OutFullDeps)
 	{
 		IPluginManager& PluginManager = IPluginManager::Get();
@@ -576,17 +591,12 @@ namespace UE::MTF
 		}
 
 		// Run all companions through the resolver waterfall in one batch.
-		// Each resolver is responsible for the full loading sequence (dep mounting + plugin mount).
+		// Resolvers own the root's load mechanism; validate its dependencies before discovery.
 		// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
 		const FString LogPrefix(InLogContextPrefix);
 		const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
-		UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
-			NSLOCTEXT("ModularTestFramework", "MountTestCompanions.Title", "Resolving Test Plugins"),
+		ResolvePlugins(
 			CompanionNames,
-			[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
-			{
-				R->ResolvePlugins(Inputs, MoveTemp(Callback));
-			},
 			[RequestedNames = CompanionNames, LogPrefix, OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
 			{
 				// A superseded run's own deferred resolver completion must not record into the run that replaced it.
@@ -605,6 +615,7 @@ namespace UE::MTF
 						{
 							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
 						}
+
 						continue;
 					}
 
@@ -619,6 +630,34 @@ namespace UE::MTF
 						{
 							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
 						}
+
+						continue;
+					}
+
+					// Always validated, even for a stale run: skipping this check let an earlier run report a
+					// companion as loaded without its dependencies ever being mounted. Only the bookkeeping below is stale-gated.
+					FString BlockingReason;
+					if (!MountRequiredPlugins(ResolvedName, &BlockingReason, *LogPrefix))
+					{
+						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' dependencies are not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
+						if (!bStaleRun)
+						{
+							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
+						}
+
+						continue;
+					}
+
+					FString UnloadedModule;
+					if (!AreMountedModulesLoaded(ResolvedName, &UnloadedModule))
+					{
+						const FString Reason = FString::Printf(TEXT("resolved plugin '%s' has an unloaded module '%s'"), *ResolvedName, *UnloadedModule);
+						UE_LOGF(LogModularTest, Error, "%ls %ls", *LogPrefix, *Reason);
+						if (!bStaleRun)
+						{
+							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+						}
+
 						continue;
 					}
 
