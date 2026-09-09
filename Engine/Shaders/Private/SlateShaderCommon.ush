@@ -96,7 +96,9 @@ float4 GetRoundedBoxElementColorInternal(float2 size, float2 UV, float thickness
 	float radius = lerp(right, left, quadrant.y);
 
 	// min thickness in screen space = 1. if below, blend to border
-	float width = fwidth(pos);
+	// thickness is one scalar for every edge, so take the larger axis to keep them all at least a pixel
+	float2 pwidth = fwidth(pos);
+	float width = max(pwidth.x, pwidth.y);
 	float blend = smoothstep(0.0, width, thickness);
 	thickness = lerp(max(thickness, width), thickness, float(thickness < 0.0));
 
