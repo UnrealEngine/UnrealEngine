@@ -866,6 +866,290 @@ namespace HordeServer.Tests.Jobs.TestData
 		}
 
 		[TestMethod]
+		public async Task FindTestSessionsMaxSessionsPerTestAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			BsonDocument engineTestData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines));
+			List<(string key, BsonDocument)> engineTestItems = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in engineTestData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				engineTestItems.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument lyraTestData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines3));
+			List<(string key, BsonDocument)> lyraTestItems = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in lyraTestData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				lyraTestItems.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			List<(string key, BsonDocument)> combinedItems = new List<(string key, BsonDocument)>(engineTestItems);
+			combinedItems.AddRange(lyraTestItems);
+
+			// Report the same pair of tests across 4 builds, so each test accrues 4 sessions with increasing commit order.
+			int[] changes = { 105, 106, 107, 108 };
+			foreach (int change in changes)
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, combinedItems.ToArray());
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = new List<string> { _mainStreamId.ToString() } };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value!;
+			Assert.AreEqual(2, testnames.Count);
+
+			TestId engineTestId = TestId.Parse(testnames.First(t => t.Key == "UE.Automation(Group:Editor) EngineTest").Id);
+			TestId lyraTestId = TestId.Parse(testnames.First(t => t.Key == "UE.Automation(Group:Editor) Lyra").Id);
+			TestId[] bothTestIds = new[] { engineTestId, lyraTestId };
+			StreamId[] mainStream = new[] { _mainStreamId };
+
+			// Sanity check: 4 sessions per test are present when no cap is applied.
+			IReadOnlyList<ITestSession> uncapped = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, bothTestIds);
+			Assert.AreEqual(8, uncapped.Count);
+
+			// A cap of 2 keeps the 2 most recent (highest commit order) sessions, independently for each test id.
+			IReadOnlyList<ITestSession> capped = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, bothTestIds, maxSessionsPerTest: 2);
+			Assert.AreEqual(4, capped.Count);
+			foreach (TestId testId in bothTestIds)
+			{
+				List<int> orders = capped.Where(s => s.NameRef == testId).Select(s => s.BuildCommitId.Order).ToList();
+				CollectionAssert.AreEqual(new List<int> { 108, 107 }, orders);
+			}
+
+			// A cap of 1 keeps only the single most recent session per test id.
+			IReadOnlyList<ITestSession> cappedToOne = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, bothTestIds, maxSessionsPerTest: 1);
+			Assert.AreEqual(2, cappedToOne.Count);
+			Assert.IsTrue(cappedToOne.All(s => s.BuildCommitId.Order == 108));
+
+			// The cap applies independently when only a single test id is requested.
+			IReadOnlyList<ITestSession> cappedSingleTest = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { engineTestId }, maxSessionsPerTest: 3);
+			CollectionAssert.AreEqual(new List<int> { 108, 107, 106 }, cappedSingleTest.Select(s => s.BuildCommitId.Order).ToList());
+
+			// The cap still applies with no testIds filter at all: grouping is discovered dynamically by the
+			// aggregation (per test, per metadata), not enumerated by the caller, so it does not depend on testIds
+			// being supplied.
+			IReadOnlyList<ITestSession> cappedNoTestIds = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, testIds: null, maxSessionsPerTest: 2);
+			Assert.AreEqual(4, cappedNoTestIds.Count);
+
+			IReadOnlyList<ITestSession> cappedEmptyTestIds = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, testIds: Array.Empty<TestId>(), maxSessionsPerTest: 2);
+			Assert.AreEqual(4, cappedEmptyTestIds.Count);
+
+			// The cap is ignored when the value is not positive, but the testIds filter still applies.
+			IReadOnlyList<ITestSession> ignoredZeroCap = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, bothTestIds, maxSessionsPerTest: 0);
+			Assert.AreEqual(8, ignoredZeroCap.Count);
+
+			IReadOnlyList<ITestSession> ignoredNegativeCap = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, bothTestIds, maxSessionsPerTest: -5);
+			Assert.AreEqual(8, ignoredNegativeCap.Count);
+		}
+
+		[TestMethod]
+		public async Task FindTestSessionsMaxSessionsPerTestPerMetadataAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			BsonDocument win64Data = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines));
+			List<(string key, BsonDocument)> win64Items = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in win64Data.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				win64Items.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument macData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines2));
+			List<(string key, BsonDocument)> macItems = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in macData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				macItems.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			// Same test ("UE.Automation(Group:Editor) EngineTest"), reported under two metadata combinations
+			// (Platform Win64 vs Mac), at non-overlapping commit ranges where every Win64 session is newer than
+			// every Mac session.
+			int[] win64Changes = { 201, 202, 203, 204 };
+			foreach (int change in win64Changes)
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, win64Items.ToArray());
+			}
+
+			int[] macChanges = { 101, 102, 103, 104 };
+			foreach (int change in macChanges)
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, macItems.ToArray());
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = new List<string> { _mainStreamId.ToString() } };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value!;
+			Assert.AreEqual(1, testnames.Count, "Both metadata variants must resolve to the same test.");
+
+			TestId engineTestId = TestId.Parse(testnames[0].Id);
+			StreamId[] mainStream = new[] { _mainStreamId };
+
+			// Sanity check: 4 sessions per metadata combination when uncapped, across 2 distinct metadata ids.
+			IReadOnlyList<ITestSession> uncapped = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { engineTestId });
+			Assert.AreEqual(8, uncapped.Count);
+			Assert.AreEqual(2, uncapped.Select(s => s.Metadata).Distinct().Count());
+
+			// A cap of 1 must keep the latest session for EACH metadata combination independently. Pooling across
+			// metadata (capping per test only) would keep just the single most recent session overall and silently
+			// drop the Mac history entirely, since every Win64 session is newer than every Mac session.
+			IReadOnlyList<ITestSession> cappedToOne = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { engineTestId }, maxSessionsPerTest: 1);
+			CollectionAssert.AreEquivalent(new List<int> { 204, 104 }, cappedToOne.Select(s => s.BuildCommitId.Order).ToList());
+
+			// A cap of 2 keeps the 2 most recent sessions for each metadata combination.
+			IReadOnlyList<ITestSession> cappedToTwo = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { engineTestId }, maxSessionsPerTest: 2);
+			CollectionAssert.AreEquivalent(new List<int> { 204, 203, 104, 103 }, cappedToTwo.Select(s => s.BuildCommitId.Order).ToList());
+
+			// The cap applies the same way with no testIds filter at all.
+			IReadOnlyList<ITestSession> cappedNoTestIds = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, testIds: null, maxSessionsPerTest: 1);
+			CollectionAssert.AreEquivalent(new List<int> { 204, 104 }, cappedNoTestIds.Select(s => s.BuildCommitId.Order).ToList());
+		}
+
+		[TestMethod]
+		public async Task FindTestSessionsMaxSessionsPerTestAcrossStreamsAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines3));
+			List<(string key, BsonDocument)> items = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				items.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			// Same test (same key/metadata, so same global TestId and TestMetaId), reported in two different
+			// streams, with every release session newer than every main session.
+			int[] mainChanges = { 301, 302, 303, 304 };
+			foreach (int change in mainChanges)
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, items.ToArray());
+			}
+
+			int[] releaseChanges = { 401, 402, 403, 404 };
+			foreach (int change in releaseChanges)
+			{
+				IJob job = CreateJob(_releaseStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, items.ToArray());
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			TestId testId = TestId.Parse(streams.SelectMany(s => s.Tests).Select(t => t.Id).Distinct().Single());
+			StreamId[] bothStreams = new[] { _mainStreamId, _releaseStreamId };
+
+			// Sanity check: 4 sessions per stream when uncapped.
+			IReadOnlyList<ITestSession> uncapped = await TestDataCollectionV2.FindTestSessionsAsync(bothStreams, new[] { testId });
+			Assert.AreEqual(8, uncapped.Count);
+
+			// A cap of 1 must keep the latest session for EACH requested stream independently. Pooling across
+			// streams (capping per test/metadata only) would keep just the single most recent session overall and
+			// silently drop the main stream's history entirely, since every release session is newer than every
+			// main session.
+			IReadOnlyList<ITestSession> cappedToOne = await TestDataCollectionV2.FindTestSessionsAsync(bothStreams, new[] { testId }, maxSessionsPerTest: 1);
+			CollectionAssert.AreEquivalent(new List<int> { 304, 404 }, cappedToOne.Select(s => s.BuildCommitId.Order).ToList());
+			Assert.IsTrue(cappedToOne.Any(s => s.StreamId == _mainStreamId));
+			Assert.IsTrue(cappedToOne.Any(s => s.StreamId == _releaseStreamId));
+
+			// A cap of 2 keeps the 2 most recent sessions for each stream.
+			IReadOnlyList<ITestSession> cappedToTwo = await TestDataCollectionV2.FindTestSessionsAsync(bothStreams, new[] { testId }, maxSessionsPerTest: 2);
+			CollectionAssert.AreEquivalent(new List<int> { 304, 303, 404, 403 }, cappedToTwo.Select(s => s.BuildCommitId.Order).ToList());
+		}
+
+		[TestMethod]
+		public async Task GetTestSessionsV2MaxSessionsPerTestAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString() };
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines3));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			// Report the same test across 3 builds with increasing commit order.
+			int[] changes = { 105, 106, 107 };
+			foreach (int change in changes)
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				IJobStep step = job.Batches[0].Steps[0];
+				await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value!;
+			Assert.AreEqual(1, testnames.Count);
+
+			GetTestSessionsRequest sessionsRequest = new GetTestSessionsRequest() { StreamIds = streamIds.ToList(), TestIds = testnames.Select(t => t.Id).ToList() };
+
+			// Uncapped: all 3 sessions are returned.
+			ActionResult<List<GetTestSessionResponse>> uncappedResult = await TestDataController.GetTestSessionsV2Async(sessionsRequest);
+			Assert.IsNotNull(uncappedResult.Value);
+			Assert.AreEqual(3, uncappedResult.Value!.Count);
+
+			// Capped to 2 via the maxTestSessionsPerTest query parameter: only the 2 most recent sessions are returned.
+			ActionResult<List<GetTestSessionResponse>> cappedResult = await TestDataController.GetTestSessionsV2Async(sessionsRequest, maxTestSessionsPerTest: 2);
+			Assert.IsNotNull(cappedResult.Value);
+			List<GetTestSessionResponse> cappedSessions = cappedResult.Value!;
+			CollectionAssert.AreEqual(new List<int> { 107, 106 }, cappedSessions.Select(s => s.CommitOrder).ToList());
+
+			// The cap still applies with no TestIds in the request at all: the (test, metadata) grouping is
+			// discovered dynamically server-side, so it does not depend on the caller enumerating test ids.
+			GetTestSessionsRequest noTestIdsRequest = new GetTestSessionsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionResponse>> noTestIdsResult = await TestDataController.GetTestSessionsV2Async(noTestIdsRequest, maxTestSessionsPerTest: 2);
+			Assert.IsNotNull(noTestIdsResult.Value);
+			CollectionAssert.AreEqual(new List<int> { 107, 106 }, noTestIdsResult.Value!.Select(s => s.CommitOrder).ToList());
+		}
+
+		[TestMethod]
 		public async Task SessionReportTestV2IssueAsync()
 		{
 			await TestDataService.StartAsync(CancellationToken.None);

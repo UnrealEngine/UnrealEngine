@@ -134,6 +134,8 @@ namespace HordeServer.Jobs.TestData
 				int reportRemindDays = _staticBuildConfig.Value.TestHealthReportRemindDays;
 				DateTime reportRemindTime = currentTime.Subtract(TimeSpan.FromDays(reportRemindDays));
 
+				int maxSessionsPerTest = _staticBuildConfig.Value.TestHealthMaxSessionsPerTest;
+
 				StreamId[] streamIds = audits.SelectMany(a => a.Notifications!.Select(n => n.Stream)).Distinct().ToArray();
 				span.SetAttribute("horde.test_health.audit_stream_count", streamIds.Length);
 				foreach (StreamId streamId in streamIds)
@@ -147,7 +149,7 @@ namespace HordeServer.Jobs.TestData
 					}
 
 					TestId[] testIds = audits.Where(a => a.Notifications!.Any(n => n.Stream == streamId)).Select(a => a.TestId).ToArray();
-					IReadOnlyList<ITestSession> sessions = await _testData.FindTestSessionsAsync([streamId], testIds, minCreateTime: minCreateTime, cancellationToken: cancellationToken);
+					IReadOnlyList<ITestSession> sessions = await _testData.FindTestSessionsAsync([streamId], testIds, minCreateTime: minCreateTime, maxSessionsPerTest: maxSessionsPerTest, cancellationToken: cancellationToken);
 					IReadOnlyList<ITestHealthReport> previousReports = await _testData.FindTestHealthReportsAsync([streamId], testIds, cancellationToken);
 					IReadOnlyDictionary<TestId, ITestHealthReport> previousRepostsByTestId = previousReports.ToDictionary(r => r.TestId);
 

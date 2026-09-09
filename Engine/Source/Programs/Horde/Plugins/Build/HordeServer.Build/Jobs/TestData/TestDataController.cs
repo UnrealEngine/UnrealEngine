@@ -795,6 +795,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
+		/// <param name="maxTestSessionsPerTest">Optional cap on the number of sessions returned per (stream, test, metadata) combination. Applies independently for each metadata combination a test reports under and for each requested stream, regardless of whether <see cref="GetTestSessionsRequest.TestIds"/> is specified.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
@@ -806,6 +807,7 @@ namespace HordeServer.Jobs.TestData
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
 			[FromQuery] CommitId? maxChange = null,
+			[FromQuery] int? maxTestSessionsPerTest = null,
 			CancellationToken cancellationToken = default)
 		{
 			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
@@ -830,7 +832,7 @@ namespace HordeServer.Jobs.TestData
 			TestMetaId[]? queryMetaIds = request.MetaIds?.Select(x => TestMetaId.Parse(x)).ToArray();
 			TestId[]? queryTestIds = request.TestIds?.Select(x => TestId.Parse(x)).ToArray();
 
-			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange, cancellationToken);
+			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange, maxSessionsPerTest: maxTestSessionsPerTest, cancellationToken: cancellationToken);
 			foreach (ITestSession testData in sessions)
 			{
 				responses.Add(new GetTestSessionResponse

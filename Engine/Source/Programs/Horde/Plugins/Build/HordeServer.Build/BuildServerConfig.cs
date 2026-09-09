@@ -156,6 +156,14 @@ namespace HordeServer
 		public int TestHealthReportRemindDays { get; set; } = 14;
 
 		/// <summary>
+		/// Maximum number of test sessions to fetch per (test, metadata) pair when evaluating test health. Bounds
+		/// the per-test query fan-out so a frequently-run test cannot crowd out session history for other tests
+		/// being evaluated in the same pass. A test reporting under several metadata combinations (platform,
+		/// config, ...) is bounded independently for each one, so its total contribution can exceed this value.
+		/// </summary>
+		public int TestHealthMaxSessionsPerTest { get; set; } = 1000;
+
+		/// <summary>
 		/// Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
 		/// </summary>
 		public string? BlockCacheDir { get; set; }

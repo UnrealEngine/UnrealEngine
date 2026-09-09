@@ -871,13 +871,25 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
-		public async Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default)
+		public async Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, int? maxSessionsPerTest = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestSessionDocument> filter = FilterDefinition<TestSessionDocument>.Empty;
 			FilterDefinitionBuilder<TestSessionDocument> filterBuilder = Builders<TestSessionDocument>.Filter;
-			SortDefinition<TestSessionDocument> sortDefinition = Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder);
+			SortDefinition<TestSessionDocument> sortDefinition = Builders<TestSessionDocument>.Sort.Combine(
+				Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder),
+				Builders<TestSessionDocument>.Sort.Descending(x => x.Id));
 
 			filter &= filterBuilder.In(x => x.StreamId, streamIds);
+
+			if (testIds != null && testIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.NameRef!, testIds);
+			}
+
+			if (metaIds != null && metaIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.Metadata, metaIds);
+			}
 
 			if (minCreateTime != null)
 			{
@@ -889,16 +901,6 @@ namespace HordeServer.Jobs.TestData
 			{
 				TestSessionId maxTime = TestSessionId.GenerateNewId(maxCreateTime.Value);
 				filter &= filterBuilder.Lte(x => x.Id!, maxTime);
-			}
-
-			if (metaIds != null && metaIds.Length > 0)
-			{
-				filter &= filterBuilder.In(x => x.Metadata, metaIds);
-			}
-
-			if (testIds != null && testIds.Length > 0)
-			{
-				filter &= filterBuilder.In(x => x.NameRef!, testIds);
 			}
 
 			// This method takes a set of streams, so there is no single stream to resolve a bare commit
@@ -923,11 +925,46 @@ namespace HordeServer.Jobs.TestData
 				_logger.LogWarning("Ignoring maxCommitId {CommitId}: it carries no ordering value, and this query spans {NumStreams} streams so it cannot be resolved against one. Results are NOT bounded above.", maxCommitId, streamIds.Length);
 			}
 
+			if (maxSessionsPerTest != null && maxSessionsPerTest <= 0)
+			{
+				_logger.LogWarning("Ignoring maxSessionsPerTest {MaxSessionsPerTest}: value must be positive. Results are NOT bounded.", maxSessionsPerTest);
+			}
+
 			List<TestSessionDocument> results;
 
-			using (TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(TestDataCollectionV2)}.{nameof(FindTestSessionsAsync)}"))
+			using (TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(TestDataCollectionV2)}.{nameof(FindTestSessionsAsync)}"))
 			{
-				results = await _testSessions.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+				if (maxSessionsPerTest > 0)
+				{
+					span.SetAttribute("horde.test_data.max_sessions_per_test", maxSessionsPerTest.Value);
+
+					// Groups dynamically by (stream, test, metadata) so a test with several metadata combinations - or the same test/metadata reported in multiple requested streams - is capped per combination, not pooled.
+					BsonDocument groupStage = new BsonDocument("$group", new BsonDocument
+					{
+						{ "_id", new BsonDocument { { "s", "$sid" }, { "t", "$tid" }, { "m", "$m" } } },
+						{ "docs", new BsonDocument("$push", "$$ROOT") },
+					});
+					BsonDocument sliceStage = new BsonDocument("$project", new BsonDocument("docs", new BsonDocument("$slice", new BsonArray { "$docs", maxSessionsPerTest.Value })));
+					BsonDocument unwindStage = new BsonDocument("$unwind", "$docs");
+					BsonDocument replaceRootStage = new BsonDocument("$replaceRoot", new BsonDocument("newRoot", "$docs"));
+
+					// $group/$push/$slice keeps each group's own sessions ordered, but groups themselves come out in no particular order, so the result is re-sorted below.
+					results = await _testSessions.Aggregate()
+						.Match(filter)
+						.Sort(sortDefinition)
+						.AppendStage<BsonDocument>(groupStage)
+						.AppendStage<BsonDocument>(sliceStage)
+						.AppendStage<BsonDocument>(unwindStage)
+						.AppendStage<TestSessionDocument>(replaceRootStage)
+						.ToListAsync(cancellationToken);
+
+					// Restores overall order across (test, metadata) groups - callers like TestHealthService regroup by test id and take history.First() as "latest", which needs this to hold across metadata combinations too.
+					results = results.OrderByDescending(x => x.BuildCommitOrder).ThenByDescending(x => x.Id.Id).ToList();
+				}
+				else
+				{
+					results = await _testSessions.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+				}
 			}
 
 			return results.ConvertAll<ITestSession>(x => x);

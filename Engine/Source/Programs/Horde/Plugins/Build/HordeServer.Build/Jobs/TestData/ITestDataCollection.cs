@@ -162,9 +162,10 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minCommitId"></param>
 		/// <param name="maxCommitId"></param>
+		/// <param name="maxSessionsPerTest">Optional cap on the number of sessions returned per (stream, test, metadata) combination - a test reporting under several metadata combinations (platform, config, ...), or under multiple requested streams, is capped independently for each one. Must be positive; non-positive values are ignored (with a logged warning) and the full unbounded result set is returned.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default);
+		Task<IReadOnlyList<ITestSession>> FindTestSessionsAsync(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, int? maxSessionsPerTest = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Find test sessions by their ids
