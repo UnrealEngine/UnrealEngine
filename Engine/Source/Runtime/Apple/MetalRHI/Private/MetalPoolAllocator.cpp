@@ -910,6 +910,8 @@ void FMetalPoolAllocator::FlushDefragCopies(FRHIContextArray const& Contexts)
 
 				Context->BeginBlitEncoder();
 				Context->CopyFromBufferToBuffer(Source.SourceBuffer, 0, DestBuffer, 0, Source.Size);
+
+				Context->EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
 				Context->EndBlitEncoder();
 			}
 			else if (Source.SourceTexture)
@@ -923,6 +925,8 @@ void FMetalPoolAllocator::FlushDefragCopies(FRHIContextArray const& Contexts)
 
 				Context->BeginBlitEncoder();
 				Context->CopyFromTextureToTexture(Source.SourceTexture.get(), DestTexture.get());
+
+				Context->EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
 				Context->EndBlitEncoder();
 			}
 		},
