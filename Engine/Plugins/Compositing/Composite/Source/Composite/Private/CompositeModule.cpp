@@ -33,9 +33,10 @@ void FCompositeModule::OnAllModuleLoadingPhasesComplete()
 	if (SyncConfig)
 	{
 		TArray<FSoftClassPath> IncludedPaths;
-		IncludedPaths.Reserve(3);
+		IncludedPaths.Reserve(4);
 
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeAssetUserData")));
+		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeMaterialOverrideAssetUserData")));
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositePassBase")));
 		IncludedPaths.Add(FSoftClassPath(TEXT("/Script/Composite.CompositeLayerBase")));
 

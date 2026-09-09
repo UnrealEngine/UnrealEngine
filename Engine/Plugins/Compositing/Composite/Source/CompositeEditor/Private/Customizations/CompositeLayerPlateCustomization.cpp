@@ -3,6 +3,7 @@
 #include "CompositeLayerPlateCustomization.h"
 
 #include "CompositeActor.h"
+#include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCustomizationHelpers.h"
 #include "CompositeDepthMeshActor.h"
@@ -815,12 +816,7 @@ void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AAct
 	
 	for (UPrimitiveComponent* Primitive : CompositeMeshPrimitives)
 	{
-		Primitive->Modify();
-		const int32 MaterialCount = Primitive->GetNumMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
-		{
-			Primitive->SetMaterial(MaterialIndex, InMaterial);
-		}
+		UCompositeMaterialOverrideAssetUserData::ApplyMaterial(*Primitive, InMaterial);
 	}
 }
 
