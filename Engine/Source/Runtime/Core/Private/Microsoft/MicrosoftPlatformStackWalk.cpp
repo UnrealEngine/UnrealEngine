@@ -75,14 +75,22 @@ bool FMicrosoftPlatformStackWalk::ExtractInfoFromModule(void* ProcessHandle, voi
 
 int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrace, uint32 MaxDepth, void* InContext, void* InThreadHandle, uint32* OutDepth)
 {
-#if PLATFORM_CPU_X86_FAMILY || PLATFORM_WINDOWS_ARM64EC
+#if PLATFORM_CPU_X86_FAMILY || PLATFORM_CPU_ARM_FAMILY
 	uint32 CurrentDepth = 0;
 	HANDLE ThreadHandle = reinterpret_cast<HANDLE>(InThreadHandle);
 	CONTEXT ContextCopy = *reinterpret_cast<PCONTEXT>(InContext);
 
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+	auto& ProgramCounter = ContextCopy.Pc;
+	auto& StackPointer = ContextCopy.Sp;
+#else
+	auto& ProgramCounter = ContextCopy.Rip;
+	auto& StackPointer = ContextCopy.Rsp;
+#endif
+
 	*OutDepth = 0;
 
-	if (!ContextCopy.Rip || !ContextCopy.Rsp)
+	if (!ProgramCounter || !StackPointer)
 	{
 		return EXCEPTION_EXECUTE_HANDLER;
 	}
@@ -96,28 +104,28 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 
 		for (; CurrentDepth < MaxDepth; ++CurrentDepth)
 		{
-			// If we reach an RIP of zero, this means that we've walked off the end
+			// If we reach a program counter of zero, this means that we've walked off the end
 			// of the call stack and are done.
-			if (!ContextCopy.Rip)
+			if (!ProgramCounter)
 				break;
 
-			OutBacktrace[CurrentDepth] = ContextCopy.Rip;
+			OutBacktrace[CurrentDepth] = ProgramCounter;
 			*OutDepth = CurrentDepth;
 
-			ULONG64 ImageBase = 0;
-			if (PRUNTIME_FUNCTION RuntimeFunction = RtlLookupFunctionEntry(ContextCopy.Rip, &ImageBase, &UnwindHistoryTable); RuntimeFunction)
+			ULONG_PTR ImageBase = 0;
+			if (PRUNTIME_FUNCTION RuntimeFunction = RtlLookupFunctionEntry(ProgramCounter, &ImageBase, &UnwindHistoryTable); RuntimeFunction)
 			{
 				// Otherwise, call upon RtlVirtualUnwind to execute the unwind for us.
 				KNONVOLATILE_CONTEXT_POINTERS NVContext;
 				RtlZeroMemory(&NVContext, sizeof(KNONVOLATILE_CONTEXT_POINTERS));
 
 				PVOID HandlerData = nullptr;
-				ULONG64 EstablisherFrame = 0;
+				ULONG_PTR EstablisherFrame = 0;
 
 				RtlVirtualUnwind(
 					0 /*UNW_FLAG_NHANDLER*/,
 					ImageBase,
-					ContextCopy.Rip,
+					ProgramCounter,
 					RuntimeFunction,
 					&ContextCopy,
 					&HandlerData,
@@ -126,11 +134,17 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 			}
 			else
 			{
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+				// ARM64 leaf functions have no unwind metadata and retain their return address in LR;
+				// unlike x64, a return address must not be popped from SP when simulating their return.
+				ProgramCounter = ContextCopy.Lr;
+#else
 				// https://docs.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170
 				// Some functions are 'leaf' functions and do not have unwind info, they can be unwound
 				// by simulating a return instruction.
-				ContextCopy.Rip = (uint64)(*(uint64*)ContextCopy.Rsp);
-				ContextCopy.Rsp += 8;
+				ProgramCounter = (uint64)(*(uint64*)StackPointer);
+				StackPointer += 8;
+#endif
 			}
 		}
 	}
@@ -150,7 +164,7 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 	}
 
 #else
-	UE_LOGF(LogCore, Fatal, "Stack trace via RtlLookupFunctionEntry only implemented for x86-64 Microsoft platforms.");
+	UE_LOGF(LogCore, Fatal, "Stack trace via RtlLookupFunctionEntry only implemented for x86-64 and ARM64 Microsoft platforms.");
 #endif
 	return EXCEPTION_EXECUTE_HANDLER;
 }
