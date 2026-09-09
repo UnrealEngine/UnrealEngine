@@ -59,6 +59,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "FileSystemToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "GameFeaturesToolset",
 			"Enabled": true
 		},

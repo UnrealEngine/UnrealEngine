@@ -1,0 +1,625 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#include "FileSystemToolset.h"
+#include "FileSystemToolsetUtils.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+
+#if WITH_EDITOR
+#include "IAssetTools.h"
+#include "PropertyPermissionList.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
+#endif
+
+#if PLATFORM_UNIX || PLATFORM_MAC
+#include <unistd.h>
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::FileSystemToolset::Tests
+{
+	const auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority;
+
+	class FTestPermissionProvider : public UE::ToolsetRegistry::IToolsetPermissionProvider
+	{
+	public:
+		bool bRestricted = false;
+
+		virtual TSet<FString> GetGrantedRoles() const override { return {}; }
+		virtual bool IsRestricted() const override { return bRestricted; }
+	};
+
+	static bool WaitForAsyncCompletion(FAutomationTestBase& Test, UToolCallAsyncResult* Result)
+	{
+		if (!Test.TestNotNull(TEXT("Async result"), Result))
+		{
+			return false;
+		}
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		while (!Result->bIsComplete && FPlatformTime::Seconds() < Deadline)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		return Test.TestTrue(TEXT("Async result completed"), Result->bIsComplete);
+	}
+
+	static FFileSystemTextReadResult ReadTextFile(FAutomationTestBase& Test, const FString& Path, int32 FirstLine = 1, int32 MaximumLines = UE::FileSystemToolset::Private::DefaultReadLineCount)
+	{
+		TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead> Result(UFileSystemToolset::ReadTextFile(Path, FirstLine, MaximumLines));
+		return WaitForAsyncCompletion(Test, Result.Get()) ? Result->Value : FFileSystemTextReadResult();
+	}
+
+	static FString ReadTextFileContents(FAutomationTestBase& Test, const FString& Path)
+	{
+		return ReadTextFile(Test, Path).Contents;
+	}
+
+	static FFileSystemDirectoryListResult ListDirectory(FAutomationTestBase& Test, const FString& Path, int32 FirstEntry = 1, int32 MaximumEntries = UE::FileSystemToolset::Private::DefaultListedEntryCount)
+	{
+		TStrongObjectPtr<UToolCallAsyncResultFileSystemDirectoryList> Result(UFileSystemToolset::ListDirectory(Path, FirstEntry, MaximumEntries));
+		return WaitForAsyncCompletion(Test, Result.Get()) ? Result->Value : FFileSystemDirectoryListResult();
+	}
+
+	static TArray<FFileSystemEntry> ListDirectoryEntries(FAutomationTestBase& Test, const FString& Path)
+	{
+		return ListDirectory(Test, Path).Entries;
+	}
+
+	static FToolsetImage ReadImageFile(FAutomationTestBase& Test, const FString& Path)
+	{
+		TStrongObjectPtr<UToolCallAsyncResultImage> Result(UFileSystemToolset::ReadImageFile(Path));
+		return WaitForAsyncCompletion(Test, Result.Get()) ? Result->Value : FToolsetImage();
+	}
+
+	static bool CreateDirectoryLink(const FString& Target, const FString& Link)
+	{
+#if PLATFORM_WINDOWS
+		int32 ReturnCode = 0;
+		FString StandardOutput;
+		FString StandardError;
+		const FString Arguments = FString::Printf(TEXT("/c mklink /J \"%s\" \"%s\""), *Link, *Target);
+		return FPlatformProcess::ExecProcess(TEXT("cmd.exe"), *Arguments, &ReturnCode, &StandardOutput, &StandardError) && ReturnCode == 0;
+#elif PLATFORM_UNIX || PLATFORM_MAC
+		return symlink(TCHAR_TO_UTF8(*Target), TCHAR_TO_UTF8(*Link)) == 0;
+#else
+		return false;
+#endif
+	}
+
+#if PLATFORM_UNIX || PLATFORM_MAC
+	static bool CreateFileLink(const FString& Target, const FString& Link)
+	{
+		return symlink(TCHAR_TO_UTF8(*Target), TCHAR_TO_UTF8(*Link)) == 0;
+	}
+#endif
+}
+
+BEGIN_DEFINE_SPEC(FFileSystemToolsetSpec, "AIAssistant.Toolsets.FileSystemToolset", UE::FileSystemToolset::Tests::TestFlags)
+	FString TemporaryDirectory;
+END_DEFINE_SPEC(FFileSystemToolsetSpec)
+
+void FFileSystemToolsetSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		TemporaryDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Temp"), FGuid::NewGuid().ToString()));
+		TestTrue(TEXT("Temporary directory created"), IFileManager::Get().MakeDirectory(*TemporaryDirectory, true));
+	});
+	AfterEach([this]()
+	{
+		IFileManager::Get().DeleteDirectory(*TemporaryDirectory, false, true);
+		TemporaryDirectory.Reset();
+	});
+
+	It("Returns file errors through registry dispatch.", [this]()
+	{
+		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
+		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))
+		{
+			return;
+		}
+		TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
+		Registry->RegisterToolset(FileSystemToolset);
+		const TValueOrError<FString, FString> Result = Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.ReadTextFile"), TEXT(R"json({"Path":""})json")).Get();
+		TestTrue(TEXT("Tool call failed"), Result.HasError());
+	});
+
+	It("Lists directory entries.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(*TemporaryDirectory, TEXT("Example.txt"));
+		UFileSystemToolset::WriteTextFile(FilePath, TEXT("text"), false);
+		const TArray<FFileSystemEntry> Entries = UE::FileSystemToolset::Tests::ListDirectoryEntries(*this, *TemporaryDirectory);
+		TestEqual(TEXT("Entry count"), Entries.Num(), 1);
+		if (Entries.Num() == 1)
+		{
+			TestEqual(TEXT("Entry name"), Entries[0].Name, FString(TEXT("Example.txt")));
+			TestFalse(TEXT("Entry is a file"), Entries[0].bIsDirectory);
+			TestEqual(TEXT("Entry size"), Entries[0].Size, int64(4));
+			TestTrue(TEXT("Native path form"), FPaths::IsSamePath(Entries[0].Path, FilePath));
+		}
+	});
+
+	It("Exposes consistent tool parameter names and defaults.", [this]()
+	{
+		const UFunction* ReadTextFunction = UFileSystemToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile));
+		const UFunction* ListDirectoryFunction = UFileSystemToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory));
+		const UFunction* DownloadFunction = UFileSystemToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DownloadUrl));
+		const UFunction* EditTextByAnchorFunction = UFileSystemToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByAnchor));
+		const UFunction* EditTextByLineRangeFunction = UFileSystemToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByLineRange));
+		if (!TestNotNull(TEXT("ReadTextFile function"), ReadTextFunction) || !TestNotNull(TEXT("ListDirectory function"), ListDirectoryFunction) || !TestNotNull(TEXT("DownloadUrl function"), DownloadFunction) || !TestNotNull(TEXT("EditTextByAnchor function"), EditTextByAnchorFunction) || !TestNotNull(TEXT("EditTextByLineRange function"), EditTextByLineRangeFunction))
+		{
+			return;
+		}
+		TestEqual(TEXT("ReadTextFile default"), ReadTextFunction->GetMetaData(TEXT("CPP_Default_MaximumLines")), FString::FromInt(UE::FileSystemToolset::Private::DefaultReadLineCount));
+		TestEqual(TEXT("ListDirectory default"), ListDirectoryFunction->GetMetaData(TEXT("CPP_Default_MaximumEntries")), FString::FromInt(UE::FileSystemToolset::Private::DefaultListedEntryCount));
+		const FProperty* MaximumLinesProperty = ReadTextFunction->FindPropertyByName(TEXT("MaximumLines"));
+		const FProperty* MaximumEntriesProperty = ListDirectoryFunction->FindPropertyByName(TEXT("MaximumEntries"));
+		if (TestNotNull(TEXT("MaximumLines parameter"), MaximumLinesProperty))
+		{
+			TestEqual(TEXT("MaximumLines ClampMax"), MaximumLinesProperty->GetMetaData(TEXT("ClampMax")), FString::FromInt(UE::FileSystemToolset::Private::MaximumReadLineCount));
+		}
+		if (TestNotNull(TEXT("MaximumEntries parameter"), MaximumEntriesProperty))
+		{
+			TestEqual(TEXT("MaximumEntries ClampMax"), MaximumEntriesProperty->GetMetaData(TEXT("ClampMax")), FString::FromInt(UE::FileSystemToolset::Private::MaximumListedEntryCount));
+		}
+		TestNotNull(TEXT("DestinationPath parameter"), DownloadFunction->FindPropertyByName(TEXT("DestinationPath")));
+		TestNotNull(TEXT("DownloadUrl bOverwrite parameter"), DownloadFunction->FindPropertyByName(TEXT("bOverwrite")));
+		TestNotNull(TEXT("EditTextByAnchor NewText parameter"), EditTextByAnchorFunction->FindPropertyByName(TEXT("NewText")));
+		TestNotNull(TEXT("EditTextByAnchor EditMode parameter"), EditTextByAnchorFunction->FindPropertyByName(TEXT("EditMode")));
+		TestNotNull(TEXT("EditTextByLineRange NewText parameter"), EditTextByLineRangeFunction->FindPropertyByName(TEXT("NewText")));
+		TestNotNull(TEXT("EditTextByLineRange EditMode parameter"), EditTextByLineRangeFunction->FindPropertyByName(TEXT("EditMode")));
+	});
+
+	It("Exposes the expected access mode for every tool.", [this]()
+	{
+		auto TestAccessMode = [this](FName FunctionName, EToolAccessMode ExpectedAccessMode)
+		{
+			const UFunction* Function = UFileSystemToolset::StaticClass()->FindFunctionByName(FunctionName);
+			if (TestNotNull(*FString::Printf(TEXT("%s function"), *FunctionName.ToString()), Function))
+			{
+				TestEqual(*FString::Printf(TEXT("%s access mode"), *FunctionName.ToString()), UToolsetDefinition::GetFunctionAccessMode(Function), ExpectedAccessMode);
+			}
+		};
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile), EToolAccessMode::Read);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadImageFile), EToolAccessMode::Read);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory), EToolAccessMode::Read);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, WriteTextFile), EToolAccessMode::Write);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DownloadUrl), EToolAccessMode::Write);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByAnchor), EToolAccessMode::Write);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByLineRange), EToolAccessMode::Write);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DeleteFile), EToolAccessMode::Write);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, CreateDirectory), EToolAccessMode::Write);
+	});
+
+	Describe("Restricted mode", [this]()
+	{
+		It("Hides every tool only for restricted providers.", [this]()
+		{
+			const UFileSystemToolset* Definition = GetDefault<UFileSystemToolset>();
+			const TSharedRef<UE::FileSystemToolset::Tests::FTestPermissionProvider> Provider = MakeShared<UE::FileSystemToolset::Tests::FTestPermissionProvider>();
+			TestTrue(TEXT("Unrestricted provider hides no tools"), Definition->GetToolsToHide(Provider).IsEmpty());
+			Provider->bRestricted = true;
+			const TArray<FName> HiddenTools = Definition->GetToolsToHide(Provider);
+			int32 CallableToolCount = 0;
+			for (TFieldIterator<UFunction> Function(UFileSystemToolset::StaticClass()); Function; ++Function)
+			{
+				const TValueOrError<bool, FString> Callable = UToolsetDefinition::IsFunctionAICallable(*Function);
+				if (Callable.HasValue() && Callable.GetValue())
+				{
+					++CallableToolCount;
+					TestTrue(*FString::Printf(TEXT("%s is hidden"), *Function->GetName()), HiddenTools.Contains(Function->GetFName()));
+				}
+			}
+			TestTrue(TEXT("Callable tools found"), CallableToolCount > 0);
+			TestEqual(TEXT("Every callable tool is hidden exactly once"), HiddenTools.Num(), CallableToolCount);
+			Provider->bRestricted = false;
+			TestTrue(TEXT("Leaving restricted mode restores all tools"), Definition->GetToolsToHide(Provider).IsEmpty());
+		});
+
+		It("Removes tools from schemas and rejects registry calls until restrictions are removed.", [this]()
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
+			if (!TestTrue(TEXT("File system toolset registered"), Toolset.IsValid()))
+			{
+				return;
+			}
+			const TArray<FString> OriginalToolNames = Toolset->GetJsonSchema().ListToolNames();
+			if (!TestFalse(TEXT("Unrestricted schema contains tools"), OriginalToolNames.IsEmpty()))
+			{
+				return;
+			}
+			TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
+			Registry->RegisterToolset(Toolset);
+			const TSharedRef<UE::FileSystemToolset::Tests::FTestPermissionProvider> Provider = MakeShared<UE::FileSystemToolset::Tests::FTestPermissionProvider>();
+			{
+				GlobalRegistry->RegisterToolsetPermissionProvider(Provider);
+				ON_SCOPE_EXIT
+				{
+					GlobalRegistry->UnregisterToolsetPermissionProvider(Provider);
+				};
+				TestTrue(TEXT("Unrestricted provider preserves the schema"), Toolset->GetJsonSchema().ListToolNames() == OriginalToolNames);
+				Provider->bRestricted = true;
+				TestTrue(TEXT("Restricted schema has no tools"), Toolset->GetJsonSchema().ListToolNames().IsEmpty());
+				for (const FString& FullToolName : OriginalToolNames)
+				{
+					const TValueOrError<FString, FString> Result = Registry->ExecuteTool(FullToolName, TEXT("{}")).Get();
+					if (TestTrue(*FString::Printf(TEXT("%s is rejected"), *FullToolName), Result.HasError()))
+					{
+						const FString ToolName = FullToolName.RightChop(FullToolName.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd) + 1);
+						TestEqual(TEXT("Hidden tool behaves like an unknown tool"), Result.GetError(), FString::Printf(TEXT("Unknown tool %s"), *ToolName));
+					}
+				}
+				Provider->bRestricted = false;
+				TestTrue(TEXT("Leaving restricted mode restores the schema"), Toolset->GetJsonSchema().ListToolNames() == OriginalToolNames);
+				const FString Arguments = FString::Printf(TEXT("{\"Path\":\"%s/Allowed\"}"), *TemporaryDirectory);
+				TestTrue(TEXT("Unrestricted native call succeeds"), Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.CreateDirectory"), Arguments).Get().HasValue());
+				TestTrue(TEXT("Unrestricted call creates the directory"), IFileManager::Get().DirectoryExists(*FPaths::Combine(TemporaryDirectory, TEXT("Allowed"))));
+				Provider->bRestricted = true;
+			}
+			TestTrue(TEXT("Removing the restricted provider restores the schema"), Toolset->GetJsonSchema().ListToolNames() == OriginalToolNames);
+		});
+	});
+
+	It("Lists exact Saved and preserves virtual paths.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("Virtual.txt"));
+		TestTrue(TEXT("File written"), UFileSystemToolset::WriteTextFile(FilePath, TEXT("text"), false));
+		FString RelativeDirectory = TemporaryDirectory;
+		TestTrue(TEXT("Saved-relative path created"), FPaths::MakePathRelativeTo(RelativeDirectory, *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())));
+		const FString VirtualDirectory = FPaths::Combine(TEXT("/Saved"), RelativeDirectory);
+		const TArray<FFileSystemEntry> Entries = UE::FileSystemToolset::Tests::ListDirectoryEntries(*this, VirtualDirectory);
+		TestEqual(TEXT("Entry count"), Entries.Num(), 1);
+		if (Entries.Num() == 1)
+		{
+			TestEqual(TEXT("Virtual entry path"), Entries[0].Path, FPaths::Combine(VirtualDirectory, TEXT("Virtual.txt")));
+		}
+		FString SavedPath;
+		TestTrue(TEXT("Exact Saved path resolves"), UE::FileSystemToolset::Private::TryResolvePath(TEXT("/Saved"), false, SavedPath));
+		TestTrue(TEXT("Exact Saved path"), FPaths::IsSamePath(SavedPath, FPaths::ProjectSavedDir()));
+	});
+
+	It("Preserves file URI paths in directory results.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("Uri.txt"));
+		TestTrue(TEXT("File written"), UFileSystemToolset::WriteTextFile(FilePath, TEXT("text"), false));
+		FString FileUriDirectory = TemporaryDirectory.Replace(TEXT("\\"), TEXT("/"));
+#if PLATFORM_WINDOWS
+		FileUriDirectory = TEXT("file:///") + FileUriDirectory;
+#else
+		FileUriDirectory = TEXT("file://") + FileUriDirectory;
+#endif
+		const TArray<FFileSystemEntry> Entries = UE::FileSystemToolset::Tests::ListDirectoryEntries(*this, FileUriDirectory);
+		TestEqual(TEXT("Entry count"), Entries.Num(), 1);
+		if (Entries.Num() == 1)
+		{
+			TestEqual(TEXT("File URI entry path"), Entries[0].Path, FileUriDirectory + TEXT("/Uri.txt"));
+		}
+	});
+
+	It("Preserves root paths when constructing directory entries.", [this]()
+	{
+		TestEqual(TEXT("File URI root preserved"), UE::FileSystemToolset::Private::MakeDirectoryEntryPath(TEXT("file:///"), TEXT("Example.txt")), FString(TEXT("file:///Example.txt")));
+		TestEqual(TEXT("Native root preserved"), UE::FileSystemToolset::Private::MakeDirectoryEntryPath(TEXT("/"), TEXT("Example.txt")), FString(TEXT("/Example.txt")));
+#if PLATFORM_UNIX || PLATFORM_MAC
+		FString FullPath;
+		TestTrue(TEXT("File URI root resolves"), UE::FileSystemToolset::Private::TryResolvePath(TEXT("file:///"), false, FullPath));
+		TestEqual(TEXT("File URI root resolves to native root"), FullPath, FString(TEXT("/")));
+#endif
+	});
+
+#if PLATFORM_UNIX || PLATFORM_MAC
+	It("Fails a directory listing when entry metadata cannot be read.", [this]()
+	{
+		const FString ReadableFilePath = FPaths::Combine(TemporaryDirectory, TEXT("Readable.txt"));
+		const FString MissingFilePath = FPaths::Combine(TemporaryDirectory, TEXT("Missing.txt"));
+		const FString UnreadableFilePath = FPaths::Combine(TemporaryDirectory, TEXT("Unreadable.txt"));
+		TestTrue(TEXT("Readable file written"), FFileHelper::SaveStringToFile(TEXT("text"), *ReadableFilePath));
+		TestTrue(TEXT("Unreadable entry created"), UE::FileSystemToolset::Tests::CreateFileLink(MissingFilePath, UnreadableFilePath));
+
+		TStrongObjectPtr<UToolCallAsyncResultFileSystemDirectoryList> Result(UFileSystemToolset::ListDirectory(TemporaryDirectory));
+		if (UE::FileSystemToolset::Tests::WaitForAsyncCompletion(*this, Result.Get()))
+		{
+			TestEqual(TEXT("Directory listing error"), Result->Error, FString::Printf(TEXT("FileSystemToolset: Could not read metadata for '%s'."), *UnreadableFilePath));
+			TestTrue(TEXT("No partial directory listing returned"), Result->Value.Entries.IsEmpty());
+		}
+	});
+#endif
+
+	It("Reads supported image bytes without changing them.", [this]()
+	{
+		auto TestImage = [this](const FString& FileName, const FString& ExpectedMimeType, const TArray<uint8>& ExpectedBytes)
+		{
+			const FString FilePath = FPaths::Combine(TemporaryDirectory, FileName);
+			TestTrue(TEXT("Image written"), FFileHelper::SaveArrayToFile(ExpectedBytes, *FilePath));
+			const FToolsetImage Image = UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath);
+			TestEqual(TEXT("MIME type"), Image.MimeType, ExpectedMimeType);
+			TestEqual(TEXT("Encoded bytes"), Image.Data, FBase64::Encode(ExpectedBytes));
+		};
+		TestImage(TEXT("image.png"), TEXT("image/png"), TArray<uint8>{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1});
+		TestImage(TEXT("image.jpg"), TEXT("image/jpeg"), TArray<uint8>{0xff, 0xd8, 0xff, 1});
+		TestImage(TEXT("image.gif"), TEXT("image/gif"), TArray<uint8>{'G', 'I', 'F', '8', '9', 'a', 1});
+		TestImage(TEXT("image.bmp"), TEXT("image/bmp"), TArray<uint8>{'B', 'M', 1});
+		TestImage(TEXT("image.webp"), TEXT("image/webp"), TArray<uint8>{'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 1});
+	});
+
+	It("Detects image formats from their contents.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("ActuallyJpeg.png"));
+		const TArray<uint8> Bytes = {0xff, 0xd8, 0xff, 1};
+		TestTrue(TEXT("Image written"), FFileHelper::SaveArrayToFile(Bytes, *FilePath));
+		TestEqual(TEXT("MIME type"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath).MimeType, FString(TEXT("image/jpeg")));
+	});
+
+	It("Rejects unknown image data.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("NotAnImage.png"));
+		TestTrue(TEXT("File written"), FFileHelper::SaveStringToFile(TEXT("not an image"), *FilePath));
+		TestTrue(TEXT("Image rejected"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath).Data.IsEmpty());
+	});
+
+	It("Rejects a missing image file.", [this]()
+	{
+		TestTrue(TEXT("Image rejected"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FPaths::Combine(TemporaryDirectory, TEXT("Missing.png"))).Data.IsEmpty());
+	});
+
+	It("Resolves relative paths from the scoped working directory.", [this]()
+	{
+		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
+		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))
+		{
+			return;
+		}
+		TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
+		UE::FileSystemToolset::FScopedWorkingDirectory WorkingDirectory(TemporaryDirectory);
+		Registry->RegisterToolset(FileSystemToolset);
+		const TValueOrError<FString, FString> Result = Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.WriteTextFile"), TEXT(R"json({"Path":"Relative.txt","Contents":"workspace text","bOverwrite":false})json")).Get();
+		TestTrue(TEXT("Tool call succeeded"), Result.HasValue());
+		TestEqual(TEXT("Workspace file contents"), UE::FileSystemToolset::Tests::ReadTextFileContents(*this, FPaths::Combine(TemporaryDirectory, TEXT("Relative.txt"))), FString(TEXT("workspace text")));
+	});
+
+#if WITH_EDITOR
+	It("Filters hidden virtual children before pagination without restricting native paths.", [this]()
+	{
+		const FString MountDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::AutomationTransientDir(), FGuid::NewGuid().ToString())) + TEXT("/");
+		const FString MountPoint = TEXT("/FileSystemToolsetVisibilityTest/");
+		TestTrue(TEXT("Hidden directory created"), IFileManager::Get().MakeDirectory(*(MountDirectory / TEXT("AHidden")), true));
+		TestTrue(TEXT("Visible directory created"), IFileManager::Get().MakeDirectory(*(MountDirectory / TEXT("BVisible")), true));
+		FPackageName::RegisterMountPoint(MountPoint, MountDirectory);
+		TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+		const FName TestOwner(TEXT("FileSystemToolsetVisibilityTest"));
+		FolderPermissions->AddDenyListItem(TestOwner, MountPoint / TEXT("AHidden"));
+		ON_SCOPE_EXIT
+		{
+			FolderPermissions->UnregisterOwner(TestOwner);
+			FPackageName::UnRegisterMountPoint(MountPoint, MountDirectory);
+			IFileManager::Get().DeleteDirectory(*MountDirectory, false, true);
+		};
+		const FFileSystemDirectoryListResult Visible = UE::FileSystemToolset::Tests::ListDirectory(*this, MountPoint, 1, 1);
+		if (TestEqual(TEXT("One visible entry"), Visible.Entries.Num(), 1))
+		{
+			TestEqual(TEXT("Hidden entry excluded before paging"), Visible.Entries[0].Name, FString(TEXT("BVisible")));
+		}
+		TestFalse(TEXT("No hidden entry in remaining count"), Visible.bTruncated);
+		TestEqual(TEXT("Native listing remains unrestricted"), UE::FileSystemToolset::Tests::ListDirectoryEntries(*this, MountDirectory).Num(), 2);
+		TestEqual(TEXT("File URI listing remains unrestricted"), UE::FileSystemToolset::Tests::ListDirectoryEntries(*this, FString(TEXT("file://")) + MountDirectory).Num(), 2);
+	});
+
+	It("Rejects hidden virtual content paths.", [this]()
+	{
+		const TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
+		if (!TestFalse(TEXT("Asset roots found"), Roots.IsEmpty()))
+		{
+			return;
+		}
+		const FString FolderPath = Roots[0] / TEXT("FileSystemToolsetHiddenPathTest");
+		TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+		const FName TestOwner(TEXT("FileSystemToolsetHiddenPathTest"));
+		FolderPermissions->AddDenyListItem(TestOwner, FolderPath);
+		ON_SCOPE_EXIT
+		{
+			FolderPermissions->UnregisterOwner(TestOwner);
+		};
+		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
+		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))
+		{
+			return;
+		}
+		TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
+		Registry->RegisterToolset(FileSystemToolset);
+		const FString Arguments = FString::Printf(TEXT("{\"Path\":\"%s/File.txt\"}"), *FolderPath);
+		TestTrue(TEXT("Hidden path rejected"), Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.ReadTextFile"), Arguments).Get().HasError());
+	});
+#endif
+
+	It("Rejects virtual paths that escape their mount point.", [this]()
+	{
+		FString FullPath;
+		TestFalse(TEXT("Escaping virtual path rejected"), UE::FileSystemToolset::Private::TryResolvePath(TEXT("/Game/../../Secret/leak.txt"), false, FullPath));
+	});
+
+#if PLATFORM_WINDOWS || PLATFORM_UNIX || PLATFORM_MAC
+	It("Rejects linked virtual path components.", [this]()
+	{
+		const FString MountDirectory = FPaths::Combine(TemporaryDirectory, TEXT("Mount"));
+		const FString OutsideDirectory = FPaths::Combine(TemporaryDirectory, TEXT("Outside"));
+		const FString LinkedDirectory = FPaths::Combine(MountDirectory, TEXT("Linked"));
+		TestTrue(TEXT("Mount directory created"), IFileManager::Get().MakeDirectory(*MountDirectory, true));
+		TestTrue(TEXT("Outside directory created"), IFileManager::Get().MakeDirectory(*OutsideDirectory, true));
+		if (!TestTrue(TEXT("Directory link created"), UE::FileSystemToolset::Tests::CreateDirectoryLink(OutsideDirectory, LinkedDirectory)))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().DeleteDirectory(*LinkedDirectory, false, false);
+		};
+
+		const FString MountPoint = TEXT("/FileSystemToolsetLinkTest/");
+		FPackageName::RegisterMountPoint(MountPoint, MountDirectory);
+		ON_SCOPE_EXIT
+		{
+			FPackageName::UnRegisterMountPoint(MountPoint, MountDirectory);
+		};
+
+		const FString OutsideFile = FPaths::Combine(OutsideDirectory, TEXT("Secret.txt"));
+		TestTrue(TEXT("Outside file written"), FFileHelper::SaveStringToFile(TEXT("native"), *OutsideFile));
+		FString FullPath;
+		TestFalse(TEXT("Linked virtual path rejected"), UE::FileSystemToolset::Private::TryResolvePath(MountPoint / TEXT("Linked/Secret.txt"), false, FullPath));
+		TestEqual(TEXT("Linked native path remains unrestricted"), UE::FileSystemToolset::Tests::ReadTextFileContents(*this, FPaths::Combine(LinkedDirectory, TEXT("Secret.txt"))), FString(TEXT("native")));
+	});
+#endif
+
+	It("Accepts file URIs for native paths that overlap virtual paths.", [this]()
+	{
+		FString FullPath;
+		const FString NativePath = FPaths::ConvertRelativePathToFull(TEXT("/Game/Native.txt"));
+		const FString FileUri = TEXT("file:///Game/Native.txt");
+		TestTrue(TEXT("Native file URI accepted"), UE::FileSystemToolset::Private::TryResolvePath(FileUri, false, FullPath));
+		TestTrue(TEXT("Native file URI resolved"), FPaths::IsSamePath(FullPath, NativePath));
+	});
+
+#if WITH_EDITOR
+	It("Rejects non-writable virtual content paths.", [this]()
+	{
+		const TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
+		if (!TestFalse(TEXT("Asset roots found"), Roots.IsEmpty()))
+		{
+			return;
+		}
+		const FString FolderPath = Roots[0] / TEXT("FileSystemToolsetWritablePathTest");
+		TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+		const FName TestOwner(TEXT("FileSystemToolsetWritablePathTest"));
+		WritableFolders->AddDenyListItem(TestOwner, FolderPath);
+		ON_SCOPE_EXIT
+		{
+			WritableFolders->UnregisterOwner(TestOwner);
+		};
+		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
+		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))
+		{
+			return;
+		}
+		TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
+		Registry->RegisterToolset(FileSystemToolset);
+		const FString Arguments = FString::Printf(TEXT("{\"Path\":\"%s/File.txt\",\"Contents\":\"blocked\",\"bOverwrite\":false}"), *FolderPath);
+		TestTrue(TEXT("Non-writable path rejected"), Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.WriteTextFile"), Arguments).Get().HasError());
+	});
+
+	It("Keeps native paths unrestricted by asset permissions.", [this]()
+	{
+		const TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
+		if (!TestFalse(TEXT("Asset roots found"), Roots.IsEmpty()))
+		{
+			return;
+		}
+		TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+		TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+		const FName TestOwner(TEXT("FileSystemToolsetNativePathTest"));
+		FolderPermissions->AddDenyListItem(TestOwner, Roots[0]);
+		WritableFolders->AddDenyListItem(TestOwner, Roots[0]);
+		ON_SCOPE_EXIT
+		{
+			FolderPermissions->UnregisterOwner(TestOwner);
+			WritableFolders->UnregisterOwner(TestOwner);
+		};
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("Native.txt"));
+		UFileSystemToolset::WriteTextFile(FilePath, TEXT("native"), false);
+		TestEqual(TEXT("Native file contents"), UE::FileSystemToolset::Tests::ReadTextFileContents(*this, FilePath), FString(TEXT("native")));
+	});
+#endif
+
+	It("Returns a selected range from a large directory.", [this]()
+	{
+		for (int32 Index = 0; Index <= UE::FileSystemToolset::Private::DefaultListedEntryCount + 1; ++Index)
+		{
+			const FString FilePath = FPaths::Combine(*TemporaryDirectory, FString::Printf(TEXT("%04d.txt"), Index));
+			TestTrue(TEXT("Entry written"), FFileHelper::SaveStringToFile(TEXT("x"), *FilePath));
+		}
+		const FFileSystemDirectoryListResult Result = UE::FileSystemToolset::Tests::ListDirectory(*this, TemporaryDirectory, UE::FileSystemToolset::Private::DefaultListedEntryCount, 2);
+		TestEqual(TEXT("Entry count"), Result.Entries.Num(), 2);
+		TestEqual(TEXT("First entry name"), Result.Entries[0].Name, FString(TEXT("0999.txt")));
+		TestEqual(TEXT("Last entry name"), Result.Entries[1].Name, FString(TEXT("1000.txt")));
+		TestEqual(TEXT("First entry"), Result.FirstEntry, UE::FileSystemToolset::Private::DefaultListedEntryCount);
+		TestEqual(TEXT("Last entry"), Result.LastEntry, UE::FileSystemToolset::Private::DefaultListedEntryCount + 1);
+		TestTrue(TEXT("More entries remain"), Result.bTruncated);
+	});
+
+	It("Returns an empty directory range after the final entry.", [this]()
+	{
+		TestTrue(TEXT("Entry written"), FFileHelper::SaveStringToFile(TEXT("x"), *FPaths::Combine(*TemporaryDirectory, TEXT("Entry.txt"))));
+		const FFileSystemDirectoryListResult Result = UE::FileSystemToolset::Tests::ListDirectory(*this, TemporaryDirectory, 2, 1);
+		TestTrue(TEXT("Entries are empty"), Result.Entries.IsEmpty());
+		TestEqual(TEXT("First entry"), Result.FirstEntry, 0);
+		TestEqual(TEXT("Last entry"), Result.LastEntry, 0);
+		TestFalse(TEXT("Result is not truncated"), Result.bTruncated);
+	});
+
+	It("Rejects invalid directory ranges.", [this]()
+	{
+		TestTrue(TEXT("Zero first entry rejected"), UE::FileSystemToolset::Tests::ListDirectory(*this, TemporaryDirectory, 0, 1).Entries.IsEmpty());
+		TestTrue(TEXT("Zero maximum rejected"), UE::FileSystemToolset::Tests::ListDirectory(*this, TemporaryDirectory, 1, 0).Entries.IsEmpty());
+		TestTrue(TEXT("Maximum above limit rejected"), UE::FileSystemToolset::Tests::ListDirectory(*this, TemporaryDirectory, 1, UE::FileSystemToolset::Private::MaximumListedEntryCount + 1).Entries.IsEmpty());
+	});
+
+	It("Deletes a file.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(*TemporaryDirectory, TEXT("Doomed.txt"));
+		UFileSystemToolset::WriteTextFile(FilePath, TEXT("text"), false);
+		TestTrue(TEXT("Deleted"), UFileSystemToolset::DeleteFile(FilePath));
+		TestFalse(TEXT("Gone from disk"), IFileManager::Get().FileExists(*FilePath));
+	});
+
+	It("Refuses to delete a directory.", [this]()
+	{
+		const FString DirectoryPath = FPaths::Combine(*TemporaryDirectory, TEXT("Keep"));
+		TestTrue(TEXT("Directory created"), UFileSystemToolset::CreateDirectory(DirectoryPath));
+		// A caller that meant one file must not lose a tree to a typo.
+		TestFalse(TEXT("Refused"), UFileSystemToolset::DeleteFile(DirectoryPath));
+		TestTrue(TEXT("Directory still there"), IFileManager::Get().DirectoryExists(*DirectoryPath));
+	});
+
+	It("Rejects deleting a file that does not exist.", [this]()
+	{
+		TestFalse(TEXT("Rejected"), UFileSystemToolset::DeleteFile(FPaths::Combine(*TemporaryDirectory, TEXT("Missing.txt"))));
+	});
+
+	It("Creates a directory and its missing parents.", [this]()
+	{
+		const FString DirectoryPath = FPaths::Combine(*TemporaryDirectory, TEXT("Outer"), TEXT("Inner"));
+		TestTrue(TEXT("Created"), UFileSystemToolset::CreateDirectory(DirectoryPath));
+		TestTrue(TEXT("On disk"), IFileManager::Get().DirectoryExists(*DirectoryPath));
+		// Creating it again is not a failure, so a caller does not have to check first.
+		TestTrue(TEXT("Already existing is a success"), UFileSystemToolset::CreateDirectory(DirectoryPath));
+	});
+
+	It("Rejects an empty path.", [this]()
+	{
+		TestFalse(TEXT("Delete rejected"), UFileSystemToolset::DeleteFile(TEXT("")));
+		TestFalse(TEXT("Create rejected"), UFileSystemToolset::CreateDirectory(TEXT("")));
+	});
+
+}
+
+#endif
