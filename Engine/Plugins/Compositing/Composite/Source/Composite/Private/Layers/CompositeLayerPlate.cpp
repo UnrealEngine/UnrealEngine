@@ -318,7 +318,7 @@ void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 	{
 		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
 		{
-			if (MeshActor.IsValid())
+			if (MeshActor.IsLoaded())
 			{
 				for (UActorComponent* Component : MeshActor->GetComponents())
 				{
