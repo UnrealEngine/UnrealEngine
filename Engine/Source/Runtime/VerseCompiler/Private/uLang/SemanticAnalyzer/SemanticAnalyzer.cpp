@@ -19677,11 +19677,7 @@ private:
 
                 EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DataDefAst, Package]
                 {
-                    // A negative max means unlimited, so neither the limit nor the
-                    // rule that depends on being at it applies.
-                    if (_BuildParams._MaxNumPersistentVars >= 0
-                        && !_HasPersistentClass
-                        && Package->_NumPersistentVars == _BuildParams._MaxNumPersistentVars)
+                    if (!_HasPersistentClass && Package->_NumPersistentVars == _BuildParams._MaxNumPersistentVars)
                     {
                         AppendGlitch(
                             *DataDefAst,
@@ -19689,8 +19685,7 @@ private:
                             CUTF8String("If at the limit of allowed persistent `var`s, at least one persistent `var`'s `weak_map` value must be a `class`."));
                     }
 
-                    if (_BuildParams._MaxNumPersistentVars >= 0
-                        && Package->_NumPersistentVars > _BuildParams._MaxNumPersistentVars)
+                    if (Package->_NumPersistentVars > _BuildParams._MaxNumPersistentVars)
                     {
                         AppendGlitch(
                             *DataDefAst,
