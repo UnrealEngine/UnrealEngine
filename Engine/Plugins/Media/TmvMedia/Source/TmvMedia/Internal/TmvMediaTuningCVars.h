@@ -18,12 +18,24 @@ namespace UE::TmvMedia
 	// Cuts per-clip output-texture VRAM by holding the large mips in a
 	// reserved (tiled) resource whose physical backing is committed only when
 	// the decoder is actually feeding those mips. Gated end-to-end by
-	// IsSparseOutputMipEnabled(); when off, the create-flags hint returns
-	// None and the rest of the pipeline is bit-identical to baseline.
+	// IsSparseOutputMipEnabled() && IsSparseOutputSupportedOnCurrentRHI();
+	// when either is off, the create-flags hint returns None and the rest of
+	// the pipeline is bit-identical to baseline.
 	// ---------------------------------------------------------------------
 
 	/** True when r.TmvMedia.SparseOutputMip is on. Primary switch for sparse output residency. */
 	TMVMEDIA_API bool IsSparseOutputMipEnabled();
+
+	/**
+	 * True when the running RHI has a registered FTmvSparseOutputBackend, i.e.
+	 * when something can actually commit physical backing for a reserved
+	 * texture. Only D3D12 registers one today.
+	 *
+	 * Must be checked alongside GRHIGlobals.ReservedResources.Supported, which
+	 * only says the RHI can create the virtual resource - not that anything
+	 * will bind memory to it.
+	 */
+	TMVMEDIA_API bool IsSparseOutputSupportedOnCurrentRHI();
 
 	/**
 	 * Per-mip byte-threshold for sparse eligibility. A mip is sparse-managed
