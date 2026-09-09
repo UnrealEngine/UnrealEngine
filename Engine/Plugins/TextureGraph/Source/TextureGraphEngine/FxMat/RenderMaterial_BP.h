@@ -21,17 +21,17 @@ struct FMaterialInstanceStaticSwitchPermutationMap
 {
 	GENERATED_BODY()
 
-	int32												DefaultKey = 0;
+	uint64												DefaultKey = 0;
 	
 	UPROPERTY()
 	FStaticParameterSet									DefaultStaticParameterSet;
 	
 	UPROPERTY()
-	TMap<int32, TObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
+	TMap<uint64, TObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
 
 	static UE_API FMaterialInstanceStaticSwitchPermutationMap Create(UMaterialInterface* InMaterial);
 	UE_API UMaterialInterface*				GetRootMaterial();
-	UE_API int32							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
+	UE_API uint64							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
 	UE_API UMaterialInstanceConstant*		GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters);
 	UE_API bool								IsValid() const;
 };

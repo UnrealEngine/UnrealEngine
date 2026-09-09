@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "RenderMaterial_BP.h"
+#include "Hash/xxhash.h"
+#include "StaticParameterSet.h"
 #include "2D/Tex.h"
 #include "Kismet/KismetRenderingLibrary.h"
 //#include "3D/ProceduralMeshActor.h"
@@ -53,13 +55,14 @@ UMaterialInterface* FMaterialInstanceStaticSwitchPermutationMap::GetRootMaterial
 	return nullptr;
 }
 
-int32 FMaterialInstanceStaticSwitchPermutationMap::KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters)
+uint64 FMaterialInstanceStaticSwitchPermutationMap::KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters)
 {
-	int32 Key = 0;
-	for (int32 Index = 0; Index < Parameters.Num(); ++Index)
+	uint64 Key = 0;
+	for (const FStaticSwitchParameter& Parameter : Parameters)
 	{
-		int32 ParamBitfield = ((int32)(Parameters[Index].Value) << Index);
-		Key |= ParamBitfield;
+		FXxHash64Builder HashState;
+		Parameter.UpdateHash(HashState);
+		Key += HashState.Finalize().Hash;
 	}
 
 	return Key;
@@ -69,7 +72,7 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 {
 	check(DefaultStaticParameterSet.StaticSwitchParameters.Num() == Parameters.Num());
 
-	int32 Key = KeyFromStaticSwitchParameters(Parameters);
+	uint64 Key = KeyFromStaticSwitchParameters(Parameters);
 
 	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
 	if (!MICP)
