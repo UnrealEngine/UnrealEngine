@@ -39,6 +39,15 @@ struct FEOSSDKPlatformConfig
 	TArray<FString> OptionalConfig;
 };
 
+// Measures a whole FEOSSDKManager::Tick call, not individual EOS_Platform_Ticks
+struct FEOSSDKTickStats
+{
+	double LastTickDurationSeconds = 0.0;
+
+	/** GFrameCounter at the time LastTickDurationSeconds was recorded. */
+	uint64 LastTickFrame = 0;
+};
+
 /**
 * Allows temporary RAII style overriding of the config driven tick rate, for scenarios where you want the SDK
 * To tick as fast as possible, i.e. overlay visible, or time critical operations
@@ -139,6 +148,7 @@ public:
 	virtual FString GetCacheDirBase() const = 0;
 	virtual FString GetOverrideCountryCode(const EOS_HPlatform Platform) const = 0;
 	virtual FString GetOverrideLocaleCode(const EOS_HPlatform Platform) const = 0;
+	virtual const FEOSSDKTickStats& GetEOSTickStats() const = 0;
 
 	virtual void LogInfo(int32 Indent = 0) const = 0;
 	virtual void LogPlatformInfo(const EOS_HPlatform Platform, int32 Indent = 0) const = 0;

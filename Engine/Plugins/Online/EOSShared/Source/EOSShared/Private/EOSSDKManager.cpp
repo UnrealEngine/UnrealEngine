@@ -948,6 +948,7 @@ void FEOSSDKManager::ApplyOverlayPlatformOptions(EOS_Platform_Options& PlatformO
 
 bool FEOSSDKManager::Tick(float)
 {
+	const double Start = FPlatformTime::Seconds();
 	check(IsInGameThread());
 
 #if WITH_ENGINE
@@ -983,6 +984,9 @@ bool FEOSSDKManager::Tick(float)
 		}
 	}
 
+	const double End = FPlatformTime::Seconds();
+	TickStats.LastTickDurationSeconds = End - Start;
+	TickStats.LastTickFrame = GFrameCounter;
 	return true;
 }
 
@@ -1041,6 +1045,11 @@ void FEOSSDKManager::OnLogVerbosityChanged(const FLogCategoryName& CategoryName,
 		}
 	}
 #endif // !NO_LOGGING
+}
+
+const FEOSSDKTickStats& FEOSSDKManager::GetEOSTickStats() const
+{
+	return TickStats;
 }
 
 FString FEOSSDKManager::GetSDKVersion() const

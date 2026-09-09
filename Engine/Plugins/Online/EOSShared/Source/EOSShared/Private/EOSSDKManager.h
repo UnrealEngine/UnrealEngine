@@ -70,6 +70,8 @@ public:
 	virtual void AddCallbackObject(TUniquePtr<class FCallbackBase> CallbackObj) override;
 
 	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() override;
+
+	virtual const FEOSSDKTickStats& GetEOSTickStats() const override;
 	// End IEOSSDKManager
 
 	virtual EOS_EResult Initialize();
@@ -152,6 +154,9 @@ protected:
 	TMap<FString, TMap<FName, IEOSPlatformHandleWeakPtr>> PlatformHandles;
 	/** If this is set, then we should ignore the config tick rate and tick at full speed. */
 	TWeakPtr<IEOSFastTickLock> FastTickLock;
+
+	/** Most recent platform tick. */
+	FEOSSDKTickStats TickStats = {};
 
 	/** Handles correct composition of the SDR EOS overlay into an HDR backbuffer. */
 	TSharedPtr<FEOSOverlayHDRCompositor> OverlayHDRCompositor;
