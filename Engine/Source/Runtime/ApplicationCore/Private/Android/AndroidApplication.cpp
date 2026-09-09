@@ -2,8 +2,10 @@
 
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidInputInterface.h"
+#include "Android/AndroidMessageInputDevice.h"
 #include "Android/AndroidWindow.h"
 #include "Android/AndroidCursor.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "IInputDeviceModule.h"
 #include "HAL/OutputDevices.h"
 #include "Misc/AssertionMacros.h"
@@ -42,6 +44,10 @@ FAndroidApplication::FAndroidApplication()
 	{
 		InputInterface->SetOwningApplication(this);
 	}
+
+	// All native Android input (touch, keyboard, mouse, gamepad, motion, gestures) dispatches through
+	// this device. The input pump polls it, on the input thread when input.UseInputThread is enabled.
+	AddExternalInputDevice(FAndroidMessageInputDevice::Create(MessageHandler));
 }
 
 FAndroidApplication::FAndroidApplication(TSharedPtr<class FAndroidInputInterface> InInputInterface)
@@ -54,6 +60,8 @@ FAndroidApplication::FAndroidApplication(TSharedPtr<class FAndroidInputInterface
 	{
 		InputInterface->SetOwningApplication(this);
 	}
+
+	AddExternalInputDevice(FAndroidMessageInputDevice::Create(MessageHandler));
 }
 
 FAndroidApplication::~FAndroidApplication()
@@ -71,10 +79,10 @@ void FAndroidApplication::PollGameDeviceState( const float TimeDelta )
 	// Create all externally-implemented input devices from loaded modules.
 	RegisterInputDeviceModules();
 
-	// Poll game device state and send new events
 	InputInterface->Tick( TimeDelta );
-	InputInterface->SendControllerEvents();
-	
+
+	FGenericPlatformInputPump::Get().PollAllDevices();
+
 	// Note: We're using window size values cached on GT. We dont wait for a valid HW window.
 	if (bWindowSizeChanged && 
 		Windows.Num() > 0)
@@ -148,16 +156,6 @@ bool FAndroidApplication::GetNativeWindowResolution(int32_t& OutWidth, int32_t& 
 	return Window->GetNativeWindowResolution(OutWidth, OutHeight);
 }
 
-TSharedPtr<FGenericWindow> FAndroidApplication::GetWindowUnderCursor()
-{
-	return CurrentlyTouchedWindow;
-}
-
-void FAndroidApplication::SetCurrentlyTouchedWindow(TSharedPtr<FGenericWindow> InWindow)
-{
-	CurrentlyTouchedWindow = MoveTemp(InWindow);
-}
-
 TSharedPtr<FAndroidWindow> FAndroidApplication::GetPrimaryWindow() const
 {
 	return Windows.Num() > 0 ? TSharedPtr<FAndroidWindow>(Windows[0]) : TSharedPtr<FAndroidWindow>();
@@ -217,6 +215,12 @@ void FAndroidApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 	const TSharedPtr< FAndroidWindow > ParentWindow = StaticCastSharedPtr< FAndroidWindow >( InParent );
 
 	Windows.Add( Window );
+	if (Windows.Num() == 1)
+	{
+		// Publish the primary window for the touch-dispatch fallback. The input device can read it off
+		// the game thread, where a direct read of the Windows array would race window creation.
+		FAndroidInputInterface::SetPrimaryWindow(Window);
+	}
 	Window->Initialize( this, InDefinition, ParentWindow, bShowImmediately );
 }
 

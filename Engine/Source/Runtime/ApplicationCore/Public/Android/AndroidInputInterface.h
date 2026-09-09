@@ -11,6 +11,7 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
+#include "Misc/ScopeLock.h"
 
 #include "Android/AndroidGameControllerMapper.h"
 
@@ -249,13 +250,7 @@ public:
 
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 
-	/** Tick the interface (i.e check for new controllers) */
 	void Tick( float DeltaTime );
-
-	/**
-	 * Poll for controller state and send events if needed
-	 */
-	void SendControllerEvents();
 
 	static void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
 	
@@ -302,7 +297,13 @@ public:
 	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
 	virtual void ResetLightColor(int32 ControllerId) override;
 
-	void SetGamepadsAllowed(bool bAllowed) { bAllowControllers = bAllowed; }
+	// FAndroidMessageInputDevice::DispatchGamepadEvents reads bAllowControllers on the input thread,
+	// and the game thread can call this at any time (for example UAndroidRuntimeSettings::PostReloadConfig).
+	void SetGamepadsAllowed(bool bAllowed)
+	{
+		FScopeLock Lock(&TouchInputCriticalSection);
+		bAllowControllers = bAllowed;
+	}
 	void SetGamepadsBlockDeviceFeedback(bool bBlock) { bControllersBlockDeviceFeedback = bBlock; }
 
 	virtual bool IsGamepadAttached() const;
@@ -314,8 +315,19 @@ public:
 	void SetOwningApplication(GenericApplication* InOwningApplication) { OwningApplication = InOwningApplication; }
 
 	const TSharedPtr< ICursor > GetCursor() const { return Cursor; }
-	
+
+	/**
+	 * Publishes the primary (first-created) window for the touch dispatch fallback. The game thread
+	 * calls this when it creates the window. FAndroidMessageInputDevice reads it under
+	 * TouchInputCriticalSection, possibly on the input thread, where a read of the application's
+	 * Windows array would race.
+	 */
+	static void SetPrimaryWindow(const TSharedPtr<FGenericWindow>& InWindow);
+
 private:
+
+	/** Owns input dispatch. Drains the producer stacks below under TouchInputCriticalSection. */
+	friend class FAndroidMessageInputDevice;
 
 	FAndroidInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, const TSharedPtr< ICursor >& InCursor);
 
@@ -335,9 +347,6 @@ private:
 
 	/** Find controller ID(index) corresponding to validated deviceId (returns -1 if not found) */
 	static int32 FindControllerId(int32 DeviceId);
-
-	/** Process queued gesture events through the OnNativeGesture* message handler API. */
-	void ProcessGestures(const TArray<GestureInput>& InGestureInputStack);
 
 	/** Push Vibration changes to the main device */
 	void UpdateVibeMotors();
@@ -423,7 +432,9 @@ private:
 	static TArray<MotionData> MotionDataStack;
 	static TArray<MouseData> MouseDataStack;
 	static TArray<GestureInput> GestureInputStack;
-	static TArray<GestureInput> PendingDiscreteGestureReleases;
+
+	/** See SetPrimaryWindow. Guarded by TouchInputCriticalSection. */
+	static TWeakPtr<FGenericWindow> PrimaryWindow;
 
 	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 	const TSharedPtr< ICursor > Cursor;

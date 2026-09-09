@@ -100,6 +100,7 @@ struct FAndroidMisc : public FGenericPlatformMisc
 public:
 
 	static CORE_API bool AllowThreadHeartBeat();
+	static CORE_API bool AllowInputThread();
 
 	struct FCPUStatTime{
 		uint64_t			TotalTime;

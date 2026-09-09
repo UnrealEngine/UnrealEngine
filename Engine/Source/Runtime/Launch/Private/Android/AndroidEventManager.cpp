@@ -4,6 +4,8 @@
 
 #if USE_ANDROID_EVENTS
 #include "Android/AndroidApplication.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "AudioDevice.h"
 #include "Misc/CallbackDevice.h"
 #include <android/native_window.h>
@@ -177,10 +179,28 @@ void FAppEventManager::Tick()
 		}
 		case APP_EVENT_STATE_APP_ACTIVATED:
 			bRunning = true;
+			if (InputThreadSuspend.IsValid())
+			{
+				// Drop the game-channel input queued at or before the suspension.
+				if (TSharedPtr<GenericApplication> App = FGenericPlatformInputPump::Get().GetApplication())
+				{
+					App->DiscardGameInputEvents();
+				}
+
+				// The release goes through ReconcileInputPipeline, so it applies any input.UseInputThread
+				// change made while the app was in the background.
+				InputThreadSuspend.Reset();
+			}
 			STANDALONE_DEBUG_LOGf(LogAndroidEvents, TEXT("Execution will be resumed!"));
 			break;
 		case APP_EVENT_STATE_APP_SUSPENDED:
 			bRunning = false;
+			// Stop and join the input thread while the app is in the background, so it does not poll
+			// while the game thread waits below.
+			if (!InputThreadSuspend.IsValid())
+			{
+				InputThreadSuspend = MakeUnique<FInputThread::FScopedSuspend>();
+			}
 			STANDALONE_DEBUG_LOGf(LogAndroidEvents, TEXT("Execution will be paused..."));
 			break;
 		case APP_EVENT_STATE_SAFE_ZONE_UPDATED:

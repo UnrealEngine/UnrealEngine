@@ -79,7 +79,7 @@ public:
 	
 	virtual ~FAndroidApplication() override;
 
-	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler ) override;
 
 	virtual void PollGameDeviceState( const float TimeDelta ) override;
 
@@ -99,11 +99,6 @@ public:
 
 	bool GetNativeWindowResolution(int32_t& OutWidth, int32_t& OutHeight) const;
 
-	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
-
-	/** Game thread only; the touch loop brackets each OnTouch* call with set / clear. */
-	void SetCurrentlyTouchedWindow(TSharedPtr<FGenericWindow> InWindow);
-
 	/** Returns the primary (first-created) Android window, or nullptr if none has been added yet. */
 	TSharedPtr<FAndroidWindow> GetPrimaryWindow() const;
 
@@ -118,9 +113,6 @@ protected:
 private:
 
 	TSharedPtr< class FAndroidInputInterface > InputInterface;
-
-	/** See GetWindowUnderCursor. Game thread only. */
-	TSharedPtr<FGenericWindow> CurrentlyTouchedWindow;
 
 	TArray< TSharedRef< FAndroidWindow > > Windows;
 

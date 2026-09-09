@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
+#include "HAL/InputThread.h"
 #include "Templates/Atomic.h"
+#include "Templates/UniquePtr.h"
 
 #if USE_ANDROID_EVENTS
 
@@ -140,6 +142,9 @@ private:
 	bool bHaveWindow;
 	bool bHaveGame;
 	TAtomic<bool> bRunning;
+
+	/** Keeps the dedicated input thread stopped while the app is in the background. */
+	TUniquePtr<FInputThread::FScopedSuspend> InputThreadSuspend;
 	
 	TAtomic<bool> bTempRunningTriggered;// Flag to identify if the temporary running has been trigged so that APP_EVENT_STATE_APP_ACTIVATED will be only enqueued once.
 	TAtomic<bool> bAppIsActive;			// Synced with bAppIsActive_EventThread in LaunchAndroid

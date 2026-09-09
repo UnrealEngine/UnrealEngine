@@ -703,8 +703,22 @@ bool UPlayerInput::InputGesture(const FInputKeyEventArgs& Params)
 {
 	FKeyState& KeyState = KeyStateMap.FindOrAdd(Params.Key);
 
-	KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X = Params.AmountDepressed2D.X;
-	KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y = Params.AmountDepressed2D.Y;
+	if (Params.Key.ShouldZeroAxisWithoutSamples())
+	{
+		// A delta gesture can land several samples in one game frame: an input-thread poll rate above the
+		// frame rate, or several touch moves per pump. Each is a slice of the frame's movement, so sum them.
+		// EvaluateKeyMapState hands the total to RawValue and clears the accumulator once per frame.
+		KeyState.RawValueAccumulator.X += Params.AmountDepressed2D.X;
+		KeyState.RawValueAccumulator.Y += Params.AmountDepressed2D.Y;
+		KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X;
+		KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y;
+		++KeyState.SampleCountAccumulator;
+	}
+	else
+	{
+		KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X = Params.AmountDepressed2D.X;
+		KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y = Params.AmountDepressed2D.Y;
+	}
 	KeyState.EventAccumulator[Params.Event].Add(++EventCount);
 
 	UE_LOGF(LogPlayerInput, VeryVerbose, "[%s] Frame: %llu %ls (outer: %ls) received gesture: Key: %ls Value: %ls Event:  %ls",

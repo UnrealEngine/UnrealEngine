@@ -19,18 +19,19 @@
 #include "HAL/IConsoleManager.h"
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Containers/Ticker.h"
 
 #ifndef ANDROID_GAMEPAD_TRIGGER_THRESHOLD
 	#define ANDROID_GAMEPAD_TRIGGER_THRESHOLD	0.30f
-#endif
+#endif 
 
 TArray<TouchInput> FAndroidInputInterface::TouchInputStack = TArray<TouchInput>();
 TArray<GestureInput> FAndroidInputInterface::GestureInputStack = TArray<GestureInput>();
-TArray<GestureInput> FAndroidInputInterface::PendingDiscreteGestureReleases = TArray<GestureInput>();
 FCriticalSection FAndroidInputInterface::TouchInputCriticalSection;
+TWeakPtr<FGenericWindow> FAndroidInputInterface::PrimaryWindow;
 
 TInputDeviceMap<FString> FAndroidInputInterface::InternalDeviceIdMappings;
 TMap<int32, FAndroidInputDeviceInfo> FAndroidInputInterface::InputDeviceInfoMap;
@@ -277,6 +278,10 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 		}
 	}
 
+	// Create the controller mapper singleton now. Its lazy GetInstance initialization has no
+	// synchronization, so the game thread must be the first caller.
+	GameControllerMapping::FAndroidGameControllerMapper::GetInstance();
+
 	// Drive the native gesture detector from Input.EnableNativeGestureRecognition instead of installing it here:
 	// this constructor runs before device profiles / -dpcvars are applied, so evaluate the settled cvar on
 	// engine-init-complete and react to later runtime changes via a console-variable sink.
@@ -300,6 +305,8 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 // all game controller data will be kept for future reconnections
 void FAndroidInputInterface::ResetGamepadAssignments()
 {
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	TArray<int32> GameControllerToRemove;
 	for (const TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
 	{
@@ -322,6 +329,8 @@ void FAndroidInputInterface::ResetGamepadAssignments()
 
 void FAndroidInputInterface::ResetGamepadAssignmentToController(int32 ControllerId)
 {
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
@@ -336,6 +345,8 @@ void FAndroidInputInterface::ResetGamepadAssignmentToController(int32 Controller
 
 bool FAndroidInputInterface::IsControllerAssignedToGamepad(int32 ControllerId)
 {
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
@@ -347,6 +358,8 @@ bool FAndroidInputInterface::IsControllerAssignedToGamepad(int32 ControllerId)
 
 const FInputDeviceId FAndroidInputInterface::GetMappedInputDeviceId(int32 ControllerId)
 {
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
@@ -362,6 +375,8 @@ const FInputDeviceId FAndroidInputInterface::GetMappedInputDeviceId(int32 Contro
 
 const FName FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
 {
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
@@ -443,15 +458,116 @@ void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDesc
 }
 
 extern bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDeviceInfo &results);
+extern void AndroidThunkCpp_PushSensorEvents();
 
 void FAndroidInputInterface::Tick(float DeltaTime)
 {
-	if (GenericApplication* App = OwningApplication)
+	// This work must stay on the game thread:
+	//  - The sensor push is a blocking JNI call. It re-enters nativeHandleSensorEvents and
+	//    QueueMotionData on the calling thread, and a polled device method must not block.
+	//  - Gamepad discovery blocks in AndroidThunkCpp_GetInputDeviceInfo and fires the
+	//    device-connection delegates.
+	//  - Vibration output is a JNI call every frame, which does not belong on the input thread.
+
+	// Push the sensor events before the lock so that the callback can queue them. The input device
+	// drains MotionDataStack in the PollAllDevices call after this Tick, so the samples reach this frame.
+	AndroidThunkCpp_PushSensorEvents();
+
+	FScopeLock Lock(&TouchInputCriticalSection);
+
+	// Update device vibe motor with latest values (only one motor so look at combination of all values to pick state)
+	UpdateVibeMotors();
+
+	// Check for gamepads needing activating/validation if enabled
+	if (bAllowControllers)
 	{
-		App->ForEachInputDevice([DeltaTime](const TSharedPtr<IInputDevice>& Device)
+		MappingState StateToCheck = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
+		MappingState StateSwitchTo = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+
+		TArray<int32> DeviceToRemove;
+		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
 		{
-			Device->Tick(DeltaTime);
-		});
+			FAndroidInputDeviceInfo& CurrentDevice = KVPair.Value;
+			if (CurrentDevice.DeviceState == StateToCheck)
+			{
+				// Query for the device type from Java side
+				if (AndroidThunkCpp_GetInputDeviceInfo(CurrentDevice.DeviceId, CurrentDevice))
+				{
+					// Ensure for not recording duplicated devices, even though a previously assigned controller will be removed when disconnected.
+					for (const TPair<int32, FAndroidInputDeviceInfo>& Pair : InputDeviceInfoMap)
+					{
+						if (Pair.Value.DeviceState < StateSwitchTo) // bypass all ToActivate devices
+							continue;
+
+						if (Pair.Value.Descriptor.Equals(CurrentDevice.Descriptor))
+						{
+							DeviceToRemove.Push(Pair.Key);
+							UE_LOGF(LogAndroid, Error, "Found input device with same descriptor! DeviceId = %d, DeviceName=%ls, Descriptor=%ls",
+								Pair.Key, *(Pair.Value.Name.ToString()), *(Pair.Value.Descriptor));
+						}
+					}
+
+					CurrentDevice.DeviceState = StateSwitchTo;
+
+					if (CurrentDevice.DeviceType == InputDeviceType::GameController)
+					{
+						FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(CurrentDevice.Descriptor);
+						if (InputDeviceId == INPUTDEVICEID_NONE)
+						{
+							FAndroidGamepadDeviceMapping DeviceData(CurrentDevice.VendorId, CurrentDevice.ProductId, CurrentDevice.Name);
+							InputDeviceId = InternalDeviceIdMappings.GetOrCreateDeviceId(CurrentDevice.Descriptor);
+							GameControllerDataMap.Add(InputDeviceId, DeviceData);
+						}
+					}
+
+					UE_LOGF(LogAndroid, Log,
+						"New input device recorded: ControllerId = %d, DeviceId=%d, ControllerType=%d, DeviceName=%ls, Descriptor=%ls, FeedbackMotorCount=%d",
+						FindControllerId(CurrentDevice.DeviceId), CurrentDevice.DeviceId, CurrentDevice.DeviceType,
+						*(CurrentDevice.Name.ToString()), *CurrentDevice.Descriptor, CurrentDevice.FeedbackMotorCount);
+				}
+				else
+				{
+					// Couldn't get the device info from Java side. Discard this device.
+					DeviceToRemove.Push(KVPair.Key);
+					UE_LOGF(LogAndroid, Error, "Failed to assign gamepad controller %d: DeviceId=%d", FindControllerId(KVPair.Key), CurrentDevice.DeviceId);
+				}
+			}
+		}
+
+		if (DeviceToRemove.Num() > 0)
+		{
+			for (int32 DeviceId : DeviceToRemove)
+			{
+				InputDeviceInfoMap.Remove(DeviceId);
+			}
+
+			DumpInputDevices();
+		}
+	}
+
+	// Send the controller vibration state (written by the force-feedback setters) to the hardware
+	// here. This keeps the blocking JNI vibrator calls off the polled dispatch path.
+	if (bAllowControllers && GAndroidUseControllerFeedback != 0)
+	{
+		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
+		{
+			const FAndroidInputDeviceInfo& DeviceInfo = KVPair.Value;
+			if (DeviceInfo.DeviceState != MappingState::Valid ||
+				DeviceInfo.DeviceType != InputDeviceType::GameController ||
+				DeviceInfo.FeedbackMotorCount <= 0)
+			{
+				continue;
+			}
+
+			const FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo.Descriptor);
+			FAndroidGamepadDeviceMapping* DeviceData = (InputDeviceId != INPUTDEVICEID_NONE) ? GameControllerDataMap.Find(InputDeviceId) : nullptr;
+			if (DeviceData == nullptr || !DeviceData->DeviceConfig.IsValid())
+			{
+				continue;
+			}
+
+			UpdateControllerVibeMotors(DeviceInfo.DeviceId, DeviceData->DeviceConfig.Pin()->ControllerClass, DeviceData->ControllerVibeState);
+		}
 	}
 }
 
@@ -491,6 +607,10 @@ void FAndroidInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FF
 			}
 		});
 	}
+
+	// Guards the device maps and the vibration state that Tick reads. The forwarding to external
+	// devices above stays outside the lock, because their output paths must not run under it.
+	FScopeLock Lock(&TouchInputCriticalSection);
 
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
@@ -578,6 +698,9 @@ void FAndroidInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, c
 		});
 	}
 
+	// See the locking note in SetForceFeedbackChannelValue.
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	FAndroidGamepadDeviceMapping* DeviceData = nullptr;
@@ -624,14 +747,17 @@ extern bool AndroidThunkCpp_IsGamepadAttached();
 bool FAndroidInputInterface::IsGamepadAttached() const
 {
 	// Check for gamepads that have already been validated
-	for (TPair<int32, FAndroidInputDeviceInfo> KVP : InputDeviceInfoMap)
 	{
-		const FAndroidInputDeviceInfo& CurrentDevice = KVP.Value;
-
-		if ((CurrentDevice.DeviceType == InputDeviceType::GameController) &&
-			(CurrentDevice.DeviceState == MappingState::Valid))
+		FScopeLock Lock(&TouchInputCriticalSection);
+		for (TPair<int32, FAndroidInputDeviceInfo> KVP : InputDeviceInfoMap)
 		{
-			return true;
+			const FAndroidInputDeviceInfo& CurrentDevice = KVP.Value;
+
+			if ((CurrentDevice.DeviceType == InputDeviceType::GameController) &&
+				(CurrentDevice.DeviceState == MappingState::Valid))
+			{
+				return true;
+			}
 		}
 	}
 
@@ -765,874 +891,6 @@ void FAndroidInputInterface::UpdateControllerVibeMotors(int32 DeviceId, Controll
 	}
 }
 
-static TCHAR CharMap[] =
-{
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L'0',
-	L'1',
-	L'2',
-	L'3',
-	L'4',
-	L'5',
-	L'6',
-	L'7',
-	L'8',
-	L'9',
-	L'*',
-	L'#',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L'a',
-	L'b',
-	L'c',
-	L'd',
-	L'e',
-	L'f',
-	L'g',
-	L'h',
-	L'i',
-	L'j',
-	L'k',
-	L'l',
-	L'm',
-	L'n',
-	L'o',
-	L'p',
-	L'q',
-	L'r',
-	L's',
-	L't',
-	L'u',
-	L'v',
-	L'w',
-	L'x',
-	L'y',
-	L'z',
-	L',',
-	L'.',
-	0,
-	0,
-	0,
-	0,
-	L'\t',
-	L' ',
-	0,
-	0,
-	0,
-	L'\n',
-	L'\b',
-	L'`',
-	L'-',
-	L'=',
-	L'[',
-	L']',
-	L'\\',
-	L';',
-	L'\'',
-	L'/',
-	L'@',
-	0,
-	0,
-	0,   // *Camera* focus
-	L'+',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L'0',
-	L'1',
-	L'2',
-	L'3',
-	L'4',
-	L'5',
-	L'6',
-	L'7',
-	L'8',
-	L'9',
-	L'/',
-	L'*',
-	L'-',
-	L'+',
-	L'.',
-	L',',
-	L'\n',
-	L'=',
-	L'(',
-	L')',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0
-};
-
-static TCHAR CharMapShift[] =
-{
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L')',
-	L'!',
-	L'@',
-	L'#',
-	L'$',
-	L'%',
-	L'^',
-	L'&',
-	L'*',
-	L'(',
-	L'*',
-	L'#',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L'A',
-	L'B',
-	L'C',
-	L'D',
-	L'E',
-	L'F',
-	L'G',
-	L'H',
-	L'I',
-	L'J',
-	L'K',
-	L'L',
-	L'M',
-	L'N',
-	L'O',
-	L'P',
-	L'Q',
-	L'R',
-	L'S',
-	L'T',
-	L'U',
-	L'V',
-	L'W',
-	L'X',
-	L'Y',
-	L'Z',
-	L'<',
-	L'>',
-	0,
-	0,
-	0,
-	0,
-	L'\t',
-	L' ',
-	0,
-	0,
-	0,
-	L'\n',
-	L'\b',
-	L'~',
-	L'_',
-	L'+',
-	L'{',
-	L'}',
-	L'|',
-	L':',
-	L'\"',
-	L'?',
-	L'@',
-	0,
-	0,
-	0,   // *Camera* focus
-	L'+',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	L'0',
-	L'1',
-	L'2',
-	L'3',
-	L'4',
-	L'5',
-	L'6',
-	L'7',
-	L'8',
-	L'9',
-	L'/',
-	L'*',
-	L'-',
-	L'+',
-	L'.',
-	L',',
-	L'\n',
-	L'=',
-	L'(',
-	L')',
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0
-};
-
-extern void AndroidThunkCpp_PushSensorEvents();
-
-void FAndroidInputInterface::SendControllerEvents()
-{
-	// trigger any motion updates before the lock so they can be queued
-	AndroidThunkCpp_PushSensorEvents();
-
-	FScopeLock Lock(&TouchInputCriticalSection);
-
-	// Update device vibe motor with latest values (only one motor so look at combination of all values to pick state)
-	UpdateVibeMotors();
-
-	// Check for gamepads needing activating/validation if enabled
-	if (bAllowControllers)
-	{
-		MappingState StateToCheck = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
-		MappingState StateSwitchTo = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
-
-		TArray<int32> DeviceToRemove;
-		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
-		{
-			FAndroidInputDeviceInfo& CurrentDevice = KVPair.Value;
-			if (CurrentDevice.DeviceState == StateToCheck)
-			{
-				// Query for the device type from Java side
-				if (AndroidThunkCpp_GetInputDeviceInfo(CurrentDevice.DeviceId, CurrentDevice))
-				{
-					// Ensure for not recording duplicated devices, even though a previously assigned controller will be removed when disconnected.
-					for (const TPair<int32, FAndroidInputDeviceInfo>& Pair : InputDeviceInfoMap)
-					{
-						if (Pair.Value.DeviceState < StateSwitchTo) // bypass all ToActivate devices
-							continue;
-
-						if (Pair.Value.Descriptor.Equals(CurrentDevice.Descriptor))
-						{
-							DeviceToRemove.Push(Pair.Key);
-							UE_LOGF(LogAndroid, Error, "Found input device with same descriptor! DeviceId = %d, DeviceName=%ls, Descriptor=%ls",
-								Pair.Key, *(Pair.Value.Name.ToString()), *(Pair.Value.Descriptor));
-						}
-					}
-
-					CurrentDevice.DeviceState = StateSwitchTo;
-
-					if (CurrentDevice.DeviceType == InputDeviceType::GameController)
-					{
-						FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(CurrentDevice.Descriptor);
-						if (InputDeviceId == INPUTDEVICEID_NONE)
-						{
-							FAndroidGamepadDeviceMapping DeviceData(CurrentDevice.VendorId, CurrentDevice.ProductId, CurrentDevice.Name);
-							InputDeviceId = InternalDeviceIdMappings.GetOrCreateDeviceId(CurrentDevice.Descriptor);
-							GameControllerDataMap.Add(InputDeviceId, DeviceData);
-						}
-					}
-
-					UE_LOGF(LogAndroid, Log, 
-						"New input device recorded: ControllerId = %d, DeviceId=%d, ControllerType=%d, DeviceName=%ls, Descriptor=%ls, FeedbackMotorCount=%d",
-						FindControllerId(CurrentDevice.DeviceId), CurrentDevice.DeviceId, CurrentDevice.DeviceType, 
-						*(CurrentDevice.Name.ToString()), *CurrentDevice.Descriptor, CurrentDevice.FeedbackMotorCount);
-				}
-				else
-				{
-					// Couldn't get the device info from Java side. Discard this device.
-					DeviceToRemove.Push(KVPair.Key);
-					UE_LOGF(LogAndroid, Error, "Failed to assign gamepad controller %d: DeviceId=%d", FindControllerId(KVPair.Key), CurrentDevice.DeviceId);
-				}
-			}
-		}
-
-		if (DeviceToRemove.Num() > 0)
-		{
-			for (int32 DeviceId : DeviceToRemove)
-			{
-				InputDeviceInfoMap.Remove(DeviceId);
-			}
-
-			DumpInputDevices();
-		}
-	}
-
-	for(int i = 0; i < FAndroidInputInterface::TouchInputStack.Num(); ++i)
-	{
-		// some special inputs has -1 as their device id (e.g. scrcpy inputs)
-		// use default touchscreen instead to handle their inputs
-		FInputDeviceId TouchInputDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-		
-		FAndroidInputDeviceInfo* TouchDeviceInfo = nullptr;
-		TouchInput Touch = FAndroidInputInterface::TouchInputStack[i];
-		TSharedPtr<FGenericWindow> TouchWindow;
-		if (Touch.InputDeviceId.IsValid())
-		{
-			TouchInputDeviceId = Touch.InputDeviceId;
-			if (TWeakPtr<FGenericWindow>* WindowWeak = InputMappedSurfaces.Find(TouchInputDeviceId))
-			{
-				TouchWindow = WindowWeak->Pin();
-			}
-			else if (FAndroidApplication* AndroidApp = FAndroidApplication::Get())
-			{
-				// Fall back to the primary window
-				TouchWindow = AndroidApp->GetPrimaryWindow();
-			}
-		}
-		else if (Touch.DeviceId > 0)
-		{
-			TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
-			if (TouchDeviceInfo == nullptr)
-			{
-				continue;
-			}
-
-			if (AndroidEnableInputDeviceListener && TouchDeviceInfo->DeviceState == MappingState::ToValidate)
-			{
-				TouchDeviceInfo->DeviceState = MappingState::Valid;
-
-				if (TouchDeviceInfo->IsExternal == false)
-				{
-					// It's the built-in touch screen, map it to the default input device id which is already bound to the primary user id.
-					FInputDeviceId InputDeviceId = InternalDeviceIdMappings.MapDefaultInputDevice(TouchDeviceInfo->Descriptor);
-					check(InputDeviceId != INPUTDEVICEID_NONE);
-				}
-				else
-				{
-					MapControllerToPlayer(TouchDeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
-				}
-
-				UE_LOGF(LogAndroid, Log, "Touch Screen state changed to Valid, DeviceId = %d", Touch.DeviceId);
-
-				DumpInputDevices();
-			}
-
-			TouchInputDeviceId = InternalDeviceIdMappings.FindDeviceId(TouchDeviceInfo->Descriptor);
-
-			if (TouchInputDeviceId == INPUTDEVICEID_NONE)
-			{
-				continue;
-			}
-		}
-
-		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
-		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultMobileTouch.
-		// TODO: Future improvement is needed to acquire them by values in the Android input device info.
-		FName DeviceName = TouchDeviceInfo ? TouchDeviceInfo->Name : InputClassName_DefaultMobileTouch;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FInputDeviceScope InputScope(nullptr, DeviceName, TouchInputDeviceId.GetId(), HardwareDeviceIdentifier_DefaultMobileTouch);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
-
-		// send input to handler
-		FAndroidApplication* AndroidApp = FAndroidApplication::Get();
-		TSharedPtr<FGenericWindow> PreviousTouchedWindow;
-		if (AndroidApp)
-		{
-			PreviousTouchedWindow = AndroidApp->GetWindowUnderCursor();
-			AndroidApp->SetCurrentlyTouchedWindow(TouchWindow);
-		}
-
-		switch ( Touch.Type )
-		{
-		case TouchBegan:
-			MessageHandler->OnTouchStarted(TouchWindow, Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		case TouchEnded:
-			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		case TouchMoved:
-			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		}
-
-		if (AndroidApp)
-		{
-			AndroidApp->SetCurrentlyTouchedWindow(MoveTemp(PreviousTouchedWindow));
-		}
-	}
-
-	// Extract differences in new and old states and send messages
-	if (bAllowControllers)
-	{
-		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
-		{
-			const FAndroidInputDeviceInfo& DeviceInfo = KVPair.Value;
-			// Skip unassigned or invalid controllers (treat first one as special case)
-			if ((DeviceInfo.DeviceState != MappingState::Valid) || (DeviceInfo.DeviceType != InputDeviceType::GameController))
-			{
-				continue;
-			}
-			
-			const FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo.Descriptor);
-			check(InputDeviceId != INPUTDEVICEID_NONE);
-
-			///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
-			// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultGamepad.
-			// TODO: Future improvement is needed to acquire them by values in the Android input device info.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			FInputDeviceScope InputScope(nullptr, DeviceInfo.Name, InputDeviceId.GetId(), HardwareDeviceIdentifier_DefaultGamepad);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			FAndroidGamepadDeviceMapping* DeviceData = GameControllerDataMap.Find(InputDeviceId);
-			if (DeviceData == nullptr || !DeviceData->DeviceConfig.IsValid())
-			{
-				// The protection here is for some very rare cases, with only 1 PS5 controller connected, the OS will report
-				// two game controllers and one of them is a false game controller without a name and descriptor. It will generate
-				// touch inputs and thus be validated as a touch screen and not allocating corresponding device data. 
-				// I only met the case when the game was running at a extremely low FPS with a debugger attached.
-				continue; 
-			}
-			FAndroidControllerData& OldControllerState = DeviceData->OldControllerData;
-			FAndroidControllerData& NewControllerState = DeviceData->NewControllerData;
-			
-			IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-			FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
-
-			// Send controller events any time we have a large enough input threshold similarly to PC/Console (see: XInputInterface.cpp)
-			const float RepeatDeadzone = 0.24f;
-
-			if (NewControllerState.LXAnalog != OldControllerState.LXAnalog || FMath::Abs(NewControllerState.LXAnalog) >= RepeatDeadzone)
-			{
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogX, UserId, InputDeviceId, NewControllerState.LXAnalog);
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 1] = NewControllerState.LXAnalog >= RepeatDeadzone;
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 0] = NewControllerState.LXAnalog <= -RepeatDeadzone;
-			}
-			if (NewControllerState.LYAnalog != OldControllerState.LYAnalog || FMath::Abs(NewControllerState.LYAnalog) >= RepeatDeadzone)
-			{
-				//LOGD("    Sending updated LeftAnalogY value of %f", NewControllerState.LYAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogY, UserId, InputDeviceId, NewControllerState.LYAnalog);
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 2] = NewControllerState.LYAnalog >= RepeatDeadzone;
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 3] = NewControllerState.LYAnalog <= -RepeatDeadzone;
-			}
-			if (NewControllerState.RXAnalog != OldControllerState.RXAnalog || FMath::Abs(NewControllerState.RXAnalog) >= RepeatDeadzone)
-			{
-				//LOGD("    Sending updated RightAnalogX value of %f", NewControllerState.RXAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogX, UserId, InputDeviceId, NewControllerState.RXAnalog);
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 5] = NewControllerState.RXAnalog >= RepeatDeadzone;
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 4] = NewControllerState.RXAnalog <= -RepeatDeadzone;
-			}
-			if (NewControllerState.RYAnalog != OldControllerState.RYAnalog || FMath::Abs(NewControllerState.RYAnalog) >= RepeatDeadzone)
-			{
-				//LOGD("    Sending updated RightAnalogY value of %f", NewControllerState.RYAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogY, UserId, InputDeviceId, NewControllerState.RYAnalog);
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 6] = NewControllerState.RYAnalog >= RepeatDeadzone;
-				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 7] = NewControllerState.RYAnalog <= -RepeatDeadzone;
-			}
-			
-			DeviceConfig_SPtr DeviceConfigPtr = DeviceData->DeviceConfig.Pin();
-			check(DeviceConfigPtr.IsValid());
-			const bool UseTriggerThresholdForClick = DeviceConfigPtr->TriggersUseThresholdForClick;
-			if (NewControllerState.LTAnalog != OldControllerState.LTAnalog)
-			{
-				//LOGD("    Sending updated LeftTriggerAnalog value of %f", NewControllerState.LTAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftTriggerAnalog, UserId, InputDeviceId, NewControllerState.LTAnalog);
-
-				if (UseTriggerThresholdForClick)
-				{
-					// Handle the trigger theshold "virtual" button state
-					//check(IndexToKeyNameMap[10] == FGamepadKeyNames::LeftTriggerThreshold);
-					NewControllerState.ButtonStates[10] = NewControllerState.LTAnalog >= ANDROID_GAMEPAD_TRIGGER_THRESHOLD;
-				}
-			}
-			if (NewControllerState.RTAnalog != OldControllerState.RTAnalog)
-			{
-				//LOGD("    Sending updated RightTriggerAnalog value of %f", NewControllerState.RTAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightTriggerAnalog, UserId, InputDeviceId, NewControllerState.RTAnalog);
-
-				if (UseTriggerThresholdForClick)
-				{
-					// Handle the trigger theshold "virtual" button state
-					//check(IndexToKeyNameMap[11] == FGamepadKeyNames::RightTriggerThreshold);
-					NewControllerState.ButtonStates[11] = NewControllerState.RTAnalog >= ANDROID_GAMEPAD_TRIGGER_THRESHOLD;
-				}
-			}
-
-			const double CurrentTime = FPlatformTime::Seconds();
-
-			// For each button check against the previous state and send the correct message if any
-			for (int32 ButtonIndex = 0; ButtonIndex < MAX_NUM_CONTROLLER_BUTTONS; ButtonIndex++)
-			{
-				if (NewControllerState.ButtonStates[ButtonIndex] != OldControllerState.ButtonStates[ButtonIndex])
-				{
-					if (NewControllerState.ButtonStates[ButtonIndex])
-					{
-						//LOGD("    Sending joystick button down %d (first)", ButtonMapping[ButtonIndex]);
-						MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
-					}
-					else
-					{
-						//LOGD("    Sending joystick button up %d", ButtonMapping[ButtonIndex]);
-						MessageHandler->OnControllerButtonReleased(ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
-					}
-
-					if (NewControllerState.ButtonStates[ButtonIndex])
-					{
-						// This button was pressed - set the button's NextRepeatTime to the InitialButtonRepeatDelay
-						NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + InitialButtonRepeatDelay;
-					}
-				}
-				else if (NewControllerState.ButtonStates[ButtonIndex] && NewControllerState.NextRepeatTime[ButtonIndex] <= CurrentTime)
-				{
-					// Send button repeat events
-					MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, InputDeviceId, true);
-
-					// Set the button's NextRepeatTime to the ButtonRepeatDelay
-					NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + ButtonRepeatDelay;
-				}
-			}
-
-			// send controller force feedback updates if enabled
-			if (GAndroidUseControllerFeedback != 0)
-			{
-				if (DeviceInfo.FeedbackMotorCount > 0)
-				{
-					UpdateControllerVibeMotors(DeviceInfo.DeviceId, DeviceConfigPtr->ControllerClass, DeviceData->ControllerVibeState);
-				}
-			}
-
-			// Update the state for next time
-			OldControllerState = NewControllerState;
-		}
-	}
-
-	for (int i = 0; i < FAndroidInputInterface::MotionDataStack.Num(); ++i)
-	{
-		MotionData motion_data = FAndroidInputInterface::MotionDataStack[i];
-
-		MessageHandler->OnMotionDetected(
-			motion_data.Tilt, motion_data.RotationRate,
-			motion_data.Gravity, motion_data.Acceleration,
-			0);
-	}
-
-	for (int i = 0; i < FAndroidInputInterface::MouseDataStack.Num(); ++i)
-	{
-		MouseData mouse_data = FAndroidInputInterface::MouseDataStack[i];
-
-		switch (mouse_data.EventType)
-		{
-			case MouseEventType::MouseMove:
-				if (Cursor.IsValid())
-				{
-					Cursor->SetPosition(mouse_data.AbsoluteX, mouse_data.AbsoluteY);
-					MessageHandler->OnMouseMove();
-				}
-				MessageHandler->OnRawMouseMove(mouse_data.DeltaX, mouse_data.DeltaY);
-				break;
-
-			case MouseEventType::MouseWheel:
-				MessageHandler->OnMouseWheel(mouse_data.WheelDelta);
-				break;
-
-			case MouseEventType::MouseButtonDown:
-				MessageHandler->OnMouseDown(nullptr, mouse_data.Button);
-				break;
-
-			case MouseEventType::MouseButtonUp:
-				MessageHandler->OnMouseUp(mouse_data.Button);
-				break;
-		}
-	}
-
-	for (int32 MessageIndex = 0; MessageIndex < FMath::Min(DeferredMessageQueueLastEntryIndex, MAX_DEFERRED_MESSAGE_QUEUE_SIZE); ++MessageIndex)
-	{
-		const FDeferredAndroidMessage& DeferredMessage = DeferredMessages[MessageIndex];
-		const TCHAR Char = DeferredMessage.KeyEventData.modifier & AMETA_SHIFT_ON ? CharMapShift[DeferredMessage.KeyEventData.keyId] : CharMap[DeferredMessage.KeyEventData.keyId];
-		const bool bModKey = DeferredMessage.KeyEventData.modifier & (AMETA_CTRL_ON | AMETA_ALT_ON | AMETA_META_ON);  // Windows / Command key
-		
-		switch (DeferredMessage.messageType)
-		{
-
-			case MessageType_KeyDown:
-				MessageHandler->OnKeyDown(DeferredMessage.KeyEventData.keyId, Char, DeferredMessage.KeyEventData.isRepeat);
-				if (!bModKey)
-				{
-					MessageHandler->OnKeyChar(Char, DeferredMessage.KeyEventData.isRepeat);
-				}
-				break;
-
-			case MessageType_KeyUp:
-
-				MessageHandler->OnKeyUp(DeferredMessage.KeyEventData.keyId, Char, false);
-				break;
-		} 
-	}
-
-	if (DeferredMessageQueueDroppedCount)
-	{
-		//should warn that messages got dropped, which message queue?
-		DeferredMessageQueueDroppedCount = 0;
-	}
-
-	DeferredMessageQueueLastEntryIndex = 0;
-
-	FAndroidInputInterface::TouchInputStack.Empty(0);
-
-	// Dispatch queued gesture events through the OnNativeGesture* API.
-	TArray<GestureInput> LocalGestureInputStack;
-	{
-		FScopeLock LockGesture(&TouchInputCriticalSection);
-		Exchange(LocalGestureInputStack, GestureInputStack);
-	}
-	ProcessGestures(LocalGestureInputStack);
-
-	FAndroidInputInterface::MotionDataStack.Empty();
-
-	FAndroidInputInterface::MouseDataStack.Empty();
-
-	if (GenericApplication* App = OwningApplication)
-	{
-		App->ForEachInputDevice([](const TSharedPtr<IInputDevice>& Device)
-		{
-			Device->SendControllerEvents();
-		});
-	}
-}
-
 void FAndroidInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents)
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
@@ -1656,128 +914,11 @@ void FAndroidInputInterface::QueueGestureInput(jint deviceId, jint gestureType, 
 	GestureInputStack.Add(Gesture);
 }
 
-void FAndroidInputInterface::ProcessGestures(const TArray<GestureInput>& InGestureInputStack)
+void FAndroidInputInterface::SetPrimaryWindow(const TSharedPtr<FGenericWindow>& InWindow)
 {
-	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+	FScopeLock Lock(&TouchInputCriticalSection);
 
-	// Resolve an Android device ID to FInputDeviceId via the same InputDeviceInfoMap +
-	// InternalDeviceIdMappings path used by touch input. Non-positive IDs (e.g. -1 from
-	// scrcpy) use the default input device. Positive IDs not in the device info map
-	// return INPUTDEVICEID_NONE so the caller can discard the event.
-	auto ResolveDeviceId = [&DeviceMapper](int32 AndroidDeviceId) -> FInputDeviceId
-	{
-		if (AndroidDeviceId <= 0)
-		{
-			return DeviceMapper.GetDefaultInputDevice();
-		}
-		FAndroidInputDeviceInfo* DeviceInfo = InputDeviceInfoMap.Find(AndroidDeviceId);
-		if (DeviceInfo)
-		{
-			return InternalDeviceIdMappings.FindDeviceId(DeviceInfo->Descriptor);
-		}
-		return INPUTDEVICEID_NONE;
-	};
-
-	// Inject deferred releases for discrete gestures (Tap, Flick) from the previous
-	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
-	for (const GestureInput& Release : PendingDiscreteGestureReleases)
-	{
-		FInputDeviceId InputDeviceId = ResolveDeviceId(Release.DeviceId);
-		if (InputDeviceId == INPUTDEVICEID_NONE)
-		{
-			continue;
-		}
-		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
-		MessageHandler->OnNativeGestureEnd(Release.GestureType, Release.Delta, 0.0f, false, UserId, InputDeviceId);
-	}
-	PendingDiscreteGestureReleases.Reset();
-
-	// Several pinch samples can land in one frame; logs add, so fold each device's total into its last.
-	// Updates only, since the begin and end carry no span change; keyed on the resolved device, as IDs collapse.
-	// A frame straddling two gestures merges them, which downstream cannot tell apart in any case.
-	TMap<FInputDeviceId, double> PinchAxisTotals;
-	TMap<FInputDeviceId, int32> LastPinchIndices;
-	for (int32 Index = 0; Index < InGestureInputStack.Num(); ++Index)
-	{
-		const GestureInput& Gesture = InGestureInputStack[Index];
-		if (Gesture.GestureType == EGestureEvent::Magnify && Gesture.Phase == EGesturePhase::Update)
-		{
-			const FInputDeviceId PinchDeviceId = ResolveDeviceId(Gesture.DeviceId);
-			if (PinchDeviceId != INPUTDEVICEID_NONE)
-			{
-				PinchAxisTotals.FindOrAdd(PinchDeviceId) += UE::Input::PinchSpanRatioToAxisValue(Gesture.Delta.X);
-				LastPinchIndices.FindOrAdd(PinchDeviceId) = Index;
-			}
-		}
-	}
-
-	for (int32 GestureIndex = 0; GestureIndex < InGestureInputStack.Num(); ++GestureIndex)
-	{
-		const GestureInput& Gesture = InGestureInputStack[GestureIndex];
-
-		FInputDeviceId InputDeviceId = ResolveDeviceId(Gesture.DeviceId);
-		if (InputDeviceId == INPUTDEVICEID_NONE)
-		{
-			continue;
-		}
-		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
-
-		// Convert gesture values to match software gesture output.
-		FVector2D ConvertedDelta = Gesture.Delta;
-
-		switch (Gesture.GestureType)
-		{
-		case EGestureEvent::Magnify:
-		{
-			// A frame holding only a begin or end for this device has no total to carry.
-			const int32* LastIndex = LastPinchIndices.Find(InputDeviceId);
-			const bool bCarriesTotal = LastIndex && (*LastIndex == GestureIndex);
-			ConvertedDelta = FVector2D(bCarriesTotal ? PinchAxisTotals[InputDeviceId] : 0.0, 0.0);
-			break;
-		}
-
-		case EGestureEvent::Flick:
-		{
-			float VelocityMagnitude = FMath::Sqrt(static_cast<float>(Gesture.Delta.X * Gesture.Delta.X + Gesture.Delta.Y * Gesture.Delta.Y));
-			double RadianAngle = FMath::Atan2(-Gesture.Delta.Y, Gesture.Delta.X);
-			float Angle = static_cast<float>(FRotator::ClampAxis(FMath::RadiansToDegrees(RadianAngle)));
-			ConvertedDelta = FVector2D(Angle, VelocityMagnitude);
-			break;
-		}
-
-		default:
-			break;
-		}
-
-		switch (Gesture.Phase)
-		{
-		case EGesturePhase::Started:
-			MessageHandler->OnNativeGestureBegin(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		case EGesturePhase::Update:
-			MessageHandler->OnNativeGestureUpdate(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		case EGesturePhase::Ended:
-			MessageHandler->OnNativeGestureEnd(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		default:
-			break;
-		}
-
-		// For discrete (one-shot) gestures, defer the release to next frame.
-		// The press sets RawValue to the gesture value; the deferred release
-		// clears it after EvaluateKeyMapState has had one tick to read it.
-		const bool bIsDiscreteGesture = (Gesture.GestureType == EGestureEvent::Tap || Gesture.GestureType == EGestureEvent::Flick);
-		if (bIsDiscreteGesture && Gesture.Phase == EGesturePhase::Started)
-		{
-			GestureInput DeferredRelease;
-			DeferredRelease.DeviceId = Gesture.DeviceId;
-			DeferredRelease.GestureType = Gesture.GestureType;
-			DeferredRelease.Phase = EGesturePhase::Ended;
-			DeferredRelease.Delta = FVector2D::ZeroVector;
-			PendingDiscreteGestureReleases.Add(DeferredRelease);
-		}
-	}
+	PrimaryWindow = InWindow;
 }
 
 FInputDeviceId FAndroidInputInterface::RegisterSurfaceForTouch(const TSharedRef<FAndroidWindow>& Window)
@@ -1832,7 +973,9 @@ int32 FAndroidInputInterface::FindControllerId(int32 DeviceId)
 ControllerClassType FAndroidInputInterface::GetControllerClass(int32 ControllerId) const
 {
 	ControllerClassType Result = ControllerClassType::Generic;
-	
+
+	FScopeLock Lock(&TouchInputCriticalSection);
+
 	FAndroidGamepadDeviceMapping* OutDeviceData;
 	if (GetInputDeviceByControllerId(ControllerId, nullptr, &OutDeviceData))
 	{
@@ -1938,9 +1081,12 @@ void FAndroidInputInterface::RemoveInputDevice(int32 DeviceId)
 
 	if (DeviceInfo->DeviceState == MappingState::Valid)
 	{
-		ExecuteOnGameThread(TEXT("Broadcast the EInputDeviceConnectionState::Disconnected status"), 
+		ExecuteOnGameThread(TEXT("Broadcast the EInputDeviceConnectionState::Disconnected status"),
 			[Descriptor = DeviceInfo->Descriptor]()
 			{
+				// This runs later on the game thread, outside the caller's lock scope. Take the lock
+				// again for the InternalDeviceIdMappings change.
+				FScopeLock Lock(&TouchInputCriticalSection);
 				MapControllerToPlayer(Descriptor, EInputDeviceConnectionState::Disconnected);
 			});
 	}

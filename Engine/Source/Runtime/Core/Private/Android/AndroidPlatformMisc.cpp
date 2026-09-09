@@ -2810,6 +2810,11 @@ const FUtf8StringView FAndroidMisc::GetConfigRulesVariableAsUtf8(const FUtf8Stri
 	return FUtf8StringView();
 }
 
+bool FAndroidMisc::AllowInputThread()
+{
+	return true;
+}
+
 bool FAndroidMisc::AllowThreadHeartBeat()
 {
 	static uint32 AllowThreadHeartBeatOnce = -1;

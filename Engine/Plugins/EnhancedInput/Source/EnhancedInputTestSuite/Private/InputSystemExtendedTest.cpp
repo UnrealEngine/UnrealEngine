@@ -5,6 +5,9 @@
 #include "InputAction.h"
 #include "InputModifiers.h"
 #include "EnhancedActionKeyMapping.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "HAL/PlatformTime.h"
 
 // Extended system tests covering AccumulationBehavior, Axis3D value flow,
 // and the modifier application order between mapping-level and action-level.
@@ -341,6 +344,47 @@ bool FInputMappingContextPriorityModifierTest::RunTest(const FString& Parameters
 	AND(InputIsTicked(Data));
 	THEN(PressingKeyTriggersAction(Data, TestAction));
 	AND(TestEqual(TEXT("IMC_A+B: triggered value is 50 (highest wins)"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 50.f));
+
+	return true;
+}
+
+// ============================================================
+// Delta gestures: every sample a game frame receives must count.
+// ============================================================
+
+// One native pinch sample, as the platform message pump hands it to the player controller. Gesture key state is
+// not per device, so the device id can stay unset.
+static void APinchSampleArrives(UControllablePlayer& Data, EGesturePhase Phase, double LogSpanDelta)
+{
+	Data.Player->InputGesture(INPUTDEVICEID_NONE, EGestureEvent::Magnify, Phase, FVector2D(LogSpanDelta, 0.0), false, FPlatformTime::Cycles64());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputGesturePinchSamplesSumWithinFrameTest, "Input.System.GesturePinchSamplesSumWithinFrame", BasicSystemExtTestFlags)
+
+bool FInputGesturePinchSamplesSumWithinFrameTest::RunTest(const FString& Parameters)
+{
+	// With the input thread on, several polls can each deliver a pinch sample before one game-frame drain.
+	// Each sample is a slice of the frame's span change, so the frame must see their sum: the same value a
+	// single per-frame sample produces with the input thread off. Any sample the frame drops is lost zoom.
+	UControllablePlayer& Data =
+	GIVEN(ABasicSystemExtTest(this, EInputActionValueType::Axis1D));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, EKeys::Gesture_Pinch));
+
+	// Test 1 - Two samples in one frame: the frame sees their sum, not the last one
+	WHEN(APinchSampleArrives(Data, EGesturePhase::Started, 0.0));
+	AND(APinchSampleArrives(Data, EGesturePhase::Update, 0.10));
+	AND(APinchSampleArrives(Data, EGesturePhase::Update, 0.15));
+	AND(InputIsTicked(Data));
+	THEN(TestEqual(TEXT("Pinch: two samples in one frame sum"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.25f, KINDA_SMALL_NUMBER));
+
+	// Test 2 - A frame with no samples reports no span change, so nothing carries over
+	WHEN(InputIsTicked(Data));
+	THEN(TestEqual(TEXT("Pinch: frame without samples is zero"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.f, KINDA_SMALL_NUMBER));
+
+	// Test 3 - The same movement as one sample matches the two-sample frame
+	WHEN(APinchSampleArrives(Data, EGesturePhase::Update, 0.25));
+	AND(InputIsTicked(Data));
+	THEN(TestEqual(TEXT("Pinch: one sample matches the two-sample sum"), FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<float>(), 0.25f, KINDA_SMALL_NUMBER));
 
 	return true;
 }
