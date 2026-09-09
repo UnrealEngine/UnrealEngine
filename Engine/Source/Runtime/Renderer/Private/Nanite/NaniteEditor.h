@@ -5,6 +5,7 @@
 #include "NaniteShared.h"
 #include "NaniteCullRaster.h"
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataEngine.h"
 #include "Rendering/NaniteResources.h"
 #include "Tasks/Task.h"
 
@@ -67,7 +68,7 @@ class FEditorSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FEditorSceneExtension);
 
 public:
-	using ISceneExtension::ISceneExtension;
+	explicit FEditorSceneExtension(FScene& InScene);
 
 	using FInstanceDrawList = TArray<Nanite::FInstanceDraw, SceneRenderingAllocator>;
 	using FHitProxyIdList   = TArray<uint32, SceneRenderingAllocator>;
@@ -118,7 +119,8 @@ private:
 		NumTasks
 	};
 
-	TSet<FPersistentPrimitiveIndex> RelevantPrimitives;
+	/** True for Nanite primitives (the ones relevant to the editor draw lists). Values reset when the persistent id is freed. */
+	FScenePrimitiveData::TDataArrayDirect<bool> RelevantPrimitives;
 	FInstanceDrawList VisualizeLevelInstancesDrawList;
 	FInstanceDrawList OverlayDrawList;
 	FSelectionGroup   SelectionGroups[uint32(ESelectionGroup::Num)];

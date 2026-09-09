@@ -7,6 +7,7 @@
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "PixelShaderUtils.h"
 #include "ScreenPass.h"
@@ -704,6 +705,12 @@ void DrawEditorVisualizeLevelInstance(
 
 IMPLEMENT_SCENE_EXTENSION(FEditorSceneExtension);
 
+FEditorSceneExtension::FEditorSceneExtension(FScene& InScene)
+	: ISceneExtension(InScene)
+	, RelevantPrimitives(InScene.PrimitiveData)
+{
+}
+
 bool FEditorSceneExtension::ShouldCreateExtension(FScene& InScene)
 {
 	return DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
@@ -764,12 +771,14 @@ namespace EditorSceneExtensionImpl
 	/** Collect editor draw data from a single Nanite primitive into a context. */
 	static void AccumulatePrimitive(
 		FBuildContext& Context,
-		const FPrimitiveSceneInfo* PrimitiveSceneInfo,
+		const FPrimitiveSceneProxy& Proxy,
+		const FInstanceDataAllocation& InstanceDataAllocation,
+		const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData>& InstanceDatas,
+		FPersistentPrimitiveIndex ScenePrimitiveId,
 		bool bHasSelectedComponents)
 	{
-		check(PrimitiveSceneInfo);
-		check(PrimitiveSceneInfo->Proxy->IsNaniteMesh());
-		const auto* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
+		check(Proxy.IsNaniteMesh());
+		const auto* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(&Proxy);
 
 		const bool bIsSelected = NaniteProxy->IsSelected();
 		const bool bWantsEditorEffects = NaniteProxy->WantsEditorEffects();
@@ -784,8 +793,8 @@ namespace EditorSceneExtensionImpl
 			return;
 		}
 
-		const int32 MaxInstances = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-		const int32 InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+		const int32 MaxInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
+		const int32 InstanceSceneDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
 
 		// Overlay color 
 		if (bHasOverlay)
@@ -818,9 +827,14 @@ namespace EditorSceneExtensionImpl
 
 			if (NaniteProxy->HasSelectedInstances())
 			{
-				// Collect instance draws and per-instance hit proxies for selected instances
-				const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
-				if (InstanceSceneDataBuffers != nullptr && !InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
+				// Collect instance draws and per-instance hit proxies for selected instances.
+				const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
+				if (!InstanceDataAllocation.bInstanceDataIsGPUOnly && InstanceDatas.Contains(ScenePrimitiveId))
+				{
+					InstanceSceneDataBuffers = InstanceDatas[ScenePrimitiveId].GetDataBuffers();
+				}
+
+				if (InstanceSceneDataBuffers != nullptr)
 				{
 					FInstanceSceneDataBuffers::FReadView ProxyData = InstanceSceneDataBuffers->GetReadView();
 					SelectionGroup.DrawList.Reserve(SelectionGroup.DrawList.Num() + MaxInstances);
@@ -906,18 +920,8 @@ void FEditorSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, 
 	SceneData->SyncOnDrawLists();
 
 	// Update whether or not we are enabled based on in Nanite is enabled
+	// Note: RelevantPrimitives needs no removal handling, freed slots reset to false automatically.
 	SceneData->bEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
-	if (!SceneData->bEnabled)
-	{
-		SceneData->RelevantPrimitives.Reset();
-		return;
-	}
-
-	// Remove primitive IDs from our list of relevant primitives
-	for (const auto& PersistentIndex : ChangeSet.RemovedPrimitiveIds)
-	{
-		SceneData->RelevantPrimitives.Remove(PersistentIndex);
-	}
 }
 
 void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -939,8 +943,17 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 		}
 	}
 
-	SetTaskHandle(BuildDrawListsTask, GraphBuilder.AddSetupTask(
-		[this, bHasSelectedComponents, AddedList = ChangeSet.AddedPrimitiveSceneInfos]
+	FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+	auto Params = PrimitiveData.MakeParameters()
+		.Read(PrimitiveData.InstanceDataAllocations)
+		.Read(PrimitiveData.InstanceData)
+		.Read(PrimitiveData.PrimitiveFlagsCompact)
+		.Read(PrimitiveData.PrimitiveSceneProxies)
+		.Write(SceneData->RelevantPrimitives);
+
+	SetTaskHandle(BuildDrawListsTask, ::SceneData::AddSetupTask(GraphBuilder, Params,
+		{ .Priority = UE::Tasks::ETaskPriority::Normal, .bCondition = bEnableAsync },
+		[this, bHasSelectedComponents]
 		{
 			using namespace EditorSceneExtensionImpl;
 
@@ -954,40 +967,50 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				SceneData->SelectionGroups[Index].OverlayColor = FLinearColor::Transparent;
 			}
 
-			// First add all relevant new primitives to our relevant primitive list
+			FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+
+			// First mark all relevant new primitives in our relevant primitive mask
 			// JWH-TODO: get this relevant list from the editor so as not to have to visit all Nanite primitives
-			for (const FPrimitiveSceneInfo* AddedPrimitive : AddedList)
 			{
-				if (AddedPrimitive->Proxy->IsNaniteMesh())
+				const auto PrimitiveFlags = ScenePrimitiveData.PrimitiveFlagsCompact.GetReadView();
+				auto RelevantPrimitivesRW = SceneData->RelevantPrimitives.GetWriteView();
+
+				for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(ScenePrimitiveData.MakeFilter().IncludeAdded()))
 				{
-					SceneData->RelevantPrimitives.Add(AddedPrimitive->GetPersistentIndex());
-				}				
+					if (PrimitiveFlags[ScenePrimitiveId].bIsNaniteMesh)
+					{
+						RelevantPrimitivesRW[ScenePrimitiveId] = true;
+					}
+				}
 			}
-			
-			const FScene& Scene = SceneData->Scene;
-			const int32 NumPrimitives = SceneData->RelevantPrimitives.Num();
-			if (NumPrimitives == 0)
+
+			// Get a flat array of relevant primitive ids
+			const auto RelevantIds = ScenePrimitiveData.GetIdView(ScenePrimitiveData.MakeFilter().All(SceneData->RelevantPrimitives));
+			if (!RelevantIds.AreAnyValid())
 			{
 				return;
 			}
 
-			// Get a flat array of relevant primitive infos
-			TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> PrimitiveInfos;
-			PrimitiveInfos.Reserve(NumPrimitives);
-			for (FPersistentPrimitiveIndex PersistentIndex : SceneData->RelevantPrimitives)
+			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> PrimitiveIds;
+			PrimitiveIds.Reserve(RelevantIds.GetUpperBoundCount());
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : RelevantIds)
 			{
-				PrimitiveInfos.Add(Scene.GetPrimitiveSceneInfo(PersistentIndex));
+				PrimitiveIds.Add(ScenePrimitiveId);
 			}
-				
+
+			const auto InstanceDatas = ScenePrimitiveData.InstanceData.GetReadView();
+			const auto InstanceDataAllocations = ScenePrimitiveData.InstanceDataAllocations.GetReadView();
+			const auto Proxies = ScenePrimitiveData.PrimitiveSceneProxies.GetReadView();
 			TArray<FBuildContext, SceneRenderingAllocator> Contexts;
 			ParallelForWithTaskContext(
 				TEXT("Nanite::FEditorSceneExtension::BuildDrawLists"),
 				Contexts,
-				NumPrimitives,
+				PrimitiveIds.Num(),
 				10,
-				[this, &PrimitiveInfos, bHasSelectedComponents](FBuildContext& Context, int32 PrimitiveIndex)
+				[&Proxies, &InstanceDataAllocations, &InstanceDatas, &PrimitiveIds, bHasSelectedComponents](FBuildContext& Context, int32 PrimitiveIndex)
 				{
-					AccumulatePrimitive(Context, PrimitiveInfos[PrimitiveIndex], bHasSelectedComponents);
+					const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveIds[PrimitiveIndex];
+					AccumulatePrimitive(Context, *Proxies[ScenePrimitiveId], InstanceDataAllocations[ScenePrimitiveId], InstanceDatas, ScenePrimitiveId, bHasSelectedComponents);
 				},
 				bEnableAsync ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
 			);
@@ -1031,9 +1054,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 			{
 				Algo::Sort(SceneData->SelectionGroups[Index].HitProxyIds);
 			}
-		},
-		UE::Tasks::ETaskPriority::Normal,
-		bEnableAsync
+		}
 	));
 }
 
