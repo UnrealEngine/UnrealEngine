@@ -72,10 +72,6 @@ namespace UE::ToolsetRegistry
 		// Baked metadata for this toolset. Drives description, schema, and per-tool atoms.
 		FToolsetManifestEntry Entry;
 
-		// Entry.JsonSchema parsed on first use. The baked entry is immutable, so this is parsed once
-		// and shared by every reader.
-		mutable FToolsetJsonSchema ParsedEntrySchema;
-
 		// Resolved from Entry.ToolsetClass at construction. Pin'd via TWeakObjectPtr so we
 		// notice when live-coding reloads the class out from under us.
 		TWeakObjectPtr<UClass> ToolsetClass;

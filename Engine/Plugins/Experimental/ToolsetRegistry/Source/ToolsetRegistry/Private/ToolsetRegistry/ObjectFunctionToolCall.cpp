@@ -273,10 +273,7 @@ namespace UE::ToolsetRegistry
 		FunctionName(InFunction->GetName()),
 		WorldContextParamName(InToolEntry.WorldContextParamName)
 	{
-		if (!InToolEntry.JsonSchema.IsEmpty())
-		{
-			FunctionSchemaJsonObject = JsonStringToJsonObject(InToolEntry.JsonSchema);
-		}
+		FunctionSchemaJsonObject = InToolEntry.JsonSchema.Get().GetJsonObject();
 		if (!FunctionSchemaJsonObject)
 		{
 			FunctionSchemaJsonObject = MakeShared<FJsonObject>();

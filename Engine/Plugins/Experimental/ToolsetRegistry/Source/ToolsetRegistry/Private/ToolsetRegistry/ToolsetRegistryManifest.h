@@ -8,6 +8,7 @@
 #include "UObject/Object.h"
 
 #include "ToolsetRegistry/ToolAccessMode.h"
+#include "ToolsetRegistry/ToolsetJsonSchemaProperty.h"
 
 #include "ToolsetRegistryManifest.generated.h"
 
@@ -22,7 +23,7 @@ struct FToolsetToolManifestEntry
 
 	// Per-function JSON schema (the {name, description, inputSchema, outputSchema} object).
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
-	FString JsonSchema;
+	FToolsetJsonSchemaProperty JsonSchema;
 
 	// Parameter names whose C++ default is null/None/empty. Dispatch lets the agent pass
 	// null for these without raising a converter error.
@@ -53,9 +54,9 @@ struct FToolsetManifestEntry
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	FString Description;
 
-	// Toolset-level schema text (what the agent sees as the catalog entry for this toolset).
+	// Toolset-level schema (what the agent sees as the catalog entry for this toolset).
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
-	FString JsonSchema;
+	FToolsetJsonSchemaProperty JsonSchema;
 
 	// Keyed by UFunction name.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")

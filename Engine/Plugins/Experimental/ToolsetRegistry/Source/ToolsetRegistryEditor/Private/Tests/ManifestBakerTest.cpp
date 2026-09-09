@@ -14,7 +14,6 @@
 #include "Dom/JsonValue.h"
 
 #include "Tests/ToolsetRegistryTestFlags.h"
-#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/PluginManifestBaker.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -75,13 +74,12 @@ namespace
 		return Tool;
 	}
 
-	// Reads annotations.accessMode from a tool's per-tool JSON schema string. Adds a test
-	// error and returns empty on any structural problem.
+	// Reads annotations.accessMode from a tool's per-tool JSON schema. Adds a test error and
+	// returns empty on any structural problem.
 	FString GetToolAccessModeString(
 		FAutomationTestBase& Test, const FToolsetToolManifestEntry& Tool)
 	{
-		const TSharedPtr<FJsonObject> Schema =
-			UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Tool.JsonSchema);
+		const TSharedPtr<FJsonObject> Schema = Tool.JsonSchema.Get().GetJsonObject();
 		const TSharedPtr<FJsonObject>* Annotations = nullptr;
 		if (!Schema.IsValid() ||
 			!Schema->TryGetObjectField(TEXT("annotations"), Annotations) || !Annotations)
@@ -377,8 +375,7 @@ void FManifestBakerSpec::Define()
 				FindToolsetEntryOrError(*this, Manifest.Get());
 			if (!Entry) { return; }
 			UE::ToolsetRegistry::FilterEntryToRuntimeCallable(*Entry, TestToolsetKey.ToString());
-			const TSharedPtr<FJsonObject> Schema =
-				UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Entry->JsonSchema);
+			const TSharedPtr<FJsonObject> Schema = Entry->JsonSchema.Get().GetJsonObject();
 			const TArray<TSharedPtr<FJsonValue>>* CatalogTools = nullptr;
 			if (!Schema.IsValid() ||
 				!Schema->TryGetArrayField(TEXT("tools"), CatalogTools))

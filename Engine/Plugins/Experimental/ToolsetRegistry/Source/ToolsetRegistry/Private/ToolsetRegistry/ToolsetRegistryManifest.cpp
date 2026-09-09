@@ -14,9 +14,9 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
-#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetJsonSchema.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
@@ -105,7 +105,8 @@ namespace UE::ToolsetRegistry
 			return;
 		}
 
-		const TSharedPtr<FJsonObject> SchemaObject = Internal::JsonStringToJsonObject(Entry.JsonSchema);
+		// Held by value: the Set below drops Entry's reference, and CatalogTools points into this tree.
+		const TSharedPtr<FJsonObject> SchemaObject = Entry.JsonSchema.Get().GetJsonObject();
 		const TArray<TSharedPtr<FJsonValue>>* CatalogTools = nullptr;
 		if (!ensureMsgf(SchemaObject.IsValid() &&
 				SchemaObject->TryGetArrayField(TEXT("tools"), CatalogTools),
@@ -129,7 +130,10 @@ namespace UE::ToolsetRegistry
 				Filtered.Add(ToolValue);
 			}
 		}
-		SchemaObject->SetArrayField(TEXT("tools"), Filtered);
-		Entry.JsonSchema = Internal::JsonToString(SchemaObject.ToSharedRef());
+		// Copy rather than mutate: Entry is routinely a copy of the manifest asset's entry, and a
+		// copy shares its schema, so editing in place would filter the asset's own catalog too.
+		const TSharedRef<FJsonObject> FilteredSchema = MakeShared<FJsonObject>(*SchemaObject);
+		FilteredSchema->SetArrayField(TEXT("tools"), Filtered);
+		Entry.JsonSchema.Set(FToolsetJsonSchema(FilteredSchema));
 	}
 }

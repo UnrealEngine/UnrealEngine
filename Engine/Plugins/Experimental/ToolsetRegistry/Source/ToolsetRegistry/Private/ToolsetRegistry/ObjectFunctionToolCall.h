@@ -106,6 +106,8 @@ namespace UE::ToolsetRegistry
 		// MaybeSetWorldContextPropertyInFrameMemory for the fallback convention.
 		FName WorldContextParamName;
 
+		// Shared with the baked manifest entry this call was created from, so read it and never
+		// write through it.
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
 	};
 }

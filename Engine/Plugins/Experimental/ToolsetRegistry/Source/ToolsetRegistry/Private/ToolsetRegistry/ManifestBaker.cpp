@@ -10,35 +10,55 @@
 #include "UObject/FieldIterator.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
-#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetJsonSchema.h"
 
 #if WITH_METADATA
 namespace UE::ToolsetRegistry
 {
 namespace
 {
-	// Populates the per-tool entry.
-	void BakePerToolEntry(UFunction* Function,
-		TSharedPtr<FJsonObject>& OutSchemaObject,
-		FToolsetToolManifestEntry& OutEntry)
+	// StructToJsonSchema names the tool "<ClassName>.<FunctionName>", which is one segment short of
+	// the registry key. Requalify it with the toolset name so agent-facing names match that key.
+	void QualifyToolName(FJsonObject& SchemaObject, const UFunction* Function)
+	{
+		const FString QualifiedToolsetName =
+			FFunctionLibraryToolset::GetToolsetClassName(Function->GetOwnerClass());
+
+		FString OriginalName;
+		int32 LastDot;
+		if (!QualifiedToolsetName.IsEmpty() &&
+			SchemaObject.TryGetStringField(TEXT("name"), OriginalName) &&
+			OriginalName.FindLastChar(TCHAR('.'), LastDot))
+		{
+			SchemaObject.SetStringField(TEXT("name"),
+				QualifiedToolsetName + TEXT(".") + OriginalName.RightChop(LastDot + 1));
+		}
+	}
+
+	// Populates the per-tool entry, schema included.
+	void BakePerToolEntry(UFunction* Function, FToolsetToolManifestEntry& OutEntry)
 	{
 		static const FName WorldContextKey(TEXT("WorldContext"));
 
-		OutSchemaObject = Internal::ToolsetJson::StructToJsonSchema(Function);
+		const TSharedPtr<FJsonObject> SchemaObject =
+			Internal::ToolsetJson::StructToJsonSchema(Function);
 
 		// Access mode (annotations.accessMode) is emitted into the schema so hosts can gate
 		// dispatch, and mirrored onto the entry as a typed field. Defaults to Execute.
 		OutEntry.AccessMode = UToolsetDefinition::GetFunctionAccessMode(Function);
-		if (OutSchemaObject)
+		if (SchemaObject)
 		{
 			const TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
 			Annotations->SetStringField(
 				TEXT("accessMode"), ToAccessModeString(OutEntry.AccessMode));
-			OutSchemaObject->SetObjectField(TEXT("annotations"), Annotations);
+			SchemaObject->SetObjectField(TEXT("annotations"), Annotations);
+			QualifyToolName(*SchemaObject, Function);
+
+			OutEntry.JsonSchema.Set(FToolsetJsonSchema(SchemaObject.ToSharedRef()));
 		}
 
 		// FName("") doesn't canonicalize to NAME_None in all paths, so an empty value
@@ -80,12 +100,7 @@ FToolsetToolManifestEntry BakeEntryForToolFunction(UFunction* Function)
 	check(Function);
 
 	FToolsetToolManifestEntry Entry;
-	TSharedPtr<FJsonObject> SchemaObject;
-	BakePerToolEntry(Function, SchemaObject, Entry);
-	if (SchemaObject)
-	{
-		Entry.JsonSchema = Internal::JsonToString(SchemaObject.ToSharedRef());
-	}
+	BakePerToolEntry(Function, Entry);
 	return Entry;
 }
 
@@ -102,11 +117,11 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	struct FPerToolBake
 	{
 		FName FunctionName;
-		TSharedPtr<FJsonObject> SchemaObject;
 		FToolsetToolManifestEntry ToolEntry;
 	};
 	TArray<FPerToolBake> PerToolBakes;
 
+	// Inherited tools belong to their declaring toolset, not this registry namespace.
 	for (TFieldIterator<UFunction> FuncIt(Class, EFieldIterationFlags::None); FuncIt; ++FuncIt)
 	{
 		UFunction* Function = *FuncIt;
@@ -126,25 +141,8 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 
 		FPerToolBake Bake;
 		Bake.FunctionName = Function->GetFName();
-		BakePerToolEntry(Function, Bake.SchemaObject, Bake.ToolEntry);
+		BakePerToolEntry(Function, Bake.ToolEntry);
 		Bake.ToolEntry.bRuntimeCallable = UToolsetDefinition::IsFunctionAIRuntimeCallable(Function);
-		if (Bake.SchemaObject)
-		{
-			// StructToJsonSchema names the tool "<ClassName>.<FunctionName>"; rebrand to
-			// the qualified toolset name so the agent-facing names match the registry key.
-			FString OriginalName;
-			if (Bake.SchemaObject->TryGetStringField(TEXT("name"), OriginalName))
-			{
-				int32 LastDot;
-				if (OriginalName.FindLastChar(TCHAR('.'), LastDot))
-				{
-					const FString FunctionShortName = OriginalName.RightChop(LastDot + 1);
-					Bake.SchemaObject->SetStringField(TEXT("name"),
-						ToolsetName + TEXT(".") + FunctionShortName);
-				}
-			}
-			Bake.ToolEntry.JsonSchema = Internal::JsonToString(Bake.SchemaObject.ToSharedRef());
-		}
 		PerToolBakes.Add(MoveTemp(Bake));
 	}
 
@@ -164,14 +162,15 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	TArray<TSharedPtr<FJsonValue>> ToolsArray;
 	for (FPerToolBake& Bake : PerToolBakes)
 	{
-		if (Bake.SchemaObject)
+		// The catalog carries each tool's own schema object, so the two stay in step.
+		if (const TSharedPtr<FJsonObject> ToolSchema = Bake.ToolEntry.JsonSchema.Get().GetJsonObject())
 		{
-			ToolsArray.Add(MakeShared<FJsonValueObject>(Bake.SchemaObject));
+			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolSchema));
 		}
 		Entry.Tools.Add(Bake.FunctionName, MoveTemp(Bake.ToolEntry));
 	}
 	ToolsetSchema->SetArrayField(TEXT("tools"), ToolsArray);
-	Entry.JsonSchema = Internal::JsonToString(ToolsetSchema.ToSharedRef());
+	Entry.JsonSchema.Set(FToolsetJsonSchema(ToolsetSchema.ToSharedRef()));
 
 	return Entry;
 }
