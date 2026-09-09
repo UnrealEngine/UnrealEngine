@@ -1105,31 +1105,18 @@ private:
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
 		
 #if UE_INTERNAL_LINKER_BOUNDS
-		// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS has more bounds available:
-		const bool bOutOfBounds = CurrentBounds == FArchiveBounds() ? 
-			false :
-			Tell() + Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize;
+		const bool bOutOfBounds = CurrentBounds != FArchiveBounds()
+			&& Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize - Tell();
+		if (UNLIKELY(IsCriticalError() || bOutOfBounds))
+		{
+			SetCriticalError();
+			return;
+		}
 #endif // UE_INTERNAL_LINKER_BOUNDS
 		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
 		{
 			Loader->Seek(Tell() + Length);
 		}
-#if UE_INTERNAL_LINKER_BOUNDS
-		else if (UNLIKELY(bOutOfBounds))
-		{
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-			// Length can come from untrusted data (e.g. a speculatively read tag), so the
-			// skip-ahead itself must be clamped - the loader asserts on seeks past EOF:
-			Loader->Seek(FMath::Min(Tell() + Length, Loader->TotalSize()));
-#else
-			Loader->Seek(Tell() + Length);
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-			if(bOutOfBounds)
-			{
-				SetCriticalError(); // report misread to FPropertyTag so we can skip bad data
-			}
-		}
-#endif // UE_INTERNAL_LINKER_BOUNDS
 		else
 #endif // WITH_EDITOR
 		{

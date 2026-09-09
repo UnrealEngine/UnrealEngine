@@ -79,7 +79,7 @@ FArchiveBoundsScope::~FArchiveBoundsScope()
 	Owner->SetBoundsImpl(OriginalBounds);
 }
 
-FArchiveBoundsScope FArchive::SetBounds(int64_t Size)
+FArchiveBoundsScope FArchive::SetBounds(int64 Size)
 {
 	FArchiveBounds PrevBounds = GetBoundsImpl();
 	SetBoundsImpl({ Tell(), Size});
@@ -94,6 +94,25 @@ FArchiveBounds FArchive::GetBoundsImpl() const
 {
 	return {};
 }
+
+bool FArchive::ValidateReadWithinBounds(int64 NumBytes)
+{
+	const FArchiveBounds Bounds = GetBoundsImpl();
+	if (Bounds == FArchiveBounds())
+	{
+		return true; // no bounds established
+	}
+
+	const int64 BytesRemaining = Bounds.BoundsBasis + Bounds.BoundsSize - Tell();
+	if (NumBytes >= 0 && NumBytes <= BytesRemaining)
+	{
+		return true;
+	}
+
+	SetCriticalError();
+	return false;
+}
+
 #endif // UE_INTERNAL_LINKER_BOUNDS
 
 /*-----------------------------------------------------------------------------

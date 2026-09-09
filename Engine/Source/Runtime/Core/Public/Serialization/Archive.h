@@ -70,8 +70,8 @@ struct FArchiveCookContext;
 // Named pair to identify bounds, used by some FArchive implementations
 struct FArchiveBounds
 {
-	int64_t BoundsBasis = 0;
-	int64_t BoundsSize = 0;
+	int64 BoundsBasis = 0;
+	int64 BoundsSize = 0;
 	bool operator==(const FArchiveBounds& Other) const = default;
 };
 
@@ -1955,7 +1955,10 @@ public:
 	 * a UE_INTERNAL_LINKER_BOUNDS environment and implemented only by
 	 * FLinkerLoad, but it could be generally useful.
 	 */
-	[[nodiscard]] CORE_API FArchiveBoundsScope SetBounds(int64_t Size);
+	[[nodiscard]] CORE_API FArchiveBoundsScope SetBounds(int64 Size);
+
+	/** Returns true if NumBytes is within bounds, otherwise reports overread */
+	[[nodiscard]] CORE_API bool ValidateReadWithinBounds(int64 NumBytes);
 #endif // UE_INTERNAL_LINKER_BOUNDS
 
 	/**

@@ -547,6 +547,14 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
 	FPropertyTagScope CurrentPropertyTagScope(UnderlyingArchive, this);
 
+#if UE_INTERNAL_LINKER_BOUNDS
+	if (UnderlyingArchive.IsLoading() && UnderlyingArchive.IsCriticalError())
+	{
+		return;
+	}
+	bool bSizeWithinBounds = true;
+#endif // UE_INTERNAL_LINKER_BOUNDS
+
 	if (!UnderlyingArchive.IsTextFormat() && Property->GetClass() == FBoolProperty::StaticClass())
 	{
 		UnderlyingArchive.Serialize(nullptr, 0); 
@@ -562,11 +570,16 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	else
 	{
 #if UE_INTERNAL_LINKER_BOUNDS
-		// Update archive bounds with tagged property known size:
-		FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size));
+		bSizeWithinBounds = UnderlyingArchive.ValidateReadWithinBounds(Size);
+		if (bSizeWithinBounds)
 #endif // UE_INTERNAL_LINKER_BOUNDS
-
-		Property->SerializeItem(Slot, Value, Defaults);
+		{
+#if UE_INTERNAL_LINKER_BOUNDS
+			// Update archive bounds with tagged property known size:
+			FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size));
+#endif // UE_INTERNAL_LINKER_BOUNDS
+			Property->SerializeItem(Slot, Value, Defaults);
+		}
 	}
 
 	// Ensure that we serialize what we expected to serialize.
@@ -593,6 +606,13 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 		{
 			UE_LOGF(LogClass, Error, "Failed loading tagged %ls. Read %" INT64_FMT "B, expected %dB. Package: %ls", *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
 		}
+#if UE_INTERNAL_LINKER_BOUNDS
+		if (!bSizeWithinBounds)
+		{
+			Property->ClearValue(Value);
+			return;
+		}
+#endif // UE_INTERNAL_LINKER_BOUNDS
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		// Size itself can be garbage when this tag was speculatively read from a payload
 		// that wasn't tagged data (best-effort loose property loads). If it doesn't even
