@@ -26,6 +26,7 @@
 #include "Scene/LevelObjectsObserver.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
 #include "Algo/RemoveIf.h"
+#include "Containers/Ticker.h" // ExecuteOnGameThread
 
 #include "Features/IModularFeatures.h"
 #include "ModelingModeToolExtensions.h"
@@ -1481,11 +1482,28 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 	// a Blueprint is compiled we will just clear out any active selection & targets to avoid
 	// potential crashes. Note that this also breaks undo somewhat, as the FChanges seem to 
 	// still be registered against the 'old' instance pointer and hence are ignored/skipped.
-	if (SelectionManager != nullptr)
+	if (SelectionManager == nullptr)
 	{
-		SelectionManager->ClearSelection();
-		SelectionManager->ClearActiveTargets();
+		return;
 	}
+
+	// Clearing the selection and targets tears down preview geometry and gizmo actors, which is only safe on the game thread.
+	if (!IsInGameThread())
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = TWeakObjectPtr<UModelingToolsEditorMode>(this)]()
+		{
+			UModelingToolsEditorMode* const Mode = WeakThis.Get();
+			if (Mode != nullptr && Mode->SelectionManager != nullptr)
+			{
+				Mode->SelectionManager->ClearSelection();
+				Mode->SelectionManager->ClearActiveTargets();
+			}
+		});
+		return;
+	}
+
+	SelectionManager->ClearSelection();
+	SelectionManager->ClearActiveTargets();
 }
 
  void UModelingToolsEditorMode::PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList)
