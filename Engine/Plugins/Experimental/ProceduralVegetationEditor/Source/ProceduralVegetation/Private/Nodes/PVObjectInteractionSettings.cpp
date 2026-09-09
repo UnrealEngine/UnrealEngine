@@ -74,4 +74,16 @@ FText UPVObjectInteractionSettings::GetCategoryOverride() const
 	return PV::Categories::PostGrowthModifiers;
 }
 
+EPCGChangeType UPVObjectInteractionSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPVColliderParams, Opacity)
+	|| InPropertyName == GET_MEMBER_NAME_CHECKED(FPVColliderParams, bTranslucent)
+	)
+	{
+		return EPCGChangeType::Cosmetic;
+	}
+	
+	return Super::GetChangeTypeForProperty(InPropertyName);
+}
+
 #endif
