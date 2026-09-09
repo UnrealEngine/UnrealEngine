@@ -3,6 +3,131 @@
 #include "TooltipSelectionRegression.cpp"
 #include <chrono>
 #include <dwrite.h>
+#include <thread>
+#include "Windows/UbaVisualizerWin.h"
+
+struct ErrorPaintWindow
+{
+	VisualizerWin& view;
+	u32 paints = 0;
+	static LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+	{
+		auto* self = reinterpret_cast<ErrorPaintWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+		if (message == WM_NCCREATE)
+		{
+			self = static_cast<ErrorPaintWindow*>(reinterpret_cast<CREATESTRUCT*>(lParam)->lpCreateParams);
+			self->view.m_hwnd = hwnd;
+			SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+		}
+		if (self && message == WM_PAINT)
+		{
+			++self->paints;
+			return self->view.WinProc(hwnd, message, wParam, lParam);
+		}
+		return DefWindowProc(hwnd, message, wParam, lParam);
+	}
+};
+
+static void RunNativePaintContinuation()
+{
+	for (bool gdi : {true, false})
+	{
+		TestLogger logger; VisualizerConfig config(TC("")); config.useGDI = gdi; config.AutoSaveSettings = false;
+		VisualizerWin view(config, logger); ErrorPaintWindow window{view};
+		Check(TStrcmp(view.m_backend.GetName(), gdi ? TC("GDI") : TC("D2D")) == 0, "exercise the requested native backend without fallback");
+		WNDCLASS wc{}; wc.hInstance = GetModuleHandle(nullptr); wc.lpfnWndProc = ErrorPaintWindow::Proc;
+		wc.lpszClassName = L"UbaIncrementalTooltipRegression";
+		Check(RegisterClass(&wc) != 0, "register native paint regression window");
+		// Windows does not retain update regions for hidden windows. Use a visible
+		// window on an isolated, non-input desktop, never on the user's desktop.
+		HWND hwnd = CreateWindow(wc.lpszClassName, L"", WS_POPUP | WS_VISIBLE, 0, 0, 640, 480, nullptr, nullptr, wc.hInstance, &window);
+		Check(hwnd != nullptr, "create native paint regression window");
+		view.m_clientWidth = view.m_clientPixelWidth = 640;
+		view.m_clientHeight = view.m_clientPixelHeight = 480;
+		view.UpdateDefaultFont(); view.UpdateProcessFont();
+		// D2D creates its brushes after its render target exists, in Paint().
+		if (gdi) view.InitBrushes();
+		view.m_traceView.sessions.emplace_back().name = TC("Local");
+		view.m_traceView.version = TraceVersion; view.m_traceView.frequency = GetFrequency();
+		view.m_traceView.finished = true; view.m_traceView.progressErrorCount = 1;
+		view.m_errorsSelected = true; view.m_errorReportCount = 1; view.m_errorReportFailures = 0;
+		Check(view.WinProc(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE)) == TRUE, "native client cursor messages are handled without default override");
+		Check(GetCursor() == LoadCursorW(nullptr, IDC_HAND), "native clickable error/header state shows the hand cursor");
+		view.m_selectionPinned = true; view.m_tooltipAnchor = {10, 10};
+		auto& report = view.m_errorReport;
+		report.diagnosticLayout = report.incrementalLayout = report.interactive = true;
+		TString text; text.resize(100000);
+		for (size_t i = 0; i < text.size(); ++i) text[i] = tchar('a' + i % 26);
+		report.Add(TooltipReport::Text, text);
+		InvalidateRect(hwnd, nullptr, FALSE);
+		UpdateWindow(hwnd);
+		Check(window.paints == 1 && view.m_tooltipLayoutPending, "first native paint yields with unfinished diagnostics");
+		Check(GetUpdateRect(hwnd, nullptr, FALSE), "WM_PAINT preserves the requested continuation update region");
+		while (GetUpdateRect(hwnd, nullptr, FALSE))
+		{
+			Check(window.paints < 2000, "native paint continuation terminates");
+			UpdateWindow(hwnd); // Only service requested paints; no timer, input, or forced invalidation.
+		}
+		Check(!report.layoutProgress.pending && report.copyText == text, "finished trace completes diagnostics without another external event");
+		u32 completedPaints = window.paints;
+		UpdateWindow(hwnd);
+		Check(window.paints == completedPaints, "completed diagnostics do not produce idle paints");
+		report.layoutWidth = 0;
+		InvalidateRect(hwnd, nullptr, FALSE); UpdateWindow(hwnd);
+		Check(view.m_tooltipLayoutPending && GetUpdateRect(hwnd, nullptr, FALSE), "relayout schedules another bounded paint");
+		view.Unselect(); UpdateWindow(hwnd);
+		Check(!view.m_tooltipLayoutPending && !GetUpdateRect(hwnd, nullptr, FALSE), "dismissing preparation stops continuation paints");
+		printf("Native %s paint continuation: %u paints, completion/idle/dismissal passed\n", gdi ? "GDI" : "D2D", completedPaints);
+
+		auto& processes = view.m_traceView.sessions[0].processors.emplace_back().processes;
+		for (u32 i = 0; i < 1169; ++i)
+		{
+			auto& process = processes.emplace_back();
+			process.id = i + 1; process.description = TC("Compile error"); process.exitCode = 1;
+			process.logLines.emplace_back().text = TC("D:/src/Foo.cpp(42): error C1000: failed\r\n  source context");
+			view.m_traceView.failedProcesses.push_back({0, 0, i});
+		}
+		view.m_traceView.progressErrorCount = 1169;
+		report = {}; view.m_errorsSelected = true; view.m_selectionPinned = true; view.m_tooltipScroll = 0;
+		InvalidateRect(hwnd, nullptr, FALSE);
+		for (u32 attempt = 0; report.tops.size() < 5; ++attempt)
+		{
+			Check(attempt < 8 && GetUpdateRect(hwnd, nullptr, FALSE), "native large list publishes the first error promptly");
+			UpdateWindow(hwnd);
+		}
+		Check(report.buildProgress.pending && report.layoutProgress.pending, "native renderer shows error rows before the full list is prepared");
+		while (GetUpdateRect(hwnd, nullptr, FALSE))
+		{
+			Check(window.paints < 2000, "native 1169-error preparation terminates");
+			UpdateWindow(hwnd);
+		}
+		Check(report.layoutProgress.error == 1169 && report.errorGroups.back().bottom == report.layoutHeight, "native renderer retains all 1169 errors and their scroll extent");
+		view.m_tooltipScroll = view.m_tooltipScrollMax;
+		InvalidateRect(hwnd, nullptr, FALSE); UpdateWindow(hwnd);
+		Check(!view.m_tooltipSourceLinks.empty() && !GetUpdateRect(hwnd, nullptr, FALSE), "native last page renders without restarting preparation");
+		printf("Native %s: 1169 errors readable during loading and reachable through the last page\n", gdi ? "GDI" : "D2D");
+		DestroyWindow(hwnd); view.m_hwnd = nullptr;
+		UnregisterClass(wc.lpszClassName, wc.hInstance);
+	}
+}
+
+static void CheckNativePaintContinuation()
+{
+	wchar_t desktopName[96];
+	swprintf_s(desktopName, L"UbaTooltipRegression_%lu", ::GetCurrentProcessId());
+	HDESK desktop = CreateDesktop(desktopName, nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+	Check(desktop != nullptr, "create isolated desktop for native paint regression");
+	// D2D may retain internal thread windows. Let this thread exit instead of
+	// trying to move it back to the input desktop while those windows exist.
+	std::thread paintThread([&]()
+	{
+		Check(SetThreadDesktop(desktop), "attach paint regression thread to isolated desktop");
+		RunNativePaintContinuation();
+	});
+	paintThread.join();
+	// D3D can keep helper threads attached after the paint thread exits. This
+	// isolated desktop is process-lifetime; Windows releases it when the test exits.
+}
 
 struct IncrementalContext : SelectionContext
 {
@@ -20,7 +145,7 @@ struct IncrementalContext : SelectionContext
 	}
 	void Text(int x, int y, StringView text, const RECT* clip) override
 	{
-		preparing |= text.Equals(TCV("Preparing diagnostics..."));
+		preparing |= text.Equals(TCV("Preparing diagnostics...")) || text.StartsWith(TCV("Loading more diagnostics..."));
 		SelectionContext::Text(x, y, text, clip);
 	}
 };
@@ -53,6 +178,7 @@ struct NativeMeasurementContext : IncrementalContext
 
 int wmain()
 {
+	CheckNativePaintContinuation();
 	TestLogger logger; SelectionBackend backend; VisualizerConfig config(TC("")); Visualizer v(config, logger, backend);
 	IncrementalContext context;
 	v.m_clientWidth = context.size.cx; v.m_clientHeight = context.size.cy;
@@ -155,6 +281,39 @@ int wmain()
 	}
 	v.ClearTooltipInteraction();
 	printf("Live parsing/layout: %u slices, both revisions completed\n", buildSlices);
+
+	// Large finished builds must expose a readable prefix while the rest loads,
+	// rather than keeping all 1169 errors behind a preparation placeholder.
+	trace.failedProcesses.clear();
+	process.logLines.clear();
+	process.logLines.emplace_back().text = TC("D:/src/Large.cpp(17): error C1000: many failures\r\n  source context");
+	for (u32 i = 0; i < 1169; ++i) trace.failedProcesses.push_back({0, 0, 0});
+	trace.progressErrorCount = 1169; trace.finished = true;
+	v.m_errorReport = {}; v.m_tooltipScroll = 0;
+	u32 largeSlices = 0;
+	do
+	{
+		Check(++largeSlices < 10, "first diagnostics appear promptly");
+		v.PaintErrorTooltip(context);
+	}
+	while (v.m_errorReport.tops.size() < 5);
+	Check(v.m_errorReport.buildProgress.pending && v.m_errorReport.layoutProgress.pending, "first error is readable before all failures are parsed or laid out");
+	Check(v.m_errorReport.tops.size() < v.m_errorReport.rows.size(), "only the completed prefix is exposed for painting");
+	Check(!v.m_tooltipTextReport, "partial output is not offered as a complete clipboard report");
+	while (v.m_errorReport.buildProgress.pending || v.m_errorReport.layoutProgress.pending)
+	{
+		Check(++largeSlices < 4000, "all 1169 diagnostics eventually finish");
+		v.PaintErrorTooltip(context);
+	}
+	auto& large = v.m_errorReport;
+	Check(large.errorGroups.size() == 1169 && large.layoutProgress.error == 1169, "every failed process has a laid-out error block");
+	Check(large.errorGroups.back().endRow == large.rows.size() && large.errorGroups.back().bottom == large.layoutHeight, "final error is included in the scrollbar extent");
+	for (size_t i = 1; i < large.tops.size(); ++i) Check(large.tops[i] >= large.tops[i - 1], "incremental row positions remain ordered");
+	v.m_tooltipScroll = v.m_tooltipScrollMax;
+	v.PaintErrorTooltip(context);
+	Check(!v.m_tooltipSourceLinks.empty(), "last page of the completed error list remains accessible");
+	printf("1169 errors: visible prefix while loading, all errors completed in %u slices\n", largeSlices);
+	v.ClearTooltipInteraction();
 
 	NativeMeasurementContext native;
 	TooltipReport nativeReport; nativeReport.diagnosticLayout = true; nativeReport.incrementalLayout = true;

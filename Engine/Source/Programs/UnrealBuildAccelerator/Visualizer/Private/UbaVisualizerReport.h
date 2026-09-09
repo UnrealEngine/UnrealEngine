@@ -20,12 +20,13 @@ namespace uba
 	// Presentation data, not space-padded log text. Clipboard reports retain their original format.
 	struct TooltipReport
 	{
-		enum Kind { Title, Section, Pair, Spacer, Stat, Text, Note, SourceLink };
+		enum Kind { Title, Section, Pair, Spacer, Stat, Text, Note, SourceLink, Details };
 		struct Row
 		{
 			Kind kind; TString label, value, time, bytes; COLORREF marker = ~0u; u32 indent = 0; SourceLocation source; bool mutedLabel = false;
 			bool copyContinuation = false; // This UI row continues the preceding logical clipboard line.
 			bool copyBlankLineBefore = false; // Clipboard-only paragraph break; does not alter card geometry.
+			LogEntryType severity = LogEntryType_Info;
 		};
 		struct RowLayout
 		{
@@ -53,6 +54,8 @@ namespace uba
 			bool pending = false, rowStarted = false, copying = false;
 			size_t row = 0, error = 0;
 			u32 offset = 0;
+			int top = 0;
+			size_t copyCapacity = 0;
 		} layoutProgress;
 		struct BuildProgress
 		{
@@ -62,6 +65,7 @@ namespace uba
 		int statWidths[4] = {};
 		int durationRow = -1;
 		bool interactive = false;
+		bool detailsExpanded = false;
 		bool diagnosticLayout = false; // Wider, prose-friendly layout; statistics remain compact.
 		bool wrapAtWords = false;
 		int maxWidth = 0; // Optional width cap for prose cards such as Help.
@@ -78,6 +82,6 @@ namespace uba
 		void AddStats(CacheFetchStats& stats, u64 frequency);
 		void AddStats(CacheSendStats& stats, u64 frequency);
 		void AddSummary(const SessionSummary& summary);
-		bool AddDiagnosticText(const TString& log, size_t* cursor = nullptr, u64 deadline = 0);
+		bool AddDiagnosticText(const TString& log, size_t* cursor = nullptr, u64 deadline = 0, LogEntryType severity = LogEntryType_Info);
 	};
 }

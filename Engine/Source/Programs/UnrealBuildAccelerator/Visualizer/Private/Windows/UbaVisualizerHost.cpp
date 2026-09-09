@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "UbaVisualizerWin.h"
+
 #include "UbaVisualizerHost.h"
+#include "UbaVisualizerWin.h"
 #include <tlhelp32.h>
 #include <oleauto.h>
 #include <algorithm>

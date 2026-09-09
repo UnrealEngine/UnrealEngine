@@ -57,6 +57,7 @@ namespace uba
 		bool hasPanelMode = config.GetValueAsBool(ActiveWorkView, TC("ActiveWorkView"));
 		config.GetValueAsBool(AnimateActiveWork, TC("AnimateActiveWork"));
 		config.GetValueAsBool(FilterCompactView, TC("FilterCompactView"));
+		config.GetValueAsBool(ProcessTooltipDetailsExpanded, TC("ProcessTooltipDetailsExpanded"));
 		if (!hasPanelMode && showActiveProcesses && !showTitleBars && !showDetailedData && !showCpuMemStats && !showNetworkStats && !showDriveStats && !showProcessBars)
 		{
 			// Migrate the old checkbox preset once; future switches leave all layers alone.
@@ -107,6 +108,7 @@ namespace uba
 		config.AddValue(TC("ActiveWorkView"), ActiveWorkView);
 		config.AddValue(TC("AnimateActiveWork"), AnimateActiveWork);
 		config.AddValue(TC("FilterCompactView"), FilterCompactView);
+		config.AddValue(TC("ProcessTooltipDetailsExpanded"), ProcessTooltipDetailsExpanded);
 
 		return config.SaveToFile(logger, filename.c_str());
 	}

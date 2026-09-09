@@ -56,8 +56,9 @@ namespace uba
 			extraWidth += extra;
 		}
 
-		void DrawAtPos(int x, int y)
+		void DrawAtPos(int x, int y, bool hoverPlacement = false)
 		{
+			if (hoverPlacement && !isPinned) y = Max(6, y);
 			RECT r;
 			r.left = x;
 			r.top = y;
@@ -72,7 +73,7 @@ namespace uba
 				if (r.left < 0)
 					OffsetRect(&r, -r.left, 0);
 			}
-			if (r.bottom > clientSize.cy)
+			if ((!hoverPlacement || isPinned) && r.bottom > clientSize.cy)
 			{
 				OffsetRect(&r, 0, clientSize.cy - r.bottom);
 				if (r.top < 0)
@@ -80,9 +81,16 @@ namespace uba
 			}
 
 			int visibleHeight = Min(height, Max(fontHeight * 3, int(clientSize.cy) - 30));
+			if (hoverPlacement && !isPinned)
+			{
+				int available = int(clientSize.cy) - y - 6;
+				if (height > Min(visibleHeight, available)) available -= fontHeight + 2;
+				if (available < Min(height, fontHeight)) return;
+				visibleHeight = Min(visibleHeight, available);
+			}
 			int scroll = scrollOffset ? Min(Max(*scrollOffset, 0), Max(0, height - visibleHeight)) : 0;
 			if (scrollOffset) *scrollOffset = scroll;
-			r.top = Max(6, Min(int(r.top), int(clientSize.cy) - visibleHeight - 18));
+			r.top = hoverPlacement && !isPinned ? y : Max(6, Min(int(r.top), int(clientSize.cy) - visibleHeight - 18));
 			r.bottom = r.top + visibleHeight;
 			RECT fillRect = r;
 			fillRect.right = Min(int(clientSize.cx), int(fillRect.right) + 4 + extraWidth);
@@ -112,8 +120,8 @@ namespace uba
 		{
 			POINT p = pinnedAnchor ? *pinnedAnchor : context.GetCursorClientPos();
 			p.x += 3;
-			p.y += 3;
-			DrawAtPos(p.x, p.y);
+			p.y += 16;
+			DrawAtPos(p.x, p.y, true);
 		}
 
 		DrawTextLogger& SetColor(COLORREF c) { textColor = c; return *this; }
@@ -1171,7 +1179,7 @@ namespace uba
 		const bool compactFilter = IsFilterCompactView();
 		m_filterCompactRect = {};
 		m_filterPanelRect = {};
-		m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_errorCountRect = {};
+		m_tooltipSourceLinks.clear(); m_tooltipBounds = {}; m_tooltipDetailsRect = {}; m_errorCountRect = {};
 		m_tooltipTextRuns.clear(); m_tooltipTextReport = nullptr;
 		const int GraphHeight = GetGraphHeight();
 		SyncSessionDisplay();
@@ -3318,6 +3326,15 @@ namespace uba
 	{
 		if (m_selectionPinned || m_menuOpen)
 			return false;
+		// Keep an interactive process card in place while moving onto its Details
+		// disclosure. Otherwise hit-testing the timeline underneath dismisses it.
+		if (m_processSelected && m_tooltipInteractionReport == &m_processReport &&
+			pos.x >= m_tooltipBounds.left && pos.x < m_tooltipBounds.right && pos.y >= m_tooltipBounds.top && pos.y < m_tooltipBounds.bottom)
+		{
+			m_tooltipHoverHolding = true;
+			return false;
+		}
+		m_tooltipHoverHolding = false;
 		HitTestResult res;
 		{
 			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);

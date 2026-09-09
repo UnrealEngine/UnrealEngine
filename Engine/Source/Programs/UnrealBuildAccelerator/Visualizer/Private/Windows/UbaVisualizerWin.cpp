@@ -903,6 +903,34 @@ namespace uba
 		PostMessage(m_hwnd, WM_USER+666, 0, 0);
 	}
 
+	LPCWSTR VisualizerWin::GetClientCursor(POINT point) const
+	{
+		if (m_contextMenuOpen) return m_contextMenuHover != -1 ? IDC_HAND : IDC_ARROW;
+		if (m_processSelected && m_tooltipInteractionReport == &m_processReport && PtInRect(&m_tooltipDetailsRect, point))
+			return IDC_HAND;
+		if (m_selectionPinned)
+		{
+			if (PtInRect(&m_tooltipScrollbarTrack, point)) return IDC_ARROW;
+			if (GetTooltipSourceLink(point)) return IDC_HAND;
+			if (m_tooltipTextReport && PtInRect(&m_tooltipBounds, point)) return IDC_IBEAM;
+			return IDC_ARROW;
+		}
+		if (!m_parentHwnd && m_traceView.sessions.empty())
+		{
+			RECT start{m_clientWidth / 2, m_clientHeight / 2, m_clientWidth / 2, m_clientHeight / 2};
+			InflateRect(&start, 180, 40);
+			return PtInRect(&start, point) ? IDC_HAND : IDC_ARROW;
+		}
+		// HitTest marks the entire session header as a collapse target, except
+		// its info/link buttons, which are clickable in their own right.
+		if (m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u ||
+			m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected) return IDC_HAND;
+		if (m_sessionSelectedIndex < m_traceView.sessions.size())
+			for (auto& info : m_traceView.sessions[m_sessionSelectedIndex].infos)
+				if (!info.hyperlink.empty()) return IDC_HAND;
+		return IDC_ARROW;
+	}
+
 	LRESULT VisualizerWin::WinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 	{
 		switch (Msg)
@@ -964,10 +992,15 @@ namespace uba
 #endif
 				});
 			m_lastPaintTimeMs = TimeToMs(GetTime() - start);
-			// Invalidate only after EndPaint, and only while a visible card has work.
+			// D2D uses BeginPaint/EndPaint; GDI uses GetDC and leaves validation to
+			// this handler. Consume the current update before requesting the next.
+			ValidateRect(hWnd, nullptr);
+			// Invalidate only after validation, and only while a visible card has work.
 			// WM_PAINT is low priority: input/close messages run between layout slices.
 			if (m_tooltipLayoutPending && !IsIconic(m_hwnd)) Redraw(false);
-			break;
+			// DefWindowProc would validate again and erase that continuation,
+			// leaving a finished trace stuck on "Preparing diagnostics...".
+			return 0;
 		}
 		case WM_SIZE:
 		{
@@ -1093,6 +1126,7 @@ namespace uba
 			if (m_contextMenuOpen)
 			{
 				if (UpdateContextMenuHover(pos)) Redraw(false);
+				SetCursor(LoadCursorW(nullptr, GetClientCursor(pos)));
 				break;
 			}
 			bool tooltipChanged = UpdateTooltipInteraction(pos);
@@ -1141,6 +1175,9 @@ namespace uba
 					Redraw(false);
 			}
 
+			// WM_SETCURSOR precedes WM_MOUSEMOVE. Refresh after hit testing so a
+			// header/disclosure gets its hand cursor on this move, not the next one.
+			if (!m_dragToScrollCounter) SetCursor(LoadCursorW(nullptr, GetClientCursor(pos)));
 			TRACKMOUSEEVENT tme;
 			tme.cbSize = sizeof(tme);
 			tme.dwFlags = TME_LEAVE;
@@ -1183,6 +1220,10 @@ namespace uba
 				break;
 			}
 			// A collapse changes what is under a stationary cursor. Hit-test again before acting.
+			{
+				POINTS p = MAKEPOINTS(lParam);
+				if (HandleTooltipDetailsClick(ToDip({p.x, p.y}))) return 0;
+			}
 			if (!m_selectionPinned)
 			{
 				POINTS p = MAKEPOINTS(lParam);
@@ -1321,49 +1362,10 @@ namespace uba
 
 		case WM_SETCURSOR:
 		{
-			static HCURSOR arrow = LoadCursorW(NULL, IDC_ARROW);
-			static HCURSOR hand = LoadCursorW(NULL, IDC_HAND);
-			bool useHand = m_contextMenuOpen && m_contextMenuHover != -1;
-			if (!m_parentHwnd && m_traceView.sessions.empty())
-			{
-				int centerHrz = m_clientWidth/2;
-				int centerVrt = m_clientHeight/2;
-				RECT r = { centerHrz, centerVrt, centerHrz, centerVrt };
-				InflateRect(&r, 180, 40);
-				POINT pt;
-				GetCursorPos(&pt);
-				ScreenToClient(hWnd, &pt);
-				useHand = PtInRect(&r, ToDip(pt));
-			}
-			else if (m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u || m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected)
-			{
-				useHand = true;
-			}
-			else if (m_sessionSelectedIndex != ~0u)
-			{
-				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-				for (auto& info : session.infos)
-					if (!info.hyperlink.empty())
-						useHand = true;
-			}
-			if (m_selectionPinned)
-			{
-				POINT point; GetCursorPos(&point); ScreenToClient(hWnd, &point);
-				point = ToDip(point);
-				if (PtInRect(&m_tooltipScrollbarTrack, point))
-				{
-					SetCursor(arrow);
-					break;
-				}
-				useHand = GetTooltipSourceLink(point) != nullptr;
-				if (!useHand && m_tooltipTextReport && PtInRect(&m_tooltipBounds, point))
-				{
-					SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
-					break;
-				}
-			}
-			SetCursor(useHand ? hand : arrow);
-			break;
+			if (LOWORD(lParam) != HTCLIENT) break; // Preserve native resize/caption cursors.
+			POINT point; GetCursorPos(&point); ScreenToClient(hWnd, &point);
+			SetCursor(LoadCursorW(nullptr, GetClientCursor(ToDip(point))));
+			return TRUE; // Do not let default processing replace the selected cursor.
 		}
 		case WM_LBUTTONUP:
 		{

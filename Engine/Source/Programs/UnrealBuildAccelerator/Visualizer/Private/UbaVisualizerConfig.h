@@ -68,6 +68,7 @@ namespace uba
 		bool ActiveWorkView = false;
 		bool AnimateActiveWork = true;
 		bool FilterCompactView = false;
+		bool ProcessTooltipDetailsExpanded = false;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1

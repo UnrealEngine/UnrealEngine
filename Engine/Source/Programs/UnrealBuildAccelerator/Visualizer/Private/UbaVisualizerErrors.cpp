@@ -33,7 +33,39 @@ namespace uba
 		return true;
 	}
 
-	bool TooltipReport::AddDiagnosticText(const TString& log, size_t* cursor, u64 deadline)
+	static LogEntryType DiagnosticSeverity(StringView text, LogEntryType fallback)
+	{
+		// Frontends frequently record compiler output as Info. Recognize diagnostic
+		// prefixes too, without coloring filenames such as Error.cpp or -Werror.
+		for (u32 at = 0; at < text.count; ++at)
+		{
+			if (at && text.data[at - 1] != ' ' && text.data[at - 1] != '\t' && text.data[at - 1] != ':') continue;
+			for (auto word : {TCV("error"), TCV("warning")})
+			{
+				u32 end = at;
+				for (u32 i = 0; i < word.count && end < text.count; ++i, ++end)
+				{
+					tchar c = text.data[end];
+					if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+					if (c != word.data[i]) break;
+				}
+				if (end != at + word.count || end == text.count) continue;
+				bool space = text.data[end] == ' ' || text.data[end] == '\t';
+				while (end < text.count && (text.data[end] == ' ' || text.data[end] == '\t')) ++end;
+				bool code = false;
+				if (space)
+					while (end < text.count && ((text.data[end] >= 'A' && text.data[end] <= 'Z') || (text.data[end] >= '0' && text.data[end] <= '9')))
+					{
+						code |= text.data[end] >= '0' && text.data[end] <= '9'; ++end;
+					}
+				if (end < text.count && text.data[end] == ':' && (!space || code || end == at + word.count + 1))
+					return word.count == 5 ? LogEntryType_Error : LogEntryType_Warning;
+			}
+		}
+		return fallback;
+	}
+
+	bool TooltipReport::AddDiagnosticText(const TString& log, size_t* cursor, u64 deadline, LogEntryType severity)
 	{
 		auto& report = *this;
 		StringBuffer<> text;
@@ -93,6 +125,7 @@ namespace uba
 			size_t end = begin;
 			while (end < log.size() && log[end] != '\n' && log[end] != '\r') ++end;
 			StringView line(log.data() + begin, u32(end - begin));
+			size_t firstRow = report.rows.size();
 			SourceLocation source; u32 message = 0; bool includedFrom = false;
 			if (ParseDiagnosticSource(line, source, message, &includedFrom))
 			{
@@ -106,6 +139,8 @@ namespace uba
 			}
 			else if (line.count) addDiagnostic(line);
 			else report.Add(TooltipReport::Spacer, {});
+			LogEntryType lineSeverity = DiagnosticSeverity(line, severity);
+			for (size_t i = firstRow; i < report.rows.size(); ++i) report.rows[i].severity = lineSeverity;
 			begin = end;
 			if (begin < log.size() && log[begin++] == '\r' && begin < log.size() && log[begin] == '\n') ++begin;
 			if (cursor)
@@ -152,7 +187,7 @@ namespace uba
 			}
 			while (progress.log < process.logLines.size())
 			{
-				if (!report.AddDiagnosticText(process.logLines[progress.log].text, incremental ? &progress.offset : nullptr, deadline)) return;
+				if (!report.AddDiagnosticText(process.logLines[progress.log].text, incremental ? &progress.offset : nullptr, deadline, process.logLines[progress.log].type)) return;
 				++progress.log; progress.offset = 0;
 				if (incremental && (++entries >= 64 || GetTime() >= deadline)) return;
 			}

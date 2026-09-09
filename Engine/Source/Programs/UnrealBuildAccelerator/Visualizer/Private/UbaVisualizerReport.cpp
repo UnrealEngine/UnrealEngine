@@ -202,6 +202,11 @@ namespace uba
 		report.durationRow = int(report.rows.size()); pair(TCV("Duration"), {});
 		bool exited = process.stop != ~u64(0);
 		pair(TCV("State"), !exited ? TCV("Running") : (process.exitCode ? TCV("Failed / cancelled") : TCV("Finished")));
+		report.interactive = true;
+		report.detailsExpanded = m_config.ProcessTooltipDetailsExpanded;
+		report.Add(TooltipReport::Details, TCV("Details"));
+		if (report.detailsExpanded)
+		{
 		if (!process.returnedReason.empty()) pair(TCV("Returned"), process.returnedReason);
 		if (exited && process.exitCode)
 		{
@@ -248,12 +253,13 @@ namespace uba
 			}
 		}
 		if (!process.breadcrumbs.empty()) { report.Add(TooltipReport::Section, TCV("Breadcrumbs")); report.Add(TooltipReport::Text, process.breadcrumbs); }
+		}
 		if (!process.logLines.empty())
 		{
 			report.interactive = true;
 			report.diagnosticLayout = true;
 			report.Add(TooltipReport::Section, TCV("Log"));
-			for (auto& line : process.logLines) report.AddDiagnosticText(line.text);
+			for (auto& line : process.logLines) report.AddDiagnosticText(line.text, nullptr, 0, line.type);
 		}
 	}
 
@@ -262,7 +268,7 @@ namespace uba
 		auto& process = m_traceView.GetProcess(m_processSelectedLocation);
 		auto write = m_traceView.cacheWrites.find(process.id);
 		u64 writeVersion = write == m_traceView.cacheWrites.end() ? 0 : write->second.end + 1;
-		if (m_processReport.rows.empty() || !(m_reportLocation == m_processSelectedLocation) || (!IsTooltipSelectionHeld(m_processReport) && (m_reportStop != process.stop || m_reportStatsSize != process.stats.size() || m_reportLogSize != process.logLines.size() || m_reportBreadcrumbSize != process.breadcrumbs.size() || m_reportCacheVersion != writeVersion)))
+		if (m_processReport.rows.empty() || m_processReport.detailsExpanded != m_config.ProcessTooltipDetailsExpanded || !(m_reportLocation == m_processSelectedLocation) || (!IsTooltipSelectionHeld(m_processReport) && (m_reportStop != process.stop || m_reportStatsSize != process.stats.size() || m_reportLogSize != process.logLines.size() || m_reportBreadcrumbSize != process.breadcrumbs.size() || m_reportCacheVersion != writeVersion)))
 		{
 			BuildProcessTooltip(m_processReport, process);
 			m_reportLocation = m_processSelectedLocation; m_reportStop = process.stop;

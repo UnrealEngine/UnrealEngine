@@ -90,6 +90,25 @@ No existing IDE/plugin integration is switched to the new executable automatical
   that helper supplies a link. The rest of the header never opens a link.
   Right-click **Pin details** also works on a header.
   Copy actions retain complete text, including portions outside the popup viewport.
+- Process reports put the identity/timing fields (Binary through State) first.
+  **Details** hides resource, Detours, Session and other statistics by default;
+  its disclosure pins the card and remembers the expanded state for other
+  process reports and future launches. Process output follows the details block.
+  Error output is red and warning output is yellow, including compiler diagnostics
+  that the build frontend recorded as informational output. Source links remain
+  clickable.
+  The Details disclosure and clickable session headers use a hand cursor.
+  Error-list cards retain high-contrast text on their red error-block backgrounds;
+  red/yellow text coloring is reserved for output on neutral process cards.
+- Hover tooltips never flip upward over the hover point. Unpinned previews use
+  only the space below the pointer, shortening or hiding when necessary.
+  Pinning permits the larger scrollable card to expand/reposition within the
+  window. Preparation placeholders and legacy layer hints obey the same rule.
+- Large Windows error reports show completed diagnostic rows while the rest are
+  parsed and laid out in bounded batches. The loading footer replaces the
+  all-or-nothing preparation card as soon as rows are available. Loaded content
+  can be scrolled immediately; text selection/copy becomes available when the
+  complete report is ready, so partial output is never copied as a complete log.
 - **Active Work view** is an explicit mode, not a visibility-checkbox preset.
   Select it in Options, or use **Ctrl+Tab** on Windows to switch views. The quiet
   **Overview** control returns to the previous overview with its layers unchanged.

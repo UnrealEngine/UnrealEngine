@@ -10,6 +10,7 @@ namespace uba
 
 	void Visualizer::ClearTooltipInteraction()
 	{
+		m_tooltipDetailsRect = {}; m_tooltipHoverHolding = false;
 		m_tooltipTextRuns.clear(); m_tooltipTextReport = nullptr;
 		m_tooltipInteractionReport = nullptr;
 		m_tooltipCaretWidths.clear();
@@ -86,7 +87,8 @@ namespace uba
 
 	bool Visualizer::BeginTooltipSelection(POINT point, bool extend)
 	{
-		if (!m_selectionPinned || !m_tooltipTextReport || point.x < m_tooltipBounds.left || point.x >= m_tooltipBounds.right || point.y < m_tooltipBounds.top || point.y >= m_tooltipBounds.bottom) return false;
+		if (HandleTooltipDetailsClick(point)) return true;
+		if (!m_selectionPinned || !m_tooltipInteractionReport || point.x < m_tooltipBounds.left || point.x >= m_tooltipBounds.right || point.y < m_tooltipBounds.top || point.y >= m_tooltipBounds.bottom) return false;
 		auto contains = [&](const RECT& rect) { return point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom; };
 		if (contains(m_tooltipScrollbarTrack))
 		{
@@ -100,6 +102,7 @@ namespace uba
 			Redraw(false);
 			return true;
 		}
+		if (!m_tooltipTextReport) return true; // Loading: scrolling works, partial text cannot be selected/copied.
 		u32 offset = HitTooltipText(point);
 		if (!extend) m_tooltipSelectionStart = offset;
 		m_tooltipSelectionEnd = offset;

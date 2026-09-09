@@ -57,6 +57,7 @@ namespace uba
 		void UpdateClientSize();
 		POINT ToDip(POINT pixels) const;
 		POINT ToPixels(POINT dips) const;
+		LPCWSTR GetClientCursor(POINT point) const;
 
 		// IUnknown interface
 		virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override;
