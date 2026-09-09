@@ -1334,7 +1334,7 @@ namespace Gauntlet
 					try
 					{
 						Log.Info("Cleaning stale user directory...");
-						SystemHelpers.Delete(UserDirectory, true, true);
+						CleanUserDirectoryArtifacts(UserDirectory);
 					}
 					catch(Exception Ex)
 					{
@@ -1386,6 +1386,28 @@ namespace Gauntlet
 			}
 
 			return ClientCache;
+		}
+
+		/// <summary>
+		/// Clears out anything a previous step left in a desktop device's user directory, but keeps Intermediate. Nothing in there is reported as an artifact, 
+		/// and the engine pays minutes of startup to rebuild it  (asset registry cache, pip install venv) on every step that finds it missing.
+		/// </summary>
+		private static void CleanUserDirectoryArtifacts(DirectoryInfo UserDirectory)
+		{
+			foreach (DirectoryInfo Subdirectory in UserDirectory.EnumerateDirectories().ToArray())
+			{
+				if (Subdirectory.Name.Equals("Intermediate", StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+
+				SystemHelpers.Delete(Subdirectory, true, true);
+			}
+
+			foreach (FileInfo StaleFile in UserDirectory.EnumerateFiles().ToArray())
+			{
+				SystemHelpers.Delete(StaleFile, true);
+			}
 		}
 
 		#region Legacy Implementation
