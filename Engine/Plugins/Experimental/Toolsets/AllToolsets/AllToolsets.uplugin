@@ -11,6 +11,10 @@
 	"EnabledByDefault": false,
 	"Plugins": [
 		{
+			"Name": "AgentPluginToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "AIModuleToolset",
 			"Enabled": true
 		},
