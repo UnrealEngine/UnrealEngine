@@ -1306,7 +1306,10 @@ void FRewindDebugger::OpenAnalysisSession(const UE::TraceBasedDebuggers::FTraceS
 
 			if (bClosePreviousSession)
 			{
-				if (TraceManager)
+				// Session names are stable per remote session (and per file), so the trace manager already replaced
+				// the previous analysis under this name: closing it by name here would destroy the session being opened.
+				const bool bReplacedUnderSameName = Element.SessionName == InSessionDescriptor.SessionName;
+				if (TraceManager && !bReplacedUnderSameName)
 				{
 					TraceManager->CloseSession(Element.SessionName);
 				}

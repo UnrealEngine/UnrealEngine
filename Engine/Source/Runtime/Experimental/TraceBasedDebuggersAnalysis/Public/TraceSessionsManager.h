@@ -27,7 +27,6 @@ namespace UE::TraceBasedDebuggers
 {
 class FEngineEditorBridge;
 class FRuntimeModule;
-class FRelayDataStream;
 
 #define UE_API TRACEBASEDDEBUGGERSANALYSIS_API
 
@@ -182,7 +181,6 @@ private:
 	bool ConnectToLiveSession_Internal(uint32 SessionID, const TFunction<void()>& PreStartAnalysisFunc, const FString& InRequestedSessionName, Trace::FStoreClient::FTraceData&& InTraceDataStream);
 
 	static TUniquePtr<Trace::IInDataStream> CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle);
-	TUniquePtr<FRelayDataStream> CreateRelayDataStream(FGuid RemoteSessionID) const;
 
 	FRuntimeModule& RuntimeModule;
 	FEngineEditorBridge& EngineEditorBridge;

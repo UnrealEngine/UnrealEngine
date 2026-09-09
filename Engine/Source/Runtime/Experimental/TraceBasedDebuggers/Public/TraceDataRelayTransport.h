@@ -157,7 +157,16 @@ public:
 	virtual void Shutdown() = 0;
 
 	DECLARE_DELEGATE_OneParam(FProcessReceivedRelayDataDelegate, const TConstArrayView<uint8> DataPacket);
+
+	/**
+	 * Routes the data relayed for a remote session to the provided delegate.
+	 * A remote session id holds at most one receiver: implementations reject a second registration for an id that is still registered,
+	 * so callers replacing a receiver must unregister the previous one first.
+	 * An empty data view delivered to the receiver signals the end of the stream.
+	 */
 	virtual void RegisterRelayDataReceiverForSessionID(FGuid RemoteSessionID, const FProcessReceivedRelayDataDelegate& InProcessDataDelegate) = 0;
+
+	/** Releases the receiver slot for a remote session id; a no-op when nothing is registered for it */
 	virtual void UnregisterRelayDataReceiverForSessionID(FGuid RemoteSessionID) = 0;
 
 	virtual void RelayTraceDataFromWriter(FRelayTraceDataWriter& InRelayTraceDataWriter) = 0;

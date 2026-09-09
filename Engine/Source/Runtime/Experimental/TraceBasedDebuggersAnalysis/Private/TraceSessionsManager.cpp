@@ -323,17 +323,45 @@ FString FTraceSessionsManager::ConnectToLiveSession_Relay(const FGuid RemoteSess
 {
 	FString RelaySessionName = FString::Printf(TEXT("RelaySession[%s]"), *RemoteSessionID.ToString());
 
-	TUniquePtr<FRelayDataStream> RelayDataStream = CreateRelayDataStream(RemoteSessionID);
+#if WITH_TRACE_BASED_DEBUGGERS
+	// Everything that can fail runs before the previous session is touched, so a failed reconnect leaves it viewable
+	TUniquePtr<FArchiveFileWriterGeneric> TraceFileWriter = nullptr;
+	if (bSaveRecordingsToDisk.IsSet() && bSaveRecordingsToDisk.Get())
+	{
+		TraceFileWriter = OpenTraceFileForWrite(GetSaveDirPath());
+		if (!TraceFileWriter)
+		{
+			UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to open file for relay trace stream | [%ls]", __func__, *RelaySessionName);
+			return FString();
+		}
+	}
+
+	const TSharedPtr<IDataRelayTransport> DataRelay = EngineEditorBridge.GetTraceRelayTransportInstance();
+	const TSharedPtr<FRemoteSessionsManager> SessionsManager = EngineEditorBridge.GetSessionsManager();
+	if (!ensure(DataRelay && SessionsManager))
+	{
+		return FString();
+	}
+
+	// The relay transport keys data receivers by remote session id and rejects a duplicate, so the previous stream must be destroyed
+	// (it unregisters in its destructor) before the new stream registers under the same id; the by-name close in ConnectToLiveSession_Internal
+	// comes too late for that. This relies on the previous analysis session having no other holder than the sessions map.
+	CloseSession(RelaySessionName);
+
+	TUniquePtr<FRelayDataStream> RelayDataStream = MakeUnique<FRelayDataStream>(
+		SessionsManager.ToSharedRef()
+		, DataRelay.ToSharedRef()
+		, RemoteSessionID
+		, MoveTemp(TraceFileWriter));
 
 	if (ConnectToLiveSession_Internal(~0u, PreStartAnalysisFunc, RelaySessionName, MoveTemp(RelayDataStream)))
 	{
 		return RelaySessionName;
 	}
-	else
-	{
-		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed start trace analysis with relay trace stream | [%ls]", __func__, *RelaySessionName);
-		return FString();
-	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
+
+	UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed start trace analysis with relay trace stream | [%ls]", __func__, *RelaySessionName);
+	return FString();
 }
 
 
@@ -574,38 +602,6 @@ TUniquePtr<Trace::IInDataStream> FTraceSessionsManager::CreateFileDataStream(TUn
 {
 	check(InFileHandle);
 	return TUniquePtr<Trace::IInDataStream>(new FFileDataStream(MoveTemp(InFileHandle)));
-}
-
-TUniquePtr<FRelayDataStream> FTraceSessionsManager::CreateRelayDataStream(FGuid RemoteSessionID) const
-{
-	TUniquePtr<FArchiveFileWriterGeneric> TraceFileWriter = nullptr;
-
-	if (bSaveRecordingsToDisk.IsSet() && bSaveRecordingsToDisk.Get())
-	{
-		TraceFileWriter = OpenTraceFileForWrite(GetSaveDirPath());
-		if (!TraceFileWriter)
-		{
-			UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to open file for relay trace stream", __func__);
-			return nullptr;
-		}
-	}
-
-#if WITH_TRACE_BASED_DEBUGGERS
-	const TSharedPtr<IDataRelayTransport> DataRelay = EngineEditorBridge.GetTraceRelayTransportInstance();
-	const TSharedPtr<FRemoteSessionsManager> SessionsManager = EngineEditorBridge.GetSessionsManager();
-	if (ensure(DataRelay && SessionsManager))
-	{
-		TUniquePtr<FRelayDataStream> NewDataStream = MakeUnique<FRelayDataStream>(
-			SessionsManager.ToSharedRef()
-			, DataRelay.ToSharedRef()
-			, RemoteSessionID
-			, MoveTemp(TraceFileWriter));
-
-		return MoveTemp(NewDataStream);
-	}
-#endif // WITH_TRACE_BASED_DEBUGGERS
-
-	return nullptr;
 }
 
 uint16 FTraceSessionsManager::CurrentDirectModeStartingPort = DefaultStartingPort;
