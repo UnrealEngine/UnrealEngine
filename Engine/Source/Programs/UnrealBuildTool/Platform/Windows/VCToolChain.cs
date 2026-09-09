@@ -1962,19 +1962,15 @@ namespace UnrealBuildTool
 						throw new BuildException("Unsupported build architecture for Address Sanitizer");
 					}
 
+					// Insert the ASan libraries explicitly at the start so that they lead the import table and initialize before other libs
 					string ASanRuntimeLib = $"clang_rt.asan_dynamic{ASanArchSuffix}.lib";
 					string ASanDebugRuntimeLib = $"clang_rt.asan_dbg_dynamic{ASanArchSuffix}.lib";
-
-					if (Target.bDebugBuildsActuallyUseDebugCRT)
-					{
-						LinkEnvironment.Libraries.Add(FileReference.Combine(ASanRuntimeDir, ASanDebugRuntimeLib));
-					}
-					else
-					{
-						LinkEnvironment.Libraries.Add(FileReference.Combine(ASanRuntimeDir, ASanRuntimeLib));
-					}
-
-					LinkEnvironment.Libraries.Add(FileReference.Combine(ASanRuntimeDir, $"clang_rt.asan_dynamic_runtime_thunk{ASanArchSuffix}.lib"));
+					List<FileReference> ASanLibraries =
+					[
+						FileReference.Combine(ASanRuntimeDir, Target.bDebugBuildsActuallyUseDebugCRT ? ASanDebugRuntimeLib : ASanRuntimeLib),
+						FileReference.Combine(ASanRuntimeDir, $"clang_rt.asan_dynamic_runtime_thunk{ASanArchSuffix}.lib")
+					];
+					LinkEnvironment.Libraries.InsertRange(0, ASanLibraries);
 				}
 			}
 
