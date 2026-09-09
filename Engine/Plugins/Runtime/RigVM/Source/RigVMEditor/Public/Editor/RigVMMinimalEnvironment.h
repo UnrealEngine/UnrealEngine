@@ -12,6 +12,8 @@
 
 #define UE_API RIGVMEDITOR_API
 
+struct FAssetData;
+
 class FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment>
 {
 public:
@@ -24,6 +26,7 @@ public:
 	UE_API URigVMEdGraph* GetEdGraph() const;
 	UE_API URigVMEdGraphNode* GetEdGraphNode() const;
 
+	UE_API void SetSchemata(const FAssetData& InAssetData);
 	UE_API void SetSchemata(const IRigVMAssetInterface* InAssetInterface);
 	UE_API void SetSchemata(const IRigVMClientHost* InRigVMClientHost, const UObject* InAssetObject);
 	UE_API void SetNode(URigVMNode* InModelNode);
@@ -39,6 +42,8 @@ public:
 private:
 	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
 	void InitGraphData(UObject* InOuter);
+	void CreateEdGraph();
+	void CreateEdGraphNode();
 
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	TStrongObjectPtr<URigVMGraph> ModelGraph;
