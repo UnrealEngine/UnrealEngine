@@ -107,6 +107,20 @@ void ApplySkylightWithALVsToTraceResult(float3 ConeDirection, float3 TraceTransl
 	ApplySkylightWithALVsToTraceResult(ConeDirection, 4096.0f, TraceTranslatedWorldOrigin, TraceResult);
 }
 
+// Same as ApplySkylightWithALVsToTraceResult, but using screen tile culling list instead of the world space spatial query acceleration structure in the scene. 
+// ALVViewportPixelPos is the VIEWPORT RELATIVE pixel position of TraceTranslatedWorldOrigin, hence the null ViewRectMin.
+void ApplySkylightWithALVsTiledToTraceResult(float3 ConeDirection, float3 TraceTranslatedWorldOrigin, float2 ALVViewportPixelPos, inout FConeTraceResult TraceResult)
+{
+	const float PrefilterCubemapResolution = 4096.0f;
+
+	float3 SkyRadiance = EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution);
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+	SkyRadiance *= SampleAmbientLightingVolumes(ALVViewportPixelPos, /*ViewRectMin*/ 0.0f.xx, TraceTranslatedWorldOrigin).DiffuseTint;
+#endif
+
+	TraceResult.Lighting += SkyRadiance * TraceResult.Transparency;
+}
+
 
 float3 SkylightLeakingColor;
 float ReflectionSkylightLeakingAverageAlbedo;

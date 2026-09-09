@@ -4051,7 +4051,7 @@ void GlobalBeginCompileShader(
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME, bSupportAmbientLightingVolumes ? 1 : 0);
 	}
 	{
-		static FShaderPlatformCachedIniValue<int32> EnableForLumenIniValue(TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"));
+		static FShaderPlatformCachedIniValue<int32> EnableForLumenIniValue(TEXT("r.AmbientLightingVolume.EnableForLumen"));
 		const bool bAmbientLightingVolumeExperimentalEnableForLumen = EnableForLumenIniValue.Get((EShaderPlatform)Target.Platform) > 0;
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN, (bSupportAmbientLightingVolumes && bAmbientLightingVolumeExperimentalEnableForLumen ? 1 : 0));
 	}

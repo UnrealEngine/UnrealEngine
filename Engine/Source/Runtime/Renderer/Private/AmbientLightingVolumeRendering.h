@@ -22,14 +22,26 @@ struct FMinimalSceneTextures;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeInstances)
-	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileDataTextureResolution)
+
+	// Screen tile culling list, first slice is the per tile instance count and later slices are instance indices.
+	// Only culled against the 4 side planes and the near plane, so a tile's list is valid at any depth along that tile's frustum.
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileDataTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
+	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileDataTextureResolution)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
+	SHADER_PARAMETER(FVector2f, AmbientLightingVolumeWorldCullingDataTextureResolutionInv)
+	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeWorldCullingDataTextureResolution)
+	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeTranslatedWorldCullingAABBMin)
+	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeTranslatedWorldCullingAABBMax)
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeWorldCullingMaxInstanceCount)
+
+	// World voxel culling list, first slice is the per voxel instance count and later slices are instance indices.
+	// NOTE: this could be extended to 3D later.
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeWorldCullingDataTexture)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FAmbientLightingVolumeCommonParameters, AmbientLightingVolumeCommon)
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileDataTexture)
 END_SHADER_PARAMETER_STRUCT()
 
 /*=============================================================================
@@ -100,6 +112,7 @@ public:
 struct FAmbientLightingVolumeViewData
 {
 	uint32 GPUInstanceCount = 0;
+	FBox3d TranslatedWorldAABB = FBox3d();
 
 	FRDGBufferRef GPUInstanceDataBuffer = nullptr;
 	FRDGBufferSRVRef GPUInstanceDataBufferSRV = nullptr;
@@ -113,6 +126,10 @@ struct FAmbientLightingVolumeViewData
 	FRDGTextureRef		TileDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
 	FRDGTextureSRVRef	TileDataTextureArraySRV = nullptr;
 	FRDGTextureUAVRef	TileDataTextureArrayUAV = nullptr;
+
+	FRDGTextureRef		WorldCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
+	FRDGTextureSRVRef	WorldCullingDataTextureArraySRV = nullptr;
+	FRDGTextureUAVRef	WorldCullingDataTextureArrayUAV = nullptr;
 };
 
 

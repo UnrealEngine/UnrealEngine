@@ -146,7 +146,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 			else
 #endif
 			{
-				ApplySkylightWithALVsToTraceResult(WorldConeDirection, TranslatedWorldPosition, TraceResult);
+				ApplySkylightWithALVsTiledToTraceResult(WorldConeDirection, TranslatedWorldPosition, ComputeCellViewportPixelPos(GridCoordinate, LocalFrameJitterOffset), TraceResult);
 			}
 
 			TraceRadiance = TraceResult.Lighting;

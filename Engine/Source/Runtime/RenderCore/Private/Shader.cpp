@@ -2359,7 +2359,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 	if(bSupportAmbientLightingVolumes)
 	{
-		static FShaderPlatformCachedIniValue<int32> EnableForLumenIniValue(TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"));
+		static FShaderPlatformCachedIniValue<int32> EnableForLumenIniValue(TEXT("r.AmbientLightingVolume.EnableForLumen"));
 		const bool bSupportAmbientLightingVolumesEnableForLumen = EnableForLumenIniValue.Get(Platform) > 0;
 		if (bSupportAmbientLightingVolumesEnableForLumen)
 		{

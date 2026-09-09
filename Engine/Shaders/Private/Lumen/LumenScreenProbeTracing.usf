@@ -850,7 +850,14 @@ void TraceVoxels(
 					TraceHitDistance = TraceHitDistanceForSpatialFiltering = MaxTraceDistance;
 				}
 
-				ApplySkylightWithALVsToTraceResult(RayWorldDirection, ProbeTraceResolution, TranslatedWorldPosition, TraceResult);
+				float3 SkyRadiance = EvaluateSkyRadiance(RayWorldDirection, ProbeTraceResolution);
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+				// Froxels are laid out in view space, so the ambient lighting volumes can go through the screen tile culling list to sample less ALVs.
+				// Clamp to the viewport like GetScreenUVFromScreenProbePosition does because probe positions can be oustside of the viewport.
+				float2 ALVScreenPosition = min((float2)ScreenProbeScreenPosition, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f);
+				SkyRadiance *= SampleAmbientLightingVolumes(ALVScreenPosition, View.ViewRectMin.xy, TranslatedWorldPosition).DiffuseTint;
+#endif
+				TraceResult.Lighting += SkyRadiance * TraceResult.Transparency;
 			}
 
 			TraceResult.Lighting += GetSkylightLeaking(RayWorldDirection, TraceHitDistance);

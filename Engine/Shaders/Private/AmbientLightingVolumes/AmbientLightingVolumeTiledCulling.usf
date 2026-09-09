@@ -74,3 +74,62 @@ void AmbientLightingVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 
 	AmbientLightingVolumeTileDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
 }
+
+
+
+RWTexture2DArray<uint> AmbientLightingVolumeWorldCullingDataTextureUAV;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView();
+
+
+	uint2 TileCoord = uint2(DispatchThreadId.xy);
+
+	if (any(TileCoord >= ALVWorldCullingDataResolution))
+	{
+		return; // Skip out of bound texture tile data
+	}
+	
+	float2 MinTileLerp =  float2(TileCoord)       * ALVWorldCullingDataResolutionInv;
+	float2 MaxTileLerp = (float2(TileCoord)+1.0f) * ALVWorldCullingDataResolutionInv;
+
+	// We operate simple culling in 2D for now on the XY plane (Z being Up) as a good first step. We can implement 3D culling later if needed.
+	float4 TilePlanes[4];
+	TilePlanes[0] = float4(-1, 0, 0,-lerp(ALVTranslatedWorldCullingAABBMin.x, ALVTranslatedWorldCullingAABBMax.x, MinTileLerp.x));
+	TilePlanes[1] = float4( 1, 0, 0, lerp(ALVTranslatedWorldCullingAABBMin.x, ALVTranslatedWorldCullingAABBMax.x, MaxTileLerp.x));
+	TilePlanes[2] = float4( 0,-1, 0,-lerp(ALVTranslatedWorldCullingAABBMin.y, ALVTranslatedWorldCullingAABBMax.y, MinTileLerp.y));
+	TilePlanes[3] = float4( 0, 1, 0, lerp(ALVTranslatedWorldCullingAABBMin.y, ALVTranslatedWorldCullingAABBMax.y, MaxTileLerp.y));
+	
+	uint ALVCount = 0;
+	for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
+	{
+		if (ALVCount == ALVWorldCullingMaxInstanceCount)
+		{
+			break;
+		}
+
+		float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
+		Sphere.xyz += DFHackToFloat(PrimaryView.PreViewTranslation).xyz;	// TODO move culling data into translated world space to avoid this translation here. Need to adapte the screen tile culling above too. See also TranslatedWorldCenter.
+
+		bool bCompletelyOutside = false;
+		UNROLL
+		for (uint i = 0; i < 4; ++i)
+		{
+			if (dot(TilePlanes[i].xy, Sphere.xy) - TilePlanes[i].w > Sphere.w)
+			{
+				bCompletelyOutside = true;
+				break;
+			}
+		}
+
+		if (!bCompletelyOutside)
+		{
+			AmbientLightingVolumeWorldCullingDataTextureUAV[uint3(TileCoord, 1 + ALVCount)] = ALVIndex;
+			ALVCount++;
+		}
+	}
+
+	AmbientLightingVolumeWorldCullingDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
+}
