@@ -37,4 +37,10 @@ ENGINE_API bool VerifySamplerType(const FString& TexturePathName, EMaterialSampl
  */
 ENGINE_API bool VerifySamplerType(EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const UTexture* Texture, EMaterialSamplerType SamplerType, FString& OutErrorMessage);
 
+/**
+ * Returns a hash of the texture state that affects the code generated for texture sample (texture type and derived sampler type).
+ * Payload-only changes (source data, resolution, mips) do not affect it.
+ */
+ENGINE_API uint64 GetTextureCompileRelevantStateHash(const UTexture* Texture);
+
 } // MaterialExpressionUtils

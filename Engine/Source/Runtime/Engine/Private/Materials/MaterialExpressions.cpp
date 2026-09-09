@@ -2540,6 +2540,19 @@ void UMaterialExpressionTextureBase::PostEditChangeProperty(FPropertyChangedEven
 	}
 }
 
+void UMaterialExpressionTextureBase::GetTexturesForceMaterialRecompile(TArray<UTexture*>& Textures) const
+{
+	if (Texture)
+	{
+		Textures.AddUnique(Texture);
+	}
+}
+
+uint64 UMaterialExpressionTextureBase::GetTexturesForceMaterialRecompileHash() const
+{
+	return MaterialExpressionUtils::GetTextureCompileRelevantStateHash(Texture);
+}
+
 FString UMaterialExpressionTextureBase::GetDescription() const
 {
 	FString Result = Super::GetDescription();

@@ -36,6 +36,7 @@
 #include "Materials/MaterialExpressionRuntimeVirtualTextureOutput.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
@@ -133,6 +134,16 @@ static TAutoConsoleVariable<bool> CVarMaterialsDuplicateVerbatim(
 	TEXT("When enabled, when a material or material function is duplicated, it will not change StateId (which influences DDC keys) pre-emptively.\n")
 	TEXT("Default: false"),
 	ECVF_Default);
+
+#if WITH_EDITOR
+static bool GTextureStateInShaderMapHash = true;
+static FAutoConsoleVariableRef CVarTextureStateInShaderMapHash(
+	TEXT("r.Material.TextureStateInShaderMapHash"),
+	GTextureStateInShaderMapHash,
+	TEXT("When enabled, compile-relevant texture state contributes to material shadermap DDC keys.\n")
+	TEXT("Modifying this invalidates all material shadermaps."),
+	ECVF_ReadOnly);
+#endif
 
 namespace MaterialImpl
 {
@@ -1597,6 +1608,24 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterial::GetExpressions() con
 {
 	return GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
+
+TArray<TObjectPtr<UMaterialExpression>> UMaterial::GetAllExpressions() const
+{
+	TArray<TObjectPtr<UMaterialExpression>> Expressions;
+	Expressions.Append(GetEditorOnlyData()->ExpressionCollection.Expressions);
+
+	for (const FMaterialFunctionInfo& FunctionInfo : GetCachedExpressionData().FunctionInfos)
+	{
+		if (!FunctionInfo.Function)
+		{
+			continue;
+		}
+
+		Expressions.Append(FunctionInfo.Function->GetExpressions());
+	}
+
+	return Expressions;
+}
 #endif
 
 #if WITH_EDITOR
@@ -2499,8 +2528,14 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 #if WITH_EDITOR
 uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 {
+	if (!GTextureStateInShaderMapHash)
+	{
+		return 0;
+	}
+
 	uint64 ForceRecompileTexturesHash = 0;
-	for (const UMaterialExpression *MaterialExpression : GetExpressions())
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)
 		{
@@ -2516,7 +2551,8 @@ uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 
 bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)
 {
-	for (const UMaterialExpression *MaterialExpression : GetExpressions())
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)
 		{

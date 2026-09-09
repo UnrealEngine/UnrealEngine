@@ -58,6 +58,12 @@ public:
 	virtual bool CanReferenceTexture() const override { return true; }
 
 #if WITH_EDITOR
+	/** Reports the sampled texture so programmatic texture changes (load-time fixups, reimports) recompile loaded materials using it. */
+	ENGINE_API virtual void GetTexturesForceMaterialRecompile(TArray<UTexture*>& Textures) const override;
+
+	/** Returns a hash of the texture's compile-relevant state. */
+	ENGINE_API virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
+
 	/**
 	 * Return true for any texture that should appear in the asset picker.
 	 * Default will accept any UTexture derived asset.

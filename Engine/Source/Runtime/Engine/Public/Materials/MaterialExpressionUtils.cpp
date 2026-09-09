@@ -3,6 +3,7 @@
 #include "Materials/MaterialExpressionUtils.h"
 
 #include "Containers/EnumAsByte.h"
+#include "Hash/xxhash.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Engine/Texture.h"
@@ -113,6 +114,25 @@ bool VerifySamplerType(EShaderPlatform ShaderPlatform, const ITargetPlatform* Ta
 	}
 
 	return VerifySamplerType(Texture->GetPathName(), CorrectSamplerType, Texture->SRGB, SamplerType, OutErrorMessage);
+}
+
+uint64 GetTextureCompileRelevantStateHash(const UTexture* Texture)
+{
+	if (!Texture)
+	{
+		return 0;
+	}
+
+	// MaterialType covers the texture dimension/class and whether it is virtual (MCT_TextureVirtual).
+	// The derived sampler type covers SRGB, CompressionSettings and LODGroup - everything the
+	// translator bakes into the generated sampling code.
+	const EMaterialValueType MaterialType = Texture->GetMaterialType();
+	const EMaterialSamplerType SamplerType = GetSamplerTypeForTexture(Texture);
+
+	FXxHash64Builder Builder;
+	Builder.Update(&MaterialType, sizeof(MaterialType));
+	Builder.Update(&SamplerType, sizeof(SamplerType));
+	return Builder.Finalize().Hash;
 }
 
 } // MaterialExpressionUtils

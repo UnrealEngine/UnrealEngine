@@ -1516,6 +1516,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
+
+	/** Includes subgraphs expressions. */
+	ENGINE_API TArray<TObjectPtr<UMaterialExpression>> GetAllExpressions() const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
