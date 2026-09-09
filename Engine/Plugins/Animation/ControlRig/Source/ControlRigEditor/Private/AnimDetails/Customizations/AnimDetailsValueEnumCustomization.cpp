@@ -7,9 +7,11 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
 #include "AnimDetails/Widgets/SAnimDetailsPropertySelectionBorder.h"
+#include "ControlRig.h"
 #include "DetailWidgetRow.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
+#include "Rigs/RigHierarchy.h"
 #include "ScopedTransaction.h"
 #include "SEnumCombo.h"
 
@@ -62,6 +64,7 @@ namespace UE::ControlRigEditor
 				+ SOverlay::Slot()
 				[
 					SNew(SEnumComboBox, EnumType)
+					.EnumValueSubset(GetLimitedEnumValues())
 					.OnEnumSelectionChanged(this, &FAnimDetailsValueEnumCustomization::OnEnumValueChanged)
 					.CurrentValue(this, &FAnimDetailsValueEnumCustomization::GetEnumIndex)
 				]
@@ -168,6 +171,29 @@ namespace UE::ControlRigEditor
 		}
 
 		return nullptr;
+	}
+
+	TArray<int32> FAnimDetailsValueEnumCustomization::GetLimitedEnumValues() const
+	{
+		if (!EnumIndexPropertyHandle.IsValid() ||
+			!EnumIndexPropertyHandle->IsValidHandle())
+		{
+			return {};
+		}
+
+		TArray<UObject*> OuterObjects;
+		EnumIndexPropertyHandle->GetOuterObjects(OuterObjects);
+
+		const UAnimDetailsProxyBase* Proxy = OuterObjects.IsEmpty() ? nullptr : Cast<UAnimDetailsProxyBase>(OuterObjects[0]);
+		const UControlRig* ControlRig = Proxy ? Proxy->GetControlRig() : nullptr;
+		const URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
+		const FRigControlElement* ControlElement = Proxy ? Proxy->GetControlElement() : nullptr;
+		if (!Hierarchy || !ControlElement)
+		{
+			return {};
+		}
+
+		return Hierarchy->GetControlSettingsTopology(ControlElement).GetLimitedEnumValues();
 	}
 
 	int32 FAnimDetailsValueEnumCustomization::GetEnumIndex() const

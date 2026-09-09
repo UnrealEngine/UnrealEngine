@@ -1461,6 +1461,47 @@ void FControlSettingsTopology::ApplyLimits(FTransform& InOutValue) const
 	InOutValue = Value.GetAsTransform(ControlType, PrimaryAxis);
 }
 
+TArray<int32> FControlSettingsTopology::GetLimitedEnumValues() const
+{
+	TArray<int32> Values;
+
+	if(ControlType != ERigControlType::Integer || ControlEnum == nullptr || LimitEnabled.IsEmpty())
+	{
+		return Values;
+	}
+
+	const FRigControlLimitEnabled& Limit = LimitEnabled[0];
+	if(!Limit.IsOn())
+	{
+		return Values;
+	}
+
+	int32 Minimum = MinimumValue.Get<int32>();
+	int32 Maximum = MaximumValue.Get<int32>();
+
+	// FRigControlLimitEnabled::Apply tolerates an inverted range, so do the same here
+	if(Limit.bMinimum && Limit.bMaximum && Minimum > Maximum)
+	{
+		Swap(Minimum, Maximum);
+	}
+
+	// the last entry of an enum is its (hidden) max value - it is never a valid choice
+	const int32 NumValues = ControlEnum->NumEnums() - 1;
+	Values.Reserve(NumValues);
+
+	for(int32 Index = 0; Index < NumValues; Index++)
+	{
+		const int32 Value = static_cast<int32>(ControlEnum->GetValueByIndex(Index));
+		if((Limit.bMinimum && Value < Minimum) || (Limit.bMaximum && Value > Maximum))
+		{
+			continue;
+		}
+		Values.Add(Value);
+	}
+
+	return Values;
+}
+
 FRigControlValue FControlSettingsTopology::GetIdentityValue() const
 {
 	FRigControlValue Value;
