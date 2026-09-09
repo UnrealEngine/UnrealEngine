@@ -9,6 +9,8 @@
 
 #define UE_API MOVIERENDERPIPELINEEDITOR_API
 
+class FMoviePipelinePIEInitializationScreen;
+class SWindow;
 class UMoviePipeline;
 
 // These are deprecated, see OnIndividualShotWorkFinishedDelegate which contains both the job and the data actually rendered.
@@ -32,6 +34,7 @@ class UMoviePipelinePIEExecutor : public UMoviePipelineLinearExecutorBase
 	
 public:
 	UE_API UMoviePipelinePIEExecutor();
+	UE_API virtual ~UMoviePipelinePIEExecutor() override;
 
 public:
 	/** Deprecated. Use OnIndividualJobWorkFinished instead. */
@@ -123,6 +126,15 @@ private:
 	/** Called a short period of time after OnPIEMoviePipelineFinished to allow Editor the time to fully close PIE before we make a new request. */
 	UE_API void DelayedFinishNotification();
 
+	/** Removes the initialization screen once initialization has completed. */
+	UE_API void ClearInitializationScreen();
+
+	/** Initializes whichever pipeline type is active for this job. */
+	UE_API void InitializeActivePipeline(UMoviePipelineExecutorJob* InJob);
+
+	/** Removes the initialization screen after the pipeline's first engine-system flush and before rendering begins. */
+	UE_API void OnEngineSystemsFlushed();
+
 	/** Unbinds delegates used only while waiting for PIE startup. */
 	UE_API void UnbindPIEStartupDelegates();
 
@@ -132,7 +144,7 @@ private:
 	/** Restores editor timing and validation-log state after PIE exits or fails to start. */
 	UE_API void RestoreEditorState();
 
-	/** Cleans up an aborted PIE startup and preserves the executor's existing finished-notification contract. */
+	/** Cleans up and reports a fatal PIE startup failure. */
 	UE_API void FailPIEStartup(const FText& InFailureReason);
 
 private:
@@ -141,7 +153,10 @@ private:
 	int32 RemainingInitializationFrames;
 	bool bPreviousUseFixedTimeStep;
 	double PreviousFixedTimeStepDelta;
-	TWeakPtr<class SWindow> WeakCustomWindow;
+	TWeakPtr<SWindow> WeakCustomWindow;
+
+	/** Initialization-screen implementation for the PIE preview window. */
+	TUniquePtr<FMoviePipelinePIEInitializationScreen> InitializationScreen;
 
 	/** Whether the next PIE cancellation belongs to a pre-existing session being replaced by our request. */
 	bool bIgnoreNextPIEStartupCancel = false;

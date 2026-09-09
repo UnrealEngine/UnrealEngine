@@ -306,6 +306,7 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 	// Flush built-in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
 	FlushAsyncEngineSystems(InTimeStepData.EvaluatedConfig);
+	GetOwningGraph()->NotifyMoviePipelineEngineSystemsFlushed();
 
 	// Empty the camera overscan cache at the start of each frame
 	if (InTimeStepData.bIsFirstTemporalSampleForFrame)
