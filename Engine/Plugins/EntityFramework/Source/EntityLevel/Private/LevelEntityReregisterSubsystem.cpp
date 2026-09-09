@@ -28,12 +28,17 @@ void ULevelEntityReregisterSubsystem::OnGlobalComponentReregisterContextCreated(
 {
 	// Mirrors the tear-down half of ALevelEntity::UnregisterAllComponents(), which a global
 	// reregister sweep never calls (see class comment).
+	check(ReregisteringLevelEntities.IsEmpty());
 	for (TActorIterator<ALevelEntity> It(GetWorld()); It; ++It)
 	{
 		ALevelEntity* LevelEntity = *It;
-		if (!LevelEntity->bSuspendWorldNotification)
+		// bEntitiesAddedToScene gates the snapshot as well as the removal: RemoveEntitiesFromScene() is a
+		// no-op without it, so snapshotting regardless would have the Destroyed handler add an entity the
+		// sweep never took out.
+		if (!LevelEntity->bSuspendWorldNotification && LevelEntity->bEntitiesAddedToScene)
 		{
 			LevelEntity->RemoveEntitiesFromScene();
+			ReregisteringLevelEntities.Add(LevelEntity);
 		}
 	}
 
@@ -62,17 +67,24 @@ void ULevelEntityReregisterSubsystem::OnGlobalComponentReregisterContextCreated(
 
 void ULevelEntityReregisterSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
-	// Mirrors the rebuild half of ALevelEntity::PreRegisterAllComponents().
-	// HasActorRegisteredAllComponents() gates out an actor that is itself still mid-registration outside of the sweep.
-	for (TActorIterator<ALevelEntity> It(GetWorld()); It; ++It)
+	// Mirrors the rebuild half of ALevelEntity::PreRegisterAllComponents(), over exactly the set the
+	// Created handler removed - an entity this subsystem took out of the scene has to go back in,
+	// including one whose owning actor is still mid-registration.
+	for (const TWeakObjectPtr<ALevelEntity>& WeakLevelEntity : ReregisteringLevelEntities)
 	{
-		ALevelEntity* LevelEntity = *It;
+		ALevelEntity* LevelEntity = WeakLevelEntity.Get();
+		if (!LevelEntity)
+		{
+			continue;
+		}
+
 		UWorld* World = LevelEntity->GetWorld();
-		if (!LevelEntity->bSuspendWorldNotification && LevelEntity->HasActorRegisteredAllComponents() && World && LevelEntity->IsValidWorldForSimulation(World))
+		if (!LevelEntity->bSuspendWorldNotification && World && LevelEntity->IsValidWorldForSimulation(World))
 		{
 			LevelEntity->AddEntitiesToScene();
 		}
 	}
+	ReregisteringLevelEntities.Empty();
 
 	TArray<TNotNull<verse::entity*>> TransientEntitiesToReadd;
 	for (const TWeakObjectPtr<verse::entity>& WeakEntity : ReregisteringTransientEntities)

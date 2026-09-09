@@ -9,6 +9,8 @@
 
 #define UE_API ENTITYLEVEL_API
 
+class ALevelEntity;
+
 namespace verse
 {
 class entity;
@@ -41,6 +43,11 @@ public:
 private:
 	void OnGlobalComponentReregisterContextCreated();
 	void OnGlobalComponentReregisterContextDestroyed();
+
+	// Snapshot of the ALevelEntity actors removed from the scene by the Created handler, so the Destroyed
+	// handler re-adds exactly that set. Re-deriving the set by re-walking the world would re-evaluate
+	// registration state that can have moved on mid-sweep, leaving an entity removed and never restored.
+	TArray<TWeakObjectPtr<ALevelEntity>> ReregisteringLevelEntities;
 
 	// Snapshot of the transient (non-level_entity, non-simulation_entity) children detached from the
 	// world's simulation root by the Created handler, so the Destroyed handler can reattach the same
