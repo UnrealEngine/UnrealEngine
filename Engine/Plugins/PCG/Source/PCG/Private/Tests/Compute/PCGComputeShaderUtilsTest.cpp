@@ -105,8 +105,9 @@ namespace PCGComputeShaderUtilsTest
 		const UPCGMetadata* Metadata = InPoints->ConstMetadata();
 		const FPCGMetadataAttribute<T>* Attribute = Metadata ? Metadata->GetConstTypedAttribute<T>(FName(InName)) : nullptr;
 
-		if (!InTest->TestNotNull(*FString::Printf(TEXT("Output has '%s' attribute of the expected type"), InName), Attribute))
+		if (!Attribute)
 		{
+			InTest->AddError(FString::Printf(TEXT("Output has no '%s' attribute of the expected type"), InName));
 			return false;
 		}
 
