@@ -50,6 +50,7 @@ private:
 	struct FFilesToOpen
 	{
 		TArray<FString> Images;
+		TArray<FString> PSDImages;
 		TArray<FString> AppleProResMovies;
 		TArray<FString> AvidDNxHRMovies;
 		TArray<FString> MP4Movies;
@@ -66,6 +67,7 @@ private:
 
 		FString HighestPriorityImageExtension;
 		FString HighestPriorityVideoExtension;
+		TSet<FString> UnrecognizedExtensions;
 	};
 
 	/** Sorts through all of the given rendered data and determines which images/videos should be opened. */
@@ -105,8 +107,8 @@ private:
 	void LaunchFilesWithSettings(const TArray<FString>& InFilesToOpen, const FMovieGraphPostRenderVideoPlayOptions* InPlayOptions, const TTuple<FString, FString>& InFrameRangeToOpen) const;
 
 	/**
-	 * Gets the extension's priority according to the Output Type Priority Order list, or 10000 if the extension was not found. A lower index indicates
-	 * higher priority.
+	 * Gets the extension's priority according to the Output Type Priority Order list, or UnrecognizedExtensionPriority if the extension was not found.
+	 * A lower index indicates higher priority.
 	 */
 	int32 GetExtensionPriorityIndex(const FString& InExtension) const;
 
@@ -123,6 +125,9 @@ private:
 	static UMoviePipelineOutputDataContainer* GetPersistedOutputData();
 
 private:
+	/** Priority assigned to extensions that are absent from the configured output type priority order. */
+	static constexpr int32 UnrecognizedExtensionPriority = 10000;
+
 	/** The package path for the output data persisted across editor sessions (see PersistOutputData()). */
 	inline static const FString PersistedOutputDataPackagePath = TEXT("/Temp/MovieRenderPipeline/MostRecentOutputData");
 
