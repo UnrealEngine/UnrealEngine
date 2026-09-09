@@ -3651,6 +3651,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 			if (bAllowResolve == false)
 			{
 				// Can't use the Resolve API to read this data
+				UE_LOGF(LogIoStoreOnDemand, Error, "Not allowed to resolve the chunk %ls from CAS, ChunkId='%ls', Hash='%ls', Type='%ls'", LexToString(CacheState.Cas.GetType()), *LexToString(Request->ChunkId), *LexToString(ChunkRequest.ChunkInfo.Hash()), *LexToString(Request->ChunkId.GetChunkType()));
 				CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 				return true;
 			}
@@ -3681,6 +3682,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	if (bAllowResolve == false)
 	{
 		// Can't use the Resolve API to read this data
+		UE_LOGF(LogIoStoreOnDemand, Error, "Not allowed to resolve the chunk %ls from CAS, ChunkId='%ls', Hash='%ls', Type='%ls'", LexToString(CacheState.Cas.GetType()), *LexToString(Request->ChunkId), *LexToString(ChunkRequest.ChunkInfo.Hash()), *LexToString(Request->ChunkId.GetChunkType()));
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
 	}
@@ -3939,8 +3941,9 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 
 EOnDemandInstallCasType FOnDemandInstallCache::GetCasType(EIoChunkType ChunkType) const
 {
+	// Note: EIoChunkType::ShaderCodeLibrary is intentionally kept in the general CAS, as it is access via regular Read request.
 	if (ChunkType == EIoChunkType::MemoryMappedBulkData ||
-		(CVars::MemoryMappedShadersEnabled() && (ChunkType == EIoChunkType::ShaderCode || ChunkType == EIoChunkType::ShaderCodeLibrary)))
+		(CVars::MemoryMappedShadersEnabled() && ChunkType == EIoChunkType::ShaderCode))
 	{
 		if (GetCacheState(EOnDemandInstallCasType::MMap) != nullptr)
 		{
