@@ -14,7 +14,6 @@
 
 #include "Decorations/IMovieSceneTrackDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
-#include "Decorations/IMovieSceneLifetimeDecoration.h"
 #include "Decorations/MovieSceneTrackRowDecoration.h"
 
 #include "Evaluation/MovieSceneEvaluationTrack.h"
@@ -168,23 +167,11 @@ void UMovieSceneTrack::OnAddedToMovieScene(UMovieScene* MovieScene)
 
 	// If this is being renamed into a movie scene structure, simulate re-addition of the
 	//    decorations to ensure any external references within the MovieScene are updated.
-	for (UObject* Decoration : GetDecorations())
-	{
-		if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-		{
-			Lifetime->OnReconstruct(MovieScene);
-		}
-	}
+	ReconstructLifetimeDecorations(MovieScene);
 
 	for (UMovieSceneSection* Section : GetAllSections())
 	{
-		for (UObject* Decoration : Section->GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnReconstruct(MovieScene);
-			}
-		}
+		Section->ReconstructLifetimeDecorations(MovieScene);
 	}
 }
 
@@ -194,23 +181,11 @@ void UMovieSceneTrack::OnRemovedFromMovieScene()
 
 	if (UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
 	{
-		for (UObject* Decoration : GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnDestroy(MovieScene);
-			}
-		}
+		DestroyLifetimeDecorations(MovieScene);
 
 		for (UMovieSceneSection* Section : GetAllSections())
 		{
-			for (UObject* Decoration : Section->GetDecorations())
-			{
-				if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-				{
-					Lifetime->OnDestroy(MovieScene);
-				}
-			}
+			Section->DestroyLifetimeDecorations(MovieScene);
 		}
 	}
 }

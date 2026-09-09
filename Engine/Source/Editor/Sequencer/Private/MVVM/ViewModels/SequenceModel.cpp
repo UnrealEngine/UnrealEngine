@@ -167,10 +167,10 @@ void FSequenceModel::SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSeq
 		GetChildrenForList(&DecorationModelList).Empty();
 		if (InSequence)
 		{
-			for (UObject* Decoration : InSequence->GetMovieScene()->GetDecorations())
-			{
-				OnDecorationAdded(Decoration);
-			}
+			InSequence->GetMovieScene()->ForEachObjectDecoration([this](UObject* const Decoration)
+				{
+					OnDecorationAdded(Decoration);
+				});
 		}
 	}
 }

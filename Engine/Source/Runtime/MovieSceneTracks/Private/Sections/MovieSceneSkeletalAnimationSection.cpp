@@ -157,14 +157,11 @@ EMovieSceneChannelProxyType UMovieSceneSkeletalAnimationSection::CacheChannelPro
 		}
 	}
 
-	for (UObject* Decoration : GetDecorations())
-	{
-		if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+	ForEachObjectDecoration<IMovieSceneChannelDecoration>([&Channels](IMovieSceneChannelDecoration* ChannelDecoration)
 		{
 			// Result doesn't matter because we always return EMovieSceneChannelProxyType::Dynamic anyway
 			ChannelDecoration->PopulateChannelProxy(Channels);
-		}
-	}
+		});
 
 
 

@@ -74,10 +74,11 @@ TArray<UObject*> UMovieSceneDecorationContainerExtensions::GetDecorations(UMovie
 	}
 
 	TArray<UObject*> Result;
-	for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
-	{
-		Result.Add(Decoration);
-	}
+	Result.Reserve(Container->GetDecorationEntries().Num());
+	Container->ForEachObjectDecoration([&Result](UObject* const InDecoration)
+		{
+			Result.Add(InDecoration);
+		});
 	return Result;
 }
 
