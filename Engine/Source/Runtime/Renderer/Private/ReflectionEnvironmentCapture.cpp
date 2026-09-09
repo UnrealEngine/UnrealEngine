@@ -175,6 +175,17 @@ static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeTranslucency(
 	TEXT("Whether translucent rendering should be enabled for runtime reflection captures.\n")
 );
 
+// Gates both the capture-time irradiance convolution (which overwrites the cubemap's bottom mips) and the
+// DIFFUSE_FROM_CAPTURE shader permutations that read them. Read-only for that reason.
+static TAutoConsoleVariable<bool> CVarReflectionCaptureDiffuseFromCapture(
+	TEXT("r.ReflectionCapture.DiffuseFromCapture"),
+	false,
+	TEXT("Diffuse lighting comes from Ambient Lighting Volume scene captures, replacing sky lighting where present. Requires\n")
+	TEXT("r.AmbientLightingVolume.AllowSceneCapture to allow captures, and the per-volume opt-in toggle on the Ambient Lighting\n")
+	TEXT("Volume. Not modifiable at runtime, as it affects shader compilation. Default = false."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeMode(
 	TEXT("r.ReflectionCapture.Runtime.Mode"),
 	2,
@@ -1268,12 +1279,11 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 
 		FRDGTexture* FilteredCube = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr);
 
-		static auto* CVarDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
-		static auto* CVarDiffuseReference = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SceneCapture.DiffuseIrradianceReference"));
-
 		// Matches logic in UpdateSceneCaptureContents
-		if (CVarDiffuseFromCapture && CVarDiffuseFromCapture->GetValueOnRenderThread())
+		if (PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()))
 		{
+			static auto* CVarDiffuseReference = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SceneCapture.DiffuseIrradianceReference"));
+
 			if (CVarDiffuseReference && CVarDiffuseReference->GetValueOnAnyThread())
 			{
 				// Uses exhaustive convolution to 8x8 cube map mips and below

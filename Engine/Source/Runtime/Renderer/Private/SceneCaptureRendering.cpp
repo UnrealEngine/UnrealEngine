@@ -86,8 +86,6 @@ static FAutoConsoleVariableRef CVarRayTracingSceneCaptures(
 	TEXT(" 1: on"),
 	ECVF_Default);
 
-extern TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture;
-
 static TAutoConsoleVariable<bool> CVarDiffuseIrradianceReference(
 	TEXT("r.SceneCapture.DiffuseIrradianceReference"),
 	true,
@@ -2180,7 +2178,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				if (bIncludesLastFace && !ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
 				{
 					// Only generate diffuse irradiance mips if the rendering feature is enabled for the reflection pass.
-					if (CVarMobileDiffuseFromCapture.GetValueOnAnyThread())
+					if (PlatformSupportsDiffuseFromCapture(Inputs.Renderer->ShaderPlatform))
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{

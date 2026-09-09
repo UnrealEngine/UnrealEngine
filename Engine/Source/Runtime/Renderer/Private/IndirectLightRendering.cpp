@@ -390,6 +390,7 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 	class FSkyShadowing : SHADER_PERMUTATION_BOOL("APPLY_SKY_SHADOWING");
 	class FReflectionSourceType : SHADER_PERMUTATION_ENUM_CLASS("REFLECTION_SOURCE_TYPE", EReflectionSourceType);
 	class FHairComplexTransmittance : SHADER_PERMUTATION_BOOL("USE_HAIR_COMPLEX_TRANSMITTANCE");
+	class FDiffuseFromCapture : SHADER_PERMUTATION_BOOL("DIFFUSE_FROM_CAPTURE");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FHasBoxCaptures,
@@ -400,7 +401,8 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 		FSkyShadowing,
 		FReflectionSourceType,
 		Substrate::FSubstrateTileType,
-		FHairComplexTransmittance>;
+		FHairComplexTransmittance,
+		FDiffuseFromCapture>;
 
 	static EReflectionSourceType GetReflectionSourceType(bool bIsLumenStandalone, bool bIsTiledSSR)
 	{
@@ -435,10 +437,17 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 			PermutationVector.Set<Substrate::FSubstrateTileType>(0);
 		}
 
+		// Capture diffuse is only wired through the Substrate env lighting path. The non-Substrate branch of
+		// ReflectionEnvironmentPixelShader.usf composites specular only, so the permutation would be a duplicate.
+		if (!Substrate::IsSubstrateEnabled())
+		{
+			PermutationVector.Set<FDiffuseFromCapture>(false);
+		}
+
 		return PermutationVector;
 	}
 
-	static FPermutationDomain BuildPermutationVector(const FViewInfo& View, bool bBoxCapturesOnly, bool bSphereCapturesOnly, bool bSupportDFAOIndirectOcclusion, bool bEnableSkyLight, bool bEnableDynamicSkyLight, bool bApplySkyShadowing, bool bLumenStandaloneReflections, bool bIsTiledSSR, bool bHasHairCardsOrMeshes, ESubstrateTileType TileType)
+	static FPermutationDomain BuildPermutationVector(const FViewInfo& View, bool bBoxCapturesOnly, bool bSphereCapturesOnly, bool bSupportDFAOIndirectOcclusion, bool bEnableSkyLight, bool bEnableDynamicSkyLight, bool bApplySkyShadowing, bool bLumenStandaloneReflections, bool bIsTiledSSR, bool bHasHairCardsOrMeshes, bool bDiffuseFromCapture, ESubstrateTileType TileType)
 	{
 		FPermutationDomain PermutationVector;
 
@@ -451,6 +460,7 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 		PermutationVector.Set<FReflectionSourceType>(GetReflectionSourceType(bLumenStandaloneReflections,bIsTiledSSR));
 		PermutationVector.Set<Substrate::FSubstrateTileType>(0);
 		PermutationVector.Set<FHairComplexTransmittance>(bHasHairCardsOrMeshes);
+		PermutationVector.Set<FDiffuseFromCapture>(bDiffuseFromCapture);
 		if (Substrate::IsSubstrateEnabled())
 		{
 			check(TileType <= ESubstrateTileType::EComplexSpecial);
@@ -468,6 +478,12 @@ class FReflectionEnvironmentSkyLightingPS : public FGlobalShader
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (!Substrate::ShouldCompileSubstrateTileTypePermutations(PermutationVector.Get<Substrate::FSubstrateTileType>(), Parameters.Platform))
+		{
+			return false;
+		}
+
+		const bool bUsesDiffuseFromCapture = PlatformSupportsDiffuseFromCapture(Parameters.Platform) && Substrate::IsSubstrateEnabled();
+		if (bUsesDiffuseFromCapture != PermutationVector.Get<FDiffuseFromCapture>())
 		{
 			return false;
 		}
@@ -1887,11 +1903,13 @@ static void AddSkyReflectionPass(
 	const bool bCheckerboardSubsurfaceRendering = IsSubsurfaceCheckerboardFormat(SceneColorTexture.Target->Desc.Format, View);
 	const bool bNeedHairComplexTransmittance = View.HairCardsMeshElements.Num() > 0	|| IsHairComplexTransmittanceEnabled(View.GetShaderPlatform());
 
+	const bool bDiffuseFromCapture = PlatformSupportsDiffuseFromCapture(View.GetShaderPlatform());
+
 	auto PermutationVector = FReflectionEnvironmentSkyLightingPS::BuildPermutationVector(
 		View, bHasBoxCaptures, bHasSphereCaptures, DynamicBentNormalAO != 0.0f,
 		bSkyLight, bDynamicSkyLight, bApplySkyShadowing,
 		bLumenStandaloneReflections, bIsTiledSSR, bNeedHairComplexTransmittance,
-		SubstrateTileMaterialType);
+		bDiffuseFromCapture, SubstrateTileMaterialType);
 
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 	const bool bSubstrateLightingPassesTiled = Substrate::AreLightingPassesTiled();
@@ -2080,6 +2098,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
 		{
 			// Specular was already composited in FDiffuseIndirectCompositePS
+			// Diffuse from ambient lighting volume scene captures is not applied at all in this case
 			continue;
 		}
 		// Standalone Lumen Reflections using HWRT and hit lighting

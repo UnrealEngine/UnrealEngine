@@ -97,6 +97,11 @@ float3 GatherRadiance(float CompositeAlpha, float3 TranslatedWorldPosition, floa
 	float IndirectSpecularOcclusion = 1.0f;
 	float3 ExtraIndirectSpecular = 0;
 
+#if DIFFUSE_FROM_CAPTURE
+	// In practice we should not hit this branch as DIFFUSE_FROM_CAPTURE is only true for Substrate and this is the non-Substrate path, but it may be compiled
+	half4 IgnoredDiffuseIBL = half4(0.0f, 0.0f, 0.0f, 1.0f);
+#endif
+
 #if SUPPORT_DFAO_INDIRECT_OCCLUSION
 	float IndirectDiffuseOcclusion;
 	GetDistanceFieldAOSpecularOcclusion(BentNormal, RayDirection, Roughness, ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE, IndirectSpecularOcclusion, IndirectDiffuseOcclusion, ExtraIndirectSpecular);
@@ -116,7 +121,11 @@ float3 GatherRadiance(float CompositeAlpha, float3 TranslatedWorldPosition, floa
 		NumCulledReflectionCaptures, 
 		CaptureDataStartIndex, 
 		0,
-		bCompositeSkylight);
+		bCompositeSkylight
+#if DIFFUSE_FROM_CAPTURE
+		, (half3)BentNormal, IgnoredDiffuseIBL
+#endif
+		);
 }
 
 float4 CompositeReflections(float4 ReflectionInput, float2 BufferUV, float InRoughness, uint ShadingModelID)
@@ -540,6 +549,9 @@ void ReflectionEnvironmentSkyLighting(
 	
 			float3 DiffuseLighting = 0;
 			float3 SpecularLighting = 0;
+		#if DIFFUSE_FROM_CAPTURE
+			float3 CaptureDiffuseLighting = 0;
+		#endif
 			SubstrateEnvLightingCommon(
 				SubstrateEnvLight,
 				SubstrateIrradianceAndOcclusion,
@@ -555,7 +567,11 @@ void ReflectionEnvironmentSkyLighting(
 				TranslatedWorldPosition,
 				CombinedScreenAndMaterialAO,
 				DiffuseLighting,
-				SpecularLighting);
+				SpecularLighting
+			#if DIFFUSE_FROM_CAPTURE
+				, CaptureDiffuseLighting
+			#endif
+				);
 
 		#if REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE
 			{
@@ -564,7 +580,10 @@ void ReflectionEnvironmentSkyLighting(
 				SpecularLighting *= View.PreExposure; 
 
 				// Diffuse lighting needs pre exposition as GetEnvDiffuseLighting() is not preexposed
-				DiffuseLighting *= View.PreExposure; 
+				DiffuseLighting *= View.PreExposure;
+			#if DIFFUSE_FROM_CAPTURE
+				CaptureDiffuseLighting *= View.PreExposure;
+			#endif
 
 				const FLumenReflectionOnlyOutput LumenReflections = GetLumenReflectionOnly(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, Texture2DArraySample(LumenReflectionTexture, LumenReflectionTextureSampler, float3(BufferUV, ClosureIndex)));
 
@@ -607,6 +626,9 @@ void ReflectionEnvironmentSkyLighting(
 
 				DiffuseLighting *= Sample.DiffuseFactor;
 				SpecularLighting *= Sample.SpecularFactor;
+			#if DIFFUSE_FROM_CAPTURE
+				CaptureDiffuseLighting *= Sample.DiffuseFactor;
+			#endif
 
 			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 				BRANCH
@@ -629,6 +651,11 @@ void ReflectionEnvironmentSkyLighting(
 			#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
 			SpecularLighting *= ALVSample.SpecularTint; // Affects sky reflections.
 			#endif
+		#endif
+
+		#if DIFFUSE_FROM_CAPTURE
+			// The capture cubemap already carries the volume's own lighting, so it is not tinted again.
+			DiffuseLighting += CaptureDiffuseLighting;
 		#endif
 
 			FLightAccumulator Out = (FLightAccumulator)0;

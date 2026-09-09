@@ -105,7 +105,7 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 			: EReflectionCaptureFillMode::RuntimeSceneCapture)
 	, ComponentGT(InComponent)
 	, bSceneCaptureEnabled(InComponent->CaptureSource != EAmbientLightingVolumeCaptureSource::None)
-	, bSceneCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
+	, bSceneCaptureContributesDiffuse(InComponent->bDiffuseFromCapture)
 {
 	// Initialize common reflection-capture settings
 	PackedIndex = INDEX_NONE;

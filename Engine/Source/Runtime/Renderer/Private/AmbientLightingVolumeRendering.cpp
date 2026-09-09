@@ -160,6 +160,12 @@ static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
 }
 
 
+bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> DiffuseFromCaptureIniValue(TEXT("r.ReflectionCapture.DiffuseFromCapture"));
+	return ProjectSupportsAmbientLightingVolumes(Platform) && DiffuseFromCaptureIniValue.Get(Platform);
+}
+
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	if (Scene && Scene->HasAnyAmbientLightingVolume() && !SceneViewFamily.UseDebugViewPS())
@@ -248,7 +254,7 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 =============================================================================*/
 
 /** Whether the volume's runtime reflection capture should be registered in the scene. */
-static bool ShouldRegisterAmbientLightingVolumeRuntimeCapture(const FScene& Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
+static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSceneCapture"));
 
@@ -261,19 +267,12 @@ static bool ShouldRegisterAmbientLightingVolumeRuntimeCapture(const FScene& Scen
 	return VolumeProxy->bSceneCaptureEnabled && CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
 }
 
-/**
- * Whether a volume's skylight tint should be registered in Scene->AmbientLightingVolumes and applied to the scene.
- * Note that tint is suppressed when mobile diffuse from capture is active.
- */
-static bool ShouldRegisterAmbientLightingVolumeTint(const FScene& Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
+/** Whether a volume's skylight tint should be registered in Scene->AmbientLightingVolumes and applied to the scene. */
+static bool ShouldRegisterAmbientLightingVolumeTint(const FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	static auto* CVarSkylightTint = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSkylightTint"));
-	static auto* CVarMobileDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
 
-	const bool bUseRuntimeCapture = ShouldRegisterAmbientLightingVolumeRuntimeCapture(Scene, VolumeProxy);
-	const bool bMobileDiffuseFromCapture = bUseRuntimeCapture && VolumeProxy->bSceneCaptureContributesDiffuse && (Scene.GetShadingPath() == EShadingPath::Mobile) && CVarMobileDiffuseFromCapture && CVarMobileDiffuseFromCapture->GetValueOnAnyThread();
-
-	return VolumeProxy->bTintEnabled && !bMobileDiffuseFromCapture && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
+	return VolumeProxy->bTintEnabled && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
 }
 
 void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
@@ -288,8 +287,8 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
 	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled
-	// or currently within budget. However, if diffuse is provided by the runtime capture, manual tint will be overridden.
-	if (ShouldRegisterAmbientLightingVolumeTint(*Scene, VolumeProxy))
+	// or currently within budget.
+	if (ShouldRegisterAmbientLightingVolumeTint(VolumeProxy))
 	{
 		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
 			[Scene, VolumeProxy](FRHICommandListBase&)
@@ -301,7 +300,7 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	// Every runtime captured volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	if (ShouldRegisterAmbientLightingVolumeRuntimeCapture(*Scene, VolumeProxy))
+	if (ShouldRegisterAmbientLightingVolumeSceneCapture(VolumeProxy))
 	{
 		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
 
@@ -353,7 +352,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 
 		VolumeProxy->ApplyRenderData(NewData);
 
-		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(Scene, VolumeProxy);
+		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(VolumeProxy);
 		const bool bIsRegisteredForTint = Scene.AmbientLightingVolumes.Contains(VolumeProxy);
 		if (bShouldRegisterTint && !bIsRegisteredForTint)
 		{

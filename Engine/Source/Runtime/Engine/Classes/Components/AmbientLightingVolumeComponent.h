@@ -61,11 +61,11 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint"))
 	UAmbientLightingVolumeComponentBlendMode BlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
 
-	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
+	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Diffuse Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::Gray;
 
-	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. Tinting is disabled when DiffuseFromCapture=true. */
+	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor SpecularTint = FLinearColor::White;
 
@@ -112,9 +112,9 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None", UIMin = ".5", UIMax = "4"))
 	float Brightness = 1.0f;
 
-	/** Whether or not the scene capture should also calculate and apply diffuse irradiance on mobile platforms. When false, captures will only contribute specular. Requires r.Mobile.DiffuseFromCapture=1. Overrides skylight tint when active. */
+	/** Whether or not the scene capture should also calculate and apply diffuse irradiance. Requires r.ReflectionCapture.DiffuseFromCapture=1 at cook time. Currently unsupported when Lumen is active. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
-	bool bMobileDiffuseFromCapture = true;
+	bool bDiffuseFromCapture = true;
 
 	/** World space offset to apply before capturing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", AdvancedDisplay, meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides))

@@ -22,14 +22,6 @@
 #include "ClearQuad.h"
 #include "AmbientLightingVolumeRendering.h"
 
-TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
-	TEXT("r.Mobile.DiffuseFromCapture"),
-	false,
-	TEXT("Diffuse lighting comes from ambient lighting volume scene captures on mobile, replacing sky lighting where present. Requires\n")
-	TEXT("r.AmbientLightingVolume.AllowSceneCapture = 1. Not modifiable at runtime, as it affects shader compilation.  Default = false."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeSkyLightPixels(
 	TEXT("r.ReflectionCapture.Runtime.SkyLightPixels"),
 	true,
@@ -403,7 +395,7 @@ public:
 			return false;
 		}
 
-		if (PermutationVector.Get<FDiffuseFromCapture>() && !CVarMobileDiffuseFromCapture.GetValueOnAnyThread())
+		if (PermutationVector.Get<FDiffuseFromCapture>() != PlatformSupportsDiffuseFromCapture(Parameters.Platform))
 		{
 			return false;
 		}
@@ -654,9 +646,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
 	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
-
-	const bool bAllowDiffuseFromCapture = CVarMobileDiffuseFromCapture.GetValueOnRenderThread();
-	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(bAllowDiffuseFromCapture);
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(PlatformSupportsDiffuseFromCapture(View.GetShaderPlatform()));
 
 	TShaderMapRef<FMobileReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 		

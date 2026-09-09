@@ -199,7 +199,9 @@ float3 GetEnvDiffuseLighting(float3 InBentNormal)
 }
 
 // Specular input lighting (reflection capture + sky)
-float3 GetEnvSpecularLighting(
+// With DIFFUSE_FROM_CAPTURE the same capture loop also accumulates indirect diffuse from each opted-in capture.
+// OutDiffuseIBL.a is the fraction of coverage that still needs to be accounted for through sky lighting (in soft transition areas or during fade-in/fade-out).
+float3 GetEnvSpecularLightingAndDiffuseFromCapture(
 	float CompositeAlpha,
 	float3 TranslatedWorldPosition,
 	float3 SpecularDirection,
@@ -208,7 +210,12 @@ float3 GetEnvSpecularLighting(
 	float IndirectSpecularOcclusion,
 	float3 ExtraIndirectSpecular,
 	uint NumCulledReflectionCaptures,
-	uint CaptureDataStartIndex)
+	uint CaptureDataStartIndex
+#if DIFFUSE_FROM_CAPTURE
+	, half3 NormalVector
+	, out half4 OutDiffuseIBL
+#endif
+	)
 {
 	const bool bCompositeSkylight = true;
 	return CompositeReflectionCapturesAndSkylightTWS(
@@ -222,7 +229,12 @@ float3 GetEnvSpecularLighting(
 		NumCulledReflectionCaptures,
 		CaptureDataStartIndex,
 		0,
-		bCompositeSkylight);
+		bCompositeSkylight
+#if DIFFUSE_FROM_CAPTURE
+		, NormalVector
+		, OutDiffuseIBL
+#endif
+		);
 }
 #endif // USE_DEFAULT_ENV_LIGHTING_INPUT
 
@@ -241,47 +253,18 @@ void SubstrateEnvLightingCommon(
 	in float3 TranslatedWorldPosition,
 	in float CombinedScreenAndMaterialAO,
 	inout float3 DiffuseLighting,
-	inout float3 SpecularLighting)
+	inout float3 SpecularLighting
+#if DIFFUSE_FROM_CAPTURE
+	, out float3 CaptureDiffuseLighting
+#endif
+	)
 {
 
-	// Diffuse component
 	DiffuseLighting = 0;
-#if ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT
-	const bool bProcessFrontFaceDiffuse = any(SubstrateEnvLight.DiffuseWeight > 0.0f);
-	const bool bProcessBackFaceDiffuse = any(SubstrateEnvLight.DiffuseBackFaceWeight > 0.0f);
-	if (bProcessFrontFaceDiffuse || bProcessBackFaceDiffuse)
-	{
-		// Compute the common sky visibility factors
-		#if ENABLE_DYNAMIC_SKY_LIGHT
-		FSkyLightVisibilityData SkyVisData = GetSkyLightVisibilityData(SubstrateBSDFContext.N, SubstrateBSDFContext.N, SubstrateIrradianceAndOcclusion.MaterialAO, ScreenAmbientOcclusion, BentNormal);
-		#else
-		FSkyLightVisibilityData SkyVisData = (FSkyLightVisibilityData)0;
-		SkyVisData.SkyDiffuseLookUpMul		= CombinedScreenAndMaterialAO;
-		SkyVisData.SkyDiffuseLookUpAdd		= 0.f;
-		SkyVisData.SkyDiffuseLookUpNormal	= BentNormal;
-		#endif
-
-		if (bProcessFrontFaceDiffuse)
-		{
-			// Finally sample the sky diffuse contribution (spherical harmonic, Lambert BRDF)
-			float3 DiffuseLookup = GetEnvDiffuseLighting(SkyVisData.SkyDiffuseLookUpNormal);
-			// And accumulate
-			// Note: Use diffuse directional albedo (i.e., DiffuseWeight) as first order approximation for env. integration (SUBSTRATE_TODO instead compute SH coefficients for Chan)
-			DiffuseLighting = CloudVolumetricAOShadow * BSDFThroughput * (SkyVisData.SkyDiffuseLookUpMul * DiffuseLookup + SkyVisData.SkyDiffuseLookUpAdd) * SubstrateEnvLight.DiffuseWeight;
-		}
-		if (bProcessBackFaceDiffuse)
-		{
-			// We do not evaluate back face sky light visibility data because all the data we have is for the front face only.  This could be evaluated at some cost.
-			// However, we do apply SkyVisData.SkyDiffuseLookUpMul for scaling consistency.
-
-			// Finally sample the sky diffuse contribution (spherical harmonic, Lambert BRDF) along the opposite normal direction
-			float3 DiffuseLookup = GetEnvDiffuseLighting(-SkyVisData.SkyDiffuseLookUpNormal);
-			// And accumulate
-			// Note: Use diffuse directional albedo (i.e., DiffuseWeight) as first order approximation for env. integration (SUBSTRATE_TODO instead compute SH coefficients for Chan)
-			DiffuseLighting += CloudVolumetricAOShadow * BSDFThroughput * (SkyVisData.SkyDiffuseLookUpMul * DiffuseLookup) * SubstrateEnvLight.DiffuseBackFaceWeight;
-		}
-	}
-#endif // ENABLE_DYNAMIC_SKY_LIGHT
+	SpecularLighting = 0;
+#if DIFFUSE_FROM_CAPTURE
+	CaptureDiffuseLighting=0;
+#endif
 
 	// Specular component
 	const bool bIsTopLayer = BSDF_GETISTOPLAYER(BSDF);
@@ -293,12 +276,25 @@ void SubstrateEnvLightingCommon(
 	}
 	#endif
 
-	SpecularLighting = 0;
-#if SUBSTRATE_FASTPATH==0
-	if (any((SubstrateEnvLight.SpecularWeight + SubstrateEnvLight.SpecularHazeWeight) > 0.0f))
-#else
-	if (any(SubstrateEnvLight.SpecularWeight > 0.0f))
+#if ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT || DIFFUSE_FROM_CAPTURE
+	const bool bProcessFrontFaceDiffuse = any(SubstrateEnvLight.DiffuseWeight > 0.0f);
+	const bool bProcessBackFaceDiffuse = any(SubstrateEnvLight.DiffuseBackFaceWeight > 0.0f);
 #endif
+
+#if SUBSTRATE_FASTPATH==0
+	const bool bNeedsSpecularCaptures = any((SubstrateEnvLight.SpecularWeight + SubstrateEnvLight.SpecularHazeWeight) > 0.0f);
+#else
+	const bool bNeedsSpecularCaptures = any(SubstrateEnvLight.SpecularWeight > 0.0f);
+#endif
+
+#if DIFFUSE_FROM_CAPTURE
+	half4 CaptureDiffuseIBL = half4(0.0f, 0.0f, 0.0f, 1.0f);
+	const bool bEvaluateCaptures = bNeedsSpecularCaptures || bProcessFrontFaceDiffuse || bProcessBackFaceDiffuse;
+#else
+	const bool bEvaluateCaptures = bNeedsSpecularCaptures;
+#endif
+
+	if (bEvaluateCaptures)
 	{
 		float IndirectIrradiance = SubstrateIrradianceAndOcclusion.IndirectIrradiance;
 	#if ENABLE_SKY_LIGHT && ALLOW_STATIC_LIGHTING
@@ -325,37 +321,118 @@ void SubstrateEnvLightingCommon(
 		float RoughnessSquared = SubstrateEnvLight.SpecularSafeRoughness * SubstrateEnvLight.SpecularSafeRoughness;
 		float SpecularOcclusion = GetSpecularOcclusion(SubstrateBSDFContext.SatNoV, RoughnessSquared, CombinedScreenAndMaterialAO); // Do not mul with IndirectSpecularOcclusion here otherwise BentNormalAO will be applied twice.
 
-		// When using bHazeAsSimpleClearCoat, the main specular lobe represents the bottom layer's specular, on which 
+	#if DIFFUSE_FROM_CAPTURE
+		// BSDFs with no specular env contribution (hair) leave SpecularDirection zero, which NaNs the box capture intersection.
+		const float3 CaptureSpecularDirection = all(SubstrateEnvLight.SpecularDirection == 0.0f) ? SubstrateBSDFContext.N : SubstrateEnvLight.SpecularDirection;
+		const float3 CaptureSpecularHazeDirection = all(SubstrateEnvLight.SpecularHazeDirection == 0.0f) ? SubstrateBSDFContext.N : SubstrateEnvLight.SpecularHazeDirection;
+	#else
+		const float3 CaptureSpecularDirection = SubstrateEnvLight.SpecularDirection;
+		const float3 CaptureSpecularHazeDirection = SubstrateEnvLight.SpecularHazeDirection;
+	#endif
+
+		// When using bHazeAsSimpleClearCoat, the main specular lobe represents the bottom layer's specular, on which
 		// the TopLayerSpecularContribution (i.e. SSR) shouldn't be applied to
 		SpecularLighting += BSDFThroughput * SubstrateEnvLight.SpecularWeight *
-			GetEnvSpecularLighting(
+			GetEnvSpecularLightingAndDiffuseFromCapture(
 				(bIsTopLayer && !bHazeAsSimpleClearCoat ? TopLayerSpecularContributionFactor : 1.0f) * SpecularOcclusion,
 				TranslatedWorldPosition,
-				SubstrateEnvLight.SpecularDirection,
+				CaptureSpecularDirection,
 				SubstrateEnvLight.SpecularSafeRoughness,
 				IndirectIrradiance,
 				IndirectSpecularOcclusion,
 				ExtraIndirectSpecular,
 				NumCulledReflectionCaptures,
-				CaptureDataStartIndex);
+				CaptureDataStartIndex
+			#if DIFFUSE_FROM_CAPTURE
+				, (half3)SubstrateBSDFContext.N
+				, CaptureDiffuseIBL
+			#endif
+				);
 
 	#if SUBSTRATE_FASTPATH==0
 		if (BSDF_GETHASHAZINESS(BSDF))
 		{
+		#if DIFFUSE_FROM_CAPTURE
+			// This is a second specular evaluation over the same captures, so taking its diffuse too would double count.
+			half4 IgnoredHazeDiffuseIBL = half4(0.0f, 0.0f, 0.0f, 1.0f);
+		#endif
 			SpecularLighting += BSDFThroughput * SubstrateEnvLight.SpecularHazeWeight *
-				GetEnvSpecularLighting(
+				GetEnvSpecularLightingAndDiffuseFromCapture(
 					(bIsTopLayer ? TopLayerSpecularContributionFactor : 1.0f) * SpecularOcclusion,
 					TranslatedWorldPosition,
-					SubstrateEnvLight.SpecularHazeDirection,
+					CaptureSpecularHazeDirection,
 					SubstrateEnvLight.SpecularHazeSafeRoughness,
 					IndirectIrradiance,
 					IndirectSpecularOcclusion,
 					ExtraIndirectSpecular,
 					NumCulledReflectionCaptures,
-					CaptureDataStartIndex);
+					CaptureDataStartIndex
+				#if DIFFUSE_FROM_CAPTURE
+					, (half3)SubstrateBSDFContext.N
+					, IgnoredHazeDiffuseIBL
+				#endif
+					);
 		}
-	#endif 
+	#endif
 	}
+
+	// Diffuse component
+#if ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT || DIFFUSE_FROM_CAPTURE
+	if (bProcessFrontFaceDiffuse || bProcessBackFaceDiffuse)
+	{
+		// Compute the common sky visibility factors
+		#if ENABLE_DYNAMIC_SKY_LIGHT
+		FSkyLightVisibilityData SkyVisData = GetSkyLightVisibilityData(SubstrateBSDFContext.N, SubstrateBSDFContext.N, SubstrateIrradianceAndOcclusion.MaterialAO, ScreenAmbientOcclusion, BentNormal);
+		#else
+		FSkyLightVisibilityData SkyVisData = (FSkyLightVisibilityData)0;
+		SkyVisData.SkyDiffuseLookUpMul		= CombinedScreenAndMaterialAO;
+		SkyVisData.SkyDiffuseLookUpAdd		= 0.f;
+		SkyVisData.SkyDiffuseLookUpNormal	= BentNormal;
+		#endif
+
+	#if ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT
+	#if DIFFUSE_FROM_CAPTURE
+		// Captures displace sky diffuse rather than adding on top of it, so the sky keeps only the residual coverage.
+		const float SkyDiffuseScale = (float)CaptureDiffuseIBL.a;
+	#else
+		const float SkyDiffuseScale = 1.0f;
+	#endif
+
+		if (bProcessFrontFaceDiffuse)
+		{
+			// Finally sample the sky diffuse contribution (spherical harmonic, Lambert BRDF)
+			float3 DiffuseLookup = GetEnvDiffuseLighting(SkyVisData.SkyDiffuseLookUpNormal);
+			// And accumulate
+			// Note: Use diffuse directional albedo (i.e., DiffuseWeight) as first order approximation for env. integration (SUBSTRATE_TODO instead compute SH coefficients for Chan)
+			DiffuseLighting = SkyDiffuseScale * CloudVolumetricAOShadow * BSDFThroughput * (SkyVisData.SkyDiffuseLookUpMul * DiffuseLookup + SkyVisData.SkyDiffuseLookUpAdd) * SubstrateEnvLight.DiffuseWeight;
+		}
+		if (bProcessBackFaceDiffuse)
+		{
+			// We do not evaluate back face sky light visibility data because all the data we have is for the front face only.  This could be evaluated at some cost.
+			// However, we do apply SkyVisData.SkyDiffuseLookUpMul for scaling consistency.
+
+			// Finally sample the sky diffuse contribution (spherical harmonic, Lambert BRDF) along the opposite normal direction
+			float3 DiffuseLookup = GetEnvDiffuseLighting(-SkyVisData.SkyDiffuseLookUpNormal);
+			// And accumulate
+			// Note: Use diffuse directional albedo (i.e., DiffuseWeight) as first order approximation for env. integration (SUBSTRATE_TODO instead compute SH coefficients for Chan)
+			DiffuseLighting += SkyDiffuseScale * CloudVolumetricAOShadow * BSDFThroughput * (SkyVisData.SkyDiffuseLookUpMul * DiffuseLookup) * SubstrateEnvLight.DiffuseBackFaceWeight;
+		}
+	#endif // ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT
+
+	#if DIFFUSE_FROM_CAPTURE
+		// Keep diffuse from capture separate so the caller can apply ALV skylight tint to the sky environment term only
+		if (bProcessFrontFaceDiffuse)
+		{
+			CaptureDiffuseLighting = BSDFThroughput * CombinedScreenAndMaterialAO * (float3)CaptureDiffuseIBL.rgb * SubstrateEnvLight.DiffuseWeight;
+		}
+		if (bProcessBackFaceDiffuse)
+		{
+			// Currently re-using front face CaptureDiffuseIBL here rather than re-calling GetEnvSpecularLightingAndDiffuseFromCapture with -SubstrateBSDFContext.N
+			CaptureDiffuseLighting += BSDFThroughput * CombinedScreenAndMaterialAO * (float3)CaptureDiffuseIBL.rgb * SubstrateEnvLight.DiffuseBackFaceWeight;
+		}
+	#endif
+	}
+#endif // ENABLE_DYNAMIC_SKY_LIGHT || ENABLE_SIMPLE_ENV_LIGHT || DIFFUSE_FROM_CAPTURE
 }
 
 #endif // SUBSTRATE_ENV_LIGHTING_COMMON

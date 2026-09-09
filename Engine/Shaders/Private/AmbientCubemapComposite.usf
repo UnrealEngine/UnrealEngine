@@ -11,6 +11,10 @@
 #define ENABLE_DYNAMIC_SKY_LIGHT 0
 #define ENABLE_SIMPLE_ENV_LIGHT 1
 
+// This pass overrides GetEnvSpecularLightingAndDiffuseFromCapture to sample directly from an ambient cubemap
+// Diffuse from capture support is unneeded because this path is not used by ambient lighting volumes
+#define DIFFUSE_FROM_CAPTURE 0
+
 #include "Common.ush"
 #include "PostProcessCommon.ush"
 #include "DeferredShadingCommon.ush"
@@ -36,7 +40,7 @@ float3 GetEnvDiffuseLighting(float3 InBentNormal)
 	return TextureCubeSampleLevel(AmbientCubemap, AmbientCubemapSampler, InBentNormal, AbsoluteDiffuseMip).rgb * AmbientCubemapColor.rgb;
 }
 
-float3 GetEnvSpecularLighting(
+float3 GetEnvSpecularLightingAndDiffuseFromCapture(
 	float CompositeAlpha,
 	float3 TranslatedWorldPosition,
 	float3 SpecularDirection,
