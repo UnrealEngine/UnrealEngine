@@ -8,6 +8,7 @@
 
 #include "HttpResultCallback.h"
 #include "HttpServerResponse.h"
+#include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -139,6 +140,143 @@ void FModelContextProtocolServerUrlPathTests::Define()
 			Server->Start(TestPort, TEXT("/mcp,v1"));
 			TestFalse("IsRunning after path with comma", Server->IsRunning());
 		});
+	});
+}
+
+// ---------------------------------------------------------------------------
+// FModelContextProtocolServerStartupTests
+//
+// Verifies listener failure, route failure, and restart handling in
+// `FModelContextProtocolServer::Start`.
+//
+// Scope: this pins MCP's handling of a refused listener, not the refusal
+// itself. A real port conflict is refused inside `FSocket::Bind`, the port
+// below by the port-range guard, and the two converge on the same
+// `bFailedToListen` branch of `GetHttpRouter`, which is where this spec starts.
+// ---------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerStartupTests, "AIAssistant.ModelContextProtocol.Server.Startup", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+	TUniquePtr<FModelContextProtocolServer> Server;
+	// One past the widest port a socket address accepts, so FHttpListener::StartListening refuses it. Two listeners on one port inside one process share a listener by design, so an in-process bind conflict cannot be staged. Matches HttpServerTests' own idiom for an unbindable port.
+	static constexpr uint32 UnbindablePort = TNumericLimits<uint16>::Max() + 1;
+	// Distinct from the default 8000 so the editor's own MCP server keeps running while this spec executes.
+	static constexpr uint32 ServedPort = 15881;
+	static constexpr uint32 DestinationPort = 15882;
+END_DEFINE_SPEC(FModelContextProtocolServerStartupTests)
+
+void FModelContextProtocolServerStartupTests::Define()
+{
+	BeforeEach([this]()
+	{
+		Server = MakeUnique<FModelContextProtocolServer>();
+	});
+
+	AfterEach([this]()
+	{
+		Server->Stop();
+		Server.Reset();
+	});
+
+	// The engine's listener and module lines are suppressed rather than required: their wording and severity are not this spec's contract. Only the plugin's own refusal is asserted. The EULA notice rides every successful Start and is suppressed for the same reason.
+	const auto ExpectRefusalNotices = [this]()
+	{
+		AddExpectedError(TEXT("HttpListener detected invalid port"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("failed to start listening on port"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("MCP server listener could not start on port"), EAutomationExpectedErrorFlags::Contains, 1);
+	};
+
+	const auto ExpectStartupNotices = [this]()
+	{
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("stopping first"), EAutomationExpectedErrorFlags::Contains, -1);
+	};
+
+	It("should report not running when its listener cannot start", [this, ExpectRefusalNotices]()
+	{
+		ExpectRefusalNotices();
+
+		Server->Start(UnbindablePort, UE::ModelContextProtocol::DefaultServerUrlPath);
+
+		TestFalse("IsRunning after a listener start failure", Server->IsRunning());
+		TestEqual("GetPort after a listener start failure", Server->GetPort(), 0u);
+		TestTrue("GetUrlPath after a listener start failure", Server->GetUrlPath().IsEmpty());
+		TestTrue("GetUrl after a listener start failure", Server->GetUrl().IsEmpty());
+		TestFalse("Ticking after a listener start failure", UE::ModelContextProtocol::FServerAccessor::IsTicking(*Server));
+	});
+
+	It("should keep serving the port it holds when a restart onto an unbindable port is refused", [this, ExpectRefusalNotices, ExpectStartupNotices]()
+	{
+		ExpectRefusalNotices();
+		ExpectStartupNotices();
+
+		const FString ServedUrlPath = TEXT("/mcp-restart");
+		Server->Start(ServedPort, ServedUrlPath);
+		if (!TestTrue("Precondition: the server bound its port", Server->IsRunning()))
+		{
+			return;
+		}
+
+		Server->Start(UnbindablePort, UE::ModelContextProtocol::DefaultServerUrlPath);
+
+		// Stop() ends every session and cancels every in-flight call, so a refused restart must not reach it.
+		TestTrue("IsRunning after a refused restart", Server->IsRunning());
+		TestEqual("GetPort after a refused restart", Server->GetPort(), ServedPort);
+		TestEqual("GetUrlPath after a refused restart", Server->GetUrlPath(), ServedUrlPath);
+	});
+
+	It("should accept a restart onto the port it is already serving", [this, ExpectStartupNotices]()
+	{
+		ExpectStartupNotices();
+
+		// Acquiring before the teardown asks the module for a port this same process holds, which must resolve to the listener already serving it rather than read as a conflict.
+		Server->Start(ServedPort, TEXT("/mcp-first"));
+		if (!TestTrue("Precondition: the server bound its port", Server->IsRunning()))
+		{
+			return;
+		}
+
+		Server->Start(ServedPort, TEXT("/mcp-second"));
+
+		TestTrue("IsRunning after a same-port restart", Server->IsRunning());
+		TestEqual("GetPort after a same-port restart", Server->GetPort(), ServedPort);
+		TestEqual("GetUrlPath after a same-port restart", Server->GetUrlPath(), FString(TEXT("/mcp-second")));
+	});
+
+	It("should move a running server to a different available port", [this, ExpectStartupNotices]()
+	{
+		ExpectStartupNotices();
+
+		Server->Start(ServedPort, TEXT("/mcp-first"));
+		if (!TestTrue("Precondition: the server bound its first port", Server->IsRunning()))
+		{
+			return;
+		}
+
+		Server->Start(DestinationPort, TEXT("/mcp-second"));
+
+		TestTrue("IsRunning after a different-port restart", Server->IsRunning());
+		TestEqual("GetPort after a different-port restart", Server->GetPort(), DestinationPort);
+		TestEqual("GetUrlPath after a different-port restart", Server->GetUrlPath(), FString(TEXT("/mcp-second")));
+	});
+
+	It("should report not running when another server owns its routes", [this]()
+	{
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		AddExpectedError(TEXT("MCP server could not bind all routes"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		FModelContextProtocolServer ExistingServer;
+		ExistingServer.Start(ServedPort, UE::ModelContextProtocol::DefaultServerUrlPath);
+		if (!TestTrue("Precondition: the existing server bound its routes", ExistingServer.IsRunning()))
+		{
+			return;
+		}
+
+		Server->Start(ServedPort, UE::ModelContextProtocol::DefaultServerUrlPath);
+
+		TestTrue("Existing server remains running after duplicate route refusal", ExistingServer.IsRunning());
+		TestFalse("Second server is not running after duplicate route refusal", Server->IsRunning());
+		TestEqual("Second server has no port after duplicate route refusal", Server->GetPort(), 0u);
+		TestTrue("Second server has no URL path after duplicate route refusal", Server->GetUrlPath().IsEmpty());
 	});
 }
 

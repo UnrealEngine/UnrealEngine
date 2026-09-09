@@ -69,6 +69,9 @@ namespace UE::ModelContextProtocol
 		// Peek whether a `tools/list_changed` broadcast is currently scheduled but not yet drained.
 		static MODELCONTEXTPROTOCOL_API bool IsBroadcastScheduled(const FModelContextProtocolServer& Server);
 
+		// Peek whether Start registered a ticker. A server that refused its port must not be ticking.
+		static MODELCONTEXTPROTOCOL_API bool IsTicking(const FModelContextProtocolServer& Server);
+
 		// Peek whether the given session id is still in Server.Sessions. Reports membership only.
 		static MODELCONTEXTPROTOCOL_API bool HasSession(const FModelContextProtocolServer& Server, const FString& SessionId);
 

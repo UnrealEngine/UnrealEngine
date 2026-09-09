@@ -350,6 +350,11 @@ namespace UE::ModelContextProtocol
 	{
 		return Server.bToolsListChangedBroadcastScheduled;
 	}
+
+	bool FServerAccessor::IsTicking(const FModelContextProtocolServer& Server)
+	{
+		return Server.TickerHandle.IsValid();
+	}
 }
 
 #endif // WITH_TESTS
