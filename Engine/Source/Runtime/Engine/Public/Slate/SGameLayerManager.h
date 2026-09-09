@@ -171,6 +171,12 @@ public:
 	ENGINE_API void SetUseFixedDPIValue(const bool bUseFixedDPI, const FIntPoint RefViewportSize = FIntPoint());
 	ENGINE_API bool IsUsingFixedDPIValue() const;
 
+	/**
+	 * Returns the scale from viewport pixels to game UI units, honoring the fixed DPI reference size when set.
+	 * Unlike GetGameViewportDPIScale, this does not remove the platform window scale, so it maps pixels directly to UI units.
+	 */
+	ENGINE_API float GetGameViewportUIScale() const;
+
 private:
 	float GetGameViewportDPIScale() const;
 	FOptionalSize GetDefaultWindowTitleBarHeight() const;

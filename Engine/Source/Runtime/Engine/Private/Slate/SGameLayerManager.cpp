@@ -464,7 +464,7 @@ bool SGameLayerManager::IsUsingFixedDPIValue() const
 	return bUseScaledDPI;
 }
 
-float SGameLayerManager::GetGameViewportDPIScale() const
+float SGameLayerManager::GetGameViewportUIScale() const
 {
 	const FSceneViewport* Viewport = SceneViewport.Get();
 
@@ -489,11 +489,23 @@ float SGameLayerManager::GetGameViewportDPIScale() const
 		GameUIScale = UserInterfaceSettings->GetDPIScaleBasedOnSize(ViewportSize);
 	}
 
+	return GameUIScale;
+}
+
+float SGameLayerManager::GetGameViewportDPIScale() const
+{
+	const FSceneViewport* Viewport = SceneViewport.Get();
+
+	if (Viewport == nullptr)
+	{
+		return 1;
+	}
+
 	// Remove the platform DPI scale from the incoming size.  Since the platform DPI is already
 	// attempt to normalize the UI for a high DPI, and the DPI scale curve is based on raw resolution
 	// for what a assumed platform scale of 1, extract that scale the calculated scale, since that will
 	// already be applied by slate.
-	const float FinalUIScale = GameUIScale / Viewport->GetCachedGeometry().Scale;
+	const float FinalUIScale = GetGameViewportUIScale() / Viewport->GetCachedGeometry().Scale;
 
 	return FinalUIScale;
 }
