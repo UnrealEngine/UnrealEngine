@@ -160,6 +160,8 @@ int32 FShaderLibraryInstance::GetNumShadersForShaderMap(int32 ShaderMapIndex) co
 	return Library->GetNumShadersForShaderMap(ShaderMapIndex);
 }
 
+// Deliberately does not take the FPreloadShaderResult shortcut below: the caller's FShaderPipelineCacheArchive
+// tracks its own releases by shader hash, so skipping the backend here would need matching bookkeeping there.
 void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 {
 	SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShader);
@@ -175,26 +177,30 @@ void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 	}
 }
 
-void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
+FShaderLibraryInstance::FPreloadShaderResult FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 	SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShader);
 
-	const int32 BucketIndex = ShaderIndex % NumShaderLocks;
+	FPreloadShaderResult Result;
+	{
+		// Referenced under the same lock that observed it, so the entry cannot be dropped in between.
+		const int32 BucketIndex = ShaderIndex % NumShaderLocks;
+		FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_ReadOnly);
+		if (const TRefCountPtr<FRHIShader>* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex))
+		{
+			Result.ExistingShader = *ShaderPtr;
+		}
+	}
 
-	// Don't preload if we already have the shader or we already preloaded it.
-	FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
-	FCachedRHIShader& Shader = RHIShaders[BucketIndex].FindOrAdd(ShaderIndex, FCachedRHIShader());
-	if (Shader.PreloadingState == EPreloadingState::NotPreloaded)
+	// Creating an already cached shader hands out that entry without reading the code again, so preloading it
+	// would issue an I/O request whose result nobody ever consumes.
+	if (!Result.ExistingShader)
 	{
-		Library->PreloadShader(ShaderIndex, OutCompletionEvents);
-		Shader.PreloadingState = EPreloadingState::Preloaded;
+		Result.bAcquiredPreloadReference = Library->PreloadShader(ShaderIndex, OutCompletionEvents);
 	}
-	else if (Shader.PreloadingState == EPreloadingState::Preloaded)
-	{
-		// Check if still preloading, which will get the completion events if they are still outstanding.
-		Library->IsPreloading(ShaderIndex, OutCompletionEvents);
-	}
+
+	return Result;
 }
 
 void FShaderLibraryInstance::ReleasePreloadedShader(int32 ShaderIndex)
@@ -244,7 +250,7 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 	{
 		SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShaderMap);
 		FGraphEventArray PreloadCompletionEvents;
-		OutResource->bEntireShaderMapPreloaded = Library->PreloadShaderMap(ShaderMapIndex, PreloadCompletionEvents);
+		OutResource->PreloadShaderMapFromLibrary(PreloadCompletionEvents);
 		if (Ar && PreloadCompletionEvents.Num() > 0)
 		{
 			FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double ReaminingTime)
@@ -343,43 +349,27 @@ TRefCountPtr<FRHIShader> FShaderLibraryInstance::GetOrCreateShader(int32 ShaderI
 	TRefCountPtr<FRHIShader> RHIShader;
 	{
 		FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_ReadOnly);
-		FCachedRHIShader* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex);
+		const TRefCountPtr<FRHIShader>* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex);
 		if (ShaderPtr)
 		{
-			RHIShader = ShaderPtr->RHIShader;
+			RHIShader = *ShaderPtr;
 		}
 	}
 	if (!RHIShader)
 	{
-		// We're going to create the shader now. Disallow preloading from this point on.
-		{
-			FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
-			FCachedRHIShader& Shader = RHIShaders[BucketIndex].FindOrAdd(ShaderIndex, FCachedRHIShader());
-			if (Shader.PreloadingState == EPreloadingState::NotPreloaded)
-			{
-				Shader.PreloadingState = EPreloadingState::CannotPreload;
-			}
-		}
-
 		RHIShader = Library->CreateShader(ShaderIndex, bRequired);
 
 		if (RHIShader)
 		{
 			FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
-			FCachedRHIShader& Shader = RHIShaders[BucketIndex].FindOrAdd(ShaderIndex, FCachedRHIShader());
-			if (LIKELY(Shader.RHIShader == nullptr))
+			TRefCountPtr<FRHIShader>& CachedShader = RHIShaders[BucketIndex].FindOrAdd(ShaderIndex);
+			if (LIKELY(CachedShader == nullptr))
 			{
-				Shader.RHIShader = RHIShader;
-
-				if (Shader.PreloadingState == EPreloadingState::Preloaded)
-				{
-					ReleasePreloadedShader(ShaderIndex);
-					Shader.PreloadingState = EPreloadingState::PreloadedAndCreated;
-				}
+				CachedShader = RHIShader;
 			}
 			else
 			{
-				RHIShader = Shader.RHIShader;
+				RHIShader = CachedShader;
 			}
 		}
 	}
@@ -391,8 +381,8 @@ void FShaderLibraryInstance::ReleaseShader(int32 ShaderIndex)
 {
 	const int32 BucketIndex = ShaderIndex % NumShaderLocks;
 	FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
-	FCachedRHIShader* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex);
-	FRHIShader* Shader = ShaderPtr ? ShaderPtr->RHIShader.GetReference() : nullptr;
+	const TRefCountPtr<FRHIShader>* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex);
+	FRHIShader* Shader = ShaderPtr ? ShaderPtr->GetReference() : nullptr;
 	if (Shader)
 	{
 		// The library instance is holding one ref
@@ -407,19 +397,6 @@ void FShaderLibraryInstance::ReleaseShader(int32 ShaderIndex)
 	}
 }
 
-void FShaderLibraryInstance::ReleasePreloadedShaderIfNecessary(int32 ShaderIndex)
-{
-	const int32 BucketIndex = ShaderIndex % NumShaderLocks;
-	FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
-	FCachedRHIShader* ShaderPtr = RHIShaders[BucketIndex].Find(ShaderIndex);
-	if (ShaderPtr && ShaderPtr->PreloadingState == EPreloadingState::Preloaded)
-	{
-		// We should only be here when we preload the shader but don't end up actually creating it.
-		check(!ShaderPtr->RHIShader.IsValid());
-		Library->ReleasePreloadedShader(ShaderIndex);
-		RHIShaders[BucketIndex].Remove(ShaderIndex);
-	}
-}
 
 void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const
 {
@@ -440,7 +417,7 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPacka
 		Resource = new FShaderMapResource_SharedCode(this, ShaderMapIndex);
 		if (UE::ShaderLibrary::Private::GPreloadShaderMaps)
 		{
-			Resource->bEntireShaderMapPreloaded = Library->PreloadShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
+			Resource->PreloadShaderMapFromLibrary(AttachShaderReadRequestFunc);
 		}
 		BeginInitResource(Resource);
 	}

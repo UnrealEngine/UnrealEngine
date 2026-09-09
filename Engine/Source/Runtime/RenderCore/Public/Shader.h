@@ -484,6 +484,12 @@ protected:
 	/** Signal the shader library that it can release compressed shader code for a shader that it keeps preloaded in memory. */
 	virtual void ReleasePreloadedShaderCode(int32 ShaderIndex) { /* no-op when not using shader library */ };
 
+	/** Synchronizes recording preload references with storing RHI shaders in this resource. Acquire backend references and create shaders outside the guard. */
+	FCriticalSection& GetRHIShadersCreationGuard()
+	{
+		return RHIShadersCreationGuard;
+	}
+
 	virtual bool TryRelease() { return true; }
 
 	/** Releases all RHI shaders. This retains the internal array so that new RHI shaders can be created again, for example when a shadermap resource is being transferred to a new shader library instance. */

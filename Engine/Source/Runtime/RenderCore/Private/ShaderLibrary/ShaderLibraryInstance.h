@@ -19,6 +19,16 @@
 class FShaderLibraryInstance
 {
 public:
+	/** Outcome of a preload request. At most one of the two members is set. */
+	struct FPreloadShaderResult
+	{
+		/** Set when this instance already had the RHI shader. Holding it keeps ReleaseShader from dropping the
+		    cached entry, so creating the shader afterwards cannot fall back to a blocking read. */
+		TRefCountPtr<FRHIShader> ExistingShader;
+		/** True when the backend accepted the request, so the caller owes it a matching ReleasePreloadedShader. */
+		bool bAcquiredPreloadReference = false;
+	};
+
 	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps = false);
 
 	~FShaderLibraryInstance();
@@ -35,7 +45,7 @@ public:
 
 	void PreloadShader(int32 ShaderIndex, FArchive* Ar);
 
-	void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents);
+	FPreloadShaderResult PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents);
 
 	void ReleasePreloadedShader(int32 ShaderIndex);
 
@@ -57,8 +67,6 @@ public:
 
 	void ReleaseShader(int32 ShaderIndex);
 
-	void ReleasePreloadedShaderIfNecessary(int32 ShaderIndex);
-
 	void ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const;
 
 	TRefCountPtr<FShaderMapResource_SharedCode> PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
@@ -78,29 +86,19 @@ public:
 	FRHIShaderLibraryRef Library;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FShaderPreloadOwnershipTest;
+#endif
+
 	static const int32 NumShaderLocks = 32;
 
 	FShaderLibraryInstance();
 
 	bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
 
-	enum class EPreloadingState : uint8
-	{
-		NotPreloaded = 0, // Not preloaded.
-		Preloaded = 1, // Preloaded but RHI shader not yet created (preloaded memory is still allocated).
-		PreloadedAndCreated = 2, // Preloaded and RHI shader created (preloaded memory has been freed).
-		CannotPreload = 3 // Not preloaded and cannot preload because the RHI shader is now being created.
-	};
-
-	struct FCachedRHIShader
-	{
-		EPreloadingState PreloadingState = EPreloadingState::NotPreloaded;
-		TRefCountPtr<FRHIShader> RHIShader;
-	};
-
 	/** Number of shaders can be pretty large (several hundred thousands). Do not allocate memory for them upfront, but instead store them in a map.
 		There's number of maps to reduce the lock contention. */
-	TMap<int32, FCachedRHIShader> RHIShaders[NumShaderLocks];
+	TMap<int32, TRefCountPtr<FRHIShader>> RHIShaders[NumShaderLocks];
 
 	TArray<FShaderMapResource_SharedCode*> Resources;
 

@@ -6,13 +6,21 @@
 
 #pragma once
 
+#include "Misc/CoreDelegates.h"
 #include "Shader.h"
+
+#include <atomic>
 
 class FShaderMapResource_SharedCode final : public FShaderMapResource
 {
 	void ReleaseRHIShadersFromLibrary();
 
 public:
+	/** Uses backend whole-map preloading and owns the acquired references; requires a stable library binding. */
+	void PreloadShaderMapFromLibrary(FGraphEventArray& OutCompletionEvents);
+	/** Uses the package read callback synchronously and owns the acquired references; requires a stable library binding. */
+	void PreloadShaderMapFromLibrary(FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
+
 	FShaderMapResource_SharedCode(class FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex);
 	virtual ~FShaderMapResource_SharedCode();
 
@@ -20,7 +28,7 @@ public:
 	virtual void ReleaseResource() override
 	{
 		FShaderMapResource::ReleaseResource();
-		ensureMsgf(!bEntireShaderMapPreloaded && !LibraryInstance, TEXT("FShaderMapResource_SharedCode::ReleaseRHI() was not called on a shadermap resource owned by %s"), *GetOwnerName().ToString());
+		ensureMsgf(!bEntireShaderMapPreloaded && !HasAnyPreloadRequested() && !LibraryInstance, TEXT("FShaderMapResource_SharedCode::ReleaseRHI() was not called on a shadermap resource owned by %s"), *GetOwnerName().ToString());
 	}
 	virtual void ReleaseRHI() override;
 
@@ -31,7 +39,10 @@ public:
 	virtual void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
 	virtual void PreloadShaderMap(FGraphEventArray& OutCompletionEvents) override;
 	virtual bool TryRelease() override;
-	virtual uint32 GetSizeBytes() const override { return sizeof(*this) + GetAllocatedSize(); }
+	virtual uint32 GetSizeBytes() const override
+	{
+		return sizeof(*this) + GetAllocatedSize() + GetNumPreloadMaskWords() * sizeof(std::atomic<uint32>);
+	}
 	virtual FString GetFriendlyName() const override;
 	virtual int32 GetGroupIndexForShader(int32 ShaderIndex) const override;
 	virtual int32 GetLibraryId() const override;
@@ -45,9 +56,35 @@ public:
 
 	class FShaderLibraryInstance* LibraryInstance;
 	int32 ShaderMapIndex;
-	bool bEntireShaderMapPreloaded;
 	/** A release was approved by TryRemoveResource (guarded by the library's ResourceLock). A resurrection
 	    lets the reference count hit zero more than once, so a second release attempt for the same object can
 	    exist - it must not be approved again. */
 	bool bReleaseClaimed = false;
+
+private:
+	static constexpr int32 NumPreloadMaskBitsPerWord = 32;
+	int32 GetNumPreloadMaskWords() const
+	{
+		return FMath::DivideAndRoundUp(GetNumShaders(), NumPreloadMaskBitsPerWord);
+	}
+
+	bool TrySetPreloadRequested(int32 ShaderIndex);
+	bool ClearPreloadRequested(int32 ShaderIndex);
+	void ClearAllPreloadRequested();
+	bool HasAnyPreloadRequested() const;
+	/** Claims the slot for this resource. Returns false when the caller must give the backend reference back.
+	    The caller must hold GetRHIShadersCreationGuard(), which is what serializes this against shader creation. */
+	bool TryTakePreloadOwnership(int32 ShaderIndex);
+	void RecordPreloadedShader(int32 ShaderIndex);
+	void RecordShaderMapPreload(bool bPreloaded);
+
+	/** True after a successful whole-map preload. This suppresses later per-slot acquisition requests. */
+	bool bEntireShaderMapPreloaded = false;
+
+	/**
+	 * One bit per shader slot, set while this resource holds a preload reference on that shader. Accessed from
+	 * multiple threads, hence atomic words rather than a TBitArray: the bit flip must be a test-and-set so the
+	 * caller learns whether it was the one to take (or give up) the reference.
+	 */
+	TUniquePtr<std::atomic<uint32>[]> PreloadRequestedMask;
 };
