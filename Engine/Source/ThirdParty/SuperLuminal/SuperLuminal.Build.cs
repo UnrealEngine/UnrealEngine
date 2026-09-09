@@ -13,7 +13,9 @@ public class SuperLuminal : ModuleRules
 
 		string GetLibPath(string CrtFolder) => Path.Combine(ModuleDirectory, "Lib", Target.Architecture.WindowsLibDir, CrtFolder, "SuperLuminal.lib");
 
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) &&
+			Target.Configuration != UnrealTargetConfiguration.Shipping &&
+			(Target.Architecture == UnrealArch.X64 || Target.Architecture == UnrealArch.Arm64ec))
 		{
 			string SuperluminalInstallDir = OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Superluminal\Performance", "InstallDir", null) as string : null;
 			if (String.IsNullOrEmpty(SuperluminalInstallDir))

@@ -19,11 +19,13 @@ namespace UE::MetaHuman
 
 		TITAN_NAMESPACE::KdTree<float, TITAN_NAMESPACE::NoCompatibility<float>, 2> MeshUVsKdTree(MeshUVsEigen.transpose());
 
+		// Avoid overflow, getClosestPoint works in dist ^ 2
+		const float SqrtMaxDist = FMath::Sqrt(TNumericLimits<float>::Max());
+
 		for (int Index = 0; Index < InputUVsEigen.cols(); ++Index)
 		{
 			Eigen::Vector2f InputUV = InputUVsEigen.col(Index).transpose();
-			float Distance = TNumericLimits<float>::Max();
-			std::pair<int64_t, float> Result = MeshUVsKdTree.getClosestPoint(InputUV, Distance);
+			std::pair<int64_t, float> Result = MeshUVsKdTree.getClosestPoint(InputUV, SqrtMaxDist);
 			CorrespondingIndices.Emplace(static_cast<int32>(Result.first), Result.second);
 		}
 		return CorrespondingIndices;
