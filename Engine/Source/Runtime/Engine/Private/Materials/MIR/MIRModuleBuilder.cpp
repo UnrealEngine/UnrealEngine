@@ -4,6 +4,8 @@
 
 #if WITH_EDITOR
 
+#include "Algo/Reverse.h"
+#include "Containers/ArrayView.h"
 #include "Materials/MIR/MIRMaterialCache.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
@@ -458,10 +460,14 @@ struct MIR::Internal::FModuleBuilder
 		// Auto-request all inputs unless the expression opts into on-demand input resolution.
 		if (!Emitter.bExpressionRequestsInputsOnDemand)
 		{
+			const int32 FirstDependencyIndex = ExpressionStack.Num();
 			for (FExpressionInputIterator It { Emitter.Expression }; It; ++It)
 			{
 				RequestInputValue(It.Input);
 			}
+
+			// Keep LIFO processing in input-pin order without disturbing existing stack entries.
+			Algo::Reverse(MakeArrayView(ExpressionStack).RightChop(FirstDependencyIndex));
 
 			// If top expression on the stack changed, some new dependency was pushed. Defer.
 			if (ExpressionStack.Last().Key != Emitter.Expression || ExpressionStack.Last().Value != CurrentContext)
@@ -483,11 +489,11 @@ struct MIR::Internal::FModuleBuilder
 		}
 		else if (Emitter.State == MIR::FEmitter::EState::Error)
 		{
-			// Backfill any output the Build() call didn't bind with poison, so downstream expressions
-			// see a poisoned input rather than a null one. This propagates the error through the graph.
+			// Backfill any output the Build() call didn't bind with FInvalid so downstream expressions
+			// propagate the failure rather than treating it as a missing input.
 			for (FExpressionOutput& Output : Emitter.Expression->GetOutputs())
 			{
-				OutputValues.FindOrAdd({ &Output, CurrentContext }, MIR::FPoison::Get());
+				OutputValues.FindOrAdd({ &Output, CurrentContext }, MIR::FInvalid::Get());
 			}
 		}
 		else
@@ -687,7 +693,9 @@ struct MIR::Internal::FModuleBuilder
 			if (CurrentOutputIndex >= SubgraphCtx->NumOutputs)
 			{
 				// Subgraph scope exists but output index is out of range, stale connection.
-				Emitter.Errorf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex);
+				// Builder-level resolution: no value slot to flow a deferred error through, so
+				// report unconditionally in every profile, like the cycle error below.
+				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex));
 				break;
 			}
 			const MIR::FSubgraphOutputMapping& OutputMapping = SubgraphCtx->Outputs[CurrentOutputIndex];
@@ -705,7 +713,7 @@ struct MIR::Internal::FModuleBuilder
 		{
 			case EPushResult::Cycle:
 				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Expression, Context)));
-				return MIR::FPoison::Get();
+				return MIR::FInvalid::Get();
 
 			case EPushResult::Built:
 			{
@@ -764,7 +772,7 @@ struct MIR::Internal::FModuleBuilder
 		}
 
 		// Guard against a pathological producer that registered a value too narrow
-		// for the requested channels, which would produce a poison value out of Swizzle.
+		// for the requested channels, which would produce FInvalid out of Swizzle.
 		int32 MaxComponentIndex = 0;
 		for (int32 SwizzleIndex = 0; SwizzleIndex < SwizzleMask.NumComponents; ++SwizzleIndex)
 		{
@@ -968,7 +976,7 @@ struct MIR::Internal::FModuleBuilder
 			}
 		}
 
-		if (!bHasWriter)
+		if (!bHasWriter && Data->PendingErrors.IsEmpty())
 		{
 			return true;
 		}
@@ -977,6 +985,22 @@ struct MIR::Internal::FModuleBuilder
 		Emitter.Expression = nullptr;
 		CurrentContext = RootContext;
 		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
+
+		if (!Data->PendingErrors.IsEmpty())
+		{
+			TArray<MIR::FValueRef> Errors;
+			Errors.Reserve(Data->PendingErrors.Num());
+			for (MIR::FValue* Error : Data->PendingErrors)
+			{
+				Errors.Add(Error);
+			}
+			Emitter.SetCustomOutputs(TEXTVIEW("MaterialCacheErrors"), Errors, MIR::EMaterialOutputFrequency::PerPixel);
+		}
+
+		if (!bHasWriter)
+		{
+			return Module->IsValid();
+		}
 
 		// One arg per tag stack, in stack-index order. Tags without a writer resolve to a null (skipped) slot.
 		TArray<MIR::FValueRef> Args;
@@ -1020,12 +1044,14 @@ struct MIR::Internal::FModuleBuilder
 				MaterialAttributesValue = DefaultMaterialAggregate;
 			}
 
-			// Make sure a valid value is present and it is of the correct type.
-			check(!MaterialAttributesValue->IsPoison());
-			
-			if (!MaterialAttributesValue->Type.AsAggregate() || MaterialAttributesValue->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+			// Make sure a valid value is present and it is of the correct type. A poison-typed value
+			// carries its own deferred error, which reports when the root is analyzed: do not pile a
+			// misleading type-mismatch diagnostic on top of it.
+			check(!MaterialAttributesValue->IsInvalid());
+
+			if (!MaterialAttributesValue->Type.IsPoison() && MaterialAttributesValue->Type.AsAggregate() != MaterialAttributesAggregate::Get())
 			{
-				Module->AddError(nullptr, FString::Printf(TEXT("Expression connected to the MaterialAttributes material output does is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
+				Module->AddError(nullptr, FString::Printf(TEXT("Expression connected to the MaterialAttributes material output is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
@@ -1106,8 +1132,7 @@ struct MIR::Internal::FModuleBuilder
 					// FrontMaterial must receive a SubstrateData value.
 					if (!PropertyValue->Type.IsSubstrateData())
 					{
-						Emitter.Error(PropertyValue, TEXT("FrontMaterial must receive a SubstrateData value. Connect a Substrate BSDF node to this input."));
-						PropertyValue = Emitter.SubstrateDefaultSlab();
+						PropertyValue = Emitter.Error(PropertyValue, TEXT("FrontMaterial must receive a SubstrateData value. Connect a Substrate BSDF node to this input."));
 					}
 				}
 				else
@@ -1449,8 +1474,7 @@ struct MIR::Internal::FModuleBuilder
 			}
 			else if (BaseMaterial)
 			{
-				Emitter.Error(TEXT("Substrate could not compile the material."));
-				return FrontMaterialPropertyValue;
+				return Emitter.Error(TEXT("Substrate could not compile the material."));
 			}
 			// else: MaterialInterface is null (e.g. a material function preview). Fall through to the default slab below.
 
@@ -1528,7 +1552,7 @@ struct MIR::Internal::FModuleBuilder
 		for (FExpressionOutput& Output : Expression->GetOutputs())
 		{
 			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext });
-			if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsPoison())
+			if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsInvalid())
 			{
 				return *ValuePtr;
 			}
@@ -1622,6 +1646,11 @@ namespace Internal {
 	void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
 		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
+	}
+
+	void BindValueToExpressionOutputIfUnset(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
+	{
+		Builder->OutputValues.FindOrAdd({Output, Builder->CurrentContext}, Value);
 	}
 
 	void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)

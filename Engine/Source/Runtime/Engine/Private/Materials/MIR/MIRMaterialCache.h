@@ -33,6 +33,9 @@ struct FMaterialCacheTranslationData
 	// Write-path ABuffer value per tag stack index (nullptr means the tag has no writer node in this material).
 	// Consumed by Step_FinalizeMaterialCacheOutputs to emit one aggregated MaterialCache custom-output group.
 	TArray<FValue*> PendingCustomOutputs;
+
+	// Failed writes must report even when none of the node's sample outputs are used.
+	TArray<FValue*> PendingErrors;
 };
 
 // Returns the tag stack index recorded at emit time for the given MaterialCacheVirtualTexture uniform value, or

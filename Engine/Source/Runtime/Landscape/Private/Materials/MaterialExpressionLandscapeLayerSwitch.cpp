@@ -91,9 +91,11 @@ void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
 	const MIR::FValueRef DefaultWeightRef = PreviewUsed ? Em.ConstantOne(MIR::EScalarKind::Float) : MIR::FValueRef{};
 	const MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, DefaultWeightRef, bTextureArrayEnabled);
+	UE_MIR_CHECK(Em, WeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
 	const MIR::FValueRef LayerUsedRef = Em.Input(&LayerUsed);
 	const MIR::FValueRef LayerNotUsedRef = Em.Input(&LayerNotUsed);
+	UE_MIR_CHECK(Em, LayerUsedRef, LayerNotUsedRef);
 	MIR::FType CommonType = Em.TryGetCommonType(LayerUsedRef->Type, LayerNotUsedRef->Type);
 
 	if (CommonType.IsPoison()
@@ -102,11 +104,8 @@ void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
 		|| (LayerUsedRef->Type.IsInteger() && LayerNotUsedRef->Type.IsAnyFloat())
 		|| (LayerUsedRef->Type.IsAnyFloat() && LayerNotUsedRef->Type.IsInteger()))
 	{
-		Em.Errorf(TEXT("Incompatible input types for LayerUsed and LayerNotUsed : %s vs. %s"), *LayerUsedRef->Type.GetSpelling(), *LayerNotUsedRef->Type.GetSpelling());
+		UE_MIR_ERROR(Em, TEXT("Incompatible input types for LayerUsed and LayerNotUsed : %s vs. %s"), *LayerUsedRef->Type.GetSpelling(), *LayerNotUsedRef->Type.GetSpelling());
 	}
-
-	// Return if there was any error prior to this (e.g. wrong types being blended)
-	UE_MIR_CHECKPOINT(Em);
 
 	Em.Output(0, WeightRef.IsValid() ? Em.Cast(LayerUsedRef, CommonType) : Em.Cast(LayerNotUsedRef, CommonType));
 }

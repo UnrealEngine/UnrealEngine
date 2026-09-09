@@ -528,8 +528,7 @@ MIR::FValueRef BlendMany(
 	}
 	else
 	{
-		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
-		return Em.Poison();
+		return Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
 	}
 }
 
@@ -560,8 +559,10 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 	{
 		const FLayerBlendInput& Layer = Layers[LayerIndex];
 		const MIR::FValueRef LayerInputRef = Em.InputDefaultFloat3(&Layer.LayerInput, FVector3f(Layer.ConstLayerInput));
+		UE_MIR_CHECK(Em, LayerInputRef);
 		const MIR::FValueRef DefaultWeightRef = (Layer.PreviewWeight > 0.0f) ? Em.ConstantFloat(Layer.PreviewWeight) : MIR::FValueRef{};
 		const MIR::FValueRef TerrainLayerWeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, Layer.LayerName, DefaultWeightRef, bTextureArrayEnabled);
+		UE_MIR_CHECK(Em, TerrainLayerWeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
 		// Deal with input types.
 		if (CommonType.IsVoid())
@@ -577,7 +578,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 			}
 			else
 			{
-				Em.Errorf(TEXT("Incompatible input types for layer [%i] (%s) : %s vs. %s"), LayerIndex, *Layer.LayerName.ToString(), *LayerInputRef->Type.GetSpelling(), *CommonType.GetSpelling());
+				UE_MIR_ERROR(Em, TEXT("Incompatible input types for layer [%i] (%s) : %s vs. %s"), LayerIndex, *Layer.LayerName.ToString(), *LayerInputRef->Type.GetSpelling(), *CommonType.GetSpelling());
 			}
 		}
 
@@ -628,8 +629,8 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 
 	check((ValidLayerWeightRefs.Num() == ValidLayerInputRefs.Num()) && (ValidLayerWeightRefs.Num() == IsWeightBlendedLayer.Num()));
 
-	// Return if there was any error prior to this (e.g. wrong types being blended).
-	UE_MIR_CHECKPOINT(Em);
+	// Defer if any static terrain layer weight is still building; type errors above flow as poison values.
+	UE_MIR_CHECK(Em);
 
 	// Early-out when nothing to blend : return the best "default value" possible 
 	if (ValidLayerWeightRefs.IsEmpty())
@@ -662,8 +663,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		}	
 		else
 		{
-			Em.Errorf(TEXT("Unhandled type '%s'."), *CommonType.GetSpelling());
-			DefaultValueRef = Em.Poison();
+			DefaultValueRef = Em.Errorf(TEXT("Unhandled type '%s'."), *CommonType.GetSpelling());
 		}
 
 		Em.Output(0, DefaultValueRef);

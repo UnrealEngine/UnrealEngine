@@ -3,12 +3,14 @@
 #include "Materials/MIR/MIREmitter.h"
 
 #include "Algo/Count.h"
+#include "Algo/Unique.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCollection.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
+#include "Math/NumericLimits.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRMaterialCache.h"
@@ -32,10 +34,10 @@
 
 #if WITH_EDITOR
 
-static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnPoison(
-	TEXT("r.Material.Translator.DebugBreakOnPoison"),
+static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnInvalid(
+	TEXT("r.Material.Translator.DebugBreakOnInvalid"),
 	0,
-	TEXT("Whether the material translator break in the debugger when hitting a poison value in the IR.\n"),
+	TEXT("Whether the material translator breaks in the debugger when emitting FInvalid.\n"),
 	ECVF_Default);
 
 static bool GAllowPreshaderOperators = true;
@@ -160,8 +162,14 @@ struct FEmitter::FPrivate
 	{
 		if (const FAnalyticalDerivativeCacheEntry* Cached = Emitter.AnalyticalDerivativeCache.Find(MakeTuple(Key, Axis)))
 		{
+			// Reporting results can contain deferred errors that a silent caller must not inherit.
+			if (Cached->bReportErrors && !bReportErrors)
+			{
+				return false;
+			}
+
 			OutResult = Cached->Result;
-			// A silent failure must run again in reporting mode to emit its missing error; every other result is reusable.
+			// A silent failure must run again in reporting mode to emit its missing error.
 			return OutResult.IsValid() || !bReportErrors || Cached->bReportErrors;
 		}
 		return false;
@@ -324,17 +332,8 @@ static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressio
 
 /*------------------------------------- FValueRef --------------------------------------*/
 
-// Helpers for the standard FEmitter argument propagation invariant: an emitter API
-// taking FValueRef arguments returns null when any required argument is null, and
-// poison when any argument is poison. Use them at the start of every public API:
-//
-//    if (IsAnyNull(A, B, C))    return {};
-//    if (IsAnyPoison(A, B, C))  return FPoison::Get();
-//
-// Null wins over poison: a missing argument means the caller has no data to act on,
-// so the result is also missing rather than poisoned. Forward poison via FPoison::Get()
-// rather than FEmitter::Poison() so we don't retrigger the poison-debug-break for what
-// is just propagation of an upstream error.
+// A missing required argument returns null. Poison-typed values are propagated before type handling,
+// with analysis errors taking priority over FInvalid.
 
 // Returns whether any of the values is null.
 template <typename... TArgs>
@@ -356,19 +355,12 @@ static inline bool IsAnyNull(TConstArrayView<FValueRef> Values)
 	return false;
 }
 
-// Returns whether any of the values holds a poison value.
-template <typename... TArgs>
-static bool IsAnyPoison(TArgs... Args)
-{
-	return (FValueRef{ Args }.IsPoison() || ...);
-}
-
-// Returns whether any of the values holds a poison value.
-static inline bool IsAnyPoison(TConstArrayView<FValueRef> Values)
+// Returns whether any of the values holds FInvalid.
+static inline bool IsAnyInvalid(TConstArrayView<FValueRef> Values)
 {
 	for (FValueRef Value : Values)
 	{
-		if (Value.IsPoison())
+		if (Value.IsInvalid())
 		{
 			return true;
 		}
@@ -378,12 +370,27 @@ static inline bool IsAnyPoison(TConstArrayView<FValueRef> Values)
 
 bool FValueRef::IsValid() const
 {
-	return Value && !Value->IsPoison();
+	return Value && !Value->IsInvalid();
+}
+
+bool FValueRef::IsInvalid() const
+{
+	return Value && Value->IsInvalid();
 }
 
 bool FValueRef::IsPoison() const
 {
-	return Value && Value->IsPoison();
+	return Value && Value->Type.IsPoison();
+}
+
+bool FValueRef::IsNotPoison() const
+{
+	return Value && !Value->Type.IsPoison();
+}
+
+bool FValueRef::IsNullOrPoison() const
+{
+	return !Value || Value->Type.IsPoison();
 }
 
 FValueRef FValueRef::To(FValue* InValue) const
@@ -391,9 +398,9 @@ FValueRef FValueRef::To(FValue* InValue) const
 	return { InValue, Input };
 }
 
-FValueRef FValueRef::ToPoison() const
+FValueRef FValueRef::ToInvalid() const
 {
-	return To(FPoison::Get());
+	return To(FInvalid::Get());
 }
 
 /*----------------------------------- FFunctionDesc -----------------------------------*/
@@ -440,20 +447,72 @@ bool FFunctionDesc::PushOutputOnlyParameter(FName InName, FType InType)
 
 /*----------------------------------- Error handling -----------------------------------*/
 
-void FEmitter::Error(FValueRef Source, FStringView Message)
+FValueRef FEmitter::Error(FValueRef Source, FStringView Message)
 {
-	Source.Input
+	FValueRef Result = Source.Input
 		? Error(FString::Printf(TEXT("From expression input '%s': %s"), *SlowFindInputName(Expression, Source.Input).ToString(),Message.GetData()))
 		: Error(Message);
+	// Join the new error with any error Source already carries, so the root cause is not lost.
+	return Source.To(Check(Source, Result));
 }
 
-void FEmitter::Error(FStringView Message)
+FValueRef FEmitter::Error(FStringView Message)
 {
+	// The compatibility profile mirrors the legacy translator, which only reported errors on
+	// expressions it actually compiled: defer the error into the value graph as an analysis
+	// error, reported only if it survives dead code elimination and reaches a live output.
+	if (IsCompatibilityProfile())
+	{
+		return AnalysisError(FType::MakePoison(), Message);
+	}
+
 	// Route through the shared reporter so the "(Node ...)" prefix and the subgraph callstack
 	// are formatted identically for emitter, analyzer, and extern-time errors.
-	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder), FString(Message));
+	check(NextReportIndex != MAX_uint32);
+	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder), FString(Message), NextReportIndex++);
 
 	State = EState::Error;
+	return Invalid();
+}
+
+FValueRef FEmitter::Check(TConstArrayView<FValueRef> Values)
+{
+	FValueRef InvalidValue;
+	bool bHasPoisonError = false;
+	for (FValueRef Value : Values)
+	{
+		if (Value.IsPoison())
+		{
+			if (IsPending())
+			{
+				return FInvalid::Get();
+			}
+			if (Value.IsInvalid())
+			{
+				InvalidValue = InvalidValue ? InvalidValue : Value;
+			}
+			else
+			{
+				bHasPoisonError = true;
+			}
+		}
+	}
+
+	// Preserve the sentinel used by callers with a silent-failure fallback.
+	if (!bHasPoisonError)
+	{
+		return InvalidValue;
+	}
+
+	TArray<FValueRef, TInlineAllocator<8>> Operands;
+	for (FValueRef Value : Values)
+	{
+		if (!Value.IsInvalid())
+		{
+			Operands.Add(Value);
+		}
+	}
+	return Nop(FType::MakePoison(), Operands);
 }
 
 /*--------------------------------- Type handling ----------------------------------*/
@@ -493,44 +552,60 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 	return FType::MakePrimitive(ScalarKind, NumRows, NumColumns);
 }
 
-FType FEmitter::GetCommonType(FType A, FType B)
+FValueRef FEmitter::GetCommonType(FType A, FType B, FType& OutCommonType)
 {
+	OutCommonType = FType::MakePoison();
 	if (A.IsPoison() || B.IsPoison())
 	{
-		return FType::MakePoison();
+		return {};
 	}
 
 	if (FType CommonType = TryGetCommonType(A, B); !CommonType.IsPoison())
 	{
-		return CommonType;
+		OutCommonType = CommonType;
+		return {};
 	}
 
-	Errorf(TEXT("No common type between '%s' and '%s'."), *A.GetSpelling(), *B.GetSpelling());
-	return FType::MakePoison();
+	return Errorf(TEXT("No common type between '%s' and '%s'."), *A.GetSpelling(), *B.GetSpelling());
 }
 
-FType FEmitter::GetCommonType(TConstArrayView<FValueRef> Values)
+FValueRef FEmitter::GetCommonType(TConstArrayView<FValueRef> Values, FType& OutCommonType)
 {
-	check(!Values.IsEmpty() && Values[0]);
+	check(!Values.IsEmpty());
+	OutCommonType = FType::MakePoison();
 
-	// Find the common type among non-null values
-	FType CommonType = Values[0]->Type;
-	for (int32 i = 1; i < Values.Num(); ++i)
+	// Find the common type among values whose type is known.
+	FType CommonType = FType::MakePoison();
+	bool bHasCommonType = false;
+	for (FValueRef Value : Values)
 	{
-		if (Values[i].IsPoison())
+		if (Value.IsNullOrPoison())
 		{
-			return FType::MakePoison();
+			continue;
 		}
-		if (Values[i])
+
+		if (!bHasCommonType)
 		{
-			CommonType = TryGetCommonType(CommonType, Values[i]->Type);
+			CommonType = Value->Type;
+			bHasCommonType = true;
+		}
+		else
+		{
+			CommonType = TryGetCommonType(CommonType, Value->Type);
 		}
 	}
 
-	// If common type is valid, return it
+	// Poison-typed values carry their own errors, so there is no type mismatch to report when none of the types are known.
+	if (!bHasCommonType)
+	{
+		return {};
+	}
+
+	// If common type is valid, return it.
 	if (!CommonType.IsPoison())
 	{
-		return CommonType;
+		OutCommonType = CommonType;
+		return {};
 	}
 
 	// ...otherwise generate an error. This error message prints the input the values
@@ -540,7 +615,7 @@ FType FEmitter::GetCommonType(TConstArrayView<FValueRef> Values)
 	int32 LastIndex = Values.Num() - 1;
 	for (; LastIndex >= 0; --LastIndex)
 	{
-		if (Values[LastIndex])
+		if (Values[LastIndex].IsNotPoison())
 		{
 			break;
 		}
@@ -552,7 +627,7 @@ FType FEmitter::GetCommonType(TConstArrayView<FValueRef> Values)
 	FString ErrorMsg{ TEXTVIEW("No common type between ") };
 	for (int32 i = 0; i < Values.Num(); ++i)
 	{
-		if (!Values[i])
+		if (Values[i].IsNullOrPoison())
 		{
 			continue;
 		}
@@ -579,39 +654,36 @@ FType FEmitter::GetCommonType(TConstArrayView<FValueRef> Values)
 	}
 
 	ErrorMsg.AppendChar('.');
-	Error(ErrorMsg);
-
-	return FType::MakePoison();
+	return Error(ErrorMsg);
 }
 
-FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex)
+FValueRef FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex, FType& OutType)
 {
 	check(AttributeIndex >= 0);
 
 	if (AttributeIndex >= Aggregate->Attributes.Num())
 	{
-		Errorf(TEXT("Invalid attribute index %d for material aggregate '%s'. Index is out of range (Num = %d)."),
-			   AttributeIndex, *Aggregate->GetName(), Aggregate->Attributes.Num());
-		return FType::MakePoison();
+		return Errorf(TEXT("Invalid attribute index %d for material aggregate '%s'. Index is out of range (Num = %d)."),
+			AttributeIndex, *Aggregate->GetName(), Aggregate->Attributes.Num());
 	}
 
 	switch (Aggregate->Attributes[AttributeIndex].Type)
 	{
-		case EMaterialAggregateAttributeType::Bool1: return FType::MakeVector(EScalarKind::Boolean, 1);
-		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Boolean, 2);
-		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Boolean, 3);
-		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Boolean, 4);
-		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Integer, 1);
-		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Integer, 2);
-		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Integer, 3);
-		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Integer, 4);
-		case EMaterialAggregateAttributeType::Float1: return FType::MakeVector(EScalarKind::Float, 1);
-		case EMaterialAggregateAttributeType::Float2: return FType::MakeVector(EScalarKind::Float, 2);
-		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
-		case EMaterialAggregateAttributeType::Float4: return FType::MakeVector(EScalarKind::Float, 4);
-		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
-		case EMaterialAggregateAttributeType::SubstrateData: return FType::MakeSubstrateData();
-		case EMaterialAggregateAttributeType::Aggregate: return FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get());
+		case EMaterialAggregateAttributeType::Bool1: OutType = FType::MakeVector(EScalarKind::Boolean, 1); return {};
+		case EMaterialAggregateAttributeType::Bool2: OutType = FType::MakeVector(EScalarKind::Boolean, 2); return {};
+		case EMaterialAggregateAttributeType::Bool3: OutType = FType::MakeVector(EScalarKind::Boolean, 3); return {};
+		case EMaterialAggregateAttributeType::Bool4: OutType = FType::MakeVector(EScalarKind::Boolean, 4); return {};
+		case EMaterialAggregateAttributeType::UInt1: OutType = FType::MakeVector(EScalarKind::Integer, 1); return {};
+		case EMaterialAggregateAttributeType::UInt2: OutType = FType::MakeVector(EScalarKind::Integer, 2); return {};
+		case EMaterialAggregateAttributeType::UInt3: OutType = FType::MakeVector(EScalarKind::Integer, 3); return {};
+		case EMaterialAggregateAttributeType::UInt4: OutType = FType::MakeVector(EScalarKind::Integer, 4); return {};
+		case EMaterialAggregateAttributeType::Float1: OutType = FType::MakeVector(EScalarKind::Float, 1); return {};
+		case EMaterialAggregateAttributeType::Float2: OutType = FType::MakeVector(EScalarKind::Float, 2); return {};
+		case EMaterialAggregateAttributeType::Float3: OutType = FType::MakeVector(EScalarKind::Float, 3); return {};
+		case EMaterialAggregateAttributeType::Float4: OutType = FType::MakeVector(EScalarKind::Float, 4); return {};
+		case EMaterialAggregateAttributeType::MaterialAttributes: OutType = FType::MakeAggregate(MaterialAttributesAggregate::Get()); return {};
+		case EMaterialAggregateAttributeType::SubstrateData: OutType = FType::MakeSubstrateData(); return {};
+		case EMaterialAggregateAttributeType::Aggregate: OutType = FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get()); return {};
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -625,12 +697,12 @@ FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 	{
 		check(bExpressionRequestsInputsOnDemand);
 		State = EState::Pending;
-		return { FPoison::Get(), InInput };
+		return { FInvalid::Get(), InInput };
 	}
 	FValueRef Ref { Result.GetValue(), InInput };
-	if (Ref.IsPoison())
+	if (Ref.IsInvalid())
 	{
-		// We read a poison value, meaning some upstream dependency errored. Turning on the error state
+		// We read FInvalid, meaning some upstream dependency errored. Turning on the error state
 		// will give the option to the caller to early out, as well as signal the builder to propagate the
 		// error state to current expression's outputs.
 		State = EState::Error;
@@ -647,8 +719,7 @@ FValueRef FEmitter::Input(const FExpressionInput* InInput)
 	FValueRef Value = TryInput(InInput);
 	if (!Value)
 	{
-		Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Expression, InInput).ToString());
-		return Value.ToPoison();
+		return Value.To(Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Expression, InInput).ToString()));
 	}
 	return Value;
 }
@@ -715,70 +786,63 @@ FValueRef FEmitter::InputDefault(const FExpressionInput* Input, FValueRef Defaul
 
 FValueRef FEmitter::CheckTypeIsKind(FValueRef Value, ETypeKind Kind)
 {
-	if (Value.IsValid() && !Value->Type.Is(Kind))
+	if (Value.IsNotPoison() && !Value->Type.Is(Kind))
 	{
-		Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsPrimitive(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.AsPrimitive())
+	if (Value.IsNotPoison() && !Value->Type.AsPrimitive())
 	{
-		Errorf(Value, TEXT("Expected a primitive value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a primitive value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsArithmetic(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsArithmetic())
+	if (Value.IsNotPoison() && !Value->Type.IsArithmetic())
 	{
-		Errorf(Value, TEXT("Expected an arithmetic value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected an arithmetic value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsBoolean(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsBoolean())
+	if (Value.IsNotPoison() && !Value->Type.IsBoolean())
 	{
-		Errorf(Value, TEXT("Expected a boolean value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a boolean value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsInteger(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsInteger())
+	if (Value.IsNotPoison() && !Value->Type.IsInteger())
 	{
-		Errorf(Value, TEXT("Expected an integer value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected an integer value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsScalar(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsScalar())
+	if (Value.IsNotPoison() && !Value->Type.IsScalar())
 	{
-		Errorf(Value, TEXT("Expected a scalar value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a scalar value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsVector(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsVector())
+	if (Value.IsNotPoison() && !Value->Type.IsVector())
 	{
-		Errorf(Value, TEXT("Expected a vector value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a vector value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
@@ -786,20 +850,18 @@ FValueRef FEmitter::CheckIsVector(FValueRef Value)
 FValueRef FEmitter::CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents)
 {
 	Value = CheckIsVector(Value);
-	if (Value.IsValid())
+	if (Value.IsNotPoison())
 	{
 		int32 NumComponents = Value->Type.AsPrimitive()->NumComponents();
 		if (NumComponents < MinNumComponents)
 		{
-			(MinNumComponents == MaxNumComponents) 
-			? Errorf(Value, TEXT("Expected a vector value of exactly %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling())
-			: Errorf(Value, TEXT("Expected a vector value of at least %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling());
-			return Value.ToPoison();
+			return (MinNumComponents == MaxNumComponents)
+				? Errorf(Value, TEXT("Expected a vector value of exactly %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling())
+				: Errorf(Value, TEXT("Expected a vector value of at least %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling());
 		}
 		if (NumComponents > MaxNumComponents)
 		{
-			Errorf(Value, TEXT("Expected a vector value of at most %d components, got a '%s' instead."), MaxNumComponents, *Value->Type.GetSpelling());
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Expected a vector value of at most %d components, got a '%s' instead."), MaxNumComponents, *Value->Type.GetSpelling());
 		}
 	}
 	return Value;
@@ -807,58 +869,53 @@ FValueRef FEmitter::CheckIsVector(FValueRef Value, int32 MinNumComponents, int32
 
 FValueRef FEmitter::CheckIsScalarOrVector(FValueRef Value)
 {
-	if (Value.IsValid() && (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix()))
+	if (Value.IsNotPoison() && (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix()))
 	{
-		Errorf(Value, TEXT("Expected a scalar or vector value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a scalar or vector value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsMatrix(FValueRef Value)
 {
-	if (Value.IsValid() && (!Value->Type.AsPrimitive() || !Value->Type.GetPrimitive().IsMatrix()))
+	if (Value.IsNotPoison() && (!Value->Type.AsPrimitive() || !Value->Type.GetPrimitive().IsMatrix()))
 	{
-		Errorf(Value, TEXT("Expected a matrix value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a matrix value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsTexture(FValueRef Value)
 {
-	if (Value.IsValid() && !Value->Type.IsTexture())
+	if (Value.IsNotPoison() && !Value->Type.IsTexture())
 	{
-		Errorf(Value, TEXT("Expected a texture value, got a '%s' instead."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Expected a texture value, got a '%s' instead."), *Value->Type.GetSpelling());
 	}
 	return Value;
 }
 
 FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate)
 {
-	if (Value.IsValid())
+	if (Value.IsNotPoison())
 	{
 		const UMaterialAggregate* ValueAggregate = Value->Type.AsAggregate();
 		if (!ValueAggregate)
 		{
-			Errorf(Value, TEXT("Expected an aggregate value, got a '%s' instead."), *Value->Type.GetSpelling());
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Expected an aggregate value, got a '%s' instead."), *Value->Type.GetSpelling());
 		}
 		if (Aggregate && ValueAggregate != Aggregate)
 		{
-			Errorf(Value, TEXT("Expected a value of aggregate type '%s', got a value of aggregate type '%s' instead."), *Aggregate->GetName(), *Value->Type.AsAggregate()->GetName());
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Expected a value of aggregate type '%s', got a value of aggregate type '%s' instead."), *Aggregate->GetName(), *Value->Type.AsAggregate()->GetName());
 		}
 	}
 	return Value;
 }
 
-void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains)
+FValueRef FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains)
 {
 	if (Domains.Contains(BaseMaterial->MaterialDomain))
 	{
-		return;
+		return {};
 	}
 
 	// Report the error message.
@@ -876,66 +933,70 @@ void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domai
 	}
 	ErrorMessage += TEXTVIEW(")");
 
-	Error(ErrorMessage);
+	return Error(ErrorMessage);
 }
 
-void FEmitter::CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag)
+FValueRef FEmitter::CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag)
 {
 	if (!MaterialInterface->GetUsageByFlag(UsageFlag))
 	{
-		Errorf(TEXT("This expression requires the material to enable usage flags %s."), *StaticEnum<EMaterialUsage>()->GetValueAsString(UsageFlag));
+		return Errorf(TEXT("This expression requires the material to enable usage flags %s."), *StaticEnum<EMaterialUsage>()->GetValueAsString(UsageFlag));
 	}
+	return {};
 }
 
-void FEmitter::CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type MinFeatureLevel)
+FValueRef FEmitter::CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type MinFeatureLevel)
 {
 	if (GetFeatureLevel() < MinFeatureLevel)
 	{
 		FString FeatureLevelName, MinFeatureLevelName;
 		GetFeatureLevelName(GetFeatureLevel(), FeatureLevelName);
 		GetFeatureLevelName(MinFeatureLevel, MinFeatureLevelName);
-		Errorf(TEXT("Expression not supported with feature level %s. %s or higher required."), *FeatureLevelName, *MinFeatureLevelName);
+		return Errorf(TEXT("Expression not supported with feature level %s. %s or higher required."), *FeatureLevelName, *MinFeatureLevelName);
 	}
+	return {};
 }
 
-bool FEmitter::ToConstantBool(FValueRef Value)
+FValueRef FEmitter::ToConstantBool(FValueRef Value, bool& bOutValue)
 {
-	if (!Value.IsValid())
+	bOutValue = false;
+	if (Value.IsNullOrPoison())
 	{
-		return false;
-	}
-	const FConstant* Constant = Value->As<FConstant>();
-    if (!Constant)
-    {
-        Errorf(Value, TEXT("Expected a constant bool value, got a non-constant value instead."));
-        return false;
-    }
-	if (Constant->Type != FType::MakeBoolScalar())
-    {
-        Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), *Constant->Type.GetSpelling());
-        return false;
-    }
-	return Constant->Boolean;
- }
-
-TInteger FEmitter::ToConstantInt(FValueRef Value)
-{
-	if (!Value.IsValid())
-	{
-		return 0;
+		// A null reference reads as constant false; poison flows out as the error.
+		return Value;
 	}
 	const FConstant* Constant = Value->As<FConstant>();
 	if (!Constant)
 	{
-		Errorf(Value, TEXT("Expected a constant integer value, got a non-constant value instead."));
-		return 0;
+		return Errorf(Value, TEXT("Expected a constant bool value, got a non-constant value instead."));
+	}
+	if (Constant->Type != FType::MakeBoolScalar())
+	{
+		return Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), *Constant->Type.GetSpelling());
+	}
+	bOutValue = Constant->Boolean;
+	return {};
+}
+
+FValueRef FEmitter::ToConstantInt(FValueRef Value, TInteger& OutValue)
+{
+	OutValue = 0;
+	if (Value.IsNullOrPoison())
+	{
+		// A null reference reads as constant zero; poison flows out as the error.
+		return Value;
+	}
+	const FConstant* Constant = Value->As<FConstant>();
+	if (!Constant)
+	{
+		return Errorf(Value, TEXT("Expected a constant integer value, got a non-constant value instead."));
 	}
 	if (Constant->Type != FType::MakeIntScalar())
 	{
-		Errorf(Value, TEXT("Expected a constant integer value, got a '%s' instead."), *Constant->Type.GetSpelling());
-		return 0;
+		return Errorf(Value, TEXT("Expected a constant integer value, got a '%s' instead."), *Constant->Type.GetSpelling());
 	}
-	return Constant->Integer;
+	OutValue = Constant->Integer;
+	return {};
 }
 
 /*-------------------------------- Output management -------------------------------*/
@@ -1013,6 +1074,19 @@ FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef 
 	return *this;
 }
 
+FEmitter& FEmitter::OutputUnset(FValueRef Value)
+{
+	if (!Value || State == EState::Pending || Expression == nullptr)
+	{
+		return *this;
+	}
+	for (const FExpressionOutput& ExpressionOutput : Expression->GetOutputs())
+	{
+		Internal::BindValueToExpressionOutputIfUnset(ModuleBuilder, &ExpressionOutput, Value);
+	}
+	return *this;
+}
+
 FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1064,10 +1138,10 @@ FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
 	{
 		check(bExpressionRequestsInputsOnDemand);
 		State = EState::Pending;
-		return { FPoison::Get(), nullptr };
+		return { FInvalid::Get(), nullptr };
 	}
 	FValueRef Ref{ Result.GetValue(), nullptr };
-  	if (Ref.IsPoison())
+	if (Ref.IsInvalid())
   	{
   		// See TryInput()
   	    State = EState::Error;
@@ -1080,8 +1154,7 @@ FValueRef FEmitter::SubgraphInput(int32 InputIndex)
 	FValueRef Value = TrySubgraphInput(InputIndex);
 	if (!Value)
 	{
-		Errorf(TEXT("Missing subgraph input %d."), InputIndex);
-		return Value.ToPoison();
+		return Value.To(Errorf(TEXT("Missing subgraph input %d."), InputIndex));
 	}
 	return Value;
 }
@@ -1155,8 +1228,7 @@ FValueRef FEmitter::ConstantDefault(FType Type)
 	}
 	else
 	{
-		Errorf(TEXT("Type '%s' has no default. Expected primitive or aggregate type."), *Type.GetSpelling());
-		return Poison();
+		return Errorf(TEXT("Type '%s' has no default. Expected primitive or aggregate type."), *Type.GetSpelling());
 	}
 }
 
@@ -1200,6 +1272,16 @@ FValueRef FEmitter::ConstantZero(FType Type)
 	return EmitPrototype(*this, *Composite);
 }
 
+FValueRef FEmitter::ConstantZeroLike(FValueRef Value)
+{
+	Value = CheckIsPrimitive(Value);
+	if (Value.IsNullOrPoison())
+	{
+		return Value;
+	}
+	return ConstantZero(Value->Type);
+}
+
 FValueRef FEmitter::ConstantOne(FType Type)
 {
 	const FPrimitive PrimitiveType = Type.GetPrimitive();
@@ -1214,6 +1296,16 @@ FValueRef FEmitter::ConstantOne(FType Type)
 		Component = One;
 	}
 	return EmitPrototype(*this, *Composite);
+}
+
+FValueRef FEmitter::ConstantOneLike(FValueRef Value)
+{
+	Value = CheckIsPrimitive(Value);
+	if (Value.IsNullOrPoison())
+	{
+		return Value;
+	}
+	return ConstantOne(Value->Type);
 }
 
 FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TDouble Value)
@@ -1365,21 +1457,23 @@ FValueRef FEmitter::ConstantDouble4(UE::Math::TVector4<TDouble> InValue)
 
 /*--------------------- Other non-instruction values emission ---------------------*/
 
-FValueRef FEmitter::Poison()
+FValueRef FEmitter::Invalid()
 {
-	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
+	if (CVarMaterialIRDebugBreakOnInvalid.GetValueOnGameThread())
 	{
 		UE_DEBUG_BREAK();
 	}
-	return FPoison::Get();
+	return FInvalid::Get();
 }
 
 FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 {
+	check(NextReportIndex != MAX_uint32);
 	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
 	Error->Expression = Expression;
 	Error->Subgraph = Internal::GetCurrentSubgraph(ModuleBuilder);
 	Error->Message = Module->InternString(Message);
+	Error->ReportIndex = NextReportIndex++;
 	return Error;
 }
 
@@ -1400,28 +1494,25 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 
 FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 {
-	if (IsAnyNull(DefaultConstant) || IsAnyPoison(DefaultConstant))
+	if (DefaultConstant.IsNullOrPoison())
 	{
 		return DefaultConstant;
 	}
 
 	if (!DefaultConstant->Type.AsPrimitive())
 	{
-		Error(TEXT("Default value must have primitive type."));
-		return Poison();
+		return Error(TEXT("Default value must have primitive type."));
 	}
 
 	FPrimitive Primitive = DefaultConstant->Type.GetPrimitive();
 	if (Primitive.IsMatrix())
 	{
-		Error(TEXT("Matrix primitive uniforms are unsupported."));
-		return Poison();
+		return Error(TEXT("Matrix primitive uniforms are unsupported."));
 	}
 
 	if (!DefaultConstant->IsConstant())
 	{
-		Error(TEXT("Default value is expected to be constant."));
-		return Poison();
+		return Error(TEXT("Default value is expected to be constant."));
 	}
 
 	const FMaterialParameterInfo ParameterInfo = FPrivate::MakeParameterInfo(*this, Name);
@@ -1470,8 +1561,7 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 		FString SamplerTypeError;
 		if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 		{
-			Errorf(TEXT("%s"), *SamplerTypeError);
-			return Poison();
+			return Errorf(TEXT("%s"), *SamplerTypeError);
 		}
 	}
 
@@ -1508,8 +1598,7 @@ FValueRef FEmitter::TextureCollection(FName Name, UTextureCollection* InTextureC
 {
 	if (!InTextureCollection)
 	{
-		Error(TEXT("Missing texture collection."));
-		return Poison();
+		return Error(TEXT("Missing texture collection."));
 	}
 
 	const FMaterialParameterInfo ParameterInfo = FPrivate::MakeParameterInfo(*this, Name);
@@ -1544,27 +1633,25 @@ FValueRef FEmitter::TextureFromCollection(FValueRef Collection, FValueRef Index,
 	{
 		return {};
 	}
-	if (IsAnyPoison(Collection, Index))
+	if (FValueRef ErrorValue = Check(Collection, Index))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	if (!Collection->Type.IsTextureCollection())
 	{
-		Error(TEXT("TextureFromCollection requires a texture collection value as its first argument."));
-		return Poison();
+		return Error(TEXT("TextureFromCollection requires a texture collection value as its first argument."));
 	}
 
 	if (!IsValidTextureCollectionMemberType(MemberType))
 	{
-		Errorf(TEXT("TextureFromCollection MemberType must be one of Texture2D/Cube/2DArray/CubeArray/3D; got '%s'."), *MemberType.GetSpelling());
-		return Poison();
+		return Errorf(TEXT("TextureFromCollection MemberType must be one of Texture2D/Cube/2DArray/CubeArray/3D; got '%s'."), *MemberType.GetSpelling());
 	}
 
 	FValueRef IndexScalar = CastToInt(Index, 1);
-	if (IndexScalar.IsPoison())
+	if (IndexScalar.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return IndexScalar;
 	}
 
 	const FTextureCollectionUniform* CollectionUniform = AsTextureCollectionUniform(Collection);
@@ -1572,16 +1659,14 @@ FValueRef FEmitter::TextureFromCollection(FValueRef Collection, FValueRef Index,
 
 	if (bIsVirtual)
 	{
-		CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM6);
-		if (IsInvalid())
+		if (FValueRef ErrorValue = CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM6))
 		{
-			return Poison();
+			return ErrorValue;
 		}
 
 		if (!MemberType.Is(ETypeKind::Texture2D))
 		{
-			Error(TEXT("Virtual texture collection sampling only supports Texture2D members."));
-			return Poison();
+			return Error(TEXT("Virtual texture collection sampling only supports Texture2D members."));
 		}
 
 		FIndirectVTFromCollection Prototype = MakePrototype<FIndirectVTFromCollection>(FType::MakeVirtualTexture());
@@ -1598,19 +1683,14 @@ FValueRef FEmitter::TextureFromCollection(FValueRef Collection, FValueRef Index,
 
 FValueRef FEmitter::TextureCollectionCount(FValueRef Collection)
 {
-	if (!Collection)
+	if (Collection.IsNullOrPoison())
 	{
-		return {};
-	}
-	if (Collection.IsPoison())
-	{
-		return FPoison::Get();
+		return Collection;
 	}
 
 	if (!Collection->Type.IsTextureCollection())
 	{
-		Error(TEXT("TextureCollectionCount requires a texture collection value."));
-		return Poison();
+		return Error(TEXT("TextureCollectionCount requires a texture collection value."));
 	}
 
 	FTextureCollectionCount Prototype = MakePrototype<FTextureCollectionCount>(FType::MakeIntScalar());
@@ -1660,8 +1740,7 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, UTexture* Texture, EMateri
 		FString SamplerTypeError;
 		if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 		{
-			Errorf(TEXT("%s"), *SamplerTypeError);
-			return Poison();
+			return Errorf(TEXT("%s"), *SamplerTypeError);
 		}
 	}
 
@@ -1727,14 +1806,14 @@ FValueRef FEmitter::MaterialCacheTextureUniform(FMaterialCacheTagLayout const& L
 
 FValueRef FEmitter::MaterialCacheTextureBinding(FValueRef TextureUniform, FValueRef PrimitiveId)
 {
-	// Note: PrimitiveId is optional (null => Parameters.PrimitiveId at lower time), so it is not null/poison checked here.
+	// PrimitiveId is optional, so only TextureUniform participates in required-argument null propagation.
 	if (IsAnyNull(TextureUniform))
 	{
 		return {};
 	}
-	if (IsAnyPoison(TextureUniform))
+	if (FValueRef ErrorValue = Check(TextureUniform, PrimitiveId))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	check(TextureUniform->Type.IsMaterialCacheVirtualTexture());
@@ -1755,7 +1834,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
 	);
 
-	if (IsAnyNull(SourceParameter) || IsAnyPoison(SourceParameter))
+	if (SourceParameter.IsNullOrPoison())
 	{
 		return SourceParameter;
 	}
@@ -1763,8 +1842,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	UObject* SourceParameterTexture = SourceParameter->GetTextureObject();
 	if (!SourceParameterTexture)
 	{
-		Error(TEXT("Missing default texture from source parameter"));
-		return Poison();
+		return Error(TEXT("Missing default texture from source parameter"));
 	}
 
 	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
@@ -1807,7 +1885,7 @@ static TOptional<FValueRef> TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerSt
 	{
 		ValuesPerStage[Stage] = EmitPerStage((Values.IsValid() ? Values.To(Values->GetStageValue((MIR::EStage)Stage)) : Values)...);
 		bAllStagesSame &= ValuesPerStage[Stage].Value == ValuesPerStage[0].Value;
-		if (ResultType.IsPoison() && ValuesPerStage[Stage] && !ValuesPerStage[Stage]->Type.IsPoison())
+		if (ResultType.IsPoison() && ValuesPerStage[Stage].IsNotPoison())
 		{
 			ResultType = ValuesPerStage[Stage]->Type;
 		}
@@ -1819,7 +1897,7 @@ static TOptional<FValueRef> TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerSt
 		return ValuesPerStage[0];
 	}
 
-	return ResultType.IsPoison() ? Em.Poison() : Em.StageSwitch(ResultType, ValuesPerStage);
+	return Em.StageSwitch(ResultType, ValuesPerStage);
 }
 
 // Emits one SetMaterialOutput instruction bound to a specific stage, with Arg peeled to its stage-pure value.
@@ -1935,13 +2013,18 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	{
 		if (Group.Name == Name)
 		{
-			Errorf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData());
+			// Structural error: nothing gets registered, so there is no value to carry a deferred
+			// analysis error. Report immediately in every profile (the legacy translator always
+			// compiled custom outputs, so this matches its behavior).
+			Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder),
+				FString::Printf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData()));
+			State = EState::Error;
 			return;
 		}
 	}
 
-	// Avoid work if some error occurred or any argument is poison.
-	if (IsInvalid() || IsAnyPoison(Args))
+	// FInvalid cannot be retained as a meaningful custom-output slot.
+	if (IsInvalid() || IsAnyInvalid(Args))
 	{
 		return;
 	}
@@ -1986,11 +2069,11 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 }
 
-static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})
+static FValueRef InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})
 {
 	if (C.IsValid() && D.IsValid())
 	{
-		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d, %d and %d dimensions"), DesiredVectorDimensions,
+		return Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d, %d and %d dimensions"), DesiredVectorDimensions,
 				  A->Type.GetPrimitive().NumComponents(), 
 				  B->Type.GetPrimitive().NumComponents(), 
 				  C->Type.GetPrimitive().NumComponents(), 
@@ -1998,14 +2081,14 @@ static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDime
 	}
 	else if (C.IsValid())
 	{
-		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d and %d dimensions"), DesiredVectorDimensions,
+		return Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d and %d dimensions"), DesiredVectorDimensions,
 				  A->Type.GetPrimitive().NumComponents(), 
 				  B->Type.GetPrimitive().NumComponents(), 
 				  C->Type.GetPrimitive().NumComponents());
 	}
 	else
 	{
-		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d and %d dimensions"), DesiredVectorDimensions,
+		return Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d and %d dimensions"), DesiredVectorDimensions,
 				  A->Type.GetPrimitive().NumComponents(), 
 				  B->Type.GetPrimitive().NumComponents());
 	}
@@ -2017,9 +2100,9 @@ FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
 	{
 		return {};
 	}
-	if (IsAnyPoison(X, Y))
+	if (FValueRef ErrorValue = Check(X, Y))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	// Vector2 has only one constructor from two scalars, for better error reporting, check arguments are scalars first.
@@ -2027,10 +2110,9 @@ FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
 	Y = CheckIsScalar(Y);
 
 	FValueRef Result = Vector(X, Y);
-	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 2)
+	if (Result.IsNotPoison() && Result->Type.AsPrimitive()->NumComponents() != 2)
 	{
-		InvalidVectorConstructionError(*this, 2, X, Y);
-		return Poison();
+		return InvalidVectorConstructionError(*this, 2, X, Y);
 	}
 	return Result;
 }
@@ -2042,16 +2124,15 @@ FValueRef FEmitter::Vector3(FValueRef A, FValueRef B, FValueRef C)
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, C))
+	if (FValueRef ErrorValue = Check(A, B, C))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FValueRef Result = Vector(A, B, C);
-	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 3)
+	if (Result.IsNotPoison() && Result->Type.AsPrimitive()->NumComponents() != 3)
 	{
-		InvalidVectorConstructionError(*this, 3, A, B, C);
-		return Poison();
+		return InvalidVectorConstructionError(*this, 3, A, B, C);
 	}
 	return Result;
 }
@@ -2063,16 +2144,15 @@ FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, C, D))
+	if (FValueRef ErrorValue = Check(A, B, C, D))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FValueRef Result = Vector(A, B, C, D);
-	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 4)
+	if (Result.IsNotPoison() && Result->Type.AsPrimitive()->NumComponents() != 4)
 	{
-		InvalidVectorConstructionError(*this, 4, A, B, C, D);
-		return Poison();
+		return InvalidVectorConstructionError(*this, 4, A, B, C, D);
 	}
 	return Result;
 }
@@ -2086,9 +2166,9 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, C, D))
+	if (FValueRef ErrorValue = Check(A, B, C, D))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	// Push a StageSwitch up through the vector construction so each recursive Vector call
@@ -2106,10 +2186,11 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 		return *PushedUp;
 	}
 
-	// First verify that all given arguments are scalars or vectors
-	if (CheckIsScalarOrVector(A).IsPoison() || CheckIsScalarOrVector(B).IsPoison() || CheckIsScalarOrVector(C).IsPoison() || CheckIsScalarOrVector(D).IsPoison())
+	// First verify that all given arguments are scalars or vectors, flowing the error out otherwise
+	// (in the compatibility profile the failed check returns a deferred error, not FInvalid).
+	if (FValueRef ErrorValue = Check(CheckIsScalarOrVector(A), CheckIsScalarOrVector(B), CheckIsScalarOrVector(C), CheckIsScalarOrVector(D)))
 	{
-		return Poison();
+		return ErrorValue;
 	}
 
 	FPrimitive APrimType = *A->Type.AsPrimitive();
@@ -2134,9 +2215,9 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	C = CastToScalarKind(C, CommonScalarKind);
 	D = CastToScalarKind(D, CommonScalarKind);
 
-	if (A.IsPoison() || B.IsPoison() || C.IsPoison() || D.IsPoison())
+	if (FValueRef ErrorValue = Check(A, B, C, D))
 	{
-		return Poison();
+		return ErrorValue;
 	}
 
 	int32 NumComponents = APrimType.NumComponents() + BPrimType.NumComponents();
@@ -2151,8 +2232,7 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	
 	if (NumComponents > 4)
 	{
-		Errorf(TEXT("Cannot create a vector of more than 4 components (%d provided)"), NumComponents);
-		return Poison();
+		return Errorf(TEXT("Cannot create a vector of more than 4 components (%d provided)"), NumComponents);
 	}
 
 	// Make the result vector
@@ -2323,8 +2403,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 	// ComponentMask dictates the maximum number of attributes an aggregate can have.
 	if (InAggregate->Attributes.Num() > sizeof(MIR::FComponentMask) * 8)
 	{
-		Errorf({}, TEXT("Aggregate '%s' number of attributes (%d) exceeds maximum allowed (%d)."), *InAggregate->GetName(), InAggregate->Attributes.Num(), (int32)(sizeof(MIR::FComponentMask) * 8));
-		return Poison();
+		return Errorf({}, TEXT("Aggregate '%s' number of attributes (%d) exceeds maximum allowed (%d)."), *InAggregate->GetName(), InAggregate->Attributes.Num(), (int32)(sizeof(MIR::FComponentMask) * 8));
 	}
 
 	// Check that the specified prototype (if any) aggregate matches the one provided.
@@ -2349,7 +2428,15 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 
 		if (Value)
 		{
-			Components[i] = Cast(Value, GetMaterialAggregateAttributeType(InAggregate, i));
+			FType AttributeType;
+			if (FValueRef ErrorValue = GetMaterialAggregateAttributeType(InAggregate, i, AttributeType))
+			{
+				Components[i] = ErrorValue;
+			}
+			else
+			{
+				Components[i] = Cast(Value, AttributeType);
+			}
 		}
 		else if (InPrototype)
 		{
@@ -2383,10 +2470,10 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 	// Check that the specified prototype (if any) aggregate matches the one provided.
 	InPrototype = CheckIsAggregate(InPrototype, InAggregate);
 
-	// If prototype was provided and is poison, return it..
+	// A poison prototype (FInvalid or a deferred error) cannot provide aggregate components.
 	if (InPrototype.IsPoison())
 	{
-		return InPrototype.ToPoison();
+		return InPrototype;
 	}
 
 	// Allocate temporary storage to hold the attribute values
@@ -3177,7 +3264,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
  
 // Validates that the types of the arguments are valid for specified operator.
 // If valid, it returns the type of the result. Otherwise if it is not valid, it returns nullptr.
-static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C)
+static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C, FType& OutResultType)
 {
 	// Argument A must have always been provided.
 	check(A);
@@ -3192,9 +3279,10 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	check(!IsTernaryOperator(Op) || C);
 
 	// Make sure the first argument has primitive type first, since the following operations assume this.
-	if (!Emitter.CheckIsPrimitive(A).IsValid())
+	A = Emitter.CheckIsPrimitive(A);
+	if (A.IsPoison())
 	{
-		return FType::MakePoison();
+		return A;
 	}
 
 	// SPECIAL CASE: Given input float3, generates double3 type with the given tile value and zero offset. Caller must pass in float3.
@@ -3202,10 +3290,10 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	{
 		if (!A->Type.GetPrimitive().IsFloat() || !A->Type.GetPrimitive().IsRowVector() || A->Type.GetPrimitive().NumComponents() != 3)
 		{
-			Emitter.Errorf(A, TEXT("Argument of LWCTile operator expected to be a 3D float vector."));
-			return FType::MakePoison();
+			return Emitter.Errorf(A, TEXT("Argument of LWCTile operator expected to be a 3D float vector."));
 		}
-		return FType::MakeDoubleVector(3);
+		OutResultType = FType::MakeDoubleVector(3);
+		return {};
 	}
 
 	// SPECIAL CASE: For Clamp, we do a special case and demote the first LWC argument if the second and third arguments (min / max) are non-LWC.
@@ -3229,13 +3317,22 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	FValueRef Arguments[] = { A, B, C, nullptr };
 	static const TCHAR* ArgumentsStr[] = { TEXT("first"), TEXT("second"), TEXT("third") };
 
+	// Flow checked/error argument values back to the caller so a failure propagates as a value.
+	auto WriteBackArguments = [&A, &B, &C, &Arguments]()
+	{
+		A = Arguments[0];
+		B = Arguments[1];
+		C = Arguments[2];
+	};
+
 	for (int32 i = 0; Arguments[i]; ++i)
 	{
 		// Check this argument type i primitive.
 		Arguments[i] = Emitter.CheckIsPrimitive(Arguments[i]);
-		if (!Arguments[i].IsValid())
+		if (Arguments[i].IsPoison())
 		{
-			return FType::MakePoison();
+			WriteBackArguments();
+			return Arguments[i];
 		}
 
 		EOperatorParameterFlags Filter = Signature->ParameterFlags[i];
@@ -3254,7 +3351,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			|| (!(Filter & OPF_AllowDouble) && Arguments[i]->Type.GetPrimitive().IsDouble()))
 		{
 			Arguments[i] = Emitter.CastToFloatKind(Arguments[i]);
-			check(!Arguments[i].IsPoison());
+			check(!Arguments[i].IsInvalid());
 		}
 		
 		if (Filter & OPF_CheckIsBoolean)
@@ -3282,12 +3379,11 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			Arguments[i] = Emitter.CheckIsScalarOrVector(Arguments[i]); 
 		}
 
-		if (Filter & OPF_CheckIsVector3)
+		if ((Filter & OPF_CheckIsVector3) && Arguments[i].IsNotPoison())
 		{
 			if (!Arguments[i]->Type.GetPrimitive().IsRowVector() || Arguments[i]->Type.GetPrimitive().NumComponents() != 3)
 			{
-				Emitter.Errorf(Arguments[i], TEXT("Expected a 3D vector."));
-				Arguments[i] = Arguments[i].ToPoison();
+				Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Expected a 3D vector."));
 			}
 		}
 
@@ -3302,8 +3398,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
 					if (Constant->Float == 0)
 					{
-						Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
-						Arguments[i] = Arguments[i].ToPoison();
+						Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
 					}
 				}
 
@@ -3312,8 +3407,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
 					if (Constant->Float < 0)
 					{
-						Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
-						Arguments[i] = Arguments[i].ToPoison();
+						Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
 					}
 				}
 
@@ -3322,8 +3416,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
 					if (Constant->Float < 1)
 					{
-						Emitter.Errorf(Arguments[i], TEXT("Expected a value equal or greater than 1."));
-						Arguments[i] = Arguments[i].ToPoison();
+						Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Expected a value equal or greater than 1."));
 					}
 				}
 
@@ -3332,8 +3425,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					check((Filter & OPF_CastToAnyFloat) || (Filter & OPF_CastToCommonFloatType));
 					if (Constant->Float < -1 || Constant->Float > 1)
 					{
-						Emitter.Errorf(Arguments[i], TEXT("Expected a value greater than -1 and lower than 1."));
-						Arguments[i] = Arguments[i].ToPoison();
+						Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Expected a value greater than -1 and lower than 1."));
 					}
 				}
 			}
@@ -3342,7 +3434,8 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 	if (Arguments[0].IsPoison() || Arguments[1].IsPoison() || Arguments[2].IsPoison())
 	{
-		return FType::MakePoison();
+		WriteBackArguments();
+		return Emitter.Check(Arguments[0], Arguments[1], Arguments[2]);
 	}
 
 	// Whether any argument will require to be cast to common type/scalar kind.
@@ -3357,7 +3450,8 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 		Arguments[1] = Emitter.Cast(Arguments[1], Arguments[0]->Type);
 		if (Arguments[1].IsPoison())
 		{
-			return FType::MakePoison();
+			WriteBackArguments();
+			return Arguments[1];
 		}
 	}
 
@@ -3410,10 +3504,9 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					CommonTypeArgs[NumCommonTypeArgs++] = Arguments[i];
 				}
 			}
-			ArgumentsCommonType = Emitter.GetCommonType(TConstArrayView<FValueRef>(CommonTypeArgs, NumCommonTypeArgs));
-			if (ArgumentsCommonType.IsPoison())
+			if (FValueRef ErrorValue = Emitter.GetCommonType(TConstArrayView<FValueRef>(CommonTypeArgs, NumCommonTypeArgs), ArgumentsCommonType))
 			{
-				return FType::MakePoison();
+				return ErrorValue;
 			}
 		}
 
@@ -3446,8 +3539,9 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 					int32 const TargetCols = ArgumentsCommonType.GetPrimitive().NumColumns;
 					if (ArgCols != 1 && ArgCols < TargetCols)
 					{
-						Emitter.Errorf(Arguments[i], TEXT("Argument must be a scalar or have at least %d components (got %d)."), TargetCols, ArgCols);
-						return FType::MakePoison();
+						Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Argument must be a scalar or have at least %d components (got %d)."), TargetCols, ArgCols);
+						WriteBackArguments();
+						return Arguments[i];
 					}
 				}
 
@@ -3463,7 +3557,8 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	
 	if (Arguments[0].IsPoison() || Arguments[1].IsPoison() || Arguments[2].IsPoison())
 	{
-		return FType::MakePoison();
+		WriteBackArguments();
+		return Emitter.Check(Arguments[0], Arguments[1], Arguments[2]);
 	}
 
 	// Arguments might have changed, update the references.
@@ -3480,19 +3575,24 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 		case OR_FirstArgumentType:
 			// Some operators accept LWC as input, but always output non-LWC (examples: modulo, sign, sine, cosine, saturate, frac). Anything that may output LWC should use OR_FirstArgumentTypeLWC.
-			return FirstArgumentPrimitiveType.IsDouble() ? FirstArgumentPrimitiveType.ToScalarKind(EScalarKind::Float) : Arguments[0]->Type;
+			OutResultType = FirstArgumentPrimitiveType.IsDouble() ? FirstArgumentPrimitiveType.ToScalarKind(EScalarKind::Float) : Arguments[0]->Type;
+			return {};
 
 		case OR_FirstArgumentTypeAllowDouble:
-			return Arguments[0]->Type;
+			OutResultType = Arguments[0]->Type;
+			return {};
 
 		case OR_BooleanWithFirstArgumentDimensions:
-			return FType::MakePrimitive(EScalarKind::Boolean, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
+			OutResultType = FType::MakePrimitive(EScalarKind::Boolean, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
+			return {};
 
  		case OR_FirstArgumentTypeToScalarLWC:
-			return FirstArgumentPrimitiveType.ToScalar();
+			OutResultType = FirstArgumentPrimitiveType.ToScalar();
+			return {};
 
 		case OR_SecondArgumentType:
-			return B->Type;
+			OutResultType = B->Type;
+			return {};
 
 		case OR_MatrixMultiplyResult:
 		{
@@ -3518,11 +3618,11 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 			if (FirstArgumentType.GetPrimitive().NumColumns != RhsRows)
 			{
-				Emitter.Errorf({}, TEXT("Cannot matrix multiply a '%s' with a '%s'."), *FirstArgumentType.GetSpelling(), *SecondArgumentType.GetSpelling());
-				return FType::MakePoison();
+				return Emitter.Errorf({}, TEXT("Cannot matrix multiply a '%s' with a '%s'."), *FirstArgumentType.GetSpelling(), *SecondArgumentType.GetSpelling());
 			}
 
-			return FType::MakePrimitive(LhsPrimitiveType.ScalarKind, OutputRows, OutputColumns);
+			OutResultType = FType::MakePrimitive(LhsPrimitiveType.ScalarKind, OutputRows, OutputColumns);
+			return {};
 		}
 	}
 
@@ -3900,9 +4000,9 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, C))
+	if (FValueRef ErrorValue = Check(A, B, C))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	// Push a StageSwitch up through the operator so each recursive Operator call operates on
@@ -3918,11 +4018,11 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	// We need to check that all arguments are double precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
 	const bool bSubtractOperandsWereBothDouble = (Op == BO_Subtract) && B && A->Type.IsDouble() && B->Type.IsDouble();
 
-	// Validate the operation and retrieve the result type.
-	FType ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
-	if (ResultType.IsPoison())
+	// Validate the operation and retrieve the result type; flow the validation error out on failure.
+	FType ResultType;
+	if (FValueRef ErrorValue = ValidateOperatorAndGetResultType(*this, Op, A, B, C, ResultType))
 	{
-		return Poison();
+		return Check(ErrorValue, A, B, C);
 	}
 
 	FValueRef Result;
@@ -4003,8 +4103,7 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 				const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
 				if (bIsCustomOutputSlot && ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr)))
 				{
-					Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
-					return Em.Poison();
+					return Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
 				}
 			}
 		}
@@ -4115,16 +4214,12 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	{
 		return {};
 	}
-	if (IsAnyPoison(Condition, True, False))
-	{
-		return FPoison::Get();
-	}
 
 	// Condition must be of type bool
 	Condition = Cast(Condition, FType::MakeBoolScalar());
-	if (!Condition)
+	if (Condition.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return Condition;
 	}
 
 	// If the condition is a scalar constant, then simply evaluate the result now.
@@ -4135,17 +4230,29 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 
 	// If the condition is not static, make both true and false arguments have the same type,
 	// by casting false argument into the true's type.
-	FType CommonType = GetCommonType({ True, False });
+	FType CommonType;
+	if (FValueRef ErrorValue = GetCommonType({ True, False }, CommonType))
+	{
+		return ErrorValue;
+	}
 	if (CommonType.IsPoison())
 	{
-		return FPoison::Get();
+		if (FValueRef ErrorValue = Check(True, False))
+		{
+			return ErrorValue;
+		}
+		return FInvalid::Get();
 	}
 
 	True = Cast(True, CommonType);
 	False = Cast(False, CommonType);
-	if (!True || !False)
+	if (IsAnyNull(True, False))
 	{
-		return FPoison::Get();
+		return {};
+	}
+	if (FValueRef ErrorValue = Check(True, False))
+	{
+		return ErrorValue;
 	}
 
 	// MaterialAttributes is always per-stage, split the branch into one per stage and wrap them
@@ -4167,7 +4274,7 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 {
 	check(Index >= 0);
 
-	if (!Value.IsValid())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -4197,12 +4304,14 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 		// Make sure the attribute index is valid
 		if (!Aggregate->Attributes.IsValidIndex(Index))
 		{
-			Errorf(Value, TEXT("Attribute index %d is out of range for material aggregate '%s'."), Index, *Aggregate->GetName());
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Attribute index %d is out of range for material aggregate '%s'."), Index, *Aggregate->GetName());
 		}
 
-		// Get the type of the material 
-		SubscriptType = GetMaterialAggregateAttributeType(Aggregate, Index);
+		// Get the type of the material attribute; the index was validated above so this cannot fail.
+		if (FValueRef ErrorValue = GetMaterialAggregateAttributeType(Aggregate, Index, SubscriptType))
+		{
+			return ErrorValue;
+		}
 	}
 	else if (TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive())
 	{
@@ -4216,14 +4325,12 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 
 		if (Index >= PrimitiveType->NumComponents())
 		{
-			Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
 		}
 
 		if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
 		{
-			Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
 		}
 
 		// Avoid double subscripting a primitive value (e.g. no value.xy.x)
@@ -4234,8 +4341,7 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	}
 	else
 	{
-		Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), *Value->Type.GetSpelling());
 	}
 
 	// We can't resolve it at compile time: emit subscript value.
@@ -4256,7 +4362,7 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 
 FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFlags)
 {
-	if (!Value.IsValid() || Value.IsPoison())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -4281,7 +4387,7 @@ FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFl
 
 FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 {
-	if (!Value.IsValid())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -4289,8 +4395,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	// At least one component must have been specified.
 	if (Mask.NumComponents <= 0)
 	{
-		Errorf(Value, TEXT("Swizzle mask has no components."));
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Swizzle mask has no components."));
 	}
 
 	// Push a StageSwitch up through the swizzle so each recursive call sees primitive args.
@@ -4305,8 +4410,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	// We can only swizzle on non-matrix primitive types.
 	if (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix())
 	{
-		Errorf(Value, TEXT("Cannot swizzle a '%s' value."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Cannot swizzle a '%s' value."), *Value->Type.GetSpelling());
 	}
 	
 	// For brevity
@@ -4318,8 +4422,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	{
 		if ((int32)Component >= NumComponents)
 		{
-			Errorf(Value, TEXT("Value of type '%s' has no component '%s'."), *Value->Type.GetSpelling(), VectorComponentToString(Component));
-			return Value.ToPoison();
+			return Errorf(Value, TEXT("Value of type '%s' has no component '%s'."), *Value->Type.GetSpelling(), VectorComponentToString(Component));
 		}
 	}
 
@@ -4360,7 +4463,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 
 FValueRef FEmitter::Transpose(FValueRef Value)
 {
-	if (!Value.IsValid())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -4377,8 +4480,7 @@ FValueRef FEmitter::Transpose(FValueRef Value)
 	TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive();
 	if (!PrimitiveType)
 	{
-		Errorf(Value, TEXT("Cannot transpose a non primitive value of type '%s'."), *Value->Type.GetSpelling());
-		return Value.ToPoison();
+		return Errorf(Value, TEXT("Cannot transpose a non primitive value of type '%s'."), *Value->Type.GetSpelling());
 	}
 
 	// A transposed scalar is itself.
@@ -4468,8 +4570,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 {
 	if (!Value->Type.AsPrimitive())
 	{
-		Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), *Value->Type.GetSpelling(), *TargetType.GetSpelling());
-		return Value.ToPoison();
+		return Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), *Value->Type.GetSpelling(), *TargetType.GetSpelling());
 	}
 
 	FPrimitive ValuePrimitiveType = Value->Type.GetPrimitive();
@@ -4586,12 +4687,12 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 	}
 
 	// Initializer value cannot be used to construct this primitive type.
-	return Value.ToPoison();
+	return Value.ToInvalid();
 }
 
 FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 {
-	if (!Value.IsValid())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -4618,17 +4719,16 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 		return Value;
 	}
 
-	FValueRef Result = FPoison::Get();
+	FValueRef Result = FInvalid::Get();
 	if (TargetType.AsPrimitive())
 	{
 		Result = CastToPrimitive(*this, Value, TargetType);
 	}
 
-	if (Result->IsPoison())
+	if (Result->IsInvalid())
 	{
 		// No other legal conversions applicable. Report error if we haven't converted the value.
-		Errorf(Value, TEXT("Cannot construct a '%s' from a '%s'."), *TargetType.GetSpelling(), *Value->Type.GetSpelling());
-		return Poison();
+		return Errorf(Value, TEXT("Cannot construct a '%s' from a '%s'."), *TargetType.GetSpelling(), *Value->Type.GetSpelling());
 	}
 	
 	return Result;
@@ -4637,25 +4737,31 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 FValueRef FEmitter::CastToScalar(FValueRef Value)
 {
 	Value = CheckIsPrimitive(Value);
-	return Value.IsValid()
-		? Cast(Value, FType::MakeScalar(Value->Type.GetPrimitive().ScalarKind))
-		: Value;
+	if (Value.IsNullOrPoison())
+	{
+		return Value;
+	}
+	return Cast(Value, FType::MakeScalar(Value->Type.GetPrimitive().ScalarKind));
 }
 
 FValueRef FEmitter::CastToVector(FValueRef Value, int32 NumColumns)
 {
 	Value = CheckIsPrimitive(Value);
-	return Value.IsValid()
-		? Cast(Value, FType::MakeVector(Value->Type.GetPrimitive().ScalarKind, NumColumns))
-		: Value;
+	if (Value.IsNullOrPoison())
+	{
+		return Value;
+	}
+	return Cast(Value, FType::MakeVector(Value->Type.GetPrimitive().ScalarKind, NumColumns));
 }
 
 FValueRef FEmitter::CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind)
 {
 	Value = CheckIsPrimitive(Value);
-	return Value.IsValid()
-		? Cast(Value, Value->Type.GetPrimitive().ToScalarKind(ToScalarKind))
-		: Value;
+	if (Value.IsNullOrPoison())
+	{
+		return Value;
+	}
+	return Cast(Value, Value->Type.GetPrimitive().ToScalarKind(ToScalarKind));
 }
 
 FValueRef FEmitter::CastToBoolKind(FValueRef Value)
@@ -4724,15 +4830,54 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	// Nop can only have primitive arguments
 	Arg = CheckIsPrimitive(Arg);
 
-	if (!Arg.IsValid())
+	if (Arg.IsNullOrPoison())
 	{
 		return Arg;
 	}
 
-	MIR::FNop Prototype = MakePrototype<MIR::FNop>(Arg->Type);
-	Prototype.Arg = Arg;
+	return Nop(Arg->Type, { &Arg, 1 });
+}
 
-	return EmitPrototype(*this, Prototype);
+FValueRef FEmitter::Nop(FType Type, TConstArrayView<FValueRef> Arguments)
+{
+	check(Type.IsPrimitive() || Type.IsPoison());
+
+	TArray<FValue*, TInlineAllocator<8>> NormalizedArguments;
+	NormalizedArguments.Reserve(Arguments.Num());
+	for (FValueRef Argument : Arguments)
+	{
+		if (!Argument)
+		{
+			continue;
+		}
+		if (FNop* NestedNop = Argument->As<FNop>())
+		{
+			// Previously emitted Nops already have flat argument lists.
+			NormalizedArguments.Append(NestedNop->GetArguments());
+		}
+		else
+		{
+			NormalizedArguments.Add(Argument.Value);
+		}
+	}
+	NormalizedArguments.Sort([](const FValue& A, const FValue& B)
+	{
+		return reinterpret_cast<UPTRINT>(&A) < reinterpret_cast<UPTRINT>(&B);
+	});
+	NormalizedArguments.SetNum(Algo::Unique(NormalizedArguments), EAllowShrinking::No);
+
+	const int32 SizeInBytes = sizeof(FNop) + sizeof(FValue*) * NormalizedArguments.Num();
+	FNop* Prototype = static_cast<FNop*>(FMemStack::Get().Alloc(SizeInBytes, alignof(FNop)));
+	FMemory::Memzero(Prototype, SizeInBytes);
+	Prototype->Kind = VK_Nop;
+	Prototype->Type = Type;
+	Prototype->NumArguments = NormalizedArguments.Num();
+	FValue** StoredArguments = reinterpret_cast<FValue**>(Prototype + 1);
+	for (int32 Index = 0; Index < NormalizedArguments.Num(); ++Index)
+	{
+		StoredArguments[Index] = NormalizedArguments[Index];
+	}
+	return EmitPrototype(*this, *Prototype);
 }
 
 FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEffectValue)
@@ -4741,13 +4886,12 @@ FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEff
 	{
 		return {};
 	}
-	if (IsAnyPoison(InPassthroughValue, InSideEffectValue))
+	
+	InSideEffectValue = CheckTypeIsKind(InSideEffectValue, ETypeKind::Void); // Only accept void side effects.
+	if (FValueRef ErrorValue = Check(InPassthroughValue, InSideEffectValue))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
-
-	// Only accept void side effects.
-	CheckTypeIsKind(InSideEffectValue, ETypeKind::Void);
 
 	MIR::FSideEffect Prototype = MakePrototype<MIR::FSideEffect>(InPassthroughValue->Type);
 	Prototype.PassthroughValue = InPassthroughValue;
@@ -4755,8 +4899,9 @@ FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEff
 	return EmitPrototype(*this, Prototype);
 }
 
-// Validates that the texture/sampler-source combination is supported. Reports an error and returns false otherwise.
-static bool ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValue, ESamplerSourceMode SamplerSource)
+// Validates that the texture/sampler-source combination is supported.
+// Returns null on success, otherwise the error value for the caller to flow.
+static FValueRef ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValue, ESamplerSourceMode SamplerSource)
 {
 	// Unwrap SideEffect wrappers so the kind check matches MapSamplerTypeForTexture's recursion convention.
 	while (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(TextureValue))
@@ -4766,10 +4911,9 @@ static bool ValidateTextureSampleSource(FEmitter& Em, FValueRef TextureValue, ES
 
 	if (SamplerSource == SSM_FromTextureAsset && (TextureValue->IsA(MIR::VK_Extern) || TextureValue->IsA(MIR::VK_IndirectVTFromCollection) || TextureValue->IsA(MIR::VK_TextureFromCollection)))
 	{
-		Em.Error(TEXT("Texture samples sourced from an extern or collection-derived value have no per-asset sampler companion. Use a shared sampler source (Wrap_WorldGroupSettings / Clamp_WorldGroupSettings / TerrainWeightmapGroupSettings) instead."));
-		return false;
+		return Em.Error(TEXT("Texture samples sourced from an extern or collection-derived value have no per-asset sampler companion. Use a shared sampler source (Wrap_WorldGroupSettings / Clamp_WorldGroupSettings / TerrainWeightmapGroupSettings) instead."));
 	}
-	return true;
+	return {};
 }
 
 static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType, EShaderPlatform ShaderPlatform)
@@ -4842,7 +4986,7 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 // float, so that the tile relative position survives the conversion and the texture unit performs the final coordinate wrapping.
 static FValueRef ApplyAddressMode(FEmitter& Em, FValueRef TexCoord, TextureAddress AddressX, TextureAddress AddressY, TextureAddress AddressZ)
 {
-	if (!TexCoord.IsValid() || TexCoord.IsPoison())
+	if (TexCoord.IsNullOrPoison())
 	{
 		return TexCoord;
 	}
@@ -4896,7 +5040,7 @@ static void ConvertTexCoordForSampling(FEmitter& Em, FValueRef Texture, FValueRe
 	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), SamplerSourceMode, AddressX, AddressY, AddressZ);
 
 	TexCoord = Em.Cast(TexCoord, MIR::FType::MakeVector(MIR::EScalarKind::Double, NumComponents));
-	if (!TexCoord.IsPoison())
+	if (TexCoord.IsNotPoison())
 	{
 		TexCoord = ApplyAddressMode(Em, TexCoord, AddressX, AddressY, AddressZ);
 	}
@@ -4910,22 +5054,22 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	{
 		return {};
 	}
-	if (IsAnyPoison(Texture, TexCoord))
+	if (FValueRef ErrorValue = Check(Texture, TexCoord))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
-	if (!ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
+	if (FValueRef ErrorValue = ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
-	// Texture is unchanged; only TexCoord can be turned into poison if the conversion fails.
+	// Texture is unchanged; only TexCoord can become FInvalid if the conversion fails.
 	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
-	if (IsAnyPoison(TexCoord))
+	if (TexCoord.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return TexCoord;
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -4962,22 +5106,22 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	{
 		return {};
 	}
-	if (IsAnyPoison(Texture, TexCoord))
+	if (FValueRef ErrorValue = Check(Texture, TexCoord))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
-	if (!ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
+	if (FValueRef ErrorValue = ValidateTextureSampleSource(*this, Texture, BaseAttributes.SamplerSourceMode))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
-	// Texture is unchanged; only TexCoord can be turned into poison if the conversion fails.
+	// Texture is unchanged; only TexCoord can become FInvalid if the conversion fails.
 	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
-	if (IsAnyPoison(TexCoord))
+	if (TexCoord.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return TexCoord;
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -5053,16 +5197,16 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	{
 		return {};
 	}
-	if (IsAnyPoison(Texture, TexCoord, MipLevel))
+	if (FValueRef ErrorValue = Check(Texture, TexCoord, MipLevel))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
-	if (IsAnyPoison(TexCoord))
+	if (TexCoord.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return TexCoord;
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -5124,16 +5268,16 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		return {};
 	}
-	if (IsAnyPoison(Texture, TexCoord, MipBias))
+	if (FValueRef ErrorValue = Check(Texture, TexCoord, MipBias))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
-	if (IsAnyPoison(TexCoord))
+	if (TexCoord.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return TexCoord;
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -5192,16 +5336,16 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		return {};
 	}
-	if (IsAnyPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	if (FValueRef ErrorValue = Check(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
-	if (IsAnyPoison(TexCoord))
+	if (TexCoord.IsNullOrPoison())
 	{
-		return FPoison::Get();
+		return TexCoord;
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -5255,8 +5399,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 
 FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 {
-	// Any operation on poison arguments is a poison.
-	if (!Value.IsValid())
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -5264,8 +5407,7 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	// Differentiation is only valid on primitive types.
 	if (!Value->Type.IsAnyFloat())
 	{
-		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
-		return Poison();
+		return Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
 	}
 
 	// Make the hardware derivative instruction.
@@ -5592,9 +5734,9 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 	{
 		if (bReportErrors)
 		{
-			E.Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
+			return E.Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
 		}
-		return E.Poison();
+		return E.Invalid();
 	}
 
 	switch (Value->Kind)
@@ -5648,8 +5790,8 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			// which will already have chosen a different hardware derivative path for the pixel shader, or thrown an error for
 			// the vertex shader, where explicit derivatives are disallowed completely.
 			//
-			// For the other stages, we use a raw FPoison so that, in the event the assumption above is violated and the value
-			// is reached, the debug-break-on-poison cvar isn't tripped (since this is non-error unreachable poison).
+			// For the other stages, we use a raw FInvalid so that, in the event the assumption above is violated and the value
+			// is reached, the debug-break-on-invalid cvar isn't tripped (since this is a non-error unreachable value).
 			FStageSwitch* AsStageSwitch = Value->As<FStageSwitch>();
 			const FValueRef ComputeDerivative = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);
 			if (!ComputeDerivative.IsValid())
@@ -5660,7 +5802,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			TStaticArray<FValueRef, NumStages> StageDerivatives;
 			for (int32 StageIndex = 0; StageIndex < NumStages; StageIndex++)
 			{
-				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? ComputeDerivative : FPoison::Get();
+				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? ComputeDerivative : FInvalid::Get();
 			}
 			return E.StageSwitch(Value->Type, StageDerivatives);
 		}
@@ -5715,7 +5857,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			{
 				if (bReportErrors)
 				{
-					E.Errorf(Value, TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
+					return E.Errorf(Value, TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
 				}
 				return {};
 			}
@@ -5757,8 +5899,8 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 
 static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
 {
-	// Transparently propagate null or poison inputs without touching the cache.
-	if (!Value.IsValid())
+	// Transparently propagate null or poison-typed inputs without touching the cache.
+	if (Value.IsNullOrPoison())
 	{
 		return Value;
 	}
@@ -5789,7 +5931,7 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 {
 	// Cast the incoming vertex value to a float scalar or vector
 	VertexValue = CastToFloatKind(CheckIsScalarOrVector(VertexValue));
-	if (!VertexValue.IsValid())
+	if (VertexValue.IsNullOrPoison())
 	{
 		return VertexValue;
 	}
@@ -5865,22 +6007,21 @@ FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputAr
 {
 	if (!Function)
 	{
-		return Poison();
+		return Invalid();
 	}
 
 	if (InputArguments.Num() != Function->NumInputAndOutputParams)
 	{
-		Errorf(TEXT("Function called with incorrect number of arguments. Expected %d but got %d."), Function->NumInputAndOutputParams, InputArguments.Num());
-		return Poison();
+		return Errorf(TEXT("Function called with incorrect number of arguments. Expected %d but got %d."), Function->NumInputAndOutputParams, InputArguments.Num());
 	}
 
 	if (IsAnyNull(InputArguments))
 	{
 		return {};
 	}
-	if (IsAnyPoison(InputArguments))
+	if (FValueRef ErrorValue = Check(InputArguments))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FCall Call = MakePrototype<FCall>(Function->ReturnType);
@@ -5897,7 +6038,7 @@ FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputAr
 
 FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
 {
-	if (IsAnyNull(InCall) || IsAnyPoison(InCall))
+	if (InCall.IsNullOrPoison())
 	{
 		return InCall;
 	}
@@ -5905,14 +6046,12 @@ FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
 	FCall* Call = InCall->As<FCall>();
 	if (!Call)
 	{
-		Errorf(TEXT("Expected function call, found a '%s' value instead."), MIR::LexToString(InCall->Kind));
-		return InCall.ToPoison();
+		return InCall.To(Errorf(TEXT("Expected function call, found a '%s' value instead."), MIR::LexToString(InCall->Kind)));
 	}
 	
 	if (ParameterIndex >= Call->Function->GetNumOutputParameters())
 	{
-		Errorf(InCall, TEXT("Invalid output index %d. Function has %d outputs."), ParameterIndex, Call->Function->GetNumOutputParameters());
-		return InCall.ToPoison();
+		return Errorf(InCall, TEXT("Invalid output index %d. Function has %d outputs."), ParameterIndex, Call->Function->GetNumOutputParameters());
 	}
 
 	FCallParameterOutput Proto = MakePrototype<FCallParameterOutput>(Call->Function->GetOutputParameter(ParameterIndex).Type);
@@ -5942,9 +6081,9 @@ FValueRef FEmitter::SubstratePromoteToOperator(FValueRef SubstrateData, FValueRe
 	{
 		return {};
 	}
-	if (IsAnyPoison(SubstrateData, OperatorIndex, BSDFIndex, LayerDepth, bIsBottom))
+	if (FValueRef ErrorValue = Check(SubstrateData, OperatorIndex, BSDFIndex, LayerDepth, bIsBottom))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstratePromoteToOperator Prototype = MakePrototype<FSubstratePromoteToOperator>(FType::MakeSubstrateData());
@@ -6054,9 +6193,9 @@ FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Fo
 	{
 		return {};
 	}
-	if (IsAnyPoison(Background, Foreground, Mix, OperatorIndex, MaxDistanceFromLeaves))
+	if (FValueRef ErrorValue = Check(Background, Foreground, Mix, OperatorIndex, MaxDistanceFromLeaves))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
@@ -6087,9 +6226,9 @@ FValueRef FEmitter::SubstrateHorizontalMixingParameterBlending(FValueRef Backgro
 	{
 		return {};
 	}
-	if (IsAnyPoison(Background, Foreground, Mix, NormalMix, SharedLocalBasisIndexMacro, BackgroundNoV, ForegroundNoV))
+	if (FValueRef ErrorValue = Check(Background, Foreground, Mix, NormalMix, SharedLocalBasisIndexMacro, BackgroundNoV, ForegroundNoV))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
@@ -6120,9 +6259,9 @@ FValueRef FEmitter::SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FVa
 	{
 		return {};
 	}
-	if (IsAnyPoison(Top, Base, OperatorIndex, MaxDistanceFromLeaves))
+	if (FValueRef ErrorValue = Check(Top, Base, OperatorIndex, MaxDistanceFromLeaves))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
@@ -6151,9 +6290,9 @@ FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FV
 	{
 		return {};
 	}
-	if (IsAnyPoison(Top, Base, SharedLocalBasisIndexMacro, TopNoV, BaseNoV))
+	if (FValueRef ErrorValue = Check(Top, Base, SharedLocalBasisIndexMacro, TopNoV, BaseNoV))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
@@ -6182,9 +6321,9 @@ FValueRef FEmitter::SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValu
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, Weight, OperatorIndex, MaxDistanceFromLeaves))
+	if (FValueRef ErrorValue = Check(A, Weight, OperatorIndex, MaxDistanceFromLeaves))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
@@ -6208,9 +6347,9 @@ FValueRef FEmitter::SubstrateCoverageWeightParameterBlending(FValueRef A, FValue
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, Weight))
+	if (FValueRef ErrorValue = Check(A, Weight))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
@@ -6234,9 +6373,9 @@ FValueRef FEmitter::SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorInd
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, OperatorIndex, MaxDistanceFromLeaves))
+	if (FValueRef ErrorValue = Check(A, B, OperatorIndex, MaxDistanceFromLeaves))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
@@ -6266,9 +6405,9 @@ FValueRef FEmitter::SubstrateAddParameterBlending(FValueRef A, FValueRef B, FVal
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, NormalMix, SharedLocalBasisIndexMacro, ANoV, BNoV))
+	if (FValueRef ErrorValue = Check(A, B, NormalMix, SharedLocalBasisIndexMacro, ANoV, BNoV))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
@@ -6298,9 +6437,9 @@ FValueRef FEmitter::SubstrateSelectParameterBlending(FValueRef A, FValueRef B, F
 	{
 		return {};
 	}
-	if (IsAnyPoison(A, B, SelectValue, SharedLocalBasisIndexMacro))
+	if (FValueRef ErrorValue = Check(A, B, SelectValue, SharedLocalBasisIndexMacro))
 	{
-		return FPoison::Get();
+		return ErrorValue;
 	}
 
 	FSubstrateSelect Prototype = MakePrototype<FSubstrateSelect>(FType::MakeSubstrateData());

@@ -199,29 +199,26 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 
 	if (FString ErrorMessage; !TextureIsValid(Texture, ErrorMessage))
 	{
-		Em.Error(ErrorMessage);
-		return;
+		UE_MIR_ERROR(Em, TEXT("%s"), *ErrorMessage);
 	}
 
 	if (FString SamplerTypeError; !MaterialExpressionUtils::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
-		Em.Errorf(TEXT("%s"), *SamplerTypeError);
-		return;
+		UE_MIR_ERROR(Em, TEXT("%s"), *SamplerTypeError);
 	}
 
 	// Resolve the texture parameter (honoring any material instance override).
 	FMaterialParameterMetadata ParameterMetadata;
 	if (!GetParameterValue(ParameterMetadata))
 	{
-		Em.Errorf(TEXT("Could not get parameter value from expression '%s'."), *GetName());
-		return;
+		UE_MIR_ERROR(Em, TEXT("Could not get parameter value from expression '%s'."), *GetName());
 	}
 	UTexture* SafeTexture = ParameterMetadata.Value.Texture ? ParameterMetadata.Value.Texture : Texture.Get();
 	const FName ParamName = GetParameterName();
 	MIR::FValueRef TextureValue = (SafeTexture && SafeTexture->GetMaterialType() == MCT_TextureVirtual)
 		? Em.VirtualTextureUniform(ParamName, SafeTexture, SamplerType)
 		: Em.TextureUniform(ParamName, SafeTexture, SamplerType);
-	UE_MIR_CHECKPOINT(Em);
+	UE_MIR_CHECK(Em, TextureValue);
 
 	MIR::FValueRef Coords = Coordinates.GetTracedInput().Expression
 		? Em.Input(&Coordinates)

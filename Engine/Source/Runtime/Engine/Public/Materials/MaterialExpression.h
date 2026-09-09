@@ -292,7 +292,7 @@ class UMaterialExpression : public UObject
 		/**
 		 * When true, the MIR builder does not pre-build the expression's inputs before calling Build().
 		 * The expression instead requests only the inputs it actually needs on demand from within Build(),
-		 * deferring via UE_MIR_CHECKPOINT until they are ready. Expressions that conditionally consume their
+		 * deferring via UE_MIR_CHECK until they are ready. Expressions that conditionally consume their
 		 * inputs (switches, function calls) set this to avoid building inputs that would go unused.
 		 */
 		bool bOnDemandInputRequest = false;

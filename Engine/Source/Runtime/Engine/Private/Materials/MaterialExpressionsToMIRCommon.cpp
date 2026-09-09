@@ -42,7 +42,7 @@ static bool TryGetRerouteInput(UMaterialExpressionRerouteBase* Reroute, FExpress
 	return false;
 }
 
-void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName)
+MIR::FValueRef CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName)
 {
 	// Iteratively trace through reroute nodes to find the real connected expression.
 	FExpressionInput TracedInput = Input;
@@ -66,8 +66,9 @@ void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCH
 
 	if (!TracedInput.Expression)
 	{
-		Em.Errorf(TEXT("Input '%s' must be connected."), InputName);
+		return Em.Errorf(TEXT("Input '%s' must be connected."), InputName);
 	}
+	return {};
 }
 
 MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em)
@@ -341,8 +342,7 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 	check(Index >= 0);
 	if (Index >= 8)
 	{
-		Em.Errorf(TEXT("Texture coordinate %d out of bounds (maximum index is 7)"), Index);
-		return Em.Poison();
+		return Em.Errorf(TEXT("Texture coordinate %d out of bounds (maximum index is 7)"), Index);
 	}
 
 	struct FTexCoord
@@ -510,13 +510,11 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 
 	if ((int32)LocalOrigin >= 3)
 	{
-		Em.Errorf(TEXT("Unsupported LocalPositionOrigin with value '%s'."), *UEnum::GetValueAsString(LocalOrigin));
-		return Em.Poison();
+		return Em.Errorf(TEXT("Unsupported LocalPositionOrigin with value '%s'."), *UEnum::GetValueAsString(LocalOrigin));
 	}
 	if ((int32)IncludedOffsets >= 2)
 	{
-		Em.Errorf(TEXT("Unsupported PositionIncludedOffsets with value '%s'."), *UEnum::GetValueAsString(IncludedOffsets));
-		return Em.Poison();
+		return Em.Errorf(TEXT("Unsupported PositionIncludedOffsets with value '%s'."), *UEnum::GetValueAsString(IncludedOffsets));
 	}
 
 	return Em.Extern<FLocalPosition>({ LocalOrigin == ELocalPositionOrigin::Instance, IncludedOffsets == EPositionIncludedOffsets::IncludeOffsets });
@@ -616,8 +614,7 @@ MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWo
 {
 	if (PositionOrigin != EPositionOrigin::Absolute && PositionOrigin != EPositionOrigin::CameraRelative)
 	{
-		Em.Error(TEXT("Invalid EPositionOrigin enum value."));
-		return Em.Poison();
+		return Em.Error(TEXT("Invalid EPositionOrigin enum value."));
 	}
 	if (InWorldPosition)
 	{
@@ -869,8 +866,7 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index)
 
 	if (Em.GetMaterialInterface()->GetMaterial()->MaterialDomain == MD_UI)
 	{
-		Em.Error(TEXT("Custom Primitive Data cannot be usd in materials with the UI domain."));
-		return Em.Poison();
+		return Em.Error(TEXT("Custom Primitive Data cannot be usd in materials with the UI domain."));
 	}
 
 	check(Index >= 0);

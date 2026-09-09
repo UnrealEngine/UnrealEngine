@@ -251,6 +251,18 @@ static const TBuiltinMap& GetBuiltins()
 		// Wraps an expression (Em and Args in scope) into a builtin trampoline function pointer.
 		#define TRAMPOLINE(...) (+[](MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef { (void)Args; return (__VA_ARGS__); })
 
+		// Like TRAMPOLINE, but first unwraps Args[0] as a compile-time constant integer into `Index`
+		// (in scope for the expression), flowing the error out if it isn't one.
+		#define TRAMPOLINE_CONSTANT_INT(...) (+[](MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef \
+			{ \
+				MIR::TInteger Index; \
+				if (MIR::FValueRef ErrorValue = Em.ToConstantInt(Args[0], Index)) \
+				{ \
+					return ErrorValue; \
+				} \
+				return (__VA_ARGS__); \
+			})
+
 		// World-space pixel normal: the one surface value with no matching .ini external.
 		M.Add(TEXT("PixelNormalWS"), TRAMPOLINE(EmitPixelNormalWS(Em)));
 
@@ -285,8 +297,8 @@ static const TBuiltinMap& GetBuiltins()
 		M.Add(TEXT("DecalDDY"),                        TRAMPOLINE(EmitDecalDDY(Em)));
 
 		// Argument-taking builtins; index args must be compile-time constant ints (Em.ToConstantInt errors otherwise).
-		M.Add(TEXT("TexCoord"),            { TRAMPOLINE(EmitTexCoord(Em, (int32)Em.ToConstantInt(Args[0]))), 1, 1 });
-		M.Add(TEXT("CustomPrimitiveData"), { TRAMPOLINE(EmitCustomPrimitiveDataFloat1(Em, (int32)Em.ToConstantInt(Args[0]))), 1, 1 });
+		M.Add(TEXT("TexCoord"),            { TRAMPOLINE_CONSTANT_INT(EmitTexCoord(Em, (int32)Index)), 1, 1 });
+		M.Add(TEXT("CustomPrimitiveData"), { TRAMPOLINE_CONSTANT_INT(EmitCustomPrimitiveDataFloat1(Em, (int32)Index)), 1, 1 });
 		M.Add(TEXT("BlackBody"),           { TRAMPOLINE(EmitBlackBody(Em, Args[0])), 1, 1 });
 
 		// Fresnel([exponent[, baseReflectFraction[, normal]]]) — defaults: exponent 5.0, baseReflectFraction 0.04, normal = pixel normal.
@@ -296,6 +308,7 @@ static const TBuiltinMap& GetBuiltins()
 			Args.IsValidIndex(1) ? Args[1] : Em.ConstantFloat(0.04f))), 0, 3 });
 
 		#undef TRAMPOLINE
+		#undef TRAMPOLINE_CONSTANT_INT
 
 		return M;
 	}();
@@ -412,8 +425,8 @@ struct FExpr
 	MIR::FSwizzleMask Mask;
 };
 
-// "Expression Evaluate Check". Returns if some error occurred.
-#define EE_CHECK() if (Em.IsInvalid()) return {}
+// "Expression Evaluate Check". Returns if some error occurred (emitter pending/error state or a deferred parse error).
+#define EE_CHECK() if (Em.IsInvalid() || LastError) return {}
 
 // Lexer and parser for MaterialExpressionEvaluate code.
 // Tokenizes input source and builds a MIR expression tree via recursive descent parsing.
@@ -424,6 +437,9 @@ struct FCompiler
 
 	// The MIR emitter for generating instructions.
 	MIR::FEmitter& Em;
+
+	// The first parse error, as a poison-typed value for Build() to flow to the expression outputs.
+	FValueRef LastError;
 
 	FCompiler(UMaterialExpressionEvaluate* EvalExpr, MIR::FEmitter& Em)
 		: EvalExpr{ EvalExpr }
@@ -788,9 +804,30 @@ private:
 			}
 		}
 
+		// Records a poison value (a deferred emitter error in the compatibility profile, which does not
+		// trip Em.IsInvalid()) as the parse error so EE_CHECK aborts parsing. Call before inspecting a
+		// value's type directly, since the poison type violates assumptions like GetPrimitive().
+		bool CheckIsPoison(FValueRef Value)
+		{
+			if (Value.IsPoison())
+			{
+				if (!LastError)
+				{
+					LastError = Value;
+				}
+				return true;
+			}
+			return false;
+		}
+
 		// Replaces only the swizzled components of Target with values from Rhs, keeping the rest intact.
 		void PerformSwizzleAssignment(FValueRef& Target, const MIR::FSwizzleMask& Mask, FValueRef Rhs)
 		{
+			if (CheckIsPoison(Target) || CheckIsPoison(Rhs))
+			{
+				return;
+			}
+
 			int32 NumTargetComponents = Target->Type.GetPrimitive().NumComponents();
 
 			// Fill masked components from Rhs first.
@@ -823,6 +860,11 @@ private:
 		// Replaces a single aggregate attribute in-place.
 		void AssignAggregateAttribute(FValueRef& Target, int32 AttribIndex, FValueRef Rhs)
 		{
+			if (CheckIsPoison(Target))
+			{
+				return;
+			}
+
 			const UMaterialAggregate* AggDef = Target->Type.AsAggregate();
 			FName AttribName = AggDef->Attributes[AttribIndex].Name;
 			MIR::FAttributeAssignment Assignment{ AttribName, Rhs };
@@ -2121,13 +2163,18 @@ private:
 		}
 
 		// Reports a formatted error message with current line and column location.
+		// The error value is kept so Build() can flow it to the expression outputs.
 		template <typename... TArgs>
 		void Errorf(UE::Core::TCheckedFormatString<FString::FmtCharType, TArgs...> Fmt, TArgs... Args)
 		{
 			FString Msg = FString::Printf(Fmt, Args...);
-			Em.Errorf(TEXT("at %d:%d: %s"), LookaheadLine, LookaheadColumn, *Msg);
+			FValueRef ErrorValue = Em.Errorf(TEXT("at %d:%d: %s"), LookaheadLine, LookaheadColumn, *Msg);
+			if (!LastError)
+			{
+				LastError = ErrorValue;
+			}
 		}
-	
+
 		// Array of output values, one per output pin.
 		TArrayView<FValueRef> Outputs;
 
@@ -2199,6 +2246,9 @@ void UMaterialExpressionEvaluate::Build(MIR::FEmitter& Em)
 {
 	FCompiler Compiler{ this, Em };
 	Compiler.Run();
+
+	// Flow any parse error out of the unassigned expression outputs.
+	UE_MIR_CHECK(Em, Compiler.LastError);
 }
 
 void UMaterialExpressionEvaluate::GetCaption(TArray<FString>& OutCaptions) const

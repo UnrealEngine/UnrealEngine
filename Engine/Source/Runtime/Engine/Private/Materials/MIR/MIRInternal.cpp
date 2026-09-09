@@ -59,7 +59,7 @@ static void AppendSubgraphCallstack(const FSubgraphContext* Subgraph, FString& O
 	}
 }
 
-void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message)
+void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message, uint32 ReportIndex)
 {
 	// Prepend a "(Node Type)" hint when the source expression is known. ChopCount strips the
 	// "MaterialExpression" prefix so the displayed name is the short, user-recognizable class name.
@@ -74,7 +74,7 @@ void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgra
 	// reported error to the outermost function/layer call that led to it.
 	AppendSubgraphCallstack(Subgraph, Message);
 
-	Module->AddError(Expression, MoveTemp(Message));
+	Module->AddError(Expression, MoveTemp(Message), ReportIndex);
 }
 
 } // namespace MIR::Internal

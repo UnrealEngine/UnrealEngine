@@ -22,7 +22,7 @@ const TCHAR* LexToString(EValueKind Kind)
 	#define CASE(Name) case VK_##Name: return TEXT(#Name);
 	switch (Kind)
 	{
-		case VK_Poison: return TEXT("Poison");
+		case VK_Invalid: return TEXT("Invalid");
 		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
 		case VK_Builtin: return TEXT("Builtin");
@@ -129,7 +129,7 @@ uint32 FValue::GetSizeInBytes() const
 {
 	switch (Kind)
 	{
-		case VK_Poison: return sizeof(FPoison);
+		case VK_Invalid: return sizeof(FInvalid);
 		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_Builtin: return sizeof(FBuiltin);
@@ -140,7 +140,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureCollectionUniform: return sizeof(FTextureCollectionUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_SubsurfaceColorDefault: return sizeof(FSubsurfaceColorDefault);
-		case VK_Nop: return sizeof(FNop);
+		case VK_Nop: return sizeof(FNop) + sizeof(FValue*) * static_cast<const FNop*>(this)->NumArguments;
 		case VK_SideEffect: return sizeof(FSideEffect);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
@@ -196,7 +196,7 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_Nop:
 		{
 			auto This = static_cast<const FNop*>(this);
-			return { &This->Arg, FNop::NumStaticUses };
+			return This->GetArguments();
 		}
 
 		case VK_SideEffect:
@@ -874,15 +874,20 @@ bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer)
 	}
 }
 
-FPoison* FPoison::Get()
+FInvalid* FInvalid::Get()
 {
-	static FPoison Poison = [] {
-		FPoison P;
-		P.Kind = VK_Poison;
-		P.Type = FType::MakePoison();
-		return P;
+	static FInvalid Invalid = [] {
+		FInvalid Value{};
+		Value.Kind = VK_Invalid;
+		Value.Type = FType::MakePoison();
+		return Value;
 	} ();
-	return &Poison;
+	return &Invalid;
+}
+
+TConstArrayView<FValue*> FNop::GetArguments() const
+{
+	return { reinterpret_cast<FValue* const*>(this + 1), NumArguments };
 }
 
 const TCHAR* LexToString(EBuiltin ID)

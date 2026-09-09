@@ -823,9 +823,9 @@ struct FDebugDumpIRState
 			return;
 		}
 
-		if (Value->As<FPoison>())
+		if (Value->As<FInvalid>())
 		{
-			Out.Append(TEXT("Poison"));
+			Out.Append(TEXT("Invalid"));
 		}
 		else if (const FConstant* Constant = Value->As<FConstant>())
 		{

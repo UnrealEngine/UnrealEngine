@@ -117,28 +117,30 @@ int32 UMaterialExpressionPhysicalMaterialOutput::Compile(class FMaterialCompiler
 
 void UMaterialExpressionPhysicalMaterialOutput::Build(MIR::FEmitter& Em)
 {
-	// PhysicalMaterialSampler.usf hardcodes calls to GetRenderTracePhysicalMaterial0..15.
-	if (Inputs.Num() > 16)
-	{
-		Em.Error(TEXTVIEW("PhysicalMaterialSampler.usf only supports 16 inputs."));
-		return;
-	}
-
 	TArray<MIR::FValueRef, TInlineAllocator<16>> OutputValues;
 	OutputValues.Reserve(Inputs.Num());
+
+	// PhysicalMaterialSampler.usf hardcodes calls to GetRenderTracePhysicalMaterial0..15.
+	// Flow errors through the custom output slots so they report only if this output is live.
+	if (Inputs.Num() > 16)
+	{
+		OutputValues.Add(Em.Error(TEXTVIEW("PhysicalMaterialSampler.usf only supports 16 inputs.")));
+		Em.SetCustomOutputs(TEXTVIEW("RenderTracePhysicalMaterial"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
+		return;
+	}
 
 	for (FPhysicalMaterialTraceInput const& Slot : Inputs)
 	{
 		if (Slot.PhysicalMaterial == nullptr)
 		{
-			Em.Error(TEXTVIEW("Physical material not set."));
-			return;
+			OutputValues.Add(Em.Error(TEXTVIEW("Physical material not set.")));
+			continue;
 		}
 
 		if (Slot.Input.Expression == nullptr)
 		{
-			Em.Error(TEXTVIEW("Input missing."));
-			return;
+			OutputValues.Add(Em.Error(TEXTVIEW("Input missing.")));
+			continue;
 		}
 
 		// The shader treats each output as a scalar float contribution weight.

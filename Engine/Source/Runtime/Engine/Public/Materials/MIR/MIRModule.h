@@ -4,6 +4,7 @@
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRUserData.h"
 #include "MaterialShared.h"
+#include "Math/NumericLimits.h"
 #include "Misc/MemStack.h"
 
 #if WITH_EDITOR
@@ -31,6 +32,9 @@ public:
 
 		// A textual description of the error.
 		FString Message;
+
+		// Emitter-assigned diagnostic order; unindexed errors sort last.
+		uint32 ReportIndex = MAX_uint32;
 	};
 
 	// Stores information about the resources used by the translated material.
@@ -258,7 +262,10 @@ public:
 	TArrayView<const FError> GetErrors() const { return Errors; }
 
 	// Reports a translation error.
-	void AddError(UMaterialExpression* Source, FString Message);
+	void AddError(UMaterialExpression* Source, FString Message, uint32 ReportIndex = MAX_uint32);
+
+	// Orders diagnostics by report index, then by case-sensitive message text.
+	void SortErrors();
 	
 	// Returns the internal memory allocator backing all module-owned allocations.
 	FMemStackBase& GetAllocator() { return Allocator; }

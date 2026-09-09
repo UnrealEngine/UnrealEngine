@@ -155,8 +155,7 @@ MIR::FValueRef MulAdd(MIR::FEmitter& Em, const MIR::FType& InCommonType, const M
 	}	
 	else
 	{
-		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
-		return Em.Poison();
+		return Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
 	}
 }
 
@@ -180,16 +179,17 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 
 	const MIR::FValueRef DefaultWeightRef = Em.ConstantFloat(PreviewWeight);
 	const MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, DefaultWeightRef, bTextureArrayEnabled);
+	UE_MIR_CHECK(Em, WeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
 	MIR::FValueRef ReturnRef;
 	if (WeightRef.IsValid())
 	{
 		MIR::FValueRef LayerRef = Em.Input(&Layer);
+		UE_MIR_CHECK(Em, BaseRef, LayerRef);
 
 		// Try to find the common type between the blended inputs
-		MIR::FType CommonType = Em.GetCommonType(LayerRef->Type, BaseRef->Type);
-
-		UE_MIR_CHECKPOINT(Em);
+		MIR::FType CommonType;
+		UE_MIR_CHECK(Em, Em.GetCommonType(LayerRef->Type, BaseRef->Type, CommonType));
 
 		// Cast to common type.
 		BaseRef = Em.Cast(BaseRef, CommonType);
@@ -202,12 +202,11 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 		ReturnRef = BaseRef;
 	}
 
-	// TODO [jonathan.bard] : that should be taken care of above already, remove : 
-	if (ReturnRef.IsValid() && // If we've already failed for some other reason don't bother with this check. It could have been the reentrant check causing this to loop infinitely!
-		Layer.Expression != nullptr && Base.Expression != nullptr &&
+	UE_MIR_CHECK(Em, ReturnRef);
+	if (Layer.Expression != nullptr && Base.Expression != nullptr &&
 		Layer.Expression->IsResultMaterialAttributes(Layer.OutputIndex, {}) != Base.Expression->IsResultMaterialAttributes(Base.OutputIndex, {}))
 	{
-		Em.Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
+		ReturnRef = Em.Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
 	}
 
 	Em.Output(0, ReturnRef);

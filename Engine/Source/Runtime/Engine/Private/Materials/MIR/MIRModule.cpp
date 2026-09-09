@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIRModule.h"
+#include "Containers/UnrealString.h"
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRInternal.h"
@@ -100,9 +101,17 @@ FStringView FModule::InternString(FStringView InString)
 	return View;
 }
 
-void FModule::AddError(UMaterialExpression* Source, FString Message)
+void FModule::AddError(UMaterialExpression* Source, FString Message, uint32 ReportIndex)
 {
-	Errors.Push({ Source, MoveTemp(Message) });
+	Errors.Push({ Source, MoveTemp(Message), ReportIndex });
+}
+
+void FModule::SortErrors()
+{
+	Errors.StableSort([](const FError& A, const FError& B)
+	{
+		return A.ReportIndex != B.ReportIndex ? A.ReportIndex < B.ReportIndex : A.Message.Compare(B.Message, ESearchCase::CaseSensitive) < 0;
+	});
 }
 
 int32 FModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)

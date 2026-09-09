@@ -1077,7 +1077,7 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void AnalysisError_Analyze(MIR::FAnalysisError* AnalysisError)
 	{
-		MIR::Internal::ReportError(Module, AnalysisError->Expression, AnalysisError->Subgraph, AnalysisError->Message.ToString());
+		MIR::Internal::ReportError(Module, AnalysisError->Expression, AnalysisError->Subgraph, AnalysisError->Message.ToString(), AnalysisError->ReportIndex);
 	}
 
 	void MaterialParameterCollection_Analyze(MIR::FMaterialParameterCollection* MaterialParameterCollection)
@@ -1664,9 +1664,9 @@ struct MIR::Internal::FModuleAnalyzer
 		MIR::FValue* TopValue = DependencyStack.Last().Key;
 		MIR::FComponentMask TopMask = DependencyStack.Last().Value;
 
-		if (TopValue->IsPoison())
+		if (TopValue->IsInvalid())
 		{
-			Module->AddError(nullptr, TEXT("Internal translator error: a poison value reached IR-graph analysis. The material could not be translated."));
+			Module->AddError(nullptr, TEXT("Internal translator error: FInvalid reached IR-graph analysis. The material could not be translated."));
 			DependencyStack.Reset();
 			return;
 		}

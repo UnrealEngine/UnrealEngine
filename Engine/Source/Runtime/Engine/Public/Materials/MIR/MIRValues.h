@@ -70,7 +70,7 @@ enum EValueKind
 {
 	// Values
 
-	VK_Poison,
+	VK_Invalid,
 	VK_AnalysisError,
 	VK_Constant,
 	VK_Builtin,
@@ -171,10 +171,8 @@ struct FValueAnalysisData
 //   will reuse the same value instance instead of creating multiple instances of the
 //   same computation (for a more efficient output shader).
 // - All values have a MIR type.
-// - Pure FValue instances are values that do not have other dependencies (called "uses").
-// - If a value has some other value as dependency, it means that it is the result of a
-//   calculation on those values. Values that have dependencies are Instructions (they
-//   derive from FInstruction).
+// - Pure FValue instances normally do not have other dependencies (called "uses").
+// - Other values with dependencies are Instructions representing calculations on those values.
 struct FValue : FValueAnalysisData
 {
 	// The runtime type this value has.
@@ -240,8 +238,8 @@ struct FValue : FValueAnalysisData
 	// Returns whether this value is of specified kind.
 	bool IsA(EValueKind InKind) const { return Kind == InKind; }
 
-	// Returns whether this value is poison.
-	bool IsPoison() const { return Kind == VK_Poison; }
+	// Returns whether this is the invalid sentinel.
+	bool IsInvalid() const { return Kind == VK_Invalid; }
 
 	// If this is an FStageSwitch, returns its arm for Stage. Otherwise returns this.
 	FValue* GetStageValue(MIR::EStage Stage);
@@ -378,15 +376,11 @@ struct TValue : FValue
 	static constexpr EValueKind TypeKind = TTypeKind;
 };
 
-// A placeholder for an invalid value.
-//
-// A poison value represents an invalid value. It is produced by the emitter when an
-// invalid operation is performed. Poison values can be passed as arguments to other operations,
-// but they are "contagious": any instruction emitted with a poison value as an argument
-// will itself produce a poison value.
-struct FPoison : TValue<VK_Poison>
+// The singleton value used when emission cannot produce a usable value.
+// It has poison type so emitter APIs propagate it without attempting the operation.
+struct FInvalid : TValue<VK_Invalid>
 {
-	UE_API static FPoison* Get();
+	UE_API static FInvalid* Get();
 };
 
 // A utility value whose sole purpose is to report a semantic error if and when it is analyzed.
@@ -404,6 +398,9 @@ struct FAnalysisError : TValue<VK_AnalysisError>
 
 	// The error message.
 	FSimpleStringView Message;
+
+	// Assigned when the error is created, before analysis determines whether it is live.
+	uint32 ReportIndex;
 };
 
 // The integer type used inside MIR.
@@ -702,12 +699,14 @@ struct TInstruction : FInstruction
 	// dynamic number of uses, in which case NumStaticUses is 0.
 	static constexpr uint32 NumStaticUses = TNumStaticUses;
 };
-// A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
-// but not push it to the list of instructions in a block.
-// A NOP instructions should effectively bahave as the default value of Arg type.
-struct FNop : TInstruction<VK_Nop, 1>
+// Analyzes its arguments without evaluating them. Primitive Nops produce their type's default
+// value; poison-typed Nops retain the dependencies of a failed operation for analysis.
+struct FNop : TInstruction<VK_Nop, 0>
 {
-	FValue* Arg;
+	// Returns the analysis-only operands stored after this instruction.
+	TConstArrayView<FValue*> GetArguments() const;
+
+	int32 NumArguments;
 };
 
 // Forward a value while keeping a side effect instruction live in the block.

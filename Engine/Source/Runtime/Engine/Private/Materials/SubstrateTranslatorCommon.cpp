@@ -1588,12 +1588,11 @@ void FSubstrateTranslatorData::Errorf(const FString& Format)
 	{
 		CompilerLegacy->Errorf(*Format);
 	}
-	else if (CompilerNew)
-	{
-		CompilerNew->Error(Format);
-	}
 	else if (CompilerNewModule)
 	{
+		// Substrate topology runs outside expression builds, so there is no value slot to flow a
+		// deferred emitter error through: report unconditionally at the module level. These errors
+		// are material-fatal (broken/partial Substrate topology) and must never be dropped.
 		CompilerNewModule->AddError(nullptr, Format);
 	}
 }

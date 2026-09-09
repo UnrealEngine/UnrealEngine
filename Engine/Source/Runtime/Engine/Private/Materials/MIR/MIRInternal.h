@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Materials/MIR/MIRCommon.h"
+#include "Math/NumericLimits.h"
 #include "Materials/MaterialParameters.h"
 #include "MaterialShared.h"
 
@@ -62,6 +63,9 @@ TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionI
 // Flows a value into a given expression output.
 void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
 
+// Flows a value into a given expression output only if it has not already been assigned.
+void BindValueToExpressionOutputIfUnset(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
+
 // Registers the source value that a given expression output was pre-masked from.
 void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
 
@@ -94,7 +98,7 @@ const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilder* Builder);
 void ApplySubgraphParameterOverride(FModuleBuilder* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta);
 
 // Unified error reporter helper. Pushes the formatted error to the given Module.
-void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message);
+void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message, uint32 ReportIndex = MAX_uint32);
 
 } // namespace MIR::Internal
 

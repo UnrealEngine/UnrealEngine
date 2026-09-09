@@ -176,7 +176,7 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	{
 		PositionValue = MaterialToMIR::EmitLocalPosition(Em, ELocalPositionOrigin::Instance, EPositionIncludedOffsets::IncludeOffsets);
 	}
-	UE_MIR_CHECKPOINT(Em);
+	UE_MIR_CHECK(Em, PositionValue);
 
 	// Pick the 2D HLSL variant only for a genuine float2 input (so the decorrelation offsets stay planar).
 	// Any other dimensionality is coerced to a float3 via the standard primitive cast.
@@ -195,6 +195,7 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	MIR::FValueRef LacunarityValue = Em.InputDefaultFloat(&Lacunarity, ConstLacunarity);
 	MIR::FValueRef DiminishValue = Em.InputDefaultFloat(&Diminish, ConstDiminish);
 	MIR::FValueRef AmplitudeValue = Em.InputDefaultFloat(&Amplitude, ConstAmplitude);
+	UE_MIR_CHECK(Em, OctavesValue, LacunarityValue, DiminishValue);
 
 	// Emit one HLSL function per output pin (1/2/3/4 channels). 
 	static const TCHAR* const FunctionNames[4] = {
@@ -219,13 +220,10 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 			&& FuncDesc.PushInputOnlyParameter(TEXT("Diminish"), DiminishValue->Type);
 		if (!bPushedAll)
 		{
-			Em.Errorf(TEXT("Internal error pushing Fractal HLSL parameters for dim %d."), Dim);
-			return;
+			UE_MIR_ERROR(Em, TEXT("Internal error pushing Fractal HLSL parameters for dim %d."), Dim);
 		}
 
-		UE_MIR_CHECKPOINT(Em);
 		MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
-		UE_MIR_CHECKPOINT(Em);
 
 		const MIR::FValueRef CallArgs[] = { PositionValue, OctavesValue, LacunarityValue, DiminishValue };
 		MIR::FValueRef CallResult = Em.Call(Func, CallArgs);

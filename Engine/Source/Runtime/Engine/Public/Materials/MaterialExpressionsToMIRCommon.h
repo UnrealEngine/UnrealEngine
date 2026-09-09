@@ -25,8 +25,8 @@ UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
 UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
 
 // Verifies that Input is connected to a real expression, tracing through any reroute nodes iteratively.
-// Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
-void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
+// Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
+[[nodiscard]] MIR::FValueRef CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
 
 // Emits the viewport UV (float2), normalized to [0,1] across the current view rect.
 UE_API MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em);

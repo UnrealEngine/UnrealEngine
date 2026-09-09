@@ -100,7 +100,8 @@ void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(MIR::FEmitter& Em
 		const FPhysicalMaterialInput& PhysicalMaterialInput = Inputs[InputIndex];
 		if (PhysicalMaterialInput.PhysicalMaterial == nullptr)
 		{
-			Em.Errorf(TEXT("Physical material not set on input [%i]."), InputIndex);
+			// Flow the error through the custom output slot so it reports only if this output is live.
+			PhysicalMaterialRefs.Add(Em.Errorf(TEXT("Physical material not set on input [%i]."), InputIndex));
 		}
 		else
 		{

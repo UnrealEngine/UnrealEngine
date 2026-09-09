@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "MaterialValueType.h"
+#include "Materials/MaterialExpression.h"
+#include "UObject/ObjectMacros.h"
+#include "MaterialExpressionError.generated.h"
+
+UENUM()
+enum class EMaterialExpressionErrorType : uint8
+{
+	Unknown,
+	Bool1,
+	Bool2,
+	Bool3,
+	Bool4,
+	Integer1,
+	Integer2,
+	Integer3,
+	Integer4,
+	Float1,
+	Float2,
+	Float3,
+	Float4,
+	LWC1,
+	LWC2,
+	LWC3,
+	LWC4,
+	MaterialAttributes,
+};
+
+/** Emits an analysis error when translated by the new material translator. */
+UCLASS(MinimalAPI, CollapseCategories, HideCategories=Object, meta=(NewMaterialTranslator))
+class UMaterialExpressionError : public UMaterialExpression
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionError, meta=(MultiLine=true))
+	FString Message = TEXT("Invalid material graph path.");
+
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionError)
+	EMaterialExpressionErrorType Type = EMaterialExpressionErrorType::Unknown;
+
+#if WITH_EDITOR
+	//~ Begin UMaterialExpression Interface
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	//~ End UMaterialExpression Interface
+#endif // WITH_EDITOR
+};
+

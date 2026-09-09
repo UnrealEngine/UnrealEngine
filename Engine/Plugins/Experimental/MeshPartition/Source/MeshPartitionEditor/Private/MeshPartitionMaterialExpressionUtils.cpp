@@ -67,8 +67,7 @@ void UMaterialExpressionMeshPartitionResource::Build(MIR::FEmitter& Em)
 	UTexture* TextureToUse = TextureParameter.Get();
 	if (!TextureToUse)
 	{
-		Em.Error(TEXT("Missing MeshPartition Texture."));
-		return;
+		UE_MIR_ERROR(Em, TEXT("Missing MeshPartition Texture."));
 	}
 
 	Em.Output(0, Em.TextureUniform(ChannelTextureParameterName, TextureToUse, MaterialExpressionUtils::GetSamplerTypeForTexture(TextureToUse)));
@@ -327,8 +326,7 @@ void UMaterialExpressionMeshPartitionChannelSample::Build(MIR::FEmitter& Em)
 	const int32 ChannelIdx = FindChannelIndex(Channel);
 	if (ChannelIdx == INDEX_NONE)
 	{
-		Em.Error(TEXT("Invalid channel, not found in the definition."));
-		return;
+		UE_MIR_ERROR(Em, TEXT("Invalid channel, not found in the definition."));
 	}
 
 	Em.Output(0, MaterialExpression::BuildFetchChannel(Em, TextureValue, Em.ConstantInt(ChannelIdx)));
