@@ -1042,7 +1042,7 @@ bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScri
 	const FMVVMViewClass_Source& ClassSource = GeneratedViewClass->GetSource(ClassSourceKey);
 	FMVVMView_Source& ViewSource = Sources[ViewSourceKey.GetIndex()];
 
-	if (bForDynamicSource && !ClassSource.CanBeEvaluated())
+	if (bForDynamicSource && !ClassSource.CanBeEvaluated() && !ClassSource.IsContextReference())
 	{
 		UE::MVVM::FMessageLog Log(GetUserWidget());
 		Log.Error(FText::Format(LOCTEXT("SetViewModelCannotBeEvalaute", "The new viewmodel {0} cannot be evaluated again."), FText::FromName(ClassSource.GetName())));
