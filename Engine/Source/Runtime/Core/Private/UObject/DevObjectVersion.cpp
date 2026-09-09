@@ -2,6 +2,7 @@
 #include "UObject/DevObjectVersion.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/BuildObjectVersion.h"
 #include "UObject/CoreObjectVersion.h"
@@ -63,7 +64,7 @@ private:
 
 	void RegisterSystemGuid(FGuid System, FGuid Guid);
 
-	FCriticalSection Lock;
+	FTransactionallySafeCriticalSection Lock;
 	TMap<FGuid, FRegisteredGuid> RegisteredSystemGuids;
 };
 
@@ -103,7 +104,7 @@ void FDevSystemGuidRegistry::RegisterSystemGuid(FGuid System, FGuid Guid)
 
 void FDevSystemGuidRegistry::RegisterSystemGuids(const TMap<FGuid, FGuid>& SystemGuids)
 {
-	FScopeLock Scope(&Lock);
+	UE::TScopeLock Scope(Lock);
 
 	for (const TPair<FGuid, FGuid>& SystemGuid : SystemGuids)
 	{
@@ -115,7 +116,7 @@ void FDevSystemGuidRegistry::RegisterSystemGuids(const TMap<FGuid, FGuid>& Syste
 
 FGuid FDevSystemGuidRegistry::GetSystemGuid(FGuid System)
 {
-	FScopeLock Scope(&Lock);
+	UE::TScopeLock Scope(Lock);
 
 	FRegisteredGuid& RegisteredGuid = RegisteredSystemGuids.FindOrAdd(System);
 	RegisteredGuid.bHasBeenRead = true;
