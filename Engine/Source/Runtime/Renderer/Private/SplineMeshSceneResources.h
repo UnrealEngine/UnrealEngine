@@ -3,15 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PersistentPrimitiveIndex.h"
 #include "SpanAllocator.h"
 #include "SceneUniformBuffer.h"
 #include "RHIShaderPlatform.h"
 #include "RendererInterface.h"
-#include "Containers/Map.h"
 #include "RenderGraphResources.h"
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataRenderer.h"
 
 struct IPooledRenderTarget;
+class FPrimitiveSceneProxy;
 
 /**
  *	FSplineMeshSceneExtension
@@ -36,28 +38,25 @@ class FSplineMeshSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSplineMeshSceneExtension);
 
 public:
-	using ISceneExtension::ISceneExtension;
+	explicit FSplineMeshSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& InScene);
 	
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
-	uint32 NumRegisteredPrimitives() const { return RegisteredPrimitives.Num(); }
-
 private:
 	struct FPrimitiveSlot
 	{
-		uint32 FirstSplineIndex = INDEX_NONE;
-		uint32 NumSplines = 0;
+		int32 FirstSplineIndex = INDEX_NONE;
+		int32 NumSplines = 0;
 	};
-	using FPrimitiveSlotMap = TMap<const FPrimitiveSceneInfo*, FPrimitiveSlot>;
 
-	FPrimitiveSlot& Register(const FPrimitiveSceneInfo& PrimitiveSceneInfo);
-	void Unregister(const FPrimitiveSceneInfo& PrimitiveSceneInfo);
-	void AllocTextureSpace(const FPrimitiveSceneInfo& PrimitiveSceneInfo, uint32 NumSplines, FPrimitiveSlot& OutSlot);
-	static uint32 GetNumSplines(const FPrimitiveSceneInfo& SceneInfo);
-	void AssignCoordinates(const FPrimitiveSceneInfo& SceneInfo, const FPrimitiveSlot& Slot);
+	void Register(FPrimitiveSlot& Slot, const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy);
+	FPrimitiveSlot& UpdateAllocation(FPrimitiveSlot& Slot, const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy);
+	void FreeTextureSpace(const FPrimitiveSlot& Slot);
+	void AllocTextureSpace(const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy, int32 NumSplines, FPrimitiveSlot& OutSlot);
+	void AssignCoordinates(FPrimitiveSceneProxy& Proxy, const FPrimitiveSlot& Slot);
 	template<typename TSplineMeshSceneProxy>
 	void AssignCoordinates(TSplineMeshSceneProxy* SceneProxy, const FPrimitiveSlot& Slot);
 	void DefragTexture();
@@ -65,8 +64,8 @@ private:
 	void ClearAllCache();
 
 private:
-	FPrimitiveSlotMap RegisteredPrimitives;
-	TArray<uint32> RegisteredInstanceIds;
+	FScenePrimitiveData::TDataArraySparse<FPrimitiveSlot> RegisteredPrimitives;
+	TArray<int32> RegisteredInstanceIds;
 	FSpanAllocator SlotAllocator;
 	TRefCountPtr<IPooledRenderTarget> SavedPosTexture;
 	TRefCountPtr<IPooledRenderTarget> SavedRotTexture;
@@ -99,7 +98,7 @@ private:
 	);
 
 	FSplineMeshSceneExtension* SceneData = nullptr;
-	TArray<uint32, FSceneRenderingArrayAllocator> UpdateRequests;
+	TArray<int32, FSceneRenderingArrayAllocator> UpdateRequests;
 };
 
 /** This class is used to insert the spline mesh scene uniforms into the scene uniform buffer for any given renderer */

@@ -8,6 +8,7 @@
 #include "SystemTextures.h"
 #include "LogRenderer.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneUniformBuffer.h"
 #include "RHIGlobals.h"
 #include "RHIStaticStates.h"
@@ -81,6 +82,11 @@ namespace SplineMesh
 
 	inline uint32 CalcTextureSize(uint32 MaxSplines)
 	{
+		if (MaxSplines == 0)
+		{
+			return 0;
+		}
+
 		const FUintVector2 TilePosition = CalcTilePosition(GetTileIndex(MaxSplines - 1));
 		const uint32 MaxDimension = FMath::RoundUpToPowerOfTwo(FMath::Max(TilePosition.X, TilePosition.Y) + 1);
 
@@ -148,66 +154,98 @@ ISceneExtensionRenderer* FSplineMeshSceneExtension::CreateRenderer(FSceneRendere
 	return new FSplineMeshSceneRenderer(InSceneRenderer, *this);	
 }
 
-FSplineMeshSceneExtension::FPrimitiveSlot& FSplineMeshSceneExtension::Register(const FPrimitiveSceneInfo& PrimitiveSceneInfo)
-{	
-	FPrimitiveSlot& Slot = RegisteredPrimitives.FindOrAdd(&PrimitiveSceneInfo);
+FSplineMeshSceneExtension::FSplineMeshSceneExtension(FScene& InScene)
+	: ISceneExtension(InScene)
+	, RegisteredPrimitives(InScene.PrimitiveData)
+{
+}
+
+static int32 GetNumSplines(const FInstanceDataAllocation& InstanceDataAllocation)
+{
+	// We assume the number of splines is equal to the number of instance scene data entries. 
+	// Support could be added later for other scene proxy types that need baked down splines.
+	return InstanceDataAllocation.NumInstanceSceneDataEntries;
+}
+
+void FSplineMeshSceneExtension::Register(FPrimitiveSlot& Slot, const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy)
+{
 	if (ensureMsgf(Slot.NumSplines == 0, TEXT("This primitive was already registered!")))
 	{
 		// Alloc space for the new splines and ensure they are included in the next update
-		AllocTextureSpace(PrimitiveSceneInfo, GetNumSplines(PrimitiveSceneInfo), Slot);
+		AllocTextureSpace(InstanceDataAllocation, Proxy, GetNumSplines(InstanceDataAllocation), Slot);
+	}
+}
+
+FSplineMeshSceneExtension::FPrimitiveSlot& FSplineMeshSceneExtension::UpdateAllocation(FPrimitiveSlot& Slot, const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy)
+{
+	const int32 NumSplines = GetNumSplines(InstanceDataAllocation);
+	if (NumSplines != Slot.NumSplines)
+	{
+		// The spline count changed: place the splines in a new texture-space span.
+		FreeTextureSpace(Slot);
+		Slot = FPrimitiveSlot();
+
+		AllocTextureSpace(InstanceDataAllocation, Proxy, NumSplines, Slot);
+	}
+	else if (NumSplines > 0 && RegisteredInstanceIds[Slot.FirstSplineIndex] != InstanceDataAllocation.InstanceSceneDataOffset)
+	{
+		// Same span, but the instance data moved: refresh the texel -> instance mapping.
+		const int32 InstanceSceneDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
+		for (int32 Index = 0; Index < NumSplines; ++Index)
+		{
+			RegisteredInstanceIds[Slot.FirstSplineIndex + Index] = InstanceSceneDataOffset + Index;
+		}
+		bInstanceLookupDirty = true;
 	}
 
 	return Slot;
 }
 
-void FSplineMeshSceneExtension::Unregister(const FPrimitiveSceneInfo& PrimitiveSceneInfo)
+void FSplineMeshSceneExtension::FreeTextureSpace(const FPrimitiveSlot& Slot)
 {
-	FPrimitiveSlot* Slot = RegisteredPrimitives.Find(&PrimitiveSceneInfo);
-	if (!ensure(Slot != nullptr))
+	if (Slot.NumSplines == 0)
 	{
 		return;
 	}
 
-	SlotAllocator.Free(Slot->FirstSplineIndex, Slot->NumSplines);
+	SlotAllocator.Free(Slot.FirstSplineIndex, Slot.NumSplines);
 
 	// Clear the instance IDs of the newly freed range
-	for (uint32 i = 0; i < Slot->NumSplines; ++i)
+	for (int32 i = 0; i < Slot.NumSplines; ++i)
 	{
-		RegisteredInstanceIds[Slot->FirstSplineIndex + i] = INDEX_NONE;
+		RegisteredInstanceIds[Slot.FirstSplineIndex + i] = INDEX_NONE;
 	}
-	
+
 	// shorten this look-up if the allocator shrinks
 	RegisteredInstanceIds.SetNumUninitialized(FMath::Min(SlotAllocator.GetMaxSize(), RegisteredInstanceIds.Num()));
-
-	RegisteredPrimitives.Remove(&PrimitiveSceneInfo);
 
 	// Ensure we repopulate the instance ID lookup next update
 	bInstanceLookupDirty = true;
 }
 
-void FSplineMeshSceneExtension::AllocTextureSpace(const FPrimitiveSceneInfo& PrimitiveSceneInfo, uint32 NumSplines, FPrimitiveSlot& OutSlot)
+void FSplineMeshSceneExtension::AllocTextureSpace(const FInstanceDataAllocation& InstanceDataAllocation, FPrimitiveSceneProxy& Proxy, int32 NumSplines, FPrimitiveSlot& OutSlot)
 {
-	check(NumSplines > 0);
+	// A spline mesh may register with zero instances; the slot stays empty until an instance update fills it.
+	if (NumSplines <= 0)
+	{
+		// Make sure the registered state is consistent.
+		check(OutSlot.NumSplines == 0);
+		check(OutSlot.FirstSplineIndex == INDEX_NONE);
+		return;
+	}
 
 	OutSlot.NumSplines = NumSplines;
 	OutSlot.FirstSplineIndex = SlotAllocator.Allocate(NumSplines);
 
 	// If we don't have the space for these instances in the registered ID list, allocate them
-	if (RegisteredInstanceIds.Num() < SlotAllocator.GetMaxSize())
-	{
-		RegisteredInstanceIds.Reserve(SlotAllocator.GetMaxSize());
-		for (uint32 i = RegisteredInstanceIds.Num(); i < OutSlot.FirstSplineIndex + NumSplines; ++i)
-		{
-			RegisteredInstanceIds.Add(INDEX_NONE);
-		}
-	}
+	RegisteredInstanceIds.PadToNum(SlotAllocator.GetMaxSize(), INDEX_NONE);
 
 	// Store the instance ID for each spline slot allocated (will be used to fill texels with spline data)
 	// NOTE: This is assuming a spline per instance. If that changes, this look-up will need to as well
-	const int32 InstanceSceneDataOffset = PrimitiveSceneInfo.GetInstanceSceneDataOffset();
-	for (uint32 i = 0; i < NumSplines; ++i)
+	const int32 InstanceSceneDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
+	for (int32 i = 0; i < NumSplines; ++i)
 	{
-		const uint32 SplineIndex = OutSlot.FirstSplineIndex + i;
+		const int32 SplineIndex = OutSlot.FirstSplineIndex + i;
 		check(RegisteredInstanceIds[SplineIndex] == INDEX_NONE); // sanity check it has been cleared
 		RegisteredInstanceIds[SplineIndex] = InstanceSceneDataOffset + i;
 	}
@@ -215,37 +253,27 @@ void FSplineMeshSceneExtension::AllocTextureSpace(const FPrimitiveSceneInfo& Pri
 	bInstanceLookupDirty = true;
 
 	// Give the scene proxy the coordinates allocated so it can place it in its scene data.
-	AssignCoordinates(PrimitiveSceneInfo, OutSlot);
+	AssignCoordinates(Proxy, OutSlot);
 }
 
-uint32 FSplineMeshSceneExtension::GetNumSplines(const FPrimitiveSceneInfo& SceneInfo)
+void FSplineMeshSceneExtension::AssignCoordinates(FPrimitiveSceneProxy& Proxy, const FPrimitiveSlot& Slot)
 {
-	// We only support spline mesh scene proxies currently, and we assume the number of splines is equal to the
-	// number of instance scene data entries. Support could be added later for other scene proxy types that need
-	// baked down splines.
-	check(SceneInfo.Proxy->IsSplineMesh());
+	check(Proxy.IsSplineMesh()); // sanity check
 
-	return SceneInfo.GetNumInstanceSceneDataEntries();
-}
-
-void FSplineMeshSceneExtension::AssignCoordinates(const FPrimitiveSceneInfo& SceneInfo, const FPrimitiveSlot& Slot)
-{
-	check(SceneInfo.Proxy->IsSplineMesh()); // sanity check
-
-	if (SceneInfo.Proxy->IsNaniteMesh())
+	if (Proxy.IsNaniteMesh())
 	{
-		AssignCoordinates(static_cast<FNaniteSplineMeshSceneProxy*>(SceneInfo.Proxy), Slot);
+		AssignCoordinates(static_cast<FNaniteSplineMeshSceneProxy*>(&Proxy), Slot);
 	}
 	else
 	{
-		AssignCoordinates(static_cast<FSplineMeshSceneProxy*>(SceneInfo.Proxy), Slot);
+		AssignCoordinates(static_cast<FSplineMeshSceneProxy*>(&Proxy), Slot);
 	}
 }
 
 template<typename TSplineMeshSceneProxy>
 void FSplineMeshSceneExtension::AssignCoordinates(TSplineMeshSceneProxy* SceneProxy, const FPrimitiveSlot& Slot)
 {
-	for (uint32 i = 0; i < Slot.NumSplines; ++i)
+	for (int32 i = 0; i < Slot.NumSplines; ++i)
 	{
 		SceneProxy->SetSplineTextureCoord_RenderThread(i, SplineMesh::CalcTextureCoord(Slot.FirstSplineIndex + i));
 	}
@@ -259,9 +287,16 @@ void FSplineMeshSceneExtension::DefragTexture()
 	SavedRotTexture = nullptr;
 	SlotAllocator.Reset();
 	RegisteredInstanceIds.Reset();
-	for (auto& Pair : RegisteredPrimitives)
+
+	FScenePrimitiveDataRenderer& PrimitiveData = Scene.PrimitiveData;
+	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	const auto InstanceDataAllocations = PrimitiveData.InstanceDataAllocations.GetReadView();
+	auto SlotsRW = RegisteredPrimitives.GetWriteView();
+
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(RegisteredPrimitives)))
 	{
-		AllocTextureSpace(*Pair.Key, Pair.Value.NumSplines, Pair.Value);
+		FPrimitiveSlot& Slot = SlotsRW[ScenePrimitiveId];
+		AllocTextureSpace(InstanceDataAllocations[ScenePrimitiveId], *Proxies[ScenePrimitiveId], Slot.NumSplines, Slot);
 	}
 
 	// Sanity check defragmentation results
@@ -297,7 +332,7 @@ FRDGBufferSRVRef FSplineMeshSceneExtension::GetInstanceIdLookupSRV(FRDGBuilder& 
 		// Upload the contents
 		const ERDGInitialDataFlags Flags = CVarSplineMeshSceneTexturesInstanceIDUploadCopy.GetValueOnRenderThread() ?
 			ERDGInitialDataFlags::None : ERDGInitialDataFlags::NoCopy;
-		GraphBuilder.QueueBufferUpload<uint32>(InstanceIdLookup, RegisteredInstanceIds, Flags);
+		GraphBuilder.QueueBufferUpload<int32>(InstanceIdLookup, RegisteredInstanceIds, Flags);
 	}
 
 	bInstanceLookupDirty = false;
@@ -314,12 +349,15 @@ void FSplineMeshSceneExtension::ClearAllCache()
 
 void FSplineMeshSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
+	FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+	const auto Filter = PrimitiveData.MakeFilter()
+		.OnlyDeleted()
+		.All(SceneData->RegisteredPrimitives);
+
+	auto RegisteredPrimitives = SceneData->RegisteredPrimitives.GetReadView();
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 	{
-		if (PrimitiveSceneInfo->Proxy->IsSplineMesh())
-		{
-			SceneData->Unregister(*PrimitiveSceneInfo);
-		}
+		SceneData->FreeTextureSpace(RegisteredPrimitives[ScenePrimitiveId]);
 	}
 
 	// Consolidate free spans on the allocator after a batch of frees.
@@ -332,28 +370,58 @@ void FSplineMeshSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 {
 	auto RequestUpdate = [this](const FSplineMeshSceneExtension::FPrimitiveSlot& Slot)
 	{
-		for (uint32 i = 0; i < Slot.NumSplines; ++i)
+		for (int32 i = 0; i < Slot.NumSplines; ++i)
 		{
 			UpdateRequests.AddUnique(Slot.FirstSplineIndex + i);
 		}
 	};
 
-	ChangeSet.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::AddedUpdated, FUpdateInstanceCommand::IdBit | FUpdateTransformCommand::IdBit, [&](const FPrimitiveUpdateCommand& Cmd)
+	FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+
 	{
-		if (Cmd.GetSceneInfo()->Proxy->IsSplineMesh())
+		const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		const auto InstanceDataAllocations = PrimitiveData.InstanceDataAllocations.GetReadView();
+		auto SlotsRW = SceneData->RegisteredPrimitives.GetWriteView();
+
+		// Register added spline mesh primitives and request updates for their splines.
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
-			if (Cmd.IsAdd())
+			// TODO: Drive this via state-stream instead of proxy roundtrip
+			if (Proxies[ScenePrimitiveId]->IsSplineMesh())
 			{
-				RequestUpdate(SceneData->Register(*Cmd.GetSceneInfo()));
-			}
-			else
-			{
-				RequestUpdate(SceneData->RegisteredPrimitives.FindChecked(Cmd.GetSceneInfo()));
+				FSplineMeshSceneExtension::FPrimitiveSlot& Slot = SlotsRW[ScenePrimitiveId];
+				SceneData->Register(Slot, InstanceDataAllocations[ScenePrimitiveId], *Proxies[ScenePrimitiveId]);
+				RequestUpdate(Slot);
 			}
 		}
-	});
 
-	if (SceneData->NumRegisteredPrimitives() > 0)
+		// Request updates for registered primitives whose transform or instance data changed this update.
+		const auto UpdatedFilter = PrimitiveData.MakeFilter()
+			.Dirty(PrimitiveData.Transforms)
+			.Dirty(PrimitiveData.InstanceData)
+			.Dirty(PrimitiveData.InstanceDataAllocations)
+			.All(SceneData->RegisteredPrimitives);
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(UpdatedFilter))
+		{
+			// Added primitives were already requested by the registration loop above.
+			if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
+			{
+				continue;
+			}
+
+			FSplineMeshSceneExtension::FPrimitiveSlot& Slot = SlotsRW[ScenePrimitiveId];
+			if (PrimitiveData.InstanceDataAllocations.IsDirty(ScenePrimitiveId))
+			{
+				// The instance data allocation may have changed (count or offset).
+				SceneData->UpdateAllocation(Slot, InstanceDataAllocations[ScenePrimitiveId], *Proxies[ScenePrimitiveId]);
+			}
+			RequestUpdate(Slot);
+		}
+	}
+
+	// Gate on allocated texture space rather than registered primitives: registered slots may hold zero splines.
+	if (SceneData->SlotAllocator.GetMaxSize() > 0)
 	{
 		// Check to defrag the texture when we could halve the dimensions of the texture just by doing so. Must do this
 		// before GPU scene updates to give the primitives a chance to re-upload their new texcoord assignments.
@@ -373,9 +441,9 @@ void FSplineMeshSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 
 void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
-	if (SceneData->NumRegisteredPrimitives() == 0)
+	if (SceneData->SlotAllocator.GetMaxSize() == 0)
 	{
-		return; // nothing to do
+		return; // no texture space allocated (no registered primitives, or none with splines)
 	}
 
 	// Check if we need to re-size the cached texture
@@ -458,9 +526,10 @@ void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 			);
 		}
 
-		// Don't store off the texture if we're updating every frame (keeps it transient, otherwise)
-		SceneData->SavedPosTexture = bForceUpdate ? nullptr : GraphBuilder.ConvertToExternalTexture(PosTexture);
-		SceneData->SavedRotTexture = bForceUpdate ? nullptr : GraphBuilder.ConvertToExternalTexture(RotTexture);
+		// Saved also when force-updating every frame: the scene uniform buffer binds the saved textures,
+		// and keeping them avoids re-creating the textures every frame while the debug mode is active.
+		SceneData->SavedPosTexture = GraphBuilder.ConvertToExternalTexture(PosTexture);
+		SceneData->SavedRotTexture = GraphBuilder.ConvertToExternalTexture(RotTexture);
 	}
 	else
 	{
@@ -520,12 +589,8 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 	const uint32 NumUpdateRequests = bFullUpdate ? 0 : UpdateRequests.Num();
 	if (NumUpdateRequests > 0)
 	{
-		// Update only select instances
-		UpdateRequestBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumUpdateRequests),
-			TEXT("SplineMesh.UpdateRequests")
-		);
-		GraphBuilder.QueueBufferUpload<uint32>(UpdateRequestBuffer, UpdateRequests);
+		// Update only select instances (note: MoveTemp clears UpdateRequests).
+		UpdateRequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("SplineMesh.UpdateRequests"), MoveTemp(UpdateRequests));
 	}
 	else
 	{
@@ -560,7 +625,7 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 
 void FSplineMeshSceneRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
 {
-	if (SceneData->NumRegisteredPrimitives() > 0)
+	if (SceneData->SavedPosTexture.IsValid())
 	{
 		FRDGTextureRef PosTexture = GraphBuilder.RegisterExternalTexture(SceneData->SavedPosTexture);
 		FRDGTextureRef RotTexture = GraphBuilder.RegisterExternalTexture(SceneData->SavedRotTexture);
