@@ -19,6 +19,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
+#include "UObject/PackageFileSummary.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -491,6 +492,75 @@ TSet<FName> UBaseIteratePackagesCommandlet::ParseResaveOnDemandSystems()
 }
 
 
+// External map data packages (e.g. scene graph entity files saved under "<MapName>/") are exports of their owner map's
+// linker as well as of their own. Loading one as a top-level package pulls the owner map in as an import, so both
+// linkers create the same exports and the second one detaches objects that still need loading.
+static bool IsExternalMapDataPackage(const FString& Filename)
+{
+	if (FPaths::GetExtension(Filename) == TEXT("umap"))
+	{
+		return false;
+	}
+	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
+	if (!Reader)
+	{
+		return false;
+	}
+	FPackageFileSummary Summary;
+	*Reader << Summary;
+	return !Reader->IsError() && (Summary.GetPackageFlags() & PKG_ContainsMapData) != 0;
+}
+
+/** Returns the nearest ancestor of ExternalPackageName that exists on disk as a map, or an empty string when no ancestor does. */
+static FString FindOwnerMapPackageName(const FString& ExternalPackageName)
+{
+	FString CandidateName = FPackageName::GetLongPackagePath(ExternalPackageName);
+	while (FPackageName::IsValidLongPackageName(CandidateName))
+	{
+		FString MapFilename;
+		if (FPackageName::TryConvertLongPackageNameToFilename(CandidateName, MapFilename, FPackageName::GetMapPackageExtension())
+			&& IFileManager::Get().FileExists(*MapFilename))
+		{
+			return CandidateName;
+		}
+
+		FString ParentName = FPackageName::GetLongPackagePath(CandidateName);
+		if (ParentName == CandidateName)
+		{
+			break;
+		}
+		CandidateName = MoveTemp(ParentName);
+	}
+
+	return FString();
+}
+
+// Finishing the owner map's load first leaves its exports fully serialized, so the external package's own linker finds
+// them resolved rather than detaching them mid-load.
+static void PreloadOwnerMapPackage(const FString& Filename)
+{
+	FString ExternalPackageName;
+	if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, ExternalPackageName))
+	{
+		return;
+	}
+
+	const FString OwnerMapPackageName = FindOwnerMapPackageName(ExternalPackageName);
+	if (OwnerMapPackageName.IsEmpty())
+	{
+		UE_LOGF(LogIteratePackagesCommandlet, Warning, "External map data package %ls has no owner map on disk, loading it standalone", *Filename);
+		return;
+	}
+
+	if (FindPackage(nullptr, *OwnerMapPackageName))
+	{
+		return;
+	}
+
+	UE_LOGF(LogIteratePackagesCommandlet, Display, "Preloading owner map %ls for external map data package %ls", *OwnerMapPackageName, *Filename);
+	LoadWorldPackageForEditor(OwnerMapPackageName);
+}
+
 bool UBaseIteratePackagesCommandlet::ShouldSkipPackage(const FString& Filename)
 {
 	return false;
@@ -595,6 +665,11 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 			FName PackageFName = PackagePath.GetPackageFName();
 			check(!PackageFName.IsNone());
 			GStaticMeshPackageNameToRebuild = PackageFName;
+
+			if (bPreloadOwnerMapForExternalMapDataPackages && IsExternalMapDataPackage(Filename))
+			{
+				PreloadOwnerMapPackage(Filename);
+			}
 
 			// Assert if package couldn't be opened so we have no chance of messing up saving later packages.
 			UPackage* Package = nullptr;
@@ -1069,6 +1144,8 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	bOnlyPayloadTrailers = Switches.Contains(TEXT("OnlyPayloadTrailers"));
 	/** only process packages containing materials */
 	bOnlyMaterials = Switches.Contains(TEXT("onlymaterials"));
+	/** whether the owner map is loaded to completion before an external map data package */
+	bPreloadOwnerMapForExternalMapDataPackages = !Switches.Contains(TEXT("NoPreloadOwnerMapPackages"));
 
 	// Start an async scan of the asset registry. The asset registry being loaded is required to set EPackageLocationFilter::FileSystem to support loading uncooked.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
