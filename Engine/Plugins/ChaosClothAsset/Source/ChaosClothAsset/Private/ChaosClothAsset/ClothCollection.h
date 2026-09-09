@@ -134,6 +134,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return nullptr; }
 		const TManagedArray<FName>* GetReferenceBoneName() const { return ReferenceBoneName; }
+		const TManagedArray<FName>* GetRotationReferenceBoneName() const { return RotationReferenceBoneName; }
 		const TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() const { return CopyAllUserAttributesToSimModel; }
 		const TManagedArray<bool>* GetStripRenderData() const { return StripRenderData; }
 
@@ -265,6 +266,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use SkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* SkeletalMeshPathName;
 		const TManagedArray<FName>* ReferenceBoneName;
+		const TManagedArray<FName>* RotationReferenceBoneName;
 		const TManagedArray<bool>* CopyAllUserAttributesToSimModel;
 		const TManagedArray<bool>* StripRenderData;
 
@@ -428,6 +430,7 @@ namespace UE::Chaos::ClothAsset
 		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
 		TManagedArray<FString>* GetSkeletalMeshPathName() { return nullptr; }
 		TManagedArray<FName>* GetReferenceBoneName() { return  const_cast<TManagedArray<FName>*>(ReferenceBoneName); }
+		TManagedArray<FName>* GetRotationReferenceBoneName() { return const_cast<TManagedArray<FName>*>(RotationReferenceBoneName); }
 		TManagedArray<bool>* GetCopyAllUserAttributesToSimModel() { return const_cast<TManagedArray<bool>*>(CopyAllUserAttributesToSimModel); }
 		TManagedArray<bool>* GetStripRenderData() { return const_cast<TManagedArray<bool>*>(StripRenderData); }
 

@@ -100,6 +100,7 @@ struct FChaosDeformableBoneRemapTables
 	TArray<int32> RemappedUsedBoneIndices;
 	TArray<TArray<uint16>> PerLodRequiredExtraBoneIndices;
 	int32 RemappedReferenceBoneIndex = INDEX_NONE;
+	int32 RemappedRotationReferenceBoneIndex = INDEX_NONE;
 };
 
 /**
@@ -126,6 +127,10 @@ struct FChaosDeformableSimulationModelBase
 	/** Bone to treat as the root of the simulation space. */
 	UPROPERTY()
 	int32 ReferenceBoneIndex = INDEX_NONE;
+
+	/** Optional bone providing the rotation of the simulation space while ReferenceBoneIndex provides its translation. INDEX_NONE uses ReferenceBoneIndex for both. */
+	UPROPERTY()
+	int32 RotationReferenceBoneIndex = INDEX_NONE;
 
 	virtual ~FChaosDeformableSimulationModelBase() = default;
 

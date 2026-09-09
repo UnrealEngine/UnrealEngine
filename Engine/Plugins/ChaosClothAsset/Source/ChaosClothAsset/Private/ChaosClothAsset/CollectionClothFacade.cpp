@@ -63,6 +63,7 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetPhysicsAssetSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetSkeletalMeshSoftObjectPathName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetReferenceBoneName()));
+		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetRotationReferenceBoneName()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetCopyAllUserAttributesToSimModel()));
 		ResultHash = HashCombineFast(ResultHash, GetTypeHash(GetStripRenderData()));
 
@@ -212,6 +213,11 @@ namespace UE::Chaos::ClothAsset
 	FName FCollectionClothConstFacade::GetReferenceBoneName() const
 	{
 		return ClothCollection->GetReferenceBoneName() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetReferenceBoneName())[0] : NAME_None;
+	}
+
+	FName FCollectionClothConstFacade::GetRotationReferenceBoneName() const
+	{
+		return ClothCollection->GetRotationReferenceBoneName() && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) > 0 ? (*ClothCollection->GetRotationReferenceBoneName())[0] : NAME_None;
 	}
 
 	bool FCollectionClothConstFacade::GetCopyAllUserAttributesToSimModel() const
@@ -786,6 +792,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			SetReferenceBoneName(Other.GetReferenceBoneName());
 		}
+		if (GetRotationReferenceBoneName() == NAME_None)
+		{
+			SetRotationReferenceBoneName(Other.GetRotationReferenceBoneName());
+		}
 		if (GetCopyAllUserAttributesToSimModel() == false)
 		{
 			SetCopyAllUserAttributesToSimModel(Other.GetCopyAllUserAttributesToSimModel());
@@ -1039,6 +1049,14 @@ namespace UE::Chaos::ClothAsset
 		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods))
 		{
 			(*GetClothCollection()->GetReferenceBoneName())[0] = BoneName;
+		}
+	}
+
+	void FCollectionClothFacade::SetRotationReferenceBoneName(FName BoneName)
+	{
+		if (ClothCollection->GetNumElements(ClothCollectionGroup::Lods) && GetClothCollection()->GetRotationReferenceBoneName())
+		{
+			(*GetClothCollection()->GetRotationReferenceBoneName())[0] = BoneName;
 		}
 	}
 

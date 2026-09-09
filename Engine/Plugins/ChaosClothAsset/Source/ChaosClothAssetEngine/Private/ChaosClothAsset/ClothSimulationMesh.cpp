@@ -7,10 +7,13 @@
 #include "ChaosClothAsset/ClothSimulationContext.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ClothSimulationMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "ReferenceSkeleton.h"
 
 namespace UE::Chaos::ClothAsset
 {
+	static TAutoConsoleVariable<bool> CVarClothAssetUseRotationReferenceBone(TEXT("p.ChaosClothAsset.UseRotationReferenceBone"), true, TEXT("Use the optional rotation reference bone authored on cloth assets for the orientation of Reference Bone Space (velocity scale, wind, local damping). When disabled, the reference bone provides both translation and rotation."));
+
 	FClothSimulationMesh::FClothSimulationMesh(
 		const FChaosClothSimulationModel& InClothSimulationModel,
 		const FClothSimulationContext& InClothSimulationContext,
@@ -27,6 +30,11 @@ namespace UE::Chaos::ClothAsset
 		if (ClothSimulationModel.UsedBoneNames.IsValidIndex(UsedBoneNameIndex))
 		{
 			ReferenceBoneName = ClothSimulationModel.UsedBoneNames[UsedBoneNameIndex];
+		}
+		const int32 RotationUsedBoneNameIndex = ClothSimulationModel.UsedBoneIndices.Find(ClothSimulationModel.RotationReferenceBoneIndex);
+		if (ClothSimulationModel.UsedBoneNames.IsValidIndex(RotationUsedBoneNameIndex))
+		{
+			RotationReferenceBoneName = ClothSimulationModel.UsedBoneNames[RotationUsedBoneNameIndex];
 		}
 #endif
 		ClothFacades.Reserve(ManagedArrayCollections.Num());
@@ -201,6 +209,11 @@ namespace UE::Chaos::ClothAsset
 		return ClothSimulationModel.ReferenceBoneIndex;
 	}
 
+	int32 FClothSimulationMesh::GetRotationReferenceBoneIndex() const
+	{
+		return CVarClothAssetUseRotationReferenceBone.GetValueOnAnyThread() ? ClothSimulationModel.RotationReferenceBoneIndex : INDEX_NONE;
+	}
+
 	FTransform FClothSimulationMesh::GetReferenceBoneTransform() const
 	{
 		// TODO: Leader pose component (see FClothingSimulationContextCommon::FillBoneTransforms)
@@ -211,6 +224,18 @@ namespace UE::Chaos::ClothAsset
 			return BoneTransforms[ClothSimulationModel.ReferenceBoneIndex] * GetComponentToWorldTransform();
 		}
 		return GetComponentToWorldTransform();
+	}
+
+	FTransform FClothSimulationMesh::GetRotationReferenceBoneTransform() const
+	{
+		const TArray<FTransform>& BoneTransforms = ClothSimulationContext.BoneTransforms;
+		const int32 RotationReferenceBoneIndex = GetRotationReferenceBoneIndex();
+
+		if (BoneTransforms.IsValidIndex(RotationReferenceBoneIndex))
+		{
+			return BoneTransforms[RotationReferenceBoneIndex] * GetComponentToWorldTransform();
+		}
+		return GetReferenceBoneTransform();
 	}
 
 	const TArray<FTransform>& FClothSimulationMesh::GetBoneTransforms() const

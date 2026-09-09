@@ -665,6 +665,36 @@ namespace Chaos
 		}
 	}
 
+	// Return false when the reference bone also provides the orientation of Reference Bone Space
+	static bool GetRotationReferenceBoneTransform(const FClothingSimulationMesh& Mesh, FRigidTransform3& OutTransform)
+	{
+		if (Mesh.GetRotationReferenceBoneIndex() == INDEX_NONE)
+		{
+			return false;
+		}
+		OutTransform = FRigidTransform3(Mesh.GetRotationReferenceBoneTransform());
+		OutTransform.SetScale3D(FVec3(1.));
+		return true;
+	}
+
+	static void DrawReferenceBoneNames(FCanvas* Canvas, const FSceneView* SceneView, const FClothingSimulationCloth& Cloth)
+	{
+		check(Cloth.GetMesh());
+		const FClothingSimulationMesh& Mesh = *Cloth.GetMesh();
+		const FVec3 ReferenceSpaceLocation = Cloth.GetReferenceSpaceTransform().GetLocation();
+
+		FRigidTransform3 RotationReferenceBoneTransform;
+		if (GetRotationReferenceBoneTransform(Mesh, RotationReferenceBoneTransform))
+		{
+			DrawText(Canvas, SceneView, ReferenceSpaceLocation + FVec3(-2.), FText::Format(LOCTEXT("TranslationReferenceBone", "{0} (T)"), FText::FromName(Mesh.GetReferenceBoneName())), FLinearColor::White, 1.5f);
+			DrawText(Canvas, SceneView, RotationReferenceBoneTransform.GetLocation() + FVec3(-2.), FText::Format(LOCTEXT("RotationReferenceBone", "{0} (R)"), FText::FromName(Mesh.GetRotationReferenceBoneName())), FLinearColor::White, 1.5f);
+		}
+		else
+		{
+			DrawText(Canvas, SceneView, ReferenceSpaceLocation + FVec3(-2.), FText::FromName(Mesh.GetReferenceBoneName()), FLinearColor::White, 1.5f);
+		}
+	}
+
 	void FClothVisualizationNoGC::DrawLocalSpaceBoneNames(const FDrawTextsContext& Context) const
 	{
 		if (!Solver)
@@ -683,9 +713,7 @@ namespace Chaos
 			{
 				continue;
 			}
-			const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
-			check(Cloth->GetMesh());
-			DrawText(Context.Canvas, Context.SceneView, ReferenceSpaceTransform.GetLocation() + FVec3(-2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 1.5f);
+			DrawReferenceBoneNames(Context.Canvas, Context.SceneView, *Cloth);
 		}
 	}
 
@@ -3236,7 +3264,15 @@ namespace Chaos
 			const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
 			DrawCoordinateSystem(Context.PDI, ReferenceSpaceTransform.GetRotation(), ReferenceSpaceTransform.GetLocation(), 10.f * Solver->GetLocalSpaceScale() * LocalSpaceLengthScale);
 			check(Cloth->GetMesh());
-			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(-2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 1.5f);
+
+			// Draw the bone providing the velocity scale rotation, linked to the reference space it applies to
+			FRigidTransform3 RotationReferenceBoneTransform;
+			if (GetRotationReferenceBoneTransform(*Cloth->GetMesh(), RotationReferenceBoneTransform))
+			{
+				DrawCoordinateSystem(Context.PDI, RotationReferenceBoneTransform.GetRotation(), RotationReferenceBoneTransform.GetLocation(), 5.f * Solver->GetLocalSpaceScale() * LocalSpaceLengthScale);
+				DrawLine(Context.PDI, ReferenceSpaceTransform.GetLocation(), RotationReferenceBoneTransform.GetLocation(), FLinearColor::White);
+			}
+			DrawReferenceBoneNames(nullptr, nullptr, *Cloth);
 		}
 	}
 
@@ -3263,7 +3299,7 @@ namespace Chaos
 			const FVector AppliedVelocity = FVector(Solver->GetAppliedReferenceSpaceVelocity(GroupId));
 			const FVector AppliedAngularVelocity = FVector(Solver->GetAppliedReferenceSpaceAngularVelocity(GroupId));
 
-			const FQuat& VelocityScaleSpaceRot = VelocityScaleSpace == EChaosSoftsSimulationSpace::WorldSpace ? FQuat::Identity : (VelocityScaleSpace == EChaosSoftsSimulationSpace::ComponentSpace ? FQuat(Solver->GetLocalSpaceRotation()) : ReferenceSpaceTransform.GetRotation());
+			const FQuat& VelocityScaleSpaceRot = VelocityScaleSpace == EChaosSoftsSimulationSpace::WorldSpace ? FQuat::Identity : (VelocityScaleSpace == EChaosSoftsSimulationSpace::ComponentSpace ? FQuat(Solver->GetLocalSpaceRotation()) : FQuat(Cloth->GetReferenceBoneSpaceRotation()));
 			
 			const FVector XDir = VelocityScaleSpaceRot.RotateVector(FVector::ForwardVector);
 			const FVector YDir = VelocityScaleSpaceRot.RotateVector(FVector::RightVector);

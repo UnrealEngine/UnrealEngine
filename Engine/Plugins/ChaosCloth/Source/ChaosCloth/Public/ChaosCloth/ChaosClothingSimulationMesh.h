@@ -46,6 +46,14 @@ namespace Chaos
 			return NAME_None;
 #endif
 		}
+		FName GetRotationReferenceBoneName() const
+		{
+#if UE_ENABLE_DEBUG_DRAWING
+			return RotationReferenceBoneName;
+#else
+			return NAME_None;
+#endif
+		}
 
 		/* Return the number of LODs on this mesh. */
 		virtual int32 GetNumLODs() const = 0;
@@ -115,8 +123,14 @@ namespace Chaos
 		/* Return the bone to treat as the root of the simulation space. */
 		virtual int32 GetReferenceBoneIndex() const = 0;
 
+		/* Return the optional bone providing the orientation of Reference Bone Space, or INDEX_NONE to use the reference bone. */
+		virtual int32 GetRotationReferenceBoneIndex() const { return INDEX_NONE; }
+
 		/* Return the transform of the bone treated as the root of the simulation space. */
 		virtual FTransform GetReferenceBoneTransform() const = 0;
+
+		/* Return the transform of the bone providing the orientation of Reference Bone Space (velocity scale, wind, local damping), the reference bone by default. */
+		virtual FTransform GetRotationReferenceBoneTransform() const { return GetReferenceBoneTransform(); }
 
 		/* Return the bone transforms as required when updating the collider pose. */
 		virtual const TArray<FTransform>& GetBoneTransforms() const = 0;
@@ -250,6 +264,7 @@ namespace Chaos
 	protected:
 #if UE_ENABLE_DEBUG_DRAWING
 		FName ReferenceBoneName = NAME_None;
+		FName RotationReferenceBoneName = NAME_None;
 #endif
 	};
 } // namespace Chaos

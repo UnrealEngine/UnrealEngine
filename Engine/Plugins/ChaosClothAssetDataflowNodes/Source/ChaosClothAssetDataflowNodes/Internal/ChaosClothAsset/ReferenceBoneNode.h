@@ -23,6 +23,7 @@ struct FChaosClothAssetReferenceBoneSelection
 /**
  * Explicitly set the cloth Reference Bone (used when calculating SimulationVelocityScale).
  * This will be automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set.
+ * An optional Rotation Reference Bone can provide the orientation of Reference Bone Space, while the Reference Bone keeps defining the simulation space.
  * Reference bones are shared by all LODs.
  * Only the bones set for LOD0 will be used.
  */
@@ -44,9 +45,26 @@ private:
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
-	/** Select the cloth reference bone. This will automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set. */
+	/**
+	 * Select the cloth reference bone. This will be automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set.
+	 * Defines the simulation space of the cloth, and the orientation of Reference Bone Space unless a separate Rotation Reference Bone is enabled.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Simulation Reference Bone")
 	FChaosClothAssetReferenceBoneSelection ReferenceBone;
+
+	/**
+	 * Use a separate bone for the orientation of Reference Bone Space, used by the velocity scale, wind and local damping.
+	 * The velocity scale then follows the translation of the Reference Bone and the rotation of the Rotation Reference Bone.
+	 * Use a stable bone such as root for the rotation and the bone closest to the cloth such as pelvis for the translation,
+	 * so that the cloth follows the body's translation (e.g. crouching) without following the sway of the pelvis while running.
+	 * Leave off to use the Reference Bone for both translation and rotation.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simulation Reference Bone")
+	bool bUseSeparateRotationReferenceBone = false;
+
+	/** Select the bone providing the orientation of Reference Bone Space (e.g. root). */
+	UPROPERTY(EditAnywhere, Category = "Simulation Reference Bone", Meta = (EditCondition = "bUseSeparateRotationReferenceBone"))
+	FChaosClothAssetReferenceBoneSelection RotationReferenceBone;
 
 	/** Automatically set the bone closest to the root with weights as the Reference Bone. */
 	UPROPERTY(EditAnywhere, Transient, Category = "Simulation Reference Bone", Meta = (DisplayName = "Calculate Default"))

@@ -78,16 +78,18 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 	DeformableSimulationLodModels.SetNum(NumLods);
 
 	ReferenceBoneIndex = INDEX_NONE;
+	RotationReferenceBoneIndex = INDEX_NONE;
 	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
 	{
 		const FCollectionClothConstFacade Cloth(ClothCollections[LodIndex]);
 
 		if (LodIndex == 0)
 		{
-			// Get reference bone
+			// Get reference bones
 			const FName ReferenceBoneName = Cloth.GetReferenceBoneName();
 
 			ReferenceBoneIndex = ReferenceSkeleton.FindRawBoneIndex(ReferenceBoneName);
+			RotationReferenceBoneIndex = ReferenceSkeleton.FindRawBoneIndex(Cloth.GetRotationReferenceBoneName());
 		}
 
 		// Retrieve weigh map names
@@ -173,6 +175,10 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		{
 			RequiredExtraSimBones.Add(ReferenceBoneIndex);
 		}
+		if (RotationReferenceBoneIndex != INDEX_NONE)
+		{
+			RequiredExtraSimBones.Add(RotationReferenceBoneIndex);
+		}
 
 		for (int32 VertexIndex = 0; VertexIndex < NumSimVertices3D; ++VertexIndex)
 		{
@@ -240,6 +246,10 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 	if (ReferenceBoneIndex == INDEX_NONE)
 	{
 		ReferenceBoneIndex = Private::CalculateReferenceBoneIndex(DeformableSimulationLodModels, ReferenceSkeleton, UsedBoneIndices);
+	}
+	if (RotationReferenceBoneIndex == ReferenceBoneIndex)
+	{
+		RotationReferenceBoneIndex = INDEX_NONE;
 	}
 
 	CalculateLODTransitionUpDownData(InOutTransitionCache);

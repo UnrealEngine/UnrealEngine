@@ -431,7 +431,7 @@ void FClothingSimulationCloth::FLODData::Update(FClothingSimulationSolver* Solve
 			MeshScale,
 			MaxDistancesScale,
 			Solver->GetLocalSpaceRotation(),
-			Cloth->ReferenceSpaceTransform.GetRotation(),
+			Cloth->GetReferenceBoneSpaceRotation(),
 			LocalSpaceScale,
 			Solver->GetLocalSpaceLocation());
 
@@ -1001,9 +1001,11 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 	LODIndex = bUseLODIndexOverride && LODData.IsValidIndex(LODIndexOverride) ? LODIndexOverride : Mesh->GetLODIndex();
 
 	// Update reference space transform from the mesh's reference bone transform  TODO: Add override in the style of LODIndexOverride
-	FRigidTransform3 OldReferenceSpaceTransform = ReferenceSpaceTransform; 
+	FRigidTransform3 OldReferenceSpaceTransform = ReferenceSpaceTransform;
 	ReferenceSpaceTransform = Mesh->GetReferenceBoneTransform();
 	ReferenceSpaceTransform.SetScale3D(FVec3(1.f));
+	FRotation3 OldReferenceBoneSpaceRotation = ReferenceBoneSpaceRotation;
+	ReferenceBoneSpaceRotation = Mesh->GetRotationReferenceBoneTransform().GetRotation();
 
 	// Update Cloth Colliders
 	{
@@ -1102,6 +1104,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		{
 			// Make sure not to do any pre-sim transform just after a reset
 			OldReferenceSpaceTransform = ReferenceSpaceTransform;
+			OldReferenceBoneSpaceRotation = ReferenceBoneSpaceRotation;
 			OutLinearVelocityScale = FVec3f(1.f);
 			OutAngularVelocityScale = 1.f;
 			OutMaxVelocityScale = 1.f;
@@ -1155,10 +1158,11 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 
 		// NOTE: Force-based solver doesn't actually use FictitiousAngularScale here. It gets it from the property collection directly.
 		const FRealSingle FictitiousAngularScale = GetFictitiousAngularScale(*ConfigProperties, ClothingSimulationClothDefault::FictitiousAngularScale);
+		// The velocity scale follows the reference bone's translation and the rotation reference bone's rotation
 		Solver->SetReferenceVelocityScale(
 			GroupId,
-			OldReferenceSpaceTransform,
-			ReferenceSpaceTransform,
+			FRigidTransform3(OldReferenceSpaceTransform.GetTranslation(), OldReferenceBoneSpaceRotation),
+			FRigidTransform3(ReferenceSpaceTransform.GetTranslation(), ReferenceBoneSpaceRotation),
 			AppliedReferenceSpaceVelocity,
 			AppliedReferenceSpaceAngularVelocity,
 			VelocityScaleSpace,

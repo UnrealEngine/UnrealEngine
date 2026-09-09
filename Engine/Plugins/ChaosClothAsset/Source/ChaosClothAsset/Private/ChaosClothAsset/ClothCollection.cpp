@@ -18,6 +18,7 @@ namespace UE::Chaos::ClothAsset::Private
 			ClothCollectionAttribute::PhysicsAssetSoftObjectPathName,
 			ClothCollectionAttribute::SkeletalMeshSoftObjectPathName,
 			ClothCollectionAttribute::ReferenceBoneName,
+			ClothCollectionAttribute::RotationReferenceBoneName,
 			ClothCollectionAttribute::CopyAllUserAttributesToSimModel,
 			ClothCollectionAttribute::StripRenderData,
 		};
@@ -340,6 +341,7 @@ namespace UE::Chaos::ClothAsset
 		PhysicsAssetSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
 		SkeletalMeshSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 		ReferenceBoneName = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::ReferenceBoneName, ClothCollectionGroup::Lods);
+		RotationReferenceBoneName = ManagedArrayCollection->FindAttribute<FName>(ClothCollectionAttribute::RotationReferenceBoneName, ClothCollectionGroup::Lods);
 		CopyAllUserAttributesToSimModel = ManagedArrayCollection->FindAttribute<bool>(ClothCollectionAttribute::CopyAllUserAttributesToSimModel, ClothCollectionGroup::Lods);
 		StripRenderData = ManagedArrayCollection->FindAttribute<bool>(ClothCollectionAttribute::StripRenderData, ClothCollectionGroup::Lods);
 
@@ -483,6 +485,7 @@ namespace UE::Chaos::ClothAsset
 			PhysicsAssetSoftObjectPathName &&
 			SkeletalMeshSoftObjectPathName &&
 			ReferenceBoneName &&
+			RotationReferenceBoneName &&
 			CopyAllUserAttributesToSimModel &&
 			StripRenderData &&
 
@@ -652,6 +655,7 @@ namespace UE::Chaos::ClothAsset
 		PhysicsAssetSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
 		SkeletalMeshSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 		ReferenceBoneName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::ReferenceBoneName, ClothCollectionGroup::Lods);
+		RotationReferenceBoneName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::RotationReferenceBoneName, ClothCollectionGroup::Lods);
 		CopyAllUserAttributesToSimModel = &GetManagedArrayCollection()->AddAttribute<bool>(ClothCollectionAttribute::CopyAllUserAttributesToSimModel, ClothCollectionGroup::Lods);
 		StripRenderData = &GetManagedArrayCollection()->AddAttribute<bool>(ClothCollectionAttribute::StripRenderData, ClothCollectionGroup::Lods);
 
@@ -850,6 +854,11 @@ namespace UE::Chaos::ClothAsset
 			if (PhysicsAssetSoftObjectPathName && SkeletalMeshSoftObjectPathName && ReferenceBoneName && !StripRenderData)
 			{
 				StripRenderData = &GetManagedArrayCollection()->AddAttribute<bool>(ClothCollectionAttribute::StripRenderData, ClothCollectionGroup::Lods);
+			}
+			// Add RotationReferenceBoneName attribute if other LODs group attributes are defined.
+			if (PhysicsAssetSoftObjectPathName && SkeletalMeshSoftObjectPathName && ReferenceBoneName && !RotationReferenceBoneName)
+			{
+				RotationReferenceBoneName = &GetManagedArrayCollection()->AddAttribute<FName>(ClothCollectionAttribute::RotationReferenceBoneName, ClothCollectionGroup::Lods);
 			}
 		}
 	}

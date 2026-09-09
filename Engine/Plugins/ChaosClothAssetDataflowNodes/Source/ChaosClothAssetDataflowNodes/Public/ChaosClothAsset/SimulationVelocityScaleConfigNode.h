@@ -20,13 +20,14 @@ public:
 	/**
 	 * All vector properties on this node (e.g., Linear Velocity Scale, Max Linear Acceleration)
 	 * will be evaluated in this space. 
+	 * Reference Bone Space uses the rotation of the reference bone, or of the Rotation Reference Bone when one is set on the Reference Bone node.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (InteractorName = "VelocityScaleSpace"))
 	EChaosSoftsSimulationSpace VelocityScaleSpace = EChaosSoftsSimulationSpace::ReferenceBoneSpace;
 
 	/**
 	 * The amount of linear velocities sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 * This value will be clamped by "Max Velocity Scale". A velocity scale of > 1 will amplify the velocities from the reference bone.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "100", InteractorName = "LinearVelocityScale"))
@@ -40,7 +41,7 @@ public:
 
 	/**
 	 * The maximum amount of linear velocity sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (ClampMin = "0", EditCondition = "bEnableLinearVelocityClamping", InteractorName = "MaxLinearVelocity"))
 	FVector3f MaxLinearVelocity = { 1000.f, 1000.f, 1000.f }; // Approx 22mph or 36kph per direction
@@ -53,14 +54,14 @@ public:
 
 	/**
 	 * The maximum amount of linear acceleration sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (ClampMin = "0", EditCondition = "bEnableLinearAccelerationClamping", InteractorName = "MaxLinearAcceleration"))
 	FVector3f MaxLinearAcceleration = { 60000.f, 60000.f, 60000.f };
 
 	/**
 	 * The amount of angular velocities sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 * This value will be clamped by "Max Velocity Scale". A velocity scale of > 1 will amplify the velocities from the reference bone.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "100", InteractorName = "AngularVelocityScale"))
@@ -74,7 +75,7 @@ public:
 
 	/**
 	 * The maximum amount of angular velocity sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (ClampMin = "0", EditCondition = "bEnableAngularVelocityClamping", InteractorName = "MaxAngularVelocity"))
 	float MaxAngularVelocity = 200.f;
@@ -87,7 +88,7 @@ public:
 
 	/**
 	 * The maximum amount of angular acceleration sent to the local cloth space from the reference bone
-	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 * (see the Reference Bone node, by default the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (ClampMin = "0", EditCondition = "bEnableAngularAccelerationClamping", InteractorName = "MaxAngularAcceleration"))
 	float MaxAngularAcceleration = 12000.f;

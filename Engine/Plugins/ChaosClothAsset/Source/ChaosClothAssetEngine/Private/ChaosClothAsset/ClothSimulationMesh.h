@@ -50,7 +50,9 @@ namespace UE::Chaos::ClothAsset
 		// Note: there is only one set of tethers stored on ClothSimulationMesh assets
 		virtual TArray<TConstArrayView<TTuple<int32, int32, float>>> GetTethers(int32 LODIndex, bool /*bUseGeodesicTethers*/) const override;
 		virtual int32 GetReferenceBoneIndex() const override;
+		virtual int32 GetRotationReferenceBoneIndex() const override;
 		virtual FTransform GetReferenceBoneTransform() const override;
+		virtual FTransform GetRotationReferenceBoneTransform() const override;
 		virtual const TArray<FTransform>& GetBoneTransforms() const override;
 		virtual const FTransform& GetComponentToWorldTransform() const override;
 		virtual const TArray<FMatrix44f>& GetRefToLocalMatrices() const override;

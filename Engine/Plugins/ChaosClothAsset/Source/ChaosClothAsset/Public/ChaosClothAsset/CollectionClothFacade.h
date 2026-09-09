@@ -84,6 +84,8 @@ namespace UE::Chaos::ClothAsset
 		}
 		/** Return the reference bone name used for this collection. */
 		UE_API FName GetReferenceBoneName() const;
+		/** Return the optional bone providing the rotation of the simulation reference space, or NAME_None to use the reference bone. */
+		UE_API FName GetRotationReferenceBoneName() const;
 		UE_API bool GetCopyAllUserAttributesToSimModel() const;
 		/** Return whether the Cloth Asset's render data resource must be skipped on Build. */
 		UE_API bool GetStripRenderData() const;
@@ -309,6 +311,8 @@ namespace UE::Chaos::ClothAsset
 		void SetSkeletalMeshPathName(const FString& PathName){}
 		/** Set the reference bone name for this asset.*/
 		UE_API void SetReferenceBoneName(const FName& BoneName);
+		/** Set the optional bone providing the rotation of the simulation reference space. NAME_None uses the reference bone. */
+		UE_API void SetRotationReferenceBoneName(FName BoneName);
 		/** Set whether all attributes should be copied to the FChaosClothSimulationModel (else legacy behavior of skipping unused sets and face int maps will be followed).*/
 		UE_API void SetCopyAllUserAttributesToSimModel(bool bValue);
 		/** Set whether the Cloth Asset's render data resource must be skipped on Build. */

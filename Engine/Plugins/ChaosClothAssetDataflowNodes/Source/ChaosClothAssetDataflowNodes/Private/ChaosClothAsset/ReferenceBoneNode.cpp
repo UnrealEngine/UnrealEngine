@@ -36,32 +36,35 @@ void FChaosClothAssetReferenceBoneNode::Evaluate(UE::Dataflow::FContext& Context
 		{
 			if (ClothFacade.HasValidData())
 			{
-				if (!ReferenceBone.Name.IsNone())
+				// Validate the chosen bone names
+				const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
+				const USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.ResolveObject());  // ResolveObject avoids a synchronous load so evaluation stays thread-safe
+				auto ValidateBoneName = [this, &Context, Out, SkeletalMesh](FName BoneName)
 				{
-					// Validate the chosen bone name
-					const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
-					if (const USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.ResolveObject()))  // ResolveObject avoids a synchronous load so evaluation stays thread-safe
+					if (SkeletalMesh && !BoneName.IsNone() && SkeletalMesh->GetRefSkeleton().FindRawBoneIndex(BoneName) == INDEX_NONE)
 					{
-						const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
-						if (RefSkeleton.FindRawBoneIndex(ReferenceBone.Name) == INDEX_NONE)
-						{
-							Context.Warning(FText::Format(
-								LOCTEXT("InvalidReferenceBoneName",
-									"The bone [{0}] could not be verified in the input Cloth Collection skeleton. "
-									"If the reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
-								FText::FromName(ReferenceBone.Name)), this, Out);
-						}
+						Context.Warning(FText::Format(
+							LOCTEXT("InvalidReferenceBoneName",
+								"The bone [{0}] could not be verified in the input Cloth Collection skeleton. "
+								"If a reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
+							FText::FromName(BoneName)), this, Out);
 					}
-				}
-				ClothFacade.SetReferenceBoneName(ReferenceBone.Name);  // Keep setting a non-existent reference bone in case the skeleton is added afterwards
+				};
+				const FName RotationReferenceBoneName = bUseSeparateRotationReferenceBone ? RotationReferenceBone.Name : NAME_None;
+				ValidateBoneName(ReferenceBone.Name);
+				ValidateBoneName(RotationReferenceBoneName);
+
+				// Keep setting non-existent reference bones in case the skeleton is added afterwards
+				ClothFacade.SetReferenceBoneName(ReferenceBone.Name);
+				ClothFacade.SetRotationReferenceBoneName(RotationReferenceBoneName);
 			}
-			else if (!ReferenceBone.Name.IsNone())
+			else if (!ReferenceBone.Name.IsNone() || (bUseSeparateRotationReferenceBone && !RotationReferenceBone.Name.IsNone()))
 			{
 				Context.Warning(FText::Format(
 					LOCTEXT("InvalidClothCollection",
 						"The bone [{0}] could not be verified because the input Cloth Collection has no valid simulation data. "
-						"If the reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
-					FText::FromName(ReferenceBone.Name)), this, Out);
+						"If a reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
+					FText::FromName(ReferenceBone.Name.IsNone() ? RotationReferenceBone.Name : ReferenceBone.Name)), this, Out);
 			}
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);

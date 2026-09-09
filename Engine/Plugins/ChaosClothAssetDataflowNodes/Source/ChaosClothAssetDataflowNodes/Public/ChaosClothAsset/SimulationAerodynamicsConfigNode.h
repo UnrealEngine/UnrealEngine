@@ -35,6 +35,7 @@ public:
 
 	/**
 	 * Wind velocity is specified in this space.
+	 * Reference Bone Space uses the rotation of the reference bone, or of the Rotation Reference Bone when one is set on the Reference Bone node.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InteractorName = "WindVelocitySpace"))
 	EChaosSoftsSimulationSpace WindVelocitySpace = EChaosSoftsSimulationSpace::WorldSpace;

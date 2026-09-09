@@ -165,6 +165,9 @@ void FChaosDeformableSimulationModelBase::RemapBoneIndices(const TArray<int32>& 
 	// Remap the reference bone if needed
 	ReferenceBoneIndex = BoneMap.IsValidIndex(ReferenceBoneIndex) ? BoneMap[ReferenceBoneIndex] : RootBoneIndex;
 
+	// An unset or unmapped rotation reference bone falls back to the reference bone rather than the root
+	RotationReferenceBoneIndex = BoneMap.IsValidIndex(RotationReferenceBoneIndex) ? BoneMap[RotationReferenceBoneIndex] : INDEX_NONE;
+
 	// UsedBoneIndices is used to reindex from the subset index to the actual skeleton bone index, so needs updating
 	for (int32& UsedBoneIndex : UsedBoneIndices)
 	{
@@ -237,6 +240,14 @@ bool FChaosDeformableSimulationModelBase::BuildBoneRemapTables(const USkeletalMe
 		}
 	}
 
+	// A rotation reference bone missing from the target skeleton falls back to the reference bone rather than the root
+	OutTables.RemappedRotationReferenceBoneIndex = INDEX_NONE;
+	const int32 RotationReferenceBoneNameIndex = UsedBoneIndices.Find(RotationReferenceBoneIndex);
+	if (RotationReferenceBoneNameIndex != INDEX_NONE)
+	{
+		OutTables.RemappedRotationReferenceBoneIndex = SkeletalMesh.GetRefSkeleton().FindBoneIndex(UsedBoneNames[RotationReferenceBoneNameIndex]);
+	}
+
 	return true;
 }
 
@@ -245,6 +256,7 @@ void FChaosDeformableSimulationModelBase::ApplyBoneRemapTables(FChaosDeformableB
 	check(Tables.PerLodRequiredExtraBoneIndices.Num() == DeformableSimulationLodModels.Num());
 
 	ReferenceBoneIndex = Tables.RemappedReferenceBoneIndex;
+	RotationReferenceBoneIndex = Tables.RemappedRotationReferenceBoneIndex;
 	UsedBoneIndices = MoveTemp(Tables.RemappedUsedBoneIndices);
 
 	for (int32 LodIndex = 0; LodIndex < DeformableSimulationLodModels.Num(); ++LodIndex)
