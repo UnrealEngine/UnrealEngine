@@ -553,7 +553,7 @@ struct FLogContext
 	while (false)
 
 #define UE_PRIVATE_LOGFMT_LOG_IF_ACTIVE(Condition, CategoryName, Verbosity, Log, ...) \
-	if constexpr (::ELogVerbosity::Verbosity == ::ELogVerbosity::Fatal) \
+	if constexpr (::UE::Logging::Private::IsFatal<::ELogVerbosity::Verbosity>()) \
 	{ \
 		Condition \
 		{ \
