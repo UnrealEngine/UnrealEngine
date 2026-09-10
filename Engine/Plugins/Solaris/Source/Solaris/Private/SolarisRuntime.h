@@ -149,15 +149,12 @@ public:
 	/*
 	* Loads the UPackages in CookedVersePackagesForHotReload and registers each one with the compiled package registry,
 	* skipping any whose Verse package is already compiled
-	* @param AssetLoadedCallback Optional callback to intercept the loaded assets (i.e. to make sure it's referenced and won't be GC'd)
 	*/
-	virtual void LoadCookedVersePackagesForHotReload(FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback()) override;
+	virtual void LoadCookedVersePackagesForHotReload() override;
 #endif // WITH_VERSE_COMPILER
 
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const override;
 	int32 GetNumGeneratedTypesForPackage(FName VersePackageName) const;
-	int32 LoadGeneratedUPackageAsync(FName UPackageName, FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback());
-	void LoadAssetManifestPackageAsync(FName VersePackageName);
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
 	void SetObjectGenerator(TSharedRef<Verse::FUObjectGenerator> Generator, TArray<FSolDiagnostic>& OutDiagnostics);
 #endif // WITH_VERSE_COMPILER && WITH_VERSE_BPVM

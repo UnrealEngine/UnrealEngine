@@ -91,7 +91,7 @@ public:
 	virtual void DeleteAllLinkTasks() = 0;
 	virtual void GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const = 0;
 	virtual void GatherCookedVersePackagesForHotReload(TSet<FName>* InExcludeVersePackages = nullptr) = 0;
-	virtual void LoadCookedVersePackagesForHotReload(FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback()) = 0;
+	virtual void LoadCookedVersePackagesForHotReload() = 0;
 	
 	/**
 	 * Gets digest code for existing (compiled) package

@@ -111,9 +111,6 @@ void USolarisGameFeatureObserver::OnGameFeaturePostMounting(const FString& Plugi
 
 void USolarisGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL)
 {
-	// TODO: (yiliang.siew) However, it's not guaranteed that the Asset Registry will have scanned said plugins yet. We need some other guarantee from the
-	// GFP system that this will indeed be the case. Right now this could still potentially run into synchronization issues.
-
 	// A Game Feature Plugin's config is layered in while it mounts, which is over by the time it registers, and
 	// registering is where its Verse gets compiled. Reading the allowlist any later than this misses it entirely.
 	GetMutableDefault<USolarisGameSettings>()->RefreshAllowlist();
@@ -124,18 +121,6 @@ void USolarisGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureDat
 		FSolarisModule& SolarisModule = FSolarisModule::Get();
 		checkf(!SolarisModule.MountingGameFeaturePlugins.Contains(PluginName), TEXT("A GameFeaturePlugin: %s is currently being registered, but we have not yet finished mounting it!"), *PluginName);
 		SolarisModule.OnNewPluginMounted(*Plugin);
-
-#if !WITH_EDITORONLY_DATA
-		if (Plugin->GetDescriptor().bEnableVerseAssetReflection)
-		{
-			FString PackagePath{ Verse::Names::GetUPackagePathForAssets<TCHAR>(PluginName) };
-			if (FPackageName::DoesPackageExist(PackagePath))
-			{
-				FSolarisRuntime* SolarisRuntime = SolarisModule.SolRuntime.Get();
-				SolarisRuntime->LoadAssetManifestPackageAsync(*PackagePath);
-			}
-		}
-#endif
 	}
 }
 

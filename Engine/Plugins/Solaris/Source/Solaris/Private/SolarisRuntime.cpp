@@ -627,7 +627,7 @@ void FSolarisRuntime::AllowCookedEpicInternalDigestForPackage(FName VersePackage
 	CompiledPackageRegistry->AllowCookedEpicInternalDigestForPackage(VersePackageName);
 }
 
-void FSolarisRuntime::LoadCookedVersePackagesForHotReload(TFunction<void(UObject* /*Loaded Assset*/)> AssetLoadedCallback)
+void FSolarisRuntime::LoadCookedVersePackagesForHotReload()
 {
 #if WITH_VERSE_BPVM
 	TArray<int32> LoadRequestIds;
@@ -642,7 +642,24 @@ void FSolarisRuntime::LoadCookedVersePackagesForHotReload(TFunction<void(UObject
 			continue;
 		}
 
-		LoadRequestIds.Add(LoadGeneratedUPackageAsync(UPackageName, AssetLoadedCallback));
+		LoadRequestIds.Add(LoadPackageAsync(UPackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
+			[WeakThis = AsWeak()](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+			{
+				if (Result != EAsyncLoadingResult::Succeeded)
+				{
+					return;
+				}
+
+				TSharedPtr<FSolarisRuntime> SharedThis = WeakThis.Pin();
+				if (!ensure(LoadedPackage && SharedThis.IsValid()))
+				{
+					return;
+				}
+
+				SharedThis->EnsureCompiledPackageRegistryExists();
+				SharedThis->CompiledPackageRegistry->AddCompiledUPackage(LoadedPackage);
+			}
+		)));
 	}
 
 	// An empty request list makes `FlushAsyncLoading` flush every in-flight load rather than nothing and every
@@ -744,42 +761,6 @@ int32 FSolarisRuntime::GetNumGeneratedTypesForPackage(FName VersePackageName) co
 
 	return 0;
 #endif
-}
-
-int32 FSolarisRuntime::LoadGeneratedUPackageAsync(FName UPackageName, FVerseAssetLoadedCallback AssetLoadedCallback /*= FVerseAssetLoadedCallback()*/)
-{
-	return LoadPackageAsync(UPackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
-		[WeakThis = AsWeak(), AssetLoadedCallback](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
-		{
-			if (Result != EAsyncLoadingResult::Succeeded)
-			{
-				return;
-			}
-
-			TSharedPtr<FSolarisRuntime> SharedThis = WeakThis.Pin();
-			if (!ensure(LoadedPackage && SharedThis.IsValid()))
-			{
-				return;
-			}
-
-			SharedThis->EnsureCompiledPackageRegistryExists();
-			SharedThis->CompiledPackageRegistry->AddCompiledUPackage(LoadedPackage);
-
-			if (AssetLoadedCallback)
-			{
-				ForEachObjectWithOuter(LoadedPackage, [&AssetLoadedCallback](UObject* LoadedAsset)
-				{
-					AssetLoadedCallback(LoadedAsset);
-				}, EGetObjectsFlags::None);
-			}
-		}
-	));
-}
-
-void FSolarisRuntime::LoadAssetManifestPackageAsync(FName PackageName)
-{
-	EnsureCompiledPackageRegistryExists();
-	CompiledPackageRegistry->LoadAssetManifestPackageAsync(PackageName,AsWeak());
 }
 
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM

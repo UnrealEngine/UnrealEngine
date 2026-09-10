@@ -861,7 +861,7 @@ void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::
 
 const uLang::CUTF8String* FCompiledPackageRegistry::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
 {
-	if (FAssetsPackage* CompiledPackage = FindAssetsPackage(VersePackageName))
+	if (FAssetsPackage* CompiledPackage = AssetsPackages.Find(VersePackageName))
 	{
 		if (Dependencies)
 		{
@@ -881,7 +881,7 @@ const uLang::CUTF8String* FCompiledPackageRegistry::GetManifest(FName VersePacka
 
 void FCompiledPackageRegistry::ResetManifest(FName VersePackageName)
 {
-	if (FAssetsPackage* CompiledPackage = FindAssetsPackage(VersePackageName))
+	if (FAssetsPackage* CompiledPackage = AssetsPackages.Find(VersePackageName))
 	{
 		CompiledPackage->Manifest.Reset();
 	}
@@ -926,62 +926,6 @@ void FCompiledPackageRegistry::AddReferencedObjects(FReferenceCollector& Collect
 FString FCompiledPackageRegistry::GetReferencerName() const
 {
 	return TEXT("FCompiledPackageRegistry");
-}
-
-void FCompiledPackageRegistry::LoadAssetManifestPackageAsync(FName PackageName, TWeakPtr<FSolarisRuntime> SolarisRuntime)
-{
-	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(PackageName);
-	FAssetsPackage& AssetsPackage = AssetsPackages.FindOrAdd(VersePackageName);
-
-	AssetsPackage.LoadRequestId = LoadPackageAsync(*PackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
-		[SolarisRuntime](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
-		{
-			TSharedPtr<FSolarisRuntime> SharedRuntime = SolarisRuntime.Pin();
-
-			if (SharedRuntime)
-			{
-				SharedRuntime->CompiledPackageRegistry->FinishAsyncLoadManifestPackage(LoadedPackageName, LoadedPackage, Result);
-			}
-		}
-	));
-}
-
-void FCompiledPackageRegistry::FinishAsyncLoadManifestPackage(FName LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
-{
-	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(LoadedPackageName);
-	FAssetsPackage* AssetsPackage = AssetsPackages.Find(VersePackageName);
-	if (AssetsPackage == nullptr)
-	{
-		// The registry was emptied while this load was in flight
-		return;
-	}
-
-	if (Result == EAsyncLoadingResult::Succeeded && LoadedPackage != nullptr)
-	{
-		if (UVerseDigest* LoadedDigest = FindObject<UVerseDigest>(LoadedPackage, FSolarisRuntime::DigestName))
-		{
-			AssetsPackage->SetFromDigest(LoadedDigest);
-		}
-	}
-
-	AssetsPackage->LoadRequestId = INDEX_NONE;
-}
-
-FCompiledPackageRegistry::FAssetsPackage* FCompiledPackageRegistry::FindAssetsPackage(FName VersePackageName)
-{
-	if (FAssetsPackage* Package = AssetsPackages.Find(VersePackageName))
-	{
-		if (Package->IsAsyncLoading())
-		{
-			FlushAsyncLoading(Package->LoadRequestId);
-		}
-
-		ensure(!Package->IsAsyncLoading());
-
-		return Package;
-	}
-
-	return nullptr;
 }
 
 void FCompiledPackageRegistry::FAssetsPackage::SetFromDigest(const UVerseDigest* Digest)

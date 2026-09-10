@@ -155,11 +155,7 @@ struct FCompiledPackageRegistry : FGCObject
 	virtual FString GetReferencerName() const override;
 	//~ End FGCObject interface
 
-	void LoadAssetManifestPackageAsync(FName VersePackageName, TWeakPtr<FSolarisRuntime> SolarisRuntime);
-
 private:
-
-	void FinishAsyncLoadManifestPackage(FName LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result);
 
 	struct FCompiledPackage
 	{
@@ -223,14 +219,11 @@ private:
 	// FAssetsPackage encapsulates the data generated from the asset reflection process of a package. This data is stored also in UVerseDigest on cook
 	struct FAssetsPackage
 	{
-		bool IsAsyncLoading() const { return LoadRequestId != INDEX_NONE; }
 		void SetFromDigest(const UVerseDigest* Digest);
 		uLang::CUTF8String Manifest;
 		TSet<uLang::CUTF8String> DependencyPackages;
 		TSet<FSoftObjectPath> ClassImports;
-		int32 LoadRequestId = INDEX_NONE;
 	};
-	FAssetsPackage* FindAssetsPackage(FName VersePackageName);
 
 	// All known packages, indexed by AST package name
 	TMap<FName, FCompiledPackage> Packages;
