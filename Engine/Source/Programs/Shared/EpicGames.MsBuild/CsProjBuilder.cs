@@ -714,19 +714,7 @@ namespace EpicGames.MsBuild
 				.. globalProperties.Select(x => $"\"/p:{x.Key}={x.Value}\""),
 			];
 
-			// Skip the implicit NuGet restore when every project has been restored before; if that
-			// optimistic build fails, retry once with restore enabled.
-			// Directory.Build.props redirects BaseIntermediateOutputPath to uatobj whenever EpicGamesMsBuild is
-			// set, so make sure to use the matching intermediate directory.
-			string intermediateDirectoryName = globalProperties.TryGetValue("EpicGamesMsBuild", out string? epicGamesMsBuild) && epicGamesMsBuild == "true" ? "uatobj" : "obj";
-			bool bAllProjectsRestored = projects.All(x => FileReference.Exists(FileReference.Combine(x.Directory, intermediateDirectoryName, "project.assets.json")));
-
-			bool result = await RunDotnetBuildAttemptAsync(bAllProjectsRestored ? [.. arguments, "--no-restore"] : arguments, hook, logger, cancellationToken);
-			if (!result && bAllProjectsRestored)
-			{
-				logger.LogInformation("dotnet build failed without restore. Retrying with restore...");
-				result = await RunDotnetBuildAttemptAsync(arguments, hook, logger, cancellationToken);
-			}
+			bool result = await RunDotnetBuildAttemptAsync(arguments, hook, logger, cancellationToken);
 
 			logger.LogInformation("Build {Count} projects time: {TimeSeconds:0.00} s", projects.Count(), stopwatch.Elapsed.TotalSeconds);
 
