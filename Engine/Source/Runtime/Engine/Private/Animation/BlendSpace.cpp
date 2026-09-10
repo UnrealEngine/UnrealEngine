@@ -66,9 +66,11 @@ void UBlendSpace::PostLoad()
 #if WITH_EDITOR	
 	// Only do this during editor time (could alter the blendspace data during runtime otherwise) 
 	ValidateSampleData();
+#endif // WITH_EDITOR
 
 	InitializePerBoneBlend();
-
+	
+#if WITH_EDITOR
 	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::BlendSpaceUpdatedSamplePointAnimationLengthDerivation)
 	{
 		bUseLegacySamplePointAnimationLengthCalculations = true;
