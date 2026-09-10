@@ -8,6 +8,7 @@
 #include "ExecutionManager.h"
 #include "ExecutionPhase.h"
 #include "GameFramework/GameStateBase.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "ReplicationEntityComponent.h"
 #include "VerseEvent.h"
@@ -39,6 +40,13 @@ DECLARE_CYCLE_STAT(TEXT("Verse keyframed_movement_component MovementCompleteCall
 
 namespace KeyframedMovementComponent
 {
+	static bool bIgnoreInitialStateHaltTransform = true;
+	static FAutoConsoleVariableRef CVarIgnoreInitialStateHaltTransform(
+		TEXT("SceneGraph.KeyframedMovement.IgnoreInitialStateHaltTransform"),
+		bIgnoreInitialStateHaltTransform,
+		TEXT("If true, a HaltAt command received with a client instance's initial replicated state does not overwrite the replicated LocalTransform."),
+		ECVF_Default);
+
 	/**
 	 * Interpolate transforms by individual field.
 	 * This preserves the behavior from FortKeyframedMovementComponent.
@@ -381,9 +389,17 @@ void keyframed_movement_component::ClientProcessSingleCommand(const keyframed_mo
 		{
 			SetPlaying(false);
 
-			SetContextualTransform(Command.HaltTransform);
-			ClientData.LastGoodInitialTransform = Command.HaltTransform;
-			ClientData.bLastGoodInitialDataValid = true;
+			const bool bIsInitialStateCommand = ClientData.LastProcessedCommandServerTime < 0.0;
+			if (!bIsInitialStateCommand || !KeyframedMovementComponent::bIgnoreInitialStateHaltTransform)
+			{
+				// A final halt command stays cached in this component forever.
+				// If this component is ever created on a client at a later point in time - eg from JiP or the entity getting reparented
+				// This final halt transform will stomp whatever changes to transform have happened between the halt and the creation on the client
+				// Don't apply a halt's transform if this is the first time the client is processing received state
+				SetContextualTransform(Command.HaltTransform);
+				ClientData.LastGoodInitialTransform = Command.HaltTransform;
+				ClientData.bLastGoodInitialDataValid = true;
+			}
 
 			break;
 		}

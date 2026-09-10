@@ -68,7 +68,7 @@ namespace UE::Net::Private
 		ECVF_Default);
 
 	//TODO: Temp until validated live
-	static bool bAddComponentsInBatch = false;
+	static bool bAddComponentsInBatch = true;
 	static FAutoConsoleVariableRef CVarAddComponentsInBatch(
 		TEXT("Entity.Net.AddComponentsInBatch"),
 		bAddComponentsInBatch,
