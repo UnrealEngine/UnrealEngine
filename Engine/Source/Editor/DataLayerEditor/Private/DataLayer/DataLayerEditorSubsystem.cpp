@@ -2042,8 +2042,10 @@ bool UDataLayerEditorSubsystem::RemoveExternalDataLayerInstanceFromWorld(UExtern
 		return false; // User cancelled; not an error.
 	}
 
-	FScopedSlowTask SlowTask(2.0f, LOCTEXT("EDLRemove_Progress", "Removing External Data Layer instance from map..."));
+	// Work units: one per actor/package loaded, one per actor/package deleted, plus one for the finalize step.
+	FScopedSlowTask SlowTask(2 * (TotalActorCount + WorldDataLayersCount) + 1, LOCTEXT("EDLRemove_Progress", "Removing External Data Layer instance from map..."));
 	SlowTask.MakeDialog();
+	SlowTask.EnterProgressFrame(TotalActorCount + WorldDataLayersCount, LOCTEXT("EDLRemove_LoadingActors", "Loading actors..."));
 
 	// Now that the user has confirmed, force-load every actor the EDL contributes to this map
 	// and gather them for deletion: content, HLOD, and the EDL's own WorldDataLayers.
@@ -2066,16 +2068,28 @@ bool UDataLayerEditorSubsystem::RemoveExternalDataLayerInstanceFromWorld(UExtern
 		}
 	}
 
+	// Abort on any predicted-vs-loaded mismatch: deleting a partial set would orphan the never-loaded actor packages
+	// on disk under a no-longer-injected EDL. Nothing has been modified at this point.
+	if (ActorsToDelete.Num() != TotalActorCount + WorldDataLayersCount)
+	{
+		return Fail(FText::Format(
+			LOCTEXT("EDLRemove_LoadMismatch", "External Data Layer instance '{0}': expected {1} actor(s) but {2} loaded; removal aborted and the map is unchanged."),
+			FText::FromString(Asset->GetName()),
+			FText::AsNumber(TotalActorCount + WorldDataLayersCount),
+			FText::AsNumber(ActorsToDelete.Num())));
+	}
+
 	// Capture a weak pointer to the instance, before deleting the EDL's WorldDataLayers actor, and before
 	// UnregisterExternalDataLayerActorDescContainer clears its transient reference to it.
 	const TWeakObjectPtr<const UDataLayerInstance> RemovedInstanceWeak(InExternalDataLayerInstance);
 
 	// Capture weak pointers to every target actor so we can verify, after deletion, that none survived.
-	TArray<TWeakObjectPtr<AActor>> TargetActorsWeak;
-	TargetActorsWeak.Reserve(ActorsToDelete.Num());
+	const int32 InitialDeletionCount = ActorsToDelete.Num();
+	TArray<TWeakObjectPtr<AActor>> ActorsToDeleteWeak;
+	ActorsToDeleteWeak.Reserve(InitialDeletionCount);
 	for (AActor* Actor : ActorsToDelete)
 	{
-		TargetActorsWeak.Add(Actor);
+		ActorsToDeleteWeak.Add(Actor);
 	}
 
 	// Capture the persistent level's package name for the success log below.
@@ -2103,68 +2117,92 @@ bool UDataLayerEditorSubsystem::RemoveExternalDataLayerInstanceFromWorld(UExtern
 	// Delete all of the EDL's actors (content, HLOD, and the EDL's WorldDataLayers) through the standard editor
 	// actor-deletion path. This marks each external actor package for delete in source control; the deletions are
 	// applied to disk when the user saves.
-	SlowTask.EnterProgressFrame(1.0f);
+	// Actors like ALandscape need their proxies to be deleted first, and will work on subsequent tries. This
+	// retry loop stops if no more actors get deleted for each loop; in the case of a Landscape, 2 loops are necessary.
+	int32 LastDeleteCount = 0;
 	{
 		// Delete inside a transaction so a partial failure can be rolled back (see the survivor check below). The
 		// transaction always finalizes on scope exit; on full success it is cleared by ResetTransaction below, on
 		// partial failure it is undone. FScopedAllowNonUserManagedActorDeletion permits deleting the non-user-managed
 		// HLOD and WorldDataLayers actors.
 		const FScopedTransaction Transaction(LOCTEXT("EDLRemove_Transaction", "Delete External Data Layer Instance from Map"));
-		FScopedAllowNonUserManagedActorDeletion AllowNonUserManagedDeletion;
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
-		const bool bVerifyDeletionCanHappen = true;
-		const bool bWarnAboutReferences = false;
-		const bool bWarnAboutSoftReferences = false;
-		GUnrealEd->DeleteActors(ActorsToDelete, World, SelectionSet, bVerifyDeletionCanHappen, bWarnAboutReferences, bWarnAboutSoftReferences);
-	}
 
-	// Verify the deletion fully succeeded BEFORE tearing anything down. DeleteActors silently skips any actor it
-	// cannot delete (e.g. a non-transactional actor, or one whose CanDeleteSelectedActor returns false); a still-valid
-	// target weak pointer means it was not deleted (DeleteActors marks deleted actors as garbage and runs GC).
-	int32 NumSurvivingActors = 0;
-	TArray<FString> SurvivingActorDescriptions;
-	for (const TWeakObjectPtr<AActor>& TargetActor : TargetActorsWeak)
-	{
-		if (AActor* SurvivingActor = TargetActor.Get())
+		do
 		{
-			++NumSurvivingActors;
-			SurvivingActorDescriptions.Add(FString::Printf(TEXT("%s (%s)"), *SurvivingActor->GetActorLabel(), *SurvivingActor->GetPathName()));
-		}
+			LastDeleteCount = ActorsToDelete.Num();
+
+			{
+				FScopedAllowNonUserManagedActorDeletion AllowNonUserManagedDeletion; // Lets actors know this deletion is tool-based, in case they prevent users from directly deleting
+				UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+				const bool bVerifyDeletionCanHappen = true;
+				const bool bWarnAboutReferences = false;
+				const bool bWarnAboutSoftReferences = false;
+				GUnrealEd->DeleteActors(ActorsToDelete, World, SelectionSet, bVerifyDeletionCanHappen, bWarnAboutReferences, bWarnAboutSoftReferences);
+			}
+
+			// Check if we have actors that refused to delete.
+			ActorsToDelete.Reset();
+			ActorsToDeleteWeak.RemoveAll([](const TWeakObjectPtr<AActor>& Ptr) { return !Ptr.IsValid(); });
+			for (const TWeakObjectPtr<AActor>& SurvivingActor : ActorsToDeleteWeak)
+			{
+				ActorsToDelete.Add(SurvivingActor.Get());
+			}
+
+			SlowTask.EnterProgressFrame(LastDeleteCount - ActorsToDelete.Num(), FText::Format(LOCTEXT("EDLRemove_DeletePass", "Deleting actors ({0} remaining)..."), FText::AsNumber(ActorsToDelete.Num())));
+
+		} while (!ActorsToDelete.IsEmpty() && LastDeleteCount > ActorsToDelete.Num());
 	}
 
-	if (NumSurvivingActors > 0)
+	if (!ActorsToDeleteWeak.IsEmpty())
 	{
 		// Log each actor that could not be deleted (label and full path) so the user can act on them.
-		for (const FString& SurvivingActorDescription : SurvivingActorDescriptions)
+		for (const TWeakObjectPtr<AActor>& Actor : ActorsToDeleteWeak)
 		{
-			UE_LOGF(LogDataLayerEditorSubsystem, Error, "External Data Layer instance '%ls': actor could not be deleted: %ls", *Asset->GetName(), *SurvivingActorDescription);
+			if (AActor* SurvivingActor = Actor.Get())
+			{
+				// Use the guard again so the refusal reason is accurate
+				FScopedAllowNonUserManagedActorDeletion AllowNonUserManagedDeletion;
+				FText RefusalReason;
+				const bool bCanDelete = GUnrealEd->CanDeleteActor(SurvivingActor, &RefusalReason);
+				UE_LOGF(LogDataLayerEditorSubsystem, Error, "While deleting External Data Layer instance '%ls': this actor could not be deleted: %ls (%ls) for this reason: %ls",
+					*Asset->GetName(),
+					*SurvivingActor->GetActorLabel(),
+					*SurvivingActor->GetPathName(),
+					(bCanDelete) ? TEXT("unknown (see LogEditorActor)") : *RefusalReason.ToString());
+			}
 		}
 
-		// Partial failure: roll back and leave the map unchanged. The transaction finalized on scope exit and is the
-		// top of the undo stack; undo it to restore the destroyed actors and clear their pending-delete marks (only
-		// Undo reverts object state). Skip the undo when nothing was deleted, since then the transaction is empty and
-		// undoing would hit an unrelated prior one. Unlike the success path we do NOT reset here - nothing net changed,
-		// so the user's other undos are preserved.
-		const bool bDeletedSome = NumSurvivingActors < TargetActorsWeak.Num();
-		bool bRolledBack = true;
-		if (bDeletedSome)
+		FText Reason;
+		// If we deleted anything, roll back
+		if (InitialDeletionCount > ActorsToDeleteWeak.Num())
 		{
-			bRolledBack = GEditor->UndoTransaction(/*bCanRedo*/false);
+			UE_LOGF(LogDataLayerEditorSubsystem, Error, "Rolling back deletion");
+
+			const bool bRolledBack = GEditor->UndoTransaction(/*bCanRedo*/false);
+			Reason = FText::Format(
+				bRolledBack
+					? LOCTEXT("EDLRemove_DeletionRolledBack", "External Data Layer instance '{0}' could not be fully removed ({1} of {2} actor(s) could not be deleted - see log for list); the operation was rolled back and the map is unchanged.")
+					: LOCTEXT("EDLRemove_RollbackFailed", "External Data Layer instance '{0}' was only partially removed ({1} of {2} actor(s) could not be deleted - see log for list) and the rollback failed. Reopen the map without saving to recover; do not save."),
+				FText::FromString(Asset->GetName()),
+				FText::AsNumber(ActorsToDeleteWeak.Num()),
+				FText::AsNumber(InitialDeletionCount));
+		}
+		else
+		{
+			// Nothing was deleted: the transaction recorded no changes, and undoing it would hit an unrelated prior transaction.
+			Reason = FText::Format(
+				LOCTEXT("EDLRemove_NothingDeleted", "External Data Layer instance '{0}' could not be removed: none of its {1} actor(s) could be deleted - see log for list. The map is unchanged."),
+				FText::FromString(Asset->GetName()),
+				FText::AsNumber(InitialDeletionCount));
 		}
 		LoadedRefs.Empty();
 
-		const FText Reason = FText::Format(
-			bRolledBack
-				? LOCTEXT("EDLRemove_DeletionRolledBack", "External Data Layer instance '{0}' could not be fully removed ({1} of {2} actor(s) could not be deleted - see log for list); the operation was rolled back and the map is unchanged.")
-				: LOCTEXT("EDLRemove_RollbackFailed", "External Data Layer instance '{0}' was only partially removed ({1} of {2} actor(s) could not be deleted) and the rollback failed. Reopen the map without saving to recover; do not save."),
-			FText::FromString(Asset->GetName()),
-			FText::AsNumber(NumSurvivingActors),
-			FText::AsNumber(TargetActorsWeak.Num()));
 		UE_LOGF(LogDataLayerEditorSubsystem, Error, "%ls", *Reason.ToString());
 		if (OutReason)
 		{
 			*OutReason = Reason;
 		}
+
 		return false;
 	}
 
@@ -2174,14 +2212,11 @@ bool UDataLayerEditorSubsystem::RemoveExternalDataLayerInstanceFromWorld(UExtern
 
 	// The raw InExternalDataLayerInstance must not be used from here on (its container was just unregistered and it
 	// is collected shortly after); the weak pointer captured earlier is used instead.
-	SlowTask.EnterProgressFrame(1.0f);
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("EDLRemove_Finalizing", "Finalizing..."));
 	BroadcastDataLayerChanged(EDataLayerAction::Delete, RemovedInstanceWeak, NAME_None);
 
 	// Verbose blast radius (wp.EDL.LogRemovalBlastRadius): the deleted-package list
-	if (GLogEDLRemovalBlastRadius)
-	{
-		UE_LOGF(LogDataLayerEditorSubsystem, Log, "[EDL Blast Radius] Deleted %d package(s): %ls", DiagDeletedFilePaths.Num(), *FString::Join(DiagDeletedFilePaths, TEXT(" ")));
-	}
+	UE_CLOGF(GLogEDLRemovalBlastRadius, LogDataLayerEditorSubsystem, Log, "[EDL Blast Radius] Deleted %d package(s): %ls", DiagDeletedFilePaths.Num(), *FString::Join(DiagDeletedFilePaths, TEXT(" ")));
 
 	// Put a hard break in the undo flow: this is a major, non-undoable operation (the container teardown above has no
 	// transacted inverse). Clear the transaction buffer explicitly rather than relying on the World Partition actor
