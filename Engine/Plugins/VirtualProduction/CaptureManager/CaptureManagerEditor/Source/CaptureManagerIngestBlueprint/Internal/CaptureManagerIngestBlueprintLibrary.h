@@ -8,6 +8,8 @@
 
 #include "CaptureManagerIngestBlueprintLibrary.generated.h"
 
+#define UE_API CAPTUREMANAGERINGESTBLUEPRINT_API
+
 /** Describes which ingest path produced a result. Returned in async ingest callbacks as context. */
 UENUM(BlueprintType)
 enum class ECaptureManagerIngestType : uint8
@@ -32,7 +34,7 @@ enum class ECaptureManagerAudioFormat : uint8
 	Wav = 0 UMETA(DisplayName = "WAV")
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FCaptureManagerConversionParams
 {
 	GENERATED_BODY()
@@ -64,7 +66,7 @@ struct FCaptureManagerConversionParams
 };
 
 /** Inventory of capture-related files found in a single directory. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FCaptureManagerTakeDirectoryInfo
 {
 	GENERATED_BODY()
@@ -101,7 +103,7 @@ struct FCaptureManagerTakeDirectoryInfo
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestSuccess, int32, IngestId, ECaptureManagerIngestType, IngestType, UFootageCaptureData*, FootageCaptureData);
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestFailed, int32, IngestId, ECaptureManagerIngestType, IngestType, FText, ErrorMessage);
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UCaptureManagerIngestBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -116,7 +118,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Take Archive", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
-	static UFootageCaptureData* IngestTakeArchiveSync(
+	static UE_API UFootageCaptureData* IngestTakeArchiveSync(
 		const FString& TakeArchivePath,
 		const FCaptureManagerConversionParams& Params,
 		FText& OutErrorMessage
@@ -132,7 +134,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Take Archive", ReturnDisplayName = "IngestId", Keywords = "import"))
-	static int32 IngestTakeArchive(
+	static UE_API int32 IngestTakeArchive(
 		FString TakeArchivePath,
 		FCaptureManagerConversionParams Params,
 		FCaptureManagerIngestSuccess OnSuccess,
@@ -150,7 +152,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Mono Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
-	static UFootageCaptureData* IngestMonoVideoSync(
+	static UE_API UFootageCaptureData* IngestMonoVideoSync(
 		const FString& VideoFilePath,
 		const FString& AudioFilePath,
 		const FString& Slate,
@@ -171,7 +173,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Mono Video", ReturnDisplayName = "IngestId", InTakeNumber = "1", Keywords = "import"))
-	static int32 IngestMonoVideo(
+	static UE_API int32 IngestMonoVideo(
 		FString VideoFilePath,
 		FString AudioFilePath,
 		FString Slate,
@@ -194,7 +196,7 @@ public:
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Stereo Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
-	static UFootageCaptureData* IngestStereoVideoSync(
+	static UE_API UFootageCaptureData* IngestStereoVideoSync(
 		const FString& VideoPathA,
 		const FString& VideoPathB,
 		const FString& AudioFilePath,
@@ -219,7 +221,7 @@ public:
 	 * @param OnFailure					Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Stereo Video", ReturnDisplayName = "IngestId", InTakeNumber = "1", Keywords = "import"))
-	static int32 IngestStereoVideo(
+	static UE_API int32 IngestStereoVideo(
 		FString VideoPathA,
 		FString VideoPathB,
 		FString AudioFilePath,
@@ -239,7 +241,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Live Link Face", ReturnDisplayName = "FootageCaptureData", Keywords = "import livelink iphone"))
-	static UFootageCaptureData* IngestLiveLinkFaceSync(
+	static UE_API UFootageCaptureData* IngestLiveLinkFaceSync(
 		const FString& TakeDirectoryPath,
 		const FCaptureManagerConversionParams& Params,
 		FText& OutErrorMessage
@@ -254,7 +256,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Live Link Face", ReturnDisplayName = "IngestId", Keywords = "import livelink iphone"))
-	static int32 IngestLiveLinkFace(
+	static UE_API int32 IngestLiveLinkFace(
 		FString TakeDirectoryPath,
 		FCaptureManagerConversionParams Params,
 		FCaptureManagerIngestSuccess OnSuccess,
@@ -271,7 +273,7 @@ public:
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Calibration", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
-	static UFootageCaptureData* IngestCalibrationSync(
+	static UE_API UFootageCaptureData* IngestCalibrationSync(
 		const FString& CalibrationFilePath,
 		const FString& CalibrationName,
 		FText& OutErrorMessage
@@ -286,7 +288,7 @@ public:
 	 * @param OnFailure					Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Calibration", ReturnDisplayName = "IngestId", Keywords = "import"))
-	static int32 IngestCalibration(
+	static UE_API int32 IngestCalibration(
 		FString CalibrationFilePath,
 		FString CalibrationName,
 		FCaptureManagerIngestSuccess OnSuccess,
@@ -305,7 +307,7 @@ public:
 	 *						False if it was already completed, already canceled, or invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (Keywords = "abort stop cancel"))
-	static bool CancelIngest(int32 IngestId);
+	static UE_API bool CancelIngest(int32 IngestId);
 
 	/**
 	 * Scans a directory for capture-related content and returns an inventory of what was found.
@@ -322,9 +324,10 @@ public:
 	 *								at directories that contain capture artifacts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (ReturnDisplayName = "TakeDirectories", Keywords = "scan"))
-	static TArray<FCaptureManagerTakeDirectoryInfo> FindTakeDirectories(
+	static UE_API TArray<FCaptureManagerTakeDirectoryInfo> FindTakeDirectories(
 		const FString& SearchDirectory,
 		bool bRecursive = true
 	);
 };
 
+#undef UE_API
