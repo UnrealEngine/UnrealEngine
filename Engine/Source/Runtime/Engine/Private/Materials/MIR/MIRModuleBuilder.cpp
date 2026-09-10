@@ -1515,17 +1515,21 @@ struct MIR::Internal::FModuleBuilder
 		{
 			return;
 		}
-		FExpressionOutput* Output = Input->Expression->GetOutput(OutputIndex);
+		UMaterialExpression* Expression = Input->Expression;
+		int32 CurrentOutputIndex = OutputIndex;
+		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 
 		// Resolve through subgraph output mappings if the connected expression declares a subgraph.
 		FSubgraphContext* Context = CurrentContext;
 		FSubgraphContext* SubgraphCtx;
-		if (MIR::Find(SubgraphContexts, { Input->Expression, Context }, SubgraphCtx)
-			&& OutputIndex < SubgraphCtx->NumOutputs
-			&& SubgraphCtx->Outputs[OutputIndex].Expression)
+		while (MIR::Find(SubgraphContexts, { Expression, Context }, SubgraphCtx)
+			&& CurrentOutputIndex < SubgraphCtx->NumOutputs
+			&& SubgraphCtx->Outputs[CurrentOutputIndex].Expression)
 		{
-			const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[OutputIndex];
-			Output = Mapping.Expression->GetOutput(Mapping.OutputIndex);
+			const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[CurrentOutputIndex];
+			Expression = Mapping.Expression;
+			CurrentOutputIndex = Mapping.OutputIndex;
+			Output = Expression->GetOutput(CurrentOutputIndex);
 			Context = SubgraphCtx;
 		}
 
