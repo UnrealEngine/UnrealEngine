@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 			// If linking is disabled, our build products are just the compiled object files
 			if (Target.bDisableLinking)
 			{
-				if (Target.LinkType == TargetLinkType.Modular)
+				if (!ShouldRecordModuleObjectFiles(Target))
 				{
 					// Make sure we record these files as outputs for every module in this binary.
 					FileItem[] InputItems = BinaryLinkEnvironment.InputFiles.ToArray();
@@ -344,7 +344,7 @@ namespace UnrealBuildTool
 
 			// Save all the output items for this binary. This is used for hot-reload, and excludes any items added in PostBuild (such as additional files copied into the app).
 			// Every module in the binary is recorded, not just the primary one, so that -Module= resolves any module of a merged plugin.
-			if (Target.LinkType == TargetLinkType.Modular)
+			if (!ShouldRecordModuleObjectFiles(Target))
 			{
 				FileItem[] OutputItems = OutputFiles.ToArray();
 				foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
@@ -719,6 +719,11 @@ namespace UnrealBuildTool
 
 		// UEBuildBinary interface.
 
+		private static bool ShouldRecordModuleObjectFiles(ReadOnlyTargetRules Target)
+		{
+			return Target.LinkType == TargetLinkType.Monolithic || (Target.bMergeModules && !Target.bAllowHotReload);
+		}
+
 		private static bool IsBuildingDll(UEBuildBinaryType Type)
 		{
 			return Type == UEBuildBinaryType.DynamicLinkLibrary;
@@ -791,7 +796,7 @@ namespace UnrealBuildTool
 				InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
 
 				// Save the module outputs. In monolithic builds, this is just the object files.
-				if (Target.LinkType == TargetLinkType.Monolithic)
+				if (ShouldRecordModuleObjectFiles(Target))
 				{
 					Graph.SetOutputItemsForModule(Module.Name, LinkInputFiles.ToArray());
 				}

@@ -102,8 +102,15 @@ namespace UnrealBuildTool
 				NewRspLines.Add(Line);
 			}
 
+			int ResponseFileEnd = CommandArguments.StartsWith("@\"", System.StringComparison.Ordinal) ? CommandArguments.IndexOf('"', 2) : -1;
+			if (ResponseFileEnd == -1)
+			{
+				throw new BuildException("Unable to find response file argument in single file compile command line '{0}'", CommandArguments);
+			}
+			string ResponseFileArgument = CommandArguments.Substring(0, ResponseFileEnd + 1);
+
 			Action Action = new Action(this);
-			Action.CommandArguments = CommandArguments.Replace(DummyName, UniqueDummyName, System.StringComparison.Ordinal);
+			Action.CommandArguments = ResponseFileArgument.Replace(DummyName, UniqueDummyName, System.StringComparison.Ordinal);
 			Action.DependencyListFile = null;
 			Action.StatusDescription = SourceFile.Name;
 
