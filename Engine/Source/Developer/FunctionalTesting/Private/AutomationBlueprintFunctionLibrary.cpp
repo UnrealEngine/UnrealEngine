@@ -412,11 +412,11 @@ public:
 		FScreenshotRequest::OnScreenshotRequestProcessed().RemoveAll(this);
 
 		UGameViewportClient* GameViewportClient = AutomationCommon::GetAnyGameViewportClient();
-		if (GameViewportClient)
-		{
-			// remove before we restore the viewport's size - a resize can trigger a redraw, which would trigger OnScreenshotCaptured() again (endless loop)
-			GameViewportClient->OnScreenshotCaptured().RemoveAll(this);
-		}
+
+		// remove before we restore the viewport's size - a resize can trigger a redraw, which would trigger OnScreenshotCaptured() again (endless loop)
+		// OnScreenshotCaptured() is a static, process-global delegate, so unbind unconditionally: GameViewportClient is legitimately null when this
+		// object is deleted between two PIE sessions, and a raw binding left behind would be invoked on freed memory by the next screenshot.
+		UGameViewportClient::OnScreenshotCaptured().RemoveAll(this);
 
 		FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 
