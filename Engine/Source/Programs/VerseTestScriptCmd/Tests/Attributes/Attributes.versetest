@@ -51,3 +51,40 @@ assert_semantic_error(3593,3596){ C := class { @protected m0:int }}
 # Attribute classes should not be usable as a superclass outside of epic_internal modules.
 assert_valid               { vpackage(P,/Verse.org   ,?Scope:=InternalAPI) { snippet { c := class(public){} } } }
 assert_semantic_error(3552){ vpackage(P,/NotVerse.org,?Scope:=PublicUser ) { snippet { c := class(public){} } } }
+
+# Test combinations of attributes on qualified definitions
+assert_roundtrip{@doc("Some docstring") (/Qualified/path:)Function<override>(X:int):int = X}
+assert_roundtrip{@doc("Some docstring") (/Qualified/path:)X}
+assert_roundtrip{@doc("Some docstring") (/Qualified/path:)X:int = 10}
+assert_roundtrip{@doc("Some docstring") (/Qualified/path:)X<public>:int = 10}
+assert_roundtrip{@doc("Some docstring") @editable (/Qualified/path:)X<public><predicts>:int = 10}
+assert_roundtrip{@doc("Some docstring") @editable (/Qualified/path:)X<public><predicts>:int = 10}
+
+# Same as above but with newlines
+assert_roundtrip{
+@doc("Some docstring")
+(/Qualified/path:)Function<override>(X:int):int = X}
+assert_roundtrip{
+@doc("Some docstring")
+(/Qualified/path:)X}
+assert_roundtrip{
+@doc("Some docstring")
+(/Qualified/path:)X:int = 10}
+assert_roundtrip{
+@doc("Some docstring")
+(/Qualified/path:)X<public>:int = 10}
+assert_roundtrip{
+@doc("Some docstring")
+@editable
+(/Qualified/path:)X<public><predicts>:int = 10}
+
+
+# Versions of the above but with no space between the attribute and the qualifier.
+# Cannot include them due to whitespace preservation deficiencies through the VST + printer
+<#
+assert_roundtrip{@doc("Some docstring")(/Qualified/path:)Function<override>(X:int):int = X}
+assert_roundtrip{@doc("Some docstring")(/Qualified/path:)X}
+assert_roundtrip{@doc("Some docstring")(/Qualified/path:)X:int = 10}
+assert_roundtrip{@doc("Some docstring")(/Qualified/path:)X<public>:int = 10}
+assert_roundtrip{@doc("Some docstring") @editable(/Qualified/path:)X<public><predicts>:int = 10}
+#>
