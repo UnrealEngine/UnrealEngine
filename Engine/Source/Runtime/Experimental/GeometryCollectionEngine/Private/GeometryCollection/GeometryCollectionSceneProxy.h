@@ -246,7 +246,6 @@ private:
 
 #if RHI_RAYTRACING
 	const FGeometryCollectionRayTracingResources& RayTracingResources;
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 
 	FRayTracingGeometry RayTracingGeometry;
 	FRWBuffer RayTracingDynamicVertexBuffer;

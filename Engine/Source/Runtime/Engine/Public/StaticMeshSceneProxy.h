@@ -310,8 +310,6 @@ protected:
 	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
-
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 	/**
 	 * The forcedLOD set in the static mesh editor, copied from the mesh component

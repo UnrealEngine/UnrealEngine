@@ -1184,14 +1184,6 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 
 void FSkeletalMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FSkeletalMeshRenderData since USkeletalMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-#endif
-
 	if (SceneExtensionProxy)
 	{
 		SceneExtensionProxy->CreateRenderThreadResources(GetScene(), RHICmdList);
@@ -1234,7 +1226,7 @@ ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetRayTracingPrimitiveFlags()
 RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometries() const

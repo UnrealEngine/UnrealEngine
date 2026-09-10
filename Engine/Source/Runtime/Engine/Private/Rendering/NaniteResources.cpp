@@ -1227,12 +1227,6 @@ void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
 
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FStaticMeshRenderData since UStaticMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-
 	if (IsRayTracingEnabled() && bDynamicRayTracingGeometry)
 	{
 		CreateDynamicRayTracingGeometries(RHICmdList);
@@ -2260,7 +2254,7 @@ void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRa
 RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 #endif // RHI_RAYTRACING
@@ -2601,14 +2595,6 @@ void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmd
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
 	SceneExtensionProxy->CreateRenderThreadResources(GetScene(), RHICmdList);
-
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FSkeletalMeshRenderData since USkeletalMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-#endif
 
 	FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Broadcast(this);
 }
@@ -3142,7 +3128,7 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 TArray<FRayTracingGeometry*> FSkinnedSceneProxy::GetStaticRayTracingGeometries() const
