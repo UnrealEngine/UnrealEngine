@@ -59,6 +59,7 @@ public:
 
 	virtual FCursorReply GetCursor() const override;
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
+	virtual void OnDragAbandoned() override;
 
 protected:
 
@@ -104,9 +105,13 @@ public:
 	virtual void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual void OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
+	virtual void OnDragAbandoned() override;
 	virtual FCursorReply GetCursor() const override { return FCursorReply::Cursor( EMouseCursor::ResizeLeftRight ); }
 
 private:
+
+	/** End-of-drag bookkeeping shared by the released and abandoned paths */
+	void FinishDrag(const bool bInIsDilating);
 
 	/** The sections we are interacting with */
 	TSet<UMovieSceneSection*> Sections;
@@ -143,6 +148,9 @@ private:
 	/** true if slipping, adjust only the start offset */
 	bool bIsSlipping;
 
+	/** True while the drag is dilating, used by the abandon path which has no release event */
+	bool bIsDilating;
+
 	/** Time where the mouse is pressed */
 	FFrameTime MouseDownTime;
 
@@ -178,6 +186,7 @@ public:
 	virtual void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual void OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
+	virtual void OnDragAbandoned() override;
 	virtual FCursorReply GetCursor() const override { return FCursorReply::Cursor(EMouseCursor::CardinalCross); }
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
 	// ~FEditToolDragOperation interface
@@ -190,6 +199,9 @@ public:
 	virtual TSharedPtr<UE::Sequencer::FViewModel> GetDragOwnerTrackModel() const override;
 
 protected:
+	/** End-of-drag bookkeeping shared by the released and abandoned paths */
+	void FinishDrag();
+
 	/** Calculate the possible horizontal movement we can, constrained by sections running into things. */
 	TOptional<FFrameNumber> GetMovementDeltaX(const FPointerEvent& MouseEvent, FFrameTime MouseTime);
 

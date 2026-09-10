@@ -528,8 +528,11 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 
 			// Threshold detection and the eventual button-up depend on receiving mouse events even
 			// after the cursor leaves the widget. Guarantee capture here rather than trusting each
-			// tool's reply to request it.
-			OutReply.CaptureMouse(OwnerWidget.AsShared());
+			// tool's reply to request it. Re-capturing releases first, which Slate reports as a capture loss.
+			if (!OwnerWidget.HasMouseCapture())
+			{
+				OutReply.CaptureMouse(OwnerWidget.AsShared());
+			}
 
 			// IMPORTANT: once a pending tool has been armed, do NOT fall through into scrub handling
 			return OutReply;
@@ -706,13 +709,7 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	const bool bHasControllerDrag = MouseDragType != DRAG_NONE
 		|| ScrubDragOperation.IsSet()
 		|| KeyAndMarkDragOperation.IsValid();
-	const bool bHasTransactionalDrag = MouseDragType == DRAG_PLAYBACK_START
-		|| MouseDragType == DRAG_PLAYBACK_END
-		|| MouseDragType == DRAG_SELECTION_START
-		|| MouseDragType == DRAG_SELECTION_END
-		|| MouseDragType == DRAG_MARK
-		|| MouseDragType == DRAG_MARK_START
-		|| MouseDragType == DRAG_MARK_END;
+	const bool bHasTransactionalDrag = HasTransactionalDrag();
 
 	// 3) Key click/selection handling
 	if (!bHasTransactionalDrag && HandleScrubReleaseKeySelection(MouseInput))
@@ -1184,8 +1181,22 @@ FReply FToolableTimeSliderController::OnKeyUp(SWidget& OwnerWidget, const FGeome
 	return FReply::Unhandled();
 }
 
+void FToolableTimeSliderController::OnMouseCaptureLost()
+{
+	// Controller-level cleanup for an abandoned controller drag or pending press
+	FSequencerTimeSliderController::OnMouseCaptureLost();
+
+	if (ActiveTool.IsValid())
+	{
+		ActiveTool->OnMouseCaptureLost();
+	}
+}
+
 void FToolableTimeSliderController::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
 {
+	// Controller-level cleanup for an abandoned controller drag or pending press
+	FSequencerTimeSliderController::OnFocusLost(OwnerWidget, InFocusEvent);
+
 	if (ActiveTool.IsValid())
 	{
 		ActiveTool->OnFocusLost(OwnerWidget, InFocusEvent);
@@ -1550,10 +1561,7 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 		DragMarkedFrameBounds = TRange<FFrameNumber>(HitMarkedFrame.GetStartFrame(), HitMarkedFrame.GetEndFrame());
 		TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
 
-		return FReply::Handled()
-			.CaptureMouse(InMouseInput.OwnerWidget)
-			.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
-			.PreventThrottling();
+		return Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 	}
 
 	// Alt expands the drag to every mark sharing the start frame only for line and label grabs,
@@ -1709,6 +1717,26 @@ void FToolableTimeSliderController::EndAnyInProgressScrub()
 	}
 
 	ScrubDragOperation.Reset();
+}
+
+bool FToolableTimeSliderController::HasAbandonableDrag() const
+{
+	// A pending tool holds only its pre-activation press, which must not activate it from a later move
+	return FSequencerTimeSliderController::HasAbandonableDrag() || PendingTool.IsValid();
+}
+
+void FToolableTimeSliderController::CleanupAbandonedDrag()
+{
+	// Scrubbing stays excluded, matching the base
+	if (!HasAbandonableDrag())
+	{
+		return;
+	}
+
+	// Mirror the release path so the contents drag finalizes inside the transaction and the drag
+	// state, including any pending tool, does not outlive it
+	EndAnyInProgressTransactionalDrag();
+	ResetInput();
 }
 
 FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInputData& InMouseInput, const bool bInCheckSnapping) const

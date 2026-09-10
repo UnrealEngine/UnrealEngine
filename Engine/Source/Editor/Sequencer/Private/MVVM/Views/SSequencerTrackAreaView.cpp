@@ -232,6 +232,38 @@ FReply SSequencerTrackAreaView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	return STrackAreaView::OnDrop(MyGeometry, DragDropEvent);
 }
 
+void SSequencerTrackAreaView::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	// The base routes capture loss to the edit tool. Also forward to the time slider controller,
+	// which is on this widget's input stack in both views.
+	STrackAreaView::OnMouseCaptureLost(CaptureLostEvent);
+
+	if (TimeSliderController.IsValid())
+	{
+		TimeSliderController->OnMouseCaptureLost();
+	}
+}
+
+void SSequencerTrackAreaView::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	STrackAreaView::OnFocusLost(InFocusEvent);
+
+	// Focus loss was never routed anywhere, so drags that only receive it could not end. Route it
+	// to the edit tool and the time slider controller like OnMouseCaptureLost.
+	if (const TSharedPtr<FTrackAreaViewModel> TrackArea = WeakViewModel.Pin())
+	{
+		if (ISequencerInputHandler* const ToolInputHandler = TrackArea->GetEditTool())
+		{
+			ToolInputHandler->OnFocusLost(*this, InFocusEvent);
+		}
+	}
+
+	if (TimeSliderController.IsValid())
+	{
+		TimeSliderController->OnFocusLost(*this, InFocusEvent);
+	}
+}
+
 } // namespace Sequencer
 } // namespace UE
 

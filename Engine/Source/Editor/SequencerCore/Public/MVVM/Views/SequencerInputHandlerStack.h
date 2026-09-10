@@ -61,6 +61,16 @@ public:
 	/** Get the index of the currently captured handler, or INDEX_NONE */
 	int32 GetCapturedIndex() const { return CapturedIndex; }
 
+	/** Clears the captured handler when mouse capture is lost outside a reply */
+	void ClearCapture()
+	{
+		if (CapturedIndex != INDEX_NONE)
+		{
+			CapturedIndex = INDEX_NONE;
+			OnEndCapture.Broadcast();
+		}
+	}
+
 	/** Handle a mouse down */
 	FReply HandleMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{

@@ -36,13 +36,15 @@ UE::Sequencer::STrackAreaView& FSequencerEditTool_Movement::GetEventTrackArea(SW
 FSequencerEditTool_Movement::FSequencerEditTool_Movement(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 	: FSequencerEditTool(InSequencer)
 	, TrackArea(InTrackArea)
-	, CursorDecorator(nullptr)
 { }
 
 
 FReply FSequencerEditTool_Movement::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	using namespace UE::Sequencer;
+
+	// A new interaction owns the drag state now
+	BeginDragInteraction();
 
 	TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 
@@ -381,18 +383,6 @@ FReply FSequencerEditTool_Movement::OnMouseButtonUp(SWidget& OwnerWidget, const 
 	UpdateCursorDecorator(MyGeometry, MouseEvent);
 
 	return FReply::Handled();
-}
-
-
-void FSequencerEditTool_Movement::OnMouseCaptureLost()
-{
-	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
-	{
-		DelayedDrag.Reset();
-		DragOperation = nullptr;
-		CursorDecorator = nullptr;
-	});
 }
 
 

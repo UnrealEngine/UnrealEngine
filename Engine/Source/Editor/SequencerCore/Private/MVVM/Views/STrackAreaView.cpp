@@ -593,6 +593,12 @@ void STrackAreaView::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEven
 			ToolInputHandler->OnMouseCaptureLost();
 		}
 	}
+
+	// The stack's captured handler tracks mouse capture, which is gone now. Clearing it also
+	// unlocks the edit tool through OnEndCapture. Tools cannot be switched early by this: the
+	// switch also requires the current tool's CanDeactivate, which stays false until the
+	// abandoned drag state is cleaned up.
+	InputStack.ClearCapture();
 }
 
 

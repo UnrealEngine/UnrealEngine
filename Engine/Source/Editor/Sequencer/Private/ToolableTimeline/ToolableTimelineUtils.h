@@ -169,7 +169,8 @@ bool ShouldUseControlModifierToMoveKeys();
 
 /**
  * @return The standard handled reply for starting a mouse drag interaction.
- *         Captures the mouse with high precision movement and throttling prevention.
+ *         Prevents throttling, and captures the mouse with high precision movement
+ *         unless the widget already holds the capture.
  */
 FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
 

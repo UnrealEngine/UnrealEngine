@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AbandonedDragCleanup.h"
 #include "CoreMinimal.h"
 #include "Input/CursorReply.h"
 #include "Input/Reply.h"
@@ -62,6 +63,8 @@ public:
 	virtual FReply OnTimeSliderMouseMove(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FCursorReply OnCursorQuery( const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	virtual double ComputeHeight() const override;
+	virtual void OnMouseCaptureLost() override;
+	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
 	/** End ITimeSliderController Interface */
 
 	/** Get the owning sequencer instance */
@@ -315,6 +318,19 @@ protected:
 	 * Fire the End delegate for any transactional drag currently in progress and clear MouseDragType.
 	 */
 	void EndAnyInProgressTransactionalDrag();
+
+	/** @return True while a drag whose begin delegate opened a transaction is in progress */
+	bool HasTransactionalDrag() const;
+
+	/** @return True while a drag the abandon cleanup can end is in progress. Scrubbing is excluded, see EndAnyInProgressTransactionalDrag. */
+	virtual bool HasAbandonableDrag() const;
+
+	/** Schedules CleanupAbandonedDrag for the next tick so a drag abandoned by capture or focus
+	 * loss cannot leave its transaction open or its drag state behind */
+	void DeferAbandonedDragCleanup();
+
+	/** Ends the abandoned drag, overridable so subclasses run their own drag-end path */
+	virtual void CleanupAbandonedDrag();
 
 	/**
 	 * Draw time tick marks
@@ -812,6 +828,9 @@ protected:
 	 * with the mark. The toolable view sets it at a range body press and reads Shift on the first drag
 	 * update, where the contents are selected and the drag operation rebuilt around them. */
 	bool bDragMarkMovesRangeContents = false;
+
+	/** Cleans up drags abandoned by mouse capture loss or focus loss */
+	UE::Sequencer::FAbandonedDragCleanup AbandonedDragCleanup;
 
 	/** When > 0, we should not show context menus */
 	int32 ContextMenuSuppression = 0;

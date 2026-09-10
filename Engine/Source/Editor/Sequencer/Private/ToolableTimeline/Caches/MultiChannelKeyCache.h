@@ -235,7 +235,6 @@ public:
 				for (TKeyCacheType& KeyCache : Cache.KeyCache)
 				{
 					KeyCache.LastDraggedFrameTime = KeyCache.InitialFrameTime;
-					KeyCache.LastAppliedFrameTime = KeyCache.InitialFrameTime;
 				}
 			});
 		}
@@ -246,7 +245,6 @@ public:
 				for (TKeyCacheType& KeyCache : Cache.KeyCache)
 				{
 					KeyCache.LastDraggedFrameTime = KeyCache.InitialFrameTime;
-					KeyCache.LastAppliedFrameTime = KeyCache.InitialFrameTime;
 				}
 			}
 		}

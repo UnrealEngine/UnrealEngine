@@ -51,6 +51,9 @@ public:
 	 */
 	virtual void OnEndDrag( const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) = 0;
 
+	/** Called instead of OnEndDrag for a drag abandoned by mouse capture loss or focus loss */
+	virtual void OnDragAbandoned() {}
+
 	/** Request the cursor for this drag operation */
 	virtual FCursorReply GetCursor() const = 0;
 

@@ -2,6 +2,7 @@
 
 #include "ToolableTimelineBaseTool.h"
 #include "Channels/MovieSceneChannel.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
@@ -35,6 +36,69 @@ bool FToolableTimelineBaseTool::IsCloseRequested() const
 void FToolableTimelineBaseTool::RequestClose(const bool bInClose)
 {
 	bCloseRequested = bInClose;
+}
+
+void FToolableTimelineBaseTool::OnMouseCaptureLost()
+{
+	// A voluntary release after a completed interaction notifies here too. Only a genuine
+	// abandon still has state to clean.
+	if (!HasMouseDownOperation())
+	{
+		return;
+	}
+
+	ScheduleAbandonedDragCleanup();
+}
+
+void FToolableTimelineBaseTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+{
+	if (FAbandonedDragCleanup::IsMouseButtonHeld())
+	{
+		// A press moved focus. The tool's own press is inside the owner and stays live. A press on
+		// another widget cannot be mid-drag, so end the interaction now and let the lazy close take the tool down.
+		const FVector2D CursorPosition = FSlateApplication::Get().GetCursorPos();
+		if (!OwnerWidget.GetCachedGeometry().IsUnderLocation(CursorPosition))
+		{
+			// A capture loss may have scheduled this same abandon already
+			AbandonedDragCleanup.Cancel();
+			OnDragAbandoned();
+		}
+
+		return;
+	}
+
+	// Not guarded on mouse-down state so tools that close on focus loss still do so
+	ScheduleAbandonedDragCleanup();
+}
+
+void FToolableTimelineBaseTool::BeginDragInteraction()
+{
+	// A pending cleanup marks the mouse-down state abandoned. Run its teardown now, before this
+	// interaction builds new state the deferred version is no longer allowed to touch.
+	if (AbandonedDragCleanup.HasPendingCleanup())
+	{
+		AbandonedDragCleanup.Cancel();
+		OnDragAbandoned();
+
+		// The abandon's close request must not close the tool out from under the new interaction
+		RequestClose(false);
+	}
+
+	AbandonedDragCleanup.BeginDrag();
+}
+
+void FToolableTimelineBaseTool::ScheduleAbandonedDragCleanup()
+{
+	AbandonedDragCleanup.Schedule([this]()
+		{
+			OnDragAbandoned();
+
+			// Close now rather than on the next press, which the lazy close would otherwise consume
+			if (IsCloseRequested() && IsToolActivated())
+			{
+				GetTimelineChecked()->GetTimeSliderController()->DeactivateTool();
+			}
+		});
 }
 
 TSet<FSequencerSelectedKey> FToolableTimelineBaseTool::GetToolRangeKeys() const

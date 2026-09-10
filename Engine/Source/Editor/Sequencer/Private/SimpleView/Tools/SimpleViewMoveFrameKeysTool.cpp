@@ -180,6 +180,11 @@ bool FSimpleViewMoveFrameKeysTool::IsDragging() const
 		&& !MouseDownOp->GetAccumulatedLocalDelta().IsNearlyZero();
 }
 
+bool FSimpleViewMoveFrameKeysTool::HasMouseDownOperation() const
+{
+	return MouseDownOp.IsSet();
+}
+
 bool FSimpleViewMoveFrameKeysTool::HasHoverHit() const
 {
 	return GetTimelineKeySelection().HasAnyHoveredKeys();
@@ -210,6 +215,10 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	{
 		return FReply::Unhandled();
 	}
+
+	// A new interaction owns the mouse-down state now. Tear down any abandoned drag before the key
+	// hit test below, so it runs against restored key times.
+	BeginDragInteraction();
 
 	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseInput.Timeline->GetTimeSliderController();
@@ -308,10 +317,9 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonUp(SWidget& OwnerWidget
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
-void FSimpleViewMoveFrameKeysTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+void FSimpleViewMoveFrameKeysTool::OnDragAbandoned()
 {
-	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
-	// can cause a transaction to get stuck open.
+	// End the abandoned drag without committing
 	StopDragIfPossible(/*bInCommit*/false);
 
 	RequestClose();

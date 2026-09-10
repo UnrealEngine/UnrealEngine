@@ -40,8 +40,6 @@ public:
 	virtual FReply OnMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	UE_DEPRECATED_OVERRIDE(5.8, "OnMouseLeave has been deprecated. Please override OnMouseLeave from ISequencerInputHandler instead.")
 	virtual void OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& MouseEvent) override;
-	UE_DEPRECATED_OVERRIDE(5.8, "OnMouseCaptureLost has been deprecated. Please override OnMouseCaptureLost from ISequencerInputHandler instead.")
-	virtual void OnMouseCaptureLost() override;
 	virtual FCursorReply OnCursorQuery(const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 	virtual FName GetIdentifier() const override;
 	virtual bool CanDeactivate() const override;
@@ -51,25 +49,22 @@ public:
 	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+protected:
+
+	//~ Begin FSequencerEditTool
+	virtual void OnAbandonedDragCleanedUp() override;
+	//~ End FSequencerEditTool
+
 private:
 
 	/** Update the software cursor */
 	void UpdateCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-
-	/** Helper class responsible for handling delayed dragging */
-	TOptional<UE::Sequencer::FDelayedDrag_Hotspot> DelayedDrag;
-	
-	/** Current drag operation if any */
-	TSharedPtr<UE::Sequencer::ISequencerEditToolDragOperation> DragOperation;
 
 	/** Cached mouse position for software cursor rendering */
 	FVector2D MousePosition;
 
 	/** TrackArea this object belongs to */
 	UE::Sequencer::STrackAreaView& TrackArea;
-
-	/** Software cursor decorator brush */
-	const FSlateBrush* CursorDecorator;
 
 	/** Whether or not we are scrubbing time*/
 	bool bIsScrubbingTime = false;

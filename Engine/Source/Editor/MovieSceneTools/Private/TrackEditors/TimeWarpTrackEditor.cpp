@@ -126,6 +126,14 @@ struct FScrubberHotspot : ITrackAreaHotspot
 			}
 			void OnEndDrag( const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override
 			{
+				EndScrubbing();
+			}
+			void OnDragAbandoned() override
+			{
+				EndScrubbing();
+			}
+			void EndScrubbing()
+			{
 				if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 				{
 					Sequencer->OnEndScrubbing();

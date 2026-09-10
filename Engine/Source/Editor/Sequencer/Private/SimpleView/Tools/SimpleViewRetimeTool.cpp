@@ -360,6 +360,11 @@ bool FSimpleViewRetimeTool::IsDragging() const
 	return HasDelayedDrag() && MouseDownOp->IsDragging();
 }
 
+bool FSimpleViewRetimeTool::HasMouseDownOperation() const
+{
+	return MouseDownOp.IsSet();
+}
+
 bool FSimpleViewRetimeTool::HasHoverHit() const
 {
 	return HoverTarget.IsSet() && HoverTarget->IsValid();
@@ -438,6 +443,10 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	// A new interaction owns the mouse-down state now. Tear down any abandoned drag before the
+	// paths below commit or replace its operation.
+	BeginDragInteraction();
+
 	bPassThroughScrubActive = false;
 
 	const bool bLeftMouseInteraction = InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
@@ -714,12 +723,11 @@ FCursorReply FSimpleViewRetimeTool::OnCursorQuery(const SWidget& OwnerWidget
 	return FCursorReply::Unhandled();
 }
 
-void FSimpleViewRetimeTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+void FSimpleViewRetimeTool::OnDragAbandoned()
 {
 	HoverTarget.Reset();
 
-	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
-	// can cause a transaction to get stuck open.
+	// End the abandoned drag without committing
 	StopDragIfPossible(/*bInCommit*/false);
 
 	Lattice.ResetButtonState();
@@ -1610,9 +1618,7 @@ void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTi
 		}
 	}
 
-	MouseDownOp->RestoreInitialKeyTimes();
-
-	UpdateKeyTimes(InTimeline);
+	MouseDownOp->RestoreInitialKeyTimes(InTimeline);
 }
 
 void FSimpleViewRetimeTool::RemoveSelectedAnchors()

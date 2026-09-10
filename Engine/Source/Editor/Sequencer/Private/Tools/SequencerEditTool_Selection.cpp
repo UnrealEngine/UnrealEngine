@@ -2,6 +2,7 @@
 
 #include "Tools/SequencerEditTool_Selection.h"
 #include "Application/ThrottleManager.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerTimeSliderController.h"
@@ -158,6 +159,25 @@ public:
 
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
 	{
+		EndScrub();
+	}
+
+	virtual void OnDragAbandoned() override
+	{
+		// There is no drag result to commit, so only the scrub state needs restoring
+		EndScrub();
+	}
+
+	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
+	{
+		return LayerId;
+	}
+
+private:
+
+	/** Shared end path for a released or abandoned scrub */
+	void EndScrub()
+	{
 		FSlateThrottleManager::Get().DisableThrottle(false);
 		if (NextPlayerStatus == EMovieScenePlayerStatus::Stopped)
 		{
@@ -170,13 +190,6 @@ public:
 			Sequencer.SetPlaybackStatus(NextPlayerStatus);
 		}
 	}
-
-	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
-	{
-		return LayerId;
-	}
-
-private:
 
 	FFrameTime CalculateScrubTime()
 	{
@@ -374,6 +387,14 @@ public:
 		SelectionPreview.Empty();
 	}
 
+	virtual void OnDragAbandoned() override
+	{
+		// Discard the preview rather than committing it like OnEndDrag does, then release the
+		// event suppressor
+		Sequencer.GetSelectionPreview().Empty();
+		EventSuppressor = nullptr;
+	}
+
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		using namespace UE::Sequencer;
@@ -451,7 +472,6 @@ const FName FSequencerEditTool_Selection::Identifier = "Selection";
 FSequencerEditTool_Selection::FSequencerEditTool_Selection(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 	: FSequencerEditTool(InSequencer)
 	, TrackArea(InTrackArea)
-	, CursorDecorator(nullptr)
 { }
 
 
@@ -511,6 +531,9 @@ static FFrameTime ComputeFrameTimeFromMouse(const FSequencer& Sequencer, const F
 FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	using namespace UE::Sequencer;
+
+	// A new interaction owns the drag state now
+	BeginDragInteraction();
 
 	++ThrottleSlateCounter;
 	FSlateThrottleManager::Get().DisableThrottle(true);
@@ -670,16 +693,16 @@ void FSequencerEditTool_Selection::OnMouseLeave(SWidget& OwnerWidget, const FPoi
 }
 
 
-void FSequencerEditTool_Selection::OnMouseCaptureLost()
+void FSequencerEditTool_Selection::OnAbandonedDragCleanedUp()
 {
-	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	bIsScrubbingTime = false;
+
+	// The abandoned interaction's remaining mouse ups never arrive, so release every count it holds
+	while (ThrottleSlateCounter > 0)
 	{
-		DelayedDrag.Reset();
-		DragOperation = nullptr;
-		CursorDecorator = nullptr;
-		bIsScrubbingTime = false;
-	});
+		--ThrottleSlateCounter;
+		FSlateThrottleManager::Get().DisableThrottle(false);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
