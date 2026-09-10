@@ -149,14 +149,15 @@ private:
 
 public:
 	/** Legacy serialized start frame for marks saved before marked frame ranges, migrated into Range on load
-	 * (see UMovieScene::PostLoad). This dropped EditAnywhere + BlueprintReadWrite,
-	 * so any Blueprint or Python that read or wrote MarkedFrame.FrameNumber must move to the GetStartFrame()/
-	 * GetEndFrame() accessors (or the Blueprint nodes GetMarkedFrameStartFrame / GetMarkedFrameEndFrame /
-	 * IsMarkedFrameRange). Use GetStartFrame() / GetEndFrame() for all current code.
+	 * (see UMovieScene::PostLoad). This dropped EditAnywhere and write access, so any Blueprint or Python
+	 * that wrote MarkedFrame.FrameNumber must move to SetRange()/SetRangeStartAndEnd(). BlueprintReadOnly is
+	 * kept as a deprecation bridge so existing read pins keep working (SetRange keeps this mirroring the
+	 * start frame); new code should read through GetStartFrame()/GetEndFrame() (or the Blueprint nodes
+	 * GetMarkedFrameStartFrame / GetMarkedFrameEndFrame / IsMarkedFrameRange).
 	 * The property is deliberately NOT editor-only. Packages cooked before marked frame ranges store this property, so it
 	 * must exist (and the PostLoad migration must run) in runtime builds or legacy marks collapse to frame 0. */
 	UE_DEPRECATED(5.9, "Direct FrameNumber access no longer drives the mark: use GetStartFrame()/GetEndFrame() to read and SetRange()/SetRangeStartAndEnd() to write.")
-	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Range"))
+	UPROPERTY(BlueprintReadOnly, Category = "Mark", meta=(DeprecatedProperty, DeprecationMessage="FrameNumber is deprecated, use Get Start Frame / Get End Frame instead"))
 	FFrameNumber FrameNumber;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mark")
