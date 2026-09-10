@@ -29,6 +29,10 @@
 #include <unistd.h>
 #endif
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::FileSystemToolset::Tests
@@ -325,6 +329,43 @@ void FFileSystemToolsetSpec::Define()
 		TestEqual(TEXT("File URI root resolves to native root"), FullPath, FString(TEXT("/")));
 #endif
 	});
+
+#if PLATFORM_WINDOWS
+	It("Lists files with reserved Windows device names.", [this]()
+	{
+		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("nul"));
+		const FString ExtendedFilePath = TEXT("\\\\?\\") + FilePath.Replace(TEXT("/"), TEXT("\\"));
+		HANDLE FileHandle = CreateFileW(*ExtendedFilePath, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (!TestTrue(TEXT("Reserved-name file created"), FileHandle != INVALID_HANDLE_VALUE))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			TestTrue(TEXT("Reserved-name file removed"), !!DeleteFileW(*ExtendedFilePath));
+		};
+		const ANSICHAR Contents[] = "text";
+		DWORD BytesWritten = 0;
+		TestTrue(TEXT("Reserved-name file written"), !!WriteFile(FileHandle, Contents, UE_ARRAY_COUNT(Contents) - 1, &BytesWritten, nullptr));
+		TestTrue(TEXT("Reserved-name file closed"), !!CloseHandle(FileHandle));
+		TestEqual(TEXT("Bytes written"), BytesWritten, DWORD(4));
+		TestTrue(TEXT("Ordinary file written"), FFileHelper::SaveStringToFile(TEXT("ordinary"), *FPaths::Combine(TemporaryDirectory, TEXT("Example.txt"))));
+
+		TStrongObjectPtr<UToolCallAsyncResultFileSystemDirectoryList> Result(UFileSystemToolset::ListDirectory(TemporaryDirectory));
+		if (UE::FileSystemToolset::Tests::WaitForAsyncCompletion(*this, Result.Get()))
+		{
+			TestTrue(TEXT("Directory listing succeeds"), Result->Error.IsEmpty());
+			TestEqual(TEXT("Both files listed"), Result->Value.Entries.Num(), 2);
+			const FFileSystemEntry* Entry = Result->Value.Entries.FindByPredicate([](const FFileSystemEntry& Candidate) { return Candidate.Name == TEXT("nul"); });
+			if (TestNotNull(TEXT("Reserved-name file listed"), Entry))
+			{
+				TestEqual(TEXT("Reserved-name file path"), Entry->Path, FilePath);
+				TestEqual(TEXT("Reserved-name file size"), Entry->Size, int64(4));
+				TestFalse(TEXT("Reserved-name entry is a file"), Entry->bIsDirectory);
+			}
+		}
+	});
+#endif
 
 #if PLATFORM_UNIX || PLATFORM_MAC
 	It("Fails a directory listing when entry metadata cannot be read.", [this]()

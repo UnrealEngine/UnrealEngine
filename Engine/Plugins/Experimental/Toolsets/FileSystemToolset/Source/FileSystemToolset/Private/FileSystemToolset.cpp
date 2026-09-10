@@ -324,7 +324,7 @@ namespace UE::FileSystemToolset::Private
 		FString FailedEntryPath;
 		bool bEntryLimitExceeded = false;
 		bool bCanceled = false;
-		const bool bTraversalSucceeded = FileManager.IterateDirectory(*FullPath, [&FileManager, &Entries, &FailedEntryPath, &Path, IsCancellationRequested, &bEntryLimitExceeded, &bCanceled](const TCHAR* EntryPath, bool)
+		auto VisitEntry = [&Entries, &FailedEntryPath, &Path, IsCancellationRequested, &bEntryLimitExceeded, &bCanceled](const TCHAR* EntryPath, const FFileStatData& FileStatData)
 		{
 			if (IsCancellationRequested())
 			{
@@ -336,7 +336,6 @@ namespace UE::FileSystemToolset::Private
 				bEntryLimitExceeded = true;
 				return false;
 			}
-			const FFileStatData FileStatData = FileManager.GetStatData(EntryPath);
 			const int64 FileSize = FileStatData.bIsDirectory ? 0 : FileStatData.FileSize;
 			if (!FileStatData.bIsValid || FileSize < 0)
 			{
@@ -349,7 +348,13 @@ namespace UE::FileSystemToolset::Private
 			Entry.bIsDirectory = FileStatData.bIsDirectory;
 			Entry.Size = FileSize;
 			return true;
-		});
+		};
+#if PLATFORM_WINDOWS
+		const bool bTraversalSucceeded = FileManager.IterateDirectoryStat(*FullPath, VisitEntry);
+#else
+		// Unix stat iteration skips unreadable entries, so query metadata separately to report failures.
+		const bool bTraversalSucceeded = FileManager.IterateDirectory(*FullPath, [&FileManager, &VisitEntry](const TCHAR* EntryPath, bool) { return VisitEntry(EntryPath, FileManager.GetStatData(EntryPath)); });
+#endif
 		if (bCanceled)
 		{
 			OutError = TEXT("Directory listing was canceled.");
