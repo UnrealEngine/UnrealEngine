@@ -486,6 +486,84 @@ TEST_CASE("Shaders::ShaderPreprocessor::UndefWithUnparseableName", "[EditorConte
 	}
 }
 
+// #undef of an unknown name searches the macro table for a near miss and offers it as a suggestion. The
+// search only runs when that report is enabled, which it is not by default, and when its severity is at or
+// below the did-you-mean threshold, so every case here has to enable it first.
+TEST_CASE("Shaders::ShaderPreprocessor::UndefDidYouMeanSuggestions", "[EditorContext][EngineFilter]")
+{
+	{
+		// a single-character slip against a seven-character name is well inside the allowed distance
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define MYMACRO 1\n"
+			"#" "undef MYMACR0\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Tried to #undef 'MYMACR0'"));
+		CHECK(HasDiagnosticContaining(Result, "Did you mean 'MYMACRO'?"));
+	}
+
+	{
+		// names of three characters or fewer take the un-culled search, and get the tightest distance of one
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define AC 1\n"
+			"#" "undef AB\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Did you mean 'AC'?"));
+	}
+
+	{
+		// nothing close enough, so the plain form of the report is used
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define ALPHA 1\n"
+			"#" "undef ZZZZZZZZ\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "Tried to #undef 'ZZZZZZZZ', which is not a defined macro name."));
+		CHECK(HasDiagnosticContaining(Result, "Did you mean") == false);
+	}
+
+	{
+		// Names longer than the edit-distance scratch array are rejected by its bound rather than compared.
+		// These are 90 characters differing only in the last, so they share a prefix and survive the quick
+		// cull, which is what puts them into compute_edit_distance in the first place -- the input that used
+		// to overflow its 81-element column array.
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define "
+			"ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ"
+			"ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" " 1\n"
+			"#" "undef "
+			"ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ"
+			"ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIJ" "ABCDEFGHIK" "\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "which is not a defined macro name."));
+		CHECK(HasDiagnosticContaining(Result, "Did you mean") == false);
+	}
+
+	{
+		// a name that was successfully undefined earlier reports that instead of searching for a near miss
+		FWarningModeScope WarningMode(PP_RESULT_undef_of_undefined_macro, PP_RESULT_MODE_warning, PP_RESULT_MODE_no_warning);
+
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define TEMPORARY 1\n"
+			"#" "undef TEMPORARY\n"
+			"#" "undef TEMPORARY\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 1);
+		CHECK(HasDiagnosticContaining(Result, "However, it was defined previously."));
+		CHECK(HasDiagnosticContaining(Result, "Did you mean") == false);
+	}
+}
+
 TEST_CASE("Shaders::ShaderPreprocessor::DefinedWithInvalidOperand", "[EditorContext][EngineFilter]")
 {
 	{
@@ -808,6 +886,35 @@ TEST_CASE("Shaders::ShaderPreprocessor::EmitLineDirective", "[EditorContext][Eng
 	{
 		FAIL_CHECK("No line directive found");
 	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::LineDirectiveStartsOutput", "[EditorContext][EngineFilter]")
+{
+	// The leading #line directive is written to an empty buffer, so there is no character ahead of it to
+	// decide whether a newline is needed first. Reading one anyway put a blank line ahead of every file.
+	FShaderSource Source(ANSITEXTVIEW(
+		"int A = 0;\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	REQUIRE(Result.Source != nullptr);
+	CHECK(strncmp(Result.Source, "#line", 5) == 0);
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::EmptyMacroBody", "[EditorContext][EngineFilter]")
+{
+	// An object-like macro with no body expands to nothing, emitted as a single space so the tokens on
+	// either side cannot paste together. Trailing whitespace after the name is not a body.
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define EMPTY\n"
+		"#" "define EMPTY_WS   \n"
+		"int a = 1 EMPTY + 2;\n"
+		"int b = 1 EMPTY_WS + 2;\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	const FAnsiString Normalized = NormalizeWhitespace(Result);
+	INFO(*Normalized);
+	CHECK(NormalizedContains(Normalized, "int a = 1 + 2;"));
+	CHECK(NormalizedContains(Normalized, "int b = 1 + 2;"));
 }
 
 TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentTrimming", "[EditorContext][EngineFilter]")

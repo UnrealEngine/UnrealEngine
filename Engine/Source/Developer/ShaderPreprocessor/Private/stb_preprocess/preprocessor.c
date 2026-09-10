@@ -469,7 +469,7 @@ static void output_line_directive(parse_state* cs)
 	STB_ASSUME(q != NULL);
 	
 	// ensure line directives start on a new line
-	if (q[-1] != '\n')
+	if (q != out && q[-1] != '\n')
 		*q++ = '\n';
 
 	*q++ = '#';
@@ -2457,7 +2457,8 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 
 		m->num_parameters = MACRO_NUM_PARAMETERS_no_parentheses;
 		size_t expansion_length = p - start;
-		if (*(start + (expansion_length - 1)) == '>') // hacky special case in macro expansion to work around DXC bug (not handling >> in template declarations)
+		// hacky special case in macro expansion to work around DXC bug (not handling >> in template declarations).
+		if (expansion_length > 0 && start[expansion_length - 1] == '>')
 		{
 			m->simple_expansion = arena_alloc_string_trailingspace(&c->macro_arena, start, expansion_length);
 			m->simple_expansion_length = (int)expansion_length + 1;
@@ -2700,7 +2701,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 				}
 			}
 
-			while (char_is_whitespace(*start) && start < end)
+			while (start < end && char_is_whitespace(*start))
 				++start;
 			while (end - 1 > start && char_is_whitespace(end[-1]))
 				--end;
