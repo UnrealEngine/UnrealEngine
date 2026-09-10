@@ -11,8 +11,10 @@
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ScopedTransaction.h"
 
 TEST_CLASS_WITH_FLAGS(FCompositeMaterialRestorationTests, "Composite.UnitTests.MaterialRestoration",
@@ -48,6 +50,40 @@ TEST_CLASS_WITH_FLAGS(FCompositeMaterialRestorationTests, "Composite.UnitTests.M
 	AFTER_EACH()
 	{
 		Spawner.Reset();
+	}
+
+	TEST_METHOD(CompositeReadyMaterialsAreCapturedBeforePlateBinding)
+	{
+		Plate->SetCompositeMeshes({});
+		UMaterialInterface* ReadyMaterial = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked"));
+		ASSERT_THAT(IsNotNull(ReadyMaterial));
+		Mesh->GetStaticMesh()->GetStaticMaterials()[0].MaterialInterface = ReadyMaterial;
+		UMaterialInstanceDynamic* OriginalMID = UMaterialInstanceDynamic::Create(ReadyMaterial, Mesh);
+		UTexture2D* OriginalTexture = NewObject<UTexture2D>();
+		OriginalMID->SetTextureParameterValue(TEXT("CompositeTexture"), OriginalTexture);
+		OriginalMID->SetScalarParameterValue(TEXT("UseCompositeProjection"), 0.0f);
+		Mesh->SetMaterial(1, OriginalMID);
+		UTexture2D* PlateTexture = NewObject<UTexture2D>();
+		Plate->SetTexture(PlateTexture);
+
+		// Adding a composite-ready mesh binds the plate before any explicit material application.
+		Plate->SetCompositeMeshes({ MeshActor });
+		UMaterialInstanceDynamic* PlateMID = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(1));
+		ASSERT_THAT(IsNotNull(PlateMID));
+		ASSERT_THAT(IsTrue(PlateMID != OriginalMID));
+		ASSERT_THAT(AreEqual(static_cast<UTexture*>(PlateTexture), PlateMID->K2_GetTextureParameterValue(TEXT("CompositeTexture"))));
+		ASSERT_THAT(AreEqual(static_cast<UTexture*>(OriginalTexture), OriginalMID->K2_GetTextureParameterValue(TEXT("CompositeTexture"))));
+		ASSERT_THAT(IsTrue(FMath::IsNearlyZero(OriginalMID->K2_GetScalarParameterValue(TEXT("UseCompositeProjection")))));
+		Plate->SetTexture(PlateTexture);
+		ASSERT_THAT(AreEqual(static_cast<UMaterialInterface*>(PlateMID), Mesh->GetMaterial(1)));
+
+		UCompositeMaterialOverrideAssetUserData::ApplyMaterial(*Mesh, Projection);
+		Composite->SetCompositeLayers({});
+		ASSERT_THAT(AreEqual(ReadyMaterial, Mesh->GetMaterial(0)));
+		ASSERT_THAT(IsNull(Mesh->OverrideMaterials[0].Get()));
+		ASSERT_THAT(AreEqual(static_cast<UMaterialInterface*>(OriginalMID), Mesh->GetMaterial(1)));
+		ASSERT_THAT(AreEqual(static_cast<UTexture*>(OriginalTexture), OriginalMID->K2_GetTextureParameterValue(TEXT("CompositeTexture"))));
 	}
 
 	TEST_METHOD(NonMeshPrimitiveRestoresOriginalAssignment)
