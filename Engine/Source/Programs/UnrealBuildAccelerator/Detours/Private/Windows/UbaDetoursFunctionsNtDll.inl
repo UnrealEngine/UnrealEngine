@@ -2360,9 +2360,9 @@ void WriteStdFileUtf16Le(StringBufferBase& stdFile, const u8* str, u32 byteCount
 		WriteStdFileChars(stdFile, converted, convertedCount, isError);
 }
 
-void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
+void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError, bool enabled)
 {
-	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
+	if (!enabled || g_suppressLogging)
 		return;
 
 	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
@@ -2436,25 +2436,26 @@ NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROU
 			return STATUS_SUCCESS;
 		};
 
-	if (FileHandle == g_stdHandle[1] || FileHandle == g_stdHandle[0])
+	// Ordinary virtual-file writes do not depend on standard-handle routing.
+	bool detoured = isDetouredHandle(FileHandle);
+	StdOutputTarget output;
+	if (!detoured || asDetouredHandle(FileHandle).type >= HandleType_StdErr)
+		output = GetStdOutputTarget(FileHandle);
+	if (output.captured)
 	{
 		//DEBUG_LOG_DETOURED(L"WriteStdFile2", L"%llu", uintptr_t(hFile));
-		WriteStdFile(Buffer, Length, FileHandle == g_stdHandle[0]);
+		WriteStdFile(Buffer, Length, output.isError, output.enabled);
 		return successRun(TC("(StdOut1)"));
 	}
 
-	if (!isDetouredHandle(FileHandle))
+	if (!detoured)
 		return trueRun(FileHandle, TC(""));
 
 	auto& dh = asDetouredHandle(FileHandle);
 
 	if (dh.type >= HandleType_StdErr)
 	{
-		if (dh.type != HandleType_StdIn)
-		{
-			//DEBUG_LOG_DETOURED(L"WriteStdFile1", L"%llu", uintptr_t(hFile));
-			WriteStdFile(Buffer, Length, dh.type == HandleType_StdErr);
-		}
+		// Stdout/stderr were handled by the routing snapshot above.
 		return successRun(TC("(StdOut2)"));
 	}
 

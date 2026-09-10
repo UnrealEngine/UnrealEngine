@@ -45,7 +45,6 @@ namespace uba
 	#endif
 
 	DirectoryTable* g_directoryTable;
-	bool g_conEnabled[2];
 	u32 g_rulesIndex;
 	ApplicationRules* g_rules;
 	bool g_runningRemote;
@@ -83,8 +82,6 @@ namespace uba
 
 	void InitSharedVariables()
 	{
-		g_conEnabled[0] = true;
-		g_conEnabled[1] = true;
 		g_virtualApplicationMem.Create();
 		g_virtualApplicationDirMem.Create();
 		g_statsMem.Create();
@@ -1279,9 +1276,9 @@ namespace uba
 	u32 g_consoleStringIndex[2];
 
 	template<typename CharType>
-	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError)
+	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError, bool enabled)
 	{
-		if (!g_conEnabled[isError?0:1] || g_suppressLogging)
+		if (!enabled || g_suppressLogging)
 			return;
 
 		SCOPED_WRITE_LOCK(g_consoleStringCs, lock);
@@ -1315,10 +1312,10 @@ namespace uba
 		consoleStringIndex = u32(write - consoleString);
 	}
 
-	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }
+	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError, bool enabled) { Shared_WriteConsoleT(chars, charCount, isError, enabled); }
 
 	#if PLATFORM_WINDOWS
-	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }
+	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError, bool enabled) { Shared_WriteConsoleT(chars, charCount, isError, enabled); }
 	#endif
 
 #endif // !UBA_STUB_BUILD

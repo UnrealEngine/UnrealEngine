@@ -3,6 +3,7 @@
 #define UBA_IS_DETOURED_INCLUDE 1
 
 #include "UbaDetoursFunctionsWin.h"
+#include "UbaStdPipe.h"
 #include "UbaDetoursFileMappingTable.h"
 #include "UbaDetoursApi.h"
 
@@ -176,7 +177,74 @@ inline DetouredHandle& asDetouredHandle(HANDLE h)
 }
 
 HANDLE g_stdHandle[3];
+bool g_stdHandleIsError[2] = { true, false };
+Atomic<u32> g_stdOutputEnabled = 0; // bit 0=stderr, bit 1=stdout
+ReaderWriterLock& g_stdOutputLock = *new ReaderWriterLock();
 HANDLE g_nullFile;
+
+bool IsStdOutputHandle(HANDLE handle, bool& isError)
+{
+	if (isDetouredHandle(handle))
+	{
+		auto type = asDetouredHandle(handle).type;
+		isError = type == HandleType_StdErr;
+		return type == HandleType_StdOut || type == HandleType_StdErr;
+	}
+	DWORD type = True_GetFileType(handle);
+	if (type != FILE_TYPE_CHAR && type != FILE_TYPE_PIPE)
+		return false;
+	alignas(UNICODE_STRING) u8 buffer[512];
+	ULONG neededSize;
+	auto& name = *(UNICODE_STRING*)buffer;
+	if (!NT_SUCCESS(True_NtQueryObject(handle, ObjectNameInformation, buffer, sizeof(buffer), &neededSize)) || !name.Buffer)
+		return type == FILE_TYPE_CHAR;
+	if (type == FILE_TYPE_CHAR)
+		return !Equals(name.Buffer, L"\\Device\\Null");
+	for (u32 i = 0; i != 2; ++i)
+		if (StartsWith(name.Buffer, StdPipeObjectPrefixes[i]))
+		{
+			isError = i == 1;
+			return true;
+		}
+	return false;
+}
+
+struct StdOutputTarget
+{
+	bool captured = false;
+	bool isError = false;
+	bool enabled = false;
+};
+
+StdOutputTarget GetStdOutputTarget(HANDLE handle)
+{
+	// Only copy routing state under the lock. Formatting, RPCs, file I/O and
+	// user APCs must run after it is released (they can reenter these hooks).
+	SCOPED_READ_LOCK(g_stdOutputLock, lock);
+	StdOutputTarget target;
+	if (handle && (handle == g_stdHandle[0] || handle == g_stdHandle[1]))
+	{
+		target.captured = true;
+		target.isError = g_stdHandleIsError[handle == g_stdHandle[0] ? 0 : 1];
+	}
+	else if (isDetouredHandle(handle))
+	{
+		auto type = asDetouredHandle(handle).type;
+		target.captured = type == HandleType_StdOut || type == HandleType_StdErr;
+		target.isError = type == HandleType_StdErr;
+	}
+	target.enabled = (g_stdOutputEnabled.load(std::memory_order_relaxed) & (target.isError ? 1u : 2u)) != 0;
+	return target;
+}
+
+void UpdateStdOutputState() // g_stdOutputLock held exclusively
+{
+	u32 enabled = 0;
+	for (u32 i = 0; i != 2; ++i)
+		if (g_stdHandle[i])
+			enabled |= g_stdHandleIsError[i] ? 1u : 2u;
+	g_stdOutputEnabled.store(enabled, std::memory_order_relaxed);
+}
 
 struct ListDirectoryHandle
 {
@@ -673,16 +741,17 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 		AtomicMax(g_stats.cpuTime, u64(k.QuadPart + u.QuadPart));
 	}
 
+	u32 outputEnabled = g_stdOutputEnabled.load(std::memory_order_relaxed);
 	if (g_consoleStringIndex[1])
-		Shared_WriteConsole(L"\n", 1, false);
+		Shared_WriteConsole(L"\n", 1, false, (outputEnabled & 2) != 0);
 	if (g_consoleStringIndex[0])
-		Shared_WriteConsole(L"\n", 1, true);
+		Shared_WriteConsole(L"\n", 1, true, (outputEnabled & 1) != 0);
 
 	#if UBA_USE_MIMALLOC
 	#if TRACK_UCRT_ALLOC_ENABLED
 	StringBuffer<256> str;
 	str.Appendf(L"Alloc: %llu Realloc: %llu Free: %llu\n", g_allocCount.load(), g_reallocCount.load(), g_freeCount.load());
-	Shared_WriteConsole(str.data, str.count, 0);
+	Shared_WriteConsole(str.data, str.count, false, (outputEnabled & 2) != 0);
 	#endif
 	#endif
 
@@ -1047,6 +1116,7 @@ void PreInit(const DetoursPayload& payload)
 	//mi_option_enable(mi_option_large_os_pages);
 	#endif
 
+	g_stdOutputEnabled.store(3, std::memory_order_relaxed);
 	InitSharedVariables();
 
 	g_reportAllExceptions = payload.reportAllExceptions;
@@ -1221,6 +1291,13 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	DetourAttachFunctions(g_runningRemote);
 
+	// The launcher supplies native pipes before CRT initialization. Keep those
+	// handles (including explicit child redirection), rather than replacing them.
+	HANDLE nativeStdOut = True_GetStdHandle(STD_OUTPUT_HANDLE);
+	HANDLE nativeStdErr = True_GetStdHandle(STD_ERROR_HANDLE);
+	if (nativeStdOut && nativeStdOut != INVALID_HANDLE_VALUE && nativeStdErr && nativeStdErr != INVALID_HANDLE_VALUE)
+		g_isDetachedProcess = false;
+
 	if (!g_isDetachedProcess)
 	{
 		// If GetStdHandle returns 0 it is likely that there is a parent process and that one has detached process set (which means now conhost is created)
@@ -1234,30 +1311,15 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		else
 		{
 			HANDLE stderrHandle = True_GetStdHandle(STD_ERROR_HANDLE);
-			g_stdHandle[0] = True_GetFileType(stderrHandle) == FILE_TYPE_CHAR ? stderrHandle : 0;
-			g_stdHandle[1] = True_GetFileType(stdoutHandle) == FILE_TYPE_CHAR ? stdoutHandle : 0;
-
-			ULONG neededSize = 0;
-
-			u8 buffer0[256];
-			auto& objName0 = *reinterpret_cast<UNICODE_STRING*>(buffer0);
-			if (!g_stdHandle[0])
-				objName0.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[0], ObjectNameInformation, buffer0, sizeof(buffer0), &neededSize)) && objName0.Buffer)
-				g_conEnabled[0] = !Equals(objName0.Buffer, L"\\Device\\Null");
-			else
-				objName0.Buffer = const_cast<tchar*>(L"???");
-
-			u8 buffer1[256];
-			auto& objName1 = *reinterpret_cast<UNICODE_STRING*>(buffer1);
-			if (!g_stdHandle[1])
-				objName1.Buffer = const_cast<tchar*>(L"Unset");
-			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[1], ObjectNameInformation, buffer1, sizeof(buffer1), &neededSize)) && objName1.Buffer)
-				g_conEnabled[1] = !Equals(objName1.Buffer, L"\\Device\\Null");
-			else
-				objName1.Buffer = const_cast<tchar*>(L"???");
-
-			DEBUG_LOG(L"Detached: false (stderr: %s, stdout: %s)", objName0.Buffer, objName1.Buffer);
+			// Match pipe identity, not root/child status. Inherited UBA streams retain
+			// console/UTF-16 handling; redirected files and other pipes stay native.
+			{
+				SCOPED_WRITE_LOCK(g_stdOutputLock, lock);
+				g_stdHandle[0] = IsStdOutputHandle(stderrHandle, g_stdHandleIsError[0]) ? stderrHandle : 0;
+				g_stdHandle[1] = IsStdOutputHandle(stdoutHandle, g_stdHandleIsError[1]) ? stdoutHandle : 0;
+				UpdateStdOutputState();
+			}
+			DEBUG_LOG(L"Inherited standard handles (stderr: %llu, stdout: %llu)", u64(stderrHandle), u64(stdoutHandle));
 		}
 	}
 	else

@@ -605,6 +605,139 @@ int wmain(int argc, wchar_t* argv[])
 		else if (wcsncmp(arg, L"-stdout=", 8) == 0)
 		{
 			const wchar_t* str = arg + 8;
+			if (wcsncmp(str, L"stdhandle-race", 14) == 0)
+			{
+				struct State { HANDLE output; volatile LONG done; } state = { GetStdHandle(STD_OUTPUT_HANDLE), 0 };
+				HANDLE threads[2] = {};
+				DWORD error = 0;
+				for (HANDLE& thread : threads)
+				{
+					thread = CreateThread(nullptr, 0, [](void* data) -> DWORD
+						{
+							auto& context = *(State*)data;
+							while (!InterlockedCompareExchange(&context.done, 0, 0))
+								SetStdHandle(STD_OUTPUT_HANDLE, context.output);
+							return 0;
+						}, &state, 0, nullptr);
+					if (!thread) { error = GetLastError(); break; }
+				}
+				bool console = wcscmp(str, L"stdhandle-race-console") == 0;
+				for (unsigned lineIndex = 0; !error && lineIndex != 4096; ++lineIndex)
+				{
+					DWORD written = 0;
+					BOOL success = console ? WriteConsoleA(state.output, "probe\n", 6, &written, nullptr)
+						: WriteFile(state.output, "probe\n", 6, &written, nullptr);
+					if (!success || written != 6)
+						error = success ? ERROR_WRITE_FAULT : GetLastError();
+				}
+				InterlockedExchange(&state.done, 1);
+				for (HANDLE thread : threads)
+					if (thread) { WaitForSingleObject(thread, INFINITE); CloseHandle(thread); }
+				return error;
+			}
+			if (wcscmp(str, L"no-console") == 0)
+			{
+				DWORD consoleProcess;
+				return GetConsoleWindow() || GetConsoleProcessList(&consoleProcess, 1) ? 90 : 0;
+			}
+			if (wcscmp(str, L"no-visible-console") == 0)
+			{
+				HWND console = GetConsoleWindow();
+				return console && IsWindowVisible(console) ? 92 : 0;
+			}
+			if (wcsncmp(str, L"wait-", 5) == 0)
+			{
+				HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, str + 5);
+				if (!ready)
+					return GetLastError();
+				wchar_t gateName[256];
+				swprintf_s(gateName, L"%s-gate", str + 5);
+				HANDLE gate = OpenEventW(SYNCHRONIZE, FALSE, gateName);
+				if (!gate)
+					return GetLastError();
+				SetEvent(ready);
+				CloseHandle(ready);
+				// Deliberately idle; cancellation must wake the host without pipe output.
+				WaitForSingleObject(gate, INFINITE);
+				CloseHandle(gate);
+				return 0;
+			}
+			if (wcsncmp(str, L"leave-writer-", 13) == 0)
+			{
+				HANDLE ready = OpenEventW(SYNCHRONIZE, FALSE, str + 13);
+				if (!ready)
+					return GetLastError();
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+				si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+				si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" -stdout=wait-%s", argv[0], str + 13);
+				PROCESS_INFORMATION pi;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi))
+					return GetLastError();
+				CloseHandle(pi.hThread);
+				HANDLE events[] = { ready, pi.hProcess };
+				DWORD res = WaitForMultipleObjects(2, events, FALSE, INFINITE);
+				CloseHandle(ready);
+				CloseHandle(pi.hProcess);
+				if (res != WAIT_OBJECT_0)
+					return 91;
+				DWORD written;
+				return WriteFile(si.hStdOutput, "out-tail", 8, &written, nullptr) ? 0 : GetLastError();
+			}
+			bool defaultChild = wcsncmp(str, L"default-child-", 14) == 0;
+			if (defaultChild || wcsncmp(str, L"inherit-", 8) == 0)
+			{
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+				si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+				si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" -stdout=%s", argv[0], defaultChild ? str + 14 : str + 8);
+				PROCESS_INFORMATION pi;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, defaultChild ? 0 : DETACHED_PROCESS, nullptr, nullptr, &si, &pi))
+					return GetLastError();
+				CloseHandle(pi.hThread);
+				if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
+					return GetLastError();
+				DWORD exitCode;
+				GetExitCodeProcess(pi.hProcess, &exitCode);
+				CloseHandle(pi.hProcess);
+				return exitCode;
+			}
+			if (wcsncmp(str, L"set-", 4) == 0)
+			{
+				for (DWORD stream : { STD_OUTPUT_HANDLE, STD_ERROR_HANDLE })
+				{
+					HANDLE handle;
+					if (!DuplicateHandle(GetCurrentProcess(), GetStdHandle(stream), GetCurrentProcess(), &handle, 0, TRUE, DUPLICATE_SAME_ACCESS))
+						return GetLastError();
+					if (!SetStdHandle(stream, handle))
+						return GetLastError();
+				}
+				str += 4;
+			}
+			if (wcsncmp(str, L"merge-", 6) == 0)
+			{
+				if (!SetStdHandle(STD_ERROR_HANDLE, GetStdHandle(STD_OUTPUT_HANDLE)))
+					return GetLastError();
+				str += 6;
+			}
+			if (wcscmp(str, L"burst") == 0)
+			{
+				DWORD written;
+				for (unsigned lineIndex = 0; lineIndex != 8192; ++lineIndex)
+					if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "out\n", 4, &written, nullptr) ||
+						!WriteFile(GetStdHandle(STD_ERROR_HANDLE), "err\n", 4, &written, nullptr))
+						return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "out-tail", 8, &written, nullptr) ||
+					!WriteFile(GetStdHandle(STD_ERROR_HANDLE), "err-tail", 8, &written, nullptr))
+					return GetLastError();
+				return 0;
+			}
 			if (wcscmp(str, L"rootprocess") == 0)
 			{
 				STARTUPINFOW si;

@@ -424,8 +424,8 @@ BOOL Detoured_WriteConsoleA(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 {
 	DETOURED_CALL(WriteConsoleA);
 	//DEBUG_LOG_DETOURED(L"WriteConsoleA", L"(%hs)", (char*)lpBuffer); // Too much spam
-	bool isError = hConsoleOutput == g_stdHandle[0] || (isDetouredHandle(hConsoleOutput) && asDetouredHandle(hConsoleOutput).type == HandleType_StdErr);
-	Shared_WriteConsole((const char*)lpBuffer, nNumberOfCharsToWrite, isError);
+	auto target = GetStdOutputTarget(hConsoleOutput);
+	Shared_WriteConsole((const char*)lpBuffer, nNumberOfCharsToWrite, target.isError, target.enabled);
 	if (lpNumberOfCharsWritten)
 		*lpNumberOfCharsWritten = nNumberOfCharsToWrite;
 	return TRUE;//True_WriteConsoleA(hConsoleOutput, lpBuffer, nNumberOfCharsToWrite, lpNumberOfCharsWritten, lpReserved);
@@ -435,8 +435,8 @@ BOOL Detoured_WriteConsoleW(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 {
 	DETOURED_CALL(WriteConsoleW);
 	//DEBUG_LOG_DETOURED(L"WriteConsoleW", L"(%s)", (const wchar_t*)lpBuffer); // Too much spam
-	bool isError = hConsoleOutput == g_stdHandle[0] || (isDetouredHandle(hConsoleOutput) && asDetouredHandle(hConsoleOutput).type == HandleType_StdErr);
-	Shared_WriteConsole((const wchar_t*)lpBuffer, nNumberOfCharsToWrite, isError);
+	auto target = GetStdOutputTarget(hConsoleOutput);
+	Shared_WriteConsole((const wchar_t*)lpBuffer, nNumberOfCharsToWrite, target.isError, target.enabled);
 	if (lpNumberOfCharsWritten)
 		*lpNumberOfCharsWritten = nNumberOfCharsToWrite;
 	return TRUE;//True_WriteConsoleW(hConsoleOutput, lpBuffer, nNumberOfCharsToWrite, lpNumberOfCharsWritten, lpReserved);
@@ -3051,11 +3051,6 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 		return true;
 	}
 
-	if (nStdHandle == STD_OUTPUT_HANDLE)
-		g_stdHandle[1] = (hHandle != g_nullFile && GetFileType(hHandle) == FILE_TYPE_CHAR) ? hHandle : 0;
-	else if (nStdHandle == STD_ERROR_HANDLE)
-		g_stdHandle[0] = (hHandle != g_nullFile && GetFileType(hHandle) == FILE_TYPE_CHAR) ? hHandle : 0;
-
 	//UBA_ASSERTF(!isDetouredHandle(hHandle), L"Trying to use handle %ls for std stream", HandleToName(hHandle));
 	HANDLE trueHandle = hHandle;
 
@@ -3069,7 +3064,28 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 	}
 	g_setStdHandleCalled = true;
 
-	auto res = True_SetStdHandle(nStdHandle, trueHandle);
+	bool updateOutput = nStdHandle == STD_OUTPUT_HANDLE || nStdHandle == STD_ERROR_HANDLE;
+	u32 index = nStdHandle == STD_ERROR_HANDLE ? 0 : 1;
+	bool isError = index == 0;
+	DWORD previousError = GetLastError();
+	// Pipe identity is independent of the current routing table. Keep the kernel
+	// queries outside the publication lock so setters do not stall output.
+	HANDLE outputHandle = updateOutput && IsStdOutputHandle(trueHandle, isError) ? trueHandle : nullptr;
+	BOOL res;
+	DWORD error;
+	{
+		SCOPED_WRITE_LOCK(g_stdOutputLock, lock);
+		SetLastError(previousError);
+		res = True_SetStdHandle(nStdHandle, trueHandle);
+		error = GetLastError();
+		if (res && updateOutput)
+		{
+			g_stdHandleIsError[index] = isError;
+			g_stdHandle[index] = outputHandle;
+			UpdateStdOutputState();
+		}
+	}
+	SetLastError(error);
 	DEBUG_LOG_TRUE(L"SetStdHandle", L"%s %llu -> %s", StdToString(nStdHandle), u64(trueHandle), ToString(res));
 	return res;
 }
@@ -3078,12 +3094,12 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 BOOL Detoured_GetConsoleMode(HANDLE hConsoleHandle, LPDWORD lpMode)
 {
 	DETOURED_CALL(GetConsoleMode);
-	if (hConsoleHandle == g_stdHandle[0] || hConsoleHandle == g_stdHandle[1])
+	bool isStandard;
 	{
-		*lpMode = 0xffff;
-		return true;
+		SCOPED_READ_LOCK(g_stdOutputLock, lock);
+		isStandard = hConsoleHandle == g_stdHandle[0] || hConsoleHandle == g_stdHandle[1] || hConsoleHandle == g_stdHandle[2];
 	}
-	else if (hConsoleHandle == g_stdHandle[2])
+	if (isStandard)
 	{
 		*lpMode = 0xffff;
 		return true;

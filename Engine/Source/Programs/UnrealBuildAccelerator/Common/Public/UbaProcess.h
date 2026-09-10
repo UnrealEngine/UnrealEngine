@@ -95,6 +95,8 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		// Sets process.m_isArmBinary from the image header. Returns false and leaves it untouched if the image can't be read
 		static bool ResolveIsArmBinary(ProcessImpl& process);
+		#else
+		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
 		#endif
 
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
@@ -105,10 +107,6 @@ namespace uba
 
 		const tchar* InternalGetChildLogFile(StringBufferBase& temp);
 		
-		#if !PLATFORM_WINDOWS
-		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
-		#endif
-
 		u32 InternalCreateProcess(Vector<tchar>& environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
@@ -130,6 +128,8 @@ namespace uba
 		SharedEvent m_cancelEvent;
 		SharedEvent m_writeEvent;
 		SharedEvent m_readEvent;
+		struct StdPipes;
+		StdPipes* m_stdPipes = nullptr; // Owned by ThreadRun; callbacks joined before destruction.
 	#else
 		Futex m_comMemoryLock;
 		SharedEvent& m_cancelEvent;

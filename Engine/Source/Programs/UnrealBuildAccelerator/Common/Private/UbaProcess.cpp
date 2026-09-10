@@ -11,6 +11,7 @@
 #include "UbaStorage.h"
 
 #if PLATFORM_WINDOWS
+#include "UbaStdPipe.h"
 #include "UbaDetoursPayload.h"
 #include <winternl.h>
 #include <Psapi.h>
@@ -110,6 +111,11 @@ namespace uba
 
 		void Flush()
 		{
+			if (IsWindows && process.m_session.m_suppressLogging)
+			{
+				currentString.clear();
+				return;
+			}
 			if (!currentString.empty())
 				process.InternalLogLine(false, TString(currentString), logType);
 			currentString.clear();
@@ -117,6 +123,11 @@ namespace uba
 
 		void ReadData(char* buf, u32 readCount)
 		{
+			if (IsWindows && process.m_session.m_suppressLogging)
+			{
+				currentString.clear();
+				return;
+			}
 			char* startPos = buf;
 			char* end = buf + readCount;
 
@@ -146,6 +157,10 @@ namespace uba
 		LogEntryType logType;
 		TString currentString;
 	};
+
+	#if PLATFORM_WINDOWS
+	#include "UbaProcessStdPipes.inl"
+	#endif
 
 	struct ImageInfo
 	{
@@ -219,6 +234,10 @@ namespace uba
 	,	m_shared(parent ? parent->m_shared : *new Shared)
 	,	m_messageThreadDone(EventResetType_Manual)
 	{
+		#if PLATFORM_WINDOWS
+		// Native processes also wait on cancellation, without polling.
+		m_cancelEvent.Create(EventResetType_Manual);
+		#endif
 		if (!m_comMemory.memory)
 			return;
 
@@ -236,9 +255,8 @@ namespace uba
 			m_readEvent.Create(name, true);
 			return;
 		}
-		#endif
-
 		m_cancelEvent.Create(EventResetType_Manual);
+		#endif
 		m_writeEvent.Create(EventResetType_Auto);
 		m_readEvent.Create(EventResetType_Auto);
 	}
@@ -692,6 +710,24 @@ namespace uba
 
 	bool ProcessImpl::WaitForRead()
 	{
+		#if PLATFORM_WINDOWS
+		// Prefer the last RPC over process exit when both are signaled.
+		HANDLE events[] = { m_readEvent.GetHandle(), (HANDLE)m_nativeProcessHandle, m_cancelEvent.GetHandle() };
+		DWORD res = WaitForMultipleObjects(3, events, FALSE, INFINITE);
+		if (m_cancelled || res == WAIT_OBJECT_0 + 2)
+			return false;
+		if (res == WAIT_OBJECT_0)
+			return true;
+		if (res == WAIT_OBJECT_0 + 1)
+		{
+			if (m_readEvent.IsSet(0))
+				return true;
+			IsActive(); // Preserve missing-exit-message diagnostics.
+		}
+		else
+			m_session.m_logger.Error(TC("Failed waiting for process message (%s)"), LastErrorToText().data);
+		return false;
+		#else
 		// This number could be bigger but
 		// 1. It would delay ctrl-c
 		// 2. If processes crashes and does not send exit message
@@ -708,6 +744,7 @@ namespace uba
 			if (m_cancelled)
 				return false;
 		}
+		#endif
 	}
 
 	void ProcessImpl::SetWritten()
@@ -746,16 +783,22 @@ namespace uba
 
 		while (!IsCancelled())
 		{
+			#if PLATFORM_WINDOWS
+			StdPipes stdPipes(*this);
+			m_stdPipes = &stdPipes;
+			auto resetPipes = MakeGuard([&]() { m_stdPipes = nullptr; });
+			#else
+			PipeReader stdReaders[] = { { *this, LogEntryType_Info }, { *this, LogEntryType_Error } };
+			#endif
+
 			exitCode = InternalCreateProcess(environment, m_comMemory.handle, m_comMemory.offset);
 
 			#if !PLATFORM_WINDOWS
-			PipeReader outReader(*this, LogEntryType_Info);
-			PipeReader errReader(*this, LogEntryType_Error);
 			Atomic<bool> pollStdDone = false;
 			Thread pollStdThread([&]()
 			{
 				while (!pollStdDone)
-					if (!PollStdPipes(outReader, errReader, -1))
+					if (!PollStdPipes(stdReaders[0], stdReaders[1], -1))
 						return false;
 				return true;
 			}, TC("PollStd"));
@@ -764,6 +807,19 @@ namespace uba
 			if (exitCode == 0)
 			{
 				m_session.ProcessNativeCreated(*this);
+
+				#if PLATFORM_WINDOWS
+				if (!m_detourEnabled)
+				{
+					HANDLE events[] = { (HANDLE)m_nativeProcessHandle, m_cancelEvent.GetHandle() };
+					DWORD res = WaitForMultipleObjects(2, events, FALSE, INFINITE);
+					if (res != WAIT_OBJECT_0 && res != WAIT_OBJECT_0 + 1)
+					{
+						m_session.m_logger.Error(TC("Failed waiting for native process (%s)"), LastErrorToText().data);
+						exitCode = UBA_EXIT_CODE(13);
+					}
+				}
+				#endif
 
 				bool loop = m_detourEnabled;
 				while (loop && WaitForRead())
@@ -821,17 +877,25 @@ namespace uba
 
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
+			#if PLATFORM_WINDOWS
+			else if (m_nativeProcessHandle != InvalidProcHandle)
+				InternalExitProcess(true); // Creation can fail after the suspended process has been created.
+			#endif
 
 			// For some reason a parent can exit before a child. I've seen it happen on ClangEditor win64 and also with some experimental features enabled on msvc
 			// We need to wait also because we need all written files to be added in shared file system
 			WaitForChildrenExit();
 
-			#if !PLATFORM_WINDOWS
+			#if PLATFORM_WINDOWS
+			stdPipes.Stop();
+			if (stdPipes.failed && exitCode == 0)
+				exitCode = UBA_EXIT_CODE(18);
+			#else
 			pollStdDone = true;
 			pollStdThread.Wait();
-			PollStdPipes(outReader, errReader, -1);
-			outReader.Flush();
-			errReader.Flush();
+			PollStdPipes(stdReaders[0], stdReaders[1], -1);
+			for (auto& reader : stdReaders)
+				reader.Flush();
 			#endif
 			
 			if (cancelled)
@@ -1882,6 +1946,16 @@ namespace uba
 		// Transfer child times and clear
 		WaitForChildrenExit();
 
+		#if PLATFORM_WINDOWS
+		// Keep readers active while waiting for children, then finish all output
+		// before callbacks and reuse state updates can change its attribution.
+		m_stdPipes->Pause();
+		m_stdPipes->Flush();
+		if (m_stdPipes->failed && prevExitCode == 0)
+			prevExitCode = UBA_EXIT_CODE(18);
+		auto resumeStdPipes = MakeGuard([&]() { m_stdPipes->Start(); });
+		#endif
+
 		for (auto& child : m_childProcesses)
 		{
 			auto& process = *(ProcessImpl*)child.m_process;
@@ -2370,9 +2444,6 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 
-		HANDLE readPipe = INVALID_HANDLE_VALUE;
-		auto readPipeGuard = MakeGuard([&]() { CloseHandle(readPipe); });
-
 		bool allowCustomAllocator = true;
 
 		if (!m_parentProcess)
@@ -2445,13 +2516,32 @@ namespace uba
 			ZeroMemory(&processInfo, sizeof(processInfo));
 
 			DWORD creationFlags = CREATE_DEFAULT_ERROR_MODE | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP | m_startInfo.priorityClass;
-			BOOL inheritHandles = false;
+			BOOL inheritHandles = TRUE;
 
+			// /MD tools can initialize the CRT before the injected DLL. Supply real standard
+			// handles at process creation even with DETACHED_PROCESS: replacing absent handles
+			// in the detours later cannot repair the CRT's cached disconnected file descriptors.
+			HANDLE inheritedHandles[3] = {};
+			auto inheritedHandlesGuard = MakeGuard([&]()
+			{
+				for (HANDLE handle : inheritedHandles)
+					if (handle && handle != INVALID_HANDLE_VALUE)
+						CloseHandle(handle);
+			});
+			if (!m_stdPipes->Create(inheritedHandles))
+			{
+				logger.Error(TC("Failed to create standard pipes (%s)"), LastErrorToText().data);
+				return UBA_EXIT_CODE(18);
+			}
+			si.hStdInput = inheritedHandles[0];
+			si.hStdOutput = inheritedHandles[1];
+			si.hStdError = inheritedHandles[2];
+			si.dwFlags |= STARTF_USESTDHANDLES;
 
 			SIZE_T attributesBufferSize = 0;
-			::InitializeProcThreadAttributeList(nullptr, 1, 0, &attributesBufferSize);
+			::InitializeProcThreadAttributeList(nullptr, 2, 0, &attributesBufferSize);
 
-			u8 attributesBuffer[128];
+			alignas(void*) u8 attributesBuffer[256];
 			if (sizeof(attributesBuffer) < attributesBufferSize)
 			{
 				logger.Error(TC("Attributes buffer is too small, needs to be at least %llu"), u64(attributesBufferSize));
@@ -2459,7 +2549,7 @@ namespace uba
 			}
 
 			PPROC_THREAD_ATTRIBUTE_LIST attributes = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributesBuffer);
-			if (!::InitializeProcThreadAttributeList(attributes, 1, 0, &attributesBufferSize))
+			if (!::InitializeProcThreadAttributeList(attributes, 2, 0, &attributesBufferSize))
 			{
 				logger.Error(TC("InitializeProcThreadAttributeList failed (%s)"), LastErrorToText().data);
 				return UBA_EXIT_CODE(3);
@@ -2467,6 +2557,11 @@ namespace uba
 
 			auto destroyAttr = MakeGuard([&]() { ::DeleteProcThreadAttributeList(attributes); });
 
+			if (!::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr))
+			{
+				logger.Error(TC("UpdateProcThreadAttribute failed when setting standard handle list (%s)"), LastErrorToText().data);
+				return UBA_EXIT_CODE(18);
+			}
 
 			siex.lpAttributeList = attributes;
 			creationFlags |= EXTENDED_STARTUPINFO_PRESENT;
@@ -2479,6 +2574,8 @@ namespace uba
 				return ProcessCancelExitCode;
 			}
 
+			// Native tools may spawn children without no-window flags. Keep their
+			// hidden console inheritable; only detoured child creation is controlled.
 			bool isDetachedProcess = m_startInfo.rules->AllowDetach() && m_detourEnabled;
 
 			HANDLE hJob = CreateJobObject(nullptr, nullptr);
@@ -2512,59 +2609,22 @@ namespace uba
 
 				LPCWSTR workingDir = *m_realWorkingDir ? m_realWorkingDir : NULL;
 
-				if (m_detourEnabled)
+				BOOL created = m_detourEnabled
+					? DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL)
+					: CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo);
+				if (created)
 				{
-					//u64 createStartTime = GetTime();
-					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL))
+					DisableProcessPowerThrottling(processInfo.hProcess);
+					#if UBA_DEBUG && UBA_DEBUG_LOG_ENABLED
+					if (!m_detourEnabled && *m_startInfo.logFile)
 					{
-						//m_startTime += GetTime() - createStartTime;
-
-						DisableProcessPowerThrottling(processInfo.hProcess);
-						break;
+						Logger* processLogger = StartDebugLogger(logger, m_startInfo.logFile);
+						processLogger->Info(TC("NOT DETOURED"));
+						processLogger->Log(LogEntryType_Info, commandLine.c_str(), u32(commandLine.size()));
+						StopDebugLogger(processLogger);
 					}
-				}
-				else
-				{
-					SECURITY_ATTRIBUTES saAttr;
-					saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
-					saAttr.bInheritHandle = TRUE;
-					saAttr.lpSecurityDescriptor = NULL;
-
-					HANDLE writePipe;
-					if (!CreatePipe(&readPipe, &writePipe, &saAttr, 0))
-					{
-						logger.Error(TC("CreatePipe failed"));
-						return UBA_EXIT_CODE(18);
-					}
-
-					auto writePipeGuard = MakeGuard([&]() { CloseHandle(writePipe); });
-
-					if (!SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0))
-					{
-						logger.Error(TC("SetHandleInformation failed"));
-						return UBA_EXIT_CODE(18);
-					}
-
-					si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-					si.hStdError = writePipe;
-					si.hStdOutput = writePipe;
-					si.dwFlags |= STARTF_USESTDHANDLES;
-
-					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo))
-					{
-						DisableProcessPowerThrottling(processInfo.hProcess);
-
-						#if UBA_DEBUG && UBA_DEBUG_LOG_ENABLED
-						if (*m_startInfo.logFile)
-						{
-							Logger* processLogger = StartDebugLogger(logger, m_startInfo.logFile);
-							processLogger->Info(TC("NOT DETOURED"));
-							processLogger->Log(LogEntryType_Info, commandLine.c_str(), u32(commandLine.size()));
-							StopDebugLogger(processLogger);
-						}
-						#endif
-						break;
-					}
+					#endif
+					break;
 				}
 
 				DWORD error = GetLastError();
@@ -2628,6 +2688,8 @@ namespace uba
 			}
 
 			destroyAttr.Execute();
+			inheritedHandlesGuard.Execute();
+			m_stdPipes->Start();
 
 			m_nativeProcessHandle = (ProcHandle)(u64)processInfo.hProcess;
 			m_nativeProcessId = processInfo.dwProcessId;
@@ -2739,36 +2801,6 @@ namespace uba
 		}
 
 		closeThreadHandle.Execute();
-
-		if (!m_detourEnabled)
-		{
-			PipeReader pipeReader(*this, LogEntryType_Info);
-			TString currentString;
-			while (true)
-			{
-				DWORD exitCode = STILL_ACTIVE;
-				GetExitCodeProcess((HANDLE)m_nativeProcessHandle, &exitCode);
-				
-				while (true)
-				{
-					DWORD totalBytesAvailable = 0;
-					if (!PeekNamedPipe(readPipe, NULL, 0, NULL, &totalBytesAvailable, NULL))
-						break;
-					if (totalBytesAvailable == 0)
-						break;
-					char buf[4096];
-					DWORD readCount = 0;
-					if (!::ReadFile(readPipe, buf, sizeof(buf) - 1, &readCount, NULL))
-						break;
-					buf[readCount] = 0;
-					pipeReader.ReadData(buf, readCount);
-				}
-
-				if (exitCode != STILL_ACTIVE)
-					break;
-				WaitForSingleObject((HANDLE)m_nativeProcessHandle, 1000);
-			}
-		}
 
 #else // #if PLATFORM_WINDOWS
 
