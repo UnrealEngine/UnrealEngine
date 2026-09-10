@@ -29,6 +29,9 @@
 
 #define FIXED_VERTEX_INDEX 0xFFFF
 
+// 3 + 3 floats because of the format defined in FMorphGPUSkinVertex
+#define NUM_FLOATS_IN_FORMAT 6
+
 #if GPUSKIN_APEX_CLOTH
 	#define GPUSkinVF GPUSkinAPEXClothVF.Common
 #else
@@ -80,14 +83,6 @@ struct FVertexFactoryInput
 		#error Too many texture coordinate sets defined on GPUSkin vertex input. Max: 4.
 	#endif
 #endif // NUM_MATERIAL_TEXCOORDS_VERTEX
-
-#if GPUSKIN_MORPH_BLEND
-	// NOTE: TEXCOORD6,TEXCOORD7 used instead of POSITION1,NORMAL1 since those semantics are not supported by Cg 
-	/** added to the Position */
-	float3	DeltaPosition	: ATTRIBUTE9;	//POSITION1;
-	/** added to the TangentZ and then used to derive new TangentX,TangentY, .w contains the weight of the tangent blend */
-	float3	DeltaTangentZ	: ATTRIBUTE10;	//NORMAL1;
-#endif
 
 #if GPUSKIN_MORPH_BLEND || GPUSKIN_APEX_CLOTH
 	uint VertexID : SV_VertexID;
@@ -513,16 +508,22 @@ float3 UnpackedPosition( FVertexFactoryInput Input )
 */
 float3 MorphPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
-	return Intermediates.UnpackedPosition + Input.DeltaPosition;
+
+	uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+	float3 DeltaPosition = float3(
+		GPUSkinVF.MorphBuffer[Offset + 0],
+		GPUSkinVF.MorphBuffer[Offset + 1],
+		GPUSkinVF.MorphBuffer[Offset + 2]);
+
+	return Intermediates.UnpackedPosition + DeltaPosition;
 }
 
 float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
+	uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+
 	if (ResolvedView.FrameCounter == GPUSkinVF.MorphUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
 	{
-		// 3 + 3 floats because of the format defined in FMorphGPUSkinVertex
-		uint Offset = Input.VertexID * (3 + 3);
-
 		float3 PreviousDeltaPosition = float3(
 			GPUSkinVF.PreviousMorphBuffer[Offset + 0],
 			GPUSkinVF.PreviousMorphBuffer[Offset + 1],
@@ -530,7 +531,13 @@ float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedi
 
 		return Intermediates.UnpackedPosition + PreviousDeltaPosition;
 	}
-	return Intermediates.UnpackedPosition + Input.DeltaPosition;
+
+	float3 DeltaPosition = float3(
+		GPUSkinVF.MorphBuffer[Offset + 0],
+		GPUSkinVF.MorphBuffer[Offset + 1],
+		GPUSkinVF.MorphBuffer[Offset + 2]);
+
+	return Intermediates.UnpackedPosition + DeltaPosition;
 }
 #endif // GPUSKIN_MORPH_BLEND
 
@@ -748,8 +755,14 @@ float3x3 SkinTangents( FVertexFactoryInput Input, FVertexFactoryIntermediates In
 	if (IsMorphTarget())
 	{
 #if GPUSKIN_MORPH_BLEND
+		uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+		float3 DeltaTangentZ = float3(
+			GPUSkinVF.MorphBuffer[Offset + 3],
+			GPUSkinVF.MorphBuffer[Offset + 4],
+			GPUSkinVF.MorphBuffer[Offset + 5]);
+
 		// calc new normal by offseting it with the delta
-		LocalTangentZ.xyz = normalize(LocalTangentZ.xyz + Input.DeltaTangentZ);
+		LocalTangentZ.xyz = normalize(LocalTangentZ.xyz + DeltaTangentZ);
 		// derive the new tangent by orthonormalizing the new normal against
 		// the base tangent vector (assuming these are normalized)
 		LocalTangentX = normalize(LocalTangentX - dot(LocalTangentX, LocalTangentZ.xyz) * LocalTangentZ.xyz);

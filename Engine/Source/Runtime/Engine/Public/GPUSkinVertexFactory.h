@@ -251,12 +251,6 @@ struct FGPUSkinDataType : public FStaticMeshDataType
 	/** If this is a morph target */
 	bool bMorphTarget = false;
 
-	/** Morph target stream which has the position deltas to add to the vertex position */
-	FVertexStreamComponent DeltaPositionComponent;
-
-	/** Morph target stream which has the TangentZ deltas to add to the vertex normals */
-	FVertexStreamComponent DeltaTangentZComponent;
-
 	/** Morph vertex buffer pool double buffering delta data  */
 	class FMorphVertexBufferPool* MorphVertexBufferPool = nullptr;
 };
@@ -554,9 +548,6 @@ protected:
 	/** Shader bindings are stored here in the uniform buffer. */
 	FUniformBufferRHIRef UniformBuffer;
 
-	TRefCountPtr<FRHIStreamSourceSlot> MorphDeltaBufferSlot;
-	int32 MorphDeltaStreamIndex = -1;
-
 private:
 	uint32 NumBones;
 	uint32 BoneOffset;
@@ -608,11 +599,11 @@ protected:
 	*/
 	virtual void AddVertexElements(FVertexDeclarationElementList& OutElements) override;
 
-	static void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FGPUSkinDataType& GPUSkinData, FVertexDeclarationElementList& Elements, FVertexStreamList& InOutStreams, int32& OutMorphDeltaStreamIndex);
+	static void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FGPUSkinDataType& GPUSkinData, FVertexDeclarationElementList& Elements, FVertexStreamList& InOutStreams);
 };
 
 
-/** Vertex factory with vertex stream components for GPU-skinned and morph target streams */
+/** Vertex factory with vertex stream components for GPU-skinned */
 class FGPUBaseSkinAPEXClothVertexFactory
 {
 public:

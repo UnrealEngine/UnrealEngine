@@ -122,27 +122,6 @@ static_assert(sizeof(ispc::FMatrix44f) == sizeof(FMatrix44f), "sizeof(ispc::FMat
 static_assert(sizeof(ispc::FMatrix3x4) == sizeof(FMatrix3x4), "sizeof(ispc::FMatrix3x4) != sizeof(FMatrix3x4)");
 #endif
 
-class FNullMorphVertexBuffer : public FVertexBuffer
-{
-public:
-	FNullMorphVertexBuffer() = default;
-	~FNullMorphVertexBuffer() = default;
-
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		// Enough data for 64k vertices mesh
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateVertex<FMorphGPUSkinVertex>(TEXT("FNullMorphVertexBuffer"), 65535)
-			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
-			.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask)
-			.SetInitActionZeroData();
-
-		VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
-	}
-};
-
-TGlobalResource<FNullMorphVertexBuffer, FRenderResource::EInitPhase::Pre> GNullMorphVertexBuffer;
-
 /*-----------------------------------------------------------------------------
  FSharedPoolPolicyData
  -----------------------------------------------------------------------------*/
@@ -605,6 +584,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryCommonShaderParameters, )
 	SHADER_PARAMETER_SRV(Buffer<uint>, InputWeightStream)
 	SHADER_PARAMETER_SRV(Buffer<uint>, SectionBoneMap)
 	SHADER_PARAMETER_SRV(Buffer<float>, PreviousMorphBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float>, MorphBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryUniformShaderParameters, )
@@ -621,6 +601,8 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 {
 	const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 	const FMorphVertexBuffer* PreviousMorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(true);
+	const FMorphVertexBuffer* MorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(false);
+	const bool bMorphBufferValid = MorphVertexBuffer && MorphVertexBuffer->GetSRV();
 
 	if (ShaderData.HasBoneBufferForReading(false))
 	{
@@ -656,8 +638,9 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 	}
 	ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
 	ShaderParameters.SectionBoneMap = ShaderData.SectionBoneMapBuffer ? ShaderData.SectionBoneMapBuffer : GNullVertexBuffer.VertexBufferSRV;
-	ShaderParameters.bIsMorphTarget = VertexFactory->IsMorphTarget() ? 1 : 0;
-	ShaderParameters.PreviousMorphBuffer = PreviousMorphVertexBuffer ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
+	ShaderParameters.bIsMorphTarget = (VertexFactory->IsMorphTarget() && bMorphBufferValid) ? 1 : 0;
+	ShaderParameters.PreviousMorphBuffer = (PreviousMorphVertexBuffer && PreviousMorphVertexBuffer->GetSRV()) ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
+	ShaderParameters.MorphBuffer = bMorphBufferValid ? MorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
 	ShaderParameters.MorphUpdatedFrameNumber = VertexFactory->GetMorphVertexBufferUpdatedFrameNumber();
 	ShaderParameters.InputWeightIndexSize = ShaderData.InputWeightIndexSize;
 	ShaderParameters.InputWeightStream = ShaderData.InputWeightStream ? ShaderData.InputWeightStream : GNullVertexBuffer.VertexBufferSRV;
@@ -739,8 +722,6 @@ void FGPUBaseSkinVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 			UniformBuffer = RHICreateUniformBuffer(nullptr, &FGPUSkinVertexFactoryUniformShaderParameters::GetStructMetadata()->GetLayout(), EUniformBufferUsage::UniformBuffer_MultiFrame);
 		}
 	}
-
-	MorphDeltaBufferSlot = FRHIStreamSourceSlot::Create(GNullMorphVertexBuffer.VertexBufferRHI.GetReference());
 }
 
 void FGPUBaseSkinVertexFactory::ReleaseRHI()
@@ -794,12 +775,6 @@ void FGPUBaseSkinVertexFactory::UpdateMorphState(FRHICommandListBase& RHICmdList
 {
 	check(Data);
 	Data->bMorphTarget = bUseMorphTarget;
-
-	if (bUseMorphTarget)
-	{
-		const FMorphVertexBuffer* MorphVertexBuffer = GetMorphVertexBuffer(false);
-		RHICmdList.UpdateStreamSourceSlot(MorphDeltaBufferSlot, MorphVertexBuffer ? MorphVertexBuffer->VertexBufferRHI : GNullMorphVertexBuffer.VertexBufferRHI);
-	}
 }
 
 void FGPUBaseSkinVertexFactory::CopyDataTypeForLocalVertexFactory(FLocalVertexFactory::FDataType& OutDestData) const
@@ -837,10 +812,8 @@ uint32 FGPUBaseSkinVertexFactory::GetMorphVertexBufferUpdatedFrameNumber() const
 
 void FGPUBaseSkinVertexFactory::GetOverrideVertexStreams(FVertexInputStreamArray& VertexStreams) const
 {
-	if (MorphDeltaStreamIndex >= 0)
-	{
-		VertexStreams.Emplace(MorphDeltaStreamIndex, 0, MorphDeltaBufferSlot);
-	}
+	// Morph target deltas are now read via the MorphBuffer SRV (see GetGPUSkinVertexFactoryCommonShaderParameters),
+	// so this vertex factory no longer contributes any override vertex streams.
 }
 
 /*-----------------------------------------------------------------------------
@@ -956,10 +929,6 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_UByte4, 14, 0, false));
 		Elements.Add(FVertexElement(StreamIndex++, 4, VET_UByte4N, 15, 0, false));
 	}
-
-	// Morph blend data
-	Elements.Add(FVertexElement(StreamIndex, 0, VET_Float3, 9, 0, false));
-	Elements.Add(FVertexElement(StreamIndex++, 12, VET_Float3, 10, 0, false));
 	
 	// Primitive ID stream
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
@@ -970,7 +939,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
-void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FGPUSkinDataType& GPUSkinData, FVertexDeclarationElementList& OutElements, FVertexStreamList& InOutStreams, int32& OutMorphDeltaStreamIndex)
+void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FGPUSkinDataType& GPUSkinData, FVertexDeclarationElementList& OutElements, FVertexStreamList& InOutStreams)
 {
 	check(InputStreamType == EVertexInputStreamType::Default);
 
@@ -1032,21 +1001,13 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLeve
 			OutElements.Add(AccessStreamComponent(GPUSkinData.BoneWeights, 15, InOutStreams));
 		}
 	}
-
-	FVertexElement DeltaPositionElement = AccessStreamComponent(GPUSkinData.DeltaPositionComponent, 9, InOutStreams);
-	OutElements.Add(DeltaPositionElement);
-	OutElements.Add(AccessStreamComponent(GPUSkinData.DeltaTangentZComponent, 10, InOutStreams));
-
-	// Cache delta stream index (position & tangentZ share the same stream)
-	OutMorphDeltaStreamIndex = DeltaPositionElement.StreamIndex;
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
 void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FGPUSkinDataType& GPUSkinData, FVertexDeclarationElementList& OutElements)
 {
 	FVertexStreamList VertexStreams;
-	int32 MorphDeltaStreamIndex;
-	GetVertexElements(FeatureLevel, InputStreamType, GPUSkinData, OutElements, VertexStreams, MorphDeltaStreamIndex);
+	GetVertexElements(FeatureLevel, InputStreamType, GPUSkinData, OutElements, VertexStreams);
 
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
@@ -1063,7 +1024,7 @@ template <GPUSkinBoneInfluenceType BoneInfluenceType>
 void TGPUSkinVertexFactory<BoneInfluenceType>::AddVertexElements(FVertexDeclarationElementList& OutElements)
 {
 	check(Data.IsValid());
-	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, *Data, OutElements, Streams, MorphDeltaStreamIndex);
+	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, *Data, OutElements, Streams);
 
 	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, OutElements, 11);
 }

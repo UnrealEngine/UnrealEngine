@@ -2231,14 +2231,6 @@ void InitGPUSkinVertexFactoryComponents(FGPUSkinDataType* VertexFactoryData, con
 
 	VertexFactoryData->bMorphTarget = false;
 	VertexFactoryData->MorphVertexBufferPool = VertexBuffers.MorphVertexBufferPool;
-
-	// delta positions for morph targets
-	VertexFactoryData->DeltaPositionComponent = FVertexStreamComponent(
-		nullptr, STRUCT_OFFSET(FMorphGPUSkinVertex, DeltaPosition), sizeof(FMorphGPUSkinVertex), VET_Float3, EVertexStreamUsage::Overridden);
-
-	// delta normals for morph targets
-	VertexFactoryData->DeltaTangentZComponent = FVertexStreamComponent(
-		nullptr, STRUCT_OFFSET(FMorphGPUSkinVertex, DeltaTangentZ), sizeof(FMorphGPUSkinVertex), VET_Float3, EVertexStreamUsage::Overridden);
 }
 
 /** 
