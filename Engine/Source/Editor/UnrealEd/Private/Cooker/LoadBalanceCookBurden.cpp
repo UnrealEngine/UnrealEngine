@@ -417,7 +417,7 @@ void FCookGraphLoadBalancer::LogResults()
 	UE_LOGF(LogCook, Display, "CookMultiprocess loadbalanced %d packages across %d CookWorkers.",
 		NumVertices, WorkerIds.Num());
 	UE_LOGF(LogCook, Display, "\t   SingleProcess: Saves=%d, Loads=%d, Cost=%.3f, FractionOfSingleProcessCost=%.3f",
-		NumVertices, NumVertices, SingleProcessCost, SingleProcessCost / SingleProcessCost);
+		NumVertices, NumVertices, SingleProcessCost, 1.0f);
 	for (int32 WorkerIndex = 0; WorkerIndex < WorkerIds.Num(); ++WorkerIndex)
 	{
 		FWorkerLoad& WorkerLoad = WorkerLoads[WorkerIndex];
