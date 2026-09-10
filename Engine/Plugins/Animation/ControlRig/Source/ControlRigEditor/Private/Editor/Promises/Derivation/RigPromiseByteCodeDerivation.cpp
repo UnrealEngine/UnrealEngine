@@ -5,7 +5,10 @@
 #include "Misc/AssertionMacros.h"
 #include "RigVMCore/RigVMByteCode.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
+#include "RigVMModel/RigVMFunctionLibrary.h"
+#include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMPin.h"
+#include "RigVMStringUtils.h"
 #include "UObject/StructOnScope.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
@@ -53,6 +56,41 @@ namespace UE::ControlRigEditor::Promises::Private
 		}
 		const FName Name(*InNamePin->GetDefaultValue());
 		return Name.IsNone() ? NAME_None : Name;
+	}
+
+	/** Returns a label for a spawn whose element name is generated, built from the nodes reaching it. */
+	static FName BuildGeneratedSpawnLabel(
+		const TConstArrayView<TWeakObjectPtr<UObject>> InCallSubjects,
+		const URigVMNode& InSpawnNode)
+	{
+		TArray<FString> Parts;
+		Parts.Reserve(InCallSubjects.Num() + 1);
+
+		for (const TWeakObjectPtr<UObject>& Entry : InCallSubjects)
+		{
+			const URigVMNode* const Node = Cast<URigVMNode>(Entry.Get());
+			if (!Node || Node == &InSpawnNode)
+			{
+				continue;
+			}
+
+			const URigVMGraph* const OwningGraph = Node->GetGraph();
+			if (OwningGraph && OwningGraph->IsA<URigVMFunctionLibrary>())
+			{
+				continue;
+			}
+
+			// A node reached twice in one chain contributes nothing the first occurrence did not.
+			const FString NodeName = Node->GetName();
+			if (Parts.IsEmpty() || Parts.Last() != NodeName)
+			{
+				Parts.Add(NodeName);
+			}
+		}
+
+		Parts.Add(InSpawnNode.GetName());
+
+		return FName(*RigVMStringUtils::JoinNodePath(Parts));
 	}
 
 	/** Walks bytecode regions and derives spawn promises from hierarchy add units and conditional/repeatable execution paths. */
@@ -187,8 +225,8 @@ namespace UE::ControlRigEditor::Promises::Private
 			FName ElementName = FindStaticNamePinValue(UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddElement, Name)));
 			if (ElementName.IsNone())
 			{
-				// Fall back to the node name if the name is procedurally generated
-				ElementName = UnitNode->GetFName();
+				// Built from the nodes reaching the spawn, not from the spawn node alone.
+				ElementName = BuildGeneratedSpawnLabel(SiteChain.CallSubjects, *UnitNode);
 			}
 
 			const bool bOpenRange = bImportsFromSkeleton || SiteChain.bRepeatable;
