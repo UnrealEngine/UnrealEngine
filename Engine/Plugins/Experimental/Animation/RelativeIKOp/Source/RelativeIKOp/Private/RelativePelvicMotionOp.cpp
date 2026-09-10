@@ -290,8 +290,8 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			
 			const FVector BoneLoc = InSourceGlobalPose[SourceBoneIdx].GetLocation();
 			const FVector BoneDelta = BoneLoc - NodeDeltaData[NodeIdx].PrevSourceLocation;
-			// Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime)) ? BoneDelta / InDeltaTime : FVector::ZeroVector;
-			Velocity[NodeIdx] = BoneDelta;
+			Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime*Settings.DistanceThreshold)) ? 10*BoneDelta/(InDeltaTime*Settings.DistanceThreshold) : FVector::ZeroVector;
+			// Velocity[NodeIdx] = BoneDelta;
 		}
 		
 		// Pull solver params from op settings
@@ -346,6 +346,17 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	{
 		// Add pelvic bone delta to bone/children
 		UpdatePelvisTarget(OutTargetGlobalPose, InProcessor, TargetPoseOverlay, TargetPelvisIdx);
+
+		// Update Pin Bone
+		for (int32 PinIdx=0; PinIdx < CheckPinData.Num(); ++PinIdx)
+		{
+			const FRelativePinBoneData& PinData = CheckPinData[PinIdx]; 
+			int32 TargetBoneIdx = PinData.TargetBoneIndex;
+			const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+			FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+		
+			OutTargetGlobalPose[TargetBoneIdx] = PinTransform;
+		}
 
 		// Mark damping initialized after first solve/apply
 		bPelvisDampingInitialized = true;

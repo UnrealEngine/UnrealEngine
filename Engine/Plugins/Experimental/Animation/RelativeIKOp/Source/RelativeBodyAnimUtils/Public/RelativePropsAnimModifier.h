@@ -27,6 +27,10 @@ struct FPropsInfo
 	// Prop that decide character position, which will be used to change pelvis transform
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
     bool PropIsPelvisOffsetAnchors = false;
+    
+    // Prop that is fixed for relative IK
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+    bool PropIsForceFixed = false;
 
 	// Source skeletal mesh bone to attach prop to
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))

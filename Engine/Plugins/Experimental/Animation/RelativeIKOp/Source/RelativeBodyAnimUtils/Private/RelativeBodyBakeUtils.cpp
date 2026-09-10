@@ -750,7 +750,7 @@ void AppendPropToBakeData(
 		OutBakeData,
 		AttachBone,
 		AttachTfm,
-		false,
+		PropInfo.PropIsForceFixed,
 		true,
 		true,
 		bBakeFloor);

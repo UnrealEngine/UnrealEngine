@@ -263,7 +263,7 @@ void ComputePairConstraints(
 		}
 		
 		// Allow amplify for non-fixed attach<->target pairs
-		bool bAmplifyPair = (!NodeDataA.bIsFixed && !NodeDataB.bIsFixed) && (NodeGraphDataA.bAttachBone || NodeGraphDataB.bAttachBone);
+		bool bAmplifyPair = ((!NodeDataA.bIsFixed && !NodeDataB.bIsFixed) || (NodeGraphDataA.bAttachBone || NodeGraphDataB.bAttachBone));
 		
 		// TODO: Properly handle constraint types here
 		ERelativeBodyNodeConstraintType ConstraintType = SolverContext.EdgeData[EdgeIdx].ConstraintType;
@@ -832,7 +832,7 @@ void SolveConstraints(
 				// Attempt to make old range constant work with frame-rate agnostic velocity
 				// const double VRef = 30.0f;
 				// TODO: Think about better fps-agnostic params
-				const double DampedDeltaMax = SolveParams.AttachDampingMotionRate * (1.0 + FMath::Abs(PropVel[Dim]));
+				const double DampedDeltaMax = SolveParams.AttachDampingMotionRate * (0.01+FMath::Abs(PropVel[Dim]));
 				const double DampedDelta = FMath::Clamp(Deltas(AttachIdx), -DampedDeltaMax, DampedDeltaMax);
 				const double TotalDampedDelta = FMath::Clamp(DampedDelta, -DampingLimit, DampingLimit);
 
