@@ -1669,7 +1669,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Active plugin filters: %ls", 
 				*WriteToString<256>(OwningContentBrowserName), *PluginFiltersString);
 		});
-		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPluginsWithContent();
+		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPluginsWithContentOrVerse();
 		for (const TSharedRef<IPlugin>& Plugin : Plugins)
 		{
 			if (!PluginPathFilters->PassesAllFilters(Plugin))

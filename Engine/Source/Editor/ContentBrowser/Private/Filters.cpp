@@ -300,7 +300,7 @@ void FFilter_PluginDependencies::RebuildPermissionList()
 		}
 
 		const TSharedPtr<IPlugin> DepPlugin = IPluginManager::Get().FindPlugin(PluginRef.Name);
-		if (DepPlugin.IsValid() && DepPlugin->IsEnabled() && DepPlugin->IsMounted() && DepPlugin->CanContainContent())
+		if (DepPlugin.IsValid() && DepPlugin->IsEnabled() && DepPlugin->IsMounted() && (DepPlugin->CanContainContent() || DepPlugin->CanContainVerse()))
 		{
 			PathPermissionList->AddAllowListItem(NAME_PluginDeps, DepPlugin->GetMountedAssetPath());
 		}

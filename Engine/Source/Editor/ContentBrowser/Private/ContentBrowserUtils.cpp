@@ -1836,7 +1836,7 @@ FText ContentBrowserUtils::GetUserFacingPathFromVirtualPath(FName VirtualPath)
 							if (UE::Core::FVersePath::TryMake(PluginVersePath, Plugin->GetVersePath()))
 							{
 								// Make sure there are no other plugins with the same Verse path.
-								if (Algo::NoneOf(PluginManager.GetEnabledPluginsWithContent(), [&Plugin, &PluginVersePath](const TSharedPtr<IPlugin>& OtherPlugin)
+								if (Algo::NoneOf(PluginManager.GetEnabledPluginsWithContentOrVerse(), [&Plugin, &PluginVersePath](const TSharedPtr<IPlugin>& OtherPlugin)
 								{
 									if (Plugin == OtherPlugin)
 									{
