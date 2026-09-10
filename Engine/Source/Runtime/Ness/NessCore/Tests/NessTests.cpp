@@ -174,8 +174,6 @@ private:
 		return Out;
 	}
 
-	TArray<char> GetNameData() const;
-
 	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return EnumDeclarations.Find(Id); }
 	virtual const FStructDeclaration*	Find(FStructId Id) const override { return StructDeclarations.FindChecked(FDeclId(Id)); }
 	virtual FDeclId						Lower(FBindId Id) const override
@@ -262,18 +260,6 @@ TArray64<uint8> FTestBatchBuilder::Write()
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 	WriteInt(Out, TestMagics[4]);
 		
-	return Out;
-}
-
-TArray<char> FTestBatchBuilder::GetNameData() const
-{
-	TArray<char> Out;
-	Out.Reserve(Names.Num() * 100);
-	for (const FAnsiString& Name : Names)
-	{
-		Out.Append(Name.GetCharArray());
-		check(Out.Last() == '\0');
-	}
 	return Out;
 }
 

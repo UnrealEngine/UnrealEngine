@@ -808,9 +808,14 @@ namespace CrossCompiler
 			Options, Target, InSpirv, InSpirvByteSize,
 			[&OutSource](const void* Data, uint32 Size)
 			{
-				// Convert source buffer to ANSI string
-				FAnsiString Copy = FAnsiString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(Data), Size);
-				OutSource = MoveTemp(Copy.GetCharArray());
+				OutSource.Reset(Size + 1);
+				OutSource.Append(reinterpret_cast<const ANSICHAR*>(Data), Size);
+
+				// Add null terminator if needed
+				if (!OutSource.IsEmpty() && OutSource.Last() != '\0')
+				{
+					OutSource.Add('\0');
+				}
 			}
 		);
 	}
@@ -1002,9 +1007,15 @@ namespace CrossCompiler
 		ShaderConductor::Compiler::ResultDesc TextOutput = ShaderConductor::Compiler::Disassemble(BinaryDesc);
 		if (TextOutput.isText && !TextOutput.hasError)
 		{
-			// Convert and return output to ANSI string
-			FAnsiString Copy = FAnsiString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(TextOutput.target.Data()), TextOutput.target.Size());
-			OutAssemblyText = MoveTemp(Copy.GetCharArray());
+			OutAssemblyText.Reset(TextOutput.target.Size() + 1);
+			OutAssemblyText.Append(reinterpret_cast<const ANSICHAR*>(TextOutput.target.Data()), TextOutput.target.Size());
+
+			// Add null terminator if needed
+			if (!OutAssemblyText.IsEmpty() && OutAssemblyText.Last() != '\0')
+			{
+				OutAssemblyText.Add('\0');
+			}
+
 			return true;
 		}
 

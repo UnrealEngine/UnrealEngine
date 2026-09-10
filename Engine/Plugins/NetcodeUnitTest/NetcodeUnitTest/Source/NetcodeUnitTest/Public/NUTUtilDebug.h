@@ -840,18 +840,7 @@ struct NETCODEUNITTEST_API NUTDebug
 	 */
 	static inline void StringToBytes(const FString& InString, TArray<uint8>& OutBytes)
 	{
-		TArray<TCHAR, FString::AllocatorType> InStrCharArray = InString.GetCharArray();
-
-		for (int i=0; i<InString.Len(); i++)
-		{
-			uint8 CharBytes[sizeof(TCHAR)];
-			FMemory::Memcpy(&CharBytes[0], &InStrCharArray[i], sizeof(TCHAR));
-
-			for (int CharIdx=0; CharIdx<sizeof(TCHAR); CharIdx++)
-			{
-				OutBytes.Add(CharBytes[CharIdx]);
-			}
-		}
+		OutBytes.Append((const uint8*)*InString, (int32)InString.NumBytesWithoutNull());
 	}
 
 	/**

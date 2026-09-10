@@ -2292,7 +2292,6 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 			HANDLE(nullptr)
 		};
 
-		FString CommandLine = FString::Printf(TEXT("\"%s\" %s"), *PlatformExecutable, *Parms);
 		::DWORD CreationFlagsArray[] = {
 			NORMAL_PRIORITY_CLASS | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB, // Try with the breakaway flag first
 			NORMAL_PRIORITY_CLASS | DETACHED_PROCESS // If that fails (access denied), try without the breakaway flag next
@@ -2300,8 +2299,11 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 
 		for (::DWORD CreationFlags : CreationFlagsArray)
 		{
+			// Generate cmdline here since CreateProcess could modify it
+			FString CommandLine = FString::Printf(TEXT("\"%s\" %s"), *PlatformExecutable, *Parms);
+
 			PROCESS_INFORMATION ProcInfo;
-			if (CreateProcess(NULL, CommandLine.GetCharArray().GetData(), nullptr, nullptr, false, CreationFlags, nullptr, PlatformWorkingDirectory.GetCharArray().GetData(), &StartupInfo, &ProcInfo))
+			if (CreateProcess(NULL, (LPWSTR)*CommandLine, nullptr, nullptr, false, CreationFlags, nullptr, *PlatformWorkingDirectory, &StartupInfo, &ProcInfo))
 			{
 				::CloseHandle(ProcInfo.hThread);
 				Proc = FProcHandle(ProcInfo.hProcess);
@@ -2315,7 +2317,7 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 
 		if (!Proc.IsValid())
 		{
-			UE_LOGF(LogZenServiceInstance, Warning, "Failed launching %ls status: %d.", *CommandLine, GetLastError());
+			UE_LOGF(LogZenServiceInstance, Warning, "Failed launching \"%ls\" %ls status: %d.", *PlatformExecutable, *Parms, GetLastError());
 		}
 	}
 #else
