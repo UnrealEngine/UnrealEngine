@@ -95,6 +95,7 @@ FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
+	ObjectState.Reserve(NumReserve);
 }
 
 FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch)
@@ -128,7 +129,15 @@ FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObje
 	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
 }
 
-void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
+void FBatchSaver::AddObject(uint32 Index, EObjectState State)
+{
+	check(ObjectMap.Num() == ObjectState.Num());
+
+	ObjectMap.Add(Index);
+	ObjectState.Add(State);
+}
+
+void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectState State)
 {
 	FBuiltStruct* Built;
 	if (Arch)
@@ -143,14 +152,14 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 	{
 		Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
 	}
-	ObjectMap.Add(SavedObjects.Num());
+	AddObject(SavedObjects.Num(), State);
 	SavedObjects.Emplace(Id, Built);
 }
 
 void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 {
 	const int32 ObjectIndex = SavedObjects.Num();
-	Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
+	Save(Id, Struct, Struct->GetClass()->GetDefaultObject(), EObjectState::FullObject);
 	check(ObjectIndex == SavedObjects.Num() - 1);
 
 	if (HasStructDefaultInstance(Struct))
@@ -166,20 +175,20 @@ void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 
 void FBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
 {
-	Save(Id, Enum, Enum->GetClass()->GetDefaultObject());
+	Save(Id, Enum, Enum->GetClass()->GetDefaultObject(), EObjectState::FullObject);
 }
 
 void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
 {
 	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
-	
-	ObjectMap.Add(SavedObjects.Num());
-	SavedObjects.Emplace(Id, Built); 
+
+	AddObject(SavedObjects.Num(), EObjectState::Properties);
+	SavedObjects.Emplace(Id, Built);
 }
 
 void FBatchSaver::Skip(FBindId Id, const UObject* Object)
 {
-	ObjectMap.Add(~0u);
+	AddObject(~0u, EObjectState::NoData);
 }
 
 void FBatchSaver::SavePropertyBags()
@@ -294,9 +303,11 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	// Write object terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 
-	// Write object map that allows for empty objects/(indices) without built data
+	// Write object map that allows for empty objects/(indices) without built data, and what the load
+	// should do with each of the exports they map
 	Out = Builder.Enter(FMagics::ObjectMap);
 	WriteNumAndArray(Out, ObjectMap);
+	WriteNumAndArray(Out, ObjectState);
 
 	// Write default instances on the side, keyed by object index (only objects that have one)
 	Out = Builder.Enter(FMagics::Defaults);

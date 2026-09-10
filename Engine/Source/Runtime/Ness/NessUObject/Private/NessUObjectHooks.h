@@ -38,7 +38,6 @@ public:
 	const FUObjectPacket&	GetPacket() const { return Packet; }
 
 private:
-	bool					SerializeImpl(UObject* Object);
 	FUObjectPacket			Packet;
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;

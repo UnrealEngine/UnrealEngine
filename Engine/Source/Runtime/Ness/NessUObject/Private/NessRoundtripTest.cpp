@@ -369,6 +369,7 @@ public:
 		
 		It = FByteReader(Packet.GetObjectMapStream());
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
+		verify(GrabNumAndArray<EObjectState>(It).Num() == Objects.Num());
 
 		// We are not expecting the packet to carry these streams in the in-memory tests.
 		verify(FByteReader(Packet.GetDefaultInstanceStream()).GrabVarIntU() == 0);
@@ -610,7 +611,7 @@ FORCENOINLINE static void SaveNess(FBatchSaver& Batch, TConstArrayView<FInstance
 {
 	for (const FInstance& Instance : Instances)
 	{
-		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch);
+		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch, EObjectState::Properties);
 	}
 }
 
@@ -945,16 +946,6 @@ static UPackage* UnpinPackage(UPackage* Package)
 		});
 	}
 	return Package;
-}
-
-bool UseObjectOverride(UObject* Object, FArchive& Ar)
-{
-	if (UStruct* Struct = Cast<UStruct>(Object))
-	{
-		FBindId Id = GUE.Names.IndexBindId(IndexMetaType(Struct));
-		return GUE.Customs.FindStruct(Id) != nullptr;
-	}
-	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

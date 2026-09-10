@@ -242,12 +242,14 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 		}
 	}
 
-	// Read object map
+	// Read object map and the state of each export it maps
 	{
 		FByteReader It(Packet.GetObjectMapStream());
 		ObjectMap = GrabNumAndArray<uint32>(It);
+		ObjectState = GrabNumAndArray<EObjectState>(It);
 	}
 	check(ObjectMap.Num() >= Objects.Num());
+	check(ObjectState.Num() == ObjectMap.Num());
 	check(!Objects.IsEmpty());
 
 	// Read default instances, keyed by object index
@@ -372,28 +374,26 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	}
 }
 
-bool FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
+void FBatchLoader::MarkSkipped(int32 ObjectIndex)
 {
-	if (ObjectMap[ObjectIndex] == ~0u)
-	{
-		++NumSkipped;
-		return false;
-	}
+	// todo: update once we actually use the Incomplete state at save
+	check(ObjectState[ObjectIndex] == EObjectState::NoData);
+	NumSkipped++;
+}
 
+void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+{
+	check(ObjectState[ObjectIndex] == EObjectState::FullObject);
+
+	// for now only meta types are fully saved
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
 		LoadMetaStruct(Struct, ObjectIndex);
 	}
-	else if (UEnum* Enum = Cast<UEnum>(Dst))
-	{
-		LoadMetaEnum(Enum, ObjectIndex);
-	}
 	else
 	{
-		LoadObject(Dst, ObjectIndex);
+		LoadMetaEnum(CastChecked<UEnum>(Dst), ObjectIndex);
 	}
-
-	return true;
 }
 
 void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
@@ -408,8 +408,10 @@ void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 	++NumLoaded;
 }
 
-void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+void FBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
+	check(ObjectState[ObjectIndex] == EObjectState::Properties);
+
 	FStructView In = GetStructView(ObjectIndex);
 
 	if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Dst))

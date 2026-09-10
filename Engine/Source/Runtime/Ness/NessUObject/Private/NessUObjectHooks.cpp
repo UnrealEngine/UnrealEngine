@@ -26,8 +26,17 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////
 bool	IsHookingEditor();
-bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 
+static int32 GetExportIndex(UObject* Object)
+{
+	FLinkerLoad* LinkerLoad = Object->GetLinker();
+
+	int32 ExportIndex = Object->GetLinkerIndex();
+	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
+	check(Export.Object == Object);
+
+	return ExportIndex;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FLoadingHooks::FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos)
@@ -56,7 +65,7 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool FLoadingHooks::SerializeImpl(UObject* Object)
+bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
@@ -64,29 +73,21 @@ bool FLoadingHooks::SerializeImpl(UObject* Object)
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
 
-	FLinkerLoad* LinkerLoad = Object->GetLinker();
-
-	int32 ExportIndex = Object->GetLinkerIndex();
-	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
-	check(Export.Object == Object);
-
-	return BatchLoader.Load(Object, ExportIndex);
-}
-
-bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
-{
-	if (!SerializeImpl(Object))
+	const int32 ExportIndex = GetExportIndex(Object);
+	const EObjectState State = BatchLoader.GetObjectState(ExportIndex);
+	if (State != EObjectState::Properties)
 	{
+		BatchLoader.MarkSkipped(ExportIndex);
+
 		// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::SkippedCount
 		SkippedCount.fetch_add(1, std::memory_order_relaxed);
 		return false;
 	}
 
+	BatchLoader.LoadProperties(Object, ExportIndex);
+
 #if WITH_EDITOR
-	FLinkerLoad* LinkerLoad = Object->GetLinker();
-	int32 ExportIndex = Object->GetLinkerIndex();
-	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
-	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
+	const FObjectExport& Export = Object->GetLinker()->ExportMap[ExportIndex];
 
 	int64 Pos = Archive.Tell();
 	check(Pos == SerializeContext.SerializedObjectScriptStartOffset);
@@ -115,13 +116,19 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 		return true;
 	}
 
-	if (!UseObjectOverride(Object, Archive))
+	const int32 ExportIndex = GetExportIndex(Object);
+	if (BatchLoader.GetObjectState(ExportIndex) != EObjectState::FullObject)
 	{
 		return false;
 	}
 
-	const bool bLoaded = SerializeImpl(Object);
-	checkf(bLoaded, TEXT("UseObjectOverride objects are expected to succeed"));
+	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
+	ObjectCount.fetch_add(1, std::memory_order_relaxed);
+
+	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
+	check(Object == SerializeContext.SerializedObject);
+
+	BatchLoader.LoadObject(Object, ExportIndex);
 	return true;
 }
 

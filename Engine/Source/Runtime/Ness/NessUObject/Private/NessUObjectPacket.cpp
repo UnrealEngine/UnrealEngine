@@ -82,7 +82,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 		}
 		else
 		{
-			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
+			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectState::Properties);
 		}
 	}
 
