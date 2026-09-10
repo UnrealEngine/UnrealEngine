@@ -6,6 +6,7 @@
 #include "MeshDescriptionBaseBulkData.h"
 #include "Engine/EngineTypes.h"
 #include "MeshReductionSettings.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/PerPlatformProperties.h"
 
@@ -81,7 +82,7 @@ public:
 	TObjectPtr<UStaticMeshDescriptionBulkData> StaticMeshDescriptionBulkData;
 
 	// Only allow safe read of the mesh description from the game thread while a build is running (not sure about the rest. the UStaticMeshDescription stuff look particularly dangerous)
-	mutable FCriticalSection StaticMeshDescriptionBulkDataCS;
+	mutable FTransactionallySafeCriticalSection StaticMeshDescriptionBulkDataCS;
 #endif
 
 #if WITH_EDITOR

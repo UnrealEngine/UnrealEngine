@@ -16,7 +16,6 @@
 #include "Containers/UnrealString.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/Box.h"
 #include "Math/MathFwd.h"
@@ -30,6 +29,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "IO/IoHash.h"
 #include "Serialization/CustomVersion.h"
@@ -1749,7 +1749,7 @@ private:
 	
 #if WITH_EDITOR
 	/** Protects simultaneous access to BulkData */
-	mutable FRWLock BulkDataLock;
+	mutable FTransactionallySafeRWLock BulkDataLock;
 #endif
 	/** Internally store bulk data as bytes */
 	UE::Serialization::FEditorBulkData BulkData;

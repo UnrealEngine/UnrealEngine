@@ -1115,7 +1115,7 @@ private:
 	TArray<FStaticMaterial> StaticMaterials;
 
 	TArray<FStaticMaterialMinimalInfo> StaticMaterialsInfoCache;
-	mutable FCriticalSection MaterialsInfoCriticalSection;
+	mutable FTransactionallySafeCriticalSection MaterialsInfoCriticalSection;
 	ENGINE_API void UpdateStaticMaterialsInfoCache(const TArray<FStaticMaterial>& InMaterials);
 	ENGINE_API const FString ExportStaticMaterialsInfo() const;
 
@@ -1137,7 +1137,7 @@ public:
 
 	const TArray<FStaticMaterialMinimalInfo> GetCopyOfStaticMaterialsInfo() const
 	{
-		FScopeLock Lock(&MaterialsInfoCriticalSection);
+		UE::TScopeLock Lock(MaterialsInfoCriticalSection);
 		return StaticMaterialsInfoCache;
 	}
 

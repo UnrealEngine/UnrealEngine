@@ -5,12 +5,12 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "HAL/CriticalSection.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/Guid.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/BulkData.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/DontCopy.h"
@@ -112,7 +112,7 @@ class FRawMeshBulkData
 {
 #if WITH_EDITOR
 	/** Protects simultaneous access to BulkData */
-	TDontCopy<FRWLock> BulkDataLock;
+	TDontCopy<FTransactionallySafeRWLock> BulkDataLock;
 #endif
 	/** Internally store bulk data as bytes. */
 	FByteBulkData BulkData;

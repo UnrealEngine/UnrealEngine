@@ -71,8 +71,8 @@ FStaticMeshSourceModel& FStaticMeshSourceModel::operator=(FStaticMeshSourceModel
 
 #if WITH_EDITORONLY_DATA
 	{
-		FCriticalSection* First;
-		FCriticalSection* Second;
+		decltype(StaticMeshDescriptionBulkDataCS)* First;
+		decltype(StaticMeshDescriptionBulkDataCS)* Second;
 		// Lock always in the same order
 		if (this < &Other)
 		{
@@ -85,8 +85,8 @@ FStaticMeshSourceModel& FStaticMeshSourceModel::operator=(FStaticMeshSourceModel
 			Second = &StaticMeshDescriptionBulkDataCS;
 		}
 
-		FScopeLock StaticMeshDescriptionBulkDataLock(First);
-		FScopeLock OtherStaticMeshDescriptionBulkDataLock(Second);
+		UE::TScopeLock StaticMeshDescriptionBulkDataLock(*First);
+		UE::TScopeLock OtherStaticMeshDescriptionBulkDataLock(*Second);
 
 		StaticMeshDescriptionBulkData = Other.StaticMeshDescriptionBulkData;
 		Other.StaticMeshDescriptionBulkData = nullptr;
@@ -108,7 +108,7 @@ FStaticMeshSourceModel& FStaticMeshSourceModel::operator=(FStaticMeshSourceModel
 void FStaticMeshSourceModel::CreateSubObjects(UStaticMesh* InOwner)
 {
 #if WITH_EDITORONLY_DATA
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	if (StaticMeshDescriptionBulkData == nullptr)
 	{
@@ -129,7 +129,7 @@ void FStaticMeshSourceModel::CreateSubObjects(UStaticMesh* InOwner)
 #if WITH_EDITOR
 bool FStaticMeshSourceModel::IsRawMeshEmpty() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	// The RawMeshBulkData will always be empty, so the test here is whether we are able to construct a valid non-empty RawMesh
 	// from what exists in the StaticMeshDescription and its bulk data.
@@ -141,7 +141,7 @@ bool FStaticMeshSourceModel::IsRawMeshEmpty() const
 
 void FStaticMeshSourceModel::LoadRawMesh(FRawMesh& OutRawMesh) const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(RawMeshBulkData->IsEmpty());
 	check(StaticMeshDescriptionBulkData != nullptr);
@@ -169,7 +169,7 @@ void FStaticMeshSourceModel::SaveRawMesh(FRawMesh& InRawMesh, bool /* unused */)
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::SaveRawMesh);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(RawMeshBulkData->IsEmpty());
 	check(StaticMeshDescriptionBulkData != nullptr);
@@ -194,7 +194,7 @@ UStaticMesh* FStaticMeshSourceModel::GetStaticMeshOwner() const
 
 bool FStaticMeshSourceModel::IsSourceModelInitialized() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	if (StaticMeshDescriptionBulkData == nullptr)
 	{
@@ -213,7 +213,7 @@ bool FStaticMeshSourceModel::LoadMeshDescription(FMeshDescription& OutMeshDescri
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::LoadMeshDescription);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 
@@ -240,7 +240,7 @@ bool FStaticMeshSourceModel::CloneMeshDescription(FMeshDescription& OutMeshDescr
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::CloneMeshDescription);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 	if (StaticMeshDescriptionBulkData->HasCachedMeshDescription())
@@ -257,7 +257,7 @@ FMeshDescription* FStaticMeshSourceModel::GetOrCacheMeshDescription()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::GetMeshDescription);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 
@@ -284,7 +284,7 @@ FMeshDescription* FStaticMeshSourceModel::GetOrCacheMeshDescription()
 
 FMeshDescription* FStaticMeshSourceModel::GetCachedMeshDescription() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 	if (StaticMeshDescriptionBulkData->HasCachedMeshDescription())
@@ -298,7 +298,7 @@ FMeshDescription* FStaticMeshSourceModel::GetCachedMeshDescription() const
 
 UStaticMeshDescription* FStaticMeshSourceModel::GetCachedStaticMeshDescription() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 	return Cast<UStaticMeshDescription>(StaticMeshDescriptionBulkData->GetMeshDescription());
@@ -307,7 +307,7 @@ UStaticMeshDescription* FStaticMeshSourceModel::GetCachedStaticMeshDescription()
 
 FMeshDescriptionBulkData* FStaticMeshSourceModel::GetMeshDescriptionBulkData() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 	if (!StaticMeshDescriptionBulkData)
 	{
 		return nullptr;
@@ -319,7 +319,7 @@ FMeshDescriptionBulkData* FStaticMeshSourceModel::GetMeshDescriptionBulkData() c
 
 bool FStaticMeshSourceModel::IsMeshDescriptionValid() const
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	// Determine whether a mesh description is valid without requiring it to be loaded first.
 	// If there is a valid MeshDescriptionBulkData, we know this implies a valid mesh description.
@@ -331,7 +331,7 @@ bool FStaticMeshSourceModel::IsMeshDescriptionValid() const
 
 FMeshDescription* FStaticMeshSourceModel::CreateMeshDescription()
 {
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 	check(StaticMeshDescriptionBulkData != nullptr);
 	return &StaticMeshDescriptionBulkData->CreateMeshDescription()->GetMeshDescription();
 }
@@ -354,7 +354,7 @@ void FStaticMeshSourceModel::CommitMeshDescription(bool bUseHashAsGuid)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshSourceModel::CommitMeshDescription);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(RawMeshBulkData->IsEmpty());
 
@@ -406,7 +406,7 @@ void FStaticMeshSourceModel::ClearMeshDescription()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::ClearMeshDescription);
 
-	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
+	UE::TScopeLock StaticMeshDescriptionBulkDataLock(StaticMeshDescriptionBulkDataCS);
 
 	check(StaticMeshDescriptionBulkData != nullptr);
 	StaticMeshDescriptionBulkData->RemoveMeshDescription();

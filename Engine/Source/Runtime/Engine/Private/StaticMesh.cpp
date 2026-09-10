@@ -11276,7 +11276,7 @@ void UStaticMesh::OnNaniteAssemblyReferenceBuilt(UStaticMesh* Reference)
 
 void UStaticMesh::UpdateStaticMaterialsInfoCache(const TArray<FStaticMaterial>& InMaterials)
 {
-	FScopeLock Lock(&MaterialsInfoCriticalSection);
+	UE::TScopeLock Lock(MaterialsInfoCriticalSection);
 	StaticMaterialsInfoCache.Reset();
 	for (int32 Index = 0; Index < InMaterials.Num(); Index++)
 	{
@@ -11290,7 +11290,7 @@ void UStaticMesh::UpdateStaticMaterialsInfoCache(const TArray<FStaticMaterial>& 
 #define MATERIAL_SLOT_PAIR_DELIMITER TEXT(",")
 const FString UStaticMesh::ExportStaticMaterialsInfo() const
 {
-	FScopeLock Lock(&MaterialsInfoCriticalSection);
+	UE::TScopeLock Lock(MaterialsInfoCriticalSection);
 	FString OutText;
 	for (const FStaticMaterialMinimalInfo& Slot : StaticMaterialsInfoCache)
 	{

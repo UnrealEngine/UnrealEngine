@@ -2585,7 +2585,7 @@ void FMeshDescriptionBulkData::SaveMeshDescription( FMeshDescription& MeshDescri
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMeshDescriptionBulkData::SaveMeshDescription);
 
 #if WITH_EDITOR
-	FRWScopeLock ScopeLock(BulkDataLock, SLT_Write);
+	UE::TWriteScopeLock ScopeLock(BulkDataLock);
 #endif
 
 	BulkData.Reset();
@@ -2627,7 +2627,7 @@ void FMeshDescriptionBulkData::LoadMeshDescription( FMeshDescription& MeshDescri
 #if WITH_EDITOR
 		// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
 		// A lock is required so we can clone the mesh description from multiple threads
-		FRWScopeLock ScopeLock(BulkDataLock, SLT_Write);
+		UE::TWriteScopeLock ScopeLock(BulkDataLock);
 #endif //WITH_EDITOR
 
 		constexpr bool bIsPersistent = true;
@@ -2666,7 +2666,7 @@ void FMeshDescriptionBulkData::UpdateMeshDescriptionFormat()
 #if WITH_EDITOR
 	// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
 	// A lock is required so we can clone the mesh description from multiple threads
-	FRWScopeLock ScopeLock(BulkDataLock, SLT_Write);
+	UE::TWriteScopeLock ScopeLock(BulkDataLock);
 #endif //WITH_EDITOR
 
 	FSharedBuffer OldBytes = BulkData.GetPayload().Get();
@@ -2776,7 +2776,7 @@ bool FMeshDescriptionBulkData::TryGetCachePayload(FMeshDescriptionCachePayload& 
 
 #if WITH_EDITOR
 	// TODO: Remove this once VirtualizedBulkData can be shown to be thread safe
-	FRWScopeLock ScopeLock(BulkDataLock, SLT_Write);
+	UE::TWriteScopeLock ScopeLock(BulkDataLock);
 #endif
 
 	OutPayload.Payload = BulkData.GetCompressedPayload().Get();
