@@ -139,7 +139,8 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
-				const FScreenPassTextureViewport Viewport(Output);
+				const FScreenPassTextureViewport InputViewport(Input);
+				const FScreenPassTextureViewport OutputViewport(Output);
 
 				FCompositePlanarReflectionShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePlanarReflectionShader::FParameters>();
 				Parameters->InputTexture = Input.Texture;
@@ -150,10 +151,10 @@ namespace UE
 				TShaderMapRef<FCompositePlanarReflectionShader> PixelShader(GlobalShaderMap);
 				AddDrawScreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.PlanarReflection (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
+					RDG_EVENT_NAME("Composite.PlanarReflection (%dx%d)", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
 					InView,
-					Viewport,
-					Viewport,
+					OutputViewport,
+					InputViewport,
 					PixelShader,
 					Parameters
 				);

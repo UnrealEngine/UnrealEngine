@@ -23,6 +23,8 @@ class FCompositeSingleLightShadowShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SceneDepthSampler)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SceneDepth)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowDepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowDepthTextureSampler)
@@ -85,11 +87,14 @@ namespace UE
 				const FIntVector ShadowMapSize = ShadowMap.Texture->Desc.GetSize();
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
+				const FScreenPassTextureViewport InputViewport(SceneDepth);
+				const FScreenPassTextureViewport OutputViewport(Output);
 
 				FCompositeSingleLightShadowShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeSingleLightShadowShader::FParameters>();
 				Parameters->SceneDepthTex				= SceneDepth.Texture;
 				Parameters->SceneDepthSampler			= TStaticSamplerState<SF_Bilinear>::GetRHI();
+				Parameters->SceneDepth					= GetScreenPassTextureViewportParameters(InputViewport);
+				Parameters->Output						= GetScreenPassTextureViewportParameters(OutputViewport);
 				Parameters->ShadowDepthTexture			= ShadowMap.Texture;
 				Parameters->ShadowDepthTextureSampler	= TStaticSamplerState<SF_Point>::GetRHI();
 				Parameters->SceneDepthPositionScaleBias	= SceneDepthPositionScaleBias;
@@ -106,10 +111,10 @@ namespace UE
 				TShaderMapRef<FCompositeSingleLightShadowShader> PixelShader(GlobalShaderMap);
 				AddDrawScreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.SingleLayerShadow (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
+					RDG_EVENT_NAME("Composite.SingleLayerShadow (%dx%d)", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
 					InView,
-					Viewport,
-					Viewport,
+					OutputViewport,
+					InputViewport,
 					PixelShader,
 					Parameters
 				);
