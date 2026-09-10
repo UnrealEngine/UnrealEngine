@@ -1011,6 +1011,15 @@ namespace ObjectTools
 
 		UObject* DupObject = NULL;
 
+		// The source object must be fully loaded to realize latent thumbnail data
+		EnsureLoadingComplete(Object->GetOutermost());
+
+		TOptional<FObjectThumbnail> Thumbnail;
+		if (const FObjectThumbnail* SourceThumbnail = ThumbnailTools::GetThumbnailForObject(Object))
+		{
+			Thumbnail = *SourceThumbnail;
+		}
+
 		UPackage* ExistingPackage = FindPackage(NULL, *PkgName);
 		UObject* ExistingObject = ExistingPackage ? StaticFindObject(UObject::StaticClass(), ExistingPackage, *ObjName) : NULL;
 
@@ -1068,6 +1077,11 @@ namespace ObjectTools
 			if (Object->GetOutermost()->GetWorldTileInfo())
 			{
 				DupObject->GetOutermost()->SetWorldTileInfo(MakeUnique<FWorldTileInfo>(*Object->GetOutermost()->GetWorldTileInfo()));
+			}
+
+			if (Thumbnail.IsSet())
+			{
+				ThumbnailTools::CacheThumbnail(DupObject->GetFullName(), &Thumbnail.GetValue(), DupObject->GetOutermost());
 			}
 
 			// Notify the asset registry
