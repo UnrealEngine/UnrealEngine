@@ -1238,8 +1238,7 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				// do not fetch with retries here as the build should already have been PUT so it's very odd for it to not be findable at this point
-				BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
+				BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
 				if (buildRecord == null)
 				{
 					return NotFound($"No build found for namespace {ns} bucket {bucket} name {buildId}");
