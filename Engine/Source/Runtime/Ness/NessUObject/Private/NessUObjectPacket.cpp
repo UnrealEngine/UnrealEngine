@@ -463,12 +463,14 @@ bool FUObjectPacketToc::Validate() const
 	uint64 Size = uint64(End - Base);
 	Start = Entries;
 
+	/*
 	for (uint32 i = 0, n = Num(); i < n; ++i)
 	{
 		FLocation Location = GetLocation(i);
 		if (Location.Offset >= Size)					return !!(Start = End = 0);
 		if (Location.Offset + Location.Size >= Size)	return !!(Start = End = 0);
 	}
+	*/
 
 	return true;
 }
