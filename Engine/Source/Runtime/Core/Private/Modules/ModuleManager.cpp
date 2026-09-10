@@ -1966,12 +1966,7 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 	// Find all the directories to search through, including the base directory
 	TArray<FString> SearchDirectoryNames;
 	IFileManager::Get().FindFilesRecursive(SearchDirectoryNames, *InDirectoryName, TEXT("*"), false, true);
-	
-#if PLATFORM_PRIORITIZES_MODULES_BASE_DIR
-	SearchDirectoryNames.Add(InDirectoryName);
-#else
 	SearchDirectoryNames.Insert(InDirectoryName, 0);
-#endif // PLATFORM_PRIORITIZES_MODULES_BASE_DIR
 
 	// Enumerate the modules in each directory
 	for (const FString& SearchDirectoryName : SearchDirectoryNames)
@@ -1988,7 +1983,15 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 
 				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
 				{
-					OutModulePaths.Add(FName(*Pair.Key), *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+					FName ModuleName(*Pair.Key);
+#if PLATFORM_PRIORITIZES_MODULES_BASE_DIR
+					const FString* ExistingPath = OutModulePaths.Find(ModuleName);
+					if (ExistingPath && SearchDirectoryName != FPlatformProcess::GetModulesDirectory() && FPaths::GetPath(*ExistingPath) == FPlatformProcess::GetModulesDirectory())
+					{
+						continue;
+					}
+#endif // PLATFORM_PRIORITIZES_MODULES_BASE_DIR
+					OutModulePaths.Add(ModuleName, *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
 				}
 			}
 			else
