@@ -106,6 +106,22 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 			}
 		}
 
+		else if (Field.ToView() == TEXTVIEW("Compiler"))
+		{
+			if (!FSimpleParse::ParseString(Ptr, OutManifest.Compiler))
+			{
+				return false;
+			}
+		}
+
+		else if (Field.ToView() == TEXTVIEW("CompilerVersion"))
+		{
+			if (!FSimpleParse::ParseString(Ptr, OutManifest.CompilerVersion))
+			{
+				return false;
+			}
+		}
+
 		// Modules is an array of ModuleName:ModulePath pairs
 		else if (Field.ToView() == TEXTVIEW("Modules"))
 		{

@@ -75,6 +75,12 @@ struct FTargetReceipt
 	/** What build environment the target is using */
 	FString TargetBuildEnvironment;
 
+	/** Name of the compiler the target was built with. Empty on non-Microsoft platforms, or for receipts written before the field existed. */
+	FString Compiler;
+
+	/** Version of the compiler the target was built with. Empty on non-Microsoft platforms, or for receipts written before the field existed. */
+	FString CompilerVersion;
+
 	/** Which configuration this target is compiled in */
 	EBuildConfiguration Configuration;
 

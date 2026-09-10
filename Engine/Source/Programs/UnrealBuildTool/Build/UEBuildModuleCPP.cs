@@ -452,6 +452,11 @@ namespace UnrealBuildTool
 
 				PrecompiledManifest Manifest = PrecompiledManifest.Read(PrecompiledManifestLocation);
 
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Manifest.Compiler != null)
+				{
+					WindowsPlatform.ValidateToolchainVersion(Manifest.Compiler.Value, Manifest.CompilerVersion, Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment?.CompilerVersion);
+				}
+
 				// Validate the precompiled objects were not built with a newer MSVC toolchain than the one currently selected.
 				// A newer compiler can introduce intrinsics (e.g. __std_search_1) that don't exist in older runtimes, causing LNK2019.
 				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC()
@@ -1129,10 +1134,15 @@ namespace UnrealBuildTool
 				PrecompiledManifest Manifest = new PrecompiledManifest();
 				Manifest.OutputFiles.AddRange(LinkInputFiles.Select(x => x.Location));
 
-				// Store MSVC toolchain version to detect ABI mismatches
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC())
+				// Store the compiler and MSVC toolchain version to detect ABI mismatches
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 				{
-					Manifest.ToolChainVersion = Target.WindowsPlatform.Environment?.ToolChainVersion;
+					Manifest.Compiler = Target.WindowsPlatform.Compiler;
+					Manifest.CompilerVersion = Target.WindowsPlatform.Environment?.CompilerVersion;
+					if (Target.WindowsPlatform.Compiler.IsMSVC())
+					{
+						Manifest.ToolChainVersion = Target.WindowsPlatform.Environment?.ToolChainVersion;
+					}
 				}
 
 				Manifest.WriteIfModified(PrecompiledManifestLocation);

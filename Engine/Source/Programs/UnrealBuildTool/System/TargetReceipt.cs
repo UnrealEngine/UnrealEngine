@@ -307,6 +307,16 @@ namespace UnrealBuildTool
 		public bool IsTestTarget;
 
 		/// <summary>
+		/// Compiler used to build this target. Null on non-Microsoft platforms, or for receipts written before this field existed.
+		/// </summary>
+		public WindowsCompiler? Compiler;
+
+		/// <summary>
+		/// Version of the compiler used to build this target. Null on non-Microsoft platforms, or for receipts written before this field existed.
+		/// </summary>
+		public VersionNumber? CompilerVersion;
+
+		/// <summary>
 		/// Version information for this target.
 		/// </summary>
 		public required BuildVersion Version;
@@ -618,6 +628,16 @@ namespace UnrealBuildTool
 			// Create the receipt
 			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget, BuildSettingsVersion, TargetBuildEnvironment);
 
+			if (RawObject.TryGetEnumField<WindowsCompiler>("Compiler", out WindowsCompiler Compiler))
+			{
+				Receipt.Compiler = Compiler;
+			}
+
+			if (RawObject.TryGetStringField("CompilerVersion", out string? CompilerVersionName) && VersionNumber.TryParse(CompilerVersionName, out VersionNumber? CompilerVersion))
+			{
+				Receipt.CompilerVersion = CompilerVersion;
+			}
+
 			// Get the project directory
 			DirectoryReference? ProjectDir = Receipt.ProjectDir;
 
@@ -789,6 +809,16 @@ namespace UnrealBuildTool
 				Writer.WriteValue("TargetType", TargetType.ToString());
 				Writer.WriteValue("IsTestTarget", IsTestTarget);
 				Writer.WriteValue("Architecture", Architectures.ToString());
+
+				if (Compiler != null)
+				{
+					Writer.WriteValue("Compiler", Compiler.ToString());
+				}
+
+				if (CompilerVersion != null)
+				{
+					Writer.WriteValue("CompilerVersion", CompilerVersion.ToString());
+				}
 
 				if (ProjectFile != null)
 				{

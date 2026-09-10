@@ -71,6 +71,14 @@ bool FTargetReceipt::Read(const FString& FileName, bool bExpandVariables)
 	{
 		// This was added at 5.7; no-op on failure.
 	}
+	if (!Object->TryGetStringField(TEXT("Compiler"), Compiler))
+	{
+		// This was added at 6.0; no-op on failure.
+	}
+	if (!Object->TryGetStringField(TEXT("CompilerVersion"), CompilerVersion))
+	{
+		// This was added at 6.0; no-op on failure.
+	}
 
 	// Read the configuration
 	FString ConfigurationString;

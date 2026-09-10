@@ -25,6 +25,18 @@ namespace UnrealBuildTool
 		public VersionNumber? ToolChainVersion { get; set; }
 
 		/// <summary>
+		/// The compiler used to compile the precompiled objects.
+		/// Null on non-Microsoft platforms, or for manifests produced before this field was added.
+		/// </summary>
+		public WindowsCompiler? Compiler { get; set; }
+
+		/// <summary>
+		/// The version of the compiler used to compile the precompiled objects.
+		/// Null on non-Microsoft platforms, or for manifests produced before this field was added.
+		/// </summary>
+		public VersionNumber? CompilerVersion { get; set; }
+
+		/// <summary>
 		/// Read a receipt from disk.
 		/// </summary>
 		/// <param name="location">Filename to read from</param>
@@ -38,6 +50,11 @@ namespace UnrealBuildTool
 			PrecompiledManifest manifest = new();
 			manifest.OutputFiles.AddRange(payload.OutputFiles.Select(x => FileReference.Combine(baseDir, x)));
 			manifest.ToolChainVersion = payload.ToolChainVersion;
+			if (Enum.TryParse(payload.Compiler, out WindowsCompiler compiler) && Enum.IsDefined(compiler))
+			{
+				manifest.Compiler = compiler;
+			}
+			manifest.CompilerVersion = payload.CompilerVersion;
 			return manifest;
 		}
 
@@ -49,7 +66,7 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference baseDir = location.Directory;
 			using MemoryStream memoryStream = new();
-			PrecompiledManifestWithRelativePaths payload = new([.. OutputFiles.Select(x => x.MakeRelativeTo(baseDir).Replace('\\', '/'))], ToolChainVersion);
+			PrecompiledManifestWithRelativePaths payload = new([.. OutputFiles.Select(x => x.MakeRelativeTo(baseDir).Replace('\\', '/'))], ToolChainVersion, Compiler?.ToString(), CompilerVersion);
 			JsonSerializer.Serialize(memoryStream, payload, UnrealBuildToolJsonSerializerContext.Default.PrecompiledManifestWithRelativePaths);
 
 			// Cast is safe in practice, no precompiled manifest will ever be >2GB in size.
@@ -60,6 +77,8 @@ namespace UnrealBuildTool
 
 	internal readonly record struct PrecompiledManifestWithRelativePaths(
 		[property: JsonRequired] ImmutableArray<string> OutputFiles,
-		VersionNumber? ToolChainVersion
+		VersionNumber? ToolChainVersion,
+		string? Compiler,
+		VersionNumber? CompilerVersion
 	);
 }

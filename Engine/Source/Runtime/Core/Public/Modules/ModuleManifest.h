@@ -14,6 +14,10 @@ class FModuleManifest
 {
 public:
 	FString BuildId;
+	/** Name of the compiler these modules were built with. Empty for manifests written before the field existed. */
+	FString Compiler;
+	/** Version of the compiler these modules were built with. Empty for manifests written before the field existed. */
+	FString CompilerVersion;
 	TMap<FString, FString> ModuleNameToFileName;
 	TMap<FString, TArray<FString>> LibraryDependencies;
 

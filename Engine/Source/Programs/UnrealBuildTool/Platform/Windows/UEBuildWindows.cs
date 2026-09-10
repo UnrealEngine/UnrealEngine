@@ -1409,9 +1409,65 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Validate if a precompiled engine compiler is compatitable with the currently used compiler
+		/// </summary>
+		/// <param name="EngineCompiler"></param>
+		/// <param name="EngineCompilerVersion"></param>
+		/// <param name="CurrentCompiler"></param>
+		/// <param name="CurrentCompilerVersion"></param>
+		/// <exception cref="BuildLogEventException"></exception>
+		public static void ValidateToolchainVersion(WindowsCompiler EngineCompiler, VersionNumber? EngineCompilerVersion, WindowsCompiler CurrentCompiler, VersionNumber? CurrentCompilerVersion)
+		{
+			// Check for incompatible compilers
+			if (EngineCompiler.IsMSVC() != CurrentCompiler.IsMSVC()
+				|| (EngineCompiler.IsClang() && CurrentCompiler.IsClang() && EngineCompiler != CurrentCompiler))
+			{
+				throw new BuildLogEventException(
+					"The {Compiler} compiler cannot be used with this installed (Launcher/binary) engine, which was built with {EngineCompiler}. " +
+					"The precompiled engine binaries are not binary-compatible with it, so project and editor modules must be built with a matching compiler. " +
+					"Select a matching compiler under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
+					WindowsPlatform.GetCompilerName(CurrentCompiler), WindowsPlatform.GetCompilerName(EngineCompiler));
+			}
+
+			// Check for incompatible MSVC version (newer MSVC is allowed)
+			if (EngineCompiler.IsMSVC() && CurrentCompiler.IsMSVC() && CurrentCompiler < EngineCompiler)
+			{
+				throw new BuildLogEventException(
+					"This installed (Launcher/binary) engine was built with {EngineCompiler}, which is newer than the currently selected {Compiler}. " +
+					"The precompiled engine binaries may reference intrinsics the older compiler does not provide, which will cause linker errors. " +
+					"Select {RequiredCompiler} or newer under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
+					WindowsPlatform.GetCompilerName(EngineCompiler), WindowsPlatform.GetCompilerName(CurrentCompiler), WindowsPlatform.GetCompilerName(EngineCompiler));
+			}
+
+			// Check for incompatible Clang version
+			if (EngineCompiler.IsClang() && CurrentCompiler.IsClang() && EngineCompiler == CurrentCompiler
+				&& EngineCompilerVersion != null && CurrentCompilerVersion != null
+				&& EngineCompilerVersion != CurrentCompilerVersion)
+			{
+				throw new BuildLogEventException(
+					"This installed (Launcher/binary) engine was built with {EngineCompiler} {EngineVersion} but the currently selected compiler is {Compiler} {Version}. " +
+					"Modules built with a different compiler version cannot be linked against the precompiled engine binaries. " +
+					"Select {RequiredVersion}, or use an engine built from source.",
+					WindowsPlatform.GetCompilerName(EngineCompiler), EngineCompilerVersion, WindowsPlatform.GetCompilerName(CurrentCompiler), CurrentCompilerVersion, EngineCompilerVersion);
+			}
+		}
+
 		static bool _toolchainWarningLogged = false;
 		void ValidateToolchainVersion(TargetRules Target)
 		{
+			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
+			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
+			if (Unreal.IsEngineInstalled() && !ProjectFileGenerator.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			{
+				FileReference EngineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(Target), Target.Platform, Target.Configuration, Target.Architectures);
+
+				if (TargetReceipt.TryRead(EngineReceiptFile, Unreal.EngineDirectory, out TargetReceipt? EngineReceipt) && EngineReceipt.Compiler != null)
+				{
+					ValidateToolchainVersion(EngineReceipt.Compiler.Value, EngineReceipt.CompilerVersion, Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment?.CompilerVersion);
+				}
+			}
+
 			if (_toolchainWarningLogged || Target.WindowsPlatform.Environment == null)
 			{
 				return;

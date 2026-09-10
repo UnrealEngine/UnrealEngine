@@ -2374,6 +2374,11 @@ namespace UnrealBuildTool
 						if (!FileNameToModuleManifest.TryGetValue(ManifestFileName, out Manifest))
 						{
 							Manifest = new ModuleManifest("");
+							if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+							{
+								Manifest.Compiler = Rules.WindowsPlatform.Compiler;
+								Manifest.CompilerVersion = Rules.WindowsPlatform.Environment?.CompilerVersion;
+							}
 							FileNameToModuleManifest.Add(ManifestFileName, Manifest);
 						}
 
@@ -2528,6 +2533,12 @@ namespace UnrealBuildTool
 
 			// Create the receipt
 			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, Rules.IsTestTarget, Rules.DefaultBuildSettings, Rules.BuildEnvironment);
+
+			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			{
+				Receipt.Compiler = Rules.WindowsPlatform.Compiler;
+				Receipt.CompilerVersion = Rules.WindowsPlatform.Environment?.CompilerVersion;
+			}
 
 			if (BuildProducts.Count == 0 && RuntimeDependencies.Count == 0)
 			{
