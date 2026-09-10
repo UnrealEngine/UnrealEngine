@@ -21,6 +21,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
 	double OpDispatchSeconds = 60.0;
 
+	// Cap on WaitForResolversReady; covers a real interactive login (Valkyrie), not just a fast poll.
+	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
+	double ResolverReadySeconds = 60.0;
+
 	// Backend-init waits do not participate in deadline propagation; pre-test, no budget exists yet.
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts|BackendInit")
 	double HandshakeSeconds = 30.0;

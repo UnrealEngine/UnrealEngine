@@ -17,17 +17,27 @@ namespace UE::MTF
 {
 	void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled)
 	{
-		const TFunction<bool()> IsCancelledForResolver = IsCancelled;
+		const TFunction<bool()> IsCancelledForWait = IsCancelled;
 
-		Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
-			NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
-			PluginNames,
-			[IsCancelledForResolver](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
+		// Gated here, not just at the controller's RegisterWithAutomation: worker processes call this same
+		// function (via MountTestCompanions) with no controller-side gate in scope, and IModularFeatures is
+		// process-local, so a controller-only wait never runs there.
+		Private::WaitForResolversReady(
+			[PluginNames, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]() mutable
 			{
-				Resolver->ResolvePlugins(Inputs, MoveTemp(Callback), IsCancelledForResolver);
+				const TFunction<bool()> IsCancelledForResolver = IsCancelled;
+
+				Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
+					NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
+					PluginNames,
+					[IsCancelledForResolver](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
+					{
+						Resolver->ResolvePlugins(Inputs, MoveTemp(Callback), IsCancelledForResolver);
+					},
+					MoveTemp(OnComplete),
+					MoveTemp(IsCancelled));
 			},
-			MoveTemp(OnComplete),
-			MoveTemp(IsCancelled));
+			IsCancelledForWait);
 	}
 
 	void TopoSortPlugins(TArray<FString>& InOutNames, const TSet<FString>& AllowedSet, TMap<FString, TSet<FString>>* OutFullDeps)
