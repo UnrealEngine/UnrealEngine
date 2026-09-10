@@ -21,6 +21,10 @@
 UMVVMBlueprintView::UMVVMBlueprintView()
 {
 	Settings = CreateDefaultSubobject<UMVVMBlueprintViewSettings>("Settings");
+	if (Settings)
+	{
+		Settings->SetFlags(RF_Transactional);
+	}
 	CompiledBindingLibraryId = FGuid::NewGuid();
 }
 
@@ -898,26 +902,6 @@ void UMVVMBlueprintView::Deprecate()
 			if (ResolverObject->GetOuter() == ThisWidgetBlueprint->GetPackage())
 			{
 				ResolverObject->Rename(nullptr, ThisWidgetBlueprint, REN_DontCreateRedirectors | REN_NonTransactional);
-			}
-			else
-			{
-				// We need to explicitly clear up resolver redirectors, they were created when the resolver was moved to the correct package. 
-				// Now REN_DontCreateRedirectors flag is added to ensure these redirectors are not created. But we still need to clear the existing ones.
-				// Redirectors are not needed here because the resolver was not RF_Public before, it's only being made public at the same time as the package change.
-				UObjectRedirector* FoundResolverRedirector = nullptr;
-				ForEachObjectWithPackage(ThisWidgetBlueprint->GetPackage(), [ResolverObject, &FoundResolverRedirector](UObject* Object)
-					{
-						if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
-						{
-							if (Redirector->DestinationObject == ResolverObject)
-							{
-								Redirector->ClearFlags(RF_Public | RF_Standalone);
-								Redirector->DestinationObject = nullptr;
-								return false;
-							}
-						}
-						return true;
-					}, EGetObjectsFlags::None);
 			}
 		}
 	}
