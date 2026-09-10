@@ -403,7 +403,21 @@ static bool TestMagic(FUObjectPacketToc::FMagic Candidate, const char (&Magic)[3
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FUObjectPacketToc::Read(FMemoryView Data)
+bool FUObjectPacketToc::Read(FMemoryView Data)
+{
+	PTRINT Offset = Data.GetSize() - sizeof(FTocEntry);
+	if (Offset < 0 || (Offset & 7))
+	{
+		return false;
+	}
+
+	Start = PTRINT(Data.GetData());
+	End = ~(Start + Offset);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FUObjectPacketToc::Validate() const
 {
 	struct FFooter
 	{
@@ -413,82 +427,98 @@ int32 FUObjectPacketToc::Read(FMemoryView Data)
 	};
 
 	static_assert(alignof(FTocEntry) == alignof(FFooter));
-	static_assert(sizeof(FTocEntry::Magic) == sizeof(FMark::Magic));
 
-	Marks.Empty();
-
-	if (Data.GetSize() < sizeof(FFooter))
+	if (End >= 0)
 	{
-		return -1;
+		return true;
 	}
 
-	const auto* Cursor = (uint8*)Data.GetData();
-	const auto* Footer = (FFooter*)(Cursor + Data.GetSize() - sizeof(FFooter));
+	PTRINT Addr = ~End;
+	PTRINT Base = Start;
+	Start = End = 0;
+	const auto* Footer = (FFooter*)Addr;
 
 	if (Footer->Version != 1)
 	{
-		return -1;
+		return false;
 	}
 
 	if (!TestMagic(FMagics::Footer, Footer->Magic))
 	{
-		return -1;
+		return false;
 	}
 
-	const auto* Entries = (FTocEntry*)Footer - Footer->Count;
-	if (PTRINT(Entries) < PTRINT(Cursor))
+	if (Footer->Count < 2)
 	{
-		return -1;
+		return false;
 	}
 
-	for (const FTocEntry& Entry : TArrayView(Entries, Footer->Count))
+	PTRINT Entries = PTRINT((FTocEntry*)Footer - Footer->Count);
+	if (Entries < Base)
 	{
-		FMark Mark = {
-			.Offset = (uint64(Entry.Offset) << 3) | sizeof(uint32),
-			.PadSize = uint8(Entry.SpanCount_PadSize & 7),
-			.SpanCount = uint8(Entry.SpanCount_PadSize >> 5),
-		};
-		std::memcpy(Mark.Magic, Entry.Magic, sizeof(Mark.Magic));
-		Marks.Add(Mark);
+		return false;
 	}
+
+	End = Addr - sizeof(FTocEntry);
+	uint64 Size = uint64(End - Base);
+	Start = Entries;
 
 	for (uint32 i = 0, n = Num(); i < n; ++i)
 	{
 		FLocation Location = GetLocation(i);
-		uint64 Size = Data.GetSize();
-		if (Location.Offset >= Size)					return -1;
-		if (Location.Offset + Location.Size >= Size)	return -1;
+		if (Location.Offset >= Size)					return !!(Start = End = 0);
+		if (Location.Offset + Location.Size >= Size)	return !!(Start = End = 0);
 	}
 
-	return Footer->Count;
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FUObjectPacketToc::Num() const
 {
-	return FMath::Max(Marks.Num() - 1, 0);
+	Validate();
+	return (End - Start) / sizeof(FTocEntry);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacketToc::FMagicLocation FUObjectPacketToc::Get(uint32 Index) const
 {
-	check(Index < Num());
+	if (Index >= Num())
+	{
+		return {};
+	}
+
 	FMagicLocation Ret = { .Location = GetLocation(Index) };
-	std::memcpy(&Ret.Magic, Marks[Index].Magic, sizeof(Marks[Index].Magic));
+
+	const FTocEntry* Cursor = (FTocEntry*)Start + Index;
+	std::memcpy(&Ret.Magic, Cursor->Magic, sizeof(Cursor->Magic));
+
 	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacketToc::FLocation FUObjectPacketToc::GetLocation(uint32 Index) const
 {
-	check(Index < Num());
+	if (Index >= Num())
+	{
+		return {};
+	}
 
-	const FMark* Mark = Marks.GetData() + Index;
+	const FTocEntry* Cursor = (FTocEntry*)Start + Index;
 
-	uint64 Offset = Mark->Offset;
+	uint64 Offset = (uint64(Cursor->Offset) << 3) | sizeof(uint32);
 
-	++Mark;
-	uint64 Size = Mark->Offset - Offset - sizeof(uint32) - Mark->PadSize;
+	uint32 SpanCount = Cursor->SpanCount_PadSize >> 5;
+	Cursor += SpanCount;
+	if (Cursor >= (FTocEntry*)End + 1)
+	{
+		return {};
+	}
+
+	uint32 PadSize = Cursor->SpanCount_PadSize & 7;
+	uint64 Size = uint64(Cursor->Offset) << 3;
+	Size -= Offset;
+	Size -= PadSize;
 
 	return FLocation{ .Offset = Offset, .Size = int64(Size) };
 }
@@ -498,8 +528,8 @@ FUObjectPacketToc::FLocation FUObjectPacketToc::Find(FMagic Magic) const
 {
 	for (uint32 i = 0, n = Num(); i < n; ++i)
 	{
-		const FMark& Mark = Marks[i];
-		if (!TestMagic(Magic, Mark.Magic))
+		const FTocEntry* Entry = (FTocEntry*)Start + i;
+		if (!TestMagic(Magic, Entry->Magic))
 		{
 			continue;
 		}

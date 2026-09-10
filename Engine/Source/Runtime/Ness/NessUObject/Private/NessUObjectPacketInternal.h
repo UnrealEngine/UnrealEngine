@@ -29,23 +29,17 @@ public:
 		FLocation	Location;
 	};
 
-	int32			Read(FMemoryView Data);
+	bool			Read(FMemoryView Data);
 	uint32			Num() const;
 	FMagicLocation	Get(uint32 Index) const;
 	FLocation		Find(FMagic Magic) const;
 	FMemoryView		Find(FMagic Magic, FMemoryView Data) const;
 
 private:
-	struct FMark
-	{
-		uint64		Offset : 61;
-		uint64		PadSize : 3;
-		char		Magic[3];
-		uint8		SpanCount;
-	};
-
+	bool			Validate() const;
 	FLocation		GetLocation(uint32 Index) const;
-	TArray<FMark>	Marks;
+	mutable PTRINT	Start = 0;
+	mutable PTRINT	End = 0;
 };
 
 
