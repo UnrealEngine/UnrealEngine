@@ -14,6 +14,7 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannelPreview.h"
+#include "MeshPartitionSavedPreviewSectionsVisibility.h"
 #include "OrientedBoxTypes.h"
 
 #include "MeshPartitionModifierToolTarget.generated.h"
@@ -97,9 +98,23 @@ protected:
 	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>> PreviewActors;
 
 private:
+	// Hides a base section's current preview section and, unless showing only the editing region,
+	// spawns its surrounding-context cut-out preview. Bound to OnPreviewSectionReassignment while
+	// this target has hidden its sections, and also invoked directly.
+	void HandlePreviewSectionReassigned(MeshPartition::UMeshProviderModifier* InModifier, MeshPartition::APreviewSection* InPreviewSection) const;
+
+	// Reacts to the per-user Show Editing Region Only setting changing while an edit session is active.
+	void HandleShowEditingRegionOnlyChanged(bool bShowEditingRegionOnly) const;
+
 	// When using SetOwnerVisibility, we hide all base sections that were entangled with our preview sections. This
 	//  keeps track of them so that we can unhide them.
 	mutable TArray<TWeakObjectPtr<MeshPartition::UMeshProviderModifier>> HiddenBaseSections;
+
+	// Set while this target has hidden all preview sections for a show-editing-region-only edit session.
+	mutable FSavedPreviewSectionsVisibility SavedPreviewSectionsVisibility;
+
+	// Bound to the settings change delegate while this target has hidden its sections.
+	mutable FDelegateHandle SettingsChangedHandle;
 };
 
 /**

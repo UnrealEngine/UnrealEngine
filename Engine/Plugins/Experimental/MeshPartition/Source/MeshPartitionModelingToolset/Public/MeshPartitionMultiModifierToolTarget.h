@@ -8,6 +8,8 @@
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "MeshPartitionChannelPreview.h"
+#include "MeshPartitionModifierDescriptors.h"
+#include "MeshPartitionSavedPreviewSectionsVisibility.h"
 #include "OrientedBoxTypes.h"
 
 #include "MeshPartitionMultiModifierToolTarget.generated.h"
@@ -18,6 +20,7 @@ namespace UE::MeshPartition
 {
 class APreviewSection;
 class UEditableModifierBase;
+class UMeshPartitionEditorComponent;
 class UMeshProviderModifier;
 
 /**
@@ -219,6 +222,14 @@ private:
 	//  selected modifiers no longer resolve.
 	void RestoreHiddenPreviewSections() const;
 
+	// Hides a base section's current preview section and, unless showing only the editing region, spawns its
+	//  surrounding-context cut-out preview. Bound to OnPreviewSectionReassignment while an edit session is
+	//  active, and also invoked directly.
+	void HandlePreviewSectionReassigned(MeshPartition::UMeshProviderModifier* InModifier, MeshPartition::APreviewSection* InPreviewSection) const;
+
+	// Reacts to the per-user Show Editing Region Only setting changing while an edit session is active.
+	void HandleShowEditingRegionOnlyChanged(const bool bInShowEditingRegionOnly) const;
+
 private:
 	FTransform TargetTransform = FTransform::Identity;
 
@@ -242,6 +253,18 @@ private:
 
 	// Context cut-out preview meshes spawned per hidden preview section, destroyed when visibility is restored.
 	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>> PreviewActors;
+
+	// Set while this target has hidden all preview sections for a show-editing-region-only edit session.
+	mutable FSavedPreviewSectionsVisibility SavedPreviewSectionsVisibility;
+
+	// Session context for HandlePreviewSectionReassigned, valid while an edit session is active
+	//  (set in SetOwnerVisibility(false), cleared in RestoreHiddenPreviewSections).
+	mutable TOptional<MeshPartition::FModifierDesc> ActiveEditLastModifierDesc;
+	mutable TArray<Geometry::FOrientedBox3d> ActiveEditFilterBounds;
+	mutable TWeakObjectPtr<MeshPartition::UMeshPartitionEditorComponent> ActiveEditEditorComponent;
+
+	// Bound to the settings change delegate while an edit session is active.
+	mutable FDelegateHandle SettingsChangedHandle;
 };
 
 UCLASS(Transient, MinimalAPI)

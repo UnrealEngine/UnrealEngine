@@ -336,6 +336,8 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 
 	UI_COMMAND(OpenMeshPartitionOutliner, "Mesh Partition Outliner", "Open the Mesh Partition Outliner", EUserInterfaceActionType::Button, FInputChord());
 
+	UI_COMMAND(ShowEditingRegionOnly, "Show Editing Region Only", "While a tool is editing a modifier, hide the rest of the partition's preview geometry", EUserInterfaceActionType::ToggleButton, FInputChord());
+
 	UI_COMMAND(EnterShapesSubmode, "Shapes", "Shapes", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(EnterCreateSubmode, "Create", "Create", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(EnterEditSubmode, "Edit", "Edit", EUserInterfaceActionType::ToggleButton, FInputChord());

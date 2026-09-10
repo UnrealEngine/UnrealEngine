@@ -10,6 +10,7 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionMeshBuilder.h"
+#include "MeshPartitionModelingSettings.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionToolTargetUtils.h" // ExpandBoundsForPreviewCutout
@@ -94,97 +95,129 @@ IInterface_CollisionDataProvider* UModifierToolTarget::GetComplexCollisionProvid
 	return nullptr;
 }
 
+void UModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMeshProviderModifier* InModifier, MeshPartition::APreviewSection* InPreviewSection) const
+{
+	// When a preview section is reassigned, it by definition means that a prior preview section was destroyed.
+	// Find that (and any other) destroyed preview section and remove it and its preview:
+	for (auto It = PreviewSections.CreateIterator(); It; ++It)
+	{
+		TWeakObjectPtr<MeshPartition::APreviewSection> RegisteredPreview = *It;
+		if (!RegisteredPreview.IsValid())
+		{
+			if (TWeakObjectPtr<AActor>* WeakPreviewActor = PreviewActors.Find(RegisteredPreview))
+			{
+				if (AActor* PreviewActor = WeakPreviewActor->Get())
+				{
+					if (UWorld* World = PreviewActor->GetWorld())
+					{
+						World->DestroyActor(PreviewActor, false);
+					}
+				}
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	if (InPreviewSection && InPreviewSection->GetRootComponent())
+	{
+		constexpr bool bHidden = false;
+		InPreviewSection->GetRootComponent()->SetVisibility(bHidden, /*bPropagateToChildren*/ true);
+
+		// If the new preview section was not already registered to the list of previews, add it now
+		PreviewSections.AddUnique(InPreviewSection);
+
+		MeshPartition::UMeshPartitionEditorComponent* const EditorComponent = InPreviewSection->GetMegaMeshEditorComponent();
+		if (!EditorComponent)
+		{
+			return;
+		}
+
+		if (!UMeshPartitionModelingSettings::Get()->GetShowEditingRegionOnly() && !PreviewActors.Contains(InPreviewSection))
+		{
+			if (const MeshPartition::FModifierGroup* Group = EditorComponent->FindGroupInRegistry(InPreviewSection->GetGroupRegistryKey()))
+			{
+				TArray<MeshPartition::UModifierComponent*> Modifiers;
+				Algo::Transform(Group->AllResolvedModifierPtrs(), Modifiers, [](const TWeakObjectPtr<UModifierComponent>& Modifier) { return Modifier.Get(); });
+
+				MeshPartition::FBuilderSettings BuilderSettings;
+				BuilderSettings.bCacheResult = true;
+
+				const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
+
+				BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
+				BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
+				BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), true);
+				// Cut the hole slightly wider than the edit region so a thin gap delimits it.
+				BuilderSettings.FilterBounds = MeshPartition::ExpandBoundsForPreviewCutout(GetBounds());
+				BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
+				// Note: Large max section complexity to get a single contiguous/combined mesh
+				BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
+				BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
+				BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
+				BuilderSettings.bRecomputeNormals = true;
+
+				FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
+				ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
+				ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
+				BuilderSettings.ChannelRenderSettings = ChannelRenderSettings;
+
+				TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
+
+				check(BuildTaskHandles.Num() == 1);
+
+				MeshPartition::FBuildTaskHandle& TaskHandle = BuildTaskHandles[0];
+
+				TSharedPtr<const FMeshData> BuiltMesh = TaskHandle.GetTask()->GetMesh();
+
+				MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->SpawnTransientActor<MeshPartition::AToolPreviewMesh>(EditorComponent->GetOwner()->GetTransform());
+				PreviewMesh->SetMesh(BuiltMesh.ToSharedRef());
+				PreviewMesh->SetMaterial(Definition->GetMaterial());
+				TSharedPtr<const MeshPartition::FSectionChannels> SectionChannels = TaskHandle.GetTask()->GetSectionChannels();
+
+				if (ensure(SectionChannels.IsValid()))
+				{
+					PreviewMesh->SetChannelData(*SectionChannels);
+				}
+
+				PreviewActors.Add(InPreviewSection, PreviewMesh);
+			}
+		}
+	}
+}
+
+void UModifierToolTarget::HandleShowEditingRegionOnlyChanged(bool bShowEditingRegionOnly) const
+{
+	if (bShowEditingRegionOnly)
+	{
+		// No surrounding-context previews while showing only the editing region.
+		DestroyPreviewActors(PreviewActors);
+
+		if (TargetModifier)
+		{
+			if (UMeshPartitionEditorComponent* const EditorComponent = TargetModifier->GetMeshPartitionEditorComponent())
+			{
+				SavedPreviewSectionsVisibility.SaveAndHide(*EditorComponent);
+			}
+		}
+	}
+	else
+	{
+		SavedPreviewSectionsVisibility.Restore();
+
+		// Spawn the surrounding-context previews that were skipped while the setting was on.
+		for (TWeakObjectPtr<MeshPartition::UMeshProviderModifier> HiddenBaseSection : HiddenBaseSections)
+		{
+			if (MeshPartition::UMeshProviderModifier* BaseSection = HiddenBaseSection.Get())
+			{
+				HandlePreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
+			}
+		}
+	}
+}
+
 void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 {
 	// TODO: This will need adjustment to handle "interactive section" visibility once we start using that again.
-
-	auto OnPreviewSectionReassigned = [this, WeakThis = TWeakObjectPtr<const UModifierToolTarget>(this), bInVisible](MeshPartition::UMeshProviderModifier* Modifier, MeshPartition::APreviewSection* PreviewSection)
-	{
-		if (WeakThis.IsValid())
-		{
-			// When a preview section is reassigned, it by definition means that a prior preview section was destroyed.
-			// Find that (and any other) destroyed preview section and remove it and its preview:
-			for (auto It = PreviewSections.CreateIterator(); It; ++It)
-			{
-				TWeakObjectPtr<MeshPartition::APreviewSection> RegisteredPreview = *It;
-				if (!RegisteredPreview.IsValid())
-				{
-					if (TWeakObjectPtr<AActor>* WeakPreviewActor = PreviewActors.Find(RegisteredPreview))
-					{
-						if (AActor* PreviewActor = WeakPreviewActor->Get())
-						{
-							if (UWorld* World = PreviewActor->GetWorld())
-							{
-								World->DestroyActor(PreviewActor, false);
-							}
-						}
-					}
-					It.RemoveCurrent();
-				}
-			}
-
-			if (PreviewSection && PreviewSection->GetRootComponent())
-			{
-				PreviewSection->GetRootComponent()->SetVisibility(bInVisible, /*bPropagateToChildren*/ true);
-
-				// If the new preview section was not already registered to the list of previews, add it now
-				PreviewSections.AddUnique(PreviewSection);
-
-				MeshPartition::UMeshPartitionEditorComponent* EditorComponent = PreviewSection->GetMegaMeshEditorComponent();
-
-				if (!PreviewActors.Contains(PreviewSection))
-				{
-					if (const MeshPartition::FModifierGroup* Group = EditorComponent->FindGroupInRegistry(PreviewSection->GetGroupRegistryKey()))
-					{
-						TArray<MeshPartition::UModifierComponent*> Modifiers;
-						Algo::Transform(Group->AllResolvedModifierPtrs(), Modifiers, [](const TWeakObjectPtr<UModifierComponent>& Modifier) { return Modifier.Get(); });
-
-						MeshPartition::FBuilderSettings BuilderSettings;
-						BuilderSettings.bCacheResult = true;
-		
-						const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
-
-						BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
-						BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
-						BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), true);
-						// Cut the hole slightly wider than the edit region so a thin gap delimits it.
-						BuilderSettings.FilterBounds = MeshPartition::ExpandBoundsForPreviewCutout(GetBounds());
-						BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
-						// Note: Large max section complexity to get a single contiguous/combined mesh
-						BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
-						BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
-						BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
-						BuilderSettings.bRecomputeNormals = true;
-
-						FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-						ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-						ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-						BuilderSettings.ChannelRenderSettings = ChannelRenderSettings;
-
-						TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
-
-						check(BuildTaskHandles.Num() == 1);
-
-						MeshPartition::FBuildTaskHandle& TaskHandle = BuildTaskHandles[0];
-
-						TSharedPtr<const FMeshData> BuiltMesh = TaskHandle.GetTask()->GetMesh();
-			
-						MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->SpawnTransientActor<MeshPartition::AToolPreviewMesh>(EditorComponent->GetOwner()->GetTransform());
-						PreviewMesh->SetMesh(BuiltMesh.ToSharedRef());
-						PreviewMesh->SetMaterial(Definition->GetMaterial());
-						TSharedPtr<const MeshPartition::FSectionChannels> SectionChannels = TaskHandle.GetTask()->GetSectionChannels();
-						
-						if (ensure(SectionChannels.IsValid()))
-						{
-							PreviewMesh->SetChannelData(*SectionChannels);
-						}
-
-						PreviewActors.Add(PreviewSection, PreviewMesh);
-					}
-				}
-			}
-		}
-	};
 
 	if (!bInVisible)
 	{
@@ -197,37 +230,33 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 				if (MeshPartition::UMeshProviderModifier* BaseSection = Cast<MeshPartition::UMeshProviderModifier>(UncastBase.Get()))
 				{
 					HiddenBaseSections.Add(BaseSection);
-					OnPreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
-					BaseSection->OnPreviewSectionReassignment().AddWeakLambda(this, OnPreviewSectionReassigned);
+					HandlePreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
+					BaseSection->OnPreviewSectionReassignment().AddUObject(this, &UModifierToolTarget::HandlePreviewSectionReassigned);
 				}
 			}
+		}
+
+		UMeshPartitionModelingSettings* const Settings = UMeshPartitionModelingSettings::Get();
+
+		if (Settings->GetShowEditingRegionOnly() && TargetModifier)
+		{
+			if (UMeshPartitionEditorComponent* const EditorComponent = TargetModifier->GetMeshPartitionEditorComponent())
+			{
+				SavedPreviewSectionsVisibility.SaveAndHide(*EditorComponent);
+			}
+		}
+
+		if (!SettingsChangedHandle.IsValid())
+		{
+			SettingsChangedHandle = Settings->OnShowEditingRegionOnlyChanged().AddUObject(this, &UModifierToolTarget::HandleShowEditingRegionOnlyChanged);
 		}
 	}
 	else // if we're unhiding
 	{
-		for (TWeakObjectPtr<MeshPartition::UMeshProviderModifier> HiddenBaseSection : HiddenBaseSections)
-		{
-			MeshPartition::UMeshProviderModifier* BaseSection = HiddenBaseSection.Get();
-			if (!BaseSection)
-			{
-				continue;
-			}
-			OnPreviewSectionReassigned(BaseSection, BaseSection->GetPreviewSection());
-			BaseSection->OnPreviewSectionReassignment().RemoveAll(this);
-		}
-		HiddenBaseSections.Reset();
-
-		for (const TPair<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>>& PreviewPair : PreviewActors)
-		{
-			if (AActor* PreviewActor = PreviewPair.Value.Get())
-			{
-				if (UWorld* World = PreviewActor->GetWorld())
-				{
-					World->DestroyActor(PreviewActor, false);
-				}
-			}
-		}
-		PreviewActors.Empty();
+		UnbindShowEditingRegionOnlyChanged(SettingsChangedHandle);
+		RestoreHiddenBaseSections(HiddenBaseSections, *this);
+		DestroyPreviewActors(PreviewActors);
+		SavedPreviewSectionsVisibility.Restore();
 	}
 }
 

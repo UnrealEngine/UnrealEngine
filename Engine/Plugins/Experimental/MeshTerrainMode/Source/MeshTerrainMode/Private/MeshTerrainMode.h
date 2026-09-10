@@ -226,6 +226,8 @@ private:
 	
 	// add modeling-mode-specific portion of new viewport toolbar
 	static void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
+	// add the Mesh Terrain flags dropdown to the new viewport toolbar
+	static void PopulateMeshTerrainFlagsViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
 	// remove modeling-mode-specific portion of new viewport toolbar
 	static void RemoveModelingModeViewportToolbarExtensions();
 

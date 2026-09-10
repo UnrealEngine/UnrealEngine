@@ -151,11 +151,13 @@
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Styling/AppStyle.h"
 #include "TimerManager.h"
 #include "Widgets/MeshTerrainModeUtil.h"
 
 // MegaMesh
 #include "MeshPartitionChannel.h"
+#include "MeshPartitionModelingSettings.h"
 #include "MeshPartitionModifierToolTarget.h"
 #include "ModelingToolTargetUtil.h"
 #include "MeshPartitionMultiModifierToolTarget.h"
@@ -209,6 +211,8 @@ FDelegateHandle UMeshTerrainMode::GlobalModelingWorldTeardownEventHandle;
 namespace MeshTerrainModeLocals
 {
 const FName MeshTerrainModeOwnerName = "MeshTerrainModeViewportToolbar";
+// Separate owner so the geometry selection system's unregister (ShutdownGeometrySelection) leaves the flags dropdown alone
+const FName MeshTerrainModeFlagsOwnerName = "MeshTerrainModeFlagsViewportToolbar";
 	
 FString GetToolName(const UInteractiveTool& Tool)
 {
@@ -1311,8 +1315,29 @@ void UMeshTerrainMode::Enter()
 		}
 	});
 
+	// Mesh Terrain viewport flags dropdown. Deliberately usable while a tool is running:
+	// the setting broadcasts changes so active tool targets react immediately.
+	Toolkit->GetToolkitCommands()->MapAction(FMeshTerrainModeManagerCommands::Get().ShowEditingRegionOnly,
+		FExecuteAction::CreateLambda([]()
+		{
+			UE::MeshPartition::UMeshPartitionModelingSettings* const Settings = UE::MeshPartition::UMeshPartitionModelingSettings::Get();
+			Settings->SetShowEditingRegionOnly(!Settings->GetShowEditingRegionOnly());
+		}),
+		FCanExecuteAction::CreateLambda([this]()
+		{
+			return GetInteractiveToolsContext() != nullptr;
+		}),
+		FIsActionChecked::CreateLambda([]()
+		{
+			return UE::MeshPartition::UMeshPartitionModelingSettings::Get()->GetShowEditingRegionOnly();
+		}),
+		EUIActionRepeatMode::RepeatDisabled);
+
+	PopulateMeshTerrainFlagsViewportToolbar("LevelEditor.ViewportToolbar", Toolkit->GetToolkitCommands());
+
 	InitializeGeometrySelection();
-	ModelingModeSettings->OnModified.AddLambda([this](UObject*, FProperty*)
+	// Weak binding: the settings CDO outlives this mode instance and the binding is never manually removed
+	ModelingModeSettings->OnModified.AddWeakLambda(this, [this](UObject*, FProperty*)
 		{
 			InitializeGeometrySelection();
 		});
@@ -1833,6 +1858,8 @@ void UMeshTerrainMode::Exit()
 {
 	ShutdownGeometrySelection();
 
+	UToolMenus::Get()->UnregisterOwnerByName(MeshTerrainModeLocals::MeshTerrainModeFlagsOwnerName);
+
 	//
 	// Engine Analytics
 	//
@@ -2056,6 +2083,40 @@ void UMeshTerrainMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 	Entry.InsertPosition = FToolMenuInsert("Transform", EToolMenuInsertType::After);
 	Entry.Icon = FSlateIcon(FMeshTerrainModeStyle::GetStyleSetName(), "MeshTerrainModeManagerCommands.MeshElementSelection");
 	MeshElementSelectionMenu.AddEntry(Entry);
+}
+
+void UMeshTerrainMode::PopulateMeshTerrainFlagsViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList)
+{
+	using namespace MeshTerrainModeLocals;
+
+	FToolMenuOwnerScoped ScopeOwner(MeshTerrainModeFlagsOwnerName);
+	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
+
+	FToolMenuSection& LeftSection = Menu->FindOrAddSection("Left");
+
+	// Dropdown of Mesh Terrain Mode-wide viewport flags
+	FToolMenuEntry FlagsEntry = FToolMenuEntry::InitSubMenu(
+		"MeshTerrainFlags",
+		LOCTEXT("MeshTerrainFlagsSubmenuLabel", "Mesh Terrain"),
+		LOCTEXT("MeshTerrainFlagsSubmenuTooltip", "Mesh Terrain Mode viewport options"),
+		FNewToolMenuDelegate::CreateLambda([WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
+		{
+			if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
+			{
+				FToolMenuSection& EditingPreviewSection =
+					Submenu->FindOrAddSection("EditingPreview", LOCTEXT("EditingPreviewLabel", "Editing Preview"));
+				EditingPreviewSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FMeshTerrainModeManagerCommands::Get().ShowEditingRegionOnly, CommandList));
+			}
+		})
+	);
+
+	FlagsEntry.ToolBarData.ResizeParams.ClippingPriority = 940;
+	FlagsEntry.ToolBarData.LabelOverride = FText();
+	FlagsEntry.InsertPosition = FToolMenuInsert("Transform", EToolMenuInsertType::After);
+	FlagsEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visibility");
+	LeftSection.AddEntry(FlagsEntry);
 }
 
 void UMeshTerrainMode::RemoveModelingModeViewportToolbarExtensions()

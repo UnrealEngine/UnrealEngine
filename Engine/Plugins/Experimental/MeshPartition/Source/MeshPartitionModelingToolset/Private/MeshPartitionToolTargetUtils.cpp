@@ -3,9 +3,13 @@
 #include "MeshPartitionToolTargetUtils.h"
 
 #include "Async/ParallelFor.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionModelingSettings.h"
 #include "MeshPartitionModelingToolsetModule.h" // LogMegaMeshModelingToolset
+#include "MeshPartitionPreviewSection.h"
 #include "MeshSculptLayersManagerAPI.h" // IMeshSculptLayersManager
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
@@ -198,6 +202,60 @@ TArray<UE::Geometry::FOrientedBox3d> ExpandBoundsForPreviewCutout(TConstArrayVie
 	}
 
 	return ExpandedBounds;
+}
+
+void DestroyPreviewActors(FPreviewCutoutActorMap& InOutPreviewActors)
+{
+	for (const TPair<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>>& PreviewPair : InOutPreviewActors)
+	{
+		if (AActor* const PreviewActor = PreviewPair.Value.Get())
+		{
+			if (UWorld* const World = PreviewActor->GetWorld())
+			{
+				World->DestroyActor(PreviewActor, false);
+			}
+		}
+	}
+	InOutPreviewActors.Empty();
+}
+
+void RestoreHiddenBaseSections(TArray<TWeakObjectPtr<UMeshProviderModifier>>& InOutHiddenBaseSections, const UObject& InListener)
+{
+	for (const TWeakObjectPtr<UMeshProviderModifier>& HiddenBaseWeak : InOutHiddenBaseSections)
+	{
+		UMeshProviderModifier* const Base = HiddenBaseWeak.Get();
+
+		if (!Base)
+		{
+			continue;
+		}
+
+		if (APreviewSection* const PreviewSection = Base->GetPreviewSection())
+		{
+			if (USceneComponent* const PreviewRoot = PreviewSection->GetRootComponent())
+			{
+				constexpr bool bVisible = true;
+				PreviewRoot->SetVisibility(bVisible, /*bPropagateToChildren*/ true);
+			}
+		}
+
+		Base->OnPreviewSectionReassignment().RemoveAll(&InListener);
+	}
+	InOutHiddenBaseSections.Reset();
+}
+
+void UnbindShowEditingRegionOnlyChanged(FDelegateHandle& InOutHandle)
+{
+	if (!InOutHandle.IsValid())
+	{
+		return;
+	}
+
+	if (UObjectInitialized())
+	{
+		UMeshPartitionModelingSettings::Get()->OnShowEditingRegionOnlyChanged().Remove(InOutHandle);
+	}
+	InOutHandle.Reset();
 }
 
 } // namespace UE::MeshPartition

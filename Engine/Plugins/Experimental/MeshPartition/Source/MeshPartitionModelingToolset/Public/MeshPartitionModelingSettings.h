@@ -1,0 +1,50 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+
+#include "MeshPartitionModelingSettings.generated.h"
+
+#define UE_API MESHPARTITIONMODELINGTOOLSET_API
+
+namespace UE::MeshPartition
+{
+
+/**
+* Per-user settings for the MeshPartition modeling tools. Changes are broadcast so active tool targets can react immediately.
+*/
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UMeshPartitionModelingSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnShowEditingRegionOnlyChanged, bool /*bNewValue*/);
+
+	static UE_API UMeshPartitionModelingSettings* Get();
+
+	bool GetShowEditingRegionOnly() const
+	{
+		return bShowEditingRegionOnly;
+	}
+
+	UE_API void SetShowEditingRegionOnly(const bool bInShowEditingRegionOnly);
+
+	FOnShowEditingRegionOnlyChanged& OnShowEditingRegionOnlyChanged()
+	{
+		return ShowEditingRegionOnlyChangedEvent;
+	}
+
+private:
+	// While a tool is editing a modifier, hide the rest of the partition's preview geometry so it's not in the way.
+	UPROPERTY(config)
+	bool bShowEditingRegionOnly = false;
+
+	FOnShowEditingRegionOnlyChanged ShowEditingRegionOnlyChangedEvent;
+};
+
+} // namespace UE::MeshPartition
+
+#undef UE_API

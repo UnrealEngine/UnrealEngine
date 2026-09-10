@@ -3,11 +3,16 @@
 #pragma once
 
 #include "BoxTypes.h"
+#include "Containers/Map.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "OrientedBoxTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class AActor;
 
 namespace UE::MeshPartition
 {
+class APreviewSection;
 class UEditableModifierBase;
 class UMeshProviderModifier;
 
@@ -51,5 +56,21 @@ TArray<int32> AssignMeshTrisToClosestBounds(
  * @return Expanded bounds.
  */
 TArray<UE::Geometry::FOrientedBox3d> ExpandBoundsForPreviewCutout(TConstArrayView<UE::Geometry::FOrientedBox3d> InBounds);
+
+/** Map of hidden preview sections to their spawned surrounding-context cut-out preview actors. */
+using FPreviewCutoutActorMap = TMap<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>, FDefaultSetAllocator,
+	TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>>>;
+
+/** Destroys every spawned cut-out preview actor and empties the map. */
+void DestroyPreviewActors(FPreviewCutoutActorMap& InOutPreviewActors);
+
+/**
+ * Unhides each hidden base section's current preview section, unbinds InListener from its
+ *  reassignment delegate, and resets the array.
+ */
+void RestoreHiddenBaseSections(TArray<TWeakObjectPtr<UMeshProviderModifier>>& InOutHiddenBaseSections, const UObject& InListener);
+
+/** Removes InOutHandle from the Show Editing Region Only settings delegate, tolerating engine shutdown. */
+void UnbindShowEditingRegionOnlyChanged(FDelegateHandle& InOutHandle);
 
 } // namespace UE::MeshPartition

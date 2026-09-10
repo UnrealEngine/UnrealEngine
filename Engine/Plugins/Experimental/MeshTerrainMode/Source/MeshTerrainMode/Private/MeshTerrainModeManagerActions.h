@@ -279,6 +279,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> OpenMeshPartitionOutliner;
 
+	TSharedPtr<FUICommandInfo> ShowEditingRegionOnly;
+
 	// Submodes
 	TSharedPtr<FUICommandInfo> EnterShapesSubmode;
 	TSharedPtr<FUICommandInfo> EnterCreateSubmode;
