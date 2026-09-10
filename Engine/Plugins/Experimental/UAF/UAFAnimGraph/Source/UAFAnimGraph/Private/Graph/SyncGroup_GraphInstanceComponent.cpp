@@ -1401,8 +1401,8 @@ namespace UE::UAF
 				// TODO: Because we don't keep track of how many loop iterations we've performed, this doesn't quite work
 				//       If the short loop is leading, when it wraps around we'll cause the longer loop to wrap around as well
 
-				PrevMarkerIndex = SyncPositionA.PrevMarkerIndex % NumTargetMarkers;
-				NextMarkerIndex = SyncPositionA.NextMarkerIndex % NumTargetMarkers;
+				PrevMarkerIndex = SyncPositionA.PrevMarkerIndex % NumTargetMarkers; //-V609
+				NextMarkerIndex = SyncPositionA.NextMarkerIndex % NumTargetMarkers; //-V609
 			}
 			else
 			{
@@ -1422,8 +1422,8 @@ namespace UE::UAF
 
 				const int32 NumTargetMarkers = FMath::GreatestCommonDivisor(NumLoopingMarkers, NumNonLoopingMarkers);
 
-				PrevMarkerIndex = SyncPositionA.PrevMarkerIndex % NumTargetMarkers;
-				NextMarkerIndex = SyncPositionA.NextMarkerIndex % NumTargetMarkers;
+				PrevMarkerIndex = SyncPositionA.PrevMarkerIndex % NumTargetMarkers; //-V609
+				NextMarkerIndex = SyncPositionA.NextMarkerIndex % NumTargetMarkers; //-V609
 			}
 
 			// Markers should match

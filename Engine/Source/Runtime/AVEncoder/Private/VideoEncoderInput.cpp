@@ -612,8 +612,7 @@ namespace AVEncoder
 
 		TSharedPtr<FVideoEncoderInputFrameImpl> InFramePtr = *InFramePtrPtr;
 		int32 NumRemoved = ActiveFrames.Remove(InFramePtr);
-		check(NumRemoved == 1);
-		if (NumRemoved > 0)
+		if (ensure(NumRemoved == 1))
 		{
 			// drop frame if format changed
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
