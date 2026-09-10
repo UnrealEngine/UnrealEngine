@@ -4,7 +4,6 @@
 #include "AudioPropertiesSheetAssetBase.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
-#include "ISourceControlModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
@@ -112,8 +111,8 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 			OutermostPackagesToSave.Add(NewMetaSound->GetOutermost());
 			if (!UEditorLoadingAndSavingUtils::SavePackages(OutermostPackagesToSave, bOnlyDirty))
 			{
-				UE_LOG(LogMetasoundEditor, Error,
-					TEXT("BuildToAsset built '%s' but failed to save it. The asset is left dirty and is not on disk."),
+				UE_LOGF(LogMetasoundEditor, Error,
+					"BuildToAsset built '%ls' but failed to save it. The asset is left dirty and is not on disk.",
 					*NewMetaSound->GetPathName());
 			}
 
