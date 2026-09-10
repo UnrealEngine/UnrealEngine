@@ -58,7 +58,7 @@ bool FPCGMeshSelectorLegacyObjectStruct::SelectMeshInstances(
 	UPCGBasePointData* OutPointData) const
 {
 	const UPCGStaticMeshSpawnerSettings* SpawnerSettings = Cast<UPCGStaticMeshSpawnerSettings>(Settings);
-	UPCGMeshSelectorBase* LegacySelector = SpawnerSettings ? SpawnerSettings->MeshSelectorParameters : nullptr;
+	UPCGMeshSelectorBase* LegacySelector = SpawnerSettings ? SpawnerSettings->MeshSelectorParameters.Get() : nullptr;
 
 	if (!LegacySelector)
 	{
