@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"TypedElementRuntime",
 					"Component",
 					"Entity",
+					"EntityEditor",
 					"EntityLevel",
 					"TedsVersePathRegistry",
 					"TedsEditorCompatibility",

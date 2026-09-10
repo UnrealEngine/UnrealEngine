@@ -48,6 +48,7 @@ private:
 
 	UE::Editor::DataStorage::QueryHandle LoosePropertyAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle EntityHasPlaceholderAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ConnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ReconnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderCountQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;

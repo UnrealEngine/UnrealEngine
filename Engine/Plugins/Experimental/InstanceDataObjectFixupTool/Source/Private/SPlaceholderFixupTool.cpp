@@ -13,6 +13,7 @@
 #include "QueryStack/HierarchyAncestorsNode.h"
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsHierarchyViewer.h"
 
 #define LOCTEXT_NAMESPACE "SPlaceholderFixupTool"
@@ -54,13 +55,56 @@ void SPlaceholderFixupTool::Construct(const FArguments& InArgs, const TSharedRef
 					FTypedElementUObjectColumn::StaticStruct()
 				})
 				.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
-				.ExpandNewRows(false);
+				.ExpandNewRows(false)
+				.OnModelChanged(this, &SPlaceholderFixupTool::OnViewerModelChanged);
 
 			ChildSlot
 			[
 				HierarchyViewer.ToSharedRef()
 			];
 		}
+	}
+}
+
+void SPlaceholderFixupTool::SelectRow(UE::Editor::DataStorage::RowHandle Row)
+{
+	if (IsViewerPopulated())
+	{
+		SelectRowInternal(Row);
+	}
+	else
+	{
+		PendingRowToSelect = Row;
+	}
+}
+
+void SPlaceholderFixupTool::SelectRowInternal(UE::Editor::DataStorage::RowHandle Row)
+{
+	HierarchyViewer->ExpandWithParents(Row);
+	HierarchyViewer->ClearSelection();
+	HierarchyViewer->SetSelection(Row, /*bSelected*/ true, ESelectInfo::Direct);
+	HierarchyViewer->ScrollIntoView(Row);
+}
+
+bool SPlaceholderFixupTool::IsViewerPopulated() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	// The viewer keeps FHierarchyViewerRootColumn on its widget row only while its model holds rows.
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	return HierarchyViewer.IsValid()
+		&& Storage != nullptr
+		&& Storage->HasColumns<FHierarchyViewerRootColumn>(HierarchyViewer->GetWidgetRowHandle());
+}
+
+void SPlaceholderFixupTool::OnViewerModelChanged()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (PendingRowToSelect != InvalidRowHandle)
+	{
+		SelectRowInternal(PendingRowToSelect);
+		PendingRowToSelect = InvalidRowHandle;
 	}
 }
 

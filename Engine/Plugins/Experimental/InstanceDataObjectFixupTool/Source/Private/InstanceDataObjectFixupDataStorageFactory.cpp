@@ -2,6 +2,7 @@
 
 #include "InstanceDataObjectFixupDataStorageFactory.h"
 
+#include "Columns/EntityIdentificationColumns.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
@@ -10,13 +11,16 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/UObjectHash.h"
 #include "InstanceDataObjectFixupToolModule.h"
 #include "PlaceholderFixupWidgets.h"
+#include "TedsAlertColumns.h"
 #include "TedsAlerts.h"
 #include "TedsTypeInfoUtils.h"
 
@@ -79,6 +83,9 @@ void UInstanceDataObjectFixupDataStorageFactory::UnregisterPlaceholderToolQuerie
 
 	DataStorage.UnregisterQuery(PlaceholderAlertActionQueryHandle);
 	PlaceholderAlertActionQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(EntityHasPlaceholderAlertActionQueryHandle);
+	EntityHasPlaceholderAlertActionQueryHandle = InvalidQueryHandle;
 
 	DataStorage.UnregisterQuery(ConnectPlaceholderHierarchyQueryHandle);
 	ConnectPlaceholderHierarchyQueryHandle = InvalidQueryHandle;
@@ -174,14 +181,30 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderAler
 		PlaceholderAlertActionQueryHandle = DataStorage.RegisterQuery(
 			Select(
 				TEXT("Add fix-up tool to serialization placeholder alerts"),
-				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+				FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
 				[](IQueryContext& Context, RowHandle Row)
 				{
 					static FName AlertName("PlaceholderAlert");
 					Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
 				})
 			.Where()
-				.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementPropertyBagPlaceholderTag>()
+				.All<FTypedElementSyncBackToWorldTag, FTedsAlertColumn, FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+
+	if (EntityHasPlaceholderAlertActionQueryHandle == InvalidQueryHandle)
+	{
+		EntityHasPlaceholderAlertActionQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add fix-up tool to entity placeholder alerts"),
+				FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					static FName AlertName("EntityHasPlaceholderAlert");
+					Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
+				})
+			.Where()
+				.All<FTypedElementSyncBackToWorldTag, FTedsAlertColumn, FEntityTag>()
 			.Compile());
 	}
 }
@@ -340,7 +363,46 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderRemo
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row)
 {
-	FInstanceDataObjectFixupToolModule::Get().RequestOpenTabIfAnyPlaceholders();
+	using namespace UE::Editor::DataStorage;
+
+	RowHandle RowToSelect = InvalidRowHandle;
+
+	if (const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (DataStorage->HasColumns<FTypedElementPropertyBagPlaceholderTag>(Row))
+		{
+			RowToSelect = Row;
+		}
+		else if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
+		{
+			// The row may be the owner (actor or entity) showing an alert for one or more of its subobject placeholders.
+			// Select the first placeholder found under the owner.
+
+			const UObject* Owner = ObjectColumn->Object.Get();
+			const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+
+			if (Owner != nullptr && Compatibility != nullptr)
+			{
+				ForEachObjectWithOuterBreakable(Owner,
+					[DataStorage, Compatibility, &RowToSelect](UObject* Subobject)
+					{
+						if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Subobject))
+						{
+							const RowHandle PlaceholderRow = Compatibility->FindRowWithCompatibleObject(Subobject);
+							if (DataStorage->HasColumns<FTypedElementPropertyBagPlaceholderTag>(PlaceholderRow))
+							{
+								RowToSelect = PlaceholderRow;
+								return false;
+							}
+						}
+						return true;
+					},
+					EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient, EInternalObjectFlags::Garbage);
+			}
+		}
+	}
+
+	FInstanceDataObjectFixupToolModule::Get().OpenPlaceholderFixupTool(RowToSelect);
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row)

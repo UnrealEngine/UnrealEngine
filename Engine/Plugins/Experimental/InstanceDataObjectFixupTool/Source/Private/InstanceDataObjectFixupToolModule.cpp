@@ -209,6 +209,15 @@ void FInstanceDataObjectFixupToolModule::OpenLoosePropertyFixupTool(const TOptio
 	}
 }
 
+void FInstanceDataObjectFixupToolModule::OpenPlaceholderFixupTool(UE::Editor::DataStorage::RowHandle RowToSelect)
+{
+	if (IsPlaceholderFixupToolEnabled())
+	{
+		RowToSelectOnNextUpdate = RowToSelect;
+		RequestOpenTabIfAnyPlaceholders();
+	}
+}
+
 void FInstanceDataObjectFixupToolModule::RequestCloseTabIfNoPlaceholders()
 {
 	// The count is deferred to include all placeholders added or removed during the current update.
@@ -287,6 +296,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 
 			bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 			bCloseTabIfNoPlaceholdersOnNextUpdate = false;
+			RowToSelectOnNextUpdate = InvalidRowHandle;
 		}
 
 		bPlaceholderToolRegistered = bPlaceholderToolEnabled;
@@ -311,8 +321,10 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 	{
 		const bool bOpenTabIfAnyPlaceholders = bOpenTabIfAnyPlaceholdersOnNextUpdate;
 		const bool bCloseTabIfNoPlaceholders = bCloseTabIfNoPlaceholdersOnNextUpdate;
+		const RowHandle RowToSelect = RowToSelectOnNextUpdate;
 		bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 		bCloseTabIfNoPlaceholdersOnNextUpdate = false;
+		RowToSelectOnNextUpdate = InvalidRowHandle;
 
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
@@ -322,7 +334,11 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 
 				if (bOpenTabIfAnyPlaceholders && CachedPlaceholderCount > 0)
 				{
-					FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName));
+					const TSharedPtr<SDockTab> PlaceholderFixupTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName));
+					if (PlaceholderFixupTab.IsValid() && Storage->IsRowAvailable(RowToSelect))
+					{
+						StaticCastSharedRef<SPlaceholderFixupTool>(PlaceholderFixupTab->GetContent())->SelectRow(RowToSelect);
+					}
 				}
 				else if (bCloseTabIfNoPlaceholders && CachedPlaceholderCount == 0)
 				{
