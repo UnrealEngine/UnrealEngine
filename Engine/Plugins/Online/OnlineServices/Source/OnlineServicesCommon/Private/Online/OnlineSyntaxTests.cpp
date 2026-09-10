@@ -558,7 +558,7 @@ void TestToLogStringSyntax()
 {
 	using UE::Online::ToLogString;
 
-	ToLogString(FString());
+	ToLogString(FString()); //-V530
 	ToLogString(UE::Online::FAccountInfo());
 	ToLogString(UE::Online::FExternalAuthToken());
 	ToLogString(UE::Online::FExternalServerAuthTicket());
