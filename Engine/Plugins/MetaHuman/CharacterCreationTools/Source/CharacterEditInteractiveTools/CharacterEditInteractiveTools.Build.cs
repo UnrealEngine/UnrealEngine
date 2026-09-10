@@ -32,7 +32,6 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"AssetRegistry",
 			"ContentBrowser",
 			"EditorWidgets",
-			"StructUtils",
 			"StructUtilsEditor",
 		});
 	}

@@ -53,10 +53,6 @@
 		{
 			"Name": "GeometryProcessing",
 			"Enabled": true
-		},
-		{
-			"Name": "StructUtils",
-			"Enabled": true
 		}
 	]
 }
