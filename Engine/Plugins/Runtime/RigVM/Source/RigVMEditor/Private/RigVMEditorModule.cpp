@@ -538,10 +538,20 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 		AddClassToFilter(RigVMBlueprint->GetAssetObjectForEditor()->GetClass());
 		AddClassToFilter(RigVMBlueprint->GetRigVMGeneratedClassPrototype());
 
+		// This asset's own functions are surfaced by GetInstanceActions as local entries, so a public entry
+		// for them would be a duplicate. Skipping them here rather than deduplicating afterwards keeps the
+		// local entry as the survivor in every menu path, including the ones that never run the spawner filter.
+		const FName ContextPackageName = RigVMBlueprint->GetObject()->GetPackage()->GetFName();
+
 		TArray<FRigVMGraphFunctionHeader> PublicFunctions;
-		for(TPair<FRigVMGraphFunctionIdentifier, FAssetData> Pair : ControlRigAssetDatas)
+		for(const TPair<FRigVMGraphFunctionIdentifier, FAssetData>& Pair : ControlRigAssetDatas)
 		{
 			if (!ControlRigAssetFilter.ClassPaths.Contains(Pair.Value.AssetClassPath))
+			{
+				continue;
+			}
+
+			if (Pair.Value.PackageName == ContextPackageName)
 			{
 				continue;
 			}
@@ -648,18 +658,8 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 	if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMBlueprint->GetLocalFunctionLibrary())
 	{
 		TArray<URigVMLibraryNode*> Functions = LocalFunctionLibrary->GetFunctions();
-		const FSoftObjectPath LocalLibrarySoftPath = LocalFunctionLibrary->GetFunctionHostObjectPath();
 		for (URigVMLibraryNode* Function : Functions)
 		{
-			// Avoid adding functions that are already added by the GetTypeActions functions (public functions that are already saved into the blueprint tag)
-			if (RigVMBlueprint->GetPublicGraphFunctions().ContainsByPredicate([LocalLibrarySoftPath, Function](const FRigVMGraphFunctionHeader& Header) -> bool
-			{
-				return FRigVMGraphFunctionIdentifier(LocalLibrarySoftPath, Function->GetPathName()) == Header.LibraryPointer;
-			}))
-			{
-				continue;
-			}
-			
 			TSharedRef<URigVMEdGraphFunctionRefNodeSpawner> NodeSpawner = MakeShared<URigVMEdGraphFunctionRefNodeSpawner>(Function);
 			NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
 			OutGraphNodeSpawners.Add(NodeSpawner);
