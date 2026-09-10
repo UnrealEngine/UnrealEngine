@@ -164,11 +164,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlResponseLimitTest,
 
 bool FFileSystemToolsetDownloadUrlResponseLimitTest::RunTest(const FString& Parameters)
 {
+	TestEqual(TEXT("Response limit is 1 GiB"), UE::FileSystemToolset::Private::MaximumDownloadResponseBytes, 1024 * 1024 * 1024);
 	TestFalse(TEXT("Missing response length accepted"), UE::FileSystemToolset::Private::ExceedsDeclaredDownloadResponseLimit(MAX_uint64));
 	TestFalse(TEXT("Exact declared response limit accepted"), UE::FileSystemToolset::Private::ExceedsDeclaredDownloadResponseLimit(UE::FileSystemToolset::Private::MaximumDownloadResponseBytes));
 	TestTrue(TEXT("Declared response above limit rejected"), UE::FileSystemToolset::Private::ExceedsDeclaredDownloadResponseLimit(UE::FileSystemToolset::Private::MaximumDownloadResponseBytes + 1));
 	TestFalse(TEXT("Exact response limit accepted"), UE::FileSystemToolset::Private::ExceedsDownloadResponseLimit(0, UE::FileSystemToolset::Private::MaximumDownloadResponseBytes));
 	TestTrue(TEXT("Response above limit rejected"), UE::FileSystemToolset::Private::ExceedsDownloadResponseLimit(0, UE::FileSystemToolset::Private::MaximumDownloadResponseBytes + 1));
+	TestFalse(TEXT("Accumulated response at limit accepted"), UE::FileSystemToolset::Private::ExceedsDownloadResponseLimit(UE::FileSystemToolset::Private::MaximumDownloadResponseBytes - 1, 1));
 	TestTrue(TEXT("Accumulated response above limit rejected"), UE::FileSystemToolset::Private::ExceedsDownloadResponseLimit(UE::FileSystemToolset::Private::MaximumDownloadResponseBytes, 1));
 	return true;
 }
@@ -228,8 +230,9 @@ bool FFileSystemToolsetDownloadUrlIPv4ClassificationTest::RunTest(const FString&
 		{ TEXT("Loopback last address"), { 127, 255, 255, 255 }, true },
 		{ TEXT("Loopback upper neighbor"), { 128, 0, 0, 0 }, false },
 		{ TEXT("Shared lower neighbor"), { 100, 63, 255, 255 }, false },
-		{ TEXT("Shared first address"), { 100, 64, 0, 0 }, true },
-		{ TEXT("Shared last address"), { 100, 127, 255, 255 }, true },
+		{ TEXT("Shared first address"), { 100, 64, 0, 0 }, false },
+		{ TEXT("Shared interior address"), { 100, 96, 82, 238 }, false },
+		{ TEXT("Shared last address"), { 100, 127, 255, 255 }, false },
 		{ TEXT("Shared upper neighbor"), { 100, 128, 0, 0 }, false },
 		{ TEXT("Link-local lower neighbor"), { 169, 253, 255, 255 }, false },
 		{ TEXT("Link-local first address"), { 169, 254, 0, 0 }, true },
@@ -265,6 +268,7 @@ bool FFileSystemToolsetDownloadUrlIPv6ClassificationTest::RunTest(const FString&
 	TestTrue(TEXT("NAT64 address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x64, 0xff, 0x9b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x01}));
 	TestTrue(TEXT("6to4 address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x20, 0x02, 0xc0, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}));
 	TestFalse(TEXT("Public IPv4-mapped address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x08, 0x08, 0x08, 0x08}));
+	TestFalse(TEXT("Shared IPv4-mapped address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 100, 96, 82, 238}));
 	return true;
 }
 

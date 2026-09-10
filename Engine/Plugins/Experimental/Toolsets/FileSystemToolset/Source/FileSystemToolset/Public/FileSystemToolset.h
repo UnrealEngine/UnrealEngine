@@ -229,7 +229,7 @@ public:
 	static UE_API int32 EditTextByLineRange(const FString& Path, int32 FirstLine, int32 LastLine, const FString& NewText, EFileSystemEditMode EditMode);
 
 	/**
-	 * Downloads an HTTPS URL to a file. Redirects are not followed. Responses above 8 MiB are rejected.
+	 * Downloads an HTTPS URL to a file. Redirects are not followed. Responses above 1 GiB are rejected.
 	 * Local, private, and selected special-use addresses are rejected.
 	 * Only HTTP 200 responses succeed. Host resolution and the HTTP request each time out after 30 seconds.
 	 * Existing read-only files are checked out through source control before replacement.

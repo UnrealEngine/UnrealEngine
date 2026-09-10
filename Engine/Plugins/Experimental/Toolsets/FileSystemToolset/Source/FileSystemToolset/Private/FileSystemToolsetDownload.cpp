@@ -319,7 +319,7 @@ namespace UE::FileSystemToolset::Private
 			FString Error;
 			if (bLimitExceeded.load())
 			{
-				Error = TEXT("HTTPS response exceeds 8 MiB.");
+				Error = TEXT("HTTPS response exceeds 1 GiB.");
 			}
 			else if (InResponse.GetErrorCode() != EHttpErrorCode::None)
 			{
@@ -438,7 +438,7 @@ bool IsBlockedAddressBytes(TConstArrayView<uint8> Address)
 {
 	auto IsBlockedIPv4 = [](TConstArrayView<uint8> IPv4)
 	{
-		return IPv4[0] == 0 || IPv4[0] == 10 || IPv4[0] == 127 || (IPv4[0] == 100 && (IPv4[1] & 0xc0) == 64) || (IPv4[0] == 169 && IPv4[1] == 254) || (IPv4[0] == 172 && (IPv4[1] & 0xf0) == 16) || (IPv4[0] == 192 && IPv4[1] == 168) || IPv4[0] >= 224;
+		return IPv4[0] == 0 || IPv4[0] == 10 || IPv4[0] == 127 || (IPv4[0] == 169 && IPv4[1] == 254) || (IPv4[0] == 172 && (IPv4[1] & 0xf0) == 16) || (IPv4[0] == 192 && IPv4[1] == 168) || IPv4[0] >= 224;
 	};
 	if (Address.Num() == 4)
 	{
