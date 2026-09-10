@@ -485,6 +485,29 @@ bool FUEImageToHSImageNode::Process(const TSharedPtr<FPipelineData>& InPipelineD
 
 
 
+FBurnPointsNode::FBurnPointsNode(const FString& InName) : FNode("BurnPoints", InName)
+{
+	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));
+	Pins.Add(FPin("Points In", EPinDirection::Input, EPinType::Points));
+	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
+}
+
+bool FBurnPointsNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
+{
+	const FUEImageDataType& Image = InPipelineData->GetData<FUEImageDataType>(Pins[0]);
+	const FPointsDataType& Points = InPipelineData->GetData<FPointsDataType>(Pins[1]);
+
+	FUEImageDataType Output = Image;
+
+	epic::core::BurnPointsIntoImage(Points.Data, Output.Width, Output.Height, Output.Data, Color.R, Color.G, Color.B, Size);
+
+	InPipelineData->SetData<FUEImageDataType>(Pins[2], MoveTemp(Output));
+
+	return true;
+}
+
+
+
 FBurnContoursNode::FBurnContoursNode(const FString& InName) : FNode("BurnContours", InName)
 {
 	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));

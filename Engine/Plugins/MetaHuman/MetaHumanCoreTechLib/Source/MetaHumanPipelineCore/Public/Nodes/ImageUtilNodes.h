@@ -146,6 +146,18 @@ public:
 	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 };
 
+class FBurnPointsNode : public FNode
+{
+public:
+
+	UE_API FBurnPointsNode(const FString& InName);
+
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+
+	int32 Size = 1;
+	FColor Color = FColor::Black;
+};
+
 class FBurnContoursNode : public FNode
 {
 public:
