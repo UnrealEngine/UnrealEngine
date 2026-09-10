@@ -5,17 +5,22 @@
 #include "FileSystemToolset.h"
 #include "FileSystemToolsetUtils.h"
 
+#include "AddressInfoTypes.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/AnsiString.h"
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Http/HttpClient.h"
+#include "IPAddress.h"
 #include "Memory/MemoryView.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "SocketSubsystem.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
@@ -141,6 +146,29 @@ namespace UE::FileSystemToolset::Tests::Download
 	};
 
 	using FDownloadSuccessStateRef = TSharedRef<FDownloadSuccessState>;
+
+	struct FDownloadHostCase
+	{
+		const TCHAR* Name;
+		const TCHAR* Url;
+		TArray<uint8> Address;
+		const TCHAR* ExpectedError;
+		bool bNumericHost;
+	};
+
+	const TArray<FDownloadHostCase> DownloadHostCases = {
+		{ TEXT("Hostname"), TEXT("https://download.example/download"), { 100, 64, 1, 2 }, TEXT(""), false },
+		{ TEXT("IPv4"), TEXT("https://8.8.8.8/download"), { 8, 8, 8, 8 }, TEXT(""), true },
+		{ TEXT("IPv6"), TEXT("https://[2001:4860:4860::8888]/download"), { 0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88 }, TEXT(""), true },
+		{ TEXT("MappedSharedIPv4"), TEXT("https://[::ffff:100.64.1.2]/download"), { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 100, 64, 1, 2 }, TEXT(""), true },
+		{ TEXT("LoopbackIPv4"), TEXT("https://127.0.0.1/download"), { 127, 0, 0, 1 }, TEXT("URL host resolves to a blocked address."), true },
+		{ TEXT("LoopbackIPv6"), TEXT("https://[::1]/download"), { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, TEXT("URL host resolves to a blocked address."), true },
+		{ TEXT("MappedLoopbackIPv4"), TEXT("https://[::ffff:127.0.0.1]/download"), { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1 }, TEXT("URL host resolves to a blocked address."), true },
+		{ TEXT("PrivateHostname"), TEXT("https://internal.example/download"), { 10, 0, 0, 1 }, TEXT("URL host resolves to a blocked address."), false },
+		{ TEXT("UnresolvedHostname"), TEXT("https://missing.example/download"), {}, TEXT("Could not resolve URL host 'missing.example'."), false },
+		{ TEXT("MalformedNumericHost"), TEXT("https://999.999.999.999/download"), {}, TEXT("Could not resolve URL host '999.999.999.999'."), true },
+		{ TEXT("MalformedIPv6"), TEXT("https://[2001:::1]/download"), {}, TEXT("Could not resolve URL host '2001:::1'."), true },
+	};
 }
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifyFileSystemToolsetDownloadSuccess, UE::FileSystemToolset::Tests::Download::FDownloadSuccessStateRef, State);
@@ -231,7 +259,7 @@ bool FFileSystemToolsetDownloadUrlIPv4ClassificationTest::RunTest(const FString&
 		{ TEXT("Loopback upper neighbor"), { 128, 0, 0, 0 }, false },
 		{ TEXT("Shared lower neighbor"), { 100, 63, 255, 255 }, false },
 		{ TEXT("Shared first address"), { 100, 64, 0, 0 }, false },
-		{ TEXT("Shared interior address"), { 100, 96, 82, 238 }, false },
+		{ TEXT("Shared interior address"), { 100, 64, 1, 2 }, false },
 		{ TEXT("Shared last address"), { 100, 127, 255, 255 }, false },
 		{ TEXT("Shared upper neighbor"), { 100, 128, 0, 0 }, false },
 		{ TEXT("Link-local lower neighbor"), { 169, 253, 255, 255 }, false },
@@ -268,7 +296,7 @@ bool FFileSystemToolsetDownloadUrlIPv6ClassificationTest::RunTest(const FString&
 	TestTrue(TEXT("NAT64 address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x64, 0xff, 0x9b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x01}));
 	TestTrue(TEXT("6to4 address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x20, 0x02, 0xc0, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}));
 	TestFalse(TEXT("Public IPv4-mapped address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x08, 0x08, 0x08, 0x08}));
-	TestFalse(TEXT("Shared IPv4-mapped address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 100, 96, 82, 238}));
+	TestFalse(TEXT("Shared IPv4-mapped address"), UE::FileSystemToolset::Private::IsBlockedAddressBytes(TArray<uint8>{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 100, 64, 1, 2}));
 	return true;
 }
 
@@ -388,20 +416,96 @@ bool FFileSystemToolsetDownloadUrlDnsTimeoutTest::RunTest(const FString& Paramet
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlCompleteSuccessTest, "AIAssistant.Toolsets.FileSystemToolset.DownloadUrl.CompletesSuccessfulDownload", UE::FileSystemToolset::Tests::Download::TestFlags)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlAddressResolutionTest, "AIAssistant.Toolsets.FileSystemToolset.DownloadUrl.AddressResolution", UE::FileSystemToolset::Tests::Download::TestFlags)
 
-bool FFileSystemToolsetDownloadUrlCompleteSuccessTest::RunTest(const FString& Parameters)
+void FFileSystemToolsetDownloadUrlAddressResolutionTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
+	for (const UE::FileSystemToolset::Tests::Download::FDownloadHostCase& HostCase : UE::FileSystemToolset::Tests::Download::DownloadHostCases)
+	{
+		OutBeautifiedNames.Add(HostCase.Name);
+		OutTestCommands.Add(HostCase.Name);
+	}
+}
+
+bool FFileSystemToolsetDownloadUrlAddressResolutionTest::RunTest(const FString& Parameters)
+{
+	const UE::FileSystemToolset::Tests::Download::FDownloadHostCase* HostCase = UE::FileSystemToolset::Tests::Download::DownloadHostCases.FindByPredicate(
+		[&Parameters](const UE::FileSystemToolset::Tests::Download::FDownloadHostCase& Candidate)
+		{
+			return Parameters == Candidate.Name;
+		});
+	if (!TestNotNull(TEXT("Known host case"), HostCase))
+	{
+		return false;
+	}
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (!TestNotNull(TEXT("Socket subsystem"), SocketSubsystem))
+	{
+		return false;
+	}
+	FAddressInfoResult AddressInfo(TEXT("test"), TEXT(""));
+	if (!HostCase->bNumericHost && !HostCase->Address.IsEmpty())
+	{
+		TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+		Address->SetRawIp(HostCase->Address);
+		AddressInfo.Results.Emplace(Address, 0, Address->GetProtocolType(), ESocketType::SOCKTYPE_Streaming);
+		AddressInfo.ReturnCode = SE_NO_ERROR;
+	}
+	else
+	{
+		AddressInfo.ReturnCode = SE_HOST_NOT_FOUND;
+	}
+
 	const TArray<uint8> ExpectedBytes = { 'd', 'a', 't', 'a' };
 	UE::FileSystemToolset::Tests::Download::FFakeDownloadHttpClient HttpClient(ExpectedBytes);
 	UE::FileSystemToolset::Private::SetDownloadHttpClientForTesting(&HttpClient);
+	UE::FileSystemToolset::Private::SetDownloadAddressInfoForTesting(&AddressInfo);
+	ON_SCOPE_EXIT
+	{
+		UE::FileSystemToolset::Private::SetDownloadAddressInfoForTesting(nullptr);
+		UE::FileSystemToolset::Private::SetDownloadHttpClientForTesting(nullptr);
+	};
 	const FString DestinationPath = UE::FileSystemToolset::Tests::Download::MakeDestinationPath();
-	UToolCallAsyncResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("https://8.8.8.8/download"), DestinationPath, false);
-	UE::FileSystemToolset::Private::SetDownloadHttpClientForTesting(nullptr);
+	TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+	{
+#if PLATFORM_WINDOWS
+		// A non-numeric hostname must not translate an unrelated prior Win32/Winsock error.
+		const uint32 PreviousError = FPlatformMisc::GetLastError();
+		ON_SCOPE_EXIT
+		{
+			FPlatformMisc::SetLastError(PreviousError);
+		};
+		FPlatformMisc::SetLastError(3);
+#endif
+		Result.Reset(UFileSystemToolset::DownloadUrl(HostCase->Url, DestinationPath, false));
+	}
+	if (HostCase->bNumericHost)
+	{
+		if (HostCase->ExpectedError[0] != 0)
+		{
+			TestTrue(TEXT("Numeric address rejected before returning"), Result->bIsComplete);
+			TestEqual(TEXT("Immediate resolution error"), Result->Error, FString(HostCase->ExpectedError));
+			TestFalse(TEXT("HTTP request not sent"), HttpClient.bRequestSent);
+		}
+		else
+		{
+			TestTrue(TEXT("Numeric address starts HTTP before returning"), HttpClient.bRequestSent);
+		}
+	}
+	// Hostname resolution posts request creation to the game thread, even in these network-free tests.
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	if (HostCase->ExpectedError[0] != 0)
+	{
+		TestTrue(TEXT("Result completed"), Result->bIsComplete);
+		TestEqual(TEXT("Resolution error"), Result->Error, FString(HostCase->ExpectedError));
+		TestFalse(TEXT("HTTP request not sent"), HttpClient.bRequestSent);
+		TestFalse(TEXT("Destination not created"), IFileManager::Get().FileExists(*DestinationPath));
+		return true;
+	}
 	TestTrue(TEXT("HTTP request sent"), HttpClient.bRequestSent);
-	TestEqual(TEXT("Request URL"), HttpClient.RequestedUrl, FString(TEXT("https://8.8.8.8/download")));
+	TestEqual(TEXT("Request URL"), HttpClient.RequestedUrl, FString(HostCase->Url));
 	TestEqual(TEXT("Request method"), HttpClient.RequestedMethod, UE::EHttpMethod::Get);
-	ADD_LATENT_AUTOMATION_COMMAND(FVerifyFileSystemToolsetDownloadSuccess(MakeShared<UE::FileSystemToolset::Tests::Download::FDownloadSuccessState>(this, Result, DestinationPath, ExpectedBytes)));
+	ADD_LATENT_AUTOMATION_COMMAND(FVerifyFileSystemToolsetDownloadSuccess(MakeShared<UE::FileSystemToolset::Tests::Download::FDownloadSuccessState>(this, Result.Get(), DestinationPath, ExpectedBytes)));
 	return true;
 }
 

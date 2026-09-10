@@ -4,6 +4,7 @@
 #include "FileSystemToolsetAsync.h"
 #include "FileSystemToolsetUtils.h"
 
+#include "AddressInfoTypes.h"
 #include "Algo/AllOf.h"
 #include "Async/Async.h"
 #include "Containers/StringConv.h"
@@ -24,6 +25,14 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include <atomic>
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <ws2tcpip.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#else
+#include <arpa/inet.h>
+#endif
 
 namespace UE::FileSystemToolset::Private
 {
@@ -47,6 +56,7 @@ namespace UE::FileSystemToolset::Private
 
 #if WITH_DEV_AUTOMATION_TESTS
 	IHttpClient* DownloadHttpClientForTesting = nullptr;
+	const FAddressInfoResult* DownloadAddressInfoForTesting = nullptr;
 #endif
 
 	FHttpClientParams MakeDownloadHttpClientParams()
@@ -422,6 +432,11 @@ void SetDownloadHttpClientForTesting(IHttpClient* HttpClient)
 {
 	DownloadHttpClientForTesting = HttpClient;
 }
+
+void SetDownloadAddressInfoForTesting(const FAddressInfoResult* AddressInfo)
+{
+	DownloadAddressInfoForTesting = AddressInfo;
+}
 #endif
 
 bool ExceedsDeclaredDownloadResponseLimit(uint64 ContentLength)
@@ -540,17 +555,26 @@ UToolCallAsyncResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 		Result->SetError(TEXT("The socket subsystem is unavailable."));
 		return Result;
 	}
-	const TSharedPtr<FInternetAddr> NumericAddress = SocketSubsystem->GetAddressFromString(Host);
-	if (NumericAddress.IsValid() && NumericAddress->IsValid())
+	// inet_pton is called directly because ISocketSubsystem::GetAddressFromString translates whatever socket
+	// error happens to be pending when the parse fails, and an unrelated error hits check(0) on Windows.
+	const bool bIPv6 = Host.Contains(TEXT(":"));
+	const bool bNumericHost = bIPv6 || Algo::AllOf(Host, [](TCHAR Character) { return (Character >= TEXT('0') && Character <= TEXT('9')) || Character == TEXT('.'); });
+	if (bNumericHost)
 	{
-		if (UE::FileSystemToolset::Private::IsBlockedAddressBytes(NumericAddress->GetRawIp()))
+		uint8 AddressBytes[16] = {};
+		if (inet_pton(bIPv6 ? AF_INET6 : AF_INET, TCHAR_TO_ANSI(*Host), AddressBytes) != 1)
+		{
+			Result->SetError(FString::Printf(TEXT("Could not resolve URL host '%s'."), *Host));
+			return Result;
+		}
+		if (UE::FileSystemToolset::Private::IsBlockedAddressBytes(MakeArrayView(AddressBytes, bIPv6 ? 16 : 4)))
 		{
 			Result->SetError(TEXT("URL host resolves to a blocked address."));
 			return Result;
 		}
 		TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(Result);
 		TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
-		if (!Work.IsValid())
+		if (!Work.IsValid() || !UE::FileSystemToolset::Private::bDownloadHttpClientInitialized.load())
 		{
 			Result->SetError(TEXT("File system work is shutting down."));
 			return Result;
@@ -559,7 +583,7 @@ UToolCallAsyncResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 		return Result;
 	}
 
-	// GetAddressInfoAsync owns the background task, so its callback returns to the game thread before touching UObject or HTTP state.
+	// The resolver callback must dispatch to the game thread before touching UObject or HTTP state.
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(Result);
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
@@ -587,7 +611,7 @@ UToolCallAsyncResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 		}
 		return bContinuePolling;
 	}), 0.05f));
-	SocketSubsystem->GetAddressInfoAsync([Host, Url, FullPath, CompletionClaimed, bOverwrite, WeakResult = TWeakPtr<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(StrongResult), WeakWork = Work.ToWeakPtr()](FAddressInfoResult AddressInfo)
+	FAsyncGetAddressInfoCallback OnAddressResolved = [Host, Url, FullPath, CompletionClaimed, bOverwrite, WeakResult = TWeakPtr<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(StrongResult), WeakWork = Work.ToWeakPtr()](FAddressInfoResult AddressInfo)
 	{
 		const FString ValidationError = UE::FileSystemToolset::Private::ValidateResolvedAddresses(Host, AddressInfo);
 		const TSharedPtr<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> PinnedResult = WeakResult.Pin();
@@ -619,6 +643,14 @@ UToolCallAsyncResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 			}
 			UE::FileSystemToolset::Private::FDownloadOperation::Start(Url, FullPath, bOverwrite, StrongResult.ToSharedRef(), Work.ToSharedRef());
 		});
-	}, *Host, nullptr, EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None);
+	};
+#if WITH_DEV_AUTOMATION_TESTS
+	if (UE::FileSystemToolset::Private::DownloadAddressInfoForTesting)
+	{
+		OnAddressResolved(*UE::FileSystemToolset::Private::DownloadAddressInfoForTesting);
+		return Result;
+	}
+#endif
+	SocketSubsystem->GetAddressInfoAsync(MoveTemp(OnAddressResolved), *Host, nullptr, EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None);
 	return Result;
 }

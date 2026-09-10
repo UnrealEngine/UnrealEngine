@@ -12,6 +12,7 @@
 
 class UToolCallAsyncResult;
 class UToolCallAsyncResultVoid;
+struct FAddressInfoResult;
 
 namespace UE
 {
@@ -53,5 +54,6 @@ namespace UE::FileSystemToolset::Private
 #if WITH_DEV_AUTOMATION_TESTS
 	FILESYSTEMTOOLSET_API void QueueDownloadResultForTesting(UToolCallAsyncResultVoid& Result, FString Error);
 	FILESYSTEMTOOLSET_API void SetDownloadHttpClientForTesting(IHttpClient* HttpClient);
+	FILESYSTEMTOOLSET_API void SetDownloadAddressInfoForTesting(const FAddressInfoResult* AddressInfo);
 #endif
 }

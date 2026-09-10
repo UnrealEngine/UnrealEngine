@@ -18,6 +18,7 @@ public class FileSystemToolsetTests : ModuleRules
 				"DevHttp",
 				"Engine",
 				"FileSystemToolset",
+				"Sockets",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
 				"UnrealEd",
