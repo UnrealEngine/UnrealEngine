@@ -70,23 +70,14 @@ public:
 
 	virtual void NewPage( const FText& Title ) override
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("PageTitle"), Title);
-		UE::Logging::DynamicLog(__FILE__, __LINE__, LogName, ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "%ls", *FText::Format(LOCTEXT("BasicMessageLog_NewPage", "New Page: {PageTitle}"), Arguments).ToString());
 	}
 
 	virtual void SetCurrentPage( const FText& Title) override
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("PageTitle"), Title);
-		UE::Logging::DynamicLog(__FILE__, __LINE__, LogName, ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "%ls", *FText::Format(LOCTEXT("BasicMessageLog_SetCurrentPageTitle", "Set Current Page: {PageTitle}"), Arguments).ToString());
 	}
 
 	virtual void SetCurrentPage( const uint32 PageIndex) override
 	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("PageIndex"), PageIndex);
-		UE::Logging::DynamicLog(__FILE__, __LINE__, LogName, ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "%ls", *FText::Format(LOCTEXT("BasicMessageLog_SetCurrentPageIndex", "Set Current Page: {PageIndex}"), Arguments).ToString());
 	}
 
 	virtual void NotifyIfAnyMessages( const FText& Message, EMessageSeverity::Type SeverityFilter, bool bForce ) override
@@ -98,7 +89,6 @@ public:
 
 	virtual void Open() override
 	{
-		UE::Logging::DynamicLog(__FILE__, __LINE__, LogName, ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "%ls", *LOCTEXT("BasicMessageLog_Open", "Open Log").ToString());
 	}
 
 	virtual int32 NumMessages( EMessageSeverity::Type SeverityFilter ) override
