@@ -166,6 +166,7 @@ static const FMetalPoolConfig GMetalPoolConfigStorage[] =
 
 	// One texture pool
 	{ EMetalMemoryClass::DeviceOnly, GMetalPoolTextureTypes,             ERHIResourceAllocationStrategy::PlacedResource,      64ull << 20, 64u << 20 },
+	{ EMetalMemoryClass::HostShared, GMetalPoolTextureTypes,             ERHIResourceAllocationStrategy::PlacedResource,      64ull << 20, 64u << 20 },
 
 	// Shared storage, both strategies.
 	{ EMetalMemoryClass::HostShared, ERHIPoolResourceTypes::Buffers,     ERHIResourceAllocationStrategy::ManualSubAllocation, 32ull << 20, 16u << 20 },
