@@ -64,6 +64,19 @@ void FDragTool_ActorFrustumSelect::AddDelta( const FVector& InDelta )
 	End = EndWk;
 
 	const bool bUseHoverFeedback = GEditor != NULL && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
+
+	if (ModeTools->WantsFrustumSelectPreview())
+	{
+		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(EditorViewportClient->Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags)
+			.SetRealtimeUpdate(EditorViewportClient->IsRealtime()));
+
+		if (const FSceneView* const View = EditorViewportClient->CalcSceneView(&ViewFamily))
+		{
+			FConvexVolume PreviewFrustum;
+			CalculateFrustum(View, PreviewFrustum, true);
+			ModeTools->PreviewFrustumSelect(PreviewFrustum);
+		}
+	}
 }
 
 void FDragTool_ActorFrustumSelect::StartDrag(FEditorViewportClient* InViewportClient, const FVector& InStart, const FVector2D& InStartScreen)
@@ -84,6 +97,8 @@ void FDragTool_ActorFrustumSelect::StartDrag(FEditorViewportClient* InViewportCl
 
 void FDragTool_ActorFrustumSelect::EndDrag()
 {
+	ModeTools->ClearFrustumSelectPreview();
+
 	UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 	const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
 
@@ -110,10 +125,14 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 	// Let the editor mode try to handle the selection.
 	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, EditorViewportClient, bLeftMouseButtonDown);
 
-	// Let the component visualizers try to handle the selection.
-	const bool bComponentVisHandledSelection = !bEditorModeHandledSelection && GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, EditorViewportClient->Viewport);
+	// Let the mode manager's hosted tools (e.g. visualizer tools) try to handle the selection.
+	// Shift matches the actor marquee convention: add to the selection instead of replacing it.
+	const bool bToolHandledSelection = !bEditorModeHandledSelection && ModeTools->HandleToolFrustumSelect(Frustum, bShiftDown);
 
-	if( !bEditorModeHandledSelection && !bComponentVisHandledSelection)
+	// Let the component visualizers try to handle the selection.
+	const bool bComponentVisHandledSelection = !bEditorModeHandledSelection && !bToolHandledSelection && GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, EditorViewportClient->Viewport);
+
+	if( !bEditorModeHandledSelection && !bToolHandledSelection && !bComponentVisHandledSelection)
 	{
 		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
 		SelectionSet->Modify();

@@ -79,6 +79,28 @@ public:
 	virtual bool BoxSelect(FBox& InBox, bool InSelect) = 0;
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClientBase* InViewportClient, bool InSelect) = 0;
 
+	/**
+	 * Commits a marquee frustum selection to any interactive tool the mode manager hosts (e.g. visualizer tools).
+	 * Called by the drag tools after the modes (FrustumSelect) declined the marquee and before the component visualizers.
+	 * Returns true if a consumer handled the selection.
+	 */
+	virtual bool HandleToolFrustumSelect(const FConvexVolume& InFrustum, bool bAdd) { return false; }
+
+	/** Ortho-viewport equivalent of HandleToolFrustumSelect, taking the marquee's world-space box. */
+	virtual bool HandleToolBoxSelect(const FBox& InBox, bool bAdd) { return false; }
+
+	/** True if something wants per-frame frustum-select previews */
+	virtual bool WantsFrustumSelectPreview() const { return false; }
+
+	/** Previews the pending frustum selection each frame during a marquee drag. */
+	virtual void PreviewFrustumSelect(const FConvexVolume& InFrustum) {}
+
+	/** Ortho-viewport equivalent of PreviewFrustumSelect, taking the marquee's world-space box. */
+	virtual void PreviewBoxSelect(const FBox& InBox) {}
+
+	/** Clears any preview state created by PreviewFrustumSelect/PreviewBoxSelect when the marquee drag ends or is cancelled. */
+	virtual void ClearFrustumSelectPreview() {}
+
 	// --- Gizmo transform state ---
 
 	virtual bool BeginTransform(const FGizmoState& InState) = 0;

@@ -1397,6 +1397,65 @@ bool FEditorModeTools::FrustumSelect( const FConvexVolume& InFrustum, FEditorVie
 	return bHandled;
 }
 
+bool FEditorModeTools::HandleToolFrustumSelect(const FConvexVolume& InFrustum, bool bAdd)
+{
+	if (UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		return VisualizerTool->HandleFrustumSelect(InFrustum, bAdd);
+	}
+	return false;
+}
+
+bool FEditorModeTools::HandleToolBoxSelect(const FBox& InBox, bool bAdd)
+{
+	if (UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		return VisualizerTool->HandleBoxSelect(InBox, bAdd);
+	}
+	return false;
+}
+
+bool FEditorModeTools::WantsFrustumSelectPreview() const
+{
+	if (const UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		return VisualizerTool->WantsFrustumSelectPreview();
+	}
+	return false;
+}
+
+void FEditorModeTools::PreviewFrustumSelect(const FConvexVolume& InFrustum)
+{
+	if (UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		VisualizerTool->PreviewFrustumSelect(InFrustum);
+	}
+}
+
+void FEditorModeTools::PreviewBoxSelect(const FBox& InBox)
+{
+	if (UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		VisualizerTool->PreviewBoxSelect(InBox);
+	}
+}
+
+void FEditorModeTools::ClearFrustumSelectPreview()
+{
+	if (UVisualizerTool* const VisualizerTool = GetActiveVisualizerTool())
+	{
+		VisualizerTool->ClearFrustumSelectPreview();
+	}
+}
+
+UVisualizerTool* FEditorModeTools::GetActiveVisualizerTool() const
+{
+	if (CVarEnableITFVisualizer.GetValueOnAnyThread() && VisualizerToolsContext)
+	{
+		return Cast<UVisualizerTool>(VisualizerToolsContext->ToolManager->GetActiveTool(EToolSide::Mouse));
+	}
+	return nullptr;
+}
 
 /** true if any active mode uses a transform widget */
 bool FEditorModeTools::UsesTransformWidget() const

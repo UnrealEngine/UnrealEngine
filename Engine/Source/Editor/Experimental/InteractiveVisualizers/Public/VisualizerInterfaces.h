@@ -18,6 +18,7 @@ class IToolsContextRenderAPI;
 class IToolsContextQueriesAPI;
 class SWidget;
 
+struct FConvexVolume;
 struct FInputDeviceRay;
 
 namespace UE::InteractiveVisualizers
@@ -98,6 +99,23 @@ public:
 	// Hover is suspended for the duration of the gesture, so manipulation-time feedback keys on these.
 	virtual void OnTransformBegin() {}
 	virtual void OnTransformEnd() {}
+
+	// Frustum selection: the tool passes a selection frustum built from the marquee drag rectangle.
+	//
+	// Return true whenever this selector participates in marquee selection (i.e. its visualizer is
+	// visible), even if the frustum hit nothing - an empty marquee should clear this selector's
+	// selection, not fall through. Returning false hands the marquee to actor selection, which can
+	// deselect the visualized component and tear down the visualizer mid-session.
+	virtual bool HandleFrustumSelection(const FConvexVolume& SelectionFrustum, bool bAdd) { return false; }
+
+	// Preview frustum selection: highlight elements that would be selected without committing.
+	// Called each frame during a marquee drag. ClearFrustumSelectionPreview is called when the drag ends.
+	// Selectors that override PreviewFrustumSelection should also override WantsFrustumSelectionPreview
+	// to return true; it lets the marquee tools skip building a preview frustum each drag update when
+	// no selector would consume it.
+	virtual bool WantsFrustumSelectionPreview() const { return false; }
+	virtual void PreviewFrustumSelection(const FConvexVolume& SelectionFrustum) {}
+	virtual void ClearFrustumSelectionPreview() {}
 
 	// Selectors support interactive transforms by overriding this function.
 	// The override may provide an arbitrary number of transform targets.

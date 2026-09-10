@@ -192,6 +192,27 @@ public:
 	{
 		ToolWorld = InWorld;
 	}
+
+	/** True if any current selector wants marquee-select previews (see ISelector::WantsFrustumSelectionPreview). */
+	INTERACTIVEVISUALIZERS_API bool WantsFrustumSelectPreview() const;
+
+	/**
+	 * Called by the editor's marquee select to perform frustum selection on visualizer selectors.
+	 * Callers are expected to wrap this in an undo transaction (the drag tools use "Marquee Select").
+	 */
+	INTERACTIVEVISUALIZERS_API bool HandleFrustumSelect(const FConvexVolume& InFrustum, bool bAdd);
+
+	/** Ortho-viewport equivalent of HandleFrustumSelect */
+	INTERACTIVEVISUALIZERS_API bool HandleBoxSelect(const FBox& InBox, bool bAdd);
+
+	/** Called each frame during a marquee drag to preview which elements would be selected. */
+	INTERACTIVEVISUALIZERS_API void PreviewFrustumSelect(const FConvexVolume& InFrustum);
+
+	/** Ortho-viewport equivalent of PreviewFrustumSelect */
+	INTERACTIVEVISUALIZERS_API void PreviewBoxSelect(const FBox& InBox);
+
+	/** Called when a marquee drag ends or is cancelled to clear the preview highlights. */
+	INTERACTIVEVISUALIZERS_API void ClearFrustumSelectPreview();
 };
 
 UCLASS(MinimalAPI, Transient)

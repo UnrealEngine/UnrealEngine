@@ -37,6 +37,7 @@ class UModeManagerInteractiveToolsContext;
 class UTypedElementSelectionSet;
 class IGizmoStateTarget;
 class UEditorGizmoStateTarget;
+class UVisualizerTool;
 struct FGizmoState;
 
 /**
@@ -207,6 +208,16 @@ public:
 
 	/** IEditorModeInteractionContext overload; forwards to the FEditorViewportClient-typed FrustumSelect */
 	UNREALED_API virtual bool FrustumSelect( const FConvexVolume& InFrustum, FEditorViewportClientBase* InViewportClient, bool InSelect ) override;
+
+	/** IEditorModeInteractionContext marquee-select commit; forwards to the active visualizer tool, if any */
+	UNREALED_API virtual bool HandleToolFrustumSelect(const FConvexVolume& InFrustum, bool bAdd) override;
+	UNREALED_API virtual bool HandleToolBoxSelect(const FBox& InBox, bool bAdd) override;
+
+	/** IEditorModeInteractionContext marquee-select preview; forwards to the active visualizer tool, if any */
+	UNREALED_API virtual bool WantsFrustumSelectPreview() const override;
+	UNREALED_API virtual void PreviewFrustumSelect(const FConvexVolume& InFrustum) override;
+	UNREALED_API virtual void PreviewBoxSelect(const FBox& InBox) override;
+	UNREALED_API virtual void ClearFrustumSelectPreview() override;
 
 	/** true if any active mode uses a transform widget */
 	UNREALED_API virtual bool UsesTransformWidget() const override;
@@ -659,6 +670,9 @@ protected:
 	TObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext;
 
 private:
+
+	/** Returns the active visualizer tool, or nullptr if the visualizer is not enabled or no tool is active. */
+	UVisualizerTool* GetActiveVisualizerTool() const;
 
 	/** The coordinate system the widget is operating within. */
 	ECoordSystem CoordSystem;

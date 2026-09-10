@@ -103,6 +103,22 @@ namespace UE::InteractiveVisualizers
 
 		return EPivotOriginMode::BoundingBoxCenter;
 	}
+
+	/** Builds a convex volume equivalent to a world-space AABB (e.g. an ortho marquee selection box). */
+	static FConvexVolume BoxToConvexVolume(const FBox& InBox)
+	{
+		FConvexVolume Volume;
+		Volume.Planes.Empty(6);
+		Volume.Planes.Emplace(FVector(+1.0, 0.0, 0.0), +InBox.Max.X);
+		Volume.Planes.Emplace(FVector(-1.0, 0.0, 0.0), -InBox.Min.X);
+		Volume.Planes.Emplace(FVector(0.0, +1.0, 0.0), +InBox.Max.Y);
+		Volume.Planes.Emplace(FVector(0.0, -1.0, 0.0), -InBox.Min.Y);
+		Volume.Planes.Emplace(FVector(0.0, 0.0, +1.0), +InBox.Max.Z);
+		Volume.Planes.Emplace(FVector(0.0, 0.0, -1.0), -InBox.Min.Z);
+		Volume.Init();
+		return Volume;
+	}
+
 }
 
 namespace
@@ -730,6 +746,62 @@ void UVisualizerTool::EndHandleDrag(bool bCancel)
 	TransformProxy->EndTransformEditSequence();
 
 	GetToolManager()->PostInvalidation();
+}
+
+bool UVisualizerTool::WantsFrustumSelectPreview() const
+{
+	bool bAnyWantsPreview = false;
+	ForEachSelector([&bAnyWantsPreview](const ISelector* Selector)
+	{
+		bAnyWantsPreview |= Selector->WantsFrustumSelectionPreview();
+	});
+	return bAnyWantsPreview;
+}
+
+bool UVisualizerTool::HandleFrustumSelect(const FConvexVolume& InFrustum, bool bAdd)
+{
+	bool bAnyHandled = false;
+	ForEachSelector([&InFrustum, bAdd, &bAnyHandled](ISelector* Selector)
+	{
+		if (Selector->HandleFrustumSelection(InFrustum, bAdd))
+		{
+			bAnyHandled = true;
+		}
+	});
+
+	if (bAnyHandled)
+	{
+		UpdateGizmo(/* bSilent = */ true);
+		GetToolManager()->PostInvalidation();
+	}
+
+	return bAnyHandled;
+}
+
+bool UVisualizerTool::HandleBoxSelect(const FBox& InBox, bool bAdd)
+{
+	return HandleFrustumSelect(UE::InteractiveVisualizers::BoxToConvexVolume(InBox), bAdd);
+}
+
+void UVisualizerTool::PreviewFrustumSelect(const FConvexVolume& InFrustum)
+{
+	ForEachSelector([&InFrustum](ISelector* Selector)
+	{
+		Selector->PreviewFrustumSelection(InFrustum);
+	});
+}
+
+void UVisualizerTool::PreviewBoxSelect(const FBox& InBox)
+{
+	PreviewFrustumSelect(UE::InteractiveVisualizers::BoxToConvexVolume(InBox));
+}
+
+void UVisualizerTool::ClearFrustumSelectPreview()
+{
+	ForEachSelector([](ISelector* Selector)
+	{
+		Selector->ClearFrustumSelectionPreview();
+	});
 }
 
 void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)

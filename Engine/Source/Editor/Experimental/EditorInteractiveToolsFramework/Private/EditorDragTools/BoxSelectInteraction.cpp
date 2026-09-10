@@ -173,6 +173,14 @@ void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 
 	End = FVector(MousePos);
 
+	// Preview box select highlights (e.g. visualizer tool selectors)
+	if (ModeTools->WantsFrustumSelectPreview())
+	{
+		FBox PreviewBox;
+		CalculateBox(PreviewBox);
+		ModeTools->PreviewBoxSelect(PreviewBox);
+	}
+
 	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get();
 	const bool bUseHoverFeedback = EditorAccess && EditorAccess->GetEnableViewportHoverFeedback();
 
@@ -239,6 +247,20 @@ void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 	}
 }
 
+void UBoxSelectInteraction::OnEndCapture(EEndCaptureReason InReason)
+{
+	// Clear preview highlights on cancelled/terminated drags
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (IEditorModeInteractionContext* const ModeTools = EditorViewportClient->GetModeInteractionContext())
+		{
+			ModeTools->ClearFrustumSelectPreview();
+		}
+	}
+
+	UMarqueeSelectInteraction::OnEndCapture(InReason);
+}
+
 void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	if (EditorViewportClientProxy)
@@ -250,6 +272,9 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 			{
 				return;
 			}
+
+			// The drag is over; clear any preview highlights before committing the selection
+			ModeTools->ClearFrustumSelectPreview();
 
 			// Workaround to use while ITF and legacy input coexist.
 			// Editor Viewport Client processes ITF input before anything else.
@@ -314,14 +339,22 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 			// Let the editor mode try to handle the box selection.
 			const bool bEditorModeHandledBoxSelection = ModeTools->BoxSelect(SelBBox, bSelect);
 
+			// Let the mode manager's hosted tools (e.g. visualizer tools) try to handle the selection.
+			// Shift matches the actor marquee convention: add to the selection instead of replacing it.
+			// Pass the drag's captured modifier state so the tools agree with the actor path about
+			// which modifiers were held.
+			const bool bToolHandledSelection = !bEditorModeHandledBoxSelection
+											&& ModeTools->HandleToolBoxSelect(SelBBox, bShiftDown);
+
 			// Let the component visualizers try to handle the selection.
 			const bool bComponentVisHandledSelection = !bEditorModeHandledBoxSelection
+													&& !bToolHandledSelection
 													&& EditorAccess->ComponentVisHandleBoxSelect(
 														SelBBox, EditorViewportClient, EditorViewportClient->Viewport
 													);
 
 			// If the edit mode didn't handle the selection, try normal actor box selection.
-			if (!bEditorModeHandledBoxSelection && !bComponentVisHandledSelection)
+			if (!bEditorModeHandledBoxSelection && !bToolHandledSelection && !bComponentVisHandledSelection)
 			{
 				const bool bMustEncompassEntireElement = IsWindowSelection();
 

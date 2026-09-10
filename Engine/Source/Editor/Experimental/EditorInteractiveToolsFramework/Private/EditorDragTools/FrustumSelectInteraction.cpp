@@ -194,6 +194,39 @@ void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 void UFrustumSelectInteraction::OnDrag(const FDragArgs& InDrag)
 {
 	End = FVector(InDrag.Ray.ScreenPosition.X, InDrag.Ray.ScreenPosition.Y, 0);
+
+	// Preview the pending frustum selection (e.g. visualizer tool highlights)
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (IEditorModeInteractionContext* const ModeTools = EditorViewportClient->GetModeInteractionContext())
+		{
+			if (ModeTools->WantsFrustumSelectPreview())
+			{
+				FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+					EditorViewportClient->Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags));
+				if (const FSceneView* const View = EditorViewportClient->CalcSceneView(&ViewFamily))
+				{
+					FConvexVolume PreviewFrustum;
+					CalculateFrustum(View, PreviewFrustum, true);
+					ModeTools->PreviewFrustumSelect(PreviewFrustum);
+				}
+			}
+		}
+	}
+}
+
+void UFrustumSelectInteraction::OnEndCapture(EEndCaptureReason InReason)
+{
+	// Clear preview highlights on cancelled/terminated drags
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (IEditorModeInteractionContext* const ModeTools = EditorViewportClient->GetModeInteractionContext())
+		{
+			ModeTools->ClearFrustumSelectPreview();
+		}
+	}
+
+	UMarqueeSelectInteraction::OnEndCapture(InReason);
 }
 
 void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
@@ -222,6 +255,9 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	{
 		return;
 	}
+
+	// The drag is over; clear any preview highlights before committing the selection
+	ModeTools->ClearFrustumSelectPreview();
 
 	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 	const bool bGeometryMode = EditorAccess->IsGeometryEditorModeActive();
@@ -255,9 +291,23 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		UE_LOGF(LogITFViewportInteractions, Verbose, "Mode tools handled frustum select");
 	}
 
+	// Let the mode manager's hosted tools (e.g. visualizer tools) try to handle the selection.
+	// Shift matches the actor marquee convention: add to the selection instead of replacing it.
+	// Pass the drag's captured modifier state so the tools agree with the actor path about which
+	// modifiers were held.
+	const bool bToolHandledSelection =
+		!bEditorModeHandledSelection
+		&& ModeTools->HandleToolFrustumSelect(Frustum, FInputDeviceState::IsShiftKeyDown(InputState));
+
+	if (bToolHandledSelection)
+	{
+		UE_LOGF(LogITFViewportInteractions, Verbose, "Mode manager tool handled frustum select");
+	}
+
 	// Let the component visualizers try to handle the selection.
 	const bool bComponentVisHandledSelection =
 		!bEditorModeHandledSelection
+		&& !bToolHandledSelection
 		&& EditorAccess->ComponentVisHandleFrustumSelect(Frustum, EditorViewportClient, Viewport);
 
 	if (bComponentVisHandledSelection)
@@ -265,7 +315,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		UE_LOGF(LogITFViewportInteractions, Verbose, "Component visualizer handled frustum select");
 	}
 
-	if (!bEditorModeHandledSelection && !bComponentVisHandledSelection)
+	if (!bEditorModeHandledSelection && !bToolHandledSelection && !bComponentVisHandledSelection)
 	{
 		UTypedElementSelectionSet* SelectionSet = ModeTools->GetEditorSelectionSet();
 		SelectionSet->Modify();

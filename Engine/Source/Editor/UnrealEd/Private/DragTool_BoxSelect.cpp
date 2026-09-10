@@ -107,6 +107,14 @@ void FDragTool_ActorBoxSelect::AddDelta( const FVector& InDelta )
 	
 	const bool bUseHoverFeedback = GEditor != NULL && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
 
+	// Preview box select highlights (e.g. visualizer tool selectors)
+	if (ModeTools->WantsFrustumSelectPreview())
+	{
+		FBox PreviewBox;
+		CalculateBox(PreviewBox);
+		ModeTools->PreviewBoxSelect(PreviewBox);
+	}
+
 	if( bUseHoverFeedback )
 	{
 		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
@@ -178,6 +186,8 @@ void FDragTool_ActorBoxSelect::AddDelta( const FVector& InDelta )
 */
 void FDragTool_ActorBoxSelect::EndDrag()
 {
+	ModeTools->ClearFrustumSelectPreview();
+
 	UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 	const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
 
@@ -201,11 +211,15 @@ void FDragTool_ActorBoxSelect::EndDrag()
 	// Let the editor mode try to handle the box selection.
 	const bool bEditorModeHandledBoxSelection = ModeTools->BoxSelect(SelBBox, bLeftMouseButtonDown);
 
+	// Let the mode manager's hosted tools (e.g. visualizer tools) try to handle the selection.
+	// Shift matches the actor marquee convention: add to the selection instead of replacing it.
+	const bool bToolHandledSelection = !bEditorModeHandledBoxSelection && ModeTools->HandleToolBoxSelect(SelBBox, bShiftDown);
+
 	// Let the component visualizers try to handle the selection.
-	const bool bComponentVisHandledSelection = !bEditorModeHandledBoxSelection && GUnrealEd->ComponentVisManager.HandleBoxSelect(SelBBox, EditorViewportClient, EditorViewportClient->Viewport);
+	const bool bComponentVisHandledSelection = !bEditorModeHandledBoxSelection && !bToolHandledSelection && GUnrealEd->ComponentVisManager.HandleBoxSelect(SelBBox, EditorViewportClient, EditorViewportClient->Viewport);
 
 	// If the edit mode didn't handle the selection, try normal actor box selection.
-	if ( !bEditorModeHandledBoxSelection && !bComponentVisHandledSelection )
+	if ( !bEditorModeHandledBoxSelection && !bToolHandledSelection && !bComponentVisHandledSelection )
 	{
 		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 

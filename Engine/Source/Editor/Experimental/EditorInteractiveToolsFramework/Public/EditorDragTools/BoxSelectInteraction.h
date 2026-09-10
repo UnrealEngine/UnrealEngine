@@ -23,6 +23,7 @@ public:
 	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
 	virtual void OnDrag(const FDragArgs& InDrag) override;
 	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
+	virtual void OnEndCapture(EEndCaptureReason InReason) override;
 	//~ End IViewportClickDragBehaviorTarget
 
 protected:
