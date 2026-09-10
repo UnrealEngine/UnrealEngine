@@ -468,6 +468,11 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta = (Latent, LatentInfo = "LatentInfo", WorldContext = "WorldContextObject", BlueprintInternalUseOnly = "true"), Category = "Utilities")
 	static ENGINE_API void LoadAssets(const UObject* WorldContextObject, TArray<TSoftObjectPtr<UObject>> Assets, FOnAssetsLoaded OnLoaded, FLatentActionInfo LatentInfo);
 
+	DECLARE_DYNAMIC_DELEGATE_OneParam(FOnAssetClassesLoaded, const TArray<TSubclassOf<UObject>>&, Loaded);
+
+	UFUNCTION(BlueprintCallable, meta = (Latent, LatentInfo = "LatentInfo", WorldContext = "WorldContextObject", BlueprintInternalUseOnly = "true"), Category = "Utilities")
+	static ENGINE_API void LoadAssetClasses(const UObject* WorldContextObject, TArray<TSoftClassPtr<UObject>> AssetClasses, FOnAssetClassesLoaded OnLoaded, FLatentActionInfo LatentInfo);
+
 	/**
 	 * Creates a literal integer
 	 * @param	Value	value to set the integer to

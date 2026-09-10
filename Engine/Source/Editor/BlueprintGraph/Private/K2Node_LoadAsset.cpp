@@ -377,4 +377,41 @@ const FName& UK2Node_LoadAssets::GetOutputPinName() const
 	return OutputObjectPinName;
 }
 
+FText UK2Node_LoadAssetClasses::GetTooltipText() const
+{
+	return FText(LOCTEXT("UK2Node_LoadAssetClassesGetTooltipText", "Asynchronously loads a list of Soft Class References and returns the class of the correct type if the load succeeds"));
+}
+
+FText UK2Node_LoadAssetClasses::GetNodeTitle(ENodeTitleType::Type TitleType) const
+{
+	return FText(LOCTEXT("UK2Node_LoadAssetClassesGetNodeTitle", "Async Load Class Assets"));
+}
+
+FName UK2Node_LoadAssetClasses::NativeFunctionName() const
+{
+	return GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, LoadAssetClasses);
+}
+
+const FName& UK2Node_LoadAssetClasses::GetInputCategory() const
+{
+	return UEdGraphSchema_K2::PC_SoftClass;
+}
+
+const FName& UK2Node_LoadAssetClasses::GetOutputCategory() const
+{
+	return UEdGraphSchema_K2::PC_Class;
+}
+
+const FName& UK2Node_LoadAssetClasses::GetInputPinName() const
+{
+	static const FName InputAssetPinName("AssetClasses");
+	return InputAssetPinName;
+}
+
+const FName& UK2Node_LoadAssetClasses::GetOutputPinName() const
+{
+	static const FName OutputObjectPinName("Classes");
+	return OutputObjectPinName;
+}
+
 #undef LOCTEXT_NAMESPACE
