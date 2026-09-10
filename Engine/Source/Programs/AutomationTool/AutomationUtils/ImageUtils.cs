@@ -2,35 +2,37 @@
 
 using ImageMagick;
 
-
 namespace AutomationTool
 {
+	/// <summary>
+	/// Rewrites image files at a different scale, format or quality.
+	/// </summary>
 	public static class ImageUtils
 	{
 		/// <summary>
 		/// Resave an image file as a .jpg file, with the specified quality and scale.
 		/// </summary>
-		public static void ResaveImageAsJpgWithScaleAndQuality(string SrcImagePath, string DstImagePath, float Scale, int JpgQuality)
+		public static void ResaveImageAsJpgWithScaleAndQuality(string srcImagePath, string dstImagePath, float scale, int jpgQuality)
 		{
-			ResaveImageScaleAndQuality(SrcImagePath, DstImagePath, MagickFormat.Jpeg, Scale, (uint)JpgQuality);
+			ResaveImageScaleAndQuality(srcImagePath, dstImagePath, MagickFormat.Jpeg, scale, (uint)jpgQuality);
 		}
 
 		/// <summary>
 		/// Resave an image file as a .png file, with the specified quality and scale.
 		/// </summary>
-		public static void ResaveImageAsPngWithScaleAndQuality(string SrcImagePath, string DstImagePath, float Scale, int PngQuality)
+		public static void ResaveImageAsPngWithScaleAndQuality(string srcImagePath, string dstImagePath, float scale, int pngQuality)
 		{
-			ResaveImageScaleAndQuality(SrcImagePath, DstImagePath, MagickFormat.Png, Scale, (uint)PngQuality);
+			ResaveImageScaleAndQuality(srcImagePath, dstImagePath, MagickFormat.Png, scale, (uint)pngQuality);
 		}
 
-		static void ResaveImageScaleAndQuality(string SrcImagePath, string DstImagePath, MagickFormat Format, float Scale, uint Quality)
+		static void ResaveImageScaleAndQuality(string srcImagePath, string dstImagePath, MagickFormat format, float scale, uint quality)
 		{
-			using (MagickImage image = new MagickImage(SrcImagePath))
+			using (MagickImage image = new(srcImagePath))
 			{
-				image.Format = Format;
-				image.Quality = Quality;
-				image.Scale((uint)(image.Width * Scale), (uint)(image.Height * Scale));
-				image.Write(DstImagePath);
+				image.Format = format;
+				image.Quality = quality;
+				image.Scale((uint)(image.Width * scale), (uint)(image.Height * scale));
+				image.Write(dstImagePath);
 			}
 		}
 	}

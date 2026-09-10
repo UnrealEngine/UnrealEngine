@@ -12,29 +12,38 @@ namespace AutomationTool
 	/// <summary>
 	/// Performs a set of operations on an existing image
 	/// </summary>
-	public class ImagePipelineBuilder : IDisposable
+	/// <remarks>
+	/// Sealed because it owns a disposable image and implements Dispose() without an overridable
+	/// Dispose(bool); a derived type introducing a finalizer would have no way to clean up after itself.
+	/// </remarks>
+	public sealed class ImagePipelineBuilder : IDisposable
 	{
 		private static ILogger Logger => Log.Logger;
 
-		private MagickImage? image = null;
+		private MagickImage? _image = null;
 
-		public ImagePipelineBuilder(string ImagePath)
+		/// <summary>
+		/// Opens the image to operate on. If it cannot be read, every subsequent operation is a no-op and the
+		/// save methods return false.
+		/// </summary>
+		/// <param name="imagePath">Absolute path of the image to read</param>
+		public ImagePipelineBuilder(string imagePath)
 		{
 			try
 			{
-				image = new MagickImage(ImagePath);
+				_image = new MagickImage(imagePath);
 			}
 			catch (MagickException ex)
 			{
-				Logger.LogError(ex, "Failed to create new MagickImage from {Path}", ImagePath);
+				Logger.LogError(ex, "Failed to create new MagickImage from {Path}", imagePath);
 			}
 		}
 
 		/// <inheritdoc/>
 		public void Dispose()
 		{
-			image?.Dispose();
-			image = null;
+			_image?.Dispose();
+			_image = null;
 		}
 
 		/// <summary>
@@ -44,7 +53,7 @@ namespace AutomationTool
 		/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 		public ImagePipelineBuilder Rotate(double degrees)
 		{
-			image?.Rotate(degrees);
+			_image?.Rotate(degrees);
 			return this;
 		}
 
@@ -54,7 +63,7 @@ namespace AutomationTool
 		/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 		public ImagePipelineBuilder FlipVertically()
 		{
-			image?.Flip();
+			_image?.Flip();
 			return this;
 		}
 
@@ -64,29 +73,29 @@ namespace AutomationTool
 		/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 		public ImagePipelineBuilder FlipHorizontally()
 		{
-			image?.Flop();
+			_image?.Flop();
 			return this;
 		}
 
 		/// <summary>
 		/// Scales the image's current width and height by the specified value
 		/// </summary>
-		/// <param name="Scale">Value to scale by</param>
+		/// <param name="scale">Value to scale by</param>
 		/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
-		public ImagePipelineBuilder Scale(float Scale)
+		public ImagePipelineBuilder Scale(float scale)
 		{
-			if (image is null)
+			if (_image is null)
 			{
 				return this;
 			}
 
 			try
 			{
-				image.Scale((uint)(image!.Width * Scale), (uint)(image!.Height * Scale));
+				_image.Scale((uint)(_image.Width * scale), (uint)(_image.Height * scale));
 			}
 			catch (MagickException ex)
 			{
-				Logger.LogError(ex, "Exception encountered when trying to scale the image {Width}x{Height} by {Scale}", image.Width, image.Height, Scale);
+				Logger.LogError(ex, "Exception encountered when trying to scale the image {Width}x{Height} by {Scale}", _image.Width, _image.Height, scale);
 			}
 			return this;
 		}
@@ -94,13 +103,13 @@ namespace AutomationTool
 		/// <summary>
 		/// Adjusts the images compression level for JPEG and PNG images
 		/// </summary>
-		/// <param name="Quality">Compression level quality</param>
+		/// <param name="quality">Compression level quality</param>
 		/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
-		public ImagePipelineBuilder CompressionLevel(uint Quality)
+		public ImagePipelineBuilder CompressionLevel(uint quality)
 		{
-			if (image is not null)
+			if (_image is not null)
 			{
-				image.Quality = Quality;
+				_image.Quality = quality;
 			}
 
 			return this;
@@ -109,55 +118,55 @@ namespace AutomationTool
 		/// <summary>
 		/// Saves the image as a JPEG
 		/// </summary>
-		/// <param name="OutputPath">Absolute path of the image output</param>
+		/// <param name="outputPath">Absolute path of the image output</param>
 		/// <returns>True if the image was able to be successfully saved, false otherwise</returns>
-		public bool SaveAsJpeg(string OutputPath)
+		public bool SaveAsJpeg(string outputPath)
 		{
-			if (image is null)
+			if (_image is null)
 			{
 				return false;
 			}
 
-			image.Format = MagickFormat.Jpeg;
-			return Save(OutputPath);
+			_image.Format = MagickFormat.Jpeg;
+			return Save(outputPath);
 		}
 
 		/// <summary>
 		/// Saves the image as a PNG
 		/// </summary>
-		/// <param name="OutputPath">Absolute path of the image output</param>
+		/// <param name="outputPath">Absolute path of the image output</param>
 		/// <returns>True if the image was able to be successfully saved, false otherwise</returns>
-		public bool SaveAsPng(string OutputPath)
+		public bool SaveAsPng(string outputPath)
 		{
-			if (image is null)
+			if (_image is null)
 			{
 				return false;
 			}
 
-			image.Format = MagickFormat.Png;
-			return Save(OutputPath);
+			_image.Format = MagickFormat.Png;
+			return Save(outputPath);
 		}
 
 		/// <summary>
 		/// Saves the image using it's current format
 		/// </summary>
-		/// <param name="OutputPath">Absolute path of the image output</param>
+		/// <param name="outputPath">Absolute path of the image output</param>
 		/// <returns>True if the image was able to be successfully saved, false otherwise</returns>
-		public bool Save(string OutputPath)
+		public bool Save(string outputPath)
 		{
-			if (image is null)
+			if (_image is null)
 			{
 				return false;
 			}
 
 			try
 			{
-				image.Write(OutputPath);
+				_image.Write(outputPath);
 				return true;
 			}
 			catch (MagickException ex)
 			{
-				Logger.LogError(ex, "Failed to save image to {Path}", OutputPath);
+				Logger.LogError(ex, "Failed to save image to {Path}", outputPath);
 			}
 
 			return false;
