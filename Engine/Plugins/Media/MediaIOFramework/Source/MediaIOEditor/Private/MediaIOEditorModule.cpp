@@ -35,7 +35,8 @@ class FMediaIOEditorModule : public IModuleInterface
 
 	virtual void ShutdownModule() override
 	{
-		if (!UObjectInitialized() && !IsEngineExitRequested())
+		// UnregisterCustomizations dereferences UObjects (StaticStruct); only touch them while the object system is alive.
+		if (UObjectInitialized() && !IsEngineExitRequested())
 		{
 			UnregisterStyle();
 			UnregisterCustomizations();

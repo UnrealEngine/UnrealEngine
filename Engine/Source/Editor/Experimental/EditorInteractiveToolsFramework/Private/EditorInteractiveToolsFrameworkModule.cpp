@@ -217,10 +217,14 @@ void FEditorInteractiveToolsFrameworkModule::UnregisterCustomizations()
 	{
 		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>(PropertyEditorModuleName))
 		{
-			const FName TransformGizmoEditorSettingsClassName = UTransformGizmoEditorSettings::StaticClass()->GetFName();
-			PropertyEditorModule->UnregisterCustomClassLayout(TransformGizmoEditorSettingsClassName);
+			// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+			if (UObjectInitialized() && !IsEngineExitRequested())
+			{
+				const FName TransformGizmoEditorSettingsClassName = UTransformGizmoEditorSettings::StaticClass()->GetFName();
+				PropertyEditorModule->UnregisterCustomClassLayout(TransformGizmoEditorSettingsClassName);
 
-			PropertyEditorModule->NotifyCustomizationModuleChanged();
+				PropertyEditorModule->NotifyCustomizationModuleChanged();
+			}
 		}
 	}
 }

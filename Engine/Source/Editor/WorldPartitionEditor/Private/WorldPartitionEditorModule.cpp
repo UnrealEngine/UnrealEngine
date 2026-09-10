@@ -396,7 +396,8 @@ void FWorldPartitionEditorModule::StartupModule()
 
 void FWorldPartitionEditorModule::ShutdownModule()
 {
-	if (IsRunningCookCommandlet())
+	// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+	if (IsRunningCookCommandlet() && UObjectInitialized() && !IsEngineExitRequested())
 	{
 		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(UWorldPartition::StaticClass());
 	}

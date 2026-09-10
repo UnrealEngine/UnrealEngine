@@ -32,7 +32,8 @@ void FIKRigUAFModule::StartupModule()
 void FIKRigUAFModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
+	// StaticStruct() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
 		FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"))
 			.UnregisterCustomPropertyTypeLayout(UE::UAF::FUAFIKRigRetargetMethodDesc::StaticStruct()->GetFName());

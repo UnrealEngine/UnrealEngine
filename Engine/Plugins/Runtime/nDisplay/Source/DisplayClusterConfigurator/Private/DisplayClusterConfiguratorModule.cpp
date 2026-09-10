@@ -411,7 +411,8 @@ void FDisplayClusterConfiguratorModule::RegisterSectionMappings()
 
 void FDisplayClusterConfiguratorModule::UnregisterSectionMappings()
 {
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && FSlateApplication::IsInitialized())
+	// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor") && FSlateApplication::IsInitialized())
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 

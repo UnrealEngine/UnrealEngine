@@ -209,8 +209,12 @@ public:
 
 		// Clear the Engine-side hooks/factories that point into this module so they don't dangle if MaterialEditor
 		// is unloaded (hot reload / live coding) while Engine stays loaded.
-		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
-		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass());
+		// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+		if (UObjectInitialized() && !IsEngineExitRequested())
+		{
+			UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
+			UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass());
+		}
 		FMaterialEditorBridge::InitExpressions = nullptr;
 		FMaterialEditorBridge::RebuildMaterialInstanceEditors = nullptr;
 		FMaterialEditorBridge::GetReachableMaterialParameters = nullptr;

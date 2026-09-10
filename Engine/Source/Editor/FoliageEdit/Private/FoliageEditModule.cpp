@@ -118,7 +118,8 @@ public:
 
 		SetFoliageEditProvider(nullptr);
 
-		if (GUnrealEd)
+		// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
+		if (GUnrealEd && UObjectInitialized() && !IsEngineExitRequested())
 		{
 			GUnrealEd->UnregisterComponentVisualizer(UProceduralFoliageComponent::StaticClass()->GetFName());
 		}
