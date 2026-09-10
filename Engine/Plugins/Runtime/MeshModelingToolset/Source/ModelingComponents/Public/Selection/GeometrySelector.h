@@ -535,10 +535,12 @@ public:
 	/**
 	 * Create the visualizer that presents this Selector's selectables and selections
 	 */
-	virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer)
+	virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World)
 	{
 		return TScriptInterface<IGeometrySelectionVisualizer>();
 	}
+
+	virtual void DestroyVisualizer(IGeometrySelectionVisualizer* Visualizer) { }
 
 	/**
 	 * Set the selection the visualizer should visualize

@@ -686,6 +686,7 @@ private:
 
 	UPROPERTY()
 	TScriptInterface<IGeometrySelectionVisualizer> ActiveVisualizer;
+	TWeakPtr<FGeometrySelectionTarget> ActiveVisualizerTarget;
 
 	// Pushed to a visualizer when it is created and when it changes
 	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;

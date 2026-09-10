@@ -53,10 +53,6 @@ class IGeometrySelectionVisualizer
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(UWorld* World) = 0;
-
-	virtual void Shutdown() = 0;
-
 	virtual void SetEnabled(bool bEnabled) = 0;
 
 	virtual void SetInActiveTransformation(bool bInActiveTransformation) = 0;

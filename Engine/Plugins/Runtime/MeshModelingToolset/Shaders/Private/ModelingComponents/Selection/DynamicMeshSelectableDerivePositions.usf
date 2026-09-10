@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Buffer<float> MeshPositions;
+Buffer<uint> VertexIDPerRenderable;
+RWBuffer<float> OutRenderablePositions;
+
+uint NumRenderableVerts;
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
+void DeriveRenderablePositionsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint RenderableVertIndex = DispatchThreadId.x;
+	if (RenderableVertIndex >= NumRenderableVerts)
+	{
+		return;
+	}
+
+	const uint MeshVertexID = VertexIDPerRenderable[RenderableVertIndex];
+	const uint SourceBase = MeshVertexID * 3u;
+	const uint DestBase = RenderableVertIndex * 3u;
+
+	OutRenderablePositions[DestBase + 0u] = MeshPositions[SourceBase + 0u];
+	OutRenderablePositions[DestBase + 1u] = MeshPositions[SourceBase + 1u];
+	OutRenderablePositions[DestBase + 2u] = MeshPositions[SourceBase + 2u];
+}

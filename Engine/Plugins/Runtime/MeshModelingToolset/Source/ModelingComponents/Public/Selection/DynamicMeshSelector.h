@@ -21,6 +21,7 @@ class FMeshVertexChangeBuilder;
 PREDECLARE_GEOMETRY(class FGroupTopology);
 PREDECLARE_GEOMETRY(class FColliderMesh);
 PREDECLARE_GEOMETRY(class FSegmentTree3);
+PREDECLARE_GEOMETRY(class FDynamicMeshSelectables);
 
 /**
  * FBaseDynamicMeshSelector is an implementation of IGeometrySelector for a UDynamicMesh.
@@ -132,8 +133,6 @@ public:
 				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview) override;
 
-	// still implemented so the UpdateVisualizer* methods below can build their elements through it,
-	// and so Selectors that remap IDs for display keep a single place to do so
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -152,14 +151,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Selection Display
 	//
 
-	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer) override;
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World) override;
+	UE_API virtual void DestroyVisualizer(IGeometrySelectionVisualizer* InVisualizer) override;
 
 	UE_API virtual void UpdateVisualizerSelection(
-		IGeometrySelectionVisualizer* Visualizer,
+		IGeometrySelectionVisualizer* InVisualizer,
 		const FGeometrySelection& Selection) override;
 
 	UE_API virtual void UpdateVisualizerHover(
-		IGeometrySelectionVisualizer* Visualizer,
+		IGeometrySelectionVisualizer* InVisualizer,
 		const FGeometrySelection& HoverPreview,
 		const FGeometrySelection& CurrentSelection) override;
 
@@ -256,6 +256,10 @@ protected:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
+private:
+	TPimplPtr<UE::Geometry::FDynamicMeshSelectables> Selectables;
+	FDelegateHandle SelectablesChangedHandle;
+	UE::Geometry::FDynamicMeshSelectables& GetSelectables();
 };
 
 

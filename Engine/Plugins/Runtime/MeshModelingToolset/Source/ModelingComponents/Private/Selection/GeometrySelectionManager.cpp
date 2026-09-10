@@ -1606,6 +1606,7 @@ void UGeometrySelectionManager::RevertChange(IGeometrySelectionChange* Change)
 
 void UGeometrySelectionManager::OnTargetGeometryModified(IGeometrySelector* Selector)
 {
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 	ClearSelectionPreview();
 }
 
@@ -1623,7 +1624,7 @@ void UGeometrySelectionManager::CreateVisualizerForTarget()
 	// currently only going to support one object, not sure how to support more yet...
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	ActiveVisualizer = Target->Selector->CreateVisualizer(this);
+	ActiveVisualizer = Target->Selector->CreateVisualizer(this, World);
 	IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface();
 	if (Visualizer == nullptr)
 	{
@@ -1631,7 +1632,7 @@ void UGeometrySelectionManager::CreateVisualizerForTarget()
 		return;
 	}
 
-	Visualizer->Initialize(World);
+	ActiveVisualizerTarget = ActiveTargetReferences[0];
 	Visualizer->SetStyle(CachedVisualizerStyle);
 	Visualizer->MarkDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 }
@@ -1641,10 +1642,14 @@ void UGeometrySelectionManager::DestroyActiveVisualizer()
 {
 	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
 	{
-		Visualizer->Shutdown();
+		if (TSharedPtr<FGeometrySelectionTarget> Target = ActiveVisualizerTarget.Pin())
+		{
+			Target->Selector->DestroyVisualizer(Visualizer);
+		}
 	}
 
 	ActiveVisualizer = TScriptInterface<IGeometrySelectionVisualizer>();
+	ActiveVisualizerTarget.Reset();
 
 	// the preview refers to elements of the Target that is no longer presented
 	ActivePreviewSelection.Reset();
