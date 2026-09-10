@@ -873,6 +873,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _attributeScopeEffect         = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_effect", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeTypeDefinition = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_typedefinition", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeScopedDefinition = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_scopeddefinition", _attributeClass, SAccessLevel::EKind::EpicInternal);
+        _attributeScopeSuperType      = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_supertype", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _customAttributeHandler       = CreateAttributeClass(VerseModuleBuiltInPart, "customattribhandler", _attributeClass, SAccessLevel::EKind::EpicInternal);
 
         auto AddAttribScopeAttributes = [&](CClass* Class) -> void
@@ -902,6 +903,7 @@ void CSemanticProgram::PopulateCoreAPI()
         AddAttribScopeAttributes(_attributeScopeEffect);
         AddAttribScopeAttributes(_attributeScopeTypeDefinition);
         AddAttribScopeAttributes(_attributeScopeScopedDefinition);
+        AddAttribScopeAttributes(_attributeScopeSuperType);
         AddAttribScopeAttributes(_customAttributeHandler);
     }
     _abstractClass = CreateAttributeClass(VerseModuleBuiltInPart, "abstract", _attributeClass);
@@ -1100,6 +1102,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _availableClass->AddAttributeClass(_attributeScopeInterface);
         _availableClass->AddAttributeClass(_attributeScopeAttribute);
         _availableClass->AddAttributeClass(_attributeScopeTypeDefinition);
+        _availableClass->AddAttributeClass(_attributeScopeSuperType);
         // TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
         // TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
         // TODO: module-parts can retain their own @available versioning.

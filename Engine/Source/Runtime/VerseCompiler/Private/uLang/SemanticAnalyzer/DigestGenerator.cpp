@@ -347,7 +347,20 @@ private:
             }
             else
             {
-                return { GenerateForType(SuperTypeType.PositiveType()) };
+                Ret.Add(GenerateForType(SuperTypeType.PositiveType()));
+            }
+        }
+
+        // Propagate @available attributes through to emitted super-type entries so that
+        // consumers of the digest see the correct shape of the class for their packaged version.
+        if (SuperType.HasAttributes())
+        {
+            for (const Verse::Vst::TNodePtr<Verse::Vst::Node>& SuperNode : Ret)
+            {
+                if (SuperNode)
+                {
+                    GenerateForAttributes(SuperType, TOptional<SAccessLevel>{}, SuperNode.AsRef());
+                }
             }
         }
 
@@ -1964,7 +1977,11 @@ private:
         DeclareDependencyOnScope(*AttributeClass);
 
         TNodeRef<Node> MacroInst = GenerateForExpression(AttributeExpr);
-        MacroInst->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
+        // Mirror GenerateForAttributeGeneric so that only prefix attributes on a definition (not post fix <specifiers>) get a newline.
+        if (Attributable->IsA<Definition>() || Attributable->IsA<TypeSpec>())
+        {
+            MacroInst->SetNewLineAfter(true);
+        }
 
         // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
         TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(MacroInst.As<Node>(), NullWhence(), GetAttributeClauseForm(*AttributeClass));

@@ -424,6 +424,7 @@ public:
     CClass* _attributeScopeEffect{nullptr};         // @attribscope_effect - attribute which can be used as an effect
     CClass* _attributeScopeTypeDefinition{nullptr}; // @attribscope_typedefinition - attribute which can be on type definitions
     CClass* _attributeScopeScopedDefinition{nullptr}; // @attribscope_scopeddefinition - attribute which can be on scoped access level definitions
+    CClass* _attributeScopeSuperType{nullptr};      // @attribscope_supertype - attribute which can be used on super_type expressions
     CClass* _customAttributeHandler{nullptr};       // @customattribhandler - attribute has a native custom handler to process
 
     CClass* _availableClass{nullptr};             // @available - this definition is only available in certain versions

@@ -5087,6 +5087,12 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 const uLang::CUTF8String PackageName =
                     AssertProject->GetChildren().Last().As<Verse::Vst::Package>()->_Name;
 
+                // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
+                // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
+                // FIXME! happen *before* the version attribute filter, but this is filter also applies the
+                // FIXME! SemanticAnalyzer that needs to happen *after* the version filter.
+                CAvailableAttributeVstFilter::StaticFilter(AssertProject, BuildContext);
+
                 ECompilerResult CompileResult =
                     ProgramBuildManager->SemanticAnalyzeVst(Program, AssertProject, TempContext);
                 if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext) || !Program)

@@ -5579,6 +5579,33 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Analyze super-type attributes and return whether they are valid or not
+    void AnalyzeSuperTypeAttributes(TSRef<CExpressionBase> SuperTypeAst, TArray<SAttribute>& SuperTypeAttributes)
+    {
+        if (!SuperTypeAst->HasAttributes())
+        {
+            return;
+        }
+
+        // Currently we only support a single @available attribute
+        if (SuperTypeAst->_Attributes.Num() == 1 && SuperTypeAst->HasAttributeClassHack(_Program->_availableClass, *_Program))
+        {
+            // Cache the attributes so they can be processed later
+            SuperTypeAttributes = Move(SuperTypeAst->_Attributes);
+            SuperTypeAst->_Attributes.Reset();
+        }
+        else
+        {
+            AppendGlitch(
+                *SuperTypeAst,
+                EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                "Only a single `@available` attribute is allowed on a super type.");
+
+            SuperTypeAst->_Attributes.Reset();
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     // Process a class, interface, or struct class definition.
     void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx)
     {
@@ -5610,7 +5637,7 @@ private:
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Validate number and kinds of super types
-            EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Class, ExprCtx]()
+            EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Class, ExprCtx, Kind]()
             {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
 
@@ -5619,12 +5646,32 @@ private:
                 {
                     TSRef<CExpressionBase> SuperTypeAst = DefinitionAst->SuperTypes()[SuperTypeIndex];
 
+                    // Handle attributes for super type expressions.
+                    TArray<SAttribute> SuperTypeAttributes;
+                    AnalyzeSuperTypeAttributes(SuperTypeAst, SuperTypeAttributes);
+
                     // Analyze the super type expression.
                     if (TSPtr<CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType()))
                     {
                         SuperTypeAst = Move(NewSuperTypeAst.AsRef());
                         DefinitionAst->SetSuperType(TSRef<CExpressionBase>(SuperTypeAst), SuperTypeIndex);
                     }
+
+                    // Copy the valid attributes back on the new super type node after analysis.
+                    DeferredAnalyzeAttributes(Deferred_Attributes, Class->GetParentScope(), Move(SuperTypeAttributes),
+                        [this, Kind, SuperTypeAst](TArray<SAttribute>& Attributes)
+                        {
+                            ULANG_ASSERT(Kind == EClassKind::Class || Kind == EClassKind::Interface);
+
+                            // Kind must be Class or Interface here
+                            CAttributable::EAttributableScope AttributableScope = Kind == EClassKind::Class
+                                ? CAttributable::EAttributableScope::Class
+                                : CAttributable::EAttributableScope::Interface;
+
+                            DeferredValidateAndPropagateAttributes(Attributes, AttributableScope, EAttributeSource::SuperTypeExpression);
+                            SuperTypeAst->_Attributes = Move(Attributes);
+                        }
+                    );
 
                     // Interpret each super type clause child node as a type.
                     STypeTypes SuperTypes = GetTypeTypes(*SuperTypeAst);
@@ -9488,7 +9535,8 @@ private:
         Definition,
         Identifier,
         Expression,
-        Var
+        Var,
+        SuperTypeExpression,
     };
 
     struct SAttributesRef
@@ -10222,6 +10270,18 @@ private:
                                 return;
                             }
 
+                            if (AttributeSource == EAttributeSource::SuperTypeExpression &&
+                                !(AttributedExprType == CAttributable::EAttributableScope::Class || AttributedExprType == CAttributable::EAttributableScope::Interface))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Super type attributes may only appear on super-type expressions of interfaces and classes.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+
                             if (AttributedExprType == CAttributable::EAttributableScope::Function
                                 && AttributeSource == EAttributeSource::Name
                                 && AttrClass == _Program->_predictsClass)
@@ -10422,6 +10482,15 @@ private:
                                         AttributeExpr,
                                         EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used with var.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::SuperTypeExpression:
+                                if (!AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeSuperType, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used with super type expressions.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
                             case EAttributeSource::Expression:
