@@ -21,6 +21,7 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
+#include "IO/PackageId.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h" // USE_MMAPPED_SHADERARCHIVE
@@ -1190,6 +1191,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		TUtf8StringBuilder<128> Filename;
 		TStringBuilder<128> Sb;
 
+		// A transient package is never cooked (FCookLoadScope::GetCookerStartupPackages skips it), so a
+		// request for one can only come from a caller handing a runtime object to an asset load.
+		static const FPackageId TransientPackageId = FPackageId::FromName(FName("/Engine/Transient"));
+
 		for (const FIoChunkId& ChunkId : Missing)
 		{
 			if (IoDispatcher.DoesChunkExist(ChunkId))
@@ -1213,6 +1218,19 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			
 			Sb << TEXT("' Filename='") << Filename << TEXT("'");
 			Sb << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
+
+			// A name is only recoverable for chunks that are present, so a missing chunk always logs an
+			// empty one. Emit the FPackageId instead: it is the only value that can be matched against a
+			// streamable request, and the chunk id above prints it byte-reversed.
+			FPackageId PackageId;
+			FMemory::Memcpy(&PackageId, &ChunkId, sizeof(FPackageId));
+			Sb.Appendf(TEXT(" PackageId=0x%016llX"), PackageId.Value());
+
+			if (PackageId == TransientPackageId)
+			{
+				Sb << TEXT(" ('/Engine/Transient' - a runtime object was passed to an asset load, this is a requester bug rather than absent content)");
+			}
+
 			UE_LOGFMT(LogIoStoreOnDemand, Warning, "\t{Msg}", Sb);
 			MissingChunkIds.Add(ChunkId);
 		}

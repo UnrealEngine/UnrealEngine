@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Array.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/SoftObjectPath.h"
@@ -20,12 +21,33 @@ UE_DECLARE_ERROR(UE_API, StreamableManager, 7, SyncLoadIncomplete, "Sync load di
 UE_DECLARE_ERROR(UE_API, StreamableManager, 8, AsyncLoadFailed, "Async load failed");
 UE_DECLARE_ERROR(UE_API, StreamableManager, 9, AsyncLoadCancelled, "Async load cancelled");
 UE_DECLARE_ERROR(UE_API, StreamableManager, 10, AsyncLoadUnknownError, "Unknown async loading error {AsyncLoadingErrorId}.", (int32, AsyncLoadingErrorId, -1));
-UE_DECLARE_ERROR(UE_API, StreamableManager, 11, UnknownError, "Unknown error occured while streaming asset");
+UE_DECLARE_ERROR(UE_API, StreamableManager, 11, UnknownError, "Unknown error occurred while streaming asset");
 UE_DECLARE_ERROR(UE_API, StreamableManager, 12, AsyncLoadNotInstalled, "Async load failed because the package is not installed.");
 
 UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, AdditionalContext, "(RequestedPackage: {RequestedPackageName}, MissingObject: {MissingObject})", (FString, RequestedPackageName), (FString, MissingObject));
 
-UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestContext, "(RequestDebugName: {DebugName}, AttemptedDownload:{AttemptedDownload}, RequestedAssets: {RequestedAssets})", (FString, DebugName), (TArray<FSoftObjectPath>, RequestedAssets), (bool, AttemptedDownload, false));
+namespace StreamableManager
+{
+	/**
+	 * The asset paths a streamable request was made for. Holds nothing the request did not
+	 * already own; each path's FPackageId is derived when the error is serialized rather than
+	 * when it is created, because an error is created for every failed handle but the ids are
+	 * only needed if it is actually formatted.
+	 */
+	struct FRequestedAssetPaths
+	{
+		TArray<FSoftObjectPath> Paths;
+	};
+
+	/**
+	 * Writes each requested path alongside its package name and FPackageId. The FPackageId is
+	 * what lets a reader tie this error to an IoStore ChunkMissingError, whose chunk id embeds
+	 * the same value in its first 8 bytes but prints it byte-reversed.
+	 */
+	UE_API void SerializeForError(FCbWriter& Writer, const FRequestedAssetPaths& RequestedAssets);
+}
+
+UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestContext, "(RequestDebugName: {DebugName}, AttemptedDownload:{AttemptedDownload}, RequestedAssets: {RequestedAssets})", (FString, DebugName), (StreamableManager::FRequestedAssetPaths, RequestedAssets), (bool, AttemptedDownload, false));
 
 namespace StreamableManager
 {

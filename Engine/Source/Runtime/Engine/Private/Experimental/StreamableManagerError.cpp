@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Engine/Experimental/StreamableManagerError.h"
+#include "IO/PackageId.h"
+#include "Misc/StringBuilder.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "UObject/UObjectGlobals.h"
 
 UE_DEFINE_ERROR_MODULE(StreamableManager);
@@ -21,6 +24,28 @@ UE_DEFINE_ERROR_CONTEXT(StreamableManager, RequestContext);
 
 namespace StreamableManager
 {
+
+void SerializeForError(FCbWriter& Writer, const FRequestedAssetPaths& RequestedAssets)
+{
+	Writer.BeginArray();
+
+	for (const FSoftObjectPath& Path : RequestedAssets.Paths)
+	{
+		TStringBuilder<512> Entry;
+		Path.AppendString(Entry);
+
+		const FName PackageName = Path.GetLongPackageFName();
+		if (!PackageName.IsNone())
+		{
+			Entry << TEXTVIEW(" Package=") << PackageName;
+			Entry.Appendf(TEXT(" PackageId=0x%016llX"), FPackageId::FromName(PackageName).Value());
+		}
+
+		Writer.AddString(Entry.ToView());
+	}
+
+	Writer.EndArray();
+}
 
 UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
 {
