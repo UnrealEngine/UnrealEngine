@@ -3223,20 +3223,14 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 			{
 				SyncBefore = FilterToQueueCompatibleSync(GetAccessCompatibleSync(AccessBefore), ThisPipe);
 			}
-#if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
-			// @TODO - This is necessary because of the hack that makes D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ
-			//         compatible with the compute pipe in order to support gfx specific read access when a resource is
-			//         available on multiple pipes at once. It should be removed when MS fixes the EB API.
-			//         Although we've made the layout and access bits compatible, there's no change to the sync bits so
-			//         we can end up in situations where the sync filters down to none when moving a resource to/from gfx
-			//         to compute.
+			// SyncAfter is derived from the destination pipelines. If the transition must complete
+			// on its source queue, filtering can remove every sync bit while AccessAfter remains non-empty.
 			if (ResourceState.AccessAfter != ERHIAccess::Present
 				&& SyncAfter == D3D12_BARRIER_SYNC_NONE
 				&& AccessAfter != D3D12_BARRIER_ACCESS_NO_ACCESS)
 			{
 				SyncAfter = FilterToQueueCompatibleSync(GetAccessCompatibleSync(AccessAfter), ThisPipe);
 			}
-#endif
 			check(!(ResourceState.AccessAfter != ERHIAccess::Present
 					&& SyncAfter == D3D12_BARRIER_SYNC_NONE
 					&& AccessAfter != D3D12_BARRIER_ACCESS_NO_ACCESS));
