@@ -503,6 +503,10 @@ private:
 	UPROPERTY()
 	FString JsonSource;
 
+	// Serializes content to JSON without the validity gate. ExportAsJsonString refuses to export an
+	// invalid definition; ComputeContentHash must still distinguish one invalid definition from another.
+	void WriteAsJsonString(FString& OutJsonString) const;
+
 public:
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool LoadFromJsonFile(const FFilePath& JsonFilePath);
@@ -515,6 +519,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool ExportAsJsonFile(const FFilePath& JsonFilePath) const;
+
+	/**
+	 * Hash over the full definition content, computed from the JSON serialization. The definition
+	 * editor graph uses it to detect content changed outside the graph (bake, JSON import) since the
+	 * graph was last built from or applied to this definition.
+	 *
+	 * Deliberately NOT gated on IsDefinitionValid: two different invalid definitions must still hash
+	 * differently, or the graph sync treats them as identical (both 0) and silently skips the rebuild.
+	 */
+	UE_API uint32 ComputeContentHash() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool LoadInputsFromSkeletalMesh(const TArray<FName>& InNewInputCurves);

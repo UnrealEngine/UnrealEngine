@@ -87,10 +87,31 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	if (GraphObj->NeedsRefreshLayout())
-	{		
-		GraphObj->LayoutNodes();
+	{
+		// New node widgets are only created a frame after the graph changes (Slate timer in paint), so a
+		// layout requested by RebuildGraph would otherwise run against default node sizes and overlap
+		// long titles. Wait until every node has a widget whose measured size LayoutNodes can pull, with
+		// a retry cap so a stuck panel cannot starve the layout forever.
+		bool bAllNodesMeasured = true;
+		if (SGraphPanel* GraphPanel = GraphEditor ? GraphEditor->GetGraphPanel() : nullptr)
+		{
+			for (const UEdGraphNode* Node : GraphObj->Nodes)
+			{
+				if (!GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid).IsValid())
+				{
+					bAllNodesMeasured = false;
+					break;
+				}
+			}
+		}
 
-		GraphObj->RequestRefreshLayout(false);
+		constexpr int32 MaxLayoutRetries = 10;
+		if (bAllNodesMeasured || ++LayoutRetryCount >= MaxLayoutRetries)
+		{
+			LayoutRetryCount = 0;
+			GraphObj->LayoutNodes();
+			GraphObj->RequestRefreshLayout(false);
+		}
 
 		//const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 

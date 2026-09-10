@@ -86,6 +86,9 @@ private:
 
 	bool bSelectingNodes = false;
 
+	/** Frames a RebuildGraph layout request has waited for all node widgets to be created and measured. */
+	int32 LayoutRetryCount = 0;
+
 	bool bFocusLinkedNodes = true;
 
 	bool bDeferZoom = false;

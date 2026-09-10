@@ -64,7 +64,16 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 		{
 			Graph->Initialize(Definition);
 			Graph->RebuildNodeMaps();
+			// The definition may have been changed outside the graph (bake, JSON import) while the
+			// editor was closed - the persisted graph does not follow such changes by itself.
+			Graph->SyncGraphFromDefinition();
 		}
+
+		// Bakes, JSON imports and details-panel edits mutate the definition without touching the graph.
+		// HandleGraphStructureUpdated resyncs first (hash-gated) so a later save or close cannot write
+		// a stale graph back over the external change.
+		Definition->OnRigMapperDefinitionCreated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
+		Definition->OnRigMapperDefinitionUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
 	}
 
 	/**
@@ -159,6 +168,9 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 {
 	if (Definition)
 	{
+		Definition->OnRigMapperDefinitionCreated.RemoveAll(this);
+		Definition->OnRigMapperDefinitionUpdated.RemoveAll(this);
+
 		// Sync graph state back to Definition before closing
 		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 		{
@@ -329,6 +341,17 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 
 void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 {
+	if (Definition)
+	{
+		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
+		{
+			// Hash-gated: user graph edits do not change the definition, so this is a no-op for those.
+			// External mutations (bake, JSON import, details panel) actually resync. Recursion from the
+			// resync's own OnGraphStructureUpdated broadcast is also a no-op because the hash now matches.
+			Graph->SyncGraphFromDefinition();
+		}
+	}
+
 	if (StructureView)
 	{
 		StructureView->RebuildTree();

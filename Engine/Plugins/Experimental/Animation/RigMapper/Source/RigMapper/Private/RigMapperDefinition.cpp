@@ -4,6 +4,7 @@
 
 #include "RigMapper.h"
 #include "RigMapperProcessor.h"
+#include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonTypes.h"
 #include "Dom/JsonValue.h"
@@ -875,13 +876,19 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 	{
 		return false;
 	}
-	
+
+	WriteAsJsonString(OutJsonString);
+	return true;
+}
+
+void URigMapperDefinition::WriteAsJsonString(FString& OutJsonString) const
+{
 	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutJsonString);
 
 	JsonWriter->WriteObjectStart();
 	JsonWriter->WriteValue(TEXT("inputs"), Inputs);
 	JsonWriter->WriteObjectStart(TEXT("features"));
-	for (const FRigMapperMultiplyFeature& Feature: Features.Multiply)
+	for (const FRigMapperMultiplyFeature& Feature : Features.Multiply)
 	{
 		JsonWriter->WriteObjectStart(Feature.Name);
 		JsonWriter->WriteValue(TEXT("type"), TEXT("multiply"));
@@ -892,13 +899,15 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->WriteObjectEnd();
 	}
-	for (const FRigMapperWsFeature& Feature: Features.WeightedSums)
+	for (const FRigMapperWsFeature& Feature : Features.WeightedSums)
 	{
 		JsonWriter->WriteObjectStart(Feature.Name);
 		JsonWriter->WriteValue(TEXT("type"), TEXT("weighted_sum"));
 		TArray<FString> InputNames;
 		TArray<double> InputWeights;
 		Feature.Inputs.GetKeys(InputNames);
+		// Canonical order: TMap iteration order depends on insertion/rehash history
+		InputNames.Sort();
 		InputWeights.Reserve(InputNames.Num());
 		for (const FString& Input : InputNames)
 		{
@@ -920,11 +929,11 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->WriteObjectEnd();
 	}
-	for (const FRigMapperSdkFeature& Feature: Features.SDKs)
+	for (const FRigMapperSdkFeature& Feature : Features.SDKs)
 	{
 		JsonWriter->WriteObjectStart(Feature.Name);
 		JsonWriter->WriteValue(TEXT("type"), TEXT("sdk"));
-		JsonWriter->WriteValue(TEXT("input_features"), TArray<FString>({Feature.Input}));
+		JsonWriter->WriteValue(TEXT("input_features"), TArray<FString>({ Feature.Input }));
 		JsonWriter->WriteArrayStart(TEXT("input_params"));
 		JsonWriter->WriteArrayEnd();
 		JsonWriter->WriteObjectStart(TEXT("params"));
@@ -938,7 +947,7 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 			Values.Add(Key.Out);
 		}
 		JsonWriter->WriteValue(TEXT("in_val"), Keys);
-		JsonWriter->WriteValue(TEXT("out_val"), Values);	
+		JsonWriter->WriteValue(TEXT("out_val"), Values);
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->WriteObjectEnd();
 	}
@@ -969,15 +978,18 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 	JsonWriter->WriteObjectStart(TEXT("parameters"));
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->WriteObjectStart(TEXT("outputs"));
-	for (const TPair<FString, FString>& Output : Outputs)
+	TArray<FString> OutputNames;
+	Outputs.GetKeys(OutputNames);
+	// Same canonicalization as feature inputs: the content hash must not depend on map layout.
+	OutputNames.Sort();
+	for (const FString& OutputName : OutputNames)
 	{
-		JsonWriter->WriteValue(Output.Key, Output.Value);	
+		JsonWriter->WriteValue(OutputName, Outputs.FindChecked(OutputName));
 	}
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->WriteValue(TEXT("null_outputs"), NullOutputs);
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->Close();
-	return true;
 }
 
 bool URigMapperDefinition::ExportAsJsonFile(const FFilePath& JsonFilePath) const
@@ -989,6 +1001,13 @@ bool URigMapperDefinition::ExportAsJsonFile(const FFilePath& JsonFilePath) const
 		return FFileHelper::SaveStringToFile(JsonString, *JsonFilePath.FilePath);
 	}
 	return false;
+}
+
+uint32 URigMapperDefinition::ComputeContentHash() const
+{
+	FString JsonString;
+	WriteAsJsonString(JsonString);
+	return FCrc::StrCrc32(*JsonString);
 }
 
 bool URigMapperDefinition::LoadInputsFromSkeletalMesh(const TArray<FName>& InNewInputCurves)
@@ -1276,7 +1295,8 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 						// Continue searching backwards
 					}
 				}
-				// Pass-through either failed or input is a NullOutput in previous layer and is silently dropped
+				// Unavailable inputs contribute nothing to runtime weighted sums. Fail this branch without
+				// invalidating sibling terms; each feature decides whether its remaining inputs are sufficient.
 				return false;
 			}
 			return GetBakedInputRec(SourceDefinitions[DefinitionIndex - 1]->Outputs[InputName], DefinitionIndex - 1, OutBakedInput, bOutMissingIsNotNullOutput, OutContext);
@@ -1340,6 +1360,14 @@ bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDef
 		OutBakedInput.Value.Append(SubFeatureBakedInput.Value);
 	}
 
+    // IsValid requires at least two inputs, so a product degraded to one is as unbakeable as an
+    // empty one - exclude this output here rather than emitting a feature that fails the final
+    // whole-definition validation and takes down every other output with it.
+    if (BakedMultFeature->Inputs.Num() < 2)
+    {
+        return false;
+    }
+
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
@@ -1387,6 +1415,13 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 			OutBakedInput.Value.Add(SubFeatureBakedInput.Key);
 		}
 		OutBakedInput.Value.Append(SubFeatureBakedInput.Value);
+	}
+
+	// If every input failed to bake, the weighted sum references nothing and would only fail
+	// validation as an empty feature further down - fail it here so the output is excluded instead.
+	if (BakedWsFeature->Inputs.IsEmpty())
+	{
+		return false;
 	}
 
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
@@ -1618,10 +1653,11 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 	TArray<int32> BakedOutputIndices;
 	BakedInputs.Reserve(PairedOutputs.Num());
 	BakedOutputIndices.Reserve(PairedOutputs.Num());
-	bool bMissingIsNotNullOutput = false;
 
 	for (int32 Index = 0; Index < PairedOutputs.Num(); ++Index)
 	{
+		// Per-output: a missing input must fail only this output's bake, not every output after it.
+		bool bMissingIsNotNullOutput = false;
 		FRigMapperFeature::FBakedInput BakedInput;
 		if (GetBakedInputRec(PairedOutputs[Index].Value, SourceDefinitions.Num() - 1, BakedInput, bMissingIsNotNullOutput, OutContext))
 		{
@@ -1643,6 +1679,14 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 	}
 
 	AddBakedInputs(BakedInputs, BakedOutputIndices, PairedOutputs);
+
+	// The baked definition changed outside of any editor property path: mark it dirty so the bake can
+	// actually be saved, and invalidate the compiled cache so a re-evaluation does not reuse the
+	// pre-bake graph.
+	BakedDefinition->MarkPackageDirty();
+#if WITH_EDITOR
+	BakedDefinition->BroadcastDefinitionModified();
+#endif
 
 	UE_LOGF(LogRigMapper, Log, "Finished baking linked definition %ls", *GetName())
 	

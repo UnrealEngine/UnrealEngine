@@ -48,6 +48,13 @@ public:
 	 */
 	UE_API void ApplyToDefinition(URigMapperDefinition* InTargetDefinition);
 	UE_API void RebuildGraph();
+
+	/**
+	 * Brings the graph back in sync with the definition when its content changed outside the graph
+	 * (bake, JSON import) since the graph was last built or applied. No-op when the content hash
+	 * matches; otherwise a full RebuildGraph (node positions are not preserved).
+	 */
+	UE_API void SyncGraphFromDefinition();
 	void RequestRefreshLayout(bool bInRefreshLayout) { bRefreshLayout = bInRefreshLayout; }
 	bool NeedsRefreshLayout() const { return bRefreshLayout; }
 	UE_API void LayoutNodes() const;
@@ -98,6 +105,15 @@ private:
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
 
 	bool bRefreshLayout = false;
+
+	/**
+	 * Content hash of the definition the graph is currently in sync with
+	 * (see URigMapperDefinition::ComputeContentHash). Updated by RebuildGraph, SyncGraphFromDefinition
+	 * and ApplyToDefinition on the asset definition. Zero on old assets, which forces one harmless
+	 * resync the first time they are opened after this was introduced.
+	 */
+	UPROPERTY(NonTransactional)
+	uint32 SyncedDefinitionContentHash = 0;
 };
 
 #undef UE_API

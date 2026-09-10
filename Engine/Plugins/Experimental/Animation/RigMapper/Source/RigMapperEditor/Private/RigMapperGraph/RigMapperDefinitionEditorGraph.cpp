@@ -5,6 +5,9 @@
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperUtils.h"
+#include "GraphEditor.h"
+#include "SGraphNode.h"
+#include "SGraphPanel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraph)
 
@@ -62,15 +65,41 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* In
 			RigMapperNode->ApplyToDefinition(InTargetDefinition);
 		}
 	}
+
+	// Keep the sync hash in step with what was just written, so reopening the asset editor does not
+	// trigger a resync of a graph that already matches. Scratch compiles (preview) must not touch it.
+	if (InTargetDefinition == WeakDefinition.Get())
+	{
+		SyncedDefinitionContentHash = InTargetDefinition->ComputeContentHash();
+	}
 }
 
 void URigMapperDefinitionEditorGraph::RebuildGraph()
 {
 	RemoveAllNodes();
 	ConstructNodes();
+	if (WeakDefinition.IsValid())
+	{
+		SyncedDefinitionContentHash = WeakDefinition->ComputeContentHash();
+	}
 	NotifyGraphChanged();
 	RequestRefreshLayout(true);
 	OnGraphStructureUpdated.Broadcast();
+}
+
+void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
+{
+	if (!WeakDefinition.IsValid())
+	{
+		return;
+	}
+
+	// The definition is the ground truth: a content mismatch rebuilds the graph from it wholesale.
+	// Node positions are not preserved - RebuildGraph requests a layout refresh.
+	if (WeakDefinition->ComputeContentHash() != SyncedDefinitionContentHash)
+	{
+		RebuildGraph();
+	}
 }
 
 void URigMapperDefinitionEditorGraph::ConstructNodes()
@@ -737,8 +766,8 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 
 void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGraphNode* InNode, double InputsWidth, double PosY, TArray<URigMapperDefinitionEditorGraphNode*>& LayedOutNodes) const
 {
-	const int32 NodeMarginX = 20;
-	const int32 NodeMarginY = 5;
+	const int32 NodeMarginX = 25;
+	const int32 NodeMarginY = 12;
 	
 	URigMapperDefinitionEditorGraphNode* LinkedNode = nullptr;
 	double SubGraphHeight = 0;
@@ -800,6 +829,29 @@ void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGr
 
 void URigMapperDefinitionEditorGraph::LayoutNodes() const
 {
+	// Layout works off cached node dimensions. Widgets measure themselves, but only once created and
+	// visible - until then a node holds the default size and a long title overlaps its neighbors.
+	// Pull real sizes from any live widgets before computing positions.
+	if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(this))
+	{
+		if (SGraphPanel* GraphPanel = GraphEditor->GetGraphPanel())
+		{
+			for (UEdGraphNode* Node : Nodes)
+			{
+				URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+				if (!RigMapperNode)
+				{
+					continue;
+				}
+				if (TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid))
+				{
+					NodeWidget->SlatePrepass();
+					RigMapperNode->SetDimensions(NodeWidget->GetDesiredSize());
+				}
+			}
+		}
+	}
+
 	double InputsMaxWidth = 0;
 
 	const int32 InputMarginX = 50;
