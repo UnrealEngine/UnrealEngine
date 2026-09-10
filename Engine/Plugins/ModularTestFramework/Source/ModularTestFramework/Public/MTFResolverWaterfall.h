@@ -100,6 +100,9 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 		});
 }
 
+// Call once at startup, before the first RunResolverWaterfall - RunResolverWaterfall itself does not wait.
+MODULARTESTFRAMEWORK_API void WaitForResolversReady(TFunction<void()> OnReady, TFunction<bool()> IsCancelled = {});
+
 template <typename HandleType>
 void RunResolverWaterfall(
 	const FText& WaterfallTitle,

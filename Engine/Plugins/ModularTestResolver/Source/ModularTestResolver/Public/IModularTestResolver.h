@@ -102,6 +102,9 @@ public:
 	 */
 	virtual bool IsEnabled() const { return true; }
 
+	/** Whether this resolver is ready to receive requests. MTF waits while any enabled resolver is not ready. */
+	virtual bool IsReady() const { return true; }
+
 	/**
 	 * Priority of this resolver. Higher values run first in the waterfall.
 	 * An input successfully resolved by a higher-priority resolver is not passed to lower ones.

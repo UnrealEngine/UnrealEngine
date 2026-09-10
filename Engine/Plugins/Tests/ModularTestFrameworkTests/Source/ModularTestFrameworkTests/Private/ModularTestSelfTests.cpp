@@ -342,6 +342,168 @@ void USelfTest_ResolverFallback::RunTest_Implementation(UModularTestSuite* Suite
 	CheckMTFResolverFallback<IModularTestResolvedConfigHandle>(this, TEXT("Config"), Handle);
 }
 
+namespace UE::MTF::SelfTests
+{
+	class FMTFSelfTestReadinessResolver : public FMTFSelfTestFallbackResolver
+	{
+	public:
+		bool IsEnabled() const override { return bEnabled; }
+		bool IsReady() const override { return bReady; }
+
+		bool bEnabled = true;
+		bool bReady = false;
+	};
+
+	// WaitForResolversReady polls every registered+enabled resolver, not just this test's own probe - without
+	// isolating the ambient set, a real resolver (eg FVkEditorModularTestResolver, unready without a Valkyrie
+	// login) would silently block these tests in an environment where one happens to be registered.
+	struct FMTFSelfTestResolverIsolation
+	{
+		FMTFSelfTestResolverIsolation()
+		{
+			SavedResolvers = IModularFeatures::Get().GetModularFeatureImplementations<IModularTestResolver>(IModularTestResolver::FeatureName);
+			for (IModularTestResolver* Resolver : SavedResolvers)
+			{
+				IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+			}
+		}
+
+		~FMTFSelfTestResolverIsolation()
+		{
+			for (IModularTestResolver* Resolver : SavedResolvers)
+			{
+				IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+			}
+		}
+
+		TArray<IModularTestResolver*> SavedResolvers;
+	};
+
+	struct FMTFSelfTestReadinessProbe
+	{
+		FMTFSelfTestReadinessProbe()
+		{
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+		}
+
+		~FMTFSelfTestReadinessProbe()
+		{
+			Unregister();
+		}
+
+		void Unregister()
+		{
+			if (bRegistered)
+			{
+				IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				bRegistered = false;
+			}
+		}
+
+		// Declared first so it isolates before Resolver registers, and restores after Resolver is unregistered.
+		FMTFSelfTestResolverIsolation Isolation;
+		TSharedRef<FMTFSelfTestReadinessResolver> Resolver = MakeShared<FMTFSelfTestReadinessResolver>();
+		int32 ReadyCalls = 0;
+		bool bCancelled = false;
+		bool bRegistered = true;
+	};
+
+	enum class EMTFSelfTestReadinessTransition : uint8
+	{
+		Ready,
+		Disabled,
+		Unregistered,
+		Cancelled,
+	};
+
+	void CheckDeferredResolverReadiness(UModularTest* Test, EMTFSelfTestReadinessTransition Transition, TFunction<void()> Done)
+	{
+		const TSharedRef<FMTFSelfTestReadinessProbe> Probe = MakeShared<FMTFSelfTestReadinessProbe>();
+
+		UE::MTF::Private::WaitForResolversReady(
+			[Probe]() { ++Probe->ReadyCalls; },
+			[Probe]() { return Probe->bCancelled; });
+
+		Test->AssertEqual_Int(TEXT("Waiting does not complete before a transition"), Probe->ReadyCalls, 0);
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([TestWeak = TWeakObjectPtr<UModularTest>(Test), Probe, Transition, Done = MoveTemp(Done), bTransitioned = false](float) mutable
+		{
+			UModularTest* Test = TestWeak.Get();
+			if (!Test)
+			{
+				return false;
+			}
+
+			if (!bTransitioned)
+			{
+				Test->AssertEqual_Int(TEXT("An unready resolver still blocks on the next tick"), Probe->ReadyCalls, 0);
+
+				switch (Transition)
+				{
+				case EMTFSelfTestReadinessTransition::Ready: Probe->Resolver->bReady = true; break;
+				case EMTFSelfTestReadinessTransition::Disabled: Probe->Resolver->bEnabled = false; break;
+				case EMTFSelfTestReadinessTransition::Unregistered: Probe->Unregister(); break;
+				case EMTFSelfTestReadinessTransition::Cancelled:
+					// Also flip Resolver->bReady so the ONLY thing that could still fire OnReady is a broken cancellation check.
+					Probe->Resolver->bReady = true;
+					Probe->bCancelled = true;
+					break;
+				}
+
+				bTransitioned = true;
+				return true;
+			}
+
+			const int32 ExpectedReadyCalls = Transition == EMTFSelfTestReadinessTransition::Cancelled ? 0 : 1;
+			Test->AssertEqual_Int(TEXT("The wait resolves exactly once, or not at all if cancelled"), Probe->ReadyCalls, ExpectedReadyCalls);
+
+			Probe->Unregister();
+			Done();
+			return false;
+		}));
+	}
+}
+
+void USelfTest_ResolverReadiness_Spec::Define()
+{
+	using namespace UE::MTF::SelfTests;
+
+	It(TEXT("resolvers are ready by default"), [this]()
+	{
+		const TSharedRef<FMTFSelfTestFallbackResolver> Resolver = MakeShared<FMTFSelfTestFallbackResolver>();
+		TEST_ASSERT_TRUE(TEXT("Existing resolvers need no readiness override"), Resolver->IsReady());
+	});
+
+	It(TEXT("a ready resolver resolves the wait synchronously"), [this]()
+	{
+		const TSharedRef<FMTFSelfTestReadinessProbe> Probe = MakeShared<FMTFSelfTestReadinessProbe>();
+		Probe->Resolver->bReady = true;
+
+		UE::MTF::Private::WaitForResolversReady([Probe]() { ++Probe->ReadyCalls; });
+		TEST_ASSERT_EQUAL_INT(TEXT("A ready resolver resolves the wait immediately, with no ticker"), Probe->ReadyCalls, 1);
+	});
+
+	LatentIt(TEXT("waits until an unready resolver becomes ready"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Ready, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("disabling an unready resolver releases the wait"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Disabled, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("unregistering an unready resolver releases the wait"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Unregistered, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("cancelling while waiting releases the wait without resolving it"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Cancelled, MoveTemp(Done));
+	});
+}
+
 void USelfTest_ExternalSessionRoleSpec::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	FMTFEnvBuilder Builder;

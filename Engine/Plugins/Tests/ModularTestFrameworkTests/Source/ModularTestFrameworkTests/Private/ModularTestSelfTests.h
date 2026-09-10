@@ -106,6 +106,15 @@ public:
 };
 
 UCLASS()
+class USelfTest_ResolverReadiness_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	void Define() override;
+};
+
+UCLASS()
 class USelfTest_Discovery : public UModularTest
 {
 	GENERATED_BODY()
