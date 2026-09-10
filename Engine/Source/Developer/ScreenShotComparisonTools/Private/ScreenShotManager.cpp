@@ -453,17 +453,28 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		by browsing without needing the matching project directory from the time or any other saved data.
 	*/
 	
-	// files we write/copy to for reports
-	ComparisonResult.ReportApprovedFilePath = FPaths::Combine(ReportPathOnDisk, TEXT("Approved.png")); 
+	// files we write/copy to for reports. Only name the ones we go on to actually write below, otherwise
+	// the result advertises a path to a file that was never created and consumers of the report try to
+	// attach it.
 	ComparisonResult.ReportIncomingFilePath = FPaths::Combine(ReportPathOnDisk, TEXT("Incoming.png"));
-	ComparisonResult.ReportComparisonFilePath = FPaths::Combine(ReportPathOnDisk, TEXT("Delta.png"));
 
-	// If not ideal the make the approved name contain the source for clarity, since it will be under a Plat/RHI/Feature level folder for the platform being tested
-	if (!ComparisonResult.IsIdeal() && !ComparisonResult.IsNew())
+	if (ComparisonResult.ComparisonFilePath.Len())
 	{
-		check(NearestExistingApprovedImageMetadata.IsSet());
-		FString ApprovedName = FString::Printf(TEXT("Approved_%s.png"), *GetPathComponentForPlatformAndRHI(*NearestExistingApprovedImageMetadata).Replace(TEXT("/"), TEXT("_")));
-		ComparisonResult.ReportApprovedFilePath = FPaths::Combine(ReportPathOnDisk, ApprovedName);
+		ComparisonResult.ReportComparisonFilePath = FPaths::Combine(ReportPathOnDisk, TEXT("Delta.png"));
+	}
+
+	if (ComparisonResult.ApprovedFilePath.Len())
+	{
+		ComparisonResult.ReportApprovedFilePath = FPaths::Combine(ReportPathOnDisk, TEXT("Approved.png"));
+
+		// If not ideal the make the approved name contain the source for clarity, since it will be under a Plat/RHI/Feature level folder for the platform being tested
+		// (IsNew() is false in here by definition -- it just tests ApprovedFilePath being empty)
+		if (!ComparisonResult.IsIdeal())
+		{
+			check(NearestExistingApprovedImageMetadata.IsSet());
+			FString ApprovedName = FString::Printf(TEXT("Approved_%s.png"), *GetPathComponentForPlatformAndRHI(*NearestExistingApprovedImageMetadata).Replace(TEXT("/"), TEXT("_")));
+			ComparisonResult.ReportApprovedFilePath = FPaths::Combine(ReportPathOnDisk, ApprovedName);
+		}
 	}
 
 	const FString ProjectDir = FPaths::GetPath(FPaths::IsProjectFilePathSet() ? FPaths::GetProjectFilePath() : FPaths::ProjectDir());
@@ -486,7 +497,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		}
 		else
 		{
-			UE_LOGF(LogScreenShotManager, Error, "Failed to copy incoming image to %ls", *ComparisonResult.ReportApprovedFilePath);
+			UE_LOGF(LogScreenShotManager, Error, "Failed to copy incoming image to %ls", *ComparisonResult.ReportIncomingFilePath);
 		}
 	}
 /*	else
@@ -545,10 +556,20 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 	}
 		
 	// make all these paths relative to the report path so the report can be relocated outside of the project directory
-	// and the files still found.
-	FPaths::MakePathRelativeTo(ComparisonResult.ReportApprovedFilePath, *ScreenshotResultsFolder);
-	FPaths::MakePathRelativeTo(ComparisonResult.ReportIncomingFilePath, *ScreenshotResultsFolder);
-	FPaths::MakePathRelativeTo(ComparisonResult.ReportComparisonFilePath, *ScreenshotResultsFolder);
+	// and the files still found. Skip the ones we left empty above -- MakePathRelativeTo resolves an empty
+	// path against the working directory and would turn it into a '../..' string instead of leaving it empty.
+	if (ComparisonResult.ReportApprovedFilePath.Len())
+	{
+		FPaths::MakePathRelativeTo(ComparisonResult.ReportApprovedFilePath, *ScreenshotResultsFolder);
+	}
+	if (ComparisonResult.ReportIncomingFilePath.Len())
+	{
+		FPaths::MakePathRelativeTo(ComparisonResult.ReportIncomingFilePath, *ScreenshotResultsFolder);
+	}
+	if (ComparisonResult.ReportComparisonFilePath.Len())
+	{
+		FPaths::MakePathRelativeTo(ComparisonResult.ReportComparisonFilePath, *ScreenshotResultsFolder);
+	}
 
 	// save the result at to a report
 	FString Json;

@@ -534,10 +534,16 @@ void FAutomationControllerManager::ReportImageComparisonResult(const FAutomation
 
 		FString ScreenshotResultsFolder = FPaths::AutomationReportsDir();
 
-		// Paths in the result are relative to the automation report directory.	
-		LocalFiles.Add(ComparisonFileTypes::Unapproved, FPaths::Combine(ScreenshotResultsFolder, Result.ReportIncomingFilePath));
+		// Paths in the result are relative to the automation report directory. Any of them can be empty:
+		// approved/difference have nothing to point at for a new screenshot, and a passing comparison
+		// writes no report files at all unless Automation.GeneratePassingReports is on. Only record the
+		// ones we actually have - combining an empty path yields the bare report directory, which then
+		// surfaces downstream as an artifact reference with no filename.
+		if (Result.ReportIncomingFilePath.Len())
+		{
+			LocalFiles.Add(ComparisonFileTypes::Unapproved, FPaths::Combine(ScreenshotResultsFolder, Result.ReportIncomingFilePath));
+		}
 
-		// unapproved should always be valid; but approved/difference may be empty if this is a new screenshot
 		if (Result.ReportComparisonFilePath.Len())
 		{
 			LocalFiles.Add(ComparisonFileTypes::Difference, FPaths::Combine(ScreenshotResultsFolder, Result.ReportComparisonFilePath));
@@ -546,13 +552,18 @@ void FAutomationControllerManager::ReportImageComparisonResult(const FAutomation
 		// Don't copy reference if the images are similar.
 		if (!Result.bSimilar)
 		{
-			if (Result.ReportIncomingFilePath.Len())
+			if (Result.ReportApprovedFilePath.Len())
 			{
 				LocalFiles.Add(ComparisonFileTypes::Approved, FPaths::Combine(ScreenshotResultsFolder, Result.ReportApprovedFilePath));
 			}
 		}
 
-		Report->AddArtifact(ClusterIndex, CurrentTestPass, FAutomationArtifact(Result.UniqueId, Result.ScreenshotPath, EAutomationArtifactType::Comparison, LocalFiles));
+		// Nothing was written for this comparison, so there is no artifact to attach. Reporting one anyway
+		// would leave an empty attachment in the test report.
+		if (!LocalFiles.IsEmpty())
+		{
+			Report->AddArtifact(ClusterIndex, CurrentTestPass, FAutomationArtifact(Result.UniqueId, Result.ScreenshotPath, EAutomationArtifactType::Comparison, LocalFiles));
+		}
 	}
 	else
 	{
