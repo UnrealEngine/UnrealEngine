@@ -1281,18 +1281,8 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 
 		if (bHasTextureParameter)
 		{
-			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-
-			if (!MID)
-			{
-				/**
-				* Note: Unfortunately, MIDs are the only currently viable approach to bind textures to composite meshes.
-				* Texture collection could provide a nice alternative, but are experimental, have limited support and do
-				* not provide the same world-unique instance functionality that MPCs do, which would cause dynamic
-				* bindings to dirty a texture collection asset.
-				*/
-				MID = InPrimitiveComponent.CreateAndSetMaterialInstanceDynamic(ElementIndex);
-			}
+			// Capture originals before binding the plate, including when no material was explicitly applied.
+			UMaterialInstanceDynamic* MID = UCompositeMaterialOverrideAssetUserData::GetOrCreateMaterialInstance(InPrimitiveComponent, ElementIndex);
 			
 			MID->SetScalarParameterValue(TEXT("UseCompositeProjection"), static_cast<float>(PlateMode == ECompositePlateMode::CompositeMesh));
 			MID->SetTextureParameterValue(TEXT("CompositeTexture"), GetCompositeTexture());

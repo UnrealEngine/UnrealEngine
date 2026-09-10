@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeMaterialOverrideAssetUserData)
@@ -44,18 +45,13 @@ bool UCompositeMaterialOverrideAssetUserData::MatchesPrimitive(const UPrimitiveC
 	return true;
 }
 
-void UCompositeMaterialOverrideAssetUserData::ApplyMaterial(UPrimitiveComponent& Primitive, UMaterialInterface* Material)
+UCompositeMaterialOverrideAssetUserData* UCompositeMaterialOverrideAssetUserData::CaptureOriginalMaterials(UPrimitiveComponent& Primitive)
 {
-	if (!IsValid(Material))
-	{
-		return;
-	}
-
-	Primitive.Modify();
 	UMeshComponent* Mesh = Cast<UMeshComponent>(&Primitive);
 	UCompositeMaterialOverrideAssetUserData* Data = Cast<UCompositeMaterialOverrideAssetUserData>(Primitive.GetAssetUserDataOfClass(StaticClass()));
 	if (!Data && Primitive.GetNumMaterials() > 0)
 	{
+		Primitive.Modify();
 		Data = NewObject<UCompositeMaterialOverrideAssetUserData>(&Primitive, NAME_None, RF_Transactional);
 		Data->Modify();
 		if (Mesh)
@@ -73,6 +69,47 @@ void UCompositeMaterialOverrideAssetUserData::ApplyMaterial(UPrimitiveComponent&
 		}
 		Primitive.AddAssetUserData(Data);
 	}
+	return Data;
+}
+
+UMaterialInstanceDynamic* UCompositeMaterialOverrideAssetUserData::GetOrCreateMaterialInstance(UPrimitiveComponent& Primitive, int32 ElementIndex)
+{
+	if (ElementIndex < 0 || ElementIndex >= Primitive.GetNumMaterials())
+	{
+		return nullptr;
+	}
+	UMaterialInterface* Material = Primitive.GetMaterial(ElementIndex);
+	if (!IsValid(Material))
+	{
+		return nullptr;
+	}
+
+	UCompositeMaterialOverrideAssetUserData* Data = CaptureOriginalMaterials(Primitive);
+	UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material);
+	if (MID && Data->CompositeMaterials.IsValidIndex(ElementIndex) && Data->CompositeMaterials[ElementIndex] == MID)
+	{
+		return MID;
+	}
+
+	Primitive.Modify();
+	Data->Modify();
+	// Never change a user's MID in place: restoring its pointer would not restore its parameters.
+	MID = MID ? DuplicateObject<UMaterialInstanceDynamic>(MID, &Primitive) : UMaterialInstanceDynamic::Create(Material, &Primitive);
+	Primitive.SetMaterial(ElementIndex, MID);
+	Data->CompositeMaterials.SetNum(Primitive.GetNumMaterials());
+	Data->CompositeMaterials[ElementIndex] = MID;
+	return MID;
+}
+
+void UCompositeMaterialOverrideAssetUserData::ApplyMaterial(UPrimitiveComponent& Primitive, UMaterialInterface* Material)
+{
+	if (!IsValid(Material))
+	{
+		return;
+	}
+
+	CaptureOriginalMaterials(Primitive);
+	Primitive.Modify();
 
 	// Subsequent applications, including custom composite materials, retain the pre-Composite snapshot.
 	for (int32 Index = 0; Index < Primitive.GetNumMaterials(); ++Index)
