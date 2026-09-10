@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "GameFramework/Actor.h"
 #include "MeshPartitionModifierComponent.h" // FPriorityLayerName
 #include "Templates/UniquePtr.h"
@@ -13,6 +14,8 @@
 #include "MeshPartitionCluster.generated.h"
 
 #define UE_API MESHPARTITIONEDITOR_API
+
+class ULevel;
 
 namespace UE::MeshPartition
 {
@@ -34,6 +37,16 @@ class AMeshPartitionCluster : public AActor
 
 public:
 	UE_API AMeshPartitionCluster();
+
+	/**
+	* Spawns a cluster with the given shared settings in InLevel and its own actor package, attached to InMeshPartition.
+	* The caller assigns its members.
+	* @param InLevel The level its member modifiers live in; a cluster can only be authored into one level.
+	* @param InLabel Editor label to give the cluster, made unique if it is taken.
+	* @return The new cluster, or null if it could not be spawned.
+	*/
+	[[nodiscard]] static UE_API AMeshPartitionCluster* Spawn(ULevel& InLevel, const FVector& InLocation, const FString& InLabel,
+		const FName& InPriorityLayer, const double InSubPriority, AMeshPartition* InMeshPartition);
 
 	const FName& GetPriorityLayer() const { return PriorityLayer.GetName(); }
 	void SetPriorityLayer(const FName& InPriorityLayer) { PriorityLayer = InPriorityLayer; }

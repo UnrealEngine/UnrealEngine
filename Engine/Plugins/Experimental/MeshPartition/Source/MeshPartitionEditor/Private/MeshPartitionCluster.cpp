@@ -3,6 +3,9 @@
 #include "MeshPartitionCluster.h"
 
 #include "Components/SceneComponent.h"
+#include "Editor/ActorLabelUtilities.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "MeshPartition.h"
 #include "MeshPartitionClusterActorDesc.h"
 #include "MeshPartitionClusterRegistry.h"
@@ -25,6 +28,38 @@ AMeshPartitionCluster::AMeshPartitionCluster()
 
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent"));
 	RootComponent->SetMobility(EComponentMobility::Static);
+}
+
+AMeshPartitionCluster* AMeshPartitionCluster::Spawn(ULevel& InLevel, const FVector& InLocation, const FString& InLabel,
+	const FName& InPriorityLayer, const double InSubPriority, AMeshPartition* InMeshPartition)
+{
+	UWorld* World = InLevel.GetWorld();
+	if (World == nullptr)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.bCreateActorPackage = true;
+	SpawnParams.OverrideLevel = &InLevel;
+
+	AMeshPartitionCluster* Cluster = World->SpawnActor<AMeshPartitionCluster>(StaticClass(), FTransform(InLocation), SpawnParams);
+	if (Cluster == nullptr)
+	{
+		return nullptr;
+	}
+
+	Cluster->Modify();
+	Cluster->SetPriorityLayer(InPriorityLayer);
+	Cluster->SetSubPriority(InSubPriority);
+	FActorLabelUtilities::SetActorLabelUnique(Cluster, InLabel);
+	if (InMeshPartition != nullptr)
+	{
+		Cluster->SetAffectedMeshPartition(InMeshPartition);
+		Cluster->AttachToActor(InMeshPartition, FAttachmentTransformRules::KeepWorldTransform);
+	}
+
+	return Cluster;
 }
 
 AMeshPartition* AMeshPartitionCluster::GetAffectedMeshPartition() const

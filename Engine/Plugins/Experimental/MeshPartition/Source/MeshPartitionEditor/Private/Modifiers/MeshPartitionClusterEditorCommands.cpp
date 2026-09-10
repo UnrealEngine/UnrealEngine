@@ -8,7 +8,6 @@
 #include "MeshPartitionEditorModule.h"			// LogMegaMeshEditor
 
 #include "Editor.h"
-#include "Editor/ActorLabelUtilities.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
@@ -78,13 +77,6 @@ static void ClusterModifiers(const TArray<UModifierComponent*>& Modifiers, bool 
 		return;
 	}
 
-	UWorld* World = Modifiers[0]->GetWorld();
-	if (World == nullptr)
-	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition.Cluster: modifier has no world.");
-		return;
-	}
-
 	if (!UModifierComponent::CanShareCluster(Modifiers))
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning,
@@ -94,6 +86,12 @@ static void ClusterModifiers(const TArray<UModifierComponent*>& Modifiers, bool 
 
 	// Members must share a level: the cluster can only be authored into one level, and cross-level members would create ambiguity for cluster-registery lookup
 	ULevel* MembersLevel = Modifiers[0]->GetOwner() ? Modifiers[0]->GetOwner()->GetLevel() : nullptr;
+	if (MembersLevel == nullptr)
+	{
+		UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition.Cluster: the selected modifiers have no level to author a cluster into.");
+		return;
+	}
+
 	for (const UModifierComponent* Modifier : Modifiers)
 	{
 		const AActor* Owner = Modifier->GetOwner();
@@ -112,10 +110,6 @@ static void ClusterModifiers(const TArray<UModifierComponent*>& Modifiers, bool 
 	const double SeedSubPriority = Modifiers[0]->GetResolvedPriority();
 	AMeshPartition* SeedMeshPartition = Modifiers[0]->GetAffectedMeshPartition();
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.bCreateActorPackage = true; // one file per actor, so editing the cluster does not dirty the level.
-	SpawnParams.OverrideLevel = MembersLevel; // always place the cluster in the same level as its member modifiers
-
 	// Place the cluster at the members' centroid so it streams with the region they occupy
 	FVector Centroid = FVector::ZeroVector;
 	int32 NumPlaced = 0;
@@ -132,24 +126,14 @@ static void ClusterModifiers(const TArray<UModifierComponent*>& Modifiers, bool 
 		Centroid /= NumPlaced;
 	}
 
-	AMeshPartitionCluster* Cluster = World->SpawnActor<AMeshPartitionCluster>(AMeshPartitionCluster::StaticClass(), FTransform(Centroid), SpawnParams);
+	// The owner is known non-null: MembersLevel came from it
+	const FString Label = FString::Printf(TEXT("MC_%s"), *Modifiers[0]->GetOwner()->GetActorLabel());
+
+	AMeshPartitionCluster* Cluster = AMeshPartitionCluster::Spawn(*MembersLevel, Centroid, Label, SeedPriorityLayer, SeedSubPriority, SeedMeshPartition);
 	if (Cluster == nullptr)
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition.Cluster: failed to spawn AMeshPartitionCluster.");
 		return;
-	}
-
-	Cluster->Modify();
-	Cluster->SetPriorityLayer(SeedPriorityLayer);
-	Cluster->SetSubPriority(SeedSubPriority);
-	if (SeedMeshPartition != nullptr)
-	{
-		Cluster->SetAffectedMeshPartition(SeedMeshPartition);
-		Cluster->AttachToActor(SeedMeshPartition, FAttachmentTransformRules::KeepWorldTransform);
-	}
-	if (const AActor* FirstOwner = Modifiers[0]->GetOwner())
-	{
-		FActorLabelUtilities::SetActorLabelUnique(Cluster, FString::Printf(TEXT("MC_%s"), *FirstOwner->GetActorLabel()));
 	}
 
 	for (UModifierComponent* Modifier : Modifiers)

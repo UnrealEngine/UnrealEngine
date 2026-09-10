@@ -51,9 +51,13 @@ public:
 	UFUNCTION(CallInEditor, Category = "Grid", meta = (DisplayName = "Match Mesh Partition Layout", DisplayPriority = 3, EditCondition = "bCanMatchLayout"))
 	UE_API void MatchMeshPartitionLayout();
 
-	/** When enabled, created modifiers are nested under a single parent actor in the outliner. */
+	/** When enabled, created modifiers are nested under a single parent actor in the outliner. Will be the cluster actor, if a cluster is created. */
 	UPROPERTY(EditAnywhere, Category = "Grid", meta = (DisplayName = "Group Under Parent Actor", DisplayPriority = 4))
 	bool bGroupUnderParentActor = true;
+
+	/** When enabled, the created modifiers share one cluster, which holds the priority layer and sub-priority for the whole grid. */
+	UPROPERTY(EditAnywhere, Category = "Grid", meta = (DisplayName = "Create As Cluster", DisplayPriority = 5))
+	bool bCreateAsCluster = true;
 
 	/** Priority layer to assign the new modifiers to. */
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (DisplayName = "Priority Layer", GetOptions = "GetDefinitionPriorityLayers"))

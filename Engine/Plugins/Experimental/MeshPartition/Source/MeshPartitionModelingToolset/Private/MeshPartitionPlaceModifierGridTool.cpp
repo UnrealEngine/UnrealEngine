@@ -15,6 +15,7 @@
 
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
 
+#include "MeshPartitionCluster.h"
 #include "MeshPartitionModifierActor.h"
 #include "MeshPartitionEditorComponent.h"
 
@@ -22,7 +23,10 @@
 
 #include "MeshPartition.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionModelingToolsetModule.h" // LogMegaMeshModelingToolset
 #include "ModelingObjectsCreationAPI.h"
+
+#include "Engine/World.h"
 
 #include "SceneManagement.h" // FPrimitiveDrawInterface
 
@@ -310,9 +314,28 @@ void UPlaceModifierGridTool::Shutdown(EToolShutdownType InShutdownType)
 			? Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent())
 			: nullptr;
 
-		// Optionally create a parent actor to group modifiers under
-		AActor* GroupParentActor = nullptr;
-		if (Settings->bGroupUnderParentActor && MeshPartition)
+		// Optionally give the grid a cluster, which then holds the shared priority layer and sub-priority for every cell.
+		// One cell gets no cluster: there is nothing to share settings with.
+		AMeshPartitionCluster* Cluster = nullptr;
+		if (Settings->bCreateAsCluster && MeshPartition && CountX * CountY > 1)
+		{
+			// Cells are created in the world's current level, and a cluster must live in its members' level
+			ULevel* const CellsLevel = World ? World->GetCurrentLevel() : nullptr;
+			if (CellsLevel)
+			{
+				Cluster = AMeshPartitionCluster::Spawn(*CellsLevel, GridTransform.GetLocation(), TEXT("MC_ModifierGrid"), LayerName, SubPriority, MeshPartition);
+			}
+
+			if (Cluster == nullptr)
+			{
+				UE_LOGF(LogMegaMeshModelingToolset, Warning,
+					"UPlaceModifierGridTool: could not create a cluster for the grid; its modifiers each keep their own priority layer.");
+			}
+		}
+
+		// Optionally create a parent actor to group modifiers under; a cluster takes that role when there is one
+		AActor* GroupParentActor = Settings->bGroupUnderParentActor ? Cluster : nullptr;
+		if (Settings->bGroupUnderParentActor && !Cluster && MeshPartition)
 		{
 			FCreateActorParams ParentParams;
 			ParentParams.TargetWorld = World;
@@ -328,6 +351,7 @@ void UPlaceModifierGridTool::Shutdown(EToolShutdownType InShutdownType)
 		}
 
 		AActor* LastCreatedActor = nullptr;
+		int32 NumClusterMembers = 0;
 
 		// Create the modifier actor
 		AModifierActor* const TemplateActor = NewObject<AModifierActor>(this);
@@ -376,7 +400,18 @@ void UPlaceModifierGridTool::Shutdown(EToolShutdownType InShutdownType)
 					{
 						ModifierComponent->SetPriorityLayer(LayerName);
 					}
-					ModifierComponent->SetPriority(SubPriority);
+
+					// The cluster carries the grid's sub-priority, which frees each cell's own priority to order it within the cluster
+					if (Cluster)
+					{
+						ModifierComponent->SetCluster(Cluster);
+						ModifierComponent->SetPriority(static_cast<double>(CellY * CountX + CellX));
+						++NumClusterMembers;
+					}
+					else
+					{
+						ModifierComponent->SetPriority(SubPriority);
+					}
 
 					// Set EditExtents to cover the cell area (extents are half-sizes)
 					if (UProjectMeshLayersModifier* const SculptLayersModifier = Cast<UProjectMeshLayersModifier>(ModifierComponent))
@@ -400,6 +435,12 @@ void UPlaceModifierGridTool::Shutdown(EToolShutdownType InShutdownType)
 				NewActor->Modifier = ModifierComponent;
 				LastCreatedActor = NewActor;
 			}
+		}
+
+		// Do not leave a cluster behind when no cell reached it
+		if (Cluster != nullptr && NumClusterMembers == 0)
+		{
+			World->DestroyActor(Cluster);
 		}
 
 		if (LastCreatedActor != nullptr)
