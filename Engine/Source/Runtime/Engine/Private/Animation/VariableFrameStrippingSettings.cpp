@@ -3,6 +3,7 @@
 #include "Animation/VariableFrameStrippingSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Animation/AnimationSettings.h"
+#include "Animation/CustomAttributes.h"
 #include "AnimationUtils.h"
 #include "AnimationCompression.h"
 #include "PlatformInfo.h"
@@ -13,7 +14,39 @@ UVariableFrameStrippingSettings::UVariableFrameStrippingSettings(const FObjectIn
 	: Super(ObjectInitializer)
 {
 	UseVariableFrameStripping = FPerPlatformBool(false);//
-	FrameStrippingRate = 3;//default Value Set to 3 as 1 is no stripping and 2 is default stripping 3 is the lowest number with an additional effect. 
+	FrameStrippingRate = 3;//default Value Set to 3 as 1 is no stripping and 2 is default stripping 3 is the lowest number with an additional effect.
+}
+
+const FAttributeFrameStrippingSettings* UVariableFrameStrippingSettings::ResolveAttributeSettings(FName InAttributeName) const
+{
+	// Timecode attributes carry per-frame identity. Reducing them corrupts the timecode, so they
+	// are never eligible for stripping regardless of the configured settings.
+	const FTimecodeCustomAttributeNameSettings& TimecodeNames = UAnimationSettings::Get()->BoneTimecodeCustomAttributeNameSettings;
+	const FName TimecodeAttributeNames[] =
+	{
+		TimecodeNames.HourAttributeName,
+		TimecodeNames.MinuteAttributeName,
+		TimecodeNames.SecondAttributeName,
+		TimecodeNames.FrameAttributeName,
+		TimecodeNames.SubframeAttributeName,
+		TimecodeNames.RateAttributeName,
+		TimecodeNames.TakenameAttributeName,
+	};
+
+	for (const FName TimecodeAttributeName : TimecodeAttributeNames)
+	{
+		if (TimecodeAttributeName != NAME_None && TimecodeAttributeName == InAttributeName)
+		{
+			return nullptr;
+		}
+	}
+
+	if (const FAttributeFrameStrippingSettings* OverrideSettings = PerAttributeFrameStripping.Find(InAttributeName))
+	{
+		return OverrideSettings;
+	}
+
+	return &DefaultAttributeFrameStripping;
 }
 
 #if WITH_EDITORONLY_DATA

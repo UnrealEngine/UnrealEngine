@@ -4,6 +4,7 @@
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimationSettings.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AttributeCurve.h"
 #include "Animation/MirrorDataTable.h"
 #include "Stats/Stats.h"
 
@@ -711,5 +712,75 @@ ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FAttributeId& 
 {
 	return GetAttributeBlendType(Info.GetName());
 }
+
+#if WITH_EDITOR
+void Attributes::ResampleAttributeCurve(FAttributeCurve& InOutCurve, int32 InTargetKeyCount)
+{
+	// Do nothing if the target key count is below 2, the curve has no type, or the curve
+	// already has InTargetKeyCount keys or fewer.
+	if (InTargetKeyCount < 2 || InOutCurve.GetScriptStruct() == nullptr || InOutCurve.GetNumKeys() <= InTargetKeyCount)
+	{
+		return;
+	}
+
+	checkf(InOutCurve.CanEvaluate(), TEXT("ResampleAttributeCurve requires a curve with a valid type and at least one key"));
+
+	const UScriptStruct* ScriptStruct = InOutCurve.GetScriptStruct();
+
+	// Read the time span now. SetKeys resets the curve below and destroys these keys.
+	const TArray<FAttributeKey>& Keys = InOutCurve.GetConstRefOfKeys();
+	const float FirstTime = Keys[0].Time;
+	const float LastTime = Keys.Last().Time;
+
+	// Allocate every value buffer before the loop, so the array never reallocates. Allocate()
+	// calls InitializeStruct on each buffer. This step avoids memory corruption in attribute
+	// types that hold a member such as FString.
+	TArray<FWrappedAttribute> NewValues;
+	NewValues.SetNum(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		NewValues[KeyIndex].Allocate(ScriptStruct);
+	}
+
+	// Interpolate the span in double precision, then narrow once. The span can be long enough
+	// that accumulating in float visibly shifts the interior key times.
+	const double SpanStart = static_cast<double>(FirstTime);
+	const double Span = static_cast<double>(LastTime) - SpanStart;
+
+	TArray<float> NewTimes;
+	NewTimes.SetNum(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		float Time = FirstTime;
+
+		// Keep the first and last key times exact. Do not compute them from the
+		// interpolation below. Floating point error could shift the span end points.
+		if (KeyIndex == InTargetKeyCount - 1)
+		{
+			Time = LastTime;
+		}
+		else if (KeyIndex != 0)
+		{
+			const double Alpha = static_cast<double>(KeyIndex) / static_cast<double>(InTargetKeyCount - 1);
+			Time = static_cast<float>(SpanStart + (Alpha * Span));
+		}
+
+		NewTimes[KeyIndex] = Time;
+		InOutCurve.EvaluateToPtr(ScriptStruct, Time, NewValues[KeyIndex].GetPtr<uint8>());
+	}
+
+	// Gather every value before the call to SetKeys. SetKeys calls Reset(), and Reset destroys
+	// the source keys read above.
+	TArray<const void*> NewValuePtrs;
+	NewValuePtrs.SetNum(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		NewValuePtrs[KeyIndex] = NewValues[KeyIndex].GetPtr<void>();
+	}
+
+	InOutCurve.SetKeys(NewTimes, NewValuePtrs);
+	InOutCurve.RemoveRedundantKeys();
+}
+#endif // WITH_EDITOR
 
 }}

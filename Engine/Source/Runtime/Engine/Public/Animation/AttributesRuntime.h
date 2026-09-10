@@ -30,6 +30,7 @@ enum EAdditiveAnimationType : int;
 struct FAnimatedBoneAttribute;
 struct FCompactPoseBoneIndex;
 struct FAnimExtractContext;
+struct FAttributeCurve;
 
 class UMirrorDataTable;
 
@@ -118,6 +119,16 @@ namespace UE
 
 			/** Helper functionality to retrieve the correct blend type (from UAnimationSettings) for the provided attribute info */
 			static ENGINE_API ECustomAttributeBlendType GetAttributeBlendType(const FAttributeId& Info);
+
+#if WITH_EDITOR
+			/**
+			 * Resamples InOutCurve to InTargetKeyCount evenly spaced keys across its existing time span.
+			 * The first and last key keep their exact times. Used to reduce attribute key counts at cook
+			 * time; see UVariableFrameStrippingSettings.
+			 * Does nothing when the curve already has InTargetKeyCount keys or fewer.
+			 */
+			static ENGINE_API void ResampleAttributeCurve(FAttributeCurve& InOutCurve, int32 InTargetKeyCount);
+#endif // WITH_EDITOR
 		};
 	}
 }

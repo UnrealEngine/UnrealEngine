@@ -709,6 +709,15 @@ public:
 protected:
 #if WITH_EDITOR
 	ENGINE_API void SynchronousAnimatedBoneAttributesCompression();
+
+	/**
+	 * Builds the attribute curves to serialize for InPlatformName, applying the per-attribute key
+	 * reduction from VariableFrameStrippingSettings. InPlatformName is an IniPlatformName, which is
+	 * what the FPerPlatform settings resolve against. Returns false when nothing needs reducing,
+	 * in which case the caller serializes AttributeCurves unchanged.
+	 */
+	bool BuildStrippedAttributeCurves(FName InPlatformName, TMap<FAnimationAttributeIdentifier, FAttributeCurve>& OutCurves) const;
+
 	ENGINE_API void MoveAttributesToModel();
 
 	// Begin UAnimSequenceBase virtual overrides
@@ -722,8 +731,18 @@ protected:
 	ENGINE_API void DeleteDeprecatedRawAnimationData();
 public:
 	ENGINE_API void DeleteNotifyTrackData();
-	// Resets the bone and curve compression settings to the project default 
+	// Resets the bone and curve compression settings to the project default
 	ENGINE_API void ResetCompressionSettings();
+
+	/**
+	 * Logs the per-attribute key counts that cooking for InPlatformName would produce, and leaves
+	 * this sequence unchanged. InPlatformName is an IniPlatformName, which is what the FPerPlatform
+	 * settings on UVariableFrameStrippingSettings resolve against.
+	 * Lets a settings asset be validated without running a cook. Reads the baked AttributeCurves,
+	 * so the caller is responsible for bringing the compressed data up to date first.
+	 * See the a.AttributeFrameStripping.Report console command.
+	 */
+	void ReportAttributeFrameStripping(FName InPlatformName) const;
 #endif // WITH_EDITOR
 
 protected:

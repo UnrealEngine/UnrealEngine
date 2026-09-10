@@ -58,9 +58,12 @@ LLM_DEFINE_TAG(SequenceData);
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimationCompressionDerivedData.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AttributesRuntime.h"
+#include "Animation/AttributeTypes.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Cooker/CookDeterminismHelper.h"
+#include "Misc/PackageName.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryHasher.h"
@@ -667,7 +670,37 @@ void UAnimSequence::Serialize(FArchive& Ar)
 		}
 	}
 
+#if WITH_EDITOR
+	TMap<FAnimationAttributeIdentifier, FAttributeCurve> FullAttributeCurves;
+	bool bStrippedAttributeCurves = false;
+	// Exclude reference-collector archives. They reach Serialize during cooking (see the checkf on
+	// Ar.IsObjectReferenceCollector() below) and report IsSaving() == true, so without this test
+	// every reference-harvest pass would run a full pointless resample.
+	if (Ar.IsCooking() && Ar.IsSaving() && !Ar.IsObjectReferenceCollector())
+	{
+		// Reduce attribute keys before UPROPERTY serialization in Super::Serialize.
+		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
+		const FName CookPlatformName = (CookingTarget != nullptr) ? CookingTarget->GetPlatformInfo().IniPlatformName : NAME_None;
+
+		TMap<FAnimationAttributeIdentifier, FAttributeCurve> StrippedCurves;
+		if (BuildStrippedAttributeCurves(CookPlatformName, StrippedCurves))
+		{
+			FullAttributeCurves = MoveTemp(AttributeCurves);
+			AttributeCurves = MoveTemp(StrippedCurves);
+			bStrippedAttributeCurves = true;
+		}
+	}
+#endif // WITH_EDITOR
+
 	Super::Serialize(Ar);
+
+#if WITH_EDITOR
+	if (bStrippedAttributeCurves)
+	{
+		// Restore after UPROPERTY serialization so the editor keeps the full attribute data.
+		AttributeCurves = MoveTemp(FullAttributeCurves);
+	}
+#endif // WITH_EDITOR
 
 	if (StrippedRefPoseSeq)
 	{
@@ -3884,6 +3917,224 @@ void UAnimSequence::SynchronousAnimatedBoneAttributesCompression()
 		BakedAttribute.Value.RemoveRedundantKeys();
 	}
 }
+
+bool UAnimSequence::BuildStrippedAttributeCurves(FName InPlatformName, TMap<FAnimationAttributeIdentifier, FAttributeCurve>& OutCurves) const
+{
+	// bAllowFrameStripping and the key-count floor are taken from ShouldPerformStripping, but we
+	// deliberately do not call it. Its remaining condition is an even-frame-count requirement that
+	// only exists for the 1-in-2 bone decimation, and its first argument is a device-profile CVar
+	// for bone stripping. Neither applies to attribute curves.
+	if (AttributeCurves.IsEmpty() || VariableFrameStrippingSettings == nullptr || InPlatformName.IsNone() || !bAllowFrameStripping || NumberOfSampledKeys <= 10)
+	{
+		return false;
+	}
+
+	// Returns the reduced key count for one attribute, or INDEX_NONE when it is not eligible for
+	// reduction on this platform.
+	auto GetTargetKeyCount = [this, InPlatformName](const FAnimationAttributeIdentifier& InIdentifier, const FAttributeCurve& InCurve) -> int32
+	{
+		const FAttributeFrameStrippingSettings* Settings = VariableFrameStrippingSettings->ResolveAttributeSettings(InIdentifier.GetName());
+		if (Settings == nullptr || !Settings->UseVariableFrameStripping.GetValueForPlatform(InPlatformName))
+		{
+			return INDEX_NONE;
+		}
+
+		// The ClampMin meta is a UI hint only and does not protect a config-driven or
+		// Blueprint-driven value, so validate the rate here.
+		const int32 Rate = Settings->FrameStrippingRate.GetValueForPlatform(InPlatformName);
+		if (Rate < 2)
+		{
+			return INDEX_NONE;
+		}
+
+		// A stepped type quantizes to the reduced key grid, which can drop a short-lived state, so
+		// the setting must opt in.
+		if (!UE::Anim::AttributeTypes::CanInterpolateType(InCurve.GetScriptStruct()) && !Settings->bAllowSteppedAttributes)
+		{
+			return INDEX_NONE;
+		}
+
+		const int32 NumKeys = InCurve.GetNumKeys();
+		if (NumKeys <= 4)
+		{
+			return INDEX_NONE;
+		}
+
+		// Derive the target from the curve's own key count, not from NumberOfSampledKeys. Attribute
+		// curves are sparse unlike bone tracks, so a sequence-relative target would resample a
+		// 2-key curve upward and grow the asset.
+		const int32 TargetKeyCount = FMath::Max(2, ((NumKeys - 1) / Rate) + 1);
+		return (TargetKeyCount < NumKeys) ? TargetKeyCount : INDEX_NONE;
+	};
+
+	// Decide before copying anything. Every cooked save of every animation sequence reaches this
+	// point, and the default configuration reduces nothing, so copying first would add cook time
+	// across the whole library for no result.
+	bool bNeedsReduction = false;
+	for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& Pair : AttributeCurves)
+	{
+		if (GetTargetKeyCount(Pair.Key, Pair.Value) != INDEX_NONE)
+		{
+			bNeedsReduction = true;
+			break;
+		}
+	}
+
+	if (!bNeedsReduction)
+	{
+		return false;
+	}
+
+	// Copy the whole map and mutate entries in place. Tagged-property serialization writes a TMap in
+	// iteration order, which follows the internal sparse-array layout and so depends on insertion
+	// history. Building OutCurves up with selective Add would reorder the cooked bytes even for
+	// untouched attributes and perturb iterative-cook and -diffonly hashes.
+	OutCurves = AttributeCurves;
+
+	for (TPair<FAnimationAttributeIdentifier, FAttributeCurve>& Pair : OutCurves)
+	{
+		const int32 TargetKeyCount = GetTargetKeyCount(Pair.Key, Pair.Value);
+		if (TargetKeyCount != INDEX_NONE)
+		{
+			UE::Anim::Attributes::ResampleAttributeCurve(Pair.Value, TargetKeyCount);
+		}
+	}
+
+	return true;
+}
+
+void UAnimSequence::ReportAttributeFrameStripping(FName InPlatformName) const
+{
+	const FString SettingsName = (VariableFrameStrippingSettings != nullptr) ? VariableFrameStrippingSettings->GetPathName() : TEXT("None");
+
+	UE_LOGF(LogAnimation, Display, "Attribute frame stripping report for %ls, platform %ls", *GetPathName(), *InPlatformName.ToString());
+
+	// Log the sequence-wide inputs rather than the reason a report came back empty. The early-out
+	// conditions in BuildStrippedAttributeCurves all read from these values, so printing them lets
+	// the reader diagnose an empty report without this function restating those conditions.
+	UE_LOGF(LogAnimation, Display, "  Settings %ls, bAllowFrameStripping %ls, NumberOfSampledKeys %d, attributes %d",
+		*SettingsName,
+		bAllowFrameStripping ? TEXT("true") : TEXT("false"),
+		NumberOfSampledKeys,
+		AttributeCurves.Num());
+
+	TMap<FAnimationAttributeIdentifier, FAttributeCurve> StrippedCurves;
+	if (!BuildStrippedAttributeCurves(InPlatformName, StrippedCurves))
+	{
+		UE_LOGF(LogAnimation, Display, "  No attribute would be reduced on this platform.");
+		return;
+	}
+
+	int32 TotalKeysBefore = 0;
+	int32 TotalKeysAfter = 0;
+	int32 NumReducedAttributes = 0;
+
+	for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& Pair : AttributeCurves)
+	{
+		const int32 KeysBefore = Pair.Value.GetNumKeys();
+
+		// BuildStrippedAttributeCurves copies every entry, so the lookup always succeeds. Fall back
+		// to the original count rather than asserting, since this is a diagnostic tool.
+		const FAttributeCurve* StrippedCurve = StrippedCurves.Find(Pair.Key);
+		const int32 KeysAfter = (StrippedCurve != nullptr) ? StrippedCurve->GetNumKeys() : KeysBefore;
+
+		TotalKeysBefore += KeysBefore;
+		TotalKeysAfter += KeysAfter;
+
+		if (KeysAfter != KeysBefore)
+		{
+			++NumReducedAttributes;
+			UE_LOGF(LogAnimation, Display, "  %ls on bone %ls: %d -> %d keys",
+				*Pair.Key.GetName().ToString(), *Pair.Key.GetBoneName().ToString(), KeysBefore, KeysAfter);
+		}
+		else
+		{
+			UE_LOGF(LogAnimation, Display, "  %ls on bone %ls: %d keys, unchanged",
+				*Pair.Key.GetName().ToString(), *Pair.Key.GetBoneName().ToString(), KeysBefore);
+		}
+	}
+
+	UE_LOGF(LogAnimation, Display, "  Total %d -> %d keys, %d of %d attributes reduced",
+		TotalKeysBefore, TotalKeysAfter, NumReducedAttributes, AttributeCurves.Num());
+}
+
+namespace UE::Anim::Private
+{
+	/**
+	 * Resolves an anim sequence from a console argument. Accepts a full object path
+	 * (/Game/Anims/Run.Run), a package path (/Game/Anims/Run), and the export-text form that the
+	 * content browser "Copy Reference" action produces.
+	 */
+	static UAnimSequence* FindAnimSequenceForReport(const FString& InPath)
+	{
+		FString ObjectPath = FPackageName::ExportTextPathToObjectPath(InPath.TrimStartAndEnd());
+		if (ObjectPath.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		// A package path carries no asset name. Append the package's own short name, which is the
+		// asset name for everything the content browser creates. A package path cannot contain a
+		// period, so this test cannot misread a qualified path.
+		if (!ObjectPath.Contains(TEXT(".")))
+		{
+			const FString AssetName = FPackageName::GetShortName(ObjectPath);
+			ObjectPath = ObjectPath + TEXT(".") + AssetName;
+		}
+
+		return LoadObject<UAnimSequence>(nullptr, *ObjectPath);
+	}
+
+	static void ReportAttributeFrameStrippingCommand(const TArray<FString>& Args)
+	{
+		if (Args.Num() == 0)
+		{
+			UE_LOGF(LogAnimation, Display, "Usage: a.AttributeFrameStripping.Report <AnimSequencePath> [IniPlatformName]");
+			return;
+		}
+
+		UAnimSequence* Sequence = FindAnimSequenceForReport(Args[0]);
+		if (Sequence == nullptr)
+		{
+			UE_LOGF(LogAnimation, Error, "a.AttributeFrameStripping.Report could not load an anim sequence from '%ls'.", *Args[0]);
+			return;
+		}
+
+		FName PlatformName = (Args.Num() > 1) ? FName(*Args[1]) : NAME_None;
+		if (PlatformName.IsNone())
+		{
+			if (const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+			{
+				PlatformName = RunningPlatform->GetPlatformInfo().IniPlatformName;
+			}
+		}
+
+		if (PlatformName.IsNone())
+		{
+			UE_LOGF(LogAnimation, Error, "a.AttributeFrameStripping.Report could not resolve the running platform. Pass an IniPlatformName.");
+			return;
+		}
+
+		// The report reads the baked AttributeCurves, which a freshly loaded sequence can carry from
+		// an older bake. Bring the compressed data up to date so the report matches what a cook of
+		// the current data model and settings would produce.
+		if (Sequence->IsDataModelValid() && Sequence->IsCompressedDataOutOfDate())
+		{
+			Sequence->CacheDerivedDataForCurrentPlatform();
+		}
+		Sequence->WaitOnExistingCompression();
+
+		Sequence->ReportAttributeFrameStripping(PlatformName);
+	}
+} // namespace UE::Anim::Private
+
+static FAutoConsoleCommand AttributeFrameStrippingReportCommand(
+	TEXT("a.AttributeFrameStripping.Report"),
+	TEXT("Reports the per-attribute key counts that cooking one anim sequence would produce, without changing the asset.\n")
+	TEXT("Use it to validate a UVariableFrameStrippingSettings configuration without running a cook.\n")
+	TEXT("Usage: a.AttributeFrameStripping.Report <AnimSequencePath> [IniPlatformName]\n")
+	TEXT("IniPlatformName defaults to the running platform, for example Windows."),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&UE::Anim::Private::ReportAttributeFrameStrippingCommand));
 
 void UAnimSequence::MoveAttributesToModel()
 {
