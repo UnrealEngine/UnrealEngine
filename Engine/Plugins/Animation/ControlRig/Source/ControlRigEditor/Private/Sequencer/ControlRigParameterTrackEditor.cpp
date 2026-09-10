@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Containers/Ticker.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Baker/SequencerBakerSubsystem.h"
@@ -607,7 +608,11 @@ void FControlRigParameterTrackEditor::BindControlRig(UControlRig* ControlRig, FG
 			ControlRig->ControlSelected().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlSelected);
 			ControlRig->ControlUndoBracket().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlUndoBracket);
 			ControlRig->ControlRigBound().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnControlRigBound);
-		
+			if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			{
+				Hierarchy->OnModified().AddRaw(this, &FControlRigParameterTrackEditor::HandleHierarchyModified_AnyThread);
+			}
+
 			BoundControlRigs.Add(ControlRig, InGuid);
 		}
 
@@ -659,6 +664,10 @@ void FControlRigParameterTrackEditor::UnbindControlRig(UControlRig* ControlRig)
 		ControlRig->ControlModified().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		ControlRig->ControlSelected().RemoveAll(this);
+		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		{
+			Hierarchy->OnModified().RemoveAll(this);
+		}
 		if (const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding())
 		{
 			Binding->OnControlRigBind().RemoveAll(this);
@@ -4982,6 +4991,38 @@ void FControlRigParameterTrackEditor::HandleOnPostConstructed(UControlRig* Subje
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
 		}
 	}
+}
+
+void FControlRigParameterTrackEditor::HandleHierarchyModified_AnyThread(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
+{
+	if (InNotification != ERigHierarchyNotification::HierarchyReset)
+	{
+		return;
+	}
+
+	UControlRig* ControlRig = InHierarchy ? InHierarchy->GetTypedOuter<UControlRig>() : nullptr;
+	if (!ControlRig)
+	{
+		return;
+	}
+
+	ExecuteOnGameThread(TEXT("FControlRigParameterTrackEditor::HandleHierarchyModified_AnyThread"),
+		[WeakThis = SharedThis(this).ToWeakPtr(), WeakControlRig = TWeakObjectPtr<UControlRig>(ControlRig)]()
+		{
+			const TSharedPtr<FControlRigParameterTrackEditor> TrackEditor = WeakThis.Pin();
+			if (!TrackEditor.IsValid() ||
+				!WeakControlRig.IsValid() ||
+				!WeakControlRig->NeedsInstanceInitialization() ||
+				!TrackEditor->BoundControlRigs.Contains(WeakControlRig))
+			{
+				return;
+			}
+
+			if (const TSharedPtr<ISequencer> Sequencer = TrackEditor->GetSequencer())
+			{
+				Sequencer->RequestEvaluate();
+			}
+		});
 }
 
 void FControlRigParameterTrackEditor::HandleControlModified(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)

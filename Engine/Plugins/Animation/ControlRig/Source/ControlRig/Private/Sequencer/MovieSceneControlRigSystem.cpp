@@ -1134,7 +1134,10 @@ struct FEvaluateBaseControlRigs
 				// Rebind when the layer instance is missing, or present but no longer tracking this
 				// rig: disabling a skeletal animation track on the same mesh reinitializes the
 				// shared anim instance and drops our track.
-				const bool bNeedsRebind = !AnimInstance || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID());
+				const bool bNeedsRebind =
+					!AnimInstance ||
+					!AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()) ||
+					ControlRig->NeedsInstanceInitialization();
 				if (bNeedsRebind && !InOutBaseEvalData.bAnimMixerPoseProducer)
 				{
 					FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
