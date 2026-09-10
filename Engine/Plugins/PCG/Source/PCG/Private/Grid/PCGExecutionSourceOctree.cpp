@@ -3,14 +3,26 @@
 #include "Grid/PCGExecutionSourceOctree.h"
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "Templates/Casts.h"
+
 FPCGExecutionSourceRef::FPCGExecutionSourceRef(IPCGGraphExecutionSource* InExecutionSource, const FPCGExecutionSourceOctreeIDSharedRef& InIdShared)
 	: IdShared(InIdShared)
 {
-	check(InExecutionSource);
+	SetExecutionSource(InExecutionSource);
+}
 
+void FPCGExecutionSourceRef::SetExecutionSource(IPCGGraphExecutionSource* InExecutionSource)
+{
 	ExecutionSource = InExecutionSource;
+	IdShared->WeakExecutionSource = CastChecked<UObject>(InExecutionSource);
 
 	UpdateBounds();
+}
+
+bool FPCGExecutionSourceRef::IsExecutionSourceValid() const
+{
+	// Sources that are only pending kill still count as valid, because construction script reconstruction remaps them while they are being destroyed.
+	return IdShared->WeakExecutionSource.IsValid(/*bEvenIfPendingKill=*/true);
 }
 
 void FPCGExecutionSourceRef::UpdateBounds()
@@ -97,12 +109,17 @@ void FPCGExecutionSourceOctreeAndMap::AddOrUpdateExecutionSource(IPCGGraphExecut
 		// Do a copy here.
 		FPCGExecutionSourceRef ExecutionSourceRef = Octree.GetElementById((*ElementIdPtr)->Id);
 		FBox PreviousBounds = ExecutionSourceRef.Bounds.GetBox();
-		ExecutionSourceRef.UpdateBounds();
+
+		// A destroyed source that was never unregistered leaves its address behind as a key, and the allocator can hand that
+		// address to a new object. Re-seed the weak pointer so the new source isn't treated as destroyed.
+		const bool bWasStale = !ExecutionSourceRef.IsExecutionSourceValid();
+		ExecutionSourceRef.SetExecutionSource(InExecutionSource);
+
 		OutBounds = ExecutionSourceRef.Bounds.GetBox();
 		check(OutBounds.IsValid);
 
 		// If bounds changed, remove and re-add to the octree
-		if (!PreviousBounds.Equals(OutBounds))
+		if (bWasStale || !PreviousBounds.Equals(OutBounds))
 		{
 			Octree.RemoveElement((*ElementIdPtr)->Id);
 			Octree.AddElement(ExecutionSourceRef);
@@ -137,8 +154,7 @@ bool FPCGExecutionSourceOctreeAndMap::RemapExecutionSource(const IPCGGraphExecut
 
 		FPCGExecutionSourceRef ExecutionSourceRef = Octree.GetElementById(ElementId->Id);
 		FBox PreviousBounds = ExecutionSourceRef.Bounds.GetBox();
-		ExecutionSourceRef.ExecutionSource = InNewExecutionSource;
-		ExecutionSourceRef.UpdateBounds();
+		ExecutionSourceRef.SetExecutionSource(InNewExecutionSource);
 		FBox Bounds = ExecutionSourceRef.Bounds.GetBox();
 		check(Bounds.IsValid);
 
@@ -176,7 +192,15 @@ TSet<IPCGGraphExecutionSource*> FPCGExecutionSourceOctreeAndMap::GetAllExecution
 	UE::TReadScopeLock ReadLock(Lock);
 
 	TSet<IPCGGraphExecutionSource*> ExecutionSources;
-	ExecutionSourceToIdMap.GetKeys(ExecutionSources);
+	ExecutionSources.Reserve(ExecutionSourceToIdMap.Num());
+
+	for (const TPair<IPCGGraphExecutionSource*, FPCGExecutionSourceOctreeIDSharedRef>& ExecutionSourceAndId : ExecutionSourceToIdMap)
+	{
+		if (ExecutionSourceAndId.Value->WeakExecutionSource.IsValid(/*bEvenIfPendingKill=*/true))
+		{
+			ExecutionSources.Add(ExecutionSourceAndId.Key);
+		}
+	}
 
 	return ExecutionSources;
 }

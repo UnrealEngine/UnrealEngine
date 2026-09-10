@@ -552,7 +552,7 @@ void FPCGTrackingManager::ForAllIntersectingPartitionedExecutionSources(const FB
 {
 	PartitionedOctree.FindElementsWithBoundsTest(InBounds, [&InFunc](const FPCGExecutionSourceRef& ExecutionSourceRef)
 	{
-		InFunc(ExecutionSourceRef.ExecutionSource);
+		InFunc(ExecutionSourceRef.GetExecutionSource());
 	});
 }
 
@@ -574,7 +574,7 @@ TArray<IPCGGraphExecutionSource*> FPCGTrackingManager::GetAllIntersectingExecuti
 	TArray<IPCGGraphExecutionSource*> Result;
 	auto AddToResult = [&Result](const FPCGExecutionSourceRef& ExecutionSourceRef)
 	{
-		Result.Add(ExecutionSourceRef.ExecutionSource);
+		Result.Add(ExecutionSourceRef.GetExecutionSource());
 	};
 
 	PartitionedOctree.FindElementsWithBoundsTest(InBounds, AddToResult);
@@ -1559,14 +1559,16 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged::UpdateNonPartitioned);
 
-			if (!CulledTrackedExecutionSources.Contains(ExecutionSourceRef.ExecutionSource))
+			IPCGGraphExecutionSource* ExecutionSource = ExecutionSourceRef.GetExecutionSource();
+
+			if (!CulledTrackedExecutionSources.Contains(ExecutionSource))
 			{
 				return;
 			}
 
 			for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
 			{
-				Handler->HandleBoundedChange(ExecutionSourceRef.ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
+				Handler->HandleBoundedChange(ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
 			}
 		};
 
@@ -1576,14 +1578,16 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged::UpdatePartitioned);
 
-			if (!CulledTrackedExecutionSources.Contains(ExecutionSourceRef.ExecutionSource))
+			IPCGGraphExecutionSource* ExecutionSource = ExecutionSourceRef.GetExecutionSource();
+
+			if (!CulledTrackedExecutionSources.Contains(ExecutionSource))
 			{
 				return;
 			}
 
 			for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
 			{
-				Handler->HandleBoundedChange(ExecutionSourceRef.ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
+				Handler->HandleBoundedChange(ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
 			}
 		};
 
