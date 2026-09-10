@@ -5,6 +5,7 @@
 #include "UbaCacheClient.h"
 #include "UbaCacheHttpProxy.h"
 #include "UbaDirectoryTable.h"
+#include "UbaDirectoryPool.h"
 #include "UbaFile.h"
 #include "UbaCacheServer.h"
 #include "UbaClient.h"
@@ -93,6 +94,7 @@ namespace uba
 		logger.Info(TC("   -validate               Will validate binary to see if it can run dyld env needed by uba"));
 		#endif
 		logger.Info(TC("   -dir=<rootdir>          The directory used to store data. Defaults to \"%s\""), DefaultRootDir);
+		logger.Info(TC("   -dirpool=<pooldir>      Claim the first free numbered data directory (0, 1, ...). Cannot be combined with -dir"));
 		logger.Info(TC("   -port=[<host>:]<port>   The ip/name and port (default: %u) of the machine we want to help"), DefaultPort);
 		logger.Info(TC("   -log                    Log all processes detouring information to file (only works with debug builds)"));
 		logger.Info(TC("   -slog=<dir>             Write events.ndjson and process output files"));
@@ -309,6 +311,8 @@ namespace uba
 
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> workDir;
+		StringBuffer<> directoryPoolPath;
+		bool hasExplicitDir = false;
 		StringBuffer<128> listenIp;
 		StringBuffer<128> cacheHost;
 		TString crypto;
@@ -322,6 +326,7 @@ namespace uba
 		u32 agentCount = 1;
 		bool launchVisualizer = false;
 		bool storeCompressed = true;
+		bool writeToDisk = true;
 		bool disableCustomAllocator = false;
 		bool quiet = false;
 		bool useUniqueId = false;
@@ -351,13 +356,17 @@ namespace uba
 		TString cacheCommand;
 		TString testCompress;
 		TString fileToDecompress;
+		bool decompressTestOutput = false;
 		TString testEncrypt;
 		TString testDecrypt;
+		bool decryptTestOutput = false;
 		TString addCas;
 		TString configFile;
 		TString structuredLogDir;
 		TString symbolFile;
 		u64 symbolOffset = 0;
+
+		u32 maxCoordinatorCoreCount = 10000; // Will be capped by coordinator settings anyway 
 
 		#if PLATFORM_LINUX
 		TString patchBinaryIn;
@@ -536,8 +545,10 @@ namespace uba
 					{
 						if (testCompress.empty())
 							return PrintHelp(TC("-testDecompress needs a value"));
-						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("castemp")).EnsureEndsWithSlash().Append(TCV("TestCompress.tmp"));
+						decompressTestOutput = true;
 					}
+					else
+						decompressTestOutput = false;
 					fileToDecompress = value.data;
 				}
 				else if (name.Equals(TCV("-decompress")))
@@ -546,6 +557,7 @@ namespace uba
 						return PrintHelp(TC("-decompress needs a filename"));
 					fileToDecompress = value.data;
 					decompressInPlace = true;
+					decompressTestOutput = false;
 				}
 				else if (name.Equals(TCV("-testencrypt")))
 				{
@@ -559,8 +571,10 @@ namespace uba
 					{
 						if (testEncrypt.empty())
 							return PrintHelp(TC("-testDecrypt needs a value"));
-						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("TestEncrypt.tmp"));
+						decryptTestOutput = true;
 					}
+					else
+						decryptTestOutput = false;
 					testDecrypt = value.data;
 				}
 				else if (name.Equals(TCV("-symbol")))
@@ -675,10 +689,27 @@ namespace uba
 				}
 				else if (name.Equals(TCV("-dir")))
 				{
+					if (!directoryPoolPath.IsEmpty())
+						return PrintHelp(TC("-dir and -dirpool cannot be combined"));
 					if (value.IsEmpty())
 						return PrintHelp(TC("-dir needs a value"));
+					hasExplicitDir = true;
 					if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
 						return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
+				}
+				else if (name.Equals(TCV("-dirpool")))
+				{
+					if (hasExplicitDir)
+						return PrintHelp(TC("-dir and -dirpool cannot be combined"));
+					if (value.IsEmpty())
+						return PrintHelp(TC("-dirpool needs a value"));
+					// The POSIX path helper resolves through a 1024-character buffer.
+					StringBuffer<1024> fullPath;
+					u32 length = GetFullPathNameW(value.Replace('/', PathSeparator).data, fullPath.capacity, fullPath.data, nullptr);
+					if (!length || length + 32 >= directoryPoolPath.capacity)
+						return PrintHelp(TC("-dirpool has an invalid or too long path"));
+					fullPath.count = length;
+					directoryPoolPath.Clear().Append(fullPath);
 				}
 				else if (name.Equals(TCV("-delete")))
 				{
@@ -820,6 +851,16 @@ namespace uba
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
+
+		// Construct before storage/sessions so the claim outlives their teardown,
+		// including every early-return utility command below.
+		DirectoryPool directoryPool;
+		if (!directoryPoolPath.IsEmpty() && !directoryPool.Acquire(logger, directoryPoolPath, g_rootDir))
+			return false;
+		if (decompressTestOutput)
+			fileToDecompress = StringBuffer<>(g_rootDir).EnsureEndsWithSlash().Append(TCV("castemp")).EnsureEndsWithSlash().Append(TCV("TestCompress.tmp")).data;
+		if (decryptTestOutput)
+			testDecrypt = StringBuffer<>(g_rootDir).EnsureEndsWithSlash().Append(TCV("TestEncrypt.tmp")).data;
 
 		Config config;
 		if (!configFile.empty())
@@ -1459,6 +1500,7 @@ namespace uba
 			StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 			storageInfo.casCapacityBytes = storageCapacity;
 			storageInfo.storeCompressed = storeCompressed;
+			storageInfo.writeToDisk = writeToDisk;
 			storageInfo.Apply(config);
 			StorageServer& storageServer = *new StorageServer(storageInfo);
 			auto destroyStorage = MakeGuard([&]() { delete &storageServer; });
@@ -1608,7 +1650,7 @@ namespace uba
 					CoordinatorCreateInfo cinfo;
 					cinfo.workDir = coordinatorWorkDir.data;
 					cinfo.binariesDir = binariesDir.data;
-					cinfo.maxCoreCount = 2000;
+					cinfo.maxCoreCount = maxCoordinatorCoreCount;
 
 					cinfo.logging = false;
 					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, sessionServer.GetTrace()))
