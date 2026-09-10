@@ -443,11 +443,13 @@ void UK2Node::AutowireNewNode(UEdGraphPin* FromPin)
 			NodeList.Add(this);
 		}
 
-		// If we were not dragging an exec pin, but it was an output pin, try and connect the Then and Execute pins
+		// If we were not dragging an exec pin, but it was an output pin, try and connect the appropriate output execution pin to the Execute pin
 		if ((FromPin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec  && FromPin->Direction == EGPD_Output))
 		{
 			UEdGraphNode* FromPinNode = FromPin->GetOwningNode();
-			UEdGraphPin* FromThenPin = FromPinNode->FindPin(UEdGraphSchema_K2::PN_Then);
+			const UK2Node* FromK2Node = Cast<UK2Node>(FromPinNode);
+			UEdGraphPin* FromExecPin = FromK2Node
+				? FromK2Node->GetExecPinForAutowiring(FromPin) : FromPinNode->FindPin(UEdGraphSchema_K2::PN_Then);
 			
 			// Prefer a pin named "Execute", but also accept "Exec" and "In", since some loop macros use those as their input pin names,
 			// and it's easier to add a workaround here that allows them to be better autowired than add more "special" pin names to the schema
@@ -459,9 +461,9 @@ void UK2Node::AutowireNewNode(UEdGraphPin* FromPin)
 			static const FName PN_In = TEXT("in");
 			if (!ToExecutePin) ToExecutePin = FindPin(PN_In);
 
-			if ((FromThenPin != nullptr) && (FromThenPin->LinkedTo.Num() == 0) && (ToExecutePin != nullptr) && K2Schema->ArePinsCompatible(FromThenPin, ToExecutePin, NULL))
+			if ((FromExecPin != nullptr) && (FromExecPin->LinkedTo.Num() == 0) && (ToExecutePin != nullptr) && K2Schema->ArePinsCompatible(FromExecPin, ToExecutePin, NULL))
 			{
-				if (K2Schema->TryCreateConnection(FromThenPin, ToExecutePin))
+				if (K2Schema->TryCreateConnection(FromExecPin, ToExecutePin))
 				{
 					NodeList.Add(FromPinNode);
 					NodeList.Add(this);
@@ -2045,6 +2047,11 @@ UEdGraphPin* UK2Node::GetThenPin() const
 	UEdGraphPin* Pin = FindPin(UEdGraphSchema_K2::PN_Then);
 	check(Pin == nullptr || Pin->Direction == EGPD_Output);
 	return Pin;
+}
+
+UEdGraphPin* UK2Node::GetExecPinForAutowiring(const UEdGraphPin* FromPin) const
+{
+	return GetThenPin();
 }
 
 UEdGraphPin* UK2Node::GetPassThroughPin(const UEdGraphPin* FromPin) const

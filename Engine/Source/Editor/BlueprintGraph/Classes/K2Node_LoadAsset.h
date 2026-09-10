@@ -47,6 +47,8 @@ public:
 	UE_API virtual const FName& GetOutputPinName() const;
 
 protected:
+	UE_API virtual UEdGraphPin* GetExecPinForAutowiring(const UEdGraphPin* FromPin) const override;
+
 	UE_API virtual FName NativeFunctionName() const;
 
 	UE_API virtual const FName& GetInputCategory() const;

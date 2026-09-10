@@ -46,6 +46,12 @@ void UK2Node_LoadAsset::AllocateDefaultPins()
 	CreatePin(EGPD_Output, GetOutputCategory(), UObject::StaticClass(), GetOutputPinName());
 }
 
+UEdGraphPin* UK2Node_LoadAsset::GetExecPinForAutowiring(const UEdGraphPin* FromPin) const
+{
+	// Loaded asset outputs are only ready on completion, not on the immediate Then branch.
+	return FindPin(UEdGraphSchema_K2::PN_Completed);
+}
+
 void UK2Node_LoadAsset::ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins)
 {
 	Super::ReallocatePinsDuringReconstruction(OldPins);

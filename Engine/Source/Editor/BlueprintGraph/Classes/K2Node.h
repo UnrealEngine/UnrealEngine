@@ -461,6 +461,12 @@ public:
 
 protected:
 
+	/**
+	 * Get the output execution pin to autowire when a new node is created from this node's non-exec output FromPin.
+	 * Defaults to the Then pin. Return nullptr to skip execution autowiring.
+	 */
+	BLUEPRINTGRAPH_API virtual UEdGraphPin* GetExecPinForAutowiring(const UEdGraphPin* FromPin) const;
+
 	enum ERedirectType
 	{
 		/* The pins do not match */
