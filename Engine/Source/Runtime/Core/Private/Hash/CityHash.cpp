@@ -200,17 +200,19 @@ static uint32 Hash32Len5to12(const char *s, uint32 len) {
 	return fmix(Mur(c, Mur(b, Mur(a, d))));
 }
 
-uint32 CityHash32(const char *s, uint32 len) {
+uint32 CityHash32(const void *buf, SIZE_T len) {
 	using namespace CityHash_Internal;
+
+	const char *s = (const char *)buf;
 
 	if (len <= 24) {
 		return len <= 12 ?
-			(len <= 4 ? Hash32Len0to4(s, len) : Hash32Len5to12(s, len)) :
-			Hash32Len13to24(s, len);
+			(len <= 4 ? Hash32Len0to4(s, (uint32)len) : Hash32Len5to12(s, (uint32)len)) :
+			Hash32Len13to24(s, (uint32)len);
 	}
 
 	// len > 24
-	uint32 h = len, g = c1 * len, f = g;
+	uint32 h = (uint32)len, g = c1 * h, f = g;
 	uint32 a0 = Rotate32(Fetch32(s + len - 4) * c1, 17) * c2;
 	uint32 a1 = Rotate32(Fetch32(s + len - 8) * c1, 17) * c2;
 	uint32 a2 = Rotate32(Fetch32(s + len - 16) * c1, 17) * c2;
@@ -231,7 +233,7 @@ uint32 CityHash32(const char *s, uint32 len) {
 	f += a4;
 	f = Rotate32(f, 19);
 	f = f * 5 + 0xe6546b64;
-	uint32 iters = (len - 1) / 20;
+	SIZE_T iters = (len - 1) / 20;
 	do {
 		uint32 _a0 = Rotate32(Fetch32(s) * c1, 17) * c2;
 		uint32 _a1 = Fetch32(s + 4);
@@ -385,19 +387,21 @@ static uint64 HashLen33to64(const char *s, uint32 len) {
 	return b + x;
 }
 
-uint64 CityHash64(const char *s, uint32 len) {
+uint64 CityHash64(const void *buf, SIZE_T len) {
 	using namespace CityHash_Internal;
+
+	const char *s = (const char *)buf;
 
 	if (len <= 32) {
 		if (len <= 16) {
-			return HashLen0to16(s, len);
+			return HashLen0to16(s, static_cast<uint32>(len));
 		}
 		else {
-			return HashLen17to32(s, len);
+			return HashLen17to32(s, static_cast<uint32>(len));
 		}
 	}
 	else if (len <= 64) {
-		return HashLen33to64(s, len);
+		return HashLen33to64(s, static_cast<uint32>(len));
 	}
 
 	// For strings over 64 bytes we hash the end first, and then as we
@@ -410,7 +414,7 @@ uint64 CityHash64(const char *s, uint32 len) {
 	x = x * k1 + Fetch64(s);
 
 	// Decrease len to the nearest multiple of 64, and operate on 64-byte chunks.
-	len = (len - 1) & ~static_cast<uint32>(63);
+	len = (len - 1) & ~static_cast<SIZE_T>(63);
 	do {
 		x = Rotate(x + y + v.lo + Fetch64(s + 8), 37) * k1;
 		y = Rotate(y + v.hi + Fetch64(s + 48), 42) * k1;
@@ -427,13 +431,13 @@ uint64 CityHash64(const char *s, uint32 len) {
 		HashLen16(v.hi, w.hi) + x);
 }
 
-uint64 CityHash64WithSeed(const char *s, uint32 len, uint64 seed) {
+uint64 CityHash64WithSeed(const void *s, SIZE_T len, uint64 seed) {
 	using namespace CityHash_Internal;
 
 	return CityHash64WithSeeds(s, len, k2, seed);
 }
 
-uint64 CityHash64WithSeeds(const char *s, uint32 len, uint64 seed0, uint64 seed1) {
+uint64 CityHash64WithSeeds(const void *s, SIZE_T len, uint64 seed0, uint64 seed1) {
 	using namespace CityHash_Internal;
 
 	return HashLen16(CityHash64(s, len) - seed0, seed1);

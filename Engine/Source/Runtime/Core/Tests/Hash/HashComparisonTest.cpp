@@ -66,8 +66,8 @@ static uint64 TruncateBytesToU64(const uint8* Bytes)
 static uint64 Hash_Crc32 (const void* Data, uint64 Size) { return FCrc::MemCrc32(Data, static_cast<int32>(Size), 0); }
 static uint64 Hash_Fnv32 (const void* Data, uint64 Size) { return FFnv::MemFnv32(Data, static_cast<int32>(Size)); }
 static uint64 Hash_Fnv64 (const void* Data, uint64 Size) { return FFnv::MemFnv64(Data, static_cast<int32>(Size)); }
-static uint64 Hash_City32(const void* Data, uint64 Size) { return CityHash32(static_cast<const char*>(Data), static_cast<uint32>(Size)); }
-static uint64 Hash_City64(const void* Data, uint64 Size) { return CityHash64(static_cast<const char*>(Data), static_cast<uint32>(Size)); }
+static uint64 Hash_City32(const void* Data, uint64 Size) { return CityHash32(Data, Size); }
+static uint64 Hash_City64(const void* Data, uint64 Size) { return CityHash64(Data, Size); }
 static uint64 Hash_Xxh64 (const void* Data, uint64 Size) { return FXxHash64::HashBuffer(Data, Size).Hash; }
 static uint64 Hash_Xxh128(const void* Data, uint64 Size) { return FXxHash128::HashBuffer(Data, Size).HashLow; }
 
