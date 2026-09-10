@@ -2,6 +2,7 @@
 
 #include "LumenSceneGPUDrivenUpdate.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "Lumen.h"
 #include "LumenSceneData.h"
 #include "RayTracing/RayTracingInstanceCulling.h"
@@ -351,7 +352,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenSceneStatsCS, "/Engine/Private/Lumen/LumenScene.us
  */
 void LumenScene::GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene, TArray<FViewInfo>& Views, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	FLumenSceneReadback::FBuffersRDG ReadbackBuffers = LumenSceneData.SceneReadback.GetWriteBuffers(GraphBuilder);
 	if (!ReadbackBuffers.AddOps || !ReadbackBuffers.RemoveOps)

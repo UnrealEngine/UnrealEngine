@@ -2165,7 +2165,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		if (bLumenActive)
 		{
 			// Cache LumenSceneData pointer per view for efficient lookup of the view specific Lumen scene (also nice for debugging)
-			View.ViewLumenSceneData = Scene->FindLumenSceneData(View.ViewState ? View.ViewState->GetShareOriginViewKey() : 0, View.GPUMask.GetFirstIndex());
+			View.ViewLumenSceneData = &Lumen::GetLumenSceneData(*Scene, View);
 
 #if WITH_MGPU
 			if (View.ViewLumenSceneData->bViewSpecific)
@@ -2199,7 +2199,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 	// Release Lumen scene resource if it's disabled by scalability
 	if (!LumenDiffuseIndirect::IsAllowed())
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 		LumenSceneData.ReleaseAtlas();
 	}
 
@@ -2212,7 +2212,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 	const bool bAllowCardSharing = LumenScene::AllowSurfaceCacheCardSharing();
 	const bool bAllowCardDownsampleFromSelf = CVarLumenSceneSurfaceCacheAllowCardDownsampleFromSelf.GetValueOnRenderThread() != 0;
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 	LumenSceneData.bDebugClearAllCachedState = GLumenSceneRecaptureLumenSceneEveryFrame != 0
 		|| LumenSceneData.bAllowCardSharing != bAllowCardSharing
 		|| LumenSceneData.bAllowCardDownsampleFromSelf != bAllowCardDownsampleFromSelf;
@@ -2733,7 +2733,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 	if (bAnyLumenActive)
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 		const TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;
 
 		QUICK_SCOPE_CYCLE_COUNTER(UpdateLumenScene);
@@ -2772,7 +2772,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			LumenSceneData.bReuploadSceneRequest = true;
 		}
 
-		UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, *Scene->GetLumenSceneData(Views[0]), FrameTemporaries);
+		UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, Lumen::GetLumenSceneData(*Scene, Views[0]), FrameTemporaries);
 
 		FCardCaptureAtlas CardCaptureAtlas;
 		FRDGBufferSRVRef CardCaptureRectBufferSRV = nullptr;
@@ -2803,7 +2803,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 		LumenCardRenderer.bPropagateGlobalLightingChange = UpdateGlobalLightingState(Scene, Views[0], LumenSceneData);
 
-		Lumen::UpdateCardSceneBuffer(GraphBuilder, UploadBuilder, FrameTemporaries, ViewFamily, Scene);
+		Lumen::UpdateCardSceneBuffer(GraphBuilder, UploadBuilder, FrameTemporaries, Views, *Scene);
 
 		// Explicit wait for the update task (already actually done above in FrameTemporaries.UpdateSceneTask - this lets the scene data deps know).
 		SceneData::Wait(Scene->PrimitiveData.MakeParameters().Read(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices));
@@ -3231,11 +3231,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
- 	UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, *Scene->GetLumenSceneData(Views[0]), FrameTemporaries);
+ 	UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, Lumen::GetLumenSceneData(*Scene, Views[0]), FrameTemporaries);
 
  	// Reset arrays, but keep allocated memory for 1024 elements
 	int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	// Refresh LumenScene if some updates were ignored due to Lumen being inactive
 	// For scene captures, don't trigger a reupload unless the scene capture has view specific LumenSceneData (not the default data)

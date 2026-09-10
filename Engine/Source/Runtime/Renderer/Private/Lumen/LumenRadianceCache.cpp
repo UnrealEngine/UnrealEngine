@@ -3,6 +3,7 @@
 #include "LumenRadianceCache.h"
 #include "LumenRadianceCacheInternal.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -2628,7 +2629,7 @@ void UpdateRadianceCaches(
 				const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
 				FLumenCardTracingParameters TracingParameters;
-				GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+				GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 				FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 				FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;

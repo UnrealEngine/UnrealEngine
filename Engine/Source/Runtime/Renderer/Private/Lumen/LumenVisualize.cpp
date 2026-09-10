@@ -3,6 +3,7 @@
 #include "LumenVisualize.h"
 #include "Materials/Material.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -709,7 +710,7 @@ void SetupVisualizeParameters(
 	if (VisualizeMode == VISUALIZE_MODE_CARD_SHARING_ID)
 	{
 		const FScene* Scene = (const FScene*)View.Family->Scene;
-		const FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(*View.Family->Views[0]);
+		const FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, *static_cast<const FViewInfo*>(View.Family->Views[0]));
 		const uint32 NumMeshCards = LumenSceneData.MeshCards.Num();
 
 		if (NumMeshCards > 0u)
@@ -803,7 +804,7 @@ void FDeferredShadingSceneRenderer::RenderLumenMiscVisualizations(FRDGBuilder& G
 
 	if (GLumenSceneDumpStats)
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 		LumenSceneData.DumpStats(
@@ -848,7 +849,7 @@ void VisualizeLumenScene(
 	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, VisualizeMode, VisualizeTileIndex, NumOverviewTilesPerRow, VisualizeParameters);
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
 
 	const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = GetFinalGatherRadianceCacheInputsForVisualize(View);
@@ -923,7 +924,7 @@ void VisualizeLumenScene(
 			PermutationVector.Set<FVisualizeLumenSceneCS::FTraceGlobalSDF>(bTraceGlobalSDF);
 			PermutationVector.Set<FVisualizeLumenSceneCS::FSimpleCoverageBasedExpand>(bTraceGlobalSDF && Lumen::UseGlobalSDFSimpleCoverageBasedExpand());
 			PermutationVector.Set<FVisualizeLumenSceneCS::FRadianceCache>(GVisualizeLumenSceneTraceRadianceCache != 0 && LumenScreenProbeGather::UseRadianceCache());
-			PermutationVector.Set<FVisualizeLumenSceneCS::FTraceHeightfields>(Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View)));
+			PermutationVector.Set<FVisualizeLumenSceneCS::FTraceHeightfields>(Lumen::UseHeightfieldTracing(*View.Family, Lumen::GetLumenSceneData(*Scene, View)));
 			PermutationVector = FVisualizeLumenSceneCS::RemapPermutation(PermutationVector);
 
 			auto ComputeShader = View.ShaderMap->GetShader<FVisualizeLumenSceneCS>(PermutationVector);
@@ -1210,7 +1211,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, 0, 0, /*NumOverviewTilesPerRow*/ 1, VisualizeParameters);
 
 		FLumenCardTracingParameters TracingParameters;
-		GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);
+		GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);
 
 		FVisualizeLumenSceneCursorDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeLumenSceneCursorDataCS::FParameters>();
 		PassParameters->DebugData = FrameTemporaries.DebugData;
@@ -1598,7 +1599,7 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 
 void FDeferredShadingSceneRenderer::LumenScenePDIVisualization(const FLumenSceneFrameTemporaries* FrameTemporaries)
 {
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	const bool bAnyLumenEnabled = ShouldRenderLumenDiffuseGI(Scene, Views[0])
 		|| ShouldRenderLumenReflections(Views[0]);

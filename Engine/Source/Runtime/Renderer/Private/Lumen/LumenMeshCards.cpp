@@ -528,7 +528,7 @@ static void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBui
 	}
 }
 
-void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily& ViewFamily, FScene* Scene)
+void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, TConstArrayView<FViewInfo> Views, FScene& Scene)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
@@ -537,7 +537,7 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateCardSceneBuffer");
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(*ViewFamily.Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 
 	// CardBuffer
 	{
@@ -604,7 +604,7 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 		}
 	}
 
-	UpdateLumenMeshCards(GraphBuilder, UploadBuilder, *Scene, FrameTemporaries, LumenSceneData);
+	UpdateLumenMeshCards(GraphBuilder, UploadBuilder, Scene, FrameTemporaries, LumenSceneData);
 	LumenSceneData.bReuploadSceneRequest = false;
 }
 

@@ -2,6 +2,7 @@
 
 #include "LumenRadiosity.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -893,7 +894,7 @@ void LumenRadiosity::AddRadiosityPass(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, FirstView, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, FirstView, Lumen::GetLumenSceneData(*Scene, FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Evaluate the ambient lighting volume tint once per probe, so the trace passes below can multiply by a
 	// cached value instead of walking the volume list once per sky miss ray.
@@ -1178,7 +1179,7 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	if (LumenRadiosity::IsEnabled(ViewFamily))
 	{
@@ -1319,7 +1320,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadiosityProbeVisualization(FRDGB
 	const FViewInfo& View = Views[0];
 	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 	const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 	if (Views.Num() == 1
 		&& View.ViewState

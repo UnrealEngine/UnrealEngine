@@ -559,7 +559,7 @@ static void ComputeStochasticLighting(
 	ERDGPassFlags ComputePassFlags,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData)
 {
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);// TODO Views[x]?
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);// TODO Views[x]?
 
 	const int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
 	const bool bDebug = CVarLumenDirectLightingStochasticDebug.GetValueOnRenderThread() > 0;

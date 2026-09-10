@@ -2,6 +2,7 @@
 
 #include "LumenSceneLighting.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -407,7 +408,7 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	FLumenDirectLightingHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenDirectLightingHardwareRayTracing::FParameters>();
 	SetLumenHardwareRayTracedDirectLightingShadowsParameters(
@@ -512,7 +513,7 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	const bool bUseMinimalPayload = true;
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 	FLumenSceneDebugHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenSceneDebugHardwareRayTracing::FParameters>();
 	SetLumenHardwareRayTracingSharedParameters(
 		GraphBuilder,

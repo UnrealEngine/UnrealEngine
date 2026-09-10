@@ -5,6 +5,7 @@
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
+#include "LumenSceneExtension.h"
 #include "LumenSceneLighting.h"
 #include "LumenSceneCardCapture.h"
 #include "LumenRadiosity.h"
@@ -540,7 +541,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_EVENT_SCOPE(GraphBuilder, "CopyCardsToSurfaceCache");
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 	// Create rect buffer
 	FRDGBufferRef SurfaceCacheRectBuffer;
@@ -882,7 +883,7 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "ClearLumenSurfaceCache");
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	struct FPassConfig
 	{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -1215,7 +1216,7 @@ void TraceReflections(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
 
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);
@@ -1385,7 +1386,7 @@ void TraceReflections(
 			}
 
 			const bool bTraceMeshSDFs = MeshSDFGridParameters.TracingParameters.DistanceFieldObjectBuffers.NumSceneObjects > 0;
-			const bool bTraceHeightfields = Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View));
+			const bool bTraceHeightfields = Lumen::UseHeightfieldTracing(*View.Family, Lumen::GetLumenSceneData(*Scene, View));
 
 			if (bTraceMeshSDFs || bTraceHeightfields)
 			{
@@ -1558,7 +1559,7 @@ void TraceTranslucency(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenReflections::UseSurfaceCacheFeedback(), TracingParameters);
 
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);

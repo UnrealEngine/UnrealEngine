@@ -51,6 +51,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTypes.h"
@@ -1576,7 +1577,7 @@ void TraceDistanceFieldShadows(
 			continue;
 		}
 
-		const FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+		const FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 		FLightTileIntersectionParameters LightTileIntersectionParameters;
 		FMatrix WorldToMeshSDFShadowValue = FMatrix::Identity;
@@ -2411,7 +2412,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 		check(LightingTaskData);
 		const FViewInfo& MainView = Views[0];
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 		int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
 

@@ -6,6 +6,7 @@
 
 #include "LumenTranslucencyVolumeLighting.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -791,7 +792,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 
 		{
 			FLumenCardTracingParameters TracingParameters;
-			GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+			GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 			const FLumenTranslucencyLightingVolumeParameters VolumeParameters = GetTranslucencyLightingVolumeParameters(GraphBuilder, View);
 			const FIntVector TranslucencyGridSize = VolumeParameters.TranslucencyGIGridSize;

@@ -315,16 +315,12 @@ bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags
 
 	if (Views.Num() > 0)
 	{
-		const FLumenSceneData* LumenSceneData = Scene->GetLumenSceneData(Views[0]);
+		const FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+		const FIntPoint PhysicalAtlasSize = LumenSceneData.GetPhysicalAtlasSize();
 
-		if (LumenSceneData)
-		{
-			const FIntPoint PhysicalAtlasSize = LumenSceneData->GetPhysicalAtlasSize();
-
-			PhysicalAtlasTexels = PhysicalAtlasSize.X * PhysicalAtlasSize.Y;
-			DesiredAtlasTexels = LumenSceneData->NumDesiredSurfaceCacheTexels;
-			bSurfaceCacheAtlasOversubscribed = DesiredAtlasTexels > PhysicalAtlasTexels;
-		}
+		PhysicalAtlasTexels = PhysicalAtlasSize.X * PhysicalAtlasSize.Y;
+		DesiredAtlasTexels = LumenSceneData.NumDesiredSurfaceCacheTexels;
+		bSurfaceCacheAtlasOversubscribed = DesiredAtlasTexels > PhysicalAtlasTexels;
 	}
 
 	if (Writer)

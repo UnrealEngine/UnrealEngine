@@ -72,6 +72,7 @@
 #include "SpeedTreeWind.h"
 #include "Components/WindDirectionalSourceComponent.h"
 #include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneExtension.h"
 #include "LumenRef/LumenRef.h"
 #include "PlanarReflectionSceneProxy.h"
 #include "Engine/StaticMesh.h"
@@ -620,11 +621,6 @@ void FScene::SetFXSystem( class FFXSystemInterface* InFXSystem )
 FFXSystemInterface* FScene::GetFXSystem()
 {
 	return FXSystem;
-}
-
-uint32 FScene::GetShareOriginViewKey(const FSceneViewState& ViewState)
-{
-	return ViewState.GetShareOriginViewKey();
 }
 
 void FScene::UpdateParameterCollections(const TArray<FMaterialParameterCollectionInstanceResource*>& InParameterCollections)

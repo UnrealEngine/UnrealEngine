@@ -70,7 +70,6 @@
 #include "LightFunctionAtlas.h"
 #include "SpanAllocator.h"
 #include "SceneExtensions.h"
-#include "Lumen/LumenSceneExtension.h"
 #include "VirtualTextureEnum.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "PathTracingOutputInvalidateReason.h"
@@ -983,35 +982,6 @@ public:
 	virtual void ReloadNaniteFixedFunctionBins() override;
 
 	FVirtualShadowMapArrayCacheManager* GetVirtualShadowMapCache();
-
-	FLumenSceneData* FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const
-	{
-		return GetExtension<FLumenSceneExtension>().FindLumenSceneData(ViewKey, GPUIndex);
-	}
-	static uint32 GetShareOriginViewKey(const FSceneViewState& View);
-	inline FLumenSceneData* GetLumenSceneData(const FViewInfo& View) const
-	{
-		if (View.ViewLumenSceneData)
-		{
-			return View.ViewLumenSceneData;
-		}
-		else
-		{
-			return FindLumenSceneData(View.ViewState ? GetShareOriginViewKey(*View.ViewState) : 0, View.GPUMask.GetFirstIndex());
-		}
-	}
-	inline FLumenSceneData* GetLumenSceneData(const FSceneView& View) const
-	{
-		// Should we assert that this is only called for FViewInfo (meaning inside scene renderer)?
-		if (View.bIsViewInfo)
-		{
-			return GetLumenSceneData((const FViewInfo&)View);
-		}
-		else
-		{
-			return FindLumenSceneData(View.State ? GetShareOriginViewKey(*(const FSceneViewState*)View.State) : 0, View.GPUMask.GetFirstIndex());
-		}
-	}
 
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override;
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override;

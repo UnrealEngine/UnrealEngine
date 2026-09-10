@@ -7,6 +7,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 
 IMPLEMENT_SCENE_EXTENSION(FLumenSceneExtension);
 
@@ -197,4 +198,17 @@ void FLumenSceneExtension::InitExtension(FScene& InScene)
 	// Previous values are needed for the change compares in PostSceneUpdate.
 	InScene.PrimitiveData.Transforms.EnableCopyOnWrite();
 	InScene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+}
+
+FLumenSceneData& Lumen::GetLumenSceneData(const FScene& Scene, const FViewInfo& View)
+{
+	if (View.ViewLumenSceneData)
+	{
+		return *View.ViewLumenSceneData;
+	}
+
+	const uint32 ViewKey = View.ViewState ? View.ViewState->GetShareOriginViewKey() : 0;
+	const uint32 GPUIndex = View.GPUMask.GetFirstIndex();
+
+	return *Scene.GetExtension<FLumenSceneExtension>().FindLumenSceneData(ViewKey, GPUIndex);
 }

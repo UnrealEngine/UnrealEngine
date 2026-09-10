@@ -14,15 +14,15 @@ class FPrimitiveSceneInfo;
 struct FLumenSceneFrameTemporaries;
 class FRDGBuilder;
 class FRDGScatterUploadBuilder;
-class FSceneViewFamily;
 class FScene;
 class FMeshCardsBuildData;
+class FViewInfo;
 
 namespace Lumen
 {
 	inline constexpr uint32 NumAxisAlignedDirections = 6;
 
-	void UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily& ViewFamily, FScene* Scene);
+	void UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, TConstArrayView<FViewInfo> Views, FScene& Scene);
 };
 
 

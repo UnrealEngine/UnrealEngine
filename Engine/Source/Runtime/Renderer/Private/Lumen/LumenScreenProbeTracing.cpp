@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 	
 #include "LumenScreenProbeGather.h"
+#include "LumenSceneExtension.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -706,8 +707,10 @@ void TraceScreenProbes(
 			(uint32)EScreenProbeIndirectArgs::ThreadPerTrace * sizeof(FRHIDispatchIndirectParameters));
 	}
 
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, LumenSceneData, FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Disable skylight prefiltering for reference mode
 	if (LumenScreenProbeGather::UseReferenceMode())
@@ -823,7 +826,7 @@ void TraceScreenProbes(
 			ComputePassFlags);
 
 		const bool bTraceMeshSDFs = MeshSDFGridParameters.TracingParameters.DistanceFieldObjectBuffers.NumSceneObjects > 0;
-		const bool bTraceHeightfields = Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View));
+		const bool bTraceHeightfields = Lumen::UseHeightfieldTracing(*View.Family, LumenSceneData);
 
 		if (bTraceMeshSDFs || bTraceHeightfields)
 		{

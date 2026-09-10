@@ -2,6 +2,7 @@
 
 #include "LumenSceneLighting.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "SceneTextureParameters.h"
@@ -176,7 +177,7 @@ void Lumen::CombineLumenSceneLighting(
 	ERDGPassFlags ComputePassFlags)
 {
 	LLM_SCOPE_BYTAG(Lumen);
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 	FLumenCardCombineLightingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenCardCombineLightingCS::FParameters>();
 	PassParameters->IndirectArgsBuffer = CardTileUpdateContext.DispatchCardTilesIndirectArgs;
@@ -221,7 +222,7 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 	LLM_SCOPE_BYTAG(Lumen);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderLumenSceneLighting);
 
-	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
 	bool bAnyLumenActive = false;
 

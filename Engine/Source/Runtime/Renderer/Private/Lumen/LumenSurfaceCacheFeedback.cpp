@@ -10,6 +10,7 @@
 #include "LumenReflections.h"
 #include "LumenVisualize.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 
 int32 GLumenSurfaceCacheFeedback = 1;
 FAutoConsoleVariableRef CVarLumenSurfaceCacheFeedback(
@@ -407,7 +408,7 @@ void FDeferredShadingSceneRenderer::BeginGatheringLumenSurfaceCacheFeedback(FRDG
 
 	if (bLumenActive && GLumenSurfaceCacheFeedback != 0)
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 		const bool bVisualizeUsesFeedback = LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags);
 		const bool bReflectionsUseFeedback = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && LumenReflections::UseSurfaceCacheFeedback();
@@ -439,7 +440,7 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 
 	if (bLumenActive && GLumenSurfaceCacheFeedback != 0)
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 		if (FrameTemporaries.SurfaceCacheFeedbackResources.BufferUAV)
 		{
@@ -457,7 +458,7 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 
 	if (FrameTemporaries.AlbedoAtlas)
 	{
-		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.DepthAtlas, &LumenSceneData.DepthAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.AlbedoAtlas, &LumenSceneData.AlbedoAtlas);
@@ -478,18 +479,15 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 		}
 	}
 
-	FLumenSceneData* LumenSceneData = Scene->GetLumenSceneData(View);
-	if (LumenSceneData)
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+	if (FrameTemporaries.IndirectLightingAtlas && FrameTemporaries.RadiosityNumFramesAccumulatedAtlas && LumenRadiosity::IsEnabled(*View.Family))
 	{
-		if (FrameTemporaries.IndirectLightingAtlas && FrameTemporaries.RadiosityNumFramesAccumulatedAtlas && LumenRadiosity::IsEnabled(*View.Family))
-		{
-			GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData->IndirectLightingAtlas);
-			GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData->RadiosityNumFramesAccumulatedAtlas);
-		}
-		else
-		{
-			LumenSceneData->IndirectLightingAtlas = nullptr;
-			LumenSceneData->RadiosityNumFramesAccumulatedAtlas = nullptr;
-		}
+		GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData.IndirectLightingAtlas);
+		GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData.RadiosityNumFramesAccumulatedAtlas);
+	}
+	else
+	{
+		LumenSceneData.IndirectLightingAtlas = nullptr;
+		LumenSceneData.RadiosityNumFramesAccumulatedAtlas = nullptr;
 	}
 }

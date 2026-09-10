@@ -13,6 +13,7 @@ class FLumenSceneData;
 class FLumenSceneExtension;
 class FPrimitiveSceneInfo;
 class FSceneViewStateInterface;
+class FViewInfo;
 
 struct FLumenSceneDataKey
 {
@@ -103,3 +104,9 @@ public:
 	 */
 	FScenePrimitiveData::TDataArraySparse<FPrimitiveGroupIndexArray> PrimitiveGroupIndices;
 };
+
+namespace Lumen
+{
+	/** Never returns null: FLumenSceneExtension::FindLumenSceneData falls back to the always-allocated default scene data. */
+	FLumenSceneData& GetLumenSceneData(const FScene& Scene, const FViewInfo& View);
+}

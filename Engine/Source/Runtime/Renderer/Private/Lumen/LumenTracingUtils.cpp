@@ -2,6 +2,7 @@
 
 #include "LumenTracingUtils.h"
 #include "ScenePrivate.h"
+#include "LumenSceneExtension.h"
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 #include "TextureFallbacksRDG.h"
@@ -111,7 +112,7 @@ void GetLumenCardTracingParameters(
 
 	extern float GLumenSurfaceCacheFeedbackResLevelBias;
 	TracingParameters.SurfaceCacheFeedbackResLevelBias = GLumenSurfaceCacheFeedbackResLevelBias + 0.5f; // +0.5f required for uint to float rounding in shader
-	TracingParameters.SurfaceCacheUpdateFrameIndex = Scene->GetLumenSceneData(View)->GetSurfaceCacheUpdateFrameIndex();
+	TracingParameters.SurfaceCacheUpdateFrameIndex = Lumen::GetLumenSceneData(*Scene, View).GetSurfaceCacheUpdateFrameIndex();
 
 	// Lumen surface cache atlas
 	TracingParameters.RadiosityNumFramesAccumulatedAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
