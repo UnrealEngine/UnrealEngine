@@ -106,13 +106,15 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 
 			// Save happened in Create/Duplicate asset calls above but
 			// need to save again after building (which can apply preset transform)
-			if (ISourceControlModule::Get().IsEnabled())
+
+			constexpr bool bOnlyDirty = false;
+			TArray<UPackage*> OutermostPackagesToSave;
+			OutermostPackagesToSave.Add(NewMetaSound->GetOutermost());
+			if (!UEditorLoadingAndSavingUtils::SavePackages(OutermostPackagesToSave, bOnlyDirty))
 			{
-				constexpr bool bCheckDirty = false;
-				constexpr bool bPromptToSave = false;
-				TArray<UPackage*> OutermostPackagesToSave;
-				OutermostPackagesToSave.Add(NewMetaSound->GetOutermost());
-				FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToSave, bCheckDirty, bPromptToSave);
+				UE_LOG(LogMetasoundEditor, Error,
+					TEXT("BuildToAsset built '%s' but failed to save it. The asset is left dirty and is not on disk."),
+					*NewMetaSound->GetPathName());
 			}
 
 			if (!bWasRooted)
