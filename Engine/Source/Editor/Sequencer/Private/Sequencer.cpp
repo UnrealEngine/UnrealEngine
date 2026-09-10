@@ -27,6 +27,7 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 #include "MVVM/Extensions/IClockExtension.h"
+#include "MVVM/Extensions/SuppressBoundObjectSelectionExtension.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/CurveEditorIntegrationExtension.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
@@ -7283,9 +7284,6 @@ void FSequencer::SynchronizeExternalSelectionWithSequencerSelection()
 	TSet<AActor*> SelectedSequencerActors;
 	TSet<UActorComponent*> SelectedSequencerComponents;
 
-	const FName ControlRigEditModeModeName("EditMode.ControlRig");
-	const bool bHACK_ControlRigEditMode = GLevelEditorModeTools().GetActiveMode(ControlRigEditModeModeName) != nullptr;
-
 	for (TWeakViewModelPtr<IOutlinerExtension> WeakOutlinerItem : ViewModel->GetSelection()->Outliner.GetSelected())
 	{
 		FViewModelPtr OutlinerItem = WeakOutlinerItem.Pin();
@@ -7294,9 +7292,11 @@ void FSequencer::SynchronizeExternalSelectionWithSequencerSelection()
 			continue;
 		}
 
-		//HACK for DHI, if we have an active control rig then one is selected so don't find a parent actor or compomonent to select	
-		//but if we do select the actor/compoent directly we still select it.
-		TViewModelPtr<IObjectBindingExtension> ObjectBinding = bHACK_ControlRigEditMode
+		// We need to not select ancestors for certaing items(like control rig channels).
+		const bool bSuppressBoundObjectSelection =
+			OutlinerItem->FindAncestorOfType(FSuppressBoundObjectSelectionExtension::ID, true).IsValid();
+
+		TViewModelPtr<IObjectBindingExtension> ObjectBinding = bSuppressBoundObjectSelection
 			? CastViewModel<IObjectBindingExtension>(OutlinerItem)
 			: OutlinerItem->FindAncestorOfType<IObjectBindingExtension>(true);
 

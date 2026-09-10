@@ -72,6 +72,9 @@ private:
 	/** Handle for our sequencer control rig parameter track editor */
 	FDelegateHandle ControlRigParameterTrackCreateEditorHandle;
 
+	/** Handle for the sequencer track model creator that tags Control Rig parameter tracks for selection handling */
+	FDelegateHandle ControlRigParameterTrackModelHandle;
+
 	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
