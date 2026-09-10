@@ -1207,6 +1207,20 @@ public:
 			return LockStates.IsValidIndex(MemberId) ? LockStates[MemberId] : ELockState::Unlocked;
 		}
 
+		/** Clears dirty marks, for bulk element teardown (see TDataArrayImpl::Reset). */
+		void ResetMemberDirty(int32 MemberId)
+		{
+			checkf(GetLockState(MemberId) == ELockState::Unlocked, TEXT("Cannot reset a member's dirty marks after they have been locked for the update."));
+			if (DirtyMasks.IsValidIndex(MemberId))
+			{
+				DirtyMasks[MemberId].Reset();
+			}
+			if (NextDirtyMasks.IsValidIndex(MemberId))
+			{
+				NextDirtyMasks[MemberId].Reset();
+			}
+		}
+
 		/** Removes this update's deleted IDs from every member's dirty marks; dead IDs stay visible only in the deleted mask. */
 		void ClearDeletedMarks()
 		{
@@ -2092,6 +2106,32 @@ struct TSparseStorage
 #endif
 	}
 
+	/** Destructs every constructed element and releases all chunks; the ID slot range is unchanged. */
+	void ResetAllConstructed()
+	{
+		for (FChunkBitMask::FSetBitIterator It(ValidMask); It; ++It)
+		{
+			DestructItem(&Chunks.ElementAt(It.GetIndex()));
+		}
+
+		for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Chunks.Num(); ++ChunkIndex)
+		{
+			if (Chunks.Chunks[ChunkIndex] != nullptr)
+			{
+				FMemory::Free(Chunks.Chunks[ChunkIndex]);
+				Chunks.Chunks[ChunkIndex] = nullptr;
+			}
+		}
+
+		const int32 NumSlots = ValidMask.Num();
+		ValidMask.Reset(NumSlots);
+		ValidMask.PadToNum(NumSlots, false);
+
+		const int32 NumSummaryBits = ValidChunkSummary.Num();
+		ValidChunkSummary.Reset(NumSummaryBits);
+		ValidChunkSummary.PadToNum(NumSummaryBits, false);
+	}
+
 	SIZE_T GetAllocatedSize() const { return Chunks.GetAllocatedSize() + ValidMask.GetAllocatedSize() + ValidChunkSummary.GetAllocatedSize(); }
 
 	TChunkedStorage<DataType, ChunkSize, /*bLazyAlloc=*/true> Chunks;
@@ -2284,6 +2324,20 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	{
 		static_assert(SceneDataMapping == EMapping::Sparse, "The valid-mask chunk summary only exists for sparse storage");
 		return Live.GetValidChunkSummary();
+	}
+
+	/**
+	 * Destructs all elements and releases the storage.
+	 * Also clears any existing dirty marks to maintain the invariant that only existing elements can be dirty.
+	 * Being a bulk-operation it automatically syncs if performed on the render thread.
+	 */
+	void Reset()
+	{
+		static_assert(SceneDataMapping == EMapping::Sparse, "Reset requires sparse storage: dense elements live and die with their IDs");
+		checkf(!bEnableCopyOnWrite, TEXT("Reset of the CoW-enabled array %s is not supported (the snapshots would outlive their elements)."), this->GetDataTypeName());
+		FBaseAccessContext::FWriteScope Scope(DataManager.ResolveAccessContext(), this->GetResourceId());
+		Live.ResetAllConstructed();
+		DataManager.DirtyState.ResetMemberDirty(GetRegistrationId());
 	}
 
 	struct FIterator
