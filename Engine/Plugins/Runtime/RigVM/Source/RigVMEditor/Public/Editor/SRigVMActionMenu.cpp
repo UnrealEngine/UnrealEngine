@@ -206,7 +206,8 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 						.OnGetActionList(this, &SRigVMActionMenu::OnGetActionList)
 						.DraggedFromPins(DraggedFromPins)
 						.GraphObj(GraphObj)
-						
+						.bAllowPreselectedItemActivation(true)
+
 				]
 
 				// PROGRESS BAR
