@@ -212,6 +212,7 @@ Name | Description
 `testDataRetainMonths` | `integer`<br>The number of months to retain test data
 `testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
 `testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
+`testHealthMaxSessionsPerTest` | `integer`<br>Maximum number of test sessions to fetch per (test, metadata) pair when evaluating test health. Bounds the per-test query fan-out so a frequently-run test cannot crowd out session history for other tests being evaluated in the same pass. A test reporting under several metadata combinations (platform, config, ...) is bounded independently for each one, so its total contribution can exceed this value.
 `blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
 `blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
 `blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
