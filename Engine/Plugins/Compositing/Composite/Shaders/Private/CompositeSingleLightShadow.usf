@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/ShadowFilteringCommon.ush"
 
 Texture2D       SceneDepthTex;
 SamplerState    SceneDepthSampler;
+SCREEN_PASS_TEXTURE_VIEWPORT(SceneDepth)
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
 Texture2D       ShadowDepthTexture;
 SamplerState    ShadowDepthTextureSampler;
@@ -66,7 +69,10 @@ void MainPS(
     noperspective float4 InUVAndScreenPos : TEXCOORD0,
     out float4 OutColor : SV_Target0)
 {
-    float2 UV = InUVAndScreenPos.xy;
+    const float2 OutputPixelPos = InUVAndScreenPos.zw * Output_ScreenPosToViewportScale + Output_ScreenPosToViewportBias;
+    const float2 ViewportUV = (OutputPixelPos - Output_ViewportMin) * Output_ViewportSizeInverse;
+    const float2 UV = (ViewportUV * SceneDepth_ViewportSize + SceneDepth_ViewportMin) * SceneDepth_ExtentInverse;
+
     float SceneDepth = SceneDepthTex.SampleLevel(SceneDepthSampler, UV, 0).r;
     
     float4 WorldPosition = CalcWorldFromSceneDepth(UV, SceneDepth);
