@@ -58,7 +58,7 @@ public:
 
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
-		if (!Extension.bEnabled)
+		if (!Extension.bEnableRequested)
 		{
 			return;
 		}
@@ -68,6 +68,22 @@ public:
 		FScenePrimitiveDataRenderer& PrimitiveData = Extension.Scene.PrimitiveData;
 		const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 		auto CacheRW = Extension.Cache.GetWriteView();
+
+		if (!Extension.bEnabled)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTracingUVCache::Initialize);
+
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView())
+			{
+				PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
+			}
+
+			Extension.bEnabled = true;
+
+			UE_LOGF(LogPCGCompute, Verbose, "PCGRayTracingUVCache: Initialized with %d entries from %d scene primitives", Extension.Cache.Num(), Extension.Scene.GetNumPrimitives());
+
+			return;
+		}
 
 		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
@@ -113,27 +129,10 @@ void PCGRayTracingUVCache::RequestEnable_GameThread(FSceneInterface* SceneInterf
 
 	ENQUEUE_RENDER_COMMAND(EnablePCGRTUVCache)([RenderScene](FRHICommandListImmediate&)
 	{
-		FPCGRayTracingUVCacheExtension* Ext = RenderScene->GetExtensionPtr<FPCGRayTracingUVCacheExtension>();
-		if (!Ext || Ext->IsEnabled())
+		if (FPCGRayTracingUVCacheExtension* Ext = RenderScene->GetExtensionPtr<FPCGRayTracingUVCacheExtension>())
 		{
-			return;
+			Ext->RequestEnable();
 		}
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTracingUVCache::Initialize);
-		LLM_SCOPE_BYTAG(PCGCompute);
-
-		const auto Proxies = RenderScene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
-		auto CacheRW = Ext->Cache.GetWriteView();
-
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : RenderScene->PrimitiveData.GetIdView())
-		{
-			PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
-		}
-
-		Ext->SetEnabled(true);
-
-		UE_LOGF(LogPCGCompute, Verbose, "PCGRayTracingUVCache: Initialized with %d entries from %d scene primitives",
-			Ext->Cache.Num(), RenderScene->GetNumPrimitives());
 	});
 #endif
 }

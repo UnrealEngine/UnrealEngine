@@ -9,9 +9,7 @@
 
 #if RHI_RAYTRACING
 
-/** Scene extension that caches per-primitive UV SRV pointers for PCG GPU ray tracing.
- *  Populated on-demand when the first runtime gen original component registers, then maintained incrementally by the scene updater.
- */
+/** Scene extension that caches per-primitive UV SRV pointers for PCG GPU ray tracing. */
 class FPCGRayTracingUVCacheExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(PCGCOMPUTE_API, FPCGRayTracingUVCacheExtension);
@@ -29,7 +27,7 @@ public:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 	bool IsEnabled() const { return bEnabled; }
-	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
+	void RequestEnable() { bEnableRequested = true; }
 
 	/** Cached UV data per primitive. Entries are freed automatically with the persistent id. */
 	FScenePrimitiveData::TDataArraySparse<FCachedEntry> Cache;
@@ -38,6 +36,9 @@ public:
 
 private:
 	friend class FPCGRayTracingUVCacheUpdater;
+
+	/** Set once PCG has asked for the cache, before it has been built. */
+	bool bEnableRequested = false;
 
 	/** Set after initial build completes. */
 	bool bEnabled = false;
