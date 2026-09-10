@@ -60,7 +60,7 @@ void UMassAgentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Either MassReplication or MassIrisReplication's UMassNetClientSubsystem (or both) register
 	// with this on their own Initialize and provide the NetID -> Entity resolution.
 	NetworkSubsystem = Collection.InitializeDependency<UMassNetworkSubsystem>();
-	check(NetworkSubsystem || (World->IsGameWorld() == false));
+	check(NetworkSubsystem || (World->IsGameWorld() == false) || (World->GetNetMode() == NM_Standalone));
 	if (NetworkSubsystem)
 	{
 		NetworkSubsystem->OnEntityBound.AddUObject(this, &UMassAgentSubsystem::OnMassAgentAddedToReplication);
