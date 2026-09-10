@@ -614,12 +614,23 @@ static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuild
 		}
 	};
 
-	if (View.ViewFrustum.Planes.Num() >= 4)
+	const FMatrix& TranslatedWorldToClip = View.ViewMatrices.GetTranslatedWorldToClip();
+
+	// Create the TranslatedWorld clip planes used for culling similarly to SetupViewFrustum().
+	FConvexVolume TranslatedWorldViewFrustum;
+	GetViewFrustumBounds(TranslatedWorldViewFrustum, TranslatedWorldToClip, false);
+
+	if (TranslatedWorldViewFrustum.Planes.Num() >= 4)
 	{
-		ConvertPlaneToVector4f(PassParameters->LeftPlane,	View.ViewFrustum.Planes[0],	false);
-		ConvertPlaneToVector4f(PassParameters->RightPlane,	View.ViewFrustum.Planes[1],	true);
-		ConvertPlaneToVector4f(PassParameters->TopPlane,		View.ViewFrustum.Planes[2],	true);
-		ConvertPlaneToVector4f(PassParameters->BottomPlane,	View.ViewFrustum.Planes[3],	false);
+		FPlane NearClippingPlane = FPlane(EForceInit::ForceInit);
+		TranslatedWorldToClip.GetFrustumNearPlane(NearClippingPlane);
+
+		ConvertPlaneToVector4f(PassParameters->LeftPlane,	TranslatedWorldViewFrustum.Planes[0],	false);
+		ConvertPlaneToVector4f(PassParameters->RightPlane,	TranslatedWorldViewFrustum.Planes[1],	true);
+		ConvertPlaneToVector4f(PassParameters->TopPlane,	TranslatedWorldViewFrustum.Planes[2],	true);
+		ConvertPlaneToVector4f(PassParameters->BottomPlane,	TranslatedWorldViewFrustum.Planes[3],	false);
+
+		ConvertPlaneToVector4f(PassParameters->NearPlane,	NearClippingPlane, false);
 	}
 	else
 	{
@@ -628,8 +639,8 @@ static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuild
 		PassParameters->RightPlane	= FVector4f::Zero();
 		PassParameters->TopPlane	= FVector4f::Zero();
 		PassParameters->BottomPlane	= FVector4f::Zero();
+		PassParameters->NearPlane	= FVector4f::Zero();
 	}
-	ConvertPlaneToVector4f(PassParameters->NearPlane,	View.NearClippingPlane,			false);
 
 	float TileCoveredResolutionX = View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTilePixelSize * View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTileCullingDataTextureResolution.X;
 	float TileCoveredResolutionY = View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTilePixelSize * View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTileCullingDataTextureResolution.Y;
@@ -960,9 +971,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		return;
 	}
 
-	// Temporary unsorted GPU instance data and per-instance world-space center positions, used while we build the sort keys.
+	// Temporary unsorted GPU instance data and per-instance translated world-space center positions, used while we build the sort keys.
 	FAmbientLightingVolumeGPUInstanceData* UnsortedInstanceData = (FAmbientLightingVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FAmbientLightingVolumeGPUInstanceData) * InstanceCount, 16);
-	FVector* UnsortedCenterPos = (FVector*)GraphBuilder.Alloc(sizeof(FVector) * InstanceCount, 16);
+	FVector3f* UnsortedCenterTranslatedWorldPos = (FVector3f*)GraphBuilder.Alloc(sizeof(FVector3f) * InstanceCount, 16);
 	TArray<FAmbientLightingVolumeSortKey> SortKeys;
 	SortKeys.SetNumUninitialized(InstanceCount);
 
@@ -997,30 +1008,30 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 		FAmbientLightingVolumeGPUInstanceData* It = &UnsortedInstanceData[FinalCount];
 
-		const FVector3f TranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + Proxy->VolumeTransform.GetTranslation());
+		const FVector3f VolumeTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + Proxy->VolumeTransform.GetTranslation());
 
 		FVector XAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::X);
 		FVector YAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::Y);
 		FVector ZAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::Z);
 		FVector Scales = Proxy->VolumeTransform.GetScale3D().GetAbs();
 
-		// Data0.xyz = XAxis.xyz, Data0.w = TranslatedWorldPosition.x
+		// Data0.xyz = XAxis.xyz, Data0.w = VolumeTranslatedWorldPosition.x
 		It->Data0[0] = AsUint32(XAxis.X);
 		It->Data0[1] = AsUint32(XAxis.Y);
 		It->Data0[2] = AsUint32(XAxis.Z);
-		It->Data0[3] = AsUint32(TranslatedWorldPosition.X);
+		It->Data0[3] = AsUint32(VolumeTranslatedWorldPosition.X);
 
-		// Data1.xyz = YAxis.xyz, Data1.w = TranslatedWorldPosition.y
+		// Data1.xyz = YAxis.xyz, Data1.w = VolumeTranslatedWorldPosition.y
 		It->Data1[0] = AsUint32(YAxis.X);
 		It->Data1[1] = AsUint32(YAxis.Y);
 		It->Data1[2] = AsUint32(YAxis.Z);
-		It->Data1[3] = AsUint32(TranslatedWorldPosition.Y);
+		It->Data1[3] = AsUint32(VolumeTranslatedWorldPosition.Y);
 
-		// Data2.xyz = ZAxis.xyz, Data2.w = TranslatedWorldPosition.z
+		// Data2.xyz = ZAxis.xyz, Data2.w = VolumeTranslatedWorldPosition.z
 		It->Data2[0] = AsUint32(ZAxis.X);
 		It->Data2[1] = AsUint32(ZAxis.Y);
 		It->Data2[2] = AsUint32(ZAxis.Z);
-		It->Data2[3] = AsUint32(TranslatedWorldPosition.Z);
+		It->Data2[3] = AsUint32(VolumeTranslatedWorldPosition.Z);
 
 		// Data3.xyz = Scales, Data3.w = SoftTransitionDistance
 		It->Data3[0] = AsUint32(Scales.X);
@@ -1043,8 +1054,8 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		It->Data5[2] = AsUint32(Proxy->SpecularTint.B);
 		It->Data5[3] = 0;
 
-		// Cache the world-space center so we can compute the per-view distance for sorting below.
-		UnsortedCenterPos[FinalCount] = Proxy->VolumeTransform.GetTranslation();
+		// Cache the translated world space center so we can compute the per-view distance for sorting below.
+		UnsortedCenterTranslatedWorldPos[FinalCount] = VolumeTranslatedWorldPosition;
 
 #if UE_ENABLE_DEBUG_DRAWING
 		if (OutDebugSubmittedMask)
@@ -1071,11 +1082,11 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	SortKeys.SetNum(FinalCount, EAllowShrinking::No);
 
 	// 1. Sort all the volumes by priority then distance (analogous to FLocalFogVolumeSortKey sorting).
-	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	const FVector3f ViewTranslatedWorldPosition = FVector3f(View.ViewMatrices.GetTranslatedViewMatrix().GetOrigin());
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
 		const uint64 Index = SortKeys[i].AmbientLightVolume.Index;
-		const float DistanceToView = float((UnsortedCenterPos[Index] - ViewOrigin).Size());
+		const float DistanceToView = (UnsortedCenterTranslatedWorldPos[Index] - ViewTranslatedWorldPosition).Size();
 		SortKeys[i].AmbientLightVolume.Distance = BitCast<uint32>(DistanceToView);
 	}
 	SortKeys.Sort();
@@ -1089,20 +1100,19 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	// 2. Build the final GPU buffers in sorted order.
 	FAmbientLightingVolumeGPUInstanceData* InstanceData = (FAmbientLightingVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FAmbientLightingVolumeGPUInstanceData) * FinalCount, 16);
-	FVector4f* CullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount, 16);
+	FVector4f* TranslatedWorldCullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount, 16);
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
 		const FAmbientLightingVolumeSortKey SortedKey = SortKeys[i + DiscardedOffset];
 		const int32 CompactedIndex = int32(SortedKey.AmbientLightVolume.Index);
 		InstanceData[i] = UnsortedInstanceData[CompactedIndex];
 
-		// Culling data is a bounding sphere (center in world space, radius = maximum axis scale).
-		const FVector& WorldCenter = UnsortedCenterPos[CompactedIndex];
+		// Culling data is a bounding sphere (center in translated world space, radius = maximum axis scale).
+		const FVector3f& TranslatedWorldCenter = UnsortedCenterTranslatedWorldPos[CompactedIndex];
 		const float SphereRadius = InstanceData[i].GetMaximumScale();
-		CullingData[i] = FVector4f((float)WorldCenter.X, (float)WorldCenter.Y, (float)WorldCenter.Z, SphereRadius);
+		TranslatedWorldCullingData[i] = FVector4f(TranslatedWorldCenter, SphereRadius);
 
-		const FVector3d TranslatedWorldCenter(View.ViewMatrices.GetPreViewTranslation() + WorldCenter);
-		TranslatedWorldAABB += FBox3d(TranslatedWorldCenter - FVector3d(SphereRadius), TranslatedWorldCenter + FVector3d(SphereRadius));
+		TranslatedWorldAABB += FBox3d(TranslatedWorldCenter - FVector3f(SphereRadius), TranslatedWorldCenter + FVector3f(SphereRadius));
 
 #if UE_ENABLE_DEBUG_DRAWING
 		if (OutDebugSubmittedMask)
@@ -1131,7 +1141,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer = CreateVertexBuffer(
 		GraphBuilder, TEXT("AmbientLightingVolume.GPUInstanceCullingDataBuffer"),
 		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), FinalCount),
-		CullingData, FinalCount * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
+		TranslatedWorldCullingData, FinalCount * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F);
 
 	// Create the texture that will contain the tiled culled result: count in the first slice, indices in remaining slices.

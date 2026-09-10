@@ -111,7 +111,6 @@ void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 		}
 
 		float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
-		Sphere.xyz += DFHackToFloat(PrimaryView.PreViewTranslation).xyz;	// TODO move culling data into translated world space to avoid this translation here. Need to adapte the screen tile culling above too. See also TranslatedWorldCenter.
 
 		bool bCompletelyOutside = false;
 		UNROLL
