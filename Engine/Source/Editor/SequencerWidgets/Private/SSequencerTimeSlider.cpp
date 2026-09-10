@@ -38,8 +38,23 @@ void SSequencerTimeSlider::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply SSequencerTimeSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	TimeSliderController->OnTimeSliderMouseButtonDown( *this, MyGeometry, MouseEvent );
-	return FReply::Handled().CaptureMouse(AsShared()).PreventThrottling();
+	const FReply ControllerReply = TimeSliderController->OnTimeSliderMouseButtonDown(*this, MyGeometry, MouseEvent);
+
+	FReply Reply = FReply::Handled().PreventThrottling();
+
+	// Re-capturing releases first, which Slate reports to this widget as a capture loss
+	if (!HasMouseCapture())
+	{
+		Reply.CaptureMouse(AsShared());
+
+		// High precision only comes with a capture request, so the drag replies that follow cannot add it
+		if (ControllerReply.ShouldUseHighPrecisionMouse())
+		{
+			Reply.UseHighPrecisionMouseMovement(AsShared());
+		}
+	}
+
+	return Reply;
 }
 
 FReply SSequencerTimeSlider::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -70,6 +85,13 @@ FReply SSequencerTimeSlider::OnMouseWheel( const FGeometry& MyGeometry, const FP
 FCursorReply SSequencerTimeSlider::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	return TimeSliderController->OnCursorQuery( *this, MyGeometry, CursorEvent );
+}
+
+void SSequencerTimeSlider::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SWidget::OnMouseCaptureLost(CaptureLostEvent);
+
+	TimeSliderController->OnMouseCaptureLost();
 }
 
 void SSequencerTimeSlider::OnFocusLost(const FFocusEvent& InFocusEvent)

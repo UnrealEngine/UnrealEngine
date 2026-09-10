@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AbandonedDragCleanup.h"
 #include "ScopedTransaction.h"
 #include "SequencerCommonHelpers.h"
 #include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
@@ -41,6 +42,11 @@ public:
 
 	//~ End IToolableTimelineEditTool
 
+	//~ Begin ISequencerInputHandler
+	virtual void OnMouseCaptureLost() override;
+	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
+	//~ End ISequencerInputHandler
+
 	TSharedRef<FToolableTimeline> GetTimelineChecked() const;
 
 	/**
@@ -50,6 +56,9 @@ public:
 	bool IsToolActivated() const;
 
 	virtual bool IsDragging() const { return false; }
+
+	/** @return True while mouse-down state exists, even before the drag threshold is crossed */
+	virtual bool HasMouseDownOperation() const { return false; }
 
 	virtual bool HasHoverHit() const { return false; }
 
@@ -70,6 +79,18 @@ protected:
 	virtual void OnDragStart(const FMouseInputData& InMouseInput) = 0;
 	virtual void OnDrag(const FMouseInputData& InMouseInput) = 0;
 	virtual void OnDragEnd(const bool bInCommit = true) = 0;
+
+	/** Tool-specific handling for an interaction abandoned by mouse capture loss or focus loss */
+	virtual void OnDragAbandoned() {}
+
+	/** Cleans up drags abandoned by mouse capture loss or focus loss */
+	FAbandonedDragCleanup AbandonedDragCleanup;
+
+	/** Takes ownership of the mouse-down state for a new interaction, tearing down any abandoned drag first */
+	void BeginDragInteraction();
+
+	/** Schedules OnDragAbandoned for the next tick, closing the tool then if the abandon asked for it */
+	void ScheduleAbandonedDragCleanup();
 
 	FToolableTimelineKeySelection& GetTimelineKeySelection() const;
 

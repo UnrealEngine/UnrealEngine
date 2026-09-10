@@ -482,6 +482,10 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 		{
 			Transaction.Reset();
 		}
+		void OnDragAbandoned() override
+		{
+			Transaction.Reset();
+		}
 		FCursorReply GetCursor() const override
 		{
 			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);

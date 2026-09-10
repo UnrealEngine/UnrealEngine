@@ -25,6 +25,8 @@ public:
 	FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 
 	/*~ STrackAreaView */
 	void OnResized(const FVector2D& OldSize, const FVector2D& NewSize) override;

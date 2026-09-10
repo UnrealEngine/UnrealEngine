@@ -81,6 +81,7 @@ public:
 	virtual FReply OnKeyDown(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
+	virtual void OnMouseCaptureLost() override;
 	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
 
 	//~ End ITimeSliderController
@@ -159,6 +160,9 @@ protected:
 	virtual bool AreRangesDisplayFrameAligned() const override;
 
 	virtual bool ReservesSingleMarkRow() const override;
+
+	virtual bool HasAbandonableDrag() const override;
+	virtual void CleanupAbandonedDrag() override;
 
 	//~ End FSequencerTimeSliderController
 

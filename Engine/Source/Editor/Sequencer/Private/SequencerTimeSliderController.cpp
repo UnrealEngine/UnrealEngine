@@ -1508,8 +1508,74 @@ void FSequencerTimeSliderController::EndAnyInProgressTransactionalDrag()
 	bMouseDownInRegion = false;
 }
 
+void FSequencerTimeSliderController::OnMouseCaptureLost()
+{
+	DeferAbandonedDragCleanup();
+}
+
+void FSequencerTimeSliderController::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+{
+	if (UE::Sequencer::FAbandonedDragCleanup::IsMouseButtonHeld())
+	{
+		return;
+	}
+
+	DeferAbandonedDragCleanup();
+}
+
+bool FSequencerTimeSliderController::HasTransactionalDrag() const
+{
+	return MouseDragType == DRAG_PLAYBACK_START
+		|| MouseDragType == DRAG_PLAYBACK_END
+		|| MouseDragType == DRAG_SELECTION_START
+		|| MouseDragType == DRAG_SELECTION_END
+		|| MouseDragType == DRAG_MARK
+		|| MouseDragType == DRAG_MARK_START
+		|| MouseDragType == DRAG_MARK_END;
+}
+
+bool FSequencerTimeSliderController::HasAbandonableDrag() const
+{
+	// Scrubbing stays excluded, see EndAnyInProgressTransactionalDrag
+	return HasTransactionalDrag() || MouseDragType == DRAG_SETTING_RANGE || bPanning;
+}
+
+void FSequencerTimeSliderController::DeferAbandonedDragCleanup()
+{
+	if (!HasAbandonableDrag())
+	{
+		return;
+	}
+
+	// A newer interaction skips this. Its ResetMouseDown owns the drag state now.
+	AbandonedDragCleanup.Schedule([this]()
+		{
+			CleanupAbandonedDrag();
+		});
+}
+
+void FSequencerTimeSliderController::CleanupAbandonedDrag()
+{
+	EndAnyInProgressTransactionalDrag();
+
+	// A range zoom or pan has no transaction, but its state paints the zoom marquee and blocks the
+	// next context menu until a press resets it
+	if (MouseDragType == DRAG_SETTING_RANGE)
+	{
+		MouseDragType = DRAG_NONE;
+	}
+
+	DragMarkedFrameIndex = INDEX_NONE;
+	DragMarkedFrameStartFrames.Empty();
+	DistanceDragged = 0.f;
+	ResetMouseInput();
+}
+
 void FSequencerTimeSliderController::ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	// A new interaction owns the drag state now
+	AbandonedDragCleanup.BeginDrag();
+
 	// If a transactional drag is already in progress (e.g. user clicked RMB while
 	// LMB-dragging a playback range marker), fire its End delegate now so the
 	// transaction the BeginDrag opened doesn't get orphaned by the clobber below.
@@ -1629,9 +1695,15 @@ FReply FSequencerTimeSliderController::OnMouseButtonDownImpl(SWidget& WidgetOwne
 			const FFrameTime ScrubTime = ComputeScrubTimeFromMouse(InGeometry, InPointerEvent, RangeToScreen);
 			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseButton);
 
-			return FReply::Handled()
-				.CaptureMouse(WidgetOwner.AsShared())
-				.PreventThrottling();
+			FReply Reply = FReply::Handled().PreventThrottling();
+
+			// Re-capturing releases first, which Slate reports to the widget as a capture loss
+			if (!WidgetOwner.HasMouseCapture())
+			{
+				Reply.CaptureMouse(WidgetOwner.AsShared());
+			}
+
+			return Reply;
 		}
 	}
 
@@ -1952,7 +2024,8 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl(SWidget& WidgetOwner
 
 	if (DistanceDragged != 0.f && (bHandleLeftMouseButton || bHandleRightMouseButton))
 	{
-		return FReply::Handled().CaptureMouse(WidgetOwner.AsShared());
+		// Re-capturing releases first, which Slate reports to the widget as a capture loss
+		return WidgetOwner.HasMouseCapture() ? FReply::Handled() : FReply::Handled().CaptureMouse(WidgetOwner.AsShared());
 	}
 
 	return FReply::Handled();

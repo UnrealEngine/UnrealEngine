@@ -80,6 +80,7 @@ public:
 
 	//~ Begin FToolableTimelineBaseTool
 	virtual bool IsDragging() const override;
+	virtual bool HasMouseDownOperation() const override;
 	virtual bool HasHoverHit() const override;
 	virtual bool CanPersistThroughChannelRecache() const override;
 	virtual void OnChannelModelsRecached() override;
@@ -105,8 +106,6 @@ public:
 	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
-
 	//~ End ISequencerInputHandler
 	
 protected:
@@ -114,6 +113,7 @@ protected:
 	virtual void OnDragStart(const FMouseInputData& InMouseInput) override;
 	virtual void OnDrag(const FMouseInputData& InMouseInput) override;
 	virtual void OnDragEnd(const bool bInCommit = true) override;
+	virtual void OnDragAbandoned() override;
 	//~ End FToolableTimelineBaseTool
 
 private:

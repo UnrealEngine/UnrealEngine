@@ -86,7 +86,8 @@ public class Sequencer : ModuleRules
 				"PropertyEditor",
 				"SceneOutliner",
 				"CurveEditor",
-				"Analytics"
+				"Analytics",
+				"SequencerCore"
 				}
 			);
 

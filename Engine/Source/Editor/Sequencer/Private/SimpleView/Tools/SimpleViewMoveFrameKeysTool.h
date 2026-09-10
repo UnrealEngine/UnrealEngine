@@ -52,8 +52,9 @@ public:
 	//~ End IToolableTimelineEditTool
 
 	//~ Begin FToolableTimelineBaseTool
-	virtual bool IsDragging() const;
-	virtual bool HasHoverHit() const;
+	virtual bool IsDragging() const override;
+	virtual bool HasMouseDownOperation() const override;
+	virtual bool HasHoverHit() const override;
 	// Defer mid-drag rebuilds: a switch-key drag over an existing key makes the tracker recompensate and broadcast
 	// a data change whose rebuild would strand this tool's weak-pointer drag cache and abort the drag.
 	virtual bool ShouldDeferChannelRecacheWhileDragging() const override { return true; }
@@ -71,8 +72,6 @@ public:
 	virtual FReply OnMouseMove(SWidget& OwnerWidget
 		, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 
-	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
-
 	//~ End ISequencerInputHandler
 
 protected:
@@ -80,6 +79,7 @@ protected:
 	virtual void OnDragStart(const FMouseInputData& InMouseInput) override;
 	virtual void OnDrag(const FMouseInputData& InMouseInput) override;
 	virtual void OnDragEnd(const bool bInCommit = true) override;
+	virtual void OnDragAbandoned() override;
 	//~ End FToolableTimelineBaseTool
 
 	void StopDragIfPossible(const bool bInCommit = true);

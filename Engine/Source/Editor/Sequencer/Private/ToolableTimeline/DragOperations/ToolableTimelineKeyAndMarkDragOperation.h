@@ -118,7 +118,7 @@ public:
 	{
 		if (KeyDragOperation.IsSet())
 		{
-			KeyDragOperation->RestoreInitialKeyTimes();
+			KeyDragOperation->RestoreInitialKeyTimes(InTimeline);
 		}
 
 		if (MarkDragOperation.IsSet())
@@ -129,8 +129,8 @@ public:
 		}
 		ApplySectionDelta(InTimeline, FFrameTime(0), EPropertyChangeType::Interactive);
 
-		// Keys were restored outside the cache-apply path, so forget the last applied delta. The next
-		// drag update re-applies whenever its delta differs from zero (an unset delta counts as zero).
+		// Keys are back at their initial times, so forget the last applied delta. The next drag update
+		// re-applies whenever its delta differs from zero (an unset delta counts as zero).
 		LastAppliedKeyDelta.Reset();
 
 		// Sections are back at their initial state, so clear their delta too. Leaving it set would make

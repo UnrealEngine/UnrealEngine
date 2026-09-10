@@ -204,6 +204,11 @@ void FEditToolDragOperation_Stretch::OnEndDrag( const FPointerEvent& MouseEvent,
 	Transaction.Reset();
 }
 
+void FEditToolDragOperation_Stretch::OnDragAbandoned()
+{
+	Transaction.Reset();
+}
+
 bool FEditToolDragOperation_Stretch::IsKeyApplicable(FKeyHandle KeyHandle, const FViewModelPtr& Owner) const
 {
 	TSharedPtr<FChannelModel> Channel = Owner.ImplicitCast();

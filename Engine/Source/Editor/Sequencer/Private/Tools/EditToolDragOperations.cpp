@@ -79,6 +79,11 @@ int32 FEditToolDragOperation::OnPaint(const FGeometry& AllottedGeometry, const F
 	return LayerId;
 }
 
+void FEditToolDragOperation::OnDragAbandoned()
+{
+	EndTransaction();
+}
+
 void FEditToolDragOperation::BeginTransaction( TSet<UMovieSceneSection*>& Sections, const FText& TransactionDesc )
 {
 	// Begin an editor transaction and mark the section as transactional so it's state will be saved
@@ -144,6 +149,7 @@ FResizeSection::FResizeSection( FSequencer& InSequencer, bool bInDraggingByEnd, 
 	: FEditToolDragOperation( InSequencer )
 	, bDraggingByEnd(bInDraggingByEnd)
 	, bIsSlipping(bInIsSlipping)
+	, bIsDilating(false)
 	, MouseDownTime(0)
 {
 	TSet<UMovieSceneSection*> SelectedSections = Sequencer.GetViewModel()->GetSelection()->GetSelectedSections();
@@ -187,7 +193,7 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 	SectionInitTimes.Empty();
 
-	bool bIsDilating = MouseEvent.IsControlDown();
+	bIsDilating = MouseEvent.IsControlDown();
 	PreDragSectionData.Empty();
 
 	for (UMovieSceneSection* Section : Sections)
@@ -241,11 +247,19 @@ void FResizeSection::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D Loca
 
 void FResizeSection::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
 {
-	bool bIsDilating = MouseEvent.IsControlDown();
+	FinishDrag(MouseEvent.IsControlDown());
+}
 
+void FResizeSection::OnDragAbandoned()
+{
+	FinishDrag(bIsDilating);
+}
+
+void FResizeSection::FinishDrag(const bool bInIsDilating)
+{
 	TOptional<EMovieSceneDataChangeType> ChangeNotification;
 
-	if (!bIsDilating)
+	if (!bInIsDilating)
 	{
 		TSet<UMovieSceneTrack*> Tracks;
 		FMovieSceneSectionMovedParams SectionMovedParams(EPropertyChangeType::ValueSet);
@@ -286,7 +300,7 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 
-	bool bIsDilating = MouseEvent.IsControlDown();
+	bIsDilating = MouseEvent.IsControlDown();
 
 	ESequencerScrubberStyle ScrubStyle = Sequencer.GetScrubStyle();
 
@@ -988,6 +1002,16 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 }
 
 void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)
+{
+	FinishDrag();
+}
+
+void FMoveKeysAndSections::OnDragAbandoned()
+{
+	FinishDrag();
+}
+
+void FMoveKeysAndSections::FinishDrag()
 {
 	using namespace UE::Sequencer;
 

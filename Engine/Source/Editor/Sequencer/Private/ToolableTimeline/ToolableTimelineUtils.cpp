@@ -410,10 +410,15 @@ bool ShouldUseControlModifierToMoveKeys()
 
 FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
 {
-	return FReply::Handled()
-		.CaptureMouse(InOwnerWidget)
-		.UseHighPrecisionMouseMovement(InOwnerWidget)
-		.PreventThrottling();
+	FReply Reply = FReply::Handled().PreventThrottling();
+
+	// Re-capturing releases first, which Slate reports to this widget as a capture loss
+	if (!InOwnerWidget->HasMouseCapture())
+	{
+		Reply.CaptureMouse(InOwnerWidget).UseHighPrecisionMouseMovement(InOwnerWidget);
+	}
+
+	return Reply;
 }
 
 } // namespace UE::Sequencer::ToolableTimeline::Utils

@@ -47,9 +47,10 @@ public:
 		return false;
 	}
 
-	void RestoreInitialKeyTimes()
+	void RestoreInitialKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
 	{
 		ChannelCache.RestoreInitialFrameTimes();
+		ChannelCache.ApplyKeyTimes(InTimeline);
 	}
 
 protected:
