@@ -69,13 +69,6 @@ namespace UE::IoStore
 				TEXT("When the request with a debug name partially matching this cvar is found iostore will print a message to the log on which a breakpoint can be placed.")
 			);
 
-		int32 IoStoreSimulateHttpError = -1;
-		static FAutoConsoleVariableRef CVar_IoStoreSimulateHttpError(
-				TEXT("iostore.SimulateHttpError"),
-				IoStoreSimulateHttpError,
-				TEXT("Simulate http error code in iostore.")
-			);
-
 		float IoStoreChunkMissingErrorChance = 0.0f;
 		static FAutoConsoleVariableRef CVar_IoStoreChunkMissingErrorChange(
 			TEXT("iostore.ChunksMissingRandomErrorChance"),

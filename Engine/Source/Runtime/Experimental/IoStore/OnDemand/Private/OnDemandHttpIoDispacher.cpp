@@ -163,14 +163,6 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherShutdownTimeoutSeconds(
 	ECVF_Default
 );
 
-/** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
-int32 GIasHttpPrimaryEndpoint = 0;
-static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(
-	TEXT("ias.HttpPrimaryEndpoint"),
-	GIasHttpPrimaryEndpoint,
-	TEXT("Primary endpoint to use returned from the distribution endpoint")
-);
-
 int32 GIasHttpTimeOutMs = 10 * 1000;
 static FAutoConsoleVariableRef CVar_IasHttpTimeOutMs(
 	TEXT("ias.HttpTimeOutMs"),
@@ -197,27 +189,6 @@ static FAutoConsoleVariableRef CVar_IoReportAnalytics(
 	TEXT("ias.ReportAnalytics"),
 	GIasReportAnalyticsEnabled,
 	TEXT("Enables reporting statics to the analytics system")
-);
-
-static int32 GDistributedEndpointRetryWaitTime = 15;
-static FAutoConsoleVariableRef CVar_DistributedEndpointRetryWaitTime(
-	TEXT("ias.DistributedEndpointRetryWaitTime"),
-	GDistributedEndpointRetryWaitTime,
-	TEXT("How long to wait (in seconds) after failing to resolve a distributed endpoint before retrying")
-);
-
-static int32 GDistributedEndpointAttemptCount = 5;
-static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
-	TEXT("ias.DistributedEndpointAttemptCount"),
-	GDistributedEndpointAttemptCount,
-	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
-);
-
-bool GIasEnableRequestHandleClear = true;
-static FAutoConsoleVariableRef CVar_EnableRequestHandleClear(
-	TEXT("ias.EnableRequestHandleClear"),
-	GIasEnableRequestHandleClear,
-	TEXT("When enabled FChunkRequest::HttpRequest will be cleared when the request callback is triggered")
 );
 
 #if UE_ALLOW_CACHE_POISONING
@@ -332,14 +303,6 @@ static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
 	TEXT("ias.HttpFailTimeOutMs"),
 	GIasHttpFailTimeOutMs,
 	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)"),
-	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
-);
-
-bool GIasHttpAllowChunkedXfer = true;
-static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
-	TEXT("ias.HttpAllowChunkedXfer"),
-	GIasHttpAllowChunkedXfer,
-	TEXT("Enable/disable IAS' support for chunked transfer encoding"),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
