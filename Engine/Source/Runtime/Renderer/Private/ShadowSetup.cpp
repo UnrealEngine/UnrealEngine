@@ -5848,17 +5848,9 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 			// Check primitives in this packet's slice of the live-chunk list; each chunk word covers 64 persistent ids and the set bits are the live ones
 			for (const int32 ChunkIndex : TConstArrayView<int32>(TaskData.LiveChunks).Slice(StartChunkIndex, NumChunks))
 			{
-				const int32 ChunkStartBit = ChunkIndex * SceneData::FChunkBitMask::BitsPerWord;
-
-				uint64 AllocatedBits = AllocatedIdMask.GetChunkWord(ChunkIndex);
-				while (AllocatedBits != 0ULL)
+				SceneData::ForEachIdInChunk<FPersistentPrimitiveIndex>(ChunkIndex, AllocatedIdMask.GetChunkWord(ChunkIndex), [&](FPersistentPrimitiveIndex ScenePrimitiveId)
 				{
-					const int32 IndexInChunk = (int32)FMath::CountTrailingZeros64(AllocatedBits);
-					AllocatedBits &= AllocatedBits - 1ULL;
-
-					const FPersistentPrimitiveIndex ScenePrimitiveId { ChunkStartBit + IndexInChunk };
 					const FPrimitiveFlagsCompact PrimitiveFlagsCompact = ScenePrimitiveFlagsCompact[ScenePrimitiveId];
-
 					// Nanite has its own culling.
 					if (PrimitiveFlagsCompact.bCastDynamicShadow && !PrimitiveFlagsCompact.bIsNaniteMesh)
 					{
@@ -5866,7 +5858,7 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 
 						FilterPrimitiveForShadows(StaticMeshContext, TaskData, PrimitiveSceneInfoCompact);
 					}
-				}
+				});
 			}
 		}
 
