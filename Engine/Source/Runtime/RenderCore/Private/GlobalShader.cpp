@@ -14,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderSerialization.h"
 #include "String/BytesToHex.h"
 #include "Tasks/Task.h"
@@ -575,6 +576,12 @@ void FGlobalShaderType::SetupCompileEnvironment(EShaderPlatform Platform, int32 
 
 	// Modify the compilation environment based on platform.
 	FGlobalShaderConfigDefines::ApplyConfigDefines(Parameters, Environment);
+
+	// Set precision environment first, so shader type has a chance to override it
+	if (UE::ShaderCompiler::GetDefaultShaderFloatPrecisionOverride(Platform) == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full)
+	{
+		Environment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
+	}
 
 	// Allow the shader type to modify its compile environment.
 	ModifyCompilationEnvironment(Parameters, Environment);

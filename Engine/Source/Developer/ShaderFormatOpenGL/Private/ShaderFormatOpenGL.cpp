@@ -110,7 +110,7 @@ public:
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), HlslccSubstituteValueForDxc);
 		Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_ATTRIBUTES"), (uint32)1);
 
-		if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_ForceFullFloatPrecision))
 		{
 			Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
 		}

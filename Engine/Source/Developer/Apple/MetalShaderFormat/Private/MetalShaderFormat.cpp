@@ -488,7 +488,7 @@ public:
 		
 		if (!bUseMetalShaderConverter)
 		{
-			if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_ForceFullFloatPrecision))
 			{
 				Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
 			}

@@ -2001,12 +2001,13 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 		
 		{
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
-			if (CVar && CVar->GetInt() > 0)
+			const UE::ShaderCompiler::EShaderFloatPrecisionOverride DefaultPrecision = UE::ShaderCompiler::GetDefaultShaderFloatPrecisionOverride(Platform);
+			if (DefaultPrecision == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full_MaterialExpressionsOnly ||
+				DefaultPrecision == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full)
 			{
 				KeyGen.AppendSeparator();
 				KeyGen.Append(TEXT("highp"));
-				KeyGen.Append(CVar->GetInt());
+				KeyGen.Append(static_cast<int32>(DefaultPrecision));
 			}
 		}
 

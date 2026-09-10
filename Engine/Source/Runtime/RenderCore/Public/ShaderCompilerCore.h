@@ -32,7 +32,7 @@ using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 35;
+inline const int32 ShaderCompileWorkerInputVersion = 36;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 32;
 // this is for the protocol, not the data.
@@ -48,6 +48,17 @@ extern RENDERCORE_API const FGuid UE_SHADER_CACHE_VERSION;
 namespace UE::ShaderCompiler
 {
 	RENDERCORE_API bool ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input);
+
+	enum class EShaderFloatPrecisionOverride : uint8
+	{
+		None,
+		Half,
+		Full_MaterialExpressionsOnly,
+		Full
+	};
+
+	/** Project-wide shader float precision, before material or shader type overrides. Applies to all shader stages. */
+	RENDERCORE_API EShaderFloatPrecisionOverride GetDefaultShaderFloatPrecisionOverride(EShaderPlatform ShaderPlatform);
 }
 
 /** Returns the path where shader compilation related artifacts should be stored when running on a build machine */

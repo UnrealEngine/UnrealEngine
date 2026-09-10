@@ -10,6 +10,7 @@
 #include "Compression/OodleDataCompression.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
@@ -801,6 +802,26 @@ static bool CheckCombinedCompilerFlags(const FShaderCompilerInput& Input, ECompi
 	return Input.Environment.CompilerFlags.Contains(InFlags) || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(InFlags));
 }
 
+UE::ShaderCompiler::EShaderFloatPrecisionOverride UE::ShaderCompiler::GetDefaultShaderFloatPrecisionOverride(EShaderPlatform ShaderPlatform)
+{
+	if (IsMobilePlatform(ShaderPlatform))
+	{
+		static const IConsoleVariable* CVarFloatPrecisionMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
+		const int32 Mode = CVarFloatPrecisionMode ? FMath::Clamp(CVarFloatPrecisionMode->GetInt(), 0, 2) : 0;
+		switch (Mode)
+		{
+		case 1:
+			// EMobileFloatPrecisionMode::Full_MaterialExpressionOnly
+			return EShaderFloatPrecisionOverride::Full_MaterialExpressionsOnly;
+		case 2:
+			// EMobileFloatPrecisionMode::Full
+			return EShaderFloatPrecisionOverride::Full;
+		};
+	}
+	
+	return EShaderFloatPrecisionOverride::None;
+}
+
 bool UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input)
 {
 	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform()) || Input.Environment.CompilerFlags.Contains(CFLAG_ForceBindful))
@@ -1249,7 +1270,6 @@ void FShaderCompilerEnvironment::Merge(const FShaderCompilerEnvironment& Other)
 	Definitions->Merge(*Other.Definitions);
 	CompileArgs.Append(Other.CompileArgs);
 	RenderTargetOutputFormatsMap.Append(Other.RenderTargetOutputFormatsMap);
-	FullPrecisionInPS |= Other.FullPrecisionInPS;
 }
 
 void FShaderCompilerEnvironment::DumpDefinitionsAsCsv(const FString& OutputPath) const
@@ -1543,7 +1563,6 @@ void FShaderCompilerEnvironment::SerializeEverythingButFiles(FArchive& Ar)
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
 	Ar << SpecializationConstantValues;
-	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
 		ResourceTableMap.FixupOnLoad(UniformBufferMap);
@@ -1560,7 +1579,6 @@ void FShaderCompilerEnvironment::SerializeCompilationDependencies(FArchive& Ar)
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
 	Ar << SpecializationConstantValues;
-	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
 		ResourceTableMap.FixupOnLoad(UniformBufferMap);

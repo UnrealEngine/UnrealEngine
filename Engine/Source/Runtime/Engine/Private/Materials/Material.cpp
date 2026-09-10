@@ -60,6 +60,7 @@
 #include "EditorSupportDelegates.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "ShaderCompiler.h"
+#include "ShaderCompilerCore.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"
@@ -4683,39 +4684,34 @@ void UMaterial::PostLoad()
 	{
 		if(FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half && GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::MaterialHalfPrecisionFixup)
 		{
-			static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
-			if (CVar)
+			if (UE::ShaderCompiler::GetDefaultShaderFloatPrecisionOverride(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::ES3_1)) == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full)
 			{
-				int CVarMobilePrecisionMode = FMath::Clamp(CVar->GetInt(), (int32)EMobileFloatPrecisionMode::Half, (int32)EMobileFloatPrecisionMode::Full);
-				if (CVarMobilePrecisionMode == EMobileFloatPrecisionMode::Full)
-				{
-					// Choosing 'Use Half Precision' on a per material property in the Material Editor was not working as intended when the cvar r.Mobile.FloatPrecisionMode=2 (it was a no-op)
-					// With this option now fixed, we revert this material's Float Precision option from Half --> Default to maintain the generated code the same and avoid performance/visual regressions
-					FloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Default;
+				// Choosing 'Use Half Precision' on a per material property in the Material Editor was not working as intended when the cvar r.Mobile.FloatPrecisionMode=2 (it was a no-op)
+				// With this option now fixed, we revert this material's Float Precision option from Half --> Default to maintain the generated code the same and avoid performance/visual regressions
+				FloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Default;
 
-					const FText FloatPrecisionModeSelectedOnMaterial =
-						FText::Format(LOCTEXT("MapCheck_Message_MaterialUseHalfPrecisionCheck",
-							"Material {0} had the option \"Use Half Precision\" from Float Precision Mode checked. This option was not working as intended before so it's being reverted to Default to maintain previous behaviour."),
-							FText::FromName(this->GetFName()));
+				const FText FloatPrecisionModeSelectedOnMaterial =
+					FText::Format(LOCTEXT("MapCheck_Message_MaterialUseHalfPrecisionCheck",
+						"Material {0} had the option \"Use Half Precision\" from Float Precision Mode checked. This option was not working as intended before so it's being reverted to Default to maintain previous behaviour."),
+						FText::FromName(this->GetFName()));
 
-					FMessageLog("MapCheck").Warning()
-						->AddToken(FTextToken::Create(FloatPrecisionModeSelectedOnMaterial))
-						->AddToken(FActionToken::Create(LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision", "Please save the material to keep this change"),
-							LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision_Desc", "Reverts this material precision from Half -> Default to preserve previous behaviour and saves it"),
-							FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
-								{
-									this->Modify();
-									this->MarkPackageDirty();
-									UPackage* Package = this->GetOutermost();
+				FMessageLog("MapCheck").Warning()
+					->AddToken(FTextToken::Create(FloatPrecisionModeSelectedOnMaterial))
+					->AddToken(FActionToken::Create(LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision", "Please save the material to keep this change"),
+						LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision_Desc", "Reverts this material precision from Half -> Default to preserve previous behaviour and saves it"),
+						FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
+							{
+								this->Modify();
+								this->MarkPackageDirty();
+								UPackage* Package = this->GetOutermost();
 
-									FSavePackageArgs SaveArgs;
-									SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+								FSavePackageArgs SaveArgs;
+								SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 
-									const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
-									UPackage::SavePackage(Package, this, *PackageFilename, SaveArgs);
+								const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+								UPackage::SavePackage(Package, this, *PackageFilename, SaveArgs);
 
-								})));
-				}
+							})));
 			}
 		}
 	}

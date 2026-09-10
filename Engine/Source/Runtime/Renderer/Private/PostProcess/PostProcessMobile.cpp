@@ -1559,7 +1559,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.FullPrecisionInPS = 1;
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
 	}
 };
 
@@ -1698,7 +1698,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.FullPrecisionInPS = 1;
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
 	}
 };
 
@@ -1804,7 +1804,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.FullPrecisionInPS = 1;
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
 	}
 };
 
@@ -1926,7 +1926,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.FullPrecisionInPS = 1;
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
 	}
 };
 

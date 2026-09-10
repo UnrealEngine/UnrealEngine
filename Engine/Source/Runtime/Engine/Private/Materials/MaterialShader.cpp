@@ -439,7 +439,7 @@ namespace UE::MaterialInterface::Private
 
 // DDC Key for Material structs saved in incremental cook artifacts, bump when changing related classes which
 // can be loaded/saved to CompactBinary
-#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("961F0483-145A-4C7A-8DC3-60C382D81DDE")
+#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("B1634339-878C-491F-96B1-445413D0F448")
 
 TMap<EShaderPlatform, FBlake3Hash> GShaderMapPlatformHashes;
 FRWLock GShaderMapPlatformHashesLock;
@@ -2051,6 +2051,9 @@ bool FMaterialShaderType::ShouldCompilePipeline(const FShaderPipelineType* Shade
 #if WITH_EDITOR
 void FMaterialShaderType::SetupCompileEnvironment(EShaderPlatform Platform, const FMaterialShaderParameters& MaterialParameters, int32 PermutationId, EShaderPermutationFlags PermutationFlags, FShaderCompilerEnvironment& Environment) const
 {
+	// Set precision environment first, so shader type has a chance to override it
+	MaterialParameters.SetupPrecisionCompileEnvironment(Platform, Environment);
+
 	// Allow the shader type to modify its compile environment.
 	ModifyCompilationEnvironment(FMaterialShaderPermutationParameters(Platform, MaterialParameters, PermutationId, PermutationFlags), Environment);
 }

@@ -70,6 +70,8 @@ SHADER_COMPILER_FLAGS_ENTRY(InlineRayTracing)
 SHADER_COMPILER_FLAGS_ENTRY(AllowRealTypes)
 // Mobile-preview half-precision emulation on D3D PCD3D_ES3_1: enables PLATFORM_SUPPORTS_RELAXED_PRECISION so 'half' aliases to 'min16float'.
 SHADER_COMPILER_FLAGS_ENTRY(UseHalfFloatPrecision)
+// Compile the whole shader with full float precision (FORCE_FLOATS=1) on platforms where half precision is supported and used by default.
+SHADER_COMPILER_FLAGS_ENTRY(ForceFullFloatPrecision)
 // Precompile HLSL to optimized HLSL then forward to FXC. Speeds up some shaders that take longer with FXC and works around crashes in FXC.
 SHADER_COMPILER_FLAGS_ENTRY(PrecompileWithDXC)
 // Enable HLSL 2021 version. Enables templates, operator overloading, and C++ style function overloading. Contains breaking change with short-circuiting evaluation.

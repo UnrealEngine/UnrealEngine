@@ -4032,7 +4032,7 @@ static TAutoConsoleVariable<int32> CVarMobileFloatPrecisionMode(
 	0,
 	TEXT("0: Use Half-precision ALU & some uniform buffers (default)\n"
 		 "1: Half precision ALU, except Full precision for material expressions\n"
-		 "2: Force use of high precision ALU & uniform buffers in pixel shaders.\n"),
+		 "2: Force use of high precision ALU & uniform buffers in all shader stages.\n"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarMobileAllowDitheredLODTransition(

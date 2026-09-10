@@ -3699,14 +3699,7 @@ void GlobalBeginCompileShader(
 	{
 		Input.Environment.CompilerFlags.Add(CFLAG_NoFastMath);
 	}
-    
-	// At this point only apply the cvar r.Mobile.FloatPrecisionMode value to global shaders
-	if (bUsingMobileRenderer && (ShaderType == nullptr || ShaderType->GetGlobalShaderType() != nullptr))
-    {
-        static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
-        Input.Environment.FullPrecisionInPS |= CVar ? (CVar->GetInt() == EMobileFloatPrecisionMode::Full) : false;
-    }
-	
+
 	{
 		int32 FlowControl = CVarShaderFlowControl.GetValueOnAnyThread();
 		switch (FlowControl)
@@ -3821,7 +3814,11 @@ void GlobalBeginCompileShader(
 				bAllowDevelopmentShaderCompile = false;
 			}
             
-            Input.Environment.FullPrecisionInPS |= bForceFloats;
+			if (bForceFloats)
+			{
+				// Applied after ModifyCompilationEnvironment on purpose: Mac has no half support, so this overrides any shader opt-out.
+				Input.Environment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
+			}
             
 			Input.Environment.SetCompileArgument(TEXT("METAL_USE_FAST_INTRINSICS"), bAllowFastIntrinsics);
             Input.Environment.SetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), bMetalOptimizeForSize);

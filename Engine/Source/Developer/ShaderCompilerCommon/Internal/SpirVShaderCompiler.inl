@@ -1506,7 +1506,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), (uint32)1);
 	Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_ROV"), 0); // Disabled until DXC->SPRIV ROV support is implemented
 
-	if (Input.Environment.FullPrecisionInPS || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->FullPrecisionInPS))
+	if (Input.Environment.CompilerFlags.Contains(CFLAG_ForceFullFloatPrecision))
 	{
 		Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
 	}

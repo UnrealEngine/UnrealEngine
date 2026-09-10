@@ -579,9 +579,6 @@ struct FShaderCompilerEnvironment
 
 	const ITargetPlatform* TargetPlatform = nullptr;
 
-	// Used for mobile platforms to allow per shader/material precision modes
-	bool FullPrecisionInPS = 0;
-
 	/** Default constructor. */
 	RENDERCORE_API FShaderCompilerEnvironment();
 

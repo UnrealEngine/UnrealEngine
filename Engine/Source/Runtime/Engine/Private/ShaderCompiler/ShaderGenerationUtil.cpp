@@ -1925,8 +1925,6 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 		ApplyFetchEnvironment(MaterialDefines, *SharedEnvironment);
 		ApplyFetchEnvironment(LightmapDefines, *SharedEnvironment);
 		ApplyFetchEnvironment(CompilerDefines, *SharedEnvironment);
-
-		OutEnvironment.FullPrecisionInPS |= SharedEnvironment->FullPrecisionInPS;
 	}
 
 	// for reference, here are the existing defines

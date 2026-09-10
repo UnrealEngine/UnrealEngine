@@ -1249,6 +1249,7 @@ struct FMaterialShaderParametersBase
 	EBlendMode BlendMode;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EMaterialQualityLevel::Type QualityLevel;
+	EMaterialFloatPrecisionMode FloatPrecisionMode;
 	uint16 PreshaderGap;
 	int32 BlendableLocation;
 	int32 NumCustomizedUVs;
@@ -1327,6 +1328,11 @@ struct FMaterialShaderParametersBase
 			uint64 bAllowVariableRateShading : 1;
 		};
 	};
+
+#if WITH_EDITOR
+	// Sets the float precision from the material. Called before the shader type's ModifyCompilationEnvironment so it have a chance to override it
+	void SetupPrecisionCompileEnvironment(EShaderPlatform ShaderPlatform, FShaderCompilerEnvironment& OutEnvironment) const;
+#endif
 
 protected:
 	FMaterialShaderParametersBase(const FMaterial* InMaterial = nullptr);
@@ -3063,6 +3069,9 @@ public:
 	virtual void FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers) {}
 	virtual const FMaterialLayersFunctions* GetMaterialLayers() const { return nullptr; }
 
+	/** Get the float precision mode for the material and shader taking into account any project wide precision values */
+	static void GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloatPrecisionMode FloatPrecisionMode, bool& bFullFloatPrecision, bool& bFullPrecisionInMaterial);
+
 protected:
 	// shared code needed for GetUniformScalarParameterExpressions, GetUniformVectorParameterExpressions, GetUniformCubeTextureExpressions..
 	// @return can be 0
@@ -3282,9 +3291,6 @@ private:
 		FShaderCompilerEnvironment& OutEnvironment
 		) const;
 #endif // WITH_EDITOR
-
-	/** Get the float precision mode for the material and shader taking into account any project wide precision values */
-	static void GetOutputPrecision(EMaterialFloatPrecisionMode FloatPrecisionMode, bool& bFullPrecisionInPS, bool& bFullPrecisionInMaterial);
 
 	/**
 	 * Finds the shader matching the template type and the passed in vertex factory, asserts if not found.

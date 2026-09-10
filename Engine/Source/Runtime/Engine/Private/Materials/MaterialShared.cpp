@@ -6,6 +6,7 @@
 
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
+#include "ShaderCompilerCore.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/StatsTrace.h"
@@ -3062,16 +3063,13 @@ void FMaterial::SetupMaterialEnvironment(
 	SET_SHADER_DEFINE(OutEnvironment, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR, IsTranslucencyAfterMotionBlurEnabled() ? 1 : 0);
 
 	bool bFullPrecisionInMaterial = false;
-	bool bFullPrecisionInPS = false;
-
-	GetOutputPrecision(GetMaterialFloatPrecisionMode(), bFullPrecisionInPS, bFullPrecisionInMaterial);
+	bool bFullFloatPrecision = false;
+	GetOutputPrecision((EShaderPlatform)GetShaderPlatform(), GetMaterialFloatPrecisionMode(), bFullFloatPrecision, bFullPrecisionInMaterial);
 
 	if (bFullPrecisionInMaterial)
 	{
 		SET_SHADER_DEFINE(OutEnvironment, FORCE_MATERIAL_FLOAT_FULL_PRECISION, 1);
 	}
-
-	OutEnvironment.FullPrecisionInPS |= bFullPrecisionInPS;
 
 	// Mobile-preview half-precision emulation: when targeting D3D PCD3D_ES3_1 with a material that requested half precision,
 	// flag the compile so ShaderFormatD3D defines PLATFORM_SUPPORTS_RELAXED_PRECISION and 'half' aliases to 'min16float'.
@@ -4005,21 +4003,18 @@ TShaderRef<FShader> FMaterial::GetShader(FMeshMaterialShaderType* ShaderType, FV
 	return TShaderRef<FShader>(Shader, *RenderingThreadShaderMap);
 }
 
-void FMaterial::GetOutputPrecision(EMaterialFloatPrecisionMode FloatPrecisionMode, bool& FullPrecisionInPS, bool& FullPrecisionInMaterial)
+void FMaterial::GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloatPrecisionMode FloatPrecisionMode, bool& FullFloatPrecision, bool& FullPrecisionInMaterial)
 {
-	static const IConsoleVariable* CVarFloatPrecisionMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
-
 	if (FloatPrecisionMode != EMaterialFloatPrecisionMode::MFPM_Default)
 	{
-		FullPrecisionInMaterial = FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Full_MaterialExpressionOnly;
-		FullPrecisionInPS = FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Full;
+		FullPrecisionInMaterial = (FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Full_MaterialExpressionOnly);
+		FullFloatPrecision = (FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Full);
 	}
-	else if (CVarFloatPrecisionMode)
+	else
 	{
-		int MobilePrecisionMode = FMath::Clamp(CVarFloatPrecisionMode->GetInt(), (int32_t)EMobileFloatPrecisionMode::Half, (int32_t)EMobileFloatPrecisionMode::Full);
-
-		FullPrecisionInMaterial = MobilePrecisionMode == EMobileFloatPrecisionMode::Full_MaterialExpressionOnly;
-		FullPrecisionInPS = MobilePrecisionMode == EMobileFloatPrecisionMode::Full;
+		const UE::ShaderCompiler::EShaderFloatPrecisionOverride DefaultPrecision = UE::ShaderCompiler::GetDefaultShaderFloatPrecisionOverride(ShaderPlatform);
+		FullPrecisionInMaterial = (DefaultPrecision == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full_MaterialExpressionsOnly);
+		FullFloatPrecision = (DefaultPrecision == UE::ShaderCompiler::EShaderFloatPrecisionOverride::Full);
 	}
 }
 
@@ -6189,6 +6184,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	BlendMode = InMaterial->GetBlendMode();
 	FeatureLevel = InMaterial->GetFeatureLevel();
 	QualityLevel = InMaterial->GetQualityLevel();
+	FloatPrecisionMode = InMaterial->GetMaterialFloatPrecisionMode();
 	PreshaderGap = InMaterial->GetPreshaderGap();
 	BlendableLocation = InMaterial->GetBlendableLocation();
 	NumCustomizedUVs = InMaterial->GetNumCustomizedUVs();
@@ -6371,6 +6367,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 #if WITH_EDITOR
+void FMaterialShaderParametersBase::SetupPrecisionCompileEnvironment(EShaderPlatform ShaderPlatform, FShaderCompilerEnvironment& OutEnvironment) const
+{
+	bool bFullFloatPrecision = false;
+	bool bFullPrecisionInMaterial = false;
+	FMaterial::GetOutputPrecision(ShaderPlatform, FloatPrecisionMode, bFullFloatPrecision, bFullPrecisionInMaterial);
+	if (bFullFloatPrecision)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
+	}
+}
+
 void FMaterialShaderParametersBase::Save(FCbWriter& Writer) const
 {
 	Writer.AddBinary(FMemoryView(this, sizeof(*this)));

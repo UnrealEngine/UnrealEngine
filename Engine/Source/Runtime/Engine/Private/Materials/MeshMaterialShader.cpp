@@ -216,6 +216,9 @@ bool FMeshMaterialShaderType::ShouldCompileVertexFactoryPipeline(const FShaderPi
 #if WITH_EDITOR
 void FMeshMaterialShaderType::SetupCompileEnvironment(EShaderPlatform Platform, const FMaterialShaderParameters& MaterialParameters, const FVertexFactoryType* VertexFactoryType, int32 PermutationId, EShaderPermutationFlags Flags, FShaderCompilerEnvironment& Environment) const
 {
+	// Set precision environment first, so shader type has a chance to override it
+	MaterialParameters.SetupPrecisionCompileEnvironment(Platform, Environment);
+
 	// Allow the shader type to modify its compile environment.
 	FShaderType::ModifyCompilationEnvironment(FMeshMaterialShaderPermutationParameters(Platform, MaterialParameters, VertexFactoryType, PermutationId, Flags), Environment);
 }

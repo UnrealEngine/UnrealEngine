@@ -219,7 +219,7 @@ public:
 
 		if (IsMobilePlatform(Parameters.Platform))
 		{
-			OutEnvironment.FullPrecisionInPS = 1;
+			OutEnvironment.CompilerFlags.Add(CFLAG_ForceFullFloatPrecision);
 		}
 
 	}

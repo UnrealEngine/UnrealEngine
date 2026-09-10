@@ -219,7 +219,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			Options.bEnableFMAPass = bForceInvariance;
 		}
 		
-		if(!Input.Environment.FullPrecisionInPS)
+		if (!Input.Environment.CompilerFlags.Contains(CFLAG_ForceFullFloatPrecision))
 		{
 			Options.bEnable16bitTypes = true;
 		}
