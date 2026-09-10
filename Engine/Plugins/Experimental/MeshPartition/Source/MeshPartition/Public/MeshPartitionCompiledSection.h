@@ -5,13 +5,13 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "MeshPartitionGridSettings.h"
 #include "MeshPartitionCompiledSection.generated.h"
 
 #define UE_API MESHPARTITION_API
 
 class UStaticMesh;
-class UMaterialInstanceConstant;
 class UTexture;
 class FWorldPartitionActorDescInstance;
 class URuntimeVirtualTexture;
@@ -137,6 +137,19 @@ struct FCompiledSectionDescriptor
 
 	// construct from the world partition actor desc properties
 	MESHPARTITION_API static bool BuildFromActorDescInstance(const FWorldPartitionActorDescInstance& InActorDescInstance, FCompiledSectionDescriptor& OutCompiledSectionDescriptor);
+};
+
+/**
+* Material instance assigned to a compiled section.
+*
+* This is not a plain UMaterialInstanceConstant on purpose: UMaterialInstance::CleanupTextureOverrides() drops, on
+* save, every texture override whose parameter is not reachable in the parent material graph, and exempts subclasses
+* because they carry parameters injected by code.
+*/
+UCLASS(MinimalAPI)
+class UCompiledSectionMaterialInstance : public UMaterialInstanceConstant
+{
+	GENERATED_BODY()
 };
 
 /**

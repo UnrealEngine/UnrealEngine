@@ -540,7 +540,7 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 	// actor instead only works with one-actor-per-package (OFPA editor worlds); in PIE all sections share the
 	// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
 	// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
-	UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
+	UCompiledSectionMaterialInstance* MIC = NewObject<UCompiledSectionMaterialInstance>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UCompiledSectionMaterialInstance::StaticClass(), TEXT("CompiledSectionMIC")));
 	MIC->SetParentEditorOnly(BaseMaterial);
 	Section->SetMaterialInstance(MIC);
 
