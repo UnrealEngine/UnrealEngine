@@ -2230,9 +2230,21 @@ namespace VulkanRHI
 	void FMemoryManager::SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner)
 	{
 		// Ignores allocations served by the legacy heaps
-		if (InAllocation.bPoolAllocated && (InOwner != nullptr))
+		if (InAllocation.bPoolAllocated && !InAllocation.bUnmovable && (InOwner != nullptr))
 		{
 			GetPoolAllocator(InAllocation.AllocatorIndex).SetAllocationOwner(InAllocation, InOwner);
+		}
+	}
+
+	void FMemoryManager::SetAllocationUnmovable(FVulkanAllocation& InAllocation)
+	{
+		InAllocation.bUnmovable = 1;
+
+		// TryClear only offers owned blocks, so dropping the owner is what keeps this range from being reserved
+		// and declined every frame.
+		if (InAllocation.bPoolAllocated)
+		{
+			GetPoolAllocator(InAllocation.AllocatorIndex).ClearAllocationOwner(InAllocation);
 		}
 	}
 
@@ -3935,7 +3947,7 @@ namespace VulkanRHI
 	}
 
 	FVulkanAllocation::FVulkanAllocation()
-		: bPoolAllocated(0), bHasOwnership(0), bTransient(false), bTempBlockAllocator(false)
+		: MetaType(EVulkanAllocationMetaUnknown), bPoolAllocated(0), bHasOwnership(0), bTransient(false), bTempBlockAllocator(false), bUnmovable(0)
 	{
 		SetType(EVulkanAllocationEmpty);
 	}
@@ -3962,6 +3974,7 @@ namespace VulkanRHI
 	{
 		check(!HasAllocation());
 		bHasOwnership = 1;
+		bUnmovable = 0;
 		SetType(InType);
 		MetaType = InMetaType;
 		Size = InSize;

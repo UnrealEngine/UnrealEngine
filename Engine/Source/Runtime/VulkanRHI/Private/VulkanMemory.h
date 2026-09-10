@@ -458,14 +458,16 @@ namespace VulkanRHI
 		uint32 Offset = 0;
 		uint32 AllocationIndex = 0;
 		uint16 AllocatorIndex = 0;
-		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
+		EVulkanAllocationMetaType MetaType : 4;
 		uint8 Type : 4;
 		uint8 bPoolAllocated : 1;
 		uint8 bHasOwnership : 1;
 		uint8 bTransient : 1;
 		uint8 bTempBlockAllocator : 1;
+		uint8 bUnmovable : 1;
 
 		static_assert(EVulkanAllocationSize < 16, "Not enough bits to hold EVulkanAllocationType");
+		static_assert(EVulkanAllocationMetaSize <= 16, "Not enough bits to hold EVulkanAllocationMetaType");
 		inline EVulkanAllocationType GetType() const
 		{
 			return (EVulkanAllocationType)Type;
@@ -793,8 +795,12 @@ namespace VulkanRHI
 
 		// Makes a pooled allocation eligible for relocation. Call only once the resource is fully built:
 		// defrag can move it from another thread the moment this returns. No-op for allocations that came
-		// from the legacy heaps.
+		// from the legacy heaps or that were made unmovable.
 		void SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner);
+
+		// Pins the range for the rest of its life and takes it out of defrag's candidate list. Sticks to the
+		// allocation, so it follows ownership transfers and ends with the range.
+		void SetAllocationUnmovable(FVulkanAllocation& InAllocation);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 		void DumpPoolAllocators(FOutputDevice& Ar);
