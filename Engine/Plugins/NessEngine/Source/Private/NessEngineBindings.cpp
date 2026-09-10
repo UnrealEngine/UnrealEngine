@@ -35,8 +35,6 @@ NESS_DEFINE_PRIVATE_MEMBER_PTR(UUserDefinedEnum, UniqueNameIndex, uint32);
 #endif
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
-NESS_REFLECT_STRUCT(, FMovieSceneFrameRange, void, Value);
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename T>
@@ -66,11 +64,6 @@ static FStructId		IndexStruct(FScopeId Scope, FAnsiStringView Name)		{ return GU
 static FEnumId			IndexEngineEnum(FAnsiStringView Name)					{ return IndexEnum(GUE.Scopes.Engine, Name); }
 static FStructId		IndexEngineStruct(FAnsiStringView Name)					{ return IndexStruct(GUE.Scopes.Engine, Name); }
 
-static FScopeId GetMovieSceneScope()
-{
-	static FScopeId Id = GUE.Names.MakeScope("/Script/MovieScene");
-	return Id;
-}
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FTexture2DCook : ICustomBinding
@@ -160,6 +153,39 @@ struct FTexture2DCook : ICustomBinding
 	{
 		return A.SizeX != B.SizeX || A.SizeY != B.SizeY || A.PackedData != B.PackedData || A.PixelFormat != B.PixelFormat ||
 			A.OptData != B.OptData || DiffMips(A.Mips, B.Mips) || !!A.VTData != !!B.VTData;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FMovieSceneFrameRangeBinding : ICustomBinding
+{
+	using Type = FMovieSceneFrameRange;
+	using Ids = FRuntimeIds;
+
+	const FMemberId MemberIds[1];
+	const FDualStructId ValueId;
+
+	FMovieSceneFrameRangeBinding(TPropertySpecifier<1>& Spec)
+	: MemberIds{Ids::IndexMember("Value")}
+	, ValueId(GetStructDualId<Ids, TRange<FFrameNumber>>())
+	{
+		Spec.Members[0] = ValueId;
+	}
+
+	void Save(FMemberBuilder& Dst, const FMovieSceneFrameRange& Src, const FMovieSceneFrameRange* Default, const FSaveContext& Ctx) const
+	{
+		Dst.AddStruct(MemberIds[0], ValueId, SaveStructDelta(&Src.Value, FBaseline(Default ? &Default->Value : nullptr), ValueId, Ctx));
+	}
+
+	void Load(FMovieSceneFrameRange& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		LoadSoleStruct(&Dst.Value, Src);
+	}
+
+	bool Diff(const FMovieSceneFrameRange& A, const FMovieSceneFrameRange& B, const FBindContext&) const
+	{
+		return A.Value != B.Value;
 	}
 };
 
@@ -279,7 +305,7 @@ void CustomBindEngineTypes(EBindMode Mode)
 
 	// Todo: Ownership / memory leak
 	new TScopedDefaultUStructBinding<FGameplayEffectVersion, FGameplayEffectVersionBinding>();
-	new TScopedStructBinding<FMovieSceneFrameRange, FDefaultRuntime>();
+	new TScopedDefaultUStructBinding<FMovieSceneFrameRange, FMovieSceneFrameRangeBinding>();
 
 	if (Mode == EBindMode::Runtime)
 	{
@@ -292,8 +318,4 @@ void CustomBindEngineTypes(EBindMode Mode)
 namespace UE::Ness
 {
 template<> struct TOccupancyOf<FGameplayEffectVersion> : FRequireAll {};
-
-template<> struct TTypename<FMovieSceneFrameRange>	{ inline static constexpr std::string_view DeclName = "MovieSceneFrameRange"; };
-
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FMovieSceneFrameRange>>()	{ return GetMovieSceneScope(); }
 } // namespace UE::Ness

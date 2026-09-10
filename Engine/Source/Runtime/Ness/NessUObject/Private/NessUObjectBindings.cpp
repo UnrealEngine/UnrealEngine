@@ -4989,7 +4989,8 @@ FStructSupport::FStructSupport()
 		"PerQualityLevelInt",		// reflected Default/PerQuality + bCooked marker + quality-level strip
 		"PerQualityLevelFloat",
 		"MaterialOverrideNanite",	// cook-time strip flag + hard ref mirroring the reflected editor property; else tagged fallback
-		"SoftClassPath",			// FSoftObjectPath: persists reflected AssetPath + SubPathString via SerializePath fixups
+		"SoftClassPath",			// FSoftClassPath: persists reflected AssetPath + SubPathString via SerializePath fixups
+		"SoftObjectPath",			// FSoftObjectPath: schema bound for plain batch and custom bound for linker
 		"DeprecateSlateVector2D",	// always writes reflected FVector2f base; mismatched-tag only converts legacy 2d/2f
 		"ScalableFloat",			// persisted Value/Curve/RegistryType are UPROPERTY; PostSerialize clears transient cache
 		"DataTableRowHandle",		// PostSerialize only registers searchable name; DataTable/RowName reflected
@@ -5104,7 +5105,7 @@ FStructSupport::FStructSupport()
 
 		// NessEngine plugin (CustomBindEngineTypes)
 		"GameplayEffectVersion",		// FGameplayEffectVersion
-		"MovieSceneFrameRange",			// FMovieSceneFrameRange (TScopedStructBinding in NessEngineBindings.cpp)
+		"MovieSceneFrameRange",			// FMovieSceneFrameRange
 
 		// NessEngine plugin (CustomBindAnimationTypes)
 		"AnimationAttributeIdentifier",	// FAnimationAttributeIdentifier
@@ -5632,17 +5633,6 @@ static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 	}
 }
 
-static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
-{
-	// Todo: Temp work around for the ctti bound UStruct FMovieSceneFrameRange, fix assert: '/Script/MovieScene.MovieSceneFrameRange' already bound
-	FDualStructId MovieScene(GUE.Names.IndexStruct({GUE.Names.MakeScope("/Script/MovieScene"), GUE.Names.MakeTypename("MovieSceneFrameRange")}));
-	switch (BatchType)
-	{
-	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, MovieScene };
-	default:					return { MovieScene };
-	}
-}
-
 static void InitBatchedProperties(EBatchType BatchType)
 {
 	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
@@ -5653,10 +5643,6 @@ static void InitBatchedProperties(EBatchType BatchType)
 	GUE.Defaults.BindZeroes(GUE.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
 	GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
 	GUE.Defaults.BindZeroes(GUE.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
-	if (BatchType == EBatchType::Linker)
-	{
-		GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPath, sizeof(FSoftObjectPath), alignof(FSoftObjectPath));
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5664,7 +5650,7 @@ static void InitBatchedProperties(EBatchType BatchType)
 class FNessBindingCapture
 {
 public:
-							FNessBindingCapture(EBatchType BatchType);
+							FNessBindingCapture();
 							~FNessBindingCapture();
 
 	void					SchemaBindPendingDataDefinedTypes();
@@ -5676,18 +5662,14 @@ private:
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
 	void					OnNewCompiledInTypes();
 	void					DispatchDefaultBinds();
-	bool					ShouldSkip(const UStruct* Struct) const;
-	bool					SuperShouldSkip(const UStruct* Struct) const;
 	
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
 	TArray<const UStruct*>	PendingDefaultBinds;
-	TArray<FBindId>			SkipStructs;
 	TSet<FName>				CompletedCompiledInPackages;
 };
 
-FNessBindingCapture::FNessBindingCapture(EBatchType BatchType)
-: SkipStructs(GetStructsToSkip(BatchType))
+FNessBindingCapture::FNessBindingCapture()
 {
 	auto CompiledInThunk = [this] (FName, ECompiledInUObjectsRegisteredStatus Status)
 	{
@@ -5773,31 +5755,6 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 	GUE.Factories->BindScratch.Empty();
 }
 
-bool FNessBindingCapture::ShouldSkip(const UStruct* Struct) const
-{
-	FType Type = IndexType(Struct);
-	FBindId Id = GUE.Names.IndexBindId(Type);
-	return (Algo::Find(SkipStructs, Id) != nullptr);
-}
-
-bool FNessBindingCapture::SuperShouldSkip(const UStruct* Struct) const
-{
-	if (ShouldSkip(Struct))
-	{
-		return true;
-	}
-
-	for (const UStruct* Base : UStruct::FConstSuperStructIterator(Struct->GetClass()))
-	{
-		if (ShouldSkip(Base))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
 	for (const UEnum* Enum : NewEnums)
@@ -5813,11 +5770,6 @@ void FNessBindingCapture::OnNewStructs(TConstArrayView<const UStruct*> NewStruct
 
 	for (const UStruct* Struct : NewStructs)
 	{
-		if (SuperShouldSkip(Struct))
-		{
-			continue;
-		}
-			
 		FType Type = IndexType(Struct);
 		FBindId BindId = GUE.Names.IndexBindId(Type);
 
@@ -5926,8 +5878,8 @@ struct FNessBindingScope
 	const FObjectProperty DefaultObjectProperty{FFieldVariant{}, FName{}};	// FObjectPropertyBase is abstract in client config
 	const FSoftClassProperty DefaultSoftClassProperty{FFieldVariant{}, FName{}};
 
-	FNessBindingScope(EBatchType BatchType)
-	: FNessBindingCapture(BatchType)
+	FNessBindingScope()
+	: FNessBindingCapture()
 	{
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId);
 
@@ -6206,7 +6158,7 @@ void FNessUObjectModule::StartupModule()
 		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}, BatchType={BatchType}).",
 		uint8(BindMode), uint8(BatchType));
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
-	BindingScopePtr = MakeUnique<FNessBindingScope>(BatchType);
+	BindingScopePtr = MakeUnique<FNessBindingScope>();
 
 	InitBatchedProperties(BatchType);
 	GDontBind = GetPropertiesToSkip(BindMode);
