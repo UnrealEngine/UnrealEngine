@@ -79,7 +79,7 @@ static FAutoConsoleVariableRef CVarContactShadowsIntensityFadeLength(
 	ECVF_RenderThreadSafe
 );
 
-extern void GetLightContactShadowParameters(const FLightSceneProxy* Proxy, float& OutLength, bool& bOutLengthInWS, float& OutCastingIntensity, float& OutNonCastingIntensity);
+extern FContactShadowParameters GetContactShadowParameters(const FLightSceneProxy* LightProxy);
 
 const int32 GScreenSpaceShadowsTileSizeX = 8;
 const int32 GScreenSpaceShadowsTileSizeY = 8;
@@ -105,10 +105,7 @@ class FScreenSpaceShadowsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, StencilTexture)
 		SHADER_PARAMETER(FVector3f, LightDirection)
-		SHADER_PARAMETER(float, ContactShadowLength)
-		SHADER_PARAMETER(uint32, bContactShadowLengthInWS)
-		SHADER_PARAMETER(float, ContactShadowCastingIntensity)
-		SHADER_PARAMETER(float, ContactShadowNonCastingIntensity)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 		SHADER_PARAMETER(FIntRect, ScissorRectMinAndSize)
 		SHADER_PARAMETER(uint32, DownsampleFactor)
 	END_SHADER_PARAMETER_STRUCT()
@@ -141,10 +138,7 @@ class FScreenSpaceShadowsBendCS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, PointBorderSampler)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(FVector3f, LightDirection)
-		SHADER_PARAMETER(float, ContactShadowLength)
-		SHADER_PARAMETER(uint32, bContactShadowLengthInWS)
-		SHADER_PARAMETER(float, ContactShadowCastingIntensity)
-		SHADER_PARAMETER(float, ContactShadowNonCastingIntensity)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 		SHADER_PARAMETER(float, ContactShadowIntensityFadeStart)
 		SHADER_PARAMETER(float, ContactShadowIntensityFadeOneOverLength)
 		SHADER_PARAMETER(float, SurfaceThickness)
@@ -318,16 +312,7 @@ void RenderScreenSpaceShadows(
 
 		PassParameters->LightDirection = LightParameters.Direction;
 
-		float ContactShadowLength;
-		bool bContactShadowLengthInWS;
-		float ContactShadowCastingIntensity;
-		float ContactShadowNonCastingIntensity;
-		GetLightContactShadowParameters(LightProxy, ContactShadowLength, bContactShadowLengthInWS, ContactShadowCastingIntensity, ContactShadowNonCastingIntensity);
-
-		PassParameters->ContactShadowLength = ContactShadowLength;
-		PassParameters->bContactShadowLengthInWS = bContactShadowLengthInWS;
-		PassParameters->ContactShadowCastingIntensity = ContactShadowCastingIntensity;
-		PassParameters->ContactShadowNonCastingIntensity = ContactShadowNonCastingIntensity;
+		PassParameters->ContactShadow = GetContactShadowParameters(LightProxy);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceShadowsCS>();
 
@@ -414,16 +399,7 @@ void RenderScreenSpaceShadowsBend(
 
 			PassParameters->LightDirection = LightParameters.Direction;
 
-			float ContactShadowLength;
-			bool bContactShadowLengthInWS;
-			float ContactShadowCastingIntensity;
-			float ContactShadowNonCastingIntensity;
-			GetLightContactShadowParameters(LightProxy, ContactShadowLength, bContactShadowLengthInWS, ContactShadowCastingIntensity, ContactShadowNonCastingIntensity);
-
-			PassParameters->ContactShadowLength = ContactShadowLength;
-			PassParameters->bContactShadowLengthInWS = bContactShadowLengthInWS;
-			PassParameters->ContactShadowCastingIntensity = ContactShadowCastingIntensity;
-			PassParameters->ContactShadowNonCastingIntensity = ContactShadowNonCastingIntensity;
+			PassParameters->ContactShadow = GetContactShadowParameters(LightProxy);
 			PassParameters->ContactShadowIntensityFadeStart = GContactShadowsIntensityFadeStart;
 			PassParameters->ContactShadowIntensityFadeOneOverLength = 1.0f / GContactShadowsIntensityFadeLength;
 			PassParameters->SurfaceThickness = GBendShadowsOverrideSurfaceThickness;

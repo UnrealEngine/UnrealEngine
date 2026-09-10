@@ -77,6 +77,10 @@ float4x4 TranslatedWorldToLight;
 float2 LightFunctionParameters2;
 // Local lights fade this to 0 as they approach a simplified tier that has no light function or IES profile
 float LightFeatureFade;
+float ContactShadowLength;
+uint bContactShadowLengthInWS;
+float ContactShadowCastingIntensity;
+float ContactShadowNonCastingIntensity;
 
 half ComputeLightFunctionMultiplier(float3 TranslatedWorldPosition)
 {
@@ -340,6 +344,12 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	Out.bSpotLight				= InLightType == LIGHT_TYPE_SPOT;
 	Out.bRectLight				= InLightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
+#if SUPPORT_CONTACT_SHADOWS
+	Out.ContactShadowLength 				= ContactShadowLength;
+	Out.ContactShadowLengthInWS 			= bContactShadowLengthInWS != 0;
+	Out.ContactShadowCastingIntensity 		= ContactShadowCastingIntensity;
+	Out.ContactShadowNonCastingIntensity	= ContactShadowNonCastingIntensity;
+#endif
 	Out.bCastShadows			= true;
 	Out.ShadowedBits			= ShadowedBits;
 

@@ -81,6 +81,21 @@ static TAutoConsoleVariable<int32> CVarMobileAllowCapsuleLights(
 	TEXT("Allow capsule lights in a mobile deferred shading (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+int32 GMobileEnableContactShadowOnHairForUnshadowedLights = 0;
+static FAutoConsoleVariableRef CVarMobileEnableContactShadowOnHairForUnshadowedLights(
+	TEXT("r.Mobile.EnableContactShadowOnHairForUnshadowedLights"),
+	GMobileEnableContactShadowOnHairForUnshadowedLights,
+	TEXT("Enable contact shadow on hair pixel for unshadowed lights."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+);
+
+static bool IsMobileContactShadowOnHairForUnshadowedLightsEnabled(const FStaticShaderPlatform Platform)
+{
+	// Contact shadow are only used on hair shading model for non-shadow casting lights (or when the shadow quality prevents shadow casting)
+	const uint32 HairShadingModelMask = 1u << uint32(MSM_Hair);
+	return GMobileEnableContactShadowOnHairForUnshadowedLights > 0 && (GetPlatformShadingModelsMask(Platform) & HairShadingModelMask) != 0;
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileSceneTextureUniformParameters, MobileSceneTextures)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -92,6 +107,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER(FVector2f, LightFunctionParameters2)
 	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
 	SHADER_PARAMETER(float, LightFeatureFade)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 END_SHADER_PARAMETER_STRUCT()
 
 class FMobileDirectionalLightFunctionPS : public FMaterialShader
@@ -131,6 +147,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		const bool bMobileForceDepthRead = MobileUsesFullDepthPrepass(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("FORCE_DEPTH_TEXTURE_READS"), bMobileForceDepthRead ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_AMBIENT_OCCLUSION"), MobileDeferredEnableAmbientOcclusion(Parameters.Platform) ? 1u : 0u);
+		OutEnvironment.SetDefine(TEXT("SUPPORT_CONTACT_SHADOWS"), IsMobileContactShadowOnHairForUnshadowedLightsEnabled(Parameters.Platform) && PermutationVector.Get<FEnableShadingModelSupport>() ? 1u : 0u);
 	}
 
 	static FPermutationDomain RemapPermutationVector(FPermutationDomain PermutationVector, EShaderPlatform Platform)
@@ -319,6 +336,7 @@ public:
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		bool bPointLightCastShadow = (PermutationVector.Get<FSupportRadialLightShadowDim>() && PermutationVector.Get<FRadialLightTypeDim>() == LIGHT_TYPE_POINT);
 		OutEnvironment.SetDefine(TEXT("ENABLE_SHADOWMASKTEXTURE"), bPointLightCastShadow ? 1 : 0);
+		OutEnvironment.SetDefine(TEXT("SUPPORT_CONTACT_SHADOWS"), IsMobileContactShadowOnHairForUnshadowedLightsEnabled(Parameters.Platform) && PermutationVector.Get<FEnableShadingModelSupport>() ? 1 : 0);
 	}
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
@@ -727,6 +745,7 @@ static void RenderDirectionalLight(
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
+	PassParameters.MobileDeferredCommonParameters.ContactShadow = GetContactShadowParameters(DirectionalLight.Proxy);
 	{
 		PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(DirectionalLight.Proxy->GetLightFunctionFadeDistance(), DirectionalLight.Proxy->GetLightFunctionDisabledBrightness());
 		const FVector Scale = DirectionalLight.Proxy->GetLightFunctionScale();
@@ -1000,6 +1019,7 @@ static void CollectLocalLightDrawCommands(
 	PassParameters.MobileDeferredCommonParameters.TranslatedWorldToLight = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToLight);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = FeatureFade;
+	PassParameters.MobileDeferredCommonParameters.ContactShadow = GetContactShadowParameters(LightSceneInfo.Proxy);
 
 	const bool bCapsuleLight = !bSimplified && CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
 								(PassParameters.Light.SourceRadius != 0 || PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);

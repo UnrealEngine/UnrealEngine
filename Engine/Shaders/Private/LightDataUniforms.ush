@@ -23,8 +23,8 @@ FDeferredLightData InitDeferredLightFromUniforms(uint InLightType)
 	Out.SoftSourceRadius		= DeferredLightUniforms.SoftSourceRadius;
 	Out.SpecularScale			= DeferredLightUniforms.SpecularScale;
 	Out.DiffuseScale			= DeferredLightUniforms.DiffuseScale;
-	Out.ContactShadowLength		= abs(DeferredLightUniforms.ContactShadowLength);
-	Out.ContactShadowLengthInWS = DeferredLightUniforms.ContactShadowLength < 0.0f;
+	Out.ContactShadowLength		= DeferredLightUniforms.ContactShadowLength;
+	Out.ContactShadowLengthInWS	= DeferredLightUniforms.bContactShadowLengthInWS != 0;
 	Out.ContactShadowCastingIntensity = DeferredLightUniforms.ContactShadowCastingIntensity;
 	Out.ContactShadowNonCastingIntensity = DeferredLightUniforms.ContactShadowNonCastingIntensity;
 	Out.DistanceFadeMAD			= DeferredLightUniforms.DistanceFadeMAD;

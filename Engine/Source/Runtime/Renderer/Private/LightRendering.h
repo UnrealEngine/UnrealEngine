@@ -37,9 +37,7 @@ extern bool IsCameraInsideLightGeometry(const FViewInfo& View, const FSphere& Li
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct,)
 	SHADER_PARAMETER(FVector4f,ShadowMapChannelMask)
 	SHADER_PARAMETER(FVector2f,DistanceFadeMAD)
-	SHADER_PARAMETER(float, ContactShadowLength)
-	SHADER_PARAMETER(float, ContactShadowCastingIntensity)
-	SHADER_PARAMETER(float, ContactShadowNonCastingIntensity)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 	SHADER_PARAMETER(float, VolumetricScatteringIntensity)
 	SHADER_PARAMETER(uint32,ShadowedBits)
 	SHADER_PARAMETER(uint32,LightingChannelMask)
@@ -48,6 +46,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct,)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 extern uint32 GetShadowQuality();
+extern FContactShadowParameters GetContactShadowParameters(const FLightSceneProxy* LightProxy);
 
 extern float GetLightFadeFactor(const FSceneView& View, const FLightSceneProxy* Proxy);
 

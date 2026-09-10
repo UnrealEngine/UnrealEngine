@@ -506,6 +506,7 @@ void SetupMobileDirectionalLightUniformParameters(
 		}
 
 		Params.ShadowedBits = GetShadowedBits(SceneView, *Light);
+		Params.ContactShadow = GetContactShadowParameters(Light->Proxy);
 	}
 }
 

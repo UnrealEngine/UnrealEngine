@@ -851,6 +851,13 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
+BEGIN_SHADER_PARAMETER_STRUCT(FContactShadowParameters, ENGINE_API)
+	SHADER_PARAMETER(float, ContactShadowLength)
+	SHADER_PARAMETER(uint32, bContactShadowLengthInWS)
+	SHADER_PARAMETER(float, ContactShadowCastingIntensity)
+	SHADER_PARAMETER(float, ContactShadowNonCastingIntensity)
+END_SHADER_PARAMETER_STRUCT()
+
 inline constexpr int MAX_MOBILE_SHADOWCASCADES = 4;
 
 /** The uniform shader parameters for a mobile directional light and its shadow.
@@ -869,6 +876,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FMobileDirectionalLightSha
 	SHADER_PARAMETER_TEXTURE(Texture2D, DirectionalLightShadowTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DirectionalLightShadowSampler)
 	SHADER_PARAMETER(uint32, ShadowedBits)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 	SHADER_PARAMETER(uint32, DirectionalLightAffectsTranslucentLighting)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 

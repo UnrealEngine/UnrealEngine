@@ -310,6 +310,12 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	LightData.DiffuseScale = MobileDirectionalLight.DirectionalLightDistanceFadeMADAndSpecularScale.w;
 
 	LightData.ShadowedBits = MobileDirectionalLight.ShadowedBits;
+#if SUPPORT_CONTACT_SHADOWS
+	LightData.ContactShadowLength = MobileDirectionalLight.ContactShadowLength;
+	LightData.ContactShadowLengthInWS = MobileDirectionalLight.bContactShadowLengthInWS != 0;
+	LightData.ContactShadowCastingIntensity = MobileDirectionalLight.ContactShadowCastingIntensity;
+	LightData.ContactShadowNonCastingIntensity = MobileDirectionalLight.ContactShadowNonCastingIntensity;
+#endif
 	LightData.HairTransmittance = InitHairTransmittanceData();
 	LightData.ShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask);
 	LightData.bAffectsTranslucentLighting = MobileDirectionalLight.DirectionalLightAffectsTranslucentLighting;

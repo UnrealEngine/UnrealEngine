@@ -163,6 +163,7 @@ void ApplyContactShadowWithShadowTerms(
 	float ContactShadowLength = 0.0f;
 	const float ContactShadowLengthScreenScale = GetScreenRayLengthMultiplierForProjectionType(SceneDepth).y;
 
+#if !SHADING_PATH_MOBILE
 	FLATTEN
 	if (LightData.ShadowedBits > 1 && LightData.ContactShadowLength > 0)
 	{
@@ -182,6 +183,14 @@ void ApplyContactShadowWithShadowTerms(
 
 #if MATERIAL_CONTACT_SHADOWS
 	ContactShadowLength = 0.2 * ContactShadowLengthScreenScale;
+#endif
+
+#else
+	ContactShadowLength = 0;
+	if (LightData.ShadowedBits < 2 && (ShadingModelID == SHADINGMODELID_HAIR))
+	{
+		ContactShadowLength = 0.2 * ContactShadowLengthScreenScale;
+	}
 #endif
 
 	BRANCH

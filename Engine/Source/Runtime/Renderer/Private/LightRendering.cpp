@@ -293,34 +293,37 @@ bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, c
 }
 #endif // RHI_RAYTRACING
 
-void GetLightContactShadowParameters(const FLightSceneProxy* Proxy, float& OutLength, bool& bOutLengthInWS, float& OutCastingIntensity, float& OutNonCastingIntensity)
+FContactShadowParameters GetContactShadowParameters(const FLightSceneProxy* Proxy)
 {
-	OutLength = Proxy->GetContactShadowLength();
-	bOutLengthInWS = Proxy->IsContactShadowLengthInWS();
-	OutCastingIntensity = Proxy->GetContactShadowCastingIntensity();
-	OutNonCastingIntensity = Proxy->GetContactShadowNonCastingIntensity();
+	FContactShadowParameters Out;
+	Out.ContactShadowLength = Proxy->GetContactShadowLength();
+	Out.bContactShadowLengthInWS = Proxy->IsContactShadowLengthInWS() ? 1u : 0u;
+	Out.ContactShadowCastingIntensity = Proxy->GetContactShadowCastingIntensity();
+	Out.ContactShadowNonCastingIntensity = Proxy->GetContactShadowNonCastingIntensity();
 
 	if (CVarContactShadowsOverrideLength.GetValueOnAnyThread() >= 0.0f)
 	{
-		OutLength = CVarContactShadowsOverrideLength.GetValueOnAnyThread();
-		bOutLengthInWS = CVarContactShadowsOverrideLengthInWS.GetValueOnAnyThread();
+		Out.ContactShadowLength = CVarContactShadowsOverrideLength.GetValueOnAnyThread();
+		Out.bContactShadowLengthInWS = CVarContactShadowsOverrideLengthInWS.GetValueOnAnyThread() ? 1u : 0u;
 	}
 
 	if (CVarContactShadowsOverrideShadowCastingIntensity.GetValueOnAnyThread() >= 0.0f)
 	{
-		OutCastingIntensity = CVarContactShadowsOverrideShadowCastingIntensity.GetValueOnAnyThread();
+		Out.ContactShadowCastingIntensity = CVarContactShadowsOverrideShadowCastingIntensity.GetValueOnAnyThread();
 	}
 
 	if (CVarContactShadowsOverrideNonShadowCastingIntensity.GetValueOnAnyThread() >= 0.0f)
 	{
-		OutNonCastingIntensity = CVarContactShadowsOverrideNonShadowCastingIntensity.GetValueOnAnyThread();
+		Out.ContactShadowNonCastingIntensity = CVarContactShadowsOverrideNonShadowCastingIntensity.GetValueOnAnyThread();
 	}
 
-	if (!bOutLengthInWS)
+	if (Out.bContactShadowLengthInWS == 0)
 	{
 		// Multiply by 2 for screen space in order to preserve old values after introducing multiply by View.ClipToView[1][1] in shader.
-		OutLength *= 2.0f;
+		Out.ContactShadowLength *= 2.0f;
 	}
+
+	return Out;
 }
 
 void FLightFunctionSharedParameters::Bind(const FShaderParameterMap& ParameterMap)
@@ -762,23 +765,12 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 
 	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
 
-	Out.ContactShadowLength = 0;
-	Out.ContactShadowCastingIntensity = 1.0f;
-	Out.ContactShadowNonCastingIntensity = 0.0f;
+	Out.ContactShadow = FContactShadowParameters{};
+	Out.ContactShadow.ContactShadowCastingIntensity = 1.0f;
 
 	if (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() != 0 && View.Family->EngineShowFlags.ContactShadows)
 	{
-		float ContactShadowLength;
-		bool bContactShadowLengthInWS;
-		float ContactShadowCastingIntensity;
-		float ContactShadowNonCastingIntensity;
-		GetLightContactShadowParameters(LightSceneInfo.Proxy, ContactShadowLength, bContactShadowLengthInWS, ContactShadowCastingIntensity, ContactShadowNonCastingIntensity);
-
-		Out.ContactShadowLength = ContactShadowLength;
-		// Sign indicates if contact shadow length is in world space or screen space.
-		Out.ContactShadowLength *= bContactShadowLengthInWS ? -1.0f : 1.0f;
-		Out.ContactShadowCastingIntensity = ContactShadowCastingIntensity;
-		Out.ContactShadowNonCastingIntensity = ContactShadowNonCastingIntensity;
+		Out.ContactShadow = GetContactShadowParameters(LightSceneInfo.Proxy);
 	}
 
 	// When rendering reflection captures, the direct lighting of the light is actually the indirect specular from the main view
@@ -811,9 +803,8 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	FDeferredLightUniformStruct Out;
 	Out.ShadowMapChannelMask = FVector4f(0, 0, 0, 0);
 	Out.DistanceFadeMAD = FVector2f(0, 0);
-	Out.ContactShadowLength = 0.0f;
-	Out.ContactShadowCastingIntensity = 1.f;
-	Out.ContactShadowNonCastingIntensity = 0.f;
+	Out.ContactShadow = FContactShadowParameters{};
+	Out.ContactShadow.ContactShadowCastingIntensity = 1.f;
 	Out.VolumetricScatteringIntensity = SimpleLight.VolumetricScatteringIntensity;
 	Out.ShadowedBits = 0;
 	Out.LightingChannelMask = 0;
