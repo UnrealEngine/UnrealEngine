@@ -33,6 +33,7 @@ namespace SceneData
 
 class FDependencyManager;
 class FBaseDataManager;
+class FBaseAccessContext;
 
 
 enum class EProcessingStage
@@ -465,25 +466,32 @@ public:
 	THierarchicalDirtyMask(const THierarchicalDirtyMask&) = default;
 	THierarchicalDirtyMask& operator=(const THierarchicalDirtyMask&) = default;
 
-	/** Hand-written moves: the source's Count must be reset to stay consistent with its emptied masks. */
+	/** The source's Count must be reset to stay consistent with its emptied masks. */
 	THierarchicalDirtyMask(THierarchicalDirtyMask&& Other)
 		: Bits(MoveTemp(Other.Bits))
 		, ChunkSummary(MoveTemp(Other.ChunkSummary))
 		, Count(Other.Count)
+		, bParallelMarking(Other.bParallelMarking)
 	{
 		Other.Count = 0;
+		Other.bParallelMarking = false;
 	}
 	THierarchicalDirtyMask& operator=(THierarchicalDirtyMask&& Other)
 	{
 		Bits = MoveTemp(Other.Bits);
 		ChunkSummary = MoveTemp(Other.ChunkSummary);
 		Count = Other.Count;
+		bParallelMarking = Other.bParallelMarking;
 		Other.Count = 0;
+		Other.bParallelMarking = false;
 		return *this;
 	}
 
-	bool  IsEmpty() const     { return Count == 0; }
-	int32 GetCount() const    { return Count; }
+	/** Note: not allowed while in parallel mode */
+	bool  IsEmpty() const     { CheckNotParallelMarking(); return Count == 0; }
+
+	/** Note: not allowed while in parallel mode */
+	int32 GetCount() const    { CheckNotParallelMarking(); return Count; }
 
 	bool IsValidIndex(int32 Bit) const { return Bits.IsValidIndex(Bit); }
 	bool operator[](int32 Bit) const   { return Bits[Bit]; }
@@ -497,6 +505,7 @@ public:
 
 	void SetBit(int32 Bit)
 	{
+		check(!bParallelMarking);
 		if (!Bits[Bit])
 		{
 			Bits.SetBit(Bit);
@@ -505,9 +514,20 @@ public:
 		}
 	}
 
+	/**
+	 * Marking for per-chunk-exclusive parallel workers: only the worker's own Bits word is updated, which is safe by construction when using SceneData::ParallelFor.
+	 * Requires BeginParallelMarking as summary and count are rebuilt by EndParallelMarking.
+	 */
+	void SetBitParallel(int32 Bit)
+	{
+		check(bParallelMarking);
+		Bits.SetBit(Bit);
+	}
+
 	/** ORs a whole word into one chunk, keeping the summary and count exact. PadToNum must already cover the chunk. */
 	void SetChunkWord(int32 ChunkIndex, uint64 Word)
 	{
+		check(!bParallelMarking);
 		uint64& DestWord = Bits.Words[ChunkIndex];
 		const uint64 AddedBits = Word & ~DestWord;
 		if (AddedBits != 0ULL)
@@ -518,9 +538,22 @@ public:
 		}
 	}
 
-	/** Clears every bit that is set in Other, keeping the summary and count exact. */
+	/** Whole-word variant of SetBitParallel, for a worker marking many ids of its own chunk at once. */
+	void SetChunkWordParallel(int32 ChunkIndex, uint64 Word)
+	{
+		check(bParallelMarking);
+		Bits.Words[ChunkIndex] |= Word;
+	}
+
+	/** 
+	 * Clears every bit that is set in Other, keeping the summary and count exact. 
+	 * Not allowed during parallel marking (for either this or Other).
+	 */
 	void ClearBits(const THierarchicalDirtyMask& Other)
 	{
+		// Bulk operation not allowed in parallel-marking mode.
+		CheckNotParallelMarking();
+		Other.CheckNotParallelMarking();
 		if (IsEmpty() || Other.IsEmpty())
 		{
 			return;
@@ -546,11 +579,47 @@ public:
 		}
 	}
 
+	/**
+	 * Switches to bits-only marking so per-chunk-exclusive parallel workers can SetBit concurrently.
+	 * Every read that depends on the summary or count (IsEmpty, GetCount, GetChunkSummary, iteration) is invalid until EndParallelMarking runs.
+	 */
+	void BeginParallelMarking()
+	{
+		check(!IsParallelMarking());
+		bParallelMarking = true;
+	}
+
+	bool IsParallelMarking() const { return bParallelMarking; }
+
+	/** Serial. Ends bits-only marking, rebuilding the summary mask and count from the bits. */
+	void EndParallelMarking()
+	{
+		check(IsParallelMarking());
+		int32 NewCount = 0;
+		for (int32 ChunkIndex = 0; ChunkIndex < Bits.NumChunks(); ++ChunkIndex)
+		{
+			const uint64 Word = Bits.Words[ChunkIndex];
+			if (Word != 0ULL)
+			{
+				ChunkSummary.SetBit(ChunkIndex);
+				NewCount += (int32)FPlatformMath::CountBits64(Word);
+			}
+			else
+			{
+				// Just validate: Bits can only be SET while parallel marking, so a zero word can never have its summary bit set.
+				check(!ChunkSummary[ChunkIndex]);
+			}
+		}
+		Count = NewCount;
+		bParallelMarking = false;
+	}
+
 	void Reset(int32 SlackBits = 0)
 	{
 		Bits.Reset(SlackBits);
 		ChunkSummary.Reset(FMath::DivideAndRoundUp(SlackBits, FChunkBitMask::BitsPerWord));
 		Count = 0;
+		bParallelMarking = false;
 	}
 
 	SIZE_T GetAllocatedSize() const { return Bits.GetAllocatedSize() + ChunkSummary.GetAllocatedSize(); }
@@ -634,11 +703,23 @@ public:
 	FSetBitIterator end() const { return FSetBitIterator(*this, /*bIsEnd*/ true); }
 
 	const TChunkBitMask<AllocatorType>& GetBits() const { return Bits; }
-	const TChunkBitMask<AllocatorType>& GetChunkSummary() const { return ChunkSummary; }
+	const TChunkBitMask<AllocatorType>& GetChunkSummary() const 
+	{ 
+		CheckNotParallelMarking(); 
+		return ChunkSummary; 
+	}
+
 private:
+	void CheckNotParallelMarking() const
+	{
+		checkf(!bParallelMarking, TEXT("The dirty-mask summary/count are invalid while parallel marking is active - EndParallelMarking must run at a serial point before this read."));
+	}
+
 	TChunkBitMask<AllocatorType> Bits;
 	TChunkBitMask<AllocatorType> ChunkSummary;
 	int32 Count = 0;
+	/** True between BeginParallelMarking and EndParallelMarking: During this windows, Bits is kept up to date, ChunkSummary/Count are not. */
+	bool bParallelMarking = false;
 };
 using FHierarchicalDirtyMask = THierarchicalDirtyMask<>;
 
@@ -914,6 +995,68 @@ RENDERCORE_API UE::FInheritedContextExtension& GetDebugIdExtension();
 #else
 FORCEINLINE uint16 GetEffectiveDebugId() { return 0; }
 #endif
+
+/**
+ * The per-task access-rights container installed in TLS by FTaskAccessScope: one typed access context per
+ * participating data manager, the base context, and whether these rights are entered by several concurrent
+ * workers (parallel access) rather than one task body.
+ */
+class FExternalAccessContextContainer
+{
+public:
+	static constexpr int32 MaxManagerTypes = 8;
+
+	void Set(uint32 TypeIndex, FBaseAccessContext* Context)
+	{
+		check(Entries[TypeIndex] == nullptr);
+		Entries[TypeIndex] = Context;
+	}
+
+	template <typename ManagerType>
+	FBaseAccessContext* Get() const
+	{
+		return Entries[ManagerType::GetManagerTypeIndex()];
+	}
+
+	void SetBase(FBaseAccessContext* Context)
+	{
+		check(BaseEntry == nullptr);
+		BaseEntry = Context;
+	}
+
+	FBaseAccessContext* GetBase() const { return BaseEntry; }
+
+	RENDERCORE_API static uint32 AllocateManagerTypeIndex(const TCHAR* ManagerTypeName);
+
+	/**
+	 * True when these rights are handed to several concurrent workers rather than to one task body
+	 * (CaptureParallelTaskAccess). Immutable once captured; nested captures inherit it by copy.
+	 */
+	bool bParallelAccess = false;
+
+private:
+	TStaticArray<FBaseAccessContext*, MaxManagerTypes> Entries = {};
+	FBaseAccessContext* BaseEntry = nullptr;
+};
+
+RENDERCORE_API const FExternalAccessContextContainer*& GetExternalAccessContextsRef();
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+/**
+ * True while the calling thread runs a body that shares its access rights with other workers running
+ * concurrently (see SceneData::ParallelFor) - a property of the rights container currently entered.
+ * Anything that mutates state shared by the whole declared access - outside a write view created with
+ * EWriteViewFlags::ParallelAccess - is unsafe from such a body even though the access itself is declared,
+ * and the write paths check against it.
+ */
+SCENE_DATA_FORCEINLINE bool IsParallelAccess()
+{
+	const FExternalAccessContextContainer* Contexts = GetExternalAccessContextsRef();
+	return Contexts && Contexts->bParallelAccess;
+}
+#else
+SCENE_DATA_FORCEINLINE bool IsParallelAccess() { return false; }
+#endif
 class FBaseDataManager
 {
 public:
@@ -994,9 +1137,16 @@ public:
 
 		void MarkDirty(int32 MemberId, int32 ElementIndex)
 		{
+			checkf(!IsParallelAccess(), TEXT("Marking %s dirty from a parallel body through the serial path - parallel bodies mark through a view created with EWriteViewFlags::ParallelAccess."), Owner->DataArrays[MemberId]->GetDataTypeName());
 			FHierarchicalDirtyMask& Mask = ResolveMaskForMarking(MemberId);
 			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
 			Mask.SetBit(ElementIndex);
+		}
+
+		/** Parallel marking: BeginParallelMarking pre-sized the mask and switched it to bits-only mode (checked), so there is no PadToNum here. */
+		void MarkDirtyParallel(int32 MemberId, int32 ElementIndex)
+		{
+			ResolveMaskForMarking(MemberId).SetBitParallel(ElementIndex);
 		}
 
 		void MarkAllDirty(int32 MemberId)
@@ -1010,6 +1160,40 @@ public:
 				const int32 ChunkIndex = ChunkIt.GetIndex();
 				Mask.SetChunkWord(ChunkIndex, AllocatedMask.GetChunkWord(ChunkIndex));
 			}
+		}
+
+		/**
+		 * Prepares a member's dirty mask for marking from per-chunk-exclusive parallel workers: pre-sizes
+		 * it so marking never reallocates, and switches it to bits-only marking. The summary/count stay
+		 * stale until EndParallelMarking - zero further cost if nothing ever reads the mask.
+		 */
+		void BeginParallelMarking(int32 MemberId)
+		{
+			FHierarchicalDirtyMask& Mask = ResolveMaskForMarking(MemberId);
+			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			Mask.BeginParallelMarking();
+		}
+
+		/**
+		 * Serial. Rebuilds the summary/count of a member's dirty marks after parallel marking, for
+		 * consumers that read them (filters, iteration, IsEmpty). Covers the accumulate-mode mask too.
+		 */
+		void EndParallelMarking(int32 MemberId)
+		{
+			if (DirtyMasks.IsValidIndex(MemberId) && DirtyMasks[MemberId].IsParallelMarking())
+			{
+				DirtyMasks[MemberId].EndParallelMarking();
+			}
+			if (NextDirtyMasks.IsValidIndex(MemberId) && NextDirtyMasks[MemberId].IsParallelMarking())
+			{
+				NextDirtyMasks[MemberId].EndParallelMarking();
+			}
+		}
+
+		bool IsParallelMarking(int32 MemberId) const
+		{
+			return (DirtyMasks.IsValidIndex(MemberId) && DirtyMasks[MemberId].IsParallelMarking())
+				|| (NextDirtyMasks.IsValidIndex(MemberId) && NextDirtyMasks[MemberId].IsParallelMarking());
 		}
 
 		void SetDirtyLocked(int32 MemberId, EDirtyLockMode Mode)
@@ -1068,6 +1252,7 @@ public:
 			for (int32 MaskIndex = 0; MaskIndex < DirtyMasks.Num(); ++MaskIndex)
 			{
 				DirtyMasks[MaskIndex].Reset();
+				// IsEmpty checks for staleness: a mask still stale at end of update is a leaked ParallelAccess view or a missed manual resummarize.
 				if (NextDirtyMasks.IsValidIndex(MaskIndex) && !NextDirtyMasks[MaskIndex].IsEmpty())
 				{
 					// Any dirty marks done after locking becomes visible at this point.
@@ -1291,11 +1476,38 @@ public:
 	FDataManager& DataManager;
 	bool bEnableCopyOnWrite = false;
 
+	/** Everything a write view must set up front so that per-chunk-exclusive workers can then use it concurrently. */
+	void BeginParallelAccessInternal()
+	{
+		DataManager.DirtyState.BeginParallelMarking(GetRegistrationId());
+	}
+
+	/**
+	 * Called from the flagged write view's destructor: rebuilds the dirty-mark summary/count after
+	 * parallel-access writes (EWriteViewFlags::ParallelAccess).
+	 */
+	void EndParallelAccessInternal()
+	{
+		DataManager.DirtyState.EndParallelMarking(GetRegistrationId());
+	}
+
+	/** True while parallel-write state is unhealed: a still-open ParallelAccess write view or a missed resummarize. */
+	bool IsParallelAccessActive() const
+	{
+		return DataManager.DirtyState.IsParallelMarking(GetRegistrationId());
+	}
+
 protected:
 	/** Raw mark for callers already inside an access scope (write views, scoped per-element accessors). */
 	void MarkDirtyInternal(typename FDataManager::FId Id)
 	{
 		DataManager.MarkDirty(GetRegistrationId(), Id);
+	}
+
+	/** As MarkDirtyInternal, from per-chunk-exclusive parallel workers; the mask must be in parallel-marking mode (checked). */
+	void MarkDirtyInternalParallel(typename FDataManager::FId Id)
+	{
+		DataManager.MarkDirtyParallel(GetRegistrationId(), Id);
 	}
 
 	void MarkAllDirtyInternal()
@@ -1312,6 +1524,21 @@ enum class EMapping
 	NUM
 };
 
+/** Optional behaviors for write views. */
+enum class EWriteViewFlags : uint8
+{
+	None = 0,
+
+	/**
+	 * The view will be accessed by concurrently running workers (e.g. a SceneData::ParallelFor body), each owning whole id-allocator chunks. 
+	 * Prepares the array for that at view construction by presizing anything that might otherwise need to grow lazily (dirty mask, sparse chunk tables).
+	 * Also marks the data structures to defer building summary data (that would otherwise require atomics).
+	 * When a view created with this flag goes out of scope, the summary data is rebuilt.
+	 */
+	ParallelAccess = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EWriteViewFlags);
+
 /**
  * Read/write array view, will mark elements dirty on access so never use for read-only purposes!
  * Delegates all dirty-marking and element lookup to the owning array's own methods.
@@ -1324,17 +1551,32 @@ public:
 	using FId   = typename ArrayType::FDataManager::FId;
 	using FAccessContext   = typename ArrayType::FDataManager::FAccessContext;
 
-	explicit TDataArrayWriteView(ArrayType& InArray, FAccessContext& InAccessContext)
+	explicit TDataArrayWriteView(ArrayType& InArray, FAccessContext& InAccessContext, EWriteViewFlags InFlags = EWriteViewFlags::None)
 		: FBaseAccessContext::FWriteScope(InAccessContext, InArray.GetResourceId())
 		, Array(InArray)
 		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::RequireValidContext))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
+		, bParallelAccess(EnumHasAnyFlags(InFlags, EWriteViewFlags::ParallelAccess))
 	{
+		// Views are created by the thread owning the access and lent to workers; a view constructed inside a
+		// parallel body would open/close its write scope concurrently with its siblings.
+		checkf(!IsParallelAccess(), TEXT("Write views cannot be created inside a parallel body - create the view outside and capture it."));
 		Array.BeginWrite(DebugIdCached);
+		if (bParallelAccess)
+		{
+			Array.BeginParallelAccessInternal();
+		}
 	}
 
 	~TDataArrayWriteView()
 	{
+		if (bParallelAccess)
+		{
+			// The view's close is the natural serial point in every context (task body or root), bounding the
+			// stale window to the view's lifetime. Any parallel loop over the view has completed by now: the
+			// workers borrow the view by reference, so it must outlive them.
+			Array.EndParallelAccessInternal();
+		}
 		Array.EndWrite(DebugIdCached);
 	}
 
@@ -1349,7 +1591,14 @@ public:
 	 */
 	SCENE_DATA_FORCEINLINE decltype(auto) operator[](FId Id)
 	{
-		return Array.GetWriteReferenceInternal(Id, ProcessingStage);
+		// Deliberately one-directional: a parallel body requires a flagged view, but a flagged view is also legal from the serial owner.
+		checkf(bParallelAccess || !IsParallelAccess(), TEXT("Writing %s from a parallel body through a view created without EWriteViewFlags::ParallelAccess."), Array.GetDataTypeName());
+		// One predictable branch here; a view whose flag becomes a compile-time property later calls one instantiation directly.
+		if (bParallelAccess)
+		{
+			return Array.template GetWriteReferenceInternal<true>(Id, ProcessingStage);
+		}
+		return Array.template GetWriteReferenceInternal<false>(Id, ProcessingStage);
 	}
 
 	/**
@@ -1357,7 +1606,15 @@ public:
 	 */
 	SCENE_DATA_FORCEINLINE void MarkDirty(FId Id)
 	{
-		Array.MarkDirtyInternal(Id);
+		checkf(bParallelAccess || !IsParallelAccess(), TEXT("Marking %s from a parallel body through a view created without EWriteViewFlags::ParallelAccess."), Array.GetDataTypeName());
+		if (bParallelAccess)
+		{
+			Array.MarkDirtyInternalParallel(Id);
+		}
+		else
+		{
+			Array.MarkDirtyInternal(Id);
+		}
 	}
 
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const { return Array.GetValidMask(); }
@@ -1390,6 +1647,7 @@ private:
 	ArrayType& Array;
 	EProcessingStage ProcessingStage;
 	uint16 DebugIdCached;
+	bool bParallelAccess;
 };
 
 
@@ -1430,6 +1688,9 @@ public:
 		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::AllowInvalidRootAccess))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 	{
+		// Unhealed parallel-write state here means a ParallelAccess write view is still open (workers may
+		// still be writing - a race) or its heal was skipped: either way a scoping bug, not a data bug.
+		checkf(!InArray.IsParallelAccessActive(), TEXT("Creating a read view on %s with unhealed parallel-write state."), InArray.GetDataTypeName());
 		Array->BeginRead(DebugIdCached);
 	}
 
@@ -1586,6 +1847,16 @@ struct TChunkedStorage
 		EnsureChunkAllocated(ItemIndex >> ChunkShift);
 	}
 
+	/**
+	 * Pre-sizes the chunk-pointer array (entries null, chunk blocks still lazy) so EnsureAllocated never grows
+	 * it. Required before parallel first-touch: with the table in place, a worker's EnsureAllocated only touches
+	 * its own chunk's pointer slot, which is worker-exclusive when work is distributed in whole chunks.
+	 */
+	void PreAllocateChunkTable(int32 NumElements)
+	{
+		Chunks.PadToNum(FMath::DivideAndRoundUp(NumElements, ChunkSize), nullptr);
+	}
+
 	/** Shrink-or-grow the chunk-pointer array. Surplus chunks are freed (caller must have
 	 *  destructed any constructed elements within them first). New entries are nullptr-initialized;
 	 *  caller allocates them lazily via EnsureChunkAllocated. */
@@ -1648,6 +1919,11 @@ struct TDenseStorage
 	SCENE_DATA_FORCEINLINE bool IsConstructedAt(int32 /*Index*/) const { return true; }               // every allocated slot is alive
 	SCENE_DATA_FORCEINLINE void MarkConstructedIfNeeded(int32 /*Index*/) {}                           // ditto — already constructed
 
+	// Eager storage has no lazily-grown state; parallel first-touch needs no preparation.
+	void BeginParallelAccess(int32 /*MaxNum*/) {}
+	void EndParallelAccess() {}
+	bool IsParallelAccessActive() const { return false; }
+
 	SCENE_DATA_FORCEINLINE int32 Num() const { return NumElems; }
 
 	template <typename FBaseDataManagerType>
@@ -1706,11 +1982,46 @@ struct TSparseStorage
 			ValidMask.PadToNum(Index + 1, false);
 			ValidMask.SetBit(Index);
 
+			if (bParallelAccess)
+			{
+				return;
+			}
 			const int32 ChunkIndex = Index / FChunkBitMask::BitsPerWord;
 			ValidChunkSummary.PadToNum(ChunkIndex + 1, false);
 			ValidChunkSummary.SetBit(ChunkIndex);
 		}
 	}
+
+	/**
+	 * Prepares for per-chunk-exclusive parallel write access: pre-sizes the chunk table and masks so nothing grows from a worker.
+	 * Valid-summary is rebuilt in EndParallelAccess.
+	 */
+	void BeginParallelAccess(int32 MaxNum)
+	{
+		Chunks.PreAllocateChunkTable(MaxNum);
+		ValidMask.PadToNum(MaxNum, false);
+		ValidChunkSummary.PadToNum(FMath::DivideAndRoundUp(MaxNum, FChunkBitMask::BitsPerWord), false);
+		bParallelAccess = true;
+	}
+
+	/** Rebuilds the valid-summary bits deferred during parallel access (set-only: bits are cleared only in UpdateAllocations). */
+	void EndParallelAccess()
+	{
+		if (!bParallelAccess)
+		{
+			return;
+		}
+		for (int32 ChunkIndex = 0; ChunkIndex < ValidMask.NumChunks(); ++ChunkIndex)
+		{
+			if (ValidMask.GetChunkWord(ChunkIndex) != 0ULL)
+			{
+				ValidChunkSummary.SetBit(ChunkIndex);
+			}
+		}
+		bParallelAccess = false;
+	}
+
+	bool IsParallelAccessActive() const { return bParallelAccess; }
 
 	SCENE_DATA_FORCEINLINE int32 Num() const
 	{
@@ -1721,10 +2032,15 @@ struct TSparseStorage
 	template <typename FBaseDataManagerType>
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask(const FBaseDataManagerType& /*Mgr*/) const { return ValidMask; }
 
-	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidChunkSummary() const { return ValidChunkSummary; }
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidChunkSummary() const
+	{
+		checkf(!bParallelAccess, TEXT("The valid-chunk summary is stale after parallel access - the flagged write view must close (EndParallelAccess) before it is read."));
+		return ValidChunkSummary;
+	}
 
 	void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask)
 	{
+		check(!bParallelAccess);
 		check(DeletedMask.IsEmpty() || DeletedMask.Num() == ValidMask.Num());
 
 		// Destruct freed elements in Storage.
@@ -1783,6 +2099,8 @@ struct TSparseStorage
 	FChunkBitMask                                            ValidMask;
 	/** One bit per ValidMask chunk word; true when any bit in that word is set. Lets filters narrow the chunk scan on existence terms. */
 	FChunkBitMask                                            ValidChunkSummary;
+	/** True between BeginParallelAccess and EndParallelAccess: ValidMask is exact, its summary is not. */
+	bool                                                     bParallelAccess = false;
 };
 
 
@@ -1894,15 +2212,40 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	}
 	SCENE_DATA_FORCEINLINE TDataArrayReadView<TDataArrayImpl> GetReadView() const { return GetReadView(DataManager.ResolveAccessContext()); }
 
-	/** 
+	/**
+	 * Pre-size sparse chunk table, valid mask + summary and the CoW shadow. The sparse valid summary is deferred (rebuilt in EndParallelAccessInternal).
+	 */
+	void BeginParallelAccessInternal()
+	{
+		TBaseDataArray<ManagerType>::BeginParallelAccessInternal();
+		Live.BeginParallelAccess(DataManager.GetMaxId());
+		if (bEnableCopyOnWrite)
+		{
+			CopyOnWriteData.PreAllocateChunkTable(DataManager.GetMaxId());
+			CopyOnWriteMask.PadToNum(DataManager.GetMaxId(), false);
+		}
+	}
+
+	void EndParallelAccessInternal()
+	{
+		TBaseDataArray<ManagerType>::EndParallelAccessInternal();
+		Live.EndParallelAccess();
+	}
+
+	bool IsParallelAccessActive() const
+	{
+		return TBaseDataArray<ManagerType>::IsParallelAccessActive() || Live.IsParallelAccessActive();
+	}
+
+	/**
 	 * Get write view (marks elements dirty on access). This is the preferred method for accessing data.
 	 * Validated and (on RenderThread) synchronized access.
 	 */
-	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArrayImpl> GetWriteView(FAccessContext& AccessContext)
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArrayImpl> GetWriteView(FAccessContext& AccessContext, EWriteViewFlags Flags = EWriteViewFlags::None)
 	{
-		return TDataArrayWriteView<TDataArrayImpl>(*this, AccessContext);
+		return TDataArrayWriteView<TDataArrayImpl>(*this, AccessContext, Flags);
 	}
-	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArrayImpl> GetWriteView() { return GetWriteView(DataManager.ResolveAccessContext()); }
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArrayImpl> GetWriteView(EWriteViewFlags Flags = EWriteViewFlags::None) { return GetWriteView(DataManager.ResolveAccessContext(), Flags); }
 
 	/**
 	 * Get writable reference & mark dirty, not synchronized but validated (when checks are enabled).
@@ -1912,12 +2255,13 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	 */
 	SCENE_DATA_FORCEINLINE DataType& GetWriteReference(FId Id)
 	{
+		checkf(!IsParallelAccess(), TEXT("Writing %s from a parallel body outside a view - only access through a view created with EWriteViewFlags::ParallelAccess is allowed there."), this->GetDataTypeName());
 		FDataManagerAccessContext& AccessContext = DataManager.ResolveAccessContext();
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
 		// Context stage: CoW is active through this path during the (launch-time) update window, same as through write views.
-		return GetWriteReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
+		return GetWriteReferenceInternal</*bParallelAccess*/ false>(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
 	}
 
 	/**
@@ -1993,7 +2337,8 @@ protected:
 		return Live.ElementAt(Index);
 	}
 
-	/** */
+	/** The parallel-ness is a template parameter so callers that know it statically compile a branch-free path. */
+	template <bool bParallelAccess>
 	SCENE_DATA_FORCEINLINE DataType& GetWriteReferenceInternal(FId Id, EProcessingStage ProcessingStage)
 	{
 		const int32 Index = DataManager.IdToIndex(Id);
@@ -2021,7 +2366,14 @@ protected:
 		}
 
 		Live.MarkConstructedIfNeeded(Index);        // no-op for dense; lazy default-construct + valid-flag for sparse
-		MarkDirtyInternal(Id);
+		if constexpr (bParallelAccess)
+		{
+			MarkDirtyInternalParallel(Id);
+		}
+		else
+		{
+			MarkDirtyInternal(Id);
+		}
 		return Elem;
 	}
 
@@ -2030,6 +2382,13 @@ protected:
 	{
 		checkf(Contains(Id), TEXT("Marking %s dirty at an Id that holds no constructed element."), this->GetDataTypeName());
 		TBaseDataArray<ManagerType>::MarkDirtyInternal(Id);
+	}
+
+	/** As MarkDirtyInternal, from per-chunk-exclusive parallel workers. The mask must be in parallel-marking mode (checked). */
+	SCENE_DATA_FORCEINLINE void MarkDirtyInternalParallel(FId Id)
+	{
+		checkf(Contains(Id), TEXT("Marking %s dirty at an Id that holds no constructed element."), this->GetDataTypeName());
+		TBaseDataArray<ManagerType>::MarkDirtyInternalParallel(Id);
 	}
 
 	/** */
@@ -2117,33 +2476,62 @@ struct TDataArray<void, EMapping::DirtyFlag, ManagerType> : public TBaseDataArra
 
 	/**
 	 * Write view for bulk marking: one write scope (and one root synchronization) for a whole marking loop,
-	 * instead of a scope per MarkDirty call. Same access rules as data write views.
+	 * instead of a scope per MarkDirty call. Same access rules as data write views, including
+	 * EWriteViewFlags::ParallelAccess.
 	 */
 	class FWriteView : public FBaseAccessContext::FWriteScope
 	{
 	public:
-		SCENE_DATA_FORCEINLINE explicit FWriteView(TDataArray& InArray, typename ManagerType::FAccessContext& InAccessContext)
+		SCENE_DATA_FORCEINLINE explicit FWriteView(TDataArray& InArray, typename ManagerType::FAccessContext& InAccessContext, EWriteViewFlags InFlags = EWriteViewFlags::None)
 			: FBaseAccessContext::FWriteScope(InAccessContext, InArray.GetResourceId())
 			, Array(InArray)
+			, bParallelAccess(EnumHasAnyFlags(InFlags, EWriteViewFlags::ParallelAccess))
 		{
+			checkf(!IsParallelAccess(), TEXT("Write views cannot be created inside a parallel body - create the view outside and capture it."));
+			if (bParallelAccess)
+			{
+				Array.BeginParallelAccessInternal();
+			}
+		}
+
+		SCENE_DATA_FORCEINLINE ~FWriteView()
+		{
+			if (bParallelAccess)
+			{
+				Array.EndParallelAccessInternal();
+			}
 		}
 
 		/** */
 		SCENE_DATA_FORCEINLINE void MarkDirty(FId Id)
 		{
-			Array.MarkDirtyInternal(Id);
+			checkf(bParallelAccess || !IsParallelAccess(), TEXT("Marking %s from a parallel body through a view created without EWriteViewFlags::ParallelAccess."), Array.GetDataTypeName());
+			if (bParallelAccess)
+			{
+				Array.MarkDirtyInternalParallel(Id);
+			}
+			else
+			{
+				Array.MarkDirtyInternal(Id);
+			}
 		}
-		SCENE_DATA_FORCEINLINE void MarkAllDirty() { Array.MarkAllDirtyInternal(); }
+		/** Whole-set marking touches every mask word and can never run from a parallel body. */
+		SCENE_DATA_FORCEINLINE void MarkAllDirty()
+		{
+			checkf(!IsParallelAccess(), TEXT("MarkAllDirty on %s from a parallel body."), Array.GetDataTypeName());
+			Array.MarkAllDirtyInternal();
+		}
 		SCENE_DATA_FORCEINLINE bool IsValidId(FId Id) const { return Array.IsValidId(Id); }
 		SCENE_DATA_FORCEINLINE bool IsDirty(FId Id) const { return Array.IsDirty(Id); }
 
 	private:
 		TDataArray& Array;
+		bool bParallelAccess;
 	};
 
-	FWriteView GetWriteView()
+	FWriteView GetWriteView(EWriteViewFlags Flags = EWriteViewFlags::None)
 	{
-		return FWriteView(*this, this->DataManager.ResolveAccessContext());
+		return FWriteView(*this, this->DataManager.ResolveAccessContext(), Flags);
 	}
 
 protected:
@@ -2205,11 +2593,12 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 
 	SCENE_DATA_FORCEINLINE void Set(FId Id, bool bValue)
 	{
+		checkf(!IsParallelAccess(), TEXT("Writing %s from a parallel body outside a view - only access through a view created with EWriteViewFlags::ParallelAccess is allowed there."), this->GetDataTypeName());
 		FAccessContext& AccessContext = DataManager.ResolveAccessContext();
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
-		SetInternal(Id, bValue, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
+		SetInternal(Id, bValue, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext), /*bInParallelAccess*/ false);
 	}
 
 	/** Assignable element handle handed out by write views - a bit array cannot return bool&. */
@@ -2218,6 +2607,7 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 		TDataArray& Array;
 		FId Id;
 		EProcessingStage ProcessingStage;
+		bool bParallelAccess;
 
 		SCENE_DATA_FORCEINLINE operator bool() const
 		{
@@ -2226,22 +2616,23 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 
 		SCENE_DATA_FORCEINLINE FWriteReference& operator=(bool bValue)
 		{
-			Array.SetInternal(Id, bValue, ProcessingStage);
+			Array.SetInternal(Id, bValue, ProcessingStage, bParallelAccess);
 			return *this;
 		}
 	};
 
 	/** Write-view backend; the view's scope already validated the access, so this only writes. */
+	template <bool bParallelAccess>
 	SCENE_DATA_FORCEINLINE FWriteReference GetWriteReferenceInternal(FId Id, EProcessingStage ProcessingStage)
 	{
-		return FWriteReference{ *this, Id, ProcessingStage };
+		return FWriteReference{ *this, Id, ProcessingStage, bParallelAccess };
 	}
 
-	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView(FAccessContext& AccessContext)
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView(FAccessContext& AccessContext, EWriteViewFlags Flags = EWriteViewFlags::None)
 	{
-		return TDataArrayWriteView<TDataArray>(*this, AccessContext);
+		return TDataArrayWriteView<TDataArray>(*this, AccessContext, Flags);
 	}
-	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView() { return GetWriteView(DataManager.ResolveAccessContext()); }
+	SCENE_DATA_FORCEINLINE TDataArrayWriteView<TDataArray> GetWriteView(EWriteViewFlags Flags = EWriteViewFlags::None) { return GetWriteView(DataManager.ResolveAccessContext(), Flags); }
 
 	SCENE_DATA_FORCEINLINE int32 Num() const { return Bits.Num(); }
 
@@ -2251,12 +2642,16 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetStoredBits() const { return Bits; }
 
 	/** Per-chunk summary of the value bits: bit C set => Bits.Words[C] may be non-zero (no false negatives). */
-	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetChunkSummary() const { return ChunkSummary; }
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetChunkSummary() const
+	{
+		checkf(!bParallelAccess, TEXT("The value-chunk summary is stale after parallel writes - the ParallelAccess write view must close before it is read."));
+		return ChunkSummary;
+	}
 
 	/** True if any element currently stores true. Exact: verifies summary hits against the value words. */
 	SCENE_DATA_FORCEINLINE bool AnyValueSet() const
 	{
-		for (FChunkBitMask::FSetBitIterator It(ChunkSummary); It; ++It)
+		for (FChunkBitMask::FSetBitIterator It(GetChunkSummary()); It; ++It)
 		{
 			if (Bits.GetChunkWord(It.GetIndex()) != 0ULL)
 			{
@@ -2266,15 +2661,71 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 		return false;
 	}
 
-protected:
-	SCENE_DATA_FORCEINLINE void SetInternal(FId Id, bool bValue, EProcessingStage ProcessingStage)
+	/** Shadows TBaseDataArray's version: besides the dirty mask, the value bits/summary must be pre-sized and the summary switched to deferred maintenance. */
+	void BeginParallelAccessInternal()
 	{
+		TBaseDataArray<ManagerType>::BeginParallelAccessInternal();
+		const int32 MaxNum = DataManager.GetMaxId();
+		Bits.PadToNum(MaxNum, false);
+		ChunkSummary.PadToNum(FMath::DivideAndRoundUp(MaxNum, FChunkBitMask::BitsPerWord), false);
+		bParallelAccess = true;
+	}
+
+	void EndParallelAccessInternal()
+	{
+		TBaseDataArray<ManagerType>::EndParallelAccessInternal();
+		if (bParallelAccess)
+		{
+			// Full rebuild: parallel writes may both set and clear, so this also retires any false positives.
+			for (int32 ChunkIndex = 0; ChunkIndex < ChunkSummary.Num(); ++ChunkIndex)
+			{
+				if (Bits.GetChunkWord(ChunkIndex) != 0ULL)
+				{
+					ChunkSummary.SetBit(ChunkIndex);
+				}
+				else
+				{
+					ChunkSummary.ClearBit(ChunkIndex);
+				}
+			}
+			bSummaryHasFalsePositives = false;
+			bParallelAccess = false;
+		}
+	}
+
+	bool IsParallelAccessActive() const
+	{
+		return TBaseDataArray<ManagerType>::IsParallelAccessActive() || bParallelAccess;
+	}
+
+protected:
+	SCENE_DATA_FORCEINLINE void SetInternal(FId Id, bool bValue, EProcessingStage ProcessingStage, bool bInParallelAccess)
+	{
+		// Access mode must match the array's mode: parallel writes only through a ParallelAccess view
+		// (which staled the summary), serial writes only while no such view is open.
+		check(bInParallelAccess == bParallelAccess);
 		const int32 Index = DataManager.IdToIndex(Id);
 		if (Bits[Index] != bValue)
 		{
 			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && ProcessingStage == EProcessingStage::None)
 			{
 				FDebug::DumpStackTraceToLog(TEXT("TDataArray<bool>: write outside update window"), ELogVerbosity::Warning);
+			}
+
+			if (bInParallelAccess)
+			{
+				// Parallel mode: only the worker-exclusive value word and dirty-mask word are touched;
+				// the summary and false-positive state come out exact at view close.
+				if (bValue)
+				{
+					Bits.SetBit(Index);
+				}
+				else
+				{
+					Bits.ClearBit(Index);
+				}
+				TBaseDataArray<ManagerType>::MarkDirtyInternalParallel(Id);
+				return;
 			}
 
 			if (bValue)
@@ -2295,6 +2746,7 @@ protected:
 
 	virtual void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask) override
 	{
+		check(!bParallelAccess);
 		const int32 OldNum = Bits.Num();
 
 		// Reset freed and (re)added slots to the default (false) so stale values never leak into reused IDs.
@@ -2339,6 +2791,8 @@ protected:
 	FChunkBitMask Bits;
 	FChunkBitMask ChunkSummary;
 	bool bSummaryHasFalsePositives = false;
+	/** True while a ParallelAccess write view is open: Bits are exact, the summary is not. */
+	bool bParallelAccess = false;
 };
 
 class FParameters;
@@ -2369,42 +2823,6 @@ struct FOptionalTaskArgs
 };
 
 /**
- */
-class FExternalAccessContextContainer
-{
-public:
-	static constexpr int32 MaxManagerTypes = 8;
-
-	void Set(uint32 TypeIndex, FBaseAccessContext* Context)
-	{
-		check(Entries[TypeIndex] == nullptr);
-		Entries[TypeIndex] = Context;
-	}
-
-	template <typename ManagerType>
-	FBaseAccessContext* Get() const
-	{
-		return Entries[ManagerType::GetManagerTypeIndex()];
-	}
-
-	void SetBase(FBaseAccessContext* Context)
-	{
-		check(BaseEntry == nullptr);
-		BaseEntry = Context;
-	}
-
-	FBaseAccessContext* GetBase() const { return BaseEntry; }
-
-	RENDERCORE_API static uint32 AllocateManagerTypeIndex(const TCHAR* ManagerTypeName);
-
-private:
-	TStaticArray<FBaseAccessContext*, MaxManagerTypes> Entries = {};
-	FBaseAccessContext* BaseEntry = nullptr;
-};
-
-RENDERCORE_API FExternalAccessContextContainer*& GetExternalAccessContextsRef();
-
-/**
  * Pushes a per-thread debug id used by the data-array race detector. The InheritedContext
  * extension propagates the value to any task / ParallelFor launched while the scope is alive.
  *
@@ -2432,17 +2850,29 @@ private:
 };
 
 /**
- * A task's access rights and race-detector identity as an explicit, copyable value. 
+ * A task's access rights and race-detector identity as an explicit, copyable value. Holds the rights
+ * container BY VALUE: while an FTaskAccessScope is open the TLS points into the handle, so the handle must
+ * outlive any scope entered from it - capturing it by value into the task/worker lambda whose body enters
+ * the scope guarantees that.
  */
 struct FTaskAccessHandle
 {
-	FExternalAccessContextContainer* Contexts = nullptr;
+	FExternalAccessContextContainer Contexts;
 	uint16 DebugId = 0;
 };
 
 SCENE_DATA_FORCEINLINE FTaskAccessHandle CaptureTaskAccess()
 {
-	return FTaskAccessHandle{ GetExternalAccessContextsRef(), GetEffectiveDebugId() };
+	const FExternalAccessContextContainer* Current = GetExternalAccessContextsRef();
+	return FTaskAccessHandle{ Current ? *Current : FExternalAccessContextContainer{}, GetEffectiveDebugId() };
+}
+
+/** As CaptureTaskAccess, for rights that will be entered by several workers at the same time. */
+SCENE_DATA_FORCEINLINE FTaskAccessHandle CaptureParallelTaskAccess()
+{
+	FTaskAccessHandle Handle = CaptureTaskAccess();
+	Handle.Contexts.bParallelAccess = true;
+	return Handle;
 }
 
 /** Grants the calling scope the access rights and race-detector identity captured in the handle. */
@@ -2450,11 +2880,11 @@ struct FTaskAccessScope
 {
 	UE_NONCOPYABLE(FTaskAccessScope);
 
-	SCENE_DATA_FORCEINLINE explicit FTaskAccessScope(const FTaskAccessHandle& Handle)
+	SCENE_DATA_FORCEINLINE explicit FTaskAccessScope(const FTaskAccessHandle& Handle UE_LIFETIMEBOUND)
 		: DebugScope(Handle.DebugId)
 		, PrevContexts(GetExternalAccessContextsRef())
 	{
-		GetExternalAccessContextsRef() = Handle.Contexts;
+		GetExternalAccessContextsRef() = &Handle.Contexts;
 	}
 
 	SCENE_DATA_FORCEINLINE ~FTaskAccessScope()
@@ -2464,7 +2894,7 @@ struct FTaskAccessScope
 
 private:
 	FDebugIdScope DebugScope;
-	FExternalAccessContextContainer* PrevContexts;
+	const FExternalAccessContextContainer* PrevContexts;
 };
 
 
@@ -2515,6 +2945,16 @@ public:
 
 	RENDERCORE_API bool WaitForResoureRead(int32 ResourceId);
 	RENDERCORE_API bool WaitForResoureWrite(int32 ResourceId);
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	/**
+	 * Peek variants of the waits, for parallel bodies that must never synchronize: true if the corresponding
+	 * WaitForResoure* would actually block on a still-running task. Read-only - safe from workers while the
+	 * launching thread is blocked in the parallel loop (nothing mutates the tracking state meanwhile).
+	 */
+	RENDERCORE_API bool IsWaitRequiredForRead(int32 ResourceId) const;
+	RENDERCORE_API bool IsWaitRequiredForWrite(int32 ResourceId) const;
+#endif
 
 	RENDERCORE_API void ProcessDependencies(
 		FBaseAccessContext& ChildDepCtx,
@@ -3037,6 +3477,30 @@ public:
 		bool bIsEmptySet = false;
 
 		/**
+		 * The ids of one chunk that pass the filter, as a bit mask (bit N is the id ChunkIndex * FIdAllocator::ChunkSize + N).
+		 * IterChunkMask only proves that each term has some set bit in the chunk, so this still has to sample every
+		 * term - and can come back empty for a chunk IterChunkMask kept.
+		 */
+		SCENE_DATA_FORCEINLINE uint64 GetChunkWord(int32 ChunkIndex) const
+		{
+			uint64 Word = AllocatedMask->GetChunkWord(ChunkIndex);
+			for (const FChunkBitMask* Mask : All)
+			{
+				Word &= Mask->GetChunkWord(ChunkIndex);
+			}
+			if (!Any.IsEmpty())
+			{
+				uint64 AnyWord = 0ULL;
+				for (const FChunkBitMask* Mask : Any)
+				{
+					AnyWord |= Mask->GetChunkWord(ChunkIndex);
+				}
+				Word &= AnyWord;
+			}
+			return Word;
+		}
+
+		/**
 		 * True iff iterating this view would yield at least one id.
 		 */
 		bool AreAnyValid() const
@@ -3257,20 +3721,7 @@ public:
 					// Inner verification: All-side AND + AllocatedMask + (Any-side OR if present).
 					// IterChunkMask proves at least one term in each set is non-zero here, but
 					// untracked masks (no summary) and AllocatedMask still need to be sampled.
-					uint64 Word = View.AllocatedMask->GetChunkWord(ChunkIndex);
-					for (const FChunkBitMask* Mask : View.All)
-					{
-						Word &= Mask->GetChunkWord(ChunkIndex);
-					}
-					if (!View.Any.IsEmpty())
-					{
-						uint64 AnyWord = 0ULL;
-						for (const FChunkBitMask* Mask : View.Any)
-						{
-							AnyWord |= Mask->GetChunkWord(ChunkIndex);
-						}
-						Word &= AnyWord;
-					}
+					const uint64 Word = View.GetChunkWord(ChunkIndex);
 					if (Word != 0ULL)
 					{
 						CurrentBits = Word;
@@ -3296,6 +3747,12 @@ public:
 	{
 		check(ElementId.IsValid());
 		DirtyState.MarkDirty(MemberId, IdToIndex(ElementId));
+	}
+
+	void MarkDirtyParallel(int32 MemberId, FId ElementId)
+	{
+		check(ElementId.IsValid());
+		DirtyState.MarkDirtyParallel(MemberId, IdToIndex(ElementId));
 	}
 
 	void MarkAllDirty(int32 MemberId)
@@ -3574,9 +4031,11 @@ namespace Detail
 	 */
 	inline FTaskAccessHandle PrepareTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* DebugName)
 	{
-		FExternalAccessContextContainer* ArenaContexts = Params.DependencyManager.ChildContextStorage.Create<FExternalAccessContextContainer>();
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts, DebugName);
-		return FTaskAccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
+		// The container lives in the handle (and thus in the task lambda that captures it). Only the access contexts it points to are arena-owned.
+		FTaskAccessHandle Handle;
+		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, Handle.Contexts, DebugName);
+		Handle.DebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
+		return Handle;
 	}
 
 	template <typename TaskLambdaType>
@@ -3697,6 +4156,22 @@ inline void Wait(FParameters& Params)
 inline void Wait(FParameters&& Params)
 {
 	Wait(Params);
+}
+
+/**
+ * Runs Body(FIdType) for each set bit of one id-allocator chunk word - e.g. a mask handed to a
+ * ParallelFor::ForEachChunk body (SceneData/ParallelFor.h) or a TFilteredIdView::GetChunkWord result.
+ */
+template <typename FIdType, typename FunctionType>
+SCENE_DATA_FORCEINLINE void ForEachIdInChunk(int32 ChunkIndex, uint64 ChunkMask, FunctionType&& Body)
+{
+	const int32 FirstIdInChunk = ChunkIndex * FIdAllocator::ChunkSize;
+	while (ChunkMask != 0ULL)
+	{
+		const int32 BitIndex = (int32)FMath::CountTrailingZeros64(ChunkMask);
+		ChunkMask &= ChunkMask - 1ULL;
+		Body(FIdType{ FirstIdInChunk + BitIndex });
+	}
 }
 
 template <typename InDataTraitsType>

@@ -141,6 +141,16 @@ void FBaseAccessContext::BeginReadAccess(int32 ResourceId, ESyncMode SyncMode)
 	if (IsRoot())
 	{
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		if (IsParallelAccess())
+		{
+			// A parallel body must never synchronize: workers cannot wait (deadlock-prone, and the wait path
+			// is render-thread-only), and the launching thread synced before going wide. Validate only.
+			SCENE_DATA_ENSURE_MSGF(!DependencyManager.IsWaitRequiredForRead(ResourceId),
+				TEXT("SceneData: Read from a parallel body while a task is still pending on %s; the launching thread must sync (e.g. take the view) before the parallel loop."),
+				*DependencyManager.GetResourceDebugString(ResourceId));
+			return;
+		}
+
 		const bool bWaited = DependencyManager.WaitForResoureRead(ResourceId);
 
 		// A validate-only access must never need synchronization; the caller is missing an explicit Wait.
@@ -165,6 +175,15 @@ void FBaseAccessContext::BeginWriteAccess(int32 ResourceId, ESyncMode SyncMode)
 	if (IsRoot())
 	{
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		if (IsParallelAccess())
+		{
+			// See BeginReadAccess: parallel bodies validate instead of waiting.
+			SCENE_DATA_ENSURE_MSGF(!DependencyManager.IsWaitRequiredForWrite(ResourceId),
+				TEXT("SceneData: Write from a parallel body while a task is still pending on %s; the launching thread must sync (e.g. take the write view) before the parallel loop."),
+				*DependencyManager.GetResourceDebugString(ResourceId));
+			return;
+		}
+
 		const bool bWaited = DependencyManager.WaitForResoureWrite(ResourceId);
 
 		// A validate-only access must never need synchronization; the caller is missing an explicit Wait.
@@ -237,10 +256,10 @@ FString FDependencyManager::BuildAccessViolationMessage(int32 ResourceId, bool b
 
 namespace
 {
-	thread_local FExternalAccessContextContainer* GExternalAccessContexts = nullptr;
+	thread_local const FExternalAccessContextContainer* GExternalAccessContexts = nullptr;
 }
 
-FExternalAccessContextContainer*& GetExternalAccessContextsRef()
+const FExternalAccessContextContainer*& GetExternalAccessContextsRef()
 {
 	return GExternalAccessContexts;
 }
@@ -398,6 +417,55 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 	return bNeedToWait;
 }
 
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+
+bool FDependencyManager::IsWaitRequiredForRead(int32 ResourceId) const
+{
+	if (!ResourceHeadState.IsValidIndex(ResourceId))
+	{
+		return false;
+	}
+	const FResourceState& State = ResourceHeadState[ResourceId];
+	// Reads only ever wait on a pending write.
+	if (State.WaitState != EWaitState::Write)
+	{
+		return false;
+	}
+	const UE::Tasks::FTask& Task = Tasks[ResourceEvents[State.LastWriteEventId].TaskId];
+	return Task.IsValid() && !Task.IsCompleted();
+}
+
+bool FDependencyManager::IsWaitRequiredForWrite(int32 ResourceId) const
+{
+	if (!ResourceHeadState.IsValidIndex(ResourceId))
+	{
+		return false;
+	}
+	const FResourceState& State = ResourceHeadState[ResourceId];
+	if (State.WaitState == EWaitState::Read)
+	{
+		for (int32 EventId = State.LastReadEventId; EventId > State.LastWriteEventId; )
+		{
+			const FResourceEvent& Event = ResourceEvents[EventId];
+			const UE::Tasks::FTask& Task = Tasks[Event.TaskId];
+			if (Task.IsValid() && !Task.IsCompleted())
+			{
+				return true;
+			}
+			EventId = Event.PreviousEventId;
+		}
+		return false;
+	}
+	if (State.WaitState == EWaitState::Write)
+	{
+		const UE::Tasks::FTask& Task = Tasks[ResourceEvents[State.LastWriteEventId].TaskId];
+		return Task.IsValid() && !Task.IsCompleted();
+	}
+	return false;
+}
+
+#endif // SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 
 bool FDependencyManager::WaitForResoureWrite(int32 ResourceId)
 {
