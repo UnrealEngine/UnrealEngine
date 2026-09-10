@@ -1822,11 +1822,15 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 
 						Delegate->Execute(*ActionData);
 
+						OnActionEventDelegateExecuted(InputComponent, *Delegate, *ActionData);
+
 						ActionData->TriggerEvent = OriginalEvent;
 					}
 					else
 					{
 						Delegate->Execute(*ActionData);
+
+						OnActionEventDelegateExecuted(InputComponent, *Delegate, *ActionData);
 					}
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG

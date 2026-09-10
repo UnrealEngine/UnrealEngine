@@ -18,6 +18,7 @@ class UInputTrigger;
 enum class ETriggerEvent : uint8;
 enum class ETriggerState : uint8;
 struct FEnhancedActionKeyMapping;
+struct FEnhancedInputActionEventBinding;
 class UEnhancedInputUserSettings;
 class IEnhancedInputSubsystemInterface;
 
@@ -332,7 +333,15 @@ protected:
 	UE_API virtual void PrepareInputDelegatesForEvaluation(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) override;
 	UE_API virtual bool EvaluateInputComponentDelegates(UInputComponent* const IC, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents, const float DeltaTime, const bool bGamePaused) override;
 	UE_API virtual void EvaluateBlockedInputComponent(UInputComponent* InputComponent) override;
-	
+
+	/**
+	 * EvaluateInputComponentDelegates calls this immediately after each action event delegate
+	 * executes. ActionData is the instance state that the listener observed. 
+	 *
+	 * Override this when a system must record what the firing pass dispatched.
+	 */
+	virtual void OnActionEventDelegateExecuted(UInputComponent* InputComponent, const FEnhancedInputActionEventBinding& Binding, const FInputActionInstance& ActionData) {}
+
 	// Causes key to be consumed if it is affecting an action.
 	UE_API virtual bool IsKeyHandledByAction(FKey Key) const override;
 	
