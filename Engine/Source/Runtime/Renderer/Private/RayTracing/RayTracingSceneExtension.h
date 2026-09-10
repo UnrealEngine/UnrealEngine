@@ -29,8 +29,8 @@ public:
 		bool bRetainWhileHidden : 1 = false;
 		bool bIsVisibleInSceneCaptures : 1 = false;
 		bool bIsVisibleInSceneCapturesOnly : 1 = false;
+		bool bHasRayTracingRepresentation : 1 = false;
 		uint8 LightingChannelMask : 3 = 0;
-		uint8 UnusedBits : 8 = 0;
 		ERayTracingProxyType ProxyGeometryType = ERayTracingProxyType::None;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};
