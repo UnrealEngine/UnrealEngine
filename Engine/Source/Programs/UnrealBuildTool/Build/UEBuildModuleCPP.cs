@@ -812,6 +812,32 @@ namespace UnrealBuildTool
 				}
 			}
 
+			List<FileItem> HeaderFiles = InputFiles.HeaderFiles;
+			List<FileItem> TestHeaderFiles = [];
+			List<FileItem> TestCPPFiles = [];
+			List<FileItem> TestGeneratedFileItems = [];
+
+			// Optionally separate any Tests .cpp/h source into separate unity files
+			if (Rules.bSeparateUnityFilesForTestsFolder && !Target.IsTestTarget && Rules.bForceIncludeTestsFolder)
+			{
+				DirectoryReference[] TestsDirectories = [.. ModuleDirectories.Select(x => DirectoryReference.Combine(x.Location, "Tests"))];
+
+				TestCPPFiles = [.. CPPFiles.Where(x => IsInTestsDirectory(x, TestsDirectories))];
+				CPPFiles.RemoveAll(x => IsInTestsDirectory(x, TestsDirectories));
+
+				TestHeaderFiles = [.. InputFiles.HeaderFiles.Where(x => IsInTestsDirectory(x, TestsDirectories))];
+				if (TestHeaderFiles.Count > 0)
+				{
+					HeaderFiles = [.. InputFiles.HeaderFiles.Where(x => !IsInTestsDirectory(x, TestsDirectories))];
+
+					HashSet<string> TestHeaderNames = new(TestHeaderFiles.Select(x => x.Location.GetFileNameWithoutExtension()), StringComparer.OrdinalIgnoreCase);
+					TestHeaderNames.ExceptWith(HeaderFiles.Select(x => x.Location.GetFileNameWithoutExtension()));
+
+					TestGeneratedFileItems = [.. GeneratedFileItems.Where(x => IsGeneratedFromTestHeader(x, TestHeaderNames))];
+					GeneratedFileItems.RemoveAll(x => IsGeneratedFromTestHeader(x, TestHeaderNames));
+				}
+			}
+
 			// Engine modules will always use unity build mode unless MinSourceFilesForUnityBuildOverride is specified in
 			// the module rules file.  By default, game modules only use unity of they have enough source files for that
 			// to be worthwhile.  If you have a lot of small game modules, consider specifying MinSourceFilesForUnityBuildOverride=0
@@ -835,12 +861,12 @@ namespace UnrealBuildTool
 			bool bModuleUsesUnityBuild = false;
 			if (Target.bUseUnityBuild || Target.bForceUnityBuild)
 			{
-				int FileCount = CPPFiles.Count;
+				int FileCount = CPPFiles.Count + TestCPPFiles.Count;
 
 				// if we are merging the generated cpp files then that needs to be part of the count
 				if (bMergeUnityFiles)
 				{
-					FileCount += GeneratedFileItems.Count;
+					FileCount += GeneratedFileItems.Count + TestGeneratedFileItems.Count;
 				}
 
 				if (Target.bForceUnityBuild)
@@ -874,12 +900,12 @@ namespace UnrealBuildTool
 			GeneratedCPPCompileEnvironment.bUseUnity = CppCompileEnvironment.bUseUnity;
 
 			// Create and register a special action that can be used to compile single files (even when unity is enabled) for generated files
-			if (GeneratedFileItems.Any())
+			if (GeneratedFileItems.Count > 0 || TestGeneratedFileItems.Count > 0)
 			{
 				CppCompileEnvironment SingleGeneratedCPPCompileEnvironment = new CppCompileEnvironment(GeneratedCPPCompileEnvironment);
 				SingleGeneratedCPPCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
 				SingleGeneratedCPPCompileEnvironment.bUseUnity = false;
-				foreach (DirectoryReference Directory in GeneratedFileItems.Select(x => x.Location.Directory).Distinct())
+				foreach (DirectoryReference Directory in GeneratedFileItems.Concat(TestGeneratedFileItems).Select(x => x.Location.Directory).Distinct())
 				{
 					ToolChain.CreateSpecificFileAction(SingleGeneratedCPPCompileEnvironment, Directory, IntermediateDirectory, Graph);
 				}
@@ -901,19 +927,28 @@ namespace UnrealBuildTool
 			if (bModuleUsesUnityBuild && bMergeUnityFiles)
 			{
 				CPPFiles.AddRange(GeneratedFileItems);
+				TestCPPFiles.AddRange(TestGeneratedFileItems);
 			}
 			else if (Rules.Target.bAlwaysUseUnityForGeneratedFiles && !Rules.Target.bEnableCppModules)
 			{
 				GeneratedCPPCompileEnvironment.bUseUnity = true;
-				Unity.GenerateUnitySource(Target, GeneratedFileItems, new List<FileItem>(), GeneratedCPPCompileEnvironment, WorkingSet, (Rules.ShortName ?? Name) + ".gen", IntermediateDirectory, Graph, SourceFileToUnityFile,
+				Unity.GenerateUnitySource(Target, GeneratedFileItems, new List<FileItem>(), GeneratedCPPCompileEnvironment, WorkingSet, $"{Rules.ShortName ?? Name}.gen", IntermediateDirectory, Graph, SourceFileToUnityFile,
 					out List<FileItem> NormalGeneratedFiles, out List<FileItem> AdaptiveGeneratedFiles, NumIncludedBytesPerUnityCPP);
+				if (TestGeneratedFileItems.Count > 0)
+				{
+					Unity.GenerateUnitySource(Target, TestGeneratedFileItems, new List<FileItem>(), GeneratedCPPCompileEnvironment, WorkingSet, $"Tests.{Rules.ShortName ?? Name}.gen", IntermediateDirectory, Graph, SourceFileToUnityFile,
+						out List<FileItem> NormalTestGeneratedFiles, out List<FileItem> AdaptiveTestGeneratedFiles, NumIncludedBytesPerUnityCPP);
+					NormalGeneratedFiles.AddRange(NormalTestGeneratedFiles);
+					AdaptiveGeneratedFiles.AddRange(AdaptiveTestGeneratedFiles);
+				}
 				ModuleCompileEnvironment.FileInlineSourceMap = new(GeneratedCPPCompileEnvironment.FileInlineSourceMap);
 				CppCompileEnvironment.FileInlineSourceMap = new(GeneratedCPPCompileEnvironment.FileInlineSourceMap);
 				LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, GeneratedCPPCompileEnvironment, ModuleCompileEnvironment, NormalGeneratedFiles, AdaptiveGeneratedFiles, Graph).ObjectFiles);
 			}
 			else
 			{
-				Unity.GetAdaptiveFiles(Target, GeneratedFileItems, InputFiles.HeaderFiles, GeneratedCPPCompileEnvironment, WorkingSet, IntermediateDirectory, Graph,
+				List<FileItem> AllGeneratedFileItems = TestGeneratedFileItems.Count > 0 ? [.. GeneratedFileItems, .. TestGeneratedFileItems] : GeneratedFileItems;
+				Unity.GetAdaptiveFiles(Target, AllGeneratedFileItems, InputFiles.HeaderFiles, GeneratedCPPCompileEnvironment, WorkingSet, IntermediateDirectory, Graph,
 					out List<FileItem> NormalGeneratedFiles, out List<FileItem> AdaptiveGeneratedFiles);
 				LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, GeneratedCPPCompileEnvironment, ModuleCompileEnvironment, NormalGeneratedFiles, AdaptiveGeneratedFiles, Graph).ObjectFiles);
 			}
@@ -934,39 +969,47 @@ namespace UnrealBuildTool
 				LinkInputFiles.AddRange(Output.ObjectFiles);
 
 				// and add the .h's as compile dependencies to make sure they are generated before we compile
-				IReadOnlyList<FileItem> HeaderFiles = Output.GeneratedHeaderFiles;
+				IReadOnlyList<FileItem> GeneratedHeaderFiles = Output.GeneratedHeaderFiles;
 
 				// every cpp file in the module will depend on this header, because any file could need it (this means heavy swift
 				// changes will require rebuilding the whole module a lot)
 				// modify both ModuleCompileEnvironment and CompileEnvironment because they are branched already, and are
 				// both used when compiling files that may need the headers
-				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
-				CppCompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
-				if (HeaderFiles.Count > 0)
+				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(GeneratedHeaderFiles);
+				CppCompileEnvironment.AdditionalPrerequisites.AddRange(GeneratedHeaderFiles);
+				if (GeneratedHeaderFiles.Count > 0)
 				{
 					// @todo: this could have different per-arch headers- should be rare but possible
-					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles[0].Location.Directory);
-					CppCompileEnvironment.UserIncludePaths.Add(HeaderFiles[0].Location.Directory);
+					ModuleCompileEnvironment.UserIncludePaths.Add(GeneratedHeaderFiles[0].Location.Directory);
+					CppCompileEnvironment.UserIncludePaths.Add(GeneratedHeaderFiles[0].Location.Directory);
 				}
 			}
 
 			// Compile CPP files
-			if (CPPFiles.Count > 0)
+			if (CPPFiles.Count > 0 || TestCPPFiles.Count > 0)
 			{
 				if (bModuleUsesUnityBuild)
 				{
-					Unity.GenerateUnitySource(Target, CPPFiles, InputFiles.HeaderFiles, CppCompileEnvironment, WorkingSet, Rules.ShortName ?? Name, IntermediateDirectory, Graph, SourceFileToUnityFile,
+					Unity.GenerateUnitySource(Target, CPPFiles, HeaderFiles, CppCompileEnvironment, WorkingSet, Rules.ShortName ?? Name, IntermediateDirectory, Graph, SourceFileToUnityFile,
 						out List<FileItem> NormalFiles, out List<FileItem> AdaptiveFiles, NumIncludedBytesPerUnityCPP);
+					if (TestCPPFiles.Count > 0 || TestHeaderFiles.Count > 0)
+					{
+						Unity.GenerateUnitySource(Target, TestCPPFiles, TestHeaderFiles, CppCompileEnvironment, WorkingSet, $"Tests.{(Rules.ShortName ?? Name)}", IntermediateDirectory, Graph, SourceFileToUnityFile,
+							out List<FileItem> NormalTestFiles, out List<FileItem> AdaptiveTestFiles, NumIncludedBytesPerUnityCPP);
+						NormalFiles.AddRange(NormalTestFiles);
+						AdaptiveFiles.AddRange(AdaptiveTestFiles);
+					}
 					ModuleCompileEnvironment.FileInlineSourceMap = new(CppCompileEnvironment.FileInlineSourceMap);
 					LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, CppCompileEnvironment, ModuleCompileEnvironment, NormalFiles, AdaptiveFiles, Graph).ObjectFiles);
 				}
 				else
 				{
-					Unity.GetAdaptiveFiles(Target, CPPFiles, InputFiles.HeaderFiles, CppCompileEnvironment, WorkingSet, IntermediateDirectory, Graph,
+					List<FileItem> AllCPPFiles = TestCPPFiles.Count > 0 ? [.. CPPFiles, .. TestCPPFiles] : CPPFiles;
+					Unity.GetAdaptiveFiles(Target, AllCPPFiles, InputFiles.HeaderFiles, CppCompileEnvironment, WorkingSet, IntermediateDirectory, Graph,
 						out List<FileItem> NormalFiles, out List<FileItem> AdaptiveFiles);
 					if (!NormalFiles.Where(file => !file.HasExtension(".gen.cpp") && !GeneratedCPPCompileEnvironment.FileMatchesExtraGeneratedCPPTypes(file.FullName)).Any())
 					{
-						NormalFiles = CPPFiles;
+						NormalFiles = AllCPPFiles;
 						AdaptiveFiles.RemoveAll(new HashSet<FileItem>(NormalFiles).Contains);
 					}
 					LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, CppCompileEnvironment, ModuleCompileEnvironment, NormalFiles, AdaptiveFiles, Graph).ObjectFiles);
@@ -2985,6 +3028,25 @@ namespace UnrealBuildTool
 				return false;
 			}
 			return Directory.GetFiles(InDirectory.FullName, "*.Build.cs").Length > 0;
+		}
+
+		private static bool IsInTestsDirectory(FileItem File, DirectoryReference[] TestsDirectories)
+		{
+			foreach (DirectoryReference TestsDirectory in TestsDirectories)
+			{
+				if (File.Location.IsUnderDirectory(TestsDirectory))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private bool IsGeneratedFromTestHeader(FileItem GeneratedFile, HashSet<string> TestHeaderNames)
+		{
+			return GeneratedFile.Location.Directory == GeneratedCodeDirectoryUHT
+				&& GeneratedFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal)
+				&& TestHeaderNames.Contains(GeneratedFile.Name.Substring(0, GeneratedFile.Name.Length - ".gen.cpp".Length));
 		}
 
 		/// <summary>

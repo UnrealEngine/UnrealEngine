@@ -1938,6 +1938,13 @@ namespace UnrealBuildTool
 		public bool bAlwaysUseUnityForGeneratedFiles { get; set; } = true;
 
 		/// <summary>
+		/// Whether the files under a module's root Tests folder, and the code generated from them, are placed in their own
+		/// unity files, so that including the Tests folder does not change the contents of the module's other unity files.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bSeparateUnityFilesForTestsFolder { get; set; } = true;
+
+		/// <summary>
 		/// List of modules that disables merging module and generated cpp files in the same unity files.
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "DisableMergingModuleAndGeneratedFilesInUnityFiles")]

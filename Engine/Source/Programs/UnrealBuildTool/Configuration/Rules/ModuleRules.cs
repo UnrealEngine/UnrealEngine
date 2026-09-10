@@ -2213,6 +2213,18 @@ namespace UnrealBuildTool
 		private bool? bForceIncludeTestsFolderPrivate;
 
 		/// <summary>
+		/// Gets or sets a value indicating whether the files in the tests folder, and the code generated from them, are
+		/// placed in their own unity files instead of being combined with the rest of the module.
+		/// </summary>
+		public bool bSeparateUnityFilesForTestsFolder
+		{
+			get => bSeparateUnityFilesForTestsFolderPrivate ?? Target.bSeparateUnityFilesForTestsFolder;
+			set => bSeparateUnityFilesForTestsFolderPrivate = value;
+		}
+
+		private bool? bSeparateUnityFilesForTestsFolderPrivate;
+
+		/// <summary>
 		/// Returns the module directory for a given subclass of the module (platform extensions add subclasses of ModuleRules to add in platform-specific settings)
 		/// </summary>
 		/// <param name="type">typeof the subclass</param>
