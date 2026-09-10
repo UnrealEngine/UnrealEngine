@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "GenericPlatform/GenericPlatformInputEvent.h"
+#include "Math/Vector.h"
 
 #include <atomic>
 
@@ -38,8 +39,9 @@ public:
 	 * outer drain's remaining events, and leaves that snapshot intact.
 	 *
 	 * If bCoalesceAnalogAxisInput is set, controller analog-axis samples (gamepad sticks /
-	 * triggers) are collapsed to the latest value per (axis, device) for this drain — see that
-	 * flag for why. All other events still dispatch, in order.
+	 * triggers) are collapsed to the latest value per (axis, device) for this drain, and motion
+	 * samples are collapsed to one per device (rates averaged, orientation latest) - see that flag
+	 * for why. All other events still dispatch, in order.
 	 */
 	APPLICATIONCORE_API void ProcessQueuedEvents();
 
@@ -129,8 +131,14 @@ protected:
 	 * the latest sample restores the single-sample-per-frame contract and is the freshest reading at
 	 * consume time, so there is no behavioral loss for the common per-frame consumer.
 	 *
-	 * Default false (deliver every sample). Subclasses bound to a per-frame consumer — notably
-	 * FGameThreadInputEventConsumer — set this true in their constructor. A consumer that genuinely
+	 * Motion samples (FInputEventMotion) are coalesced under the same flag, one dispatch per device.
+	 * UPlayerInput::InputMotion sums the samples of a frame too, so a device that reports motion on
+	 * every input-thread poll (a Sony controller through WinDualShock, a GameInput sensor) would read
+	 * as (poll rate / frame rate) times the true turn rate. RotationRate and Acceleration are rates,
+	 * so the drain's samples are averaged; Tilt and Gravity are absolute, so the latest sample wins.
+	 *
+	 * Default false (deliver every sample). Subclasses bound to a per-frame consumer - notably
+	 * FGameThreadInputEventConsumer - set this true in their constructor. A consumer that genuinely
 	 * wants every raw sample (gesture/path recognition, telemetry) should leave it false.
 	 */
 	bool bCoalesceAnalogAxisInput = false;
@@ -175,8 +183,19 @@ private:
 	// ever touched on the single consumer thread (enforced by ConsumerThreadId), so they need no
 	// synchronization. A drain moves them out into locals and moves them back (Reset, so capacity is
 	// kept) on exit, which is what keeps a nested drain from clobbering the outer drain's snapshot;
-	// they are therefore empty for the duration of any drain. CoalesceLastAnalogIndex is unused (and
+	// they are therefore empty for the duration of any drain. The coalescing maps are unused (and
 	// empty) when bCoalesceAnalogAxisInput is false.
 	TArray<FGenericPlatformInputEvent>         ScratchEvents;
 	TMap<TTuple<FName, FInputDeviceId>, int32> CoalesceLastAnalogIndex;
+
+	// One device's motion samples in the current drain: where the surviving dispatch goes and the
+	// running sums the averaged rates are built from.
+	struct FCoalescedMotion
+	{
+		int32   LastIndex       = INDEX_NONE;
+		int32   SampleCount     = 0;
+		FVector RotationRateSum = FVector::ZeroVector;
+		FVector AccelerationSum = FVector::ZeroVector;
+	};
+	TMap<FInputDeviceId, FCoalescedMotion> CoalesceMotionByDevice;
 };

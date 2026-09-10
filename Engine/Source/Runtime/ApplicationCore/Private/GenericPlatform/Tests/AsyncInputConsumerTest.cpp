@@ -5,6 +5,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/PlatformTime.h"
+#include "Math/Vector.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
@@ -43,14 +44,18 @@ namespace UE::AsyncInputConsumerTest::Private
 		// Ordered log of every key-down KeyCode dispatched (stands in for "non-analog, must stay FIFO").
 		TArray<int32> KeyDowns;
 
+		// Ordered log of every motion sample dispatched this drain.
+		TArray<FInputEventMotion> Motions;
+
 		// Single combined order log so a test can assert relative ordering across event kinds.
-		// 'A' = analog, 'K' = key down.
+		// 'A' = analog, 'K' = key down, 'M' = motion.
 		TArray<TCHAR> Order;
 
 		void Reset()
 		{
 			Analogs.Reset();
 			KeyDowns.Reset();
+			Motions.Reset();
 			Order.Reset();
 		}
 
@@ -68,6 +73,12 @@ namespace UE::AsyncInputConsumerTest::Private
 		{
 			KeyDowns.Add(Event.KeyCode);
 			Order.Add(TCHAR('K'));
+		}
+
+		virtual void OnMotion(uint64 /*EventTimestamp*/, const FInputEventMotion& Event) override
+		{
+			Motions.Add(Event);
+			Order.Add(TCHAR('M'));
 		}
 	};
 
@@ -103,6 +114,16 @@ namespace UE::AsyncInputConsumerTest::Private
 	FInputDeviceId MakeDevice(int32 Id)
 	{
 		return FInputDeviceId::CreateFromInternalId(Id);
+	}
+
+	// Build + enqueue one motion sample the way FMultiThreadedInputMessageHandler::OnMotionDetected does.
+	// Tilt and Gravity stand in for the absolute fields, RotationRate and Acceleration for the rates.
+	void EnqueueMotion(FAsyncInputConsumer& Consumer, FInputDeviceId Device, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, uint64 Timestamp = 1)
+	{
+		FGenericPlatformInputEvent Event;
+		Event.EventTimestamp = Timestamp;
+		Event.Payload.Emplace<FInputEventMotion>(FInputEventMotion{ Tilt, RotationRate, Gravity, Acceleration, FPlatformUserId(), Device });
+		Consumer.EnqueueEvent(MoveTemp(Event));
 	}
 
 	// Re-enters the drain from inside an event handler, standing in for an input handler that opens a
@@ -308,6 +329,115 @@ bool FAsyncInputConsumerNoCoalesceTest::RunTest(const FString& /*Parameters*/)
 		TestEqual(TEXT("Sample 0 in order"), Consumer.Analogs[0].AnalogValue, 0.20f);
 		TestEqual(TEXT("Sample 1 in order"), Consumer.Analogs[1].AnalogValue, 0.50f);
 		TestEqual(TEXT("Sample 2 in order"), Consumer.Analogs[2].AnalogValue, 0.80f);
+	}
+	return true;
+}
+
+// Motion reported on every input-thread poll (a Sony controller through WinDualShock, a GameInput
+// sensor) must collapse to ONE dispatch per device per drain, or UPlayerInput::InputMotion sums the
+// polls and the turn rate reads (poll rate / frame rate) times too high. The rates are averaged; the
+// absolute orientation fields take the latest sample.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerCoalesceMotionTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.CoalesceMotionAveragesRates",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerCoalesceMotionTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ true);
+	const FInputDeviceId Device = MakeDevice(1);
+
+	EnqueueMotion(Consumer, Device, FVector(10.0, 0.0, 0.0), FVector(2.0, 0.0, 0.0), FVector(0.0, 0.0, -1.0), FVector(0.4, 0.0, 0.0));
+	EnqueueMotion(Consumer, Device, FVector(20.0, 0.0, 0.0), FVector(4.0, 0.0, 0.0), FVector(0.0, 0.0, -0.9), FVector(0.2, 0.0, 0.0));
+	EnqueueMotion(Consumer, Device, FVector(30.0, 0.0, 0.0), FVector(6.0, 0.0, 0.0), FVector(0.0, 0.0, -0.8), FVector(0.0, 0.0, 0.0));
+
+	Consumer.ProcessQueuedEvents();
+
+	if (TestEqual(TEXT("Three motion samples for one device collapse to a single dispatch"), Consumer.Motions.Num(), 1))
+	{
+		const FInputEventMotion& Motion = Consumer.Motions[0];
+		TestEqual(TEXT("RotationRate is the average of the drain"), Motion.RotationRate, FVector(4.0, 0.0, 0.0));
+		TestEqual(TEXT("Acceleration is the average of the drain"), Motion.Acceleration, FVector(0.2, 0.0, 0.0));
+		TestEqual(TEXT("Tilt is the latest sample"), Motion.Tilt, FVector(30.0, 0.0, 0.0));
+		TestEqual(TEXT("Gravity is the latest sample"), Motion.Gravity, FVector(0.0, 0.0, -0.8));
+		TestEqual(TEXT("The dispatch keeps its device"), Motion.InputDevice, Device);
+	}
+	return true;
+}
+
+// Two controllers reporting motion in the same drain must each get their own average; a single-sample
+// device passes through untouched. Guards the per-device key and the SampleCount > 1 fast path.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerCoalesceMotionPerDeviceTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.CoalesceMotionPerDeviceIndependent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerCoalesceMotionPerDeviceTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ true);
+	const FInputDeviceId DeviceA = MakeDevice(1);
+	const FInputDeviceId DeviceB = MakeDevice(2);
+
+	EnqueueMotion(Consumer, DeviceA, FVector::ZeroVector, FVector(1.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+	EnqueueMotion(Consumer, DeviceB, FVector::ZeroVector, FVector(0.0, 5.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+	EnqueueMotion(Consumer, DeviceA, FVector::ZeroVector, FVector(3.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+
+	Consumer.ProcessQueuedEvents();
+
+	if (TestEqual(TEXT("Two devices yield two dispatches"), Consumer.Motions.Num(), 2))
+	{
+		// Device B's single sample keeps its original slot, ahead of device A's last sample.
+		TestEqual(TEXT("First dispatch is device B"), Consumer.Motions[0].InputDevice, DeviceB);
+		TestEqual(TEXT("A single sample passes through unchanged"), Consumer.Motions[0].RotationRate, FVector(0.0, 5.0, 0.0));
+		TestEqual(TEXT("Second dispatch is device A"), Consumer.Motions[1].InputDevice, DeviceA);
+		TestEqual(TEXT("Device A's rate is its own average"), Consumer.Motions[1].RotationRate, FVector(2.0, 0.0, 0.0));
+	}
+	return true;
+}
+
+// The surviving motion dispatch rides at the LAST sample's slot; everything else keeps FIFO order.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerCoalesceMotionOrderTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.CoalesceMotionPreservesOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerCoalesceMotionOrderTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ true);
+	const FInputDeviceId Device = MakeDevice(1);
+
+	EnqueueKeyDown(Consumer, 10);
+	EnqueueMotion(Consumer, Device, FVector::ZeroVector, FVector(1.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+	EnqueueKeyDown(Consumer, 20);
+	EnqueueMotion(Consumer, Device, FVector::ZeroVector, FVector(3.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+
+	Consumer.ProcessQueuedEvents();
+
+	if (TestEqual(TEXT("Three events dispatched total"), Consumer.Order.Num(), 3))
+	{
+		TestEqual(TEXT("Order[0] is a key"),   Consumer.Order[0], TCHAR('K'));
+		TestEqual(TEXT("Order[1] is a key"),   Consumer.Order[1], TCHAR('K'));
+		TestEqual(TEXT("Order[2] is motion"),  Consumer.Order[2], TCHAR('M'));
+	}
+	return true;
+}
+
+// With coalescing OFF every motion sample is delivered, in order, unaveraged.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerNoCoalesceMotionTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.NoCoalesceDeliversEveryMotionSample",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerNoCoalesceMotionTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ false);
+	const FInputDeviceId Device = MakeDevice(1);
+
+	EnqueueMotion(Consumer, Device, FVector::ZeroVector, FVector(2.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+	EnqueueMotion(Consumer, Device, FVector::ZeroVector, FVector(4.0, 0.0, 0.0), FVector::ZeroVector, FVector::ZeroVector);
+
+	Consumer.ProcessQueuedEvents();
+
+	if (TestEqual(TEXT("Every motion sample is delivered when coalescing is off"), Consumer.Motions.Num(), 2))
+	{
+		TestEqual(TEXT("Sample 0 in order"), Consumer.Motions[0].RotationRate, FVector(2.0, 0.0, 0.0));
+		TestEqual(TEXT("Sample 1 in order"), Consumer.Motions[1].RotationRate, FVector(4.0, 0.0, 0.0));
 	}
 	return true;
 }

@@ -90,14 +90,17 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	// per pump there either. Reset() before handing back keeps the capacity.
 	TArray<FGenericPlatformInputEvent>         Events          = MoveTemp(ScratchEvents);
 	TMap<TTuple<FName, FInputDeviceId>, int32> LastAnalogIndex = MoveTemp(CoalesceLastAnalogIndex);
+	TMap<FInputDeviceId, FCoalescedMotion>     MotionByDevice  = MoveTemp(CoalesceMotionByDevice);
 	ON_SCOPE_EXIT
 	{
 		// Drop the dispatched events now (releasing any window TSharedPtrs they hold) rather than
 		// keeping them alive until the next drain.
 		Events.Reset();
 		LastAnalogIndex.Reset();
+		MotionByDevice.Reset();
 		ScratchEvents           = MoveTemp(Events);
 		CoalesceLastAnalogIndex = MoveTemp(LastAnalogIndex);
+		CoalesceMotionByDevice  = MoveTemp(MotionByDevice);
 	};
 	{
 		FGenericPlatformInputEvent Event;
@@ -137,12 +140,26 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	// Record the index of the LAST analog sample for each (axis key, device). PlatformUser is
 	// intentionally not part of the key — FInputDeviceId already uniquely identifies the source
 	// device, and each dispatched event still carries its own (device, user) payload.
+	//
+	// Motion samples collapse per device to one dispatch at the LAST sample's slot. UPlayerInput sums
+	// them per frame as well, so replaying every input-thread poll multiplies the turn rate by
+	// (poll rate / frame rate). The rates are averaged over the drain, which is what a single
+	// per-frame poll of the same device would have read; the absolute fields take the latest sample.
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
 		if (Events[Index].Payload.IsType<FInputEventControllerAnalog>())
 		{
 			const FInputEventControllerAnalog& Analog = Events[Index].Payload.Get<FInputEventControllerAnalog>();
 			LastAnalogIndex.Add(MakeTuple(Analog.KeyName, Analog.InputDevice), Index);
+		}
+		else if (Events[Index].Payload.IsType<FInputEventMotion>())
+		{
+			const FInputEventMotion& Motion = Events[Index].Payload.Get<FInputEventMotion>();
+			FCoalescedMotion& Coalesced = MotionByDevice.FindOrAdd(Motion.InputDevice);
+			Coalesced.LastIndex = Index;
+			Coalesced.SampleCount++;
+			Coalesced.RotationRateSum += Motion.RotationRate;
+			Coalesced.AccelerationSum += Motion.Acceleration;
 		}
 	}
 
@@ -163,6 +180,24 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 			if (LastIndex && *LastIndex != Index)
 			{
 				continue; // superseded by a later sample this drain
+			}
+		}
+		else if (Events[Index].Payload.IsType<FInputEventMotion>())
+		{
+			const FInputEventMotion& Motion = Events[Index].Payload.Get<FInputEventMotion>();
+			const FCoalescedMotion* Coalesced = MotionByDevice.Find(Motion.InputDevice);
+			if (Coalesced && Coalesced->LastIndex != Index)
+			{
+				continue; // folded into the device's last sample this drain
+			}
+			if (Coalesced && Coalesced->SampleCount > 1)
+			{
+				FGenericPlatformInputEvent Averaged = Events[Index];
+				FInputEventMotion& AveragedMotion = Averaged.Payload.Get<FInputEventMotion>();
+				AveragedMotion.RotationRate = Coalesced->RotationRateSum / Coalesced->SampleCount;
+				AveragedMotion.Acceleration = Coalesced->AccelerationSum / Coalesced->SampleCount;
+				HandleInputEvent(Averaged);
+				continue;
 			}
 		}
 		HandleInputEvent(Events[Index]);
