@@ -15,8 +15,8 @@
 // ---------------------------------------------------------------------------
 // Test fixtures
 //
-// FUAFAnimNode keeps AddChild/RemoveChild/SetChildAt/ResetChildren protected,
-// so all coverage is funnelled through a local subclass that exposes the
+// FUAFAnimNode keeps AddChild/RemoveChild/SetChildAt/ReplaceChildren/ResetChildren
+// protected, so all coverage is funnelled through a local subclass that exposes the
 // protected mutators via Test* thunks. The node also optionally implements a
 // small test interface (via GetInterface override) and optionally tags itself
 // as a modifier so we can validate EUAFAnimNodeSearchMode::TraverseModifiers.
@@ -94,6 +94,16 @@ namespace UE::UAF::AnimNodeTests
 		void TestSetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child)
 		{
 			SetChildAt(ChildIndex, Child);
+		}
+
+		bool TestReplaceChildren(TConstArrayView<FUAFAnimNodePtr> NewChildren)
+		{
+			const bool bTopologyChanged = ReplaceChildren(NewChildren);
+
+			// Our PostOp consumes every children we have
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
+
+			return bTopologyChanged;
 		}
 
 		void TestResetChildren()
@@ -409,6 +419,228 @@ TEST_CASE("FUAFAnimNode.ResetChildren", "[UAF][UAFAnimNode][unit][MustPass]")
 	{
 		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
 		ChildC = nullptr;
+		ChildB = nullptr;
+		ChildA = nullptr;
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimNode.ReplaceChildren.Delta", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr ChildA;
+	FUAFAnimNodePtr ChildB;
+	FUAFAnimNodePtr ChildC;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FTestNode>(Context);
+		ChildA = MakeAnimNode<FTestNode>(Context);
+		ChildB = MakeAnimNode<FTestNode>(Context);
+		ChildC = MakeAnimNode<FTestNode>(Context);
+
+		FTestNode* RootRaw = static_cast<FTestNode*>(Root.GetReference());
+
+		// Growing from an empty list attaches every child
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildA, ChildB };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 2);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildA.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(ChildA->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+		}
+
+		// Submitting the same list reports no change and leaves the children attached
+		{
+			const TArray<FUAFAnimNodePtr> SameChildren = { ChildA, ChildB };
+			CHECK_FALSE(RootRaw->TestReplaceChildren(SameChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 2);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildA.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(ChildA->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+		}
+
+		// A partial overlap detaches what leaves, keeps what stays and attaches what arrives
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildB, ChildC };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 2);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildC.GetReference());
+			CHECK_EQUAL(ChildA->GetParent(), static_cast<FUAFAnimNode*>(nullptr));
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildC->GetParent(), Root.GetReference());
+		}
+
+		// Re-ordering the same children is a change since the order drives the traversal order
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildC, ChildB };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 2);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildC.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildC->GetParent(), Root.GetReference());
+		}
+
+		// Shrinking detaches the children that no longer fit
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildC };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 1);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildC.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), static_cast<FUAFAnimNode*>(nullptr));
+			CHECK_EQUAL(ChildC->GetParent(), Root.GetReference());
+		}
+
+		// Growing back re-attaches without disturbing the child we kept
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildC, ChildA, ChildB };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 3);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildC.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildA.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(2).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(ChildA->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildC->GetParent(), Root.GetReference());
+		}
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		ChildC = nullptr;
+		ChildB = nullptr;
+		ChildA = nullptr;
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimNode.ReplaceChildren.Empty", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr ChildA;
+	FUAFAnimNodePtr ChildB;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FTestNode>(Context);
+		ChildA = MakeAnimNode<FTestNode>(Context);
+		ChildB = MakeAnimNode<FTestNode>(Context);
+
+		FTestNode* RootRaw = static_cast<FTestNode*>(Root.GetReference());
+
+		// An empty list on a node without children reports no change
+		CHECK_FALSE(RootRaw->TestReplaceChildren(TConstArrayView<FUAFAnimNodePtr>()));
+		CHECK_FALSE(Root->HasChildren());
+
+		RootRaw->TestAddChild(ChildA);
+		RootRaw->TestAddChild(ChildB);
+		REQUIRE(Root->GetNumChildren() == 2);
+
+		// An empty list detaches every child
+		CHECK(RootRaw->TestReplaceChildren(TConstArrayView<FUAFAnimNodePtr>()));
+
+		CHECK_FALSE(Root->HasChildren());
+		CHECK_EQUAL(Root->GetNumChildren(), 0);
+		CHECK_EQUAL(ChildA->GetParent(), static_cast<FUAFAnimNode*>(nullptr));
+		CHECK_EQUAL(ChildB->GetParent(), static_cast<FUAFAnimNode*>(nullptr));
+
+		// The list is already empty, nothing left to change
+		CHECK_FALSE(RootRaw->TestReplaceChildren(TConstArrayView<FUAFAnimNodePtr>()));
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		ChildB = nullptr;
+		ChildA = nullptr;
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimNode.ReplaceChildren.NullEntries", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr ChildA;
+	FUAFAnimNodePtr ChildB;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FTestNode>(Context);
+		ChildA = MakeAnimNode<FTestNode>(Context);
+		ChildB = MakeAnimNode<FTestNode>(Context);
+
+		FTestNode* RootRaw = static_cast<FTestNode*>(Root.GetReference());
+
+		// Null entries hold a slot, several of them are allowed since they are not duplicates
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildA, FUAFAnimNodePtr(), FUAFAnimNodePtr() };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 3);
+			CHECK_EQUAL(Root->GetChildAt(0).GetReference(), ChildA.GetReference());
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), static_cast<FUAFAnimNode*>(nullptr));
+			CHECK_EQUAL(Root->GetChildAt(2).GetReference(), static_cast<FUAFAnimNode*>(nullptr));
+			CHECK_EQUAL(ChildA->GetParent(), Root.GetReference());
+		}
+
+		// The same list with null entries still compares equal
+		{
+			const TArray<FUAFAnimNodePtr> SameChildren = { ChildA, FUAFAnimNodePtr(), FUAFAnimNodePtr() };
+			CHECK_FALSE(RootRaw->TestReplaceChildren(SameChildren));
+			CHECK_EQUAL(Root->GetNumChildren(), 3);
+		}
+
+		// Filling a null slot is a change
+		{
+			const TArray<FUAFAnimNodePtr> NewChildren = { ChildA, ChildB, FUAFAnimNodePtr() };
+			CHECK(RootRaw->TestReplaceChildren(NewChildren));
+
+			CHECK_EQUAL(Root->GetNumChildren(), 3);
+			CHECK_EQUAL(Root->GetChildAt(1).GetReference(), ChildB.GetReference());
+			CHECK_EQUAL(ChildA->GetParent(), Root.GetReference());
+			CHECK_EQUAL(ChildB->GetParent(), Root.GetReference());
+		}
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
 		ChildB = nullptr;
 		ChildA = nullptr;
 		Root = nullptr;
