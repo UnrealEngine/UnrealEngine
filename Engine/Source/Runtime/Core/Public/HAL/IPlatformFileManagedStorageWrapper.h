@@ -1331,11 +1331,14 @@ public:
 
 	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, IPlatformFile::EOpenMappedFlags OpenOptions = IPlatformFile::EOpenMappedFlags::None, int64 MaximumSize = 0) override
 	{
-		if (EnumHasAnyFlags(OpenOptions, IPlatformFile::EOpenMappedFlags::AllowWrite))
+		// Its legit for a user to set EOpenMappedFlags::AllowWrite in order to allow other write handles (FILE_SHARE_WRITE).
+		// There's no general way catch writing to the mmap without more granualr flags
+
+		/*if (EnumHasAnyFlags(OpenOptions, IPlatformFile::EOpenMappedFlags::AllowWrite))
 		{
 			UE_LOGF(LogPlatformFileManagedStorage, Error, "TManagedStoragePlatformFile does not support writing files via OpenMappedEx2!");
 			ensure(false);
-		}
+		}*/
 
 		return BaseClass::OpenMappedEx2(Filename, OpenOptions, MaximumSize);
 	}
