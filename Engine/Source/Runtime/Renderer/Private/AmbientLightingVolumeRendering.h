@@ -25,9 +25,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
 
 	// Screen tile culling list, first slice is the per tile instance count and later slices are instance indices.
 	// Only culled against the 4 side planes and the near plane, so a tile's list is valid at any depth along that tile's frustum.
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileDataTexture)
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileCullingDataTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
-	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileDataTextureResolution)
+	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileCullingDataTextureResolution)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
 	SHADER_PARAMETER(FVector2f, AmbientLightingVolumeWorldCullingDataTextureResolutionInv)
 	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeWorldCullingDataTextureResolution)
@@ -123,9 +123,9 @@ struct FAmbientLightingVolumeViewData
 	TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> UniformBuffer = nullptr;
 	FAmbientLightingVolumeUniformParameters UniformParametersStruct;
 
-	FRDGTextureRef		TileDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
-	FRDGTextureSRVRef	TileDataTextureArraySRV = nullptr;
-	FRDGTextureUAVRef	TileDataTextureArrayUAV = nullptr;
+	FRDGTextureRef		TileCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
+	FRDGTextureSRVRef	TileCullingDataTextureArraySRV = nullptr;
+	FRDGTextureUAVRef	TileCullingDataTextureArrayUAV = nullptr;
 
 	FRDGTextureRef		WorldCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
 	FRDGTextureSRVRef	WorldCullingDataTextureArraySRV = nullptr;

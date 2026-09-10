@@ -12,7 +12,7 @@ float2 ViewToTileSpaceRatio;
 
 Buffer<float4> AmbientLightingVolumeCullingDataBuffer;
 
-RWTexture2DArray<uint> AmbientLightingVolumeTileDataTextureUAV;
+RWTexture2DArray<uint> AmbientLightingVolumeTileCullingDataTextureUAV;
 
 #ifndef THREADGROUP_SIZE
 #error THREADGROUP_SIZE must be defined
@@ -67,12 +67,12 @@ void AmbientLightingVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 
 		if (!bCompletelyOutside)
 		{
-			AmbientLightingVolumeTileDataTextureUAV[uint3(TileCoord, 1 + ALVCount)] = ALVIndex;
+			AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, 1 + ALVCount)] = ALVIndex;
 			ALVCount++;
 		}
 	}
 
-	AmbientLightingVolumeTileDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
+	AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
 }
 
 

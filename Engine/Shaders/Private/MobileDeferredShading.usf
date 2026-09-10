@@ -157,7 +157,7 @@ void ReflectionEnvironmentSkyLighting(
 {
 	half3 SpecularTint = half3(1.0, 1.0, 1.0);
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
-	const FALVSample ALVSample = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
+	const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
 	SpecularTint = ALVSample.SpecularTint;
 #endif
 

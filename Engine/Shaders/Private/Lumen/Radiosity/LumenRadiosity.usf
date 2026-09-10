@@ -103,7 +103,7 @@ void LumenRadiosityProbeAmbientLightingVolumeTintCS(
 			float3 WorldPosition = RadiosityTexel.WorldPosition + RadiosityTexel.WorldNormal * SurfaceBias;
 			float3 TranslatedWorldPosition = WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
 
-			Tint = SampleAmbientLightingVolumesBruteForce(TranslatedWorldPosition).DiffuseTint;
+			Tint = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition).DiffuseTint;
 		}
 
 		RWProbeAmbientLightingVolumeTint[GetProbeAmbientLightingVolumeTintIndex(DispatchThreadId)] = float4(Tint, 0.0f);

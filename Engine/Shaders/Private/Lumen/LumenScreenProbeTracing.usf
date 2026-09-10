@@ -855,7 +855,7 @@ void TraceVoxels(
 				// Froxels are laid out in view space, so the ambient lighting volumes can go through the screen tile culling list to sample less ALVs.
 				// Clamp to the viewport like GetScreenUVFromScreenProbePosition does because probe positions can be oustside of the viewport.
 				float2 ALVScreenPosition = min((float2)ScreenProbeScreenPosition, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f);
-				SkyRadiance *= SampleAmbientLightingVolumes(ALVScreenPosition, View.ViewRectMin.xy, TranslatedWorldPosition).DiffuseTint;
+				SkyRadiance *= SampleAmbientLightingVolumesFromTile(ALVScreenPosition, View.ViewRectMin.xy, TranslatedWorldPosition).DiffuseTint;
 #endif
 				TraceResult.Lighting += SkyRadiance * TraceResult.Transparency;
 			}
