@@ -6516,6 +6516,11 @@ AControlRigShapeActor* FControlRigEditMode::GetControlShapeFromControlName(UCont
 
 void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 {
+	if (InControlRig == nullptr)
+	{
+		return;
+	}
+
 	RuntimeControlRigs.AddUnique(InControlRig);
 	LastHierarchyVersions.Add(TNumericLimits<uint32>::Max());
 	LastShapeLibraryHash.Add(INDEX_NONE);
@@ -6534,10 +6539,13 @@ void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 	}
 	InControlRig->PostInitInstanceIfRequired();
 
-	InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
+	if (URigHierarchy* Hierarchy = InControlRig->GetHierarchy())
+	{
+		Hierarchy->OnModified().RemoveAll(this);
+		Hierarchy->OnModified().AddSP(this, &FControlRigEditMode::OnHierarchyModified_AnyThread);
+	}
+
 	InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
-	
-	InControlRig->GetHierarchy()->OnModified().AddSP(this, &FControlRigEditMode::OnHierarchyModified_AnyThread);
 	InControlRig->OnPostConstruction_AnyThread().AddSP(this, &FControlRigEditMode::OnPostConstruction_AnyThread);
 
 	//needed for the control rig track editor delegates to get hooked up
