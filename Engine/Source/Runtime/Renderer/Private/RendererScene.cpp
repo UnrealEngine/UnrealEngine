@@ -5572,11 +5572,6 @@ void FRendererModule::UpdateStaticDrawListsForMaterials(const TArray<const FMate
 	UpdateStaticMeshesForMaterials(Materials);
 }
 
-FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform)
-{
-	return new FSceneViewState(ShaderPlatform, nullptr);
-}
-
 FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget)
 {
 	return new FSceneViewState(ShaderPlatform, (FSceneViewState*)ShareOriginTarget);

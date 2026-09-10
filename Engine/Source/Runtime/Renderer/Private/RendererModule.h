@@ -48,12 +48,7 @@ public:
 	virtual FSceneRemovedEvent::RegistrationType& GetSceneRemovedEvent() override;
 	virtual void UpdateStaticDrawLists() override;
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) override;
-	virtual FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform) override;
-	virtual FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget) override;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) override { return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel)); }
-	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) override { return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel), ShareOriginTarget); }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget = nullptr) override;
 	virtual uint32 GetNumDynamicLightsAffectingPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo,const FLightCacheInterface* LCI) override;
 	virtual void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources, bool bWorldChanged) override;
 	virtual void InitializeSystemTextures(FRHICommandListImmediate& RHICmdList);

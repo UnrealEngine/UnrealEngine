@@ -251,14 +251,13 @@ public:
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) = 0;
 
 	/** Allocates a new instance of the private scene manager implementation of FSceneViewStateInterface */
-	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform) = 0;
-	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget) = 0;
+	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget = nullptr) = 0;
 
 	UE_DEPRECATED(6.0, "Use the EShaderPlatform AllocateViewState overload; a feature level no longer uniquely identifies a shader platform.")
-	virtual class FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) = 0;
-
-	UE_DEPRECATED(6.0, "Use the EShaderPlatform AllocateViewState overload; a feature level no longer uniquely identifies a shader platform.")
-	virtual class FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) = 0;
+	inline FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget = nullptr)
+	{
+		return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel), ShareOriginTarget);
+	}
 
 	/** @return The number of lights that affect a primitive. */
 	UE_DEPRECATED(5.8, "No longer supported.")
