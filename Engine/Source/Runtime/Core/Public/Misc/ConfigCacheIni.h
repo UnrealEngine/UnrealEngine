@@ -1281,6 +1281,9 @@ public:
 	bool bIsHierarchical;
 	// If set true, this ConfigBranch will be allowed to be unloaded.
 	bool bAllowedToRemove = true;
+	
+	// settings moved over from FConfigFile (more to come, and cleanup)
+	bool bCanSave = true; // was FConfigFile.NoSave
 
 	EBranchReplayMethod ReplayMethod = EBranchReplayMethod::NoReplay;
 	

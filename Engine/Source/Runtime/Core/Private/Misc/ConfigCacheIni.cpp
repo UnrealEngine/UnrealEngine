@@ -1519,7 +1519,7 @@ static bool AreWritesAllowedGlobally()
 
 static bool SaveBranch(FConfigBranch& Branch)
 {
-	if (!Branch.InMemoryFile.Dirty || Branch.InMemoryFile.NoSave || !AreWritesAllowedGlobally())
+	if (!Branch.InMemoryFile.Dirty || Branch.InMemoryFile.NoSave || !Branch.bCanSave || !AreWritesAllowedGlobally())
 	{
 		return true;
 	}
@@ -6920,6 +6920,7 @@ FArchive& operator<<(FArchive& Ar, FConfigBranch& ConfigBranch)
 	Ar << ConfigBranch.FinalCombinedLayers;
 	Ar << ConfigBranch.IniName;
 	Ar << ConfigBranch.IniPath;
+	// Ar << bCanSave; // @todo - this can be recreated when loading a binary config, and is probably wrong at MakeBinaryConfig time
 
 	// needed to count full memory usage
 	if (!Ar.IsPersistent())

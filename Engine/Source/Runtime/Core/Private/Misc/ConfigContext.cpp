@@ -669,6 +669,7 @@ bool FConfigContext::PerformLoad()
 		if (FPlatformProperties::RequiresCookedData())
 		{
 			Branch->InMemoryFile.NoSave = true;
+			Branch->bCanSave = false;
 		}
 	}
 #endif
