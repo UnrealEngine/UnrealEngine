@@ -275,6 +275,18 @@ const TArray<FRigVMTag>& FRigVMTreeFunctionIdentifierNode::GetTags() const
 	{
 		Tags = Header.Variant.Tags;
 	}
+	else if(!bRetrievedTags)
+	{
+		// the build data only tracks public functions - a private function has to be
+		// looked up on its (loaded) function host instead. this is more costly than the
+		// lookup above, so only do it once per node.
+		const FRigVMGraphFunctionHeader PrivateHeader = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(Identifier);
+		if(PrivateHeader.IsValid())
+		{
+			Tags = PrivateHeader.Variant.Tags;
+		}
+		bRetrievedTags = true;
+	}
 	return FRigVMTreeNode::GetTags();
 }
 
@@ -361,6 +373,24 @@ bool FRigVMTreeTargetFunctionFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode,
 	return FRigVMTreeFilter::Filters(InNode, InContext);
 }
 
+bool FRigVMTreePrivateFunctionFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext)
+{
+	if(const TSharedPtr<FRigVMTreeFunctionIdentifierNode> FunctionIdentifierNode = Cast<FRigVMTreeFunctionIdentifierNode>(InNode))
+	{
+		if(!FunctionIdentifierNode->IsPublic())
+		{
+			if(const TSharedPtr<FRigVMSwapFunctionContext> FunctionSwapContext = Cast<FRigVMSwapFunctionContext>(InContext))
+			{
+				if(FunctionIdentifierNode->GetIdentifier().GetHostPath() != FunctionSwapContext->GetSourceIdentifier().GetHostPath())
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return FRigVMTreeFilter::Filters(InNode, InContext);
+}
+
 FText FRigVMTreeFunctionVariantFilter::GetLabel() const
 {
 	return LOCTEXT("OnlyShowVariants", "Only Show Variants");
@@ -406,6 +436,32 @@ bool FRigVMTreeFunctionVariantFilter::IsFunctionVariantOf(const FRigVMGraphFunct
 	const TArray<FRigVMGraphFunctionIdentifier> Identifiers = InSourceIdentifier.GetVariantIdentifiers();
 	LibraryNodePathToVariants.Add(InSourceIdentifier.GetLibraryNodePathString(), Identifiers);
 	return Identifiers.Contains(InIdentifier);
+}
+
+FText FRigVMTreeFunctionWithInvalidTagFilter::GetLabel() const
+{
+	return LOCTEXT("ShowOutdatedFunctions", "Show Outdated Functions");
+}
+
+FText FRigVMTreeFunctionWithInvalidTagFilter::GetToolTip() const
+{
+	return LOCTEXT("ShowOutdatedFunctionsToolTip", "Show functions tagged as outdated. Such functions cannot be placed from the graph's context menu.");
+}
+
+bool FRigVMTreeFunctionWithInvalidTagFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext)
+{
+	if(const TSharedPtr<FRigVMTreeFunctionIdentifierNode> FunctionIdentifierNode = Cast<FRigVMTreeFunctionIdentifierNode>(InNode))
+	{
+		const bool bIsMarkedAsInvalid = FunctionIdentifierNode->GetTags().ContainsByPredicate([](const FRigVMTag& InTag) -> bool
+		{
+			return InTag.bMarksSubjectAsInvalid;
+		});
+		if(bIsMarkedAsInvalid)
+		{
+			return true;
+		}
+	}
+	return FRigVMTreeFilter::Filters(InNode, InContext);
 }
 
 bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
@@ -547,6 +603,8 @@ void SRigVMSwapFunctionsWidget::Construct(const FArguments& InArgs)
 		Phase->GetContext()->Filters.Add(DefaultPathFilter);
 		Phase->GetContext()->Filters.Add(FRigVMTreeTargetFunctionFilter::Create());
 		Phase->GetContext()->Filters.Add(FRigVMTreeFunctionVariantFilter::Create());
+		Phase->GetContext()->Filters.Add(FRigVMTreeFunctionWithInvalidTagFilter::Create());
+		Phase->GetContext()->Filters.Add(FRigVMTreePrivateFunctionFilter::Create());
 		Phase->SetNodes(GetFunctionIdentifierNodes(InArgs));
 		Phase->PrimaryButtonText().Set(LOCTEXT("Next", "Next"));
 		Phase->IsPrimaryButtonVisible().BindLambda([this]()
@@ -715,7 +773,11 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 	
 	URigVMBuildData::Get()->InitializeIfNeeded();
 	TArray<FRigVMGraphFunctionIdentifier> Identifiers = URigVMBuildData::Get()->GetAllFunctionIdentifiers();
-	
+
+	// everything the build data knows about is public - the private functions appended below
+	// are only referencable from within the asset hosting them.
+	const int32 NumPublicIdentifiers = Identifiers.Num();
+
 	// Add private functions from the given assets
 	for (const FAssetData& AssetData : InArgs._Assets)
 	{
@@ -741,8 +803,11 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 		}
 	}
 	
-	for(const FRigVMGraphFunctionIdentifier& Identifier : Identifiers)
+	for(int32 IdentifierIndex = 0; IdentifierIndex < Identifiers.Num(); IdentifierIndex++)
 	{
+		const FRigVMGraphFunctionIdentifier& Identifier = Identifiers[IdentifierIndex];
+		const bool bIsPublic = IdentifierIndex < NumPublicIdentifiers;
+
 		// Unresolvable identifiers can't be swap targets.
 		if (!Identifier.IsValid())
 		{
@@ -774,7 +839,7 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 		{
 			PackageCategory = VisitedAssets.FindChecked(PackagePath);
 		}
-		PackageCategory->AddChildNode(FRigVMTreeFunctionIdentifierNode::Create(Identifier));
+		PackageCategory->AddChildNode(FRigVMTreeFunctionIdentifierNode::Create(Identifier, bIsPublic));
 	}
 
 	return Nodes;
