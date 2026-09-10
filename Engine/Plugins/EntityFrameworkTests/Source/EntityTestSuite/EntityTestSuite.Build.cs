@@ -45,6 +45,7 @@ namespace UnrealBuildTool.Rules
 					"VersePredicts",
 					"VerseSimulation",
 					"VerseSimulationMetadata",
+					"VerseSpatialMath",
 					"VerseTags",
 					"VerseTagsTestSuite",
 				]);
