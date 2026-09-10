@@ -5,14 +5,6 @@
 #include "VT/VirtualTexturePhysicalSpace.h"
 #include "VT/VirtualTextureSystem.h"
 
-static TAutoConsoleVariable<int32> CVarVTEnableNotifyCompleted(
-	TEXT("r.VT.EnableNotifyCompleted"),
-	0,
-	TEXT("Enable calls to OnRequestsCompleted().\n")
-	TEXT("Note that support for OnRequestsCompleted() callbacks is deprecated in 5.8 and will be removed in a later version."),
-	ECVF_RenderThreadSafe
-);
-
 FVirtualTextureProducer::~FVirtualTextureProducer()
 {
 }
@@ -281,24 +273,6 @@ uint32 FVirtualTextureProducerCollection::RemoveAllCallbacks(const void* Baton)
 		CallbacksMap.Remove(Baton);
 	}
 	return NumRemoved;
-}
-
-void FVirtualTextureProducerCollection::NotifyRequestsCompleted()
-{
-	if (CVarVTEnableNotifyCompleted.GetValueOnAnyThread() != 0)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::NotifyRequestsComplete);
-
-		for (FProducerEntry& Entry : Producers)
-		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Entry.Producer.Description.bNotifyCompleted)
-			{
-				Entry.Producer.GetVirtualTexture()->OnRequestsCompleted();
-			}
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 }
 
 FVirtualTextureProducer* FVirtualTextureProducerCollection::FindProducer(const FVirtualTextureProducerHandle& Handle)

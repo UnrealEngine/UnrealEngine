@@ -35,35 +35,6 @@ FAutoConsoleVariableRef CVarUnbuiltPreviewShadowsInGame(
 #define FREE_LIST_GROW_SIZE ( 16384 / sizeof(FLightPrimitiveInteraction) )
 TAllocatorFixedSizeFreeList<sizeof(FLightPrimitiveInteraction), FREE_LIST_GROW_SIZE> GLightPrimitiveInteractionAllocator;
 
-
-uint32 FRendererModule::GetNumDynamicLightsAffectingPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo,const FLightCacheInterface* LCI)
-{
-	uint32 NumDynamicLights = 0;
-
-	FLightPrimitiveInteraction *LightList = PrimitiveSceneInfo->LightList;
-	while ( LightList )
-	{
-		const FLightSceneInfo* LightSceneInfo = LightList->GetLight();
-
-		// Determine the interaction type between the mesh and the light.
-		FLightInteraction LightInteraction = FLightInteraction::Dynamic();
-		if(LCI)
-		{
-			LightInteraction = LCI->GetInteraction(LightSceneInfo->Proxy);
-		}
-
-		// Don't count light-mapped or irrelevant lights.
-		if(LightInteraction.GetType() != LIT_CachedIrrelevant && LightInteraction.GetType() != LIT_CachedLightMap)
-		{
-			++NumDynamicLights;
-		}
-
-		LightList = LightList->GetNextLight();
-	}
-
-	return NumDynamicLights;
-}
-
 /*-----------------------------------------------------------------------------
 	FLightPrimitiveInteraction
 -----------------------------------------------------------------------------*/

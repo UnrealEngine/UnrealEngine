@@ -2224,11 +2224,6 @@ namespace Substrate
 		return FMath::Clamp(CvarBytePerPixel, MinSubstrateBytePerPixel, MaxSubstrateBytePerPixel);
 	}
 
-	uint32 GetClosurePerPixel(EShaderPlatform InPlatform)
-	{
-		return GetClosurePerPixel(InPlatform, 0);
-	}
-
 	struct FSubstratePerMaterialLevelQualityClosureCount
 	{
 		bool bIsValid = false;	// Only true if the cvar has been specified explicitely, i.e. not empty.
@@ -2389,11 +2384,6 @@ namespace Substrate
 		return CVar.Get(InPlatform) > 0;
 	}
 
-	bool IsGlintEnabled()
-	{
-		return IsGlintEnabled(GMaxRHIShaderPlatform);
-	}
-
 	bool IsGlintEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.Glints"));
@@ -2435,16 +2425,6 @@ namespace Substrate
 	bool IsToonProfileEnabled()
 	{
 		return IsSubstrateEnabled();
-	}
-
-	uint32 GetSheenQuality()
-	{
-		return 1u;
-	}
-
-	uint32 GetSheenQuality(EShaderPlatform InPlatform)
-	{
-		return 1u;
 	}
 
 	uint32 GetShadingQuality()
@@ -2507,11 +2487,6 @@ namespace Substrate
 		}
 
 		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !bIsSubstrateBlendableGBufferEnabled && bManyClosures && !IsExperimentalToonUnifiedDiffuseEnabled();
-	}
-
-	bool IsAdvancedVisualizationEnabled()
-	{
-		return IsAdvancedVisualizationEnabled(GMaxRHIShaderPlatform);
 	}
 
 	bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)

@@ -95,13 +95,6 @@ public:
 	template<typename ResourceType>
 	void ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer);
 
-	template<typename ResourceType>
-	UE_DEPRECATED(5.8, "ResourceUploadTo with the optional bFlush argument is deprecated. If submission of GPU work is required immediately afterwards, the caller should do this via the immediate command list.")
-	void ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, bool /*unused bFlush*/)
-	{
-		ResourceUploadTo(RHICmdList, DstBuffer);
-	}
-
 	void Add( uint32 Index, const void* Data, uint32 Num = 1 )
 	{
 		void* Dst = Add_GetRef( Index, Num );

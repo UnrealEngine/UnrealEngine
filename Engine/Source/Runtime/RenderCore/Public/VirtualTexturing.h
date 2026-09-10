@@ -141,12 +141,7 @@ struct FAllocatedVTDescription
 
 struct FVTProducerDescription
 {
-	// Disable bNotifyCompleted deprecation warnings here.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RENDERCORE_API FVTProducerDescription();
-	FVTProducerDescription(const FVTProducerDescription&) = default;
-	FVTProducerDescription& operator=(const FVTProducerDescription&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName Name; /** Will be name of UTexture for streaming VTs, mostly here for debugging */
 	uint32 FullNameHash;
@@ -155,9 +150,6 @@ struct FVTProducerDescription
 	bool bContinuousUpdate = false;
 	bool bRequiresSinglePhysicalPool = false;
 	bool bTrackSamplingHistory = false;
-	
-	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal. They are currently disabled by default with r.VT.EnableNotifyCompleted.")
-	bool bNotifyCompleted = false;
 	
 	uint32 TileSize = 0u;
 	uint32 TileBorderSize = 0u;
@@ -271,16 +263,6 @@ struct FVTProduceTargetLayer
 	IPooledRenderTarget* PooledRenderTarget = nullptr;
 	/** Location within the target texture to write. */
 	FIntVector pPageLocation = FIntVector::ZeroValue;
-
-	UE_DEPRECATED(5.6, "Use PooledRenderTarget instead.")
-	FRHITexture* TextureRHI = nullptr;
-
-	// Disable some TextureRHI deprecation warnings here.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FVTProduceTargetLayer() = default;
-	FVTProduceTargetLayer(const FVTProduceTargetLayer&) = default;
-	FVTProduceTargetLayer& operator=(const FVTProduceTargetLayer&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /**
@@ -354,10 +336,6 @@ public:
 
 	/** Dump any type specific debug info. */
 	virtual void DumpToConsole(bool verbose) {}
-
-	/** Called on every virtual texture system update once all requests are completed, if bNotifyCompleted is enabled and r.VT.EnableNotifyCompleted=1. */
-	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal.")
-	virtual void OnRequestsCompleted() {}
 };
 
 enum class EVTPageTableFormat : uint8

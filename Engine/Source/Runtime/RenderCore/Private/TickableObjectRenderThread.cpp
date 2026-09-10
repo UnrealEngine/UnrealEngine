@@ -59,10 +59,3 @@ void TickRenderingTickables(FRHICommandListImmediate& RHICmdList)
 	// update the last time we ticked
 	LastTickTime = CurTime;
 }
-
-// DEPRECATED
-void TickRenderingTickables()
-{
-	TickRenderingTickables(FRHICommandListImmediate::Get());
-}
-

@@ -94,12 +94,6 @@ public:
 		bRegistered = true;
 	}
 
-	UE_DEPRECATED(5.7, "bIsRenderingThreadObject argument is no longer needed")
-	void Register(bool bIsRenderingThreadObject)
-	{
-		Register();
-	}
-
 	/**
 	 * Pure virtual that must be overloaded by the inheriting class. It will
 	 * be called from the rendering thread.
@@ -138,6 +132,3 @@ private:
 };
 
 extern RENDERCORE_API void TickRenderingTickables(FRHICommandListImmediate& RHICmdList);
-
-UE_DEPRECATED(5.7, "TickRenderingTickables needs a command list")
-extern RENDERCORE_API void TickRenderingTickables();

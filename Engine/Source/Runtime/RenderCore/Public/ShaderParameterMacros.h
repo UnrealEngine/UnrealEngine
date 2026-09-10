@@ -1928,21 +1928,6 @@ END_SHADER_PARAMETER_STRUCT()
 /** Returns the name of the macro that should be used for a given shader parameter base type. */
 const TCHAR* GetShaderParameterMacroName(EUniformBufferBaseType ShaderParameterBaseType);
 
-/** Deprecated buffer macros. */
-#define SHADER_PARAMETER_RDG_BUFFER_UPLOAD(MemberName) \
-	UE_DEPRECATED_MACRO(5.0, "SHADER_PARAMETER_RDG_BUFFER_UPLOAD has been deprecated. Use RDG_BUFFER_ACCESS(Buffer, ERHIAccess::CopyDest) instead.") \
-	RDG_BUFFER_ACCESS(MemberName, ERHIAccess::CopyDest)
-
-#define SHADER_PARAMETER_RDG_BUFFER(ShaderType,MemberName) \
-	UE_DEPRECATED_MACRO(5.0, "SHADER_PARAMETER_RDG_BUFFER has been deprecated. Use RDG_BUFFER_ACCESS with an explicit RHI state instead.") \
-	RDG_BUFFER_ACCESS(MemberName, ERHIAccess::SRVMask | ERHIAccess::IndirectArgs)
-
-#define SHADER_PARAMETER_RDG_BUFFER_ARRAY(ShaderType,MemberName, ArrayDecl) \
-	UE_DEPRECATED_MACRO(5.0, "SHADER_PARAMETER_RDG_BUFFER_ARRAY has been deprecated. Use RDG_BUFFER_ACCESS_ARRAY instead.")
-
-
-
-
 /** Upgrade the scalar type to a vector for storage. */
 
 template<typename TypeParameter>

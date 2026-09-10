@@ -2630,8 +2630,6 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRe
 
 	ExternalAccessQueue.Submit(GraphBuilder);
 
-	Producers.NotifyRequestsCompleted();
-
 	Frame++;
 }
 

@@ -44,6 +44,7 @@ class FSceneUniformBuffer;
 class ISceneRenderer;
 class IStateStreamManager;
 class ISceneRenderBuilder;
+class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
 class FInstanceCullingGlobalUniforms;
 class FInstanceCullingDrawParams;
@@ -242,9 +243,6 @@ public:
 	virtual void DebugLogRenderProxies(FName Type, uint32 Num) = 0;
 #endif
 
-	UE_DEPRECATED(5.8, "No longer implemented. For similar use-cases refer to UpdateStaticDrawListsForMaterials.")
-	virtual void UpdateStaticDrawLists() = 0;
-
 	/**
 	 * Updates static draw lists for the given set of materials for each allocated scene.
 	 */
@@ -258,10 +256,6 @@ public:
 	{
 		return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel), ShareOriginTarget);
 	}
-
-	/** @return The number of lights that affect a primitive. */
-	UE_DEPRECATED(5.8, "No longer supported.")
-	virtual uint32 GetNumDynamicLightsAffectingPrimitive(const class FPrimitiveSceneInfo* PrimitiveSceneInfo,const class FLightCacheInterface* LCI) = 0;
 
 	virtual void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources, bool bWorldChanged) = 0;
 

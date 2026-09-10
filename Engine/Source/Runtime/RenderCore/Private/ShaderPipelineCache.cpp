@@ -2009,12 +2009,6 @@ void FShaderPipelineCache::Tick(FRHICommandListImmediate& RHICmdList, float Delt
 	}
 }
 
-// DEPRECATED
-void FShaderPipelineCache::Tick(float DeltaTime)
-{
-	Tick(FRHICommandListImmediate::Get(), DeltaTime);
-}
-
 void FShaderPipelineCacheTask::Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime)
 {
 	if (PrecompileStartTime > 0.0)

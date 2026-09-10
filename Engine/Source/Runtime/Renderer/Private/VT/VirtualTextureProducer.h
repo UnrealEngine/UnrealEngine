@@ -83,12 +83,6 @@ public:
 	void CallPendingCallbacks();
 	bool HasPendingCallbacks() const;
 
-	/** 
-	 * Notify producers that all requests have been completed. 
-	 * Only notifies when r.VT.EnableNotifyCompleted=1 and for producers with bNotifyCompleted=true.
-	 */
-	void NotifyRequestsCompleted();
-
 	/**
 	 * Gets the producer associated with the given handle, or nullptr if handle is invalid
 	 * Returned pointer is only valid until the next call to RegisterProducer, so should not be stored beyond scope of a function

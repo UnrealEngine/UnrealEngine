@@ -199,35 +199,6 @@ public:
 	}
 };
 
-
-class FDummyTransitionTexture : public FTexture
-{
-public:
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("DummyTransitionTexture"), 1, 1, PF_R8G8B8A8)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(TEXT("FDummyTransitionTexture"))
-			.SetInitActionInitializer();
-
-		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
-
-		const FColor ColorValue(0, 0, 0, 255);
-		Initializer.GetTexture2DSubresource(0).WriteColor(ColorValue);
-
-		// Create the texture RHI.
-		TextureRHI = Initializer.Finalize();
-
-		// Create the sampler state RHI resource.
-		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
-		SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
-	}
-
-	virtual uint32 GetSizeX() const override { return 1; }
-	virtual uint32 GetSizeY() const override { return 1; }
-};
-
 class FWhiteTexture : public FColoredTexture<255, 255, 255, 255>
 {
 	virtual const TCHAR* GetTextureName() const override { return TEXT("FWhiteTexture"); }
@@ -259,7 +230,6 @@ public:
 FTextureWithSRV* GWhiteTextureWithSRV = new TGlobalResource<FWhiteTexture, FRenderResource::EInitPhase::Pre>;
 FTextureWithSRV* GBlackTextureWithSRV = new TGlobalResource<FBlackTextureWithSRV, FRenderResource::EInitPhase::Pre>();
 FTextureWithSRV* GTransparentBlackTextureWithSRV = new TGlobalResource<FBlackTexture, FRenderResource::EInitPhase::Pre>;
-FTexture* GDummyTransitionTexture = new TGlobalResource<FDummyTransitionTexture, FRenderResource::EInitPhase::Pre>;
 
 FTexture* GWhiteTexture = GWhiteTextureWithSRV;
 FTexture* GBlackTexture = GBlackTextureWithSRV;

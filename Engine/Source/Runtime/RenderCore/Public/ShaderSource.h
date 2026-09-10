@@ -9,10 +9,6 @@
 #include "Memory/MemoryView.h"
 #include "Misc/StringBuilder.h"
 
-#define SHADER_SOURCE_ANSI 1 UE_DEPRECATED_MACRO(5.6, "SHADER_SOURCE_ANSI has been deprecated and should be assumed to always be 1")
-#define SHADER_SOURCE_LITERAL(S) S UE_DEPRECATED_MACRO(5.6, "SHADER_SOURCE_LITERAL has been deprecated and should be replaced with just plain string literal")
-#define SHADER_SOURCE_VIEWLITERAL(S) ANSITEXTVIEW(S) UE_DEPRECATED_MACRO(5.6, "SHADER_SOURCE_VIEWLITERAL has been deprecated and should be replaced with ANSITEXTVIEW")
-
 /* Class used in shader compilation pipelines which wraps source code and ensures sufficient padding such that 16-byte wide SIMD
  * operations on the source are guaranteed to read valid memory even if starting from the last character.
  */

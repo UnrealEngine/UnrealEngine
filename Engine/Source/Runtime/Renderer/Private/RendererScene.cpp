@@ -5489,11 +5489,6 @@ FSceneRemovedEvent::RegistrationType& FRendererModule::GetSceneRemovedEvent()
 	return SceneRemovedEvent;
 }
 
-void FRendererModule::UpdateStaticDrawLists()
-{
-	ensureMsgf(false, TEXT("UpdateStaticDrawLists is no longer implemented and will be removed, see UpdateStaticMeshesForMaterials."));
-}
-
 void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialResourcesToUpdate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateStaticMeshesForMaterials);
