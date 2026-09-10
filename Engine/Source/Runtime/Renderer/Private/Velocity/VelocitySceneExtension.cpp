@@ -10,6 +10,18 @@
 
 IMPLEMENT_SCENE_EXTENSION(FVelocitySceneExtension);
 
+FVelocitySceneExtension::FVelocitySceneExtension(FScene& InScene)
+	: ISceneExtension(InScene)
+	, RegisteredPrimitives(InScene.PrimitiveData)
+{
+}
+
+void FVelocitySceneExtension::InitExtension(FScene& InScene)
+{
+	// The previous transform of a moved primitive is read via GetPreviousValue in PostSceneUpdate.
+	InScene.PrimitiveData.Transforms.EnableCopyOnWrite();
+}
+
 ISceneExtensionUpdater* FVelocitySceneExtension::CreateUpdater()
 {
 	return new FVelocitySceneExtensionUpdater(*this);
@@ -39,21 +51,18 @@ void FVelocitySceneExtension::StartFrame()
 		VelocityData.PreviousLocalToWorld = VelocityData.LocalToWorld;
 		VelocityData.bPreviousLocalToWorldValid = true;
 
-		if ((InternalFrameIndex - VelocityData.LastFrameUpdated == 1) && VelocityData.PrimitiveSceneInfo)
+		if ((InternalFrameIndex - VelocityData.LastFrameUpdated == 1) && VelocityData.ScenePrimitiveId.IsValid())
 		{
 			// Force an update of the primitive data on the frame after the primitive moved, since it contains PreviousLocalToWorld
-			if (VelocityData.PrimitiveSceneInfo->IsIndexValid())
-			{
-				UniformBufferDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
-				GPUSceneDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
-			}
+			UniformBufferDirtyRW.MarkDirty(VelocityData.ScenePrimitiveId);
+			GPUSceneDirtyRW.MarkDirty(VelocityData.ScenePrimitiveId);
 		}
 
 		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
 		{
-			if (VelocityData.PrimitiveSceneInfo && VelocityData.PrimitiveSceneInfo->IsIndexValid())
+			if (VelocityData.ScenePrimitiveId.IsValid())
 			{
-				GPUSceneDirtyRW.MarkDirty(VelocityData.PrimitiveSceneInfo->GetPersistentIndex());
+				GPUSceneDirtyRW.MarkDirty(VelocityData.ScenePrimitiveId);
 			}
 
 			It.RemoveCurrent();
@@ -61,19 +70,17 @@ void FVelocitySceneExtension::StartFrame()
 	}
 }
 
-void FVelocitySceneExtension::UpdateTransform(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
+void FVelocitySceneExtension::UpdateTransform(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
 {
-	check(PrimitiveSceneInfo->Proxy->HasDynamicTransform());
+	check(ScenePrimitiveId.IsValid());
 
-	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	RegisteredPrimitives.PadToId(PersistentIndex);
-	RegisteredPrimitives[PersistentIndex] = true;
+	RegisteredRW[ScenePrimitiveId] = true;
 
-	FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveSceneInfo->PrimitiveComponentId);
+	FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
 	VelocityData.LocalToWorld = LocalToWorld;
 	VelocityData.LastFrameUsed = InternalFrameIndex;
 	VelocityData.LastFrameUpdated = InternalFrameIndex;
-	VelocityData.PrimitiveSceneInfo = PrimitiveSceneInfo;
+	VelocityData.ScenePrimitiveId = ScenePrimitiveId;
 
 	// If this transform state is newly added, use the passed in PreviousLocalToWorld for this frame
 	if (!VelocityData.bPreviousLocalToWorldValid)
@@ -85,59 +92,115 @@ void FVelocitySceneExtension::UpdateTransform(FPrimitiveSceneInfo* PrimitiveScen
 
 void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)
 {
+	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+
 	if (bIsBeingMoved)
 	{
-		if (ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, Scene.GetShaderPlatform()))
+		if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 		{
-			if (PrimitiveSceneInfo->IsIndexValid())
+			if (ShouldPrimitiveOutputVelocity(Scene.PrimitiveData.PrimitiveSceneProxies[ScenePrimitiveId], Scene.GetShaderPlatform()))
 			{
 				// We must register the initial LocalToWorld with the velocity state.
-				const FMatrix& LocalToWorld = Scene.PrimitiveData.Transforms[PrimitiveSceneInfo->GetPersistentIndex()];
-				UpdateTransform(PrimitiveSceneInfo, LocalToWorld, LocalToWorld);
+				FRegisteredWriteView RegisteredRW = RegisteredPrimitives.GetWriteView();
+				const FMatrix& LocalToWorld = Scene.PrimitiveData.Transforms[ScenePrimitiveId];
+				UpdateTransform(RegisteredRW, ScenePrimitiveId, Scene.PrimitiveData.PrimitiveComponentIds[ScenePrimitiveId], LocalToWorld, LocalToWorld);
 			}
 		}
 	}
 	else
 	{
-		RemovePrimitive(PrimitiveSceneInfo, true);
+		// Keyed by component id: move-end/reset can race a recreate, arriving with the new scene info before
+		// its id is allocated while the tracked entry still holds the old primitive's id. Dropping the entry
+		// ends the recreate-spanning velocity inheritance for this component.
+		if (const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveSceneInfo->PrimitiveComponentId))
+		{
+			if (VelocityData->ScenePrimitiveId.IsValid())
+			{
+				FRegisteredWriteView RegisteredRW = RegisteredPrimitives.GetWriteView();
+				RegisteredRW[VelocityData->ScenePrimitiveId] = false;
+			}
+			ComponentData.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
+		}
 	}
 }
 
-void FVelocitySceneExtension::RemovePrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bImmediate)
+void FVelocitySceneExtension::RemovePrimitive(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
 {
-	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	if (RegisteredPrimitives.IsValidIndex(PersistentIndex) && RegisteredPrimitives[PersistentIndex])
+	if (RegisteredRW[ScenePrimitiveId])
 	{
-		// Persistent IDs are recycled, so the bit must be cleared on unregister.
-		RegisteredPrimitives[PersistentIndex] = false;
-		RemoveFromScene(PrimitiveSceneInfo->PrimitiveComponentId, bImmediate);
+		// The clear matters for unregistering a live primitive; freed ids are reset by the data array.
+		RegisteredRW[ScenePrimitiveId] = false;
+		
+		if (bImmediate)
+		{
+			ComponentData.Remove(PrimitiveComponentId);
+		}
+		else
+		{
+			if (FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId))
+			{
+				VelocityData->ScenePrimitiveId = FPersistentPrimitiveIndex{};
+			}
+		}
 	}
 }
 
 void FVelocitySceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
+	FScenePrimitiveDataRenderer& PrimitiveData = Extension->Scene.PrimitiveData;
+	const auto PrimitiveComponentIds = PrimitiveData.PrimitiveComponentIds.GetReadView();
+	auto RegisteredRW = Extension->RegisteredPrimitives.GetWriteView();
+
+	auto Filter = PrimitiveData.MakeFilter()
+		.OnlyDeleted()
+		.All(Extension->RegisteredPrimitives);
+
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 	{
-		// Remove primitive's motion blur information (no-op for unregistered primitives).
-		Extension->RemovePrimitive(PrimitiveSceneInfo, false);
+		Extension->RemovePrimitive(RegisteredRW, ScenePrimitiveId, PrimitiveComponentIds[ScenePrimitiveId], false);
 	}
 }
 
 void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+	FScene& Scene = Extension->Scene;
+	FScenePrimitiveDataRenderer& PrimitiveData = Scene.PrimitiveData;
+	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+	const auto Transforms = PrimitiveData.Transforms.GetReadView();
+	const auto PrimitiveComponentIds = PrimitiveData.PrimitiveComponentIds.GetReadView();
+	auto RegisteredRW = Extension->RegisteredPrimitives.GetWriteView();
+
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 	{
-		if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo->Scene->GetShaderPlatform()))
+		if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(Proxies[ScenePrimitiveId], Scene.GetShaderPlatform()))
 		{
 			// We must register the initial LocalToWorld with the velocity state.
 			// In the case of a moving component with MarkRenderStateDirty() called every frame, UpdateTransform will never happen.
-			const FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
-			Extension->UpdateTransform(PrimitiveSceneInfo, LocalToWorld, LocalToWorld);
+			const FMatrix& LocalToWorld = Transforms[ScenePrimitiveId];
+			Extension->UpdateTransform(RegisteredRW, ScenePrimitiveId, PrimitiveComponentIds[ScenePrimitiveId], LocalToWorld, LocalToWorld);
+		}
+	}
+
+	// Register this update's transform changes; Transforms is CoW-enabled (see InitExtension) so the pre-update
+	// value is available here. Same-value rewrites (the AddToScene bounds refresh, world-offset marks) and added
+	// primitives (no CoW snapshot, so previous falls through to current) compare equal and are skipped.
+	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().Dirty(PrimitiveData.Transforms)))
+	{
+		const FMatrix& LocalToWorld = Transforms[ScenePrimitiveId];
+		const FMatrix& PreviousLocalToWorld = Transforms.GetPreviousValue(ScenePrimitiveId);
+		if (LocalToWorld.Equals(PreviousLocalToWorld, 0.0))
+		{
+			continue;
+		}
+
+		if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(Proxies[ScenePrimitiveId], Scene.GetShaderPlatform()))
+		{
+			Extension->UpdateTransform(RegisteredRW, ScenePrimitiveId, PrimitiveComponentIds[ScenePrimitiveId], LocalToWorld, PreviousLocalToWorld);
 		}
 	}
 
 	// Drain the FUpdateOverridePreviousTransformData command queue (GT-enqueued explicit overrides).
-	// Runs after the inline transform-update loop, preserving override-wins ordering.
+	// Runs after the transform-update loop, preserving override-wins ordering.
 	for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateOverridePreviousTransformData>())
 	{
 		Extension->OverridePreviousTransform(Item.SceneInfo->PrimitiveComponentId, Item.Payload.Value);

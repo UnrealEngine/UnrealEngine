@@ -4948,13 +4948,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			QueueFlushRuntimeVirtualTexture(PersistentIndex);
 
-			if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(PrimitiveSceneInfo->Proxy, GetShaderPlatform()))
-			{
-				// Must stay inline: reads the proxy's pre-SetTransform matrix as the previous transform.
-				// TODO: Change when primitive transforms are moved to SceneData
-				GetExtension<FVelocitySceneExtension>().UpdateTransform(PrimitiveSceneInfo, LocalToWorld, PrimitiveSceneProxy->GetLocalToWorld());
-			}
-
 			// Update the primitive transform.
 			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
 			TransformsRW[PersistentIndex] = LocalToWorld;

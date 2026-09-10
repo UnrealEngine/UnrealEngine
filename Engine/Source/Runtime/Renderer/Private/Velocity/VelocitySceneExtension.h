@@ -7,7 +7,7 @@
 #include "PrimitiveComponentId.h"
 #include "RHIDefinitions.h"
 #include "SceneExtensions.h"
-#include "ScenePrivateBase.h"  // FScenePrimitiveBitArray
+#include "ScenePrimitiveDataRenderer.h"
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
@@ -18,7 +18,8 @@ class FComponentVelocityData
 {
 public:
 
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
+	/** Invalid while the entry lingers for trailing velocity after unregister/removal. */
+	FPersistentPrimitiveIndex ScenePrimitiveId;
 	FMatrix LocalToWorld;
 	FMatrix PreviousLocalToWorld;
 	mutable uint64 LastFrameUsed;
@@ -34,10 +35,11 @@ class FVelocitySceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FVelocitySceneExtension);
 
 public:
-	using ISceneExtension::ISceneExtension;
+	explicit FVelocitySceneExtension(FScene& InScene);
 
 	// Preserve the legacy always-allocated semantics. Narrowing this against platform support is a follow-up.
 	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 	/** True if the primitive should register with the velocity data (dynamic transform on a platform with velocity rendering). */
@@ -55,19 +57,13 @@ public:
 	void UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved);
 
 	/**
-	 * Unregisters a primitive if it was registered (no-op otherwise). bImmediate drops the tracked
-	 * transform entry outright; otherwise the entry lingers for trailing velocity until trimmed.
-	 */
-	void RemovePrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bImmediate);
-
-	/**
 	 * Looks up the PreviousLocalToWorld state for the given component.  Returns false if none is found (the primitive has never been moved).
 	 */
 	inline bool GetComponentPreviousLocalToWorld(FPrimitiveComponentId PrimitiveComponentId, FMatrix& OutPreviousLocalToWorld) const
 	{
 		const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
 
-		if (VelocityData && VelocityData->PrimitiveSceneInfo)
+		if (VelocityData && VelocityData->ScenePrimitiveId.IsValid())
 		{
 			check(VelocityData->bPreviousLocalToWorldValid);
 			VelocityData->LastFrameUsed = InternalFrameIndex;
@@ -86,7 +82,7 @@ public:
 	{
 		const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
 
-		if (VelocityData && VelocityData->PrimitiveSceneInfo)
+		if (VelocityData && VelocityData->ScenePrimitiveId.IsValid())
 		{
 			check(VelocityData->bPreviousLocalToWorldValid);
 			VelocityData->LastFrameUsed = InternalFrameIndex;
@@ -95,12 +91,6 @@ public:
 
 		return nullptr;
 	}
-
-	/**
-	 * Updates a primitives current LocalToWorld state and registers the primitive with the velocity
-	 * tracking. Body in cpp (dereferences the proxy).
-	 */
-	void UpdateTransform(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld);
 
 	/**
 	 * Overrides a primitive's previous LocalToWorld matrix for this frame only
@@ -126,28 +116,27 @@ public:
 	}
 
 private:
+	friend class FVelocitySceneExtensionUpdater;
 
-	void RemoveFromScene(FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
-	{
-		if (bImmediate)
-		{
-			ComponentData.Remove(PrimitiveComponentId);
-		}
-		else
-		{
-			FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
+	using FRegisteredWriteView = FScenePrimitiveData::TWriteViewDirect<bool>;
 
-			if (VelocityData)
-			{
-				VelocityData->PrimitiveSceneInfo = nullptr;
-			}
-		}
-	}
+	/**
+	 * Updates a primitives current LocalToWorld state and registers the primitive with the velocity
+	 * tracking. Callers gate on ShouldPrimitiveOutputVelocity. A lingering previous transform is
+	 * inherited, giving velocity that spans render-state recreates.
+	 */
+	void UpdateTransform(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld);
+
+	/**
+	 * Unregisters a primitive if it was registered (no-op otherwise). bImmediate drops the tracked
+	 * transform entry outright; otherwise the entry lingers for trailing velocity until trimmed.
+	 */
+	void RemovePrimitive(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate);
 
 	uint64 InternalFrameIndex = 0;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
-	/** One bit per persistent primitive ID: set while the primitive has velocity tracking registered. */
-	FScenePrimitiveBitArray RegisteredPrimitives;
+	/** True while the primitive has velocity tracking registered & the primitive is live in the scene. */
+	FScenePrimitiveData::TDataArrayDirect<bool> RegisteredPrimitives;
 };
 
 /**
