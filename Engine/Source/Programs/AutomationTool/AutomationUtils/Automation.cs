@@ -268,8 +268,9 @@ namespace AutomationTool
 		/// <summary>
 		/// Execute commands specified in the command line.
 		/// </summary>
-		/// <param name="CommandsToExecute"></param>
-		/// <param name="Commands"></param>
+		/// <param name="CommandsToExecute">Commands to run, in the order they were given on the command line</param>
+		/// <param name="Commands">Available commands, keyed on command name</param>
+		/// <param name="Tracer">Tracer registered for the commands to record spans against</param>
 		public static async Task<ExitCode> ExecuteAsync(List<CommandInfo> CommandsToExecute, Dictionary<string, Type> Commands, Tracer Tracer)
 		{
 			ServiceCollection serviceCollection = new ServiceCollection();

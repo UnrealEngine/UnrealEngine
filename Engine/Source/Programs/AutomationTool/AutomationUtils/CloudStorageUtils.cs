@@ -16,7 +16,8 @@ namespace AutomationUtils
 		/// <summary>
 		/// Attempt to initialize options from inis
 		/// </summary>
-		/// <param name="projectPath"></param>
+		/// <param name="options">Options to populate from config</param>
+		/// <param name="projectPath">Project whose config is read alongside the engine's, or null to read the engine's alone</param>
 		public static void ReadFromIni(this CloudStorageOptions options, [CanBeNull] FileReference projectPath)
 		{
 			Dictionary<UnrealTargetPlatform, ConfigHierarchy> engineConfigs = new Dictionary<UnrealTargetPlatform, ConfigHierarchy>();

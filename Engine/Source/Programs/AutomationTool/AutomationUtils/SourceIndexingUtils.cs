@@ -104,6 +104,7 @@ namespace AutomationUtils
 		/// we may very significantly reduce the about of data sent to us from the server.
 		/// </summary>
 		/// <param name="Pattern">Perforce pattern path to query e.g. //UE/Branch/.../Source/...</param>
+		/// <param name="VFSMappingString">Semicolon-delimited local to virtualized path substitutions, in the form accepted by <see cref="ParseVFSMapping"/>. Null or empty leaves the paths as they are.</param>
 		/// <returns></returns>
 		public static Dictionary<string, P4HaveRecord> BuildSourceDatabase(string Pattern, string VFSMappingString)
 		{
