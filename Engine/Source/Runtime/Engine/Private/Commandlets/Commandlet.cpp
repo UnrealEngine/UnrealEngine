@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
+#include "AssetCompilingManager.h"
 #include "ComputeWorkerInterface.h"
 #include "Engine/Engine.h"
 #include "EngineModule.h"
@@ -134,6 +135,9 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 
 	// Tick the engine.
 	GEngine->Tick(FApp::GetDeltaTime(), false);
+
+	// Finalize any completed async asset compilations (shader maps, static meshes, textures, ...)
+	FAssetCompilingManager::Get().ProcessAsyncTasks(/*bLimitExecutionTime=*/true);
 
 	// Tick Slate.
 	if (FSlateApplication::IsInitialized())
