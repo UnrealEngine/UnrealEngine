@@ -43,11 +43,19 @@
 	],
 	"Plugins": [
 		{
+			"Name": "MetaHumanCollections",
+			"Enabled": true
+		},
+		{
 			"Name": "RigLogic",
 			"Enabled": true
 		},
 		{
 			"Name": "GeometryProcessing",
+			"Enabled": true
+		},
+		{
+			"Name": "StructUtils",
 			"Enabled": true
 		}
 	]

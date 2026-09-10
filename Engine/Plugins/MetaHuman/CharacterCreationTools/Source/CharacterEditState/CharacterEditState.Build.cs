@@ -12,6 +12,7 @@ public class CharacterEditState : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"MetaHumanCharacterPalette",
 		});
 	}
 }

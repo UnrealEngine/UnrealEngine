@@ -16,6 +16,7 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"InteractiveToolsFramework",
 			"CharacterEditState",
 			"CharacterEditTools",
+			"MetaHumanCharacterPalette",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -24,6 +25,15 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"InputCore",
 			"PropertyEditor",
 			"CharacterEditToolsEditor",
+			"Slate",
+			"SlateCore",
+			"UnrealEd",
+			"EditorFramework",
+			"AssetRegistry",
+			"ContentBrowser",
+			"EditorWidgets",
+			"StructUtils",
+			"StructUtilsEditor",
 		});
 	}
 }

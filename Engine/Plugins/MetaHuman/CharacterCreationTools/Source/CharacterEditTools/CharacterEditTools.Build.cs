@@ -15,6 +15,7 @@ public class CharacterEditTools : ModuleRules
 			"Engine",
 			"DeveloperSettings",
 			"CharacterEditState",
+			"MetaHumanCharacterPalette",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

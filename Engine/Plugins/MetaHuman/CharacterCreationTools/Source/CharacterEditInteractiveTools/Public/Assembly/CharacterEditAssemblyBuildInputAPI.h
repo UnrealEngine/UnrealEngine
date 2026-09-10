@@ -1,0 +1,67 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Core
+#include "Containers/Array.h"
+#include "Internationalization/Text.h"
+
+// CoreUObject
+#include "UObject/NameTypes.h"
+#include "UObject/Object.h"
+
+// StructUtils
+#include "StructUtils/InstancedStruct.h"
+
+#include "CharacterEditAssemblyBuildInputAPI.generated.h"
+
+/**
+ * Host-supplied source of the build input an assembly run starts with.
+ *
+ * Returns an opaque FInstancedStruct: which struct type to use and where its data comes from are both host
+ * knowledge, not something the pipeline-agnostic assembly tools can know.
+ *
+ * A host publishes an implementation into the context object store, where the assembly interactive tool
+ * resolves it at Setup. Publishing is optional; without one, runs use an empty build input.
+ *
+ * Also publishes the appearances it can build for, so the host's picker doesn't need to know what an
+ * appearance is.
+ */
+UCLASS(Abstract, MinimalAPI)
+class UCharacterEditAssemblyBuildInputAPI : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** An appearance the build input can be produced for. */
+	struct FAppearanceOption
+	{
+		/** Identifies the appearance; this is what comes back to MakeBuildInput. */
+		FName Key;
+
+		/** Name shown for the appearance in the host's picker. */
+		FText DisplayName;
+	};
+
+	/**
+	 * Appearances this API can build for, for the host's picker.
+	 *
+	 * Empty means no choice to offer. The host is expected to leave the picker as free-text and run with
+	 * NAME_None in that case, same as an unset selection.
+	 */
+	virtual TArray<FAppearanceOption> GetAppearanceOptions() const
+		PURE_VIRTUAL(UCharacterEditAssemblyBuildInputAPI::GetAppearanceOptions, return TArray<FAppearanceOption>(););
+
+	/**
+	 * Produces the build input for one run, as the struct type the pipeline declares.
+	 *
+	 * InAppearanceKey is one of GetAppearanceOptions' keys, or NAME_None for the implementation's own default.
+	 *
+	 * Called once per run, right before the pipeline starts, on the game thread -- safe to do real work here
+	 * rather than cache a stale result.
+	 *
+	 * An unset return means no build input available; the run still proceeds, so log the reason on failure.
+	 */
+	virtual FInstancedStruct MakeBuildInput(FName InAppearanceKey) const
+		PURE_VIRTUAL(UCharacterEditAssemblyBuildInputAPI::MakeBuildInput, return FInstancedStruct(););
+};
