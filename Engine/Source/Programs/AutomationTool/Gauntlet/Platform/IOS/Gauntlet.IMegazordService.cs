@@ -53,9 +53,15 @@ namespace Gauntlet
 
 		/// <summary>
 		/// Base64-encoded RemotePairing peer record plist for the device.
-		/// Decoded and written to <c>/var/db/lockdown/RemotePairing/user_&lt;uid&gt;/peers/&lt;UDID&gt;.plist</c>.
+		/// Decoded and written to <c>/var/db/lockdown/RemotePairing/user_&lt;uid&gt;/peers/</c><see cref="PairingIdentifier"/><c>.plist</c>.
 		/// </summary>
 		public string? PairingData { get; set; }
+
+		/// <summary>
+		/// RemotePairing peer identifier assigned during pairing; unrelated to the device's UDID.
+		/// This is the filename (without extension) under which <see cref="PairingData"/> must be written.
+		/// </summary>
+		public string? PairingIdentifier { get; set; }
 	}
 
 	/// <summary>
