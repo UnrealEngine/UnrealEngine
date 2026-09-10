@@ -8,12 +8,17 @@ public class NNERuntimeCoreMLUtils : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateDependencyModuleNames.AddRange
-		(
-			new string[]
-			{
-				"Core"
-			}
-		);
+		PrivateDependencyModuleNames.Add("Core");
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange
+			(
+				new string[]
+				{
+					"Json",
+					"CoreMLModelFormat"
+				}
+			);
+		}
 	}
 }

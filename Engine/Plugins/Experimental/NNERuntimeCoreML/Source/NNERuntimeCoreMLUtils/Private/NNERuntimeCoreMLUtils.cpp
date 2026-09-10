@@ -2,8 +2,8 @@
 
 #include "NNERuntimeCoreMLUtils.h"
 
-#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -15,6 +15,13 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/UnrealTemplate.h"
+
+#if WITH_EDITOR
+#include "MLModelParser.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include <limits>
+#endif // WITH_EDITOR
 
 namespace UE::NNERuntimeCoreML
 {
@@ -55,6 +62,44 @@ struct FFileInfo
 	FString FullPath;
 	FSerializedFileEntry FileEntry;
 };
+
+static bool ExtractFiles(TConstArrayView64<uint8> Data, TMap<FString, TConstArrayView64<uint8>>& OutFiles, FString& OutError)
+{
+	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::ExtractFiles", FColor::Magenta);
+
+	FMemoryReaderView Reader(Data);
+	FSerializedDirectoryHeader Header;
+	Reader << Header;
+	if (Reader.IsError())
+	{
+		OutError = TEXT("Reader encountered error");
+		return false;
+	}
+	if (Header.Version != FolderSerializationVersion)
+	{
+		OutError = FString::Printf(TEXT("Unexpected version %i encountered"), Header.Version);
+		return false;
+	}
+
+	int64 Offset = Reader.Tell();
+	for (const FSerializedFileEntry& Entry : Header.Files)
+	{
+		if (Entry.FileSize < 0 || Entry.FileSize > Data.Num() - Offset)
+		{
+			OutError = FString::Printf(TEXT("Corrupted File Size. Read %lld at location %lld but data only has total size %lld."), Entry.FileSize, Offset, Data.Num());
+			return false;
+		}
+		TConstArrayView64<uint8> Buffer(Data.GetData() + Offset, Entry.FileSize);
+		OutFiles.Add(Entry.RelativePath, Buffer);
+		Offset += Entry.FileSize;
+	}
+	if (Offset != Data.Num())
+	{
+		OutError = FString::Printf(TEXT("Trailing data left: read %lli, total %lli"), Offset, Data.Num());
+		return false;
+	}
+	return true;
+}
 
 } // namespace Private
 
@@ -144,68 +189,165 @@ bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 	return !HeaderWriter.IsError();
 }
 
-bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
+bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const FString& Path)
 {
 	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::SaveArrayToDirectory", FColor::Magenta);
 
 	using namespace Private;
 
-	FString BasePath = Path;
-	FPaths::NormalizeDirectoryName(BasePath);
-
-	if (!IFileManager::Get().MakeDirectory(*BasePath, /*Tree=*/true))
+	TMap<FString, TConstArrayView64<uint8>> Files;
+	FString ErrorMessage;
+	if (!ExtractFiles(Data, Files, ErrorMessage))
 	{
-		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to create directory %ls", *BasePath);
+		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to extract files from data: %ls", *ErrorMessage);
 		return false;
 	}
 
-	FMemoryReaderView Reader(Data);
-	FSerializedDirectoryHeader Header;
-	Reader << Header;
-
-	if (Header.Version != FolderSerializationVersion)
+	if (!IFileManager::Get().MakeDirectory(*Path, /*Tree=*/true))
 	{
-		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Unexpected version %i encountered", Header.Version);
+		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to create directory %ls", *Path);
 		return false;
 	}
-
-	FString BasePathForCheck = BasePath;
-	if (!BasePathForCheck.EndsWith(TEXT("/")))
+	for (const TPair<FString, TConstArrayView64<uint8>>& File : Files)
 	{
-		BasePathForCheck.Append(TEXT("/"));
+		const FString AbsolutePath = FPaths::Combine(Path, File.Key);
+		if (!FPaths::IsUnderDirectory(AbsolutePath, Path))
+		{
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Path traversal detected: %ls resolved outside base directory", *AbsolutePath);
+			return false;
+		}
+		if (!FFileHelper::SaveArrayToFile(File.Value, *AbsolutePath))
+		{
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Save to file %ls failed", *AbsolutePath);
+			return false;
+		}
 	}
-
-	for (const FSerializedFileEntry& Entry : Header.Files)
-	{
-		const FString AbsolutePath = FPaths::Combine(Path, Entry.RelativePath);
-		FString NormalizedPath = AbsolutePath;
-		FPaths::CollapseRelativeDirectories(NormalizedPath);
-
-		if (!NormalizedPath.StartsWith(BasePathForCheck))
-		{
-			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Path traversal detected: %ls resolved outside base directory", *Entry.RelativePath);
-			return false;
-		}
-		
-		int64 Start = Reader.Tell();
-		int64 End = Start + Entry.FileSize;
-		if (Entry.FileSize < 0 || End > Data.Num())
-		{
-			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Corrupted File Size. Read %lld at location %lld but data only has total size %lld.", Entry.FileSize, Start, Data.Num());
-			return false;
-		}
-
-		TConstArrayView64<uint8> Buffer(Data.GetData() + Start, Entry.FileSize);
-		if (!FFileHelper::SaveArrayToFile(Buffer, *NormalizedPath))
-		{
-			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Save to file %ls failed", *NormalizedPath);
-			return false;
-		}
-
-		Reader.Seek(End);
-	}
-
-	return !Reader.IsError();
+	return true;
 }
+
+#if WITH_EDITOR
+
+namespace Private
+{
+static FString FStringFromUTF8(const char* String)
+{
+	return FString(StringCast<TCHAR>((const UTF8CHAR*)String).Get());
+}
+} // namespace Private
+
+bool LoadDescriptionFromMLModel(TConstArrayView64<uint8> Data, FModelDescription& OutDescription, FString& OutError)
+{
+	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::LoadDescriptionFromMLModel", FColor::Magenta);
+
+	using namespace Private;
+
+	OutDescription = {};
+
+	NNECoreMLModel Model = NNECoreMLModelParse(Data.GetData(), Data.Num());
+	if (Model.Error)
+	{
+		OutError = FString::Printf(TEXT("MLModel parsing failed: %hs"), Model.Error);
+		NNECoreMLModelRelease(&Model);
+		return false;
+	}
+
+	OutDescription.DefaultFunctionName = FStringFromUTF8(Model.DefaultFunctionName);
+	for (int32 FunctionIndex = 0; FunctionIndex < Model.FunctionCount; FunctionIndex++)
+	{
+		const NNECoreMLFunction& Function = Model.Functions[FunctionIndex];
+		FFunctionDescription FunctionDescription{};
+		FunctionDescription.Name = FStringFromUTF8(Function.Name);
+		for (int32 InputIndex = 0; InputIndex < Function.InputCount; InputIndex++)
+		{
+			FunctionDescription.InputNames.Add(FStringFromUTF8(Function.InputNames[InputIndex]));
+		}
+		for (int32 OutputIndex = 0; OutputIndex < Function.OutputCount; OutputIndex++)
+		{
+			FunctionDescription.OutputNames.Add(FStringFromUTF8(Function.OutputNames[OutputIndex]));
+		}
+		OutDescription.Functions.Add(MoveTemp(FunctionDescription));
+	}
+	NNECoreMLModelRelease(&Model);
+	return true;
+}
+
+bool LoadDescriptionFromMLPackage(TConstArrayView64<uint8> Data, FModelDescription& OutDescription, FString& OutError)
+{
+	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::LoadDescriptionFromMLPackage", FColor::Magenta);
+
+	TMap<FString, TConstArrayView64<uint8>> Files;
+	FString ErrorMessage;
+	if (!Private::ExtractFiles(Data, Files, ErrorMessage))
+	{
+		OutError = FString::Printf(TEXT("Failed to read data: %ls"), *ErrorMessage);
+		return false;
+	}
+	TConstArrayView64<uint8>* ManifestData = Files.Find(TEXT("Manifest.json"));
+	if (!ManifestData)
+	{
+		OutError = TEXT("MLPackage doesn't contain a Manifest.json");
+		return false;
+	}
+	if (ManifestData->Num() > std::numeric_limits<int32>::max())
+	{
+		OutError = TEXT("Manifest.json is larger than 2GB");
+		return false;
+	}
+	FString ManifestStr;
+	FFileHelper::BufferToString(ManifestStr, ManifestData->GetData(), ManifestData->Num());
+	TSharedRef<TJsonReader<FString::ElementType>> JsonReader = TJsonReaderFactory<>::CreateFromView(ManifestStr);
+	TSharedPtr<FJsonObject> Manifest;
+	if (!FJsonSerializer::Deserialize(JsonReader, Manifest) || !Manifest.IsValid())
+	{
+		OutError = TEXT("Failed to deserialize Manifest.json");
+		return false;
+	}
+	FString RootIdentifier;
+	if (!Manifest->TryGetStringField(TEXT("rootModelIdentifier"), RootIdentifier))
+	{
+		OutError = TEXT("Couldn't find 'rootModelIdentifier' field in Manifest.json");
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* ManifestItems = nullptr;
+	if (!Manifest->TryGetObjectField(TEXT("itemInfoEntries"), ManifestItems) || !ManifestItems)
+	{
+		OutError = TEXT("Couldn't find 'itemInfoEntries' field in Manifest.json");
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* ManifestItem = nullptr;
+	if (!(*ManifestItems)->TryGetObjectField(RootIdentifier, ManifestItem) || !ManifestItem)
+	{
+		OutError = FString::Printf(TEXT("Couldn't find '%ls' entry in Manifest.json"), *RootIdentifier);
+		return false;
+	}
+	FString RelativeMLModelPath;
+	if (!(*ManifestItem)->TryGetStringField(TEXT("path"), RelativeMLModelPath))
+	{
+		OutError = TEXT("Couldn't find 'path' field in root entry in Manifest.json");
+		return false;
+	}
+	FString MLModelPath = FPaths::Combine(TEXT("Data"), RelativeMLModelPath);
+	TConstArrayView64<uint8>* MLModelContents = Files.Find(MLModelPath);
+	if (!MLModelContents)
+	{
+		OutError = FString::Printf(TEXT("MLPackage doesn't contain a file at %ls"), *MLModelPath);
+		return false;
+	}
+	return LoadDescriptionFromMLModel(*MLModelContents, OutDescription, OutError);
+}
+
+#else // WITH_EDITOR
+bool LoadDescriptionFromMLModel(TConstArrayView64<uint8> Data, FModelDescription& OutDescription, FString& OutError)
+{
+	OutError = TEXT("Only supported inside the editor");
+	return false;
+}
+
+bool LoadDescriptionFromMLPackage(TConstArrayView64<uint8> Data, FModelDescription& OutDescription, FString& OutError)
+{
+	OutError = TEXT("Only supported inside the editor");
+	return false;
+}
+#endif // WITH_EDITOR
 
 } // namespace UE::NNERuntimeCoreML

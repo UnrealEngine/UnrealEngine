@@ -238,7 +238,7 @@ bool CompileModel(
 			if (ModelType == EModelType::MLModelC)
 			{
 				const FString SaveDir = bCached ? StagingCompilePath : (TempDir + TEXT(".mlmodelc"));
-				if (!SaveArrayToDirectory(FileData, *SaveDir))
+				if (!SaveArrayToDirectory(FileData, SaveDir))
 				{
 					DeleteDirectory(bCached ? StagingPathBase : SaveDir, PlatformFile);
 					OutError = FString::Printf(TEXT("Could not write model to disk at path %ls."), *SaveDir);
@@ -277,7 +277,7 @@ bool CompileModel(
 				else if (ModelType == EModelType::MLPackage)
 				{
 					ModelPath = TempDir / TEXT("CoreMLModel.mlpackage");
-					if (!SaveArrayToDirectory(FileData, *ModelPath))
+					if (!SaveArrayToDirectory(FileData, ModelPath))
 					{
 						DeleteDirectory(TempDir, PlatformFile);
 						OutError = FString::Printf(TEXT("Could not write model to disk at path %ls."), *ModelPath);

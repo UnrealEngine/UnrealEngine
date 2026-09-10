@@ -9,12 +9,12 @@ public class CoreMLModelFormat : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "include"));
-
 		if (!Target.bBuildEditor)
 		{
 			return;
 		}
+
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "include"));
 
 		string BinaryBasePath = Path.Combine(PluginDirectory, "Binaries", "ThirdParty", "CoreMLModelFormat");
 		if (Target.Platform == UnrealTargetPlatform.Win64)
