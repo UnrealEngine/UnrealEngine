@@ -345,6 +345,10 @@ namespace uba
 
 	void Visualizer::PaintZoomFeedback(PaintContext& context, u64 now)
 	{
+		#if PLATFORM_LINUX
+		if (m_contextMenuOpen)
+			return; // Do not paint the transient zoom label over menu rows.
+		#endif
 		if (m_zoomFeedbackText.empty() || now >= m_zoomFeedbackUntil) return;
 		context.SetFont(m_contextMenuFont);
 		int textWidth = int(context.GetTextSize(ToView(m_zoomFeedbackText)).cx);
@@ -388,7 +392,19 @@ namespace uba
 			displayColumns[i] = column;
 			columnCount = Max(columnCount, u8(column + 1));
 			columnHeights[column] += itemHeight;
+			#if PLATFORM_LINUX
+			if (!row.separator)
+			{
+				u32 tab=0;
+				while(tab<row.text.size() && row.text[tab]!='\t')++tab;
+				int textWidth=context.GetTextSize(StringView(row.text.data(),tab)).cx;
+				if(tab<row.text.size())
+					textWidth+=24+context.GetTextSize(StringView(row.text.data()+tab+1,u32(row.text.size())-tab-1)).cx;
+				columnWidths[column]=Max(columnWidths[column],textWidth+42);
+			}
+			#else
 			if (!row.separator) columnWidths[column] = Max(columnWidths[column], int(context.GetTextSize(ToView(row.text)).cx) + 42);
+			#endif
 		}
 		int availableWidth = Max(1, m_clientWidth - 12 - int(columnCount - 1) * columnGap);
 		int maxColumnWidth = Max(100, availableWidth / int(columnCount));
@@ -437,7 +453,22 @@ namespace uba
 				context.Line(row.rect.left + 7, cy, row.rect.left + 10, cy + 3);
 				context.Line(row.rect.left + 10, cy + 3, row.rect.left + 16, cy - 4);
 			}
+			#if PLATFORM_LINUX
+			u32 tab=0;
+			while(tab<row.text.size() && row.text[tab]!='\t')++tab;
+			RECT labelClip=row.rect;
+			if(tab<row.text.size())
+			{
+				StringView shortcut(row.text.data()+tab+1,u32(row.text.size())-tab-1);
+				int shortcutLeft=Max(row.rect.left+24,row.rect.right-8-context.GetTextSize(shortcut).cx);
+				RECT shortcutClip{shortcutLeft,row.rect.top,row.rect.right-8,row.rect.bottom};
+				context.TextInBar(shortcutLeft,row.rect,shortcut,&shortcutClip);
+				labelClip.right=Max(labelClip.left,shortcutLeft-16);
+			}
+			context.TextInBar(row.rect.left+(row.heading?8:24),row.rect,StringView(row.text.data(),tab),&labelClip);
+			#else
 			context.TextInBar(row.rect.left + (row.heading ? 8 : 24), row.rect, ToView(row.text), &row.rect);
+			#endif
 			rowTops[c] += rowHeight;
 		}
 		if (!m_contextMenuZoomRows.empty() && !m_contextMenuRows.empty())

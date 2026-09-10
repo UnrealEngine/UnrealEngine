@@ -1,5 +1,8 @@
 # UbaVisualizer
 
+For the native Wayland/OpenGL Linux implementation, UBT build command and WSLg
+testing, see [README-Linux.md](README-Linux.md). Windows retains its D2D backend.
+
 An independent native iteration of UbaVisualizer. The original `Visualizer` module,
 target, trace protocol, and settings are not replaced. Windows still uses Direct2D
 by default; this is not a web UI or a new rendering framework.
@@ -84,7 +87,7 @@ No existing IDE/plugin integration is switched to the new executable automatical
   worker records for details. In the fleet overview the rest of the header,
   including its collapse chevron, does not open a session tooltip. The legacy
   layout has the same dedicated info target at the right edge of each header.
-  Click a process/worker to pin its report, then wheel to scroll and Esc to close.
+  Double-click a process/worker to pin its report, then wheel to scroll and Esc to close.
   The outlined **i** button pins a session report. The separate external-link
   arrow beside it opens the first client-info hyperlink; it appears only when
   that helper supplies a link. The rest of the header never opens a link.
@@ -243,7 +246,8 @@ are additional smoke checks. Live named/TCP sources and actual IDE embedding are
 retained but have not been end-to-end tested here. macOS sources/resources were
 copied and adapted for the new target; macOS has not been compiled or UI-validated
 and does not yet have the full Windows pinning/menu additions. Linux retains the
-original platform stub.
+original platform stub at the time of that earlier audit; the native Linux
+implementation and its current limitations are documented in [README-Linux.md](README-Linux.md).
 
 ### Readability follow-up
 

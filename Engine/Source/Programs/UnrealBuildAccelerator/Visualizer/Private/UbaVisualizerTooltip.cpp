@@ -121,7 +121,7 @@ namespace uba
 				layout.copyOffset = u32(report.copyText.size());
 				progress.copying = true; progress.offset = 0;
 			}
-			u32 count = u32(Min(size_t(4096), row.label.size() - progress.offset));
+			u32 count = u32(Min(TString::size_type(4096), row.label.size() - progress.offset));
 			report.copyText.append(row.label.data() + progress.offset, count);
 			progress.offset += count; ++work;
 			if (progress.offset != row.label.size()) continue;
@@ -563,12 +563,15 @@ namespace uba
 				context.SetFont(m_tooltipFont);
 			}
 			StringView footerText = m_selectionPinned ? TCV("Drag to select \u00B7 Ctrl+C \u00B7 scroll \u00B7 Esc") : report.interactive ? TCV("Double-click to pin and open files") : TCV("Double-click to pin and scroll");
-			#if !PLATFORM_WINDOWS
+			#if PLATFORM_MAC
 			if (m_selectionPinned) footerText = TCV("Drag to select \u00B7 Cmd+C \u00B7 scroll \u00B7 Esc");
+			#endif
+			#if PLATFORM_LINUX
+			if (!m_selectionPinned) footerText = TCV("Double-click to pin details");
 			#endif
 			if (m_selectionPinned && clip.right - hintLeft < m_tooltipFont.height * 22)
 			{
-				#if PLATFORM_WINDOWS
+				#if !PLATFORM_MAC
 				footerText = clip.right - hintLeft >= m_tooltipFont.height * 12 ? TCV("Drag \u00B7 Ctrl+C \u00B7 Esc") : TCV("Ctrl+C \u00B7 Esc");
 				#else
 				footerText = clip.right - hintLeft >= m_tooltipFont.height * 12 ? TCV("Drag \u00B7 Cmd+C \u00B7 Esc") : TCV("Cmd+C \u00B7 Esc");

@@ -351,7 +351,11 @@ namespace uba
 	RECT Visualizer::GetSessionLinkRect(u32 index, int top) const
 	{
 		auto info = GetSessionInfoRect(top);
+		#if PLATFORM_LINUX
+		int side = info.bottom - info.top; // Match the Info button's target height.
+		#else
 		int side = Max(8, m_defaultFont.height - 3);
+		#endif
 		int unit = Max(6, (m_defaultFont.height + 1) / 2);
 		int nameLeft = info.right + 8;
 		int nameRight = nameLeft + 18 * unit;
@@ -384,11 +388,19 @@ namespace uba
 		if (GetSessionLink(index).count)
 		{
 			RECT link = GetSessionLinkRect(index, top);
+			#if PLATFORM_LINUX
+			bool selected = !m_contextMenuOpen && m_sessionSelectedIndex == index && !m_hyperLinkSelected.empty();
+			context.FillRect(link,selected?m_traceButtonSelectedBrush:m_traceButtonBrush);
+			context.SetPen(selected?m_textPen:m_checkboxPen);
+			int edge=Max(5,m_defaultFont.height-4);
+			int x=link.left+(link.right-link.left-edge)/2, y=link.top+(link.bottom-link.top-edge)/2;
+			#else
 			if (!m_contextMenuOpen && m_sessionSelectedIndex == index && !m_hyperLinkSelected.empty()) context.FillRect(link, m_traceButtonSelectedBrush);
 			context.SetPen(m_textPen);
 			int x = link.left + 2, y = link.top + 2;
 			// External-link arrow: native line geometry, no icon font or bitmap dependency.
 			int edge = Max(5, int(link.right - link.left - 4));
+			#endif
 			context.Line(x, y + 2, x, y + edge); context.Line(x, y + edge, x + edge, y + edge);
 			context.Line(x + edge, y + edge, x + edge, y + edge - 2);
 			context.Line(x + 2, y + edge - 2, x + edge + 1, y - 1);
@@ -488,7 +500,19 @@ namespace uba
 			};
 
 			session.fullNameWidth = u32(context.GetTextSize(ToView(session.name.c_str())).cx);
+			#if PLATFORM_LINUX
+			if(GetSessionLink(index).count)
+			{
+				RECT clip{x,top+4,Min(contentRight,GetSessionLinkRect(index,top).left-4),r.bottom};
+				context.SetTextColor(m_mutedColor);
+				if(clip.right>clip.left)context.Text(x,top+4,ToView(session.name.c_str()),&clip);
+				x+=18*unit;
+			}
+			else
+				column(ToView(session.name.c_str()),m_mutedColor,18*unit);
+			#else
 			column(ToView(session.name.c_str()), m_mutedColor, 18 * unit);
+			#endif
 			PaintSessionLinkButton(context, index, top);
 			if (disconnected) value.Appendf(TC("Disconnected  %u done"), session.processExitedCount);
 			else value.Appendf(TC("%u done"), session.processExitedCount);
@@ -530,7 +554,20 @@ namespace uba
 			return;
 		}
 		session.fullNameWidth = u32(context.GetTextSize(ToView(session.name.c_str())).cx);
+		#if PLATFORM_LINUX
+		if(GetSessionLink(index).count)
+		{
+			RECT link=GetSessionLinkRect(index,top);
+			RECT clip{x,top+4,Min(contentRight,link.left-4),r.bottom};
+			context.SetTextColor(disconnected?m_mutedColor:m_textColor);
+			if(clip.right>clip.left)context.Text(x,top+4,ToView(session.name.c_str()),&clip);
+			x=link.right+10;
+		}
+		else
+			text(ToView(session.name.c_str()),disconnected?m_mutedColor:m_textColor);
+		#else
 		text(ToView(session.name.c_str()), disconnected ? m_mutedColor : m_textColor);
+		#endif
 		PaintSessionLinkButton(context, index, top);
 		if (GetSessionLink(index).count) x = Max(x, int(GetSessionLinkRect(index, top).right) + 10);
 		if (disconnected) value.Appendf(TC("Disconnected   %u done"), session.processExitedCount);

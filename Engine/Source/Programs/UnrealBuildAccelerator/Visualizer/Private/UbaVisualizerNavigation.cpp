@@ -91,7 +91,7 @@ namespace uba
 			const float oldScrollY = m_scrollPosY;
 			const int oldHeader = IsActiveWorkView() ? GetPanelHeaderHeight() : GetSummaryHeight();
 			const float oldEffectiveScale = m_config.horizontalScaleValue * m_zoomValue;
-			const float timeAtCursor = oldEffectiveScale > 0.0f ? float(point.x - m_progressRectLeft - m_scrollPosX) / oldEffectiveScale : 0.0f;
+			const float timeAtCursor = oldEffectiveScale > 0.0f ? (float(point.x - m_progressRectLeft) - m_scrollPosX) / oldEffectiveScale : 0.0f;
 			bool changed = false;
 			bool processZoom = target == 1 || target == 2;
 			if (target == 4)

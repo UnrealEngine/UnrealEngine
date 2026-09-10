@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Copyright Epic Games, Inc. All Rights Reserved.
+# Run inside a Wayland session/WSLg after RunUBT.bat UbaVisualizer Linux Development.
+set -euo pipefail
+uba="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
+out="${2:-$uba/Codex/visualizer-linux-tests}"
+mkdir -p "$out"
+"$binary" --help > "$out/help.txt"
+"$binary" -live-test > "$out/live.log" 2>&1
+if "$binary" -replay=invalid > "$out/invalid-argument.log" 2>&1; then
+	echo "FAIL: invalid argument accepted" >&2; exit 1
+fi
+if env WAYLAND_DISPLAY=uba-nonexistent-wayland-display "$binary" -smoke-frames=1 > "$out/no-display.log" 2>&1; then
+	echo "FAIL: missing display accepted" >&2; exit 1
+fi
+python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/overview.uba" --helpers 8 --lanes 12 --tasks-per-lane 12 --io --links
+python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/errors.uba" --helpers 3 --lanes 8 --tasks-per-lane 8 --errors 6 --diagnostics
+"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/overview.toml" \
+	-self-test -smoke-frames=3 "-screenshot=$out/overview.ppm" > "$out/overview.log" 2>&1
+"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/labels-18.toml" \
+	-smoke-frames=3 "-screenshot=$out/labels.ppm" > "$out/labels.log" 2>&1
+"$binary" "-file=$out/errors.uba" "-config=$uba/Visualizer/Tests/errors-wide-dark.toml" \
+	-smoke-frames=3 "-screenshot=$out/errors.ppm" > "$out/errors.log" 2>&1
+"$binary" "-file=$out/overview.uba" -replay=2 "-config=$uba/Visualizer/Tests/panel.toml" \
+	-smoke-frames=4 "-screenshot=$out/replay.ppm" > "$out/replay.log" 2>&1
+if "$binary" "-file=$out/not-a-trace.uba" -smoke-frames=1 > "$out/missing-file.log" 2>&1; then
+	echo "FAIL: missing trace accepted" >&2; exit 1
+fi
+readelf -d "$binary" > "$out/dynamic.txt"
+echo "PASS: live shared-memory producers, argument/display/file failures, renderer/input regressions, overview, labels, errors and replay."
+echo "Renderer and screenshots: $out"

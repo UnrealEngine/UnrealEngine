@@ -324,7 +324,7 @@ namespace uba
 		if (point.y < GetPanelHeaderHeight()) return;
 		for (auto row : m_panelOrder)
 		{
-			if (!row->seen || point.y < row->y || point.y >= row->y + row->height) continue;
+			if (!row->seen || float(point.y) < row->y || float(point.y) >= row->y + row->height) continue;
 			double left = transform.ToX(row->start);
 			double right = transform.ToX(GetPlayTime());
 			if (point.x >= left && point.x <= right) { result.processSelected = true; result.processLocation = row->location; }
@@ -412,7 +412,7 @@ namespace uba
 		const auto transform = GetPanelTimeTransform(playTime);
 		for (auto row : m_panelOrder)
 		{
-			if (row->opacity <= 0 || row->height <= 0 || row->y >= body.bottom) continue;
+			if (row->opacity <= 0 || row->height <= 0 || row->y >= float(body.bottom)) continue;
 			auto& process = m_traceView.GetProcess(row->location);
 			u64 stop = row->seen ? playTime : (process.stop == ~u64(0) ? playTime : process.stop);
 			double left = transform.ToX(row->start);

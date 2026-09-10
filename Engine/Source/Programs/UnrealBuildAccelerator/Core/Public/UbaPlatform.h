@@ -66,7 +66,9 @@
 	#include <linux/random.h>
 	#include <time.h>
 	#include <termios.h>
+	#if __has_include(<stropts.h>)
 	#include <stropts.h>
+	#endif
 	#include <sys/select.h>
 	#include <sys/ioctl.h>
 	#endif

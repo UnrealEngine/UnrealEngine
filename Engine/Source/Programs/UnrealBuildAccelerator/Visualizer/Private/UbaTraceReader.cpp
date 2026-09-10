@@ -298,6 +298,23 @@ namespace uba
 #if PLATFORM_WINDOWS
 			u64 traceCapacity = 0;
 			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
+#elif PLATFORM_LINUX
+			u64 traceCapacity = 0;
+			u64 handleValue = 0;
+			bool valid = true;
+			for (const tchar* p = namedTrace; *p; ++p)
+			{
+				if (*p < '0' || *p > '9' || handleValue > (~u64(0) - u64(*p - '0')) / 10)
+				{
+					valid = false;
+					break;
+				}
+				handleValue = handleValue * 10 + u64(*p - '0');
+			}
+			if (valid)
+				m_memoryHandle = FileMapping_TryOpenTrace(FileMappingHandle::FromU64(handleValue), traceCapacity);
+			else
+				errno = EINVAL;
 #else
 			u64 traceCapacity = 128 * 1024 * 1024;
 			// posix "name" is the trace mapping's handle value (see Trace::StartWrite) — the fd is
@@ -311,7 +328,13 @@ namespace uba
 			if (!m_memoryHandle.IsValid())
 			{
 				if (!silentFail)
+				{
+					#if PLATFORM_LINUX
+					m_logger.Error(TC("Failed to open shared trace mapping %s (%s)"), namedTrace, LastErrorToText().data);
+					#else
 					m_logger.Error(TC("OpenFileMappingW - Failed to open file mapping %s (%s)"), namedTrace, LastErrorToText().data);
+					#endif
+				}
 				return false;
 			}
 			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
@@ -364,7 +387,14 @@ namespace uba
 		m_memoryHandle = m_retainedData->handle;
 		m_memoryBegin = m_memoryPos = m_retainedData->begin;
 		m_memoryCapacity = m_retainedData->capacity;
+		#if PLATFORM_LINUX
+		u64 publishedSize = m_retainedData->live ? __atomic_load_n(reinterpret_cast<u32*>(m_memoryBegin), __ATOMIC_ACQUIRE) : m_retainedData->size;
+		if (publishedSize > m_memoryCapacity)
+			return m_logger.Error(TC("Retained trace size exceeds its shared-memory allocation"));
+		m_memoryEnd = m_memoryBegin + publishedSize;
+		#else
 		m_memoryEnd = m_memoryBegin + (m_retainedData->live ? *(u32*)m_memoryBegin : m_retainedData->size);
+		#endif
 		out.finished = false;
 		out.sessions.emplace_back();
 		bool running = ReadMemory(out, m_retainedData->live, replay ? 0 : ~u64(0));
@@ -377,7 +407,20 @@ namespace uba
 		outChanged = false;
 		if (!m_memoryBegin)
 			return true;
+		#if PLATFORM_LINUX
+		u32 publishedSize = __atomic_load_n(reinterpret_cast<u32*>(m_memoryBegin), __ATOMIC_ACQUIRE);
+		if (publishedSize > m_memoryCapacity || publishedSize < u64(m_memoryPos - m_memoryBegin))
+		{
+			m_logger.Error(TC("Live trace published an invalid size (%u, capacity %llu)"), publishedSize, m_memoryCapacity);
+			StopAllActive(out, GetTime() - out.realStartTime);
+			out.finished = true;
+			outChanged = true;
+			return false;
+		}
+		m_memoryEnd = m_memoryBegin + publishedSize;
+		#else
 		m_memoryEnd = m_memoryBegin + *(u32*)m_memoryBegin;
+		#endif
 		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
 		bool keepRunning = ReadMemory(out, true, maxTime);
 

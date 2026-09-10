@@ -56,6 +56,40 @@ namespace uba
 			logger.Warning(TC("Failed to start FileMapping fd server - readers may fail to attach mappings"));
 	#endif
 	}
+
+	#if PLATFORM_LINUX
+	FileMappingHandle FileMapping_TryOpenTrace(FileMappingHandle handle, u64& capacity)
+	{
+		capacity = 0;
+		if (!IsMemfdHandle(handle) || !u32(handle.internal) || !u32((handle.internal & ~FileMappingMemfdFlag) >> 32))
+		{
+			errno = EINVAL;
+			return {};
+		}
+		long result = FmFetchFdViaSocket(handle.internal);
+		if (result < 0)
+		{
+			errno = int(-result);
+			return {};
+		}
+		int fd = int(result);
+		// Query the shared-memory allocation itself, not a filesystem path or DIRTABLE fallback. Trace capacity is chosen by the producing process.
+		struct stat allocation;
+		if (fstat(fd, &allocation) != 0)
+		{
+			int error = errno; close(fd); errno = error;
+			return {};
+		}
+		if (allocation.st_size < 4 || u64(allocation.st_size) > UINT_MAX)
+		{
+			close(fd); errno = EINVAL;
+			return {};
+		}
+		capacity = u64(allocation.st_size);
+		handle.shmFd = fd;
+		return handle;
+	}
+	#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

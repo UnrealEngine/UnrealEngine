@@ -426,7 +426,7 @@ namespace uba
 #else
 		if (ftruncate(AsFileDescriptor(handle), size) == -1)
 			return logger.Error(TC("ftruncate failed on %s (%s)"), fileName, LastErrorToText().data);
-		return false;
+		return true;
 #endif
 	}
 
