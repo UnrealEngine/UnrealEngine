@@ -29,6 +29,8 @@
 #include "Math/Abstraction/TweenModelRegistry.h"
 #include "Math/Models/TransactionalTweenModelProxy.h"
 #include "MVVM/CurveEditorExtension.h"
+#include "MVVM/Extensions/SuppressBoundObjectSelectionExtension.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
 #include "ContentBrowserMenuContexts.h"
@@ -259,6 +261,23 @@ void FControlRigEditorModule::StartupModule()
 	SequencerModule.RegisterChannelInterface<FMovieSceneControlRigSpaceChannel>();
 	ControlRigParameterTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FControlRigParameterTrackEditor::CreateTrackEditor));
 
+	// Tag Control Rig parameter tracks so that selecting one of their control channels in Sequencer or the Curve
+	// Editor doesn't propagate to the owning skeletal-mesh actor's viewport selection. The default track model is
+	// otherwise unchanged - we replicate its construction and only attach the marker extension.
+	ControlRigParameterTrackModelHandle = SequencerModule.RegisterTrackModel(FOnCreateTrackModel::CreateLambda(
+		[](UMovieSceneTrack* InTrack) -> TSharedPtr<UE::Sequencer::FTrackModel>
+		{
+			using namespace UE::Sequencer;
+			if (!InTrack || !InTrack->IsA<UMovieSceneControlRigParameterTrack>())
+			{
+				return nullptr;
+			}
+
+			TSharedPtr<FTrackModel> TrackModel = MakeShared<FTrackModel>(InTrack);
+			TrackModel->AddDynamicExtension<FSuppressBoundObjectSelectionExtension>();
+			return TrackModel;
+		}));
+
 	// register UTransformableControlHandle animatable interface
 	FConstraintChannelInterfaceRegistry& ConstraintChannelInterfaceRegistry = FConstraintChannelInterfaceRegistry::Get();
 	ConstraintChannelInterfaceRegistry.RegisterConstraintChannelInterface<UTransformableControlHandle>(MakeUnique<FControlConstraintChannelInterface>());
@@ -434,6 +453,7 @@ void FControlRigEditorModule::ShutdownModule()
 	if (SequencerModule)
 	{
 		SequencerModule->UnRegisterTrackEditor(ControlRigParameterTrackCreateEditorHandle);
+		SequencerModule->UnregisterTrackModel(ControlRigParameterTrackModelHandle);
 	}
 
 	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
