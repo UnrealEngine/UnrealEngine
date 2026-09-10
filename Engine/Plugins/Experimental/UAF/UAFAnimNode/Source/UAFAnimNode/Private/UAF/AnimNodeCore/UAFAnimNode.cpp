@@ -250,6 +250,109 @@ namespace UE::UAF
 		Children[ChildIndex] = Child;
 	}
 
+	bool FUAFAnimNode::ReplaceChildren(TConstArrayView<FUAFAnimNodePtr> NewChildren)
+	{
+		const int32 NumOldChildren = Children.Num();
+		const int32 NumNewChildren = NewChildren.Num();
+
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to replace children after PreUpdate has been called. Its children have already updated and queued their work."));
+
+		for (int32 ChildIndex = 0; ChildIndex < NumNewChildren; ++ChildIndex)
+		{
+			const FUAFAnimNodePtr& NewChild = NewChildren[ChildIndex];
+			if (!NewChild)
+			{
+				continue;
+			}
+
+			// Children we already own are allowed since we re-attach them below, children owned by another node are not
+			checkf(NewChild->Parent == nullptr || NewChild->Parent == this, TEXT("Attempting to add a child that already has a parent."));
+
+			for (int32 OtherChildIndex = ChildIndex + 1; OtherChildIndex < NumNewChildren; ++OtherChildIndex)
+			{
+				checkf(NewChildren[OtherChildIndex].GetReference() != NewChild.GetReference(), TEXT("Attempting to add a duplicate child entry."));
+			}
+		}
+#endif
+
+		// When nothing changed we skip the topology update entirely, this is what allows nodes that
+		// re-submit the same children every update to keep their caches warm
+		// The order matters as it drives the traversal order, a permutation is a topology change
+		if (NumOldChildren == NumNewChildren)
+		{
+			bool bIsIdentical = true;
+			for (int32 ChildIndex = 0; ChildIndex < NumNewChildren; ++ChildIndex)
+			{
+				if (Children[ChildIndex].GetReference() != NewChildren[ChildIndex].GetReference())
+				{
+					bIsIdentical = false;
+					break;
+				}
+			}
+
+			if (bIsIdentical)
+			{
+				return false;
+			}
+		}
+
+		// A single topology update covers every child we add and remove below
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid())
+		{
+			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		{
+			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+			checkf(UpdateContext != nullptr, TEXT("Attempting to replace children without a live update context is not allowed."));
+			UpdateContext->InvalidateInterfaceCaches(*this);
+		}
+#endif
+
+		// Detach every child we currently hold, the ones the new list keeps are re-attached below
+		// Clearing then setting the same pointer is cheaper than searching the new list for each child,
+		// and nothing observes the parent between the two loops
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			if (Child)
+			{
+				Child->ClearParent();
+			}
+		}
+
+		// Overwrite the entries we can in place to avoid releasing and re-acquiring a reference on the children we keep
+		const int32 NumCommonChildren = FMath::Min(NumOldChildren, NumNewChildren);
+		for (int32 ChildIndex = 0; ChildIndex < NumCommonChildren; ++ChildIndex)
+		{
+			Children[ChildIndex] = NewChildren[ChildIndex];
+		}
+
+		// Grow or shrink the list to match, we never shrink the allocation so that it can be re-used
+		if (NumNewChildren > NumOldChildren)
+		{
+			Children.Append(NewChildren.GetData() + NumCommonChildren, NumNewChildren - NumCommonChildren);
+		}
+		else if (NumNewChildren < NumOldChildren)
+		{
+			Children.SetNum(NumNewChildren, EAllowShrinking::No);
+		}
+
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			if (Child)
+			{
+				Child->SetParent(this);
+			}
+		}
+
+		return true;
+	}
+
 	void FUAFAnimNode::ResetChildren()
 	{
 #if DO_CHECK

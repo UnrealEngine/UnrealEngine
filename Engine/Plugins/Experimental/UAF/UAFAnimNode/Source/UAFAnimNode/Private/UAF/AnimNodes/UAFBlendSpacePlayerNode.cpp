@@ -103,8 +103,6 @@ namespace UE::UAF
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputX", BlendParameters.X);
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputY", BlendParameters.Y);
 		
-		ResetChildren();
-
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredX", FilteredBlendParams.X);
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredY", FilteredBlendParams.Y);
@@ -112,6 +110,11 @@ namespace UE::UAF
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{
 			const float AxisScaleFactor = BlendSpace->ComputeAxisScaleFactor(BlendParameters, FilteredBlendParams);
+
+			// The active samples often do not change between updates, gather them and submit them in bulk
+			// so that we only pay for a topology change when they do
+			TArray<FUAFAnimNodePtr, TInlineAllocator<12>> ActiveChildren;
+			ActiveChildren.Reserve(BlendSamplesData.Num());
 
 			// Update our weights based on the new samples
 			for (const FBlendSampleData& Sample : BlendSamplesData)
@@ -122,8 +125,10 @@ namespace UE::UAF
 				FUAFScalePlayRateNode* ScalePlayRateNode = static_cast<FUAFScalePlayRateNode*>(SampleState.RootNode.GetReference());
 				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
 
-				AddChild(SampleState.RootNode);
+				ActiveChildren.Add(SampleState.RootNode);
 			}
+
+			ReplaceChildren(ActiveChildren);
 
 			// Setup our AnimOps
 			const int32 NumActiveSamples = BlendSamplesData.Num();
@@ -187,6 +192,7 @@ namespace UE::UAF
 		else
 		{
 			// No active samples
+			ReplaceChildren(TConstArrayView<FUAFAnimNodePtr>());
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
 	}

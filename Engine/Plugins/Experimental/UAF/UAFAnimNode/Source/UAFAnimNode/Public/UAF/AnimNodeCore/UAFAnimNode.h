@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "Templates/RefCounting.h"
 #include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
@@ -192,6 +193,14 @@ namespace UE::UAF
 
 		// Sets the child at the specified index
 		UE_API void SetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child);
+
+		// Replaces the whole list of children with the specified one
+		// Nodes that track many children should favor this over a bulk reset followed by individual adds:
+		// it performs a single topology update regardless of how many children are added or removed, and it
+		// performs none at all when the new list matches the current one
+		// Entries can be nullptr and the order of the list is preserved
+		// Returns true if the list of children changed, false otherwise
+		UE_API bool ReplaceChildren(TConstArrayView<FUAFAnimNodePtr> NewChildren);
 
 		// Clears and resets the list of children without resizing the container
 		UE_API void ResetChildren();
