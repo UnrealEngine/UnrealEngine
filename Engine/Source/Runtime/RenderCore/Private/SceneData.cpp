@@ -116,6 +116,8 @@ static FAutoConsoleVariableRef CVarSceneDataEnsureAlways(
 	GSceneDataEnsureAlways,
 	TEXT("When enabled, SceneData access-validation ensures fire on every violation instead of once per call site."));
 
+// Need to suppress these because DO_ENSURE && !USING_CODE_ANALYSIS makes the to sides of the ? identical causing incorrect analysis errors
+//-V:SCENE_DATA_ENSURE_MSGF:583
 // Access-validation ensure: once per call site by default, every violation with r.SceneData.EnsureAlways.
 #define SCENE_DATA_ENSURE_MSGF(Cond, Format, ...) \
 	(GSceneDataEnsureAlways ? ensureAlwaysMsgf(Cond, Format, ##__VA_ARGS__) : ensureMsgf(Cond, Format, ##__VA_ARGS__))
