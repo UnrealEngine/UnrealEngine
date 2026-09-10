@@ -408,7 +408,13 @@ namespace UE::Editor::DataStorage::Private
 		UObject* PropertyOuter = PropertyOuters[0];
 		const FName NewObjectName = MakeUniversallyUniqueObjectName(PropertyOuter, Type->GetFName());
 
-		return NewObject<UObject>(PropertyOuter, Type, NewObjectName, RF_Transactional);
+		EObjectFlags Flags = RF_Transactional | PropertyOuter->GetMaskedFlags(RF_PropagateToSubObjects);
+		if (PropertyOuter->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			Flags |= RF_ArchetypeObject;
+		}
+
+		return NewObject<UObject>(PropertyOuter, Type, NewObjectName, Flags);
 	}
 
 	void SVerseObjectPropertyWidgetBase::SetObjectValue(UObject* Object)
