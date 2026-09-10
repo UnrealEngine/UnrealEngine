@@ -88,37 +88,7 @@ void UPCGSkinnedMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	Super::ApplyDeprecation(InOutNode);
 }
 
-EPCGChangeType UPCGSkinnedMeshSpawnerSettings::GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyChangedEvent);
-
-	// Mesh selectors can drive node pins.
-	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
-	{
-		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
-	}
-
-	return ChangeType;
-}
 #endif
-
-TArray<FPCGPinProperties> UPCGSkinnedMeshSpawnerSettings::InputPinProperties() const
-{
-	// Note: If executing on the GPU, we need to prevent multiple connections on inputs, since it is not supported at this time.
-	// Also note: Since the ShouldExecuteOnGPU() is already tied to structural changes, we don't need to implement any logic for this in GetChangeTypeForProperty()
-	const bool bAllowMultipleConnections = !ShouldExecuteOnGPU();
-
-	TArray<FPCGPinProperties> Properties;
-	FPCGPinProperties& InputPinProperty = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point, bAllowMultipleConnections);
-	InputPinProperty.SetRequiredPin();
-
-	if (const FPCGMeshSelectorStructBase* Selector = GetMeshSelector())
-	{
-		Selector->AddInputPins(Properties);
-	}
-
-	return Properties;
-}
 
 FPCGElementPtr UPCGSkinnedMeshSpawnerSettings::CreateElement() const
 {
@@ -795,23 +765,6 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 }
 
 #if WITH_EDITOR
-void UPCGSkinnedMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
-{
-	if (PropertyChangedEvent.Property)
-	{
-		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
-		{
-			RefreshInstancePacker();
-		}
-		else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
-		{
-			RefreshMeshSelectorState();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
 bool UPCGSkinnedMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
 {
 	return Super::CanEditChange(InProperty);
@@ -861,7 +814,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Anything else is a user-authored subclass, which has no shared equivalent to map onto. Leaving the packer
 		// unset spawns without custom data rather than silently packing something different.
 		UE_LOGF(LogPCG, Warning, "[%ls] Instance data packer '%ls' has no shared equivalent and was cleared. Reparent it to a UPCGInstanceDataPackerBase subclass and set it again.",
-			*GetName(), *InstanceDataPackerType->GetName());
+			*GetPathName(), *InstanceDataPackerType->GetName());
 	}
 
 	RefreshInstancePacker();

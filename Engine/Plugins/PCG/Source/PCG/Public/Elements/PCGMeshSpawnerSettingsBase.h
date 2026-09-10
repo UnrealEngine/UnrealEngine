@@ -25,13 +25,22 @@ public:
 #if WITH_EDITOR
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
+	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const override;
 #endif // WITH_EDITOR
 	virtual bool UseSeed() const override { return true; }
 	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors; }
 
 protected:
+	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	// ~End UPCGSettings interface
+
+public:
+	// ~Begin UObject interface
+#if WITH_EDITOR
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
+	// ~End UObject interface
 
 public:
 	/** Replaces the mesh selector with a default-constructed TSelector and returns it for further configuration. */
@@ -51,15 +60,8 @@ protected:
 	/** The descriptor wrapper this spawner turns into components. */
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const PURE_VIRTUAL(UPCGMeshSpawnerSettingsBase::GetMeshDescriptorWrapperStruct, return nullptr;);
 
-#if WITH_EDITOR
-	// @todo_pcg: Remove DisplayMeshSelector when all spawners have been migrated to the struct selectors.
-	/** Override to false in spawners that still select meshes some other way, so the unused selector stays out of their details panel. */
-	UFUNCTION()
-	virtual bool DisplayMeshSelector() const { return true; }
-#endif // WITH_EDITOR
-
 	PCG_API void PostLoadMeshSelector();
-	PCG_API void RefreshMeshSelectorState();
+	PCG_API virtual void RefreshMeshSelectorState();
 
 	/** Recreates InstancePackerParameters to match InstancePackerType, discarding any previous instance. */
 	PCG_API void RefreshInstancePacker();
@@ -69,7 +71,7 @@ public:
 	PCG_API void SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType);
 
 	/** Defines the method of mesh selection per input data. */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector, meta = (EditCondition = "DisplayMeshSelector()", EditConditionHides, HideEditConditionToggle, ExcludeBaseStruct, NoResetToDefault))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector, meta = (ExcludeBaseStruct, NoResetToDefault))
 	TInstancedStruct<FPCGMeshSelectorStructBase> MeshSelector;
 
 	// @todo_pcg: Migrate instance packer to a struct instead of UObject.

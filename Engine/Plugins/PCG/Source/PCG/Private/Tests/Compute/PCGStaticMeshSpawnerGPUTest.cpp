@@ -13,9 +13,10 @@
 #include "Elements/PCGMergeElement.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
-#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
-#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
-#include "MeshSelectors/PCGMeshSelectorWeighted.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
+#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -242,8 +243,7 @@ bool FPCGStaticMeshSpawnerGPUByAttributeTest::RunTest(const FString& Parameters)
 
 			UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 			UPCGNode* SpawnerNode = Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-			SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorByAttribute::StaticClass());
-			CastChecked<UPCGMeshSelectorByAttribute>(SpawnerSettings->MeshSelectorParameters)->AttributeName = FName(TEXT("MeshPath"));
+			SpawnerSettings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>().MeshAttribute.SetAttributeName(FName(TEXT("MeshPath")));
 			SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 			SpawnerSettings->bApplyMeshBoundsToPoints = false;
 			SpawnerSettings->bSynchronousLoad = true;
@@ -289,11 +289,12 @@ bool FPCGStaticMeshSpawnerGPUWeightedTest::RunTest(const FString& Parameters)
 
 		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 		UPCGNode* SpawnerNode = Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-		SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorWeighted::StaticClass());
-		UPCGMeshSelectorWeighted* Selector = CastChecked<UPCGMeshSelectorWeighted>(SpawnerSettings->MeshSelectorParameters);
+		FPCGMeshSelectorWeightedStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
 		for (const FString& Entry : Entries)
 		{
-			Selector->MeshEntries.Emplace(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Entry)), /*InWeight=*/1);
+			FPCGMeshSelectorWeightedStructEntry& MeshEntry = Selector.MeshEntries.Emplace_GetRef();
+			MeshEntry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
+			MeshEntry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Entry));
 		}
 		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 		SpawnerSettings->bApplyMeshBoundsToPoints = false;
@@ -365,8 +366,7 @@ bool FPCGStaticMeshSpawnerGPUPartialSpawningTest::RunTest(const FString& Paramet
 
 			UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 			UPCGNode* SpawnerNode = Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-			SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorByAttribute::StaticClass());
-			CastChecked<UPCGMeshSelectorByAttribute>(SpawnerSettings->MeshSelectorParameters)->AttributeName = FName(TEXT("MeshPath"));
+			SpawnerSettings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>().MeshAttribute.SetAttributeName(FName(TEXT("MeshPath")));
 			SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 			SpawnerSettings->bApplyMeshBoundsToPoints = false;
 			SpawnerSettings->bSynchronousLoad = true;
@@ -438,10 +438,9 @@ bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameter
 
 	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 	UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-	SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorPrimitiveData::StaticClass());
-	UPCGMeshSelectorPrimitiveData* Selector = CastChecked<UPCGMeshSelectorPrimitiveData>(SpawnerSettings->MeshSelectorParameters);
-	Selector->PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
-	Selector->MeshAttribute = FName(TEXT("Mesh"));
+	FPCGMeshSelectorPrimitiveDataStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorPrimitiveDataStruct>();
+	Selector.PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+	Selector.MeshAttribute = FName(TEXT("Mesh"));
 	SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 	SpawnerSettings->bApplyMeshBoundsToPoints = false;
 	SpawnerSettings->bSynchronousLoad = true;
@@ -530,8 +529,10 @@ bool FPCGStaticMeshSpawnerGPUInstancePackerTest::RunTest(const FString& Paramete
 
 	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 	UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-	SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorWeighted::StaticClass());
-	CastChecked<UPCGMeshSelectorWeighted>(SpawnerSettings->MeshSelectorParameters)->MeshEntries.Emplace(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(CubePath)), /*InWeight=*/1);
+	FPCGMeshSelectorWeightedStruct& MeshSelector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
+	FPCGMeshSelectorWeightedStructEntry& MeshEntry = MeshSelector.MeshEntries.Emplace_GetRef();
+	MeshEntry.Descriptor.InitializeAs<FPCGStaticMeshDescriptorWrapper>();
+	MeshEntry.Descriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor.StaticMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(CubePath));
 
 	SpawnerSettings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
 	UPCGInstanceDataPackerByAttribute* Packer = CastChecked<UPCGInstanceDataPackerByAttribute>(SpawnerSettings->InstancePackerParameters);
@@ -663,8 +664,7 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsByAttributeTest::RunTest(const FString&
 
 		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 		UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-		SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorByAttribute::StaticClass());
-		CastChecked<UPCGMeshSelectorByAttribute>(SpawnerSettings->MeshSelectorParameters)->AttributeName = FName(TEXT("MeshPath"));
+		SpawnerSettings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>().MeshAttribute.SetAttributeName(FName(TEXT("MeshPath")));
 		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 		SpawnerSettings->bApplyMeshBoundsToPoints = false;
 		SpawnerSettings->bSynchronousLoad = true;
@@ -821,11 +821,10 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsPrimitiveDataTest::RunTest(const FStrin
 
 		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 		UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-		SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorPrimitiveData::StaticClass());
-		UPCGMeshSelectorPrimitiveData* Selector = CastChecked<UPCGMeshSelectorPrimitiveData>(SpawnerSettings->MeshSelectorParameters);
-		Selector->PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
-		Selector->MeshAttribute = FName(TEXT("Mesh"));
-		Selector->CustomPrimitiveDataAttributes.Add(FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(FName(TEXT("CustomVal"))));
+		FPCGMeshSelectorPrimitiveDataStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorPrimitiveDataStruct>();
+		Selector.PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+		Selector.MeshAttribute = FName(TEXT("Mesh"));
+		Selector.CustomPrimitiveDataAttributes.Add(FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(FName(TEXT("CustomVal"))));
 		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 		SpawnerSettings->bApplyMeshBoundsToPoints = false;
 		SpawnerSettings->bSynchronousLoad = true;
@@ -949,10 +948,9 @@ static int32 RunHashTableOccupancyGraph(FPCGTestBaseClass* InTest, int32 InNumCe
 
 	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 	UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
-	SpawnerSettings->SetMeshSelectorType(UPCGMeshSelectorPrimitiveData::StaticClass());
-	UPCGMeshSelectorPrimitiveData* Selector = CastChecked<UPCGMeshSelectorPrimitiveData>(SpawnerSettings->MeshSelectorParameters);
-	Selector->PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
-	Selector->MeshAttribute = FName(TEXT("Mesh"));
+	FPCGMeshSelectorPrimitiveDataStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorPrimitiveDataStruct>();
+	Selector.PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+	Selector.MeshAttribute = FName(TEXT("Mesh"));
 	SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 	SpawnerSettings->bApplyMeshBoundsToPoints = false;
 	SpawnerSettings->bSynchronousLoad = true;

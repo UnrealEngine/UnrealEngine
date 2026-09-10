@@ -40,11 +40,9 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
-	UE_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const override;
 #endif
 
 protected:
-	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
@@ -56,7 +54,6 @@ public:
 	// ~Begin UObject interface
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
 #endif
