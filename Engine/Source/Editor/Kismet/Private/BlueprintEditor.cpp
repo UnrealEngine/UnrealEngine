@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BlueprintEditor.h"
+#include "BlueprintEditorReplication.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
@@ -865,6 +866,13 @@ bool FBlueprintEditor::InEditingMode() const
 		{
 			if (Blueprint)
 			{
+				// Replication can start after ModifyDuringPIEStatus was cached as safe.
+				// This must also take precedence over Blueprint types that normally allow PIE editing.
+				if (UE::Kismet::Private::IsClassUsedByPIEReplication(Blueprint->GeneratedClass))
+				{
+					return false;
+				}
+
 				if (Blueprint->CanAlwaysRecompileWhilePlayingInEditor())
 				{
 					return true;

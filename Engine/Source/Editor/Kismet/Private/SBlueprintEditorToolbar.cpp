@@ -5,6 +5,7 @@
 
 #include "AssetToolsModule.h"
 #include "BlueprintEditor.h"
+#include "BlueprintEditorReplication.h"
 #include "BlueprintEditorCommands.h"
 #include "BlueprintEditorContext.h"
 #include "DiffUtils.h"
@@ -527,6 +528,11 @@ FSlateIcon FBlueprintEditorToolbar::GetStatusImage() const
 FText FBlueprintEditorToolbar::GetStatusTooltip() const
 {
 	UBlueprint* BlueprintObj = BlueprintEditor.Pin()->GetBlueprintObj();
+	if (UE::Kismet::Private::IsClassUsedByPIEReplication(BlueprintObj->GeneratedClass))
+	{
+		return LOCTEXT("EditingDisabledDuringReplication", "Editing and compilation are disabled because this Blueprint or a derived class has cached property replication data in Play In Editor. Stop playing to edit or compile.");
+	}
+
 	EBlueprintStatus Status = BlueprintObj->Status;
 
 	// For macro types, always show as up-to-date, since we don't compile them
