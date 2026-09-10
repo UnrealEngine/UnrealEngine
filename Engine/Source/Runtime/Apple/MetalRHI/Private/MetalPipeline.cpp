@@ -125,9 +125,10 @@ static FMetalRenderPipelineConfig BuildRenderPipelineConfig(
 
 	Config.VertexDescriptor = VertexDesc;
 
-#if PLATFORM_MAC
-	Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
-#endif
+	if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+	{
+		Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
+	}
 
 	if (VertexShader)
 	{
@@ -233,9 +234,10 @@ static FMetalMeshRenderPipelineConfig BuildMeshRenderPipelineConfig(
 	// Mesh pipelines don't use vertex descriptors (vertex input handled differently)
 	Config.VertexDescriptor = nullptr;
 
-#if PLATFORM_MAC
-	Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
-#endif
+	if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+	{
+		Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
+	}
 
 	// Object stage = stage-in shader
 	Config.ObjectLinkedShaders = ObjectLinkedShaders;

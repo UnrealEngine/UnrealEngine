@@ -244,9 +244,10 @@ void FMetal3Compiler::ConfigureDescriptor(MTL::RenderPipelineDescriptor* Desc, c
 		}
 	}
 
-#if PLATFORM_MAC
-	Desc->setInputPrimitiveTopology(Config.InputPrimitiveTopology);
-#endif
+	if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+	{
+		Desc->setInputPrimitiveTopology(Config.InputPrimitiveTopology);
+	}
 
 	if (Config.BinaryArchive)
 	{
