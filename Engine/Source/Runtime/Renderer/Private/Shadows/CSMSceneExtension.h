@@ -14,7 +14,7 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FSceneUniformBuffer;
 
-// Layout generation counter, atomic and callable from any thread. FCSMDepthReuse::StateIndex records it at capture and IsCaptureStale compares.
+// Layout generation counter, atomic and callable from any thread. FCSMDepthReuse::StateIndex records it at capture and IsCaptureResourceStale compares.
 // Nothing bumps it for scene-content changes, so in validity mode a new static caster can stay missing unless MaxReuseFrames is set.
 extern int32 GetCSMDepthReuseStateIndex();
 extern void BumpCSMDepthReuseStateIndex();
@@ -75,8 +75,10 @@ public:
  * Lifecycle:
  *   SetCapturedView    : CapturedView.IsSet() == true,  bShadowDepthFrozen = false  (capture queued)
  *   NotifyCSMDepthRendered (called by ShadowDepthRendering after a successful CSM atlas write):
- *                        CapturedView.Reset(),          bShadowDepthFrozen = true   (now frozen)
+ *                        CapturedView retained,         bShadowDepthFrozen = true   (now frozen)
  *   ClearCapturedView  : entry removed
+ *
+ * Note: CapturedView is deliberately retained past the frozen transition. 
  */
 class FShadowDepthCaptureState
 {
@@ -171,8 +173,11 @@ public:
 		, FrozenViewKey(0)
 	{}
 
-	/** True when a capture exists but no longer matches this frame's state index, atlas, tile or view. False when nothing is captured yet. */
-	bool IsCaptureStale(const FCSMDepthReuseFrameState& Current) const;
+	/** True when the atlas tile holding this slot's depth no longer matches this frame. False when the slot has never rendered. */
+	bool IsCaptureResourceStale(const FCSMDepthReuseFrameState& Current) const;
+
+	/** True when this frame's view is not the view that rendered this slot's depth. False when the slot has never rendered. */
+	bool IsCaptureViewStale(const FCSMDepthReuseFrameState& Current) const;
 
 	/** Only valid before RenderDepth overwrites the capture this decision reads. */
 	bool ShouldRenderDepthThisFrame(const FCSMDepthReuseFrameState& Current) const;

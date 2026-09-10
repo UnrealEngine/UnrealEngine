@@ -168,7 +168,25 @@ FCachedShadowMapData::FCachedShadowMapData(const FWholeSceneProjectedShadowIniti
 {
 }
 
-bool FCSMDepthReuse::IsCaptureStale(const FCSMDepthReuseFrameState& Current) const
+bool FCSMDepthReuse::IsCaptureResourceStale(const FCSMDepthReuseFrameState& Current) const
+{
+	// Nothing captured, so nothing can be stale.
+	if (!bHasEverRendered)
+	{
+		return false;
+	}
+
+	return StateIndex != GetCSMDepthReuseStateIndex()
+		|| !PreviousAtlas.IsValid()
+		|| PreviousAtlas.DepthTarget.GetReference() != Current.AtlasDepthTarget
+		|| X != Current.X
+		|| Y != Current.Y
+		|| ResolutionX != Current.ResolutionX
+		|| ResolutionY != Current.ResolutionY
+		|| BorderSize != Current.BorderSize;
+}
+
+bool FCSMDepthReuse::IsCaptureViewStale(const FCSMDepthReuseFrameState& Current) const
 {
 	// Nothing captured, so nothing can be stale.
 	if (!bHasEverRendered)
@@ -177,30 +195,28 @@ bool FCSMDepthReuse::IsCaptureStale(const FCSMDepthReuseFrameState& Current) con
 	}
 
 	// FrozenViewKey 0 means the capturing view had no view state, so it can never match a later frame.
-	return StateIndex != GetCSMDepthReuseStateIndex()
-		|| !PreviousAtlas.IsValid()
-		|| PreviousAtlas.DepthTarget.GetReference() != Current.AtlasDepthTarget
-		|| X != Current.X
-		|| Y != Current.Y
-		|| ResolutionX != Current.ResolutionX
-		|| ResolutionY != Current.ResolutionY
-		|| BorderSize != Current.BorderSize
-		|| FrozenViewKey == 0
-		|| FrozenViewKey != Current.ViewKey;
+	return FrozenViewKey == 0 || FrozenViewKey != Current.ViewKey;
 }
 
 bool FCSMDepthReuse::ShouldRenderDepthThisFrame(const FCSMDepthReuseFrameState& Current) const
 {
-	// Ahead of the freeze: a capture that no longer matches this frame's atlas or tile has nothing to reuse.
-	if (IsCaptureStale(Current))
+	// Ahead of the freeze: the atlas tile this slot's depth lives in is gone, so there is nothing to reuse.
+	if (IsCaptureResourceStale(Current))
 	{
 		return true;
 	}
 
-	// Explicit-view freeze then takes priority over the interval and validity heuristics: keep reusing the captured atlas.
+	// Explicit-view freeze then takes priority over the view-identity test and the interval and validity
+	// heuristics: a captured atlas is view-independent by construction, so keep reusing it across views.
 	if (bHasEverRendered && Current.bShadowDepthFrozen)
 	{
 		return false;
+	}
+
+	// Automatic reuse reprojects against the capturing view, so another view has nothing it can reuse.
+	if (IsCaptureViewStale(Current))
+	{
+		return true;
 	}
 
 	// Re-render before the reprojected range collapses far enough to stop covering anything.
@@ -301,7 +317,7 @@ void FCSMSceneExtension::RemoveExpiredCacheEntries(float CurrentRealTime)
 		}
 	}
 
-	// A layout-cvar change alters which primitives a cascade gathers, so cached maps go too - IsCaptureStale only covers depth-reuse captures.
+	// A layout-cvar change alters which primitives a cascade gathers, so cached maps go too - IsCaptureResourceStale only covers depth-reuse captures.
 	const int32 CurrentStateIndex = GetCSMDepthReuseStateIndex();
 	if (LastSweptStateIndex != CurrentStateIndex)
 	{
@@ -316,8 +332,14 @@ void FCSMSceneExtension::RemoveExpiredCacheEntries(float CurrentRealTime)
 	}
 
 	// Same expiry for depth-reuse atlases: a slot the layout has orphaned would otherwise pin its pooled render target for the life of the light.
+	// A light under an explicit capture-once freeze is exempt - its atlas is pinned deliberately, and releasing it drops the capture the freeze reuses.
 	for (auto& Pair : CSMDepthReuseData)
 	{
+		if (IsShadowDepthFrozen(Pair.Key))
+		{
+			continue;
+		}
+
 		for (FCSMDepthReuse& DepthReuse : Pair.Value)
 		{
 			if (DepthReuse.PreviousAtlas.IsValid() && CurrentRealTime - DepthReuse.LastUsedTime > 2.0f)
@@ -463,9 +485,10 @@ void FCSMSceneExtension::NotifyCSMDepthRendered(FLightSceneId LightId) const
 {
 	if (FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(LightId))
 	{
+		// CapturedView is retained rather than reset so the cascade math stays fitted to the requested view
+		// A re-render forced after this point then re-bakes that pose instead of the live camera.
 		if (State->CapturedView.IsSet())
 		{
-			State->CapturedView.Reset();
 			State->bShadowDepthFrozen = true;
 		}
 	}
