@@ -725,20 +725,35 @@ FFileIoStoreContainerFilePartition::~FFileIoStoreContainerFilePartition()
 TSharedPtr<IMappedFileHandle> FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
 {
 	UE::TUniqueLock Lock(MappedFileHandleMutex);
-	if (UNLIKELY(!MappedFileHandle.IsValid()))
+	if (UNLIKELY(!MappedFileHandle.IsValid() && !bMappedFileHandleFailed))
 	{
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-		FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
-		if (!Result.HasError())
+		if (!Ipf.SupportsMemoryMappedFile(*FilePath))
 		{
-			MappedFileHandle = MakeShareable(Result.StealValue().Release());
+			bMappedFileHandleFailed = true;
+			UE_LOGF(LogIoDispatcher, Display, "Memory mapping is unavailable for: %ls, falling back to reads", *FilePath);
 		}
 		else
 		{
-			UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls", *FilePath);
+			FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
+			if (!Result.HasError())
+			{
+				MappedFileHandle = MakeShareable(Result.StealValue().Release());
+			}
+			else
+			{
+				bMappedFileHandleFailed = true;
+				UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls: %ls", *FilePath, *Result.GetError().GetMessage());
+			}
 		}
 	}
 	return MappedFileHandle;
+}
+
+void FFileIoStoreContainerFilePartition::ResetMappedFileHandleFailure()
+{
+	UE::TUniqueLock Lock(MappedFileHandleMutex);
+	bMappedFileHandleFailed = false;
 }
 
 FFileIoStoreReader::FFileIoStoreReader(IPlatformFileIoStore& InPlatformImpl, FFileIoStoreStats& InStats)
@@ -955,6 +970,11 @@ TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(u
 		MappedFileHandle = Partition.BorrowMappedFileHandle();
 	}
 
+	if (!MappedFileHandle.IsValid())
+	{
+		return nullptr;
+	}
+
 	check(Partition.FileSize > 0);
 	return TUniquePtr<IMappedFileHandle>(new FMappedFileProxy(MoveTemp(MappedFileHandle), Partition.FileSize, ContainerFile.PartitionSize));
 }
@@ -1089,6 +1109,7 @@ void FFileIoStoreReader::ReopenAllFileHandles()
 	{
 		PlatformImpl.CloseContainer(Partition.FileHandle);
 		PlatformImpl.OpenContainer(*Partition.FilePath, Partition.FileHandle, Partition.FileSize);
+		Partition.ResetMappedFileHandleFailure();
 	}
 }
 
@@ -2265,6 +2286,12 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 			// pointer/size, handling arbitrary offset/size.
 			// check(BlockOffset > 0 && IsAligned(BlockOffset, FPlatformProperties::GetMemoryMappingAlignment()));
 			TUniquePtr<IMappedFileHandle> MappedFileHandle = Reader->GetMappedContainerFileHandle(BlockOffset);
+			if (!MappedFileHandle.IsValid())
+			{
+				return FIoStatus(EIoErrorCode::ReadError,
+					FString::Printf(TEXT("Failed to memory map container '%s'"), *ContainerFile->FilePath));
+			}
+
 			const int64 MappingOffset = BlockOffset + Options.GetOffset();
 			IMappedFileRegion* MappedFileRegion = MappedFileHandle->MapRegion(MappingOffset, ResolvedSize);
 			if (MappedFileRegion != nullptr)

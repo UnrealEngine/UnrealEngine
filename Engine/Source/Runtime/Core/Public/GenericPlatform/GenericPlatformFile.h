@@ -846,6 +846,16 @@ public:
 	*/
 	CORE_API virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0);
 
+	/** Return whether this specific file can be memory mapped, which can be narrower than
+	* FPlatformProperties::SupportsMemoryMappedFiles(): a platform may map files deployed to the device but
+	* not content served from inside a package (Android APK/OBB entries sit at an arbitrary archive offset,
+	* so they cannot honour GetMemoryMappingAlignment()). Callers that have a non-mapped path should query
+	* this and take it, rather than letting every OpenMappedEx2 call fail in turn.
+	*
+	* @param Filename	File to be queried. This does not open or map the file.
+	*/
+	CORE_API virtual bool SupportsMemoryMappedFile(const TCHAR* Filename);
+
 	CORE_API virtual void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
 
 	/** Return the modification time of a file in the local time of the calling code (GetTimeStamp returns UTC). Returns FDateTime::MinValue() on failure **/

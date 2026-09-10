@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProperties.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Stats/Stats.h"
 #include "Async/AsyncWork.h"
@@ -548,6 +549,16 @@ FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFl
 FOpenMappedResult IPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
 {
 	return MakeError(TEXT("OpenMappedEx2 is not implemented on this platform"));
+}
+
+bool IPlatformFile::SupportsMemoryMappedFile(const TCHAR* Filename)
+{
+	if (IPlatformFile* Lower = GetLowerLevel())
+	{
+		return Lower->SupportsMemoryMappedFile(Filename);
+	}
+
+	return FPlatformProperties::SupportsMemoryMappedFiles();
 }
 
 IFileHandle* IPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
