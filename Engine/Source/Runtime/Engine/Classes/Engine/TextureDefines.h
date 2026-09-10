@@ -121,7 +121,7 @@ enum TextureGroup : int
 	TEXTUREGROUP_Project46 UMETA(DisplayName="ini:Project Group 46"),
 	TEXTUREGROUP_Project47 UMETA(DisplayName="ini:Project Group 47"),
 	TEXTUREGROUP_Project48 UMETA(DisplayName="ini:Project Group 48"),
-	TEXTUREGROUP_MAX,
+	TEXTUREGROUP_MAX,  // BEWARE : MAX is not the max value, it is COUNT, indexed with MAX is not allowed
 };
 
 UENUM()

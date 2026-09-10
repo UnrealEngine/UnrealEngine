@@ -1,3 +1,4 @@
+
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Texture.h"
@@ -888,6 +889,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Filter = TF_Default;
 					MipGenSettings = TMGS_FromTextureGroup;
 				}
+				else if ( (uint32)LODGroup >= (uint32)TEXTUREGROUP_MAX )
+				{
+					// "MAX" is actually the count and not a valid value
+					// UE enum code is inconsistent about handling this, sometimes it treats TEXTUREGROUP_MAX as a settable value
+
+					UE_LOGF(LogTexture, Warning, "LODGroup was invalid in uasset [%d vs num=%d], changled to 0.  Fix content and re-save : %ls", 
+						(int)LODGroup,(int)TEXTUREGROUP_MAX,*GetPathName());
+			
+					LODGroup = (TextureGroup)0;
+				}
 			}
 		}
 		else if (PropertyName == DeferCompressionName)
@@ -1216,6 +1227,14 @@ void UTexture::Serialize(FArchive& Ar)
 			UE_LOGF(LogTexture, Warning, "CompositeTextureMode was invalid in uasset, disabled.  Fix content and re-save : %ls", *GetPathName());
 			
 			CompositeTextureMode = CTM_Disabled;
+		}
+
+		if ( (uint32)LODGroup >= (uint32)TEXTUREGROUP_MAX )
+		{
+			UE_LOGF(LogTexture, Warning, "LODGroup was invalid in uasset [%d vs num=%d], changled to 0.  Fix content and re-save : %ls", 
+				(int)LODGroup,(int)TEXTUREGROUP_MAX,*GetPathName());
+			
+			LODGroup = (TextureGroup)0;
 		}
 	}
 
