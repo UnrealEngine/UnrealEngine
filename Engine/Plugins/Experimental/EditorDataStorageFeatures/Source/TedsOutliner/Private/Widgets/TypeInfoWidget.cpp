@@ -25,12 +25,41 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("TypeInfoWidgetSorter", "Type Info Sorter");
 	}
 
-	FColumnSorterInterface::ESortType FTypeInfoWidgetSorter::GetSortType() const
+	FName FTypeInfoWidgetSorter::GetIdentifier() const
 	{
-		return ESortType::HybridSort;
+		return "TedsOutliner.TypeInfo";
 	}
 
-	FString GetTypeSortString(const ICoreProvider& Storage, RowHandle Row)
+	void FTypeInfoWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+		const FTypedElementTypeInfoDisplayOverrideColumn* Override, const FTypedElementClassTypeInfoColumn* TypeInfo,
+		FTypeInfoSortScratch& OutScratch) const
+	{
+		if (Override != nullptr)
+		{
+			OutScratch.TypeName = Override->TypeDisplayName.ToString();
+		}
+		else if (TypeInfo != nullptr)
+		{
+			if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfo->TypeInfo.Get())
+			{
+				OutScratch.TypeName = TypeInfoPtr->GetName();
+			}
+		}
+	}
+
+	int32 FTypeInfoWidgetSorter::OnCompare(const ICoreProvider& Storage, RowHandle Left,
+		const FTypeInfoSortScratch& LeftScratch, RowHandle Right, const FTypeInfoSortScratch& RightScratch) const
+	{
+		return LeftScratch.TypeName.Compare(RightScratch.TypeName, ESearchCase::IgnoreCase);
+	}
+
+	FPrefixInfo FTypeInfoWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+		const FTypeInfoSortScratch& Scratch, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Scratch.TypeName));
+	}
+
+	static FString GetTypeSortString(const ICoreProvider& Storage, RowHandle Row)
 	{
 		if (const FTypedElementTypeInfoDisplayOverrideColumn* Override = Storage.GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(Row))
 		{
@@ -44,17 +73,6 @@ namespace UE::Editor::DataStorage
 			}
 		}
 		return FString("");
-	}
-
-	int32 FTypeInfoWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
-	{
-		return GetTypeSortString(Storage, Left).Compare(GetTypeSortString(Storage, Right), ESearchCase::IgnoreCase);
-	}
-
-	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
-	{
-		const FString TypeName = GetTypeSortString(Storage, Row);
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeName));
 	}
 
 	void FTypeInfoWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const

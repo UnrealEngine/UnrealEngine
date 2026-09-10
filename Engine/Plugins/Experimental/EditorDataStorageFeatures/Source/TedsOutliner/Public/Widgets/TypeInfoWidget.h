@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -11,15 +12,36 @@
 
 #define UE_API TEDSOUTLINER_API
 
+/** What FTypeInfoWidgetSorter caches per row during the cache pass, so no sort phase reads a column or builds a string. */
+USTRUCT()
+struct FTypeInfoSortScratch
+{
+	GENERATED_BODY()
+
+	/** The row's type name, as the display override gives it or as the class is named. Empty for a row carrying neither. */
+	FString TypeName;
+};
+
 namespace UE::Editor::DataStorage
 {
-	class FTypeInfoWidgetSorter final : public FColumnSorterInterface
+	class FTypeInfoWidgetSorter final
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FTypeInfoSortScratch,
+			FTypedElementTypeInfoDisplayOverrideColumn, FTypedElementClassTypeInfoColumn>
 	{
 	public:
 		virtual FText GetShortName() const override;
-		virtual ESortType GetSortType() const override;
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		virtual FName GetIdentifier() const override;
+
+	protected:
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+			const FTypedElementTypeInfoDisplayOverrideColumn* Override, const FTypedElementClassTypeInfoColumn* TypeInfo,
+			FTypeInfoSortScratch& OutScratch) const override;
+
+		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const FTypeInfoSortScratch& LeftScratch,
+			RowHandle Right, const FTypeInfoSortScratch& RightScratch) const override;
+
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+			const FTypeInfoSortScratch& Scratch, uint32 ByteIndex) const override;
 	};
 
 	class FTypeInfoWidgetSearcher final : public FColumnSearcherInterface

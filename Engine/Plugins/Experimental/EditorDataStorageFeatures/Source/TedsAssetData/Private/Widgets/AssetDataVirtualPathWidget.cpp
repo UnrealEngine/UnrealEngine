@@ -67,6 +67,30 @@ namespace UE::Editor::DataStorage
 		return false;
 	}
 
+	int32 FAssetDataVirtualPathWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
+		RowHandle Right, FScratchEntry RightScratch) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
+		return 0;
+	}
+
+	FPrefixInfo FAssetDataVirtualPathWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+		FScratchEntry Scratch, uint32 ByteIndex) const
+	{
+		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
+		return FPrefixInfo{};
+	}
+
+	const UScriptStruct* FAssetDataVirtualPathWidgetSorter::GetScratchType() const
+	{
+		return nullptr;
+	}
+
+	void FAssetDataVirtualPathWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows,
+		FStructArrayView Scratch) const
+	{
+	}
+
 	FColumnSorterInterface::ESortType FAssetDataVirtualPathWidgetSorter::GetSortType() const
 	{
 		return ESortType::HybridSort;
@@ -75,6 +99,11 @@ namespace UE::Editor::DataStorage
 	FText FAssetDataVirtualPathWidgetSorter::GetShortName() const
 	{
 		return FText::GetEmpty();
+	}
+
+	FName FAssetDataVirtualPathWidgetSorter::GetIdentifier() const
+	{
+		return "TedsAssetData.VirtualPath";
 	}
 }
 
