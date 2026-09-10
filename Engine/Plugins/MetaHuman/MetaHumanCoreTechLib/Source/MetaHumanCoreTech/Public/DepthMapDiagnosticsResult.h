@@ -6,7 +6,7 @@
 
 #include "DepthMapDiagnosticsResult.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FDepthMapDiagnosticsResult
 {
 	GENERATED_BODY()
