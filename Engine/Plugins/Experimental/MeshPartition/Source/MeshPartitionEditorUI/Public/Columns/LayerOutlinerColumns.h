@@ -6,6 +6,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Math/NumericLimits.h"
 #include "UObject/SoftObjectPath.h"
 
 #include "LayerOutlinerColumns.generated.h"
@@ -13,6 +14,9 @@
 namespace UE::MeshPartition
 {
 class AMeshPartition;
+
+/** Layer index the builder gives a modifier whose layer is not in the definition's layer stack. */
+inline constexpr uint32 UngroupedLayerIndex = TNumericLimits<uint32>::Max();
 
 USTRUCT(meta = (DisplayName = "Parent"))
 struct FMegaMeshRowParentColumn final : public FEditorDataStorageColumn

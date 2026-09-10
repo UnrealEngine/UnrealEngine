@@ -375,9 +375,6 @@ SMegaMeshLayerBuildWidget::BuildCondition SMegaMeshLayerBuildWidget::GetBuildCon
 /** Set the item this widget is responsible for to be hidden or shown */
 void SMegaMeshLayerBuildWidget::SetIsVisible(const bool bVisible)
 {
-	// This is the same value the Builder uses... TODO: Makes sure these are kept in sync in case the builder changes
-	constexpr uint32 UngroupedLayerIndex = TNumericLimits<uint32>::Max();
-
 	using namespace Editor::DataStorage;
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{

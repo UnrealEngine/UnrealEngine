@@ -10,6 +10,7 @@
 #include "MeshPartitionCluster.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionOutlinerHierarchy.h"
+#include "MeshPartitionOutlinerPriority.h"
 #include "MeshPartitionEditorUIStyle.h"
 
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -118,6 +119,8 @@ SMegaMeshSettingsWidget::~SMegaMeshSettingsWidget()
 
 namespace SMegaMeshSettingsWidgetLocals
 {
+	using namespace OutlinerPriority;
+
 	TSharedRef<IDetailsView> MakeDetailsView()
 	{
 		FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -228,6 +231,199 @@ namespace SMegaMeshSettingsWidgetLocals
 		{
 			return LOCTEXT("MegaMeshSettingsWidget_NoDefinition", "No Definition Assigned");
 		}
+	}
+
+	void ShowNotification(const FText& InMessage, float InExpireDuration)
+	{
+		FNotificationInfo Info(InMessage);
+		Info.ExpireDuration = InExpireDuration;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	/** A child of one grouping row */
+	struct FChildPriority
+	{
+		double SubPriority = 0.0;
+		// Target sub-priority after renormalization
+		double NewSubPriority = 0.0;
+		// Index into an Entries array (see FPlannedGroup below)
+		int32 EntryIndex = INDEX_NONE;
+	};
+
+	/** Bookkeeping for rows under a single grouping row */
+	struct FPlannedGroup
+	{
+		/** The rows being renormalized */
+		TConstArrayView<FPriorityEntry> Entries;
+		/** Every child of the grouping row, with EntryIndex indexing into the Entries array for the renormalized subset */
+		TArray<FChildPriority> Children;
+	};
+
+	/** @return Every child of InGroupRow in table order, with InEntries' rows marked. */
+	TArray<FChildPriority> CollectChildPriorities(const Editor::DataStorage::ICoreProvider& InDataStorage,
+		Editor::DataStorage::RowHandle InGroupRow, TConstArrayView<FPriorityEntry> InEntries)
+	{
+		using namespace Editor::DataStorage;
+
+		TMap<RowHandle, int32> EntryIndexByRow;
+		EntryIndexByRow.Reserve(InEntries.Num());
+		for (int32 Index = 0; Index < InEntries.Num(); ++Index)
+		{
+			EntryIndexByRow.Add(InEntries[Index].Row, Index);
+		}
+
+		const TArray<FSortableRow> Children = CollectOrderedChildren(InDataStorage, InGroupRow);
+
+		TArray<FChildPriority> ChildPriorities;
+		ChildPriorities.Reserve(Children.Num());
+		for (const FSortableRow& Child : Children)
+		{
+			const int32* EntryIndex = EntryIndexByRow.Find(Child.Row);
+			ChildPriorities.Add({ .SubPriority = Child.SubPriority, .EntryIndex = EntryIndex ? *EntryIndex : INDEX_NONE });
+		}
+
+		return ChildPriorities;
+	}
+
+	/**
+	 * Compute each marked child's new sub-priority.
+	 * Runs of marked children are spaced evenly between the unmarked neighbors. A group with no unmarked children is spaced over Num-1 to 0.
+	 *
+	 * @param InOutChildren A group to normalize, in sorted (descending priority) order
+	 * @return False when a gap is too narrow for the rows that fall inside it.
+	 */
+	bool ComputeRenormalizedPriorities(TArrayView<FChildPriority> InOutChildren)
+	{
+		int32 ChildIndex = 0;
+		while (ChildIndex < InOutChildren.Num())
+		{
+			if (InOutChildren[ChildIndex].EntryIndex == INDEX_NONE)
+			{
+				++ChildIndex;
+				continue;
+			}
+
+			int32 RunEnd = ChildIndex;
+			while (RunEnd + 1 < InOutChildren.Num() && InOutChildren[RunEnd + 1].EntryIndex != INDEX_NONE)
+			{
+				++RunEnd;
+			}
+
+			const int32 RunCount = RunEnd - ChildIndex + 1;
+			const bool bBoundedAbove = ChildIndex > 0;
+			const bool bBoundedBelow = RunEnd + 1 < InOutChildren.Num();
+
+			if (bBoundedAbove && bBoundedBelow)
+			{
+				const double UpperBound = InOutChildren[ChildIndex - 1].SubPriority;
+				const double LowerBound = InOutChildren[RunEnd + 1].SubPriority;
+				const double Step = (UpperBound - LowerBound) / static_cast<double>(RunCount + 1);
+
+				// Refuse unless the new spacing leaves room to insert another row
+				if (Step < 2.0 * MinSubPriorityGap)
+				{
+					return false;
+				}
+
+				for (int32 Index = 0; Index < RunCount; ++Index)
+				{
+					InOutChildren[ChildIndex + Index].NewSubPriority = UpperBound - Step * static_cast<double>(Index + 1);
+				}
+			}
+			else if (bBoundedAbove)
+			{
+				// Nothing below the run, so step down from the row above it.
+				const double UpperBound = InOutChildren[ChildIndex - 1].SubPriority;
+				for (int32 Index = 0; Index < RunCount; ++Index)
+				{
+					InOutChildren[ChildIndex + Index].NewSubPriority = UpperBound - static_cast<double>(Index + 1);
+				}
+			}
+			else if (bBoundedBelow)
+			{
+				// Nothing above the run, so step up from the row below it.
+				const double LowerBound = InOutChildren[RunEnd + 1].SubPriority;
+				for (int32 Index = 0; Index < RunCount; ++Index)
+				{
+					InOutChildren[ChildIndex + Index].NewSubPriority = LowerBound + static_cast<double>(RunCount - Index);
+				}
+			}
+			else
+			{
+				// The whole group is being renormalized, so it can start from zero.
+				for (int32 Index = 0; Index < RunCount; ++Index)
+				{
+					InOutChildren[ChildIndex + Index].NewSubPriority = static_cast<double>(RunCount - 1 - Index);
+				}
+			}
+
+			ChildIndex = RunEnd + 1;
+		}
+
+		return true;
+	}
+
+	/** Writes the computed sub-priorities to the rows they belong to. */
+	void ApplyRenormalizedPriorities(Editor::DataStorage::ICoreProvider& InDataStorage, const FPlannedGroup& InGroup)
+	{
+		for (const FChildPriority& Child : InGroup.Children)
+		{
+			if (Child.EntryIndex != INDEX_NONE)
+			{
+				WritePriorityEntry(InDataStorage, InGroup.Entries[Child.EntryIndex], Child.NewSubPriority);
+			}
+		}
+	}
+
+	/**
+	 * Renormalizes each group holding at least two entries, in one transaction. Does nothing if any group cannot be renormalized.
+	 * @param OutError Set to the reason a group could not be renormalized
+	 * @return The number of rows renormalized, or unset when a gap was too narrow.
+	 */
+	TOptional<int32> RenormalizeGroups(Editor::DataStorage::ICoreProvider& InDataStorage,
+		const TMap<Editor::DataStorage::RowHandle, TArray<FPriorityEntry>>& InGroups, const FText& InTransactionLabel, FText& OutError)
+	{
+		using namespace Editor::DataStorage;
+
+		TArray<FPlannedGroup> PlannedGroups;
+		int32 RenormalizedCount = 0;
+
+		for (const TPair<RowHandle, TArray<FPriorityEntry>>& Group : InGroups)
+		{
+			if (Group.Value.Num() < 2)
+			{
+				continue;
+			}
+
+			FPlannedGroup Planned;
+			Planned.Entries = Group.Value;
+			Planned.Children = CollectChildPriorities(InDataStorage, Group.Key, Group.Value);
+			if (!ComputeRenormalizedPriorities(Planned.Children))
+			{
+				OutError = LOCTEXT("RenormNoRoom", "Not enough room between the rows that aren't selected. Renormalize the whole layer or whole cluster instead.");
+				return {};
+			}
+
+			// Entries whose rows have left the group are not written, so count the marked children
+			for (const FChildPriority& Child : Planned.Children)
+			{
+				RenormalizedCount += Child.EntryIndex != INDEX_NONE ? 1 : 0;
+			}
+
+			PlannedGroups.Add(MoveTemp(Planned));
+		}
+
+		if (RenormalizedCount > 0)
+		{
+			FScopedTransaction Transaction(InTransactionLabel);
+
+			for (const FPlannedGroup& Planned : PlannedGroups)
+			{
+				ApplyRenormalizedPriorities(InDataStorage, Planned);
+			}
+		}
+
+		return RenormalizedCount;
 	}
 }
 
@@ -1349,108 +1545,60 @@ Editor::DataStorage::ICompatibilityProvider* SMegaMeshSettingsWidget::GetDataSto
 void SMegaMeshSettingsWidget::RenormalizeSelectedModifierPriorities()
 {
 	using namespace Editor::DataStorage;
-
-	// Collect selected modifiers paired with their visual sort key and TEDS row
-	// so we can preserve table ordering and sync back to TEDS after mutation.
-	struct FModifierWithSortKey
-	{
-		UModifierComponent* Modifier;
-		RowHandle Row;
-		uint32 SortKey;
-	};
-	TArray<FModifierWithSortKey> SelectedModifiers;
+	using namespace SMegaMeshSettingsWidgetLocals;
 
 	ICoreProvider* DataStorage = GetDataStorage();
-
-	if (HierarchyViewer)
+	if (!DataStorage || !HierarchyViewer)
 	{
-		if (!DataStorage)
+		return;
+	}
+
+	// Group by the row each entry sits under. Layer-level and each cluster's member-level priorities are considered separately.
+	TMap<RowHandle, TArray<FPriorityEntry>> Groups;
+	bool bClusterNotLoaded = false;
+
+	HierarchyViewer->ForEachSelectedRow([DataStorage, &Groups, &bClusterNotLoaded](RowHandle SelectedRow)
+	{
+		FPriorityEntry Entry;
+		const EPriorityEntryResult Result = MakePriorityEntry(*DataStorage, SelectedRow, Entry);
+		if (Result == EPriorityEntryResult::ClusterNotLoaded)
+		{
+			bClusterNotLoaded = true;
+			return;
+		}
+		if (Result == EPriorityEntryResult::NotAnEntry)
 		{
 			return;
 		}
 
-		HierarchyViewer->ForEachSelectedRow([DataStorage, &SelectedModifiers](RowHandle SelectedRow)
+		if (const FMegaMeshRowParentColumn* ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(SelectedRow))
 		{
-			const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(SelectedRow);
-			if (!ObjectColumn)
-			{
-				return;
-			}
+			Groups.FindOrAdd(ParentColumn->Parent).Add(Entry);
+		}
+	});
 
-			UModifierComponent* Modifier = Cast<UModifierComponent>(ObjectColumn->Object);
-			if (!Modifier)
-			{
-				return;
-			}
-
-			uint32 SortKey = 0;
-			if (const FMegaMeshModifierSortColumn* SortColumn = DataStorage->GetColumn<FMegaMeshModifierSortColumn>(SelectedRow))
-			{
-				SortKey = SortColumn->SortKey;
-			}
-
-			SelectedModifiers.Add({ Modifier, SelectedRow, SortKey });
-		});
-	}
-
-	if (SelectedModifiers.Num() < 2)
+	if (bClusterNotLoaded)
 	{
-		FNotificationInfo Info(LOCTEXT("RenormNeedMultiple", "Select at least two modifiers to renormalize."));
-		Info.ExpireDuration = 4.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
+		ShowNotification(LOCTEXT("RenormClusterNotLoaded", "Load the selected clusters to renormalize them."), 4.0f);
 		return;
 	}
 
-	// Group by priority layer, then renormalize each group independently
-	TMap<FName, TArray<FModifierWithSortKey>> ModifiersByLayer;
-	for (const FModifierWithSortKey& Entry : SelectedModifiers)
+	FText Error;
+	const TOptional<int32> RenormalizedCount = RenormalizeGroups(*DataStorage, Groups,
+		LOCTEXT("RenormTransaction", "Renormalize Modifier Priorities"), Error);
+	if (!RenormalizedCount.IsSet())
 	{
-		ModifiersByLayer.FindOrAdd(Entry.Modifier->GetPriorityLayer()).Add(Entry);
+		ShowNotification(Error, 4.0f);
+		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("RenormTransaction", "Renormalize Modifier Priorities"));
-
-	int32 TotalRenormalized = 0;
-	for (auto& LayerPair : ModifiersByLayer)
+	if (RenormalizedCount.GetValue() > 0)
 	{
-		TArray<FModifierWithSortKey>& LayerModifiers = LayerPair.Value;
-		if (LayerModifiers.Num() < 2)
-		{
-			continue;
-		}
-
-		// Sort by visual table order (descending sort key = top of table = highest priority)
-		LayerModifiers.Sort([](const FModifierWithSortKey& A, const FModifierWithSortKey& B)
-		{
-			return A.SortKey > B.SortKey;
-		});
-
-		for (int32 Index = 0; Index < LayerModifiers.Num(); ++Index)
-		{
-			const double NormalizedPriority = static_cast<double>(LayerModifiers.Num() - 1 - Index);
-			LayerModifiers[Index].Modifier->Modify();
-			LayerModifiers[Index].Modifier->SetPriority(NormalizedPriority);
-			if (DataStorage && LayerModifiers[Index].Row != InvalidRowHandle)
-			{
-				DataStorage->AddColumns<FTypedElementSyncFromWorldTag>(LayerModifiers[Index].Row);
-			}
-			LayerModifiers[Index].Modifier->OnChanged(LayerModifiers[Index].Modifier->ComputeBounds(), EChangeType::StateChange);
-		}
-
-		TotalRenormalized += LayerModifiers.Num();
-	}
-
-	if (TotalRenormalized > 0)
-	{
-		FNotificationInfo Info(FText::Format(LOCTEXT("RenormDone", "Renormalized priorities for {0} modifiers."), TotalRenormalized));
-		Info.ExpireDuration = 3.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
+		ShowNotification(FText::Format(LOCTEXT("RenormDone", "Renormalized priorities for {0} entries."), RenormalizedCount.GetValue()), 3.0f);
 	}
 	else
 	{
-		FNotificationInfo Info(LOCTEXT("RenormSkipped", "Each layer needs at least two selected modifiers to renormalize."));
-		Info.ExpireDuration = 4.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
+		ShowNotification(LOCTEXT("RenormSkipped", "Select at least two modifiers or clusters that share a layer or cluster."), 4.0f);
 	}
 }
 
@@ -1462,6 +1610,7 @@ bool SMegaMeshSettingsWidget::CanRenormalizeSelectedModifierPriorities() const
 void SMegaMeshSettingsWidget::RenormalizeLayerPriorities()
 {
 	using namespace Editor::DataStorage;
+	using namespace SMegaMeshSettingsWidgetLocals;
 
 	ICoreProvider* DataStorage = GetDataStorage();
 	if (!DataStorage || !HierarchyViewer)
@@ -1469,95 +1618,59 @@ void SMegaMeshSettingsWidget::RenormalizeLayerPriorities()
 		return;
 	}
 
-	struct FModifierWithSortKey
-	{
-		UModifierComponent* Modifier;
-		RowHandle Row;
-		uint32 SortKey;
-	};
+	// Only the direct children of the selected layer rows, standalone modifiers and cluster rows, are renormalized.
+	// Cluster members are grandchildren and are left alone, since a member's own priority only orders it inside its cluster.
+	TMap<RowHandle, TArray<FPriorityEntry>> Groups;
+	bool bClusterNotLoaded = false;
 
-	// Collect all modifier children of selected layer rows.
-	TArray<FModifierWithSortKey> LayerModifiers;
-
-	HierarchyViewer->ForEachSelectedRow([DataStorage, &LayerModifiers](RowHandle SelectedRow)
+	HierarchyViewer->ForEachSelectedRow([DataStorage, &Groups, &bClusterNotLoaded](RowHandle SelectedRow)
 	{
 		if (!DataStorage->HasColumns<FIsMegaMeshDefinitionLayerTag>(SelectedRow))
 		{
 			return;
 		}
 
-		const FMegaMeshLayerNameColumn* LayerNameColumn = DataStorage->GetColumn<FMegaMeshLayerNameColumn>(SelectedRow);
-		if (!LayerNameColumn)
+		TArray<FPriorityEntry>& Group = Groups.FindOrAdd(SelectedRow);
+		for (const FSortableRow& Child : CollectOrderedChildren(*DataStorage, SelectedRow))
 		{
-			return;
-		}
-		const FName LayerName = LayerNameColumn->Name;
-
-		const FMegaMeshRowParentColumn* ParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(SelectedRow);
-		if (!ParentColumn)
-		{
-			return;
-		}
-
-		for (const TPair<RowHandle, int32>& Child : ParentColumn->ChildrenSet)
-		{
-			const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Child.Key);
-			if (!ObjectColumn)
+			FPriorityEntry Entry;
+			const EPriorityEntryResult Result = MakePriorityEntry(*DataStorage, Child.Row, Entry);
+			if (Result == EPriorityEntryResult::ClusterNotLoaded)
 			{
-				continue;
+				// Skipping the cluster would leave behind exactly the unnormalized entry this command exists to fix.
+				bClusterNotLoaded = true;
+				return;
 			}
-
-			UModifierComponent* Modifier = Cast<UModifierComponent>(ObjectColumn->Object);
-			if (!Modifier)
+			if (Result == EPriorityEntryResult::Ok)
 			{
-				continue;
+				Group.Add(Entry);
 			}
-
-			// Guard against stale ChildrenSet entries - verify the modifier actually
-			// belongs to this layer according to the authoritative UObject data.
-			if (Modifier->GetPriorityLayer() != LayerName)
-			{
-				continue;
-			}
-
-			uint32 SortKey = 0;
-			if (const FMegaMeshModifierSortColumn* SortColumn = DataStorage->GetColumn<FMegaMeshModifierSortColumn>(Child.Key))
-			{
-				SortKey = SortColumn->SortKey;
-			}
-
-			LayerModifiers.Add({ Modifier, Child.Key, SortKey });
 		}
 	});
 
-	if (LayerModifiers.Num() < 2)
+	if (bClusterNotLoaded)
 	{
-		FNotificationInfo Info(LOCTEXT("RenormLayerNeedMultiple", "Layer needs at least two modifiers to renormalize."));
-		Info.ExpireDuration = 4.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
+		ShowNotification(LOCTEXT("RenormLayerClusterNotLoaded", "Load the layer's clusters to renormalize it."), 4.0f);
 		return;
 	}
 
-	// Sort by visual table order (descending sort key = top of table = highest priority).
-	LayerModifiers.Sort([](const FModifierWithSortKey& A, const FModifierWithSortKey& B)
+	FText Error;
+	const TOptional<int32> RenormalizedCount = RenormalizeGroups(*DataStorage, Groups,
+		LOCTEXT("RenormLayerTransaction", "Renormalize Layer Priorities"), Error);
+	if (!RenormalizedCount.IsSet())
 	{
-		return A.SortKey > B.SortKey;
-	});
-
-	FScopedTransaction Transaction(LOCTEXT("RenormLayerTransaction", "Renormalize Layer Priorities"));
-
-	for (int32 Index = 0; Index < LayerModifiers.Num(); ++Index)
-	{
-		const double NormalizedPriority = static_cast<double>(LayerModifiers.Num() - 1 - Index);
-		LayerModifiers[Index].Modifier->Modify();
-		LayerModifiers[Index].Modifier->SetPriority(NormalizedPriority);
-		DataStorage->AddColumns<FTypedElementSyncFromWorldTag>(LayerModifiers[Index].Row);
-		LayerModifiers[Index].Modifier->OnChanged(LayerModifiers[Index].Modifier->ComputeBounds(), EChangeType::StateChange);
+		ShowNotification(Error, 4.0f);
+		return;
 	}
 
-	FNotificationInfo Info(FText::Format(LOCTEXT("RenormLayerDone", "Renormalized priorities for {0} modifiers."), LayerModifiers.Num()));
-	Info.ExpireDuration = 3.0f;
-	FSlateNotificationManager::Get().AddNotification(Info);
+	if (RenormalizedCount.GetValue() > 0)
+	{
+		ShowNotification(FText::Format(LOCTEXT("RenormLayerDone", "Renormalized priorities for {0} entries."), RenormalizedCount.GetValue()), 3.0f);
+	}
+	else
+	{
+		ShowNotification(LOCTEXT("RenormLayerNeedMultiple", "Layer needs at least two entries to renormalize."), 4.0f);
+	}
 }
 
 TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
@@ -1583,7 +1696,7 @@ TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("RenormalizeLayerPriorities", "Renormalize Priorities for This Layer"),
-			LOCTEXT("RenormalizeLayerPrioritiesTooltip", "Reassign evenly spaced priority values to all modifiers in the selected layer."),
+			LOCTEXT("RenormalizeLayerPrioritiesTooltip", "Reassign evenly spaced priority values to the modifiers and clusters in the selected layer."),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::RenormalizeLayerPriorities),
@@ -1595,7 +1708,7 @@ TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("RenormalizePriorities", "Renormalize Priorities"),
-			LOCTEXT("RenormalizePrioritiesTooltip", "Reassign evenly spaced priority values to the selected modifiers so that drag-drop reordering works correctly."),
+			LOCTEXT("RenormalizePrioritiesTooltip", "Respace the selected modifiers and clusters evenly between their unselected neighbors, so that drag-drop reordering works correctly."),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::RenormalizeSelectedModifierPriorities),

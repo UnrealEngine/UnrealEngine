@@ -5,11 +5,11 @@
 #include "Columns/LayerOutlinerColumns.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ITedsTableViewer.h"
-#include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionOutlinerHierarchy.h"
+#include "MeshPartitionOutlinerPriority.h"
+#include "Misc/Optional.h"
 #include "ScopedTransaction.h"
 #include "TedsOperationInput.h"
 #include "TedsTableViewerWidgetColumns.h"
@@ -21,8 +21,299 @@
 namespace UE::MeshPartition
 {
 
-/** Minimum priority gap required per inserted item during reorder. */
-static constexpr double MinGapPerItem = 1e-6;
+namespace ReorderDropLocals
+{
+	using namespace Editor::DataStorage;
+	using namespace Editor::DataStorage::Operations;
+	using namespace OutlinerPriority;
+
+	/** A dragged row, with its associated modifier or loaded cluster. */
+	struct FDraggedEntry : public FRowSortInfo
+	{
+		FPriorityEntry Entry;
+	};
+
+	/** Bookkeeping for a drop action. */
+	struct FDropPlan
+	{
+		/** Layer or cluster row whose children are being reordered. */
+		RowHandle GroupRow = InvalidRowHandle;
+		/** Child of GroupRow to insert below, or InvalidRowHandle to insert at the top. */
+		RowHandle InsertBelowRow = InvalidRowHandle;
+		/** Dragged rows in table order. Members of a dragged cluster are left out, as they move with it. */
+		TArray<FDraggedEntry> Dragged;
+		/** Priority layer to assign to the dragged rows, or unset to leave their layers alone. */
+		TOptional<FName> PriorityLayer;
+		/** New sub-priorities are spread evenly inside this open interval. */
+		double UpperBound = 0.0;
+		double LowerBound = 0.0;
+	};
+
+	static RowHandle GetParentRow(const ICoreProvider& Storage, RowHandle Row)
+	{
+		const FMegaMeshRowParentColumn* ParentColumn = Storage.GetColumn<FMegaMeshRowParentColumn>(Row);
+		return ParentColumn ? ParentColumn->Parent : InvalidRowHandle;
+	}
+
+	/** @return The cluster row a member modifier sits under, or InvalidRowHandle for any other row. */
+	static RowHandle GetMemberClusterRow(const ICoreProvider& Storage, RowHandle Row)
+	{
+		const RowHandle ParentRow = GetParentRow(Storage, Row);
+		return OutlinerHierarchy::IsClusterRow(Storage, ParentRow) ? ParentRow : InvalidRowHandle;
+	}
+
+	/** @return The priority layer to assign to rows dropped into GroupRow. Unset for a cluster, as its members keep their own layer setting (the cluster's layer places them). */
+	static TOptional<FName> GetGroupPriorityLayer(const ICoreProvider& Storage, RowHandle GroupRow)
+	{
+		if (OutlinerHierarchy::IsClusterRow(Storage, GroupRow))
+		{
+			return {};
+		}
+
+		const FMegaMeshLayerNameColumn* LayerNameColumn = Storage.GetColumn<FMegaMeshLayerNameColumn>(GroupRow);
+		if (LayerNameColumn == nullptr)
+		{
+			return {};
+		}
+
+		const FMegaMeshPriorityColumn* PriorityColumn = Storage.GetColumn<FMegaMeshPriorityColumn>(GroupRow);
+		if (PriorityColumn == nullptr)
+		{
+			return {};
+		}
+
+		// Clear the layer if dropping to the unassigned group (the unassigned group's column has a display label, not a layer name)
+		return PriorityColumn->Priority == UngroupedLayerIndex ? FName() : LayerNameColumn->Name;
+	}
+
+	/** @return GroupRow's children in table order (descending priority), minus ExcludedRows. */
+	static TArray<FSortableRow> CollectSiblings(const ICoreProvider& Storage, RowHandle GroupRow, const TSet<RowHandle>& ExcludedRows)
+	{
+		TArray<FSortableRow> Siblings = CollectOrderedChildren(Storage, GroupRow);
+		Siblings.RemoveAll([&ExcludedRows](const FSortableRow& Child)
+		{
+			return ExcludedRows.Contains(Child.Row);
+		});
+		return Siblings;
+	}
+
+	/**
+	 * Finds the open sub-priority interval that NumDragged rows are spread into when inserted below Siblings[InsertBelowIndex],
+	 * or at the top when InsertBelowIndex is INDEX_NONE.
+	 * Assumes Siblings is non-empty; an empty group has nothing left to insert relative to.
+	 * @return False when the interval is too narrow for NumDragged distinct values.
+	 */
+	static bool ComputeInsertBounds(const TArray<FSortableRow>& Siblings, int32 InsertBelowIndex, int32 NumDragged, double& OutUpperBound, double& OutLowerBound)
+	{
+		// Room to add above the top row or below the bottom one
+		const double Padding = static_cast<double>(NumDragged + 1);
+
+		if (InsertBelowIndex == INDEX_NONE)
+		{
+			OutUpperBound = Siblings[0].SubPriority + Padding;
+			OutLowerBound = Siblings[0].SubPriority;
+			return true;
+		}
+
+		if (InsertBelowIndex == Siblings.Num() - 1)
+		{
+			OutUpperBound = Siblings.Last().SubPriority;
+			OutLowerBound = Siblings.Last().SubPriority - Padding;
+			return true;
+		}
+
+		OutUpperBound = Siblings[InsertBelowIndex].SubPriority;
+		OutLowerBound = Siblings[InsertBelowIndex + 1].SubPriority;
+		return (OutUpperBound - OutLowerBound) / Padding >= MinSubPriorityGap;
+	}
+
+	/**
+	 * Decides whether a drop is allowed, what should be dropped, and where.
+	 * @param OutError Optionally set to a reason the drop was refused
+	 * @return True if a drop is allowed, false if refused
+	 */
+	static bool BuildDropPlan(const ICoreProvider& Storage, FRowHandleArrayView InputRows, FDropPlan& OutPlan, FText& OutError)
+	{
+		if (InputRows.Num() == 0)
+		{
+			return false;
+		}
+
+		// All InputRows have the same drop target, so just read off the first
+		const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, InputRows[0]);
+		if (TargetRow == InvalidRowHandle)
+		{
+			return false;
+		}
+
+		TSet<RowHandle> SourceRows;
+		SourceRows.Reserve(InputRows.Num());
+		for (const RowHandle InputRow : InputRows)
+		{
+			const RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
+			if (SourceRow == InvalidRowHandle || SourceRow == TargetRow)
+			{
+				return false;
+			}
+			SourceRows.Add(SourceRow);
+		}
+
+		// Don't allow dropping a cluster inside itself
+		const RowHandle TargetClusterRow = GetMemberClusterRow(Storage, TargetRow);
+		if (TargetClusterRow != InvalidRowHandle && SourceRows.Contains(TargetClusterRow))
+		{
+			return false;
+		}
+
+		// Sources are either all members of one cluster, or all layer-level rows (standalone modifiers and clusters)
+		RowHandle SourcesClusterRow = InvalidRowHandle;
+		bool bAnyLayerLevelSource = false;
+
+		for (const RowHandle SourceRow : SourceRows)
+		{
+			FDraggedEntry Dragged;
+			const EPriorityEntryResult EntryResult = MakePriorityEntry(Storage, SourceRow, Dragged.Entry);
+			if (EntryResult == EPriorityEntryResult::ClusterNotLoaded)
+			{
+				OutError = LOCTEXT("ClusterNotLoaded", "Load the cluster to reorder it.");
+				return false;
+			}
+			if (EntryResult != EPriorityEntryResult::Ok)
+			{
+				return false;
+			}
+			Dragged.SubPriority = GetSubPriority(Dragged.Entry);
+			Dragged.SortKey = GetSortKey(Storage, SourceRow);
+
+			if (Dragged.Entry.Cluster != nullptr)
+			{
+				bAnyLayerLevelSource = true;
+			}
+			else
+			{
+				const RowHandle MemberClusterRow = GetMemberClusterRow(Storage, SourceRow);
+				if (MemberClusterRow == InvalidRowHandle)
+				{
+					bAnyLayerLevelSource = true;
+				}
+				else if (SourceRows.Contains(MemberClusterRow))
+				{
+					// Moves with its dragged cluster
+					continue;
+				}
+				else if (SourcesClusterRow != InvalidRowHandle && SourcesClusterRow != MemberClusterRow)
+				{
+					OutError = LOCTEXT("MixedClusterSources", "Members of different clusters can't be reordered together.");
+					return false;
+				}
+				else
+				{
+					SourcesClusterRow = MemberClusterRow;
+				}
+			}
+
+			OutPlan.Dragged.Add(Dragged);
+		}
+
+		if (OutPlan.Dragged.IsEmpty())
+		{
+			return false;
+		}
+
+		const bool bWithinCluster = SourcesClusterRow != InvalidRowHandle;
+		if (bWithinCluster && bAnyLayerLevelSource)
+		{
+			OutError = LOCTEXT("MixedScopeSources", "Cluster members can only be reordered together with members of the same cluster.");
+			return false;
+		}
+
+		// Resolve the group being reordered and the insertion point from the target row
+		if (Storage.HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow))
+		{
+			OutPlan.GroupRow = TargetRow;
+		}
+		else if (OutlinerHierarchy::IsClusterRow(Storage, TargetRow) && TargetRow == SourcesClusterRow)
+		{
+			// Cluster members dropped on their own cluster's row go to the top of the cluster
+			OutPlan.GroupRow = TargetRow;
+		}
+		else if (OutlinerHierarchy::IsClusterRow(Storage, TargetRow) || Storage.HasColumns<FIsMegaMeshModifierTag>(TargetRow))
+		{
+			OutPlan.GroupRow = GetParentRow(Storage, TargetRow);
+			OutPlan.InsertBelowRow = TargetRow;
+		}
+		else
+		{
+			return false;
+		}
+
+		if (!Storage.IsRowAvailable(OutPlan.GroupRow))
+		{
+			return false;
+		}
+
+		// Cluster membership only changes through Cluster / Uncluster, never by dragging
+		if (bWithinCluster && OutPlan.GroupRow != SourcesClusterRow)
+		{
+			OutError = LOCTEXT("DragOutOfCluster", "Modifiers can't be dragged out of their cluster. Use Uncluster Modifiers instead.");
+			return false;
+		}
+		if (!bWithinCluster && OutlinerHierarchy::IsClusterRow(Storage, OutPlan.GroupRow))
+		{
+			// Interpret a drop target after the cluster's last member as a layer-level drop just below the cluster overall.
+			const TArray<FSortableRow> ClusterMembers = CollectOrderedChildren(Storage, OutPlan.GroupRow);
+			if (!ClusterMembers.IsEmpty() && ClusterMembers.Last().Row == OutPlan.InsertBelowRow)
+			{
+				OutPlan.InsertBelowRow = OutPlan.GroupRow;
+				OutPlan.GroupRow = GetParentRow(Storage, OutPlan.GroupRow);
+				if (!Storage.IsRowAvailable(OutPlan.GroupRow))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				// Interpret a drop target in the middle of the cluster members as an attempt to move into the cluster
+				OutError = LOCTEXT("DropIntoCluster", "Rows can't be dropped into a cluster. Drop onto the cluster's own row to place them just below it.");
+				return false;
+			}
+		}
+
+		// Topmost dragged row keeps the highest sub-priority
+		OutPlan.Dragged.Sort();
+
+		const TArray<FSortableRow> Siblings = CollectSiblings(Storage, OutPlan.GroupRow, SourceRows);
+		if (Siblings.IsEmpty())
+		{
+			// No siblings means user attempted to move an entire group, as emptied groups lose their row; in all cases this is either invalid or a no-op.
+			return false;
+		}
+
+		int32 InsertBelowIndex = INDEX_NONE;
+		if (OutPlan.InsertBelowRow != InvalidRowHandle)
+		{
+			InsertBelowIndex = Siblings.IndexOfByPredicate([&OutPlan](const FSortableRow& Sibling)
+			{
+				return Sibling.Row == OutPlan.InsertBelowRow;
+			});
+
+			// Nothing to insert relative to when the row dropped onto is no longer one of the group's children
+			if (InsertBelowIndex == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+
+		if (!ComputeInsertBounds(Siblings, InsertBelowIndex, OutPlan.Dragged.Num(), OutPlan.UpperBound, OutPlan.LowerBound))
+		{
+			OutError = LOCTEXT("PrioritiesTooClose", "Priorities too close. Right-click to Renormalize.");
+			return false;
+		}
+
+		OutPlan.PriorityLayer = GetGroupPriorityLayer(Storage, OutPlan.GroupRow);
+		return true;
+	}
+} // namespace ReorderDropLocals
 
 FMeshPartitionModifierReorderDropHandler::FMeshPartitionModifierReorderDropHandler(
 	TWeakPtr<Editor::DataStorage::ITableViewer> InTableViewer,
@@ -113,160 +404,14 @@ void FMeshPartitionModifierReorderDropHandler::Stop(
 	FWidgetDropHandler::Stop(Storage, DropSystem);
 }
 
-bool FMeshPartitionModifierReorderDropHandler::CanInsertAtTarget(
-	Editor::DataStorage::ICoreProvider& Storage,
-	Editor::DataStorage::RowHandle TargetRow,
-	int32 NumDragged,
-	const TSet<Editor::DataStorage::RowHandle>& DraggedSourceRows) const
-{
-	using namespace Editor::DataStorage;
-
-	const bool bTargetIsLayer = Storage.HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow);
-
-	// Dropping on a layer header always succeeds (fabricates space above the top sibling).
-	if (bTargetIsLayer)
-	{
-		return true;
-	}
-
-	// Find the target's parent layer.
-	const FMegaMeshRowParentColumn* TargetParentColumn = Storage.GetColumn<FMegaMeshRowParentColumn>(TargetRow);
-	if (!TargetParentColumn)
-	{
-		return false;
-	}
-
-	const RowHandle TargetLayerRow = TargetParentColumn->Parent;
-	if (TargetLayerRow == InvalidRowHandle)
-	{
-		return false;
-	}
-
-	const FMegaMeshRowParentColumn* LayerParentColumn = Storage.GetColumn<FMegaMeshRowParentColumn>(TargetLayerRow);
-	if (!LayerParentColumn)
-	{
-		return false;
-	}
-
-	// Build sorted sibling list, excluding dragged rows.
-	struct FSiblingEntry
-	{
-		double Priority;
-		uint32 SortKey;
-		RowHandle Row;
-	};
-	TArray<FSiblingEntry> SiblingsByPriority;
-	SiblingsByPriority.Reserve(LayerParentColumn->ChildrenSet.Num());
-
-	for (const TPair<RowHandle, int32>& Child : LayerParentColumn->ChildrenSet)
-	{
-		const RowHandle SiblingRow = Child.Key;
-		if (DraggedSourceRows.Contains(SiblingRow))
-		{
-			continue;
-		}
-
-		const FTypedElementUObjectColumn* SiblingObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(SiblingRow);
-		if (!SiblingObjectColumn)
-		{
-			continue;
-		}
-
-		const UModifierComponent* Sibling = Cast<UModifierComponent>(SiblingObjectColumn->Object);
-		if (!Sibling)
-		{
-			continue;
-		}
-
-		uint32 SortKey = 0;
-		if (const FMegaMeshModifierSortColumn* SortColumn = Storage.GetColumn<FMegaMeshModifierSortColumn>(SiblingRow))
-		{
-			SortKey = SortColumn->SortKey;
-		}
-
-		SiblingsByPriority.Add({ Sibling->GetPriority(), SortKey, SiblingRow });
-	}
-
-	// Table rows are sorted in descending priority order
-	SiblingsByPriority.Sort([](const FSiblingEntry& A, const FSiblingEntry& B)
-	{
-		if (A.Priority != B.Priority)
-		{
-			return A.Priority > B.Priority;
-		}
-		return A.SortKey > B.SortKey;
-	});
-
-	if (SiblingsByPriority.IsEmpty())
-	{
-		return true;
-	}
-
-	const int32 TargetIndex = SiblingsByPriority.IndexOfByPredicate([TargetRow](const FSiblingEntry& Entry)
-	{
-		return Entry.Row == TargetRow;
-	});
-
-	// Inserting below the bottom-most sibling always succeeds (fabricates space below).
-	if (TargetIndex == INDEX_NONE || TargetIndex == SiblingsByPriority.Num() - 1)
-	{
-		return true;
-	}
-
-	// Inserting between TargetIndex and TargetIndex+1: check gap.
-	const double Gap = SiblingsByPriority[TargetIndex].Priority - SiblingsByPriority[TargetIndex + 1].Priority;
-	return Gap / static_cast<double>(NumDragged + 1) >= MinGapPerItem;
-}
-
 UE::Editor::FWidgetDropHandler::FDropResult FMeshPartitionModifierReorderDropHandler::ResetOperations(
 	Editor::DataStorage::ICoreProvider& Storage,
 	UDropOperationSystem& DropSystem)
 {
-	using namespace Editor::DataStorage;
-	using namespace Editor::DataStorage::Operations;
-
-	for (const RowHandle InputRow : InputRows.GetRows())
-	{
-		const RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
-		if (SourceRow == InvalidRowHandle || !Storage.HasColumns<FIsMegaMeshModifierTag>(SourceRow))
-		{
-			bIsValidDrop = false;
-			return { false };
-		}
-
-		const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, InputRow);
-		if (TargetRow == InvalidRowHandle || TargetRow == SourceRow)
-		{
-			bIsValidDrop = false;
-			return { false };
-		}
-
-		const bool bTargetIsModifier = Storage.HasColumns<FIsMegaMeshModifierTag>(TargetRow);
-		const bool bTargetIsLayer = Storage.HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow);
-		if (!bTargetIsModifier && !bTargetIsLayer)
-		{
-			bIsValidDrop = false;
-			return { false };
-		}
-	}
-
-	// Check whether there is enough priority gap at the insertion point.
-	TSet<RowHandle> DraggedSourceRows;
-	DraggedSourceRows.Reserve(InputRows.GetRows().Num());
-	for (const RowHandle InputRow : InputRows.GetRows())
-	{
-		DraggedSourceRows.Add(Utilities::GetSourceRow(Storage, InputRow));
-	}
-
-	const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, InputRows.GetRows()[0]);
-	if (!CanInsertAtTarget(Storage, TargetRow, InputRows.GetRows().Num(), DraggedSourceRows))
-	{
-		bIsValidDrop = false;
-		return { false, LOCTEXT("PrioritiesTooClose", "Priorities too close. Right-click to Renormalize.") };
-	}
-
-	bIsValidDrop = true;
-	return { true };
+	ReorderDropLocals::FDropPlan Plan;
+	FText Error;
+	bIsValidDrop = ReorderDropLocals::BuildDropPlan(Storage, InputRows.GetRows(), Plan, Error);
+	return { bIsValidDrop, MoveTemp(Error) };
 }
 
 int32 FMeshPartitionModifierReorderDropHandler::ExecuteDrop(
@@ -274,239 +419,27 @@ int32 FMeshPartitionModifierReorderDropHandler::ExecuteDrop(
 	UDropOperationSystem& DropSystem,
 	Editor::DataStorage::FRowHandleArrayView Input)
 {
-	using namespace Editor::DataStorage;
-	using namespace Editor::DataStorage::Operations;
+	using namespace ReorderDropLocals;
 
-	// Resolve all dragged modifiers upfront so we can compute priorities for the batch.
-	struct FDraggedModifier
-	{
-		UModifierComponent* Modifier;
-		RowHandle SourceRow;
-		double OriginalPriority;
-		uint32 SortKey;
-	};
-	TArray<FDraggedModifier> DraggedModifiers;
-	DraggedModifiers.Reserve(Input.Num());
-
-	for (const RowHandle InputRow : Input)
-	{
-		const RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
-		if (SourceRow == InvalidRowHandle)
-		{
-			continue;
-		}
-
-		const FTypedElementUObjectColumn* SourceObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(SourceRow);
-		if (!SourceObjectColumn)
-		{
-			continue;
-		}
-
-		UModifierComponent* Modifier = Cast<UModifierComponent>(SourceObjectColumn->Object);
-		if (!Modifier)
-		{
-			continue;
-		}
-
-		uint32 SortKey = 0;
-		if (const FMegaMeshModifierSortColumn* SortColumn = Storage.GetColumn<FMegaMeshModifierSortColumn>(SourceRow))
-		{
-			SortKey = SortColumn->SortKey;
-		}
-
-		DraggedModifiers.Add({ Modifier, SourceRow, Modifier->GetPriority(), SortKey });
-	}
-
-	if (DraggedModifiers.IsEmpty())
+	FDropPlan Plan;
+	FText Error;
+	if (!BuildDropPlan(Storage, Input, Plan, Error))
 	{
 		return 0;
 	}
 
-	// Sort dragged modifiers by their original priority descending (highest = topmost visual row)
-	// to preserve relative visual order when assigning new priorities.
-	DraggedModifiers.Sort([](const FDraggedModifier& A, const FDraggedModifier& B)
-	{
-		if (A.OriginalPriority != B.OriginalPriority)
-		{
-			return A.OriginalPriority > B.OriginalPriority;
-		}
-		return A.SortKey > B.SortKey;
-	});
+	FScopedTransaction Transaction(LOCTEXT("ReorderModifiers", "Reorder Modifiers"));
 
-	// Use the first input row to determine the shared drop target (all share the same LastTargetRow).
-	const RowHandle TargetRow = Utilities::GetDropTargetRow(Storage, Input[0]);
-	if (TargetRow == InvalidRowHandle)
-	{
-		return 0;
-	}
-
-	const bool bTargetIsLayer = Storage.HasColumns<FIsMegaMeshDefinitionLayerTag>(TargetRow);
-
-	RowHandle TargetLayerRow = InvalidRowHandle;
-	if (bTargetIsLayer)
-	{
-		TargetLayerRow = TargetRow;
-	}
-	else
-	{
-		const FMegaMeshRowParentColumn* TargetParentColumn = Storage.GetColumn<FMegaMeshRowParentColumn>(TargetRow);
-		if (TargetParentColumn)
-		{
-			TargetLayerRow = TargetParentColumn->Parent;
-		}
-	}
-
-	if (TargetLayerRow == InvalidRowHandle)
-	{
-		return 0;
-	}
-
-	const FMegaMeshLayerNameColumn* LayerNameColumn = Storage.GetColumn<FMegaMeshLayerNameColumn>(TargetLayerRow);
-	if (!LayerNameColumn)
-	{
-		return 0;
-	}
-
-	const FName NewLayerName = LayerNameColumn->Name;
-
-	const FMegaMeshRowParentColumn* LayerParentColumn = Storage.GetColumn<FMegaMeshRowParentColumn>(TargetLayerRow);
-	if (!LayerParentColumn)
-	{
-		return 0;
-	}
-
-	// Build a set of all dragged source rows for fast exclusion from the sibling list.
-	TSet<RowHandle> DraggedSourceRows;
-	DraggedSourceRows.Reserve(DraggedModifiers.Num());
-	for (const FDraggedModifier& Dragged : DraggedModifiers)
-	{
-		DraggedSourceRows.Add(Dragged.SourceRow);
-	}
-
-	// Collect siblings in the target layer, excluding all dragged modifiers.
-	// Sort by visual order: descending priority first, SortKey as tiebreaker.
-	// SortKey determines visual position when priorities are equal (higher SortKey = higher in table).
-	struct FSiblingEntry
-	{
-		double Priority;
-		uint32 SortKey;
-		RowHandle Row;
-	};
-	TArray<FSiblingEntry> SiblingsByPriority;
-	SiblingsByPriority.Reserve(LayerParentColumn->ChildrenSet.Num());
-
-	for (const TPair<RowHandle, int32>& Child : LayerParentColumn->ChildrenSet)
-	{
-		const RowHandle SiblingRow = Child.Key;
-		if (DraggedSourceRows.Contains(SiblingRow))
-		{
-			continue;
-		}
-
-		const FTypedElementUObjectColumn* SiblingObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(SiblingRow);
-		if (!SiblingObjectColumn)
-		{
-			continue;
-		}
-
-		const UModifierComponent* Sibling = Cast<UModifierComponent>(SiblingObjectColumn->Object);
-		if (!Sibling)
-		{
-			continue;
-		}
-
-		uint32 SortKey = 0;
-		if (const FMegaMeshModifierSortColumn* SortColumn = Storage.GetColumn<FMegaMeshModifierSortColumn>(SiblingRow))
-		{
-			SortKey = SortColumn->SortKey;
-		}
-
-		SiblingsByPriority.Add({ Sibling->GetPriority(), SortKey, SiblingRow });
-	}
-
-	SiblingsByPriority.Sort([](const FSiblingEntry& A, const FSiblingEntry& B)
-	{
-		if (A.Priority != B.Priority)
-		{
-			return A.Priority > B.Priority;
-		}
-		return A.SortKey > B.SortKey;
-	});
-
-	// Compute the priority range for inserting N dragged modifiers.
-	// We need N evenly spaced values in an open interval (LowerBound, UpperBound).
-	const int32 NumDragged = DraggedModifiers.Num();
-	double UpperBound = 0.0;
-	double LowerBound = 0.0;
-
-	if (SiblingsByPriority.IsEmpty())
-	{
-		// Empty layer: space from (NumDragged, 0) so the first modifier gets the highest value.
-		UpperBound = static_cast<double>(NumDragged);
-		LowerBound = 0.0;
-	}
-	else if (bTargetIsLayer)
-	{
-		// Dropping on layer header: insert above the current top modifier.
-		UpperBound = SiblingsByPriority[0].Priority + static_cast<double>(NumDragged + 1);
-		LowerBound = SiblingsByPriority[0].Priority;
-	}
-	else
-	{
-		const int32 TargetIndex = SiblingsByPriority.IndexOfByPredicate([TargetRow](const FSiblingEntry& Entry)
-		{
-			return Entry.Row == TargetRow;
-		});
-
-		if (TargetIndex == INDEX_NONE || TargetIndex == SiblingsByPriority.Num() - 1)
-		{
-			// Insert below the bottom-most sibling.
-			UpperBound = SiblingsByPriority.Last().Priority;
-			LowerBound = SiblingsByPriority.Last().Priority - static_cast<double>(NumDragged + 1);
-		}
-		else
-		{
-			// Insert between TargetIndex and TargetIndex+1.
-			UpperBound = SiblingsByPriority[TargetIndex].Priority;
-			LowerBound = SiblingsByPriority[TargetIndex + 1].Priority;
-
-			// Check if there is enough room for N distinct values.
-			const double Gap = UpperBound - LowerBound;
-			if (Gap / static_cast<double>(NumDragged + 1) < MinGapPerItem)
-			{
-				// This should not normally be reached since ResetOperations rejects this
-				// case during the drag, but guard against it as a safety net.
-				return 0;
-			}
-		}
-	}
-
-	// Assign evenly spaced priorities within (LowerBound, UpperBound).
-	// DraggedModifiers[0] has the highest original priority and should get the highest new priority.
-	FScopedTransaction Transaction(LOCTEXT("ReorderModifier", "Reorder Modifier"));
-
-	const double Step = (UpperBound - LowerBound) / static_cast<double>(NumDragged + 1);
-	int32 Result = 0;
+	const int32 NumDragged = Plan.Dragged.Num();
+	const double Step = (Plan.UpperBound - Plan.LowerBound) / static_cast<double>(NumDragged + 1);
 
 	for (int32 DraggedIndex = 0; DraggedIndex < NumDragged; ++DraggedIndex)
 	{
-		FDraggedModifier& Dragged = DraggedModifiers[DraggedIndex];
-		const double NewPriority = UpperBound - Step * static_cast<double>(DraggedIndex + 1);
-
-		Dragged.Modifier->Modify();
-
-		if (Dragged.Modifier->GetPriorityLayer() != NewLayerName)
-		{
-			Dragged.Modifier->SetPriorityLayer(NewLayerName);
-		}
-		Dragged.Modifier->SetPriority(NewPriority);
-
-		Storage.AddColumns<FTypedElementSyncFromWorldTag>(Dragged.SourceRow);
-		Dragged.Modifier->OnChanged(Dragged.Modifier->ComputeBounds(), EChangeType::StateChange);
-		++Result;
+		const double NewSubPriority = Plan.UpperBound - Step * static_cast<double>(DraggedIndex + 1);
+		WritePriorityEntry(Storage, Plan.Dragged[DraggedIndex].Entry, NewSubPriority, Plan.PriorityLayer);
 	}
 
-	return Result;
+	return NumDragged;
 }
 
 } // namespace UE::MeshPartition

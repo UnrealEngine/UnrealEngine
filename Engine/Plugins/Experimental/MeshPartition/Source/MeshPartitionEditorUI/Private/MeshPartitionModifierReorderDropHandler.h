@@ -14,9 +14,10 @@ namespace UE::MeshPartition
 {
 
 /**
- * Drop handler that reorders modifier components within or across priority layers by dragging
+ * Drop handler that reorders modifier components/clusters within or across priority layers by dragging
  * rows in the Mesh Partition Outliner. Modifiers are ordered DESCENDING by sub-priority: 
  * topmost row = highest value, bottommost row = lowest value.
+ * Clustered modifiers can only be reordered within their cluster.
  */
 class FMeshPartitionModifierReorderDropHandler final : public UE::Editor::FWidgetDropHandler
 {
@@ -57,13 +58,6 @@ protected:
 
 private:
 	Editor::DataStorage::RowHandle GetDropTarget(Editor::DataStorage::ICoreProvider& Storage) const;
-
-	/** Check whether there is enough priority gap at the target insertion point for NumDragged items. */
-	bool CanInsertAtTarget(
-		Editor::DataStorage::ICoreProvider& Storage,
-		Editor::DataStorage::RowHandle TargetRow,
-		int32 NumDragged,
-		const TSet<Editor::DataStorage::RowHandle>& DraggedSourceRows) const;
 
 	TWeakPtr<Editor::DataStorage::ITableViewer> TableViewer;
 	Editor::DataStorage::RowHandle LastTargetRow = Editor::DataStorage::InvalidRowHandle;

@@ -536,9 +536,6 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 			FObserver::OnAdd<FIsMegaMeshObjectTag>(),
 			[](IQueryContext& Context, RowHandle Row, FTypedElementUObjectColumn& Object, FMegaMeshBuildToStatus& BuildToStatus)
 			{
-				// This is the same value the Builder uses... TODO: Makes sure these are kept in sync in case the builder changes
-				constexpr uint32 UngroupedLayerIndex = TNumericLimits<uint32>::Max();
-
 				BuildToStatus.LayerBuildToIndex = UngroupedLayerIndex;
 				BuildToStatus.ModiferToBuildTo = InvalidRowHandle;
 			})
@@ -1559,9 +1556,6 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 		{
 			UnresolvedRows.Append(FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
 		}));
-
-	// This is the same value the Builder uses... TODO: Makes sure these are kept in sync in case the builder changes
-	constexpr uint32 UngroupedLayerIndex = TNumericLimits<uint32>::Max();
 
 	for (RowHandle ComponentRow : UnresolvedRows.GetRows())
 	{

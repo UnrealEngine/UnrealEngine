@@ -144,7 +144,7 @@ static FText ResolveLayerIndexText(UE::Editor::DataStorage::ICoreProvider* DataS
 	{
 		return FText::GetEmpty();
 	}
-	if (PriorityColumn->Priority != TNumericLimits<uint32>::Max())
+	if (PriorityColumn->Priority != UngroupedLayerIndex)
 	{
 		return FText::AsNumber(PriorityColumn->Priority);
 	}
