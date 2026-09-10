@@ -303,21 +303,31 @@ bool FFileManagerGeneric::Move( const TCHAR* Dest, const TCHAR* Src, bool Replac
 	if( GetLowLevel().FileExists( Dest ) && Replace && !GetLowLevel().DeleteFile( Dest ) && !bDoNotRetryOrError )
 	{
 		// If the delete failed, throw a warning but retry before we throw an error
-		UE_LOGF( LogFileManager, Warning, "DeleteFile was unable to delete '%ls', retrying in .5s...", Dest );
+		UE_LOGF( LogFileManager, Warning, "DeleteFile was unable to delete '%ls', retrying...", Dest );
 
-		// Wait just a little bit( i.e. a totally arbitrary amount )...
-		FPlatformProcess::Sleep( 0.5f );
+		// Handle holders (scanner, indexer, backup agent) usually release within a few ms, so escalate the wait instead
+		// of paying a flat half second on every collision.
+		static constexpr float RetryDelaysSeconds[] = { 0.005f, 0.010f, 0.025f, 0.060f, 0.150f, 0.250f };
 
-		// Try again
-		if( !GetLowLevel().DeleteFile( Dest ) )
+		bool bDeleted = false;
+		for (float RetryDelaySeconds : RetryDelaysSeconds)
+		{
+			FPlatformProcess::Sleep(RetryDelaySeconds);
+
+			if (GetLowLevel().DeleteFile(Dest))
+			{
+				bDeleted = true;
+				break;
+			}
+		}
+
+		if (!bDeleted)
 		{
 			UE_LOGF( LogFileManager, Error, "Error deleting file '%ls'.", Dest );
 			return false;
 		}
-		else
-		{
-			UE_LOGF( LogFileManager, Warning, "DeleteFile recovered during retry!" );
-		}		
+
+		UE_LOGF( LogFileManager, Warning, "DeleteFile recovered during retry!" );
 	}
 
 	if( !GetLowLevel().MoveFile( Dest, Src ) )
