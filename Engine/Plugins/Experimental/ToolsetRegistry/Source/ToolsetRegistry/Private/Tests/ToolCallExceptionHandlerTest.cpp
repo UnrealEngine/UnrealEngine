@@ -31,6 +31,17 @@ BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
 			TopFrame->Object, *TopFrame,
 			FBlueprintExceptionInfo(ExceptionType, FText()));
 	}
+
+	// Throw a blueprint exception carrying an error message.
+	static void ThrowScriptExceptionWithMessage(
+		EBlueprintExceptionType::Type ExceptionType, const FString& Message)
+	{
+		FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame();
+		check(TopFrame);
+		FBlueprintCoreDelegates::ThrowScriptException(
+			TopFrame->Object, *TopFrame,
+			FBlueprintExceptionInfo(ExceptionType, FText::FromString(Message)));
+	}
 END_DEFINE_SPEC(FToolCallExceptionHandlerSpec)
 
 void FToolCallExceptionHandlerSpec::Define()
@@ -63,6 +74,39 @@ void FToolCallExceptionHandlerSpec::Define()
 					UE::ToolsetRegistry::RaiseScriptError(Error2);
 				});
 			TestEqual(TEXT("Error matches"), Handler.GetException(), Error1 + TEXT("\n") + Error2);
+		});
+
+		It(TEXT("Names the executing frame on a VM-thrown exception carrying a message"), [this]()
+		{
+			// The handler captures every script exception raised under the call, including ones
+			// thrown by the VM in code the tool never authored. Those arrive with no indication of
+			// where they came from, so the frame is the only thing that locates them.
+			const FString Message = TEXT("Accessed None trying to read (real) property Foo");
+			FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn(
+				[&Message]()
+				{
+					ThrowScriptExceptionWithMessage(
+						EBlueprintExceptionType::AccessViolation, Message);
+				});
+			const FString ExceptionMessage = Handler.GetException();
+			TestTrue(TEXT("Keeps the thrown text"), ExceptionMessage.Contains(Message));
+			TestTrue(TEXT("Names the frame"), ExceptionMessage.Contains(TEXT(" (in ")));
+		});
+
+		It(TEXT("Leaves an error the tool raised itself verbatim"), [this]()
+		{
+			// The tool authored this text and the caller knows which tool it invoked, so naming the
+			// frame would only add noise to a message that is already specific.
+			const FString Message = TEXT("add_comment_box needs either nodes to wrap or a rect");
+			FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn(
+				[&Message]()
+				{
+					ThrowScriptExceptionWithMessage(
+						EBlueprintExceptionType::UserRaisedError, Message);
+				});
+			TestEqual(TEXT("Undecorated"), Handler.GetException(), Message);
 		});
 
 		It(TEXT("Reports errors when no error message is provided"), [this]()
