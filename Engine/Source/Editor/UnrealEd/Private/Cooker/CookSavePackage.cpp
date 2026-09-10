@@ -51,6 +51,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "UObject/CookEnums.h"
+#include "UObject/LinkerInstancingContext.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ObjectSaveOverride.h"
@@ -728,6 +730,59 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	// Indicate Setup was successful
 	bPlatformSetupSuccessful = true;
 	SavePackageResult = ESavePackageResult::Success;
+
+	SetupWorldForPlatform();
+}
+
+void FSaveCookedPackageContext::SetupWorldForPlatform()
+{
+	// UEditorEngine::Save synthesizes a physics scene for a world that has none, clearing and re-registering the world's
+	// components before the save and clearing them again afterwards. Package writers that save a package more than once
+	// (-DiffOnly, -IncrementalValidate) would repeat that before each save; re-registration respawns child actors and
+	// re-runs registration-time fixups after PreSave has already run, so the later saves would serialize different
+	// objects than the first. Synthesizing the scene here, once per platform, lets every save find it already present.
+	if (!World || CommitType != EReachability::Runtime || COTFS.bSkipSave)
+	{
+		return;
+	}
+
+	// Component registration reads assets, config and the asset registry; attribute those reads to this package's
+	// save the way UEditorEngine::Save does, otherwise the trackers ignore them and the package's recorded
+	// dependencies would be incomplete
+	UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
+
+	bool bForceInitialized = false;
+	if (!GEditor->InitializePhysicsSceneForSaveIfNecessary(World, bForceInitialized))
+	{
+		return;
+	}
+
+	// Same policy as UEditorEngine::BeginEditorSave: a world its loader asked to keep initialized must stay
+	// initialized after the save, so its teardown must not tear the world down
+	if (bForceInitialized)
+	{
+		FLinkerLoad* LinkerLoad = Package->GetLinker();
+		if (LinkerLoad && LinkerLoad->GetInstancingContext().HasTag(UWorld::KeepInitializedDuringLoadTag))
+		{
+			bForceInitialized = false;
+		}
+	}
+
+	bWorldInitializedForPlatform = true;
+	bWorldInitializationForPlatformWasForced = bForceInitialized;
+}
+
+void FSaveCookedPackageContext::TeardownWorldForPlatform()
+{
+	if (bWorldInitializedForPlatform)
+	{
+		UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
+		GEditor->CleanupPhysicsSceneThatWasInitializedForSave(World, bWorldInitializationForPlatformWasForced);
+	}
+	bWorldInitializedForPlatform = false;
+	bWorldInitializationForPlatformWasForced = false;
 }
 
 bool IsRetryErrorCode(ESavePackageResult Result)
@@ -738,6 +793,10 @@ bool IsRetryErrorCode(ESavePackageResult Result)
 void FSaveCookedPackageContext::FinishPlatform()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSaveCookedPackageContext::FinishPlatform);
+	if (bPlatformSetupSuccessful)
+	{
+		TeardownWorldForPlatform();
+	}
 	check(PlatformIndex >= 0 && PlatformDependencies.IsValidIndex(PlatformIndex));
 
 	bool bSuccessful = HasSavePackageResult() ? SavePackageResult.IsSuccessful() : false;
