@@ -9,6 +9,7 @@ namespace uba
 		std::string file, named, config, font;
 		std::string channel = "Default";
 		std::string screenshot;
+		std::string settingsTest;
 		unsigned replay = 0;
 		unsigned smokeFrames = 0;
 		bool listen = true;

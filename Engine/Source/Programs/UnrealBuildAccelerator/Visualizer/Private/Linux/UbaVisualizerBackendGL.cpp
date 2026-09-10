@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaVisualizerBackendGL.h"
-#define GL_GLEXT_PROTOTYPES 1
-#include <GL/gl.h>
-#include <GL/glext.h>
-#include <ft2build.h>
-#include FT_FREETYPE_H
+#include "UbaVisualizerLinuxApi.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

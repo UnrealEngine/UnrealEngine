@@ -5,6 +5,7 @@
 
 #include "UbaVisualizerLinux.h"
 #include "UbaVisualizerLiveTest.h"
+#include "UbaVisualizerLinuxApi.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +13,14 @@
 
 int main(int argc, char* argv[])
 {
+	if (argc == 2 && !std::strcmp(argv[1], "-check-runtime"))
+	{
+		uba::VisualizerLinuxLibraries libraries;
+		std::string error;
+		if (!libraries.Load(error)) { std::fprintf(stderr,"%s\n",error.c_str()); return 1; }
+		std::puts("Linux visualizer system runtime libraries and entry points are available.");
+		return 0;
+	}
 	if (argc == 3 && !std::strcmp(argv[1], "-live-test-producer"))
 		return uba::RunLinuxTraceProducer(argv[2]);
 	uba::VisualizerLinuxOptions options;
@@ -31,6 +40,8 @@ int main(int argc, char* argv[])
 				"  -screenshot=/path/image.ppm Save the last smoke frame (test only)\n"
 				"  -self-test                  Run renderer/input regressions and exit\n"
 				"  -live-test                  Test independent live mapping producers\n"
+				"  -check-runtime              Check system runtime libraries without opening a window\n"
+				"  -settings-test=PHASE        Persistence regression (write/read/disable/read-disabled/manual/read-manual/close/read-close)\n"
 				"Requires a Wayland session (including WSLg) and OpenGL 3.3.\n"
 				"Wheel: scroll; Shift+wheel: zoom; Ctrl+wheel: font/lane size.\n"
 				"Left/middle drag: pan; double-click: pin; right click: menu; F1: help; Esc: dismiss/clear.");
@@ -45,6 +56,7 @@ int main(int argc, char* argv[])
 		else if (!std::strncmp(arg,"-screenshot=",12)) options.screenshot = arg+12;
 		else if (!std::strcmp(arg,"-self-test")) options.selfTest = true;
 		else if (!std::strcmp(arg,"-live-test")) options.liveTest = true;
+		else if (!std::strncmp(arg,"-settings-test=",15)) options.settingsTest = arg+15;
 		else if (!std::strncmp(arg,"-replay=",8) || !std::strncmp(arg,"-smoke-frames=",14))
 		{
 			const char* number = std::strchr(arg,'=')+1;
@@ -60,6 +72,16 @@ int main(int argc, char* argv[])
 		(!options.screenshot.empty() && !options.smokeFrames))
 	{ std::fputs("Use one trace source; -replay requires -file; -screenshot requires -smoke-frames.\n",stderr); return 2; }
 	if (options.selfTest && !options.smokeFrames) options.smokeFrames = 3;
+	if (!options.settingsTest.empty())
+	{
+		bool writes=options.settingsTest=="write"||options.settingsTest=="disable"||options.settingsTest=="manual"||options.settingsTest=="close";
+		bool reads=options.settingsTest=="read"||options.settingsTest=="read-disabled"||options.settingsTest=="read-manual"||options.settingsTest=="read-close";
+		if ((!writes&&!reads)||(writes&&options.config.empty())||options.selfTest||options.liveTest)
+		{ std::fputs("Invalid settings-test phase; writing phases require an explicit isolated -config path.\n",stderr); return 2; }
+		// The write phase exits when the normal idle-save timer actually fires.
+		// Other phases use ordinary close handling after two rendered frames.
+		options.smokeFrames=options.settingsTest=="write"?0:2;
+	}
 	if (options.liveTest)
 	{
 		if (!options.file.empty() || !options.named.empty() || options.smokeFrames)

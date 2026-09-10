@@ -7,6 +7,16 @@ binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
 out="${2:-$uba/Codex/visualizer-linux-tests}"
 mkdir -p "$out"
 "$binary" --help > "$out/help.txt"
+"$binary" -check-runtime > "$out/runtime.txt" 2>&1
+readelf -d "$binary" > "$out/dynamic.txt"
+python3 - "$out/dynamic.txt" <<'PY'
+import pathlib
+import sys
+needed = [line for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if "(NEEDED)" in line]
+desktop = ("libwayland", "libEGL", "libGL.", "libfreetype", "libxkbcommon")
+assert not any(name in line for line in needed for name in desktop), "Desktop libraries must be runtime-loaded, not link inputs"
+print("PASS: desktop libraries are not ELF link dependencies")
+PY
 "$binary" -live-test > "$out/live.log" 2>&1
 if "$binary" -replay=invalid > "$out/invalid-argument.log" 2>&1; then
 	echo "FAIL: invalid argument accepted" >&2; exit 1
@@ -27,6 +37,6 @@ python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/errors.uba" --helpers 3 
 if "$binary" "-file=$out/not-a-trace.uba" -smoke-frames=1 > "$out/missing-file.log" 2>&1; then
 	echo "FAIL: missing trace accepted" >&2; exit 1
 fi
-readelf -d "$binary" > "$out/dynamic.txt"
+bash "$uba/Visualizer/Tests/LinuxSettingsPersistence.sh" "$binary" "$out/settings"
 echo "PASS: live shared-memory producers, argument/display/file failures, renderer/input regressions, overview, labels, errors and replay."
 echo "Renderer and screenshots: $out"

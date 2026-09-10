@@ -16,7 +16,6 @@ public class UbaVisualizerTarget : TargetRules
 		if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			bIsBuildingConsoleApplication = true;
-			AdditionalLinkerArguments += " -Wl,--allow-shlib-undefined"; // System graphics DSOs are link inputs, not bundled runtime libraries. Their transitive dependencies are supplied by the target Linux distro.
 		}
 
 		// Program targets default to the DPI-unaware manifest and get bitmap-stretched on scaled displays

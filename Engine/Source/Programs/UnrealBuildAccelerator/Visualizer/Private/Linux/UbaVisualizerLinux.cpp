@@ -7,17 +7,7 @@
 #include "UbaVisualizerLiveTest.h"
 #include "UbaTraceChannel.h"
 #include "UbaLogger.h"
-#include <wayland-client.h>
-#include <wayland-egl.h>
-#include <wayland-cursor.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GL/gl.h>
-#include <xkbcommon/xkbcommon.h>
-#include <xkbcommon/xkbcommon-keysyms.h>
-#include "xdg-shell-client-protocol.h"
-#include "viewporter-client-protocol.h"
-#include "fractional-scale-v1-client-protocol.h"
+#include "UbaVisualizerLinuxApi.h"
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -52,6 +42,7 @@ namespace uba
 			void CopyTextToClipboard(const TString& text) override;
 			void PaintEmptyScreen(PaintContext& context) override;
 			void ExecutePlatformMenuCommand(u32 command) override;
+			void MarkSettingsDirty() override;
 			bool OpenFile(const char* path, u32 replay);
 			bool Click(POINT point, bool doubleClick);
 			void Key(xkb_keysym_t key, const char* utf8, bool control, bool shift);
@@ -63,6 +54,7 @@ namespace uba
 		public:
 			static constexpr int TitleHeight = 28;
 			const VisualizerLinuxOptions& options;
+			VisualizerLinuxLibraries libraries; // Outlives every desktop object below.
 			LoggerWithWriter logger{g_consoleLogWriter};
 			wl_display* display = nullptr;
 			wl_registry* registry = nullptr;
@@ -103,6 +95,10 @@ namespace uba
 			POINT point = {-1,-1}, dragPoint = {};
 			float surfaceX = 0, surfaceY = 0, scale = 1;
 			int width = 1500, height = 1000;
+			int normalWidth = 1500, normalHeight = 1000;
+			bool maximized = false, settingsDirty = false;
+			int64_t settingsSaveAt = 0;
+			u32 settingsSaveCount = 0;
 			u32 serial = 0;
 			bool configured = false, running = true, dirty = true, focused = false, dragging = false, failed = false;
 			bool control = false, shift = false;
@@ -163,6 +159,54 @@ namespace uba
 				if (display) wl_display_disconnect(display);
 			}
 			void Error(const char* text) { logger.Error(TC("%s"),text); failed = true; running = false; }
+			bool CanWriteSettings() const
+			{
+				if(!options.settingsTest.empty())
+					return options.settingsTest=="write"||options.settingsTest=="disable"||options.settingsTest=="manual"||options.settingsTest=="close";
+				// Regression captures must never rewrite the source-tree fixture
+				// configs or the user's default profile.
+				return !options.smokeFrames&&!options.selfTest&&!options.liveTest;
+			}
+			void QueueSettingsSave()
+			{
+				settingsDirty=true;
+				settingsSaveAt=view&&view->m_config.AutoSaveSettings&&CanWriteSettings()?Clock::now()+400:0;
+			}
+			bool SaveSettings(bool force, bool feedback = false)
+			{
+				if(!view||!CanWriteSettings())return true;
+				if(!force&&(!settingsDirty||!view->m_config.AutoSaveSettings))return true;
+				view->m_config.width=u32(normalWidth);
+				view->m_config.height=u32(normalHeight);
+				view->m_config.placementInPixels=false;
+				bool ok=view->SaveConfig();
+				settingsSaveAt=0; // On failure retry on the next edit/explicit save, not in a busy loop.
+				if(ok){settingsDirty=false;++settingsSaveCount;}
+				if(feedback||!ok)
+				{
+					view->m_zoomFeedbackText=ok?TC("Settings saved"):TC("Could not save settings (see console)");
+					view->m_zoomFeedbackUntil=GetTime()+MsToTime(2500);
+					dirty=true;
+				}
+				if(!ok)logger.Error(TC("Unable to save visualizer settings to %s"),view->m_config.filename.c_str());
+				return ok;
+			}
+			std::string SettingsPath()
+			{
+				if(!options.config.empty())
+				{
+					if(options.config[0]=='/')return options.config;
+					char cwd[PATH_MAX];
+					if(!getcwd(cwd,sizeof(cwd))){Error("Cannot resolve the relative settings path");return {};}
+					return std::string(cwd)+"/"+options.config;
+				}
+				const char* root=std::getenv("XDG_CONFIG_HOME");
+				if(root&&root[0]=='/')return std::string(root)+"/UbaVisualizer/settings.toml";
+				const char* home=std::getenv("HOME");
+				if(home&&home[0]=='/')return std::string(home)+"/.config/UbaVisualizer/settings.toml";
+				Error("Set HOME or an absolute XDG_CONFIG_HOME, or supply -config=/path/settings.toml");
+				return {};
+			}
 			void Resize()
 			{
 				if (!eglWindow) return;
@@ -173,6 +217,15 @@ namespace uba
 					backend->SetScale(scale); backend->Resize(width,height);
 					view->m_clientWidth = width; view->m_clientHeight = height-TitleHeight;
 					view->RecalculateLayout(); view->UpdateScrollbars(false);
+					if(!maximized)
+					{
+						normalWidth=width;normalHeight=height;
+						if(view->m_config.width!=u32(width)||view->m_config.height!=u32(height))
+						{
+							view->m_config.width=u32(width);view->m_config.height=u32(height);
+							QueueSettingsSave();
+						}
+					}
 				}
 				dirty = true;
 				resizeFrame = true;
@@ -306,7 +359,11 @@ namespace uba
 					return -float(a.distance)*(canonical?12.f:mouse?4.f:1.f);
 				};
 				float dx=delta(WL_POINTER_AXIS_HORIZONTAL_SCROLL),dy=delta(WL_POINTER_AXIS_VERTICAL_SCROLL);
-				if(dx!=0 || dy!=0){view->HandleScroll(point,dx,dy,control,shift);dirty=true;}
+				if(dx!=0 || dy!=0)
+				{
+					if(view->HandleScroll(point,dx,dy,control,shift))view->MarkSettingsDirty();
+					dirty=true;
+				}
 				if(wheel[0].stopped || wheel[1].stopped)view->EndScrollZoomGesture();
 				wheel[0]={};wheel[1]={};
 			}
@@ -422,6 +479,16 @@ namespace uba
 			}
 			bool Initialize()
 			{
+				std::string configPath=SettingsPath();
+				if(configPath.empty())return false;
+				VisualizerConfig settings(configPath.c_str());
+				bool hasSettings=access(configPath.c_str(),F_OK)==0;
+				if(hasSettings&&!settings.Load(logger)){Error("Cannot load visualizer settings; leaving the existing profile unchanged");return false;}
+				if(!hasSettings&&errno!=ENOENT){Error("Cannot access visualizer settings; check the profile path and permissions");return false;}
+				width=normalWidth=int(std::clamp(settings.width,320u,16384u));
+				height=normalHeight=int(std::clamp(settings.height,200u,16384u));
+				std::string runtimeError;
+				if(!libraries.Load(runtimeError)){Error(runtimeError.c_str());return false;}
 				display=wl_display_connect(nullptr);
 				if(!display){Error("Cannot connect to Wayland. Run in a Wayland desktop or WSLg; check WAYLAND_DISPLAY and XDG_RUNTIME_DIR.");return false;}
 				xkbContext=xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -475,7 +542,19 @@ namespace uba
 				xdg_surface_add_listener(shellSurface,&surfaceListener,this);
 				toplevel=xdg_surface_get_toplevel(shellSurface);
 				static const xdg_toplevel_listener topListener={
-					[](void* d,xdg_toplevel*,int32_t w,int32_t h,wl_array*){auto& host=*static_cast<LinuxHost*>(d);if(w>0)host.width=w;if(h>0)host.height=h;},
+					[](void* d,xdg_toplevel*,int32_t w,int32_t h,wl_array* states)
+					{
+						auto& host=*static_cast<LinuxHost*>(d);
+						host.maximized=false;
+						if(states&&states->data)
+							for(size_t i=0;i<states->size/sizeof(u32);++i)
+							{
+								u32 state=static_cast<const u32*>(states->data)[i];
+								if(state==1||state==2)host.maximized=true; // xdg_toplevel: maximized/fullscreen
+							}
+						if(w>0)host.width=w;if(h>0)host.height=h;
+						if(!host.maximized){host.normalWidth=host.width;host.normalHeight=host.height;}
+					},
 					[](void* d,xdg_toplevel*){static_cast<LinuxHost*>(d)->running=false;}};
 				xdg_toplevel_add_listener(toplevel,&topListener,this);
 				xdg_toplevel_set_title(toplevel,title.c_str());
@@ -501,18 +580,6 @@ namespace uba
 				logger.Info(TC("Linux renderer: %s; OpenGL %s"),reinterpret_cast<const char*>(glGetString(GL_RENDERER)),reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 				backend=std::make_unique<VisualizerBackendGL>();
 				if(!backend->Initialize(options.font.c_str(),scale)){Error(backend->GetError());return false;}
-				std::string configPath=options.config;
-				if(configPath.empty())
-				{
-					const char* root=std::getenv("XDG_CONFIG_HOME");const char* home=std::getenv("HOME");
-					configPath=root && *root ? root : home && *home ? std::string(home)+"/.config" : ".";
-					mkdir(configPath.c_str(),0700);
-					configPath+="/UbaVisualizer";
-					mkdir(configPath.c_str(),0700);
-					configPath+="/settings.toml";
-				}
-				VisualizerConfig settings(configPath.c_str());
-				if(access(configPath.c_str(),F_OK)==0) settings.Load(logger);
 				view=std::make_unique<LinuxView>(settings,logger,*backend,*this);
 				view->InitBrushes();view->UpdateDefaultFont();view->UpdateProcessFont();view->UpdateFont(view->m_popupFont,view->m_defaultFont.height,false);
 				backend->SetTopInset(TitleHeight);Resize();
@@ -535,6 +602,7 @@ namespace uba
 					view->PostNewTitle(view->GetTitlePrefix(listeningTitle).Appendf(TC("Listening for live traces on channel '%s'"), options.channel.c_str()));
 				}
 				dirty=true;
+				if(!hasSettings)QueueSettingsSave();
 				return true;
 			}
 			bool Screenshot(const char* path = nullptr)
@@ -721,10 +789,100 @@ namespace uba
 				logger.Info(TC("PASS: native double-click, drag cancellation, pinned Details, Ctrl-wheel, touchpad, link hover and timeline font"));
 				return true;
 			}
+			bool RunSettingsTest()
+			{
+				auto require=[&](bool ok,const char* reason){if(!ok)Error(reason);return ok;};
+				auto clickMenu=[&](u32 command)
+				{
+					view->OpenMenu(VisualizerMenuKind::Options,{30,40});
+					RenderView();
+					for(auto& row:view->m_contextMenuRows)
+						if(row.command==command&&row.enabled)
+						{
+							POINT p{(row.rect.left+row.rect.right)/2,(row.rect.top+row.rect.bottom)/2};
+							return view->HandleContextMenuClick(p);
+						}
+					return false;
+				};
+				auto& c=view->m_config;
+				const auto& phase=options.settingsTest;
+				if(phase=="write")
+				{
+					if(!require(!c.ScaleHorizontalWithScrollWheel&&c.AutoSaveSettings,"Settings write test requires a fresh profile"))return false;
+					if(!require(clickMenu(Popup_ScaleHorizontalWithScrollWheel)&&c.ScaleHorizontalWithScrollWheel,
+						"Wheel zoom menu item must toggle its actual setting"))return false;
+					view->OpenMenu(VisualizerMenuKind::Options,{30,40});
+					bool checked=false;
+					for(auto& row:view->m_contextMenuRows)
+						if(row.command==Popup_ScaleHorizontalWithScrollWheel)checked=row.checked;
+					view->CloseContextMenu(false);
+					if(!require(checked,"Wheel zoom checkbox must remain checked when reopening Options"))return false;
+					POINT anchor{width/2,view->GetSummaryHeight()+50};
+					Motion(wl_fixed_from_int(anchor.x),wl_fixed_from_int(anchor.y+TitleHeight));
+					control=shift=false;view->EndScrollZoomGesture();
+					float oldScale=c.horizontalScaleValue,oldY=view->m_scrollPosY;
+					WheelDistance(WL_POINTER_AXIS_VERTICAL_SCROLL,wl_fixed_from_int(-10));
+					WheelDiscrete(WL_POINTER_AXIS_VERTICAL_SCROLL,-1);WheelFrame();
+					if(!require(c.horizontalScaleValue>oldScale&&view->m_scrollPosY==oldY,
+						"Enabled wheel setting must zoom horizontally without modifier keys"))return false;
+					if(!require(clickMenu(Popup_DarkMode)&&!c.DarkMode,"Theme setting must be actionable"))return false;
+					c.fontSize=16;c.tooltipFontSize=15;c.menuFontSize=14;c.boxHeight=10;c.graphHeight=80;
+					c.ProcessTooltipDetailsExpanded=true;
+					view->UpdateDefaultFont();view->UpdateProcessFont();view->DirtyBitmaps(true);
+					width=normalWidth=1180;height=normalHeight=760;maximized=false;Resize();
+					view->MarkSettingsDirty();
+					view->m_zoomFeedbackText.clear();view->m_zoomFeedbackUntil=0;
+					logger.Info(TC("Settings regression: waiting for the normal idle-save timer"));
+					return true;
+				}
+				if(phase=="disable")
+				{
+					if(!require(c.AutoSaveSettings&&c.ScaleHorizontalWithScrollWheel&&!c.DarkMode,"Disable test must load the previous saved profile"))return false;
+					if(!require(clickMenu(Popup_AutoSaveSettings)&&!c.AutoSaveSettings,"Remember setting must toggle off"))return false;
+					if(!require(clickMenu(Popup_ScaleHorizontalWithScrollWheel)&&!c.ScaleHorizontalWithScrollWheel&&
+						clickMenu(Popup_DarkMode)&&c.DarkMode,"Unsaved edits must still affect the current window"))return false;
+					return true;
+				}
+				if(phase=="manual")
+				{
+					if(!require(!c.AutoSaveSettings&&c.ScaleHorizontalWithScrollWheel&&!c.DarkMode,"Disabled autosave must not have stored subsequent edits"))return false;
+					if(!require(clickMenu(Popup_ScaleHorizontalWithScrollWheel)&&clickMenu(Popup_DarkMode)&&
+						clickMenu(Popup_SaveSettings)&&settingsSaveCount!=0,"Save settings now must work with autosave disabled"))return false;
+					return true;
+				}
+				if(phase=="close")
+				{
+					if(!require(!c.AutoSaveSettings&&!c.ScaleHorizontalWithScrollWheel&&c.DarkMode,
+						"Close test must load the manually saved profile"))return false;
+					if(!require(clickMenu(Popup_AutoSaveSettings)&&c.AutoSaveSettings&&
+						clickMenu(Popup_ScaleHorizontalWithScrollWheel)&&c.ScaleHorizontalWithScrollWheel&&
+						clickMenu(Popup_Quit)&&!running,"Quit must flush pending preference edits before the debounce timer"))return false;
+					return true;
+				}
+				bool manual=phase=="read-manual";
+				bool closed=phase=="read-close";
+				bool expectedRemember=phase=="read"||closed;
+				if(!require(c.AutoSaveSettings==expectedRemember&&c.ScaleHorizontalWithScrollWheel==!manual&&c.DarkMode==(manual||closed),
+					"Preferences were not restored correctly in the fresh process"))return false;
+				if(!require(c.fontSize==16&&c.tooltipFontSize==15&&c.menuFontSize==14&&c.boxHeight==10&&c.graphHeight==80&&c.ProcessTooltipDetailsExpanded,
+					"Font, graph, process and detail preferences were not restored"))return false;
+				if(!require(c.width==1180&&c.height==760&&width==1180&&height==760,
+					"Saved window size must be applied before creating the native window"))return false;
+				Motion(wl_fixed_from_int(width/2),wl_fixed_from_int(view->GetSummaryHeight()+50+TitleHeight));
+				control=shift=false;view->EndScrollZoomGesture();
+				float restoredScale=c.horizontalScaleValue;
+				WheelDistance(WL_POINTER_AXIS_VERTICAL_SCROLL,wl_fixed_from_int(-10));
+				WheelDiscrete(WL_POINTER_AXIS_VERTICAL_SCROLL,-1);WheelFrame();
+				if(!require(c.ScaleHorizontalWithScrollWheel?c.horizontalScaleValue>restoredScale:c.horizontalScaleValue==restoredScale,
+					"Restored wheel preference must control real unmodified wheel behavior"))return false;
+				logger.Info(TC("PASS: fresh-process settings restore (%s)"),phase.c_str());
+				return true;
+			}
 			int Run()
 			{
 				if(!Initialize())return 1;
 				if(options.liveTest) liveTest = std::make_unique<LinuxLiveTraceTest>(options.channel.c_str());
+				if(!options.settingsTest.empty()&&!RunSettingsTest())return 1;
 				if(options.selfTest)
 				{
 					if(!backend->RunRegressionTests()){Error(backend->GetError());return 1;}
@@ -751,6 +909,15 @@ namespace uba
 					if(wl_display_dispatch_pending(display)<0){Error("Wayland disconnected");break;}
 					FlushClipboard();
 					auto now=Clock::now();
+					if(settingsSaveAt&&now>=settingsSaveAt)
+					{
+						bool saved=SaveSettings(false);
+						if(options.settingsTest=="write")
+						{
+							if(!saved){Error("Settings regression: automatic save failed");break;}
+							if(settingsSaveCount){logger.Info(TC("PASS: idle automatic settings save"));running=false;}
+						}
+					}
 					if(now>=nextUpdate)
 					{
 						if(channel)
@@ -795,6 +962,7 @@ namespace uba
 						wait=std::max(0,int(nextUpdate-now));
 					if(view->WantsPanelMotion()||view->WantsZoomFeedback())wait=wait<0?16:std::min(wait,16);
 					if(repeatKey){int r=std::max(0,int(nextRepeat-now));wait=wait<0?r:std::min(wait,r);}
+					if(settingsSaveAt){int s=std::max(0,int(settingsSaveAt-now));wait=wait<0?s:std::min(wait,s);}
 					std::vector<pollfd> fds{{wl_display_get_fd(display),short(POLLIN|(flush<0?POLLOUT:0)),0}};
 					for (auto& write : clipboardWrites) fds.push_back({write.fd,POLLOUT,0});
 					int ready=poll(fds.data(),fds.size(),wait);
@@ -804,6 +972,8 @@ namespace uba
 					else wl_display_cancel_read(display);
 					if((ready<0 && errno!=EINTR)||(ready>0&&(fd.revents&(POLLERR|POLLHUP|POLLNVAL)))){Error("Wayland connection lost");break;}
 				}
+				if(view->m_config.AutoSaveSettings&&settingsDirty)
+					if(!SaveSettings(false))failed=true;
 				logger.Info(TC("Linux visualizer rendered %u frames"),frames);
 				return failed?1:0;
 			}
@@ -827,6 +997,7 @@ namespace uba
 		bool LinuxView::UpdateSelection(){return m_mouseOverWindow && Visualizer::UpdateSelection(host.point);}
 		void LinuxView::SchedulePanelAnimation(bool){host.dirty=true;}
 		void LinuxView::CopyTextToClipboard(const TString& text){host.SetClipboard(text);}
+		void LinuxView::MarkSettingsDirty(){host.QueueSettingsSave();}
 		void LinuxView::PaintEmptyScreen(PaintContext& c)
 		{
 			StringBuffer<> lines[2];
@@ -834,10 +1005,81 @@ namespace uba
 			lines[1].Append(TC("Open a trace with -file=/path/build.uba"));
 			c.SetFont(m_popupFont);DrawCenteredText(c,lines,2,nullptr);
 		}
-		void LinuxView::ExecutePlatformMenuCommand(u32)
+		void LinuxView::ExecutePlatformMenuCommand(u32 command)
 		{
-			m_tooltipActionStatus=TC("This platform action is not available in the Linux preview. Use command-line trace options.");
-			m_logger.Warning(TC("%s"),m_tooltipActionStatus.c_str());Redraw(false);
+			if(command>=Popup_TraceFirst && command-Popup_TraceFirst<m_traceMenuKeys.size())
+			{ActivateTraceTab(m_traceMenuKeys[command-Popup_TraceFirst]);Redraw(false);return;}
+			bool fonts=false;
+			switch(command)
+			{
+			case Popup_Quit: host.running=false;return;
+			case Popup_SaveSettings: host.SaveSettings(true,true);return;
+			case Popup_AutoSaveSettings:
+				m_config.AutoSaveSettings=!m_config.AutoSaveSettings;
+				MarkSettingsDirty();
+				// Persist the checkbox itself, including turning remembering off.
+				// Subsequent changes are then left unsaved unless explicitly saved.
+				host.SaveSettings(true,true);Redraw(false);return;
+			case Popup_Replay: NewTrace(1,false);return;
+			case Popup_Play: SetPlaybackPaused(false);Redraw(false);return;
+			case Popup_Pause: SetPlaybackPaused(true);Redraw(false);return;
+			case Popup_JumpToEnd: NewTrace(0,false);return;
+			case Popup_PinTrace: ToggleTracePin(m_currentTraceKey);return;
+			case Popup_PinDetails:
+				m_selectionPinned=true;m_tooltipAnchor=host.point;m_tooltipScroll=0;Redraw(false);return;
+			case Popup_CopySessionInfo: CopyTextToClipboard(GetSelectedSessionInfo());return;
+			case Popup_CopyProcessInfo: CopyTextToClipboard(GetSelectedProcessInfo());return;
+			case Popup_CopyProcessLog: CopyTextToClipboard(GetSelectedProcessLog());return;
+			case Popup_CopyProcessBreadcrumbs: CopyTextToClipboard(GetSelectedProcessBreadcrumbs());return;
+			case Popup_CopyWorkInfo: CopyTextToClipboard(GetSelectedWorkInfo());return;
+			case Popup_Help: ShowHelp();return;
+			case Popup_ExpandAll: SetAllSessionsCollapsed(false);return;
+			case Popup_CollapseAll: SetAllSessionsCollapsed(true);return;
+			case Popup_ToggleSession: ToggleSession(m_sessionSelectedIndex);return;
+			case Popup_Overview: case Popup_MinimalPanel:
+				SetActiveWorkView(command==Popup_MinimalPanel);break;
+			case Popup_AnimatePanel:
+				m_config.AnimateActiveWork=!m_config.AnimateActiveWork;
+				SyncActiveWorkView(GetTime(),false);SchedulePanelAnimation(false);break;
+			case Popup_CollapseNewHelpers: SetCollapseNewHelpers(!m_config.CollapseNewHelpers);break;
+			case Popup_AutoScaleHorizontal:
+				SetAutoScaleHorizontal(!m_config.AutoScaleHorizontal,true);
+				if(m_config.AutoScaleHorizontal){m_autoScroll=true;UpdateAutoscroll();}
+				break;
+			case Popup_CompactView:
+				if(IsActiveWorkView()){SetActiveWorkView(false);m_config.CompactView=true;}
+				else m_config.CompactView=!m_config.CompactView;
+				fonts=true;break;
+			case Popup_DarkMode: m_config.DarkMode=!m_config.DarkMode;InitBrushes();fonts=true;break;
+			case Popup_IncreaseFontSize: case Popup_DecreaseFontSize:
+				m_config.fontSize=u32(std::clamp(int(m_config.fontSize)+(command==Popup_IncreaseFontSize?1:-1),8,30));
+				fonts=true;break;
+			case Popup_GraphCompact: SetGraphHeight(24);break;
+			case Popup_GraphMedium: SetGraphHeight(48);break;
+			case Popup_GraphLarge: SetGraphHeight(96);break;
+			case Popup_GraphTall: SetGraphHeight(192);break;
+			default:
+				bool handled=true;
+				switch(command)
+				{
+				#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) case u32(Popup_LayerFirst)+u32(VisualizerFlag_##name): m_config.show##name=!m_config.show##name;break;
+				UBA_VISUALIZER_FLAGS1
+				#undef UBA_VISUALIZER_FLAG
+				#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) case Popup_##name: m_config.name=!m_config.name;break;
+				UBA_VISUALIZER_FLAGS2
+				#undef UBA_VISUALIZER_FLAG
+				default:handled=false;break;
+				}
+				if(!handled)
+				{
+					m_tooltipActionStatus=TC("This file/platform action is not available in the Linux preview.");
+					m_logger.Warning(TC("%s"),m_tooltipActionStatus.c_str());Redraw(false);return;
+				}
+				break;
+			}
+			EndScrollZoomGesture();
+			if(fonts){UpdateDefaultFont();UpdateProcessFont();}
+			DirtyBitmaps(true);RecalculateLayout();MarkSettingsDirty();Redraw(false);
 		}
 		bool LinuxView::OpenFile(const char* path,u32 replay)
 		{
@@ -878,7 +1120,7 @@ namespace uba
 			else if(key==XKB_KEY_F1)ShowHelp();
 			else if(control&&(key==XKB_KEY_c||key==XKB_KEY_C))CopyTextToClipboard(GetTooltipCopyText(false));
 			else if(control&&(key==XKB_KEY_a||key==XKB_KEY_A))SelectAllTooltipText();
-			else if(control&&key==XKB_KEY_Tab)SetActiveWorkView(!IsActiveWorkView());
+			else if(control&&key==XKB_KEY_Tab){SetActiveWorkView(!IsActiveWorkView());MarkSettingsDirty();}
 			else if(control&&(key==XKB_KEY_l||key==XKB_KEY_L))OpenMenu(VisualizerMenuKind::View,{20,20});
 			else if(key==XKB_KEY_space&&m_filterString.empty())SetPlaybackPaused(!m_paused);
 			else if(key==XKB_KEY_BackSpace&&!m_filterString.empty())
