@@ -3,6 +3,7 @@
 #include "AutoRTFM.h"
 #include "AutoRTFM/Constants.h"
 #include "ModeResolution.h"
+#include "ModuleDefaults.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTDiagnostic.h"
 #include "clang/AST/Attr.h"
@@ -304,9 +305,13 @@ bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
 //      caller knows to defer or be conservative, rather than silently
 //      falling through to enable.
 //
-//   4. Default: enable.
+//   4. The module default for the file the declaration was written in, which
+//      the build system publishes through -autortfm-module-defaults. It sits
+//      below the template heuristic deliberately.
+//      See ModuleDefaults.h.
 //
-std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSourceDecl) {
+std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSourceDecl,
+                                             bool bDiagnoseUndeclared) {
   if (ModeSourceDecl) {
     *ModeSourceDecl = nullptr;
   }
@@ -348,8 +353,8 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
     }
   }
 
-  // 4. Default.
-  return autortfm_mode_enable;
+  // 4. The module default for the file this declaration was written in.
+  return GetModuleDefaultMode(D, bDiagnoseUndeclared);
 }
 
 std::optional<autortfm_mode> GetUnconditionallyDeclaredMode(const Decl* D) {

@@ -3,6 +3,7 @@
 #include "ModeResolution.h"
 #include "AutoRTFM.h"
 #include "AutoRTFM/Constants.h"
+#include "ModuleDefaults.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -2708,22 +2709,29 @@ const FunctionDecl* ModeTracker::Impl::InferredDisableReasonOf(const FunctionDec
     return nullptr;
 }
 
-// Emits a note pointing at the location of the AUTORTFM_* attribute that
-// resolved `FD`'s mode. If the attribute lives on an enclosing declaration
-// (e.g. a class with [[clang::autortfm(disable)]]), the note also names
-// that declaration so the user can see why `FD` is in this mode.
+// Emits a note explaining where `FD`'s mode came from, which is either the
+// AUTORTFM_* attribute that established it or the default the build system
+// published for `FD`'s module. If the attribute lives on an enclosing
+// declaration (e.g. a class with [[clang::autortfm(disable)]]), the note also
+// names that declaration so the user can see why `FD` is in this mode.
 void ModeTracker::Impl::EmitModeAttributeNote(
         DiagnosticsEngine& Diags, const FunctionDecl* FD) {
     if (!FD) {
         return;
     }
     const Decl* SourceDecl = nullptr;
-    const std::optional<autortfm_mode> Mode = GetDeclaredMode(FD, &SourceDecl);
-    if (!Mode || !SourceDecl) {
+    const std::optional<autortfm_mode> Mode =
+        GetDeclaredMode(FD, &SourceDecl, /* bDiagnoseUndeclared */ false);
+    if (!Mode) {
         return;
     }
-    const AutoRTFMAttr* Attr = SourceDecl->getAttr<AutoRTFMAttr>();
+    const AutoRTFMAttr* Attr =
+        SourceDecl ? SourceDecl->getAttr<AutoRTFMAttr>() : nullptr;
     if (!Attr) {
+        if (const std::optional<FModuleDefault> Default = GetModuleDefault(FD, /* bDiagnoseUndeclared */ false)) {
+            Diags.Report(FD->getLocation(), diag::note_autortfm_mode_from_module_default)
+                << ModeAttributeName(Default->Mode) << Default->Module;
+        }
         return;
     }
     // Resolve macro expansions to the file-level invocation site so Clang
@@ -3059,8 +3067,16 @@ void ModeTracker::Impl::StampSettledFacts() {
             FD->isDependentContext() || FD->getDescribedFunctionTemplate()) {
             continue;
         }
+        // A declared mode is one the consumer derives for itself, from the
+        // attributes already serialized or from the module defaults its own
+        // command line names. A module default is a property of a command line
+        // rather than of the source, exactly as an -autortfm-mappings disable
+        // is, and both are left out of the AST file for that reason. The
+        // difference is that a consumer which cannot see the module a
+        // declaration came from says so, through the undeclared-mode
+        // diagnostic, rather than quietly deriving enable.
         if (IsFixedMode(GetDeclaredMode(FD))) {
-            continue;  // recoverable from the attributes already serialized
+            continue;
         }
         // An -autortfm-mappings disable is a property of a command line rather
         // than of the source, and it looks exactly like an inferred answer here:
@@ -3260,6 +3276,14 @@ ModeTracker::ModeTracker(Sema& S) : impl_(std::make_unique<Impl>(*this, S)) {
                 << llvm::toString(Parsed.takeError());
         }
     }
+
+    // Build the -autortfm-module-defaults table here too, rather than leaving it
+    // to the first declaration that needs an answer from it. A malformed file is
+    // a broken build, and a translation unit whose every mode happens to be
+    // decided by an attribute would otherwise never read it and never report it.
+    // Doing it here also gives the diagnostic a deterministic point to come out
+    // of, the same one the mapping files use.
+    GetModuleDefaults(Ctx);
 }
 
 ModeTracker::~ModeTracker() = default;

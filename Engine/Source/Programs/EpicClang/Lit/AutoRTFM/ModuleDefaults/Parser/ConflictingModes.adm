@@ -1,0 +1,9 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# RUN: not clang++ -fautortfm -Xclang -autortfm-module-defaults -Xclang %s %linux_x64_options -S -emit-llvm -o - %S/Empty.cpp 2>&1 | FileCheck %s %filecheck_options
+
+# A directory named twice with two different modes has no right answer.
+
+# CHECK: error reading AutoRTFM module defaults file(s): {{.*}}ConflictingModes.adm:[[# @LINE + 2]]: directory is already declared with a different mode
+enable  FirstModule  SharedDirectory
+disable SecondModule SharedDirectory

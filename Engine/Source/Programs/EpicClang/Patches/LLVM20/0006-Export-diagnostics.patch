@@ -11,7 +11,7 @@ Subject: Export diagnostics
 diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
 --- a/clang/include/clang/Basic/DiagnosticGroups.td
 +++ b/clang/include/clang/Basic/DiagnosticGroups.td
-@@ -1600,3 +1600,18 @@ def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-stor
+@@ -1609,3 +1609,18 @@ def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-stor
  
  // A warning for options that enable a feature that is not yet complete
  def ExperimentalOption : DiagGroup<"experimental-option">;
@@ -33,7 +33,7 @@ diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -12994,4 +12994,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
+@@ -13001,4 +13001,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
    "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
    "from a AutoRTFM-open or AutoRTFM-disabled function">;
  

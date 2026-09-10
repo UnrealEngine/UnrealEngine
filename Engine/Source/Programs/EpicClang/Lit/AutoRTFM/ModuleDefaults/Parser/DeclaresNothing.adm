@@ -1,0 +1,10 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# RUN: not clang++ -fautortfm -Xclang -autortfm-module-defaults -Xclang %s %linux_x64_options -S -emit-llvm -o - %S/HasADeclaration.cpp 2>&1 | FileCheck %s %filecheck_options
+
+# A file that parses but declares no directory still describes this translation
+# unit, and what it describes is a translation unit nothing covers. Every file is
+# therefore reported, rather than the coverage check switching itself off because
+# the table came out empty.
+
+# CHECK: error: no AutoRTFM module default mode is declared for '{{.*}}HasADeclaration.cpp'

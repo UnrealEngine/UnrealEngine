@@ -1,20 +1,21 @@
 Subject: AutoRTFM core
 
 ---
- clang/include/clang/AST/ASTContext.h          |  9 ++
+ clang/include/clang/AST/ASTContext.h          | 19 ++++
  clang/include/clang/AST/Stmt.h                |  2 +-
  clang/include/clang/Basic/Attr.td             | 93 +++++++++++++++++++
  .../include/clang/Basic/DiagnosticASTKinds.td | 22 +++++
- .../clang/Basic/DiagnosticFrontendKinds.td    |  3 +
- .../clang/Basic/DiagnosticSemaKinds.td        | 86 +++++++++++++++++
+ .../clang/Basic/DiagnosticFrontendKinds.td    |  4 +
+ clang/include/clang/Basic/DiagnosticGroups.td |  9 ++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 93 +++++++++++++++++++
  clang/include/clang/Basic/Features.def        |  3 +
  clang/include/clang/Basic/LangOptions.def     |  1 +
- clang/include/clang/Basic/LangOptions.h       |  6 ++
+ clang/include/clang/Basic/LangOptions.h       | 14 +++
  clang/include/clang/Basic/Sanitizers.def      |  3 +
  clang/include/clang/Basic/TokenKinds.def      |  4 +
- clang/include/clang/Driver/Options.td         | 11 +++
+ clang/include/clang/Driver/Options.td         | 17 ++++
  clang/include/clang/Sema/Sema.h               |  9 ++
- clang/lib/AST/CMakeLists.txt                  |  5 +
+ clang/lib/AST/CMakeLists.txt                  |  6 ++
  clang/lib/AST/ComputeDependence.cpp           |  2 +
  clang/lib/AST/ExprConstant.cpp                | 13 +++
  clang/lib/AST/ItaniumMangle.cpp               | 16 ++++
@@ -54,23 +55,32 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 53 files changed, 733 insertions(+), 20 deletions(-)
+ 54 files changed, 775 insertions(+), 20 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
 +++ b/clang/include/clang/AST/ASTContext.h
-@@ -113,6 +113,10 @@ class VarTemplateDecl;
+@@ -42,6 +42,7 @@
+ #include "llvm/ADT/StringSet.h"
+ #include "llvm/ADT/TinyPtrVector.h"
+ #include "llvm/Support/TypeSize.h"
++#include <memory>
+ #include <optional>
+ 
+ namespace llvm {
+@@ -113,6 +114,11 @@ class VarTemplateDecl;
  class VTableContextBase;
  class XRayFunctionFilter;
  
 +namespace AutoRTFM {
++class FModuleDefaults;
 +class ModeTracker;
 +} // namespace AutoRTFM
 +
  /// A simple array of base specifiers.
  typedef SmallVector<CXXBaseSpecifier *, 4> CXXCastPath;
  
-@@ -685,6 +689,11 @@ public:
+@@ -685,6 +691,19 @@ public:
    IntrusiveRefCntPtr<ExternalASTSource> ExternalSource;
    ASTMutationListener *Listener = nullptr;
  
@@ -78,6 +88,14 @@ diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTC
 +  /// enabled; null otherwise. Lets non-Sema callers (CodeGen, constant-
 +  /// expression evaluation) reach the tracker without going through Sema.
 +  clang::AutoRTFM::ModeTracker *AutoRTFMModeTracker = nullptr;
++
++  /// The AutoRTFM module default-mode table parsed from
++  /// -autortfm-module-defaults, built on the first query by
++  /// clang::AutoRTFM::GetModuleDefaults(). Held here rather than in Sema so that
++  /// a tooling client which never builds a Sema still reads it, and so that a
++  /// process holding several translation units at once, which is what a language
++  /// server does, keeps their command lines apart.
++  std::shared_ptr<clang::AutoRTFM::FModuleDefaults> AutoRTFMModuleDefaults;
 +
    /// Returns the clang bytecode interpreter context.
    interp::Context &getInterpContext();
@@ -230,18 +248,38 @@ diff --git a/clang/include/clang/Basic/DiagnosticASTKinds.td b/clang/include/cla
 diff --git a/clang/include/clang/Basic/DiagnosticFrontendKinds.td b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
 --- a/clang/include/clang/Basic/DiagnosticFrontendKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
-@@ -386,4 +386,7 @@ def warn_hlsl_langstd_minimal :
+@@ -386,4 +386,8 @@ def warn_hlsl_langstd_minimal :
    Warning<"support for HLSL language version %0 is incomplete, "
            "recommend using %1 instead">,
    InGroup<HLSLDXCCompat>;
 +
 +def err_autortfm_error_reading_mapping_files : Error<"error reading AutoRTFM mapping file(s): %0">;
++def err_autortfm_error_reading_module_defaults_files : Error<"error reading AutoRTFM module defaults file(s): %0">;
 +
  }
+diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
+--- a/clang/include/clang/Basic/DiagnosticGroups.td
++++ b/clang/include/clang/Basic/DiagnosticGroups.td
+@@ -1594,6 +1594,15 @@ def BitIntExtension : DiagGroup<"bit-int-extension">;
+ // Warnings about misuse of ExtractAPI options.
+ def ExtractAPIMisuse : DiagGroup<"extractapi-misuse">;
+ 
++// -Wautortfm-undeclared-default-mode fires when the AutoRTFM default mode of a
++// declaration is asked for and the file it was written in belongs to no module
++// named by -autortfm-module-defaults, and is not a system header. The build
++// system did not describe that file, so the mode resolved here can disagree with
++// the mode published by the module that does own it. It is an error by default;
++// -Wno-error=autortfm-undeclared-default-mode downgrades it while a tree is
++// migrated.
++def AutoRTFMUndeclaredDefaultMode : DiagGroup<"autortfm-undeclared-default-mode">;
++
+ // Warnings about using the non-standard extension having an explicit specialization
+ // with a storage class specifier.
+ def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-storage-class">;
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -12908,4 +12908,90 @@ def err_acc_update_as_body
+@@ -12908,4 +12908,97 @@ def err_acc_update_as_body
  // AMDGCN builtins diagnostics
  def err_amdgcn_global_load_lds_size_invalid_value : Error<"invalid size value">;
  def note_amdgcn_global_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
@@ -296,6 +334,13 @@ diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/cl
 +def note_autortfm_see_modes_and_attributes_doc : Note<
 +  "see Engine/Source/Runtime/AutoRTFM/Documentation/ModesAndAttributes.md "
 +  "for more information">;
++def note_autortfm_mode_from_module_default : Note<"%0 is the default AutoRTFM mode for module '%1'">;
++
++def warn_autortfm_undeclared_default_mode : Warning<
++  "no AutoRTFM module default mode is declared for '%0'">,
++  InGroup<AutoRTFMUndeclaredDefaultMode>, DefaultError;
++def note_autortfm_undeclared_default_mode_fixit : Note<
++  "this file is not part of any known module definition">;
 +
 +def err_autortfm_override_mode_mismatch : Error<
 +  "%select{function|lambda|default constructor|copy constructor|move constructor|"
@@ -358,7 +403,7 @@ diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Bas
 diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic/LangOptions.h
 --- a/clang/include/clang/Basic/LangOptions.h
 +++ b/clang/include/clang/Basic/LangOptions.h
-@@ -534,6 +534,12 @@ public:
+@@ -534,6 +534,20 @@ public:
    /// (files, functions) should or should not be instrumented.
    std::vector<std::string> ProfileListFiles;
  
@@ -367,6 +412,14 @@ diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic
 +  /// applied at end of Sema) and by the LLVM AutoRTFM passes (for open-to-closed
 +  /// function mappings emitted into the IR).
 +  std::vector<std::string> AutoRTFMFunctionMappingFiles;
++
++  /// Paths to AutoRTFM module default-mode definition files
++  /// (-autortfm-module-defaults). Each one maps a directory to the AutoRTFM mode
++  /// that declarations written under it default to, which is how the build system
++  /// tells the frontend what a module publishes. Consumed by the frontend only:
++  /// the LLVM AutoRTFM passes read the mode CodeGen resolved from this and
++  /// stamped, never the file.
++  std::vector<std::string> AutoRTFMModuleDefaultsFiles;
 +
    clang::ObjCRuntime ObjCRuntime;
  
@@ -401,7 +454,7 @@ diff --git a/clang/include/clang/Basic/TokenKinds.def b/clang/include/clang/Basi
 diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/Options.td
 --- a/clang/include/clang/Driver/Options.td
 +++ b/clang/include/clang/Driver/Options.td
-@@ -1704,6 +1704,17 @@ defm coro_aligned_allocation : BoolFOption<"coro-aligned-allocation",
+@@ -1704,6 +1704,23 @@ defm coro_aligned_allocation : BoolFOption<"coro-aligned-allocation",
            "Prefer aligned allocation for C++ Coroutines">,
    NegFlag<SetFalse>>;
  
@@ -415,6 +468,12 @@ diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/
 +  Visibility<[CC1Option, ClangOption, CLOption]>,
 +  HelpText<"Path to an AutoRTFM function-map definition file">,
 +  MarshallingInfoStringVector<LangOpts<"AutoRTFMFunctionMappingFiles">>;
++
++def autortfm_module_defaults : JoinedOrSeparate<["-"], "autortfm-module-defaults">,
++  LangOpts<"AutoRTFM">,
++  Visibility<[CC1Option, ClangOption, CLOption]>,
++  HelpText<"Path to an AutoRTFM module default-mode definition file">,
++  MarshallingInfoStringVector<LangOpts<"AutoRTFMModuleDefaultsFiles">>;
 +
  defm experimental_library : BoolFOption<"experimental-library",
    LangOpts<"ExperimentalLibrary">, DefaultFalse,
@@ -448,12 +507,13 @@ diff --git a/clang/include/clang/Sema/Sema.h b/clang/include/clang/Sema/Sema.h
 diff --git a/clang/lib/AST/CMakeLists.txt b/clang/lib/AST/CMakeLists.txt
 --- a/clang/lib/AST/CMakeLists.txt
 +++ b/clang/lib/AST/CMakeLists.txt
-@@ -133,6 +133,11 @@ add_clang_library(clangAST
+@@ -133,6 +133,12 @@ add_clang_library(clangAST
    VTableBuilder.cpp
    VTTBuilder.cpp
  
 +  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/AutoRTFM.cpp"
 +  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/ModeResolution.cpp"
++  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/ModuleDefaults.cpp"
 +  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ParseExternalMappings.cpp"
 +  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Utils.cpp"
 +

@@ -32,7 +32,9 @@ class Function;
 namespace clang::AutoRTFM {
 
 // Evaluates the AutoRTFM mode that the *declaration* of the given function or
-// class establishes, from its attributes and the template/std heuristic.
+// class establishes, from its attributes, the template/std heuristic, and
+// failing both of those the default mode the build system published for the
+// module the declaration was written in (see ModuleDefaults.h).
 //
 // This is not the mode a function ends up with, and it is not what the LLVM
 // passes read. It knows nothing of `infer` resolution or of an
@@ -47,8 +49,14 @@ namespace clang::AutoRTFM {
 // If ModeSourceDecl is non-null, it is set to the Decl that provided the mode
 // (e.g. a parent class with AUTORTFM_DISABLE), or nullptr if the mode is the
 // default or inferred from template context.
+//
+// Falling through to a module default reports a file the build system did not
+// describe. Pass false for bDiagnoseUndeclared when the query is decorating a
+// diagnostic rather than deciding a mode, so that a broken build is not
+// reported from inside the note explaining another error.
 [[nodiscard]] std::optional<autortfm_mode> GetDeclaredMode(
-    const Decl* D, const Decl** ModeSourceDecl = nullptr);
+    const Decl* D, const Decl** ModeSourceDecl = nullptr,
+    bool bDiagnoseUndeclared = true);
 
 // True when a declaration fixes the mode on its own, meaning a mode is
 // available and it is not `infer`.
@@ -67,10 +75,10 @@ const char* ModeAttributeName(autortfm_mode Mode);
 // condition (AUTORTFM_*_IF), in which case the mode is conditional rather than
 // unconditional. The reported mode may be any value including enable or infer.
 //
-// This deliberately does not consult inference, the template/std default, or
-// external mappings: those establish a mode only conditionally or indirectly.
-// The caller-must-be-enabled validator uses this so that only unconditionally
-// non-enabled callers are flagged.
+// This deliberately does not consult inference, the template/std default, the
+// module default, or external mappings: those establish a mode only
+// conditionally or indirectly. The caller-must-be-enabled validator uses this so
+// that only unconditionally non-enabled callers are flagged.
 [[nodiscard]] std::optional<autortfm_mode> GetUnconditionallyDeclaredMode(const Decl* D);
 
 // Returns true if the declaration (or any enclosing declaration) carries the
