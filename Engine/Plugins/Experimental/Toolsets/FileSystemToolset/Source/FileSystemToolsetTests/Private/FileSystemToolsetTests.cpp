@@ -336,8 +336,9 @@ void FFileSystemToolsetSpec::Define()
 		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("nul"));
 		const FString ExtendedFilePath = TEXT("\\\\?\\") + FilePath.Replace(TEXT("/"), TEXT("\\"));
 		HANDLE FileHandle = CreateFileW(*ExtendedFilePath, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (!TestTrue(TEXT("Reserved-name file created"), FileHandle != INVALID_HANDLE_VALUE))
+		if (FileHandle == INVALID_HANDLE_VALUE)
 		{
+			AddError(TEXT("Could not create reserved-name file."));
 			return;
 		}
 		ON_SCOPE_EXIT
@@ -347,7 +348,8 @@ void FFileSystemToolsetSpec::Define()
 		const ANSICHAR Contents[] = "text";
 		DWORD BytesWritten = 0;
 		TestTrue(TEXT("Reserved-name file written"), !!WriteFile(FileHandle, Contents, UE_ARRAY_COUNT(Contents) - 1, &BytesWritten, nullptr));
-		TestTrue(TEXT("Reserved-name file closed"), !!CloseHandle(FileHandle));
+		const bool bFileClosed = !!CloseHandle(FileHandle);
+		TestTrue(TEXT("Reserved-name file closed"), bFileClosed);
 		TestEqual(TEXT("Bytes written"), BytesWritten, DWORD(4));
 		TestTrue(TEXT("Ordinary file written"), FFileHelper::SaveStringToFile(TEXT("ordinary"), *FPaths::Combine(TemporaryDirectory, TEXT("Example.txt"))));
 
