@@ -14,9 +14,8 @@
 
 FWaterBrushActorDefaults::FWaterBrushActorDefaults()
 {
-	// Default values for water bodies : 
-	static ConstructorHelpers::FObjectFinder<UCurveFloat> WaterElevationCurveAssetRef(TEXT("/Water/Curves/FloatCurve.FloatCurve"));
-	CurveSettings.ElevationCurveAsset = WaterElevationCurveAssetRef.Object;
+	// Default values for water bodies :
+	// CurveSettings.ElevationCurveAsset is set by UWaterEditorSettings
 	CurveSettings.bUseCurveChannel = true;
 	CurveSettings.ChannelDepth = 256.0f;
 	CurveSettings.CurveRampWidth = 1024.0f;
@@ -125,8 +124,7 @@ UStaticMesh* FWaterBodyCustomDefaults::GetWaterMesh() const
 
 FWaterBodyIslandDefaults::FWaterBodyIslandDefaults()
 {
-	static ConstructorHelpers::FObjectFinder<UCurveFloat> IslandElevationCurveAssetRef(TEXT("/Water/Curves/FloatCurve_WaterBodyIsland.FloatCurve_WaterBodyIsland"));
-	BrushDefaults.CurveSettings.ElevationCurveAsset = IslandElevationCurveAssetRef.Object;
+	// See FWaterBrushActorDefaults : the island elevation curve is set by UWaterEditorSettings too.
 	BrushDefaults.CurveSettings.bUseCurveChannel = true;
 	BrushDefaults.CurveSettings.ChannelDepth = 0.0f;
 	BrushDefaults.CurveSettings.CurveRampWidth = 1024.0f;
@@ -157,8 +155,19 @@ UWaterEditorSettings::UWaterEditorSettings()
 	, DefaultDrawCanvasMaterial(FSoftObjectPath(TEXT("/Water/Materials/Brushes/CanvasDrawing.CanvasDrawing")))
 	, DefaultRenderRiverSplineDepthsMaterial(FSoftObjectPath(TEXT("/Landmass/Landscape/BlueprintBrushes/Materials/RenderSplineDepths.RenderSplineDepths")))
 {
+	{
+		static ConstructorHelpers::FObjectFinder<UCurveFloat> WaterElevationCurveAssetRef(TEXT("/Water/Curves/FloatCurve.FloatCurve"));
+		WaterBodyRiverDefaults.BrushDefaults.CurveSettings.ElevationCurveAsset = WaterElevationCurveAssetRef.Object;
+		WaterBodyLakeDefaults.BrushDefaults.CurveSettings.ElevationCurveAsset = WaterElevationCurveAssetRef.Object;
+		WaterBodyOceanDefaults.BrushDefaults.CurveSettings.ElevationCurveAsset = WaterElevationCurveAssetRef.Object;
+	}
 
-	// Ideally, this should be done in FWaterBodyLakeDefaults but we need CreateEditorOnlyDefaultSubobject, which is only available in a UObject : 
+	{
+		static ConstructorHelpers::FObjectFinder<UCurveFloat> IslandElevationCurveAssetRef(TEXT("/Water/Curves/FloatCurve_WaterBodyIsland.FloatCurve_WaterBodyIsland"));
+		WaterBodyIslandDefaults.BrushDefaults.CurveSettings.ElevationCurveAsset = IslandElevationCurveAssetRef.Object;
+	}
+
+	// Ideally, this should be done in FWaterBodyLakeDefaults but we need CreateEditorOnlyDefaultSubobject, which is only available in a UObject :
 	if (UWaterWavesAssetReference* WaterWavesRef = CreateEditorOnlyDefaultSubobject<UWaterWavesAssetReference>(TEXT("DefaultLakeWaterWaves"), /* bTransient = */false))
 	{
 		static ConstructorHelpers::FObjectFinder<UWaterWavesAsset> WaterWavesAssetRef(TEXT("/Water/Waves/GerstnerWaves_Lake.GerstnerWaves_Lake"));
