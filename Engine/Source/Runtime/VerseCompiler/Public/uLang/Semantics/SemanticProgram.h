@@ -432,12 +432,6 @@ public:
     CClass* _expose_to_web_data_sync_service_reads{nullptr};
     CClass* _expose_to_web_data_sync_service_writes{nullptr};
 
-    // Whether type constraints involving `Definition` are exempt from
-    // FixSubtypingIgnoringInheritedFields. The exempt definitions are resolved on first use and
-    // the result (including misses) is cached, so this amortizes to a hash lookup. Must not be
-    // called until all non-local definitions are created.
-    UE_API bool IsExemptFromFixSubtypingIgnoringInheritedFields(const CDefinition& Definition) const;
-
     // Tracks whether all non-local definitions are created, and thus definition path resolutions
     // are definitive and safe to cache.
     void SetAllNonLocalDefinitionsCreated()
@@ -802,8 +796,6 @@ private:
     UE_API const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
-
-    mutable TOptional<TSet<const CDefinition*>> _FixSubtypingIgnoringInheritedFieldsExemptDefinitions;
 
     bool _bAllNonLocalDefinitionsCreated{false};
 

@@ -20162,9 +20162,6 @@ private:
                 TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
                 _Context._DataMembers.Push(DataDefAst->_DataMember.Get());
                 TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
-                TGuardValue<bool> ExemptGuard(
-                    _Context._bExemptFromFixSubtypingIgnoringInheritedFields,
-                    _Program->IsExemptFromFixSubtypingIgnoringInheritedFields(*DataDefAst->_DataMember));
 
                 const CTypeBase* NegativeValueType = DataDefAst->_DataMember->_NegativeType;
                 const CTypeBase* PositiveValueType = DataDefAst->_DataMember->GetType();
@@ -22001,27 +21998,10 @@ private:
         return Result;
     }
 
-    //-------------------------------------------------------------------------------------------------
-    // The UploadedAtFNVersion governing type checks in this context. Data members exempt from the
-    // subtyping-ignores-inherited-fields fix are checked as if their package was uploaded just
-    // before the fix: the fix doesn't apply to them, and members only @available at or after the
-    // fix version are ignored - in particular the inherited-fields variance proxies that digests
-    // gate at the fix version.
-    uint32_t UploadedAtFNVersionForTypeChecks() const
-    {
-        uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
-        if (_Context._bExemptFromFixSubtypingIgnoringInheritedFields
-            && UploadedAtFNVersion >= VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion)
-        {
-            UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion - 1;
-        }
-        return UploadedAtFNVersion;
-    }
-
     [[nodiscard]]
     bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Constrain(Type1, Type2, UploadedAtFNVersionForTypeChecks());
+        return SemanticTypeUtils::Constrain(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     void AssertConstrain(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -22032,22 +22012,22 @@ private:
 
     bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::IsSubtype(Type1, Type2, UploadedAtFNVersionForTypeChecks());
+        return SemanticTypeUtils::IsSubtype(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     bool Matches(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Matches(Type1, Type2, UploadedAtFNVersionForTypeChecks());
+        return SemanticTypeUtils::Matches(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     const CTypeBase* Meet(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Meet(Type1, Type2, UploadedAtFNVersionForTypeChecks());
+        return SemanticTypeUtils::Meet(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Join(Type1, Type2, UploadedAtFNVersionForTypeChecks());
+        return SemanticTypeUtils::Join(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     struct SInstantiatedFunction
@@ -22880,8 +22860,6 @@ private:
         const CTypeBase* _Self = nullptr;
         const CFunction* _Function = nullptr;
         TArray<const CDataDefinition*> _DataMembers;
-        // Whether this context is exempt from the subtyping-inherited-fields fix.
-        bool _bExemptFromFixSubtypingIgnoringInheritedFields{false};
         const CExpressionBase* _Returnable = nullptr;
         const CExpressionBase* _Breakable = nullptr;
         const CExpressionBase* _Loop = nullptr;
