@@ -4,6 +4,8 @@
 
 #include "SpatialMath/Transform.h"
 #include "SceneGraph.origin.gen.h"
+#include "SceneGraph.origin_proxy_provider.gen.h"
+#include "SceneGraph.origin_proxy.gen.h"
 #include "SceneGraph.entity_origin.gen.h"
 #include "SceneGraph.actor_data.gen.h"
 #include "SceneGraph.actor_origin.gen.h"
@@ -30,18 +32,68 @@ namespace verse
 {
 
 /**
- * Allows a way to specify an entity as an origin to an other entity
+ * Origin replication proxy.
  */
-class entity_origin : public UObject
+class origin_proxy : public UObject
 {
-	ENTITY_ORIGIN_DEF();
+	ORIGIN_PROXY_DEF();
 
-	TVal<TNonNullPtr<entity>> Entity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
-	TPtr<FVTransform> EntityOriginTransform;
+	TPtr<FVTransform> FallbackTransform;
 
 public:
 	ENTITY_API virtual void BeginDestroy() override;
 
+	virtual entity* GetEntity() const
+	{
+		return nullptr;
+	}
+
+	virtual uint32 GetDependentTagSeed() const
+	{
+		checkNoEntry();
+		return 0;
+	}
+
+	virtual FTransform GetDependentTransform(const FTransform& DependentEntityTransform) const
+	{
+		return DependentEntityTransform;
+	}
+
+	FTransform GetFallbackFTransform() const
+	{
+		return VerseSpatialMath::GetFTransform(FallbackTransform.Get());
+	}
+
+	void SetFallbackFTransform(const FTransform& InTransform)
+	{
+		FallbackTransform.Set(VerseSpatialMath::CreateFromFTransform(InTransform), this);
+	}
+
+	ENTITY_API const FUpdateConnector& GetOriginChangedConnector() const;
+
+protected:
+	ENTITY_API virtual bool IsSupportedForNetworking() const override;
+	ENTITY_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Overridden by a kind that must order its connector behind whatever drives its transform. */
+	ENTITY_API virtual void RegisterOriginChangedConnector() const;
+	void UnregisterOriginChangedConnector() const;
+	ENTITY_API void OnOriginChanged() const;
+
+	ENTITY_API void OnRep_FallbackTransform();
+	mutable FUpdateConnector OriginChangedConnector;
+};
+
+/**
+ * Allows a way to specify an entity as an origin to an other entity
+ */
+class entity_origin : public origin_proxy
+{
+	ENTITY_ORIGIN_DEF();
+
+	TVal<TNonNullPtr<entity>> Entity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+public:
 	void SetEntityNative(TNonNullPtr<entity> InEntity)
 	{
 		Entity.Init(InEntity, this);
@@ -52,30 +104,18 @@ public:
 		return Entity.Get().IsInitialized() ? (entity*)Entity : nullptr;
 	}
 
-	FTransform GetEntityOriginFTransform()
+	virtual entity* GetEntity() const override
 	{
-		return VerseSpatialMath::GetFTransform(EntityOriginTransform.Get());
+		return GetEntityNative();
 	}
 
-	void SetEntityOriginFTransform(const FTransform& Transform )
+	virtual uint32 GetDependentTagSeed() const override
 	{
-		EntityOriginTransform.Set(VerseSpatialMath::CreateFromFTransform(Transform), this);
+		return 0x1084e8a8;
 	}
-
-	/** return the transform changed connector */
-	ENTITY_API const FUpdateConnector& GetOriginChangedConnector() const; 
 
 protected:
-	ENTITY_API virtual bool IsSupportedForNetworking() const override;
-	ENTITY_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-	void RegisterOriginChangedConnector() const;
-	void UnregisterOriginChangedConnector() const;
-	void OnOriginChanged() const;
-
 	ENTITY_API void OnRep_Entity();
-	ENTITY_API void OnRep_EntityOriginTransform();
-	mutable FUpdateConnector OriginChangedConnector;
 };
 	
 /**

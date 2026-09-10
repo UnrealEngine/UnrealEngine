@@ -10,20 +10,26 @@ origin<native><public> := interface<epic_internal>:
     
     GetTransform<public><native_callable>()<transacts>:transform
 
+@doc("Interface to provide an origin_proxy")
+origin_proxy_provider<native><epic_internal> := interface<epic_internal>:
+
+    GetOrCreateOriginProxy<epic_internal><native_callable>(Follower:entity)<transacts>:origin_proxy
+
+@doc("Internal class for origin replication.")
+origin_proxy<epic_internal><native> := class<epic_internal>():
+    @replicated("RepNotify")
+    @transient
+    var FallbackTransform<native><epic_internal>:transform = transform {}
+
+    OnRep_FallbackTransform<native><epic_internal>():void
+
 @doc("class to provide alternative origin to the 'transform_component' as an entity")
-entity_origin<native><public> := class<final>(origin):
+entity_origin<native><public> := class<final>(origin, origin_proxy):
     @editable
     @replicated("RepNotify")
     Entity<native><public>:entity
 
     OnRep_Entity<native><epic_internal>():void
-
-    #in case the entity origin is not replicated on the client, we can use this to update the entity.
-    @replicated("RepNotify")
-    @transient
-    var EntityOriginTransform<native><epic_internal>:transform = transform {}
-
-    OnRep_EntityOriginTransform<native><epic_internal>():void
 
     GetTransform<override>()<transacts>:transform = Entity.GetGlobalTransform()
 

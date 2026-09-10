@@ -12,6 +12,8 @@
 #include "UObject/CoreNetTypes.h"
 #include "VerseString.h"
 
+#include "SceneGraph.origin_proxy_provider.gen.ipp"
+#include "SceneGraph.origin_proxy.gen.ipp"
 #include "SceneGraph.entity_origin.gen.ipp"
 #include "SceneGraph.actor_data.gen.ipp"
 #include "SceneGraph.actor_origin.gen.ipp"
@@ -21,32 +23,32 @@ namespace verse
 {
 
 // ----------------------------------------------------------------
-// entity_origin
+// origin_proxy
 // ----------------------------------------------------------------
-ENTITY_ORIGIN_IMPL()
+ORIGIN_PROXY_IMPL()
 
-void entity_origin::BeginDestroy()
+void origin_proxy::BeginDestroy()
 {
 	UnregisterOriginChangedConnector();
 
 	UObject::BeginDestroy();
 }
 
-const FUpdateConnector& entity_origin::GetOriginChangedConnector() const
+const FUpdateConnector& origin_proxy::GetOriginChangedConnector() const
 {
 	RegisterOriginChangedConnector();
 	return OriginChangedConnector;
 }
 
-void entity_origin::RegisterOriginChangedConnector() const
+void origin_proxy::RegisterOriginChangedConnector() const
 {
 	if (!OriginChangedConnector.IsConnected())
 	{
-		OriginChangedConnector = FExecutionManager::Get().RegisterSyncNode(TEXT("OriginOriginChanged"), /*bSignalable*/true, FUpdateDependencies());
+		OriginChangedConnector = FExecutionManager::Get().RegisterSyncNode(TEXT("OriginProxyChanged"), /*bSignalable*/true, FUpdateDependencies());
 	}
 }
 
-void entity_origin::UnregisterOriginChangedConnector() const
+void origin_proxy::UnregisterOriginChangedConnector() const
 {
 	if (OriginChangedConnector.IsConnected())
     {
@@ -57,7 +59,7 @@ void entity_origin::UnregisterOriginChangedConnector() const
     }
 }
 
-void entity_origin::OnOriginChanged() const
+void origin_proxy::OnOriginChanged() const
 {
 	if (OriginChangedConnector.IsConnected())
     {
@@ -65,22 +67,17 @@ void entity_origin::OnOriginChanged() const
     }
 }
 
-void entity_origin::OnRep_Entity()
+void origin_proxy::OnRep_FallbackTransform()
 {
 	OnOriginChanged();
 }
 
-void entity_origin::OnRep_EntityOriginTransform()
-{
-	OnOriginChanged();
-}
-
-bool entity_origin::IsSupportedForNetworking() const
+bool origin_proxy::IsSupportedForNetworking() const
 {
 	return true;
 }
 
-void entity_origin::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void origin_proxy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
@@ -92,6 +89,16 @@ void entity_origin::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 			OutLifetimeProps.AddUnique(FLifetimeProperty(Prop->RepIndex, Prop->GetBlueprintReplicationCondition(), REPNOTIFY_OnChanged, false));
 		}
 	}
+}
+
+// ----------------------------------------------------------------
+// entity_origin
+// ----------------------------------------------------------------
+ENTITY_ORIGIN_IMPL()
+
+void entity_origin::OnRep_Entity()
+{
+	OnOriginChanged();
 }
 
 // ----------------------------------------------------------------

@@ -202,6 +202,21 @@ bool transform_component::DoesOriginHaveCircularDependency(TInterfaceInstance<or
 	return false;
 }
 
+// Try to create an OriginProxy if the OriginObject implements origin_proxy_provider
+static UObject* TryCreateOriginProxy(UObject* OriginObject, TVal<TNonNullPtr<entity>> InEntity)
+{
+	if (!OriginObject || !OriginObject->GetClass()->ImplementsInterface(verse::origin_proxy_provider::StaticClass()))
+	{
+		return nullptr;
+	}
+
+	UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(InEntity));
+	verse::origin_proxy_provider Provider{ TNonNullPtr<UObject>(OriginObject) };
+	const TIfNoRuntimeError<TNonNullPtr<origin_proxy>> Result = Provider->GetOrCreateOriginProxy(FExecutionContext::GetActiveContext(), InEntity.Get());
+
+	return Result.IsSet() ? Result.GetValue().Get() : nullptr;
+}
+
 void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetOriginInternal);
@@ -212,33 +227,55 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 	const bool bIsEntitySet = Entity.Get().IsInitialized();
 	ensureMsgf(bIsEntitySet, TEXT("Expecting the entity to be set at this point"));
 
-	// Stop replicating the previous origin when initialized
-	if (bIsEntitySet && IsInitialized() && OriginInternal.Get().IsSet())
-	{
-		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
-	}
+	const bool bIsReplicating = bIsEntitySet && IsInitialized();
 
-	TInterfaceInstance<origin> NewReplicatedOrigin = NewOrigin;
+	// Stop replicating the previous origin when initialized
+	if (bIsReplicating)
+	{
+		RemoveOriginFromReplication();
+	}
 
 	// To add replicated data, we need to own the object.
 	UObject* InterfaceObject = NewOrigin.GetObject();
 	checkf(IsValid(InterfaceObject), TEXT("Expecting to always have a valid object"))
 
+	// If InterfaceObject implement origin_proxy_provider, try to create a proxy
+	if (UObject* ProvidedProxy = TryCreateOriginProxy(InterfaceObject, Entity))
+	{
+		InterfaceObject = ProvidedProxy;
+	}
+
 	// @todo: Need a new API method from network to know if this object is already network referable.
 	// Right now, let's just assume it is not.
 	if (!InterfaceObject->IsIn(Entity))
 	{
-		NewReplicatedOrigin = StaticDuplicateObject(InterfaceObject, this);
+		InterfaceObject = StaticDuplicateObject(InterfaceObject, this);
 	}
 
-	if (bIsEntitySet && IsInitialized())
+	OriginInternal.Set(TInterfaceInstance<origin>(InterfaceObject), this);
+
+	if (bIsReplicating)
 	{
-		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, NewReplicatedOrigin.GetObject());
+		AddOriginToReplication();
 	}
-
-	OriginInternal.Set(NewReplicatedOrigin, this);
 
 	ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
+}
+
+void transform_component::AddOriginToReplication()
+{
+	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get(); CurrentOrigin.IsSet())
+	{
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
+	}
+}
+
+void transform_component::RemoveOriginFromReplication()
+{
+	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get(); CurrentOrigin.IsSet())
+	{
+		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
+	}
 }
 
 TOptional<TInterfaceInstance<origin>> transform_component::GetOrigin() const
@@ -252,8 +289,8 @@ const entity* transform_component::GetOriginParentEntity(const entity* Child)
 	{
 		if (const TOptional<TInterfaceInstance<origin>> ChildOrigin = ChildTransform->GetOrigin(); ChildOrigin.IsSet())
 		{
-			const entity_origin* ChildEntityOrigin = Cast<const entity_origin>(ChildOrigin.GetValue().GetObject().Get());
-			return ChildEntityOrigin ? ChildEntityOrigin->GetEntityNative() : nullptr;
+			const origin_proxy* ChildOriginProxy = Cast<const origin_proxy>(ChildOrigin.GetValue().GetObject().Get());
+			return ChildOriginProxy ? ChildOriginProxy->GetEntity() : nullptr;
 		}
 	}
 	return Child->GetParentNative();
@@ -280,7 +317,7 @@ void transform_component::ResetOrigin()
 	{
 		if (IsInitialized())
 		{
-			UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
+			RemoveOriginFromReplication();
 		}
 		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
 		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
@@ -299,8 +336,8 @@ bool transform_component::IsOriginForEntity(const entity* Target, EIncludeParent
 	{
 		if (const TOptional<TInterfaceInstance<origin>> TargetOrigin = TargetTransform->GetOrigin(); TargetOrigin.IsSet())
 		{
-			const verse::entity_origin* TargetEntityOrigin = Cast<const entity_origin>(TargetOrigin.GetValue().GetObject().Get());
-			if (TargetEntityOrigin && TargetEntityOrigin->GetEntityNative() == OwningEntity)
+			const verse::origin_proxy* TargetOriginProxy = Cast<const origin_proxy>(TargetOrigin.GetValue().GetObject().Get());
+			if (TargetOriginProxy && TargetOriginProxy->GetEntity() == OwningEntity)
 			{
 				return true;
 			}
@@ -517,10 +554,9 @@ void transform_component::InitializeTransformDependency()
 	{
 		if (IsInitialized())
 		{
-			UObject* InterfaceObject = OriginInternal.Get().GetValue().GetObject();
-			ensureMsgf(InterfaceObject->IsIn(Entity), TEXT("Expecting the origin object to be owned by the entity when done through the editor"));
+			ensureMsgf(OriginInternal.Get().GetValue().GetObject()->IsIn(Entity), TEXT("Expecting the origin object to be owned by the entity when done through the editor"));
 
-			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, InterfaceObject);
+			AddOriginToReplication();
 		}
 	}
 
@@ -566,7 +602,7 @@ void transform_component::UninitializeTransformDependency()
 	{
 		if (IsInitialized())
 		{
-			UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, OriginInternal.Get().GetValue().GetObject());
+			RemoveOriginFromReplication();
 		}
 	}
 
@@ -760,16 +796,17 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 
 	if (OriginInternal.Get().IsSet())
 	{
-		if (entity_origin* OriginEntity = Cast<entity_origin>(OriginInternal.Get().GetValue().GetObject().Get()))
+		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginInternal.Get().GetValue().GetObject().Get()))
 		{
-			uint32 DependentSourceHash = 0x1084e8a8;
-			entity* DependentEntity = OriginEntity->GetEntityNative();
+			uint32 DependentSourceHash = OriginProxy->GetDependentTagSeed();
+			entity* DependentEntity = OriginProxy->GetEntity();
 			const transform_component* DependentTransComp = DependentEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(DependentEntity) : nullptr;
+
 			ON_SCOPE_EXIT
 			{
 				if (OutDependentTag)
 				{
-					*OutDependentTag = GetDependantHash(OriginEntity, DependentSourceHash);
+					*OutDependentTag = GetDependantHash(OriginProxy, DependentSourceHash);
 				}
 			};
 
@@ -779,13 +816,13 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 				OutDependentList.Add(DependentTransComp->GetTransformChangedConnector());
 				if (DependentEntity->IsInitialized())
 				{
-					OutDependentTransform = DependentTransComp->GetGlobalFTransform();
-					OriginEntity->SetEntityOriginFTransform(OutDependentTransform);
+					OutDependentTransform = OriginProxy->GetDependentTransform(DependentTransComp->GetGlobalFTransform());
+					OriginProxy->SetFallbackFTransform(OutDependentTransform);
 					return;
 				}
 			}
 
-			OutDependentList.Add(OriginEntity->GetOriginChangedConnector());
+			OutDependentList.Add(OriginProxy->GetOriginChangedConnector());
 
 #if WITH_EDITOR
 			if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
@@ -793,18 +830,18 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 				// We need in editor to have a different tag when the origin is not setup correctly (does not have valid dependant) so that 
 				// when it gets setup, this entity will keep its global transform.
 				// This is not a concern in the non editor case, because the only time we would not have that dependent information is 
-				// because the dependent is not replicated and this is handled by replicating the transform in the entity_origin separately.
+				// because the dependent is not replicated and this is handled by replicating the fallback transform separately.
 				if (!bHasValidDependant)
 				{
 					DependentSourceHash++;
 				}
-				OutDependentTransform = DependentEntity ? UE::SceneGraphAPI::GetGlobalFTransform(DependentEntity) : FTransform::Identity;
+				OutDependentTransform = DependentEntity ? OriginProxy->GetDependentTransform(UE::SceneGraphAPI::GetGlobalFTransform(DependentEntity)) : FTransform::Identity;
 			}
 			else
 #endif // WITH_EDITOR
 			{
-				// If we get here is because the entity is not replicated, so use the replicated transform in the entity origin
-				OutDependentTransform = OriginEntity->GetEntityOriginFTransform();
+				// If we get here the followed object is not replicated on the client, so use the fallback transform the server published.
+				OutDependentTransform = OriginProxy->GetFallbackFTransform();
 			}
 
 			return;

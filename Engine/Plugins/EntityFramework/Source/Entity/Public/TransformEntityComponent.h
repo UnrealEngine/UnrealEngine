@@ -166,6 +166,9 @@ private:
 	void SetOriginInternal(TInterfaceInstance<origin> NewOrigin);
 	bool DoesOriginHaveCircularDependency(TInterfaceInstance<origin> NewOrigin) const;
 
+	void AddOriginToReplication();
+	void RemoveOriginFromReplication();
+
 	void SetLocalTransformRepCondition(bool bAllowReplication);
 
 	enum class EOriginChangedTransformBehavior
