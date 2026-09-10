@@ -40,7 +40,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Thread.h"
 #include "Misc/AssertionMacros.h"
-#include "Modules/ModuleManager.h"
+#include "Modules/ModuleManager.h" // IWYU pragma: keep
 
 #if WITH_CURL
 
