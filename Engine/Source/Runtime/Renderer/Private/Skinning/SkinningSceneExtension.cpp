@@ -3,6 +3,7 @@
 #include "SkinningSceneExtension.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SpanAllocatorStatsSceneContext.h"
 #include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -1152,25 +1153,37 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	// Cache the updated PrimitiveSceneInfos (this is safe as long as we only access it in updater funcs and RDG setup tasks)
-	AddedList = ChangeSet.AddedPrimitiveSceneInfos;
+	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
 
 	// Kick off a task to initialize added transform ranges
-	if (AddedList.Num() > 0)
+	if (!ScenePrimitiveData.DirtyState.AddedMask.IsEmpty())
 	{
-		SetTaskHandle(InitHeaderDataTask, GraphBuilder.AddSetupTask(
+		auto Params = ScenePrimitiveData.MakeParameters()
+			.Read(ScenePrimitiveData.SceneInfos)
+			.Read(ScenePrimitiveData.PrimitiveSceneProxies);
+
+		SetTaskHandle(InitHeaderDataTask, ::SceneData::AddSetupTask(GraphBuilder, Params,
+			{
+				.Prerequisites = { TaskHandles[FreeBufferSpaceTask] },
+				.Priority = UE::Tasks::ETaskPriority::Normal,
+				.bCondition = bEnableAsync
+			},
 			[this]
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitHeaderData);
 
-				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : AddedList)
+				FScenePrimitiveDataRenderer& PrimitiveData = SceneData->Scene.PrimitiveData;
+				const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
+				const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
+				for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 				{
-					if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
+					if (!Proxies[ScenePrimitiveId]->IsSkinnedMesh())
 					{
 						continue;
 					}
 
-					FSkinningSceneExtensionProxy* Proxy = PrimitiveSceneInfo->Proxy->GetSkinningSceneExtensionProxy();
+					FSkinningSceneExtensionProxy* Proxy = Proxies[ScenePrimitiveId]->GetSkinningSceneExtensionProxy();
 					if (!Proxy)
 					{
 						continue;
@@ -1178,7 +1191,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 
 					const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
 
-					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
+					const int32 PersistentIndex = ScenePrimitiveId.Index;
 
 					FHeaderData NewHeader;
 					NewHeader.ProviderId                  = Proxy->GetTransformProviderIdWithFallback();
@@ -1219,10 +1233,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 						SceneData->UnbatchedInstancedHeaderDataIndices.Emplace(PersistentIndex);
 					}
 				}
-			},
-			TaskHandles[FreeBufferSpaceTask],
-			UE::Tasks::ETaskPriority::Normal,
-			bEnableAsync
+			}
 		));
 	}
 }

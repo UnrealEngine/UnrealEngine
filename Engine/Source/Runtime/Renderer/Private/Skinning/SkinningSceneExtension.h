@@ -351,7 +351,6 @@ private:
 	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
 	FSkinningSceneExtension* SceneData = nullptr;
-	TConstArrayView<FPrimitiveSceneInfo*> AddedList;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
 	const bool bEnableAsync = true;
