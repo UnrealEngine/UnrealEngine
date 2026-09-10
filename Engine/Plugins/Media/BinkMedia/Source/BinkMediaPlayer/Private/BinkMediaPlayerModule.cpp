@@ -140,7 +140,7 @@ bool BinkInitialize()
 	}
 
 	BinkImmediateCloseSoundSystem(0);
-	BinkHLInit(4, 44100, (U32)numSpeakers);
+	BinkHLInit(4, 48000, (U32)numSpeakers);
 	bink_initialized = true;
 	return true;
 }
