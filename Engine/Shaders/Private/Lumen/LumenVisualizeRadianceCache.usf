@@ -210,7 +210,7 @@ void VisualizeRadianceCachePS(
 
 			#define DEBUG_VISUALIZE_PROBE_OCCLUSION 0
 			#if DEBUG_VISUALIZE_PROBE_OCCLUSION
-				Lighting = float3(.001f * SampleProbeOcclusion(ProbeAtlasBaseUV, SphereNormal).xxx / GetRadianceProbeClipmapCellSize(ProbeClipmapIndex));
+				Lighting = float3(.001f * SampleProbeRelativeOcclusion(ProbeAtlasBaseUV, SphereNormal).xxx);
 			#endif
 
 			#define DEBUG_VISUALIZE_PROBES_WITH_OFFSETS 1

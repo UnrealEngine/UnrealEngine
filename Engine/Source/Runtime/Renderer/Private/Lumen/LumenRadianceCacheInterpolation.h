@@ -69,7 +69,7 @@ namespace LumenRadianceCache
 	END_SHADER_PARAMETER_STRUCT()
 
 	// Packed in vector to satisfy 16 byte array element alignment :
-	// X=RadianceProbeClipmapTMin, Y=WorldPositionToRadianceProbeCoordScale, Z=RadianceProbeCoordToWorldPositionScale, W=[available]
+	// X=RadianceProbeClipmapTMin, Y=WorldPositionToRadianceProbeCoordScale, Z=RadianceProbeCoordToWorldPositionScale, W=1/CellSize
 	// Must match with LumenRadianceCacheInterpolation.ush
 	inline void SetRadianceProbeClipmapTMin(FRadianceCacheInterpolationParameters& RadianceCacheInterpolationParameters, uint32 Index, float Value)
 	{
@@ -83,6 +83,7 @@ namespace LumenRadianceCache
 	}
 	inline void SetClipmapCellSize(FRadianceCacheInterpolationParameters& RadianceCacheInterpolationParameters, uint32 Index, float CellSize)
 	{
+		RadianceCacheInterpolationParameters.RadianceProbeSettings[Index].W = 1.0f / CellSize;
 		RadianceCacheInterpolationParameters.ClipmapCornerTWSAndCellSize[Index].W = CellSize;
 	}
 
