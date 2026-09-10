@@ -190,6 +190,7 @@ public:
 		, ValueName(InValueName)
 #endif
 	{
+		SavedValueHash = HashSavedValue();
 	}
 
 	FConfigValue(const TCHAR* InValue, EValueType Type=EValueType::Combined)
@@ -389,6 +390,9 @@ public:
 			if (UnderlyingAr.IsLoading())
 			{
 				ConfigValue.SavedValue = FConfigValue::ToStored(MoveTemp(SerializedValue));
+				// Equality and AddUnique dedup compare only SavedValueHash, so loaded values must rehash
+				// or later combines (e.g. plugin layers over a binary config) will never match them.
+				ConfigValue.SavedValueHash = ConfigValue.HashSavedValue();
 				ConfigValue.bExpandOnDemand = ConfigValue.NeedsToExpandValue();
 			}
 		}
@@ -397,6 +401,7 @@ public:
 
 		if (Slot.GetUnderlyingArchive().IsLoading())
 		{
+			ConfigValue.SavedValueHash = ConfigValue.HashSavedValue();
 			ConfigValue.bExpandOnDemand = ConfigValue.NeedsToExpandValue();
 		}
 #endif
