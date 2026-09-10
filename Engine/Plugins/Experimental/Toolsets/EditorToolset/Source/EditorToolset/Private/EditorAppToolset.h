@@ -336,6 +336,7 @@ public:
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
+	 *
 	 * @return An image of editor windows as they appear on the users' desktop.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))

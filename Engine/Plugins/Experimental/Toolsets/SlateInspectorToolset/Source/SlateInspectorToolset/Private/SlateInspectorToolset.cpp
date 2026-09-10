@@ -314,11 +314,12 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 		return Result;
 	}
 
+	constexpr bool bForceOpaque = true;
 	TArray<FColor> ColorData;
 	FIntVector Size;
 	if (FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), ColorData, Size))
 	{
-		Result.SetFromImageView(FImageView(ColorData.GetData(),Size.X, Size.Y));
+		Result.SetFromImageView(FImageView(ColorData.GetData(), Size.X, Size.Y), bForceOpaque);
 	}
 
 	return Result;

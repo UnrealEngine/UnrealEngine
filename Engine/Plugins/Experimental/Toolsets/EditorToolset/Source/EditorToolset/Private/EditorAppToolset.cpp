@@ -1353,8 +1353,49 @@ void UEditorAppToolset::RemoveAssetsFromCollection(const FContentBrowserCollecti
 	}
 }
 
+/**
+ * Re-renders every visible editor viewport so a subsequent capture reflects current scene state.
+ *
+ * Slate's screenshot path redraws the window, but that only recomposites each viewport's existing
+ * render target - the 3D scene itself is only re-rendered by UpdateSingleViewportClient. Without
+ * this, a capture taken while the editor is backgrounded (or of a non-realtime viewport) returns
+ * whatever was last drawn, which can be arbitrarily stale.
+ */
+static void RedrawVisibleEditorViewports()
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	// GetAllViewportClients() returns a reference to the live array; UpdateSingleViewportClient can
+	// tick level streaming and so mutate it, so iterate a copy.
+	TArray<FEditorViewportClient*> ViewportClients = GEditor->GetAllViewportClients();
+	for (FEditorViewportClient* ViewportClient : ViewportClients)
+	{
+		if (!ViewportClient || !ViewportClient->Viewport || !ViewportClient->IsVisible())
+		{
+			continue;
+		}
+
+		constexpr bool bForceChildViewportRedraw = false;
+		constexpr bool bInvalidateHitProxies = false;
+		ViewportClient->Invalidate(bForceChildViewportRedraw, bInvalidateHitProxies);
+
+		constexpr bool bAllowNonRealtimeViewportToDraw = true;
+		constexpr bool bLinkedOrthoMovement = false;
+		GEditor->UpdateSingleViewportClient(ViewportClient, bAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+	}
+
+	// UpdateSingleViewportClient enqueues render commands; the screenshot reads back the render
+	// target, so the scene draws must have landed before Slate's readback is issued.
+	FlushRenderingCommands();
+}
+
 FToolsetImage UEditorAppToolset::CaptureEditorImage()
 {
+	RedrawVisibleEditorViewports();
+
 	// Capture every visible Slate window (main window, asset editors, detached panels, etc.)
 	// back-to-front, then composite them into a single image using their screen positions.
 	struct FCapturedWindow
@@ -1443,9 +1484,10 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 		Dimensions = Scaled;
 	}
 
+	constexpr bool bForceOpaque = true;
 	FToolsetImage Image;
 	const TArray<FColor>& Final = ScaledPixels.Num() > 0 ? ScaledPixels : Canvas;
-	if (!Image.SetFromImageView(FImageView(Final.GetData(), Dimensions.X, Dimensions.Y)))
+	if (!Image.SetFromImageView(FImageView(Final.GetData(), Dimensions.X, Dimensions.Y), bForceOpaque))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode editor screenshot."));
 		return FToolsetImage{};
@@ -1853,12 +1895,9 @@ FViewportCapture UEditorAppToolset::CaptureViewport(
 		}
 	};
 
-	// GetViewportScreenShot reads the *current* framebuffer, so any modification to camera
-	// pose or show flags requires a synchronous redraw before the read.
-	if (bModifyTransform || bModifyShowFlags)
-	{
-		Viewport->Draw();
-	}
+	// GetViewportScreenShot reads the *current* framebuffer. Redraw unconditionally
+	// to pick up all recent edits.
+	Viewport->Draw();
 
 	TArray<FColor> Bitmap;
 	if (!GetViewportScreenShot(Viewport, Bitmap))
