@@ -698,14 +698,12 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			{
 				METAL_FATAL_ASSERT(ArrayRenderLayers != 1, "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
 			}
-#if PLATFORM_MAC
 			else
 			{
 				METAL_FATAL_ASSERT(ArrayTargets == BoundTargets, "All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d).", ArrayTargets, BoundTargets);
 					RenderTargetArraySize = ArrayRenderLayers;
 					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
 			}
-#endif
 		}
 	
 		// default to invalid
@@ -732,10 +730,9 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			if(!ArrayTargets && ArrayRenderLayers > 1)
 			{
 				METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
-#if PLATFORM_MAC
-					RenderTargetArraySize = ArrayRenderLayers;
-					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
-#endif
+				
+				RenderTargetArraySize = ArrayRenderLayers;
+				RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
 			}
 			
 			if(!bFramebufferSizeSet)

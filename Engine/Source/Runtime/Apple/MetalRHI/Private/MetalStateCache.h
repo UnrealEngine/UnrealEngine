@@ -432,10 +432,8 @@ public:
 
 		Desc->setVisibilityResultBuffer(nullptr);
 
-#if PLATFORM_MAC
 		Desc->setRenderTargetArrayLength(1);
-#endif
-
+		
 		Cache.Push(Desc);
 	}
 
