@@ -81,6 +81,16 @@ public:
 
 	/** Completion counterpart to OnChunkRequestIssued (release per-request state). Default no-op. */
 	virtual void OnChunkRequestCompleted(const FIoChunkId& ChunkId) {}
+
+	/**
+	 * Called as the async loader registers a package load; default no-op.
+	 * ImportingPackageName is NAME_None for a top-level request, else the package that imported
+	 * PackageName. Intended use: propagate the parent's attribution to the import, so a fault on
+	 * an on-demand package can name the load that reached it.
+	 *
+	 * Runs concurrently on the loading threads, so an implementation must not block or take a lock.
+	 */
+	virtual void OnAsyncPackageImport(FName PackageName, FName ImportingPackageName) {}
 };
 
 } // namespace UE::IoStore

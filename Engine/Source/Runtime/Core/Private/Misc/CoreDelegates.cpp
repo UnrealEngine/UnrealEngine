@@ -313,12 +313,6 @@ TTSMulticastDelegate<void(FStringView)>& FCoreDelegates::GetOnAsyncLoadPackage()
 	return Singleton;
 }
 
-TTSMulticastDelegate<void(FName, FName)>& FCoreDelegates::GetOnAsyncLoadPackageRecursive()
-{
-	static TTSMulticastDelegate<void(FName, FName)> Singleton;
-	return Singleton;
-}
-
 TMulticastDelegate<void(const FString&)> FCoreDelegates::OnSyncLoadPackage;
 TMulticastDelegate<void()> FCoreDelegates::PostRenderingThreadCreated;
 TMulticastDelegate<void()> FCoreDelegates::PreRenderingThreadDestroyed;

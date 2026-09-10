@@ -105,11 +105,6 @@ public:
 
 	static CORE_API TMulticastDelegate<void(const FString&)> OnSyncLoadPackage;
 
-	// Fired when the async loader registers a package load, top-level and per-import.
-	// ImportingPackageName is NAME_None for top-level, else the parent -- use it (not the calling
-	// thread) to tell them apart: a top-level load can be issued off the game thread.
-	static CORE_API TTSMulticastDelegate<void(FName /*NewPackageName*/, FName /*ImportingPackageName*/)>& GetOnAsyncLoadPackageRecursive();
-
 	// get a hotfix delegate
 	static CORE_API TDelegate<void(void*, int32)>& GetHotfixDelegate(EHotfixDelegates::Type HotFix);
 
@@ -520,7 +515,7 @@ public:
 	static CORE_API TMulticastDelegate<void()> PreRenderingThreadDestroyed;
 
 	// Callback to allow custom resolution of package names. Arguments are InRequestedName, OutResolvedName.
-	// Should return True of resolution occured.
+	// Should return True of resolution occurred.
 	static CORE_API TArray<TDelegate<bool(const FString&, FString&)>> PackageNameResolvers;
 
 	/** Callback to allow for rare specialized situations where manual clearing of references is necessary */

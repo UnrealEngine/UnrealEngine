@@ -14,6 +14,7 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoDispatcherRequestObserver.h"
 #include "IO/IoHash.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "IO/OnDemandDevelopmentExtension.h"
@@ -21,6 +22,7 @@
 #include "IasHostGroup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
+#include "Serialization/AsyncPackageImportObserver.h"
 
 #include <atomic>
 
@@ -672,6 +674,12 @@ using FSharedOnDemandResolvedChunkEntries = TSharedPtr<FOnDemandResolvedChunkEnt
 class FOnDemandIoStore
 	: public TSharedFromThis<FOnDemandIoStore, ESPMode::ThreadSafe>
 	, public IOnDemandIoStore
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+	, public IIoDispatcherRequestObserver
+#endif
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+	, public IAsyncPackageImportObserver
+#endif
 {
 	struct FMountRequest
 	{
@@ -728,6 +736,16 @@ public:
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 	virtual EOnDemandInstallPressure	GetInstallPressure() const override;
 	virtual FOnDemandInstallPressureChanged* TryGetOnInstallPressureChangedDelegate() override;
+
+	// Forwarded to the registered development extension. Only registered when dev mode is on,
+	// so these are not on the hot path of a normal build.
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+	virtual void						OnRequestIssued(const FIoChunkId& ChunkId) override;
+	virtual void						OnRequestCompleted(const FIoChunkId& ChunkId) override;
+#endif
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+	virtual void						OnAsyncPackageImport(FName PackageName, FName ImportingPackageName) override;
+#endif
 
 	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt; }
 	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;

@@ -9,6 +9,7 @@
 #include "Algo/Partition.h"
 #include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
+#include "Serialization/AsyncPackageImportObserver.h"
 #include "Serialization/AsyncPackageLoader.h"
 #include "Serialization/PackageStore.h"
 #include "HAL/PlatformFileManager.h"
@@ -7439,25 +7440,11 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 			// This should never fail since we just did the insert.
 			ImportedPackage->AddRef();
-
-			// import registration; parent = Desc.UPackageName
-			if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
-			{
-				FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(
-					ImportedPackage->Desc.UPackageName, Desc.UPackageName);
-			}
 		}
 		else
 		{
 			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "ImportPackages: UpdatePackage",
 				"Imported package with id '%ls' is already being loaded.", *FormatPackageId(ImportedPackageId));
-
-			// also broadcast for already-in-flight imports, else later parents miss attribution (#11)
-			if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
-			{
-				FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(
-					ImportedPackage->Desc.UPackageName, Desc.UPackageName);
-			}
 
 			// When using ALT, we could end up with a package that is finishing its loading on the GT and the last ref released.
 			// In such a case, we need to avoid taking a ref otherwise we would end up with a use-after-free.
@@ -7467,6 +7454,14 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				continue;
 			}
 		}
+
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+		// Must stay below TryAddRef(): reads Desc, so it needs that ref.
+		if (IAsyncPackageImportObserver* ImportObserver = IAsyncPackageImportObserver::Get())
+		{
+			ImportObserver->OnAsyncPackageImport(ImportedPackage->Desc.UPackageName, Desc.UPackageName);
+		}
+#endif // UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
 
 		Header.ImportedAsyncPackagesView[LocalImportedPackageIndex] = ImportedPackage;
 
@@ -12784,20 +12779,19 @@ int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePat
 	SCOPED_CUSTOM_LOADTIMER(LoadAsyncPackageInternal)
 		ADD_CUSTOM_LOADTIMER_META(LoadAsyncPackageInternal, PackageName, *WriteToString<256>(PackageNameToLoad));
 
-	// skip the PackageName compute when no listener is bound
-	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound() || FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
+	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
 	{
 		const FName PackageName = InCustomName.IsNone() ? PackageNameToLoad : InCustomName;
-		if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
-		{
-			FCoreDelegates::GetOnAsyncLoadPackage().Broadcast(PackageName.ToString());
-		}
-		// top-level: NAME_None means "no parent"
-		if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
-		{
-			FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(PackageName, NAME_None);
-		}
+		FCoreDelegates::GetOnAsyncLoadPackage().Broadcast(PackageName.ToString());
 	}
+
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+	if (IAsyncPackageImportObserver* ImportObserver = IAsyncPackageImportObserver::Get())
+	{
+		const FName PackageName = InCustomName.IsNone() ? PackageNameToLoad : InCustomName;
+		ImportObserver->OnAsyncPackageImport(PackageName, NAME_None);
+	}
+#endif // UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
 
 	// Generate new request ID and add it immediately to the global request list (it needs to be there before we exit
 	// this function, otherwise it would be added when the packages are being processed on the async thread).

@@ -15,6 +15,7 @@
 #include "IO/IoDispatcherChunkDecoder.h"
 #include "IO/IoDispatcherInternal.h"
 #include "IO/IoDispatcherPrivate.h"
+#include "IO/IoDispatcherRequestObserver.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "Misc/ScopeRWLock.h"
@@ -789,17 +790,17 @@ public:
 
 		RequestStats.OnBatchIssued(Batch);
 
-#if !UE_BUILD_SHIPPING
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 		// on the issuing thread, so an observer can snapshot the caller
-		if (IoRequestIssuedHook)
+		if (IIoDispatcherRequestObserver* RequestObserver = IIoDispatcherRequestObserver::Get())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FIoDispatcher_IoRequestIssuedHook);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoDispatcher_OnRequestIssued);
 			for (FIoRequestImpl* HookReq = Batch.HeadRequest; HookReq != nullptr; HookReq = HookReq->NextRequest)
 			{
-				IoRequestIssuedHook(HookReq->ChunkId);
+				RequestObserver->OnRequestIssued(HookReq->ChunkId);
 			}
 		}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 
 		{
 			UE::TUniqueLock Lock(WaitingMutex);
@@ -935,14 +936,14 @@ private:
 
 		RequestStats.OnRequestCompleted(*Request);
 
-#if !UE_BUILD_SHIPPING
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 		// before the user callback, so the observer can release issue-time state
-		if (IoRequestCompletedHook)
+		if (IIoDispatcherRequestObserver* RequestObserver = IIoDispatcherRequestObserver::Get())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FIoDispatcher_IoRequestCompletedHook);
-			IoRequestCompletedHook(Request->ChunkId);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoDispatcher_OnRequestCompleted);
+			RequestObserver->OnRequestCompleted(Request->ChunkId);
 		}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 
 		FIoBatchImpl* Batch = Request->Batch;
 		if (Request->Callback)
@@ -1144,14 +1145,6 @@ private:
 	UE::FMutex UpdateMutex;
 	FDelegateHandle OversubscriptionLimitReached;
 	std::atomic_bool bTaskSchedulerOversubscribed{false};
-
-public:
-#if !UE_BUILD_SHIPPING
-	// lock-free reads; safe under the register-early/clear-at-shutdown contract (see header)
-	UE::FMutex HookMutex;
-	FIoDispatcher::FIoRequestHook IoRequestIssuedHook;
-	FIoDispatcher::FIoRequestHook IoRequestCompletedHook;
-#endif // !UE_BUILD_SHIPPING
 };
 
 FIoDispatcher::FIoDispatcher()
@@ -1228,23 +1221,6 @@ FIoDispatcher::OnSignatureError()
 {
 	return Impl->OnSignatureError();
 }
-
-#if !UE_BUILD_SHIPPING
-void
-FIoDispatcher::SetIoRequestIssuedHook(FIoRequestHook Hook)
-{
-	// serialize setters; reads are lock-free
-	UE::TUniqueLock Lock(Impl->HookMutex);
-	Impl->IoRequestIssuedHook = MoveTemp(Hook);
-}
-
-void
-FIoDispatcher::SetIoRequestCompletedHook(FIoRequestHook Hook)
-{
-	UE::TUniqueLock Lock(Impl->HookMutex);
-	Impl->IoRequestCompletedHook = MoveTemp(Hook);
-}
-#endif // !UE_BUILD_SHIPPING
 
 bool
 FIoDispatcher::IsInitialized()

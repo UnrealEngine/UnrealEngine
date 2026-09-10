@@ -276,14 +276,20 @@ FOnDemandIoStore::FOnDemandIoStore()
 
 FOnDemandIoStore::~FOnDemandIoStore()
 {
-#if !UE_BUILD_SHIPPING
-	// clear so the dispatcher can't call back after we're destroyed
-	if (FIoDispatcher::IsInitialized())
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+	// clear so the dispatcher can't call back after we're destroyed. Tested against this instance
+	// because we may never have registered, or Set() rejected us.
+	if (IIoDispatcherRequestObserver::Get() == this)
 	{
-		FIoDispatcher::Get().SetIoRequestIssuedHook({});
-		FIoDispatcher::Get().SetIoRequestCompletedHook({});
+		IIoDispatcherRequestObserver::Set(nullptr);
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+	if (IAsyncPackageImportObserver::Get() == this)
+	{
+		IAsyncPackageImportObserver::Set(nullptr);
+	}
+#endif
 
 	FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
 
@@ -324,33 +330,6 @@ FIoStatus FOnDemandIoStore::Initialize()
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 
 #if !UE_BUILD_SHIPPING
-	// forward I/O lifecycle to the dev extension (non-shipping only)
-	if (FIoDispatcher::IsInitialized())
-	{
-		FIoDispatcher::Get().SetIoRequestIssuedHook(
-			[this](const FIoChunkId& ChunkId)
-			{
-				if (IsDevModeEnabled())
-				{
-					if (IOnDemandDevelopmentExtension* Ext = DevExt)
-					{
-						Ext->OnChunkRequestIssued(ChunkId);
-					}
-				}
-			});
-		FIoDispatcher::Get().SetIoRequestCompletedHook(
-			[this](const FIoChunkId& ChunkId)
-			{
-				if (IsDevModeEnabled())
-				{
-					if (IOnDemandDevelopmentExtension* Ext = DevExt)
-					{
-						Ext->OnChunkRequestCompleted(ChunkId);
-					}
-				}
-			});
-	}
-
 	// pull the game-registered dev extension; handle either registration order
 	{
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
@@ -460,6 +439,23 @@ FIoStatus FOnDemandIoStore::Initialize()
 		FIoDispatcher::Get().Mount(HttpIoBackend.ToSharedRef(), HttpBackendPriority);
 		FHttpIoDispatcher::OnHostGroupRegistered().AddRaw(this, &FOnDemandIoStore::OnHostGroupRegistered);
 	}
+
+#if !UE_BUILD_SHIPPING
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER || UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+	// Only on success: the caller destroys this instance when Initialize fails, and the dispatcher
+	// and loading threads are already live. Dev mode off leaves the slots null, so enabling the
+	// cvar later does not start attribution; -iax.DevMode does.
+	if (InstallCacheStatus.IsOk() && IsDevModeEnabled())
+	{
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+		IIoDispatcherRequestObserver::Set(this);
+#endif
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+		IAsyncPackageImportObserver::Set(this);
+#endif
+	}
+#endif
+#endif // !UE_BUILD_SHIPPING
 
 	return InstallCacheStatus;
 }
@@ -2138,6 +2134,45 @@ bool FOnDemandIoStore::IsDevelopmentModeEnabled() const
 {
 	return IsDevModeEnabled();
 }
+
+#if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+void FOnDemandIoStore::OnRequestIssued(const FIoChunkId& ChunkId)
+{
+	// Live cvar: clearing iax.DevModeEnabled must stop capture in the running process.
+	if (!IsDevModeEnabled())
+	{
+		return;
+	}
+
+	if (IOnDemandDevelopmentExtension* Ext = DevExt)
+	{
+		Ext->OnChunkRequestIssued(ChunkId);
+	}
+}
+
+void FOnDemandIoStore::OnRequestCompleted(const FIoChunkId& ChunkId)
+{
+	if (!IsDevModeEnabled())
+	{
+		return;
+	}
+
+	if (IOnDemandDevelopmentExtension* Ext = DevExt)
+	{
+		Ext->OnChunkRequestCompleted(ChunkId);
+	}
+}
+#endif // UE_WITH_IODISPATCHER_REQUEST_OBSERVER
+
+#if UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+void FOnDemandIoStore::OnAsyncPackageImport(FName PackageName, FName ImportingPackageName)
+{
+	if (IOnDemandDevelopmentExtension* Ext = DevExt)
+	{
+		Ext->OnAsyncPackageImport(PackageName, ImportingPackageName);
+	}
+}
+#endif // UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
 
 } // namespace UE::IoStore
 
