@@ -41,8 +41,8 @@ namespace LowLevelTests.Coverage.Commands
 	/// -RequireStreamContains gates the command to one stream (only Fortnite/Main has nightly coverage today);
 	/// a mismatch is a silent no-op success. Empty string disables it.
 	///
-	/// No Horde server configured locally (UE_HORDE_URL, or HKCU/HKLM Software\Epic Games\Horde Url) is also
-	/// a no-op success, not a failure - it's a routine local-machine condition, not a problem with the CL.
+	/// No Horde server configured locally (UE_HORDE_URL, or HKCU/HKLM Software\Epic Games\Horde Url), and a
+	/// missing/unreachable nightly lcov artifact, are also no-op successes - coverage-infra issues, not CL ones.
 	///
 	/// Selection is intersected with the modules -CoverageTarget's lcov actually contains. A touched module
 	/// outside that set (e.g. a Program module like SubmitTool) can't run in -RunTarget's test binary and
@@ -130,8 +130,8 @@ namespace LowLevelTests.Coverage.Commands
 			Logger.LogInformation("Fetching latest nightly coverage.lcov for '{CoverageTarget}'...", CoverageTarget);
 			if (!FetchCoverageLcov.FetchIfNeeded(CoverageTarget, OutputDir, Logger, Stream, Force))
 			{
-				Logger.LogError("Could not fetch a coverage.lcov artifact for '{CoverageTarget}'; can't select modules to run without it.", CoverageTarget);
-				return ExitCode.Error_Unknown;
+				Logger.LogWarning("Could not fetch a coverage.lcov artifact for '{CoverageTarget}'; can't select modules to run without it. Skipping.", CoverageTarget);
+				return ExitCode.Success;
 			}
 
 			string LcovPath = Path.Combine(OutputDir, "coverage.lcov");
