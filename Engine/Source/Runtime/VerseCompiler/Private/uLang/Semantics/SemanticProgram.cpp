@@ -1075,6 +1075,18 @@ void CSemanticProgram::PopulateCoreAPI()
     _expose_to_web_data_sync_service_writes->AddAttributeClass(_attributeScopeData);
     _expose_to_web_data_sync_service_writes->AddAttributeClass(_attributeScopeAttribute);
 
+    // Marks the single `float` field of a persistable `weak_map(player, ...)` value class whose
+    // value is reported to the matchmaking rating service when the player's persisted data is
+    // flushed to the backend. EpicInternal while the feature incubates; flip to Public when the
+    // markup is opened up to creators.
+    _matchmaking_attribute_rating = CreateAttributeClass(
+        VerseModuleBuiltInPart,
+        "matchmaking_attribute_rating",
+        _attributeClass,
+        SAccessLevel::EKind::EpicInternal);
+    _matchmaking_attribute_rating->AddAttributeClass(_attributeScopeData);
+    _matchmaking_attribute_rating->AddAttributeClass(_attributeScopeAttribute);
+
     PopulateEffectDescriptorTable();
 
     _localizes = CreateAttributeClass(VerseModuleBuiltInPart, "localizes", _attributeClass, SAccessLevel::EKind::Public);

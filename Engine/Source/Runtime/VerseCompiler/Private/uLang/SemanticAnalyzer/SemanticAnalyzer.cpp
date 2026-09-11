@@ -2710,6 +2710,20 @@ public:
             }
         }
 
+        // The rating type reported to the matchmaking backend is derived from the marked member's name
+        // and path, so moving or removing the markup orphans the ratings accumulated under the published
+        // rating type. We warn because this may be deliberate (resetting or retiring ratings).
+        if (CompatConstraintDataDefinition.HasMatchmakingRatingAttribute() &&
+            !DataDefinition.HasMatchmakingRatingAttribute())
+        {
+            AppendGlitch(
+                *DataDefinition.GetAstNode(),
+                EDiagnostic::WarnSemantic_MissingMatchmakingRatingAttribute,
+                CUTF8String(
+                    "The published data definition %s is marked with @matchmaking_attribute_rating, but the current data definition is not. Player ratings accumulated under the published rating type will no longer be updated by this island.",
+                    DataDefinition.AsNameCString()));
+        }
+
         // If the data definition is an instance member and the compatibility constraint version has
         // an initializer, the current version of the data definition must also have an initializer.
         if (DataDefinition.IsInstanceMember()
@@ -19768,6 +19782,8 @@ private:
                 {
                     _Diagnostics->AppendPersistentExternalWriteWeakMap(Package->_Name);
                 }
+
+				ValidateMatchmakingAttributeRating(DataDefAst, Package, ValueType);
             }
         }
         else
@@ -19781,6 +19797,128 @@ private:
                 "Module-scoped `var` `weak_map` type must have `session` or `player` key type.");
         }
     }
+
+	void ValidateMatchmakingAttributeRating(const TSRef<CExprDataDefinition>& DataDefAst, CAstPackage* Package, const CFlowType& ValueType)
+	{
+		const TSRef<CDataDefinition>& DataDefinition = DataDefAst->_DataMember;
+
+		// Validate any `@matchmaking_attribute_rating` markup on the weak_map's value class.
+		// Deferred until final validation so member attributes and types have settled.
+		// Compat-constraint packages (the previously published version's shadow) must not
+		// re-run this, or re-publishing trips the one-per-project check.
+		if (Package->_Role == EPackageRole::Source)
+		{
+			EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst, DataDefinition, &ValueType]
+				{
+					const CNormalType& MapValueNormalType = ValueType.GetNormalType();
+					const CClass* TopLevelClass = MapValueNormalType.AsNullable<CClass>();
+
+					// Find the marked member among the value class's own and inherited data members.
+					// Definitions related by override or instantiation are the same logical member;
+					// key on the base prototype so they are only counted once.
+					TArray<const CDefinition*> MarkedMembers;
+					const CDataDefinition* RatingMember = nullptr;
+					SemanticTypeUtils::ForEachAncestorClass(TopLevelClass, [&MarkedMembers, &RatingMember](const CClass& CurClass)
+						{
+							for (const CDataDefinition* DataMember : CurClass.GetDefinitionsOfKind<CDataDefinition>())
+							{
+								if (DataMember->HasMatchmakingRatingAttribute())
+								{
+									const CDefinition* BasePrototype = DataMember->GetBaseOverriddenDefinition().GetPrototypeDefinition();
+									if (!MarkedMembers.Contains(BasePrototype))
+									{
+										MarkedMembers.Add(BasePrototype);
+										if (!RatingMember)
+										{
+											RatingMember = DataMember;
+										}
+									}
+								}
+							}
+							return true;
+						});
+
+					// The rating must be extractable as a top-level field of the persisted value, so
+					// reject any marked member reachable in the value's type graph that isn't one of
+					// the members found above.
+					TArray<const CClass*> CheckedClasses;
+					SemanticTypeUtils::ForEachDataTypeRecursive(&MapValueNormalType, [this, &DataDefAst, &MarkedMembers, &CheckedClasses](const CTypeBase* DataType)
+						{
+							SemanticTypeUtils::ForEachAncestorClass(DataType->GetNormalType().AsNullable<CClass>(), [this, &DataDefAst, &MarkedMembers, &CheckedClasses](const CClass& NestedClass)
+								{
+									if (CheckedClasses.Contains(&NestedClass))
+									{
+										return true;
+									}
+									CheckedClasses.Add(&NestedClass);
+									for (const CDataDefinition* DataMember : NestedClass.GetDefinitionsOfKind<CDataDefinition>())
+									{
+										if (DataMember->HasMatchmakingRatingAttribute() &&
+											!MarkedMembers.Contains(DataMember->GetBaseOverriddenDefinition().GetPrototypeDefinition()))
+										{
+											AppendGlitch(
+												*DataDefAst,
+												EDiagnostic::ErrSemantic_Unimplemented,
+												CUTF8String(
+													"The @matchmaking_attribute_rating attribute may only be used on a top-level data member of a persistent `weak_map` value `class` (found on nested member `%s`).",
+													DataMember->AsNameCString()));
+										}
+									}
+									return true;
+								});
+						});
+					if (!RatingMember)
+					{
+						return;
+					}
+
+					if (MarkedMembers.Num() > 1)
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							"Only one data member of a persistent `weak_map` value `class` may be marked with the @matchmaking_attribute_rating attribute.");
+						return;
+					}
+
+					if (!RatingMember->GetType() || !RatingMember->GetType()->GetNormalType().AsNullable<CFloatType>())
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							CUTF8String(
+								"The @matchmaking_attribute_rating attribute may only be used on a data member of type `float` (member `%s`).",
+								RatingMember->AsNameCString()));
+						return;
+					}
+
+					// An externally-writable weak_map is never written back to the save service, so a
+					// rating inside one would never be reported.
+					if (IsExternallyWritable(DataDefinition->GetPersistenceExternalAccess()))
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							"A @matchmaking_attribute_rating data member may not be used in a `weak_map` marked @expose_to_web_data_sync_service_writes.");
+						return;
+					}
+
+					// Only one @matchmaking_attribute_rating field is allowed per project, across all
+					// of its modules including shared modules (which are visible here via digests).
+					if (_MatchmakingRatingVar && _MatchmakingRatingVar != DataDefinition.Get())
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							CUTF8String(
+								"Only one @matchmaking_attribute_rating data member is allowed per project across all of its modules; already used by persistent `var` `%s`.",
+								_MatchmakingRatingVar->AsNameCString()));
+						return;
+					}
+					_MatchmakingRatingVar = DataDefinition.Get();
+				});
+		}
+	}
 
     void ValidateEditableDataDefinitionCanBeInstantiated(const CTypeBase* EditableType, TSRef<CExprDataDefinition> DataDefAst)
     {
@@ -22747,6 +22885,10 @@ private:
 
     const SBuildParams& _BuildParams;
     bool _HasPersistentClass = false;
+
+    // The persistent `var` `weak_map` whose value class carries the single allowed
+    // @matchmaking_attribute_rating data member, once one has been validated.
+    const CDataDefinition* _MatchmakingRatingVar = nullptr;
 
     // Memo for CalculateCombinedAvailableAttributeVersion -- avoids repeated scope-chain walks
     // during the @available checks. Accessed via GetCachedCombinedAvailableAttributeVersion.

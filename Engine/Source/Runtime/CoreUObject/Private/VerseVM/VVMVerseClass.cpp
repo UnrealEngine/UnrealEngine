@@ -970,7 +970,10 @@ void UVerseClass::AddPersistentVars(UObject* InObj)
 		TSharedRef<Verse::IVersePersistence> Persistence = Environment->GetPersistence();
 		for (const FVersePersistentVar& PersistentVar : PersistentVars)
 		{
-			Persistence->AddPersistentMap(PersistentVar.Path, PersistentVar.RelativePath, PersistentVar.ExternalAccess, PersistentVar.Property.Get(), InObj);
+			Verse::FVersePersistentRatingField RatingField;
+			RatingField.JsonFieldKey = PersistentVar.RatingFieldJsonKey;
+			RatingField.RatingTypePath = PersistentVar.RatingTypePath;
+			Persistence->AddPersistentMap(PersistentVar.Path, PersistentVar.RelativePath, PersistentVar.ExternalAccess, RatingField, PersistentVar.Property.Get(), InObj);
 		}
 	}
 }

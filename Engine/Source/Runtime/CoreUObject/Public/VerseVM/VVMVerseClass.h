@@ -40,11 +40,13 @@ struct FVersePersistentVar
 {
 	GENERATED_BODY()
 
-	FVersePersistentVar(FString Path, FString RelativePath, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property)
+	FVersePersistentVar(FString Path, FString RelativePath, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property, FString RatingFieldJsonKey, FString RatingTypePath)
 		: Path(::MoveTemp(Path))
 		, RelativePath(::MoveTemp(RelativePath))
 		, ExternalAccess(ExternalAccess)
 		, Property(::MoveTemp(Property))
+		, RatingFieldJsonKey(::MoveTemp(RatingFieldJsonKey))
+		, RatingTypePath(::MoveTemp(RatingTypePath))
 	{
 	}
 
@@ -58,6 +60,12 @@ struct FVersePersistentVar
 	Verse::EPersistenceExternalAccess ExternalAccess{Verse::EPersistenceExternalAccess::Internal};
 	UPROPERTY()
 	TFieldPath<FMapProperty> Property;
+	/** JSON field key of the value class's @matchmaking_attribute_rating member; empty when the map carries no rating markup. */
+	UPROPERTY()
+	FString RatingFieldJsonKey;
+	/** Full Verse path of the `weak_map` plus the rating member name; reported as the rating type. Empty when the map carries no rating markup. */
+	UPROPERTY()
+	FString RatingTypePath;
 };
 
 USTRUCT()

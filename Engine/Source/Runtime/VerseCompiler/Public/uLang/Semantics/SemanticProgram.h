@@ -431,6 +431,7 @@ public:
 
     CClass* _expose_to_web_data_sync_service_reads{nullptr};
     CClass* _expose_to_web_data_sync_service_writes{nullptr};
+    CClass* _matchmaking_attribute_rating{nullptr};
 
     // Tracks whether all non-local definitions are created, and thus definition path resolutions
     // are definitive and safe to cache.

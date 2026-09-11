@@ -38,6 +38,7 @@
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMTupleType.h"
@@ -5862,12 +5863,26 @@ public:
 				uLang::CUTF8String RelativePath = DataDefinition.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
 				VUniqueString& UniqueRelativePath = ToUniqueString(Config.Context, RelativePath);
 				VValue ExternalAccess = VValue::FromInt32(static_cast<std::int32_t>(DataDefinition.GetPersistenceExternalAccess()));
-				TArray<FValueOperand, TInlineAllocator<5>> Arguments = {
+				// Forward the value class's @matchmaking_attribute_rating member (if any) so the
+				// save service can extract and report the rating; empty strings mean no markup.
+				uLang::CUTF8String RatingFieldJsonKey;
+				uLang::CUTF8String RatingTypePath;
+				if (const uLang::CDataDefinition* RatingMember = uLang::FindMatchmakingRatingDataMember(AsMap.GetValueType()))
+				{
+					const FString RatingMemberName = UTF8_TO_TCHAR(RatingMember->AsNameCString());
+					RatingFieldJsonKey = FULangConversionUtils::FStringToULangStr(ShortNameToFieldName(RatingMemberName));
+					RatingTypePath = FULangConversionUtils::FStringToULangStr(PathAndShortNameToFieldPath(FULangConversionUtils::ULangStrToFString(Path), RatingMemberName));
+				}
+				VUniqueString& UniqueRatingFieldJsonKey = ToUniqueString(Config.Context, RatingFieldJsonKey);
+				VUniqueString& UniqueRatingTypePath = ToUniqueString(Config.Context, RatingTypePath);
+				TArray<FValueOperand, TInlineAllocator<7>> Arguments = {
 					Result,
 					AsValueOperand(VValue(UniquePath)),
 					AsValueOperand(VValue(UniqueRelativePath)),
 					AsValueOperand(ExternalAccess),
-					AsValueOperand(ValueType)};
+					AsValueOperand(ValueType),
+					AsValueOperand(VValue(UniqueRatingFieldJsonKey)),
+					AsValueOperand(VValue(UniqueRatingTypePath))};
 				EmitMakePersistentMap(Emitter, Location, Arguments, Config.OutProgram.GetIntrinsics());
 			}
 			else

@@ -6,6 +6,7 @@
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
+#include "uLang/Semantics/SemanticTypes.h"
 
 namespace uLang
 {
@@ -21,6 +22,35 @@ EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable& Att
         Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Write));
     }
     return Result;
+}
+
+bool HasMatchmakingRatingAttribute(const CAttributable& Attributes, const CSemanticProgram& Program)
+{
+    // All queries run at or after Deferred_FinalValidation, so attributes are resolved and the
+    // pre-resolution name-matching of HasAttributeClassHack is not needed.
+    return Attributes.HasAttributeClass(Program._matchmaking_attribute_rating, Program);
+}
+
+const CDataDefinition* FindMatchmakingRatingDataMember(const CTypeBase* WeakMapValueType)
+{
+    if (!WeakMapValueType)
+    {
+        return nullptr;
+    }
+    const CDataDefinition* RatingMember = nullptr;
+    SemanticTypeUtils::ForEachAncestorClass(WeakMapValueType->GetNormalType().AsNullable<CClass>(), [&RatingMember](const CClass& Class)
+    {
+        for (const CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
+        {
+            if (DataMember->HasMatchmakingRatingAttribute())
+            {
+                RatingMember = DataMember;
+                return false;
+            }
+        }
+        return true;
+    });
+    return RatingMember;
 }
 
 void CDataDefinition::SetAstNode(CExprDefinition* AstNode)
@@ -119,6 +149,11 @@ bool CDataDefinition::IsModuleScopedVar() const
 EPersistenceExternalAccess CDataDefinition::GetPersistenceExternalAccess() const
 {
     return uLang::GetPersistenceExternalAccess(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
+}
+
+bool CDataDefinition::HasMatchmakingRatingAttribute() const
+{
+    return uLang::HasMatchmakingRatingAttribute(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
 }
 
 void CDataDefinition::MarkPersistenceCompatConstraint() const

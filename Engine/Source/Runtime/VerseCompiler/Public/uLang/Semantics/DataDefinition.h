@@ -58,6 +58,13 @@ inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
 
 UE_API EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable&, const CSemanticProgram&);
 
+UE_API bool HasMatchmakingRatingAttribute(const CAttributable&, const CSemanticProgram&);
+
+/// Finds the data member marked `@matchmaking_attribute_rating` among the top-level data members
+/// (including inherited ones) of a persistable `weak_map` value type. Returns null if the type is
+/// not a class or no member carries the attribute.
+UE_API const CDataDefinition* FindMatchmakingRatingDataMember(const CTypeBase* WeakMapValueType);
+
 /**
  *  Joining structure, making data-members attributable.
  **/
@@ -201,6 +208,8 @@ public:
     UE_API bool IsModuleScopedVar() const;
 
     UE_API EPersistenceExternalAccess GetPersistenceExternalAccess() const;
+
+    UE_API bool HasMatchmakingRatingAttribute() const;
 
     UE_API void MarkPersistenceCompatConstraint() const;
 
