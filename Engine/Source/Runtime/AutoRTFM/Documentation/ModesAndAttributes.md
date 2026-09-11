@@ -7,7 +7,7 @@ The AutoRTFM mode controls the behavior of the [closed variant](README.md#open-a
 
 AutoRTFM modes are specified using [AutoRTFM attributes](#mode-attributes) on lambdas, functions, methods and classes.
 
-The UBT module flag `bInjectAutoRTFMAttributeDisables` can also be used to apply [`AUTORTFM_DISABLE`](#autortfm-disabled) to all module exports (e.g. `FOO_API`).
+A module can also choose the mode its unannotated declarations default to, with the `AutoRTFM.DefaultMode` property in its `.Build.cs`. Setting it to `AutoRTFMMode.Disabled` applies [`AUTORTFM_DISABLE`](#autortfm-disabled) to all module exports (e.g. `FOO_API`). See [ModuleDefaults.md](ModuleDefaults.md).
 
 ## AutoRTFM modes
 

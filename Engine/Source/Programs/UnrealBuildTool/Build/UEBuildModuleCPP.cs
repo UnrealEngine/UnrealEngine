@@ -2700,7 +2700,7 @@ namespace UnrealBuildTool
 			// Only copy the AutoRTFM flags if we are using the AutoRTFM compiler
 			if (Result.bUseAutoRTFMCompiler)
 			{
-				Result.bDisableAutoRTFMInstrumentation = Rules.bDisableAutoRTFMInstrumentation;
+				Result.bDisableAutoRTFMInstrumentation = Rules.AutoRTFM.DefaultMode != AutoRTFMMode.Enabled;
 				Result.bEnableAutoRTFMVerification = Target.bUseAutoRTFMVerifier;
 				Result.bAutoRTFMVerify = Target.bAutoRTFMVerify;
 				Result.bAutoRTFMClosedStaticLinkage = Target.bAutoRTFMClosedStaticLinkage;

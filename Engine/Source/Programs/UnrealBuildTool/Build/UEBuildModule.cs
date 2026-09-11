@@ -246,7 +246,7 @@ namespace UnrealBuildTool
 			PublicSystemLibraries = HashSetFromOptionalEnumerableStringParameter(Rules.PublicSystemLibraries);
 			PublicFrameworks = HashSetFromOptionalEnumerableStringParameter(Rules.PublicFrameworks);
 			PublicWeakFrameworks = HashSetFromOptionalEnumerableStringParameter(Rules.PublicWeakFrameworks);
-			PublicAutoRTFMExternalMappingFiles = [.. Rules.AutoRTFMExternalMappingFiles.Select(FileItem.GetItemByPath)];
+			PublicAutoRTFMExternalMappingFiles = [.. Rules.AutoRTFM.ExternalMappingFiles.Select(FileItem.GetItemByPath)];
 
 			foreach (string LibraryName in PublicAdditionalLibraries)
 			{
@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 			// Caution: Hard coded constant '1' in this string must be kept in sync with Engine/Source/Runtime/AutoRTFM/Public/AutoRTFM/Constants.h.
 			Debug.Assert(Rules.Target.StaticAnalyzer == StaticAnalyzer.None || Rules.Target.StaticAnalyzer == StaticAnalyzer.Default || Rules.Target.StaticAnalyzer == StaticAnalyzer.PVSStudio);
 			bool bNonClangSA = Rules.Target.StaticAnalyzer != StaticAnalyzer.None && Rules.Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && !Rules.Target.WindowsPlatform.Compiler.IsClang();
-			string AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables && !bNonClangSA) ?
+			string AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.AutoRTFM.DefaultMode == AutoRTFMMode.Disabled && !bNonClangSA) ?
 				"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
 
 			// We precalculate these because they are reused over and over again and causing tons of allocations
