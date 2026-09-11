@@ -18766,8 +18766,7 @@ void UMaterialExpressionNamedRerouteDeclaration::PostCopyNode(const TArray<UMate
 			auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 			if (Usage && Usage->DeclarationGuid == OldGuid)
 			{
-				Usage->Declaration = this;
-				Usage->DeclarationGuid = VariableGuid;
+				Usage->SetDeclaration(this);
 			}
 		}
 
@@ -18848,6 +18847,12 @@ bool UMaterialExpressionNamedRerouteUsage::IsDeclarationValid() const
 {
 	// Deleted expressions are marked as pending kill (see FMaterialEditor::DeleteNodes)
 	return IsValid(Declaration);
+}
+
+void UMaterialExpressionNamedRerouteUsage::SetDeclaration(UMaterialExpressionNamedRerouteDeclaration* InDeclaration)
+{
+	Declaration = InDeclaration;
+	DeclarationGuid = InDeclaration->VariableGuid;
 }
 
 #if WITH_EDITOR
