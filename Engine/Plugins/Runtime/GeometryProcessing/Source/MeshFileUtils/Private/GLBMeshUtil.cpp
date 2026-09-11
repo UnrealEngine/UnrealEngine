@@ -213,8 +213,8 @@ namespace UE::MeshFileUtils
 				const FVector3f Position = ConvertVector(FVector3f(static_cast<float>(ScaledPosition.X),
 					static_cast<float>(ScaledPosition.Y), static_cast<float>(ScaledPosition.Z)), Settings.bConvertCoordinateSystem);
 
-				// Per vertex, not on the bounds: a NaN sets min and max but the next vertex clears both,
-				// and either way the bad float is already in the POSITION buffer.
+				// The narrowing above overflows a finite double past the float range to infinity. Per
+				// vertex, not on the bounds: a NaN sets min and max, then the next vertex clears both.
 				if (Position.ContainsNaN())
 				{
 					return RejectNonFinite(TEXT("position"), Key.VertexID);
