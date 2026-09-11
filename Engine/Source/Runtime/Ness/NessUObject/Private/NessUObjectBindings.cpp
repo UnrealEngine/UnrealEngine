@@ -4613,6 +4613,7 @@ FStructSupport::FStructSupport()
 		"ScalableFloat",			// persisted Value/Curve/RegistryType are UPROPERTY; PostSerialize clears transient cache
 		"DataTableRowHandle",		// PostSerialize only registers searchable name; DataTable/RowName reflected
 		"Key",						// only reflected state is KeyName; KeyDetails is a runtime cache
+		"KeyHandleMap",				// FKeyHandleMap::Serialize only writes when Ar.IsTransacting(); FIndexedCurve regenerates the handles lazily
 		"NavAgentSelector",			// PackedBits uint32 is the union alias of the reflected bSupportsAgentN bitfields
 
 		// Curves / animation data

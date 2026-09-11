@@ -72,6 +72,7 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 		},
 		.IgnoreStructs
 		{
+			"KeyHandleMap",						// Transient FIndexedCurve handle cache, only serialized when transacting and regenerated lazily on access
 			"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
 			"RigVMByteCode",					// URigVM::ByteCodeStorage; custom-serialized non-deterministic byte code
 		},
