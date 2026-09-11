@@ -205,6 +205,14 @@ namespace
 				DirectionalObj->SetArrayField (TEXT("axis_cop_y_cm"),           Vec3Array(Aero.AxisCenterOfPressureY));
 				DirectionalObj->SetArrayField (TEXT("axis_cop_z_cm"),           Vec3Array(Aero.AxisCenterOfPressureZ));
 				DirectionalObj->SetNumberField(TEXT("physical_area_ratio"),     M.DirectionalPhysicalAreaRatio);
+				const FDynamicWindProjectedAreaFit& Fit = M.SubtreeProjectedAreaFit;
+				DirectionalObj->SetBoolField(TEXT("projected_area_fit_valid"), Fit.bIsValid);
+				DirectionalObj->SetBoolField(TEXT("projected_area_fit_ray_samples"), Fit.bUsedRaySamples);
+				DirectionalObj->SetNumberField(TEXT("projected_area_fit_scale_m2"), Fit.AreaScaleM2);
+				DirectionalObj->SetNumberField(TEXT("projected_area_fit_relative_rms"), Fit.RelativeRmsError);
+				DirectionalObj->SetNumberField(TEXT("projected_area_fit_max_relative_error"), Fit.MaxRelativeError);
+				DirectionalObj->SetArrayField(TEXT("projected_area_fit_diagonal"), Vec3Array(Fit.TensorDiagonal));
+				DirectionalObj->SetArrayField(TEXT("projected_area_fit_off_diagonal"), Vec3Array(Fit.TensorOffDiagonal));
 
 				TArray<TSharedPtr<FJsonValue>> OcclusionShArray;
 				OcclusionShArray.Reserve(9);
@@ -2163,18 +2171,33 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		SetBoneFlutterFrequency(Out, Params.FlutterFrequency);
 		SetBoneCenterOfPressureOffset(Out, CenterOfPressureOffset);
 
-		// Upload the subtree tensor and centres of pressure in normalized bone-relative units; DragArea
-		// supplies magnitude.
+		// Keep the fitted shape separate from geometric tensors used for mass-viewer and COP aggregation.
+		// The existing area-ratio slot carries its magnitude without changing the shader layout.
 		{
 			const FDynamicWindDirectionalArea& SubtreeAero = MeshBone.SubtreeDirectionalArea;
 			const float AeroTrace = SubtreeAero.GetTrace();
 			const float AeroNormalization = (AeroTrace > UE_KINDA_SMALL_NUMBER) ? (3.0f / AeroTrace) : 0.0f;
 			const bool bHasDirectionalArea = AeroTrace > UE_KINDA_SMALL_NUMBER;
+			const FDynamicWindProjectedAreaFit& AreaFit = MeshBone.SubtreeProjectedAreaFit;
+			const bool bUseAreaFit = AreaFit.bIsValid && FMath::IsFinite(AreaFit.AreaScaleM2)
+				&& AreaFit.AreaScaleM2 >= 0.0f
+				&& !AreaFit.TensorDiagonal.ContainsNaN() && !AreaFit.TensorOffDiagonal.ContainsNaN();
+			const FVector3f ShapeDiagonal = bUseAreaFit ? AreaFit.TensorDiagonal
+				: (bHasDirectionalArea ? SubtreeAero.TensorDiagonal * AeroNormalization : FVector3f(1.0f, 1.0f, 1.0f));
+			const FVector3f ShapeOffDiagonal = bUseAreaFit ? AreaFit.TensorOffDiagonal
+				: (bHasDirectionalArea ? SubtreeAero.TensorOffDiagonal * AeroNormalization : FVector3f::ZeroVector);
+			const float ReferenceAreaM2 = bUseAreaFit ? AreaFit.AreaScaleM2 : MeshBone.SubtreePhysicalArea;
+			// Divide by the same unscaled subtree area the shader receives; WindResponseScale applies once.
+			const float UnpackedAreaRatio = MeshBone.SubtreeDragArea > 0.0f
+				? ReferenceAreaM2 / MeshBone.SubtreeDragArea : 0.0f;
+			const float ReferenceAreaRatio = FMath::IsFinite(UnpackedAreaRatio)
+				? FMath::Clamp(UnpackedAreaRatio, 0.0f, FFloat16::MaxF16Float) : 0.0f;
 			FDynamicWindBoneDirectionalData& DirOut = DirectionalBoneData[BoneIndex];
+			// Preserve the axis-centroid representation. Its interpolation weights now follow the fitted shape.
 			SetBoneDirectionalAerodynamics(
 				DirOut,
-				bHasDirectionalArea ? SubtreeAero.TensorDiagonal * AeroNormalization : FVector3f(1.0f, 1.0f, 1.0f),
-				bHasDirectionalArea ? SubtreeAero.TensorOffDiagonal * AeroNormalization : FVector3f::ZeroVector,
+				ShapeDiagonal,
+				ShapeOffDiagonal,
 				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureX : CenterOfPressureOffset,
 				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureY : CenterOfPressureOffset,
 				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureZ : CenterOfPressureOffset);
@@ -2207,7 +2230,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			// Prefer opting such bones out over clamping them in.
 			float OcclusionSH9[9];
 			MeshBone.DirectionalOcclusionSH.ToFloats(OcclusionSH9);
-			SetBoneDirectionalOcclusionSH(DirOut, OcclusionSH9, MeshBone.DirectionalPhysicalAreaRatio);
+			SetBoneDirectionalOcclusionSH(DirOut, OcclusionSH9, ReferenceAreaRatio);
 
 			SetBoneTorsionInertiaSqrtRatio(DirOut,
 				(PolarToBendingInertia > 1.0e-3f)
