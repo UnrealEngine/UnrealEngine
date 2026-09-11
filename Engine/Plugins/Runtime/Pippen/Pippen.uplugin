@@ -1,0 +1,23 @@
+{
+  "FileVersion" : 3,
+	
+	"FriendlyName" : "Pippen",
+	"Version" : 1,
+	"VersionName" : "1.0",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"Description" : "Pippen plugin",
+    "Category": "Misc",
+	"EnabledByDefault" : false,
+	"CanContainContent" : false,
+	"IsBetaVersion" : false,
+	"Installed" : false,
+
+  "Modules": [
+	{
+		"Name": "Pippen",
+		"Type": "Runtime",
+		"LoadingPhase": "Default"
+	}
+  ]
+}
