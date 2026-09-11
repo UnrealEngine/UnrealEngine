@@ -148,7 +148,7 @@ FRigVMGraphVariableDescription RigVMVariableUtils::VariableDescriptionFromProper
 
 FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromVariableDescription(const FRigVMGraphVariableDescription& InVariable, const bool bAllowSpacesInName)
 {
-	EPropertyFlags PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
+	EPropertyFlags PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance;
 	if (InVariable.bPublic)
 	{
 		PropertyFlags &= ~CPF_DisableEditOnInstance;
@@ -162,14 +162,8 @@ FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromVariableDes
 	TMap<FName, FString> MetaData;
 	MetaData.Add(FBlueprintMetadata::MD_Tooltip, InVariable.Tooltip.ToString());
 	MetaData.Add(FBlueprintMetadata::MD_FunctionCategory, InVariable.Category.ToString());
-	if (InVariable.bExposedOnSpawn)
-	{
-		MetaData.Add(FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));
-	}
-	if (InVariable.bPrivate)
-	{
-		MetaData.Add(FBlueprintMetadata::MD_Private, TEXT("true"));
-	}
+	MetaData.Add(FBlueprintMetadata::MD_ExposeOnSpawn, InVariable.bExposedOnSpawn ? TEXT("true") : TEXT("false"));
+	MetaData.Add(FBlueprintMetadata::MD_Private, InVariable.bPrivate ? TEXT("true") : TEXT("false"));
 	FRigVMPropertyDescription Result(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, MetaData, bAllowSpacesInName);
 #else
 	FRigVMPropertyDescription Result(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, bAllowSpacesInName);
