@@ -20,7 +20,8 @@ struct FCompositeTraversalContext
 	/** Flag to indicate solo pass */
 	bool bIsSolo = false;
 
-	/** Flag to indicate first pass */
+	/** Legacy traversal state for compatibility with external layer subclasses. Built-in layers use their supplied accumulated input instead. */
+	UE_DEPRECATED(5.9, "Use the InputDecl supplied to GetProxy instead of inferring the accumulated input from traversal state.")
 	bool bIsFirstPass = true;
 
 	/**
@@ -51,7 +52,10 @@ struct FCompositeTraversalContext
 	 */
 	void ResetForAdditionalLocation()
 	{
+		// Maintain the deprecated helper's behavior for external layer subclasses.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bIsFirstPass = true;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bNeedsSceneTextures = false;
 		bCollectPreprocessingPasses = false;
 	}
@@ -92,7 +96,7 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
+	/** Override to return a render-thread proxy for this pass. InputDecl is the input image this ordinary pass transforms. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const { return nullptr; }
 
 	/** Get the enabled state. */

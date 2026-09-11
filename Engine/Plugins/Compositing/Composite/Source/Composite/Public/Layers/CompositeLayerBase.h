@@ -27,8 +27,8 @@ enum class ECompositeStateChangeType : uint8
 };
 
 /**
- * Base class for a composite layer: a named unit that merges an input into the composite stack and runs sub-passes on it.
- * Subclasses spawn a per-frame render proxy via GetProxy() and own a list of UCompositePassBase to apply after merging.
+ * Base class for a composite layer: a named unit that processes a source input, then merges it into the accumulated composite stack.
+ * GetProxy receives that accumulated background in InputDecl. Subclasses spawn a per-frame render proxy and own UCompositePassBase child passes that process the source before merging.
  */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositeLayerBase : public UCompositePassBase
@@ -71,7 +71,7 @@ public:
 	*/
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) {}
 
-	/** Override to return a render-thread proxy for this layer. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
+	/** Override to return a render-thread proxy for this layer. InputDecl is the accumulated background from preceding root entries; proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 protected:
@@ -118,7 +118,8 @@ public:
 	/** Convenience function that returns the merge operation depending on the traversal context. */
 	ECompositeCoreMergeOp GetMergeOperation(const FCompositeTraversalContext& InContext) const;
 
-	/** Convenience function that returns the default secondary input depending on the traversal context. */
+	/** Legacy compatibility helper for external subclasses that still infer their merge background from traversal state. Built-in layers use GetProxy InputDecl instead. */
+	UE_DEPRECATED(5.9, "Use the InputDecl supplied to GetProxy as the accumulated composite input.")
 	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const;
 
 private:

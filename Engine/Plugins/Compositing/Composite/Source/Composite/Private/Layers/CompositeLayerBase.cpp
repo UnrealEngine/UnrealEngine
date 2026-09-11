@@ -167,13 +167,15 @@ ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FCompositeTra
 	return InContext.bIsSolo ? ECompositeCoreMergeOp::None : Operation;
 }
 
+// This deprecated helper intentionally retains the legacy first-pass contract.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const
 {
 	using namespace UE::CompositeCore;
 
 	if (InContext.bIsFirstPass)
 	{
-		// Force an empty previous texture on the first pass
+		// Legacy fallback for external subclasses that have not adopted the supplied accumulated input
 		return MakeExternalInput(ResourceId::BuiltInEmpty);
 	}
 	else
@@ -181,6 +183,7 @@ UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(con
 		return MakeInternalInput();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
 {
