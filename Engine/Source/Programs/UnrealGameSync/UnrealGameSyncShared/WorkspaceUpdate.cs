@@ -681,6 +681,19 @@ namespace UnrealGameSync
 
 		public static string ShellScriptExt { get; } = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bat" : "sh";
 
+		/// <summary>
+		/// True if a configured tool path can only be executed by a Windows host. Extension is the only thing
+		/// available to go on: config gives a path, not a platform.
+		/// </summary>
+		public static bool IsWindowsOnlyScript(string fileName)
+		{
+			string extension = Path.GetExtension(fileName);
+			return extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".ps1", StringComparison.OrdinalIgnoreCase);
+		}
+
 		public static Task<int> ExecuteShellCommandAsync(string commandLine, Action<string> processOutput, CancellationToken cancellationToken)
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -1515,6 +1528,15 @@ namespace UnrealGameSync
 
 											string toolFileName = Utility.ExpandVariables(fileNameRaw, expanded);
 											string toolArguments = Utility.ExpandVariables(argumentsRaw, expanded);
+
+											// Checked-in post-sync steps are written for Windows hosts (.bat wrappers around
+											// Windows tooling). Off Windows there is nothing to run them with, so skip them
+											// instead of failing the sync - the files themselves are already up to date.
+											if (!OperatingSystem.IsWindows() && IsWindowsOnlyScript(toolFileName))
+											{
+												logger.LogWarning("post-sync> Skipping {FileName}: Windows-only post-sync step.", toolFileName);
+												return (true, null);
+											}
 
 											logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
 

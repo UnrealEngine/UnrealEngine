@@ -32,7 +32,14 @@ namespace UnrealGameSyncCmd.Commands
 		public List<string> Exclude { get; set; } = new List<string>();
 
 		[CommandLine("-View=", ListSeparator = ';')]
-		public List<string>? View { get; set; }
+		public List<string> View { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Whether -View= was given at all, as opposed to being given an empty value. This cannot be inferred
+		/// from a null list: the argument parser appends to the list by reflection, so leaving it null made
+		/// "-View=..." throw TargetException instead of setting the view.
+		/// </summary>
+		public bool ViewSpecified { get; set; }
 
 		[CommandLine("-AddView=", ListSeparator = ';')]
 		public List<string> AddView { get; set; } = new List<string>();
@@ -85,6 +92,7 @@ namespace UnrealGameSyncCmd.Commands
 			roles.TryGetValue(userProjectSettings.Preset, out Preset? role);
 
 			FilterCommandOptions options = context.Arguments!.ApplyTo<FilterCommandOptions>(logger);
+			options.ViewSpecified = context.Arguments.HasValue("-View=");
 			context.Arguments.CheckAllArgumentsUsed(logger);
 
 			if (options.SyncBaseContent != null)
@@ -231,10 +239,11 @@ namespace UnrealGameSyncCmd.Commands
 			excludeCategories.ExceptWith(settings.ExcludeCategories);
 			settings.ExcludeCategories.AddRange(excludeCategories);
 
-			if (commandOptions.View != null)
+			if (commandOptions.ViewSpecified)
 			{
 				settings.View.Clear();
-				settings.View.AddRange(commandOptions.View);
+				// Splitting an empty "-View=" yields a single blank entry; drop it so clearing leaves no view.
+				settings.View.AddRange(commandOptions.View.Where(x => !String.IsNullOrWhiteSpace(x)));
 			}
 			if (commandOptions.RemoveView.Count > 0)
 			{

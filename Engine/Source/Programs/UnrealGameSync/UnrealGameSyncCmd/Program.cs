@@ -89,17 +89,13 @@ namespace UnrealGameSyncCmd
 				IHordeClient? hordeClient = serviceProvider.GetService<IHordeClient>();
 				ICloudStorage? cloudStorage = serviceProvider.GetService<ICloudStorage>();
 
-				UserSettings? globalSettings = null;
-				GlobalSettingsFile settings;
-				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-				{
-					globalSettings = UserSettings.Create(globalConfigFolder, logger);
-					settings = globalSettings as GlobalSettingsFile;
-				}
-				else
-				{
-					settings = GlobalSettingsFile.Create(FileReference.Combine(globalConfigFolder, "Global.json"));
-				}
+				// UserSettings is the store the WinForms client uses: an ini layered over the same Global.json
+				// that GlobalSettingsFile reads on its own, so taking this path everywhere adds the ini's
+				// settings without moving the shared ones. It used to be built on Windows only, which meant
+				// "ugs init" - whose OpenProjects/RecentProjects bookkeeping is conditional on this object -
+				// recorded the project nowhere else, leaving other front ends with no list of known projects.
+				UserSettings globalSettings = UserSettings.Create(globalConfigFolder, logger);
+				GlobalSettingsFile settings = globalSettings;
 
 				CommandLineArguments args = new CommandLineArguments(rawArgs);
 
@@ -225,6 +221,13 @@ namespace UnrealGameSyncCmd
 			catch (UserErrorException ex)
 			{
 				logger.Log(ex.Event.Level, "{Message}", ex.Event.ToString());
+				return ex.Code;
+			}
+			catch (UnrealGameSync.UserErrorException ex)
+			{
+				// UnrealGameSyncShared declares its own UserErrorException, which the alias above hides. Without this
+				// it falls through to the generic handler below and prints a stack trace instead of the message.
+				logger.LogError("{Message}", ex.Message);
 				return ex.Code;
 			}
 			catch (PerforceException ex)

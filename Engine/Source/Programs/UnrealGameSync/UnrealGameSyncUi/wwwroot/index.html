@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<!-- Copyright Epic Games, Inc. All Rights Reserved. -->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>UnrealGameSync</title>
+	<link rel="stylesheet" href="ugs.css" />
+</head>
+<body>
+	<div class="window">
+		<div class="titlebar">
+			<span class="appicon">UGS</span>
+			<span class="title">UnrealGameSync</span>
+			<span class="spacer"></span>
+			<label class="themetoggle"><input type="checkbox" id="darkmode" /> Dark</label>
+		</div>
+
+		<!-- One tab per known project, as along the top of the WinForms window. Filled by loadProjects. -->
+		<div class="streamtabs" id="streamtabs">
+			<div class="tab active">&mdash;</div>
+			<div class="tab addtab" id="addprojecttab" title="Add a project">+</div>
+		</div>
+
+		<div class="projectheader">
+			<div class="projectblock">
+				<!-- Comes from the workspace, not from wwwroot: see /api/logo. Hidden when the project has none. -->
+				<img id="projectlogo" class="projectlogo" src="api/logo" alt="" />
+					<div class="streamname" id="headerstream">&mdash;</div>
+			</div>
+			<div class="projectinfo">
+				<div class="line">
+					<span class="dim">Opened</span>&nbsp;<span class="link" id="headerproject">&mdash;</span>
+					<span class="sep">|</span> <span class="link" id="headerhorde">Horde</span>
+					<span class="sep">|</span> <span class="link" id="headerworkspace">&mdash;</span>
+				</div>
+				<div class="line">
+					<span id="headersynced">Not currently synced</span>
+					<span class="sep">|</span> <a class="link strong" id="syncnowlink" href="#">Sync Now</a>
+					<span class="sep">|</span> <a class="link" id="filterlink" href="#">Filter&hellip;</a>
+					<span class="sep">|</span> <a class="link" id="refreshbutton" href="#">Refresh</a>
+					<!-- Says a refresh is happening without taking the list away while it does. -->
+					<span class="refreshstate" id="refreshstate"></span>
+				</div>
+				<div class="line error hidden" id="changeerror"></div>
+				<div class="line toollinks">
+					<a class="link" id="toolvscode" href="#">VS Code</a>
+					<span class="sep">|</span> <a class="link" id="toolgenerate" href="#">Generate Projects</a>
+					<span class="sep">|</span> <a class="link" id="toolushell" href="#">ushell</a>
+					<span class="sep">|</span> <a class="link" id="tooluba" href="#">UBA Visualizer</a>
+					<span class="sep">|</span> <a class="link" id="toolp4v" href="#">Perforce</a>
+					<span class="sep">|</span> <a class="link" id="toolfiles" href="#">Open Folder</a>
+					<span class="sep">|</span> <a class="link" id="toolhorde" href="#">Build Health</a>
+					<!-- Fetches Submit Tool and registers it with P4V; the label becomes Update once installed. -->
+					<span class="sep">|</span> <a class="link" id="toolsubmittool" href="#">Install SubmitTool</a>
+				</div>
+				<div class="line" id="headerstatus"></div>
+				<div class="line hidden" id="syncline">
+					<span id="synctarget"></span>
+					<span class="sep">|</span> <a class="link" id="hidelog" href="#">Hide Log</a>
+					<span class="sep">|</span> <a class="link" id="synccancel" href="#">Cancel</a>
+				</div>
+				<div class="line hidden" id="syncprogressline">
+					<span id="syncprogresstext" class="dim"></span>
+					<span class="progressbar"><span class="progressfill"></span></span>
+				</div>
+			</div>
+		</div>
+
+		<!-- One grid for the header and every row, so columns stay aligned across rows. -->
+		<div class="buildlist" id="buildlist">
+			<div class="row header">
+				<div class="cell col-icon"></div>
+				<div class="cell col-type"><span class="text">Type</span></div>
+				<div class="cell col-change"><span class="text">Change</span></div>
+				<div class="cell col-time"><span class="text">Time</span></div>
+				<div class="cell col-author"><span class="text">Author</span></div>
+				<div class="cell col-description"><span class="text">Description</span></div>
+				<div class="cell col-robomerge"><span class="text">RoboMerge</span></div>
+				<div class="cell col-cis"><span class="text">CIS</span></div>
+				<div class="cell col-status"><span class="text">Status</span></div>
+				<div class="cell col-filler"></div>
+			</div>
+			<div class="message">Querying Perforce&hellip;</div>
+		</div>
+
+		<div class="logpanel">
+			<!-- Cancelling is offered on the header's sync line, which is only there while a job runs. -->
+			<div class="logheader">
+				<span>Log</span>
+				<span class="spacer"></span>
+				<span id="jobdescription" class="dim"></span>
+			</div>
+			<pre id="log" class="logbody">No sync has been run from this window.</pre>
+		</div>
+
+		<div class="statuspanel">
+			<button id="filterbutton">Filter&hellip;</button>
+			<div id="syncstatus" class="syncstatus">&mdash;</div>
+			<!-- Fast sync asks Perforce for the range between the current and target change instead of
+			     enumerating the whole workspace. It falls back on its own when the range cannot be used, so
+			     it is on by default here. -->
+			<label class="aftersync" title="Sync only the range between the current and target changelist.&#10;(Only use UGS for syncing if you enable this)"><input type="checkbox" id="optfastsync" checked /> Fast Sync</label>
+			<label class="aftersync"><input type="checkbox" id="optgpf" /> Generate Projects</label>
+			<label class="aftersync"><input type="checkbox" id="optbuild" /> Build</label>
+			<div class="buttons">
+				<button id="syncbutton">Sync Now</button>
+				<button disabled title="Requires the Unreal Editor.">Run</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Right-click menu, mirroring the WinForms build list context menu. -->
+	<div id="contextmenu" class="contextmenu hidden">
+		<div class="menuitem" data-action="sync">Sync</div>
+		<div class="menuitem" data-action="synconly">Sync (Just This Change)</div>
+		<div class="separator"></div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Mark as good</div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Mark as bad</div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Withdraw review</div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Leave comment...</div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Start investigating</div>
+		<div class="separator"></div>
+		<div class="menuitem disabled" title="Writes to shared Horde metadata; not wired up.">Add Star</div>
+		<div class="separator"></div>
+		<div class="menuitem disabled" title="No Swarm URL is configured in Deployment.json.">View in Swarm...</div>
+		<div class="menuitem" data-action="copy">Copy Changelist</div>
+		<div class="menuitem" data-action="badges">Open CIS Job...</div>
+	</div>
+
+	<!-- Add Project, backed by 'ugs init'. The WinForms equivalent is the tab strip's Open Project item. -->
+	<div id="adddialog" class="dialog small hidden">
+		<div class="dialogtitle">
+			<span>Add Project</span>
+			<span class="spacer"></span>
+		</div>
+		<div class="dialogbody">
+			<p class="dim">Point this at a <code>.uproject</code> inside a Perforce workspace. An already
+				initialised workspace is added as it is; anything else is set up with <code>ugs init</code>
+				first.</p>
+
+			<label class="field">
+				<span>Project or workspace path</span>
+				<input type="text" id="addpath" spellcheck="false" placeholder="/path/to/workspace/Game/Game.uproject" />
+			</label>
+
+			<label class="field">
+				<span>Project name <span class="dim">(optional)</span></span>
+				<input type="text" id="addproject" spellcheck="false" placeholder="Game, or Game/Game.uproject" />
+			</label>
+			<p class="dim">Only needed when the path above names a directory rather than a project file.
+				Without it, <code>ugs init</code> resolves the <code>*.uprojectdirs</code> at the branch root,
+				which scopes the CIS badges to the whole branch rather than to one game.</p>
+
+			<pre id="addoutput" class="addoutput hidden"></pre>
+		</div>
+		<div class="dialogfooter">
+			<span id="adderror" class="dialogerror"></span>
+			<span class="spacer"></span>
+			<button id="addok">Add</button>
+			<button id="addcancel">Cancel</button>
+		</div>
+	</div>
+
+	<!-- Sync filter, backed by 'ugs filter'. Laid out like the WinForms Sync Filter window. -->
+	<div id="filterdialog" class="dialog hidden">
+		<div class="dialogtitle">
+			<span>Sync Filter</span>
+			<span class="spacer"></span>
+		</div>
+		<div class="dialogbody">
+			<p class="dim">Files synced from Perforce may be filtered by a custom stream view, and list of predefined
+				categories. Settings for the current workspace override defaults for all workspaces.</p>
+
+			<div class="tabs">
+				<div class="tab" data-scope="global">All Workspaces</div>
+				<div class="tab active" data-scope="workspace">Current Workspace</div>
+			</div>
+
+			<fieldset>
+				<legend>General</legend>
+				<div class="generalgrid">
+					<label><input type="checkbox" data-general="allProjects" /> Sync all projects in stream</label>
+					<label><input type="checkbox" data-general="localProjects" /> Sync local projects</label>
+					<label><input type="checkbox" data-general="allProjectsInSln" /> Include all synced projects in solution</label>
+					<label><input type="checkbox" data-general="uprojectSpecificSln" /> Generate minimal .uproject specific solution</label>
+					<label><input type="checkbox" data-general="syncBaseContent" /> Sync base content</label>
+				</div>
+				<div class="dim presetnote">Preset: <span id="presetvalue">&mdash;</span> (presets are not settable through <code>ugs filter</code>)</div>
+			</fieldset>
+
+			<fieldset>
+				<legend>Categories</legend>
+				<div id="filtercategories" class="categories">Loading&hellip;</div>
+			</fieldset>
+
+			<fieldset>
+				<legend>Custom View</legend>
+				<div class="viewtoolbar">
+					<button id="viewcopy" class="small">copy</button>
+					<button id="viewpaste" class="small">paste</button>
+					<button id="viewclear" class="small">clear</button>
+					<span class="dim">edits are committed by Save</span>
+				</div>
+				<textarea id="viewtext" class="viewtext" spellcheck="false"
+					placeholder="-/Sandbox/&#10;-/Engine/Documentation/&#8230;"></textarea>
+				<div class="dim" id="combinedviewnote"></div>
+			</fieldset>
+		</div>
+		<div class="dialogfooter">
+			<span id="filterdirty" class="dim"></span>
+			<span class="spacer"></span>
+			<button id="filterok">OK</button>
+			<button id="filterapply" disabled>Apply</button>
+			<button id="filtercancel">Cancel</button>
+		</div>
+	</div>
+
+	<script src="ugs.js"></script>
+</body>
+</html>

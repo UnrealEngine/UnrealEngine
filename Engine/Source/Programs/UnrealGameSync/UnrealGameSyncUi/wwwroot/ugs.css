@@ -1,0 +1,629 @@
+/* Copyright Epic Games, Inc. All Rights Reserved. */
+
+/*
+ * Colours are taken from UnrealGameSyncShared/ApplicationTheme.cs so this view matches the WinForms
+ * client. Badge colours are theme independent there; the light/dark values come from CreateLightTheme
+ * and CreateDarkTheme respectively.
+ */
+:root {
+	/* Tells the browser which way the palette runs, so the parts it paints itself - scrollbars, checkboxes,
+	   the textarea caret - follow the theme instead of staying light against a dark window. */
+	color-scheme: light;
+
+	--bg: #f0f0f0;              /* SystemColors.Control */
+	--window-bg: #ffffff;       /* SystemColors.Window */
+	--text: #000000;            /* SystemColors.ControlText */
+	--dimmed-text: #6d6d6d;     /* SystemColors.GrayText */
+	--grid-line: #e0e0e0;
+	--header-bg: #f6f6f6;
+	--header-border: #d5d5d5;
+	--row-hover: #f2f7fd;
+	--row-synced: rgb(179, 215, 243);  /* MenuHighlightBGColor */
+	--row-selected: rgb(179, 215, 243);
+	--link: #0066cc;
+	--menu-bg: #ffffff;
+	--log-bg: #ffffff;
+
+	/* Badges: ApplicationTheme.cs */
+	--badge-code: rgb(116, 185, 255);
+	--badge-content: rgb(162, 155, 255);
+	--badge-uefn: rgb(255, 116, 162);
+	--badge-unknown: rgb(192, 192, 192);
+	--build-success: rgb(128, 192, 64);
+	--build-failure: rgb(192, 64, 0);
+	--build-warning: rgb(255, 192, 0);
+	--build-skipped: rgb(192, 192, 192);
+	--build-starting: rgb(128, 192, 255);
+	--success-text: rgb(28, 180, 64);   /* SuccessColor */
+	--error-text: rgb(189, 54, 47);     /* ErrorColor */
+}
+
+html.dark {
+	color-scheme: dark;
+
+	--bg: rgb(30, 30, 30);             /* CreateDarkTheme BackgroundColor */
+	--window-bg: rgb(37, 37, 37);
+	--text: #f0f0f0;
+	--dimmed-text: #9a9a9a;
+	--grid-line: rgb(58, 58, 58);
+	--header-bg: rgb(45, 45, 45);
+	--header-border: rgb(64, 64, 64);
+	--row-hover: rgb(48, 52, 58);
+	--row-synced: rgb(12, 48, 75);     /* MenuHighlightBGColor (dark) */
+	--row-selected: rgb(12, 48, 75);
+	--link: rgb(84, 170, 255);         /* LinkColor (dark) */
+	--menu-bg: rgb(43, 43, 43);
+	--log-bg: rgb(24, 24, 24);
+	--success-text: rgb(74, 227, 110); /* SuccessColor (dark) */
+	--error-text: rgb(208, 74, 67);    /* ErrorColor (dark) */
+
+	/* CreateDarkTheme overrides the Code and Content badges with much deeper shades. It leaves UEFN and
+	   Unknown alone, so those keep their light-theme colour and take black text instead (DrawBadge picks
+	   the text colour with ApplicationTheme.IsColorLight in dark mode). */
+	--badge-code: rgb(0, 69, 138);
+	--badge-content: rgb(83, 54, 150);
+}
+
+* { box-sizing: border-box; }
+
+/* Paint the root too, so the canvas below the window matches the theme instead of staying white. */
+html {
+	height: 100%;
+	background: var(--bg);
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	/* WinForms default UI font; Segoe UI is absent on Linux so fall back through the stack. */
+	font-family: "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+	font-size: 12px;
+}
+
+.window { display: flex; flex-direction: column; height: 100vh; }
+.spacer { flex: 1; }
+.dim { color: var(--dimmed-text); }
+.hidden { display: none !important; }
+
+.link { color: var(--link); cursor: pointer; text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.link.strong { font-weight: 600; }
+.sep { color: var(--dimmed-text); margin: 0 4px; }
+
+.titlebar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 10px;
+	background: var(--header-bg);
+	border-bottom: 1px solid var(--header-border);
+}
+.titlebar .appicon {
+	background: var(--link);
+	color: #fff;
+	font-size: 9px;
+	font-weight: 700;
+	padding: 2px 4px;
+	border-radius: 3px;
+}
+.titlebar .title { font-weight: 600; }
+.themetoggle { color: var(--dimmed-text); user-select: none; }
+
+/* Stream tabs, as along the top of the WinForms window. */
+.streamtabs {
+	display: flex;
+	gap: 2px;
+	padding: 6px 10px 0 10px;
+	background: var(--bg);
+}
+.streamtabs .tab {
+	padding: 5px 12px;
+	border: 1px solid var(--header-border);
+	border-bottom: none;
+	border-radius: 4px 4px 0 0;
+	background: var(--header-bg);
+	color: var(--dimmed-text);
+}
+.streamtabs .tab.active {
+	background: var(--window-bg);
+	color: var(--link);
+	font-weight: 600;
+}
+.streamtabs .tab:not(.active):not(.addtab):hover { background: var(--row-hover); cursor: pointer; }
+/* The + sits apart from the projects: square, and never drawn as the current one. */
+.streamtabs .addtab {
+	padding: 5px 10px;
+	margin-left: 4px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.streamtabs .addtab:hover { color: var(--link); background: var(--row-hover); }
+/* Only on the tab under the pointer, so the strip is not a row of close buttons. */
+.streamtabs .tab .close {
+	margin-left: 6px;
+	padding: 0 2px;
+	visibility: hidden;
+	color: var(--dimmed-text);
+}
+.streamtabs .tab:hover .close { visibility: visible; }
+.streamtabs .tab .close:hover { color: var(--error-text); }
+
+/* First run, before any project has been initialised. Nothing in the header or the status bar has a project
+   to act on - every one of those links would be answered with "no project is open" - so they are faded out
+   and made unclickable. The tab strip stays live: the + button is the way out of this state. */
+body.noproject .projectinfo,
+body.noproject .statuspanel .aftersync,
+body.noproject .statuspanel .buttons {
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+.projectheader {
+	display: flex;
+	gap: 24px;
+	align-items: center;
+	padding: 10px;
+	background: var(--window-bg);
+	border: 1px solid var(--header-border);
+	border-bottom: none;
+}
+.projectblock { min-width: 220px; text-align: center; }
+/* The project logo ships as black artwork on transparency; the WinForms client inverts it for dark
+   themes (InvertibleImage.ShouldInvertColorBrightness), so do the same here. */
+.projectlogo { display: block; max-width: 200px; max-height: 84px; margin: 0 auto 4px auto; }
+html.dark .projectlogo { filter: invert(1); }
+.projectblock .streamname { color: var(--link); font-weight: 600; font-size: 14px; }
+.projectinfo { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.projectinfo .line { display: flex; align-items: center; flex-wrap: wrap; }
+.toollinks { gap: 0; }
+
+/*
+ * A single grid holds the header and every data row (rows use display:contents), so the columns line
+ * up across rows. Widths come from WorkspaceControl.Designer.cs; RoboMerge and CIS grow to fit their
+ * badges, and Description takes the remaining slack.
+ */
+.buildlist {
+	flex: 1;
+	display: grid;
+	/* Set from JS (applyColumnWidths) so columns can be dragged to any width. Kept here as the
+	   pre-script fallback; every track is a plain length so nothing enforces a minimum. */
+	grid-template-columns: 45px 100px 74px 60px 120px 245px 120px 184px minmax(0, 375px) minmax(0, 1fr);
+	/* Without an explicit row size the grid compresses rows to fit the container and clips the text. */
+	grid-auto-rows: minmax(24px, max-content);
+	align-content: start;
+	/* Never let the log panel squeeze the list out of existence in a short window. */
+	min-height: 120px;
+	background: var(--window-bg);
+	/* Vertical scrolling only. A horizontal scrollbar here only ever exposed empty column tail, so
+	   overflowing columns clip instead; drag the headers to see more. */
+	overflow-y: auto;
+	overflow-x: hidden;
+	border: 1px solid var(--header-border);
+}
+
+.row { display: contents; }
+
+.row.header .cell {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 5px 6px;
+	background: var(--header-bg);
+	border-bottom: 1px solid var(--header-border);
+	border-right: 1px solid var(--header-border);
+	font-weight: 600;
+}
+
+.row:not(.header) > .cell { border-bottom: 1px solid var(--grid-line); cursor: default; }
+.row:not(.header):hover > .cell { background: var(--row-hover); }
+.row.synced > .cell { background: var(--row-synced); }
+.row.selected > .cell {
+	background: var(--row-selected);
+	box-shadow: inset 0 1px 0 var(--link), inset 0 -1px 0 var(--link);
+}
+.row.selected > .cell:first-child { box-shadow: inset 1px 1px 0 var(--link), inset 0 -1px 0 var(--link); }
+.row.selected > .cell:last-child { box-shadow: inset -1px 1px 0 var(--link), inset 0 -1px 0 var(--link); }
+
+.cell {
+	padding: 4px 6px;
+	overflow: hidden;
+	white-space: nowrap;
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	min-width: 0;
+}
+
+/* Text lives in a span so it can shrink and ellipsize; badges keep their size. */
+.cell > .text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+	flex: 0 1 auto;
+}
+
+.buildlist .message { grid-column: 1 / -1; padding: 10px; color: var(--dimmed-text); }
+.buildlist .message.error { color: var(--error-text); }
+
+/* Day heading above the first change of each day, like the groups in the WinForms list. */
+.buildlist .daterow {
+	grid-column: 1 / -1;
+	padding: 5px 8px 4px;
+	background: var(--header-bg);
+	border-bottom: 1px solid var(--header-border);
+	border-top: 1px solid var(--header-border);
+	color: var(--dimmed-text);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.col-icon   { justify-content: flex-start; gap: 3px; padding-left: 6px; }
+/* Overflowing content is clipped, never scrolled: the WinForms list has no in-cell scrollbars. */
+.cell { overflow: hidden; }
+
+/* Drag handle on the right edge of each header cell, for resizing columns. */
+.resizer {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 9px;
+	height: 100%;
+	cursor: col-resize;
+	z-index: 2;
+	user-select: none;
+}
+.resizer:hover, .resizer.dragging { background: var(--link); opacity: 0.6; }
+body.resizing { cursor: col-resize; user-select: none; }
+
+/*
+ * Compact badges. The WinForms client drops to a single character per badge so a dozen CI results fit
+ * inside the CIS column; the full name and state stay in the tooltip.
+ */
+.badge.compact {
+	min-width: 17px;
+	padding: 1px 2px;
+	justify-content: center;
+	text-align: center;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0;
+}
+.col-change { font-variant-numeric: tabular-nums; }
+.col-time   { color: var(--dimmed-text); }
+.col-status { color: var(--dimmed-text); }
+/* Absorbs leftover width; no minimum, so it never forces the grid wider than the window. */
+.col-filler { padding: 0; }
+
+/* Fixed-width marker slot: reserved whether or not there is an arrow, so the dots align. */
+.syncslot {
+	flex: 0 0 12px;
+	width: 12px;
+	text-align: center;
+	color: var(--link);
+	font-size: 10px;
+	line-height: 1;
+}
+
+/*
+ * The marked states copy PreviousSyncIcon and AdditionalSyncIcon from Resources/Icons.png: a grey disc
+ * with a white glyph in it.
+ */
+.syncslot.arrow, .syncslot.plus {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 12px;
+	border-radius: 50%;
+	background: rgb(128, 128, 128);
+	color: #fff;
+}
+.syncslot.arrow { font-size: 7px; padding-left: 1px; }
+.syncslot.plus  { font-size: 10px; font-weight: 700; }
+.syncslot.active { background: var(--link); }
+
+/* Filled state dot, coloured from the aggregated CIS result. */
+.statedot {
+	flex: 0 0 11px;
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	display: inline-block;
+	background: #d8d8d8;
+	border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.statedot.good     { background: var(--build-success); }
+.statedot.bad      { background: var(--build-failure); }
+.statedot.mixed    { background: var(--build-warning); }
+.statedot.starting { background: var(--build-starting); }
+.statedot.unknown  { background: #d8d8d8; }
+
+.row.syncing > .cell { background: var(--row-synced); }
+.syncmarker { color: var(--link); font-weight: 700; margin-right: 2px; }
+
+.badge {
+	display: inline-block;
+	flex: 0 0 auto;
+	padding: 1px 6px;
+	border-radius: 3px;
+	color: #ffffff;
+	font-size: 11px;
+	line-height: 15px;
+	white-space: nowrap;
+}
+.badge.code    { background: var(--badge-code); }
+.badge.content { background: var(--badge-content); }
+.badge.uefn    { background: var(--badge-uefn); }
+.badge.unknown { background: var(--badge-unknown); }
+html.dark .badge.uefn, html.dark .badge.unknown { color: #000; }
+
+/* Build badge states, from GetBuildBadgeColor in WorkspaceControl.cs */
+.badge.success  { background: var(--build-success); }
+.badge.failure  { background: var(--build-failure); }
+.badge.warning  { background: var(--build-warning); color: #000; }
+.badge.skipped  { background: var(--build-skipped); color: #000; }
+.badge.starting { background: var(--build-starting); }
+/* Badges in one +BadgeGroups run sit flush together; a new group gets a small gap, like the merged
+   runs the WinForms client draws. */
+.badge.groupstart { margin-left: 6px; }
+.cell .badge + .badge { margin-left: 0; }
+.badge.descbadge { padding: 1px 5px; font-weight: 600; }
+.badge.link { cursor: pointer; }
+.badge.link:hover { filter: brightness(1.12); }
+
+/* Placeholder held in the Type column while the change's 'p4 describe' is still outstanding. Sized like a
+   real Type badge so the row does not reflow when the answer arrives. */
+.badge.pending {
+	width: 44px;
+	background: var(--badge-unknown);
+	opacity: 0.28;
+	animation: ugs-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ugs-pulse {
+	0%, 100% { opacity: 0.16; }
+	50%      { opacity: 0.36; }
+}
+
+/* Background refresh indicator, beside the header links. */
+.refreshstate {
+	margin-left: 6px;
+	font-size: 11px;
+	color: var(--dimmed-text);
+	opacity: 0;
+	transition: opacity 120ms linear;
+}
+.refreshstate.busy { opacity: 1; }
+
+/* A Perforce error from the background poll. Shown in the header rather than over the list, because the
+   rows read before it are still worth looking at. The shared .error rule carries padding meant for a
+   standalone message block. */
+.projectinfo .line.error { padding: 0; font-size: 11px; }
+
+.logpanel {
+	display: flex;
+	flex-direction: column;
+	height: 200px;
+	min-height: 120px;
+	resize: vertical;
+	overflow: hidden;
+	background: var(--window-bg);
+	border: 1px solid var(--header-border);
+	border-top: none;
+}
+.logheader {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px;
+	background: var(--header-bg);
+	border-bottom: 1px solid var(--header-border);
+}
+.logbody {
+	flex: 1;
+	margin: 0;
+	padding: 6px 8px;
+	overflow: auto;
+	background: var(--log-bg);
+	color: var(--text);
+	font-family: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+	font-size: 11px;
+	white-space: pre-wrap;
+}
+
+.statuspanel {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 10px;
+	background: var(--bg);
+	border-top: 1px solid var(--header-border);
+}
+.statuspanel .syncstatus { flex: 1; }
+.statuspanel .buttons { display: flex; gap: 6px; }
+.aftersync { display: flex; align-items: center; gap: 4px; color: var(--dimmed-text); white-space: nowrap; }
+
+button {
+	min-width: 84px;
+	padding: 4px 10px;
+	font: inherit;
+	color: var(--text);
+	background: var(--header-bg);
+	border: 1px solid var(--header-border);
+	border-radius: 3px;
+	cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--link); }
+/* Dimmed text alone was not enough to read as disabled against either theme - the border and fill matched a
+   live button exactly - so fade the whole control. Applies to Run, to Sync Now while a job is running, and
+   to Apply with nothing pending. */
+button:disabled { color: var(--dimmed-text); cursor: default; opacity: 0.45; }
+button.small { min-width: 60px; padding: 2px 8px; }
+
+.contextmenu {
+	position: fixed;
+	z-index: 100;
+	min-width: 200px;
+	padding: 4px 0;
+	background: var(--menu-bg);
+	border: 1px solid var(--header-border);
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+	border-radius: 3px;
+}
+.contextmenu .menuitem { padding: 5px 16px; cursor: pointer; }
+.contextmenu .menuitem:hover:not(.disabled) { background: var(--row-hover); }
+.contextmenu .menuitem.disabled { color: var(--dimmed-text); cursor: default; }
+.contextmenu .separator { height: 1px; margin: 4px 0; background: var(--header-border); }
+
+.dialog {
+	position: fixed;
+	z-index: 200;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	width: 560px;
+	max-height: 90vh;
+	display: flex;
+	flex-direction: column;
+	background: var(--window-bg);
+	border: 1px solid var(--header-border);
+	box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+	border-radius: 4px;
+}
+.dialogtitle {
+	display: flex;
+	align-items: center;
+	padding: 8px 10px;
+	background: var(--header-bg);
+	border-bottom: 1px solid var(--header-border);
+	font-weight: 600;
+}
+.dialogbody { padding: 10px; overflow: auto; }
+.dialogfooter {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 10px;
+	background: var(--header-bg);
+	border-top: 1px solid var(--header-border);
+}
+
+/* Add Project asks for two short strings, so it does not need the filter window's width. */
+.dialog.small { width: 480px; }
+.dialogerror { color: var(--error-text); font-size: 11px; }
+
+.field { display: block; margin-bottom: 10px; }
+.field > span { display: block; margin-bottom: 3px; }
+.field > input {
+	width: 100%;
+	padding: 4px 6px;
+	background: var(--window-bg);
+	color: var(--text);
+	border: 1px solid var(--header-border);
+	border-radius: 3px;
+	font-family: inherit;
+	font-size: 12px;
+}
+
+/* 'ugs init' output, shown on success as well as failure: it names the client it found and the project
+   it resolved, which is the confirmation the user wants. */
+.addoutput {
+	max-height: 140px;
+	margin: 0;
+	padding: 6px;
+	overflow: auto;
+	background: var(--log-bg);
+	border: 1px solid var(--header-border);
+	border-radius: 3px;
+	color: var(--dimmed-text);
+	font-size: 11px;
+	white-space: pre-wrap;
+}
+
+/* Tabs inside the Sync Filter window (All Workspaces / Current Workspace). */
+.dialogbody .tabs { display: flex; gap: 2px; margin-bottom: -1px; }
+.dialogbody .tab {
+	padding: 4px 12px;
+	border: 1px solid var(--header-border);
+	border-bottom: none;
+	border-radius: 4px 4px 0 0;
+	background: var(--header-bg);
+	color: var(--dimmed-text);
+	cursor: pointer;
+}
+.dialogbody .tab.active { background: var(--window-bg); color: var(--text); font-weight: 600; }
+
+fieldset {
+	border: 1px solid var(--header-border);
+	border-radius: 3px;
+	margin: 0 0 10px 0;
+	padding: 8px 10px;
+}
+legend { padding: 0 4px; color: var(--dimmed-text); }
+
+.generalgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.generalgrid label { display: flex; align-items: center; gap: 6px; }
+.presetnote { margin-top: 6px; }
+
+.categories {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	max-height: 260px;
+	overflow: auto;
+	padding-right: 4px;
+}
+.categories label { display: flex; align-items: center; gap: 6px; }
+.categories .scope { color: var(--dimmed-text); font-size: 11px; }
+
+.viewtoolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.viewtext {
+	width: 100%;
+	min-height: 130px;
+	resize: vertical;
+	padding: 6px;
+	color: var(--text);
+	background: var(--log-bg);
+	border: 1px solid var(--header-border);
+	border-radius: 3px;
+	font-family: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+	font-size: 11px;
+}
+
+/* Indeterminate progress bar: the CLI does not print a file total, so there is no honest percentage. */
+.progressbar {
+	display: inline-block;
+	width: 320px;
+	height: 10px;
+	margin-left: 8px;
+	overflow: hidden;
+	background: var(--header-bg);
+	border: 1px solid var(--header-border);
+	border-radius: 2px;
+	vertical-align: middle;
+}
+.progressfill {
+	display: block;
+	width: 35%;
+	height: 100%;
+	background: var(--link);
+	animation: ugs-indeterminate 1.4s ease-in-out infinite;
+}
+/* Once a real total is known the width is the fraction, so stop the sliding animation. */
+.progressfill.determinate {
+	animation: none;
+	transition: width 0.4s ease-out;
+}
+@keyframes ugs-indeterminate {
+	0%   { transform: translateX(-100%); }
+	100% { transform: translateX(285%); }
+}
+
+.loading, .error { padding: 10px; color: var(--dimmed-text); }
+.error { color: var(--error-text); }
+.ok { color: var(--success-text); }
+
+/* A header link that is mid-operation: dimmed and unclickable, without moving in the row. */
+.link.busylink { opacity: 0.6; pointer-events: none; }

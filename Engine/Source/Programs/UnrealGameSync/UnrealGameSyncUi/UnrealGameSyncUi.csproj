@@ -1,0 +1,20 @@
+<!-- Microsoft.NET.Sdk.Web is part of the .NET SDK; it pulls in Kestrel from the shared framework and
+     deploys wwwroot alongside the binary. No package dependencies are added. -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ugs-ui</AssemblyName>
+    <RootNamespace>UnrealGameSyncUi</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The Web SDK only stages wwwroot on publish; copy it on build too so the tool runs from bin. -->
+  <ItemGroup>
+    <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UnrealGameSyncShared\UnrealGameSyncShared.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -41,6 +41,12 @@ namespace UnrealGameSyncCmd.Commands
 		[CommandLine("-Only")]
 		public bool SingleChange { get; set; }
 
+		// Overrides Perforce.UseFastSync from the global settings for this one sync, so a front end can offer
+		// it as a per-sync choice without writing to settings shared with the WinForms client.
+		[CommandLine("-FastSync", Value = "true")]
+		[CommandLine("-NoFastSync", Value = "false")]
+		public bool? FastSync { get; set; }
+
 		[CommandLine("-ArchiveSources", ListSeparator = ';')]
 		public List<string> ArchiveSources { get; set; } = new List<string>();
 	}
@@ -123,6 +129,16 @@ namespace UnrealGameSyncCmd.Commands
 			}
 			options |= WorkspaceUpdateContext.GetOptionsFromConfig(userSettings.Global, settings);
 			options |= WorkspaceUpdateOptions.RemoveFilteredFiles;
+
+			// After GetOptionsFromConfig so the command line wins over Perforce.UseFastSync.
+			if (syncOptions.FastSync == true)
+			{
+				options |= WorkspaceUpdateOptions.FastSync;
+			}
+			else if (syncOptions.FastSync == false)
+			{
+				options &= ~WorkspaceUpdateOptions.FastSync;
+			}
 
 			// add the base content for uefn projects
 			if (projectInfo.IsUEFNProject && settings.SyncBaseContent)
@@ -208,7 +224,26 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
-			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger!, CancellationToken.None);
+
+			// The GUI polls WorkspaceUpdate.Progress in process, so on the command line the file counts are
+			// never visible. Echo them as they change to give callers real progress to read.
+			using CancellationTokenSource progressCancellation = new CancellationTokenSource();
+			Task progressTask = ReportProgressAsync(update, logger, progressCancellation.Token);
+
+			WorkspaceUpdateResult result;
+			string message;
+			try
+			{
+				(result, message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger!, CancellationToken.None);
+			}
+			finally
+			{
+				// A sync throws often enough - dropped connection, not logged in - and without this the
+				// reporter is left running while the 'using' disposes the source it is waiting on, so its
+				// next Task.Delay raises ObjectDisposedException into a task nobody observes.
+				await progressCancellation.CancelAsync();
+				await progressTask;
+			}
 			if (result == WorkspaceUpdateResult.FilesToClobber)
 			{
 				logger.LogWarning("The following files are modified in your workspace:");
@@ -236,6 +271,33 @@ namespace UnrealGameSyncCmd.Commands
 			else
 			{
 				return null;
+			}
+		}
+
+		/// <summary>
+		/// Polls the update's progress and logs it whenever the text changes, in the same
+		/// "Syncing files... (1,234/5,678)" form the GUI shows, followed by the percentage.
+		/// </summary>
+		private static async Task ReportProgressAsync(WorkspaceUpdate update, ILogger logger, CancellationToken cancellationToken)
+		{
+			string lastMessage = String.Empty;
+			while (!cancellationToken.IsCancellationRequested)
+			{
+				try
+				{
+					await Task.Delay(TimeSpan.FromSeconds(2.0), cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					break;
+				}
+
+				Tuple<string, float> current = update.Progress.Current;
+				if (!String.IsNullOrEmpty(current.Item1) && !String.Equals(current.Item1, lastMessage, StringComparison.Ordinal))
+				{
+					lastMessage = current.Item1;
+					logger.LogInformation("progress> {Message} [{Percent:n0}%]", current.Item1, current.Item2 * 100.0f);
+				}
 			}
 		}
 	}

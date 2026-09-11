@@ -1,0 +1,1290 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using UnrealGameSync;
+
+namespace UnrealGameSyncUi
+{
+	/// <summary>
+	/// Cross-platform front end for UnrealGameSync. The WinForms client in ../UnrealGameSync is bound to
+	/// net10.0-windows, so this hosts the equivalent workspace view over Kestrel and renders it in the
+	/// system browser instead. It reads the same .ugs workspace files, reuses UnrealGameSyncShared, pulls
+	/// CIS badges from the same Horde metadata endpoint, and drives sync operations through the ugs CLI,
+	/// so no changes to the WinForms client are required.
+	/// </summary>
+	public static class Program
+	{
+		static readonly HttpClient s_httpClient = new HttpClient();
+
+		// A single sync/build job at a time, mirroring the WinForms client. Output is buffered for the log panel.
+		static readonly object s_jobLock = new object();
+		static Process? s_jobProcess;
+		static string s_jobDescription = String.Empty;
+		static int s_jobChange;
+		static readonly ConcurrentQueue<string> s_jobLog = new ConcurrentQueue<string>();
+		// Counted as lines arrive: the log buffer is capped, so counting its contents stalls at the cap.
+		static int s_jobFileCount;
+
+		static string s_ugsPath = "ugs";
+
+		public static async Task<int> Main(string[] args)
+		{
+			CommandLineArguments arguments = new CommandLineArguments(args);
+			int port = arguments.GetIntegerOrDefault("-Port=", 6780);
+			bool noBrowser = arguments.HasOption("-NoBrowser");
+			s_ugsPath = arguments.GetStringOrDefault("-UgsPath=", "ugs");
+
+			// May be null, and that is a normal first run rather than an error: the window comes up with an
+			// empty tab strip and the + button, which is all that is needed to set a project up. The registry
+			// falls back on a previously recorded project when the working directory has none.
+			UserWorkspaceSettings? workspaceSettings = FindWorkspaceSettings();
+
+			// Pin the content root to the binary so wwwroot resolves no matter which workspace directory this runs from.
+			WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
+			{
+				ContentRootPath = AppContext.BaseDirectory,
+				WebRootPath = "wwwroot"
+			});
+			builder.Logging.ClearProviders();
+			builder.Logging.AddSimpleConsole(options => options.SingleLine = true);
+			builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+
+			builder.Services.AddSingleton(serviceProvider => new WorkspaceRegistry(
+				workspaceSettings,
+				UserSettings.Create(GetGlobalConfigFolder(), serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Settings")),
+				s_httpClient,
+				serviceProvider.GetRequiredService<ILoggerFactory>()));
+
+			// Endpoints ask for the active project rather than for the registry, so they read as though there
+			// were one project - which from a request's point of view there is. Scoped, so everything in one
+			// request sees the same snapshot and a switch arriving midway cannot leave an endpoint holding
+			// one project's settings and another's monitor. The build list is polled in the background so
+			// that requests never wait on Perforce; see ChangeMonitor.
+			//
+			// ActiveWorkspace is what endpoints take when they need the monitor, deliberately: the container
+			// disposes anything disposable it hands out from a scope, so registering ChangeMonitor itself
+			// would have the running monitor torn down at the end of the first request that touched it.
+			// The throw is unreachable: the guard installed below answers every endpoint that resolves this
+			// before the handler runs, so reaching it means an endpoint was added outside the guard's reach.
+			builder.Services.AddScoped(serviceProvider => serviceProvider.GetRequiredService<WorkspaceRegistry>().Current
+				?? throw new InvalidOperationException("No project is open; this request should have been short-circuited."));
+			builder.Services.AddScoped(serviceProvider => serviceProvider.GetRequiredService<WorkspaceRegistry.ActiveWorkspace>().Settings);
+
+			WebApplication app = builder.Build();
+			app.UseDefaultFiles();
+			app.UseStaticFiles();
+
+			WorkspaceRegistry registry = app.Services.GetRequiredService<WorkspaceRegistry>();
+
+			// The server binds 127.0.0.1 and has no authentication, which is fine for reaching it from this
+			// machine but does not make it unreachable from a web page the user happens to be visiting. Two
+			// cheap checks close that off, both header-only so nothing in the page has to cooperate:
+			//
+			//  - Sec-Fetch-Site says whether a browser considers the request same-origin. It is a forbidden
+			//    header, so page script cannot forge it, and a cross-site form post or fetch carries
+			//    'cross-site' - which otherwise would happily start a project generation or cancel a sync,
+			//    since those endpoints take no body and so need no CORS preflight. Absent means it did not
+			//    come from a browser at all (curl, a script), which is left alone.
+			//  - The Host header has to name the loopback address this is listening on. Without that check a
+			//    name that resolves to 127.0.0.1 reaches the server just as well, and DNS rebinding turns
+			//    that into a readable response - /api/state alone carries the Perforce user, server, client
+			//    name and local paths.
+			app.Use(async (context, next) =>
+			{
+				string? fetchSite = context.Request.Headers["Sec-Fetch-Site"];
+				if (fetchSite != null && !fetchSite.Equals("same-origin", StringComparison.OrdinalIgnoreCase) && !fetchSite.Equals("none", StringComparison.OrdinalIgnoreCase))
+				{
+					context.Response.StatusCode = StatusCodes.Status403Forbidden;
+					return;
+				}
+
+				string host = context.Request.Host.Host;
+				if (!host.Equals("127.0.0.1", StringComparison.Ordinal) && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && !host.Equals("[::1]", StringComparison.Ordinal) && !host.Equals("::1", StringComparison.Ordinal))
+				{
+					context.Response.StatusCode = StatusCodes.Status403Forbidden;
+					return;
+				}
+
+				await next();
+			});
+
+			// Almost every endpoint is about a project, and on a first run there is not one yet. Answering
+			// those here keeps the empty state out of each handler - and out of the DI factories above,
+			// which have no active workspace to resolve. /api/projects is how a project gets added, and
+			// /api/job reports on a process rather than a workspace, so both are let through.
+			app.Use(async (context, next) =>
+			{
+				PathString path = context.Request.Path;
+				if (path.StartsWithSegments("/api")
+					&& !path.StartsWithSegments("/api/projects")
+					&& !path.StartsWithSegments("/api/job")
+					&& registry.Current == null)
+				{
+					context.Response.StatusCode = StatusCodes.Status409Conflict;
+					await context.Response.WriteAsJsonAsync(new { Error = "No project is open. Use + to add one." });
+					return;
+				}
+				await next();
+			});
+
+			app.MapGet("/api/state", (UserWorkspaceSettings settings, WorkspaceRegistry.ActiveWorkspace workspace) =>
+			{
+				int currentChange = -1;
+				string? lastSyncMessage = null;
+				List<int> additionalChanges = new List<int>();
+				if (WorkspaceState.TryLoad(settings.RootDir, out WorkspaceState? state))
+				{
+					currentChange = state.CurrentChangeNumber;
+					lastSyncMessage = state.LastSyncResultMessage;
+					additionalChanges.AddRange(state.AdditionalChangeNumbers);
+				}
+
+				List<int> syncedChanges = UpdateSyncHistory(settings, currentChange, additionalChanges);
+
+				// The monitor already has the stream from its last pass; asking Perforce again here would put
+				// a connection in front of every poll for no new information. Null until the first pass lands,
+				// at which point the header picks it up.
+				string? stream = workspace.Monitor.Stream;
+
+				return Results.Json(new
+				{
+					settings.ClientName,
+					settings.ServerAndPort,
+					settings.UserName,
+					settings.BranchPath,
+					settings.ProjectPath,
+					ClientProject = settings.ClientProjectPath,
+					RootDir = settings.RootDir.FullName,
+					Stream = stream,
+					CurrentChangeNumber = currentChange,
+					AdditionalChangeNumbers = additionalChanges,
+					SyncedChangeNumbers = syncedChanges,
+					LastSyncMessage = lastSyncMessage,
+					HordeUrl = DeploymentSettings.Instance.HordeUrl,
+					// So the link can offer to update an installed Submit Tool rather than install it again.
+					SubmitToolInstalled = SubmitToolInstaller.IsInstalled()
+				});
+			});
+
+			app.MapGet("/api/config", async (UserWorkspaceSettings settings, WorkspaceRegistry.ActiveWorkspace workspace, ILoggerFactory loggerFactory) =>
+			{
+				object badgeConfig = await ReadBadgeConfigAsync(workspace.Monitor, loggerFactory.CreateLogger("Config"));
+				return Results.Json(new { Project = ChangeMonitor.GetProjectName(settings), Badges = badgeConfig });
+			});
+
+			// The tab strip. Every field comes out of each project's own .ugs/settings.json, so listing the
+			// projects costs no Perforce calls and stays cheap enough to re-read after any change.
+			app.MapGet("/api/projects", (WorkspaceRegistry projects) =>
+			{
+				return Results.Json(new { Projects = projects.GetProjects() });
+			});
+
+			// Switches which project everything else talks about. The page reloads its state afterwards
+			// rather than trying to reconcile two projects' rows.
+			app.MapPost("/api/projects/activate", async (WorkspaceRegistry projects, ProjectRequest request) =>
+			{
+				DirectoryReference? rootDir = TryParseDirectory(request.RootDir);
+				if (rootDir == null)
+				{
+					return Results.BadRequest(new { Error = "No project directory given." });
+				}
+
+				string? error = await projects.ActivateAsync(rootDir);
+				return (error == null)
+					? Results.Json(new { Projects = projects.GetProjects() })
+					: Results.BadRequest(new { Error = error });
+			});
+
+			// The + button. Two cases, and the cheap one is worth keeping cheap: a directory that is already
+			// a UGS workspace just joins the list, while anything else gets an 'ugs init' first. Errors from
+			// init are passed through verbatim - they are the informative part ("Multiple projects found
+			// matching ...", "Unable to find client for ...").
+			app.MapPost("/api/projects/add", async (WorkspaceRegistry projects, AddProjectRequest request) =>
+			{
+				string path = ExpandHome((request.Path ?? String.Empty).Trim());
+				if (path.Length == 0)
+				{
+					return Results.BadRequest(new { Error = "Enter the path to a .uproject, or to a directory in a Perforce workspace." });
+				}
+
+				DirectoryReference? rootDir = WorkspaceRegistry.TryFindWorkspaceRoot(path);
+				string? initOutput = null;
+				if (rootDir == null)
+				{
+					bool isProjectFile = File.Exists(path);
+					DirectoryReference? workingDir = TryParseDirectory(isProjectFile ? Path.GetDirectoryName(path) : path);
+					if (workingDir == null || !DirectoryReference.Exists(workingDir))
+					{
+						return Results.BadRequest(new { Error = $"{path} does not exist." });
+					}
+
+					// A positional argument to 'ugs init' is read as a stream name, so the project always
+					// goes through -Project=. Without one, init resolves the *.uprojectdirs at the branch
+					// root, which scopes the CIS badges to the whole branch rather than to a game.
+					List<string> args = new List<string> { "init" };
+					string? project = isProjectFile ? path : NullIfEmpty(request.Project);
+					if (project != null)
+					{
+						args.Add($"-Project={project}");
+					}
+
+					CommandResult result = await RunUgsAsync(workingDir, args);
+					initOutput = result.Output;
+					if (result.ExitCode != 0)
+					{
+						return Results.BadRequest(new { Error = FirstErrorLine(result.Output) ?? $"'ugs init' failed with exit code {result.ExitCode}.", Output = result.Output });
+					}
+
+					rootDir = WorkspaceRegistry.TryFindWorkspaceRoot(workingDir.FullName);
+					if (rootDir == null)
+					{
+						return Results.BadRequest(new { Error = "'ugs init' reported success but left no workspace settings.", Output = result.Output });
+					}
+				}
+
+				string? error = projects.Add(rootDir);
+				if (error != null)
+				{
+					return Results.BadRequest(new { Error = error, Output = initOutput });
+				}
+
+				error = await projects.ActivateAsync(rootDir);
+				return (error == null)
+					? Results.Json(new { Projects = projects.GetProjects(), Output = initOutput })
+					: Results.BadRequest(new { Error = error, Output = initOutput });
+			});
+
+			// Forgets a project. The workspace and its .ugs directory are left untouched.
+			app.MapPost("/api/projects/remove", (WorkspaceRegistry projects, ProjectRequest request) =>
+			{
+				DirectoryReference? rootDir = TryParseDirectory(request.RootDir);
+				if (rootDir == null)
+				{
+					return Results.BadRequest(new { Error = "No project directory given." });
+				}
+
+				string? error = projects.Remove(rootDir);
+				return (error == null)
+					? Results.Json(new { Projects = projects.GetProjects() })
+					: Results.BadRequest(new { Error = error });
+			});
+
+			// Returns whatever the monitor last read, without waiting on Perforce, so the client can poll this
+			// as often as it likes and keep showing the rows it already has while a refresh is in flight.
+			// Passing the version last seen back in gets the rows left out when nothing has moved.
+			app.MapGet("/api/changes", (WorkspaceRegistry.ActiveWorkspace workspace, int? count, long? version) =>
+			{
+				// GetSnapshot clamps the count itself, so that its HasMore agrees with what it will serve.
+				ChangeMonitor.ChangeSnapshot snapshot = workspace.Monitor.GetSnapshot(count ?? 50, version);
+				return Results.Json(new
+				{
+					snapshot.Version,
+					snapshot.Unchanged,
+					snapshot.Changes,
+					snapshot.Refreshing,
+					snapshot.HasMore,
+					snapshot.PendingDetails,
+					snapshot.LastRefreshTime,
+					snapshot.Status,
+					snapshot.Error
+				});
+			});
+
+			// Brings the next background pass forward. The client posts this when the window regains focus and
+			// when a sync finishes.
+			app.MapPost("/api/changes/refresh", (WorkspaceRegistry.ActiveWorkspace workspace) =>
+			{
+				workspace.Monitor.RequestRefresh();
+				return Results.Json(new { Requested = true });
+			});
+
+			// Sync filter, delegated to 'ugs filter' so the category list and its semantics stay in one place.
+			app.MapGet("/api/filter", async (UserWorkspaceSettings settings) =>
+			{
+				CommandResult result = await RunUgsAsync(settings.RootDir, new[] { "filter" });
+				FilterSettings? globalFilter = TryReadGlobalFilter();
+
+				return Results.Json(new
+				{
+					result.ExitCode,
+					Categories = ParseFilterCategories(result.Output),
+					CombinedView = ParseViewSection(result.Output, "Combined view:"),
+					Workspace = Describe(settings.Filter, settings.SyncBaseContent),
+					Global = globalFilter == null ? null : Describe(globalFilter, null),
+					Raw = result.Output
+				});
+			});
+
+			app.MapPost("/api/filter", async (UserWorkspaceSettings settings, FilterChangeRequest request) =>
+			{
+				if (String.IsNullOrWhiteSpace(request.Id))
+				{
+					return Results.BadRequest(new { Error = "Missing category id" });
+				}
+				List<string> args = new List<string> { "filter", request.Include ? $"-include={request.Id}" : $"-exclude={request.Id}" };
+				if (request.Global)
+				{
+					args.Add("-Global");
+				}
+				CommandResult result = await RunUgsAsync(settings.RootDir, args);
+				return Results.Json(new { result.ExitCode, result.Output });
+			});
+
+			// The four checkboxes in the General group of the WinForms Sync Filter window.
+			app.MapPost("/api/filter/general", async (UserWorkspaceSettings settings, GeneralChangeRequest request) =>
+			{
+				string? arg = (request.Key, request.Value) switch
+				{
+					("allProjects", true) => "-AllProjects",
+					("allProjects", false) => "-OnlyCurrent",
+					("localProjects", true) => "-LocalProjects",
+					("localProjects", false) => "-NoExtraLocalProjects",
+					("allProjectsInSln", true) => "-GpfAllProjects",
+					("allProjectsInSln", false) => "-GpfOnlyCurrent",
+					("uprojectSpecificSln", true) => "-GpfMinimalSln",
+					("uprojectSpecificSln", false) => "-GpfFullSln",
+					("syncBaseContent", true) => "-SetSyncBaseContent",
+					("syncBaseContent", false) => "-UnsetSyncBaseContent",
+					_ => null
+				};
+
+				if (arg == null)
+				{
+					return Results.BadRequest(new { Error = $"Unknown setting '{request.Key}'" });
+				}
+
+				List<string> args = new List<string> { "filter", arg };
+				if (request.Global)
+				{
+					args.Add("-Global");
+				}
+				CommandResult result = await RunUgsAsync(settings.RootDir, args);
+				return Results.Json(new { result.ExitCode, result.Output });
+			});
+
+			// Applies every pending filter edit in one 'ugs filter' invocation, the way the WinForms dialog
+			// commits on OK. -Include=/-Exclude= are List<string> so they can be repeated.
+			app.MapPost("/api/filter/apply", async (UserWorkspaceSettings settings, FilterApplyRequest request) =>
+			{
+				List<string> args = new List<string> { "filter" };
+
+				foreach (string id in request.Include ?? new List<string>())
+				{
+					args.Add($"-Include={id}");
+				}
+				foreach (string id in request.Exclude ?? new List<string>())
+				{
+					args.Add($"-Exclude={id}");
+				}
+
+				void AddToggle(bool? value, string whenTrue, string whenFalse)
+				{
+					if (value != null)
+					{
+						args.Add(value.Value ? whenTrue : whenFalse);
+					}
+				}
+
+				AddToggle(request.AllProjects, "-AllProjects", "-OnlyCurrent");
+				AddToggle(request.LocalProjects, "-LocalProjects", "-NoExtraLocalProjects");
+				AddToggle(request.AllProjectsInSln, "-GpfAllProjects", "-GpfOnlyCurrent");
+				AddToggle(request.UprojectSpecificSln, "-GpfMinimalSln", "-GpfFullSln");
+				AddToggle(request.SyncBaseContent, "-SetSyncBaseContent", "-UnsetSyncBaseContent");
+
+				if (request.View != null)
+				{
+					IEnumerable<string> lines = request.View.Select(x => x.Trim()).Where(x => x.Length > 0);
+					args.Add($"-View={String.Join(';', lines)}");
+				}
+
+				if (args.Count == 1)
+				{
+					return Results.Json(new { ExitCode = 0, Output = "No changes to apply.", Command = "filter" });
+				}
+
+				if (request.Global)
+				{
+					args.Add("-Global");
+				}
+
+				CommandResult result = await RunUgsAsync(settings.RootDir, args);
+				return Results.Json(new { result.ExitCode, result.Output, Command = String.Join(' ', args) });
+			});
+
+			// Custom View. -View= takes a ';' separated list and replaces the whole view.
+			app.MapPost("/api/filter/view", async (UserWorkspaceSettings settings, ViewChangeRequest request) =>
+			{
+				IEnumerable<string> lines = (request.Lines ?? new List<string>())
+					.Select(x => x.Trim())
+					.Where(x => x.Length > 0);
+
+				List<string> args = new List<string> { "filter", $"-View={String.Join(';', lines)}" };
+				if (request.Global)
+				{
+					args.Add("-Global");
+				}
+				CommandResult result = await RunUgsAsync(settings.RootDir, args);
+				return Results.Json(new { result.ExitCode, result.Output });
+			});
+
+			// Sync. Deliberately never started implicitly: the UI asks for confirmation before posting here.
+			app.MapPost("/api/sync", (UserWorkspaceSettings settings, SyncRequest request) =>
+			{
+				List<string> ugsArgs = new List<string> { "sync" };
+				ugsArgs.Add(request.Change > 0 ? request.Change.ToString() : "latest");
+				if (request.Only)
+				{
+					ugsArgs.Add("-Only");
+				}
+				if (request.Clobber)
+				{
+					ugsArgs.Add("-Clobber");
+				}
+				if (request.Build)
+				{
+					ugsArgs.Add("-Build");
+				}
+				// SyncCommand generates project files by default; that runs UE's generator at the end of the
+				// sync, so it is opt-in here rather than a surprise.
+				if (!request.ProjectFiles)
+				{
+					ugsArgs.Add("-NoGPF");
+				}
+				// Fast sync (a ranged sync from the current change) is off by default in the shared settings.
+				// It is worth having on here, and it falls back to a full enumeration on its own when the range
+				// cannot be used, so state the choice explicitly rather than leaving it to the settings file.
+				ugsArgs.Add(request.FastSync ? "-FastSync" : "-NoFastSync");
+
+				string description = request.Only
+					? $"Sync (just change {request.Change})"
+					: (request.Change > 0 ? $"Sync to change {request.Change}" : "Sync to latest");
+
+				if (!TryStartJob(settings, ugsArgs, description, out string? error))
+				{
+					return Results.Conflict(new { Error = error });
+				}
+				// After the start, which resets it.
+				s_jobChange = request.Change;
+				return Results.Json(new { Started = true, Description = description, Command = String.Join(' ', ugsArgs) });
+			});
+
+			// The project logo, read out of the workspace exactly where WorkspaceControl looks for it:
+			// <ProjectDir>/Build/UnrealGameSync.png, or the directory above for a .uefnproject. Served from
+			// the workspace rather than shipped as a static file, so this stays project-agnostic and each
+			// project gets its own artwork. 404 when the project has none, which the page treats as "no logo".
+			app.MapGet("/api/logo", (UserWorkspaceSettings settings) =>
+			{
+				FileReference? logo = GetProjectLogoFile(settings);
+				return (logo == null) ? Results.NotFound() : Results.File(logo.FullName, "image/png");
+			});
+
+			// GenerateProjectFiles.sh, on demand. The sync's own generate step runs it without a format flag,
+			// which on Linux means UBT's three host defaults - Make, VisualStudioCode and VProject - so the
+			// .vscode files are already there after a sync with Generate Projects ticked. This asks for
+			// VisualStudioCode alone, which is the useful subset and a good deal quicker.
+			app.MapPost("/api/generate", (UserWorkspaceSettings settings) =>
+			{
+				FileReference script = FileReference.Combine(settings.RootDir, $"GenerateProjectFiles.{WorkspaceUpdate.ShellScriptExt}");
+				if (!FileReference.Exists(script))
+				{
+					return Results.Conflict(new { Error = $"{script} does not exist yet; sync the workspace first." });
+				}
+
+				List<string> args = new List<string> { script.FullName, "-VSCode", "-progress" };
+				string project = settings.RootDir.FullName + settings.ProjectPath;
+				if (settings.ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+				{
+					args.Add($"-Project={project}");
+				}
+
+				if (!TryStartProcessJob("/bin/sh", args, "Generating project files (VS Code)", settings, out string? error))
+				{
+					return Results.Conflict(new { Error = error });
+				}
+				return Results.Json(new { Started = true, Command = String.Join(' ', args) });
+			});
+
+			// Installs Submit Tool and puts it in P4V's Tools menu. The equivalent on Windows is ticking it
+			// in the WinForms client's Application Settings; see SubmitToolInstaller for why that route does
+			// not reach Linux. Takes a few seconds - the package is around 36MB - so the page shows the log.
+			app.MapPost("/api/tools/submittool", async (UserWorkspaceSettings settings, CancellationToken cancellationToken) =>
+			{
+				SubmitToolInstaller.Result result = await SubmitToolInstaller.InstallAsync(settings.RootDir, s_httpClient, cancellationToken);
+				return result.Ok
+					? Results.Json(new { Installed = true, result.Log })
+					: Results.Json(new { Installed = false, result.Log, result.Error }, statusCode: 500);
+			});
+
+			// Opens the workspace in a local tool, the Linux equivalent of the WinForms link row.
+			app.MapPost("/api/launch", (UserWorkspaceSettings settings, LaunchRequest request) =>
+			{
+				(string exe, string[] args)? command;
+				string? unavailable = null;
+				switch (request.Tool)
+				{
+					case "vscode":
+						command = ("code", new[] { settings.RootDir.FullName });
+						break;
+					case "p4v":
+						command = ("p4v", new[] { "-p", settings.ServerAndPort ?? String.Empty, "-u", settings.UserName ?? String.Empty, "-c", settings.ClientName });
+						break;
+					case "files":
+						command = ("xdg-open", new[] { settings.RootDir.FullName });
+						break;
+					case "ushell":
+						command = GetUshellCommand(settings, out unavailable);
+						break;
+					case "uba":
+						command = GetUbaVisualizerCommand(settings, out unavailable);
+						break;
+					default:
+						command = null;
+						unavailable = $"Unknown tool '{request.Tool}'";
+						break;
+				}
+
+				if (command == null)
+				{
+					return Results.BadRequest(new { Error = unavailable ?? $"Unknown tool '{request.Tool}'" });
+				}
+
+				try
+				{
+					ProcessStartInfo startInfo = new ProcessStartInfo(command.Value.exe)
+					{
+						// ushell and the file manager both expect to start in the workspace, and it does no harm
+						// for the others.
+						WorkingDirectory = settings.RootDir.FullName,
+						UseShellExecute = false
+					};
+					foreach (string arg in command.Value.args)
+					{
+						if (arg.Length > 0)
+						{
+							startInfo.ArgumentList.Add(arg);
+						}
+					}
+					Process.Start(startInfo);
+					return Results.Json(new { Launched = command.Value.exe });
+				}
+				catch (Exception ex)
+				{
+					return Results.Json(new { Error = $"Could not launch {command.Value.exe}: {ex.Message}" }, statusCode: 500);
+				}
+			});
+
+			app.MapGet("/api/job", () =>
+			{
+				bool running;
+				string description;
+				lock (s_jobLock)
+				{
+					running = s_jobProcess != null && !s_jobProcess.HasExited;
+					description = s_jobDescription;
+				}
+				return Results.Json(new
+				{
+					Running = running,
+					Description = description,
+					Change = s_jobChange,
+					FileCount = s_jobFileCount,
+					Lines = s_jobLog.ToArray()
+				});
+			});
+
+			app.MapPost("/api/job/cancel", () =>
+			{
+				lock (s_jobLock)
+				{
+					if (s_jobProcess != null && !s_jobProcess.HasExited)
+					{
+						s_jobProcess.Kill(true);
+						s_jobLog.Enqueue("*** Cancelled by user ***");
+						return Results.Json(new { Cancelled = true });
+					}
+				}
+				return Results.Json(new { Cancelled = false });
+			});
+
+			string url = $"http://127.0.0.1:{port}/";
+			WorkspaceRegistry.ActiveWorkspace? opened = registry.Current;
+			Console.WriteLine(opened == null
+				? $"UnrealGameSync UI serving at {url} with no project open; add one with + in the window."
+				: $"UnrealGameSync UI serving {opened.Settings.ClientName} ({opened.Settings.RootDir}) at {url}");
+
+			// Start polling before the browser opens, so the first page load has rows to draw.
+			registry.Start();
+
+			try
+			{
+				await app.StartAsync();
+			}
+			catch (IOException ex)
+			{
+				// Almost always the port already being held by another instance; a stack trace tells the user nothing.
+				Console.Error.WriteLine($"Unable to listen on port {port}: {ex.Message}");
+				Console.Error.WriteLine($"Another instance may already be running. Pass -Port=<n> to use a different port.");
+				return 1;
+			}
+			if (!noBrowser)
+			{
+				TryOpenBrowser(url);
+			}
+			await app.WaitForShutdownAsync();
+			await registry.DisposeAsync();
+			return 0;
+		}
+
+		/// <summary>
+		/// Walks up from the working directory looking for a .ugs workspace, matching how the CLI locates it.
+		/// </summary>
+		private static UserWorkspaceSettings? FindWorkspaceSettings()
+		{
+			for (DirectoryReference? dir = DirectoryReference.GetCurrentDirectory(); dir != null; dir = dir.ParentDirectory)
+			{
+				try
+				{
+					if (UserWorkspaceSettings.TryLoad(dir, out UserWorkspaceSettings? settings))
+					{
+						return settings;
+					}
+				}
+				catch
+				{
+					// Guard against directories we can't access, eg. /Users/.ugs
+				}
+			}
+			return null;
+		}
+
+		private static DirectoryReference? TryParseDirectory(string? path)
+		{
+			if (String.IsNullOrWhiteSpace(path))
+			{
+				return null;
+			}
+			try
+			{
+				return new DirectoryReference(path);
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Expands a leading ~, which the shell would have done but a value typed into a text box carries
+		/// through literally.
+		/// </summary>
+		private static string ExpandHome(string path)
+		{
+			if (path == "~" || path.StartsWith("~/", StringComparison.Ordinal))
+			{
+				string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+				return (path.Length == 1) ? home : Path.Combine(home, path.Substring(2));
+			}
+			return path;
+		}
+
+		private static string? NullIfEmpty(string? value)
+		{
+			return String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+		}
+
+		/// <summary>
+		/// The line worth putting in front of the user when a 'ugs' invocation fails. Its user errors are
+		/// logged as a single line, so the last non-empty one is the message; the rest is progress.
+		/// </summary>
+		private static string? FirstErrorLine(string output)
+		{
+			string? last = null;
+			foreach (string line in output.Split('\n'))
+			{
+				string trimmed = line.Trim();
+				if (trimmed.Length > 0)
+				{
+					last = trimmed;
+				}
+			}
+			return last;
+		}
+
+		/// <summary>
+		/// Where UGS keeps its per-user settings, matching UnrealGameSyncCmd so that both front ends read
+		/// and write the same project list.
+		/// </summary>
+		private static DirectoryReference GetGlobalConfigFolder()
+		{
+			DirectoryReference folder = OperatingSystem.IsWindows()
+				? DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync")
+				: DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!, ".config", "UnrealGameSync");
+			DirectoryReference.CreateDirectory(folder);
+			return folder;
+		}
+
+
+
+
+		/// <summary>
+		/// Pulls the badge layout that the WinForms client uses out of the project config.
+		/// </summary>
+		private static async Task<object> ReadBadgeConfigAsync(ChangeMonitor monitor, ILogger logger)
+		{
+			List<List<string>> badgeGroups = new List<List<string>>();
+			List<string> serviceBadges = new List<string>();
+			List<object> descriptionBadges = new List<object>();
+
+			try
+			{
+				ConfigFile config = await monitor.GetProjectConfigAsync();
+
+				ConfigSection? defaultSection = config.FindSection("Default");
+				if (defaultSection != null)
+				{
+					foreach (string group in defaultSection.GetValues("BadgeGroups", Array.Empty<string>()) ?? Array.Empty<string>())
+					{
+						badgeGroups.Add(group.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList());
+					}
+					serviceBadges.AddRange((defaultSection.GetValues("ServiceBadges", Array.Empty<string>()) ?? Array.Empty<string>())
+						.SelectMany(x => x.Split(',')).Select(x => x.Trim()).Where(x => x.Length > 0));
+				}
+
+				ConfigSection? badgeSection = config.FindSection("Badges");
+				if (badgeSection != null)
+				{
+					foreach (string text in badgeSection.GetValues("DescriptionBadges", Array.Empty<string>()) ?? Array.Empty<string>())
+					{
+						ConfigObject obj = new ConfigObject(text);
+						string? pattern = obj.GetValue("Pattern");
+						string? name = obj.GetValue("Name");
+						if (String.IsNullOrEmpty(pattern) || String.IsNullOrEmpty(name))
+						{
+							continue;
+						}
+						descriptionBadges.Add(new
+						{
+							Pattern = pattern,
+							Name = name,
+							Group = obj.GetValue("Group"),
+							Color = obj.GetValue("Color"),
+							HoverColor = obj.GetValue("HoverColor"),
+							Url = obj.GetValue("Url")
+						});
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Unable to read project config for badge layout");
+			}
+
+			return new { BadgeGroups = badgeGroups, ServiceBadges = serviceBadges, DescriptionBadges = descriptionBadges };
+		}
+
+		/// <summary>
+		/// Every changelist this workspace has been synced to, so the build list can mark them the way the
+		/// WinForms client does. WorkspaceState only keeps the latest one and the shared Horde metadata only
+		/// knows about syncs that were posted to it, so they are accumulated here as they are observed.
+		/// </summary>
+		private static List<int> UpdateSyncHistory(UserWorkspaceSettings settings, int currentChange, List<int> additionalChanges)
+		{
+			FileReference file = FileReference.Combine(settings.RootDir, ".ugs", "sync-history.json");
+
+			SortedSet<int> changes = new SortedSet<int>();
+			try
+			{
+				if (Utility.TryLoadJson(file, out SyncHistory? loaded) && loaded.Changes != null)
+				{
+					changes.UnionWith(loaded.Changes);
+				}
+			}
+			catch (Exception)
+			{
+				// A damaged history file is not worth failing the view over; it gets rewritten below.
+			}
+
+			int knownCount = changes.Count;
+			if (currentChange > 0)
+			{
+				changes.Add(currentChange);
+			}
+			changes.UnionWith(additionalChanges);
+
+			if (changes.Count != knownCount)
+			{
+				try
+				{
+					Utility.SaveJson(file, new SyncHistory { Changes = changes.ToList() });
+				}
+				catch (Exception)
+				{
+					// Read-only workspace root: markers just will not survive a restart.
+				}
+			}
+
+			return changes.ToList();
+		}
+
+
+
+
+
+		private static bool TryStartProcessJob(string exe, List<string> args, string description, UserWorkspaceSettings settings, out string? error)
+		{
+			lock (s_jobLock)
+			{
+				if (s_jobProcess != null && !s_jobProcess.HasExited)
+				{
+					error = $"'{s_jobDescription}' is already running.";
+					return false;
+				}
+
+				s_jobLog.Clear();
+				s_jobFileCount = 0;
+				s_jobDescription = description;
+				// Only a sync has a target changelist. Clearing it here keeps a later job - generating project
+				// files, say - from being reported against the change the last sync was aimed at.
+				s_jobChange = 0;
+
+				ProcessStartInfo startInfo = new ProcessStartInfo(exe)
+				{
+					WorkingDirectory = settings.RootDir.FullName,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+					UseShellExecute = false
+				};
+				foreach (string arg in args)
+				{
+					startInfo.ArgumentList.Add(arg);
+				}
+
+				Process process = new Process();
+				process.StartInfo = startInfo;
+				process.OutputDataReceived += (sender, e) => AppendJobLine(e.Data);
+				process.ErrorDataReceived += (sender, e) => AppendJobLine(e.Data);
+
+				try
+				{
+					process.Start();
+				}
+				catch (Exception ex)
+				{
+					error = $"Unable to run '{exe}': {ex.Message}";
+					return false;
+				}
+
+				process.BeginOutputReadLine();
+				process.BeginErrorReadLine();
+				s_jobProcess = process;
+				s_jobLog.Enqueue($"> {exe} {String.Join(' ', args)}");
+				error = null;
+				return true;
+			}
+		}
+
+		private static bool TryStartJob(UserWorkspaceSettings settings, List<string> ugsArgs, string description, out string? error)
+		{
+			lock (s_jobLock)
+			{
+				if (s_jobProcess != null && !s_jobProcess.HasExited)
+				{
+					error = $"'{s_jobDescription}' is already running.";
+					return false;
+				}
+
+				s_jobLog.Clear();
+				s_jobFileCount = 0;
+				s_jobDescription = description;
+				// Only a sync has a target changelist. Clearing it here keeps a later job - generating project
+				// files, say - from being reported against the change the last sync was aimed at.
+				s_jobChange = 0;
+
+				ProcessStartInfo startInfo = new ProcessStartInfo(s_ugsPath)
+				{
+					WorkingDirectory = settings.RootDir.FullName,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+					UseShellExecute = false
+				};
+				foreach (string arg in ugsArgs)
+				{
+					startInfo.ArgumentList.Add(arg);
+				}
+
+				Process process = new Process();
+				process.StartInfo = startInfo;
+				process.OutputDataReceived += (sender, e) => AppendJobLine(e.Data);
+				process.ErrorDataReceived += (sender, e) => AppendJobLine(e.Data);
+
+				try
+				{
+					process.Start();
+				}
+				catch (Exception ex)
+				{
+					error = $"Unable to run '{s_ugsPath}': {ex.Message}";
+					return false;
+				}
+
+				process.BeginOutputReadLine();
+				process.BeginErrorReadLine();
+				s_jobProcess = process;
+
+				s_jobLog.Enqueue($"> {s_ugsPath} {String.Join(' ', ugsArgs)}");
+				error = null;
+				return true;
+			}
+		}
+
+		private static readonly System.Text.RegularExpressions.Regex s_fileOpPattern =
+			new System.Text.RegularExpressions.Regex(@"p4>\s+(Deleted|Updated|Added|Refreshed|Replaced|Reverted)\b",
+				System.Text.RegularExpressions.RegexOptions.Compiled);
+
+		private static void AppendJobLine(string? line)
+		{
+			if (line != null)
+			{
+				if (s_fileOpPattern.IsMatch(line))
+				{
+					Interlocked.Increment(ref s_jobFileCount);
+				}
+				s_jobLog.Enqueue(line);
+				while (s_jobLog.Count > 2000)
+				{
+					s_jobLog.TryDequeue(out _);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Terminal emulators that can run a command, in preference order, paired with the flag that
+		/// introduces it. Everything after that flag is passed straight through to the terminal.
+		/// </summary>
+		private static readonly (string Exe, string CommandFlag)[] s_terminals = new[]
+		{
+			("gnome-terminal", "--"),
+			("konsole", "-e"),
+			("xfce4-terminal", "-x"),
+			("x-terminal-emulator", "-e"),
+			("xterm", "-e")
+		};
+
+		/// <summary>
+		/// Builds the command line that opens an interactive ushell session in a terminal window.
+		/// ushell.sh re-executes itself as an interactive bash, so it needs a terminal to attach to.
+		/// </summary>
+		private static (string Exe, string[] Args)? GetUshellCommand(UserWorkspaceSettings settings, out string? error)
+		{
+			FileReference script = FileReference.Combine(settings.RootDir, "Engine", "Extras", "ushell", "ushell.sh");
+			if (!FileReference.Exists(script))
+			{
+				error = $"ushell is not synced: {script} does not exist";
+				return null;
+			}
+
+			foreach ((string exe, string commandFlag) in s_terminals)
+			{
+				string? path = FindOnPath(exe);
+				if (path != null)
+				{
+					error = null;
+					return (path, new[] { commandFlag, "bash", script.FullName });
+				}
+			}
+
+			error = "No terminal emulator found (looked for " + String.Join(", ", s_terminals.Select(x => x.Exe)) + ")";
+			return null;
+		}
+
+		/// <summary>
+		/// Builds the command line that opens the Unreal Build Accelerator visualizer, following live
+		/// traces. The Linux build has native Wayland and X11 hosts and picks one from the environment,
+		/// so all it needs is a graphical session to connect to.
+		/// </summary>
+		private static (string Exe, string[] Args)? GetUbaVisualizerCommand(UserWorkspaceSettings settings, out string? error)
+		{
+			FileReference visualizer = FileReference.Combine(settings.RootDir, "Engine", "Binaries", "Linux", "UnrealBuildAccelerator", "UbaVisualizer");
+			if (!FileReference.Exists(visualizer))
+			{
+				error = $"UbaVisualizer is not synced: {visualizer} does not exist";
+				return null;
+			}
+
+			// UbaVisualizer was checked into Perforce without the execute bit (unlike every other binary
+			// beside it), so a workspace synced before that was corrected has a non-executable copy.
+			UnixFileMode mode = File.GetUnixFileMode(visualizer.FullName);
+			if ((mode & UnixFileMode.UserExecute) == 0)
+			{
+				try
+				{
+					File.SetUnixFileMode(visualizer.FullName, mode | UnixFileMode.UserExecute);
+				}
+				catch (Exception ex)
+				{
+					error = $"{visualizer} is not executable and the execute bit could not be added: {ex.Message}";
+					return null;
+				}
+			}
+
+			// The visualizer follows WAYLAND_DISPLAY, then DISPLAY, so either kind of session starts it
+			// directly. Only a headless one has nothing for it to open a window on.
+			if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+				&& String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+			{
+				error = "UbaVisualizer needs a graphical session, but neither WAYLAND_DISPLAY nor DISPLAY is set.";
+				return null;
+			}
+
+			error = null;
+			return (visualizer.FullName, new[] { "-listen" });
+		}
+
+		private static string? FindOnPath(string exe)
+		{
+			foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? String.Empty).Split(Path.PathSeparator))
+			{
+				if (dir.Length > 0)
+				{
+					string candidate = Path.Combine(dir, exe);
+					if (File.Exists(candidate))
+					{
+						return candidate;
+					}
+				}
+			}
+			return null;
+		}
+
+		private static async Task<CommandResult> RunUgsAsync(DirectoryReference workingDir, IEnumerable<string> ugsArgs)
+		{
+			ProcessStartInfo startInfo = new ProcessStartInfo(s_ugsPath)
+			{
+				WorkingDirectory = workingDir.FullName,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false
+			};
+			foreach (string arg in ugsArgs)
+			{
+				startInfo.ArgumentList.Add(arg);
+			}
+
+			using Process process = new Process();
+			process.StartInfo = startInfo;
+			try
+			{
+				process.Start();
+			}
+			catch (Exception ex)
+			{
+				return new CommandResult(-1, $"Unable to run '{s_ugsPath}': {ex.Message}");
+			}
+
+			Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+			Task<string> stderr = process.StandardError.ReadToEndAsync();
+			await process.WaitForExitAsync();
+
+			string output = (await stdout) + (await stderr);
+			return new CommandResult(process.ExitCode, output);
+		}
+
+		/// <summary>
+		/// Parses the category lines printed by 'ugs filter', eg:
+		///   6703e989-d912-451d-93ad-b48de748d282 Yes (Default) Content
+		/// The scope is one of (Default), (Workspace), (Global) or (Preset: Name) - the last of which
+		/// contains a space, so scan to the closing bracket rather than assuming a single token.
+		/// </summary>
+		private static List<FilterCategory> ParseFilterCategories(string output)
+		{
+			List<FilterCategory> categories = new List<FilterCategory>();
+			foreach (string rawLine in output.Split('\n'))
+			{
+				string line = rawLine.Trim();
+				string[] tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+				if (tokens.Length < 4 || !Guid.TryParse(tokens[0], out _))
+				{
+					continue;
+				}
+
+				bool enabled = tokens[1].Equals("Yes", StringComparison.OrdinalIgnoreCase);
+
+				int nameIndex = 2;
+				string scope = String.Empty;
+				if (tokens[2].StartsWith('('))
+				{
+					while (nameIndex < tokens.Length && !tokens[nameIndex].EndsWith(')'))
+					{
+						nameIndex++;
+					}
+					scope = String.Join(' ', tokens.Skip(2).Take(nameIndex - 1)).Trim('(', ')');
+					nameIndex++;
+				}
+
+				if (nameIndex >= tokens.Length)
+				{
+					continue;
+				}
+
+				categories.Add(new FilterCategory(tokens[0], String.Join(' ', tokens.Skip(nameIndex)), enabled, scope));
+			}
+			return categories;
+		}
+
+		/// <summary>
+		/// Pulls the indented lines that follow a heading such as "Combined view:".
+		/// </summary>
+		private static List<string> ParseViewSection(string output, string heading)
+		{
+			List<string> lines = new List<string>();
+			bool inSection = false;
+			foreach (string rawLine in output.Split('\n'))
+			{
+				string line = rawLine.TrimEnd('\r');
+				if (line.Trim().Equals(heading, StringComparison.OrdinalIgnoreCase))
+				{
+					inSection = true;
+					continue;
+				}
+				if (inSection)
+				{
+					if (line.StartsWith("  ", StringComparison.Ordinal) && line.Trim().Length > 0)
+					{
+						lines.Add(line.Trim());
+					}
+					else if (line.Trim().Length > 0)
+					{
+						break;
+					}
+				}
+			}
+			return lines;
+		}
+
+		private static object Describe(FilterSettings filter, bool? syncBaseContent)
+		{
+			return new
+			{
+				filter.AllProjects,
+				filter.LocalProjects,
+				filter.AllProjectsInSln,
+				filter.UprojectSpecificSln,
+				View = filter.View,
+				SyncBaseContent = syncBaseContent
+			};
+		}
+
+		/// <summary>
+		/// Reads the global (all workspaces) filter from Global.json, the same file the CLI uses.
+		/// </summary>
+		private static FilterSettings? TryReadGlobalFilter()
+		{
+			try
+			{
+				DirectoryReference configFolder = DirectoryReference.Combine(
+					DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!, ".config", "UnrealGameSync");
+				GlobalSettingsFile globalSettings = GlobalSettingsFile.Create(FileReference.Combine(configFolder, "Global.json"));
+				return globalSettings.Global.Filter;
+			}
+			catch (Exception)
+			{
+				return null;
+			}
+		}
+
+
+		/// <summary>
+		/// Where the project keeps its UGS logo, following WorkspaceControl: the project's own directory for
+		/// a .uproject, and the directory above for a .uefnproject, which sits inside one. Null when the
+		/// project is not one of those two kinds or has no logo checked in.
+		/// </summary>
+		private static FileReference? GetProjectLogoFile(UserWorkspaceSettings settings)
+		{
+			FileReference projectFile = new FileReference(settings.RootDir.FullName + settings.ProjectPath);
+
+			DirectoryReference? baseDir;
+			if (projectFile.HasExtension(".uefnproject"))
+			{
+				baseDir = projectFile.Directory.ParentDirectory;
+			}
+			else if (projectFile.HasExtension(".uproject"))
+			{
+				baseDir = projectFile.Directory;
+			}
+			else
+			{
+				// A stream path rather than a project, so there is no project directory to look in.
+				baseDir = null;
+			}
+
+			if (baseDir == null)
+			{
+				return null;
+			}
+
+			FileReference logoFile = FileReference.Combine(baseDir, "Build", "UnrealGameSync.png");
+			return FileReference.Exists(logoFile) ? logoFile : null;
+		}
+
+		private static void TryOpenBrowser(string url)
+		{
+			try
+			{
+				Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+			}
+			catch (Exception)
+			{
+				// Headless or no handler registered; the URL is printed above either way.
+			}
+		}
+
+
+		private sealed class SyncHistory
+		{
+			public List<int>? Changes { get; set; }
+		}
+
+		private sealed record FilterCategory(string Id, string Name, bool Enabled, string Scope);
+		private sealed record CommandResult(int ExitCode, string Output);
+
+		public sealed record ProjectRequest(string? RootDir);
+		public sealed record AddProjectRequest(string? Path, string? Project);
+
+		public sealed record SyncRequest(int Change, bool Only, bool Clobber, bool Build, bool ProjectFiles, bool FastSync);
+		public sealed record LaunchRequest(string Tool);
+		public sealed record FilterChangeRequest(string Id, bool Include, bool Global);
+		public sealed record GeneralChangeRequest(string Key, bool Value, bool Global);
+		public sealed record ViewChangeRequest(List<string>? Lines, bool Global);
+
+		public sealed record FilterApplyRequest(
+			List<string>? Include,
+			List<string>? Exclude,
+			bool? AllProjects,
+			bool? LocalProjects,
+			bool? AllProjectsInSln,
+			bool? UprojectSpecificSln,
+			bool? SyncBaseContent,
+			List<string>? View,
+			bool Global);
+
+
+
+
+	}
+}

@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+#
+# Copyright Epic Games, Inc. All Rights Reserved.
+#
+# Installs the cross-platform UnrealGameSync UI (UnrealGameSyncUi) and the ugs command line tool on
+# Linux, for a workspace that has already been synced. Builds both tools, installs launchers, the
+# application icon and a desktop entry, so UGS can be started from the desktop like a native app.
+#
+# Run it from anywhere; it locates the workspace from its own path:
+#     Engine/Source/Programs/UnrealGameSync/UnrealGameSyncUi/install-linux.sh
+#
+# Options:
+#     --pin          also pin UnrealGameSync to the GNOME dock
+#     --no-build     skip the build step (use existing binaries)
+#     --prefix DIR   install launchers/icons under DIR instead of ~/.local
+#
+set -euo pipefail
+
+PIN_TO_DOCK=0
+DO_BUILD=1
+PREFIX="$HOME/.local"
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--pin) PIN_TO_DOCK=1 ;;
+		--no-build) DO_BUILD=0 ;;
+		--prefix) PREFIX="$2"; shift ;;
+		-h|--help) sed -n '3,20p' "$0"; exit 0 ;;
+		*) echo "Unknown option: $1" >&2; exit 1 ;;
+	esac
+	shift
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UI_DIR="$SCRIPT_DIR"
+UGS_DIR="$(cd "$UI_DIR/.." && pwd)"
+WORKSPACE_ROOT="$(cd "$UI_DIR/../../../../.." && pwd)"
+
+if [ ! -d "$WORKSPACE_ROOT/Engine" ]; then
+	echo "ERROR: expected an Engine directory at $WORKSPACE_ROOT" >&2
+	echo "       Run this script from its location inside a synced workspace." >&2
+	exit 1
+fi
+
+echo "UnrealGameSync (Linux) install"
+echo "  workspace : $WORKSPACE_ROOT"
+echo "  prefix    : $PREFIX"
+echo
+
+# ---------------------------------------------------------------- prerequisites
+
+if ! command -v p4 > /dev/null 2>&1; then
+	echo "WARNING: 'p4' is not on PATH. UGS drives Perforce through it."
+	echo "         Download the Linux p4 binary from Perforce and put it on PATH, then re-run."
+fi
+
+if ! command -v python3 > /dev/null 2>&1; then
+	echo "ERROR: python3 is required (used to extract the application icon)." >&2
+	exit 1
+fi
+
+# The .NET SDK. UGS targets net10.0; install a user-local SDK if a suitable one is missing.
+export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
+DOTNET="$DOTNET_ROOT/dotnet"
+if command -v dotnet > /dev/null 2>&1 && dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
+	DOTNET="$(command -v dotnet)"
+	echo "Using existing .NET SDK: $($DOTNET --version)"
+elif [ -x "$DOTNET" ] && "$DOTNET" --list-sdks 2>/dev/null | grep -q '^10\.'; then
+	echo "Using user-local .NET SDK: $("$DOTNET" --version)"
+else
+	echo "Installing a user-local .NET 10 SDK into $DOTNET_ROOT ..."
+	tmp_script="$(mktemp)"
+	# --fail matters: without it curl writes the body of a 404, a proxy error or a captive-portal login
+	# page to the file and still exits 0, and the next line would run that HTML through bash.
+	if ! curl -fsSL -o "$tmp_script" https://dot.net/v1/dotnet-install.sh; then
+		rm -f "$tmp_script"
+		echo "ERROR: could not download https://dot.net/v1/dotnet-install.sh" >&2
+		echo "       Install a .NET 10 SDK yourself, or point DOTNET_ROOT at one, then re-run." >&2
+		exit 1
+	fi
+	bash "$tmp_script" --channel 10.0 --install-dir "$DOTNET_ROOT" --no-path
+	rm -f "$tmp_script"
+	DOTNET="$DOTNET_ROOT/dotnet"
+fi
+
+# ---------------------------------------------------------------------- build
+
+CMD_BIN="$UGS_DIR/UnrealGameSyncCmd/bin/Development/net10.0/ugs"
+UI_BIN="$UI_DIR/bin/Development/net10.0/ugs-ui"
+
+if [ "$DO_BUILD" = "1" ]; then
+	echo
+	echo "Building ugs and ugs-ui ..."
+	export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+	"$DOTNET" build "$UGS_DIR/UnrealGameSyncCmd/UnrealGameSyncCmd.csproj" -c Development --nologo -v quiet
+	"$DOTNET" build "$UI_DIR/UnrealGameSyncUi.csproj" -c Development --nologo -v quiet
+fi
+
+for binary in "$CMD_BIN" "$UI_BIN"; do
+	if [ ! -x "$binary" ]; then
+		echo "ERROR: $binary was not produced. Build the tools before installing." >&2
+		exit 1
+	fi
+done
+
+# ------------------------------------------------------------------ launchers
+
+mkdir -p "$PREFIX/bin"
+
+cat > "$PREFIX/bin/ugs" <<EOF
+#!/usr/bin/env bash
+# Launcher for the UnrealGameSync command line tool. The apphost needs DOTNET_ROOT when the SDK is
+# installed user-locally.
+export DOTNET_ROOT="\${DOTNET_ROOT:-$DOTNET_ROOT}"
+UGS_WORKSPACE="\${UGS_WORKSPACE:-$WORKSPACE_ROOT}"
+exec "\$UGS_WORKSPACE/Engine/Source/Programs/UnrealGameSync/UnrealGameSyncCmd/bin/Development/net10.0/ugs" "\$@"
+EOF
+
+cat > "$PREFIX/bin/ugs-ui" <<EOF
+#!/usr/bin/env bash
+# Serves the UnrealGameSync UI on 127.0.0.1. Run from inside a UGS workspace.
+export DOTNET_ROOT="\${DOTNET_ROOT:-$DOTNET_ROOT}"
+# The UI shells out to 'ugs' for every sync. When it is started from the desktop entry the session
+# PATH may not include the launcher directory, so put it there explicitly.
+export PATH="$PREFIX/bin:\$PATH"
+UGS_WORKSPACE="\${UGS_WORKSPACE:-$WORKSPACE_ROOT}"
+exec "\$UGS_WORKSPACE/Engine/Source/Programs/UnrealGameSync/UnrealGameSyncUi/bin/Development/net10.0/ugs-ui" "\$@"
+EOF
+
+cat > "$PREFIX/bin/ugs-app" <<EOF
+#!/usr/bin/env bash
+# Starts the UnrealGameSync UI as a desktop application: brings up the local server if needed, then
+# opens it in a chromeless browser window with its own WM_CLASS so the dock treats it as an app.
+set -u
+
+PORT="\${UGS_UI_PORT:-6780}"
+WORKSPACE="\${UGS_WORKSPACE:-$WORKSPACE_ROOT}"
+URL="http://127.0.0.1:\${PORT}/?theme=dark"
+export DOTNET_ROOT="\${DOTNET_ROOT:-$DOTNET_ROOT}"
+
+if ! (exec 3<>"/dev/tcp/127.0.0.1/\${PORT}") 2>/dev/null; then
+	cd "\$WORKSPACE" || { echo "No workspace at \$WORKSPACE" >&2; exit 1; }
+	setsid nohup "$PREFIX/bin/ugs-ui" -NoBrowser -Port="\$PORT" >"\${TMPDIR:-/tmp}/ugs-ui.log" 2>&1 </dev/null &
+	for _ in \$(seq 1 40); do
+		(exec 3<>"/dev/tcp/127.0.0.1/\${PORT}") 2>/dev/null && break
+		sleep 0.5
+	done
+fi
+
+# Prefer a Chromium-based browser: --app gives a window with no tabs or address bar. Firefox has no
+# equivalent, so fall back to a normal window there.
+for browser in chromium chromium-browser google-chrome microsoft-edge brave-browser; do
+	if command -v "\$browser" > /dev/null 2>&1; then
+		exec "\$browser" --app="\$URL" --class=UnrealGameSync \\
+			--user-data-dir="\$HOME/.local/share/ugs-ui/browser-profile" \\
+			--window-size=1600,1000 --no-first-run --no-default-browser-check "\$@"
+	fi
+done
+
+echo "No Chromium-based browser found; opening in the default browser instead." >&2
+exec xdg-open "\$URL"
+EOF
+
+chmod 755 "$PREFIX/bin/ugs" "$PREFIX/bin/ugs-ui" "$PREFIX/bin/ugs-app"
+echo "Installed launchers: ugs, ugs-ui, ugs-app -> $PREFIX/bin"
+
+case ":$PATH:" in
+	*":$PREFIX/bin:"*) ;;
+	*) echo "NOTE: $PREFIX/bin is not on your PATH. Add it to ~/.profile to use 'ugs' directly." ;;
+esac
+
+# ----------------------------------------------------------------------- icon
+
+# The Unreal icon ships as a Windows .ico. Several Linux ICO loaders decode its 32-bit DIB entries
+# incorrectly (producing noise), so take the embedded PNG entry and scale that instead.
+ICON_SRC="$UGS_DIR/UnrealGameSync/Resources/Icon.ico"
+if [ -f "$ICON_SRC" ]; then
+	# gtk-update-icon-cache refuses to index a theme directory without an index.theme, and GNOME will
+	# not find the icon. A per-user hicolor theme usually does not exist yet, so write a minimal one.
+	if [ ! -f "$PREFIX/share/icons/hicolor/index.theme" ]; then
+		mkdir -p "$PREFIX/share/icons/hicolor"
+		{
+			echo "[Icon Theme]"
+			echo "Name=Hicolor"
+			echo "Comment=Fallback icon theme"
+			echo "Directories=16x16/apps,22x22/apps,24x24/apps,32x32/apps,48x48/apps,64x64/apps,128x128/apps,256x256/apps"
+			for size in 16 22 24 32 48 64 128 256; do
+				echo
+				echo "[${size}x${size}/apps]"
+				echo "Size=$size"
+				echo "Context=Applications"
+				echo "Type=Fixed"
+			done
+		} > "$PREFIX/share/icons/hicolor/index.theme"
+	fi
+
+	ICON_SRC="$ICON_SRC" PREFIX="$PREFIX" python3 - <<'PYTHON'
+import os, struct, pathlib
+
+src = pathlib.Path(os.environ["ICON_SRC"])
+prefix = pathlib.Path(os.environ["PREFIX"])
+data = src.read_bytes()
+
+_, _, count = struct.unpack_from("<HHH", data, 0)
+best = None
+for i in range(count):
+    width, height, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+    if data[offset:offset + 4] == b"\x89PNG":
+        best = data[offset:offset + size]
+
+if best is None:
+    # Exit 0 deliberately. SystemExit with a message exits 1, and under 'set -e' that would abort the
+    # install here - before the desktop entry, the icon caches and the closing summary - which is the
+    # opposite of what "leaving the icon uninstalled" promises.
+    print("no embedded PNG in the icon; leaving the icon uninstalled")
+    raise SystemExit(0)
+
+try:
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+except Exception:
+    # Without GdkPixbuf, install the single 256px PNG; themes will scale it.
+    target = prefix / "share/icons/hicolor/256x256/apps"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "unrealgamesync.png").write_bytes(best)
+    print("Installed icon at 256x256 (install python3-gi for other sizes)")
+    raise SystemExit(0)
+
+tmp = prefix / "share/icons/hicolor/256x256/apps"
+tmp.mkdir(parents=True, exist_ok=True)
+master = tmp / "unrealgamesync.png"
+master.write_bytes(best)
+
+for size in (16, 22, 24, 32, 48, 64, 128, 256):
+    directory = prefix / f"share/icons/hicolor/{size}x{size}/apps"
+    directory.mkdir(parents=True, exist_ok=True)
+    GdkPixbuf.Pixbuf.new_from_file_at_size(str(master), size, size).savev(
+        str(directory / "unrealgamesync.png"), "png", [], [])
+print("Installed icon at 8 sizes")
+PYTHON
+else
+	echo "NOTE: $ICON_SRC not found; the desktop entry will use a generic icon."
+fi
+
+# --------------------------------------------------------------- desktop entry
+
+DESKTOP_DIR="$PREFIX/share/applications"
+mkdir -p "$DESKTOP_DIR"
+cat > "$DESKTOP_DIR/unrealgamesync.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=UnrealGameSync
+GenericName=Perforce Sync Tool
+Comment=Sync and inspect Unreal Engine streams from Perforce
+Exec=$PREFIX/bin/ugs-app
+Icon=unrealgamesync
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=ugs;unreal;perforce;sync;
+StartupNotify=true
+StartupWMClass=UnrealGameSync
+EOF
+chmod 644 "$DESKTOP_DIR/unrealgamesync.desktop"
+
+command -v update-desktop-database > /dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" || true
+command -v gtk-update-icon-cache > /dev/null 2>&1 && \
+	gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" > /dev/null 2>&1 || true
+echo "Installed desktop entry: $DESKTOP_DIR/unrealgamesync.desktop"
+
+if [ "$PIN_TO_DOCK" = "1" ] && command -v gsettings > /dev/null 2>&1; then
+	current="$(gsettings get org.gnome.shell favorite-apps 2>/dev/null || echo "[]")"
+	case "$current" in
+		*unrealgamesync.desktop*) echo "Already pinned to the dock." ;;
+		*)
+			updated="$(python3 - "$current" <<'PYTHON'
+import ast, sys
+apps = ast.literal_eval(sys.argv[1])
+apps.append("unrealgamesync.desktop")
+print(str(apps))
+PYTHON
+)"
+			# Guarded: gsettings ships with glib, so the binary check above passes on desktops with no
+			# org.gnome.shell schema, and an unguarded failure would take the summary below down with it.
+			if gsettings set org.gnome.shell favorite-apps "$updated" 2>/dev/null; then
+				echo "Pinned to the dock."
+			else
+				echo "NOTE: could not pin to the dock (org.gnome.shell schema not available)."
+			fi
+			;;
+	esac
+fi
+
+# --------------------------------------------------------------------- summary
+
+cat <<EOF
+
+Done. Next steps:
+
+  1. p4 login                            (if you are not already logged in)
+  2. Launch UnrealGameSync from the desktop, or run: ugs-app
+
+     With no project set up yet the window opens empty: press + in the tab strip and give
+     it the path to your .uproject. That is the whole setup, and it only has to be done
+     once per workspace.
+
+     The same thing from a terminal, if you would rather:
+
+         cd $WORKSPACE_ROOT
+         ugs init -Project=<Game>/<Game>.uproject
+
+     Either way, name the project explicitly. A bare 'ugs init' resolves the
+     *.uprojectdirs at the branch root instead, which scopes the CIS badges to the whole
+     branch rather than to your game. A positional argument is read as a stream name, so
+     -Project= names the project and the positional form creates a workspace from scratch:
+
+         ugs init //Stream/Name -Project=<Game>/<Game>.uproject
+
+The UI serves on 127.0.0.1:6780 and is not reachable from the network.
+Command line equivalents: ugs sync, ugs filter, ugs status.
+EOF

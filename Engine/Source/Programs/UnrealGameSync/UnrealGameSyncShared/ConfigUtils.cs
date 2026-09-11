@@ -889,6 +889,17 @@ namespace UnrealGameSync
 						continue;
 					}
 
+					// Platform= is optional, and an entry that omits it is offered to every host, so fall
+					// back on what the extension implies. GetInterpreterForScript turns most of these away
+					// too, but only after the script has been fstat'd, printed out of the depot, written to
+					// a temp file and added to the config file list - and a Windows .exe gets past it
+					// entirely, as far as being marked executable and handed to Process.Start.
+					if (!CanRunScriptOnHost(scriptPath))
+					{
+						logger.LogDebug("Skipping script {Script} (nothing on {HostPlatform} can run it)", scriptPath, HostPlatform);
+						continue;
+					}
+
 					await ExecuteSingleInjectionScriptAsync(perforce, branchClientPath, localRootPath, selectedClientFileName, projectIdentifier, cacheFolder, configFile, localConfigFiles, scriptPath, scriptArgs, logger, cancellationToken);
 				}
 				catch (Exception ex)
@@ -1194,6 +1205,32 @@ namespace UnrealGameSync
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Whether anything on this host could run the named script, judged from its extension alone - what
+		/// an Inject entry's Platform= field states outright, for the entries that leave it out. Mirrors the
+		/// refusals in <see cref="GetInterpreterForScript"/> so that an unusable script is turned away before
+		/// it is fetched, but cheaply: no PATH probing and no logging.
+		///
+		/// Close to WorkspaceUpdate.IsWindowsOnlyScript, with .ps1 deliberately left out. A post-sync step
+		/// runs through ExecuteShellCommandAsync, ie. 'sh -c' off Windows, which cannot run a .ps1 at all;
+		/// an injection script goes through GetInterpreterForScript, which looks for pwsh on every platform.
+		/// </summary>
+		private static bool CanRunScriptOnHost(string scriptPath)
+		{
+			string extension = Path.GetExtension(scriptPath);
+
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			{
+				return !extension.Equals(".sh", StringComparison.OrdinalIgnoreCase);
+			}
+
+			// .bat and .cmd need cmd.exe; a .exe is a Windows binary, and is the one case that would
+			// otherwise reach Process.Start and throw.
+			return !(extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".exe", StringComparison.OrdinalIgnoreCase));
 		}
 
 		private static (string? interpreter, string? interpreterArgs) GetInterpreterForScript(string scriptPath, ILogger logger)

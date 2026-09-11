@@ -92,7 +92,13 @@ namespace UnrealGameSyncCmd.Commands
 			// Create the new client
 			ClientRecord client = existingClient ?? new ClientRecord(clientName, perforce.Settings.UserName, clientDir.FullName);
 
-			client.Host = hostName;
+			// A client with no Host is deliberately usable from any machine, so leave it that way. Only the
+			// lookup above used to hide such clients; now that one can be reused, writing the spec back with
+			// this machine's name would quietly pin it here and break it everywhere else.
+			if (existingClient == null || !String.IsNullOrEmpty(existingClient.Host))
+			{
+				client.Host = hostName;
+			}
 			client.Stream = stream.Stream;
 			client.Options = ClientOptions.Rmdir;
 			await perforce.CreateClientAsync(client);
@@ -131,21 +137,36 @@ namespace UnrealGameSyncCmd.Commands
 
 			await ApplySettingsFromConfig(logger, clientPerforce, settings);
 
-			if (globalSettings != null)
-			{
-				UserSelectedProjectSettings selectedProjectSettings =
-					new UserSelectedProjectSettings(
-						null,
-						null,
-						UserSelectedProjectType.Client,
-						$"//{client.Name}{projectPath}",
-						$"{client.Root}{projectPath}".Replace("/", @"\", StringComparison.Ordinal));
-				globalSettings.OpenProjects.Add(selectedProjectSettings);
-				globalSettings.RecentProjects.Add(selectedProjectSettings);
-				globalSettings.Save(logger);
-			}
+			RecordProject(globalSettings, client.Name, projectPath, records[0].Path, logger);
 
 			logger.LogInformation("Initialized {ClientName} with root at {RootDir}", clientName, clientDir);
+		}
+
+		/// <summary>
+		/// Adds the project to the lists other front ends read to populate their project pickers: the
+		/// WinForms client's tab strip and recent-projects menu, and the tab strip in UnrealGameSyncUi.
+		/// <paramref name="localPath"/> comes from 'p4 where', so it is already in the host's own form -
+		/// this used to build the path by hand with backslashes, which left the entry unusable off Windows.
+		/// </summary>
+		private static void RecordProject(UserSettings? globalSettings, string clientName, string projectPath, string localPath, ILogger logger)
+		{
+			if (globalSettings == null)
+			{
+				return;
+			}
+
+			string clientPath = $"//{clientName}{projectPath}";
+			UserSelectedProjectSettings project =
+				new UserSelectedProjectSettings(null, null, UserSelectedProjectType.Client, clientPath, localPath);
+
+			// Re-initialising a workspace is routine, and appending unconditionally left one entry per run -
+			// which reads as a duplicate project in anything that lists these.
+			globalSettings.OpenProjects.RemoveAll(x => String.Equals(x.ClientPath, clientPath, StringComparison.OrdinalIgnoreCase));
+			globalSettings.RecentProjects.RemoveAll(x => String.Equals(x.ClientPath, clientPath, StringComparison.OrdinalIgnoreCase));
+
+			globalSettings.OpenProjects.Add(project);
+			globalSettings.RecentProjects.Add(project);
+			globalSettings.Save(logger);
 		}
 
 		private static DirectoryReference? TryParseRoot(string root)
@@ -227,19 +248,7 @@ namespace UnrealGameSyncCmd.Commands
 
 			await ApplySettingsFromConfig(logger, clientPerforce, settings);
 
-			if (globalSettings != null)
-			{
-				UserSelectedProjectSettings selectedProjectSettings =
-					new UserSelectedProjectSettings(
-						null,
-						null,
-						UserSelectedProjectType.Client,
-						$"//{client.Name}{projectPath}",
-						$"{client.Root}{projectPath}".Replace("/", @"\", StringComparison.Ordinal));
-				globalSettings.OpenProjects.Add(selectedProjectSettings);
-				globalSettings.RecentProjects.Add(selectedProjectSettings);
-				globalSettings.Save(logger);
-			}
+			RecordProject(globalSettings, client.Name, projectPath, records[0].Path, logger);
 
 			logger.LogInformation("Initialized workspace at {RootDir} for {ClientProject}", clientDir, settings.ClientProjectPath);
 		}
@@ -251,7 +260,8 @@ namespace UnrealGameSyncCmd.Commands
 			List<ClientsRecord> clients = await perforce.GetClientsAsync(ClientsOptions.None, perforce.Settings.UserName);
 			foreach (ClientsRecord client in clients)
 			{
-				if (!String.IsNullOrEmpty(client.Root) && !String.IsNullOrEmpty(client.Host) && String.Equals(hostName, client.Host, StringComparison.OrdinalIgnoreCase))
+				// An empty Host means the client is not restricted to a particular machine, so it is usable here too.
+				if (!String.IsNullOrEmpty(client.Root) && (String.IsNullOrEmpty(client.Host) || String.Equals(hostName, client.Host, StringComparison.OrdinalIgnoreCase)))
 				{
 					DirectoryReference? rootDir;
 					try

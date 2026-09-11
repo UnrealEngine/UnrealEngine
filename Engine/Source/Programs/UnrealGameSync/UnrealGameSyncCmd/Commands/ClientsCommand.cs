@@ -29,7 +29,8 @@ namespace UnrealGameSyncCmd.Commands
 			List<ClientsRecord> clients = await perforceClient.GetClientsAsync(EpicGames.Perforce.ClientsOptions.None, perforceClient.Settings.UserName);
 			foreach (ClientsRecord client in clients)
 			{
-				if (String.Equals(info.ClientHost, client.Host, StringComparison.OrdinalIgnoreCase))
+				// An empty Host means the client is not restricted to a particular machine, so it is usable here too.
+				if (String.IsNullOrEmpty(client.Host) || String.Equals(info.ClientHost, client.Host, StringComparison.OrdinalIgnoreCase))
 				{
 					logger.LogInformation("{Client,-50} {Root}", client.Name, client.Root);
 				}
