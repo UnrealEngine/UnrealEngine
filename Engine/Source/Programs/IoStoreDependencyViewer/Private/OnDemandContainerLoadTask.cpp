@@ -109,6 +109,40 @@ void FOnDemandContainerLoadTask::DeserializeAndProcessHeader(
 		ContainerHeaderData.GetSize());
 
 	FIoContainerHeader ContainerHeader;
+
+	// Same reasoning as the .utoc path in ContainerLoadTask.cpp: operator<< consumes the version
+	// without storing it, and both the store-entry stride and the meaning of an empty soft-dep
+	// result depend on it.
+	uint32 HeaderSignature = 0;
+	uint32 HeaderVersion = 0;
+	if (Ar.TotalSize() >= static_cast<int64>(sizeof(HeaderSignature) + sizeof(HeaderVersion)))
+	{
+		Ar << HeaderSignature;
+		Ar << HeaderVersion;
+		Ar.Seek(0);
+	}
+
+	if (HeaderSignature == FIoContainerHeader::Signature && HeaderVersion > static_cast<uint32>(EIoContainerHeaderVersion::Latest))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"    Container header version %u for %ls is newer than the maximum this build supports (%u). "
+			"Refusing to parse it: FFilePackageStoreEntry is read at the compiled-in stride, so a newer layout "
+			"yields wrong dependencies rather than none. Rebuild IoStoreDependencyViewer from the branch that produced this build.",
+			HeaderVersion, *ContainerName, static_cast<uint32>(EIoContainerHeaderVersion::Latest));
+		return;
+	}
+
+	// Matches the .utoc path in ContainerLoadTask: without this, operator<< fails for anything below
+	// NoExportInfo and the container is reported as having a corrupt header rather than an old one.
+	if (HeaderSignature == FIoContainerHeader::Signature && HeaderVersion < static_cast<uint32>(EIoContainerHeaderVersion::NoExportInfo))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"    Container header version %u for %ls is older than the minimum the engine can read (%u). "
+			"Dependency data is unavailable for this container.",
+			HeaderVersion, *ContainerName, static_cast<uint32>(EIoContainerHeaderVersion::NoExportInfo));
+		return;
+	}
+
 	Ar << ContainerHeader;
 
 	if (!Ar.IsError() && !Ar.IsCriticalError() && ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
@@ -139,8 +173,15 @@ void FOnDemandContainerLoadTask::DeserializeAndProcessHeader(
 		return;
 	}
 
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages",
-		ContainerHeader.PackageIds.Num());
+	if (HeaderVersion < static_cast<uint32>(EIoContainerHeaderVersion::SoftPackageReferences))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning,
+			"    Container header version %u for %ls predates soft package references (%u); soft dependencies are unavailable for this container, not absent.",
+			HeaderVersion, *ContainerName, static_cast<uint32>(EIoContainerHeaderVersion::SoftPackageReferences));
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages (container header version %u)",
+		ContainerHeader.PackageIds.Num(), HeaderVersion);
 
 	Assets.ProcessContainerHeader(ContainerHeader, ContainerName, LocalChunkMap, MetaReader);
 }

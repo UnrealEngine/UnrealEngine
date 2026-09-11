@@ -11,6 +11,8 @@
 #include "Dom/JsonObject.h"
 #include "Misc/Compression.h"
 #include "Misc/AES.h"
+#include "Misc/AESCTR.h"
+#include "IO/IoEncryption.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 DEFINE_LOG_CATEGORY(LogZenBuildReader);
@@ -445,7 +447,15 @@ decompress_and_return:
 		const FIoStoreTocCompressedBlockEntry& CompressionBlock = TocResource.CompressionBlocks[BlockIndex];
 		const uint32 RawSize = Align(CompressionBlock.GetCompressedSize(), FAES::AESBlockSize);
 		const uint32 UncompressedSize = CompressionBlock.GetUncompressedSize();
-		FName CompressionMethod = TocResource.CompressionMethods[CompressionBlock.GetCompressionMethodIndex()];
+
+		const int32 CompressionMethodIndex = static_cast<int32>(CompressionBlock.GetCompressionMethodIndex());
+		if (!TocResource.CompressionMethods.IsValidIndex(CompressionMethodIndex))
+		{
+			return FIoStatus(EIoErrorCode::CorruptToc, FString::Printf(
+				TEXT("Compression block %d names method index %d but the TOC lists %d methods"),
+				BlockIndex, CompressionMethodIndex, TocResource.CompressionMethods.Num()));
+		}
+		FName CompressionMethod = TocResource.CompressionMethods[CompressionMethodIndex];
 
 		uint8* CompressedSource = CompressedData.GetData() + CompressedSourceOffset;
 		uint8* UncompressedDestination = UncompressedBuffer.Data() + UncompressedDestinationOffset;
@@ -453,11 +463,33 @@ decompress_and_return:
 		// Calculate actual bytes to write to output buffer (accounts for partial blocks)
 		uint64 BytesToWrite = FMath::Min<uint64>(UncompressedSize - OffsetInBlock, RemainingSize);
 
-		// Decrypt if needed
+		// Decrypt if needed. Mirrors FIoStoreReaderImpl::DecryptBlock: from
+		// EIoStoreTocVersion::ContainerEncryptionMethod a container can be AES-CTR, which needs the
+		// per-block stored IV. Decrypting those as ECB succeeds silently and yields garbage.
 		if (EnumHasAnyFlags(TocResource.Header.ContainerFlags, EIoContainerFlags::Encrypted))
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Decrypt);
-			FAES::DecryptData(CompressedSource, RawSize, DecryptionKey);
+			if (TocResource.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			{
+				if (!TocResource.EncryptionIVs.IsValidIndex(BlockIndex))
+				{
+					return FIoStatus(EIoErrorCode::CorruptToc, FString::Printf(
+						TEXT("AES-CTR container is missing the stored IV for compression block %d (%d IVs present)"),
+						BlockIndex, TocResource.EncryptionIVs.Num()));
+				}
+
+				uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+				TocResource.GetBlockIV(BlockIndex).ToCounterBlock(CounterBlock);
+
+				UE::Crypto::FAES_CTR::Decrypt(
+					TArrayView64<uint8>(CompressedSource, static_cast<int64>(RawSize)),
+					DecryptionKey,
+					TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+			}
+			else
+			{
+				FAES::DecryptData(CompressedSource, RawSize, DecryptionKey);
+			}
 		}
 
 		// Decompress or copy
@@ -556,7 +588,7 @@ void FIoStoreReaderZenBuild::FetchThread()
 {
 	UE_LOGF(LogZenBuildReader, Display, "Background fetch thread started (batch window: 150ms, max concurrent: %d)", MaxConcurrentDownloads);
 
-	const uint32 BatchWindowMs = 150;  // Proven optimal by FPartialDownloadCoordinator
+	const uint32 BatchWindowMs = 150;  // Empirically the best trade-off between batch size and latency
 
 	while (!bShuttingDown)
 	{

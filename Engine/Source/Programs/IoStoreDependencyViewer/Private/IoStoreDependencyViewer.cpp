@@ -10,8 +10,12 @@
 #include "FIoStoreScriptRunner.h"
 #include "IoStoreZenQuery.h"
 #include "IoStoreConfigHelpers.h"
+#include "IO/IoContainerHeader.h"
+#include "IO/IoStore.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
 
 DEFINE_LOG_CATEGORY(LogIoStoreDependencyViewer);
@@ -29,6 +33,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// PreInit failed - abort before using subsystems that assume successful initialization
 		return PreInitResult;
 	}
+
+	// A container can only be read by a build that knows its format version, so the most common
+	// failure is a stale copy of this tool rather than a bad build. State the supported range up
+	// front so a version rejection later in the log can be recognised for what it is.
+	UE_LOGF(LogIoStoreDependencyViewer, Display,
+		"IoStoreDependencyViewer %ls. Supports TOC versions %d-%d, container header versions %d-%d, on-demand TOC %d.%d.",
+		*FEngineVersion::Current().ToString(),
+		static_cast<int32>(EIoStoreTocVersion::DirectoryIndex), static_cast<int32>(EIoStoreTocVersion::Latest),
+		static_cast<int32>(EIoContainerHeaderVersion::NoExportInfo), static_cast<int32>(EIoContainerHeaderVersion::Latest),
+		static_cast<int32>(UE::IoStore::Serialization::EOnDemandTocMajorVersion::Latest),
+		static_cast<int32>(UE::IoStore::Serialization::EOnDemandTocMinorVersion::Latest));
 
 	// Track exit code for test modes
 	int32 ExitCode = 0;
@@ -163,13 +178,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		ExitCode = bSuccess ? 0 : 1;
 		bRunGuiMode = false;
 	}
-	// Check for cloud partial download UCAS reading test
-	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCloudPartialDownloadUCas")))
-	{
-		bool bSuccess = RunTestCloudPartialDownloadUCas();
-		ExitCode = bSuccess ? 0 : 1;
-		bRunGuiMode = false;
-	}
 	// Check for zen reader integration test
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestZenReaderIntegration")))
 	{
@@ -180,8 +188,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Check for partial download test
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestPartialDownload")))
 	{
-		TestPartialDownload();
-		ExitCode = 0;
+		bool bSuccess = RunTestPartialDownload();
+		ExitCode = bSuccess ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Synthetic unit tests for FAssetCollection's canonicalize + same-container-

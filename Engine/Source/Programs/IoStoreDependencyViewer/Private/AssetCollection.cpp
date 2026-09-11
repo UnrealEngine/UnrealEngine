@@ -37,6 +37,24 @@ namespace
 		FContainerHeaderResult Result;
 		Result.PackageIdEntries.Reserve(Header.PackageIds.Num());
 
+		// StoreEntries is an opaque blob: a fixed-size FFilePackageStoreEntry per package, followed by
+		// the variable-length data its CArrayViews point into. So the blob is larger than the entry
+		// array, but never smaller. Falling short means a truncated container header, and the
+		// per-package capacity check below would otherwise stop emitting hard deps part way through
+		// without saying so.
+		//
+		// This cannot detect the opposite skew - a container whose entry is larger than the compiled
+		// one leaves the blob oversized, which reads as valid. That case is caught earlier instead:
+		// growing FFilePackageStoreEntry bumps EIoContainerHeaderVersion, and ContainerLoadTask
+		// refuses a header version above EIoContainerHeaderVersion::Latest rather than striding it.
+		const int64 StoreEntryArrayBytes = static_cast<int64>(Header.PackageIds.Num()) * sizeof(FFilePackageStoreEntry);
+		if (Header.StoreEntries.Num() < StoreEntryArrayBytes)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Warning,
+				"Container %ls: store entry blob is %d bytes but %d packages need at least %lld at %d bytes per entry. Hard dependencies will be incomplete.",
+				*ContainerName, Header.StoreEntries.Num(), Header.PackageIds.Num(), StoreEntryArrayBytes, (int32)sizeof(FFilePackageStoreEntry));
+		}
+
 		int32 MatchedCount = 0;
 		int32 MissedCount = 0;
 
@@ -96,6 +114,25 @@ namespace
 					}
 
 					const FFilePackageStoreEntry* StoreEntry = reinterpret_cast<const FFilePackageStoreEntry*>(EntryPtr);
+
+					// The capacity check above only proves the fixed-size entry itself is inside the
+					// blob. ImportedPackages is a self-relative view whose elements live in the
+					// variable-length region after the entry array, so its target range needs its own
+					// check - otherwise a truncated container header walks off the end of the TArray.
+					// Computing Data() is pointer arithmetic only; nothing is dereferenced until the
+					// range is known to be in bounds.
+					const uint8* const BlobStart = Header.StoreEntries.GetData();
+					const uint8* const BlobEnd = BlobStart + Header.StoreEntries.Num();
+					const uint8* const ImportsStart = reinterpret_cast<const uint8*>(StoreEntry->ImportedPackages.Data());
+					const int64 ImportsBytes = static_cast<int64>(StoreEntry->ImportedPackages.Num()) * sizeof(FPackageId);
+
+					if (ImportsStart < BlobStart || ImportsBytes < 0 || ImportsStart + ImportsBytes > BlobEnd)
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Warning,
+							"Container %ls: imported-package list for %ls points outside the store entry blob (%d entries). Skipping its hard dependencies.",
+							*ContainerName, *(*AssetPtr)->PackageName, StoreEntry->ImportedPackages.Num());
+						continue;
+					}
 
 					for (const FPackageId& ImportedPackage : StoreEntry->ImportedPackages)
 					{

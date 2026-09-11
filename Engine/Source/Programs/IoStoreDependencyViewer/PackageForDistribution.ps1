@@ -30,11 +30,15 @@ $OutputDir = $null
 $Version = $null
 $IncludeZenTools = $false
 $ZenReleasePath = $null
+$TempPath = $null
 
 foreach ($Line in $IniContent) {
     $Line = $Line.Trim()
     if ($Line -match '^OutputPath=(.+)$') {
         $OutputDir = $Matches[1].Trim()
+    }
+    if ($Line -match '^TempPath=(.+)$') {
+        $TempPath = $Matches[1].Trim()
     }
     if ($Line -match '^Version=(.+)$') {
         $Version = $Matches[1].Trim()
@@ -66,8 +70,12 @@ if ($IncludeZenTools -and $ZenReleasePath) {
 Write-Host ""
 
 # Output paths - fixed filename
-# Use D: drive for temp to avoid C: drive space issues
-$TempDir = "D:\Temp\IoStoreDependencyViewer_Package"
+# Staging copies the whole runtime dependency set out before zipping it, so set TempPath in
+# PackageSettings.ini to keep that off a drive that is short on space.
+if (-not $TempPath) {
+    $TempPath = Join-Path $env:TEMP "IoStoreDependencyViewer_Package"
+}
+$TempDir = $TempPath
 $ZipName = "IoStoreDependencyViewer.zip"
 $ZipPath = Join-Path $OutputDir $ZipName
 

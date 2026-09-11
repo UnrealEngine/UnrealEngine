@@ -447,7 +447,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 				if (!bHeaderLoaded)
 				{
 					UE_LOGF(LogIoStoreDependencyViewer, Warning,
-						"    Header load exhausted in-task attempts for %ls — queued for final sequential retry",
+						"    Header load exhausted in-task attempts for %ls - queued for final sequential retry",
 						*Task->GetContainerName());
 
 					FScopeLock Lock(&FailedHeaderLoadsLock);

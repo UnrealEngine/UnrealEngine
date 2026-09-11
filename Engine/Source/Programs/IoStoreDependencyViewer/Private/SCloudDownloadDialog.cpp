@@ -19,7 +19,6 @@
 #include "Misc/Parse.h"
 #include "Serialization/JsonSerializer.h"
 #include "DesktopPlatformModule.h"
-#include "PartialDownloadPlatformFile.h"
 #include "IoStoreConfigHelpers.h"
 #include "IoStoreZenQuery.h"
 #include "SLogWindow.h"

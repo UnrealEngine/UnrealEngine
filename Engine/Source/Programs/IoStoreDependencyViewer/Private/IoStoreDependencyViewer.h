@@ -22,11 +22,8 @@ void TestTocToCSVFromCommandLine();
 // Baseline test: Downloads full .utoc + .ucas files and exports asset data to CSV
 bool RunTestBaselineUcas();
 
-// Cloud partial download test: Downloads only metadata, uses on-demand fetching, exports to CSV
-bool RunTestCloudPartialDownloadUCas();
-
 // Zen Reader Integration test: Downloads metadata, uses FIoStoreReaderZenBuild, exports to CSV
 bool RunTestZenReaderIntegration();
 
-// Test function for partial download functionality
-void TestPartialDownload();
+// Partial download test: drives the same load path as the -ExportDeps -partial CLI
+bool RunTestPartialDownload();
