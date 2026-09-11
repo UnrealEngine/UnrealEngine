@@ -1363,7 +1363,8 @@ namespace uba
 		// Remote processes read files from the local cas copy, which is uncompressed even when the machine that produced the file
 		// stored it compressed. The directory table has that machine's size, the mapped file table has the size of the copy.
 		// Only done for remote since a local process that can read compressed files gets its size from CouldBeCompressedFile below.
-		if (fileSize == InvalidValue && g_runningRemote)
+		// Files written by this process tree are in the overlay and have the right size in the directory table, while the mapped size is only updated by the process that closed the file
+		if (fileSize == InvalidValue && g_runningRemote && !IsOverlayOffset(info.dirTableOffset))
 		{
 			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, mappedFileLock);
 			auto mappedIt = g_mappedFileTable.m_lookup.find(fileNameKey);
