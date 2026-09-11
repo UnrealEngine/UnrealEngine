@@ -23,7 +23,7 @@ public:
 	FNodeIndex(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
 
 	/** The ref a caller addresses this node by. */
-	FString RefFor(const FMetaSoundNode& Node) const;
+	FString RefFor(const FMetaSoundToolsetNode& Node) const;
 
 	/** Records a node created after this index was built, and returns its ref. */
 	FString Register(const FGuid& NodeId, const FMetasoundFrontendClassName& ClassName);
@@ -48,7 +48,7 @@ UMetaSoundBuilderBase* FindBuilderOrRaise(const FString& BuilderName);
  * Projects a live builder into the record every read and every creator returns, reading PageId.
  * The record's BuildPage names the mutation target, whichever page was read.
  */
-FMetaSoundGraph BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId);
+FMetaSoundToolsetDocument BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId);
 
 // ---------- Pages ----------
 
@@ -104,7 +104,7 @@ bool CheckNotPreset(UMetaSoundBuilderBase* Builder, const FString& BuilderName, 
  * a position, and if anything applied the attached asset is dirtied and an open editor resynced.
  * bOk is Errors being empty, so an early-out default-constructs to not-ok with nothing to report.
  */
-FMetaSoundBatchReport MakeBatchReport(UMetaSoundBuilderBase* Builder, FName BuilderName, int32 Applied,
-	TArray<FString> Errors, TArray<FMetaSoundNode> Nodes = {});
+FMetaSoundToolsetBatchReport MakeBatchReport(UMetaSoundBuilderBase* Builder, FName BuilderName, int32 Applied,
+	TArray<FString> Errors, TArray<FMetaSoundToolsetNode> Nodes = {});
 
 } // namespace UE::MetaSoundToolset

@@ -3,9 +3,33 @@
 #pragma once
 
 #include "MetaSoundToolsetTypes.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MetaSoundDiscoveryToolset.generated.h"
+
+/**
+ * Pending result of a node class search.
+ *
+ * Completes once the asset scan the listing is built from has settled, which on a cold editor is
+ * not immediate. Schema and payload both come from reflecting Value, so the search result is
+ * described exactly as it would be if the tool returned it directly.
+ */
+UCLASS(MinimalAPI)
+class UMetaSoundToolsetNodeClassSearchAsyncResult : public UToolCallAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(UE::MetaSoundToolset::FMetaSoundToolsetNodeClassSearchResult&& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+
+	// Named Value because the base resolves both schema and payload by that name.
+	UPROPERTY()
+	UE::MetaSoundToolset::FMetaSoundToolsetNodeClassSearchResult Value;
+};
 
 /**
  * What a MetaSound graph can be built from -- node classes, interfaces, data types and pages.
@@ -20,6 +44,9 @@ class UMetaSoundDiscoveryToolset : public UToolsetDefinition
 public:
 	/**
 	 * Registered node classes, best match first, collapsed to one result per node.
+	 *
+	 * Completes once the class listing is ready, which on the first call of a session waits on the
+	 * asset scan. An empty result therefore means nothing matched.
 	 *
 	 * Every term must match somewhere -- class triple, display name, description, keywords or
 	 * category -- and results rank by how strongly they matched, with a query that simply is a
@@ -47,17 +74,22 @@ public:
 	 * guessing pin names.
 	 *
 	 * Only classes that can be added to a graph are returned; the generated Input / Output /
-	 * Literal / Variable / Template scaffolding needs bIncludeNonAddable. Asset MetaSounds appear
-	 * only while their asset is loaded, and deprecated classes never appear at all -- the underlying
-	 * listing drops them, so bIncludeNonAddable does not bring them back.
+	 * Literal / Variable / Template scaffolding and MetaSounds that are not Referenceable need
+	 * bIncludeNonAddable. Deprecated classes never appear at all -- the underlying listing drops
+	 * them, so bIncludeNonAddable does not bring them back.
+	 *
+	 * Asset MetaSounds are listed whether or not they are loaded, and are matched and reported by
+	 * asset name -- the only name they have, since they serialize no search text and register under a
+	 * GUID. That name arrives as DisplayName; Namespace and Name are the GUID triple to add it by.
 	 *
 	 * @param Pattern Whitespace-separated terms. Empty matches everything.
-	 * @param Accepts Keep classes taking these input types. Entries AND, "|" within an entry ORs,
-	 *                e.g. ["Audio", "Float|Int32"]. Exact case-insensitive, so "Float" does not
-	 *                match "Float:Array". Filters before grouping, so a group lists only the variants
-	 *                that passed. Does not affect rank.
-	 * @param Returns Same, over output pin types.
-	 * @param bIncludeNonAddable Include the generated scaffolding.
+	 * @param Inputs Keep classes taking these input types. Entries AND, "|" within an entry ORs,
+	 *               e.g. ["Audio", "Float|Int32"]. Exact case-insensitive, so "Float" does not
+	 *               match "Float:Array". Filters before grouping, so a group lists only the variants
+	 *               that passed. Does not affect rank.
+	 * @param Outputs Same, over output pin types.
+	 * @param bIncludeNonAddable Include the generated scaffolding, and MetaSounds whose author
+	 *                          cleared Referenceable -- neither can be added to a graph.
 	 * @param MaxResults How many groups to return. 0 or less returns everything from FirstResult on.
 	 * @param FirstResult How many groups to skip. The order depends only on the query, so the same
 	 *                    slice comes back on every call.
@@ -66,18 +98,16 @@ public:
 	 *                    cut to an unrepresentative sample of itself. TotalClasses reports how many
 	 *                    matched either way, so a cut is visible rather than silent. 0 or less lists
 	 *                    every one, which for a node registered per data type is a long list.
-	 * @param bRefresh Rebuild the per-process listing after a plugin registers new classes.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
-	static UE::MetaSoundToolset::FMetaSoundNodeClassSearchResult FindNodeClasses(
+	static UMetaSoundToolsetNodeClassSearchAsyncResult* FindNodeClasses(
 		const FString& Pattern,
-		const TArray<FString>& Accepts,
-		const TArray<FString>& Returns,
+		const TArray<FString>& Inputs,
+		const TArray<FString>& Outputs,
 		bool bIncludeNonAddable = false,
 		int32 MaxResults = 20,
 		int32 FirstResult = 0,
-		int32 MaxPerGroup = 8,
-		bool bRefresh = false);
+		int32 MaxPerGroup = 8);
 
 	/**
 	 * A registered class's default pins, without adding a node. For a class triple already in hand.
@@ -86,7 +116,7 @@ public:
 	 * add, so there is no version to state. Errors when no class of that name is registered.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
-	static UE::MetaSoundToolset::FMetaSoundNodeInterface DescribeNodeClass(
+	static UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface DescribeNodeClass(
 		const FString& Namespace,
 		const FString& Name,
 		const FString& Variant);
@@ -105,7 +135,7 @@ public:
 	 *                WaveAsset and WaveAsset:Array both. Empty returns every registered type.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundDataTypeInfo> FindDataTypes(const FString& Pattern);
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> FindDataTypes(const FString& Pattern);
 
 	/**
 	 * Page names the project declares, Default first -- the set AddGraphPage draws from. A name means

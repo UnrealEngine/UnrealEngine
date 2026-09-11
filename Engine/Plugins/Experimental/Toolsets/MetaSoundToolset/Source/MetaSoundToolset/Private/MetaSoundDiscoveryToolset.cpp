@@ -2,14 +2,16 @@
 
 #include "MetaSoundDiscoveryToolset.h"
 
+#include "Containers/Ticker.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetaSoundToolsetLibrary.h"
 #include "MetasoundEngineNodesNames.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::MetaSoundToolset::Private
 {
-	using Metasound::Frontend::FMetaSoundClassInfo;
-
 	// Match tiers, best first. Keywords rank with the class name: they are the author naming the node
 	// as people ask for it ("gain" on Multiply), where a description hit is only prose mentioning it.
 	static constexpr int32 MatchExactName = 0;
@@ -51,20 +53,6 @@ namespace UE::MetaSoundToolset::Private
 		}
 	}
 
-	static bool AnyFieldHasWord(const TArray<FString>& Fields, const FString& Term)
-	{
-		TArray<FString> Words;
-		for (const FString& Field : Fields)
-		{
-			SplitWords(Field, Words);
-			if (Words.Contains(Term))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	static bool AnyFieldContains(const TArray<FString>& Fields, const FString& Term)
 	{
 		for (const FString& Field : Fields)
@@ -77,61 +65,132 @@ namespace UE::MetaSoundToolset::Private
 		return false;
 	}
 
-	/** Best (lowest) tier at which Term matches this class, or MatchNone. Term is already lowercase. */
-	static int32 TermRank(const FMetaSoundClassInfo& Info, const FString& Term)
+	/** Text reduced to its alphanumeric run, for comparing names that differ only in spacing. */
+	static FString Compact(const FString& Text)
+	{
+		FString Result;
+		Result.Reserve(Text.Len());
+		for (const TCHAR Char : Text)
+		{
+			if (FChar::IsAlnum(Char))
+			{
+				Result.AppendChar(Char);
+			}
+		}
+		return Result;
+	}
+
+	/**
+	 * One class's searchable text, all lowercase. Comparisons are case-sensitive, so a term that has
+	 * not been lowercased matches nothing.
+	 */
+	struct FClassSearchText
+	{
+		FString Namespace;
+		FString Name;
+		FString Variant;
+		FString DisplayName;
+		FString Description;
+		TArray<FString> Keywords;
+		TArray<FString> Categories;
+
+		/** Words across name, variant, label and keywords. One set probe per term beats re-splitting. */
+		TSet<FString> IdentityWords;
+	};
+
+	/**
+	 * A triple segment as text, empty where it is none.
+	 *
+	 * An absent segment stringifies to "None", which reads as a segment actually named that: it
+	 * matches as if it were the name -- every unvariated class answers to "one" as a substring, and
+	 * they are exactly the classes with no variant text to tell them apart -- and reported back it is
+	 * a name the caller cannot tell from a real one.
+	 */
+	static FString SegmentName(const FName Segment)
+	{
+		return Segment.IsNone() ? FString() : Segment.ToString();
+	}
+
+	/** Lowercased, since matching compares case-sensitively against already-lowercased terms. */
+	static FString SegmentText(const FName Segment)
+	{
+		return SegmentName(Segment).ToLower();
+	}
+
+	static FClassSearchText MakeClassSearchText(const Metasound::Frontend::FMetaSoundClassInfo& Info)
 	{
 		const FMetaSoundClassSearchInfo& Search = Info.InterfaceInfo.SearchInfo;
 
-		const FString Namespace = Info.ClassName.Namespace.ToString().ToLower();
-		const FString Name = Info.ClassName.Name.ToString().ToLower();
-		const FString Variant = Info.ClassName.Variant.ToString().ToLower();
-		const FString DisplayName = Search.ClassDisplayName.ToString().ToLower();
-		const FString Description = Search.ClassDescription.ToString().ToLower();
+		FClassSearchText SearchText;
+		SearchText.Namespace = SegmentText(Info.ClassName.Namespace);
+		SearchText.Name = SegmentText(Info.ClassName.Name);
+		SearchText.Variant = SegmentText(Info.ClassName.Variant);
+		SearchText.Description = Search.ClassDescription.ToString().ToLower();
 
-		TArray<FString> Keywords;
-		Keywords.Reserve(Search.Keywords.Num());
+		// Resolved, not read off the search info: an asset-backed class serializes none and is named
+		// by GUID, so without this a patch answers to nothing typeable.
+		SearchText.DisplayName = Library::GetClassDisplayName(Info).ToLower();
+
+		SearchText.Keywords.Reserve(Search.Keywords.Num());
 		for (const FText& Keyword : Search.Keywords)
 		{
-			Keywords.Add(Keyword.ToString().ToLower());
+			SearchText.Keywords.Add(Keyword.ToString().ToLower());
 		}
 
-		TArray<FString> IdentityFields;
-		IdentityFields.Reserve(Keywords.Num() + 3);
-		IdentityFields.Add(Name);
-		IdentityFields.Add(Variant);
-		IdentityFields.Add(DisplayName);
-		IdentityFields.Append(Keywords);
+		SearchText.Categories.Reserve(Search.Hierarchy.Num());
+		for (const FText& Category : Search.Hierarchy)
+		{
+			SearchText.Categories.Add(Category.ToString().ToLower());
+		}
 
-		if (Term == Name || Keywords.Contains(Term))
+		TArray<FString> Words;
+		auto AppendWords = [&SearchText, &Words](const FString& Field)
+		{
+			SplitWords(Field, Words);
+			SearchText.IdentityWords.Append(Words);
+		};
+		AppendWords(SearchText.Name);
+		AppendWords(SearchText.Variant);
+		AppendWords(SearchText.DisplayName);
+		for (const FString& Keyword : SearchText.Keywords)
+		{
+			AppendWords(Keyword);
+		}
+		return SearchText;
+	}
+
+	/** Best (lowest) tier at which Term matches this class, or MatchNone. Term is already lowercase. */
+	static int32 TermRank(const FClassSearchText& SearchText, const FString& Term)
+	{
+		if (Term == SearchText.Name || SearchText.Keywords.Contains(Term))
 		{
 			return MatchExactName;
 		}
-		if (Term == DisplayName)
+		if (Term == SearchText.DisplayName)
 		{
 			return MatchExactDisplay;
 		}
-		if (AnyFieldHasWord(IdentityFields, Term))
+		if (SearchText.IdentityWords.Contains(Term))
 		{
 			return MatchWordInName;
 		}
 
-		TArray<FString> SubstringFields;
-		SubstringFields.Reserve(IdentityFields.Num() + 1);
-		SubstringFields.Add(Namespace);
-		SubstringFields.Append(IdentityFields);
-		if (AnyFieldContains(SubstringFields, Term))
+		// Namespace joins the identity fields at this tier only: where a node came from is worth a
+		// substring hit but is not what it is called.
+		if (SearchText.Name.Contains(Term, ESearchCase::CaseSensitive)
+			|| SearchText.Variant.Contains(Term, ESearchCase::CaseSensitive)
+			|| SearchText.DisplayName.Contains(Term, ESearchCase::CaseSensitive)
+			|| SearchText.Namespace.Contains(Term, ESearchCase::CaseSensitive)
+			|| AnyFieldContains(SearchText.Keywords, Term))
 		{
 			return MatchSubstringInName;
 		}
 
-		for (const FText& Category : Search.Hierarchy)
+		if (AnyFieldContains(SearchText.Categories, Term))
 		{
-			if (Category.ToString().ToLower().Contains(Term, ESearchCase::CaseSensitive))
-			{
-				return MatchCategory;
-			}
+			return MatchCategory;
 		}
-		if (Description.Contains(Term, ESearchCase::CaseSensitive))
+		if (SearchText.Description.Contains(Term, ESearchCase::CaseSensitive))
 		{
 			return MatchDescription;
 		}
@@ -139,12 +198,12 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/** Sum of per-term tiers, or false when any term fails to match anywhere. Terms AND. */
-	static bool ScoreClass(const FMetaSoundClassInfo& Info, const TArray<FString>& Terms, int32& OutScore)
+	static bool ScoreClass(const FClassSearchText& SearchText, const TArray<FString>& Terms, int32& OutScore)
 	{
 		OutScore = 0;
 		for (const FString& Term : Terms)
 		{
-			const int32 Rank = TermRank(Info, Term);
+			const int32 Rank = TermRank(SearchText, Term);
 			if (Rank == MatchNone)
 			{
 				return false;
@@ -197,11 +256,7 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/**
-	 * The class types a caller can add to a graph; everything else the registry reports is generated
-	 * scaffolding. Graph covers loaded MetaSound assets.
-	 *
-	 * Filter on ClassType, never on the class triple's namespace: Convert.* nodes are ordinary
-	 * External classes the editor does offer, so a namespace exclusion drops addable nodes.
+	 * The class types a caller can add to a graph
 	 */
 	static bool IsAddableClassType(EMetasoundFrontendClassType ClassType)
 	{
@@ -209,19 +264,13 @@ namespace UE::MetaSoundToolset::Private
 			|| ClassType == EMetasoundFrontendClassType::Graph;
 	}
 
-	/** Text reduced to its alphanumeric run, for comparing names that differ only in spacing. */
-	static FString Compact(const FString& Text)
+	/**
+	 * Whether a caller could actually add this class to a graph.
+	 */
+	static bool IsAddable(const Metasound::Frontend::FMetaSoundClassInfo& Info)
 	{
-		FString Result;
-		Result.Reserve(Text.Len());
-		for (const TCHAR Char : Text)
-		{
-			if (FChar::IsAlnum(Char))
-			{
-				Result.AppendChar(Char);
-			}
-		}
-		return Result;
+		return IsAddableClassType(Info.ClassType)
+			&& EnumHasAnyFlags(Info.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable);
 	}
 
 	/** The query in the forms ranking needs: whole, compacted, split, and as a set for coverage. */
@@ -248,12 +297,6 @@ namespace UE::MetaSoundToolset::Private
 
 	/**
 	 * How well one class answered the query, in the order the fields are compared.
-	 *
-	 * The per-term sum alone ties far too readily. Every class carrying both words of "wave player"
-	 * anywhere in its name or label scores the same 4, so the triple tie-break decided it lexically
-	 * and Music Stems Player, Polyphony Wave Player and Transport Wave Player Controller all sorted
-	 * above the Wave Player that was asked for. PhraseRank settles the case where the query simply
-	 * is the node's name; ExtraWords settles the rest by how much of the name the query left over.
 	 */
 	struct FMatchRank
 	{
@@ -262,8 +305,7 @@ namespace UE::MetaSoundToolset::Private
 		int32 ExtraWords = 0;
 	};
 
-	// Namespace tiers, best first. Consulted only once two groups answered the query equally well, so
-	// this orders equals rather than overriding relevance.
+	// Namespace tiers, best first.
 	static constexpr int32 NamespaceStandard = 0;
 	static constexpr int32 NamespaceOrdinary = 1;
 	static constexpr int32 NamespaceExperimental = 2;
@@ -272,11 +314,6 @@ namespace UE::MetaSoundToolset::Private
 
 	/**
 	 * Which tier a namespace sits in.
-	 *
-	 * UE is the engine's standard node namespace, declared by both StandardNodes and EngineNodes; the
-	 * toolset already depends on the latter, so it is referenced rather than spelled. Experimental has
-	 * no constant to reference -- it is only a convention the nodes registering under it share -- so
-	 * it is matched by name, and a namespace that merely reads as experimental is not covered.
 	 */
 	static int32 RankNamespace(const FName Namespace)
 	{
@@ -307,18 +344,15 @@ namespace UE::MetaSoundToolset::Private
 
 	/**
 	 * Where the query, taken whole rather than split, is the class's name or label.
-	 *
-	 * Compared compacted as well as as-typed, because MetaSound is inconsistent about spacing in
-	 * class names -- the wave player registers as "Wave Player" and the Harmonix controller as
-	 * "TransportWavePlayerController" -- so either spelling of a query should count as naming it.
 	 */
-	static int32 RankPhrase(const FMetaSoundClassInfo& Info, const FQuery& Query)
+	static int32 RankPhrase(const FClassSearchText& SearchText, const FQuery& Query)
 	{
 		if (Query.Phrase.IsEmpty())
 		{
 			return PhraseNone;
 		}
 
+		// Compacted on demand: this runs only for a class that matched every term.
 		auto Names = [&Query](const FString& Field)
 		{
 			if (Field.IsEmpty())
@@ -329,11 +363,11 @@ namespace UE::MetaSoundToolset::Private
 				|| (!Query.CompactPhrase.IsEmpty() && Compact(Field) == Query.CompactPhrase);
 		};
 
-		if (Names(Info.ClassName.Name.ToString().ToLower()))
+		if (Names(SearchText.Name))
 		{
 			return PhraseExactName;
 		}
-		if (Names(Info.InterfaceInfo.SearchInfo.ClassDisplayName.ToString().ToLower()))
+		if (Names(SearchText.DisplayName))
 		{
 			return PhraseExactDisplay;
 		}
@@ -359,41 +393,39 @@ namespace UE::MetaSoundToolset::Private
 
 	/**
 	 * Words the query left unaccounted for in the class's name or label, whichever accounts for more.
-	 *
-	 * "wave player" leaves nothing over in "Wave Player" and three words over in "Music Transport
-	 * Wave Player Controller", which is exactly the difference between the node asked for and a node
-	 * that merely mentions it. An empty display name is skipped rather than counted as nothing left
-	 * over, which would hand every unlabelled class the best possible coverage.
 	 */
-	static int32 CountExtraWords(const FMetaSoundClassInfo& Info, const TSet<FString>& Terms)
+	static int32 CountExtraWords(const FClassSearchText& SearchText, const TSet<FString>& Terms)
 	{
-		const int32 FromName = CountExtraWords(Info.ClassName.Name.ToString().ToLower(), Terms);
+		const int32 FromName = CountExtraWords(SearchText.Name, Terms);
 
-		const FString DisplayName = Info.InterfaceInfo.SearchInfo.ClassDisplayName.ToString().ToLower();
-		if (DisplayName.IsEmpty())
+		if (SearchText.DisplayName.IsEmpty())
 		{
 			return FromName;
 		}
-		return FMath::Min(FromName, CountExtraWords(DisplayName, Terms));
+		return FMath::Min(FromName, CountExtraWords(SearchText.DisplayName, Terms));
 	}
 
 	/**
 	 * Ranks a class against the query, or false when it does not match. An empty query matches
 	 * everything at one rank, leaving the caller's triple tie-break to order a plain listing.
 	 */
-	static bool MatchClass(const FMetaSoundClassInfo& Info, const FQuery& Query, FMatchRank& OutRank)
+	static bool MatchClass(const Metasound::Frontend::FMetaSoundClassInfo& Info, const FQuery& Query,
+		FMatchRank& OutRank)
 	{
 		OutRank = FMatchRank();
 		if (Query.Terms.IsEmpty())
 		{
 			return true;
 		}
-		if (!ScoreClass(Info, Query.Terms, OutRank.Score))
+
+		// After the early-out: a plain listing lowercases nothing.
+		const FClassSearchText SearchText = MakeClassSearchText(Info);
+		if (!ScoreClass(SearchText, Query.Terms, OutRank.Score))
 		{
 			return false;
 		}
-		OutRank.PhraseRank = RankPhrase(Info, Query);
-		OutRank.ExtraWords = CountExtraWords(Info, Query.TermSet);
+		OutRank.PhraseRank = RankPhrase(SearchText, Query);
+		OutRank.ExtraWords = CountExtraWords(SearchText, Query.TermSet);
 		return true;
 	}
 
@@ -401,7 +433,7 @@ namespace UE::MetaSoundToolset::Private
 	struct FRankedClass
 	{
 		FMatchRank Rank;
-		FMetaSoundClassInfo Info;
+		Metasound::Frontend::FMetaSoundClassInfo Info;
 
 		/**
 		 * Variant segment, or the name suffix when the class discriminates by name. Last because
@@ -413,10 +445,8 @@ namespace UE::MetaSoundToolset::Private
 	/**
 	 * How many of a group's classes to list, given the caller's maximum.
 	 *
-	 * A cut has to at least halve the list to be worth making. Trimming the 14 audio mixers to 8 hides
-	 * six to save six lines, and hides them systematically rather than as a fair sample: lexical order
-	 * puts every Mono before any Stereo, so the caller sees one stereo mixer and no sign the rest
-	 * exist. Nodes registered per data type still cut, since there the saving is most of the list.
+	 * A cut has to at least halve the list to be worth making. Nodes registered per data type still cut,
+	 * since there the saving is most of the list.
 	 */
 	static int32 CountToList(int32 Total, int32 MaxPerGroup)
 	{
@@ -457,6 +487,43 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/**
+	 * What makes two matches one group, and the order groups sort in once relevance has tied.
+	 *
+	 * Kept as names rather than the reported text: this is identity, and it has to stay a total order
+	 * over the unset segments that the reported form deliberately blanks.
+	 */
+	struct FGroupKey
+	{
+		FName Namespace;
+		FName Name;
+
+		/** Keyed on only for a suffix group; a variant group collapses over it and leaves this none. */
+		FName Variant;
+		int32 MajorVersion = 0;
+
+		/**
+		 * In the key so a family registering both "Audio Mixer" with variants and "Audio Mixer
+		 * (Mono, 2)" without could not land in one group and populate both lists.
+		 */
+		bool bBySuffix = false;
+
+		bool operator==(const FGroupKey& Other) const
+		{
+			return Namespace == Other.Namespace
+				&& Name == Other.Name
+				&& Variant == Other.Variant
+				&& MajorVersion == Other.MajorVersion
+				&& bBySuffix == Other.bBySuffix;
+		}
+
+		friend uint32 GetTypeHash(const FGroupKey& Key)
+		{
+			return GetTypeHash(MakeTuple(
+				Key.Namespace, Key.Name, Key.Variant, Key.MajorVersion, Key.bBySuffix));
+		}
+	};
+
+	/**
 	 * Collapses matches sharing a namespace, name and major version into one group each, best first.
 	 *
 	 * Variant is a data-type or channel-configuration discriminator by construction, so classes
@@ -484,13 +551,9 @@ namespace UE::MetaSoundToolset::Private
 	 * the single one shared by every class in it. Neither list has to say which segment it completes,
 	 * and no part of a name has to be parsed to rebuild a triple.
 	 */
-	static TArray<FMetaSoundNodeClassGroup> GroupMatches(TArray<FRankedClass>&& Matched,
+	static TArray<FMetaSoundToolsetNodeClassGroup> GroupMatches(TArray<FRankedClass>&& Matched,
 		int32 MaxPerGroup)
 	{
-		// The suffix flag is part of the key so a family registering both "Audio Mixer" with variants
-		// and "Audio Mixer (Mono, 2)" without could not land in one group and populate both lists.
-		using FGroupKey = TTuple<FName, FName, FName, int32, int32>;
-
 		TMap<FGroupKey, TArray<FRankedClass>> Grouped;
 		Grouped.Reserve(Matched.Num());
 		for (FRankedClass& Match : Matched)
@@ -503,15 +566,20 @@ namespace UE::MetaSoundToolset::Private
 
 			Match.Discriminator = bBySuffix ? Suffix : ClassName.Variant;
 
-			const FGroupKey Key(ClassName.Namespace, GroupName,
-				bBySuffix ? ClassName.Variant : FName(), Match.Info.Version.Major, bBySuffix ? 1 : 0);
+			FGroupKey Key;
+			Key.Namespace = ClassName.Namespace;
+			Key.Name = GroupName;
+			Key.Variant = bBySuffix ? ClassName.Variant : FName();
+			Key.MajorVersion = Match.Info.Version.Major;
+			Key.bBySuffix = bBySuffix;
 			Grouped.FindOrAdd(Key).Add(MoveTemp(Match));
 		}
 
 		struct FRankedGroup
 		{
 			FMatchRank Rank;
-			FMetaSoundNodeClassGroup Group;
+			FGroupKey Key;
+			FMetaSoundToolsetNodeClassGroup Group;
 		};
 
 		TArray<FRankedGroup> Ranked;
@@ -532,12 +600,12 @@ namespace UE::MetaSoundToolset::Private
 			// The best member speaks for the group's description. Where siblings describe themselves
 			// differently they only restate the variant name -- "Multiplies floats." for Multiply's
 			// Float -- so the list of names carries it without the prose.
-			const FMetaSoundClassInfo& Best = Members[0].Info;
+			const Metasound::Frontend::FMetaSoundClassInfo& Best = Members[0].Info;
 
-			FMetaSoundNodeClassGroup Group;
-			Group.Namespace = Entry.Key.Get<0>();
-			Group.Name = Entry.Key.Get<1>();
-			Group.MajorVersion = Entry.Key.Get<3>();
+			FMetaSoundToolsetNodeClassGroup Group;
+			Group.Namespace = SegmentName(Entry.Key.Namespace);
+			Group.Name = SegmentName(Entry.Key.Name);
+			Group.MajorVersion = Entry.Key.MajorVersion;
 			Group.Description = Best.InterfaceInfo.SearchInfo.ClassDescription.ToString();
 
 			// The label, unlike the description, has to be one the whole group answers to, so it is
@@ -545,25 +613,27 @@ namespace UE::MetaSoundToolset::Private
 			// audio mixers -- Mono and Stereo in one group -- labelled "Mono Mixer (2)", which reads
 			// as excluding half of what the group holds. Empty falls back to the class name, which is
 			// the stem the group is keyed on and describes all of them.
-			Group.DisplayName = Best.InterfaceInfo.SearchInfo.ClassDisplayName.ToString();
+			// Resolved, so a group found by asset name reports it back. Otherwise a patch is findable
+			// but unidentifiable: its Name is a GUID.
+			Group.DisplayName = Library::GetClassDisplayName(Best);
 			for (const FRankedClass& Member : Members)
 			{
-				if (Member.Info.InterfaceInfo.SearchInfo.ClassDisplayName.ToString() != Group.DisplayName)
+				if (Library::GetClassDisplayName(Member.Info) != Group.DisplayName)
 				{
 					Group.DisplayName.Reset();
 					break;
 				}
 			}
 
-			const bool bBySuffix = Entry.Key.Get<4>() != 0;
-			TArray<FName>& Discriminators = bBySuffix ? Group.Suffixes : Group.Variants;
+			TArray<FString>& Discriminators =
+				Entry.Key.bBySuffix ? Group.Suffixes : Group.Variants;
 
 			// A suffix group's variant is in its key, so every class in it shares one. Reported as the
 			// single entry of the other list, so the caller reads a variant off the same field either
 			// way rather than learning where each mode keeps it.
-			if (bBySuffix)
+			if (Entry.Key.bBySuffix)
 			{
-				Group.Variants.Add(Entry.Key.Get<2>());
+				Group.Variants.Add(SegmentName(Entry.Key.Variant));
 			}
 
 			const int32 Listed = CountToList(Members.Num(), MaxPerGroup);
@@ -571,10 +641,10 @@ namespace UE::MetaSoundToolset::Private
 			Discriminators.Reserve(Listed);
 			for (int32 Index = 0; Index < Listed; ++Index)
 			{
-				Discriminators.Add(Members[Index].Discriminator);
+				Discriminators.Add(SegmentName(Members[Index].Discriminator));
 			}
 
-			Ranked.Add(FRankedGroup{ Members[0].Rank, MoveTemp(Group) });
+			Ranked.Add(FRankedGroup{ Members[0].Rank, Entry.Key, MoveTemp(Group) });
 		}
 
 		// Namespace tier, then the whole group key. Registry order varies with plugin load order, and
@@ -592,35 +662,35 @@ namespace UE::MetaSoundToolset::Private
 			{
 				return Compared < 0;
 			}
-			const int32 TierA = RankNamespace(A.Group.Namespace);
-			const int32 TierB = RankNamespace(B.Group.Namespace);
+			const int32 TierA = RankNamespace(A.Key.Namespace);
+			const int32 TierB = RankNamespace(B.Key.Namespace);
 			if (TierA != TierB)
 			{
 				return TierA < TierB;
 			}
-			if (A.Group.Name != B.Group.Name)
+			if (A.Key.Name != B.Key.Name)
 			{
-				return A.Group.Name.LexicalLess(B.Group.Name);
+				return A.Key.Name.LexicalLess(B.Key.Name);
 			}
-			if (A.Group.Namespace != B.Group.Namespace)
+			if (A.Key.Namespace != B.Key.Namespace)
 			{
-				return A.Group.Namespace.LexicalLess(B.Group.Namespace);
+				return A.Key.Namespace.LexicalLess(B.Key.Namespace);
 			}
-			if (A.Group.MajorVersion != B.Group.MajorVersion)
+			if (A.Key.MajorVersion != B.Key.MajorVersion)
 			{
-				return A.Group.MajorVersion < B.Group.MajorVersion;
+				return A.Key.MajorVersion < B.Key.MajorVersion;
 			}
 			// The rest of the key. Two suffix groups of one node differ only by the variant they were
 			// keyed on -- the crossfades' Audio and Float -- and a suffix group can otherwise share
-			// everything above with a variant-grouped one. Both lists are non-empty by construction.
-			if (A.Group.Variants[0] != B.Group.Variants[0])
+			// everything above with a variant-grouped one.
+			if (A.Key.Variant != B.Key.Variant)
 			{
-				return A.Group.Variants[0].LexicalLess(B.Group.Variants[0]);
+				return A.Key.Variant.LexicalLess(B.Key.Variant);
 			}
-			return A.Group.Suffixes.IsEmpty() && !B.Group.Suffixes.IsEmpty();
+			return !A.Key.bBySuffix && B.Key.bBySuffix;
 		});
 
-		TArray<FMetaSoundNodeClassGroup> Groups;
+		TArray<FMetaSoundToolsetNodeClassGroup> Groups;
 		Groups.Reserve(Ranked.Num());
 		for (FRankedGroup& Entry : Ranked)
 		{
@@ -636,10 +706,10 @@ namespace UE::MetaSoundToolset::Private
 	 * Reads the total in its own statement: reading Num() from one argument while another moves the
 	 * same array is unsequenced, and MSVC evaluates right to left.
 	 */
-	static FMetaSoundNodeClassSearchResult MakeSearchResult(TArray<FMetaSoundNodeClassGroup>&& Ordered,
+	static FMetaSoundToolsetNodeClassSearchResult MakeSearchResult(TArray<FMetaSoundToolsetNodeClassGroup>&& Ordered,
 		int32 FirstResult, int32 MaxResults)
 	{
-		FMetaSoundNodeClassSearchResult Result;
+		FMetaSoundToolsetNodeClassSearchResult Result;
 		Result.TotalMatches = Ordered.Num();
 		Result.FirstResult = FMath::Clamp(FirstResult, 0, Result.TotalMatches);
 
@@ -659,7 +729,7 @@ namespace UE::MetaSoundToolset::Private
 	 * True when every term appears in the type's name or display name. Terms are already lowercase.
 	 * Substring, not the tiered ranking node classes get: a data type has nothing else to rank on.
 	 */
-	static bool MatchesDataTypeTerms(const FMetaSoundDataTypeInfo& Info, const TArray<FString>& Terms)
+	static bool MatchesDataTypeTerms(const FMetaSoundToolsetDataTypeInfo& Info, const TArray<FString>& Terms)
 	{
 		if (Terms.IsEmpty())
 		{
@@ -678,49 +748,142 @@ namespace UE::MetaSoundToolset::Private
 		}
 		return true;
 	}
-
-	// Unfiltered registry listing, cached to skip rebuilding it each call; filters are applied per
-	// call. Value data only -- no UObject references, so this needs no GC root.
-	static TArray<FMetaSoundClassInfo> NodeClassCache;
-	static bool bNodeClassCacheValid = false;
 }
 
-UE::MetaSoundToolset::FMetaSoundNodeClassSearchResult UMetaSoundDiscoveryToolset::FindNodeClasses(
+namespace UE::MetaSoundToolset::Private
+{
+	/** A search held while the listing settles, so it can run against the arguments it arrived with. */
+	struct FSearchArgs
+	{
+		FString Pattern;
+		TArray<FString> Inputs;
+		TArray<FString> Outputs;
+		bool bIncludeNonAddable = false;
+		int32 MaxResults = 0;
+		int32 FirstResult = 0;
+		int32 MaxPerGroup = 0;
+	};
+
+	static FMetaSoundToolsetNodeClassSearchResult RunSearch(const FSearchArgs& Args);
+
+	/**
+	 * Waits for the class listing, then searches it.
+	 *
+	 * The listing is built from the asset scan, which only advances while the editor ticks. Holding
+	 * the game thread until it finished would stall the very work being waited on, so the wait rides
+	 * the ticker and the tool call completes late instead.
+	 */
+	class FNodeClassSearch : public TSharedFromThis<FNodeClassSearch>
+	{
+	public:
+		static constexpr double TimeoutSeconds = 10.0;
+
+		explicit FNodeClassSearch(FSearchArgs&& InArgs)
+			: Args(MoveTemp(InArgs))
+			, Result(NewObject<UMetaSoundToolsetNodeClassSearchAsyncResult>())
+			, StartTime(FPlatformTime::Seconds())
+		{
+		}
+
+		static UMetaSoundToolsetNodeClassSearchAsyncResult* Start(FSearchArgs&& Args)
+		{
+			return MakeShared<FNodeClassSearch>(MoveTemp(Args))->Begin().Get();
+		}
+
+	private:
+		TStrongObjectPtr<UMetaSoundToolsetNodeClassSearchAsyncResult> Begin()
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[This = AsShared().ToSharedPtr()](float) mutable -> bool
+				{
+					const bool bContinue = This->OnTick();
+					if (!bContinue)
+					{
+						This.Reset();
+					}
+					return bContinue;
+				}));
+			return Result;
+		}
+
+		/** True to keep waiting. */
+		bool OnTick()
+		{
+			// Completed even when cancelled: nothing else resolves the call, so abandoning the result
+			// here would leave the caller waiting on it forever.
+			if (Result->IsCanceled())
+			{
+				Result->SetError(TEXT("Canceled."));
+				return false;
+			}
+
+			// Idempotent, so re-priming each tick costs nothing once the request is in.
+			if (!Library::TryPrimeNodeClasses())
+			{
+				if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
+				{
+					Result->SetError(TEXT("Timed out waiting for the MetaSound asset scan."));
+					return false;
+				}
+				return true;
+			}
+
+			Result->SetValue(RunSearch(Args));
+			return false;
+		}
+
+		FSearchArgs Args;
+		TStrongObjectPtr<UMetaSoundToolsetNodeClassSearchAsyncResult> Result;
+		double StartTime;
+	};
+}
+
+UMetaSoundToolsetNodeClassSearchAsyncResult* UMetaSoundDiscoveryToolset::FindNodeClasses(
 	const FString& Pattern,
-	const TArray<FString>& Accepts,
-	const TArray<FString>& Returns,
+	const TArray<FString>& Inputs,
+	const TArray<FString>& Outputs,
 	bool bIncludeNonAddable,
 	int32 MaxResults,
 	int32 FirstResult,
-	int32 MaxPerGroup,
-	bool bRefresh)
+	int32 MaxPerGroup)
 {
 	using namespace UE::MetaSoundToolset;
-	using Metasound::Frontend::FMetaSoundClassInfo;
 
-	if (bRefresh || !Private::bNodeClassCacheValid)
-	{
-		Private::NodeClassCache = Library::GetNodeClasses();
-		Private::bNodeClassCacheValid = true;
-	}
+	Private::FSearchArgs Args;
+	Args.Pattern = Pattern;
+	Args.Inputs = Inputs;
+	Args.Outputs = Outputs;
+	Args.bIncludeNonAddable = bIncludeNonAddable;
+	Args.MaxResults = MaxResults;
+	Args.FirstResult = FirstResult;
+	Args.MaxPerGroup = MaxPerGroup;
+	return Private::FNodeClassSearch::Start(MoveTemp(Args));
+}
 
-	const Private::FQuery Query = Private::MakeQuery(Pattern);
+UE::MetaSoundToolset::FMetaSoundToolsetNodeClassSearchResult UE::MetaSoundToolset::Private::RunSearch(
+	const FSearchArgs& Args)
+{
+	using namespace UE::MetaSoundToolset;
+
+	TArray<Metasound::Frontend::FMetaSoundClassInfo> Classes = Library::GetNodeClasses();
+
+	const Private::FQuery Query = Private::MakeQuery(Args.Pattern);
 
 	// Both filters and the match run before grouping, so a group only ever lists variants that
 	// survived them: asking for Audio inputs collapses Multiply to the variants taking one.
 	TArray<Private::FRankedClass> Matched;
-	Matched.Reserve(Private::NodeClassCache.Num());
-	for (const FMetaSoundClassInfo& Info : Private::NodeClassCache)
+	Matched.Reserve(Classes.Num());
+	for (Metasound::Frontend::FMetaSoundClassInfo& Info : Classes)
 	{
-		if (!bIncludeNonAddable && !Private::IsAddableClassType(Info.ClassType))
+		if (!Args.bIncludeNonAddable && !Private::IsAddable(Info))
 		{
 			continue;
 		}
-		if (!Private::MatchesTypeFilter(Info.InterfaceInfo.Inputs, Accepts))
+		if (!Private::MatchesTypeFilter(Info.InterfaceInfo.Inputs, Args.Inputs))
 		{
 			continue;
 		}
-		if (!Private::MatchesTypeFilter(Info.InterfaceInfo.Outputs, Returns))
+		if (!Private::MatchesTypeFilter(Info.InterfaceInfo.Outputs, Args.Outputs))
 		{
 			continue;
 		}
@@ -730,14 +893,14 @@ UE::MetaSoundToolset::FMetaSoundNodeClassSearchResult UMetaSoundDiscoveryToolset
 		{
 			continue;
 		}
-		Matched.Add(Private::FRankedClass{ Rank, Info });
+		Matched.Add(Private::FRankedClass{ Rank, MoveTemp(Info) });
 	}
 
 	return Private::MakeSearchResult(
-		Private::GroupMatches(MoveTemp(Matched), MaxPerGroup), FirstResult, MaxResults);
+		Private::GroupMatches(MoveTemp(Matched), Args.MaxPerGroup), Args.FirstResult, Args.MaxResults);
 }
 
-UE::MetaSoundToolset::FMetaSoundNodeInterface UMetaSoundDiscoveryToolset::DescribeNodeClass(
+UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UMetaSoundDiscoveryToolset::DescribeNodeClass(
 	const FString& Namespace, const FString& Name, const FString& Variant)
 {
 	using namespace UE::MetaSoundToolset;
@@ -748,14 +911,14 @@ UE::MetaSoundToolset::FMetaSoundNodeInterface UMetaSoundDiscoveryToolset::Descri
 	ClassName.Variant = FName(*Variant);
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-	FMetaSoundNodeInterface Interface = Library::GetNodeClassInterface(ClassName, Result);
+	FMetaSoundToolsetNodeInterface Interface = Library::GetNodeClassInterface(ClassName, Result);
 	if (Result != EMetaSoundBuilderResult::Succeeded)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("No registered MetaSound class '%s.%s.%s'. Call FindNodeClasses to discover the exact ")
 			TEXT("class triple."),
 			*Namespace, *Name, *Variant));
-		return FMetaSoundNodeInterface();
+		return FMetaSoundToolsetNodeInterface();
 	}
 	return Interface;
 }
@@ -765,7 +928,7 @@ TArray<FMetasoundFrontendVersion> UMetaSoundDiscoveryToolset::FindInterfaces()
 	return UE::MetaSoundToolset::Library::GetInterfaces();
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundDataTypeInfo> UMetaSoundDiscoveryToolset::FindDataTypes(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> UMetaSoundDiscoveryToolset::FindDataTypes(
 	const FString& Pattern)
 {
 	using namespace UE::MetaSoundToolset;
@@ -775,10 +938,10 @@ TArray<UE::MetaSoundToolset::FMetaSoundDataTypeInfo> UMetaSoundDiscoveryToolset:
 	TArray<FString> Terms;
 	Lowered.ParseIntoArrayWS(Terms);
 
-	TArray<FMetaSoundDataTypeInfo> All = Library::GetDataTypeInfos();
-	TArray<FMetaSoundDataTypeInfo> Results;
+	TArray<FMetaSoundToolsetDataTypeInfo> All = Library::GetDataTypeInfos();
+	TArray<FMetaSoundToolsetDataTypeInfo> Results;
 	Results.Reserve(All.Num());
-	for (FMetaSoundDataTypeInfo& Info : All)
+	for (FMetaSoundToolsetDataTypeInfo& Info : All)
 	{
 		if (Private::MatchesDataTypeTerms(Info, Terms))
 		{
@@ -789,7 +952,7 @@ TArray<UE::MetaSoundToolset::FMetaSoundDataTypeInfo> UMetaSoundDiscoveryToolset:
 	// Exact name leads because terms match as substrings: without it "waveasset" buries the type
 	// actually named among WaveAsset:Array and friends, in whatever order the registry held them.
 	const FString ExactName = Lowered.TrimStartAndEnd();
-	Results.Sort([&ExactName](const FMetaSoundDataTypeInfo& A, const FMetaSoundDataTypeInfo& B)
+	Results.Sort([&ExactName](const FMetaSoundToolsetDataTypeInfo& A, const FMetaSoundToolsetDataTypeInfo& B)
 	{
 		const bool bAExact = A.TypeName.ToString().ToLower() == ExactName;
 		const bool bBExact = B.TypeName.ToString().ToLower() == ExactName;

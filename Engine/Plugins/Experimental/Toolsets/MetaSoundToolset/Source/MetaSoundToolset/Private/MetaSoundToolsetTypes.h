@@ -21,7 +21,7 @@ namespace UE::MetaSoundToolset
 
 /** Which side of a node a pin sits on. */
 UENUM()
-enum class EMetaSoundPinDirection : uint8
+enum class EMetaSoundToolsetPinDirection : uint8
 {
 	Input,
 	Output
@@ -29,7 +29,7 @@ enum class EMetaSoundPinDirection : uint8
 
 /** Which accessor a variable node performs. */
 UENUM()
-enum class EMetaSoundVariableNodeKind : uint8
+enum class EMetaSoundToolsetVariableNodeKind : uint8
 {
 	Set,
 	Get,
@@ -42,7 +42,7 @@ enum class EMetaSoundVariableNodeKind : uint8
 
 /** One pin, on a node or on a node class. */
 USTRUCT()
-struct FMetaSoundPin
+struct FMetaSoundToolsetPin
 {
 	GENERATED_BODY()
 
@@ -60,6 +60,27 @@ struct FMetaSoundPin
 	/** What the pin is for, from the class author. Often the only record of its meaning. */
 	UPROPERTY()
 	FString Description;
+
+	/** The class's own default. What clearing Value restores. */
+	UPROPERTY()
+	FString Default;
+
+	/**
+	 * The value authored onto this node, empty when the node carries none and inherits Default.
+	 */
+	UPROPERTY()
+	FString Value;
+
+	/** How Value is encoded. None means the node overrides nothing, so Default is what applies. */
+	UPROPERTY()
+	EMetasoundFrontendLiteralType ValueType = EMetasoundFrontendLiteralType::None;
+
+	/**
+	 * An edge drives this pin, so neither value reaches the graph -- the connection wins.
+	 * Always false when a class is read rather than a node, since a class has no edges.
+	 */
+	UPROPERTY()
+	bool bIsConnected = false;
 };
 
 // ---------- Discovery ----------
@@ -77,17 +98,17 @@ struct FMetaSoundPin
  * variant that survives.
  */
 USTRUCT()
-struct FMetaSoundNodeClassGroup
+struct FMetaSoundToolsetNodeClassGroup
 {
 	GENERATED_BODY()
 
-	/** Namespace segment of the class triple, shared by every variant here. */
+	/** Namespace segment of the class triple, shared by every variant here. Empty for an asset. */
 	UPROPERTY()
-	FName Namespace;
+	FString Namespace;
 
 	/** Name segment, shared by every variant here. */
 	UPROPERTY()
-	FName Name;
+	FString Name;
 
 	/**
 	 * Highest registered major version; variants of one node registered at different majors arrive as
@@ -103,6 +124,8 @@ struct FMetaSoundNodeClassGroup
 	 * Editor label, carried only where every class in the group answers to it. Empty where they
 	 * disagree, as they do wherever the label names the configuration -- read Name instead, which is
 	 * what the editor falls back to for an unlabelled class and what the group is keyed on.
+	 *
+	 * The asset's name for an asset-backed group, and the only readable field on it: Name is a GUID.
 	 */
 	UPROPERTY()
 	FString DisplayName;
@@ -119,9 +142,11 @@ struct FMetaSoundNodeClassGroup
 	 *
 	 * With Suffixes empty these are the choice: Namespace, Name and any one of them are a whole class
 	 * triple. With Suffixes populated there is exactly one here, shared by every class in the group.
+	 *
+	 * Empty for a node registering no variant at all, which is the spelling that addresses it.
 	 */
 	UPROPERTY()
-	TArray<FName> Variants;
+	TArray<FString> Variants;
 
 	/**
 	 * Name suffixes that matched, best first, e.g. "(Mono, 2)". Empty for most nodes, and where it is
@@ -133,7 +158,7 @@ struct FMetaSoundNodeClassGroup
 	 * single variant. Nothing has to be read out of the suffix text to rebuild the triple.
 	 */
 	UPROPERTY()
-	TArray<FName> Suffixes;
+	TArray<FString> Suffixes;
 
 	/**
 	 * How many classes matched in all. Larger than the populated list holds when MaxPerGroup cut it.
@@ -150,7 +175,7 @@ struct FMetaSoundNodeClassGroup
  * is the one thing that can shift it.
  */
 USTRUCT()
-struct FMetaSoundNodeClassSearchResult
+struct FMetaSoundToolsetNodeClassSearchResult
 {
 	GENERATED_BODY()
 
@@ -164,12 +189,12 @@ struct FMetaSoundNodeClassSearchResult
 
 	/** This slice's groups, best match first. */
 	UPROPERTY()
-	TArray<FMetaSoundNodeClassGroup> Results;
+	TArray<FMetaSoundToolsetNodeClassGroup> Results;
 };
 
 /** A registered MetaSound data type and the literal kind that produces values for it. */
 USTRUCT()
-struct FMetaSoundDataTypeInfo
+struct FMetaSoundToolsetDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -189,15 +214,15 @@ struct FMetaSoundDataTypeInfo
 
 /** Every input and output pin on a node. */
 USTRUCT()
-struct FMetaSoundNodeInterface
+struct FMetaSoundToolsetNodeInterface
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<FMetaSoundPin> Inputs;
+	TArray<FMetaSoundToolsetPin> Inputs;
 
 	UPROPERTY()
-	TArray<FMetaSoundPin> Outputs;
+	TArray<FMetaSoundToolsetPin> Outputs;
 };
 
 // ---------- Graph records ----------
@@ -209,7 +234,7 @@ struct FMetaSoundNodeInterface
  * one to add. The version it resolved to comes back on the node record.
  */
 USTRUCT()
-struct FMetaSoundNodeSpec
+struct FMetaSoundToolsetNodeSpec
 {
 	GENERATED_BODY()
 
@@ -220,7 +245,7 @@ struct FMetaSoundNodeSpec
 
 /** A node as it exists on the graph. */
 USTRUCT()
-struct FMetaSoundNode
+struct FMetaSoundToolsetNode
 {
 	GENERATED_BODY()
 
@@ -238,11 +263,24 @@ struct FMetaSoundNode
 
 	UPROPERTY()
 	FMetasoundFrontendVersionNumber Version;
+
+	/**
+	 * Carries the label for a natively defined class and is empty otherwise
+	 */
+	UPROPERTY()
+	FString DisplayName;
+
+	/**
+	 * The MetaSound asset this node is an instance of, empty for a natively defined class.
+	 * The one identifier that reads for a patch or source node, whose class name is a GUID.
+	 */
+	UPROPERTY()
+	FString AssetPath;
 };
 
 /** One edge. Read back in the same shape it is written, so a read can be replayed. */
 USTRUCT()
-struct FMetaSoundConnection
+struct FMetaSoundToolsetConnection
 {
 	GENERATED_BODY()
 
@@ -265,7 +303,7 @@ struct FMetaSoundConnection
 
 /** One pin on one node, for clearing whatever is wired to it. */
 USTRUCT()
-struct FMetaSoundPinRef
+struct FMetaSoundToolsetPinRef
 {
 	GENERATED_BODY()
 
@@ -279,12 +317,12 @@ struct FMetaSoundPinRef
 
 	/** Input clears the one edge feeding the pin; Output clears every edge leaving it. */
 	UPROPERTY()
-	EMetaSoundPinDirection Direction = EMetaSoundPinDirection::Input;
+	EMetaSoundToolsetPinDirection Direction = EMetaSoundToolsetPinDirection::Input;
 };
 
 /** A graph input, output or variable: read back, or given to declare one. */
 USTRUCT()
-struct FMetaSoundGraphMember
+struct FMetaSoundToolsetGraphMember
 {
 	GENERATED_BODY()
 
@@ -307,7 +345,7 @@ struct FMetaSoundGraphMember
 
 /** A default value to write. */
 USTRUCT()
-struct FMetaSoundDefault
+struct FMetaSoundToolsetDefault
 {
 	GENERATED_BODY()
 
@@ -330,7 +368,7 @@ struct FMetaSoundDefault
 
 /** A graph-input default as stored on one page. */
 USTRUCT()
-struct FMetaSoundDefaultInfo
+struct FMetaSoundToolsetDefaultInfo
 {
 	GENERATED_BODY()
 
@@ -353,7 +391,7 @@ struct FMetaSoundDefaultInfo
 
 /** A Set / Get / Delayed-Get node for an already-declared graph variable. */
 USTRUCT()
-struct FMetaSoundVariableNodeSpec
+struct FMetaSoundToolsetVariableNodeSpec
 {
 	GENERATED_BODY()
 
@@ -362,12 +400,17 @@ struct FMetaSoundVariableNodeSpec
 	FName Variable;
 
 	UPROPERTY()
-	EMetaSoundVariableNodeKind Kind = EMetaSoundVariableNodeKind::Get;
+	EMetaSoundToolsetVariableNodeKind Kind = EMetaSoundToolsetVariableNodeKind::Get;
 };
 
-/** A whole graph, as read or as projected before it exists. */
+/**
+ * A whole document, as read or as projected before it exists.
+ *
+ * A document, not a graph: pages carry the graphs, and this spans the asset -- Pages, Interfaces and
+ * the graph interface are document-wide, while Nodes and Connections are the one page that was read.
+ */
 USTRUCT()
-struct FMetaSoundGraph
+struct FMetaSoundToolsetDocument
 {
 	GENERATED_BODY()
 
@@ -392,16 +435,16 @@ struct FMetaSoundGraph
 	TArray<FMetasoundFrontendVersion> Interfaces;
 
 	UPROPERTY()
-	TArray<FMetaSoundGraphMember> Inputs;
+	TArray<FMetaSoundToolsetGraphMember> Inputs;
 
 	UPROPERTY()
-	TArray<FMetaSoundGraphMember> Outputs;
+	TArray<FMetaSoundToolsetGraphMember> Outputs;
 
 	UPROPERTY()
-	TArray<FMetaSoundNode> Nodes;
+	TArray<FMetaSoundToolsetNode> Nodes;
 
 	UPROPERTY()
-	TArray<FMetaSoundConnection> Connections;
+	TArray<FMetaSoundToolsetConnection> Connections;
 };
 
 /**
@@ -412,7 +455,7 @@ struct FMetaSoundGraph
  * items before it applied, so Applied can land between zero and every item.
  */
 USTRUCT()
-struct FMetaSoundBatchReport
+struct FMetaSoundToolsetBatchReport
 {
 	GENERATED_BODY()
 
@@ -433,14 +476,14 @@ struct FMetaSoundBatchReport
 
 	/** Nodes this call created. */
 	UPROPERTY()
-	TArray<FMetaSoundNode> Nodes;
+	TArray<FMetaSoundToolsetNode> Nodes;
 };
 
 // ---------- Pages ----------
 
 /** One paged graph on an asset. A page name is project-scoped: it means the same page on every asset. */
 USTRUCT()
-struct FMetaSoundPageInfo
+struct FMetaSoundToolsetPageInfo
 {
 	GENERATED_BODY()
 
@@ -459,7 +502,7 @@ struct FMetaSoundPageInfo
 
 /** One graph input whose default differs between the two pages being compared. */
 USTRUCT()
-struct FMetaSoundGraphInputPageDefaultPair
+struct FMetaSoundToolsetGraphInputPageDefaultPair
 {
 	GENERATED_BODY()
 
@@ -467,15 +510,15 @@ struct FMetaSoundGraphInputPageDefaultPair
 	FName InputName;
 
 	UPROPERTY()
-	FMetaSoundDefaultInfo DefaultOnPageA;
+	FMetaSoundToolsetDefaultInfo DefaultOnPageA;
 
 	UPROPERTY()
-	FMetaSoundDefaultInfo DefaultOnPageB;
+	FMetaSoundToolsetDefaultInfo DefaultOnPageB;
 };
 
 /** Result of comparing two paged graphs. Empty arrays throughout mean the pages match. */
 USTRUCT()
-struct FMetaSoundPageDiff
+struct FMetaSoundToolsetPageDiff
 {
 	GENERATED_BODY()
 
@@ -486,27 +529,27 @@ struct FMetaSoundPageDiff
 	FName PageB;
 
 	UPROPERTY()
-	TArray<FMetaSoundNode> NodesOnlyOnPageA;
+	TArray<FMetaSoundToolsetNode> NodesOnlyOnPageA;
 
 	UPROPERTY()
-	TArray<FMetaSoundNode> NodesOnlyOnPageB;
+	TArray<FMetaSoundToolsetNode> NodesOnlyOnPageB;
 
 	UPROPERTY()
-	TArray<FMetaSoundConnection> EdgesOnlyOnPageA;
+	TArray<FMetaSoundToolsetConnection> EdgesOnlyOnPageA;
 
 	UPROPERTY()
-	TArray<FMetaSoundConnection> EdgesOnlyOnPageB;
-
-	/** Inputs with a default on that page and none on the other. */
-	UPROPERTY()
-	TArray<FMetaSoundDefaultInfo> InputDefaultsOnlyOnPageA;
+	TArray<FMetaSoundToolsetConnection> EdgesOnlyOnPageB;
 
 	/** Inputs with a default on that page and none on the other. */
 	UPROPERTY()
-	TArray<FMetaSoundDefaultInfo> InputDefaultsOnlyOnPageB;
+	TArray<FMetaSoundToolsetDefaultInfo> InputDefaultsOnlyOnPageA;
+
+	/** Inputs with a default on that page and none on the other. */
+	UPROPERTY()
+	TArray<FMetaSoundToolsetDefaultInfo> InputDefaultsOnlyOnPageB;
 
 	UPROPERTY()
-	TArray<FMetaSoundGraphInputPageDefaultPair> InputDefaultsDiffering;
+	TArray<FMetaSoundToolsetGraphInputPageDefaultPair> InputDefaultsDiffering;
 };
 
 } // namespace UE::MetaSoundToolset

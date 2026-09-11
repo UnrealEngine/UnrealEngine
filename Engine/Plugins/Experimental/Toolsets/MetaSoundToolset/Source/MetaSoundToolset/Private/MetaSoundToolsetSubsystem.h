@@ -15,7 +15,7 @@ class UMetaSoundBuilderBase;
  * name is caught rather than saving the wrong asset.
  */
 USTRUCT()
-struct FMetaSoundAttachment
+struct FMetaSoundToolsetAttachment
 {
 	GENERATED_BODY()
 
@@ -47,7 +47,7 @@ public:
 	void RegisterAttachment(FName BuilderName, const FString& AssetPath, UObject* Asset,
 		UMetaSoundBuilderBase* Builder);
 
-	const FMetaSoundAttachment* FindAttachment(FName BuilderName) const;
+	const FMetaSoundToolsetAttachment* FindAttachment(FName BuilderName) const;
 
 	void DropAttachment(FName BuilderName);
 
@@ -63,5 +63,5 @@ public:
 
 private:
 	UPROPERTY()
-	TMap<FName, FMetaSoundAttachment> Attachments;
+	TMap<FName, FMetaSoundToolsetAttachment> Attachments;
 };

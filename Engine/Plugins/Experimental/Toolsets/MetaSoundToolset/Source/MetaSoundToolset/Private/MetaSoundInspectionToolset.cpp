@@ -143,7 +143,7 @@ namespace UE::MetaSoundToolset::Private
 		}
 	}
 
-	static FNodeClassKey ClassKeyOf(const FMetaSoundNode& Node)
+	static FNodeClassKey ClassKeyOf(const FMetaSoundToolsetNode& Node)
 	{
 		return FNodeClassKey{ Node.ClassName, Node.Version };
 	}
@@ -164,18 +164,18 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/** Edge keys need the node listing to turn an endpoint id into the class it refers to. */
-	static TArray<FEdgeClassKey> EdgeKeys(const TArray<FMetaSoundConnection>& Edges,
-		const TArray<FMetaSoundNode>& Nodes)
+	static TArray<FEdgeClassKey> EdgeKeys(const TArray<FMetaSoundToolsetConnection>& Edges,
+		const TArray<FMetaSoundToolsetNode>& Nodes)
 	{
 		TMap<FGuid, FMetasoundFrontendClassName> ClassById;
-		for (const FMetaSoundNode& Node : Nodes)
+		for (const FMetaSoundToolsetNode& Node : Nodes)
 		{
 			ClassById.Add(Node.NodeId, Node.ClassName);
 		}
 
 		TArray<FEdgeClassKey> Keys;
 		Keys.Reserve(Edges.Num());
-		for (const FMetaSoundConnection& Edge : Edges)
+		for (const FMetaSoundToolsetConnection& Edge : Edges)
 		{
 			Keys.Add(FEdgeClassKey{
 				ClassForToken(ClassById, Edge.FromNode), Edge.FromPin,
@@ -185,7 +185,7 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundInspectionToolset::DescribeGraph(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundInspectionToolset::DescribeGraph(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -194,12 +194,12 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundInspectionToolset::DescribeGraph
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 	return BuildGraphRecord(Builder, FName(*BuilderName), PageId);
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundNode> UMetaSoundInspectionToolset::FindAllNodes(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetNode> UMetaSoundInspectionToolset::FindAllNodes(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -208,19 +208,19 @@ TArray<UE::MetaSoundToolset::FMetaSoundNode> UMetaSoundInspectionToolset::FindAl
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundNode>();
+		return TArray<FMetaSoundToolsetNode>();
 	}
 
 	const FNodeIndex Index(Builder, PageId);
-	TArray<FMetaSoundNode> Nodes = Library::GetAllNodes(Builder, PageId);
-	for (FMetaSoundNode& Node : Nodes)
+	TArray<FMetaSoundToolsetNode> Nodes = Library::GetAllNodes(Builder, PageId);
+	for (FMetaSoundToolsetNode& Node : Nodes)
 	{
 		Node.Ref = Index.RefFor(Node);
 	}
 	return Nodes;
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundConnection> UMetaSoundInspectionToolset::FindAllConnections(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection> UMetaSoundInspectionToolset::FindAllConnections(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -229,13 +229,13 @@ TArray<UE::MetaSoundToolset::FMetaSoundConnection> UMetaSoundInspectionToolset::
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundConnection>();
+		return TArray<FMetaSoundToolsetConnection>();
 	}
 	// Via the graph record, which already maps edge endpoints from ids onto refs.
 	return BuildGraphRecord(Builder, FName(*BuilderName), PageId).Connections;
 }
 
-UE::MetaSoundToolset::FMetaSoundNodeInterface UMetaSoundInspectionToolset::GetNodeInterface(
+UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UMetaSoundInspectionToolset::GetNodeInterface(
 	const FString& BuilderName, const FString& Node, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -244,7 +244,7 @@ UE::MetaSoundToolset::FMetaSoundNodeInterface UMetaSoundInspectionToolset::GetNo
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return FMetaSoundNodeInterface();
+		return FMetaSoundToolsetNodeInterface();
 	}
 
 	const FNodeIndex Index(Builder, PageId);
@@ -253,13 +253,13 @@ UE::MetaSoundToolset::FMetaSoundNodeInterface UMetaSoundInspectionToolset::GetNo
 	if (!Index.Resolve(Node, NodeId, Error))
 	{
 		UKismetSystemLibrary::RaiseScriptError(Error);
-		return FMetaSoundNodeInterface();
+		return FMetaSoundToolsetNodeInterface();
 	}
 
-	return Library::GetNodeInterface(Builder, Library::MakeNodeHandle(NodeId));
+	return Library::GetNodeInterface(Builder, Library::MakeNodeHandle(NodeId), PageId);
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UMetaSoundInspectionToolset::FindGraphInputs(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UMetaSoundInspectionToolset::FindGraphInputs(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -268,13 +268,13 @@ TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UMetaSoundInspectionToolset:
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundGraphMember>();
+		return TArray<FMetaSoundToolsetGraphMember>();
 	}
 	// Via the graph record so inputs carry the defaults stored on that page.
 	return BuildGraphRecord(Builder, FName(*BuilderName), PageId).Inputs;
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UMetaSoundInspectionToolset::FindGraphOutputs(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UMetaSoundInspectionToolset::FindGraphOutputs(
 	const FString& BuilderName)
 {
 	using namespace UE::MetaSoundToolset;
@@ -282,7 +282,7 @@ TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> UMetaSoundInspectionToolset:
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundGraphMember>();
+		return TArray<FMetaSoundToolsetGraphMember>();
 	}
 	return Library::GetGraphOutputs(Builder);
 }
@@ -316,7 +316,7 @@ TArray<FGuid> UMetaSoundInspectionToolset::FindInterfaceOutputNodes(const FStrin
 // Pages
 // ---------------------------------------------------------------------------
 
-TArray<UE::MetaSoundToolset::FMetaSoundPageInfo> UMetaSoundInspectionToolset::FindGraphPages(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetPageInfo> UMetaSoundInspectionToolset::FindGraphPages(
 	const FString& BuilderName)
 {
 	using namespace UE::MetaSoundToolset;
@@ -324,12 +324,12 @@ TArray<UE::MetaSoundToolset::FMetaSoundPageInfo> UMetaSoundInspectionToolset::Fi
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundPageInfo>();
+		return TArray<FMetaSoundToolsetPageInfo>();
 	}
 	return Library::GetGraphPages(Builder);
 }
 
-TArray<UE::MetaSoundToolset::FMetaSoundDefaultInfo> UMetaSoundInspectionToolset::FindGraphInputDefaults(
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetDefaultInfo> UMetaSoundInspectionToolset::FindGraphInputDefaults(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -338,17 +338,17 @@ TArray<UE::MetaSoundToolset::FMetaSoundDefaultInfo> UMetaSoundInspectionToolset:
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return TArray<FMetaSoundDefaultInfo>();
+		return TArray<FMetaSoundToolsetDefaultInfo>();
 	}
 	return Library::GetGraphInputDefaults(Builder, PageId);
 }
 
-UE::MetaSoundToolset::FMetaSoundPageDiff UMetaSoundInspectionToolset::DiffPages(
+UE::MetaSoundToolset::FMetaSoundToolsetPageDiff UMetaSoundInspectionToolset::DiffPages(
 	const FString& BuilderName, const FString& PageA, const FString& PageB)
 {
 	using namespace UE::MetaSoundToolset;
 
-	FMetaSoundPageDiff Diff;
+	FMetaSoundToolsetPageDiff Diff;
 
 	FGuid PageAId;
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, PageA, PageAId);
@@ -370,17 +370,17 @@ UE::MetaSoundToolset::FMetaSoundPageDiff UMetaSoundInspectionToolset::DiffPages(
 
 	// Read by id. Switching to read each page and restoring afterwards left the builder on the wrong
 	// page whenever the restore failed.
-	const TArray<FMetaSoundNode> ANodes = Library::GetAllNodes(Builder, PageAId);
-	const TArray<FMetaSoundNode> BNodes = Library::GetAllNodes(Builder, PageBId);
-	const TArray<FMetaSoundConnection> AEdges = Library::GetAllEdges(Builder, PageAId);
-	const TArray<FMetaSoundConnection> BEdges = Library::GetAllEdges(Builder, PageBId);
+	const TArray<FMetaSoundToolsetNode> ANodes = Library::GetAllNodes(Builder, PageAId);
+	const TArray<FMetaSoundToolsetNode> BNodes = Library::GetAllNodes(Builder, PageBId);
+	const TArray<FMetaSoundToolsetConnection> AEdges = Library::GetAllEdges(Builder, PageAId);
+	const TArray<FMetaSoundToolsetConnection> BEdges = Library::GetAllEdges(Builder, PageBId);
 
 	TArray<Private::FNodeClassKey> AKeys, BKeys;
-	for (const FMetaSoundNode& Node : ANodes)
+	for (const FMetaSoundToolsetNode& Node : ANodes)
 	{
 		AKeys.Add(Private::ClassKeyOf(Node));
 	}
-	for (const FMetaSoundNode& Node : BNodes)
+	for (const FMetaSoundToolsetNode& Node : BNodes)
 	{
 		BKeys.Add(Private::ClassKeyOf(Node));
 	}
@@ -389,23 +389,23 @@ UE::MetaSoundToolset::FMetaSoundPageDiff UMetaSoundInspectionToolset::DiffPages(
 	Private::MultisetDiff(AEdges, Private::EdgeKeys(AEdges, ANodes), BEdges,
 		Private::EdgeKeys(BEdges, BNodes), Diff.EdgesOnlyOnPageA, Diff.EdgesOnlyOnPageB);
 
-	const TArray<FMetaSoundDefaultInfo> ADefaults = Library::GetGraphInputDefaults(Builder, PageAId);
-	const TArray<FMetaSoundDefaultInfo> BDefaults = Library::GetGraphInputDefaults(Builder, PageBId);
+	const TArray<FMetaSoundToolsetDefaultInfo> ADefaults = Library::GetGraphInputDefaults(Builder, PageAId);
+	const TArray<FMetaSoundToolsetDefaultInfo> BDefaults = Library::GetGraphInputDefaults(Builder, PageBId);
 
-	TMap<FName, FMetaSoundDefaultInfo> AByName;
-	for (const FMetaSoundDefaultInfo& Entry : ADefaults)
+	TMap<FName, FMetaSoundToolsetDefaultInfo> AByName;
+	for (const FMetaSoundToolsetDefaultInfo& Entry : ADefaults)
 	{
 		AByName.Add(Entry.Pin, Entry);
 	}
-	TMap<FName, FMetaSoundDefaultInfo> BByName;
-	for (const FMetaSoundDefaultInfo& Entry : BDefaults)
+	TMap<FName, FMetaSoundToolsetDefaultInfo> BByName;
+	for (const FMetaSoundToolsetDefaultInfo& Entry : BDefaults)
 	{
 		BByName.Add(Entry.Pin, Entry);
 	}
 
-	for (const TPair<FName, FMetaSoundDefaultInfo>& Entry : AByName)
+	for (const TPair<FName, FMetaSoundToolsetDefaultInfo>& Entry : AByName)
 	{
-		const FMetaSoundDefaultInfo* OnB = BByName.Find(Entry.Key);
+		const FMetaSoundToolsetDefaultInfo* OnB = BByName.Find(Entry.Key);
 		if (!OnB)
 		{
 			Diff.InputDefaultsOnlyOnPageA.Add(Entry.Value);
@@ -415,7 +415,7 @@ UE::MetaSoundToolset::FMetaSoundPageDiff UMetaSoundInspectionToolset::DiffPages(
 		// Compared on the rendered value; ValueType keeps None apart from a genuinely empty string.
 		if (Entry.Value.Value != OnB->Value || Entry.Value.ValueType != OnB->ValueType)
 		{
-			FMetaSoundGraphInputPageDefaultPair Pair;
+			FMetaSoundToolsetGraphInputPageDefaultPair Pair;
 			Pair.InputName = Entry.Key;
 			Pair.DefaultOnPageA = Entry.Value;
 			Pair.DefaultOnPageB = *OnB;
@@ -423,7 +423,7 @@ UE::MetaSoundToolset::FMetaSoundPageDiff UMetaSoundInspectionToolset::DiffPages(
 		}
 	}
 
-	for (const TPair<FName, FMetaSoundDefaultInfo>& Entry : BByName)
+	for (const TPair<FName, FMetaSoundToolsetDefaultInfo>& Entry : BByName)
 	{
 		if (!AByName.Contains(Entry.Key))
 		{

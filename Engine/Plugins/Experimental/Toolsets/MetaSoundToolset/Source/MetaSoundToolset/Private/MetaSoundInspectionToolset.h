@@ -19,14 +19,19 @@ class UMetaSoundInspectionToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-	/** The whole graph in one call: interfaces, graph I/O with defaults, nodes, edges. */
+	/** The whole document in one call: interfaces, graph I/O with defaults, nodes, edges. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static UE::MetaSoundToolset::FMetaSoundGraph DescribeGraph(const FString& BuilderName,
+	static UE::MetaSoundToolset::FMetaSoundToolsetDocument DescribeGraph(const FString& BuilderName,
 		const FString& Page = TEXT(""));
 
-	/** Every node on Page, interface and graph-I/O nodes included. */
+	/**
+	 * Every node on Page, interface and graph-I/O nodes included.
+	 *
+	 * Read DisplayName and AssetPath to tell what a node is: a nested patch or source registers its
+	 * class name off the asset's GUID, so ClassName alone does not name it.
+	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundNode> FindAllNodes(const FString& BuilderName,
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetNode> FindAllNodes(const FString& BuilderName,
 		const FString& Page = TEXT(""));
 
 	/**
@@ -34,26 +39,30 @@ public:
 	 * Edges whose pin names do not resolve against the document are dropped, not reported.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundConnection> FindAllConnections(const FString& BuilderName,
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection> FindAllConnections(const FString& BuilderName,
 		const FString& Page = TEXT(""));
 
 	/**
-	 * A node's input and output pins. Re-read refs per page: a duplicated page keeps the ids it was
-	 * copied from, an independently built one does not.
+	 * A node's input and output pins, with the value on each. Re-read refs per page: a duplicated page
+	 * keeps the ids it was copied from, an independently built one does not.
 	 * Errors when the ref names no node; a node that resolves but declares no pins reads back empty.
+	 *
+	 * Each input reports the class's Default and the Value authored onto this node, so an inherited
+	 * value is distinguishable from one that was set. A pin with bIsConnected uses neither -- the edge
+	 * feeding it wins -- so read connections before concluding a value is what the graph runs on.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static UE::MetaSoundToolset::FMetaSoundNodeInterface GetNodeInterface(const FString& BuilderName,
+	static UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface GetNodeInterface(const FString& BuilderName,
 		const FString& Node, const FString& Page = TEXT(""));
 
 	/** Graph inputs as Name / DataType, with the default set on Page. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> FindGraphInputs(const FString& BuilderName,
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> FindGraphInputs(const FString& BuilderName,
 		const FString& Page = TEXT(""));
 
 	/** Graph outputs as Name / DataType. Outputs carry no default, so Default is empty. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundGraphMember> FindGraphOutputs(const FString& BuilderName);
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> FindGraphOutputs(const FString& BuilderName);
 
 	/** Interfaces declared on this builder. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
@@ -74,11 +83,11 @@ public:
 	 * For the wider set a page can be added from, call FindRegisteredPages.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundPageInfo> FindGraphPages(const FString& BuilderName);
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetPageInfo> FindGraphPages(const FString& BuilderName);
 
 	/** Graph-input defaults on Page. Inputs with no default there are omitted. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static TArray<UE::MetaSoundToolset::FMetaSoundDefaultInfo> FindGraphInputDefaults(
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetDefaultInfo> FindGraphInputDefaults(
 		const FString& BuilderName, const FString& Page = TEXT(""));
 
 	/**
@@ -88,6 +97,6 @@ public:
 	 * ten wave players against four reports six extras -- how many differ, not which.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static UE::MetaSoundToolset::FMetaSoundPageDiff DiffPages(const FString& BuilderName,
+	static UE::MetaSoundToolset::FMetaSoundToolsetPageDiff DiffPages(const FString& BuilderName,
 		const FString& PageA, const FString& PageB);
 };

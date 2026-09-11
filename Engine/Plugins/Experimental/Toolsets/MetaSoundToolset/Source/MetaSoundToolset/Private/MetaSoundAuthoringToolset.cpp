@@ -64,7 +64,7 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourceBuilder(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreateSourceBuilder(
 	const FString& BuilderName, EMetaSoundOutputAudioFormat OutputFormat, bool bIsOneShot)
 {
 	using namespace UE::MetaSoundToolset;
@@ -73,7 +73,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourceBu
 	if (!Subsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	FMetaSoundBuilderNodeOutputHandle OnPlay;
@@ -89,14 +89,14 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourceBu
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to create source builder '%s'."), *BuilderName));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	Subsystem->RegisterSourceBuilder(Name, Builder);
 	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchBuilder(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreatePatchBuilder(
 	const FString& BuilderName)
 {
 	using namespace UE::MetaSoundToolset;
@@ -105,7 +105,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchBui
 	if (!Subsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -116,14 +116,14 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchBui
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to create patch builder '%s'."), *BuilderName));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	Subsystem->RegisterPatchBuilder(Name, Builder);
 	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourcePresetBuilder(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreateSourcePresetBuilder(
 	const FString& PresetName, const FString& ReferencedSourcePath)
 {
 	using namespace UE::MetaSoundToolset;
@@ -132,7 +132,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourcePr
 	if (!Subsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	UMetaSoundSource* Parent = Cast<UMetaSoundSource>(
@@ -141,7 +141,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourcePr
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a MetaSoundSource, or could not be loaded."), *ReferencedSourcePath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -152,14 +152,14 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreateSourcePr
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to create source preset builder '%s' over '%s'."), *PresetName, *ReferencedSourcePath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	Subsystem->RegisterSourceBuilder(Name, Builder);
 	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchPresetBuilder(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreatePatchPresetBuilder(
 	const FString& PresetName, const FString& ReferencedPatchPath)
 {
 	using namespace UE::MetaSoundToolset;
@@ -168,7 +168,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchPre
 	if (!Subsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound builder subsystem is unavailable."));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	UMetaSoundPatch* Parent = Cast<UMetaSoundPatch>(
@@ -177,7 +177,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchPre
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a MetaSoundPatch, or could not be loaded."), *ReferencedPatchPath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -188,14 +188,14 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::CreatePatchPre
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to create patch preset builder '%s' over '%s'."), *PresetName, *ReferencedPatchPath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	Subsystem->RegisterPatchBuilder(Name, Builder);
 	return BuildGraphRecord(Builder, Name, Library::GetBuildPageId(Builder));
 }
 
-UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderToAsset(
+UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::AttachBuilderToAsset(
 	const FString& AssetPath, const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -206,7 +206,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 	if (!EditorSubsystem || !ToolsetSubsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The MetaSound editor subsystem is unavailable."));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
@@ -214,7 +214,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to load asset '%s'."), *AssetPath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	if (!Asset->IsA<UMetaSoundSource>() && !Asset->IsA<UMetaSoundPatch>())
@@ -223,7 +223,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 			TEXT("'%s' is not a MetaSound (got %s). Only MetaSoundSource and MetaSoundPatch assets ")
 			TEXT("can be attached as builders."),
 			*AssetPath, *Asset->GetClass()->GetName()));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -232,7 +232,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("FindOrBeginBuilding returned no builder for '%s'."), *AssetPath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	if (Page.IsEmpty())
@@ -242,7 +242,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 			TEXT("because the page a builder arrives on depends on whether the asset is open, was opened ")
 			TEXT("earlier, or has never been opened. Pass \"Default\" unless the asset is paged."),
 			*AssetPath));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	FGuid PageId;
@@ -251,7 +251,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Cannot attach to '%s': %s"), *AssetPath, *PageError));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	// Before registering: a registered builder left behind by a failed attach would serve every later
@@ -262,7 +262,7 @@ UE::MetaSoundToolset::FMetaSoundGraph UMetaSoundAuthoringToolset::AttachBuilderT
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Cannot attach to '%s': failed to target page '%s'."), *AssetPath, *Page));
-		return FMetaSoundGraph();
+		return FMetaSoundToolsetDocument();
 	}
 
 	const FName Name(*BuilderName);
@@ -342,7 +342,7 @@ FString UMetaSoundAuthoringToolset::CommitBuilderToAsset(const FString& BuilderN
 	}
 
 	const FName Name(*BuilderName);
-	const FMetaSoundAttachment* Attachment = ToolsetSubsystem->FindAttachment(Name);
+	const FMetaSoundToolsetAttachment* Attachment = ToolsetSubsystem->FindAttachment(Name);
 	if (!Attachment)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -389,7 +389,7 @@ FString UMetaSoundAuthoringToolset::CommitBuilderToAsset(const FString& BuilderN
 
 namespace UE::MetaSoundToolset::Private
 {
-	static FString SpecLabel(const FMetaSoundNodeSpec& Spec)
+	static FString SpecLabel(const FMetaSoundToolsetNodeSpec& Spec)
 	{
 		FString Label = FString::Printf(TEXT("%s.%s.%s"),
 			*Spec.ClassName.Namespace.ToString(), *Spec.ClassName.Name.ToString(),
@@ -407,7 +407,7 @@ namespace UE::MetaSoundToolset::Private
 	 *
 	 * Zeroed when the class is not registered, which the caller reports rather than adding.
 	 */
-	static FMetasoundFrontendVersionNumber VersionOf(const FMetaSoundNodeSpec& Spec)
+	static FMetasoundFrontendVersionNumber VersionOf(const FMetaSoundToolsetNodeSpec& Spec)
 	{
 		return Library::GetHighestClassVersion(Spec.ClassName);
 	}
@@ -427,23 +427,23 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/** Shared body for AddGraphInputs / AddGraphOutputs. */
-	static FMetaSoundBatchReport AddMembers(const FString& BuilderName,
-		const TArray<FMetaSoundGraphMember>& Specs, bool bIsInput, const FString& Page)
+	static FMetaSoundToolsetBatchReport AddMembers(const FString& BuilderName,
+		const TArray<FMetaSoundToolsetGraphMember>& Specs, bool bIsInput, const FString& Page)
 	{
 		UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 		if (!Builder)
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 
 		const FString Kind = bIsInput ? TEXT("input") : TEXT("output");
 		if (!CheckNotPreset(Builder, BuilderName, FString::Printf(TEXT("add graph %ss"), *Kind)))
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 		if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 
 		const FName Name(*BuilderName);
@@ -451,18 +451,18 @@ namespace UE::MetaSoundToolset::Private
 		// Listed once rather than probed per name: a probe miss logs a failure line at Display, so a
 		// fully successful batch would print a run of failures.
 		TSet<FName> ExistingNames;
-		const TArray<FMetaSoundGraphMember> Existing = bIsInput
+		const TArray<FMetaSoundToolsetGraphMember> Existing = bIsInput
 			? Library::GetGraphInputs(Builder)
 			: Library::GetGraphOutputs(Builder);
-		for (const FMetaSoundGraphMember& Info : Existing)
+		for (const FMetaSoundToolsetGraphMember& Info : Existing)
 		{
 			ExistingNames.Add(Info.Name);
 		}
 
-		TArray<TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>> Prepared;
+		TArray<TPair<FMetaSoundToolsetGraphMember, FMetasoundFrontendLiteral>> Prepared;
 		TArray<FString> Errors;
 		TSet<FName> Seen;
-		for (const FMetaSoundGraphMember& Spec : Specs)
+		for (const FMetaSoundToolsetGraphMember& Spec : Specs)
 		{
 			if (ExistingNames.Contains(Spec.Name))
 			{
@@ -493,10 +493,10 @@ namespace UE::MetaSoundToolset::Private
 			return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
 		}
 
-		TArray<FMetaSoundNode> Created;
-		for (const TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
+		TArray<FMetaSoundToolsetNode> Created;
+		for (const TPair<FMetaSoundToolsetGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
 		{
-			const FMetaSoundGraphMember& Spec = Entry.Key;
+			const FMetaSoundToolsetGraphMember& Spec = Entry.Key;
 
 			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 			if (bIsInput)
@@ -525,7 +525,7 @@ namespace UE::MetaSoundToolset::Private
 			}
 
 			// Graph members ref by their own name, not the generated Input/Output class name.
-			FMetaSoundNode Record;
+			FMetaSoundToolsetNode Record;
 			Record.Ref = Spec.Name.ToString();
 			Record.NodeId = Library::GetNodeHandleId(Handle);
 			Created.Add(MoveTemp(Record));
@@ -538,23 +538,23 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/** Shared body for Connect / Disconnect. */
-	static FMetaSoundBatchReport Wire(const FString& BuilderName,
-		const TArray<FMetaSoundConnection>& Connections, bool bConnecting, const FString& Page)
+	static FMetaSoundToolsetBatchReport Wire(const FString& BuilderName,
+		const TArray<FMetaSoundToolsetConnection>& Connections, bool bConnecting, const FString& Page)
 	{
 		UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 		if (!Builder)
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 
 		const FString Verb = bConnecting ? TEXT("connect") : TEXT("disconnect");
 		if (!CheckNotPreset(Builder, BuilderName, FString::Printf(TEXT("%s nodes"), *Verb)))
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 		if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 		{
-			return FMetaSoundBatchReport();
+			return FMetaSoundToolsetBatchReport();
 		}
 
 		const FName Name(*BuilderName);
@@ -573,7 +573,7 @@ namespace UE::MetaSoundToolset::Private
 
 		TArray<FPreparedEdge> Prepared;
 		TArray<FString> Errors;
-		for (const FMetaSoundConnection& Edge : Connections)
+		for (const FMetaSoundToolsetConnection& Edge : Connections)
 		{
 			const FString Label = FString::Printf(TEXT("%s -> %s"),
 				*EndpointLabel(Edge.FromNode, Edge.FromPin), *EndpointLabel(Edge.ToNode, Edge.ToPin));
@@ -628,30 +628,30 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddNodes(const FString& BuilderName,
-	const TArray<UE::MetaSoundToolset::FMetaSoundNodeSpec>& Nodes, const FString& Page)
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddNodes(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundToolsetNodeSpec>& Nodes, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
 
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckNotPreset(Builder, BuilderName, TEXT("add nodes")))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
 
 	// Every class is checked before any node is added, so a bad triple applies nothing.
 	TArray<FString> Errors;
-	for (const FMetaSoundNodeSpec& Spec : Nodes)
+	for (const FMetaSoundToolsetNodeSpec& Spec : Nodes)
 	{
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		Library::GetNodeClassInterface(Spec.ClassName, Result);
@@ -669,8 +669,8 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddNodes
 	}
 
 	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
-	TArray<FMetaSoundNode> Created;
-	for (const FMetaSoundNodeSpec& Spec : Nodes)
+	TArray<FMetaSoundToolsetNode> Created;
+	for (const FMetaSoundToolsetNodeSpec& Spec : Nodes)
 	{
 		const FMetasoundFrontendVersionNumber Version = Private::VersionOf(Spec);
 
@@ -683,7 +683,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddNodes
 			break;
 		}
 
-		FMetaSoundNode Record;
+		FMetaSoundToolsetNode Record;
 		Record.NodeId = Library::GetNodeHandleId(Handle);
 		Record.Ref = Index.Register(Record.NodeId, Spec.ClassName);
 		Record.ClassName = Spec.ClassName;
@@ -695,21 +695,21 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddNodes
 	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphInputs(
-	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Inputs,
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddGraphInputs(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember>& Inputs,
 	const FString& Page)
 {
 	return UE::MetaSoundToolset::Private::AddMembers(BuilderName, Inputs, /*bIsInput*/ true, Page);
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphOutputs(
-	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Outputs,
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddGraphOutputs(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember>& Outputs,
 	const FString& Page)
 {
 	return UE::MetaSoundToolset::Private::AddMembers(BuilderName, Outputs, /*bIsInput*/ false, Page);
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::RemoveNodes(
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::RemoveNodes(
 	const FString& BuilderName, const TArray<FString>& Nodes, bool bRemoveUnusedDependencies,
 	const FString& Page)
 {
@@ -718,15 +718,15 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::RemoveNo
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckNotPreset(Builder, BuilderName, TEXT("remove nodes")))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
@@ -767,35 +767,35 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::RemoveNo
 	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::Connect(const FString& BuilderName,
-	const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page)
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::Connect(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection>& Connections, const FString& Page)
 {
 	return UE::MetaSoundToolset::Private::Wire(BuilderName, Connections, /*bConnecting*/ true, Page);
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::Disconnect(const FString& BuilderName,
-	const TArray<UE::MetaSoundToolset::FMetaSoundConnection>& Connections, const FString& Page)
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::Disconnect(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection>& Connections, const FString& Page)
 {
 	return UE::MetaSoundToolset::Private::Wire(BuilderName, Connections, /*bConnecting*/ false, Page);
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::ClearPins(const FString& BuilderName,
-	const TArray<UE::MetaSoundToolset::FMetaSoundPinRef>& Pins, const FString& Page)
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::ClearPins(const FString& BuilderName,
+	const TArray<UE::MetaSoundToolset::FMetaSoundToolsetPinRef>& Pins, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
 
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckNotPreset(Builder, BuilderName, TEXT("clear pins")))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
@@ -811,7 +811,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::ClearPin
 
 	TArray<FPreparedPin> Resolved;
 	TArray<FString> Errors;
-	for (const FMetaSoundPinRef& Ref : Pins)
+	for (const FMetaSoundToolsetPinRef& Ref : Pins)
 	{
 		const FString PinLabel = Private::EndpointLabel(Ref.Node, Ref.Pin);
 
@@ -824,7 +824,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::ClearPin
 		}
 
 		FPreparedPin Entry;
-		Entry.bIsOutput = Ref.Direction == EMetaSoundPinDirection::Output;
+		Entry.bIsOutput = Ref.Direction == EMetaSoundToolsetPinDirection::Output;
 
 		FName PinName;
 		const bool bResolved = Entry.bIsOutput
@@ -871,15 +871,15 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::ClearPin
 // Values
 // ---------------------------------------------------------------------------
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefaults(
-	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundDefault>& Defaults)
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::SetDefaults(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetDefault>& Defaults)
 {
 	using namespace UE::MetaSoundToolset;
 
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
@@ -897,7 +897,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefau
 
 	TArray<FPreparedDefault> Prepared;
 	TArray<FString> Errors;
-	for (const FMetaSoundDefault& Entry : Defaults)
+	for (const FMetaSoundToolsetDefault& Entry : Defaults)
 	{
 		const FString Label = Entry.Node.IsEmpty()
 			? Entry.Pin.ToString()
@@ -911,7 +911,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefau
 		{
 			if (!CheckNotPreset(Builder, BuilderName, TEXT("set a node input default")))
 			{
-				return FMetaSoundBatchReport();
+				return FMetaSoundToolsetBatchReport();
 			}
 
 			FGuid NodeId;
@@ -934,7 +934,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefau
 		else
 		{
 			FName DataType;
-			for (const FMetaSoundGraphMember& Input : Library::GetGraphInputs(Builder))
+			for (const FMetaSoundToolsetGraphMember& Input : Library::GetGraphInputs(Builder))
 			{
 				if (Input.Name == Entry.Pin)
 				{
@@ -999,8 +999,8 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::SetDefau
 // Graph variables
 // ---------------------------------------------------------------------------
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraphVariables(
-	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundGraphMember>& Variables,
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddGraphVariables(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember>& Variables,
 	const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -1008,22 +1008,22 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraph
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckNotPreset(Builder, BuilderName, TEXT("add graph variables")))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
 
-	TArray<TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>> Prepared;
+	TArray<TPair<FMetaSoundToolsetGraphMember, FMetasoundFrontendLiteral>> Prepared;
 	TArray<FString> Errors;
-	for (const FMetaSoundGraphMember& Spec : Variables)
+	for (const FMetaSoundToolsetGraphMember& Spec : Variables)
 	{
 		FMetasoundFrontendLiteral Literal;
 		FString Error;
@@ -1040,7 +1040,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraph
 	}
 
 	int32 Applied = 0;
-	for (const TPair<FMetaSoundGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
+	for (const TPair<FMetaSoundToolsetGraphMember, FMetasoundFrontendLiteral>& Entry : Prepared)
 	{
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		Builder->AddGraphVariable(Entry.Key.Name, Entry.Key.DataType, Entry.Value, Result);
@@ -1058,8 +1058,8 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddGraph
 	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
 }
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVariableNodes(
-	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundVariableNodeSpec>& Nodes,
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddVariableNodes(
+	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetVariableNodeSpec>& Nodes,
 	const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -1067,23 +1067,23 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVaria
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckNotPreset(Builder, BuilderName, TEXT("add variable nodes")))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	const FName Name(*BuilderName);
 	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
 
 	TArray<FString> Errors;
-	TArray<FMetaSoundNode> Created;
-	for (const FMetaSoundVariableNodeSpec& Spec : Nodes)
+	TArray<FMetaSoundToolsetNode> Created;
+	for (const FMetaSoundToolsetVariableNodeSpec& Spec : Nodes)
 	{
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		FMetaSoundNodeHandle Handle;
@@ -1091,15 +1091,15 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVaria
 
 		switch (Spec.Kind)
 		{
-			case EMetaSoundVariableNodeKind::Set:
+			case EMetaSoundToolsetVariableNodeKind::Set:
 				Handle = Builder->AddGraphVariableSetNode(Spec.Variable, Result);
 				KindLabel = TEXT("set");
 				break;
-			case EMetaSoundVariableNodeKind::GetDelayed:
+			case EMetaSoundToolsetVariableNodeKind::GetDelayed:
 				Handle = Builder->AddGraphVariableGetDelayedNode(Spec.Variable, Result);
 				KindLabel = TEXT("get_delayed");
 				break;
-			case EMetaSoundVariableNodeKind::Get:
+			case EMetaSoundToolsetVariableNodeKind::Get:
 			default:
 				Handle = Builder->AddGraphVariableGetNode(Spec.Variable, Result);
 				KindLabel = TEXT("get");
@@ -1115,7 +1115,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVaria
 			break;
 		}
 
-		FMetaSoundNode Record;
+		FMetaSoundToolsetNode Record;
 		Record.NodeId = Library::GetNodeHandleId(Handle);
 		Record.Ref = FString::Printf(TEXT("%s_%s"), *Spec.Variable.ToString(), *KindLabel);
 		Created.Add(MoveTemp(Record));
@@ -1133,7 +1133,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::AddVaria
 // Layout
 // ---------------------------------------------------------------------------
 
-UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::LayoutGraph(
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::LayoutGraph(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -1141,11 +1141,11 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::LayoutGr
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
 	{
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	int32 Positioned = 0;
@@ -1153,7 +1153,7 @@ UE::MetaSoundToolset::FMetaSoundBatchReport UMetaSoundAuthoringToolset::LayoutGr
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to auto-layout graph for builder '%s'."), *BuilderName));
-		return FMetaSoundBatchReport();
+		return FMetaSoundToolsetBatchReport();
 	}
 
 	// MakeBatchReport owns the dirty-and-resync and gates it on Applied, so an empty page does not

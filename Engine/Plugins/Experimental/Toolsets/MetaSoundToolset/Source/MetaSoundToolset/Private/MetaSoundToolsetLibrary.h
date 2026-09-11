@@ -6,45 +6,69 @@
 #include "MetasoundBuilderBase.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendQuery.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::MetaSoundToolset::Library
 {
 	// ---------- Registry lookups ----------
 
 	/**
-	 * The search engine's class listing, highest version of each. The query drops deprecated
-	 * classes, and unloaded assets are excluded, so an asset's class is present only while loaded.
+	 * The search engine's class listing, highest version of each. Drops deprecated classes.
+	 *
+	 * Includes asset MetaSounds nothing has loaded, built from their asset registry tags. Those
+	 * classes are not in the node registry, so resolving one loads it.
 	 */
 	TArray<Metasound::Frontend::FMetaSoundClassInfo> GetNodeClasses();
+
+	/**
+	 * Requests the asset-tag sweep GetNodeClasses needs to report asset MetaSounds. False while it is
+	 * still running, when the listing holds no asset classes yet and the caller should ask again.
+	 */
+	bool TryPrimeNodeClasses();
+
+	/**
+	 * The asset a class came from, null for a native one. An asset's class name is its GUID, so this
+	 * is the only thing saying which asset a patch or source node instantiates.
+	 */
+	FTopLevelAssetPath FindAssetPathForClass(const FMetasoundFrontendClassMetadata& Metadata);
+
+	/** Same, for a listing entry. */
+	FTopLevelAssetPath FindAssetPathForClass(const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo);
+
+	/**
+	 * Declared label, else the backing asset's name, else empty. An asset-backed class serializes no
+	 * search text and is named by GUID, so it has no label of its own to show.
+	 */
+	FString GetClassDisplayName(const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo);
 
 	/** Returns the highest registered version of every MetaSound interface. */
 	TArray<FMetasoundFrontendVersion> GetInterfaces();
 
-	TArray<FMetaSoundDataTypeInfo> GetDataTypeInfos();
+	TArray<FMetaSoundToolsetDataTypeInfo> GetDataTypeInfos();
 
 	// ---------- Introspection ----------
 
 	/**
-	 * Returns every input and output pin on a node, or empty arrays if the node is not on the
-	 * builder — there is no OutResult, so an unknown node is indistinguishable from a pinless one.
-	 *
-	 * Description and access type come from the node's class; a pin the class does not declare
-	 * still reports its name and type.
+	 * Returns every input and output pin on a node, or empty arrays if the node is not on PageId 
 	 */
-	FMetaSoundNodeInterface GetNodeInterface(UMetaSoundBuilderBase* Builder,
-		const FMetaSoundNodeHandle& NodeHandle);
+	FMetaSoundToolsetNodeInterface GetNodeInterface(UMetaSoundBuilderBase* Builder,
+		const FMetaSoundNodeHandle& NodeHandle, const FGuid& PageId);
 
 	/**
 	 * The class's default interface, at the highest registered version. Unlike GetNodeInterface this
 	 * cannot account for a node configuration, since there is no node. OutResult is Failed when no
 	 * class of that name is registered at all.
+	 *
+	 * Loads the asset behind an unloaded class, which has no interface until registered.
 	 */
-	FMetaSoundNodeInterface GetNodeClassInterface(
+	FMetaSoundToolsetNodeInterface GetNodeClassInterface(
 		const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult);
 
 	/**
 	 * The highest registered version of a class, or a zeroed version when the name is not registered.
 	 * For the callers that have to state a version rather than merely resolve one.
+	 *
+	 * Loads an unloaded class too, so a node can be added straight off the listing.
 	 */
 	FMetasoundFrontendVersionNumber GetHighestClassVersion(const FMetasoundFrontendClassName& ClassName);
 
@@ -52,10 +76,10 @@ namespace UE::MetaSoundToolset::Library
 	 * Name, data type and constructor flag per graph input. Default is left unset. An input whose
 	 * node cannot be re-found is skipped, so the result can be shorter than the graph's input list.
 	 */
-	TArray<FMetaSoundGraphMember> GetGraphInputs(UMetaSoundBuilderBase* Builder);
+	TArray<FMetaSoundToolsetGraphMember> GetGraphInputs(UMetaSoundBuilderBase* Builder);
 
 	/** Same for graph outputs, reading the constructor flag off the input pin instead. */
-	TArray<FMetaSoundGraphMember> GetGraphOutputs(UMetaSoundBuilderBase* Builder);
+	TArray<FMetaSoundToolsetGraphMember> GetGraphOutputs(UMetaSoundBuilderBase* Builder);
 
 	TArray<FMetasoundFrontendVersion> GetBuilderInterfaces(UMetaSoundBuilderBase* Builder);
 
@@ -66,13 +90,13 @@ namespace UE::MetaSoundToolset::Library
 	 * PageId is deliberately not defaulted: the nil GUID is Default's real id, so a default would
 	 * read Default rather than mean "unspecified".
 	 */
-	TArray<FMetaSoundNode> GetAllNodes(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+	TArray<FMetaSoundToolsetNode> GetAllNodes(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
 
 	/**
 	 * Every edge on PageId, addressed by node id. Same PageId contract as GetAllNodes.
 	 * Edges whose pin names cannot be resolved against the live document are omitted.
 	 */
-	TArray<FMetaSoundConnection> GetAllEdges(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+	TArray<FMetaSoundToolsetConnection> GetAllEdges(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
 
 	/**
 	 * Resolves a node id against the builder's active page.
@@ -92,7 +116,7 @@ namespace UE::MetaSoundToolset::Library
 	// ---------- Paged graphs ----------
 
 	/** Pages the asset carries, naming which one the builder targets. */
-	TArray<FMetaSoundPageInfo> GetGraphPages(UMetaSoundBuilderBase* Builder);
+	TArray<FMetaSoundToolsetPageInfo> GetGraphPages(UMetaSoundBuilderBase* Builder);
 
 	/** The page mutations target. Invalid only when Builder is null. */
 	FGuid GetBuildPageId(UMetaSoundBuilderBase* Builder);
@@ -120,7 +144,7 @@ namespace UE::MetaSoundToolset::Library
 		EMetaSoundBuilderResult& OutResult);
 
 	/** Graph inputs with a default on this page; the rest omitted. */
-	TArray<FMetaSoundDefaultInfo> GetGraphInputDefaults(
+	TArray<FMetaSoundToolsetDefaultInfo> GetGraphInputDefaults(
 		UMetaSoundBuilderBase* Builder, const FGuid& PageId);
 
 	/**

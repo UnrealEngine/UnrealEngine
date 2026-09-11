@@ -44,7 +44,7 @@ namespace UE::MetaSoundToolset
 		static const int32 RefSuffixLengths[] = { 4, 8, 32 };
 
 		/** Renders pins for an error message: name, data type, and description when there is one. */
-		static FString SummarizePins(const TArray<FMetaSoundPin>& Pins)
+		static FString SummarizePins(const TArray<FMetaSoundToolsetPin>& Pins)
 		{
 			if (Pins.IsEmpty())
 			{
@@ -53,7 +53,7 @@ namespace UE::MetaSoundToolset
 
 			TArray<FString> Summaries;
 			Summaries.Reserve(Pins.Num());
-			for (const FMetaSoundPin& Pin : Pins)
+			for (const FMetaSoundToolsetPin& Pin : Pins)
 			{
 				FString Summary = FString::Printf(TEXT("'%s' (%s)"), *Pin.Name.ToString(), *Pin.TypeName.ToString());
 				if (!Pin.Description.IsEmpty())
@@ -74,7 +74,7 @@ namespace UE::MetaSoundToolset
 			return;
 		}
 
-		for (const FMetaSoundGraphMember& Info : Library::GetGraphInputs(Builder))
+		for (const FMetaSoundToolsetGraphMember& Info : Library::GetGraphInputs(Builder))
 		{
 			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 			const FMetaSoundNodeHandle Handle = Builder->FindGraphInputNode(Info.Name, Result);
@@ -84,7 +84,7 @@ namespace UE::MetaSoundToolset
 			}
 		}
 
-		for (const FMetaSoundGraphMember& Info : Library::GetGraphOutputs(Builder))
+		for (const FMetaSoundToolsetGraphMember& Info : Library::GetGraphOutputs(Builder))
 		{
 			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 			const FMetaSoundNodeHandle Handle = Builder->FindGraphOutputNode(Info.Name, Result);
@@ -94,18 +94,18 @@ namespace UE::MetaSoundToolset
 			}
 		}
 
-		const TArray<FMetaSoundNode> Nodes = Library::GetAllNodes(Builder, PageId);
-		for (const FMetaSoundNode& Node : Nodes)
+		const TArray<FMetaSoundToolsetNode> Nodes = Library::GetAllNodes(Builder, PageId);
+		for (const FMetaSoundToolsetNode& Node : Nodes)
 		{
 			KnownIds.Add(Node.NodeId);
 		}
-		for (const FMetaSoundNode& Node : Nodes)
+		for (const FMetaSoundToolsetNode& Node : Nodes)
 		{
 			ByRef.Add(RefFor(Node), Node.NodeId);
 		}
 	}
 
-	FString FNodeIndex::RefFor(const FMetaSoundNode& Node) const
+	FString FNodeIndex::RefFor(const FMetaSoundToolsetNode& Node) const
 	{
 		if (const FName* Member = MemberById.Find(Node.NodeId))
 		{
@@ -403,10 +403,15 @@ namespace UE::MetaSoundToolset
 	{
 		const FMetaSoundNodeHandle NodeHandle = Library::MakeNodeHandle(NodeId);
 
+		// The build page, matching FindNodeInputByName below. Only pin names are read off the interface
+		// here, so the values and connectivity it also carries go unused.
+		const FGuid BuildPageId = Library::GetBuildPageId(Builder);
+
 		OutPinName = PinName;
 		if (PinName.IsNone())
 		{
-			const FMetaSoundNodeInterface Interface = Library::GetNodeInterface(Builder, NodeHandle);
+			const FMetaSoundToolsetNodeInterface Interface =
+				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			if (Interface.Inputs.Num() != 1)
 			{
 				OutError = FString::Printf(TEXT("node has %d input pins, so one must be named. Available: %s."),
@@ -420,7 +425,8 @@ namespace UE::MetaSoundToolset
 		OutHandle = Builder->FindNodeInputByName(NodeHandle, OutPinName, Result);
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			const FMetaSoundNodeInterface Interface = Library::GetNodeInterface(Builder, NodeHandle);
+			const FMetaSoundToolsetNodeInterface Interface =
+				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			OutError = FString::Printf(TEXT("no input pin '%s' on that node. Available inputs: %s."),
 				*OutPinName.ToString(), *Private::SummarizePins(Interface.Inputs));
 			return false;
@@ -433,10 +439,14 @@ namespace UE::MetaSoundToolset
 	{
 		const FMetaSoundNodeHandle NodeHandle = Library::MakeNodeHandle(NodeId);
 
+		// The build page, matching FindNodeOutputByName below; see ResolveInputPin.
+		const FGuid BuildPageId = Library::GetBuildPageId(Builder);
+
 		OutPinName = PinName;
 		if (PinName.IsNone())
 		{
-			const FMetaSoundNodeInterface Interface = Library::GetNodeInterface(Builder, NodeHandle);
+			const FMetaSoundToolsetNodeInterface Interface =
+				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			if (Interface.Outputs.Num() != 1)
 			{
 				OutError = FString::Printf(TEXT("node has %d output pins, so one must be named. Available: %s."),
@@ -450,7 +460,8 @@ namespace UE::MetaSoundToolset
 		OutHandle = Builder->FindNodeOutputByName(NodeHandle, OutPinName, Result);
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			const FMetaSoundNodeInterface Interface = Library::GetNodeInterface(Builder, NodeHandle);
+			const FMetaSoundToolsetNodeInterface Interface =
+				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			OutError = FString::Printf(TEXT("no output pin '%s' on that node. Available outputs: %s."),
 				*OutPinName.ToString(), *Private::SummarizePins(Interface.Outputs));
 			return false;
@@ -460,10 +471,10 @@ namespace UE::MetaSoundToolset
 
 	FName PinTypeOnNode(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName, bool bIsOutput)
 	{
-		const FMetaSoundNodeInterface Interface = Library::GetNodeInterface(
-			Builder, Library::MakeNodeHandle(NodeId));
+		const FMetaSoundToolsetNodeInterface Interface = Library::GetNodeInterface(
+			Builder, Library::MakeNodeHandle(NodeId), Library::GetBuildPageId(Builder));
 
-		for (const FMetaSoundPin& Pin : bIsOutput ? Interface.Outputs : Interface.Inputs)
+		for (const FMetaSoundToolsetPin& Pin : bIsOutput ? Interface.Outputs : Interface.Inputs)
 		{
 			if (Pin.Name == PinName)
 			{
@@ -489,8 +500,8 @@ namespace UE::MetaSoundToolset
 		return false;
 	}
 
-	FMetaSoundBatchReport MakeBatchReport(UMetaSoundBuilderBase* Builder, FName BuilderName, int32 Applied,
-		TArray<FString> Errors, TArray<FMetaSoundNode> Nodes)
+	FMetaSoundToolsetBatchReport MakeBatchReport(UMetaSoundBuilderBase* Builder, FName BuilderName, int32 Applied,
+		TArray<FString> Errors, TArray<FMetaSoundToolsetNode> Nodes)
 	{
 		if (Builder && !Nodes.IsEmpty())
 		{
@@ -509,7 +520,7 @@ namespace UE::MetaSoundToolset
 			Library::RefreshEditorGraph(Builder);
 		}
 
-		FMetaSoundBatchReport Report;
+		FMetaSoundToolsetBatchReport Report;
 		Report.bOk = Errors.IsEmpty();
 		Report.Applied = Applied;
 		// Read here, not passed in: a caller that had to report its own page would forget.
@@ -525,7 +536,7 @@ namespace UE::MetaSoundToolset
 		static FString SummarizePages(UMetaSoundBuilderBase* Builder)
 		{
 			TArray<FString> Labels;
-			for (const FMetaSoundPageInfo& Page : Library::GetGraphPages(Builder))
+			for (const FMetaSoundToolsetPageInfo& Page : Library::GetGraphPages(Builder))
 			{
 				Labels.Add(Page.Page.IsNone() ? Page.PageId : Page.Page.ToString());
 			}
@@ -650,9 +661,9 @@ namespace UE::MetaSoundToolset
 		return Builder;
 	}
 
-	FMetaSoundGraph BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId)
+	FMetaSoundToolsetDocument BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId)
 	{
-		FMetaSoundGraph Graph;
+		FMetaSoundToolsetDocument Graph;
 		if (!Builder)
 		{
 			return Graph;
@@ -661,7 +672,7 @@ namespace UE::MetaSoundToolset
 		const FNodeIndex Index(Builder, PageId);
 
 		TMap<FName, FString> DefaultsByInput;
-		for (const FMetaSoundDefaultInfo& Entry : Library::GetGraphInputDefaults(Builder, PageId))
+		for (const FMetaSoundToolsetDefaultInfo& Entry : Library::GetGraphInputDefaults(Builder, PageId))
 		{
 			DefaultsByInput.Add(Entry.Pin, Entry.Value);
 		}
@@ -671,7 +682,7 @@ namespace UE::MetaSoundToolset
 		Graph.Interfaces = Library::GetBuilderInterfaces(Builder);
 
 		// Named even on a single-page asset: an agent never told its page cannot tell it is wrong.
-		for (const FMetaSoundPageInfo& Page : Library::GetGraphPages(Builder))
+		for (const FMetaSoundToolsetPageInfo& Page : Library::GetGraphPages(Builder))
 		{
 			Graph.Pages.Add(Page.Page);
 			if (Page.bIsBuildPage)
@@ -681,7 +692,7 @@ namespace UE::MetaSoundToolset
 		}
 
 		Graph.Inputs = Library::GetGraphInputs(Builder);
-		for (FMetaSoundGraphMember& Input : Graph.Inputs)
+		for (FMetaSoundToolsetGraphMember& Input : Graph.Inputs)
 		{
 			if (const FString* Default = DefaultsByInput.Find(Input.Name))
 			{
@@ -693,7 +704,7 @@ namespace UE::MetaSoundToolset
 
 		TMap<FGuid, FString> RefById;
 		Graph.Nodes = Library::GetAllNodes(Builder, PageId);
-		for (FMetaSoundNode& Node : Graph.Nodes)
+		for (FMetaSoundToolsetNode& Node : Graph.Nodes)
 		{
 			Node.Ref = Index.RefFor(Node);
 			RefById.Add(Node.NodeId, Node.Ref);
@@ -701,7 +712,7 @@ namespace UE::MetaSoundToolset
 
 		// Edges come back addressed by id; report them by ref so a read can be replayed.
 		Graph.Connections = Library::GetAllEdges(Builder, PageId);
-		for (FMetaSoundConnection& Connection : Graph.Connections)
+		for (FMetaSoundToolsetConnection& Connection : Graph.Connections)
 		{
 			FGuid FromId;
 			if (FGuid::Parse(Connection.FromNode, FromId))

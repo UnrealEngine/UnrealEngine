@@ -93553,7 +93553,7 @@
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/init_unreal.py" Hash="fbbfb9d32dcfb3799bb2ced1db49e8652fedbead" />
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/__init__.py" Hash="7348abb711e491e1f990212f83320b69e226355a" />
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/__init__.py" Hash="139cd56e5937bf9558247bae341678c7a149676d" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/fundamentals.py" Hash="c2bf9b8491d7d389f585e16b48567495a9eb0216" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/fundamentals.py" Hash="27ab40985aba6df5b7ddb90dd349caecd75f4919" />
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/paged_graphs.py" Hash="5151b9cb9bf17c2740240eface2a5b7922c53112" />
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/performance.py" Hash="74135b22b71a48d16533e60138da8dc6bf65ce2d" />
     <File Name="Engine/Plugins/Experimental/Toolsets/MetaSoundToolset/Content/Python/metasound_toolset/skills/recipes.py" Hash="1b3f278fd1fb3b6831ece1d06c8c43fa11767f6e" />
@@ -149249,6 +149249,7 @@
     <Blob Hash="27a8a8b2ec1da927695970a8679b02b1de88d52f" Size="718" PackHash="5fc51df29f31c8f31803e7056ad5fd87cb8d96c9" PackOffset="3641" />
     <Blob Hash="27a9e690ecb9c7027ae8d6d06e0a8c7adbedae38" Size="100" PackHash="3c0eb55cab21fb0de68d5d284f448a0f0bdc2805" PackOffset="1278168" />
     <Blob Hash="27aa39771f0a725a9e98ea47885a7657b300cc45" Size="270541" PackHash="63c338cacfca0577a1b6e3a1914dfba676bfab87" PackOffset="8" />
+    <Blob Hash="27ab40985aba6df5b7ddb90dd349caecd75f4919" Size="6499" PackHash="65008c92adc1da8c53333d7329ec59c4bb383530" PackOffset="8" />
     <Blob Hash="27abf80925183a64227532140d684ef4b7f2408f" Size="1264" PackHash="4610baa51763d460e3d697cdc4b3eb364e24aeca" PackOffset="2094534" />
     <Blob Hash="27ada55c686ca4f60bf1308bc73d9e53cbf6a424" Size="405" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="434233" />
     <Blob Hash="27b01469bc222649606031c1e5bad029358d3301" Size="121426" PackHash="e0a4f1a34aaaefa4528f2eb2ee0dc85eb1202a79" PackOffset="8" />
@@ -203101,7 +203102,6 @@
     <Blob Hash="c2bb68788b238225479ff297d50951cab06857aa" Size="17672" PackHash="eb3b39a4c8fd1329a169531b1135c7b3789def3a" PackOffset="865584" />
     <Blob Hash="c2be40b3c5956142054f5c4c7e51b8871f3018f4" Size="4481" PackHash="82d529bf17c6afbe389c350881adaeea98e84086" PackOffset="1794347" />
     <Blob Hash="c2bf57cfe1abb221d0e4125e9dde2a1f05f9daa8" Size="10019" PackHash="225f679e38238a539c5bee706c0561c60886d6e7" PackOffset="728204" />
-    <Blob Hash="c2bf9b8491d7d389f585e16b48567495a9eb0216" Size="6791" PackHash="65503945ede6ae53bfbd5039122527d04b050558" PackOffset="635" />
     <Blob Hash="c2c28a11e239501db6552cf4895d785e37d831cc" Size="472485" PackHash="91639ede60c084c481daea6546adf05ba88aeb17" PackOffset="456916" />
     <Blob Hash="c2c3a19d365c1d2207c164e6902a2e3fe6ede39b" Size="1565" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="608757" />
     <Blob Hash="c2c414d16f5d26a645a8ecbd5c4da4868f0c3b6f" Size="19720" PackHash="a97d9352bdd54655bed931667957992213cddbaa" PackOffset="500304" />
@@ -229326,6 +229326,7 @@
     <Pack Hash="64ece81c773020adc369cf84d9ffb85202c20ec7" Size="12248029" CompressedSize="12152559" RemotePath="UnrealEngine-55603468" />
     <Pack Hash="64f7ef7ef293e17d532ad0d07ed9877d1e225c12" Size="1504678" CompressedSize="162479" RemotePath="UnrealEngine-42877271" />
     <Pack Hash="6500069137cbb47fcd3919140fa2e8fd19cd02fd" Size="2085832" CompressedSize="560386" RemotePath="UnrealEngine-53566873" />
+    <Pack Hash="65008c92adc1da8c53333d7329ec59c4bb383530" Size="6507" CompressedSize="2909" RemotePath="UnrealEngine-58027015" />
     <Pack Hash="6504a36f8c37e2ac52f438efcbf109c96648d1c5" Size="31592434" CompressedSize="9019798" RemotePath="UnrealEngine-55443841" />
     <Pack Hash="65192995f97dd44252dee38ab898e7395b12ab16" Size="141013" CompressedSize="34337" RemotePath="UnrealEngine-25900948" />
     <Pack Hash="651c82228e82ced6b0d5bb9505661853913517a8" Size="8883213" CompressedSize="1401011" RemotePath="UnrealEngine-42448839" />

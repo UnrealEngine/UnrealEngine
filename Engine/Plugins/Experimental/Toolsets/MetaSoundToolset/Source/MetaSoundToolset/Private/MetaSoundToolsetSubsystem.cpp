@@ -13,14 +13,14 @@ UMetaSoundToolsetSubsystem* UMetaSoundToolsetSubsystem::Get()
 void UMetaSoundToolsetSubsystem::RegisterAttachment(FName BuilderName, const FString& AssetPath,
 	UObject* Asset, UMetaSoundBuilderBase* Builder)
 {
-	FMetaSoundAttachment Attachment;
+	FMetaSoundToolsetAttachment Attachment;
 	Attachment.AssetPath = AssetPath;
 	Attachment.Asset = Asset;
 	Attachment.Builder = Builder;
 	Attachments.Add(BuilderName, MoveTemp(Attachment));
 }
 
-const FMetaSoundAttachment* UMetaSoundToolsetSubsystem::FindAttachment(FName BuilderName) const
+const FMetaSoundToolsetAttachment* UMetaSoundToolsetSubsystem::FindAttachment(FName BuilderName) const
 {
 	return Attachments.Find(BuilderName);
 }
@@ -32,7 +32,7 @@ void UMetaSoundToolsetSubsystem::DropAttachment(FName BuilderName)
 
 void UMetaSoundToolsetSubsystem::MarkDirty(FName BuilderName)
 {
-	if (const FMetaSoundAttachment* Attachment = Attachments.Find(BuilderName))
+	if (const FMetaSoundToolsetAttachment* Attachment = Attachments.Find(BuilderName))
 	{
 		if (Attachment->Asset)
 		{
