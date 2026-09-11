@@ -50,6 +50,15 @@ visualizer. Install those tools separately; ushell and UBA are taken from the se
 workspace. macOS may ask to allow Terminal automation the first time ushell is opened.
 Generate Projects generates VS Code project files.
 
+When opening **ushell**, UGS looks for locally synced AutoSDKs in your Perforce workspaces
+on this host and in common sibling SDK folders. It recognizes the host's AutoSDK setup
+scripts, including an `AutoSDK` subfolder inside a workspace. If exactly one root is found
+and `UE_SDKS_ROOT` is unset, the new shell sets it and prints the selected path.
+Existing values from the terminal, `.bashrc`, or UGS's environment take precedence.
+Multiple matching roots produce a message asking you to choose one explicitly. This only
+affects the new ushell session; it does not edit shell configuration, sync SDKs, or change
+the environment used by UGS builds.
+
 Install Submit Tool downloads `submit-tool-mac` from the configured Horde server and
 registers its app bundle in `~/Library/Preferences/com.perforce.p4v/customtools.xml`.
 Restart P4V after installation. Mac archive extraction preserves executable permissions

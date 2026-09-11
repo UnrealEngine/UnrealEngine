@@ -11,6 +11,7 @@
   <!-- The Web SDK only stages wwwroot on publish; copy it on build too so the tool runs from bin. -->
   <ItemGroup>
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="UshellInit.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

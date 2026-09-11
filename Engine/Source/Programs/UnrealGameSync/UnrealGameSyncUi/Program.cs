@@ -615,7 +615,7 @@ namespace UnrealGameSyncUi
 			});
 
 			// Opens the workspace in a local tool, the equivalent of the WinForms link row.
-			app.MapPost("/api/launch", async (UserWorkspaceSettings settings, LaunchRequest request) =>
+			app.MapPost("/api/launch", async (UserWorkspaceSettings settings, LaunchRequest request, HttpContext context, ILoggerFactory loggerFactory) =>
 			{
 				(string exe, string[] args)? command;
 				string? unavailable = null;
@@ -636,7 +636,11 @@ namespace UnrealGameSyncUi
 						command = (OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open", new[] { settings.RootDir.FullName });
 						break;
 					case "ushell":
-						command = GetUshellCommand(settings, out unavailable);
+						string? inheritedSdk = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+						AutoSdkLocator.Result sdk = String.IsNullOrEmpty(inheritedSdk)
+							? await AutoSdkLocator.DiscoverAsync(settings, loggerFactory.CreateLogger("AutoSDK"), context.RequestAborted)
+							: new AutoSdkLocator.Result(null, null);
+						command = GetUshellCommand(settings, sdk, inheritedSdk, out unavailable);
 						break;
 					case "uba":
 						command = GetUbaVisualizerCommand(settings, out unavailable);
@@ -664,10 +668,8 @@ namespace UnrealGameSyncUi
 					};
 					foreach (string arg in command.Value.args)
 					{
-						if (arg.Length > 0)
-						{
-							startInfo.ArgumentList.Add(arg);
-						}
+						// Empty positional arguments matter to the ushell bootstrap.
+						startInfo.ArgumentList.Add(arg);
 					}
 					using Process? process = Process.Start(startInfo);
 					if (process != null && startInfo.RedirectStandardError)
@@ -1090,7 +1092,7 @@ namespace UnrealGameSyncUi
 		/// Builds the command line that opens an interactive ushell session in a terminal window.
 		/// ushell.sh re-executes itself as an interactive bash, so it needs a terminal to attach to.
 		/// </summary>
-		private static (string Exe, string[] Args)? GetUshellCommand(UserWorkspaceSettings settings, out string? error)
+		private static (string Exe, string[] Args)? GetUshellCommand(UserWorkspaceSettings settings, AutoSdkLocator.Result sdk, string? inheritedSdk, out string? error)
 		{
 			FileReference script = FileReference.Combine(settings.RootDir, "Engine", "Extras", "ushell", "ushell.sh");
 			if (!FileReference.Exists(script))
@@ -1098,18 +1100,29 @@ namespace UnrealGameSyncUi
 				error = $"ushell is not synced: {script} does not exist";
 				return null;
 			}
+			string initScript = Path.Combine(AppContext.BaseDirectory, "UshellInit.sh");
+			if (!File.Exists(initScript))
+			{
+				error = "The ushell launcher is missing. Rebuild the UGS UI.";
+				return null;
+			}
+			string[] shellArgs = new[] { initScript, settings.RootDir.FullName, script.FullName, sdk.Root ?? String.Empty, inheritedSdk ?? String.Empty, sdk.Notice ?? String.Empty };
 
 			if (OperatingSystem.IsMacOS())
 			{
 				// Pass paths as argv, then let AppleScript quote them for the shell in Terminal.
 				// Terminal does not inherit the server's working directory.
 				const string appleScript = "on run argv\n"
+					+ "set shellCommand to \"/bin/bash\"\n"
+					+ "repeat with arg in argv\n"
+					+ "set shellCommand to shellCommand & \" \" & quoted form of (arg as text)\n"
+					+ "end repeat\n"
 					+ "tell application \"Terminal\"\n"
 					+ "activate\n"
-					+ "do script (\"cd \" & quoted form of item 1 of argv & \" && /bin/bash \" & quoted form of item 2 of argv)\n"
+					+ "do script shellCommand\n"
 					+ "end tell\nend run";
 				error = null;
-				return ("/usr/bin/osascript", new[] { "-e", appleScript, settings.RootDir.FullName, script.FullName });
+				return ("/usr/bin/osascript", new[] { "-e", appleScript }.Concat(shellArgs).ToArray());
 			}
 
 			foreach ((string exe, string commandFlag) in s_terminals)
@@ -1118,7 +1131,7 @@ namespace UnrealGameSyncUi
 				if (path != null)
 				{
 					error = null;
-					return (path, new[] { commandFlag, "bash", script.FullName });
+					return (path, new[] { commandFlag, "/bin/bash" }.Concat(shellArgs).ToArray());
 				}
 			}
 
@@ -1138,7 +1151,9 @@ namespace UnrealGameSyncUi
 			if (OperatingSystem.IsMacOS() && DirectoryReference.Exists(app))
 			{
 				error = null;
-				return ("/usr/bin/open", new[] { "-a", app.FullName, "--args", "-listen" });
+				// The Mac visualizer listens when launched without arguments. It treats its first
+				// argument as a trace filename, so passing Linux's -listen flag disables discovery.
+				return ("/usr/bin/open", new[] { "-a", app.FullName });
 			}
 
 			FileReference visualizer = FileReference.Combine(binaries, "UbaVisualizer");
@@ -1174,7 +1189,7 @@ namespace UnrealGameSyncUi
 			}
 
 			error = null;
-			return (visualizer.FullName, new[] { "-listen" });
+			return (visualizer.FullName, OperatingSystem.IsMacOS() ? Array.Empty<string>() : new[] { "-listen" });
 		}
 
 		private static string? FindOnPath(string exe)
