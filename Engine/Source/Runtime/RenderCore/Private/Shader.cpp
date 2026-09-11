@@ -2822,6 +2822,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 	}
+	if (const uint32 MaxVaryingComponents = FShaderPlatformConfig::GetMaxVaryingComponents(Platform); MaxVaryingComponents > 0)
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append("MAXVARY");
+		KeyGen.Append(MaxVaryingComponents);
+	}
 
 	const ERHIStaticShaderBindingLayoutSupport StaticShaderBindingLayoutSupport = FDataDrivenShaderPlatformInfo::GetStaticShaderBindingLayoutSupport(Platform);
 	if (StaticShaderBindingLayoutSupport != ERHIStaticShaderBindingLayoutSupport::Unsupported)

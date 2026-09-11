@@ -8,6 +8,7 @@
 #include "NiagaraCommon.ush"
 #include "NiagaraVFCommon.usf"
 #include "NiagaraMeshParticleUtils.ush"
+#include "/Engine/Private/Matrices.ush"
 
 #if COMPUTESHADER || RAYHITGROUPSHADER
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
@@ -21,6 +22,8 @@
 #define USE_PARTICLE_TRANSFORM (NEEDS_PARTICLE_TRANSFORM)
 #define USE_PARTICLE_LOCAL_TO_WORLD (NEEDS_PARTICLE_LOCAL_TO_WORLD || NEEDS_INSTANCE_LOCAL_TO_WORLD_PS)
 #define USE_PARTICLE_WORLD_TO_LOCAL (NEEDS_PARTICLE_WORLD_TO_LOCAL || NEEDS_INSTANCE_WORLD_TO_LOCAL_PS)
+// Mobile is short on varyings, there the pixel shader derives WorldToParticle from ParticleToWorld instead of receiving a second 3x4 matrix when both are needed.
+#define USE_PARTICLE_WORLD_TO_LOCAL_VARYING (USE_PARTICLE_WORLD_TO_LOCAL && !(USE_PARTICLE_LOCAL_TO_WORLD && SHADING_PATH_MOBILE))
 
 #ifndef MANUAL_VERTEX_FETCH
 #define MANUAL_VERTEX_FETCH 0
@@ -144,7 +147,7 @@ struct FVertexFactoryInterpolantsVSToPS
 	nointerpolation float4 ParticleToWorld[3] : PARTICLE_LOCAL_TO_WORLD;
 #endif
 
-#if USE_PARTICLE_WORLD_TO_LOCAL
+#if USE_PARTICLE_WORLD_TO_LOCAL_VARYING
 	nointerpolation float4 WorldToParticle[3] : PARTICLE_WORLD_TO_LOCAL;
 #endif
 
@@ -357,7 +360,11 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 
 #if USE_PARTICLE_WORLD_TO_LOCAL
 	//-TODO: LWC Precision Loss
+	#if USE_PARTICLE_WORLD_TO_LOCAL_VARYING
 	FLWCInverseMatrix WorldToParticle = LWCPromoteInverse(transpose(float4x4(Interpolants.WorldToParticle[0], Interpolants.WorldToParticle[1], Interpolants.WorldToParticle[2], float4(0.0f, 0.0f, 0.0f, 1.0f))));
+	#else
+	FLWCInverseMatrix WorldToParticle = LWCPromoteInverse(Inverse(LWCToFloat(ParticleToWorld)));
+	#endif
 	#if NEEDS_PARTICLE_WORLD_TO_LOCAL
 		Result.Particle.WorldToParticle = DFFromTileOffset(WorldToParticle);
 	#endif
@@ -857,7 +864,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants.ParticleToWorld[2] = ParticleToWorldT[2];
 #endif
 
-#if USE_PARTICLE_WORLD_TO_LOCAL
+#if USE_PARTICLE_WORLD_TO_LOCAL_VARYING
 	//-TODO: LWC Precision Loss
 	float4x4 WorldToParticleT = transpose(LWCHackToFloat(Intermediates.WorldToParticle));
 	Interpolants.WorldToParticle[0] = WorldToParticleT[0];
@@ -981,7 +988,7 @@ float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolant
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.ParticleToWorld[2]);
 #endif
 
-#if USE_PARTICLE_WORLD_TO_LOCAL
+#if USE_PARTICLE_WORLD_TO_LOCAL_VARYING
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.WorldToParticle[0]);
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.WorldToParticle[1]);
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.WorldToParticle[2]);
