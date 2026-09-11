@@ -14,7 +14,7 @@
 
 namespace UE::Core::Private
 {
-	// This is a workaround for a parsing error in MSVC under /persmissive- builds, which would
+	// This is a workaround for a parsing error in MSVC under /permissive- builds, which would
 	// get confused by the fold expression in the constraint in the constructor.
 	template <typename InElementType, typename... ArgTypes>
 	constexpr bool TCanBeConvertedToFromAll_V = (std::is_convertible_v<ArgTypes, InElementType> && ...);
