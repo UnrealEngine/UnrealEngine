@@ -387,6 +387,49 @@ FProperty* URigVMRuntimeAsset::FindGeneratedPropertyByName(const FName& InName)
 
 #if WITH_EDITOR
 
+namespace UE::RigVM::Private
+{
+	/**
+	 * Returns every metadata key currently on a variable's property.
+	 *
+	 * Capture this before removing a property that is about to be rebuilt, and pass it to
+	 * MakeRebuildDescription.
+	 */
+	TMap<FName, FString> GetVariableMetaData(const FRigVMPropertyBag& InVariables, const FName& InName)
+	{
+		if (const FProperty* Property = InVariables.FindPropertyByName(InName))
+		{
+			if (const TMap<FName, FString>* MetaData = Property->GetMetaDataMap())
+			{
+				return *MetaData;
+			}
+		}
+		return TMap<FName, FString>();
+	}
+
+	/**
+	 * Builds the description used to re-add a variable's property, keeping the metadata the
+	 * description does not author.
+	 *
+	 * Use this in place of PropertyDescriptionFromVariableDescription whenever an existing property
+	 * is being rebuilt: a description authors only a fixed handful of keys, so building one directly
+	 * drops every other key the property held. InPriorMetaData is the property's metadata as
+	 * captured by GetVariableMetaData before its removal.
+	 *
+	 * The description is overlaid last, so it wins on every key it authors. This relies on it
+	 * authoring those keys unconditionally, including the false case - if it ever omitted a false
+	 * flag instead, the stale prior value would survive here and the flag could not be cleared.
+	 */
+	FRigVMPropertyDescription MakeRebuildDescription(const FRigVMGraphVariableDescription& InVariable, TMap<FName, FString> InPriorMetaData)
+	{
+		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(InVariable, true);
+
+		InPriorMetaData.Append(Description.MetaData);
+		Description.MetaData = MoveTemp(InPriorMetaData);
+		return Description;
+	}
+}
+
 bool URigVMRuntimeAsset::RemoveMemberVariable(const FName& InName)
 {
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InName);
@@ -424,14 +467,16 @@ bool URigVMRuntimeAsset::RenameMemberVariable(const FName& InOldName, const FNam
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InOldName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InOldName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
-		
+
 		// Renaming the property is not enough since we need to also modify the metadata to account for the change to DisplayName
 		if (Variables.RemovePropertyByName(InOldName) == EPropertyBagAlterationResult::Success)
 		{
 			Variable.Name = InNewName;
-			FRigVMPropertyDescription NewDesc = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+			FRigVMPropertyDescription NewDesc = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 			Variables.AddProperties({NewDesc});
 
 			// Restore original index
@@ -455,6 +500,8 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
 		RemoveMemberVariable(InName);
@@ -466,7 +513,7 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 		Variable.bPublic = bIsPublic;
 		Variable.bPrivate = bIsReadOnly;
 		Variable.DefaultValue = InDefaultValue;
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 
 		Variables.AddProperties({Description});
 
@@ -582,28 +629,6 @@ FString URigVMRuntimeAsset::GetVariableMetadataValue(const FName& InName, const 
 	return FString();
 }
 
-namespace UE::RigVM::Private
-{
-	/**
-	 * Returns every metadata key currently on a variable's property.
-	 *
-	 * A variable description only conveys the tooltip, category, expose on spawn and private
-	 * metadata, so rebuilding a property from one drops any other key it carried. Callers that
-	 * rebuild a property seed the new description with this to keep those keys.
-	 */
-	TMap<FName, FString> GetVariableMetaData(const FRigVMPropertyBag& InVariables, const FName& InName)
-	{
-		if (const FProperty* Property = InVariables.FindPropertyByName(InName))
-		{
-			if (const TMap<FName, FString>* MetaData = Property->GetMetaDataMap())
-			{
-				return *MetaData;
-			}
-		}
-		return TMap<FName, FString>();
-	}
-}
-
 bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue)
 {
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
@@ -612,14 +637,12 @@ bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FNa
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
-		TMap<FName, FString> MetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
 
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
-		MetaData.Append(Description.MetaData);
-		Description.MetaData = MoveTemp(MetaData);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Description.MetaData.FindOrAdd(InKey) = InValue;
 
 		Variables.AddProperties({Description});
@@ -643,14 +666,12 @@ bool URigVMRuntimeAsset::RemoveVariableMetadataValue(const FName& InName, const 
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
-		TMap<FName, FString> MetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
 
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
-		MetaData.Append(Description.MetaData);
-		Description.MetaData = MoveTemp(MetaData);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Description.MetaData.Remove(InKey);
 
 		Variables.AddProperties({Description});
@@ -674,11 +695,13 @@ bool URigVMRuntimeAsset::SetVariableExposeOnSpawn(const FName& InName, const boo
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposedOnSpawn = bInExposeOnSpawn;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -700,11 +723,13 @@ bool URigVMRuntimeAsset::SetVariableExposeToCinematics(const FName& InName, cons
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposeToCinematics = bInExposeToCinematics;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -726,11 +751,13 @@ bool URigVMRuntimeAsset::SetVariablePrivate(const FName& InName, const bool bInP
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPrivate = bInPrivate;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -752,11 +779,13 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPublic = bIsPublic;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -800,7 +829,10 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 
 	FRigVMPropertyDescription Description(*VariableName, CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.Guid = InVariableToCreate.GetGuid();
-	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
+	// CPF_Interp is deliberately not set here: it is what drives Expose to Cinematics, and an
+	// external variable carries no such flag. Callers that know the intended value follow this
+	// with SetVariableExposeToCinematics.
+	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance;
 	if (InVariableToCreate.IsPublic())
 	{
 		Description.PropertyFlags &= ~CPF_DisableEditOnInstance;
