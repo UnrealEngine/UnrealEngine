@@ -1,0 +1,327 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AnimNode/UAFAnimTree_EditorData.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFPropertyBinding.h"
+#include "BindingPropertyUtils.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
+#include "UAFAnimTreeTestUtils.h"
+#include "Param/ParamType.h"
+#include "UObject/Package.h"
+#include "Variables/AnimNextVariableReference.h"
+
+namespace UE::UAF::Tests
+{
+	/**
+	 * Friend of UUAFRigVMAssetEditorData.
+	 *
+	 * The binding walk and the mutate hook are both protected, and this test covers an override of
+	 * them, so it needs the same access the compiler and the rename helpers have.
+	 */
+	struct FUAFAnimTreeBindingTestFixture
+	{
+		// The anim tree factory leaves this to the load path, so a test-built asset has to do it by hand
+		// or the RigVM client has no outer and AddVariable asserts.
+		static void Initialize(UUAFRigVMAssetEditorData& InEditorData)
+		{
+			InEditorData.Initialize(/*bRecompileVM*/ false);
+		}
+
+		static void ForEachPropertyBinding(
+			const UUAFRigVMAssetEditorData& InEditorData,
+			TFunctionRef<void(const FUAFPropertyBinding&, const UE::UAF::UncookedOnly::FUAFBindingSite&)> InVisitor)
+		{
+			InEditorData.ForEachBindingProperty<FUAFPropertyBinding>(InVisitor);
+		}
+
+		static bool MutateBindableAtSite(
+			UUAFRigVMAssetEditorData& InEditorData,
+			const UE::UAF::UncookedOnly::FUAFBindingSite& InSite,
+			TFunctionRef<void(FBindableValueBase*)> InMutate)
+		{
+			return InEditorData.MutateBindableAtSite(InSite, InMutate, /*bSetupUndoRedo*/ false);
+		}
+	};
+}
+
+namespace UE::UAF::AnimNode::Tests
+{
+	namespace
+	{
+		// Keep file-local helpers in here. A unity build merges the anim tree test files into one
+		// translation unit, and anything declared directly in UE::UAF::AnimNode::Tests collides with
+		// the sibling files. Shared helpers belong in UAFAnimTreeTestUtils.h instead.
+		using FBindingFixture = UE::UAF::Tests::FUAFAnimTreeBindingTestFixture;
+
+		// An anim tree with its editor data wired up, so the binding walk has a graph to visit.
+		// The sibling graph tests build a graph directly under the asset; that shape is invisible to the
+		// walk, which reads the graph the editor data owns.
+		struct FTestAnimTreeWithEditorData
+		{
+			UUAFAnimTree* Asset = nullptr;
+			UUAFAnimTree_EditorData* EditorData = nullptr;
+
+			explicit FTestAnimTreeWithEditorData(bool bCreateGraph, FName InVariableName)
+			{
+				Asset = NewObject<UUAFAnimTree>(GetTransientPackage(), NAME_None, RF_Transient);
+				EditorData = NewObject<UUAFAnimTree_EditorData>(Asset, TEXT("EditorData"), RF_Transient);
+				Asset->SetEditorData(EditorData);
+				FBindingFixture::Initialize(*EditorData);
+
+				// A binding needs a variable that resolves, or FromName cannot stamp a Guid
+				EditorData->AddVariable(InVariableName, FAnimNextParamType::GetType<float>(), TEXT(""),
+					/*bSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+
+				if (bCreateGraph)
+				{
+					EditorData->CreateNewGraph();
+				}
+			}
+
+			UUAFRigVMAssetEditorData& AsBase() const
+			{
+				return *EditorData;
+			}
+		};
+
+		// A scale play rate desc whose multiplier is bound to a variable, so the walk has something to report
+		FUAFScalePlayRateNodeDesc MakeBoundScalePlayRateDesc(FName InVariableName, const UObject* InVariableOwner)
+		{
+			FUAFScalePlayRateNodeDesc Desc;
+
+			FUAFPropertyBinding Binding;
+			Binding.SourceType = EUAFBindingSourceType::Variable;
+			Binding.SourceVariable = FAnimNextVariableReference::FromName(InVariableName, InVariableOwner);
+			Desc.PlayRateMultiplier.SetBinding(MoveTemp(Binding));
+
+			return Desc;
+		}
+
+		// One reported binding site
+		struct FReportedBinding
+		{
+			const UObject* OwningObject = nullptr;
+			FString PropertyPath;
+		};
+
+		// Collects every FUAFPropertyBinding the editor data reports. That is the match type variable
+		// rename and replace uses, so it is the one worth asserting on.
+		TArray<FReportedBinding> CollectPropertyBindings(const UUAFRigVMAssetEditorData& InEditorData)
+		{
+			TArray<FReportedBinding> Reported;
+
+			FBindingFixture::ForEachPropertyBinding(InEditorData,
+				[&Reported](const FUAFPropertyBinding& InBinding, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite)
+				{
+					Reported.Add({ InSite.GetOwningObject(), InSite.PropertyPath });
+				});
+
+			return Reported;
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_GraphNodeBindingsAreReported, "Animation.AnimNext.Editor.AnimTree.Bindings.GraphNodes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_GraphNodeBindingsAreReported::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraph* Graph = Tree.EditorData->GetGraph();
+		if (!TestNotNull(TEXT("Editor data created a graph"), Graph))
+		{
+			return false;
+		}
+
+		// An empty graph reports nothing from the anim tree half of the walk
+		TestEqual(TEXT("Empty graph reports no bindings"), CollectPropertyBindings(Tree.AsBase()).Num(), 0);
+
+		const UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, MakeBoundScalePlayRateDesc(TEXT("Speed"), Tree.Asset));
+
+		const TArray<FReportedBinding> Reported = CollectPropertyBindings(Tree.AsBase());
+		if (!TestEqual(TEXT("The bound multiplier is reported once"), Reported.Num(), 1))
+		{
+			return false;
+		}
+
+		// The site has to point at the graph node, or MutateBindableAtSite cannot find the desc to write to
+		TestEqual(TEXT("The site's owning object is the graph node"), Reported[0].OwningObject, static_cast<const UObject*>(Node));
+		TestTrue(TEXT("The site's path names the bound property"), Reported[0].PropertyPath.Contains(TEXT("PlayRateMultiplier")));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_BakedDescIsReportedWithoutAGraph, "Animation.AnimNext.Editor.AnimTree.Bindings.NoGraph", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_BakedDescIsReportedWithoutAGraph::RunTest(const FString& InParameters)
+	{
+		// An asset predating the graph editor keeps its authored data in the baked NodeDesc until it is migrated
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ false, TEXT("Speed"));
+		TestNull(TEXT("No graph was created"), Tree.EditorData->GetGraph());
+
+		Tree.Asset->NodeDesc = FUAFAnimNodeDescEx::Make(
+			TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>(MakeBoundScalePlayRateDesc(TEXT("Speed"), Tree.Asset)),
+			{});
+
+		const TArray<FReportedBinding> Reported = CollectPropertyBindings(Tree.AsBase());
+		if (!TestEqual(TEXT("The bound multiplier is reported once"), Reported.Num(), 1))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("The site's owning object is the asset"), Reported[0].OwningObject, static_cast<const UObject*>(Tree.Asset));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_MutateWritesToTheAssetWithoutAGraph, "Animation.AnimNext.Editor.AnimTree.Bindings.MutateNoGraph", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_MutateWritesToTheAssetWithoutAGraph::RunTest(const FString& InParameters)
+	{
+		// A site the no-graph walk reports has to be writable too. Reporting a binding a rename cannot
+		// update would leave a never-migrated asset pointing at the old variable.
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ false, TEXT("Speed"));
+		Tree.EditorData->AddVariable(TEXT("Renamed"), FAnimNextParamType::GetType<float>(), TEXT(""),
+			/*bSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+
+		Tree.Asset->NodeDesc = FUAFAnimNodeDescEx::Make(
+			TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>(MakeBoundScalePlayRateDesc(TEXT("Speed"), Tree.Asset)),
+			{});
+
+		TArray<UE::UAF::UncookedOnly::FUAFBindingSite> Sites;
+		FBindingFixture::ForEachPropertyBinding(Tree.AsBase(),
+			[&Sites](const FUAFPropertyBinding& InBinding, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite)
+			{
+				Sites.Add(InSite);
+			});
+
+		if (!TestEqual(TEXT("One binding site was found"), Sites.Num(), 1))
+		{
+			return false;
+		}
+
+		const bool bHandled = FBindingFixture::MutateBindableAtSite(Tree.AsBase(), Sites[0],
+			[&Tree](FBindableValueBase* InBindable)
+			{
+				FUAFPropertyBinding NewBinding;
+				NewBinding.SourceType = EUAFBindingSourceType::Variable;
+				NewBinding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("Renamed"), Tree.Asset);
+				InBindable->SetBinding(MoveTemp(NewBinding));
+			});
+
+		if (!TestTrue(TEXT("The mutation was handled"), bHandled))
+		{
+			return false;
+		}
+
+		// The authored half took the write
+		const FUAFPropertyBinding* AuthoredBinding =
+			Tree.Asset->NodeDesc.GetBase().Get<FUAFScalePlayRateNodeDesc>().PlayRateMultiplier.GetBinding();
+		if (!TestNotNull(TEXT("The authored multiplier has a binding"), AuthoredBinding))
+		{
+			return false;
+		}
+		TestEqual(TEXT("The authored binding names the new variable"), AuthoredBinding->SourceVariable.GetName(), FName(TEXT("Renamed")));
+
+		// The baked half is what the runtime reads, so it has to be rebuilt from the authored one
+		const FUAFPropertyBinding* BakedBinding =
+			Tree.Asset->NodeDesc.Get().Get<FUAFScalePlayRateNodeDesc>().PlayRateMultiplier.GetBinding();
+		if (!TestNotNull(TEXT("The baked multiplier has a binding"), BakedBinding))
+		{
+			return false;
+		}
+		TestEqual(TEXT("The baked binding names the new variable"), BakedBinding->SourceVariable.GetName(), FName(TEXT("Renamed")));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_MutateWritesToTheGraphNode, "Animation.AnimNext.Editor.AnimTree.Bindings.Mutate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_MutateWritesToTheGraphNode::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraph* Graph = Tree.EditorData->GetGraph();
+		if (!TestNotNull(TEXT("Editor data created a graph"), Graph))
+		{
+			return false;
+		}
+
+		// The rename target has to exist as well, or the replacement reference cannot be built
+		Tree.EditorData->AddVariable(TEXT("Renamed"), FAnimNextParamType::GetType<float>(), TEXT(""),
+			/*bSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+
+		UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, MakeBoundScalePlayRateDesc(TEXT("Speed"), Tree.Asset));
+
+		// Connect the node to the output, so the rebake the mutation triggers produces a real descriptor
+		UUAFAnimTreeEdGraphOutputNode* OutputNode = Graph->FindOutputNode();
+		if (!TestNotNull(TEXT("The graph has an output node"), OutputNode))
+		{
+			return false;
+		}
+		OutputNode->GetInputPin()->MakeLinkTo(Node->GetOutputPin());
+
+		// Reproduce what a variable rename does: find the site, then write the new reference through it
+		TArray<UE::UAF::UncookedOnly::FUAFBindingSite> Sites;
+		FBindingFixture::ForEachPropertyBinding(Tree.AsBase(),
+			[&Sites](const FUAFPropertyBinding& InBinding, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite)
+			{
+				Sites.Add(InSite);
+			});
+
+		if (!TestEqual(TEXT("One binding site was found"), Sites.Num(), 1))
+		{
+			return false;
+		}
+
+		const bool bHandled = FBindingFixture::MutateBindableAtSite(Tree.AsBase(), Sites[0],
+			[&Tree](FBindableValueBase* InBindable)
+			{
+				FUAFPropertyBinding NewBinding;
+				NewBinding.SourceType = EUAFBindingSourceType::Variable;
+				NewBinding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("Renamed"), Tree.Asset);
+				InBindable->SetBinding(MoveTemp(NewBinding));
+			});
+
+		TestTrue(TEXT("The mutation was handled"), bHandled);
+
+		// The write must land on the graph node's desc, which is the data the next bake reads
+		const FUAFScalePlayRateNodeDesc& Desc = Node->NodeData.Get<FUAFScalePlayRateNodeDesc>();
+		const FUAFPropertyBinding* Binding = Desc.PlayRateMultiplier.GetBinding();
+		if (!TestNotNull(TEXT("The multiplier still has a binding"), Binding))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("The binding names the new variable"), Binding->SourceVariable.GetName(), FName(TEXT("Renamed")));
+
+		// The mutation marks the graph stale, which auto-recompile turns into a rebake. Without that the
+		// runtime would keep reading a baked descriptor that still names the old variable.
+		const TInstancedStruct<FUAFAnimNodeDesc>& BakedDesc = Tree.Asset->NodeDesc.Get();
+		if (!TestTrue(TEXT("The asset re-baked its descriptor"), BakedDesc.IsValid()))
+		{
+			return false;
+		}
+
+		const FUAFPropertyBinding* BakedBinding = BakedDesc.Get<FUAFScalePlayRateNodeDesc>().PlayRateMultiplier.GetBinding();
+		if (!TestNotNull(TEXT("The baked multiplier has a binding"), BakedBinding))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("The baked binding names the new variable"), BakedBinding->SourceVariable.GetName(), FName(TEXT("Renamed")));
+
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

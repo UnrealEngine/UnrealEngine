@@ -4,9 +4,11 @@
 
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
 #include "AnimNode/UAFAnimTreeWorkspaceAssetUserData.h"
+#include "BindingPropertyUtils.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
@@ -87,6 +89,100 @@ void UUAFAnimTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetting
 	}
 
 	BakeGraphToNodeDesc(UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset));
+}
+
+void UUAFAnimTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
+{
+	// The base walks RigVM pin defaults. An anim tree keeps its bindings in anim node descs instead, so
+	// without the walk below they stay invisible to binding validation, to function wrapper generation,
+	// and to variable rename and replace.
+	Super::ForEachBindingProperty(InMatchType, InVisitor);
+
+	if (Graph != nullptr)
+	{
+		// The graph holds the authored descs. Walk those rather than the asset's baked NodeDesc, so a
+		// mutation lands on the data the user edits and survives the next bake.
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (const UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
+			{
+				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*AnimNode, InMatchType, InVisitor, AnimNode);
+			}
+		}
+
+		return;
+	}
+
+	// An asset predating the graph editor has no graph until GetOrCreateGraph migrates it, so its baked
+	// NodeDesc is the only copy of the authored data.
+	if (const UE::UAF::UUAFAnimTree* Asset = GetTypedOuter<UE::UAF::UUAFAnimTree>())
+	{
+		UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Asset, InMatchType, InVisitor, Asset);
+	}
+}
+
+bool UUAFAnimTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	// Base owns RigVM-pin bindings; only non-base sites fall through to the graph node that hosts the desc.
+	if (Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	UObject* OwningObject = const_cast<UObject*>(InSite.GetOwningObject());
+
+	// The graph half of ForEachBindingProperty reports sites owned by the node holding the authored desc
+	if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(OwningObject))
+	{
+		FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(AnimNode, AnimNode->GetClass(), InSite.PropertyPath);
+		if (Bindable == nullptr)
+		{
+			return false;
+		}
+
+		if (bSetupUndoRedo)
+		{
+			AnimNode->Modify();
+		}
+
+		InMutate(Bindable);
+
+		// The baked NodeDesc no longer matches the authored desc
+		AnimNode->MarkGraphModifiedForCompile();
+
+		return true;
+	}
+
+	// The no-graph half reports sites owned by the asset. Those have to be writable here as well, or a
+	// rename would report a binding on a never-migrated asset and then fail to update it.
+	UE::UAF::UUAFAnimTree* Asset = Cast<UE::UAF::UUAFAnimTree>(OwningObject);
+	if (Asset == nullptr || Asset != GetTypedOuter<UE::UAF::UUAFAnimTree>())
+	{
+		return false;
+	}
+
+	// Returns false for a path the resolver cannot express, such as one running through the NodeDesc
+	// modifier array. That matches the base class, which also declines pin shapes it cannot resolve.
+	FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(Asset, Asset->GetClass(), InSite.PropertyPath);
+	if (Bindable == nullptr)
+	{
+		return false;
+	}
+
+	if (bSetupUndoRedo)
+	{
+		Asset->Modify();
+	}
+
+	InMutate(Bindable);
+
+	// BaseNode and ModifierNodes are the authored halves; BakedNode is derived from them and is what the
+	// runtime reads. Rebuild it, or the write would not take effect until the asset is saved and reloaded.
+	const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> AuthoredBase = Asset->NodeDesc.GetBase();
+	const TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> AuthoredModifiers = Asset->NodeDesc.GetModifiers();
+	Asset->NodeDesc.Build(AuthoredBase, AuthoredModifiers);
+
+	return true;
 }
 
 TSubclassOf<UAssetUserData> UUAFAnimTree_EditorData::GetAssetUserDataClass() const
