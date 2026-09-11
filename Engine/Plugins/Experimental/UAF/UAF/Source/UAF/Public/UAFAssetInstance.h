@@ -23,7 +23,7 @@ struct FUAFScriptComponent;
 struct FAnimNextModuleInstance;
 struct FAnimNextModuleContextData;
 
-namespace UE::UAF::Tests { struct FUAFBindingTestFixture; struct FUAFNotifyHandlerTestFixture; }
+namespace UE::UAF::Tests { struct FUAFBindingTestFixture; struct FUAFNotifyHandlerTestFixture; struct FUAFAnimNodeTestFixture; }
 
 namespace UE::UAF
 {
@@ -384,6 +384,7 @@ protected:
 	friend UE::UAF::FLayerStackTrait;
 	friend struct UE::UAF::Tests::FUAFBindingTestFixture;
 	friend struct UE::UAF::Tests::FUAFNotifyHandlerTestFixture;
+	friend struct UE::UAF::Tests::FUAFAnimNodeTestFixture;
 
 	FName GetDebugName() const
 	{

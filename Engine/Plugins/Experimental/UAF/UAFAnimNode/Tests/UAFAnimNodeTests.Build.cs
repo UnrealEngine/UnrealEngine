@@ -20,6 +20,7 @@ public class UAFAnimNodeTests : TestModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"RigVM",
 				"UAF",
 				"UAFAnimNode"
 			}
