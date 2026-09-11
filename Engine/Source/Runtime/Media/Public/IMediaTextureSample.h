@@ -132,6 +132,9 @@ enum class EMediaTextureSampleFormat
 
 	/** BC6H HDR (linear half-float RGB, no alpha). Maps to PF_BC6H. */
 	BC6H,
+
+	/** 4:4:4 RGB, 10-bit per component, big-endian 2:10:10:10, SMPTE video levels (r210). */
+	RGB10_BE,
 };
 
 namespace MediaTextureSampleFormat

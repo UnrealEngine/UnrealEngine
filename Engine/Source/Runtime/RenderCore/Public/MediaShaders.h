@@ -16,7 +16,9 @@ namespace UE {
 	}
 }
 
-/** MAX number of conversion operations. Reflects MAX in EMediaCaptureConversionOperation */
+/** Exclusive upper bound for FModifyAlphaSwizzleRgbaPS conversion permutations (through SET_ALPHA_ONE).
+ *  Dedicated conversion shaders and CUSTOM do not use this permutation domain.
+ */
 #define NUM_MEDIA_SHADERS_CONVERSION_OP 5
 
 
@@ -688,6 +690,27 @@ public:
 
 
 /**
+ * Pixel shader to convert RGB 10 bits big-endian 2:10:10:10 (r210) to RGB
+ *
+ * This shader expects a single texture in PF_R32_UINT format, read as one packed uint per texel.
+ */
+class FRGB10BigConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FRGB10BigConvertPS, Global, RENDERCORE_API);
+
+public:
+	FRGB10BigConvertPS() { }
+
+	FRGB10BigConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+};
+
+
+/**
  * Pixel shader to convert a YVYU frame to RGBA.
  *
  * This shader expects a YVYU frame packed into a single texture in PF_B8G8R8A8
@@ -804,6 +827,30 @@ public:
 public:
 	/** Allocates and setup shader parameter in the incoming graph builder */
 	RENDERCORE_API FRGB10toYUVv210ConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBATexture, const FMatrix& ColorTransform, const FVector& YUVOffset, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture);
+};
+
+/**
+ * Pixel shader to convert RGB 10 bits to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
+ *
+ * RGB stays RGB: no colour transform matrix or YUV offset involved.
+ */
+class FRGB10toR210ConvertPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FRGB10toR210ConvertPS, RENDERCORE_API);
+
+	SHADER_USE_PARAMETER_STRUCT(FRGB10toR210ConvertPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(uint32, DoLinearToSrgb)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	/** Allocates and setup shader parameter in the incoming graph builder */
+	RENDERCORE_API FRGB10toR210ConvertPS::FParameters* AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture);
 };
 
 /**

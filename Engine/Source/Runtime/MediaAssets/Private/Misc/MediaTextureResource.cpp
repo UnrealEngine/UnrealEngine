@@ -259,6 +259,10 @@ namespace MediaTextureResourceHelpers
 		case EMediaTextureSampleFormat::CharBGR10A2:
 			return PF_A2B10G10R10;
 
+		case EMediaTextureSampleFormat::RGB10_BE:
+			// Raw 32-bit words: the shader byte-swaps before unpacking the 10-bit fields.
+			return PF_R32_UINT;
+
 		case EMediaTextureSampleFormat::ABGR16:
 			return PF_A16B16G16R16;
 
@@ -324,6 +328,7 @@ namespace MediaTextureResourceHelpers
 		{
 		case EMediaTextureSampleFormat::CharBGR10A2:
 		case EMediaTextureSampleFormat::YUVv210:
+		case EMediaTextureSampleFormat::RGB10_BE:
 		{
 			if (Sample->GetEncodingType() != UE::Color::EEncoding::Linear)
 			{
@@ -1447,6 +1452,25 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 						FRHIViewDesc::CreateTextureSRV()
 							.SetDimensionFromTexture(InputTexture)
 							.SetFormat(PF_R16G16B16A16_UINT));
+
+					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SRV, OutputDim, Sample->GetEncodingType(), ColorSpaceMtx, Sample->GetToneMapMethod());
+				}
+				break;
+
+				// 10-bit RGB 4:4:4, big-endian 2:10:10:10 (r210)
+				case EMediaTextureSampleFormat::RGB10_BE:
+				{
+					FMatrix44f ColorSpaceMtx;
+					GetColorSpaceConversionMatrixForSample(Sample, ColorSpaceMtx);
+
+					TShaderMapRef<FRGB10BigConvertPS> ConvertShader(ShaderMap);
+					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+					FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(
+						InputTexture,
+						FRHIViewDesc::CreateTextureSRV()
+							.SetDimensionFromTexture(InputTexture)
+							.SetFormat(PF_R32_UINT));
 
 					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SRV, OutputDim, Sample->GetEncodingType(), ColorSpaceMtx, Sample->GetToneMapMethod());
 				}

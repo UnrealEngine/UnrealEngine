@@ -988,6 +988,38 @@ void FARGB16BigConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedPara
 	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FARGB16BigConvertUB>(), Data);
 }
 
+/* FRGB10BigConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10BigConvertUB, )
+SHADER_PARAMETER(FMatrix44f, CSTransform)
+SHADER_PARAMETER(uint32, OutputWidth)
+SHADER_PARAMETER(uint32, OutputHeight)
+SHADER_PARAMETER_SRV(Texture2D<uint>, Texture)
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
+SHADER_PARAMETER(uint32, ToneMapMethod)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FRGB10BigConvertUB, "RGB10BigConvertUB");
+IMPLEMENT_SHADER_TYPE(, FRGB10BigConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("RGB10BigConvertPS"), SF_Pixel);
+
+
+void FRGB10BigConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FShaderResourceViewRHIRef SRV, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod)
+{
+	FRGB10BigConvertUB UB;
+	{
+		UB.Texture = SRV;
+		UB.OutputWidth = OutputDimensions.X;
+		UB.OutputHeight = OutputDimensions.Y;
+		UB.CSTransform = CSTransform;
+		UB.EOTF = static_cast<uint32>(Encoding);
+		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
+	}
+
+	TUniformBufferRef<FRGB10BigConvertUB> Data = TUniformBufferRef<FRGB10BigConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FRGB10BigConvertUB>(), Data);
+}
+
 /* FYUY2ConvertPS shader
  *****************************************************************************/
 
@@ -1152,6 +1184,24 @@ FRGB10toYUVv210ConvertPS::FParameters* FRGB10toYUVv210ConvertPS::AllocateAndSetP
 	const float PaddedResolution = float(uint32((RGBATexture->Desc.Extent.X + 47) / 48) * 48);
 	Parameters->PaddingScale = PaddedResolution / (float)RGBATexture->Desc.Extent.X;
 
+	Parameters->RenderTargets[0] = FRenderTargetBinding{ OutputTexture, ERenderTargetLoadAction::ENoAction };
+
+	return Parameters;
+}
+
+
+/* FRGB10toR210ConvertPS shader
+ *****************************************************************************/
+
+IMPLEMENT_GLOBAL_SHADER(FRGB10toR210ConvertPS, "/Engine/Private/MediaShaders.usf", "RGB10toR210ConvertPS", SF_Pixel);
+
+FRGB10toR210ConvertPS::FParameters* FRGB10toR210ConvertPS::AllocateAndSetParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef RGBTexture, bool bDoLinearToSrgb, FRDGTextureRef OutputTexture)
+{
+	FRGB10toR210ConvertPS::FParameters* Parameters = GraphBuilder.AllocParameters<FRGB10toR210ConvertPS::FParameters>();
+
+	Parameters->InputTexture = RGBTexture;
+	Parameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	Parameters->DoLinearToSrgb = bDoLinearToSrgb;
 	Parameters->RenderTargets[0] = FRenderTargetBinding{ OutputTexture, ERenderTargetLoadAction::ENoAction };
 
 	return Parameters;
