@@ -718,7 +718,6 @@ function showNoProject() {
 	document.getElementById("changeerror").classList.add("hidden");
 	// Nothing to sync or filter until there is a project.
 	document.getElementById("syncbutton").disabled = true;
-	document.getElementById("filterbutton").disabled = true;
 }
 
 /*
@@ -738,18 +737,17 @@ function renderProjectTabs(projects) {
 		if (project.active) {
 			tab.classList.add("active");
 		} else {
-			tab.addEventListener("click", () => activateProject(project.rootDir));
-
-			// Forgetting a project is only offered for the ones not on screen, which sidesteps having to
-			// decide what the window should show afterwards.
-			const close = el("span", "close", "×");
-			close.title = "Forget this project";
-			close.addEventListener("click", (event) => {
-				event.stopPropagation();
-				removeProject(project);
-			});
-			tab.appendChild(close);
+			tab.addEventListener("click", () => activateProject(project));
 		}
+		const close = el("button", "close", "×");
+		close.type = "button";
+		close.title = `Remove ${project.name} from UGS`;
+		close.setAttribute("aria-label", close.title);
+		close.addEventListener("click", (event) => {
+			event.stopPropagation();
+			removeProject(project);
+		});
+		tab.appendChild(close);
 		strip.insertBefore(tab, addTab);
 	}
 }
@@ -758,11 +756,11 @@ function renderProjectTabs(projects) {
  * Switches project. Unlike a background refresh this does clear the list: the rows belong to the project
  * being left, and the new project's monitor has its own first pass to make.
  */
-async function activateProject(rootDir) {
+async function activateProject(project) {
 	const response = await fetch("api/projects/activate", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ rootDir })
+		body: JSON.stringify({ rootDir: project.rootDir, projectPath: project.projectPath })
 	});
 	const body = await response.json().catch(() => ({}));
 	if (!response.ok) {
@@ -776,6 +774,7 @@ async function activateProject(rootDir) {
 }
 
 function resetForProjectSwitch() {
+	refreshProjectLogo();
 	// Invalidates any request already in flight, and frees the fetch slot so the new project's first
 	// refresh is not skipped while the old one is still waiting on the network.
 	state.projectEpoch++;
@@ -783,7 +782,6 @@ function resetForProjectSwitch() {
 	state.hasProject = true;
 	document.body.classList.remove("noproject");
 	document.getElementById("syncbutton").disabled = false;
-	document.getElementById("filterbutton").disabled = false;
 	if (state.changePollTimer !== null) {
 		window.clearTimeout(state.changePollTimer);
 		state.changePollTimer = null;
@@ -807,18 +805,24 @@ function resetForProjectSwitch() {
 }
 
 async function removeProject(project) {
-	if (!window.confirm(`Forget ${project.name}?\n\nThe workspace at ${project.rootDir} is left untouched.`)) {
+	if (!window.confirm(`Remove ${project.name} from UGS?\n\nYour workspace files at ${project.rootDir} will be kept. You can add the project again with +.`)) {
 		return;
 	}
 
 	const response = await fetch("api/projects/remove", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ rootDir: project.rootDir })
+		body: JSON.stringify({ rootDir: project.rootDir, projectPath: project.projectPath })
 	});
 	const body = await response.json().catch(() => ({}));
 	if (response.ok) {
+		resetForProjectSwitch();
 		renderProjectTabs(body.projects || []);
+		if ((body.projects || []).some((entry) => entry.active)) {
+			await load();
+		} else {
+			showNoProject();
+		}
 	} else {
 		showError(body.error || "Could not remove that project.");
 	}
@@ -829,6 +833,55 @@ function openAddProject() {
 	document.getElementById("adderror").textContent = "";
 	document.getElementById("addoutput").classList.add("hidden");
 	document.getElementById("addpath").focus();
+}
+
+let browseParent = null;
+let browseEpoch = 0;
+async function browseProjects(path) {
+	const epoch = ++browseEpoch;
+	const dialog = document.getElementById("browsedialog");
+	const entries = document.getElementById("browseentries");
+	const error = document.getElementById("browseerror");
+	dialog.classList.remove("hidden");
+	error.textContent = "";
+	entries.replaceChildren(el("div", "dim", "Loading…"));
+	try {
+		const response = await fetch("api/projects/browse?path=" + encodeURIComponent(path || "~"));
+		const body = await response.json();
+		if (epoch !== browseEpoch) return;
+		if (!response.ok) throw new Error(body.error || "Could not open that folder.");
+		document.getElementById("browsepath").value = body.path;
+		browseParent = body.parent;
+		document.getElementById("browseup").disabled = !browseParent;
+		entries.replaceChildren();
+		for (const entry of body.entries) {
+			const button = el("button", "browseentry", (entry.isDirectory ? "📁 " : "◇ ") + entry.name);
+			button.type = "button";
+			button.title = entry.path;
+			button.addEventListener("click", () => {
+				if (entry.isDirectory) {
+					browseProjects(entry.path);
+				} else {
+					document.getElementById("addpath").value = entry.path;
+					document.getElementById("addproject").value = "";
+					closeProjectBrowser();
+					document.getElementById("addok").focus();
+				}
+			});
+			entries.appendChild(button);
+		}
+		if (!body.entries.length) entries.appendChild(el("div", "dim", "No folders or .uproject files here."));
+	} catch (err) {
+		if (epoch !== browseEpoch) return;
+		entries.replaceChildren();
+		error.textContent = err.message;
+	}
+}
+
+function closeProjectBrowser() {
+	browseEpoch++;
+	document.getElementById("browsedialog").classList.add("hidden");
+	document.getElementById("addbrowse").focus();
 }
 
 function closeAddProject() {
@@ -1057,6 +1110,7 @@ async function pollJob() {
 
 let filterScope = "workspace";   // matches the active tab: "workspace" or "global"
 let filterData = null;
+let filterRequestEpoch = 0;
 
 // Pending edits, committed as one 'ugs filter' call when Save is pressed - the WinForms dialog's OK.
 let pending = { include: new Set(), exclude: new Set(), general: {}, view: null };
@@ -1078,19 +1132,26 @@ function updateDirtyIndicator() {
 }
 
 async function openFilter() {
+	discardFilterEdits();
 	document.getElementById("filterdialog").classList.remove("hidden");
-	resetPending();
 	await refreshFilter();
 }
 
 async function refreshFilter() {
+	const epoch = ++filterRequestEpoch;
 	const container = document.getElementById("filtercategories");
 	container.textContent = "Loading…";
 	try {
 		const response = await fetch("api/filter");
-		filterData = await response.json();
+		if (!response.ok) {
+			throw new Error(`HTTP ${response.status}`);
+		}
+		const data = await response.json();
+		if (epoch !== filterRequestEpoch) { return; }
+		filterData = data;
 		renderFilter();
 	} catch (err) {
+		if (epoch !== filterRequestEpoch) { return; }
 		container.textContent = "Failed to read filter: " + err.message;
 	}
 }
@@ -1226,8 +1287,17 @@ function hideFilter() {
 
 // Cancel discards pending edits; anything already applied stays applied.
 function cancelFilter() {
-	resetPending();
+	filterRequestEpoch++;
+	discardFilterEdits();
 	hideFilter();
+}
+
+function discardFilterEdits() {
+	resetPending();
+	// Restore the controls immediately, including when the next server read is slow or fails.
+	document.getElementById("viewtext").value = (scopeSettings().view || []).join("\n");
+	renderFilter();
+	updateDirtyIndicator();
 }
 
 // ---- Resizable columns ------------------------------------------------------
@@ -1374,7 +1444,6 @@ document.addEventListener("keydown", (event) => {
 
 document.getElementById("syncbutton").addEventListener("click", () => startSync(state.selectedChange, false));
 document.getElementById("syncnowlink").addEventListener("click", (e) => { e.preventDefault(); startSync(state.selectedChange, false); });
-document.getElementById("filterbutton").addEventListener("click", openFilter);
 document.getElementById("filterlink").addEventListener("click", (e) => { e.preventDefault(); openFilter(); });
 document.getElementById("filterok").addEventListener("click", () => saveFilter(true));
 document.getElementById("filterapply").addEventListener("click", () => saveFilter(false));
@@ -1505,10 +1574,16 @@ document.getElementById("toolhorde").addEventListener("click", (e) => {
 	}
 });
 
-// /api/logo 404s for a project with no Build/UnrealGameSync.png. Take the image out of the layout rather
-// than leaving a broken-image placeholder in the header.
+// Attach handlers before starting the request; a local 404 can finish before this script loads.
+// Keep missing artwork hidden, and refresh it when the active project changes.
 const projectLogo = document.getElementById("projectlogo");
+projectLogo.addEventListener("load", () => projectLogo.classList.remove("hidden"));
 projectLogo.addEventListener("error", () => projectLogo.classList.add("hidden"));
+function refreshProjectLogo() {
+	projectLogo.classList.add("hidden");
+	projectLogo.src = "api/logo?project=" + Date.now();
+}
+refreshProjectLogo();
 
 const darkModeCheckbox = document.getElementById("darkmode");
 darkModeCheckbox.addEventListener("change", (event) => {
@@ -1546,6 +1621,17 @@ document.getElementById("refreshbutton").addEventListener("click", () => forceRe
 document.getElementById("addprojecttab").addEventListener("click", () => openAddProject());
 document.getElementById("addcancel").addEventListener("click", () => closeAddProject());
 document.getElementById("addok").addEventListener("click", () => submitAddProject());
+document.getElementById("addbrowse").addEventListener("click", () => browseProjects(document.getElementById("addpath").value));
+document.getElementById("browseup").addEventListener("click", () => browseProjects(browseParent));
+document.getElementById("browsehome").addEventListener("click", () => browseProjects("~"));
+document.getElementById("browsego").addEventListener("click", () => browseProjects(document.getElementById("browsepath").value));
+document.getElementById("browsecancel").addEventListener("click", closeProjectBrowser);
+document.getElementById("browsedialog").addEventListener("keydown", (event) => {
+	if (event.key === "Escape") { event.preventDefault(); closeProjectBrowser(); }
+});
+document.getElementById("browsepath").addEventListener("keydown", (event) => {
+	if (event.key === "Enter") { event.preventDefault(); browseProjects(event.target.value); }
+});
 // Enter submits from either field, since the dialog is two text boxes and a button.
 for (const id of ["addpath", "addproject"]) {
 	document.getElementById(id).addEventListener("keydown", (event) => {

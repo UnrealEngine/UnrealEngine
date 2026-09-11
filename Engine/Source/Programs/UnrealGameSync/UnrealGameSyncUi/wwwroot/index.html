@@ -24,7 +24,7 @@
 		<div class="projectheader">
 			<div class="projectblock">
 				<!-- Comes from the workspace, not from wwwroot: see /api/logo. Hidden when the project has none. -->
-				<img id="projectlogo" class="projectlogo" src="api/logo" alt="" />
+				<img id="projectlogo" class="projectlogo hidden" alt="" />
 					<div class="streamname" id="headerstream">&mdash;</div>
 			</div>
 			<div class="projectinfo">
@@ -94,7 +94,6 @@
 		</div>
 
 		<div class="statuspanel">
-			<button id="filterbutton">Filter&hellip;</button>
 			<div id="syncstatus" class="syncstatus">&mdash;</div>
 			<!-- Fast sync asks Perforce for the range between the current and target change instead of
 			     enumerating the whole workspace. It falls back on its own when the range cannot be used, so
@@ -134,13 +133,13 @@
 			<span class="spacer"></span>
 		</div>
 		<div class="dialogbody">
-			<p class="dim">Point this at a <code>.uproject</code> inside a Perforce workspace. An already
-				initialised workspace is added as it is; anything else is set up with <code>ugs init</code>
-				first.</p>
+			<p class="dim">Choose a <code>.uproject</code> inside a Perforce workspace.
+				Projects in the same workspace open in separate tabs.</p>
 
 			<label class="field">
 				<span>Project or workspace path</span>
-				<input type="text" id="addpath" spellcheck="false" placeholder="/path/to/workspace/Game/Game.uproject" />
+				<span class="pathpicker"><input type="text" id="addpath" spellcheck="false" placeholder="~/p4/workspace/Game/Game.uproject" />
+					<button type="button" id="addbrowse">Browse…</button></span>
 			</label>
 
 			<label class="field">
@@ -159,6 +158,16 @@
 			<button id="addok">Add</button>
 			<button id="addcancel">Cancel</button>
 		</div>
+	</div>
+
+	<div id="browsedialog" class="dialog small hidden" role="dialog" aria-modal="true" aria-labelledby="browsetitle">
+		<div class="dialogtitle"><span id="browsetitle">Choose a .uproject</span></div>
+		<div class="dialogbody">
+			<div class="browsetoolbar"><button id="browsehome" type="button" class="small">Home</button><button id="browseup" type="button" class="small">Up</button></div>
+			<label class="field"><span>Folder</span><span class="pathpicker"><input id="browsepath" type="text" spellcheck="false" /><button id="browsego" type="button" class="small">Go</button></span></label>
+			<div id="browseentries" aria-label="Folders and projects"></div>
+		</div>
+		<div class="dialogfooter"><span id="browseerror" class="dialogerror"></span><span class="spacer"></span><button id="browsecancel" type="button">Cancel</button></div>
 	</div>
 
 	<!-- Sync filter, backed by 'ugs filter'. Laid out like the WinForms Sync Filter window. -->

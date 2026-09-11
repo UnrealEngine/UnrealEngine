@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -21,27 +22,29 @@ namespace UnrealGameSyncUi
 	///
 	/// The WinForms client does this through its tool framework: 'ugs tools' downloads a package from the
 	/// depot path in Deployment.json and runs the InstallCommand from the descriptor beside it. None of that
-	/// reaches Linux - ToolsCommand is gated to Windows, only the Windows build is submitted to that depot
-	/// path, and the descriptor's InstallCommand is a Windows executable. The Linux build is published to
-	/// Horde instead, as 'submit-tool-linux', and carries its own InstallSubmitTool.sh.
+	/// reaches Linux or macOS - ToolsCommand is gated to Windows, only the Windows build is submitted to
+	/// that depot path, and the descriptor's InstallCommand is a Windows executable. The other platforms
+	/// are published to Horde instead, as 'submit-tool-linux' and 'submit-tool-mac'.
 	///
 	/// So this goes straight at it: fetch the Horde package, unpack it, and write the P4V entry. Two
 	/// deliberate differences from running the shipped script:
 	///
 	///  - The entry is written with System.Xml rather than by shelling out to xmlstarlet, which the script
 	///    requires and which is not installed by default on any distro I have seen.
-	///  - The arguments omit the '-n --args' prefix the script passes. That is the macOS 'open' idiom, and
-	///    the Mac script needs it because its Command is a .app bundle; the Linux script sets Command to
-	///    SubmitTool.sh and keeps the prefix anyway, so those two tokens would reach the tool as stray
-	///    arguments. The Windows descriptor does not have them.
+	///  - The '-n --args' prefix is only included on macOS, where P4V opens a .app bundle. On Linux the
+	///    command is a shell script, so those tokens would reach the tool as stray arguments.
 	/// </summary>
 	static class SubmitToolInstaller
 	{
 		/// <summary>
-		/// The Horde tool id for the Linux build. Published by Engine/Restricted/NotForLicensees/Build/
+		/// The Horde tool id for this host. Published by Engine/Restricted/NotForLicensees/Build/
 		/// SubmitTool.xml, from the same job and changelist as the Windows and Mac builds.
 		/// </summary>
-		const string HordeToolId = "submit-tool-linux";
+		static string HordeToolId => OperatingSystem.IsMacOS() ? "submit-tool-mac" : "submit-tool-linux";
+		static string LauncherPath => OperatingSystem.IsMacOS() ? "Mac/SubmitTool.app" : "Linux/SubmitTool.sh";
+		static string BinaryPath => OperatingSystem.IsMacOS()
+			? "Mac/SubmitTool.app/Contents/MacOS/SubmitTool"
+			: "Linux/Engine/Binaries/Linux/SubmitTool";
 
 		/// <summary>
 		/// Name of the P4V custom tool, and the menu entry it appears under. The package carries the same
@@ -105,14 +108,13 @@ namespace UnrealGameSyncUi
 				long sizeMb = FileReference.Exists(zipFile) ? new FileInfo(zipFile.FullName).Length / (1024 * 1024) : 0;
 				log.Add($"Downloaded {sizeMb} MB, extracting to {toolDir}");
 
-				ZipFile.ExtractToDirectory(zipFile.FullName, stagingDir.FullName);
+				await ExtractPackageAsync(zipFile, stagingDir, cancellationToken);
 				FileReference.Delete(zipFile);
 
-				FileReference launcher = FileReference.Combine(stagingDir, "Linux", "SubmitTool.sh");
-				if (!FileReference.Exists(launcher))
+				if (!HasLauncher(stagingDir) || !FileReference.Exists(FileReference.Combine(stagingDir, BinaryPath)))
 				{
 					TryDelete(stagingDir);
-					return new Result(false, String.Join('\n', log), $"The package did not contain Linux/SubmitTool.sh, so it is not the Linux build.");
+					return new Result(false, String.Join('\n', log), $"The package did not contain {LauncherPath} and {BinaryPath}; expected {HordeToolId}.");
 				}
 
 				// Swap the unpacked copy into place only once it looks complete, so a failed download cannot
@@ -122,13 +124,17 @@ namespace UnrealGameSyncUi
 
 				// ZipFile does not carry the entries' unix modes across on every runtime, and the launcher
 				// has to be executable for P4V to run it. It chmods the binary beside it on the way in.
-				MakeExecutable(FileReference.Combine(toolDir, "Linux", "SubmitTool.sh"), log);
-				MakeExecutable(FileReference.Combine(toolDir, "Linux", "Engine", "Binaries", "Linux", "SubmitTool"), log);
+				if (!OperatingSystem.IsMacOS())
+				{
+					MakeExecutable(FileReference.Combine(toolDir, LauncherPath), log);
+				}
+				MakeExecutable(FileReference.Combine(toolDir, BinaryPath), log);
 
 				string menuName = ReadMenuName(toolDir);
 				FileReference customTools = GetP4vCustomToolsFile();
-				string command = FileReference.Combine(toolDir, "Linux", "SubmitTool.sh").FullName;
-				string arguments = String.Format(ToolArgumentsFormat, workspaceRoot.FullName);
+				string command = Path.Combine(toolDir.FullName, LauncherPath);
+				string arguments = (OperatingSystem.IsMacOS() ? "-n --args " : String.Empty)
+					+ String.Format(ToolArgumentsFormat, workspaceRoot.FullName);
 
 				WriteP4vCustomTool(customTools, menuName, command, arguments);
 				log.Add($"Registered '{menuName}' in {customTools}");
@@ -150,7 +156,44 @@ namespace UnrealGameSyncUi
 		/// </summary>
 		public static bool IsInstalled()
 		{
-			return FileReference.Exists(FileReference.Combine(GetToolDir(), "Linux", "SubmitTool.sh"));
+			return HasLauncher(GetToolDir());
+		}
+
+		static bool HasLauncher(DirectoryReference toolDir) => OperatingSystem.IsMacOS()
+			? DirectoryReference.Exists(DirectoryReference.Combine(toolDir, LauncherPath))
+			: FileReference.Exists(FileReference.Combine(toolDir, LauncherPath));
+
+		static async Task ExtractPackageAsync(FileReference zipFile, DirectoryReference stagingDir, CancellationToken cancellationToken)
+		{
+			if (!OperatingSystem.IsMacOS())
+			{
+				await ZipFile.ExtractToDirectoryAsync(zipFile.FullName, stagingDir.FullName, cancellationToken);
+				return;
+			}
+
+			// Preserve executable modes and framework symlinks inside the signed Mac app bundle.
+			using Process process = new Process();
+			process.StartInfo = new ProcessStartInfo("/usr/bin/ditto") { UseShellExecute = false, RedirectStandardError = true };
+			foreach (string arg in new[] { "-x", "-k", zipFile.FullName, stagingDir.FullName })
+			{
+				process.StartInfo.ArgumentList.Add(arg);
+			}
+			process.Start();
+			Task<string> stderr = process.StandardError.ReadToEndAsync(cancellationToken);
+			try
+			{
+				await process.WaitForExitAsync(cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				process.Kill(true);
+				throw;
+			}
+			string error = await stderr;
+			if (process.ExitCode != 0)
+			{
+				throw new IOException($"Unable to extract Submit Tool: {error}");
+			}
 		}
 
 		/// <summary>
@@ -165,11 +208,14 @@ namespace UnrealGameSyncUi
 		}
 
 		/// <summary>
-		/// Where P4V keeps custom tool definitions on Linux, as InstallSubmitTool.sh writes it.
+		/// Where P4V keeps custom tool definitions, matching each platform's InstallSubmitTool.sh.
 		/// </summary>
 		static FileReference GetP4vCustomToolsFile()
 		{
-			DirectoryReference dir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!, ".p4qt");
+			DirectoryReference homeDir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!;
+			DirectoryReference dir = OperatingSystem.IsMacOS()
+				? DirectoryReference.Combine(homeDir, "Library", "Preferences", "com.perforce.p4v")
+				: DirectoryReference.Combine(homeDir, ".p4qt");
 			DirectoryReference.CreateDirectory(dir);
 			return FileReference.Combine(dir, "customtools.xml");
 		}

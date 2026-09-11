@@ -15,10 +15,9 @@ namespace UnrealGameSyncUi
 	/// <summary>
 	/// The set of projects this front end knows about, and which one is showing.
 	///
-	/// A UGS workspace is identified by its root directory: the settings live in &lt;root&gt;/.ugs/settings.json
-	/// and name one project, so root directory and project are one and the same here. The list is kept in
-	/// the global settings' OpenProjects, which is what the WinForms client's tab strip reads, so a project
-	/// initialised from either front end shows up in both.
+	/// Tabs are identified by workspace root and project file. The CLI stores one selected project in
+	/// &lt;root&gt;/.ugs/settings.json, so activating a tab updates that selection before starting its monitor.
+	/// The global OpenProjects/RecentProjects lists retain each tab independently.
 	///
 	/// Only one ChangeMonitor runs at a time. Activating a project disposes the old monitor and starts a
 	/// new one, rather than polling every project at once: each monitor holds a Perforce connection and
@@ -51,11 +50,8 @@ namespace UnrealGameSyncUi
 
 		readonly object _lockObject = new object();
 
-		/// <summary>
-		/// Known workspace roots, in the order they are shown. Insertion order is kept deliberately, so
-		/// that activating a project does not reorder the tabs under the pointer.
-		/// </summary>
-		readonly List<DirectoryReference> _roots = new List<DirectoryReference>();
+		sealed record ProjectKey(DirectoryReference RootDir, FileReference File);
+		readonly List<ProjectKey> _projects = new List<ProjectKey>();
 
 		/// <summary>
 		/// Null when no project is open, which is what a first run looks like before anything has been
@@ -64,41 +60,39 @@ namespace UnrealGameSyncUi
 		/// </summary>
 		ActiveWorkspace? _active;
 
-		public WorkspaceRegistry(UserWorkspaceSettings? initialSettings, UserSettings globalSettings, HttpClient httpClient, ILoggerFactory loggerFactory)
+		public WorkspaceRegistry(UserWorkspaceSettings? initialSettings, UserSettings globalSettings, HttpClient httpClient, ILoggerFactory loggerFactory, bool restoreUnlistedWorkspace = true)
 		{
 			_httpClient = httpClient;
 			_loggerFactory = loggerFactory;
 			_logger = loggerFactory.CreateLogger("Projects");
 			_globalSettings = globalSettings;
 
-			// Anything recorded by 'ugs init', from either front end, on this machine.
 			foreach (UserSelectedProjectSettings project in _globalSettings.OpenProjects.Concat(_globalSettings.RecentProjects))
 			{
 				DirectoryReference? root = TryFindWorkspaceRoot(project.LocalPath);
-				if (root != null)
+				if (root != null && project.LocalPath != null)
 				{
-					AddRoot(root);
+					ProjectKey key = new ProjectKey(root, new FileReference(project.LocalPath));
+					if (key.File.IsUnderDirectory(root))
+					{
+						AddKey(key);
+					}
 				}
 			}
 
-			if (initialSettings != null)
+			ProjectKey? initialKey = initialSettings == null ? null : GetKey(initialSettings.RootDir, initialSettings.ProjectPath);
+			if (initialKey != null && (restoreUnlistedWorkspace || _projects.Contains(initialKey)))
 			{
-				// The workspace the process was started in wins, and goes last if it is not already known.
-				// It may be absent from the lists above: 'ugs init' only started recording projects off
-				// Windows recently, so an older workspace has nothing on record.
-				AddRoot(initialSettings.RootDir);
-				_active = new ActiveWorkspace(initialSettings, CreateMonitor(initialSettings));
-				Record(initialSettings);
+				AddKey(initialKey);
+				_active = new ActiveWorkspace(initialSettings!, CreateMonitor(initialSettings!));
+				Record(initialSettings!);
 			}
 			else
 			{
-				// Started somewhere with no workspace above it - from a desktop launcher, say. Fall back on
-				// the most recently recorded project, so the window opens where it was left rather than
-				// empty. Walking backwards because Record appends.
-				for (int idx = _roots.Count - 1; idx >= 0 && _active == null; idx--)
+				for (int idx = _projects.Count - 1; idx >= 0 && _active == null; idx--)
 				{
-					UserWorkspaceSettings? settings = TryLoadSettings(_roots[idx]);
-					if (settings != null)
+					UserWorkspaceSettings? settings = TryLoadSettings(_projects[idx]);
+					if (settings != null && settings.Save(_logger))
 					{
 						_active = new ActiveWorkspace(settings, CreateMonitor(settings));
 					}
@@ -123,129 +117,114 @@ namespace UnrealGameSyncUi
 		}
 
 		/// <summary>
-		/// The tab strip's contents. Each root is re-read rather than cached, so a project whose settings
-		/// have been rewritten - by 'ugs init' in a terminal, say - shows its new name, and one whose
-		/// workspace has been deleted drops out of the list instead of lingering.
+		/// Reloads workspace options while preserving the project belonging to each tab.
 		/// </summary>
 		public List<ProjectEntry> GetProjects()
 		{
-			List<DirectoryReference> roots;
-			DirectoryReference? activeRoot;
 			lock (_lockObject)
 			{
-				roots = new List<DirectoryReference>(_roots);
-				activeRoot = _active?.Settings.RootDir;
-			}
-
-			List<ProjectEntry> entries = new List<ProjectEntry>();
-			List<DirectoryReference> missing = new List<DirectoryReference>();
-			foreach (DirectoryReference root in roots)
-			{
-				UserWorkspaceSettings? settings = TryLoadSettings(root);
-				if (settings == null)
+				List<ProjectEntry> entries = new List<ProjectEntry>();
+				foreach (ProjectKey key in _projects)
 				{
-					missing.Add(root);
-					continue;
+					UserWorkspaceSettings? settings = TryLoadSettings(key);
+					if (settings != null)
+					{
+						entries.Add(CreateEntry(settings, IsActive(key)));
+					}
 				}
-				entries.Add(CreateEntry(settings, root == activeRoot));
+				return entries;
 			}
-
-			if (missing.Count > 0)
-			{
-				lock (_lockObject)
-				{
-					// Never drop the active project: it is on screen, and its settings file being
-					// unreadable for one poll is not a reason to take its tab away.
-					missing.RemoveAll(x => x == _active?.Settings.RootDir);
-					_roots.RemoveAll(x => missing.Contains(x));
-				}
-			}
-
-			return entries;
 		}
 
-		/// <summary>
-		/// Shows the project at the given root, replacing the running monitor. The old monitor is disposed
-		/// outside the lock, since disposing it waits for its poll to unwind.
-		/// </summary>
-		public async Task<string?> ActivateAsync(DirectoryReference rootDir)
+		public async Task<string?> ActivateAsync(DirectoryReference rootDir, string? projectPath = null)
 		{
-			UserWorkspaceSettings? settings = TryLoadSettings(rootDir);
+			ProjectKey? key = GetKey(rootDir, projectPath);
+			UserWorkspaceSettings? settings = key == null ? null : TryLoadSettings(key);
 			if (settings == null)
 			{
-				return $"No UGS workspace at {rootDir}. Run 'ugs init' there first.";
+				return $"No UGS project at {rootDir} ({projectPath}).";
 			}
 
+			ChangeMonitor? previous;
+			ChangeMonitor monitor;
 			lock (_lockObject)
 			{
-				if (_active?.Settings.RootDir == rootDir)
+				if (IsActive(key!))
 				{
-					// Already showing, so leave the running monitor alone rather than restarting it and
-					// throwing away a list the page is looking at.
 					return null;
 				}
-			}
-
-			ChangeMonitor monitor = CreateMonitor(settings);
-			ChangeMonitor? previous;
-			lock (_lockObject)
-			{
+				// Sync/build/filter commands read this same file. Callers prevent tab changes during jobs.
+				if (!settings.Save(_logger))
+				{
+					return $"Unable to save the selected project to {settings.ConfigFile}.";
+				}
+				monitor = CreateMonitor(settings);
 				previous = _active?.Monitor;
 				_active = new ActiveWorkspace(settings, monitor);
-				AddRoot(rootDir);
+				AddKey(key!);
 			}
-
 			monitor.Start();
 			if (previous != null)
 			{
-				// Outside the lock: disposing waits for the old monitor's poll to unwind, which can take as
-				// long as a Perforce query.
 				await previous.DisposeAsync();
 			}
 			_logger.LogInformation("Switched to {ClientProject}", settings.ClientProjectPath);
 			return null;
 		}
 
-		/// <summary>
-		/// Adds an already-initialised workspace to the list. Returns an error message, or null on success.
-		/// </summary>
-		public string? Add(DirectoryReference rootDir)
+		public string? Add(DirectoryReference rootDir, string? projectPath = null)
 		{
-			UserWorkspaceSettings? settings = TryLoadSettings(rootDir);
+			ProjectKey? key = GetKey(rootDir, projectPath);
+			UserWorkspaceSettings? settings = key == null ? null : TryLoadSettings(key);
 			if (settings == null)
 			{
-				return $"No UGS workspace at {rootDir}. Run 'ugs init' there first.";
+				return $"No UGS project at {rootDir} ({projectPath}).";
 			}
-
 			lock (_lockObject)
 			{
-				AddRoot(rootDir);
+				AddKey(key!);
+				Record(settings);
 			}
-			Record(settings);
 			return null;
 		}
 
 		/// <summary>
-		/// Takes the project out of the tab strip and off the recorded lists. The workspace itself and its
-		/// .ugs directory are left alone - this forgets the project, it does not delete anything.
+		/// Forgets one project without removing sibling tabs or deleting workspace files.
 		/// </summary>
-		public string? Remove(DirectoryReference rootDir)
+		public async Task<string?> RemoveAsync(DirectoryReference rootDir, string? projectPath = null)
 		{
+			ProjectKey? key = GetKey(rootDir, projectPath);
+			ChangeMonitor? previous = null;
+			ChangeMonitor? replacement = null;
 			lock (_lockObject)
 			{
-				if (_active?.Settings.RootDir == rootDir)
+				if (key == null || !_projects.Contains(key))
 				{
-					return "That project is currently open. Switch to another one first.";
+					return $"{rootDir} ({projectPath}) is not in the project list.";
 				}
-				if (!_roots.Remove(rootDir))
+				if (IsActive(key))
 				{
-					return $"{rootDir} is not in the project list.";
+					UserWorkspaceSettings? next = _projects.Where(x => x != key).Reverse()
+						.Select(TryLoadSettings).FirstOrDefault(x => x != null);
+					if (next != null && !next.Save(_logger))
+					{
+						return $"Unable to save the selected project to {next.ConfigFile}.";
+					}
+					previous = _active!.Monitor;
+					replacement = next == null ? null : CreateMonitor(next);
+					_active = next == null ? null : new ActiveWorkspace(next, replacement!);
 				}
+				_projects.Remove(key);
+				bool Matches(UserSelectedProjectSettings project) => project.LocalPath != null && new FileReference(project.LocalPath) == key.File;
+				_globalSettings.OpenProjects.RemoveAll(Matches);
+				_globalSettings.RecentProjects.RemoveAll(Matches);
+				_globalSettings.Save(_logger);
 			}
-
-			_globalSettings.OpenProjects.RemoveAll(x => TryFindWorkspaceRoot(x.LocalPath) == rootDir);
-			_globalSettings.RecentProjects.RemoveAll(x => TryFindWorkspaceRoot(x.LocalPath) == rootDir);
-			_globalSettings.Save(_logger);
+			replacement?.Start();
+			if (previous != null)
+			{
+				await previous.DisposeAsync();
+			}
 			return null;
 		}
 
@@ -300,29 +279,53 @@ namespace UnrealGameSyncUi
 			}
 		}
 
-		/// <summary>
-		/// Callers must hold the lock. Keeps the list distinct without reordering it.
-		/// </summary>
-		void AddRoot(DirectoryReference rootDir)
+		void AddKey(ProjectKey key)
 		{
-			if (!_roots.Contains(rootDir))
+			if (!_projects.Contains(key))
 			{
-				_roots.Add(rootDir);
+				_projects.Add(key);
 			}
 		}
 
-		ChangeMonitor CreateMonitor(UserWorkspaceSettings settings)
-		{
-			return new ChangeMonitor(settings, _httpClient, _loggerFactory.CreateLogger("Changes"));
-		}
+		bool IsActive(ProjectKey key) => _active != null && _active.Settings.RootDir == key.RootDir
+			&& GetKey(_active.Settings.RootDir, _active.Settings.ProjectPath) == key;
 
-		static UserWorkspaceSettings? TryLoadSettings(DirectoryReference rootDir)
+		ChangeMonitor CreateMonitor(UserWorkspaceSettings settings) => new ChangeMonitor(settings, _httpClient, _loggerFactory.CreateLogger("Changes"));
+
+		static ProjectKey? GetKey(DirectoryReference root, string? projectPath)
 		{
 			try
 			{
-				return UserWorkspaceSettings.TryLoad(rootDir, out UserWorkspaceSettings? settings) ? settings : null;
+				if (projectPath == null)
+				{
+					if (!UserWorkspaceSettings.TryLoad(root, out UserWorkspaceSettings? settings))
+					{
+						return null;
+					}
+					projectPath = settings.ProjectPath;
+				}
+				FileReference file = FileReference.Combine(root, projectPath.TrimStart('/'));
+				return file.IsUnderDirectory(root) ? new ProjectKey(root, file) : null;
 			}
-			catch
+			catch (ArgumentException)
+			{
+				return null;
+			}
+		}
+
+		static UserWorkspaceSettings? TryLoadSettings(ProjectKey key)
+		{
+			try
+			{
+				if (!UserWorkspaceSettings.TryLoad(key.RootDir, out UserWorkspaceSettings? settings))
+				{
+					return null;
+				}
+				settings.ProjectPath = "/" + key.File.MakeRelativeTo(key.RootDir).Replace('\\', '/');
+				settings.LocalProjectPath = key.File;
+				return settings;
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
 			{
 				return null;
 			}

@@ -211,7 +211,7 @@ namespace UnrealGameSyncCmd.Commands
 			string? projectName = options.ProjectName;
 			if (options.ProjectName != null && options.ProjectName.Contains('.', StringComparison.Ordinal))
 			{
-				options.ProjectName = FileReference.Combine(currentDir, options.ProjectName).MakeRelativeTo(clientDir).Replace('\\', '/');
+				projectName = FileReference.Combine(currentDir, options.ProjectName).MakeRelativeTo(clientDir).Replace('\\', '/');
 			}
 
 			// Branch root is currently hard-coded at the root

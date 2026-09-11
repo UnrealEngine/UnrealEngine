@@ -42,6 +42,7 @@ namespace UnrealGameSyncUi
 		static int s_jobFileCount;
 
 		static string s_ugsPath = "ugs";
+		static readonly SemaphoreSlim s_actionLock = new SemaphoreSlim(1, 1);
 
 		public static async Task<int> Main(string[] args)
 		{
@@ -65,11 +66,15 @@ namespace UnrealGameSyncUi
 			builder.Logging.AddSimpleConsole(options => options.SingleLine = true);
 			builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
 
+			// After the UI has saved its project list, starting in a removed workspace must not add it
+			// back. The first launch still discovers older CLI workspaces that were never recorded.
+			FileReference projectListMarker = FileReference.Combine(GetGlobalConfigFolder(), "UiProjectsInitialized");
+			bool restoreUnlistedWorkspace = !FileReference.Exists(projectListMarker);
 			builder.Services.AddSingleton(serviceProvider => new WorkspaceRegistry(
 				workspaceSettings,
 				UserSettings.Create(GetGlobalConfigFolder(), serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Settings")),
 				s_httpClient,
-				serviceProvider.GetRequiredService<ILoggerFactory>()));
+				serviceProvider.GetRequiredService<ILoggerFactory>(), restoreUnlistedWorkspace));
 
 			// Endpoints ask for the active project rather than for the registry, so they read as though there
 			// were one project - which from a request's point of view there is. Scoped, so everything in one
@@ -91,6 +96,7 @@ namespace UnrealGameSyncUi
 			app.UseStaticFiles();
 
 			WorkspaceRegistry registry = app.Services.GetRequiredService<WorkspaceRegistry>();
+			File.WriteAllText(projectListMarker.FullName, String.Empty);
 
 			// The server binds 127.0.0.1 and has no authentication, which is fine for reaching it from this
 			// machine but does not make it unreachable from a web page the user happens to be visiting. Two
@@ -122,6 +128,41 @@ namespace UnrealGameSyncUi
 				}
 
 				await next();
+			});
+
+			// Project activation writes the CLI's selected project. Serialize it with other actions so
+			// init or a tab switch cannot retarget a sync/build command midway through starting it.
+			app.Use(async (context, next) =>
+			{
+				if (!HttpMethods.IsPost(context.Request.Method) || context.Request.Path == "/api/job/cancel")
+				{
+					await next();
+					return;
+				}
+				await s_actionLock.WaitAsync(context.RequestAborted);
+				try
+				{
+					if (context.Request.Path.StartsWithSegments("/api/projects"))
+					{
+						lock (s_jobLock)
+						{
+							if (s_jobProcess != null && !s_jobProcess.HasExited)
+							{
+								context.Response.StatusCode = StatusCodes.Status409Conflict;
+							}
+						}
+						if (context.Response.StatusCode == StatusCodes.Status409Conflict)
+						{
+							await context.Response.WriteAsJsonAsync(new { Error = "Finish or cancel the running job before changing projects." });
+							return;
+						}
+					}
+					await next();
+				}
+				finally
+				{
+					s_actionLock.Release();
+				}
 			});
 
 			// Almost every endpoint is about a project, and on a first run there is not one yet. Answering
@@ -205,16 +246,36 @@ namespace UnrealGameSyncUi
 					return Results.BadRequest(new { Error = "No project directory given." });
 				}
 
-				string? error = await projects.ActivateAsync(rootDir);
+				string? error = await projects.ActivateAsync(rootDir, request.ProjectPath);
 				return (error == null)
 					? Results.Json(new { Projects = projects.GetProjects() })
 					: Results.BadRequest(new { Error = error });
 			});
 
-			// The + button. Two cases, and the cheap one is worth keeping cheap: a directory that is already
-			// a UGS workspace just joins the list, while anything else gets an 'ugs init' first. Errors from
-			// init are passed through verbatim - they are the informative part ("Multiple projects found
-			// matching ...", "Unable to find client for ...").
+			// Browse local folders without uploading files or relying on a browser-supplied file path.
+			app.MapGet("/api/projects/browse", (string? path) =>
+			{
+				try
+				{
+					string expanded = ExpandHome(String.IsNullOrWhiteSpace(path) ? "~" : path.Trim());
+					DirectoryInfo directory = new DirectoryInfo(File.Exists(expanded) ? Path.GetDirectoryName(expanded)! : expanded);
+					if (!directory.Exists)
+					{
+						return Results.BadRequest(new { Error = "That folder does not exist." });
+					}
+					var entries = directory.EnumerateFileSystemInfos()
+						.Where(x => !x.Name.StartsWith('.') && (x is DirectoryInfo || x.Extension.Equals(".uproject", StringComparison.OrdinalIgnoreCase)))
+						.OrderBy(x => x is DirectoryInfo ? 0 : 1).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+						.Select(x => new { x.Name, Path = x.FullName, IsDirectory = x is DirectoryInfo }).ToArray();
+					return Results.Json(new { Path = directory.FullName, Parent = directory.Parent?.FullName, Entries = entries });
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+				{
+					return Results.BadRequest(new { Error = $"Cannot browse that folder: {ex.Message}" });
+				}
+			});
+
+			// An explicit file selects that project, even when a sibling already has .ugs settings.
 			app.MapPost("/api/projects/add", async (WorkspaceRegistry projects, AddProjectRequest request) =>
 			{
 				string path = ExpandHome((request.Path ?? String.Empty).Trim());
@@ -223,11 +284,21 @@ namespace UnrealGameSyncUi
 					return Results.BadRequest(new { Error = "Enter the path to a .uproject, or to a directory in a Perforce workspace." });
 				}
 
+				bool isProjectFile = File.Exists(path);
+				bool projectExtension = path.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)
+					|| path.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase);
+				if ((projectExtension && !isProjectFile) || (isProjectFile && !projectExtension))
+				{
+					return Results.BadRequest(new { Error = $"Select an existing .uproject file: {path}" });
+				}
+				if (!isProjectFile && !Directory.Exists(path))
+				{
+					return Results.BadRequest(new { Error = $"That folder does not exist: {path}" });
+				}
 				DirectoryReference? rootDir = WorkspaceRegistry.TryFindWorkspaceRoot(path);
 				string? initOutput = null;
-				if (rootDir == null)
+				if (rootDir == null || (!isProjectFile && !String.IsNullOrWhiteSpace(request.Project)))
 				{
-					bool isProjectFile = File.Exists(path);
 					DirectoryReference? workingDir = TryParseDirectory(isProjectFile ? Path.GetDirectoryName(path) : path);
 					if (workingDir == null || !DirectoryReference.Exists(workingDir))
 					{
@@ -258,20 +329,22 @@ namespace UnrealGameSyncUi
 					}
 				}
 
-				string? error = projects.Add(rootDir);
+				string? selectedProject = isProjectFile
+					? "/" + new FileReference(path).MakeRelativeTo(rootDir).Replace('\\', '/') : null;
+				string? error = projects.Add(rootDir, selectedProject);
 				if (error != null)
 				{
 					return Results.BadRequest(new { Error = error, Output = initOutput });
 				}
 
-				error = await projects.ActivateAsync(rootDir);
+				error = await projects.ActivateAsync(rootDir, selectedProject);
 				return (error == null)
 					? Results.Json(new { Projects = projects.GetProjects(), Output = initOutput })
 					: Results.BadRequest(new { Error = error, Output = initOutput });
 			});
 
 			// Forgets a project. The workspace and its .ugs directory are left untouched.
-			app.MapPost("/api/projects/remove", (WorkspaceRegistry projects, ProjectRequest request) =>
+			app.MapPost("/api/projects/remove", async (WorkspaceRegistry projects, ProjectRequest request) =>
 			{
 				DirectoryReference? rootDir = TryParseDirectory(request.RootDir);
 				if (rootDir == null)
@@ -279,7 +352,16 @@ namespace UnrealGameSyncUi
 					return Results.BadRequest(new { Error = "No project directory given." });
 				}
 
-				string? error = projects.Remove(rootDir);
+				Task<string?> removeTask;
+				lock (s_jobLock)
+				{
+					if (s_jobProcess != null && !s_jobProcess.HasExited)
+					{
+						return Results.Conflict(new { Error = "Wait for the running job to finish or cancel it before removing a project." });
+					}
+					removeTask = projects.RemoveAsync(rootDir, request.ProjectPath);
+				}
+				string? error = await removeTask;
 				return (error == null)
 					? Results.Json(new { Projects = projects.GetProjects() })
 					: Results.BadRequest(new { Error = error });
@@ -531,21 +613,26 @@ namespace UnrealGameSyncUi
 					: Results.Json(new { Installed = false, result.Log, result.Error }, statusCode: 500);
 			});
 
-			// Opens the workspace in a local tool, the Linux equivalent of the WinForms link row.
-			app.MapPost("/api/launch", (UserWorkspaceSettings settings, LaunchRequest request) =>
+			// Opens the workspace in a local tool, the equivalent of the WinForms link row.
+			app.MapPost("/api/launch", async (UserWorkspaceSettings settings, LaunchRequest request) =>
 			{
 				(string exe, string[] args)? command;
 				string? unavailable = null;
 				switch (request.Tool)
 				{
 					case "vscode":
-						command = ("code", new[] { settings.RootDir.FullName });
+						command = OperatingSystem.IsMacOS()
+							? ("/usr/bin/open", new[] { "-a", "Visual Studio Code", settings.RootDir.FullName })
+							: ("code", new[] { settings.RootDir.FullName });
 						break;
 					case "p4v":
-						command = ("p4v", new[] { "-p", settings.ServerAndPort ?? String.Empty, "-u", settings.UserName ?? String.Empty, "-c", settings.ClientName });
+						string[] p4vArgs = new[] { "-p", settings.ServerAndPort ?? String.Empty, "-u", settings.UserName ?? String.Empty, "-c", settings.ClientName };
+						command = OperatingSystem.IsMacOS()
+							? ("/usr/bin/open", new[] { "-n", "-a", "p4v", "--args" }.Concat(p4vArgs).ToArray())
+							: ("p4v", p4vArgs);
 						break;
 					case "files":
-						command = ("xdg-open", new[] { settings.RootDir.FullName });
+						command = (OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open", new[] { settings.RootDir.FullName });
 						break;
 					case "ushell":
 						command = GetUshellCommand(settings, out unavailable);
@@ -571,7 +658,8 @@ namespace UnrealGameSyncUi
 						// ushell and the file manager both expect to start in the workspace, and it does no harm
 						// for the others.
 						WorkingDirectory = settings.RootDir.FullName,
-						UseShellExecute = false
+						UseShellExecute = false,
+						RedirectStandardError = command.Value.exe == "/usr/bin/open" || command.Value.exe == "/usr/bin/osascript"
 					};
 					foreach (string arg in command.Value.args)
 					{
@@ -580,7 +668,18 @@ namespace UnrealGameSyncUi
 							startInfo.ArgumentList.Add(arg);
 						}
 					}
-					Process.Start(startInfo);
+					using Process? process = Process.Start(startInfo);
+					if (process != null && startInfo.RedirectStandardError)
+					{
+						// These helpers exit after launching the app. Report missing applications and denied
+						// Terminal automation access instead of claiming that the launch succeeded.
+						string launchError = await process.StandardError.ReadToEndAsync();
+						await process.WaitForExitAsync();
+						if (process.ExitCode != 0)
+						{
+							return Results.Json(new { Error = $"Could not launch {request.Tool}: {launchError.Trim()}" }, statusCode: 500);
+						}
+					}
 					return Results.Json(new { Launched = command.Value.exe });
 				}
 				catch (Exception ex)
@@ -999,6 +1098,19 @@ namespace UnrealGameSyncUi
 				return null;
 			}
 
+			if (OperatingSystem.IsMacOS())
+			{
+				// Pass paths as argv, then let AppleScript quote them for the shell in Terminal.
+				// Terminal does not inherit the server's working directory.
+				const string appleScript = "on run argv\n"
+					+ "tell application \"Terminal\"\n"
+					+ "activate\n"
+					+ "do script (\"cd \" & quoted form of item 1 of argv & \" && /bin/bash \" & quoted form of item 2 of argv)\n"
+					+ "end tell\nend run";
+				error = null;
+				return ("/usr/bin/osascript", new[] { "-e", appleScript, settings.RootDir.FullName, script.FullName });
+			}
+
 			foreach ((string exe, string commandFlag) in s_terminals)
 			{
 				string? path = FindOnPath(exe);
@@ -1015,12 +1127,20 @@ namespace UnrealGameSyncUi
 
 		/// <summary>
 		/// Builds the command line that opens the Unreal Build Accelerator visualizer, following live
-		/// traces. The Linux build has native Wayland and X11 hosts and picks one from the environment,
-		/// so all it needs is a graphical session to connect to.
+		/// traces. macOS prefers the app bundle; Linux selects its Wayland or X11 host from the environment.
 		/// </summary>
 		private static (string Exe, string[] Args)? GetUbaVisualizerCommand(UserWorkspaceSettings settings, out string? error)
 		{
-			FileReference visualizer = FileReference.Combine(settings.RootDir, "Engine", "Binaries", "Linux", "UnrealBuildAccelerator", "UbaVisualizer");
+			DirectoryReference binaries = DirectoryReference.Combine(settings.RootDir, "Engine", "Binaries",
+				OperatingSystem.IsMacOS() ? "Mac" : "Linux", "UnrealBuildAccelerator");
+			DirectoryReference app = DirectoryReference.Combine(binaries, "UbaVisualizer.app");
+			if (OperatingSystem.IsMacOS() && DirectoryReference.Exists(app))
+			{
+				error = null;
+				return ("/usr/bin/open", new[] { "-a", app.FullName, "--args", "-listen" });
+			}
+
+			FileReference visualizer = FileReference.Combine(binaries, "UbaVisualizer");
 			if (!FileReference.Exists(visualizer))
 			{
 				error = $"UbaVisualizer is not synced: {visualizer} does not exist";
@@ -1045,7 +1165,7 @@ namespace UnrealGameSyncUi
 
 			// The visualizer follows WAYLAND_DISPLAY, then DISPLAY, so either kind of session starts it
 			// directly. Only a headless one has nothing for it to open a window on.
-			if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+			if (OperatingSystem.IsLinux() && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
 				&& String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
 			{
 				error = "UbaVisualizer needs a graphical session, but neither WAYLAND_DISPLAY nor DISPLAY is set.";
@@ -1263,7 +1383,7 @@ namespace UnrealGameSyncUi
 		private sealed record FilterCategory(string Id, string Name, bool Enabled, string Scope);
 		private sealed record CommandResult(int ExitCode, string Output);
 
-		public sealed record ProjectRequest(string? RootDir);
+		public sealed record ProjectRequest(string? RootDir, string? ProjectPath);
 		public sealed record AddProjectRequest(string? Path, string? Project);
 
 		public sealed record SyncRequest(int Change, bool Only, bool Clobber, bool Build, bool ProjectFiles, bool FastSync);

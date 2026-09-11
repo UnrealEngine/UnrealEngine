@@ -118,6 +118,9 @@ body {
 	background: var(--bg);
 }
 .streamtabs .tab {
+	display: inline-flex;
+	align-items: center;
+	white-space: nowrap;
 	padding: 5px 12px;
 	border: 1px solid var(--header-border);
 	border-bottom: none;
@@ -139,15 +142,26 @@ body {
 	cursor: pointer;
 }
 .streamtabs .addtab:hover { color: var(--link); background: var(--row-hover); }
-/* Only on the tab under the pointer, so the strip is not a row of close buttons. */
+/* Visible on active and inactive tabs, and accessible by keyboard. */
 .streamtabs .tab .close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 18px;
+	min-width: 0;
+	width: 18px;
+	height: 18px;
 	margin-left: 6px;
-	padding: 0 2px;
-	visibility: hidden;
+	padding: 0;
+	border: none;
+	background: transparent;
+	font: inherit;
+	line-height: 1;
+	cursor: pointer;
 	color: var(--dimmed-text);
 }
-.streamtabs .tab:hover .close { visibility: visible; }
 .streamtabs .tab .close:hover { color: var(--error-text); }
+.streamtabs .tab .close:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 /* First run, before any project has been initialised. Nothing in the header or the status bar has a project
    to act on - every one of those links would be answered with "no project is open" - so they are faded out
@@ -512,11 +526,18 @@ button.small { min-width: 60px; padding: 2px 8px; }
 
 /* Add Project asks for two short strings, so it does not need the filter window's width. */
 .dialog.small { width: 480px; }
+.field > .pathpicker { display: flex; gap: 6px; }
+.pathpicker input { flex: 1; min-width: 0; }
+.browsetoolbar { display: flex; gap: 6px; margin-bottom: 10px; }
+#browsedialog { z-index: 1100; width: min(620px, 95vw); }
+#browseentries { height: 300px; overflow-y: auto; border: 1px solid var(--header-border); padding: 4px; }
+#browseentries .browseentry { display: block; width: 100%; text-align: left; border: none; padding: 7px; background: transparent; overflow-wrap: anywhere; }
+#browseentries .browseentry:hover, #browseentries .browseentry:focus-visible { background: var(--row-hover); }
 .dialogerror { color: var(--error-text); font-size: 11px; }
 
 .field { display: block; margin-bottom: 10px; }
 .field > span { display: block; margin-bottom: 3px; }
-.field > input {
+.field input {
 	width: 100%;
 	padding: 4px 6px;
 	background: var(--window-bg);
