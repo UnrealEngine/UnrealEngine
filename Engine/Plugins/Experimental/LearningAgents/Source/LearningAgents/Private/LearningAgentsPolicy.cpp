@@ -154,10 +154,9 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ObservationCompatibilityHash)
 			{
-				UE_LOGF(LogLearning, Error, "%ls: Encoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
+				UE_LOGF(LogLearning, Warning, "%ls: Encoder Network Asset schema hash differs from current Schema. Network hash is %i vs Schema hash %i. Checking input/output sizes for compatibility.", *GetName(),
 					EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					ObservationCompatibilityHash);
-				return;
 			}
 
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ObservationVectorSize ||

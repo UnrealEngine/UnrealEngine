@@ -38,6 +38,8 @@
 
 namespace UE::NNE::RuntimeBasic
 {
+	static constexpr float ExpMinInput = -87.0f;
+
 	namespace Private
 	{
 		//--------------------------------------------------------------------------
@@ -1987,6 +1989,7 @@ namespace UE::NNE::RuntimeBasic
 			AggregateSetCrossAttention = 32,
 			AggregateOrInclusiveCrossAttention = 33,
 			RMSNorm = 34,
+			AggregateSetPool = 35,
 		};
 
 		//--------------------------------------------------------------------------
@@ -3685,6 +3688,370 @@ namespace UE::NNE::RuntimeBasic
 			AttentionMaxsBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetLayer.AttentionHeadNum, EAllowShrinking::No);
 			AttentionDenomsBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetLayer.AttentionHeadNum, EAllowShrinking::No);
 			AttentionBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetLayer.MaxElementNum * AggregateSetLayer.AttentionHeadNum, EAllowShrinking::No);
+		}
+
+		//--------------------------------------------------------------------------
+
+		struct FAggregateSetPoolLayer;
+
+		struct FAggregateSetPoolLayerInstance : public ILayerInstance
+		{
+			FAggregateSetPoolLayerInstance(const FAggregateSetPoolLayer& InAggregateSetPoolLayer);
+
+			virtual void SetMaxBatchSize(const uint32 MaxBatchSize) override final;
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetPool; }
+
+			const FAggregateSetPoolLayer& AggregateSetPoolLayer;
+			TSharedPtr<ILayerInstance> SubLayerInstance;
+
+			uint32 TotalElementNum = 0;
+			TArray<uint32, TInlineAllocator<32>> ElementNums;
+			TArray<uint32, TInlineAllocator<32>> ElementOffsets;
+
+			TArray<float> InputElementBuffer;
+			TArray<float> OutputElementBuffer;
+			TArray<float> PooledOutputBuffer;
+		};
+
+		static inline void OperatorAggregatePoolMax(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MaxVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MaxVal = FMath::Max(MaxVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					Out[d] = MaxVal;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolMean(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				const float InvCount = 1.0f / (float)Count;
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float Mean = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						Mean += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] * InvCount;
+					}
+					Out[d] = Mean;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolSum(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float Sum = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						Sum += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d];
+					}
+					Out[d] = Sum;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolMin(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MinVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MinVal = FMath::Min(MinVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					Out[d] = MinVal;
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePoolLogSumExp(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 OutputStride)
+		{
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 Count = ElementNums[BatchIdx];
+				const uint32 Offset = ElementOffsets[BatchIdx];
+				float* RESTRICT Out = OutputBuffer + BatchIdx * OutputStride;
+
+				if (Count == 0)
+				{
+					for (uint32 d = 0; d < ElementOutputSize; d++) { Out[d] = 0.0f; }
+					continue;
+				}
+
+				for (uint32 d = 0; d < ElementOutputSize; d++)
+				{
+					float MaxVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+					for (uint32 e = 1; e < Count; e++)
+					{
+						MaxVal = FMath::Max(MaxVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+					}
+					float SumExp = 0.0f;
+					for (uint32 e = 0; e < Count; e++)
+					{
+						SumExp += FMath::Exp(FMath::Max(EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] - MaxVal, ExpMinInput));
+					}
+					Out[d] = MaxVal + FMath::Loge(FMath::Max(SumExp, UE_SMALL_NUMBER));
+				}
+			}
+		}
+
+		static inline void OperatorAggregatePool(
+			float* RESTRICT OutputBuffer,
+			const float* RESTRICT EncodedElementBuffer,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 ElementOutputSize,
+			const uint32 PoolingMethod,
+			const uint32 OutputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorAggregatePool);
+
+			switch (PoolingMethod)
+			{
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			case 0: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMax(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 1: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMean(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 2: ispc::NNERuntimeBasicCPUOperatorAggregatePoolSum(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 3: ispc::NNERuntimeBasicCPUOperatorAggregatePoolMin(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 4: ispc::NNERuntimeBasicCPUOperatorAggregatePoolLogSumExp(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+#else
+			case 0: OperatorAggregatePoolMax(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 1: OperatorAggregatePoolMean(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 2: OperatorAggregatePoolSum(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 3: OperatorAggregatePoolMin(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+			case 4: OperatorAggregatePoolLogSumExp(OutputBuffer, EncodedElementBuffer, ElementNums, ElementOffsets, BatchSize, ElementOutputSize, OutputStride); break;
+#endif
+			default: checkf(false, TEXT("Unknown PoolingMethod %u"), PoolingMethod); break;
+			}
+		}
+
+		struct FAggregateSetPoolLayer : public ILayer
+		{
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetPoolLayerInstance>(*this); };
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetPool; }
+			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum; }
+			virtual uint32 GetOutputSize() const override final { return ElementOutputSize + 1; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, MaxElementNum);
+				Serialization::Size(InOutOffset, ElementInputSize);
+				Serialization::Size(InOutOffset, ElementOutputSize);
+				Serialization::Size(InOutOffset, PoolingMethod);
+				Serialization::Size(InOutOffset, SubLayer);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, MaxElementNum, Data);
+				Serialization::Load(InOutOffset, ElementInputSize, Data);
+				Serialization::Load(InOutOffset, ElementOutputSize, Data);
+				Serialization::Load(InOutOffset, PoolingMethod, Data);
+				Serialization::Load(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, MaxElementNum, Data);
+				Serialization::Save(InOutOffset, ElementInputSize, Data);
+				Serialization::Save(InOutOffset, ElementOutputSize, Data);
+				Serialization::Save(InOutOffset, PoolingMethod, Data);
+				Serialization::Save(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetPoolLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance && Instance->GetLayerType() == GetLayerType());
+
+				FAggregateSetPoolLayerInstance* PoolInstance = StaticCast<FAggregateSetPoolLayerInstance*>(Instance);
+
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				// Count the number of elements for each item in the batch
+
+				OperatorAggregateCountElementNum(
+					PoolInstance->TotalElementNum,
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					InputBuffer + MaxElementNum * ElementInputSize,
+					BatchSize,
+					MaxElementNum,
+					InputBufferStride);
+
+				// Gather Elements from all batches into one large tightly packed buffer
+
+				OperatorAggregateGatherElements(
+					PoolInstance->InputElementBuffer.GetData(),
+					InputBuffer,
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					BatchSize,
+					ElementInputSize,
+					InputBufferStride);
+
+				// Evaluate Sublayer on all elements
+
+				SubLayer->Evaluate(
+					PoolInstance->SubLayerInstance.Get(),
+					PoolInstance->OutputElementBuffer.GetData(),
+					PoolInstance->InputElementBuffer.GetData(),
+					PoolInstance->TotalElementNum,
+					ElementOutputSize,
+					ElementInputSize,
+					ElementOutputSize,
+					ElementInputSize);
+
+				// Pool across elements per batch item
+
+				OperatorAggregatePool(
+					OutputBuffer,
+					PoolInstance->OutputElementBuffer.GetData(),
+					PoolInstance->ElementNums.GetData(),
+					PoolInstance->ElementOffsets.GetData(),
+					BatchSize,
+					ElementOutputSize,
+					PoolingMethod,
+					OutputBufferStride);
+
+				// Append Element Nums
+
+				OperatorEncodeElementNums(
+					OutputBuffer + ElementOutputSize,
+					PoolInstance->ElementNums.GetData(),
+					MaxElementNum,
+					BatchSize,
+					OutputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 MaxElementNum = 0;
+			uint32 ElementInputSize = 0;
+			uint32 ElementOutputSize = 0;
+			uint32 PoolingMethod = 0;
+
+			TSharedPtr<ILayer> SubLayer;
+		};
+
+		FAggregateSetPoolLayerInstance::FAggregateSetPoolLayerInstance(const FAggregateSetPoolLayer& InAggregateSetPoolLayer)
+			: AggregateSetPoolLayer(InAggregateSetPoolLayer)
+		{
+			SubLayerInstance = AggregateSetPoolLayer.SubLayer->MakeInstance();
+		}
+
+		void FAggregateSetPoolLayerInstance::SetMaxBatchSize(const uint32 MaxBatchSize)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetPoolLayerInstance::SetMaxBatchSize);
+
+			if (SubLayerInstance) { SubLayerInstance->SetMaxBatchSize(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum); }
+
+			ElementNums.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+
+			InputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementInputSize, EAllowShrinking::No);
+			OutputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementOutputSize, EAllowShrinking::No);
+			PooledOutputBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.ElementOutputSize, EAllowShrinking::No);
 		}
 
 		//--------------------------------------------------------------------------
@@ -6426,6 +6793,7 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::AggregateSetCrossAttention: OutLayer = MakeShared<FAggregateSetCrossAttentionLayer>(); break;
 					case ELayerType::AggregateOrInclusiveCrossAttention: OutLayer = MakeShared<FAggregateOrInclusiveCrossAttentionLayer>(); break;
 					case ELayerType::RMSNorm: OutLayer = MakeShared<FRMSNormLayer>(); break;
+					case ELayerType::AggregateSetPool: OutLayer = MakeShared<FAggregateSetPoolLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -7450,6 +7818,21 @@ namespace UE::NNE::RuntimeBasic
 		SetLayer->ValueLayer = ValueLayer.Layer;
 
 		return StaticCastSharedPtr<Private::ILayer>(SetLayer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeAggregateSetPool(
+		const uint32 MaxElementNum,
+		const EPoolingMethod PoolingMethod,
+		const FModelBuilderElement& SubLayer)
+	{
+		const TSharedPtr<Private::FAggregateSetPoolLayer> Layer = MakeShared<Private::FAggregateSetPoolLayer>();
+		Layer->MaxElementNum = MaxElementNum;
+		Layer->ElementInputSize = SubLayer.GetInputSize();
+		Layer->ElementOutputSize = SubLayer.GetOutputSize();
+		Layer->PoolingMethod = (uint32)PoolingMethod;
+		Layer->SubLayer = SubLayer.Layer;
+
+		return StaticCastSharedPtr<Private::ILayer>(Layer);
 	}
 
 	FModelBuilderElement FModelBuilder::MakeAggregateSetCrossAttention(

@@ -214,6 +214,17 @@ enum class ELearningAgentsPaddingMode : uint8
 	Circular = 1	UMETA(DisplayName = "Circular"),
 };
 
+/** Pooling method for SetPool observations. */
+UENUM(BlueprintType, Category = "LearningAgents")
+enum class ELearningAgentsSetPoolingMethod : uint8
+{
+	Max = 0			UMETA(DisplayName = "Max"),
+	Mean = 1		UMETA(DisplayName = "Mean"),
+	Sum = 2			UMETA(DisplayName = "Sum"),
+	Min = 3			UMETA(DisplayName = "Min"),
+	LogSumExp = 4	UMETA(DisplayName = "LogSumExp"),
+};
+
 /** A wrapper of Conv1d observation parameters */
 USTRUCT(BlueprintType)
 struct FConv1dObservationParams
@@ -647,6 +658,21 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
 	static UE_API FLearningAgentsObservationSchemaElement SpecifySetObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FLearningAgentsObservationSchemaElement QueryElement = FLearningAgentsObservationSchemaElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+
+	/**
+	 * Specifies a new set pool observation. This represents an unordered, variable-sized set aggregated via pooling (max, mean, sum, min, or
+	 * logsumexp) rather than attention. More efficient and often easier to train than the attention-based Set observation.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param Element The sub-observation that represents elements of this set.
+	 * @param MaxNum The maximum number of elements that can be included in the set.
+	 * @param PoolingMethod The pooling method to use for aggregation.
+	 * @param bActive Whether to enable the observation as a valid network input.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifySetPoolObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const ELearningAgentsSetPoolingMethod PoolingMethod = ELearningAgentsSetPoolingMethod::Max, const bool bActive = true, const FName Tag = TEXT("SetPoolObservation"));
 
 	/**
 	 * Specifies a new pair observation. This represents an observation made up of two sub-observations.
@@ -1322,6 +1348,29 @@ public:
 	 * @return The newly created observation object element.
 	 */
 	static UE_API FLearningAgentsObservationObjectElement MakeSetObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const FLearningAgentsObservationObjectElement QueryElement = FLearningAgentsObservationObjectElement(), const bool bActive = true, const FName Tag = TEXT("SetObservation"));
+
+	/**
+	 * Make a new set pool observation from a TArray.
+	 *
+	 * @param Object The Observation Object
+	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1, AutoCreateRefTerm = "Elements"))
+	static UE_API FLearningAgentsObservationObjectElement MakeSetPoolObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive = true, const FName Tag = TEXT("SetPoolObservation"));
+
+	/**
+	 * Make a new set pool observation from a TArrayView.
+	 *
+	 * @param Object The Observation Object
+	 * @param Elements The sub-observations. The number of elements here must be less than or equal to the maximum that was given during Specify.
+	 * @param bActive Whether the observation should be considered active. Must match the value given during Specify.
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @return The newly created observation object element.
+	 */
+	static UE_API FLearningAgentsObservationObjectElement MakeSetPoolObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive = true, const FName Tag = TEXT("SetPoolObservation"));
 
 	/**
 	 * Make a new pair observation.

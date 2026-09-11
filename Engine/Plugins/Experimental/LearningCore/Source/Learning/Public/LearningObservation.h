@@ -76,6 +76,9 @@ namespace UE::Learning::Observation
 
 		// Cross-attention variable sized, unordered set of observations
 		SetCrossAttention = 17,
+
+		// Variable sized, unordered set of observations with pooling aggregation (max, mean, sum, min, logsumexp)
+		SetPool = 18,
 	};
 
 	enum class ENormalization : uint8
@@ -209,6 +212,27 @@ namespace UE::Learning::Observation
 
 		// The size of the output encoding to use (per-attention-head) for sub-observations
 		int32 ValueEncodingSize = 32;
+	};
+
+	enum class ESetPoolingMethod : uint8
+	{
+		Max = 0,
+		Mean = 1,
+		Sum = 2,
+		Min = 3,
+		LogSumExp = 4,
+	};
+
+	struct FSchemaSetPoolParameters
+	{
+		// The set sub-element.
+		FSchemaElement Element;
+
+		// The maximum number of elements in the set.
+		int32 MaxNum = 0;
+
+		// The pooling method to use for aggregation.
+		ESetPoolingMethod PoolingMethod = ESetPoolingMethod::Max;
 	};
 
 	/** Activation Function to use for encoding */
@@ -383,6 +407,7 @@ namespace UE::Learning::Observation
 		UE_API FSchemaElement CreateNamedSparse(const FSchemaNamedSparseParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateOrInclusiveCrossAttention(const FSchemaOrInclusiveCrossAttentionParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateSetCrossAttention(const FSchemaSetCrossAttentionParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateSetPool(const FSchemaSetPoolParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		UE_API FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
@@ -401,6 +426,7 @@ namespace UE::Learning::Observation
 		UE_API FSchemaNamedSparseParameters GetNamedSparse(const FSchemaElement Element) const;
 		UE_API FSchemaOrInclusiveCrossAttentionParameters GetOrInclusiveCrossAttention(const FSchemaElement Element) const;
 		UE_API FSchemaSetCrossAttentionParameters GetSetCrossAttention(const FSchemaElement Element) const;
+		UE_API FSchemaSetPoolParameters GetSetPool(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FSchemaElement Element) const;
@@ -506,6 +532,13 @@ namespace UE::Learning::Observation
 			int32 ValueEncodingSize = INDEX_NONE;
 		};
 
+		struct FSetPoolData
+		{
+			int32 MaxNum = INDEX_NONE;
+			int32 ElementIndex = INDEX_NONE;
+			ESetPoolingMethod PoolingMethod = ESetPoolingMethod::Max;
+		};
+
 		struct FEncodingData
 		{
 			int32 ElementIndex = INDEX_NONE;
@@ -599,6 +632,7 @@ namespace UE::Learning::Observation
 		TArray<FNamedSparseData> NamedSparseData;
 		TArray<FOrInclusiveCrossAttentionData> OrInclusiveCrossAttentionData;
 		TArray<FSetCrossAttentionData> SetCrossAttentionData;
+		TArray<FSetPoolData> SetPoolData;
 
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
@@ -734,6 +768,12 @@ namespace UE::Learning::Observation
 		FObjectElement QueryElement;
 	};
 
+	struct FObjectSetPoolParameters
+	{
+		// Set of sub-elements.
+		TArrayView<const FObjectElement> Elements;
+	};
+
 	struct FObjectSetCrossAttentionParameters
 	{
 		// Set of sub-elements.
@@ -769,6 +809,7 @@ namespace UE::Learning::Observation
 		UE_API FObjectElement CreateSparse(const FObjectSparseParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateNamedSparse(const FObjectNamedSparseParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateOrInclusiveCrossAttention(const FObjectOrInclusiveCrossAttentionParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateSetPool(const FObjectSetPoolParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateSetCrossAttention(const FObjectSetCrossAttentionParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
@@ -787,6 +828,7 @@ namespace UE::Learning::Observation
 		UE_API FObjectSparseParameters GetSparse(const FObjectElement Element) const;
 		UE_API FObjectNamedSparseParameters GetNamedSparse(const FObjectElement Element) const;
 		UE_API FObjectOrInclusiveCrossAttentionParameters GetOrInclusiveCrossAttention(const FObjectElement Element) const;
+		UE_API FObjectSetPoolParameters GetSetPool(const FObjectElement Element) const;
 		UE_API FObjectSetCrossAttentionParameters GetSetCrossAttention(const FObjectElement Element) const;
 
 		// Checks if the given element is valid

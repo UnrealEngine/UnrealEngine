@@ -80,9 +80,19 @@ namespace UE::NNE::RuntimeBasic
 		enum class EPaddingMode : uint8
 		{
 			// The input will be padded with zeroes on both sides
-			Zeros = 0, 
+			Zeros = 0,
 			// The input will be padded with wrap around values
 			Circular = 1,
+		};
+
+		/** Pooling method for set pool aggregation. */
+		enum class EPoolingMethod : uint8
+		{
+			Max = 0,
+			Mean = 1,
+			Sum = 2,
+			Min = 3,
+			LogSumExp = 4,
 		};
 
 		/*
@@ -497,6 +507,19 @@ namespace UE::NNE::RuntimeBasic
 			const FModelBuilderElement& QueryLayer,
 			const FModelBuilderElement& KeyLayer,
 			const FModelBuilderElement& ValueLayer);
+
+		/**
+		 * Make a layer which aggregates a set of other observations using pooling (Max, Mean, Sum, Min, LogSumExp).
+		 * This is a simpler alternative to MakeAggregateSet which uses attention.
+		 *
+		 * @param MaxElementNum		Maximum number of elements in the set.
+		 * @param PoolingMethod		Pooling method for aggregation.
+		 * @param SubLayer			Sublayer to evaluate on each element before pooling.
+		 */
+		UE_API FModelBuilderElement MakeAggregateSetPool(
+			const uint32 MaxElementNum,
+			const EPoolingMethod PoolingMethod,
+			const FModelBuilderElement& SubLayer);
 
 		/**
 		 * Make a layer which aggregates a Set observation using cross-attention. An external QuerySubLayer provides

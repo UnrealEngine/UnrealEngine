@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+static const uniform float ExpMinInput = -87.0f;
+
 inline float NNERuntimeBasicCPUTanH(const float X, const float Min = -10.0f, const float Max = 10.0f)
 {
 	const float Exp2X = exp(2.0f * clamp(X, Min, Max));
@@ -806,6 +808,206 @@ export void NNERuntimeBasicCPUOperatorLayerFiLM(
 			(InputOutput[BatchIdx * InputOutputStride + Idx] *
 				Condition[BatchIdx * ConditionStride + Idx]) +
 			Condition[BatchIdx * ConditionStride + InputOutputNum + Idx];
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorAggregatePoolMax(
+	uniform float Output[],
+	uniform const float EncodedElementBuffer[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int ElementOutputSize,
+	uniform const int OutputStride)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 Count = ElementNums[BatchIdx];
+		uniform const uint32 Offset = ElementOffsets[BatchIdx];
+
+		if (Count == 0)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = 0.0f;
+			}
+			continue;
+		}
+
+		foreach (d = 0 ... ElementOutputSize)
+		{
+			Output[BatchIdx * OutputStride + d] = EncodedElementBuffer[Offset * ElementOutputSize + d];
+		}
+
+		for (uniform uint32 e = 1; e < Count; e++)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = max(
+					Output[BatchIdx * OutputStride + d],
+					EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+			}
+		}
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorAggregatePoolMean(
+	uniform float Output[],
+	uniform const float EncodedElementBuffer[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int ElementOutputSize,
+	uniform const int OutputStride)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 Count = ElementNums[BatchIdx];
+		uniform const uint32 Offset = ElementOffsets[BatchIdx];
+
+		if (Count == 0)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = 0.0f;
+			}
+			continue;
+		}
+
+		uniform const float InvCount = 1.0f / (uniform float)Count;
+
+		foreach (d = 0 ... ElementOutputSize)
+		{
+			Output[BatchIdx * OutputStride + d] = 0.0f;
+		}
+
+		for (uniform uint32 e = 0; e < Count; e++)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] * InvCount;
+			}
+		}
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorAggregatePoolSum(
+	uniform float Output[],
+	uniform const float EncodedElementBuffer[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int ElementOutputSize,
+	uniform const int OutputStride)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 Count = ElementNums[BatchIdx];
+		uniform const uint32 Offset = ElementOffsets[BatchIdx];
+
+		if (Count == 0)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = 0.0f;
+			}
+			continue;
+		}
+
+		foreach (d = 0 ... ElementOutputSize)
+		{
+			Output[BatchIdx * OutputStride + d] = 0.0f;
+		}
+
+		for (uniform uint32 e = 0; e < Count; e++)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] += EncodedElementBuffer[(Offset + e) * ElementOutputSize + d];
+			}
+		}
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorAggregatePoolMin(
+	uniform float Output[],
+	uniform const float EncodedElementBuffer[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int ElementOutputSize,
+	uniform const int OutputStride)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 Count = ElementNums[BatchIdx];
+		uniform const uint32 Offset = ElementOffsets[BatchIdx];
+
+		if (Count == 0)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = 0.0f;
+			}
+			continue;
+		}
+
+		foreach (d = 0 ... ElementOutputSize)
+		{
+			Output[BatchIdx * OutputStride + d] = EncodedElementBuffer[Offset * ElementOutputSize + d];
+		}
+
+		for (uniform uint32 e = 1; e < Count; e++)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = min(
+					Output[BatchIdx * OutputStride + d],
+					EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+			}
+		}
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorAggregatePoolLogSumExp(
+	uniform float Output[],
+	uniform const float EncodedElementBuffer[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int ElementOutputSize,
+	uniform const int OutputStride)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 Count = ElementNums[BatchIdx];
+		uniform const uint32 Offset = ElementOffsets[BatchIdx];
+
+		if (Count == 0)
+		{
+			foreach (d = 0 ... ElementOutputSize)
+			{
+				Output[BatchIdx * OutputStride + d] = 0.0f;
+			}
+			continue;
+		}
+
+		foreach (d = 0 ... ElementOutputSize)
+		{
+			float MaxVal = EncodedElementBuffer[Offset * ElementOutputSize + d];
+			for (uniform uint32 e = 1; e < Count; e++)
+			{
+				MaxVal = max(MaxVal, EncodedElementBuffer[(Offset + e) * ElementOutputSize + d]);
+			}
+
+			float SumExp = 0.0f;
+			for (uniform uint32 e = 0; e < Count; e++)
+			{
+				SumExp += exp(max(EncodedElementBuffer[(Offset + e) * ElementOutputSize + d] - MaxVal, ExpMinInput));
+			}
+
+			Output[BatchIdx * OutputStride + d] = MaxVal + log(max(SumExp, 1.0e-8f));
+		}
 	}
 }
 

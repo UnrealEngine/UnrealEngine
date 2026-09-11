@@ -483,6 +483,35 @@ namespace UE::Learning::Agents::Observation::Private
 				ObjectParameters.QueryElement);
 		}
 
+		case Learning::Observation::EType::SetPool:
+		{
+			const Learning::Observation::FSchemaSetPoolParameters SchemaParameters = Schema.GetSetPool(SchemaElement);
+			const Learning::Observation::FObjectSetPoolParameters ObjectParameters = Object.GetSetPool(ObjectElement);
+
+			if (ObjectParameters.Elements.Num() > SchemaParameters.MaxNum)
+			{
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' set too large. Expected at most '%i' elements, got '%i'.",
+					*ObservationSchemaElementTag.ToString(),
+					SchemaParameters.MaxNum,
+					ObjectParameters.Elements.Num());
+				return false;
+			}
+
+			for (int32 ElementIdx = 0; ElementIdx < ObjectParameters.Elements.Num(); ElementIdx++)
+			{
+				if (!ValidateObservationObjectMatchesSchema(
+					Schema,
+					SchemaParameters.Element,
+					Object,
+					ObjectParameters.Elements[ElementIdx]))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		case Learning::Observation::EType::Encoding:
 		{
 			const Learning::Observation::FSchemaEncodingParameters SchemaParameters = Schema.GetEncoding(SchemaElement);
@@ -1382,6 +1411,39 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetO
 	{
 		return { Schema->ObservationSchema.CreateSet({ Element.SchemaElement, MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
 	}
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetPoolObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const ELearningAgentsSetPoolingMethod PoolingMethod, const bool bActive, const FName Tag)
+{
+	if (!bActive)
+	{
+		return SpecifyNullObservation(Schema, Tag);
+	}
+
+	if (!Schema)
+	{
+		UE_LOGF(LogLearning, Error, "SpecifySetPoolObservation: Schema is nullptr.");
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (MaxNum < 0)
+	{
+		UE_LOGF(LogLearning, Error, "SpecifySetPoolObservation: Invalid Observation Set MaxNum %i - must be greater than or equal to zero.", MaxNum);
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (MaxNum == 0)
+	{
+		UE_LOGF(LogLearning, Warning, "SpecifySetPoolObservation: Specifying zero-sized SetPool Observation.");
+	}
+
+	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
+	{
+		UE_LOGF(LogLearning, Error, "SpecifySetPoolObservation: Invalid Observation Object.");
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	return { Schema->ObservationSchema.CreateSetPool({ Element.SchemaElement, MaxNum, (UE::Learning::Observation::ESetPoolingMethod)(uint8)PoolingMethod }, Tag) };
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyPairObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element0, const FLearningAgentsObservationSchemaElement Element1, const bool bActive, const FName Tag)
@@ -2434,6 +2496,46 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 	{
 		return { Object->ObservationObject.CreateSet({ SubElements }, Tag) };
 	}
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetPoolObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
+{
+	if (!bActive)
+	{
+		return MakeNullObservation(Object, Tag);
+	}
+
+	return MakeSetPoolObservationFromArrayView(Object, Elements, bActive, Tag);
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetPoolObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive, const FName Tag)
+{
+	if (!bActive)
+	{
+		return MakeNullObservation(Object, Tag);
+	}
+
+	if (!Object)
+	{
+		UE_LOGF(LogLearning, Error, "MakeSetPoolObservationFromArrayView: Object is nullptr.");
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
+	SubElements.Empty(Elements.Num());
+
+	for (const FLearningAgentsObservationObjectElement& Element : Elements)
+	{
+		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+		{
+			UE_LOGF(LogLearning, Error, "MakeSetPoolObservationFromArrayView: Invalid Observation Object.");
+			return FLearningAgentsObservationObjectElement();
+		}
+
+		SubElements.Add(Element.ObjectElement);
+	}
+
+	return { Object->ObservationObject.CreateSetPool({ SubElements }, Tag) };
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakePairObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Key, const FLearningAgentsObservationObjectElement Value, const bool bActive, const FName Tag)

@@ -142,8 +142,7 @@ void ULearningAgentsFlowMatching::SetupFlowMatchingModel(
 		{
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ObservationCompatibilityHash)
 			{
-				UE_LOGFMT(LogLearning, Error, "{Name}: Encoder Network Asset is incompatible with Schema.", ("Name", GetName()));
-				return;
+				UE_LOGFMT(LogLearning, Warning, "{Name}: Encoder Network Asset schema hash differs from current Schema. Checking input/output sizes for compatibility.", ("Name", GetName()));
 			}
 		}
 	}
