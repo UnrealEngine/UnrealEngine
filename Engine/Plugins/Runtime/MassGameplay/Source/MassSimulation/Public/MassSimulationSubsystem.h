@@ -46,7 +46,7 @@ public:
 	 */
 	MASSSIMULATION_API bool IsDuringMassProcessing() const;
 
-	/** Starts/stops simulation ticking for all worlds, based on new `mass.SimulationTickingEnabled` cvar value */
+	/** Starts/stops simulation ticking for all game worlds, based on new `mass.SimulationTickingEnabled` cvar value */
 	MASSSIMULATION_API static void HandleSimulationTickingEnabledCVarChange(IConsoleVariable*);
 
 #if WITH_EDITOR

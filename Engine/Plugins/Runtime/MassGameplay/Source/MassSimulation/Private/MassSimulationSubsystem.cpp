@@ -30,7 +30,9 @@ namespace UE::Mass::Simulation
 	{
 	FAutoConsoleVariableRef CVars[] = {
 		{TEXT("mass.EntityCompaction"), bDoEntityCompaction, TEXT("Maximize the number of entities per chunk"), ECVF_Cheat}
-		, {TEXT("mass.SimulationTickingEnabled"), bSimulationTickingEnabled, TEXT("Controls whether Mass simulation ticking is allowed in game worlds. Upon changing the value it also stops/starts Mass simulation ticking, if needed"),
+		, {TEXT("mass.SimulationTickingEnabled"), bSimulationTickingEnabled,
+			TEXT("Controls whether Mass simulation ticking is allowed in game worlds. Editor worlds always tick. ")
+			TEXT("Upon changing the value it also stops/starts Mass simulation ticking, if needed"),
 			FConsoleVariableDelegate::CreateStatic(UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange)}
 		};
 
@@ -251,14 +253,19 @@ void UMassSimulationSubsystem::StartSimulation(UWorld& InWorld)
 		return;
 	}
 
-	if (UE::Mass::Simulation::bSimulationTickingEnabled)
+	// The cvar governs game worlds only, as its help text and HandleSimulationTickingEnabledCVarChange already state.
+	// Editor worlds always tick, so a project that disables Mass for its game worlds keeps processing Mass entities while editing.
+	if (InWorld.IsGameWorld() && !UE::Mass::Simulation::bSimulationTickingEnabled)
 	{
-		PhaseManager->Start(InWorld);
-
-		bSimulationStarted = true;
-
-		OnSimulationStarted.Broadcast(&InWorld);
+		UE_LOGF(LogMassSim, Log, "Mass simulation ticking for game world %ls is disabled by mass.SimulationTickingEnabled", *InWorld.GetName());
+		return;
 	}
+
+	PhaseManager->Start(InWorld);
+
+	bSimulationStarted = true;
+
+	OnSimulationStarted.Broadcast(&InWorld);
 }
 
 void UMassSimulationSubsystem::StopSimulation()
