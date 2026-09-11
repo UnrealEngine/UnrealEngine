@@ -973,6 +973,15 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 			Writer << TextureId;
 			Writer << DisplacementMap.Texture->AddressX;
 			Writer << DisplacementMap.Texture->AddressY;
+
+			if (DisplacementMap.Texture->AddressX == TA_Mirror || DisplacementMap.Texture->AddressY == TA_Mirror)
+			{
+				// TA_Mirror sampling was fixed (previously sampled as wrap). The stored AddressX/AddressY value is
+				// unchanged, so mix in a version guid to invalidate cached mirror-tiled meshes. Only written when a
+				// map actually uses mirror addressing, so wrap/clamp meshes keep their existing key (no recook).
+				FGuid MirrorAddressFixGuid(0x1d7f4a2c, 0x8b3e6091, 0xa45c2f78, 0x0e91d6b3);
+				Writer << MirrorAddressFixGuid;
+			}
 		}
 
 		Writer << DisplacementMap.Magnitude;
@@ -1211,6 +1220,11 @@ FString UNaniteDisplacedMesh::GetDerivedDataKeyDescription(const ITargetPlatform
 			Out += FString::Printf(TEXT("disp_map[%d].texture_id      = %s\n"), i, *TextureId.ToString());
 			Out += FString::Printf(TEXT("disp_map[%d].address_x       = %d\n"), i, (int32)Map.Texture->AddressX);
 			Out += FString::Printf(TEXT("disp_map[%d].address_y       = %d\n"), i, (int32)Map.Texture->AddressY);
+			if (Map.Texture->AddressX == TA_Mirror || Map.Texture->AddressY == TA_Mirror)
+			{
+				// Mirrors the MirrorAddressFixGuid written into the hash for mirror-addressed maps.
+				Out += FString::Printf(TEXT("disp_map[%d].mirror_addr_fix = 1\n"), i);
+			}
 		}
 		Out += FString::Printf(TEXT("disp_map[%d].magnitude       = %.9g\n"), i, Map.Magnitude);
 		Out += FString::Printf(TEXT("disp_map[%d].center          = %.9g\n"), i, Map.Center);

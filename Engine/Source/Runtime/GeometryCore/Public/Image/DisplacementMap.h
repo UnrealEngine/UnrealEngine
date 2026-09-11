@@ -238,25 +238,29 @@ FORCEINLINE float FDisplacementMap::LoadFiltered( int32 x, int32 y, uint32 Level
 
 FORCEINLINE void FDisplacementMap::Address( int32& x, int32& y ) const
 {
-	if (AddressX == TA_Clamp)
+	auto AddressAxis = []( int32 v, int32 Size, TextureAddress Mode ) -> int32
 	{
-		x = FMath::Clamp(x, 0, SizeX - 1);
-	}
-	else
-	{
-		x  = x % SizeX;
-		x += x < 0 ? SizeX : 0;
-	}
+		if (Mode == TA_Clamp)
+		{
+			return FMath::Clamp( v, 0, Size - 1 );
+		}
 
-	if (AddressY == TA_Clamp)
-	{
-		y = FMath::Clamp(y, 0, SizeY - 1);
-	}
-	else
-	{
-		y  = y % SizeY;
-		y += y < 0 ? SizeY : 0;
-	}
+		if (Mode == TA_Mirror)
+		{
+			const int32 Period = 2 * Size;
+			int32 m = v % Period;
+			m += m < 0 ? Period : 0;
+			return m < Size ? m : Period - 1 - m;
+		}
+
+		// TA_Wrap (default)
+		v %= Size;
+		v += v < 0 ? Size : 0;
+		return v;
+	};
+
+	x = AddressAxis( x, SizeX, AddressX );
+	y = AddressAxis( y, SizeY, AddressY );
 }
 
 } // namespace Geometry
