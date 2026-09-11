@@ -63,48 +63,60 @@ bool FMetaHumanPluginResourceLoader::ReadAllBytes(const char* InPathUtf8, void*&
 	return true;
 }
 
-// TODO: Re-visit this path resolver for possible path setups in the configs
 bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePathUtf8, const std::size_t& InBaseSize, const char* InAppendPathUtf8,
 	std::size_t& InAppendSize, char*& OutPathUtf8, std::size_t& OutSize) const
 {
-	if ((!InBasePathUtf8 && InBaseSize != 0) || (!InAppendPathUtf8 && InAppendSize != 0))
+	OutPathUtf8 = nullptr;
+	OutSize = 0;
+
+	if ((!InBasePathUtf8 && InBaseSize != 0) || (!InAppendPathUtf8 && InAppendSize != 0)
+		|| InBaseSize > MAX_int32 || InAppendSize > MAX_int32)
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to resolve data loading path. Input data is invalid");
 		return false;
 	}
-	
-	FString ResolvedPath;
-	const FString BasePath = StringCast<TCHAR>(InBasePathUtf8).Get();
-	FString AppendPath = StringCast<TCHAR>(InAppendPathUtf8).Get();
-	
+
 	if (InBaseSize == 0 && InAppendSize == 0)
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to resolve data loading path as input data was empty");
+		return false;
 	}
-	else if (InAppendSize == 0)
+
+	FString BasePath;
+
+	if (InBaseSize != 0)
+	{
+		const auto Converted = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InBasePathUtf8), static_cast<int32>(InBaseSize));
+		BasePath = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
+	}
+	
+	FString AppendPath;
+	
+	if (InAppendSize != 0)
+	{
+		const auto Converted = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InAppendPathUtf8), static_cast<int32>(InAppendSize));
+		AppendPath = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
+	}
+
+	FPaths::NormalizeFilename(BasePath);
+	FPaths::NormalizeFilename(AppendPath);
+	FString ResolvedPath;
+	
+	if (InAppendSize == 0)
 	{
 		ResolvedPath = BasePath;
 	}
-	else if (InBaseSize == 0)
+	else if (InBaseSize == 0 || !FPaths::IsRelative(AppendPath))
 	{
-		if (!Exists(InAppendPathUtf8))
-		{
-			UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Invalid data path for creator API: {0}", InAppendPathUtf8);
-			return false;
-		}
-
 		ResolvedPath = AppendPath;
 	}
-	
-	if (FPaths::IsRelative(BasePath) && !FPaths::IsDrive(AppendPath))
+	else
 	{
-		FPaths::CollapseRelativeDirectories(AppendPath);
 		ResolvedPath = FPaths::Combine(BasePath, AppendPath);
 	}
 
 	ResolvedPath = GetResolvedMetaHumanPluginContentPath(ResolvedPath);
 
-	// TODO: Paths in the configs can sometimes contain full path. Need to check and convert to valid relative path
 	if (ResolvedPath.IsEmpty())
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to resolve a file path for {0} and {1}", BasePath, AppendPath);
@@ -113,10 +125,15 @@ bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePa
 	
 	const auto Utf8Str = StringCast<UTF8CHAR>(*ResolvedPath);
 	const int32 Num = Utf8Str.Length();
+	OutPathUtf8 = static_cast<char*>(FMemory::Malloc(static_cast<SIZE_T>(Num)));
 	
-	OutSize = static_cast<std::size_t>(Num);
-	OutPathUtf8 = static_cast<char*>(FMemory::Malloc(OutSize));
+	if (!OutPathUtf8)
+	{
+		return false;
+	}
+
 	FMemory::Memcpy(OutPathUtf8, Utf8Str.Get(), Num);
+	OutSize = static_cast<std::size_t>(Num);
 	
 	return true;
 }
@@ -124,28 +141,56 @@ bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePa
 FString FMetaHumanPluginResourceLoader::GetResolvedMetaHumanPluginContentPath(const FString& InPath) const
 {
 	const FString Anchor = TEXT("/Plugins/MetaHuman/");
-	FString ResolvedPath;
 	FString Path = InPath;
 	FPaths::NormalizeFilename(Path);
 
+	// Find the plugin first, so we can check that resolving ".." doesn't leave its Content folder.
 	const int32 AnchorIdx = Path.Find(Anchor);
-	if (AnchorIdx != INDEX_NONE)
+	if (AnchorIdx == INDEX_NONE)
 	{
-		FString PluginName, AfterPlugin;
-		// Slice after the anchor: "<PluginName>/Content/…"
-		const int32 AfterAnchor = AnchorIdx + Anchor.Len();
-		const FString After = Path.Mid(AfterAnchor);
-		if (After.Split(TEXT("/"), &PluginName, &AfterPlugin))
-		{
-			const FString ContentPrefix = TEXT("Content/");
-			const FString Remainder = AfterPlugin.Mid(ContentPrefix.Len());
+		return FString();
+	}
 
-			if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
-			{
-				const FString ContentDir = Plugin->GetContentDir();
-				ResolvedPath = FPaths::Combine(ContentDir, Remainder);
-			}			
-		}
+	FString PluginName;
+	FString AfterPlugin;
+	const FString After = Path.Mid(AnchorIdx + Anchor.Len());
+	const FString ContentPrefix = TEXT("Content/");
+
+	if (!After.Split(TEXT("/"), &PluginName, &AfterPlugin) || !AfterPlugin.StartsWith(ContentPrefix))
+	{
+		return FString();
+	}
+
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+
+	if (!Plugin.IsValid())
+	{
+		return FString();
+	}
+
+	const FString Remainder = AfterPlugin.Mid(ContentPrefix.Len());
+
+	if (!FPaths::IsRelative(Remainder))
+	{
+		return FString();
+	}
+
+	// An absolute root lets valid leading ../../../ plugin paths resolve without
+	// treating their unresolved parents as a normalization failure.
+	FString ContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+	FPaths::NormalizeFilename(ContentDir);
+
+	if (!FPaths::CollapseRelativeDirectories(ContentDir))
+	{
+		return FString();
+	}
+
+	FString ResolvedPath = FPaths::Combine(ContentDir, Remainder);
+	FPaths::NormalizeFilename(ResolvedPath);
+
+	if (!FPaths::CollapseRelativeDirectories(ResolvedPath) || !FPaths::IsUnderDirectory(ResolvedPath, ContentDir))
+	{
+		return FString();
 	}
 
 	return ResolvedPath;
