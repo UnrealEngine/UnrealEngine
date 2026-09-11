@@ -81,5 +81,6 @@ namespace VerseFN
         inline bool TypeAppliedToVoidIsTrue(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         inline bool EnforceCastableAIError(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool TreatImplicitFileModulesAsLowOrdinal(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
+        inline bool ReflectEntityPrefabSuperClass(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
     }
 }

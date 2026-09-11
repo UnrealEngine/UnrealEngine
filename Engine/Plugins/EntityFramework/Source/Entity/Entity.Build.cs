@@ -41,6 +41,7 @@ public class Entity : ModuleRules
 				"uLangCore",
 				"VerseSimulationMetadata",
 				"EpicGamesEngineRestricted",
+				"Projects",
 				"TypedElementFramework",
 			});
 

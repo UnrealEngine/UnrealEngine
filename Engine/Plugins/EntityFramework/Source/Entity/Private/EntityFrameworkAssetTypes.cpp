@@ -1,13 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityFrameworkAssetTypes.h"
+#include "Engine/Blueprint.h"
+#include "Entity.h"
 #include "EntityPrefab.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "SceneGraph.entity_prefab.gen.ipp"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "UObject/NameTypes.h"
+#include "UObject/Package.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMPackageTypes.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace verse {
 
@@ -41,6 +56,13 @@ FAutoConsoleVariableRef CVarEnableVerseEntityPrefabAccessSpecifierReflection(
 	TEXT("When enabled, emits the UEntityPrefab ReadAccess/ConstructAccess UPROPERTYs as Verse "
 	     "access specifiers (<public>, <scoped{...}>, etc.) in the prefab's digest stub. "
 	     "Specifiers fall back to legacy implementation when either or both are Unspecified.")
+);
+
+bool bEnableVerseEntityPrefabSuperClassReflection = true;
+FAutoConsoleVariableRef CVarEnableVerseEntityPrefabSuperClassReflection(
+	TEXT("Entity.EnableVerseEntityPrefabSuperClassReflection"),
+	bEnableVerseEntityPrefabSuperClassReflection,
+	TEXT("When enabled, emits the prefab's real editor-defined superclass when reflecting to verse.")
 );
 
 static FString FormatAccessSpecifier(const FVerseAccessSpecifier& Spec)
@@ -97,6 +119,106 @@ static FString FormatAccessSpecifier(const FVerseAccessSpecifier& Spec)
 	}
 }
 
+struct FSuperClassVerseInfo
+{
+	FString QualifiedPath;
+	FString ClassName;
+	FString VersePackage;
+};
+
+static bool TryGetVniSuperClassVerseInfo(const FString& ClassObjectPath, FName VersePackageName, FSuperClassVerseInfo& OutInfo)
+{
+	const UVerseClass* SuperClass = FindObject<UVerseClass>(nullptr, *ClassObjectPath);
+	if (!SuperClass || SuperClass->MangledPackageVersePath.IsNone() || SuperClass->PackageRelativeVersePath.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString PackageVersePath = ::Verse::Names::Private::UnmangleCasedName(SuperClass->MangledPackageVersePath);
+	const FStringView ModulePath = FPathViews::GetPath(SuperClass->PackageRelativeVersePath);
+	OutInfo.QualifiedPath = ModulePath.IsEmpty() ? PackageVersePath : PackageVersePath / FString(ModulePath);
+	OutInfo.ClassName = FString(FPathViews::GetPathLeaf(SuperClass->PackageRelativeVersePath));
+	OutInfo.VersePackage = VersePackageName.ToString();
+	return true;
+}
+
+static bool TryGetContentSuperClassVerseInfo(FStringView PackageName, FStringView ClassName, FName VersePackageName, FSuperClassVerseInfo& OutInfo)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(FString(PackageName));
+	if (!Plugin || Plugin->GetVersePath().IsEmpty())
+	{
+		return false;
+	}
+
+	// Content classes are named by their package-relative scope path with '-' between segments, so swapping
+	// the separator gives the same shape as UVerseClass::PackageRelativeVersePath
+	const FString RelativePath = FString(ClassName).Replace(TEXT("-"), TEXT("/"));
+	const FStringView ModulePath = FPathViews::GetPath(RelativePath);
+	OutInfo.QualifiedPath = ModulePath.IsEmpty() ? Plugin->GetVersePath() : Plugin->GetVersePath() / FString(ModulePath);
+	OutInfo.ClassName = FString(FPathViews::GetPathLeaf(RelativePath));
+	OutInfo.VersePackage = VersePackageName.ToString();
+	return true;
+}
+
+static bool TryGetPrefabSuperClassVerseInfo(FStringView PackageName, FStringView AssetName, FSuperClassVerseInfo& OutInfo)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(FString(PackageName));
+	if (!Plugin || Plugin->GetVersePath().IsEmpty())
+	{
+		return false;
+	}
+
+	const FStringView RelativeDirectory = FPathViews::GetPath(PackageName.RightChop(Plugin->GetMountedAssetPath().Len()));
+	OutInfo.QualifiedPath = RelativeDirectory.IsEmpty() ? Plugin->GetVersePath() : Plugin->GetVersePath() / FString(RelativeDirectory);
+	OutInfo.ClassName = FString(AssetName);
+	OutInfo.VersePackage = FString(::Verse::Names::GetVersePackageNameForAssets(FStringView(Plugin->GetName())));
+	return true;
+}
+
+static bool TryGetSuperClassVerseInfoFromParentClassTag(const FString& ParentClassExportTextPath, FSuperClassVerseInfo& OutInfo)
+{
+	// Most prefabs derive directly from entity, early out if so
+	static const FString EntityClassExportTextPath = FObjectPropertyBase::GetExportPath(verse::entity::StaticClass());
+	if (ParentClassExportTextPath == EntityClassExportTextPath)
+	{
+		return false;
+	}
+
+	const FString ParentClassObjectPath = FPackageName::ExportTextPathToObjectPath(ParentClassExportTextPath);
+	const FTopLevelAssetPath ParentClassPath(ParentClassObjectPath);
+	if (!ParentClassPath.IsValid())
+	{
+		return false;
+	}
+
+	const FNameBuilder PackageName(ParentClassPath.GetPackageName());
+	const FNameBuilder ClassName(ParentClassPath.GetAssetName());
+	EVersePackageType ParentPackageType = EVersePackageType::Content;
+	const FName VersePackageName = ::Verse::FPackageName::GetVersePackageNameFromUPackagePath(ParentClassPath.GetPackageName(), &ParentPackageType);
+	if (!VersePackageName.IsNone())
+	{
+		switch (ParentPackageType)
+		{
+		case EVersePackageType::VNI:
+			return TryGetVniSuperClassVerseInfo(ParentClassObjectPath, VersePackageName, OutInfo);
+		case EVersePackageType::Content:
+			return TryGetContentSuperClassVerseInfo(PackageName.ToView(), ClassName.ToView(), VersePackageName, OutInfo);
+		default:
+			return false;
+		}
+	}
+
+	// Anything outside a Verse UPackage is a Blueprint generated class, i.e. another prefab
+	FStringView PrefabAssetName = ClassName.ToView();
+	if (!PrefabAssetName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+	PrefabAssetName.LeftChopInline(2);
+
+	return TryGetPrefabSuperClassVerseInfo(PackageName.ToView(), PrefabAssetName, OutInfo);
+}
+
 struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideImpl, public ::Verse::AssetReflection::FInstancedAssetImpl
 {
 	EntityPrefabAssetReflection(const FTopLevelAssetPath& InVerseAssetClass, const FTopLevelAssetPath& InUEAssetClass)
@@ -147,6 +269,26 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 			&& bHasPrefabMetaData
 			&& PrefabMetaData.ConstructAccess.GetAccess();
 
+		uLang::CUTF8String SuperClassString = "entity";
+		FSuperClassVerseInfo SuperClassInfo;
+		bool bHasSuperClassOverride = false;
+		if (bEnableVerseEntityPrefabSuperClassReflection && VerseFN::UploadedAtFNVersion::ReflectEntityPrefabSuperClass(Input.VerseUploadedAtFNVersion))
+		{
+			FString ParentClassPath;
+			if (Input.Asset.Data.GetTagValue(FBlueprintTags::ParentClassPath, ParentClassPath))
+			{
+				bHasSuperClassOverride = TryGetSuperClassVerseInfoFromParentClassTag(ParentClassPath, SuperClassInfo);
+			}
+		}
+
+		if (bHasSuperClassOverride)
+		{
+			Output.DependencyPackages.Add(FULangConversionUtils::FStringToULangStr(SuperClassInfo.VersePackage));
+			Output.UsingPaths.Add(FULangConversionUtils::FStringToULangStr(SuperClassInfo.QualifiedPath));
+
+			SuperClassString = uLang::CUTF8String("(%s:)%s", *FULangConversionUtils::FStringToULangStr(SuperClassInfo.QualifiedPath), *FULangConversionUtils::FStringToULangStr(SuperClassInfo.ClassName));
+		}
+
 		Output.UsingPaths.Add("/Verse.org/Native"); // For import_as
 
 		uLang::CUTF8String ConcreteSpecifier = bIsConcrete ? "<concrete>" : "";
@@ -166,23 +308,23 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 			const uLang::CUTF8String ReadAccess(TCHAR_TO_UTF8(*FormatAccessSpecifier(PrefabMetaData.ReadAccess)));
 			const uLang::CUTF8String ConstructAccess(TCHAR_TO_UTF8(*FormatAccessSpecifier(PrefabMetaData.ConstructAccess)));
 
-			// TODO: Prefabs must remain <final> until SOL-9782 is fixed properly.
-			Output.Manifest.AppendFormat("%s%s%s := class%s<final>%s(entity){}\n",
+			Output.Manifest.AppendFormat("%s%s%s := class%s%s(%s){}\n",
 				*Input.Indent,
 				Name.AsCString(),
 				ReadAccess.AsCString(),
 				ConstructAccess.AsCString(),
-				*ConcreteSpecifier);
+				*ConcreteSpecifier,
+				SuperClassString.AsCString());
 		}
 		else
 		{
 			const uLang::CUTF8String NameAndAccess = Definition.GetNameAndAccessAsString(Input);
 
-			// TODO: Prefabs must remain <final> until SOL-9782 is fixed properly.
-			Output.Manifest.AppendFormat("%s%s := class<final>%s(entity){}\n",
+			Output.Manifest.AppendFormat("%s%s := class%s(%s){}\n",
 				*Input.Indent,
 				NameAndAccess.AsCString(),
-				*ConcreteSpecifier);
+				*ConcreteSpecifier,
+				SuperClassString.AsCString());
 		}
 
 		Output.ClassImports.Add(FSoftObjectPath(ClassImport));
