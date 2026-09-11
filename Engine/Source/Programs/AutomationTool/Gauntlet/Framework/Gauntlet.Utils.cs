@@ -1727,6 +1727,17 @@ namespace Gauntlet
 			}
 
 			/// <summary>
+			/// Exception that indicates another process is still holding the file. A holder that keeps the file
+			/// mapped, such as a crash dump writer, is reported as access-denied rather than as a sharing violation.
+			/// </summary>
+			/// <param name="Ex">The exception thrown by the failed delete</param>
+			public static bool IsFileLockedException(Exception Ex)
+			{
+				return Ex is UnauthorizedAccessException
+					|| (Ex is IOException && Ex.Message.Contains("because it is being used by another process"));
+			}
+
+			/// <summary>
 			/// Deletes the specified directory
 			/// </summary>
 			/// <param name="Directory">The directory to delete</param>
@@ -1775,24 +1786,15 @@ namespace Gauntlet
 									Info.Delete();
 									bDeleted = true;
 								}
-								catch (System.IO.IOException IoEx) when (IoEx.Message.Contains("because it is being used by another process"))
+								catch (Exception LockEx) when (Attempt < 2 && IsFileLockedException(LockEx))
 								{
-									// Looking specifically for 
-									if (Attempt < 2)
-									{
-										Log.Info("File {File} is locked. Forcing garbage collection and retrying... (Attempt {Attempt}/3)", Info.FullName, Attempt + 1);
-										// Force garbage collection to run finalizers that might be holding file handles
-										System.GC.Collect();
-										System.GC.WaitForPendingFinalizers();
-										System.GC.Collect();
-										// Wait a bit for the OS to release the file handle
-										System.Threading.Thread.Sleep(500);
-									}
-									else
-									{
-										// Final attempt failed, throw the exception
-										throw;
-									}
+									Log.Info("File {File} is locked. Forcing garbage collection and retrying... (Attempt {Attempt}/3)", Info.FullName, Attempt + 1);
+									// Force garbage collection to run finalizers that might be holding file handles
+									System.GC.Collect();
+									System.GC.WaitForPendingFinalizers();
+									System.GC.Collect();
+									// Wait a bit for the OS to release the file handle
+									System.Threading.Thread.Sleep(500);
 								}
 								catch (Exception)
 								{

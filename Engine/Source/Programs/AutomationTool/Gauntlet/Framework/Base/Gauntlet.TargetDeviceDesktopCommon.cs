@@ -66,6 +66,8 @@ namespace Gauntlet
 
 		public string UserDir { get; protected set; }
 
+		public bool LastCleanRelocatedArtifactPaths { get; protected set; }
+
 		/// <summary>
 		/// Optional directory staged builds are installed to if the requested build is not already on the same volume
 		/// </summary>
@@ -102,6 +104,9 @@ namespace Gauntlet
 
 		public void CleanArtifacts(UnrealAppConfig AppConfig = null)
 		{
+			// Scoped to this call only, so callers never need to clear it and a stale value cannot be observed
+			LastCleanRelocatedArtifactPaths = false;
+
 			if (Directory.Exists(UserDir))
 			{
 				// make sure the user dir is clean and not locked by anything
@@ -109,14 +114,18 @@ namespace Gauntlet
 				{
 					CleanArtifactDirectory(Path.Combine(UserDir, "Saved"));
 				}
-				catch (IOException)
+				catch (Exception Ex) when (SystemHelpers.IsFileLockedException(Ex))
 				{
+					Log.Info("Could not clean {UserDir}, moving to a new one. {Message}", UserDir, Ex.Message);
+
 					// otherwise iterate to get a non existing folder
 					int Incr = 0;
 					while (Directory.Exists(UserDir))
 					{
 						UserDir = Path.Combine(LocalCachePath, $"UserDir_{++Incr}");
 					}
+
+					LastCleanRelocatedArtifactPaths = true;
 				}
 			}
 

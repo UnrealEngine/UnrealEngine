@@ -106,6 +106,12 @@ namespace Gauntlet
 		void CleanArtifacts(UnrealAppConfig AppConfiguration = null);
 
 		/// <summary>
+		/// True if the most recent CleanArtifacts had to relocate the device's artifact paths, which leaves any
+		/// cached IAppInstall pointing at the old location. Such an install must be recreated before it is run.
+		/// </summary>
+		bool LastCleanRelocatedArtifactPaths => false;
+
+		/// <summary>
 		/// Local cache path
 		/// </summary>
 		string LocalCachePath { get; }

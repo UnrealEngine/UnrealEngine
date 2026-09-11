@@ -2182,6 +2182,13 @@ namespace Gauntlet
                         if (!Role.SkipCleanDeviceArtifacts)
                         {
                             Device.CleanArtifacts(AppConfig);
+
+							// A relocated artifact path leaves the cached install's command line pointing at the old one
+							if (Device.LastCleanRelocatedArtifactPaths)
+							{
+								Log.Info("Recreating install for {Role}, its artifact paths were relocated during clean.", Role);
+								RolesToInstalls[Role] = Device.CreateAppInstall(AppConfig);
+							}
                         }
                     }
 
