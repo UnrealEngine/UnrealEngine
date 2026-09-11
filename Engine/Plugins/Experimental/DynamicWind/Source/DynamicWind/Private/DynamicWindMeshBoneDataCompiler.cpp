@@ -821,6 +821,7 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 	Settings.bIncludeAssemblyGeometry = SkeletonSnapshot.bIncludeAssemblyGeometry;
 	Settings.Density = SkeletonSnapshot.Density;
 	Settings.LeafArealDensity = SkeletonSnapshot.LeafArealDensity;
+	Settings.LeafOpticalDepth = SkeletonSnapshot.LeafOpticalDepth;
 	const int32 NumBones = SkeletonSnapshot.AuthoredBoneStructure.Num();
 	Settings.AuthoredSegmentLengthM.SetNumZeroed(NumBones);
 	Settings.AuthoredRadiusSamplesM.SetNum(NumBones);

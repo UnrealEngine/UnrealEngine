@@ -420,6 +420,13 @@ void UDynamicWindSkeletalData::PostLoad()
 #endif
 }
 
+float UDynamicWindSkeletalData::ResolveLeafOpticalDepth() const
+{
+	return FMath::IsFinite(LeafOpticalDepth)
+		? FMath::Max(LeafOpticalDepth, 0.0f)
+		: UE::DynamicWind::DefaultLeafOpticalDepth;
+}
+
 void UDynamicWindSkeletalData::BeginDestroy()
 {
 	Super::BeginDestroy();
@@ -589,7 +596,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0xF2A8642F, 0x7D30B9E5, 0x41C6E28A, 0x95B703DF);
+	FGuid AnalyzerVersion(0x742CC2D9, 0x5879408A, 0xA9D482ED, 0x54A3B127);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -603,7 +610,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	bool  bResolvedIncludeAssembly = ResolveIncludeAssemblyGeometry();
 	float LeafArealDensityCopy = LeafArealDensity;
 	float MinBoneCrossSectionRadius = DefaultSettings.MinBoneCrossSectionRadius;
-	float LeafOpticalDepth = DefaultSettings.LeafOpticalDepth;
+	float LeafOpticalDepthCopy = ResolveLeafOpticalDepth();
 	float WoodOpticalDepth = DefaultSettings.WoodOpticalDepth;
 	float MaxOpticalDepth = DefaultSettings.MaxOpticalDepth;
 	int32 OcclusionDirectionCount = DefaultSettings.OcclusionDirectionCount;
@@ -617,7 +624,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	Writer << bResolvedIncludeAssembly;
 	Writer << LeafArealDensityCopy;
 	Writer << MinBoneCrossSectionRadius;
-	Writer << LeafOpticalDepth;
+	Writer << LeafOpticalDepthCopy;
 	Writer << WoodOpticalDepth;
 	Writer << MaxOpticalDepth;
 	Writer << OcclusionDirectionCount;
@@ -794,6 +801,7 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	SkeletonSnapshot->bIncludeAssemblyGeometry = ResolveIncludeAssemblyGeometry();
 	SkeletonSnapshot->Density = Density;
 	SkeletonSnapshot->LeafArealDensity = LeafArealDensity;
+	SkeletonSnapshot->LeafOpticalDepth = ResolveLeafOpticalDepth();
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
 		SkeletonSnapshot->TrunkFlags[BoneIndex] = IsTrunkBone(BoneIndex) ? 1u : 0u;

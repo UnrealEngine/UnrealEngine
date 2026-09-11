@@ -14,10 +14,28 @@ struct FDynamicWindMeshBoneData;
 
 namespace UE::DynamicWind
 {
+	struct FOcclusionRayHit
+	{
+		float Depth;
+		int32 OwnerBone;
+		float OpticalDepth;
+		float ReceiverWeight = 1.0f;
+		int32 InstanceIndex = 0;
+		bool bIsWood = false;
+		bool bIsFrontFace = true;
+	};
+
+	/** Production occlusion accumulator exposed to the module's bake regression tests. */
+	void AccumulateOcclusionRayForTesting(
+		TConstArrayView<FOcclusionRayHit> SortedHits,
+		float RayAreaCm2,
+		TArrayView<double> OutIntercepted,
+		TArrayView<double> OutUnshielded);
+
 	/**
 	 * Settings for analyzing a skeletal mesh.
 	 *
-	 * Density, LeafArealDensity, assembly inclusion, and optional PVE-authored segment geometry are supplied
+	 * Density, LeafArealDensity, LeafOpticalDepth, assembly inclusion, and optional PVE-authored geometry are supplied
 	 * by UDynamicWindSkeletalData during the bake. The remaining settings use the defaults below.
 	 */
 	struct FMeshAnalyzerSettings
@@ -54,10 +72,10 @@ namespace UE::DynamicWind
 
 		/**
 		 * Aerodynamic optical depth of one leaf/thin-shell obstacle crossed by a ray. Transmission
-		 * through a single card is exp(-this), so 1.0 lets ~37% through. Foliage is porous -- air moves
+		 * through a single card is exp(-this), so the default 0.4 lets ~67% through. Foliage is porous -- air moves
 		 * around and between cards -- which is what separates it from a solid surface.
 		 */
-		float LeafOpticalDepth = 1.0f;
+		float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
 
 		/** Optical depth of one solid wood obstacle. Opaque in effect without producing infinities. */
 		float WoodOpticalDepth = 8.0f;

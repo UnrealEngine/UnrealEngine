@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 #include "DynamicWindSkeletalData.h"
+#include "DynamicWindProjectedAreaFit.h"
 
 #include "Async/ParallelFor.h"
 #include "BoneWeights.h"
@@ -18,6 +19,7 @@
 #include "StaticMeshAttributes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Math/Float16.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindMeshAnalyzer, Log, All);
 
@@ -90,7 +92,62 @@ namespace
 		FVector3f P2;
 		int32     OwnerBone     = INDEX_NONE;
 		float     OpticalDepth  = 0.0f;
+		float     ReceiverWeight = 1.0f;
+		bool      bIsWood = true;
 	};
+
+	void AccumulateOcclusionRayInternal(
+		TConstArrayView<FOcclusionRayHit> SortedHits,
+		float RayAreaCm2,
+		TArrayView<double> OutIntercepted,
+		TArrayView<double> OutUnshielded)
+	{
+		check(OutIntercepted.Num() == OutUnshielded.Num());
+		const float MergeDistanceCm = 1.0e-3f;
+		float Transmission = 1.0f;
+
+		int32 HitIndex = 0;
+		while (HitIndex < SortedHits.Num())
+		{
+			const FOcclusionRayHit& Hit = SortedHits[HitIndex];
+			float FrontReceiverWeight = Hit.bIsFrontFace ? Hit.ReceiverWeight : 0.0f;
+			float BackReceiverWeight = Hit.bIsFrontFace ? 0.0f : Hit.ReceiverWeight;
+			int32 NextIndex = HitIndex + 1;
+			// Merge coincident sheet faces, not neighboring leaves or a solid's entry and exit.
+			while (NextIndex < SortedHits.Num()
+				&& SortedHits[NextIndex].OwnerBone == Hit.OwnerBone
+				&& SortedHits[NextIndex].InstanceIndex == Hit.InstanceIndex
+				&& SortedHits[NextIndex].bIsWood == Hit.bIsWood
+				&& (!Hit.bIsWood || SortedHits[NextIndex].bIsFrontFace == Hit.bIsFrontFace)
+				&& (SortedHits[NextIndex].Depth - Hit.Depth) < MergeDistanceCm)
+			{
+				const FOcclusionRayHit& CoincidentHit = SortedHits[NextIndex];
+				if (CoincidentHit.bIsFrontFace)
+				{
+					FrontReceiverWeight = FMath::Max(FrontReceiverWeight, CoincidentHit.ReceiverWeight);
+				}
+				else
+				{
+					BackReceiverWeight = FMath::Max(BackReceiverWeight, CoincidentHit.ReceiverWeight);
+				}
+				++NextIndex;
+			}
+
+			if (Hit.OwnerBone >= 0 && Hit.OwnerBone < OutIntercepted.Num())
+			{
+				const float ObstacleTransmission = FMath::Exp(-Hit.OpticalDepth);
+				// Shared triangle edges are one face; opposite leaf faces retain their physical area factors.
+				const float ReceiverWeight = FrontReceiverWeight + BackReceiverWeight;
+				// Optical depth attenuates downstream flow; it is not a receiver-area multiplier.
+				OutIntercepted[Hit.OwnerBone] += double(RayAreaCm2 * Transmission * ReceiverWeight);
+				OutUnshielded[Hit.OwnerBone] += double(RayAreaCm2 * ReceiverWeight);
+				Transmission *= ObstacleTransmission;
+			}
+
+			// Fully shadowed surfaces still belong in the unshielded denominator.
+			HitIndex = NextIndex;
+		}
+	}
 
 	/**
 	 * One placement of a unique assembly part. Parts are shared by many instances -- a frond mesh
@@ -131,6 +188,8 @@ namespace
 		TArray<FVector3f> P1;
 		TArray<FVector3f> P2;
 		TArray<float>     Tau;
+		TArray<float>     ReceiverWeight;
+		TArray<uint8>     WoodFlags;
 		TArray<int32>     TriangleBone;
 		TArray<int32>     TriOrder;
 		TArray<FOccluderBVHNode> Nodes;
@@ -343,6 +402,15 @@ namespace
 		OutDiagonal    = FVector3f(Result[0][0], Result[1][1], Result[2][2]);
 		OutOffDiagonal = FVector3f(Result[0][1], Result[0][2], Result[1][2]);
 	}
+}
+
+void AccumulateOcclusionRayForTesting(
+	TConstArrayView<FOcclusionRayHit> SortedHits,
+	float RayAreaCm2,
+	TArrayView<double> OutIntercepted,
+	TArrayView<double> OutUnshielded)
+{
+	AccumulateOcclusionRayInternal(SortedHits, RayAreaCm2, OutIntercepted, OutUnshielded);
 }
 
 bool AnalyzeSkeletalMesh(
@@ -777,7 +845,9 @@ bool AnalyzeSkeletalMesh(
 					PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[1])],
 					PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[2])],
 					INDEX_NONE,
-					Sections[SectionIdx].bWood ? Settings.WoodOpticalDepth : Settings.LeafOpticalDepth });
+					Sections[SectionIdx].bWood ? Settings.WoodOpticalDepth : Settings.LeafOpticalDepth,
+					Sections[SectionIdx].bWood ? 1.0f : Sections[SectionIdx].LeafAreaFactor,
+					Sections[SectionIdx].bWood });
 			}
 		}
 
@@ -1133,6 +1203,7 @@ bool AnalyzeSkeletalMesh(
 	TArray<float> OcclusionTauSamples;   // [Bone * NumDirections + Direction], retained for the atlas dump
 	TArray<double> OcclusionInterceptedArea;
 	TArray<double> OcclusionUnshieldedArea;
+	TArray<double> GeometricProjectedArea;
 	TArray<FVector3f> OcclusionDirections;
 	{
 		const int32 NumDirections = FMath::Max(Settings.OcclusionDirectionCount, 1);
@@ -1150,6 +1221,7 @@ bool AnalyzeSkeletalMesh(
 		OcclusionTauSamples.Init(0.0f, NumBones * NumDirections);
 		OcclusionInterceptedArea.Init(0.0, NumBones * NumDirections);
 		OcclusionUnshieldedArea.Init(0.0, NumBones * NumDirections);
+		GeometricProjectedArea.Init(0.0, NumBones * NumDirections);
 
 		TArray<FOccluderPart> Parts;
 		Parts.SetNum(1 + OccluderPartTriangles.Num());
@@ -1161,6 +1233,8 @@ bool AnalyzeSkeletalMesh(
 			Part.P1.SetNumUninitialized(Count);
 			Part.P2.SetNumUninitialized(Count);
 			Part.Tau.SetNumUninitialized(Count);
+			Part.ReceiverWeight.SetNumUninitialized(Count);
+			Part.WoodFlags.SetNumUninitialized(Count);
 			if (bPerTriangleBone)
 			{
 				Part.TriangleBone.SetNumUninitialized(Count);
@@ -1171,6 +1245,8 @@ bool AnalyzeSkeletalMesh(
 				Part.P1[Index]  = Source[Index].P1;
 				Part.P2[Index]  = Source[Index].P2;
 				Part.Tau[Index] = Source[Index].OpticalDepth;
+				Part.ReceiverWeight[Index] = Source[Index].ReceiverWeight;
+				Part.WoodFlags[Index] = Source[Index].bIsWood ? 1 : 0;
 				if (bPerTriangleBone)
 				{
 					Part.TriangleBone[Index] = Source[Index].OwnerBone;
@@ -1190,6 +1266,7 @@ bool AnalyzeSkeletalMesh(
 			int32      PartIndex = 0;
 			int32      OwnerBone = INDEX_NONE;   // INDEX_NONE means the part carries per-triangle bones
 			FMatrix44f ComponentToPart = FMatrix44f::Identity;
+			FMatrix44f PartToComponent = FMatrix44f::Identity;
 			FVector3f  BoundsMin = FVector3f::ZeroVector;
 			FVector3f  BoundsMax = FVector3f::ZeroVector;
 		};
@@ -1224,6 +1301,7 @@ bool AnalyzeSkeletalMesh(
 			Instance.PartIndex = PartIndex;
 			Instance.OwnerBone = OwnerBone;
 			Instance.ComponentToPart = PartToComponent.Inverse();
+			Instance.PartToComponent = PartToComponent;
 			Instance.BoundsMin = WorldMin;
 			Instance.BoundsMax = WorldMax;
 			Instances.Add(Instance);
@@ -1241,7 +1319,8 @@ bool AnalyzeSkeletalMesh(
 			OcclusionTriangleCount += OccluderPartTriangles[Instance.PartIndex].Num();
 		}
 
-		if (CVarOcclusionEnable.GetValueOnAnyThread() && Instances.Num() > 0)
+		const bool bTraceOcclusion = CVarOcclusionEnable.GetValueOnAnyThread();
+		if (Instances.Num() > 0)
 		{
 			const int32 RaysPerAxis = FMath::Max(Settings.OcclusionRaysPerAxis, 16);
 
@@ -1266,6 +1345,28 @@ bool AnalyzeSkeletalMesh(
 			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
 			{
 				const FVector3f Dir = OcclusionDirections[DirIdx];
+
+				// Exact additive face projection supplies a coverage check for the finite ray grid.
+				// Wood keeps both exterior faces here: their self-shadowing belongs in the separate SH.
+				for (const FTraceInstance& Instance : Instances)
+				{
+					const FOccluderPart& Part = Parts[Instance.PartIndex];
+					for (int32 TriangleIndex = 0; TriangleIndex < Part.P0.Num(); ++TriangleIndex)
+					{
+						const int32 OwnerBone = Instance.OwnerBone != INDEX_NONE
+							? Instance.OwnerBone : Part.TriangleBone[TriangleIndex];
+						if (OwnerBone < 0 || OwnerBone >= NumBones)
+						{
+							continue;
+						}
+
+						const FVector3f Edge1 = Instance.PartToComponent.TransformVector(Part.P1[TriangleIndex] - Part.P0[TriangleIndex]);
+						const FVector3f Edge2 = Instance.PartToComponent.TransformVector(Part.P2[TriangleIndex] - Part.P0[TriangleIndex]);
+						const double ProjectedCm2 = 0.5 * FMath::Abs(double(FVector3f::DotProduct(
+							FVector3f::CrossProduct(Edge1, Edge2), Dir))) * Part.ReceiverWeight[TriangleIndex];
+						GeometricProjectedArea[OwnerBone * NumDirections + DirIdx] += ProjectedCm2;
+					}
+				}
 
 				// Orthographic frame with W along the flow, so ordering hits by the ray parameter is
 				// front-to-back.
@@ -1367,13 +1468,7 @@ bool AnalyzeSkeletalMesh(
 					},
 					[&](FRowContext& Context, int32 RayY)
 					{
-						struct FRayHit
-						{
-							float Depth;
-							int32 OwnerBone;
-							float OpticalDepth;
-						};
-						TArray<FRayHit, TInlineAllocator<64>> Hits;
+						TArray<FOcclusionRayHit, TInlineAllocator<64>> Hits;
 						TArray<int32, TInlineAllocator<64>> NodeStack;
 
 						const float V = MinUV.Y + Extent.Y * (RayY + 0.5f) / float(RaysPerAxis);
@@ -1473,7 +1568,9 @@ bool AnalyzeSkeletalMesh(
 										const int32 OwnerBone = (Instance.OwnerBone != INDEX_NONE)
 											? Instance.OwnerBone
 											: Part.TriangleBone[TriIdx];
-										Hits.Add(FRayHit{ HitT, OwnerBone, Part.Tau[TriIdx] });
+										Hits.Add(FOcclusionRayHit{
+											HitT, OwnerBone, Part.Tau[TriIdx], Part.ReceiverWeight[TriIdx],
+											InstIdx, Part.WoodFlags[TriIdx] != 0, Det > 0.0f });
 									}
 								}
 							}
@@ -1483,50 +1580,27 @@ bool AnalyzeSkeletalMesh(
 								continue;
 							}
 
-							Hits.Sort([](const FRayHit& A, const FRayHit& B) { return A.Depth < B.Depth; });
-
-							// Collapse coincident hits on the same bone into one obstacle: a leaf card's
-							// front and back faces are one leaf, and a closed branch's entry and exit are
-							// one branch. Counting them separately doubles every obstacle's depth.
-							const float MergeDistanceCm = 1.0f;
-
-							// A bone's OWN layered geometry shields itself, and that is deliberately part
-							// of the measurement. DragArea carries SelfOcclusionScale, which the directional
-							// path divides straight back out via PhysicalAreaRatio, so this traced
-							// transmission is the only thing accounting for self-shadowing on that path.
-							// Excluding same-bone hits here would drop the term entirely and overstate the
-							// force on anything with layered foliage.
-							float Transmission = 1.0f;
-
-							int32 HitIdx = 0;
-							while (HitIdx < Hits.Num())
+							Hits.Sort([](const FOcclusionRayHit& A, const FOcclusionRayHit& B)
 							{
-								const int32 OwnerBone     = Hits[HitIdx].OwnerBone;
-								const float ObstacleTau   = Hits[HitIdx].OpticalDepth;
-								const float ObstacleDepth = Hits[HitIdx].Depth;
-
-								int32 NextIdx = HitIdx + 1;
-								while (NextIdx < Hits.Num()
-									&& Hits[NextIdx].OwnerBone == OwnerBone
-									&& (Hits[NextIdx].Depth - ObstacleDepth) < MergeDistanceCm)
+								if (A.Depth != B.Depth)
 								{
-									++NextIdx;
+									return A.Depth < B.Depth;
 								}
 
-								if (OwnerBone >= 0 && OwnerBone < NumBones)
+								if (A.InstanceIndex != B.InstanceIndex)
 								{
-									const float Absorbed = 1.0f - FMath::Exp(-ObstacleTau);
-									Context.Intercepted[OwnerBone] += double(RayAreaCm2 * Transmission * Absorbed);
-									Context.Unshielded[OwnerBone]  += double(RayAreaCm2 * Absorbed);
-									Transmission *= FMath::Exp(-ObstacleTau);
+									return A.InstanceIndex < B.InstanceIndex;
 								}
 
-								HitIdx = NextIdx;
-								if (Transmission < 1.0e-4f)
+								if (A.OwnerBone != B.OwnerBone)
 								{
-									break;   // everything downstream is in full shadow
+									return A.OwnerBone < B.OwnerBone;
 								}
-							}
+
+								return A.bIsWood < B.bIsWood;
+							});
+
+							AccumulateOcclusionRayInternal(Hits, RayAreaCm2, Context.Intercepted, Context.Unshielded);
 						}
 					},
 					EParallelForFlags::BackgroundPriority);
@@ -1547,9 +1621,7 @@ bool AnalyzeSkeletalMesh(
 			}
 		}
 
-		// Project the directional samples onto a first-order spherical harmonic. The direction set is
-		// near-uniform over the sphere, so the Monte Carlo projection below is the least-squares fit.
-		// Aggregate physical areas through the bone hierarchy before converting to optical depth.
+		// Aggregate intercepted and unshielded areas before converting to optical depth and fitting SH.
 		for (int32 BoneIdx = NumBones - 1; BoneIdx > 0; --BoneIdx)
 		{
 			const int32 ParentIdx = RefSkeleton.GetParentIndex(BoneIdx);
@@ -1564,18 +1636,80 @@ bool AnalyzeSkeletalMesh(
 			{
 				OcclusionInterceptedArea[ParentBase + DirIdx] += OcclusionInterceptedArea[ChildBase + DirIdx];
 				OcclusionUnshieldedArea[ParentBase + DirIdx]  += OcclusionUnshieldedArea[ChildBase + DirIdx];
+				GeometricProjectedArea[ParentBase + DirIdx] += GeometricProjectedArea[ChildBase + DirIdx];
 			}
 		}
 
+		int32 RayFitCount = 0;
+		int32 GeometricFitCount = 0;
+		int32 PoorFitCount = 0;
 		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
 		{
+			double PeakGeometricArea = 0.0;
+			double MaxSamplingError = 0.0;
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const int32 Sample = BoneIdx * NumDirections + DirIdx;
+				PeakGeometricArea = FMath::Max(PeakGeometricArea, GeometricProjectedArea[Sample]);
+				MaxSamplingError = FMath::Max(MaxSamplingError,
+					FMath::Abs(OcclusionUnshieldedArea[Sample] - GeometricProjectedArea[Sample]));
+			}
+
+			// Do not interpret an undersampled twig as zero area, or fit its ray-grid aliasing.
+			const bool bUseRaySamples = PeakGeometricArea > 0.0 && MaxSamplingError <= 0.05 * PeakGeometricArea;
+			TArray<double> ReferenceAreasM2;
+			ReferenceAreasM2.SetNumUninitialized(NumDirections);
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const int32 Sample = BoneIdx * NumDirections + DirIdx;
+				ReferenceAreasM2[DirIdx] = (bUseRaySamples
+					? OcclusionUnshieldedArea[Sample] : GeometricProjectedArea[Sample]) * 1.0e-4;
+			}
+
+			const FProjectedAreaFitResult Fit = FitProjectedAreaTensor(OcclusionDirections, ReferenceAreasM2);
+			FDynamicWindProjectedAreaFit& BakedFit = OutBoneData[BoneIdx].SubtreeProjectedAreaFit;
+			BakedFit.TensorDiagonal = Fit.TensorDiagonal;
+			BakedFit.TensorOffDiagonal = Fit.TensorOffDiagonal;
+			BakedFit.AreaScaleM2 = Fit.AreaScaleM2;
+			BakedFit.RelativeRmsError = Fit.RelativeRmsError;
+			BakedFit.MaxRelativeError = Fit.MaxRelativeError;
+			BakedFit.bIsValid = Fit.bIsValid;
+			BakedFit.bUsedRaySamples = bUseRaySamples;
+			if (!Fit.bIsValid && PeakGeometricArea > 0.0)
+			{
+				UE_LOGF(LogDynamicWindMeshAnalyzer, Warning,
+					"Projected-area calibration failed for bone %d; retaining geometric tensor fallback.", BoneIdx);
+			}
+
+			if (Fit.bIsValid && PeakGeometricArea > 0.0)
+			{
+				if (bUseRaySamples)
+				{
+					++RayFitCount;
+				}
+				else
+				{
+					++GeometricFitCount;
+					UE_LOGF(LogDynamicWindMeshAnalyzer, Verbose,
+						"Projected-area fit bone %d: geometric fallback, ray error %.1f%% of peak area.",
+						BoneIdx, 100.0 * MaxSamplingError / PeakGeometricArea);
+				}
+				if (Fit.RelativeRmsError > 0.1f)
+				{
+					++PoorFitCount;
+					UE_LOGF(LogDynamicWindMeshAnalyzer, Verbose,
+						"Projected-area fit bone %d: RMS %.1f%%, max error %.1f%% of peak area.",
+						BoneIdx, 100.0f * Fit.RelativeRmsError, 100.0f * Fit.MaxRelativeError);
+				}
+			}
+
 			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
 			{
 				const int32 Sample = BoneIdx * NumDirections + DirIdx;
 				const double Unshielded = OcclusionUnshieldedArea[Sample];
-				if (Unshielded <= UE_KINDA_SMALL_NUMBER)
+				if (!bTraceOcclusion || Unshielded <= UE_KINDA_SMALL_NUMBER)
 				{
-					continue;   // subtree presents nothing this way; leave tau at zero
+					continue;   // No traced coverage or sheltering disabled: leave tau at zero.
 				}
 
 				const double Transmission = FMath::Clamp(OcclusionInterceptedArea[Sample] / Unshielded, 1.0e-6, 1.0);
@@ -1583,6 +1717,10 @@ bool AnalyzeSkeletalMesh(
 					float(-FMath::Loge(Transmission)), 0.0f, Settings.MaxOpticalDepth);
 			}
 		}
+
+		UE_LOGF(LogDynamicWindMeshAnalyzer, Log,
+			"Projected-area calibration: %d ray fits, %d geometric coverage fallbacks, %d fits above 10%% RMS error.",
+			RayFitCount, GeometricFitCount, PoorFitCount);
 
 		// Least-squares fit of the traced field to second-order SH. A finite direction set does not make
 		// the SH basis exactly orthogonal, so solving the normal equations minimises reconstruction error
@@ -1977,10 +2115,24 @@ bool AnalyzeSkeletalMesh(
 	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
 	{
 		FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
+		FDynamicWindProjectedAreaFit& Fit = Bone.SubtreeProjectedAreaFit;
+		if (Fit.bIsValid)
+		{
+			const float AreaRatio = Bone.SubtreeDragArea > 0.0f ? Fit.AreaScaleM2 / Bone.SubtreeDragArea : 0.0f;
+			const float PackedAreaRatio = FFloat16(AreaRatio).GetFloat();
+			if (!FMath::IsFinite(PackedAreaRatio) || PackedAreaRatio <= 0.0f)
+			{
+				Fit.bIsValid = false;
+				UE_LOGF(LogDynamicWindMeshAnalyzer, Warning,
+					"Projected-area fit bone %d cannot represent its area scale in the GPU ratio field.", BoneIdx);
+			}
+		}
+
 		if (Bone.SubtreeMass > UE_KINDA_SMALL_NUMBER)
 		{
 			Bone.SubtreeCenterOfMassOffset = (Bone.SubtreeCenterOfMassOffset / Bone.SubtreeMass) - BindPosCS[BoneIdx];
 		}
+
 		if (Bone.SubtreeDragArea > UE_KINDA_SMALL_NUMBER)
 		{
 			Bone.SubtreeCenterOfPressureOffset = (Bone.SubtreeCenterOfPressureOffset / Bone.SubtreeDragArea) - BindPosCS[BoneIdx];

@@ -17,6 +17,7 @@ namespace UE::DynamicWind
 {
 	inline constexpr float DefaultWoodDensityKgPerM3 = 700.0f;
 	inline constexpr float DefaultLeafArealDensityKgPerM2 = 0.6f;
+	inline constexpr float DefaultLeafOpticalDepth = 0.4f;
 }
 
 USTRUCT()
@@ -131,6 +132,48 @@ inline float DynamicWindEvaluateOcclusionSH(const FDynamicWindOcclusionSH& SH, c
 		Sum += SH[Index] * Basis[Index];
 	}
 	return FMath::Max(Sum, 0.0f);
+}
+
+USTRUCT()
+struct FDynamicWindProjectedAreaFit
+{
+	GENERATED_BODY()
+
+	/** Trace-three shape; AreaScaleM2 supplies the magnitude of its square-root projection. */
+	UPROPERTY()
+	FVector3f TensorDiagonal = FVector3f::ZeroVector;
+
+	UPROPERTY()
+	FVector3f TensorOffDiagonal = FVector3f::ZeroVector;
+
+	UPROPERTY()
+	float AreaScaleM2 = 0.0f;
+
+	/** Area-space errors normalized by the largest reference sample, not by edge-on area. */
+	UPROPERTY()
+	float RelativeRmsError = 0.0f;
+
+	UPROPERTY()
+	float MaxRelativeError = 0.0f;
+
+	UPROPERTY()
+	bool bIsValid = false;
+
+	/** False when ray coverage failed the geometric projection check. */
+	UPROPERTY()
+	bool bUsedRaySamples = false;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FDynamicWindProjectedAreaFit& Fit)
+{
+	Ar << Fit.TensorDiagonal;
+	Ar << Fit.TensorOffDiagonal;
+	Ar << Fit.AreaScaleM2;
+	Ar << Fit.RelativeRmsError;
+	Ar << Fit.MaxRelativeError;
+	Ar << Fit.bIsValid;
+	Ar << Fit.bUsedRaySamples;
+	return Ar;
 }
 
 USTRUCT()
@@ -257,6 +300,10 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	float DirectionalPhysicalAreaRatio = 1.0f;
 
+	/** Fitted to additive unshielded subtree receiver areas; sheltering remains in DirectionalOcclusionSH. */
+	UPROPERTY()
+	FDynamicWindProjectedAreaFit SubtreeProjectedAreaFit;
+
 	float GetRodInertiaAboutCenterOfMass() const
 	{
 		return (1.0f / 12.0f) * Mass * LengthInMeters * LengthInMeters;
@@ -316,6 +363,7 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	Ar << B.DirectionalOcclusionSH.Band2Lower;
 	Ar << B.DirectionalOcclusionSH.Band2Last;
 	Ar << B.DirectionalPhysicalAreaRatio;
+	Ar << B.SubtreeProjectedAreaFit;
 	return Ar;
 }
 
@@ -644,6 +692,15 @@ public:
 	/** Bake: leaf mass per unit surface area (kg/m^2). */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="0.001", UIMin="0.05", UIMax="1.0"))
 	float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
+
+	/** Bake: dimensionless optical depth per leaf obstacle. Lower values reduce sheltering;
+	 *  0.4 transmits about 67% per leaf, and 0 disables leaf sheltering. Does not change leaf mass.
+	 *  Changing this invalidates the bake cache. Wood occlusion is unaffected. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="0.0", UIMin="0.0", UIMax="2.0"))
+	float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
+
+	/** Returns the same finite, nonnegative value for the cache key and asynchronous bake snapshot. */
+	float ResolveLeafOpticalDepth() const;
 
 	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
 	 *  DynamicWind.MaxActiveInstances global default. */

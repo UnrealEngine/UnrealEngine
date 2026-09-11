@@ -26,6 +26,7 @@ namespace UE::DynamicWind
 		bool bIncludeAssemblyGeometry = false;
 		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
 		float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
+		float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
 	};
 }
 
