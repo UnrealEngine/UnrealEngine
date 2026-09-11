@@ -21,6 +21,10 @@
 #include "Misc/ScopedSlowTask.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Animation/AnimSequenceHelpers.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AttributesRuntime.h"
+#include "AnimationDataSource.h"
+#include "Misc/MemStack.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -4577,6 +4581,35 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
 	const FAnimationCurveData& CurveData = DataModel->GetCurveData();
 
+	TArray<const FAnimatedBoneAttribute*> SourceAnimAttributes;
+	TMap<FCompactPoseBoneIndex, FMeshPoseBoneIndex> SkeletonToMeshBoneIndexMapping;
+	if (SkelMeshComp)
+	{
+		const FReferenceSkeleton& MeshRefSkeleton = SkelMeshComp->GetSkeletalMeshAsset()->GetRefSkeleton();
+		for (const FAnimatedBoneAttribute& Attribute : DataModel->GetAttributes())
+		{
+			if (!Attribute.Identifier.IsValid())
+			{
+				continue;
+			}
+
+			const int32 MeshBoneIndex = MeshRefSkeleton.FindBoneIndex(Attribute.Identifier.GetBoneName());
+			if (MeshBoneIndex != INDEX_NONE)
+			{
+				SourceAnimAttributes.Add(&Attribute);
+				SkeletonToMeshBoneIndexMapping.Add(FCompactPoseBoneIndex(Attribute.Identifier.GetBoneIndex()), FMeshPoseBoneIndex(MeshBoneIndex));
+			}
+		}
+	}
+
+	if (SkelMeshComp)
+	{
+		ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, SkelMeshComp);
+	}
+
+	UE::Anim::FMeshAttributeContainer AnimAttributeContainer;
+	UControlRig::FAnimAttributeContainerPtrScope AnimAttributeScope(ControlRig, AnimAttributeContainer);
+
 	// copy the hierarchy from the CDO into the target control rig.
 	// this ensures that the topology version matches in case of a dynamic hierarchy
 	if (LoadData.bResetControls)
@@ -4628,6 +4661,17 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		{
 			const float Val = Curve.FloatCurve.Eval(SequenceSecond);
 			SourceHierarchy->SetCurveValue(FRigElementKey(Curve.GetName(), ERigElementType::Curve), Val);
+		}
+
+		if (!SourceAnimAttributes.IsEmpty())
+		{
+			FMemMark AttributeMemMark(FMemStack::Get());
+			UE::Anim::FStackAttributeContainer EvaluatedAttributes;
+			for (const FAnimatedBoneAttribute* SourceAnimAttribute : SourceAnimAttributes)
+			{
+				UE::Anim::Attributes::GetAttributeValue(EvaluatedAttributes, FCompactPoseBoneIndex(SourceAnimAttribute->Identifier.GetBoneIndex()), *SourceAnimAttribute, SequenceSecond);
+			}
+			AnimAttributeContainer.CopyFrom(EvaluatedAttributes, SkeletonToMeshBoneIndexMapping);
 		}
 
 		// retrieve the pose using the services that persona and sequencer rely on
