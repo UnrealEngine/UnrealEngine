@@ -73,8 +73,6 @@ public:
 	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call) ;
 	UE_API virtual void Signal(FVerseValue const& Arguments);
 
-	UE_API virtual TInterfaceInstance<verse::cancelable> Subscribe(TVerseFunction<void(FVerseValue const&)> Callback);
-
 	UE_API virtual void Unsubscribe(TNonNullPtr<event_subscription> Subscription) override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -138,6 +136,7 @@ public:
 		//     Verse declaration does not have the <predicts> effect.)
 		event::Signal(Arguments);
 	}
+	UE_API virtual TInterfaceInstance<cancelable> Subscribe(TVerseFunction<void(FVerseValue const&)> Callback);
 };
 }
 
