@@ -2815,7 +2815,21 @@ TArray<FString> URigHierarchyController::GeneratePythonCommands()
 	Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
 	{
 		Commands.Append(GetAddElementPythonCommands(Element));
-		
+
+		bContinue = true;
+		return;
+	});
+
+	// the available spaces of a control can refer to any element in the hierarchy - including
+	// elements which are created after the control itself - so they are emitted in a second pass
+	// once all of the elements exist.
+	Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
+	{
+		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		{
+			Commands.Append(GetAddAvailableSpacesPythonCommands(ControlElement));
+		}
+
 		bContinue = true;
 		return;
 	});
@@ -2946,6 +2960,22 @@ TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControl
 	Commands.Append(GetSetControlValuePythonCommands(Control, Settings.MaximumValue, ERigControlValueType::Maximum));
 	Commands.Append(GetSetControlOffsetTransformPythonCommands(Control, Control->GetOffsetTransform().Initial.Local.Get(HierarchyStorage), true, true));
 	Commands.Append(GetSetControlValuePythonCommands(Control, Value, ERigControlValueType::Current));
+
+	return Commands;
+}
+
+TArray<FString> URigHierarchyController::GetAddAvailableSpacesPythonCommands(const FRigControlElement* Control) const
+{
+	const URigHierarchy* Hierarchy = GetHierarchy();
+
+	TArray<FString> Commands;
+	for(const FRigElementKeyWithLabel& AvailableSpace : Hierarchy->GetControlAvailableSpaces(Control))
+	{
+		Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, '%s')"),
+			*Control->GetKey().ToPythonString(),
+			*AvailableSpace.Key.ToPythonString(),
+			*AvailableSpace.Label.ToString()));
+	}
 
 	return Commands;
 }
