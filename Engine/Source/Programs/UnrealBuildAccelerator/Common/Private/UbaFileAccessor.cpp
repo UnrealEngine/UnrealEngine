@@ -652,7 +652,10 @@ namespace uba
 					#else
 					if (lseek(sourceFd, 0, SEEK_SET) == -1)
 						return m_logger.Error(TC("Failed to do lseek to beginning for sendfile (%s)"), strerror(errno));
-					u64 left = m_size;
+					u64 sourceSize = m_size; // m_size is what the file was created with, which streamed writers don't know up front
+					if (!GetFileSizeEx(sourceSize, m_fileHandle))
+						return m_logger.Error(TC("Failed to get size of temporary file %s (%s)"), realFileName, strerror(errno));
+					u64 left = sourceSize;
 					while (left)
 					{
 						auto written = copy_file_range(sourceFd, NULL, targetFd, NULL, left, 0);
@@ -662,7 +665,7 @@ namespace uba
 					}
 					if (left)
 					{
-						left = m_size;
+						left = sourceSize;
 						if (lseek(sourceFd, 0, SEEK_SET) == -1)
 							return m_logger.Error(TC("Failed to do lseek to beginning of sourceFd (%s)"), strerror(errno));
 						if (lseek(targetFd, 0, SEEK_SET) == -1)
