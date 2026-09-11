@@ -427,6 +427,7 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 	, bIsHidden(false)
 	, bTickedLastFrame(true)
 	, bDraggingWindow(false)
+	, bPageAcceptsExternalDrag(false)
 	, PreviousKeyDownEvent()
 	, PreviousKeyUpEvent()
 	, PreviousCharacterEvent()
@@ -3194,6 +3195,11 @@ bool FCEFWebBrowserWindow::IsInDragRegion(const FIntPoint& Point)
 	return false;
 }
 
+void FCEFWebBrowserWindow::UpdateDragCursor(CefRenderHandler::DragOperation Operation)
+{
+	bPageAcceptsExternalDrag = Operation != DRAG_OPERATION_NONE;
+}
+
 void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	if (!IsValid())
@@ -3207,6 +3213,8 @@ void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 		return;
 	}
 
+	bPageAcceptsExternalDrag = false;
+
 	CefRefPtr<CefDragData> DragData = CefDragData::Create();
 
 	if (ExternalDragOp->HasFiles())
@@ -3215,6 +3223,7 @@ void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 		for (const FString& FilePath : Files)
 		{
 			DragData->AddFile(TCHAR_TO_WCHAR(*FilePath), CefString());
+			DragData->SetFragmentText(TCHAR_TO_WCHAR(*FilePath));
 		}
 	}
 
@@ -3249,10 +3258,7 @@ void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 			DragData->SetLinkURL(TCHAR_TO_WCHAR(*Text));
 			DragData->SetLinkTitle(TCHAR_TO_WCHAR(*Text));
 		}
-		else
-		{
-			DragData->SetFragmentText(TCHAR_TO_WCHAR(*Text));
-		}
+		DragData->SetFragmentText(TCHAR_TO_WCHAR(*Text));
 	}
 
 	// Convert the mouse position to CEF coordinates
@@ -3289,7 +3295,9 @@ FReply FCEFWebBrowserWindow::OnDragOver(const FGeometry& MyGeometry, const FDrag
 
 	InternalCefBrowser->GetHost()->DragTargetDragOver(MouseEvent, AllowedOps);
 
-	return FReply::Handled();
+	// We want to show the "not allowed" icon on the cursor if the page doesn't accept the drag.
+	// The OS owns the cursor and updates it based on Slate's event being handled or not.
+	return bPageAcceptsExternalDrag ? FReply::Handled() : FReply::Unhandled();
 }
 
 void FCEFWebBrowserWindow::OnDragLeave(const FDragDropEvent& DragDropEvent)

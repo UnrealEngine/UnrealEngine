@@ -376,6 +376,14 @@ bool FCEFBrowserHandler::GetScreenInfo(CefRefPtr<CefBrowser> Browser, CefScreenI
 	return true;
 }
 
+void FCEFBrowserHandler::UpdateDragCursor(CefRefPtr<CefBrowser> Browser, CefRenderHandler::DragOperation Operation)
+{
+	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->UpdateDragCursor(Operation);
+	}
+}
 
 void FCEFBrowserHandler::OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> Browser, const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds)
 {

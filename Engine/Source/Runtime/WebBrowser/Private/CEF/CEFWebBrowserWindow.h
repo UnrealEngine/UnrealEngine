@@ -520,6 +520,13 @@ private:
 
 	void UpdateDragRegions(const TArray<FWebBrowserDragRegion>& Regions);
 
+	/**
+	 * Called when the browser updates the expected drop operation for an ongoing drag.
+	 * Mainly used to indicate whether a drop is allowed by the receiving page.
+	 * @param Operation the type of drop operation (move, copy, link) or none to indicate that the drop is disallowed
+	 */
+	void UpdateDragCursor(CefRenderHandler::DragOperation Operation);
+
 public:
 
 	/**
@@ -779,6 +786,9 @@ private:
 	
 	/** Tracks whether or not the user initiated a window drag by clicking on a page's drag region. */
 	bool bDraggingWindow;
+
+	/** Whether the page will accept a drop of the drag in progress, as last reported by UpdateDragCursor. */
+	bool bPageAcceptsExternalDrag;
 
 	/** Used for unhandled key events forwarding*/
 	TOptional<FKeyEvent> PreviousKeyDownEvent;
