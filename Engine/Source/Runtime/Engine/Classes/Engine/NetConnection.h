@@ -1090,8 +1090,14 @@ public:
 	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option. Call Saturate() directly if passing true before." )
 	ENGINE_API virtual int32 IsNetReady( bool bSaturate);
 
-	/** Returns true if the connection is ready to send and has not exceeded the bandwidth limit yet. */
+	/**
+	 * Returns true if the connection is ready to send and has not exceeded the bandwidth limit yet.
+	 * Call GetBytesAvailable() for the number of bytes that may be sent.
+	 */
 	ENGINE_API virtual bool IsNetReady() const;
+
+	/** Returns the number of bytes available in the send window (bandwidth limit). */
+	ENGINE_API virtual uint32 GetBytesAvailable() const;
 
 	/**
 	 * Return whether this connection can send packets without exhausting the packet sequence history window, as it could cause packets to be NAKed even when they've been received by the remote peer. 

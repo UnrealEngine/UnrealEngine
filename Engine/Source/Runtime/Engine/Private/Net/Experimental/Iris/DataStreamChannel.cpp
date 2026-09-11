@@ -51,6 +51,14 @@ namespace UE::Net::Private
 		TEXT("Allow ReplicationWriter to overcommit data if we have more data to write."));
 
 	static FName ReceivedBunchTransactionName("UDataStreamChannel::ReceivedBunch");
+
+	static uint32 GetWritablePayloadBytes(const UNetConnection& Connection)
+	{
+		const uint32 OverheadBytes = static_cast<uint32>(FMath::Max(0, Connection.PacketOverhead));
+		const uint32 AvailableBytes = Connection.GetBytesAvailable();
+		// FNetBitStreamWriter takes a byte count that is a multiple of 4.
+		return AvailableBytes > OverheadBytes ? AlignDown(AvailableBytes - OverheadBytes, 4U) : 0U;
+	}
 }
 
 UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializer)
@@ -284,6 +292,7 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 
 	// Limit the amount of bits to minimum of a bunch and our buffer. NetBitStreamWriter requires the number of bytes to be a multiple of 4.
 	const uint32 MaxBitCount = uint32(Connection->GetMaxSingleBunchSizeBits());
+	static_assert(sizeof(BitStreamBuffer) % 4 == 0);
 	const uint32 MaxBytes = FPlatformMath::Min((MaxBitCount/32U)*4U, (uint32)sizeof(BitStreamBuffer));
 	const int64 MaxBunchBits = MaxBytes*8;
 
@@ -346,8 +355,14 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 			Connection->WriteBitsToSendBuffer(nullptr, 0);
 		}
 
+		const uint32 WriteBytes = FPlatformMath::Min(MaxBytes, UE::Net::Private::GetWritablePayloadBytes(*Connection));
+		if (WriteBytes == 0U)
+		{
+			return UDataStream::EWriteResult::NoData;
+		}
+
 		FNetBitStreamWriter BitWriter;
-		BitWriter.InitBytes(BitStreamBuffer, MaxBytes);
+		BitWriter.InitBytes(BitStreamBuffer, WriteBytes);
 
 		FNetSerializationContext SerializationContext(&BitWriter);
 		SerializationContext.SetPacketId(Connection->OutPacketId);

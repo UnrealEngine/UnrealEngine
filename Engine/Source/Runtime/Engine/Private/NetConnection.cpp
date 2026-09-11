@@ -2766,39 +2766,50 @@ int32 UNetConnection::IsNetReady(bool bSaturate)
 
 bool UNetConnection::IsNetReady() const
 {
+	return GetBytesAvailable() >= 1;
+}
+
+uint32 UNetConnection::GetBytesAvailable() const
+{
 	if (IsReplay())
 	{
-		return true;
+		return std::numeric_limits<uint32>::max();
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (NetConnectionHelper::HasDisabledBandwidthThrottling())
 	{
-		return true;
+		return std::numeric_limits<uint32>::max();
 	}
 #endif
 
+	// Negative indicates bits available - under the limit - positive is over the limit.
+	const int64 BitsAvailable = QueuedBits + SendBuffer.GetNumBits();
+	if (BitsAvailable > 0)
+	{
+		return 0;
+	}
+
+	uint32 BytesAvailable = static_cast<uint32>(FMath::Min<int64>(-BitsAvailable / 8, std::numeric_limits<uint32>::max()));
+
 	if (CongestionController)
 	{
-		const uint32 BytesAvailable = CongestionController->BytesAvailable();
-		if (BytesAvailable < MAX_PACKET_SIZE)
+		const uint32 CongestionControllerBytesAvailable = CongestionController->BytesAvailable();
+		if (CongestionControllerBytesAvailable == 0)
 		{
-			UE_LOGF(
-				LogNetTraffic,
-				Verbose,
-				"Congestion controller blocking output to %ls; only %u bytes available in congestion window",
-				*RemoteAddressToString(),
-				BytesAvailable);
-			return false;
+			UE_LOGF(LogNetTraffic, Verbose, "Congestion controller blocking output to %ls: send window is full", *RemoteAddressToString());
+			return 0;
 		}
+
+		BytesAvailable = FMath::Min<uint32>(BytesAvailable, CongestionControllerBytesAvailable);
 	}
 
-	if (NetworkCongestionControl)
+	if (NetworkCongestionControl && !NetworkCongestionControl->IsReadyToSend(Driver->GetElapsedTime()))
 	{
-		return NetworkCongestionControl->IsReadyToSend(Driver->GetElapsedTime());
+		return 0;
 	}
 
-	return QueuedBits + SendBuffer.GetNumBits() <= 0;
+	return BytesAvailable;
 }
 
 bool UNetConnection::IsPacketSequenceWindowFull(uint32 SafetyMargin)
