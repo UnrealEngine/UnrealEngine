@@ -4401,6 +4401,65 @@ static FString GetSlateFromMovieSceneSequence(UMovieSceneSequence* MovieSceneSeq
 	return LevelSequence->GetName();
 }
 
+/**
+ * Recovers the timecode the currently evaluated animation is carrying as bone attributes on its root bone.
+ * Returns unset when the evaluated animation carries no timecode.
+ */
+static TOptional<FQualifiedFrameTime> GetEvaluatedSourceTimecode(USkeletalMeshComponent* SkelMeshComp, const FFrameRate& FallbackRate)
+{
+	const UAnimationSettings* AnimationSettings = UAnimationSettings::Get();
+	if (!SkelMeshComp || !AnimationSettings || SkelMeshComp->GetNumBones() == 0)
+	{
+		return {};
+	}
+
+	// Timecode attributes are written to the root bone, see FAnimationRecorder::ProcessRecordedTimes.
+	const FName RootBoneName = SkelMeshComp->GetBoneName(0);
+	const FTimecodeCustomAttributeNameSettings& Names = AnimationSettings->BoneTimecodeCustomAttributeNameSettings;
+
+	int32 Hours = 0;
+	int32 Minutes = 0;
+	int32 Seconds = 0;
+	int32 Frames = 0;
+	if (!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.HourAttributeName, Hours) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.MinuteAttributeName, Minutes) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.SecondAttributeName, Seconds) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.FrameAttributeName, Frames))
+	{
+		return {};
+	}
+
+	// The source rate only reaches us as a decimal, so rebuild the rational form and keep it only if it
+	// reproduces that decimal. Assuming every fractional rate is NTSC would snap an unusual one (24.5, say)
+	// onto the nearest NTSC rate instead, which is worse than not recovering it at all.
+	FFrameRate TimecodeRate = FallbackRate;
+	float SourceRate = 0.0f;
+	if (SkelMeshComp->GetFloatAttribute_Ref(RootBoneName, Names.RateAttributeName, SourceRate) && SourceRate > 0.0f)
+	{
+		// Comfortably below the gap between a whole rate and its NTSC counterpart, which is the tightest
+		// pair we have to tell apart, but loose enough for the decimal having been stored as a float.
+		constexpr double RateTolerance = 0.005;
+
+		const int32 NearestWholeRate = FMath::RoundToInt(SourceRate);
+		const FFrameRate WholeRate(NearestWholeRate, 1);
+		const FFrameRate NtscRate(NearestWholeRate * 1000, 1001);
+		if (FMath::IsNearlyEqual(WholeRate.AsDecimal(), SourceRate, RateTolerance))
+		{
+			TimecodeRate = WholeRate;
+		}
+		else if (FMath::IsNearlyEqual(NtscRate.AsDecimal(), SourceRate, RateTolerance))
+		{
+			TimecodeRate = NtscRate;
+		}
+	}
+
+	float SubFrame = 0.0f;
+	SkelMeshComp->GetFloatAttribute_Ref(RootBoneName, Names.SubframeAttributeName, SubFrame);
+
+	const FTimecode SourceTimecode(Hours, Minutes, Seconds, Frames, FTimecode::UseDropFormatTimecode(TimecodeRate));
+	return FQualifiedFrameTime(FFrameTime(SourceTimecode.ToFrameNumber(TimecodeRate), SubFrame), TimecodeRate);
+}
+
 bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FAnimExportSequenceParameters& AESP,
 	USkeletalMeshComponent* SkelMeshComp)
 {
@@ -4412,8 +4471,10 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 
 	FAnimRecorderInstance AnimationRecorder;
 	const FFrameRate SampleRate = ExportOptions->bUseCustomFrameRate ? ExportOptions->CustomFrameRate :  AESP.MovieSceneSequence->GetMovieScene()->GetDisplayRate();
-	// Used by function that retrieves the current timecode 
+	// Used by function that retrieves the current timecode
 	FQualifiedFrameTime CurrentTimecode;
+
+	bool bPreserveSourceTimecode = false;
 
 	// Prefer the rate overriden by the user, otherwise use the project setting.
 	if (ExportOptions->bTimecodeRateOverride)
@@ -4457,16 +4518,21 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);
 		});
 
-	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([SkelMeshComp, &AnimationRecorder, &CurrentTimecode, &SampleRate, ExportOptions](FFrameNumber FrameNumber)
+	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([SkelMeshComp, &AnimationRecorder, &CurrentTimecode, &bPreserveSourceTimecode, &SampleRate, ExportOptions](FFrameNumber FrameNumber)
 		{
-			if (ExportOptions->bBakeTimecode)
+			const TOptional<FQualifiedFrameTime> SourceTimecode = GetEvaluatedSourceTimecode(SkelMeshComp, CurrentTimecode.Rate);
+			bPreserveSourceTimecode = SourceTimecode.IsSet();
+
+			if (ExportOptions->bBakeTimecode || bPreserveSourceTimecode)
 			{
 				ensureMsgf(AnimationRecorder.Recorder.IsValid(), TEXT("Unable to bake timecode due to Invalid Recorder."));
 
 				if (AnimationRecorder.Recorder.IsValid())
 				{
 					// Update the time because AnimationRecorder.BeginRecording() will key the first frame.
-					CurrentTimecode.Time = FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate);
+					CurrentTimecode = bPreserveSourceTimecode
+						? SourceTimecode.GetValue()
+						: FQualifiedFrameTime(FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate), CurrentTimecode.Rate);
 
 					AnimationRecorder.Recorder->SetCurrentFrameTimeGetter([&CurrentTimecode]() -> TOptional<FQualifiedFrameTime>
 						{
@@ -4479,10 +4545,19 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			SkelMeshComp->UpdateLODStatus();
 		});
 
-	FTickAnimationCB TickCallback = FTickAnimationCB::CreateLambda([&AnimationRecorder, &CurrentTimecode, SampleRate, ExportOptions](float DeltaTime, FFrameNumber FrameNumber)
+	FTickAnimationCB TickCallback = FTickAnimationCB::CreateLambda([&AnimationRecorder, &CurrentTimecode, &bPreserveSourceTimecode, SampleRate, ExportOptions, SkelMeshComp](float DeltaTime, FFrameNumber FrameNumber)
 		{
 			// Update current timecode, which will be read during AnimationRecorder via the custom current time getter.
-			if (ExportOptions->bBakeTimecode)
+			if (bPreserveSourceTimecode)
+			{
+				// Hold the last known value across any frame the attributes drop out, so a gap in the source
+				// does not splice sequencer time into the middle of a preserved run of timecode.
+				if (const TOptional<FQualifiedFrameTime> SourceTimecode = GetEvaluatedSourceTimecode(SkelMeshComp, CurrentTimecode.Rate))
+				{
+					CurrentTimecode = SourceTimecode.GetValue();
+				}
+			}
+			else if (ExportOptions->bBakeTimecode)
 			{
 				CurrentTimecode.Time = FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate);
 			}
@@ -4490,9 +4565,9 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.Update(DeltaTime);
 		});
 
-	FEndAnimationCB EndCallback = FEndAnimationCB::CreateLambda([&AnimationRecorder, ExportOptions, AnimSequence, SkelMeshComp, AESP]
+	FEndAnimationCB EndCallback = FEndAnimationCB::CreateLambda([&AnimationRecorder, &bPreserveSourceTimecode, ExportOptions, AnimSequence, SkelMeshComp, AESP]
 		{
-			if (ExportOptions->bBakeTimecode)
+			if (ExportOptions->bBakeTimecode || bPreserveSourceTimecode)
 			{
 				FProcessRecordedTimeParams TimeParams;
 				
@@ -4517,7 +4592,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.FinishRecording(bShowAnimationAssetCreatedToast);
 
 			// Clean up the getter since it references a local variable and AnimationRecorder.Recorder is managed by a shared pointer.
-			if (ExportOptions->bBakeTimecode && AnimationRecorder.Recorder.IsValid())
+			if ((ExportOptions->bBakeTimecode || bPreserveSourceTimecode) && AnimationRecorder.Recorder.IsValid())
 			{
 				AnimationRecorder.Recorder->SetCurrentFrameTimeGetter([]() -> TOptional<FQualifiedFrameTime>
 					{
