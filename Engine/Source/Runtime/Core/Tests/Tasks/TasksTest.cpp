@@ -504,6 +504,11 @@ namespace UE { namespace TasksTests
 			class FAsyncClass
 			{
 			public:
+				~FAsyncClass()
+				{
+					Pipe.WaitUntilEmpty();
+				}
+
 				TTask<bool> DoSomething()
 				{
 					return Pipe.Launch(TEXT("DoSomething()"), [this] { return DoSomethingImpl(); });
