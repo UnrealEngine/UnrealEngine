@@ -530,8 +530,8 @@ bool UAnimSequenceTransformProviderData::IsEnabled() const
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			return false;
 		}
@@ -683,8 +683,8 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Invalid null sequence in provider '%ls' for skinned asset '%ls'",
 				*GetPathName(),
@@ -692,13 +692,13 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			return false;
 		}
 
-		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
+		const USkeleton* SourceSkeleton = Entry.Sequence->GetSkeleton();
 		const USkeleton* TargetSkeleton = SkinnedAsset->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Sequence '%ls' has no skeleton, cannot use with skinned asset '%ls'",
-				*Sequence.Sequence->GetPathName(),
+				*Entry.Sequence->GetPathName(),
 				*SkinnedAsset->GetPathName());
 			return false;
 		}
@@ -707,7 +707,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Skinned asset '%ls' has no skeleton, cannot use with sequence '%ls'",
 				*SkinnedAsset->GetPathName(),
-				*Sequence.Sequence->GetPathName());
+				*Entry.Sequence->GetPathName());
 			return false;
 		}
 
@@ -718,7 +718,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			if (!SkeletonRemapping.IsValid())
 			{
 				UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Incompatible skeletons: sequence '%ls' uses skeleton '%ls', but skinned asset '%ls' uses skeleton '%ls' with no valid remapping",
-					*Sequence.Sequence->GetPathName(),
+					*Entry.Sequence->GetPathName(),
 					*SourceSkeleton->GetPathName(),
 					*SkinnedAsset->GetPathName(),
 					*TargetSkeleton->GetPathName());
@@ -1229,8 +1229,8 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			Context.AddError(FText::Format(LOCTEXT("NullSequence",
 				"AnimSequenceTransformProvider {0} invalid null sequence."),
@@ -1240,27 +1240,27 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			continue;
 		}
 
-		const FFrameRate SampleRate = Sequence.Sequence->GetSamplingFrameRate();
-		const int32 NumFrames = SampleRate.AsFrameTime(Sequence.Sequence->GetPlayLength()).RoundToFrame().Value;
+		const FFrameRate SampleRate = Entry.Sequence->GetSamplingFrameRate();
+		const int32 NumFrames = SampleRate.AsFrameTime(Entry.Sequence->GetPlayLength()).RoundToFrame().Value;
 		if (NumFrames > ASTP_MAX_KEY_INDEX)
 		{
 			Context.AddWarning(FText::Format(LOCTEXT("TooManyFrames",
 				"AnimSequenceTransformProvider {0} sequence {1} has {2} frames which exceeds the maximum of {3}. Frames will be clamped."),
 				FText::FromString(GetPathName()),
-				FText::FromString(Sequence.Sequence->GetPathName()),
+				FText::FromString(Entry.Sequence->GetPathName()),
 				FText::AsNumber(NumFrames),
 				FText::AsNumber(ASTP_MAX_KEY_INDEX)
 			));
 		}
 
-		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
+		const USkeleton* SourceSkeleton = Entry.Sequence->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
 		{
 			Context.AddError(FText::Format(LOCTEXT("NullSourceSkeleton",
 				"AnimSequenceTransformProvider {0} sequence {1} has a null skeleton."),
 				FText::FromString(GetPathName()),
-				FText::FromString(Sequence.Sequence->GetPathName())
+				FText::FromString(Entry.Sequence->GetPathName())
 			));
 			Result = EDataValidationResult::Invalid;
 			continue;
@@ -1290,7 +1290,7 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 					Context.AddError(FText::Format(LOCTEXT("IncompatibleSkeletons",
 						"AnimSequenceTransformProvider {0} Incompatible skeletons: sequence {1} uses skeleton {2}, but skinned asset {3} uses skeleton {4} with no valid remapping."),
 						FText::FromString(GetPathName()),
-						FText::FromString(Sequence.Sequence->GetPathName()),
+						FText::FromString(Entry.Sequence->GetPathName()),
 						FText::FromString(SourceSkeleton->GetPathName()),
 						FText::FromString(SkinnedAsset->GetPathName())
 					));

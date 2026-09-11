@@ -218,7 +218,7 @@ bool BuildAnimSequencePhysicsBounds(
 		SampleTimes.Reserve(NumSamples);
 		for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 		{
-			SampleTimes.Add(static_cast<double>(PlayLength) * SampleIndex / (NumSamples - 1));
+			SampleTimes.Add(static_cast<double>(PlayLength) * SampleIndex / FMath::Max(1, NumSamples - 1));
 		}
 	}
 
