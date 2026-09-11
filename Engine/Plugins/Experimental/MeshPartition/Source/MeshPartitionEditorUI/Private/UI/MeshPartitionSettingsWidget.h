@@ -114,6 +114,9 @@ private:
 	TSharedPtr<SSceneOutliner> Outliner;
 	TSharedPtr<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> HierarchyViewer;
 
+	// Set while the outliner pushes its selection to the level, so the events that come back don't rebuild its rows
+	bool bUpdatingLevelSelectionFromOutliner = false;
+
 	// Refresh the rows in the current view by syncing the the items source
 	UE_API TSharedRef<SSceneOutliner> CreateOutliner(const FSceneOutlinerInitializationOptions& InInitOptions, const Editor::Outliner::FTedsOutlinerParams& InInitTedsOptions) const;
 	UE_API TSharedRef<SSceneOutliner> CreateOutlinerWidget();

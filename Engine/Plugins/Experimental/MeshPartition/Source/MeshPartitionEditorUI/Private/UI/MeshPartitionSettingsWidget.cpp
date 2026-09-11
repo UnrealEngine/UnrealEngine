@@ -204,6 +204,22 @@ namespace SMegaMeshSettingsWidgetLocals
 		}
 	}
 
+	struct FLevelSelection
+	{
+		TArray<UModifierComponent*> Modifiers;
+		TArray<AActor*> Actors;
+	};
+
+	FLevelSelection GatherLevelSelection()
+	{
+		FLevelSelection Selection;
+
+		GEditor->GetSelectedComponents()->GetSelectedObjects<UModifierComponent>(Selection.Modifiers);
+		GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(Selection.Actors);
+
+		return Selection;
+	}
+
 	FText GenerateDefinitionPathString(UMeshPartitionDefinition* Definition)
 	{
 		if (Definition)
@@ -1208,6 +1224,8 @@ void SMegaMeshSettingsWidget::UpdateDetailsViewFromOutliner()
 
 void SMegaMeshSettingsWidget::UpdateLevelSelectionFromOutliner()
 {
+	TGuardValue<bool> UpdateGuard(bUpdatingLevelSelectionFromOutliner, true);
+
 	TArray<UObject*> SelectedObjects;
 
 	if (Outliner.IsValid())
@@ -1338,7 +1356,15 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 		UpdateActiveMeshPartitionFromLevelSelection(*SelectionForActivePartition);
 	}
 
+	// Both viewers are null, nothing to update
+	if (!Outliner.IsValid() && !HierarchyViewer.IsValid())
+	{
+		return;
+	}
+
 	ICoreProvider* DataStorage = GetDataStorage();
+
+	const SMegaMeshSettingsWidgetLocals::FLevelSelection LevelSelection = SMegaMeshSettingsWidgetLocals::GatherLevelSelection();
 
 	if (Outliner.IsValid())
 	{
@@ -1361,28 +1387,7 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 				DataStorage->RemoveColumns<FTypedElementSelectionColumn>(ModifierRow);
 			}
 
-			USelection* Selection = Cast<USelection>(InObject);
-
-			if (!Selection)
-			{
-				return;
-			}
-			TArray<USceneComponent*> SelectedComponents;
-			TArray<UModifierComponent*> SelectedModifiers;
-			TArray<AActor*> SelectedActors;
-			Selection->GetSelectedObjects<USceneComponent>(SelectedComponents);
-			Selection->GetSelectedObjects<UModifierComponent>(SelectedModifiers);
-			Selection->GetSelectedObjects<AActor>(SelectedActors);
-
-			if (SelectedComponents.Num() > SelectedModifiers.Num())
-			{
-				SelectedModifiers.RemoveAll([&SelectedComponents](UModifierComponent* Modifier)
-					{
-						return SelectedComponents.Contains(Modifier);
-					});
-			}
-
-			for (UModifierComponent* Modifier : SelectedModifiers)
+			for (UModifierComponent* Modifier : LevelSelection.Modifiers)
 			{
 				RowHandle ModifierRow = DataStorage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain,
 					FMapKeyView(Modifier));
@@ -1393,7 +1398,7 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 				}
 			}
 
-			for (AActor* Actor : SelectedActors)
+			for (AActor* Actor : LevelSelection.Actors)
 			{
 				TInlineComponentArray< UModifierComponent*, 10> OwnedModifiers;
 				Actor->GetComponents<UModifierComponent>(OwnedModifiers, false);
@@ -1411,33 +1416,13 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 		}
 	}
 
-	if (HierarchyViewer && DataStorage)
+	if (HierarchyViewer && DataStorage 
+		&& !bUpdatingLevelSelectionFromOutliner // skip while outliner is pushing its own selection, as hierarchy should already be up to date
+		)
 	{
-
-		USelection* Selection = Cast<USelection>(InObject);
-
-		if (!Selection)
-		{
-			return;
-		}
-		TArray<USceneComponent*> SelectedComponents;
-		TArray<UModifierComponent*> SelectedModifiers;
-		TArray<AActor*> SelectedActors;
-		Selection->GetSelectedObjects<USceneComponent>(SelectedComponents);
-		Selection->GetSelectedObjects<UModifierComponent>(SelectedModifiers);
-		Selection->GetSelectedObjects<AActor>(SelectedActors);
-
-		if (SelectedComponents.Num() > SelectedModifiers.Num())
-		{
-			SelectedModifiers.RemoveAll([&SelectedComponents](UModifierComponent* Modifier)
-				{
-					return SelectedComponents.Contains(Modifier);
-				});
-		}
-
 		HierarchyViewer->ClearSelection();
 
-		for (UModifierComponent* Modifier : SelectedModifiers)
+		for (UModifierComponent* Modifier : LevelSelection.Modifiers)
 		{
 			RowHandle ModifierRow = DataStorage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain,
 				FMapKeyView(Modifier));
@@ -1448,7 +1433,7 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 			}
 		}
 
-		for (AActor* Actor : SelectedActors)
+		for (AActor* Actor : LevelSelection.Actors)
 		{
 			TInlineComponentArray< UModifierComponent*, 10> OwnedModifiers;
 			Actor->GetComponents<UModifierComponent>(OwnedModifiers, false);
@@ -1465,7 +1450,7 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 		}
 
 		// A cluster's members live on other actors, so a selected cluster is matched to its rows through them
-		for (AActor* Actor : SelectedActors)
+		for (AActor* Actor : LevelSelection.Actors)
 		{
 			const AMeshPartitionCluster* const Cluster = Cast<AMeshPartitionCluster>(Actor);
 			if (Cluster == nullptr)
