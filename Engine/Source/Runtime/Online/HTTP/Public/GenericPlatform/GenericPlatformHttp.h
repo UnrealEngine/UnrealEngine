@@ -79,11 +79,6 @@ public:
 	static HTTP_API void Shutdown();
 
 	/**
-	 * Platform shutdown custom ssl if supported
-	 */
-	static void ShutdownPlatformCustomSsl() {}
-
-	/**
 	 * Creates a new Http request instance for the current platform
 	 *
 	 * @return request object

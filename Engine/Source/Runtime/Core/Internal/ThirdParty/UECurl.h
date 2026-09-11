@@ -199,8 +199,6 @@ inline void ConditionalShutdown(FCurlInitializeData& InitializeData)
 
 	curl_global_cleanup();
 
-	FPlatformHttp::ShutdownPlatformCustomSsl();
-
 #if WITH_SSL
 	// Shutdown OpenSSL
 	FSslModule& SslModule = FModuleManager::LoadModuleChecked<FSslModule>("SSL");
