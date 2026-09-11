@@ -274,7 +274,7 @@
 					<Property Name="CodeCoverageArgs" Value="$(CodeCoverageArgs) -CodeCoverageMethodOnly" If="$(CodeCoverage) and $(CodeCoverageMethodOnly)"/>
 
 					<Command Name="RunLowLevelTests"
-							Arguments="-test=LowLevelTests -testapp=$(TargetNameFinal) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; $(CodeCoverageArgs) -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
+							Arguments="-test=LowLevelTests -testapp=$(TargetNameFinal) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; $(CodeCoverageArgs) -LowLevelTestsTelemetry -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
 
 					<Do If="'$(AppRunsContainerized)' == 'True'">
 						<Property Name="TestTargetLowercase" Value=""/>
