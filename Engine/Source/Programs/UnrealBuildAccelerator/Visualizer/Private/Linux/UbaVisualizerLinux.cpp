@@ -61,6 +61,24 @@ namespace uba
 		{
 		public:
 			static constexpr int TitleHeight = 28;
+			// Logical width of the resize band along each edge, and of the zone
+			// at each corner that resizes in both directions.
+			static constexpr int ResizeBorder = 8, ResizeCorner = 20;
+			// Pointer shapes indexed by ResizeCursorIndex: the arrow, then the
+			// eight resize handles row by row from the top-left corner. Each has
+			// its core X cursor glyph, its _NET_WM_MOVERESIZE direction and the
+			// X11-style and CSS-style names cursor themes use for it.
+			struct CursorShape { unsigned xShape; long direction; const char* names[2]; };
+			static constexpr CursorShape CursorShapes[9] = {
+				{XC_left_ptr,XMoveResizeMove,{"left_ptr","default"}},
+				{XC_top_left_corner,XMoveResizeSizeTopLeft,{"top_left_corner","nw-resize"}},
+				{XC_top_side,XMoveResizeSizeTop,{"top_side","n-resize"}},
+				{XC_top_right_corner,XMoveResizeSizeTopRight,{"top_right_corner","ne-resize"}},
+				{XC_left_side,XMoveResizeSizeLeft,{"left_side","w-resize"}},
+				{XC_right_side,XMoveResizeSizeRight,{"right_side","e-resize"}},
+				{XC_bottom_left_corner,XMoveResizeSizeBottomLeft,{"bottom_left_corner","sw-resize"}},
+				{XC_bottom_side,XMoveResizeSizeBottom,{"bottom_side","s-resize"}},
+				{XC_bottom_right_corner,XMoveResizeSizeBottomRight,{"bottom_right_corner","se-resize"}}};
 			const VisualizerLinuxOptions& options;
 			VisualizerLinuxLibraries libraries; // Outlives every desktop object below.
 			LoggerWithWriter logger{g_consoleLogWriter};
@@ -98,7 +116,9 @@ namespace uba
 			Display* xDisplay = nullptr;
 			XWindow xWindow = 0;
 			XColormap xColormap = 0;
-			XCursor xCursor = 0;
+			XCursor xCursors[9] = {};
+			int xCursorIndex = -1, waylandCursorIndex = -1;
+			u32 pointerEnterSerial = 0;
 			XVisualInfo* xVisual = nullptr;
 			XAtom xaWmProtocols = XNone, xaDeleteWindow = XNone, xaNetWmName = XNone, xaNetWmState = XNone;
 			XAtom xaMaxVert = XNone, xaMaxHorz = XNone, xaMoveResize = XNone, xaMotifHints = XNone;
@@ -109,7 +129,7 @@ namespace uba
 			bool xSelectionNotified = false;
 			XTime xTime = XCurrentTime;
 			int xRootX = 0, xRootY = 0;
-			int xPhysicalWidth = 0, xPhysicalHeight = 0;
+			int xPhysicalWidth = 0, xPhysicalHeight = 0, xRequestedWidth = 0, xRequestedHeight = 0;
 			std::unique_ptr<VisualizerBackendGL> backend;
 			std::unique_ptr<LinuxView> view;
 			std::unique_ptr<TraceChannel> channel;
@@ -161,7 +181,7 @@ namespace uba
 				if (eglWindow) wl_egl_window_destroy(eglWindow);
 				if (xDisplay)
 				{
-					if (xCursor) XFreeCursor(xDisplay,xCursor);
+					for (XCursor cursor : xCursors) if (cursor) XFreeCursor(xDisplay,cursor);
 					if (xWindow) XDestroyWindow(xDisplay,xWindow);
 					if (xColormap) XFreeColormap(xDisplay,xColormap);
 					if (xVisual) XFree(xVisual);
@@ -246,6 +266,74 @@ namespace uba
 			int ToPhysical(int logical) const { return std::max(1,int(std::round(float(logical)*scale))); }
 			int ToLogical(int physical) const { return std::max(1,int(std::round(float(physical)/scale))); }
 			float ToLogicalF(int physical) const { return float(physical)/scale; }
+			// The window manager draws no frame around the client-drawn title bar,
+			// so the outer band of the window is the resize handle, with larger
+			// zones at the corners, like the invisible borders of other
+			// client-decorated desktop windows. A maximized window has no handles.
+			u32 ResizeEdgeAt(float x, float y) const
+			{
+				if(maximized)return XDG_TOPLEVEL_RESIZE_EDGE_NONE;
+				const float border=float(ResizeBorder),corner=float(ResizeCorner),w=float(width),h=float(height);
+				bool left=x<border,right=x>=w-border,top=y<border,bottom=y>=h-border;
+				if(left||right){top=top||y<corner;bottom=bottom||y>=h-corner;}
+				if(top||bottom){left=left||x<corner;right=right||x>=w-corner;}
+				u32 edge=XDG_TOPLEVEL_RESIZE_EDGE_NONE;
+				if(top)edge|=XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+				if(bottom)edge|=XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+				if(left)edge|=XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+				if(right)edge|=XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+				return edge;
+			}
+			static int ResizeCursorIndex(u32 edge)
+			{
+				switch(edge)
+				{
+				case XDG_TOPLEVEL_RESIZE_EDGE_TOP|XDG_TOPLEVEL_RESIZE_EDGE_LEFT: return 1;
+				case XDG_TOPLEVEL_RESIZE_EDGE_TOP: return 2;
+				case XDG_TOPLEVEL_RESIZE_EDGE_TOP|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT: return 3;
+				case XDG_TOPLEVEL_RESIZE_EDGE_LEFT: return 4;
+				case XDG_TOPLEVEL_RESIZE_EDGE_RIGHT: return 5;
+				case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_LEFT: return 6;
+				case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM: return 7;
+				case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT: return 8;
+				default: return 0;
+				}
+			}
+			// The pointer shape is the only visible hint that the frame exists,
+			// so it follows the hovered handle whenever no in-window drag is on.
+			void UpdateHoverCursor()
+			{
+				int index=dragging||leftDragPending?0:ResizeCursorIndex(ResizeEdgeAt(surfaceX,surfaceY));
+				if(useX11)SetX11Cursor(index);else SetWaylandCursor(index);
+			}
+			void SetX11Cursor(int index)
+			{
+				if(!xWindow||index==xCursorIndex)return;
+				if(!xCursors[index])xCursors[index]=XCreateFontCursor(xDisplay,CursorShapes[index].xShape);
+				if(!xCursors[index])return;
+				XDefineCursor(xDisplay,xWindow,xCursors[index]);
+				xCursorIndex=index;
+			}
+			void SetWaylandCursor(int index)
+			{
+				if(index==waylandCursorIndex||!pointer||!cursorSurface||!cursorTheme)return;
+				auto lookup=[&](const CursorShape& shape)
+				{
+					for(const char* name:shape.names)
+						if(auto* cursor=wl_cursor_theme_get_cursor(cursorTheme,name))
+							if(cursor->image_count)return cursor;
+					return static_cast<wl_cursor*>(nullptr);
+				};
+				// A theme without the shape gets the arrow rather than a stale handle.
+				wl_cursor* cursor=lookup(CursorShapes[index]);
+				if(!cursor)cursor=lookup(CursorShapes[0]);
+				if(!cursor)return;
+				auto* image=cursor->images[0];
+				wl_pointer_set_cursor(pointer,pointerEnterSerial,cursorSurface,int(image->hotspot_x),int(image->hotspot_y));
+				wl_surface_attach(cursorSurface,wl_cursor_image_get_buffer(image),0,0);
+				wl_surface_damage(cursorSurface,0,0,INT_MAX,INT_MAX);wl_surface_commit(cursorSurface);
+				waylandCursorIndex=index;
+			}
 			void Resize()
 			{
 				if (useX11)
@@ -253,10 +341,15 @@ namespace uba
 					if (!xWindow) return;
 					// The X window is the framebuffer, so a size the code asked for
 					// has to be requested from the server. Comparing against the last
-					// configured pixel size keeps rounding from starting a request loop.
+					// requested or configured pixel size keeps rounding from starting
+					// a request loop, and still sends a request that only differs
+					// from an earlier one whose configure has not arrived yet.
 					int physicalWidth=ToPhysical(width),physicalHeight=ToPhysical(height);
-					if (physicalWidth!=xPhysicalWidth||physicalHeight!=xPhysicalHeight)
+					if (physicalWidth!=xRequestedWidth||physicalHeight!=xRequestedHeight)
+					{
+						xRequestedWidth=physicalWidth;xRequestedHeight=physicalHeight;
 						XResizeWindow(xDisplay,xWindow,unsigned(physicalWidth),unsigned(physicalHeight));
+					}
 				}
 				else
 				{
@@ -336,6 +429,7 @@ namespace uba
 					view->m_mouseOverWindow = next.y >= 0;
 				}
 				point = next; dirty = true;
+				UpdateHoverCursor();
 			}
 			void PointerButton(u32 eventSerial, u32 time, u32 button, u32 state)
 			{
@@ -345,8 +439,16 @@ namespace uba
 				{
 					if(button==0x110){leftDragPending=false;view->EndTooltipSelection(point);}
 					if(button==0x110 || button==0x112)dragging=false;
+					UpdateHoverCursor();
 					dirty=true;return;
 				}
+				// The frame wins over the title bar, so the top corners resize.
+				if(button==0x110)
+					if(u32 edge=ResizeEdgeAt(surfaceX,surfaceY))
+					{
+						lastClickValid=false;
+						BeginWindowResize(edge,eventSerial);return;
+					}
 				if(surfaceY<TitleHeight)
 				{
 					lastClickValid=false;
@@ -357,13 +459,6 @@ namespace uba
 						else BeginWindowMove(eventSerial);
 					}
 					return;
-				}
-				if(button==0x110 && (surfaceX<5 || surfaceX>=float(width-5) || surfaceY>=float(height-5)))
-				{
-					lastClickValid=false;
-					u32 edge=surfaceY>=float(height-5)?XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM:XDG_TOPLEVEL_RESIZE_EDGE_NONE;
-					edge|=surfaceX<5?XDG_TOPLEVEL_RESIZE_EDGE_LEFT:surfaceX>=float(width-5)?XDG_TOPLEVEL_RESIZE_EDGE_RIGHT:0;
-					BeginWindowResize(edge,eventSerial);return;
 				}
 				if(button==0x110)
 				{
@@ -438,11 +533,7 @@ namespace uba
 			{
 				if(useX11)
 				{
-					long direction=edge==(XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_LEFT)?XMoveResizeSizeBottomLeft:
-						edge==(XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT)?XMoveResizeSizeBottomRight:
-						edge==XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM?XMoveResizeSizeBottom:
-						edge==XDG_TOPLEVEL_RESIZE_EDGE_LEFT?XMoveResizeSizeLeft:XMoveResizeSizeRight;
-					BeginX11MoveResize(direction);
+					if(int index=ResizeCursorIndex(edge))BeginX11MoveResize(CursorShapes[index].direction);
 					return;
 				}
 				if(toplevel&&seat)xdg_toplevel_resize(toplevel,seat,eventSerial,edge);
@@ -478,20 +569,13 @@ namespace uba
 				{
 					pointer = wl_seat_get_pointer(seat);
 					static const wl_pointer_listener listener = {
-						[](void* data,wl_pointer* p,u32 s,wl_surface*,wl_fixed_t x,wl_fixed_t y)
+						[](void* data,wl_pointer*,u32 s,wl_surface*,wl_fixed_t x,wl_fixed_t y)
 						{
-							auto& h = *static_cast<LinuxHost*>(data); h.serial = s; h.Motion(x,y);
-							if (h.cursorTheme)
-							{
-								auto* c = wl_cursor_theme_get_cursor(h.cursorTheme,"left_ptr");
-								if (c && c->image_count)
-								{
-									auto* image = c->images[0];
-									wl_pointer_set_cursor(p,s,h.cursorSurface,int(image->hotspot_x),int(image->hotspot_y));
-									wl_surface_attach(h.cursorSurface,wl_cursor_image_get_buffer(image),0,0);
-									wl_surface_damage(h.cursorSurface,0,0,INT_MAX,INT_MAX); wl_surface_commit(h.cursorSurface);
-								}
-							}
+							auto& h = *static_cast<LinuxHost*>(data); h.serial = s;
+							// The compositor resets the cursor on entry; the motion sets
+							// it again for the handle or interior under the pointer.
+							h.pointerEnterSerial = s; h.waylandCursorIndex = -1;
+							h.Motion(x,y);
 						},
 						[](void* data,wl_pointer*,u32,wl_surface*)
 						{
@@ -698,7 +782,9 @@ namespace uba
 				{
 					auto& configure=reinterpret_cast<XConfigureEvent&>(event);
 					configured=true;
-					xPhysicalWidth=configure.width;xPhysicalHeight=configure.height;
+					// The window manager's answer is the truth from here on, whatever
+					// was asked for; a later logical change requests again as needed.
+					xPhysicalWidth=xRequestedWidth=configure.width;xPhysicalHeight=xRequestedHeight=configure.height;
 					int logicalWidth=ToLogical(configure.width),logicalHeight=ToLogical(configure.height);
 					if(logicalWidth!=width||logicalHeight!=height)
 					{
@@ -919,8 +1005,7 @@ namespace uba
 				sizeHints.flags=XPMinSize;
 				sizeHints.min_width=ToPhysical(320);sizeHints.min_height=ToPhysical(200);
 				XSetWMNormalHints(xDisplay,xWindow,&sizeHints);
-				xCursor=XCreateFontCursor(xDisplay,XC_left_ptr);
-				if(xCursor)XDefineCursor(xDisplay,xWindow,xCursor);
+				SetX11Cursor(0);
 				SetX11Title();
 				XMapWindow(xDisplay,xWindow);
 				// Mirror the xdg_surface configure handshake: do not render until the
@@ -1366,6 +1451,16 @@ namespace uba
 						scale=1.5f;Resize();
 						if(!backend->RunRegressionTests()){Error(backend->GetError());return 1;}
 						scale=oldScale;Resize();
+						// On X11 both sizes were only requested. Let the window manager
+						// deliver both configures now, so the pixel checks below read a
+						// window whose framebuffer matches its logical size again.
+						if(useX11)
+						{
+							int expectedWidth=ToPhysical(width),expectedHeight=ToPhysical(height);
+							for(auto deadline=Clock::now()+2000;Clock::now()<deadline&&(xPhysicalWidth!=expectedWidth||xPhysicalHeight!=expectedHeight);)
+								if(!PumpX11(50))return 1;
+							if(xPhysicalWidth!=expectedWidth||xPhysicalHeight!=expectedHeight){Error("Regression: X11 window did not return to its size after the scale test");return 1;}
+						}
 					}
 					view->m_filterString.clear();
 					view->Key(XKB_KEY_e,"\xc3\xa9",false,false);
@@ -1374,9 +1469,26 @@ namespace uba
 					if(!view->m_filterString.empty()){Error("Regression: UTF-8 backspace");return 1;}
 					view->ShowHelp();view->Key(XKB_KEY_Escape,"",false,false);
 					if(view->m_helpVisible){Error("Regression: help dismissal");return 1;}
+					{
+						// The resize frame must cover all four edges and corners, beat the
+						// title bar at the top corners, stay out of the interior and the
+						// rest of the title bar, and disappear while maximized.
+						constexpr u32 T=XDG_TOPLEVEL_RESIZE_EDGE_TOP,B=XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+						constexpr u32 L=XDG_TOPLEVEL_RESIZE_EDGE_LEFT,R=XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+						auto edge=[&](int x,int y){return ResizeEdgeAt(float(x),float(y));};
+						bool ok=edge(0,0)==(T|L)&&edge(width-1,0)==(T|R)&&edge(0,height-1)==(B|L)&&edge(width-1,height-1)==(B|R)
+							&&edge(ResizeCorner-1,ResizeBorder-1)==(T|L)&&edge(ResizeBorder-1,ResizeCorner-1)==(T|L)
+							&&edge(width/2,0)==T&&edge(width/2,height-1)==B&&edge(0,height/2)==L&&edge(width-1,height/2)==R
+							&&edge(ResizeCorner,ResizeBorder)==0&&edge(width/2,ResizeBorder)==0&&edge(width/2,TitleHeight-1)==0
+							&&edge(width/2,height/2)==0&&edge(width-40,TitleHeight/2)==0
+							&&ResizeCursorIndex(T|L)==1&&ResizeCursorIndex(R)==5&&ResizeCursorIndex(B|R)==8&&ResizeCursorIndex(0)==0
+							&&CursorShapes[ResizeCursorIndex(T|R)].direction==XMoveResizeSizeTopRight;
+						bool wasMaximized=maximized;maximized=true;ok=ok&&edge(0,0)==0&&edge(width-1,height-1)==0;maximized=wasMaximized;
+						if(!ok){Error("Regression: window resize frame hit test");return 1;}
+					}
 					if(useX11&&!TestX11Clipboard())return 1;
 					if(!RunInteractionTests())return 1;
-					logger.Info(TC("Linux regressions passed: nested clips, cached-label translation, UTF-8, font metrics, DPI and help"));
+					logger.Info(TC("Linux regressions passed: nested clips, cached-label translation, UTF-8, font metrics, DPI, help and resize frame"));
 				}
 				auto nextUpdate=Clock::now();
 				while(running)

@@ -158,7 +158,12 @@ the normal listener/event loop, exits on completion, and uses an isolated channe
   request limit is refused with a warning rather than truncated.
 - Client-drawn title bar with move, resize, maximize and close controls, using
   xdg-shell on Wayland and `_NET_WM_MOVERESIZE`/`_NET_WM_STATE` with
-  `_MOTIF_WM_HINTS` on X11.
+  `_MOTIF_WM_HINTS` on X11. Because the window manager draws no frame, the
+  outer 8 logical pixels of the window are the resize handles, with 20 pixel
+  corner zones on all four corners (the top corners take precedence over the
+  title bar). The pointer changes to the matching edge or corner resize cursor
+  over a handle and returns to the arrow inside; handles are disabled while
+  maximized.
 - Event-driven rendering with compositor frame callbacks, or the EGL swap
   interval on X11; no continuous repaint loop for an idle, completed trace.
 
@@ -210,6 +215,7 @@ labels, errors and replay frames as PPM files under
 `Codex/visualizer-linux-tests`. The rendering tests use whichever window system
 the session provides, and the printed runtime line names it. `-self-test`
 includes pixel checks for clip-stack restoration and cached-label coordinates,
+the resize-frame hit test (edges, corners, title bar and maximized state),
 font metrics, tabs, malformed UTF-8, UTF-8 backspace, help dismissal, and a 150%
 render scale when viewporter is available or on X11. On X11 it also asks the X
 server for its own CLIPBOARD selection and checks ownership, the advertised

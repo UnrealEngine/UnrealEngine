@@ -148,7 +148,7 @@ namespace uba
 	inline constexpr std::uint32_t WL_POINTER_AXIS_VERTICAL_SCROLL=0, WL_POINTER_AXIS_HORIZONTAL_SCROLL=1;
 	inline constexpr std::uint32_t WL_POINTER_AXIS_SOURCE_WHEEL=0, WL_POINTER_AXIS_SOURCE_FINGER=1, WL_POINTER_AXIS_SOURCE_WHEEL_TILT=3;
 	inline constexpr std::uint32_t WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1=1, WL_KEYBOARD_KEY_STATE_PRESSED=1;
-	inline constexpr std::uint32_t XDG_TOPLEVEL_RESIZE_EDGE_NONE=0, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM=2, XDG_TOPLEVEL_RESIZE_EDGE_LEFT=4, XDG_TOPLEVEL_RESIZE_EDGE_RIGHT=8;
+	inline constexpr std::uint32_t XDG_TOPLEVEL_RESIZE_EDGE_NONE=0, XDG_TOPLEVEL_RESIZE_EDGE_TOP=1, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM=2, XDG_TOPLEVEL_RESIZE_EDGE_LEFT=4, XDG_TOPLEVEL_RESIZE_EDGE_RIGHT=8;
 	#define UBA_VISUALIZER_WAYLAND_API(X) \
 		X(wl_display*,wl_display_connect,(const char*)) \
 		X(void,wl_display_disconnect,(wl_display*)) \
@@ -274,8 +274,11 @@ namespace uba
 	inline constexpr unsigned XInputOutput=1;
 	inline constexpr int XAllocNone=0, XVisualIDMask=0x1, XPropModeReplace=0, XPMinSize=1<<4;
 	inline constexpr unsigned XShiftMask=1<<0, XControlMask=1<<2;
-	inline constexpr unsigned XC_left_ptr=68;
+	// Core cursor font glyphs, from X11/cursorfont.h.
+	inline constexpr unsigned XC_left_ptr=68, XC_left_side=70, XC_right_side=96, XC_top_side=138, XC_bottom_side=16;
+	inline constexpr unsigned XC_top_left_corner=134, XC_top_right_corner=136, XC_bottom_left_corner=12, XC_bottom_right_corner=14;
 	// _NET_WM_MOVERESIZE directions and _NET_WM_STATE actions, from the EWMH spec.
+	inline constexpr long XMoveResizeSizeTopLeft=0, XMoveResizeSizeTop=1, XMoveResizeSizeTopRight=2;
 	inline constexpr long XMoveResizeSizeRight=3, XMoveResizeSizeBottomRight=4, XMoveResizeSizeBottom=5;
 	inline constexpr long XMoveResizeSizeBottomLeft=6, XMoveResizeSizeLeft=7, XMoveResizeMove=8;
 	inline constexpr long XNetWmStateToggle=2;
