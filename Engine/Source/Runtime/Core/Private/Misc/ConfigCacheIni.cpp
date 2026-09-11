@@ -5304,6 +5304,45 @@ bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result,
 	return bFound;
 }
 
+bool FConfigCacheIni::ForEachValueInSection(
+	const TCHAR* Section,
+	const FString& Filename,
+	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
+{
+	// Keys and null-terminated values are flattened into local storage under the branch lock so that Visitor
+	// can run with no lock held: the config locks are not recursive, so a Visitor that read GConfig - directly
+	// or by way of a CVar sink, a redirect lookup, or a delegate - would otherwise deadlock on its own branch.
+	TArray<TPair<FName, int32>, TInlineAllocator<32>> Entries;
+	TArray<TCHAR, TInlineAllocator<1024>> Values;
+
+	const bool bFound = QueryConfigSafely(TEXT("ForEachValueInSection"), Section, nullptr, Filename,
+		[&Entries, &Values](const FConfigSection* Sec)
+		{
+			Entries.Reserve(Sec->Num());
+			for (FConfigSection::TConstIterator It(*Sec); It; ++It)
+			{
+				const FString Value = It.Value().GetValue();
+				Entries.Emplace(It.Key(), Values.Num());
+				Values.Append(*Value, Value.Len() + 1);
+			}
+			return true;
+		});
+
+	if (!bFound)
+	{
+		return false;
+	}
+
+	FCoreDelegates::TSOnConfigSectionRead().Broadcast(*Filename, Section);
+
+	for (const TPair<FName, int32>& Entry : Entries)
+	{
+		Visitor(Entry.Key, &Values[Entry.Value]);
+	}
+
+	return true;
+}
+
 const FConfigSection* FConfigCacheIni::GetSection( const TCHAR* Section, const bool Force, const FString& Filename )
 {
 	FConfigLogContextScope LogScope(TEXT("GetSection"), Section, nullptr);
@@ -6611,24 +6650,13 @@ SIZE_T FConfigCacheIni::GetMaxMemoryUsage()
 
 bool FConfigCacheIni::ForEachEntry(const FKeyValueSink& Visitor, const TCHAR* Section, const FString& Filename)
 {
-	FConfigFile* File = Find(Filename);
-	if(!File)
-	{
-		return false;
-	}
-
-	const FConfigSection* Sec = File->FindSection(Section);
-	if(!Sec)
-	{
-		return false;
-	}
-
-	for(FConfigSectionMap::TConstIterator It(*Sec); It; ++It)
-	{
-		Visitor.Execute(*It.Key().GetPlainNameString(), *It.Value().GetValue());
-	}
-
-	return true;
+	return ForEachValueInSection(Section, Filename,
+		[&Visitor](FName Key, const TCHAR* Value)
+		{
+			// The plain name is what this API has always reported, so any FName number on the key is dropped.
+			const FString KeyString = Key.GetPlainNameString();
+			Visitor.Execute(*KeyString, Value);
+		});
 }
 
 FString FConfigCacheIni::GetDestIniFilename(const TCHAR* BaseIniName, const TCHAR* PlatformName, const TCHAR* GeneratedConfigDir)
