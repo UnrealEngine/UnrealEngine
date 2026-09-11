@@ -20,13 +20,17 @@ struct FCompositeTraversalContext
 	/** Flag to indicate solo pass */
 	bool bIsSolo = false;
 
-	/** Legacy traversal state for compatibility with external layer subclasses. Built-in layers use their supplied accumulated input instead. */
+	/**
+	 * Deprecated: true until a layer produces a render proxy for the current post-processing location.
+	 * Use GetProxy's InputDecl for the previous composite output instead.
+	 */
 	UE_DEPRECATED(5.9, "Use the InputDecl supplied to GetProxy instead of inferring the accumulated input from traversal state.")
 	bool bIsFirstPass = true;
 
 	/**
 	 * Flag to indicate that a layer is dependent on scene textures.
-	 * Work from scene-independent layers can be shared between post-processing locations.
+	 * Scene-independent intermediate work can be shared between post-processing locations.
+	 * Final scene-color conversion imposes a separate sharing boundary, even without scene textures.
 	 */
 	bool bNeedsSceneTextures = false;
 

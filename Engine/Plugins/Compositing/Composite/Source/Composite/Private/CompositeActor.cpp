@@ -25,6 +25,7 @@
 #include "Engine/Texture.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Passes/CompositeCorePassMergeProxy.h"
 #include "SceneView.h"
 #include "Components/CompositePlateTexturePreviewComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -132,11 +133,19 @@ namespace UE
 			*
 			* @param Context Traversal state. Call ResetForAdditionalLocation before re-registering for another
 			* post-processing location.
+			* @param LayerInputDecl Accumulated input preceding this range: empty for the full graph, or the
+			* shared prefix's output when rebuilding a suffix.
 			* @param InStartLayerIndex First layer to register, to skip layers whose output is already shared.
-			* @return The first location-dependent layer, or the last registered layer when all layers are shareable,
-			* since the final merge must still run once per post-processing location.
+			* @return The earlier of the first scene-dependent entry and the final top-level merge. With neither,
+			* rebuild the last effective entry so each location still has a pass to write its output.
 			*/
-			FLayerBranch RegisterLayers(FCompositeTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies, int32 InStartLayerIndex = 0)
+			FLayerBranch RegisterLayers(
+				FCompositeTraversalContext& Context,
+				TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers,
+				FSceneRenderingBulkObjectAllocator& InFrameAllocator,
+				TArray<FCompositeCorePassProxy*>& OutProxies,
+				UE::CompositeCore::FPassInputDecl LayerInputDecl,
+				int32 InStartLayerIndex = 0)
 			{
 				check(InStartLayerIndex >= 0 && InStartLayerIndex <= InLayers.Num());
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -144,10 +153,9 @@ namespace UE
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				FLayerBranch Branch;
+				FLayerBranch LastMerge;
 				FLayerBranch LastLayer;
 				OutProxies.Reserve(InLayers.Num() - InStartLayerIndex);
-
-				UE::CompositeCore::FPassInputDecl LayerInputDecl = UE::CompositeCore::MakeExternalInput(UE::CompositeCore::ResourceId::BuiltInEmpty);
 
 				for (int32 LayerIndex = InStartLayerIndex; LayerIndex < InLayers.Num(); ++LayerIndex)
 				{
@@ -176,11 +184,22 @@ namespace UE
 							Branch = { ProxyIndex, LayerIndex };
 						}
 
-						// Since merge passes handle color encodings & lens distortion, and
-						// since SSR Input & tonemap differ in both regards, we must at least
-						// run one merge pass for each location currently.
+						// Match CompositeCore's final top-level merge classification. That merge
+						// performs location-specific scene-color conversion even without scene
+						// texture dependencies; neither it nor trailing effects may be shared.
+						if (OutProxy->GetTypeName() == UE::CompositeCore::FMergePassProxy::GetTypeNameStatic())
+						{
+							LastMerge = { ProxyIndex, LayerIndex };
+						}
+
 						LastLayer = { ProxyIndex, LayerIndex };
 					}
+				}
+
+				if (LastMerge.ProxyIndex != INDEX_NONE
+					&& (Branch.ProxyIndex == INDEX_NONE || LastMerge.ProxyIndex < Branch.ProxyIndex))
+				{
+					return LastMerge;
 				}
 
 				return (Branch.ProxyIndex != INDEX_NONE) ? Branch : LastLayer;
@@ -215,7 +234,8 @@ namespace UE
 				FCompositeTraversalContext Context;
 				Context.bIsSolo = (Layers.Num() == 1);
 
-				const FLayerBranch Branch = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);
+				const UE::CompositeCore::FPassInputDecl EmptyInput = UE::CompositeCore::MakeExternalInput(UE::CompositeCore::ResourceId::BuiltInEmpty);
+				const FLayerBranch Branch = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies, EmptyInput);
 
 				if (LayerProxies.IsEmpty())
 				{
@@ -231,19 +251,12 @@ namespace UE
 
 					// Proxies before the branch layer are shared with the SSR input location above, whose output
 					// the render thread recycles here (see cached outputs in ApplyPassesRecursive).
+					const UE::CompositeCore::FPassInputDecl BranchInput = LayerProxies.IsValidIndex(BranchSourceIndex)
+						? UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex])
+						: EmptyInput;
 					Context.ResetForAdditionalLocation();
-					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, Branch.LayerIndex);
-
-					if (ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array.")) && LayerProxies.IsValidIndex(BranchSourceIndex))
-					{
-						// Connect to the previous SSR input work branch by redirecting the proxy's
-						// last declared input, the previous output, to the branch source.
-						const int32 NumInputs = BranchedLayerProxies[0]->GetNumDeclaredInputs();
-						if (ensureMsgf(NumInputs > 0, TEXT("Branch proxy declares no inputs.")))
-						{
-							BranchedLayerProxies[0]->SetDeclaredInput(NumInputs - 1, UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex]));
-						}
-					}
+					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, Branch.LayerIndex);
+					ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array."));
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, BranchedLayerProxies);

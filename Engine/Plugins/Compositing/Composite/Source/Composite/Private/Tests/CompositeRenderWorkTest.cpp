@@ -86,6 +86,41 @@ TEST_CLASS_WITH_FLAGS(FCompositeRenderWorkTests, "Composite.UnitTests.RenderWork
 		return Layer;
 	}
 
+	UCompositeLayerProcessing* MakeSceneDependentProcessing()
+	{
+		UCompositeLayerProcessing* Layer = NewObject<UCompositeLayerProcessing>(Actor);
+		UCompositePassMaterial* MaterialPass = NewObject<UCompositePassMaterial>(Layer);
+		UMaterial* Material = NewObject<UMaterial>();
+		Material->MaterialDomain = MD_PostProcess;
+		MaterialPass->PostProcessMaterial = Material;
+		// No shader map: dependency detection conservatively marks this material
+		// location-dependent. In execution order: FXAA -> Material -> Color Grading.
+		Layer->LayerPasses = {
+			NewObject<UCompositePassColorGrading>(Layer), MaterialPass, NewObject<UCompositePassFXAA>(Layer)
+		};
+		return Layer;
+	}
+
+	void CheckSceneDependentChain(const FCompositeCorePassProxy* Final, const FCompositeCorePassProxy* Seed)
+	{
+		using namespace RenderWorkTests;
+		ASSERT_THAT(IsNotNull(Final));
+		ASSERT_THAT(AreEqual(UE::Composite::Private::FColorGradingCompositePassProxy::GetTypeNameStatic(), Final->GetTypeName()));
+		const FCompositeCorePassProxy* Material = GetInputProxy(Final);
+		ASSERT_THAT(IsNotNull(Material));
+		const FCompositeCorePassProxy* FXAA = GetInputProxy(Material);
+		ASSERT_THAT(IsNotNull(FXAA));
+		ASSERT_THAT(AreEqual(FFXAAPassProxy::GetTypeNameStatic(), FXAA->GetTypeName()));
+		if (Seed)
+		{
+			ASSERT_THAT(AreEqual(Seed, GetInputProxy(FXAA)));
+		}
+		else
+		{
+			ASSERT_THAT(IsTrue(HasExternalInput(FXAA, 0, ResourceId::BuiltInEmpty)));
+		}
+	}
+
 	TEST_METHOD(SkippedAndNullProducingEntriesPreserveAccumulatedInput)
 	{
 		using namespace RenderWorkTests;
@@ -270,6 +305,155 @@ TEST_CLASS_WITH_FLAGS(FCompositeRenderWorkTests, "Composite.UnitTests.RenderWork
 		ASSERT_THAT(IsNotNull(GetMerge((*Tonemap)[0])));
 		ASSERT_THAT(IsTrue((*SSR)[2] != (*Tonemap)[0]));
 		ASSERT_THAT(AreEqual((*SSR)[1], GetInputProxy((*Tonemap)[0], 1)));
+	}
+
+	TEST_METHOD(SSRProcessingBranchEntryRetainsEveryChildAndSharedPredecessor)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		Actor->SetCompositeLayers({
+			NewObject<UCompositeLayerPlate>(Actor), MakeSceneDependentProcessing(), NewObject<UCompositeLayerPlate>(Actor)
+		});
+		FRenderWork Work = Gather();
+		const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+		const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+		ASSERT_THAT(IsNotNull(SSR));
+		ASSERT_THAT(IsNotNull(Tonemap));
+		ASSERT_THAT(AreEqual(3, SSR->Num()));
+		ASSERT_THAT(AreEqual(2, Tonemap->Num()));
+		CheckSceneDependentChain((*SSR)[1], (*SSR)[0]);
+		CheckSceneDependentChain((*Tonemap)[0], (*SSR)[0]);
+		ASSERT_THAT(IsTrue((*SSR)[1] != (*Tonemap)[0]));
+		ASSERT_THAT(IsTrue(GetInputProxy((*SSR)[1]) != GetInputProxy((*Tonemap)[0])));
+		ASSERT_THAT(AreEqual((*Tonemap)[0], GetInputProxy((*Tonemap)[1], 1)));
+	}
+
+	TEST_METHOD(SSRProcessingBranchAtStartUsesEmptyInputAtBothLocations)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		Actor->SetCompositeLayers({ NewObject<UCompositeLayerPlate>(Actor), MakeSceneDependentProcessing() });
+		FRenderWork Work = Gather();
+		const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+		const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+		ASSERT_THAT(IsNotNull(SSR));
+		ASSERT_THAT(IsNotNull(Tonemap));
+		ASSERT_THAT(AreEqual(2, SSR->Num()));
+		ASSERT_THAT(AreEqual(2, Tonemap->Num()));
+		CheckSceneDependentChain((*SSR)[0], nullptr);
+		CheckSceneDependentChain((*Tonemap)[0], nullptr);
+		ASSERT_THAT(IsTrue((*SSR)[0] != (*Tonemap)[0]));
+		ASSERT_THAT(AreEqual((*Tonemap)[0], GetInputProxy((*Tonemap)[1], 1)));
+	}
+
+	TEST_METHOD(SSRBranchIndicesIgnoreSkippedAndNullProducingEntries)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		UCompositeLayerMainRender* Disabled = NewObject<UCompositeLayerMainRender>(Actor);
+		Disabled->SetIsEnabled(false);
+		Actor->SetCompositeLayers({
+			nullptr, NewObject<UCompositeLayerPlate>(Actor), NewObject<UCompositeLayerProcessing>(Actor),
+			MakeSceneDependentProcessing(), Disabled, nullptr, NewObject<UCompositeLayerProcessing>(Actor),
+			NewObject<UCompositeLayerPlate>(Actor), nullptr
+		});
+		FRenderWork Work = Gather();
+		const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+		const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+		ASSERT_THAT(IsNotNull(SSR));
+		ASSERT_THAT(IsNotNull(Tonemap));
+		ASSERT_THAT(AreEqual(3, SSR->Num()));
+		ASSERT_THAT(AreEqual(2, Tonemap->Num()));
+		CheckSceneDependentChain((*Tonemap)[0], (*SSR)[0]);
+		ASSERT_THAT(AreEqual((*Tonemap)[0], GetInputProxy((*Tonemap)[1], 1)));
+	}
+
+	TEST_METHOD(SSRRebuildsLastMergeAndTrailingSceneIndependentProcessing)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		Actor->SetCompositeLayers({
+			MakeProcessing(), NewObject<UCompositeLayerPlate>(Actor), MakeProcessing(), NewObject<UCompositeLayerPlate>(Actor)
+		});
+		FRenderWork Work = Gather();
+		const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+		const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+		ASSERT_THAT(IsNotNull(SSR));
+		ASSERT_THAT(IsNotNull(Tonemap));
+		ASSERT_THAT(AreEqual(4, SSR->Num()));
+		ASSERT_THAT(AreEqual(2, Tonemap->Num()));
+		ASSERT_THAT(IsNotNull(GetMerge((*Tonemap)[0])));
+		ASSERT_THAT(IsTrue((*SSR)[2] != (*Tonemap)[0]));
+		ASSERT_THAT(AreEqual((*SSR)[1], GetInputProxy((*Tonemap)[0], 1)));
+		ASSERT_THAT(AreEqual((*Tonemap)[0], GetInputProxy(GetInputProxy((*Tonemap)[1]))));
+	}
+
+	TEST_METHOD(SSROutputConversionBoundaryPrecedesALaterSceneDependency)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		Actor->SetCompositeLayers({
+			MakeSceneDependentProcessing(), MakeProcessing(),
+			NewObject<UCompositeLayerPlate>(Actor), NewObject<UCompositeLayerPlate>(Actor)
+		});
+		FRenderWork Work = Gather();
+		const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+		const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+		ASSERT_THAT(IsNotNull(SSR));
+		ASSERT_THAT(IsNotNull(Tonemap));
+		ASSERT_THAT(AreEqual(4, SSR->Num()));
+		ASSERT_THAT(AreEqual(3, Tonemap->Num()));
+		ASSERT_THAT(IsNotNull(GetMerge((*Tonemap)[0])));
+		ASSERT_THAT(AreEqual((*SSR)[0], GetInputProxy((*Tonemap)[0], 1)));
+		ASSERT_THAT(AreEqual((*Tonemap)[0], GetInputProxy(GetInputProxy((*Tonemap)[1]))));
+		CheckSceneDependentChain((*Tonemap)[2], (*Tonemap)[1]);
+	}
+
+	TEST_METHOD(SSRProcessingOnlyStacksRetainTheirChainsWithoutAddingAMerge)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		for (bool bSceneDependent : { false, true })
+		{
+			Actor->SetCompositeLayers({
+				bSceneDependent ? MakeSceneDependentProcessing() : MakeProcessing(), MakeProcessing()
+			});
+			FRenderWork Work = Gather();
+			const auto* SSR = Work.FramePasses.Find(ELocation::SSRInput);
+			const auto* Tonemap = Work.FramePasses.Find(ELocation::Tonemap);
+			ASSERT_THAT(IsNotNull(SSR));
+			ASSERT_THAT(IsNotNull(Tonemap));
+			ASSERT_THAT(AreEqual(2, SSR->Num()));
+			ASSERT_THAT(AreEqual(1, Tonemap->Num()));
+			ASSERT_THAT(IsNull(GetMerge((*Tonemap)[0])));
+			ASSERT_THAT(IsTrue((*SSR)[1] != (*Tonemap)[0]));
+			if (bSceneDependent)
+			{
+				CheckSceneDependentChain((*Tonemap)[0], (*SSR)[0]);
+			}
+			else
+			{
+				const FCompositeCorePassProxy* FXAA = GetInputProxy((*Tonemap)[0]);
+				ASSERT_THAT(IsNotNull(FXAA));
+				ASSERT_THAT(AreEqual(FFXAAPassProxy::GetTypeNameStatic(), FXAA->GetTypeName()));
+				ASSERT_THAT(AreEqual((*SSR)[0], GetInputProxy(FXAA)));
+			}
+		}
+	}
+
+	TEST_METHOD(SSRSingleProcessingLayerRetainsEmptySeedWithoutAddingAMerge)
+	{
+		using namespace RenderWorkTests;
+		Actor->bEnableScreenSpaceReflections = true;
+		Actor->SetCompositeLayers({ MakeSceneDependentProcessing() });
+		FRenderWork Work = Gather();
+		ASSERT_THAT(AreEqual(2, Work.FramePasses.Num()));
+		for (const auto& Pair : Work.FramePasses)
+		{
+			ASSERT_THAT(AreEqual(1, Pair.Value.Num()));
+			ASSERT_THAT(IsNull(GetMerge(Pair.Value[0])));
+			CheckSceneDependentChain(Pair.Value[0], nullptr);
+		}
 	}
 
 	TEST_METHOD(MaterialInSourceChildChainMakesItsLayerLocationDependent)
