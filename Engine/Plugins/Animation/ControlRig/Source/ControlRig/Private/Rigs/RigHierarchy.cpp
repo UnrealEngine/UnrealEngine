@@ -3716,17 +3716,39 @@ FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement
 		{
 			const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
 			check(ParentKeys.Num() == ParentWeights.Num());
-			for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
+
+			auto FindParentAffecting = [this, &ParentKeys, &ParentWeights](const FRigElementWeight& InChannels) -> FRigBaseElement*
 			{
-				if (ParentWeights[ParentIndex].IsAlmostZero())
+				for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
 				{
-					continue;
+					const FRigElementWeight& ParentWeight = ParentWeights[ParentIndex];
+					const bool bAffectsChannels =
+						(InChannels.AffectsLocation() && ParentWeight.AffectsLocation()) ||
+						(InChannels.AffectsRotation() && ParentWeight.AffectsRotation()) ||
+						(InChannels.AffectsScale() && ParentWeight.AffectsScale());
+
+					if (!bAffectsChannels)
+					{
+						continue;
+					}
+					if (GetElements().IsValidIndex(ParentKeys[ParentIndex]->GetIndex()))
+					{
+						return GetElements()[ParentKeys[ParentIndex]->GetIndex()];
+					}
 				}
-				if (GetElements().IsValidIndex(ParentKeys[ParentIndex]->GetIndex()))
-				{
-					return GetElements()[ParentKeys[ParentIndex]->GetIndex()];
-				}
+				return nullptr;
+			};
+
+			// an element that only switches some of its channels (see GetSpaceSwitchChannels) keeps
+			// its remaining channels on the parent it was switched away from, so the space the user
+			// picked is the one driving the switchable channels.
+			if (FRigBaseElement* ActiveParent = FindParentAffecting(GetSpaceSwitchChannels(InElement)))
+			{
+				return ActiveParent;
 			}
+
+			const FRigElementWeight AllChannels(1.f);
+			return FindParentAffecting(AllChannels);
 		}
 		return nullptr;
 	}
@@ -4345,13 +4367,58 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 
 bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, int32 InParentIndex, bool bInitial, bool bAffectChildren)
 {
+	const FRigElementWeight SwitchableChannels = GetSpaceSwitchChannels(InChild);
+	auto SetSwitchableChannels = [&SwitchableChannels](FRigElementWeight& InOutWeight, float InValue)
+	{
+		InOutWeight.Location = SwitchableChannels.AffectsLocation() ? InValue : InOutWeight.Location;
+		InOutWeight.Rotation = SwitchableChannels.AffectsRotation() ? InValue : InOutWeight.Rotation;
+		InOutWeight.Scale = SwitchableChannels.AffectsScale() ? InValue : InOutWeight.Scale;
+	};
+
 	TArray<FRigElementWeight> Weights = GetParentWeightArray(InChild, bInitial);
-	FMemory::Memzero(Weights.GetData(), Weights.GetAllocatedSize());
+	for(FRigElementWeight& Weight : Weights)
+	{
+		SetSwitchableChannels(Weight, 0.f);
+	}
+
 	if(Weights.IsValidIndex(InParentIndex))
 	{
-		Weights[InParentIndex] = 1.f;
+		SetSwitchableChannels(Weights[InParentIndex], 1.f);
 	}
+
 	return SetParentWeightArray(InChild, Weights, bInitial, bAffectChildren);
+}
+
+FRigElementWeight URigHierarchy::GetSpaceSwitchChannels(const FRigBaseElement* InElement) const
+{
+	const FRigElementWeight AllChannels(1.f);
+
+	const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement);
+	if(ControlElement == nullptr)
+	{
+		return AllChannels;
+	}
+
+	switch(GetControlType(ControlElement))
+	{
+		// these control values carry no translation whatsoever, so a switch of the location
+		// channel cannot be compensated in the control's local pose - the value written to
+		// compensate it is dropped on the next SetControlValue and the control collapses onto
+		// the new parent. Their location keeps following whichever parent placed them.
+		case ERigControlType::Rotator:
+		{
+			return FRigElementWeight(0.f, 1.f, 0.f);
+		}
+		case ERigControlType::Scale:
+		case ERigControlType::ScaleFloat:
+		{
+			return FRigElementWeight(0.f, 0.f, 1.f);
+		}
+		default:
+		{
+			return AllChannels;
+		}
+	}
 }
 
 bool URigHierarchy::SwitchToDefaultParent(FRigElementKey InChild, bool bInitial, bool bAffectChildren)
