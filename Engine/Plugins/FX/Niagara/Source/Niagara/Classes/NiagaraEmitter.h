@@ -4,6 +4,7 @@
 
 #include "NiagaraCommon.h"
 #include "CoreMinimal.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "NiagaraScript.h"
@@ -257,10 +258,10 @@ struct FMemoryRuntimeEstimation
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	NIAGARA_API FCriticalSection* GetCriticalSection();
+	NIAGARA_API FTransactionallySafeCriticalSection* GetCriticalSection();
 
 private:
-	TSharedPtr<FCriticalSection> EstimationCriticalSection;
+	TSharedPtr<FTransactionallySafeCriticalSection> EstimationCriticalSection;
 };
 
 /** Struct containing all of the data that can be different between different emitter versions.*/

@@ -3415,7 +3415,7 @@ TStatId UNiagaraEmitter::GetStatID(bool bGameThread, bool bConcurrent)const
 
 void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportHandle)
 {
-	FScopeLock Lock(RuntimeEstimation.GetCriticalSection());
+	UE::TScopeLock Lock(*RuntimeEstimation.GetCriticalSection());
 	if (ReportHandle == INDEX_NONE)
 	{
 		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
@@ -3431,7 +3431,7 @@ void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportH
 
 int32 FVersionedNiagaraEmitterData::AddRuntimeAllocation(uint64 ReporterHandle, int32 AllocationCount)
 {
-	FScopeLock Lock(RuntimeEstimation.GetCriticalSection());
+	UE::TScopeLock Lock(*RuntimeEstimation.GetCriticalSection());
 	int32* Estimate = RuntimeEstimation.RuntimeAllocations.Find(ReporterHandle);
 	if (!Estimate || *Estimate < AllocationCount)
 	{
@@ -3459,7 +3459,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 	
 	if (RuntimeEstimation.GetIsEstimationDirty())
 	{
-		FScopeLock lock(RuntimeEstimation.GetCriticalSection());
+		UE::TScopeLock Lock(*RuntimeEstimation.GetCriticalSection());
 		int32 EstimationCount = RuntimeEstimation.RuntimeAllocations.Num();
 		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 		if (EstimationCount > 0)
@@ -3484,10 +3484,10 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 
 FMemoryRuntimeEstimation::FMemoryRuntimeEstimation()
 {
-	EstimationCriticalSection = MakeShared<FCriticalSection>();
+	EstimationCriticalSection = MakeShared<FTransactionallySafeCriticalSection>();
 }
 
-FCriticalSection* FMemoryRuntimeEstimation::GetCriticalSection()
+FTransactionallySafeCriticalSection* FMemoryRuntimeEstimation::GetCriticalSection()
 {
 	ensure(EstimationCriticalSection.IsValid());
 	return EstimationCriticalSection.Get();

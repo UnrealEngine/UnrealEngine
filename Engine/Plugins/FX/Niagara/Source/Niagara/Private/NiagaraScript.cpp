@@ -16,6 +16,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraAssetRegistryTagHelpers.h"
@@ -209,7 +210,7 @@ namespace NiagaraScriptInternal
 
 	static FNiagaraCompileHash CompileHashAllDataInterfaces()
 	{
-		static FCriticalSection AllDataInterfacesHashGuard;
+		static FTransactionallySafeCriticalSection AllDataInterfacesHashGuard;
 		static TOptional<FNiagaraCompileHash> AllDataInterfacesHash;
 
 		// Don't allow caching until the startup is complete to avoid a partial incorrect hash
@@ -219,7 +220,7 @@ namespace NiagaraScriptInternal
 			return BuildCompileHashAllDataInterfaces();
 		}
 
-		FScopeLock AllDataInterfacesHashLock(&AllDataInterfacesHashGuard);
+		UE::TScopeLock AllDataInterfacesHashLock(AllDataInterfacesHashGuard);
 		if (AllDataInterfacesHash.IsSet() == false)
 		{
 			AllDataInterfacesHash.Emplace(BuildCompileHashAllDataInterfaces());
