@@ -143,7 +143,7 @@ namespace AutomationScripts.Oplog
 						logger.LogWarning(
 							"Selector file '{Path}': policy '{Policy}' filter {Index} has no selection action "
 							+ "(needs one of bulkData:true, bulkData:{{minIndex/maxIndex}}, bulkOptional, textureDimensions, "
-							+ "textureLodGroup, assetData); the filter is ignored.",
+							+ "textureLodGroup, nanite, meshLod, assetData); the filter is ignored.",
 							path, policy.Name, f);
 						continue;
 					}
@@ -154,6 +154,10 @@ namespace AutomationScripts.Oplog
 					if (filter.TextureDimensions is { MinWidth: int minW, MaxWidth: int maxW } && minW > maxW)
 					{
 						throw Error(path, $"policy {p} filter {f} textureDimensions minWidth {minW} > maxWidth {maxW}.");
+					}
+					if (filter.MeshLod is { MinLod: int minL, MaxLod: int maxL } && minL > maxL)
+					{
+						throw Error(path, $"policy {p} filter {f} meshLod minLod {minL} > maxLod {maxL}.");
 					}
 				}
 			}
@@ -287,6 +291,16 @@ namespace AutomationScripts.Oplog
 		/// <summary>Inclusive texture width range; implies the Texture class.</summary>
 		public TextureDimensions? TextureDimensions { get; init; }
 
+		/// <summary>
+		/// Selects only the bulk payloads tagged as Nanite streaming data (metadata tag <c>Nanite</c> == "true").
+		/// Per-payload, like <see cref="BulkOptional"/>, so it ANDs with any other criteria in the same filter.
+		/// Implies the StaticMesh class. Defaults to false.
+		/// </summary>
+		public bool Nanite { get; init; }
+
+		/// <summary>Inclusive static-mesh LOD-index band; implies the StaticMesh class.</summary>
+		public MeshLod? MeshLod { get; init; }
+
 		/// <summary>Texture LOD groups; authored as a single string or an array.</summary>
 		[JsonPropertyName("textureLodGroup")]
 		[JsonConverter(typeof(TextureLodGroupsConverter))]
@@ -306,6 +320,8 @@ namespace AutomationScripts.Oplog
 			|| TextureDimensions != null
 			|| (TextureLodGroups is { Count: > 0 })
 			|| BulkOptional
+			|| Nanite
+			|| MeshLod != null
 			|| AssetData;
 	}
 
@@ -382,6 +398,22 @@ namespace AutomationScripts.Oplog
 		/// Combine with <see cref="MinWidth"/> for a band (e.g. MinWidth 512 + MaxWidth 1024 = only 512 and 1024).
 		/// </summary>
 		public int? MaxWidth { get; init; }
+	}
+
+	/// <summary>Inclusive static-mesh LOD-index band; either bound may be omitted (unbounded).</summary>
+	public sealed class MeshLod
+	{
+		/// <summary>
+		/// Inclusive lower bound on a static-mesh LOD-resource payload's LOD index (metadata tag <c>LodIdx</c>) —
+		/// selects the payloads whose LOD index &gt;= MinLod. Null = unbounded below.
+		/// </summary>
+		public int? MinLod { get; init; }
+
+		/// <summary>
+		/// Inclusive upper bound on a static-mesh LOD-resource payload's LOD index (metadata tag <c>LodIdx</c>) —
+		/// selects the payloads whose LOD index &lt;= MaxLod. Null = unbounded above.
+		/// </summary>
+		public int? MaxLod { get; init; }
 	}
 
 	/// <summary>

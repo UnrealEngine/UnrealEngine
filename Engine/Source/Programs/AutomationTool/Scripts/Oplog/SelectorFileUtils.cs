@@ -117,8 +117,11 @@ namespace AutomationScripts.Oplog
 	public static class SelectorFileUtils
 	{
 		private const string TextureClassPath = "/Script/Engine.Texture";
+		private const string StaticMeshClassPath = "/Script/Engine.StaticMesh";
 		private const string WidthTag = "Width";
 		private const string LodGroupTag = "LODGroup";
+		private const string NaniteTag = "Nanite";
+		private const string LodIdxTag = "LodIdx";
 
 		/// <summary>
 		/// Convenience entry point for the chunk assigners: reads the global <c>[OplogChunkAssignment]
@@ -482,7 +485,8 @@ namespace AutomationScripts.Oplog
 
 					// Whole-bulk: BulkData.All with no per-payload narrowing (texture criteria or bulkOptional) —
 					// id-stable, all payloads.
-					if (filter.BulkData is { All: true } && !hasTextureCriteria && !filter.BulkOptional)
+					bool hasMeshCriteria = filter.Nanite || filter.MeshLod != null;
+					if (filter.BulkData is { All: true } && !hasTextureCriteria && !hasMeshCriteria && !filter.BulkOptional)
 					{
 						selected = true;
 						if (hasDirective) { wholeBulk = directive; }
@@ -495,13 +499,15 @@ namespace AutomationScripts.Oplog
 					}
 
 					// Per-payload narrowing: index range (bulkData object form) AND/OR optional-bulk (.uptnl)
-					// AND/OR texture width AND/OR LOD group — criteria within the filter AND together.
+					// AND/OR texture width AND/OR LOD group AND/OR nanite AND/OR mesh LOD index — criteria within the filter AND together.
 					// A literal bulkData:false (or empty object) is NOT a range — it selects nothing.
 					bool bulkRange = filter.BulkData is not null && filter.BulkData.IsRange;
 					bool optionalCriteria = filter.BulkOptional;
 					bool widthCriteria = filter.TextureDimensions != null;
 					bool lodCriteria = filter.TextureLodGroups is { Count: > 0 };
-					if (bulkRange || optionalCriteria || widthCriteria || lodCriteria)
+					bool naniteCriteria = filter.Nanite;
+					bool meshLodCriteria = filter.MeshLod != null;
+					if (bulkRange || optionalCriteria || widthCriteria || lodCriteria || naniteCriteria || meshLodCriteria)
 					{
 						for (int idx = 0; idx < meta.BulkDataPayloadMetaData.Count; idx++)
 						{
@@ -519,6 +525,14 @@ namespace AutomationScripts.Oplog
 								continue;
 							}
 							if (lodCriteria && !LodGroupMatches(payload, filter.TextureLodGroups!))
+							{
+								continue;
+							}
+							if (naniteCriteria && !IsNanite(payload))
+							{
+								continue;
+							}
+							if (meshLodCriteria && !LodIndexInRange(payload, filter.MeshLod!))
 							{
 								continue;
 							}
@@ -631,7 +645,8 @@ namespace AutomationScripts.Oplog
 		/// <summary>
 		/// The class set a filter applies to, or null for "any package". Explicit <c>Classes</c> expand per
 		/// <c>Recursive</c>; a filter with texture criteria and no explicit classes implies the recursive
-		/// Texture class gate.
+		/// Texture class gate, and a filter with mesh criteria (nanite / meshLod) implies the recursive
+		/// StaticMesh class gate.
 		/// </summary>
 		private static HashSet<string>? FilterClassGate(SelectorFilter filter, SelectorClassHierarchy classes)
 		{
@@ -643,6 +658,11 @@ namespace AutomationScripts.Oplog
 			if (textureImplied)
 			{
 				return classes.ExpandClasses(new[] { TextureClassPath }, includeSubclasses: true);
+			}
+			bool staticMeshImplied = filter.Nanite || filter.MeshLod != null;
+			if (staticMeshImplied)
+			{
+				return classes.ExpandClasses(new[] { StaticMeshClassPath }, includeSubclasses: true);
 			}
 			return null;
 		}
@@ -679,6 +699,20 @@ namespace AutomationScripts.Oplog
 				}
 			}
 			return false;
+		}
+
+		private static bool IsNanite(BulkDataPayloadMetaData payload) =>
+			payload.Tags.TryGetValue(NaniteTag, out string? tagValue) && tagValue == "true";
+
+		private static bool LodIndexInRange(BulkDataPayloadMetaData payload, MeshLod meshLod)
+		{
+			if (!payload.Tags.TryGetValue(LodIdxTag, out string? lodText) || !int.TryParse(lodText, out int lod))
+			{
+				return false;
+			}
+			int min = meshLod.MinLod ?? int.MinValue;
+			int max = meshLod.MaxLod ?? int.MaxValue;
+			return lod >= min && lod <= max;
 		}
 
 		// -------------------------------------------------------------------------

@@ -48,6 +48,7 @@
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/DiffPackageWriter.h"
 #include "Cooker/GlobalCookArtifact.h"
+#include "Cooker/SelectorFileArtifact.h"
 #include "LocalizationCookArtifact.h"
 #include "Cooker/IncrementalValidatePackageWriter.h"
 #include "Cooker/IoStoreCookOnTheFlyRequestManager.h"
@@ -6202,6 +6203,15 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	RegisterArtifact(GlobalArtifact);
 	// We keep a raw pointer and rely on RegisterArtifact holding the reference.
 	check(RefCounter.GetRefCount() > 1);
+
+	if (!IsCookWorkerMode())
+	{
+		UE::Cook::FSelectorFileArtifact* SelectorFileArtifact = new UE::Cook::FSelectorFileArtifact();
+		TRefCountPtr<UE::Cook::ICookArtifact> SelectorFileRefCounter(SelectorFileArtifact);
+		RegisterArtifact(SelectorFileArtifact);
+		check(SelectorFileRefCounter.GetRefCount() > 1);
+	}
+	
 
 	if (!IsCookWorkerMode())
 	{

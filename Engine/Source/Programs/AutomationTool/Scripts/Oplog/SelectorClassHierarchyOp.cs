@@ -14,7 +14,7 @@ namespace AutomationScripts.Oplog
 	[OplogEntry("SelectorClassHierarchyOp")]
 	public sealed class SelectorClassHierarchyOp : OplogEntry
 	{
-		public override string GetKey() { return "Fort.SelectorClassHierarchy"; }
+		public override string GetKey() { return "Engine.SelectorClassHierarchy"; }
 
 		public override bool ParseData(CbField entryField, string BaseOplogURL)
 		{
