@@ -357,7 +357,7 @@ namespace HarmonixMetasound::Analysis
 		int32 NumItems() const { return Items.Num() - 1; }
 
 		int32 GetNextWriteIndex() const { return NextWritePos; }
-		int32 GetLastWriteIndex() const 
+		int32 GetLastWriteIndex() const
 		{
 			int32 LastWritePos = NextWritePos - 1;
 			if (LastWritePos < 0)

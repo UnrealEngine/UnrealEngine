@@ -4,7 +4,6 @@
 #include "MetasoundGeneratorHandle.h"
 #include "Components/AudioComponent.h"
 #include "HarmonixMetasound/Analysis/MidiSongPosVertexAnalyzer.h"
-#include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "MetasoundGenerator.h"
 #include "Async/Async.h"
 #include "Harmonix.h"

@@ -19,6 +19,17 @@
 namespace HarmonixMetasound
 {
 	struct FMidiClockEvent;
+
+	namespace MidiClockMessageTypes
+	{
+		struct FAdvance;
+		struct FTempoChange;
+		struct FTimeSignatureChange;
+		struct FSpeedChange;
+		struct FTransportChange;
+		struct FLoop;
+		struct FSeek;
+	}
 }
 
 namespace HarmonixMetasound::Analysis
@@ -56,13 +67,14 @@ namespace HarmonixMetasound::Analysis
 		float CurrentFramesPerTick {0.0f};
 		const ISongMapEvaluator* CurrentSongMapEvaluator {nullptr};
 
-		bool TryProcessAsAdvance(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsTempoChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsTimeSignatureChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsSpeedChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsTransportChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsLoop(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
-		bool TryProcessAsSeek(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop);
+		// Each returns true when it has staged a position that the caller should write into the history. One per variant.
+		bool ProcessAdvance(const MidiClockMessageTypes::FAdvance& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32& InOutBlockFrameAdvance);
+		bool ProcessTempoChange(const MidiClockMessageTypes::FTempoChange& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
+		bool ProcessTimeSignatureChange(const MidiClockMessageTypes::FTimeSignatureChange& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
+		bool ProcessSpeedChange(const MidiClockMessageTypes::FSpeedChange& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
+		bool ProcessTransportChange(const MidiClockMessageTypes::FTransportChange& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
+		bool ProcessLoop(const MidiClockMessageTypes::FLoop& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
+		bool ProcessSeek(const MidiClockMessageTypes::FSeek& Msg, const HarmonixMetasound::FMidiClockEvent& Event, int32 BlockFrameAdvance);
 	};
 }
 

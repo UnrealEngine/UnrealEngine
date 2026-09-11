@@ -195,8 +195,9 @@ void FMusicClockDriverBase::UpdateClockForGameFrame()
 		{
 			for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
 			{
-				DeltaBarF[(int32)Timebase] = CurrentSongPos[(int32)Timebase].BarsIncludingCountIn - PrevSongPos[(int32)Timebase].BarsIncludingCountIn;
-				DeltaBeatF[(int32)Timebase] = CurrentSongPos[(int32)Timebase].BeatsIncludingCountIn - PrevSongPos[(int32)Timebase].BeatsIncludingCountIn;
+				const int32 TimebaseIndex = static_cast<int32>(Timebase);
+				DeltaBarF[TimebaseIndex] = CurrentSongPos[TimebaseIndex].BarsIncludingCountIn - PrevSongPos[TimebaseIndex].BarsIncludingCountIn;
+				DeltaBeatF[TimebaseIndex] = CurrentSongPos[TimebaseIndex].BeatsIncludingCountIn - PrevSongPos[TimebaseIndex].BeatsIncludingCountIn;
 			}
 
 			LastUpdateFrame = GFrameCounter;

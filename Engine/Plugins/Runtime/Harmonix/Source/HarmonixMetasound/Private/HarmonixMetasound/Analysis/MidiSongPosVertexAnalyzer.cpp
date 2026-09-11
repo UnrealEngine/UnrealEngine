@@ -6,6 +6,9 @@
 
 #include "HarmonixMidi/BarMap.h"
 
+#include "Misc/TVariant.h"
+#include "Templates/Overload.h"
+
 REGISTER_METASOUND_DATATYPE(HarmonixMetasound::Analysis::FMidiClockSongPosition, "MIDIClockSongPosition")
 
 namespace HarmonixMetasound::Analysis
@@ -81,7 +84,7 @@ namespace HarmonixMetasound::Analysis
 
 		float QuarterNotesPerSecond = Clock.GetTempoAtStartOfBlock() / 60.0f;
 		float FramesPerQuarterNote = SampleRate / QuarterNotesPerSecond;
-		CurrentFramesPerTick = FramesPerQuarterNote / (float)CurrentSongMapEvaluator->GetTicksPerQuarterNote();
+		CurrentFramesPerTick = FramesPerQuarterNote / CurrentSongMapEvaluator->GetTicksPerQuarterNote();
 
 		const FMidiClockEvents& Events = Clock.GetMidiClockEventsInBlock();
 
@@ -95,206 +98,146 @@ namespace HarmonixMetasound::Analysis
 				BlockFrameAdvance = 0;
 			}
 
-			bool FirstEventAfterSeekOrLoop = LastPosWasSeekOrLoop;
-			LastPosWasSeekOrLoop = false;
+			const bool bWriteIntoHistory = Visit(UE::Overload(
+				[&](const FAdvance& Msg)             { return ProcessAdvance(Msg, Event, BlockFrameAdvance); },
+				[&](const FTempoChange& Msg)         { return ProcessTempoChange(Msg, Event, BlockFrameAdvance); },
+				[&](const FTimeSignatureChange& Msg) { return ProcessTimeSignatureChange(Msg, Event, BlockFrameAdvance); },
+				[&](const FSpeedChange& Msg)         { return ProcessSpeedChange(Msg, Event, BlockFrameAdvance); },
+				[&](const FTransportChange& Msg)     { return ProcessTransportChange(Msg, Event, BlockFrameAdvance); },
+				[&](const FLoop& Msg)                { return ProcessLoop(Msg, Event, BlockFrameAdvance); },
+				[&](const FSeek& Msg)                { return ProcessSeek(Msg, Event, BlockFrameAdvance); }
+			), Event.Msg);
 
-			if (TryProcessAsAdvance(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			if (TryProcessAsTempoChange(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			if (TryProcessAsTimeSignatureChange(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			if (TryProcessAsSpeedChange(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			if (TryProcessAsTransportChange(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			if (TryProcessAsLoop(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop)) continue;
-			// This is the last type we recognize, so if it isn't a seek we're in trouble...
-			ensureMsgf(TryProcessAsSeek(Event, BlockFrameAdvance, FirstEventAfterSeekOrLoop), TEXT("Unrecognized Clock Advance Event Type!"));
+			// The handlers above read this as "was the previous position a seek or loop", so update it now, afterwards.
+			LastPosWasSeekOrLoop = Event.Msg.IsType<FSeek>() || Event.Msg.IsType<FLoop>();
+
+			if (bWriteIntoHistory)
+			{
+				FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
+				*Slot = *LastMidiClockSongPos.Get();
+			}
 		}
 		SampleCount += BlockSize;
 	}
 
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsAdvance(const FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
+	bool FMidiSongPosVertexAnalyzer::ProcessAdvance(const MidiClockMessageTypes::FAdvance& Msg, const FMidiClockEvent& Event, int32& InOutBlockFrameAdvance)
 	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FAdvance* AsAdvance = Event.TryGet<FAdvance>())
-		{
-			// We need to know the END of this block of ticks because if the next thing we see is a loop or a seek
-			// we need to insert a song position representing where we got to BEFORE we looped/seeked. 
-			LastAdvanceUpToTick = AsAdvance->FirstTickToProcess + AsAdvance->NumberOfTicksToProcess;
+		// We need to know the END of this block of ticks because if the next thing we see is a loop or a seek
+		// we need to insert a song position representing where we got to BEFORE we looped/seeked.
+		LastAdvanceUpToTick = Msg.FirstTickToProcess + Msg.NumberOfTicksToProcess;
 
-			if (AsAdvance->FirstTickToProcess == LastTickProcessed)
-			{
-				// there must have been an advance, seek, loop, tempo, time signature, etc. change already processed 
-				// that caused us to post a MidiSongPos for this tick. So move on.
-				BlockFrameAdvance += FMath::FloorToInt32((float)AsAdvance->NumberOfTicksToProcess * CurrentFramesPerTick);
-				return true;
-			}
-			LastTickProcessed = AsAdvance->FirstTickToProcess;
-			LastTempoMapTickProcessed = AsAdvance->TempoMapTick;
+		const bool bIsNewTick = (Msg.FirstTickToProcess != LastTickProcessed);
+		
+		// If equal there must have been an advance, seek, loop, tempo, time signature, etc. change already processed
+		// that caused us to post a MidiSongPos for this tick.
+		if (bIsNewTick)
+		{
+			LastTickProcessed = Msg.FirstTickToProcess;
+			LastTempoMapTickProcessed = Msg.TempoMapTick;
+			LastMidiClockSongPos->UpToTick = LastTickProcessed;
+			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
+			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + InOutBlockFrameAdvance;
+			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
+		}
+
+		InOutBlockFrameAdvance += FMath::FloorToInt32(Msg.NumberOfTicksToProcess * CurrentFramesPerTick);
+		return bIsNewTick;
+	}
+
+	bool FMidiSongPosVertexAnalyzer::ProcessTempoChange(const MidiClockMessageTypes::FTempoChange& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
+	{
+		float QuarterNotesPerSecond = Msg.Tempo / 60.0f;
+		float FramesPerQuarterNote = SampleRate / QuarterNotesPerSecond;
+		CurrentFramesPerTick = FramesPerQuarterNote / CurrentSongMapEvaluator->GetTicksPerQuarterNote();
+
+		// if equal there must have been an advance, seek, loop, tempo, time signature, etc. change already processed
+		// that caused us to post a MidiSongPos for this tick.
+		if (Msg.Tick != LastTickProcessed)
+		{
+			LastTickProcessed = Msg.Tick;
+			LastTempoMapTickProcessed = Msg.TempoMapTick;
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (FirstEventAfterSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
-			{
-				FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-				*Slot = *LastMidiClockSongPos.Get();
-			}
-
-			BlockFrameAdvance += FMath::FloorToInt32((float)AsAdvance->NumberOfTicksToProcess * CurrentFramesPerTick);
+			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			return true;
 		}
+
 		return false;
 	}
 
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsTempoChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
+	bool FMidiSongPosVertexAnalyzer::ProcessTimeSignatureChange(const MidiClockMessageTypes::FTimeSignatureChange& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
 	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FTempoChange* AsTempo = Event.TryGet<FTempoChange>())
+		// if equal there must have been an advance, seek, loop, tempo, time signature, etc. change already processed
+		// that caused us to post a MidiSongPos for this tick.
+		if (Msg.Tick != LastTickProcessed)
 		{
-			float QuarterNotesPerSecond = AsTempo->Tempo / 60.0f;
-			float FramesPerQuarterNote = SampleRate / QuarterNotesPerSecond;
-			CurrentFramesPerTick = FramesPerQuarterNote / (float)CurrentSongMapEvaluator->GetTicksPerQuarterNote();
-
-			if (AsTempo->Tick == LastTickProcessed)
-			{
-				// there must have been an advance, seek, loop, tempo, time signature, etc. change already processed 
-				// that caused us to post a MidiSongPos for this tick. So move on.
-				///check(LastMidiClockSongPos->SongPos.Tempo == AsTempo->Tempo);
-				return true;
-			}
-			LastTickProcessed = AsTempo->Tick;
-			LastTempoMapTickProcessed = AsTempo->TempoMapTick;
+			LastTickProcessed = Msg.Tick;
+			LastTempoMapTickProcessed = Msg.TempoMapTick;
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (FirstEventAfterSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
-			{
-				FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-				*Slot = *LastMidiClockSongPos.Get();
-			}
-
+			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			return true;
 		}
 		return false;
 	}
 
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsTimeSignatureChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
+	bool FMidiSongPosVertexAnalyzer::ProcessSpeedChange(const MidiClockMessageTypes::FSpeedChange& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
 	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FTimeSignatureChange* AsTimeSig = Event.TryGet<FTimeSignatureChange>())
+		LastMidiClockSongPos->CurrentSpeed = Msg.Speed;
+		if (LastTickProcessed != -1)
 		{
-			if (AsTimeSig->Tick == LastTickProcessed)
-			{
-				// there must have been an advance, seek, loop, tempo, time signature, etc. change already processed 
-				// that caused us to post a MidiSongPos for this tick. So move on.
-				//check(LastMidiClockSongPos->SongPos.TimeSigNumerator == AsTimeSig->TimeSignature.Numerator &&
-				//	LastMidiClockSongPos->SongPos.TimeSigDenominator == AsTimeSig->TimeSignature.Denominator);
-				return true;
-			}
-			LastTickProcessed = AsTimeSig->Tick;
-			LastTempoMapTickProcessed = AsTimeSig->TempoMapTick;
+			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
+			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
+			return true;
+		}
+		return false;
+	}
+
+	bool FMidiSongPosVertexAnalyzer::ProcessTransportChange(const MidiClockMessageTypes::FTransportChange& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
+	{
+		LastMidiClockSongPos->CurrentTransportState = Msg.TransportState;
+		if (LastTickProcessed != -1)
+		{
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (FirstEventAfterSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
-
-			{
-				FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-				*Slot = *LastMidiClockSongPos.Get();
-			}
-
+			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
+			LastMidiClockSongPos->UpToTick = LastTickProcessed;
+			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			return true;
 		}
 		return false;
 	}
 
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsSpeedChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
+	bool FMidiSongPosVertexAnalyzer::ProcessLoop(const MidiClockMessageTypes::FLoop& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
 	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FSpeedChange* AsSpeedChange = Event.TryGet<FSpeedChange>())
+		// We need to insert a song position for where we got to BEFORE this loop back...
+		if (LastAdvanceUpToTick != -1)
 		{
-			LastMidiClockSongPos->CurrentSpeed = AsSpeedChange->Speed;
-			if (LastTickProcessed != -1)
-			{
-				LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-				LastMidiClockSongPos->MarkerType = (FirstEventAfterSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
-				LastMidiClockSongPos->UpToTick = LastTickProcessed;
-				LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
-				{
-					FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-					*Slot = *LastMidiClockSongPos.Get();
-				}
-			}
+			LastTempoMapTickProcessed = Msg.TempoMapTick;
+			LastMidiClockSongPos->UpToTick = LastAdvanceUpToTick;
+			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
+			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
+			LastMidiClockSongPos->MarkerType = FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop;
+			LastAdvanceUpToTick = -1;
 			return true;
 		}
 		return false;
 	}
 
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsTransportChange(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
+	bool FMidiSongPosVertexAnalyzer::ProcessSeek(const MidiClockMessageTypes::FSeek& Msg, const FMidiClockEvent& Event, int32 BlockFrameAdvance)
 	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FTransportChange* AsTransport = Event.TryGet<FTransportChange>())
+		// We need to insert a song position for where we got to BEFORE this seek...
+		if (LastAdvanceUpToTick != -1)
 		{
-			LastMidiClockSongPos->CurrentTransportState = AsTransport->TransportState;
-			if (LastTickProcessed != -1)
-			{
-				LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-				LastMidiClockSongPos->MarkerType = (FirstEventAfterSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
-				LastMidiClockSongPos->UpToTick = LastTickProcessed;
-				LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
-				{
-					FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-					*Slot = *LastMidiClockSongPos.Get();
-				}
-			}
-			return true;
-		}
-		return false;
-	}
-
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsLoop(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
-	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FLoop* AsLoop = Event.TryGet<FLoop>())
-		{
-			LastPosWasSeekOrLoop = true;
-			// We need to insert a song position for where we got to BEFORE this loop back...
-			if (LastAdvanceUpToTick != -1)
-			{
-				LastTempoMapTickProcessed = AsLoop->TempoMapTick;
-				LastMidiClockSongPos->UpToTick = LastAdvanceUpToTick;
-				LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
-				LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-				LastMidiClockSongPos->MarkerType = FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop;
-				LastAdvanceUpToTick = -1;
-				{
-					FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-					*Slot = *LastMidiClockSongPos.Get();
-				}
-			}
-			return true;
-		}
-		return false;
-	}
-
-	bool FMidiSongPosVertexAnalyzer::TryProcessAsSeek(const HarmonixMetasound::FMidiClockEvent& Event, int32& BlockFrameAdvance, bool FirstEventAfterSeekOrLoop)
-	{
-		using namespace HarmonixMetasound::MidiClockMessageTypes;
-		if (const FSeek* AsSeek = Event.TryGet<FSeek>())
-		{
-			LastPosWasSeekOrLoop = true;
-			// We need to insert a song position for where we got to BEFORE this seek...
-			if (LastAdvanceUpToTick != -1)
-			{
-				LastTempoMapTickProcessed = AsSeek->TempoMapTick;
-				LastMidiClockSongPos->UpToTick = LastAdvanceUpToTick;
-				LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
-				LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-				LastMidiClockSongPos->MarkerType = FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop;
-				LastAdvanceUpToTick = -1;
-
-				{
-					FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
-					*Slot = *LastMidiClockSongPos.Get();
-				}
-			}
+			LastTempoMapTickProcessed = Msg.TempoMapTick;
+			LastMidiClockSongPos->UpToTick = LastAdvanceUpToTick;
+			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
+			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
+			LastMidiClockSongPos->MarkerType = FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop;
+			LastAdvanceUpToTick = -1;
 			return true;
 		}
 		return false;
