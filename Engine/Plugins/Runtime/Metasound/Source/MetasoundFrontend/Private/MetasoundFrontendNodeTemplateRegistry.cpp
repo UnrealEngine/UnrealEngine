@@ -196,7 +196,7 @@ namespace Metasound::Frontend
 			virtual ~FTemplateRegistryEntry() = default;
 
 			/** Return a FMetasoundFrontendClass which describes the node. */
-			virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+			virtual FMetasoundFrontendClass GetFrontendClass() const override
 			{
 				return FrontendClass;
 			}

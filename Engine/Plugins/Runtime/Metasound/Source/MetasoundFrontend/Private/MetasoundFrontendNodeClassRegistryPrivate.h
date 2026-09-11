@@ -39,7 +39,7 @@ namespace Metasound::Frontend
 		virtual const FNodeClassInfo& GetClassInfo() const;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
-		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
+		virtual FMetasoundFrontendClass GetFrontendClass() const = 0;
 	};
 
 	// Registry container private implementation.

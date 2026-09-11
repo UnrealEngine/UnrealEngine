@@ -16,7 +16,7 @@ namespace Metasound::Frontend
 		UE_API virtual FMetasoundFrontendNodeInterface GenerateNodeInterface(FNodeTemplateGenerateInterfaceParams InParams) const override;
 		UE_API virtual const FMetasoundFrontendClassName& GetClassName() const override;
 		UE_API virtual TUniquePtr<INodeTemplateTransform> GenerateNodeTransform() const override;
-		UE_API virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
+		UE_API virtual FMetasoundFrontendClass GetFrontendClass() const override;
 		UE_API virtual EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
 		UE_API virtual EMetasoundFrontendVertexAccessType GetNodeOutputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
 		UE_API virtual const FMetasoundFrontendVersionNumber& GetVersionNumber() const override;

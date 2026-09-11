@@ -143,7 +143,7 @@ namespace Metasound::Frontend
 				}
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+			virtual FMetasoundFrontendClass GetFrontendClass() const override
 			{
 				return FrontendClass;
 			}

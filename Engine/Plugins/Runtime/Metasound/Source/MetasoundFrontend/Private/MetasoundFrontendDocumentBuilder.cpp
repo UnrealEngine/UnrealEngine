@@ -1996,7 +1996,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByTempla
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	const FMetasoundFrontendClass& TemplateClass = InTemplate.GetFrontendClass();
+	const FMetasoundFrontendClass TemplateClass = InTemplate.GetFrontendClass();
 	checkf(TemplateClass.Metadata.GetType() == EMetasoundFrontendClassType::Template, TEXT("INodeTemplate ClassType must always be 'Template'"));
 
 	const FMetasoundFrontendClass* Dependency = FindDependency(TemplateClass.Metadata);

@@ -164,7 +164,7 @@ namespace Metasound::Frontend
 	}
 #endif // WITH_EDITOR
 
-	const FMetasoundFrontendClass& FInputNodeTemplate::GetFrontendClass() const
+	FMetasoundFrontendClass FInputNodeTemplate::GetFrontendClass() const
 	{
 		auto CreateFrontendClass = []()
 		{

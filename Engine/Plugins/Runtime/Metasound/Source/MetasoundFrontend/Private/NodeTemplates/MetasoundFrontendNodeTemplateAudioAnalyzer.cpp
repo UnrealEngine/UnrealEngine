@@ -48,7 +48,7 @@ namespace Metasound::Frontend
 		return TUniquePtr<INodeTemplateTransform>(new AudioAnalyzerNodeTemplatePrivate::FAudioAnalyzerNodeTemplateTransform());
 	}
 
-	const FMetasoundFrontendClass& FAudioAnalyzerNodeTemplate::GetFrontendClass() const
+	FMetasoundFrontendClass FAudioAnalyzerNodeTemplate::GetFrontendClass() const
 	{
 		auto CreateFrontendClass = []()
 		{

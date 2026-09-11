@@ -231,7 +231,7 @@ namespace Metasound::Frontend
 		return TUniquePtr<INodeTemplateTransform>(new FRerouteNodeTemplateTransform());
 	}
 
-	const FMetasoundFrontendClass& FRerouteNodeTemplate::GetFrontendClass() const
+	FMetasoundFrontendClass FRerouteNodeTemplate::GetFrontendClass() const
 	{
 		auto CreateFrontendClass = []()
 		{

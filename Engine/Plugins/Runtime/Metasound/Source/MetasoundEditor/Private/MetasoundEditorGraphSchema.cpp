@@ -1743,7 +1743,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewAudioAnalyzer::PerformAction(UEdGra
 			});
 	}	
 
-	const FMetasoundFrontendClass& FrontendClass = AudioAnalyzerTemplate->GetFrontendClass();
+	const FMetasoundFrontendClass FrontendClass = AudioAnalyzerTemplate->GetFrontendClass();
 
 	// Proactively create the corresponding EdGraphNode so that we have something to return:
 	if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddTemplateNode(ParentMetasound, TemplateNode->GetID(), FrontendClass.Metadata, bSelectNewNode))

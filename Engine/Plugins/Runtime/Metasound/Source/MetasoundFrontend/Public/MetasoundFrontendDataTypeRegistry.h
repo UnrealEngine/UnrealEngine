@@ -187,53 +187,59 @@ namespace Metasound
 			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in devleopement")
 			virtual TSharedPtr<IPolymorphicDataTypeInterface> GetPolymorphicInterface() const = 0;
 
-			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendInputClass() const = 0;
+			/** Return an FMetasoundFrontendClass representing an input node of the data type.
+			 * Descriptors are generated on demand from the corresponding class metadata, so treat
+			 * any of the GetFrontend*Class accessors below as non-trivial.
+			 */
+			virtual FMetasoundFrontendClass GetFrontendInputClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an input node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetInputClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendConstructorInputClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendConstructorInputClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an input node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorInputClassMetadata() const = 0;
 
-			/** Return an FMetasoundFrontendClass representing a variable node of the data type. */
+			/** Return an FMetasoundFrontendClass representing a variable node of the data type.
+			 * Unlike the other descriptors this one is retained rather than generated: it is the
+			 * only kind with no parallel class metadata to regenerate from.
+			 */
 			virtual const FMetasoundFrontendClass& GetFrontendLiteralClass() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an output node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendOutputClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendOutputClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an output node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetOutputClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendConstructorOutputClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendConstructorOutputClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an input node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorOutputClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an init variable node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendVariableClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendVariableClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an init variable node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an set variable node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendVariableMutatorClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendVariableMutatorClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an set variable node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableMutatorClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an get variable node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendVariableAccessorClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendVariableAccessorClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an get variable node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableAccessorClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an get delayed variable node of the data type. */
-			virtual const FMetasoundFrontendClass& GetFrontendVariableDeferredAccessorClass() const = 0;
+			virtual FMetasoundFrontendClass GetFrontendVariableDeferredAccessorClass() const = 0;
 
 			/** Return an FNodeClassMetadata representing an get delayed variable node of the data type. */
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata() const = 0;

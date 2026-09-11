@@ -163,7 +163,7 @@ namespace Metasound
 
 				virtual ~FInputNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendInputClass();
 				}
@@ -211,7 +211,7 @@ namespace Metasound
 
 				virtual ~FConstructorInputNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendConstructorInputClass();
 				}
@@ -259,7 +259,7 @@ namespace Metasound
 
 				virtual ~FOutputNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendOutputClass();
 				}
@@ -307,7 +307,7 @@ namespace Metasound
 
 				virtual ~FConstructorOutputNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendConstructorOutputClass();
 				}
@@ -356,7 +356,7 @@ namespace Metasound
 
 				virtual ~FLiteralNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendLiteralClass();
 				}
@@ -390,7 +390,7 @@ namespace Metasound
 
 				virtual ~FVariableNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendVariableClass();
 				}
@@ -442,7 +442,7 @@ namespace Metasound
 
 				virtual ~FVariableMutatorNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendVariableMutatorClass();
 				}
@@ -490,7 +490,7 @@ namespace Metasound
 
 				virtual ~FVariableAccessorNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendVariableAccessorClass();
 				}
@@ -538,7 +538,7 @@ namespace Metasound
 
 				virtual ~FVariableDeferredAccessorNodeRegistryEntry() = default;
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return DataTypeEntry->GetFrontendVariableDeferredAccessorClass();
 				}

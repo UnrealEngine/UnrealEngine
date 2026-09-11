@@ -312,22 +312,22 @@ namespace Metasound::Frontend
 			UE_API virtual const Frontend::FDataTypeRegistryInfo& GetDataTypeInfo() const override;
 			UE_API virtual TSharedPtr<const Frontend::IEnumDataTypeInterface> GetEnumInterface() const override;
 			UE_API virtual TSharedPtr<IPolymorphicDataTypeInterface> GetPolymorphicInterface() const override;			
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendInputClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendInputClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetInputClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendConstructorInputClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendConstructorInputClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetConstructorInputClassMetadata() const override;
 			UE_API virtual const FMetasoundFrontendClass& GetFrontendLiteralClass() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendOutputClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendOutputClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetOutputClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendConstructorOutputClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendConstructorOutputClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetConstructorOutputClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendVariableClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendVariableClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetVariableClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendVariableMutatorClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendVariableMutatorClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetVariableMutatorClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendVariableAccessorClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendVariableAccessorClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetVariableAccessorClassMetadata() const override;
-			UE_API virtual const FMetasoundFrontendClass& GetFrontendVariableDeferredAccessorClass() const override;
+			UE_API virtual FMetasoundFrontendClass GetFrontendVariableDeferredAccessorClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata() const override;
 			UE_API virtual const Frontend::IParameterAssignmentFunction& GetRawAssignmentFunction() const override;
 			UE_API virtual Frontend::FLiteralAssignmentFunction GetLiteralAssignmentFunction() const override;
@@ -336,24 +336,18 @@ namespace Metasound::Frontend
 
 		protected:
 			Frontend::FDataTypeRegistryInfo Info;
-			FMetasoundFrontendClass InputClass;
 			TSharedPtr<const FNodeClassMetadata> InputClassMetadata;
-			FMetasoundFrontendClass ConstructorInputClass;
 			TSharedPtr<const FNodeClassMetadata> ConstructorInputClassMetadata;
-			FMetasoundFrontendClass OutputClass;
 			TSharedPtr<const FNodeClassMetadata> OutputClassMetadata;
-			FMetasoundFrontendClass ConstructorOutputClass;
 			TSharedPtr<const FNodeClassMetadata> ConstructorOutputClassMetadata;
-			
+
+			// The only descriptor still retained. Literal nodes have no parallel class metadata
+			// to regenerate from, and regenerating would mean reconstructing a templated TLiteralNode.
 			FMetasoundFrontendClass LiteralClass;
 
-			FMetasoundFrontendClass VariableClass;
 			TSharedPtr<const FNodeClassMetadata> VariableClassMetadata;
-			FMetasoundFrontendClass VariableMutatorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableMutatorClassMetadata;
-			FMetasoundFrontendClass VariableAccessorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableAccessorClassMetadata;
-			FMetasoundFrontendClass VariableDeferredAccessorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableDeferredAccessorClassMetadata;
 			TSharedPtr<Frontend::IEnumDataTypeInterface> EnumInterface;
 			TSharedPtr<IPolymorphicDataTypeInterface> PolymorphicInterface;

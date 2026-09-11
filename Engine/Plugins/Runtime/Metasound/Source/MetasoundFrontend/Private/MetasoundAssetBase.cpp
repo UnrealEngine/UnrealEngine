@@ -96,7 +96,7 @@ namespace Metasound
 
 				virtual TUniquePtr<INode> CreateNode(FNodeData) const override { return nullptr; }
 
-				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
+				virtual FMetasoundFrontendClass GetFrontendClass() const override
 				{
 					return FrontendClass;
 				}

@@ -263,6 +263,18 @@ namespace Metasound
 		}
 	};
 
+	// Matches old behavor. Anything not containing class metadata will use a default constructed class.
+	// Distinct name from the MetasoundDataTypeRegistrationMacro.cpp helper: in a unity blob ADL makes an unqualified call ambiguous.
+	static FMetasoundFrontendClass GenerateCatClassOrEmpty(const TSharedPtr<const Metasound::FNodeClassMetadata>& InClassMetadata, EMetasoundFrontendClassType InClassType)
+	{
+		if (InClassMetadata.IsValid())
+		{
+			return Metasound::Frontend::GenerateClass(*InClassMetadata, InClassType);
+		}
+
+		return FMetasoundFrontendClass();
+	}
+
 	template<typename SchemaType, typename CppChannelType, typename CppDataType>
 	void AddCatDataFormat(const SchemaType& InSchema)
 	{
@@ -436,9 +448,9 @@ namespace Metasound
 				return PolymorphicInterface;;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendInputClass() const override
+			virtual FMetasoundFrontendClass GetFrontendInputClass() const override
 			{
-				return InputClass;
+				return GenerateCatClassOrEmpty(InputClassMetadata, EMetasoundFrontendClassType::Input);
 			}
 
 			virtual TSharedPtr<const Metasound::FNodeClassMetadata> GetInputClassMetadata() const override
@@ -446,9 +458,9 @@ namespace Metasound
 				return InputClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendConstructorInputClass() const override
+			virtual FMetasoundFrontendClass GetFrontendConstructorInputClass() const override
 			{
-				return ConstructorInputClass;
+				return GenerateCatClassOrEmpty(ConstructorInputClassMetadata, EMetasoundFrontendClassType::Input);
 			}
 
 			virtual TSharedPtr<const Metasound::FNodeClassMetadata> GetConstructorInputClassMetadata() const override
@@ -461,9 +473,9 @@ namespace Metasound
 				return LiteralClass;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendOutputClass() const override
+			virtual FMetasoundFrontendClass GetFrontendOutputClass() const override
 			{
-				return OutputClass;
+				return GenerateCatClassOrEmpty(OutputClassMetadata, EMetasoundFrontendClassType::Output);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetOutputClassMetadata() const override
@@ -471,9 +483,9 @@ namespace Metasound
 				return OutputClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendConstructorOutputClass() const override
+			virtual FMetasoundFrontendClass GetFrontendConstructorOutputClass() const override
 			{
-				return ConstructorOutputClass;
+				return GenerateCatClassOrEmpty(ConstructorOutputClassMetadata, EMetasoundFrontendClassType::Output);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorOutputClassMetadata() const override
@@ -481,9 +493,9 @@ namespace Metasound
 				return ConstructorOutputClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendVariableClass() const override
+			virtual FMetasoundFrontendClass GetFrontendVariableClass() const override
 			{
-				return VariableClass;
+				return GenerateCatClassOrEmpty(VariableClassMetadata, EMetasoundFrontendClassType::Variable);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableClassMetadata() const override
@@ -491,9 +503,9 @@ namespace Metasound
 				return VariableClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendVariableMutatorClass() const override
+			virtual FMetasoundFrontendClass GetFrontendVariableMutatorClass() const override
 			{
-				return VariableMutatorClass;
+				return GenerateCatClassOrEmpty(VariableMutatorClassMetadata, EMetasoundFrontendClassType::VariableMutator);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableMutatorClassMetadata() const override
@@ -501,9 +513,9 @@ namespace Metasound
 				return VariableMutatorClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendVariableAccessorClass() const override
+			virtual FMetasoundFrontendClass GetFrontendVariableAccessorClass() const override
 			{
-				return VariableAccessorClass;
+				return GenerateCatClassOrEmpty(VariableAccessorClassMetadata, EMetasoundFrontendClassType::VariableAccessor);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableAccessorClassMetadata() const override
@@ -511,9 +523,9 @@ namespace Metasound
 				return VariableAccessorClassMetadata;
 			}
 
-			virtual const FMetasoundFrontendClass& GetFrontendVariableDeferredAccessorClass() const override
+			virtual FMetasoundFrontendClass GetFrontendVariableDeferredAccessorClass() const override
 			{
-				return VariableDeferredAccessorClass;
+				return GenerateCatClassOrEmpty(VariableDeferredAccessorClassMetadata, EMetasoundFrontendClassType::VariableDeferredAccessor);
 			}
 
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata() const override
@@ -571,24 +583,14 @@ namespace Metasound
 			)
 			{
 				this->InputClassMetadata = MakeShared<FNodeClassMetadata>(InInputClassMetadata);
-				this->InputClass = GenerateClass(*this->InputClassMetadata, EMetasoundFrontendClassType::Input);
-
 				this->OutputClassMetadata = MakeShared<Metasound::FNodeClassMetadata>(InOutputClassMetadata);
-				this->OutputClass = GenerateClass(*this->OutputClassMetadata, EMetasoundFrontendClassType::Output);
 
 				this->LiteralClass = GenerateClass(InLiteralPrototypeMetadata, EMetasoundFrontendClassType::Literal);
 
 				this->VariableClassMetadata = MakeShared<FNodeClassMetadata>(InVariableClassMetadata);
-				this->VariableClass = GenerateClass(*this->VariableClassMetadata, EMetasoundFrontendClassType::Variable);
-
 				this->VariableMutatorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableMutatorClassMetadata);
-				this->VariableMutatorClass = GenerateClass(*this->VariableMutatorClassMetadata, EMetasoundFrontendClassType::VariableMutator);
-
 				this->VariableAccessorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableAccessorClassMetadata);
-				this->VariableAccessorClass = GenerateClass(*this->VariableAccessorClassMetadata, EMetasoundFrontendClassType::VariableAccessor);
-
 				this->VariableDeferredAccessorClassMetadata = MakeShared<FNodeClassMetadata>(InVariableDeferredAccessorClassMetadata);
-				this->VariableDeferredAccessorClass = GenerateClass(*this->VariableDeferredAccessorClassMetadata, EMetasoundFrontendClassType::VariableDeferredAccessor);
 			}
 
 			FORCENOINLINE void InitNodeClassesBaseConstructor(
@@ -597,9 +599,7 @@ namespace Metasound
 			)
 			{
 				this->ConstructorInputClassMetadata = MakeShared<Metasound::FNodeClassMetadata>(InConstructorInputClassMetadata);
-				this->ConstructorInputClass = Metasound::Frontend::GenerateClass(*this->ConstructorInputClassMetadata, EMetasoundFrontendClassType::Input);
 				this->ConstructorOutputClassMetadata = MakeShared<Metasound::FNodeClassMetadata>(InConstructorOutputClassMetadata);
-				this->ConstructorOutputClass = Metasound::Frontend::GenerateClass(*this->ConstructorOutputClassMetadata, EMetasoundFrontendClassType::Output);
 			}
 
 
@@ -709,24 +709,17 @@ namespace Metasound
 			virtual TUniquePtr<INode> CreateReceiveNode(const Metasound::FNodeInitData&) const override { return {}; }
 
 			FDataTypeRegistryInfo Info;
-			FMetasoundFrontendClass InputClass;
 			TSharedPtr<const FNodeClassMetadata> InputClassMetadata;
-			FMetasoundFrontendClass ConstructorInputClass;
 			TSharedPtr<const FNodeClassMetadata> ConstructorInputClassMetadata;
-			FMetasoundFrontendClass OutputClass;
 			TSharedPtr<const FNodeClassMetadata> OutputClassMetadata;
-			FMetasoundFrontendClass ConstructorOutputClass;
 			TSharedPtr<const FNodeClassMetadata> ConstructorOutputClassMetadata;
 
+			// The only descriptor still retained. See IDataTypeRegistryEntry::GetFrontendLiteralClass.
 			FMetasoundFrontendClass LiteralClass;
 
-			FMetasoundFrontendClass VariableClass;
 			TSharedPtr<const FNodeClassMetadata> VariableClassMetadata;
-			FMetasoundFrontendClass VariableMutatorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableMutatorClassMetadata;
-			FMetasoundFrontendClass VariableAccessorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableAccessorClassMetadata;
-			FMetasoundFrontendClass VariableDeferredAccessorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableDeferredAccessorClassMetadata;
 			TSharedPtr<IEnumDataTypeInterface> EnumInterface;
 			TSharedPtr<IPolymorphicDataTypeInterface> PolymorphicInterface;

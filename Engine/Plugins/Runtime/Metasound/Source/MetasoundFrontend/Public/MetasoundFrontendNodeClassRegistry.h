@@ -48,8 +48,10 @@ namespace Metasound::Frontend
 		/** Create a node given FNodeData. */
 		virtual TUniquePtr<INode> CreateNode(FNodeData) const = 0;
 
-		/** Return a FMetasoundFrontendClass which describes the node. */
-		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
+		/** Return a FMetasoundFrontendClass which describes the node. Entries are free to
+		 * generate this on demand from their retained FNodeClassMetadata, so treat a call
+		 * as non-trivial and do not call it per block. */
+		virtual FMetasoundFrontendClass GetFrontendClass() const = 0;
 
 		/** Clone this registry entry. */
 		UE_DEPRECATED(5.6, "Node Class Registration Entries do not need to be cloned.")

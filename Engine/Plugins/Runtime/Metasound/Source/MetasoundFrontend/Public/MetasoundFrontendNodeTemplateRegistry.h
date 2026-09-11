@@ -150,8 +150,9 @@ namespace Metasound::Frontend
 		// Generates node transform that is used to preprocess nodes.
 		virtual TUniquePtr<INodeTemplateTransform> GenerateNodeTransform() const = 0;
 
-		// Returns the class definition for the given node class template.
-		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
+		// Returns the class definition for the given node class template. May be generated
+		// on demand, so treat a call as non-trivial and do not call it per block.
+		virtual FMetasoundFrontendClass GetFrontendClass() const = 0;
 
 		// Returns access type of the given input within the provided builder's document
 		virtual EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const = 0;
