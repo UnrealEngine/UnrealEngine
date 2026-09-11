@@ -41,6 +41,14 @@ TAutoConsoleVariable<int32> GGPUValidationCvar(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> GVulkanAPIDumpCvar(
+	TEXT("r.Vulkan.EnableAPIDump"),
+	0,
+	TEXT("0 to not use (default)\n")
+	TEXT("1 to dump all API calls to a text file in the log folder. \n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 #if VULKAN_ENABLE_DRAW_MARKERS
 	#define RENDERDOC_LAYER_NAME				"VK_LAYER_RENDERDOC_Capture"
 #endif
@@ -109,6 +117,7 @@ public:
 
 	const TCHAR* HelperTypeName = TEXT("instance");
 	static TArray<const ANSICHAR*> ExternalLayers;
+	TArray<VkLayerSettingEXT> LayerSettings;
 	FVulkanDynamicRHI::EActiveDebugLayerExtension ActiveDebugLayerExtension = FVulkanDynamicRHI::EActiveDebugLayerExtension::None;
 };
 
@@ -306,11 +315,12 @@ void IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(TArrayView<TSharedRe
 	FVulkanDeviceSetupHelper::ExternalLayers.Append(InDeviceLayers.GetData(), InDeviceLayers.Num());
 }
 
-TArray<const ANSICHAR*> FVulkanDynamicRHI::SetupInstanceLayers(FVulkanInstanceExtensionArray& UEExtensions)
+TArray<const ANSICHAR*> FVulkanDynamicRHI::SetupInstanceLayers(FVulkanInstanceExtensionArray& UEExtensions, TArray<VkLayerSettingEXT>& OutLayerSettings)
 {
 	FVulkanIntanceSetupHelper InstanceHelper;
 	TArray<const ANSICHAR*> OutInstanceLayers = SetupLayers(InstanceHelper, UEExtensions);
 	ActiveDebugLayerExtension = InstanceHelper.ActiveDebugLayerExtension;
+	OutLayerSettings = MoveTemp(InstanceHelper.LayerSettings);
 	return OutInstanceLayers;
 }
 
@@ -378,7 +388,7 @@ void FVulkanIntanceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions
 	const bool bGfxReconstructOrVkTrace = (ActiveDebugLayerExtension != FVulkanDynamicRHI::EActiveDebugLayerExtension::None);
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
-	if (FParse::Param(FCommandLine::Get(), TEXT("vulkanapidump")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("vulkanapidump")) || (GVulkanAPIDumpCvar.GetValueOnAnyThread() != 0))
 	{
 		if (bGfxReconstructOrVkTrace)
 		{
@@ -390,11 +400,42 @@ void FVulkanIntanceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions
 			const bool bApiDumpFound = AddRequestedLayer(VkApiDumpName, LayerProperties, UEExtensions, OutLayers);
 			if (bApiDumpFound)
 			{
-				const FString ApiDumpFileName = FString::Printf(TEXT("%s/vk_apidump.%s.txt"), *FPaths::ProjectLogDir(), *FDateTime::Now().ToString());
-				FPlatformMisc::SetEnvironmentVar(TEXT("VK_APIDUMP_LOG_FILENAME"), *ApiDumpFileName);
-				FPlatformMisc::SetEnvironmentVar(TEXT("VK_APIDUMP_DETAILED"), TEXT("true"));
-				FPlatformMisc::SetEnvironmentVar(TEXT("VK_APIDUMP_FLUSH"), TEXT("true"));
-				FPlatformMisc::SetEnvironmentVar(TEXT("VK_APIDUMP_OUTPUT_FORMAT"), TEXT("text"));
+				LayerSettings.Reserve(LayerSettings.Num() + 4);
+
+				static const VkBool32 VulkanBoolTrue = VK_TRUE;
+				LayerSettings.Add({
+					.pLayerName = VkApiDumpName,
+					.pSettingName = "file",
+					.type = VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+					.valueCount = 1,
+					.pValues = &VulkanBoolTrue
+				});
+
+				static const FUtf8String ApiDumpFileNameString(FString::Printf(TEXT("%s/vk_apidump.%s.txt"), *FPaths::ProjectLogDir(), *FDateTime::Now().ToString()));
+				static const ANSICHAR* ApiDumpFileName[] = { (const ANSICHAR*) *ApiDumpFileNameString };
+				LayerSettings.Add({
+					.pLayerName = VkApiDumpName,
+					.pSettingName = "log_filename",
+					.type = VK_LAYER_SETTING_TYPE_STRING_EXT,
+					.valueCount = 1,
+					.pValues = ApiDumpFileName
+				});
+
+				LayerSettings.Add({
+					.pLayerName = VkApiDumpName,
+					.pSettingName = "detailed",
+					.type = VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+					.valueCount = 1,
+					.pValues = &VulkanBoolTrue
+				});
+
+				LayerSettings.Add({
+					.pLayerName = VkApiDumpName,
+					.pSettingName = "flush",
+					.type = VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+					.valueCount = 1,
+					.pValues = &VulkanBoolTrue
+				});
 			}
 			else
 			{

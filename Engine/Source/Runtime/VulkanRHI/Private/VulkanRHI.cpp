@@ -660,20 +660,23 @@ void FVulkanDynamicRHI::CreateInstance()
 	FTCHARToUTF8 EngineNameConverter(*EngineName);
 	FTCHARToUTF8 ProjectNameConverter(FApp::GetProjectName());
 
-	VkApplicationInfo AppInfo;
-	ZeroVulkanStruct(AppInfo, VK_STRUCTURE_TYPE_APPLICATION_INFO);
-	AppInfo.pApplicationName = bDisableEngineRegistration ? nullptr : ProjectNameConverter.Get();
-	AppInfo.applicationVersion = static_cast<uint32>(BuildSettings::GetCurrentChangelist()) | (BuildSettings::IsLicenseeVersion() ? 0x80000000 : 0);
-	AppInfo.pEngineName = bDisableEngineRegistration ? nullptr : EngineNameConverter.Get();
-	AppInfo.engineVersion = FEngineVersion::Current().GetMinor();
-	AppInfo.apiVersion = ApiVersion;
+	const VkApplicationInfo AppInfo = {
+		.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+		.pNext = nullptr,
+		.pApplicationName = bDisableEngineRegistration ? nullptr : ProjectNameConverter.Get(),
+		.applicationVersion = static_cast<uint32>(BuildSettings::GetCurrentChangelist()) | (BuildSettings::IsLicenseeVersion() ? 0x80000000 : 0),
+		.pEngineName = bDisableEngineRegistration ? nullptr : EngineNameConverter.Get(),
+		.engineVersion = FEngineVersion::Current().GetMinor(),
+		.apiVersion = ApiVersion
+	};
 
 	VkInstanceCreateInfo InstInfo;
 	ZeroVulkanStruct(InstInfo, VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
 	InstInfo.pApplicationInfo = &AppInfo;
 
 	FVulkanInstanceExtensionArray UEInstanceExtensions = FVulkanInstanceExtension::GetUESupportedInstanceExtensions(ApiVersion);
-	InstanceLayers = SetupInstanceLayers(UEInstanceExtensions);
+	TArray<VkLayerSettingEXT> InstanceLayerSettings;
+	InstanceLayers = SetupInstanceLayers(UEInstanceExtensions, InstanceLayerSettings);
 	for (TUniquePtr<FVulkanInstanceExtension>& Extension : UEInstanceExtensions)
 	{
 		if (Extension->InUse())
@@ -688,6 +691,20 @@ void FVulkanDynamicRHI::CreateInstance()
 	
 	InstInfo.enabledLayerCount = InstanceLayers.Num();
 	InstInfo.ppEnabledLayerNames = InstInfo.enabledLayerCount > 0 ? InstanceLayers.GetData() : nullptr;
+
+#if VULKAN_HAS_DEBUGGING_ENABLED
+	VkLayerSettingsCreateInfoEXT LayerSettingsCreateInfo;
+	if (!InstanceLayerSettings.IsEmpty())
+	{
+		LayerSettingsCreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
+			.pNext = nullptr,
+			.settingCount = (uint32)InstanceLayerSettings.Num(),
+			.pSettings = InstanceLayerSettings.GetData()
+		};
+		AddToPNext(InstInfo, LayerSettingsCreateInfo);
+	}
+#endif
 
 	VkResult Result = VulkanRHI::vkCreateInstance(&InstInfo, VULKAN_CPU_ALLOCATOR, &Instance);
 	

@@ -397,7 +397,7 @@ protected:
 	static void WriteEndFrameTimestamp(void*);
 	*/
 
-	TArray<const ANSICHAR*> SetupInstanceLayers(FVulkanInstanceExtensionArray& UEExtensions);
+	TArray<const ANSICHAR*> SetupInstanceLayers(FVulkanInstanceExtensionArray& UEExtensions, TArray<VkLayerSettingEXT>& OutLayerSettings);
 
 	IConsoleObject* SavePipelineCacheCmd = nullptr;
 	IConsoleObject* RebuildPipelineCacheCmd = nullptr;
