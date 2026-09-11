@@ -1427,7 +1427,10 @@ void FMetalStateCache::SetShaderBuffer(
 #if METAL_RHI_RAYTRACING
 		CurrentBufferBinding.AccelerationStructure = nullptr;
 #endif
-		CurrentBufferBinding.ReferencedResources = ReferencedResources;
+		if (!Device.IsMetal4Device())
+		{
+			CurrentBufferBinding.ReferencedResources = ReferencedResources;
+		}
 		CurrentBufferBinding.Offset = Offset;
 		CurrentBufferBinding.Length = Length;
 		CurrentBufferBinding.ElementRowPitch = ElementRowPitch;
@@ -1465,7 +1468,11 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 		CurrentBufferBinding.AccelerationStructure = AccelerationStructure;
 		CurrentBufferBinding.Buffer = nullptr;
 		CurrentBufferBinding.Bytes = nullptr;
-		CurrentBufferBinding.ReferencedResources = ReferencedResources;
+
+		if (!Device.IsMetal4Device())
+		{
+			CurrentBufferBinding.ReferencedResources = ReferencedResources;
+		}
 		CurrentBufferBinding.Offset = 0;
 		CurrentBufferBinding.Length = 0;
 		CurrentBufferBinding.Usage = MTL::ResourceUsage(0);
@@ -1488,11 +1495,21 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 
 void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency)
 {
+	if (Device.IsMetal4Device())
+	{
+		return;
+	}
+
 	HeapsUsedByStage[Frequency].Add(InHeap);
 }
 
 void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
 {
+	if (Device.IsMetal4Device())
+	{
+		return;
+	}
+
 	if (InResource->heap())
 	{
 		HeapsUsedByStage[Frequency].Add(InResource->heap());
@@ -1510,9 +1527,12 @@ void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResou
 
 void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV)
 {
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+	if (Device.IsMetal4Device())
+	{
+		return;
+	}
 
-	if(!IsMetalBindlessEnabled())
+	if (!IsMetalBindlessEnabled())
 	{
 		return;
 	}
@@ -1555,8 +1575,12 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
 
 void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV)
 {
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	if(!IsMetalBindlessEnabled())
+	if (Device.IsMetal4Device())
+	{
+		return;
+	}
+
+	if (!IsMetalBindlessEnabled())
 	{
 		return;
 	}
@@ -1615,8 +1639,11 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
 
 void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture)
 {
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-    
+	if (Device.IsMetal4Device())
+	{
+		return;
+	}
+
 	if (Texture->buffer())
 	{
 		CacheOrSkipResourceResidencyUpdate(Texture->buffer(), Frequency, true);
@@ -1911,6 +1938,11 @@ FMetalBufferPtr FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint
 template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
 void FMetalStateCache::FlushUsedResources(TEnc* Encoder)
 {
+	if constexpr (TEnc::bIsMetal4)
+	{
+		return;
+	}
+
 	MTL::RenderStages RenderStage = (MTL::RenderStages)0;
 	switch (FunctionType)
 	{

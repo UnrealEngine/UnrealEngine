@@ -29,18 +29,6 @@ public:
 };
 
 /**
- * FMetal4BindingCache:
- *	Per-stage cache of the last values written to the MTL4::ArgumentTable for
- *	buffer addresses, texture ResourceIDs and sampler ResourceIDs
- */
-struct FMetal4BindingCache
-{
-	uint64           BufferGPUAddresses[ML_MaxBuffers]  = {};
-	MTL::ResourceID  TextureResourceIDs[ML_MaxTextures] = {};
-	MTL::ResourceID  SamplerResourceIDs[ML_MaxSamplers] = {};
-};
-
-/**
  * FMetal4CommandEncoder
  */
 class FMetal4CommandEncoder final : public FMetalEncoderCommon
@@ -205,7 +193,8 @@ public:
 	void SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset,
 						 NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage,
 						 EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0,
-						 TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = {});
+						 // Ignored on Metal 4; the parameter stays because CommitResourceTable<TEnc> shares this call shape with FMetal3CommandEncoder.
+						 const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources = {});
 	
 	void SetShaderData(MTL::FunctionType const FunctionType, FMetalBufferData* Data, NS::UInteger const Offset,
 					   NS::UInteger const Index, EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0);
@@ -288,7 +277,6 @@ private:
 
 	void SetShaderBufferInternal(MTL::FunctionType Function, FMetalBufferPtr Buffer, uint32 Offset, uint32 Index);
 
-	void InvalidateBindingCache();
 	void EnsureComputeEncoderForBlit();
 
 	// afterEncoderStages = producer stages that already ran; beforeEncoderStages = consumer stages that must wait
@@ -353,9 +341,6 @@ private:
 
 	// Per-stage argument tables. Indexed by uint32(FunctionType). 
 	MTL4ArgumentTablePtr ArgumentTables[int(MTL::FunctionTypeObject) + 1];
-
-	// Per-stage cache of last values written to that stage's argument table.
-	FMetal4BindingCache BindingCache[int(MTL::FunctionTypeObject) + 1];
 
 	FMetal4BarrierData IntraPassBarrier;
 

@@ -91,9 +91,6 @@ void FMetal4CommandEncoder::Release(void)
 		}
 	}
 
-	// Cache mirrors the argument tables; invalidate now that they're gone.
-	InvalidateBindingCache();
-
 	check(!IsRenderCommandEncoderActive());
 	check(!IsComputeCommandEncoderActive());
 	check(!IsBlitCommandEncoderActive());
@@ -135,9 +132,6 @@ void FMetal4CommandEncoder::Reset(void)
 			Table = nullptr;
 		}
 	}
-
-	// Cache mirrors the argument tables; invalidate now that they're gone.
-	InvalidateBindingCache();
 }
 
 void FMetal4CommandEncoder::ResetLive(void)
@@ -1123,7 +1117,7 @@ void FMetal4CommandEncoder::SetShaderAccelerationStructure(MTL::FunctionType con
 }
 #endif // METAL_RHI_RAYTRACING
 
-void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources)
+void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources)
 {
 	check(Index < ML_MaxBuffers);
 	check(Buffer);
@@ -1141,7 +1135,6 @@ void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType
 	Bindings.Bytes[Index]               = nullptr;
 	Bindings.Offsets[Index]             = Offset;
 	Bindings.Usage[Index]               = Usage;
-	Bindings.ReferencedResources[Index] = MoveTemp(ReferencedResources);
 	Bindings.Bound                     |= (1u << Index);
 	Bindings.SetBufferMetaData(Index, Length, GMetalBufferFormats[Format].DataFormat, ElementRowPitch);
 
@@ -1169,7 +1162,6 @@ void FMetal4CommandEncoder::SetShaderData(MTL::FunctionType const FunctionType, 
 	Bindings.Bytes[Index]          = Data;
 	Bindings.Offsets[Index]        = Offset;
 	Bindings.Usage[Index]          = MTL::ResourceUsageRead;
-	Bindings.ReferencedResources[Index].Empty();
 	Bindings.Bound                |= (1u << Index);
 	Bindings.SetBufferMetaData(Index, Data->Len - Offset, GMetalBufferFormats[Format].DataFormat, ElementRowPitch);
 
@@ -1196,7 +1188,6 @@ void FMetal4CommandEncoder::SetShaderBytes(MTL::FunctionType const FunctionType,
 	Bindings.Bytes[Index]          = nullptr;
 	Bindings.Offsets[Index]        = 0;
 	Bindings.Usage[Index]          = MTL::ResourceUsageRead;
-	Bindings.ReferencedResources[Index].Empty();
 	Bindings.Bound                |= (1u << Index);
 	Bindings.SetBufferMetaData(Index, Length, GMetalBufferFormats[PF_Unknown].DataFormat, 0);
 
@@ -1210,7 +1201,6 @@ void FMetal4CommandEncoder::SetShaderTexture(MTL::FunctionType const FunctionTyp
 
 	METAL_TRACE_TEXTURE(CommandBuffer, SetShaderTexture, (uint8)FunctionType, (uint8)Index, (uint8)Usage, (uint64)(uintptr_t)Texture);
 
-	// Must stay ahead of the binding-cache dedupe: ShaderBuffers is cleared per-encoder while the cache persists.
 	uint8 Swizzle[4] = {0,0,0,0};
 	static_assert(sizeof(Swizzle) == sizeof(uint32), "Swizzle must be 4 bytes");
 	if (Texture->pixelFormat() == MTL::PixelFormatX32_Stencil8 || Texture->pixelFormat() == MTL::PixelFormatX24_Stencil8)
@@ -1219,15 +1209,7 @@ void FMetal4CommandEncoder::SetShaderTexture(MTL::FunctionType const FunctionTyp
 	}
 	ShaderBuffers[uint32(FunctionType)].SetTextureSwizzle(Index, Swizzle);
 
-	const MTL::ResourceID NewID = Texture->gpuResourceID();
-	FMetal4BindingCache& Cache  = BindingCache[uint32(FunctionType)];
-	if (Cache.TextureResourceIDs[Index]._impl == NewID._impl)
-	{
-		return;
-	}
-
-	AllocateArgumentTable(FunctionType)->setTexture(NewID, Index);
-	Cache.TextureResourceIDs[Index] = NewID;
+	AllocateArgumentTable(FunctionType)->setTexture(Texture->gpuResourceID(), Index);
 }
 
 void FMetal4CommandEncoder::SetShaderSamplerState(MTL::FunctionType const FunctionType, MTL::SamplerState* Sampler, NS::UInteger const Index)
@@ -1237,15 +1219,7 @@ void FMetal4CommandEncoder::SetShaderSamplerState(MTL::FunctionType const Functi
 
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetShaderSamplerState);
 
-	const MTL::ResourceID NewID = Sampler->gpuResourceID();
-	FMetal4BindingCache& Cache  = BindingCache[uint32(FunctionType)];
-	if (Cache.SamplerResourceIDs[Index]._impl == NewID._impl)
-	{
-		return;
-	}
-
-	AllocateArgumentTable(FunctionType)->setSamplerState(NewID, Index);
-	Cache.SamplerResourceIDs[Index] = NewID;
+	AllocateArgumentTable(FunctionType)->setSamplerState(Sampler->gpuResourceID(), Index);
 }
 
 void FMetal4CommandEncoder::UseIndirectArgumentResource(MTL::Texture* Texture, MTL::ResourceUsage const Usage)
@@ -1369,23 +1343,7 @@ MTL4ArgumentTablePtr& FMetal4CommandEncoder::AllocateArgumentTable(MTL::Function
 void FMetal4CommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, FMetalBufferPtr Buffer, uint32 Offset, uint32 Index)
 {
 	check(Buffer);
-	const uint64 NewAddr = Buffer->GetGPUAddress() + Offset;
-	if (BindingCache[uint32(Function)].BufferGPUAddresses[Index] != NewAddr)
-	{
-		AllocateArgumentTable(Function)->setAddress(NewAddr, Index);
-		BindingCache[uint32(Function)].BufferGPUAddresses[Index] = NewAddr;
-	}
-}
-
-void FMetal4CommandEncoder::InvalidateBindingCache()
-{
-	constexpr int32 NumStages = int32(MTL::FunctionTypeObject) + 1;
-	for (int32 Stage = 0; Stage < NumStages; ++Stage)
-	{
-		FMemory::Memzero(BindingCache[Stage].BufferGPUAddresses);
-		FMemory::Memzero(BindingCache[Stage].TextureResourceIDs);
-		FMemory::Memzero(BindingCache[Stage].SamplerResourceIDs);
-	}
+	AllocateArgumentTable(Function)->setAddress(Buffer->GetGPUAddress() + Offset, Index);
 }
 
 void FMetal4CommandEncoder::EmitBlitWorkBarriers()
