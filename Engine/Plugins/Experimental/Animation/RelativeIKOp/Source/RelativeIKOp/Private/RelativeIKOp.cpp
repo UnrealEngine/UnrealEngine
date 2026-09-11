@@ -1287,7 +1287,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				
 				FVector UpdateDelta = FVector::ZeroVector;
 				FVector GoalClosestPoint, TargetClosestPoint;
-				if (bAttachBone) // Props
+				if (Settings.bEnablePropCollision && bAttachBone) // Props
 				{
 					const int32 GlueNodeIdx = NodeTargetContainer.GetNodeIndex(GlueTargetIdx);
 					const int32 PinPropIdx = NodePinIndex[GlueNodeIdx];

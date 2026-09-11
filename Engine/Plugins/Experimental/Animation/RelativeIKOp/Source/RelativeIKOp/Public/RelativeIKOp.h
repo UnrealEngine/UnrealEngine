@@ -220,6 +220,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Enable collision push out for IK Goals and attach (pin) bones
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
+	
+	// Enable Prop Collsion
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
+	bool bEnablePropCollision = false;
 
 	// TODO: Move to average delta-dir approach?
 	// Iteration count for the intersect push-out loop

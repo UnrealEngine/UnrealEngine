@@ -258,7 +258,8 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(FVector& GoalClosestPoint,
 	default:
 		{
 			ensureMsgf(false, TEXT("Unexpected Intersection Pair Type: %d - %d"), static_cast<int>(GoalShapeType), static_cast<int>(TargetShapeType));
-			Dist = -1.0;
+			OutDeltaDir = FVector::ZeroVector;
+			Dist = 0.0;
 		}
 	}
 
@@ -571,57 +572,46 @@ double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, FVect
 		return DistToEdge;
 	}
 
-	// Use the segment midpoint as representative axis point
-	const FVector Mid = 0.5f * (A1 + A2);
-	const FVector absM(FMath::Abs(Mid.X), FMath::Abs(Mid.Y), FMath::Abs(Mid.Z));
-	const FVector clear(HalfBoxXYZ1.X - absM.X, HalfBoxXYZ1.Y - absM.Y, HalfBoxXYZ1.Z - absM.Z);
-
-	// If the axis is inside, at least one clearance should be >= 0
-	// The required push along an axis = max(0, Radius - clearance)
-	double PushX = CapsuleRadius2 - clear.X;
-	double PushY = CapsuleRadius2 - clear.Y;
-	double PushZ = CapsuleRadius2 - clear.Z;
-
-	// pick the axis with largest deficit (most penetration), but only if positive
-	int Axis = -1;
-	double DistToEdge = 0;
-
-	if (PushX > DistToEdge)
-	{
-		DistToEdge = PushX;
-		Axis = 0;
-	}
-	if (PushY > DistToEdge)
-	{
-		DistToEdge = PushY;
-		Axis = 1;
-	}
-	if (PushZ > DistToEdge)
-	{
-		DistToEdge = PushZ;
-		Axis = 2;
-	}
+	// TODO: We need to actually do the closest pushout check on segment for real
+	// If fall into this case, intersection is definitely happening
+	// Treat Capsule as a new AABB, find Overlap then push out along axis
+	const FVector CapMin(
+		FMath::Min(A1.X, A2.X)-CapsuleRadius2,
+		FMath::Min(A1.Y, A2.Y)-CapsuleRadius2,
+		FMath::Min(A1.Z, A2.Z)-CapsuleRadius2
+	);
+	const FVector CapMax(
+		FMath::Max(A1.X, A2.X)+CapsuleRadius2,
+		FMath::Max(A1.Y, A2.Y)+CapsuleRadius2,
+		FMath::Max(A1.Z, A2.Z)+CapsuleRadius2
+	);
+	FVector SegMid = 0.5f * (A1 + A2);
 	
 	FVector DeltaDir = FVector::ZeroVector;
-	if (Axis >= 0 && DistToEdge > 0.f)
+	double DistToEdge = UE_BIG_NUMBER;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
-		if (Axis == 0)
+		bool bPushPositive = (SegMid[Axis]>0); // Push capsule positive or negtive
+		double Depth;
+		if (bPushPositive)
 		{
-			DeltaDir = FVector( (Mid.X >= 0 ? -1 : 1), 0, 0 );
-		}
-		else if (Axis == 1)
-		{
-			DeltaDir = FVector( 0, (Mid.Y >= 0 ? -1 : 1), 0 );
-		}
+			Depth = HalfBoxXYZ1[Axis] - CapMin[Axis];
+        }
 		else
 		{
-			DeltaDir = FVector( 0, 0, (Mid.Z >= 0 ? -1 : 1) );
-		}
+			Depth = CapMax[Axis] + HalfBoxXYZ1[Axis];
+        }
 		
-		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(0.5*(PBox+PSeg));
-		ClosestPoint2 = ClosestPoint1;
+		if (Depth < DistToEdge)
+		{
+			DistToEdge = Depth;
+			DeltaDir = FVector::ZeroVector;
+			DeltaDir[Axis] = (bPushPositive ? -1.0 : 1.0);
+		}
 	}
 	
+	ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(0.5*(PBox+PSeg));
+	ClosestPoint2 = ClosestPoint1;
 	OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale(DeltaDir);
 	return DistToEdge;
 }
