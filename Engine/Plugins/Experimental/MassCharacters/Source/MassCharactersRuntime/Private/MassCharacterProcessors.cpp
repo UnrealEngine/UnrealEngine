@@ -13,8 +13,7 @@
 #include "MassCommonFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
-#include "MassReplicationFragments.h"
-#include "MassReplicationSubsystem.h"
+#include "MassNetworkFragments.h"
 #include "MassCharacterAnimationHandler.h"
 #include "MassCharacterVisualizationHandler.h"
 #include "MassCharacterSignificanceHandlers.h"
@@ -659,7 +658,6 @@ void UMassCharacterPawnReplicationFilterProcessor::ConfigureQueries(const TShare
 	
 	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 
-	ProcessorRequirements.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);
 	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadWrite);
 	ProcessorRequirements.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -731,9 +729,8 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 	EntityManager.ForEachSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>(
 		[this, &Context, CharacterSubsystem](FMassCharacterPawnReplicationFilterSharedFragment& ReplicationFilterSharedFragment)
 	{
-		UMassReplicationSubsystem* ReplicationSubsystem = Context.GetMutableSubsystem<UMassReplicationSubsystem>();
 		UMassLODSubsystem* LODSubsystem = Context.GetMutableSubsystem<UMassLODSubsystem>();
-		if (ReplicationSubsystem == nullptr || LODSubsystem == nullptr)
+		if (LODSubsystem == nullptr)
 		{
 			return;
 		}

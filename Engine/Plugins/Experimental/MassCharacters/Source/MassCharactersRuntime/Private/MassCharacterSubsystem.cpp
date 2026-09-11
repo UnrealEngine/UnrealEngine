@@ -14,8 +14,8 @@
 #include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
 #include "MassActorSubsystem.h"
 #include "MassAgentComponent.h"
-#include "MassCharacterBubble.h"
 #include "MassCharacterCVarRegistry.h"
+#include "MassCharacterFragments.h"
 #include "MassCharacterGridFilter.h"
 #include "MassCharacterSettings.h"
 #include "MassCharacterVisualizationHandler.h"
@@ -24,10 +24,10 @@
 #include "MassNetProxy.h"
 #include "MassNetServerSubsystem.h"
 #include "MassNetworkFragments.h"
-#include "MassReplicationSubsystem.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassSimulationSubsystem.h"
+#include "MassSpawnerSubsystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
@@ -70,10 +70,7 @@ void UMassCharacterSubsystem::PostInitialize()
 	Super::PostInitialize();
 
 	UWorld* World = GetWorld();
-	UMassReplicationSubsystem* ReplicationSubsystem = UWorld::GetSubsystem<UMassReplicationSubsystem>(World);
-
-	check(ReplicationSubsystem);
-	ReplicationSubsystem->RegisterBubbleInfoClass(AMassCharacterClientBubbleInfo::StaticClass());
+	check(World);
 
 	for (const TSoftObjectPtr<UMassEntityConfigAsset>& CharacterEntityConfig : GetDefault<UMassCharacterSettings>()->CharacterEntityConfigsToRegister)
 	{

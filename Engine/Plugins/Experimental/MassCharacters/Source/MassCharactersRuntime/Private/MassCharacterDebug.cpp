@@ -8,7 +8,6 @@
 #include "MassCommonFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
-#include "MassReplicationFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationTypes.h"
 
@@ -29,6 +28,7 @@
 #include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassLODSubsystem.h"
+#include "MassNetworkFragments.h"
 #include "UObject/UObjectIterator.h"
 
 namespace UE::Mass::Characters::Debug
