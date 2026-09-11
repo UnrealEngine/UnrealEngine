@@ -134,6 +134,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Splat Data", meta = (ClampMin = "16", ClampMax = "1024"))
 	int32 MaxSplatsPerCluster = 64;
 
+	// How child splats are combined when building coarser levels.
+	UPROPERTY(EditAnywhere, Category = "Splat Data")
+	EGaussianSplatAggregation LODAggregation = EGaussianSplatAggregation::MomentPreserving;
+
 	// Always FGaussianSplatFormatFloat and uses custom serialization for performance
 	FSharedStruct EditorDataStruct;
 

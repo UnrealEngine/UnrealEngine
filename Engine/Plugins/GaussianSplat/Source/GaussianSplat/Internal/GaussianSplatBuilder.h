@@ -24,7 +24,11 @@ struct FGaussianSplatBuilder
 	// Calculates the bounds from current data set
 	UE_API void CalculateBounds();
 
-	// Returns the maximum number of splats that are supported
+	// Splat buffer budget assets are authored against: the D3D12 byte address view limit. RHIs with a smaller
+	// limit fall back at resource creation instead of restricting import.
+	UE_API static uint64 GetMaxBufferBytes();
+
+	// Maximum number of runtime splats, across every LOD level, that fit GetMaxBufferBytes
 	UE_API static int64 GetMaxSplatCount(int32 SHDimension, bool bQuantizedFormat);
 
 	FBox3f												Bounds = FBox3f(EForceInit::ForceInit);

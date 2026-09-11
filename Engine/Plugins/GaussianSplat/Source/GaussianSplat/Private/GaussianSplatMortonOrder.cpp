@@ -12,8 +12,9 @@
 namespace GaussianSplat
 {
 	void BuildMortonOrder(
-		TConstArrayView<FGaussianSplatFormatFloat::FBaseData> BaseData,
-		TArray<uint32>& OutSplatIndex)
+		TConstArrayView<FGaussianSplatFormatFloat::FBaseData> BaseData, 
+		TArray<uint32>& OutSplatIndex
+	)
 	{
 		const int32 NumSplats = BaseData.Num();
 
@@ -70,7 +71,8 @@ namespace GaussianSplat
 				const FVector3f UnitPosition = (BaseData[iSplat].Position - CenterMin) * InvCenterSize;
 				Keys[iSplat].Key = EncodeMorton3(UnitPosition);
 				Keys[iSplat].SplatIndex = uint32(iSplat);
-			}
+			},
+			NumSplats < 4096 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None
 		);
 
 		// Sort based on keys
@@ -89,45 +91,88 @@ namespace GaussianSplat
 		}
 	}
 
-	void SortMortonOrder(
-		TArray<FGaussianSplatFormatFloat::FBaseData>& BaseData,
-		TArray<FVector3f>& SHData,
-		int32 SHDimension)
+	static void SortMortonOrderInternal(
+		TArrayView<FGaussianSplatFormatFloat::FBaseData> BaseData,
+		TArrayView<FVector3f> SHData,
+		int32 SHDimension,
+		TArray<FGaussianSplatFormatFloat::FBaseData>& OutBaseData,
+		TArray<FVector3f>& OutSHData
+	)
 	{
 		const int32 NumSplats = BaseData.Num();
 		check(SHData.Num() == NumSplats * SHDimension);
-		if (NumSplats <= 1)
-		{
-			return;
-		}
 
 		TArray<uint32> SplatIndex;
 		BuildMortonOrder(BaseData, SplatIndex);
 		check(SplatIndex.Num() == NumSplats);
 
-		TArray<FGaussianSplatFormatFloat::FBaseData> NewBaseData;
-		TArray<FVector3f> NewSHData;
-		NewBaseData.SetNumZeroed(NumSplats);
-		NewSHData.SetNumUninitialized(NumSplats * SHDimension);
+		OutBaseData.SetNumZeroed(NumSplats);
+		OutSHData.SetNumUninitialized(NumSplats * SHDimension);
 
 		ParallelFor(
 			NumSplats,
 			[&](int32 iSplat)
 			{
 				const int32 SrcSplat = int32(SplatIndex[iSplat]);
-				NewBaseData[iSplat] = BaseData[SrcSplat];
+				OutBaseData[iSplat] = BaseData[SrcSplat];
 
 				const int32 DstOffset = iSplat * SHDimension;
 				const int32 SrcOffset = SrcSplat * SHDimension;
 				for (int32 iCoef = 0; iCoef < SHDimension; ++iCoef)
 				{
-					NewSHData[DstOffset + iCoef] = SHData[SrcOffset + iCoef];
+					OutSHData[DstOffset + iCoef] = SHData[SrcOffset + iCoef];
 				}
-			}
+			},
+			NumSplats < 4096 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None
 		);
+	}
 
-		Swap(BaseData, NewBaseData);
-		Swap(SHData, NewSHData);
+	void SortMortonOrder(
+		TArrayView<FGaussianSplatFormatFloat::FBaseData> BaseData,
+		TArrayView<FVector3f> SHData,
+		int32 SHDimension
+	)
+	{
+		const int32 NumSplats = BaseData.Num();
+		if (NumSplats > 0)
+		{
+			TArray<FGaussianSplatFormatFloat::FBaseData> NewBaseData;
+			TArray<FVector3f> NewSHData;
+			SortMortonOrderInternal(
+				BaseData,
+				SHData,
+				SHDimension,
+				NewBaseData,
+				NewSHData
+			);
+
+			FMemory::Memcpy(BaseData.GetData(), NewBaseData.GetData(), NumSplats * sizeof(FGaussianSplatFormatFloat::FBaseData));
+			FMemory::Memcpy(SHData.GetData(), NewSHData.GetData(), NumSplats * SHDimension * sizeof(FVector3f));
+		}
+	}
+
+	void SortMortonOrder(
+		TArray<FGaussianSplatFormatFloat::FBaseData>& BaseData,
+		TArray<FVector3f>& SHData,
+		int32 SHDimension
+	)
+	{
+		const int32 NumSplats = BaseData.Num();
+		if (NumSplats > 0)
+		{
+			TArray<FGaussianSplatFormatFloat::FBaseData> NewBaseData;
+			TArray<FVector3f> NewSHData;
+			SortMortonOrderInternal(
+				BaseData,
+				SHData,
+				SHDimension,
+				NewBaseData,
+				NewSHData
+			);
+
+			Swap(BaseData, NewBaseData);
+			Swap(SHData, NewSHData);
+		}
 	}
 
 	void SortMortonOrder(FGaussianSplatBuilder& Builder)

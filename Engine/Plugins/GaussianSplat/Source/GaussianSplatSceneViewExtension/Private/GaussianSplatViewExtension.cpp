@@ -51,7 +51,7 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	UGaussianSplat* GaussianSplat = Component->Asset;
 	TSharedPtr<FGaussianSplatRenderResource> Resource = GaussianSplat->GetResource();
 
-	Proxy->NumSplats = GaussianSplat->GetNumSplats();
+	Proxy->NumSplats = Resource->GetNumSplats();
 	Proxy->SHDegree = Resource->GetSHDegree();
 	Proxy->SHCoordinateSpace = GaussianSplat->GetSHCoordinateSpace();
 
@@ -298,7 +298,7 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 	{
 		TUniquePtr<FGaussianSplatRenderProxy> RenderProxy(CreateRenderProxy(Component));
 		TSharedPtr<FGaussianSplatRenderResource> Resource = Component->Asset->GetResource();
-		bool bDebugDisableClustering = RenderProxy->NumSplats != (Component->Asset->GetNumSplats());
+		bool bDebugDisableClustering = RenderProxy->NumSplats != uint32(Resource->GetNumSplats());
 
 		ENQUEUE_RENDER_COMMAND(FAddGaussianSplatRenderProxy)(
 			[
