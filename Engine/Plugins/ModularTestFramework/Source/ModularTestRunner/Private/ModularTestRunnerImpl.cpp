@@ -13,13 +13,12 @@
 #include "ModularSpec.h"
 #include "ModularSuiteLifecycleTest.h"
 #include "ModularTest.h"
-#include "MTFTimeoutSettings.h"
-#include "E2E/MTFE2EWarmPool.h"
 #include "ModularTestSuite.h"
 #include "ModularTestExecutor.h"
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFEnv.h"
 #include "MTFPluginMount.h"
+#include "MTFResolverWaterfall.h"
 #include "Templates/SubclassOf.h"
 #include "IModularTestResolver.h"
 #include "IModularTestDiscoveryProvider.h"
@@ -717,8 +716,6 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	constexpr int32 TeardownPhaseOffset = 2;
 	static_assert(TeardownPhaseOffset < PhaseStride, "Phase offsets must stay below the stride or adjacent companion bands collide.");
 
-	int32 UnionMaxAdditionalClients = 0;
-
 	for (FModularTestBucket& Bucket : AllBuckets)
 	{
 		FBucketRegistration Registration = CollectRegisterableBucketTests(Bucket, State->Configs, State->ResolvedNameCache, State->Params, GlobalTagFilter, TagPatternCache, /*bApplyTagFilters=*/true);
@@ -726,11 +723,6 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		if (Registration.TestPaths.IsEmpty())
 		{
 			continue;
-		}
-
-		if (UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Bucket.Suite.Get()))
-		{
-			UnionMaxAdditionalClients = FMath::Max(UnionMaxAdditionalClients, E2ESuite->GetAdditionalClientPrewarmCount());
 		}
 
 		const FString& SuiteDisplayName = Registration.SuiteDisplayName;
@@ -798,20 +790,10 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		return;
 	}
 
-	// Pre-spawn the additional MP clients the resolved suites declared so their boot overlaps controller boot and suite scheduling instead of cold-spawning on the first join-in-progress claim.
-	if (UnionMaxAdditionalClients > 0)
-	{
-		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
-		{
-			const int32 PrewarmTarget = FMath::Min(UnionMaxAdditionalClients, UMTFTimeoutSettings::Get()->MaxConcurrentWarmAdditionalClients);
-
-			// Additional clients start at index 1: prewarm-declaring JIP suites run a single base client, and the Ready hook re-warms the correct roles for any other topology.
-			for (int32 PrewarmIndex = 0; PrewarmIndex < PrewarmTarget; ++PrewarmIndex)
-			{
-				Pool->PreSpawnAdditionalClient(1 + PrewarmIndex);
-			}
-		}
-	}
+	// Initial AR gathering can still be in progress during discovery. Do not add spare
+	// worker boots to that I/O load while automation is waiting for the controller to be ready.
+	// FMTFMultiProcessBackend already prewarms each suite's additional clients at Ready,
+	// after its baseline workers initialize, using the correct client indices for that topology.
 
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	FlushAsyncLoading();
@@ -1189,36 +1171,41 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 	State->OnComplete = MoveTemp(OnComplete);
 	UE::MTF::Private::GActiveDiscovery = State;
 
-	DiscoverTestCompanions(State->Params,
-		[State](TMap<FString, FModularTestConfig> Configs) mutable
+	UE::MTF::Private::WaitForResolversReady(
+		[State]()
 		{
-			if (State->bCancelled)
-			{
-				return;
-			}
-
-			if (Configs.IsEmpty())
-			{
-				UE::MTF::Private::GActiveDiscovery.Reset();
-				UE::MTF::Private::GRegisteredParentRecords.Reset();
-				MaybeExitOnEmptyTests(State->Params, TEXT("No test companions found"));
-				if (State->OnComplete)
-				{
-					State->OnComplete({});
-				}
-				return;
-			}
-
-			State->Configs = MoveTemp(Configs);
-
-			DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies,
-				[State](TArray<FString> PluginNames) mutable
+			DiscoverTestCompanions(State->Params,
+				[State](TMap<FString, FModularTestConfig> Configs) mutable
 				{
 					if (State->bCancelled)
 					{
 						return;
 					}
-					FinalizeDiscovery(State, MoveTemp(PluginNames));
+
+					if (Configs.IsEmpty())
+					{
+						UE::MTF::Private::GActiveDiscovery.Reset();
+						UE::MTF::Private::GRegisteredParentRecords.Reset();
+						MaybeExitOnEmptyTests(State->Params, TEXT("No test companions found"));
+						if (State->OnComplete)
+						{
+							State->OnComplete({});
+						}
+						return;
+					}
+
+					State->Configs = MoveTemp(Configs);
+
+					DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies,
+						[State](TArray<FString> PluginNames) mutable
+						{
+							if (State->bCancelled)
+							{
+								return;
+							}
+							FinalizeDiscovery(State, MoveTemp(PluginNames));
+						},
+						[State]() { return State->bCancelled; });
 				},
 				[State]() { return State->bCancelled; });
 		},
