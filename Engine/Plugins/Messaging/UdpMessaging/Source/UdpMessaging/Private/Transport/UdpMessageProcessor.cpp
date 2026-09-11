@@ -1680,10 +1680,13 @@ bool FUdpMessageProcessor::ProcessQueue(FNodeInfo& NodeInfo, FNodeInfo::FWorkQue
 	int64 SendCapacity = NodeInfo.SendCapacity();
 	int64 MaxSend = SendCapacity - DrainLimit;
 
-	while (!WorkQueue.IsEmpty() && NodeInfo.CanSendSegments() && SendCapacity > DrainLimit)
+	// Pending acknowledgements can require retransmission even when no new work remains.
+	while ((!WorkQueue.IsEmpty() || (bShouldDrainOverflowQueue && !NodeInfo.OverflowForPendingAck.IsEmpty())) &&
+		NodeInfo.CanSendSegments() && SendCapacity > DrainLimit)
 	{
 		if (TOptional<FSentSegmentInfoArray> ProcessedMessages = DrainQueue(NodeInfo, WorkQueue, MaxSend, bShouldDrainOverflowQueue))
 		{
+			// Do not revisit messages that are still awaiting acknowledgement in this call.
 			bShouldDrainOverflowQueue = false;
 			BytesSent += RequeueWork(NodeInfo, WorkQueue, *ProcessedMessages);
 			SendCapacity = NodeInfo.SendCapacity();
