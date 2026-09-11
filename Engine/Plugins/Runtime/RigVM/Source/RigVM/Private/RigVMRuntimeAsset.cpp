@@ -469,7 +469,7 @@ bool URigVMRuntimeAsset::RenameMemberVariable(const FName& InOldName, const FNam
 
 		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InOldName);
 
-		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
+		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InNewName);
 		Modify();
 
 		// Renaming the property is not enough since we need to also modify the metadata to account for the change to DisplayName
