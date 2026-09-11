@@ -15,6 +15,7 @@
 #include "Animation/PoseAsset.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimationSequenceCompiler.h"
+#include "CoreGlobals.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -338,6 +339,17 @@ void UAnimationAsset::PostLoad()
 	check( Skeleton==NULL || SkeletonGuid.IsValid() );
 
 #if WITH_EDITOR
+	// Editor-only data saved before AssetUserDataEditorOnly existed would emit an illegal cooked reference.
+	for (int32 DataIdx = AssetUserData.Num() - 1; DataIdx >= 0; DataIdx--)
+	{
+		UAssetUserData* Datum = AssetUserData[DataIdx];
+		if (Datum != nullptr && Datum->IsEditorOnly())
+		{
+			AssetUserDataEditorOnly.Add(Datum);
+			AssetUserData.RemoveAt(DataIdx);
+		}
+	}
+
 	AddDefaultAssetUserData();
 	UpdateParentAsset();
 #endif // WITH_EDITOR
@@ -695,28 +707,33 @@ void UAnimationAsset::ValidateSkeleton()
 
 void UAnimationAsset::AddAssetUserData(UAssetUserData* InUserData)
 {
-	if (InUserData != NULL)
+	if (InUserData != nullptr)
 	{
-		UAssetUserData* ExistingData = GetAssetUserDataOfClass(InUserData->GetClass());
-		if (ExistingData != NULL)
+		RemoveUserDataOfClass(InUserData->GetClass());
+#if WITH_EDITOR
+		// An editor-only instance in the cooked array leaves a cooked reference to an editor-only class.
+		if (InUserData->IsEditorOnly())
 		{
-			AssetUserData.Remove(ExistingData);
+			AssetUserDataEditorOnly.Add(InUserData);
+			return;
 		}
+#endif
 		AssetUserData.Add(InUserData);
 	}
 }
 
 UAssetUserData* UAnimationAsset::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
 {
-	for (int32 DataIdx = 0; DataIdx < AssetUserData.Num(); DataIdx++)
+	const TArray<UAssetUserData*>* ArrayPtr = GetAssetUserDataArray();
+	for (int32 DataIdx = 0; DataIdx < ArrayPtr->Num(); DataIdx++)
 	{
-		UAssetUserData* Datum = AssetUserData[DataIdx];
-		if (Datum != NULL && Datum->IsA(InUserDataClass))
+		UAssetUserData* Datum = (*ArrayPtr)[DataIdx];
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
 		{
 			return Datum;
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
 void UAnimationAsset::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
@@ -730,17 +747,50 @@ void UAnimationAsset::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDa
 			return;
 		}
 	}
+#if WITH_EDITOR
+	for (int32 DataIdx = 0; DataIdx < AssetUserDataEditorOnly.Num(); DataIdx++)
+	{
+		UAssetUserData* Datum = AssetUserDataEditorOnly[DataIdx];
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
+		{
+			AssetUserDataEditorOnly.RemoveAt(DataIdx);
+			return;
+		}
+	}
+#endif
 }
 
 const TArray<UAssetUserData*>* UAnimationAsset::GetAssetUserDataArray() const
 {
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet())
+	{
+		return &ToRawPtrTArrayUnsafe(AssetUserData);
+	}
+	else
+	{
+		static thread_local TArray<TObjectPtr<UAssetUserData>> CachedAssetUserData;
+		CachedAssetUserData.Reset();
+		CachedAssetUserData.Append(AssetUserData);
+		CachedAssetUserData.Append(AssetUserDataEditorOnly);
+		return &ToRawPtrTArrayUnsafe(CachedAssetUserData);
+	}
+#else
 	return &ToRawPtrTArrayUnsafe(AssetUserData);
+#endif
 }
 
 #if WITH_EDITOR
 void UAnimationAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	for (UAssetUserData* Datum : AssetUserData)
+	{
+		if (Datum != nullptr)
+		{
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
+		}
+	}
+	for (UAssetUserData* Datum : AssetUserDataEditorOnly)
 	{
 		if (Datum != nullptr)
 		{
@@ -755,7 +805,7 @@ void UAnimationAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 {
 	Super::GetAssetRegistryTags(Context);
 	
-	for (const UAssetUserData* UserData : AssetUserData)
+	for (const UAssetUserData* UserData : *GetAssetUserDataArray())
 	{
 		if (UserData)
 		{
@@ -769,7 +819,7 @@ void UAnimationAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 EDataValidationResult UAnimationAsset::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = UObject::IsDataValid(Context);
-	for (const UAssetUserData* Datum : AssetUserData)
+	for (const UAssetUserData* Datum : *GetAssetUserDataArray())
 	{
 		if(Datum != nullptr && Datum->IsDataValid(Context) == EDataValidationResult::Invalid)
 		{
