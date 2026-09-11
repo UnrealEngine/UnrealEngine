@@ -2826,14 +2826,15 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	{
 		auto ResolveModuleForRelativeVersePath = [](uLang::TSRef<uLang::CSourceModule> Module, const uLang::CUTF8String& RelativeVersePath, const uLang::TSRef<uLang::CDiagnostics>& Diagnostics)
 		{
-			uLang::FilePathUtils::ForeachPartOfPath(RelativeVersePath, [&Module, &RelativeVersePath, &Diagnostics](const uLang::CUTF8StringView& Part)
+			uLang::CUTF8String ModuleDirPath;
+			uLang::FilePathUtils::ForeachPartOfPath(RelativeVersePath, [&Module, &ModuleDirPath, &RelativeVersePath, &Diagnostics](const uLang::CUTF8StringView& Part)
 			{
-				auto FindOrAddSubmodule = [](uLang::TSRef<uLang::CSourceModule>& RootModule, const uLang::CUTF8StringView& ModuleName)
+				auto FindOrAddSubmodule = [](uLang::TSRef<uLang::CSourceModule>& RootModule, const uLang::CUTF8StringView& ModuleName, const uLang::CUTF8String& ModuleFilePath)
 				{
 					uLang::TOptional<uLang::TSRef<uLang::CSourceModule>> Submodule = RootModule->_Submodules.FindByKey(ModuleName);
 					if (!Submodule)
 					{
-						Submodule = uLang::TSRef<uLang::CSourceModule>::New(ModuleName);
+						Submodule = uLang::TSRef<uLang::CSourceModule>(uLang::TSRef<uLang::CSourceFileModule>::New(ModuleName, ModuleFilePath));
 						RootModule->_Submodules.Add(*Submodule);
 					}
 					return *Submodule;
@@ -2846,7 +2847,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					}
 					if (uLang::CSourceFileProject::IsValidModuleName(Part))
 					{
-						Module = FindOrAddSubmodule(Module, Part);
+						ModuleDirPath = uLang::CUTF8String("%s%s/", *ModuleDirPath, *uLang::CUTF8String(Part));
+						Module = FindOrAddSubmodule(Module, Part, ModuleDirPath);
 					}
 					else
 					{
