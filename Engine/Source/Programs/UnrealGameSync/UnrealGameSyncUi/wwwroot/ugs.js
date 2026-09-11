@@ -24,6 +24,9 @@ const state = {
 	badgeConfig: { badgeGroups: [], serviceBadges: [], descriptionBadges: [] },
 	jobPollTimer: null,
 	changePollTimer: null,
+	// The build id the server reported when this page loaded. A later poll reporting a different one means
+	// the server was rebuilt and restarted under us, so the page reloads to match it.
+	serverBuild: null,
 	// Bumped on every project switch. A reply that comes back carrying an older value was asked for on
 	// behalf of the project we have since left, so it is dropped rather than drawn.
 	projectEpoch: 0,
@@ -454,6 +457,18 @@ async function loadState() {
 		throw new Error("api/state returned " + response.status);
 	}
 	const info = await response.json();
+
+	// The installer rebuilds and then restarts the server, which leaves this page running the html, css and
+	// js of the previous build. The server reports which build it is, so a change means the assets in hand
+	// are stale and the page reloads itself. Only ever reloads once per update: the new page takes the id it
+	// is first given as its baseline, and a restart that did not follow a rebuild reports the same id.
+	if (state.serverBuild === null) {
+		state.serverBuild = info.serverBuild || null;
+	} else if (info.serverBuild && info.serverBuild !== state.serverBuild) {
+		window.location.reload();
+		return;
+	}
+
 	state.currentChangeNumber = info.currentChangeNumber;
 	state.additionalChangeNumbers = new Set(info.additionalChangeNumbers || []);
 	state.syncedChangeNumbers = new Set(info.syncedChangeNumbers || []);

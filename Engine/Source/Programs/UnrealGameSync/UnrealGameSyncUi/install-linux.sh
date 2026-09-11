@@ -291,6 +291,124 @@ PYTHON
 	esac
 fi
 
+# ---------------------------------------------------------------------- restart
+
+# The launchers exec the binaries in bin/ straight, so an instance that is already running keeps serving
+# the code it started with however many times this script is re-run. Restart it here, on whichever port it
+# was using, so that re-running the installer after a sync is the whole update procedure. The page notices
+# that the build behind it changed and reloads itself, which picks up the new html/css/js too.
+# Finding a running instance needs pgrep, which is not in the prerequisites because everything else here
+# works without it. Say so rather than skipping the restart in silence: the whole point of this section is
+# that re-running the installer is all that is needed, and that would quietly stop being true.
+if ! command -v pgrep > /dev/null 2>&1; then
+	echo
+	echo "NOTE: 'pgrep' is not installed (it comes with procps), so a running UnrealGameSync could not be"
+	echo "      found. If one is open it is still serving the previous build - quit and reopen it."
+fi
+
+# True when the pid no longer refers to anything that is still serving. kill -0 alone is not enough: it
+# also succeeds for a zombie, which has exited but has not been reaped, and a background job launched from
+# an interactive shell stays a zombie until that shell next returns to its prompt. Reading that as "still
+# running" would skip the relaunch and leave nothing serving at all.
+ugs_pid_gone() {
+	if ! kill -0 "$1" 2>/dev/null; then
+		return 0
+	fi
+	case "$(ps -o state= -p "$1" 2>/dev/null || true)" in
+		*Z*) return 0 ;;
+	esac
+	return 1
+}
+
+RESTARTED=0
+for pid in $(pgrep -f "$UI_BIN" 2>/dev/null || true); do
+	# pgrep -f matches any command line that merely contains the path, so an editor, a grep or a shell
+	# one-liner mentioning it all show up here - and killing those would be a nasty surprise. Only act on
+	# a pid whose executable really is this binary.
+	if [ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" != "$(readlink -f "$UI_BIN" 2>/dev/null || true)" ]; then
+		continue
+	fi
+
+	# The exact argv, NUL separated, so that an option value containing a space survives and so that a
+	# process which has already exited is skipped - a zombie's cmdline reads empty. /proc rather than ps
+	# because this script is Linux only.
+	argv=()
+	if [ -r "/proc/$pid/cmdline" ]; then
+		mapfile -d '' -t argv < "/proc/$pid/cmdline" || true
+	fi
+	# Empty means the process has already exited; one element is a live instance started with no
+	# arguments at all, which is what running the installed ugs-ui launcher bare gives, and it has to be
+	# restarted like any other.
+	if [ "${#argv[@]}" -lt 1 ]; then
+		continue
+	fi
+
+	# Relaunch with the arguments it was started with, minus the program name, so that anything beyond
+	# the port - -UgsPath= in particular - is carried over instead of quietly reverting to its default.
+	opts=("${argv[@]:1}")
+	case " ${opts[*]} " in
+		*" -NoBrowser "*) ;;
+		# The user already has a window open on this port; restarting must not open another.
+		*) opts+=("-NoBrowser") ;;
+	esac
+
+	port=6780
+	for opt in "${opts[@]}"; do
+		case "$opt" in
+			-Port=*) port="${opt#-Port=}" ;;
+		esac
+	done
+	# Only used to report and to probe for readiness; the relaunch passes the original argument through.
+	case "$port" in
+		''|*[!0-9]*) port=6780 ;;
+	esac
+
+	echo
+	echo "Restarting the running UnrealGameSync UI (pid $pid, port $port) ..."
+	kill "$pid" 2>/dev/null || true
+
+	# Wait for the process itself to go, not for the port to close. Watching the port would report
+	# success against the old server whenever the kill did not take - it would still be answering, the
+	# replacement could not bind, and nothing would actually have been updated.
+	exited=0
+	for _ in $(seq 1 40); do
+		if ugs_pid_gone "$pid"; then
+			exited=1
+			break
+		fi
+		sleep 0.25
+	done
+	if [ "$exited" != "1" ]; then
+		echo "  WARNING: pid $pid is still running, so it was left alone and is still serving the" >&2
+		echo "           previous build. Quit UnrealGameSync and re-run this script." >&2
+		continue
+	fi
+
+	# 'setsid --fork' rather than a background job: it forks the server into its own session and returns,
+	# so the server outlives this script and - the part that matters - the script has no child left to wait
+	# on and can reach its summary. Backgrounding with & left it waiting here until the server exited.
+	# Guarded so a failure to spawn falls through to the check below and its message, rather than ending
+	# the installer before the summary.
+	( cd "$WORKSPACE_ROOT" && setsid --fork "$PREFIX/bin/ugs-ui" "${opts[@]}" \
+		> "${TMPDIR:-/tmp}/ugs-ui.log" 2>&1 </dev/null ) || true
+
+	for _ in $(seq 1 40); do
+		(exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
+		sleep 0.25
+	done
+
+	if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+		echo "  Serving again on http://127.0.0.1:$port/"
+		RESTARTED=1
+	else
+		echo "  WARNING: it did not come back up. See ${TMPDIR:-/tmp}/ugs-ui.log" >&2
+	fi
+done
+
+if [ "$RESTARTED" = "1" ]; then
+	echo "  The open window reloads itself on its next poll, within about 15 seconds."
+fi
+
 # --------------------------------------------------------------------- summary
 
 cat <<EOF

@@ -184,6 +184,102 @@ else:
     print("Pinned UnrealGameSync to the Dock.")
 PYTHON
 fi
+# ---------------------------------------------------------------------- restart
+
+# The launchers exec the freshly built dll straight, so an instance that is already running keeps serving
+# the code it started with however many times this script is re-run. Stop it and let the bundle's own
+# start-server.sh bring it back: that is the path the .app itself uses, it already waits for the port, and
+# because it exits once the server is up this script is not left holding a child. Re-running the installer
+# after a sync is then the whole update procedure - the page sees that the build behind it changed and
+# reloads itself, which picks up the new html, css and js too.
+UI_DLL="$UI_DIR/bin/Development/net10.0/ugs-ui.dll"
+
+if ! command -v pgrep > /dev/null 2>&1; then
+	echo
+	echo "NOTE: 'pgrep' was not found, so a running UnrealGameSync could not be located. If one is open"
+	echo "      it is still serving the previous build - quit and reopen it."
+fi
+
+# True when the pid no longer refers to anything that is still serving. kill -0 alone is not enough: it
+# also succeeds for a zombie, which has exited but has not been reaped, and a background job launched from
+# an interactive shell stays a zombie until that shell next returns to its prompt. Reading that as "still
+# running" would skip the relaunch and leave nothing serving at all.
+ugs_pid_gone() {
+	if ! kill -0 "$1" 2>/dev/null; then
+		return 0
+	fi
+	case "$(ps -o state= -p "$1" 2>/dev/null || true)" in
+		*Z*) return 0 ;;
+	esac
+	return 1
+}
+
+for pid in $(pgrep -f "$UI_DLL" 2>/dev/null || true); do
+	# Guarded because ps exits non-zero when the pid is gone, which pipefail would turn into an aborted
+	# installer: pgrep listed the process a moment ago and it is free to exit on its own in between.
+	args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+	if [ -z "$args" ]; then
+		continue
+	fi
+
+	# pgrep -f matches any command line that merely contains the path, so an editor, a grep or a shell
+	# one-liner mentioning it all show up here - and killing those would be a nasty surprise. The server
+	# runs as dotnet hosting the dll, so require that; there is no /proc/pid/exe to check against here.
+	case "$(ps -o comm= -p "$pid" 2>/dev/null || true)" in
+		dotnet|*/dotnet) ;;
+		*) continue ;;
+	esac
+	# Only the port is carried across the restart here, because the relaunch goes through the bundle's
+	# start-server.sh and that takes UGS_UI_PORT and UGS_WORKSPACE only. An instance started with a
+	# non-default -UgsPath= comes back on the default; install-linux.sh reuses the full argv instead.
+	#
+	# Take the port from the socket the process is actually listening on rather than from its arguments.
+	# ps joins arguments with spaces and macOS has no /proc/pid/cmdline to recover the boundaries, so any
+	# scrape of that string is guessable at best: a value containing a space is cut in half, and a value
+	# containing the text " -Port=6781 " is indistinguishable from the real argument. The listening socket
+	# is the thing being restarted anyway, so ask the kernel. Falls back to the scrape, then to the
+	# default, so a missing or differently formatted lsof only costs accuracy on a non-default port.
+	port="$(lsof -a -p "$pid" -iTCP -sTCP:LISTEN -P -n 2>/dev/null | sed -n 's/.*:\([0-9]\{1,5\}\) (LISTEN).*/\1/p' | head -1 || true)"
+	if [ -z "$port" ]; then
+		port="$(printf '%s\n' "$args" | sed -n 's/.*[[:space:]]-Port=\([0-9]\{1,5\}\)\([[:space:]].*\)\{0,1\}$/\1/p' | head -1 || true)"
+	fi
+	case "$port" in
+		''|*[!0-9]*) port=6780 ;;
+	esac
+	if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+		port=6780
+	fi
+
+	echo
+	echo "Restarting the running UnrealGameSync UI (pid $pid, port $port) ..."
+	kill "$pid" 2>/dev/null || true
+
+	# Wait for the process itself to go, not for the port to stop answering. start-server.sh only starts
+	# a server when its own readiness check fails, so if the kill did not take - or shutdown outlasted
+	# this loop - it would find the old server answering, start nothing, exit 0, and the success message
+	# below would be reported over a process still serving the previous build.
+	exited=0
+	for _ in $(seq 1 40); do
+		if ugs_pid_gone "$pid"; then
+			exited=1
+			break
+		fi
+		sleep 0.25
+	done
+	if [ "$exited" != "1" ]; then
+		echo "  WARNING: pid $pid is still running, so it was left alone and is still serving the" >&2
+		echo "           previous build. Quit UnrealGameSync and re-run this script." >&2
+		continue
+	fi
+
+	if UGS_UI_PORT="$port" "$APP/Contents/Resources/start-server.sh" >/dev/null; then
+		echo "  Serving again on http://127.0.0.1:$port/"
+		echo "  The open window reloads itself on its next poll, within about 15 seconds."
+	else
+		echo "  WARNING: it did not come back up. See $HOME/Library/Logs/UnrealGameSync/ugs-ui.log" >&2
+	fi
+done
+
 echo
 echo "Installed $APP"
 echo "Open it in Finder, or run $PREFIX/bin/ugs-app. Add your .uproject with + in the tab strip."

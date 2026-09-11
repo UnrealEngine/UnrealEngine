@@ -44,6 +44,12 @@ namespace UnrealGameSyncUi
 		static string s_ugsPath = "ugs";
 		static readonly SemaphoreSlim s_actionLock = new SemaphoreSlim(1, 1);
 
+		// Identifies the build this process is running. The module id changes on every compile, so the page
+		// can tell a plain restart (same id, nothing to do) from one that followed a rebuild, and reload
+		// itself in the second case to pick up the new html/css/js. See the installer scripts, which restart
+		// a running instance after building.
+		static readonly string s_serverBuild = typeof(Program).Assembly.ManifestModule.ModuleVersionId.ToString("N");
+
 		public static async Task<int> Main(string[] args)
 		{
 			CommandLineArguments arguments = new CommandLineArguments(args);
@@ -219,7 +225,8 @@ namespace UnrealGameSyncUi
 					LastSyncMessage = lastSyncMessage,
 					HordeUrl = DeploymentSettings.Instance.HordeUrl,
 					// So the link can offer to update an installed Submit Tool rather than install it again.
-					SubmitToolInstalled = SubmitToolInstaller.IsInstalled()
+					SubmitToolInstalled = SubmitToolInstaller.IsInstalled(),
+					ServerBuild = s_serverBuild
 				});
 			});
 
