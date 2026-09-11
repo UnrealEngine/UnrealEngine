@@ -1307,7 +1307,9 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					const UPhysicsAsset* PropPhysicsAsset = PhysPtr.Get();
 					
 					FTransform UpdateTfm = CollisionProxyTfm;
-					const FTransform PropAttachTransform = NodeFrameData[TargetNodeIdx].TargetOffsetTfm;
+					const FTransform& TargetTfm = NodeFrameData[TargetNodeIdx].TargetOffsetTfm;
+					// TODO: Decide whether to remove scaling here (or when making prop src/tgt tfms)
+					const FTransform PropAttachTransform = FTransform(TargetTfm.GetRotation(), TargetTfm.GetTranslation());
 					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
 					{
 						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
@@ -1560,13 +1562,6 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 
 		FVector SurfaceA, SurfaceB, Direction;
 		double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
-		
-		const double SmallEps = 1e-4;
-		// Treat as interior point, use single side of interior
-		if (Dist > 0)
-		{
-			SurfaceB = SurfaceA + Direction * SmallEps;
-		}
 
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.

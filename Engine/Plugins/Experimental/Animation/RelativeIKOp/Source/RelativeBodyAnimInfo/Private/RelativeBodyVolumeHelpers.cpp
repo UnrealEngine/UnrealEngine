@@ -232,18 +232,45 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(
 	case ERelativeBodyVolumePairType::SphereSphere:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereSphere(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
+			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
+			// For now just return the shared point on A
+			if (DeltaDist > 0.0)
+			{
+				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
+				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
+				const double SmallEps = 1e-4;
+				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
+			}
 			break;
 		}
 
 	case ERelativeBodyVolumePairType::SphereBox:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereBox(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
+			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
+			// For now just return the shared point on A
+			if (DeltaDist > 0.0)
+			{
+				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
+				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
+				const double SmallEps = 1e-4;
+				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
+			}
 			break;
 		}
 		
 	case ERelativeBodyVolumePairType::SphereCapsule:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereCapsule(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
+			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
+			// For now just return the shared point on A
+			if (DeltaDist > 0.0)
+			{
+				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
+				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
+				const double SmallEps = 1e-4;
+				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
+			}
 			break;
 		}
 
@@ -256,12 +283,31 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(
 	case ERelativeBodyVolumePairType::CapsuleCapsule:
 		{
 			DeltaDist = GetClosestPointsWithDelta_CapsuleCapsule(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
+			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
+			// For now just return the shared point on A
+			if (DeltaDist > 0.0)
+			{
+				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
+				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
+				const double SmallEps = 1e-4;
+				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
+			}
 			break;
 		}
 
 	default:
 		{
-			return ComputeVolumeSurfacePoints(ClosestPointA, ClosestPointB, OutDeltaDir, BoneTransformA, ShapeA, BoneTransformB, ShapeB);
+			// TODO: Could do like 4-iters to get slightly better (linear so not GJK) projection for these cases
+			DeltaDist = ComputeVolumeSurfacePoints(ClosestPointA, ClosestPointB, OutDeltaDir, BoneTransformA, ShapeA, BoneTransformB, ShapeB);
+			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
+			// For now just return the shared point on A
+			if (DeltaDist > 0.0)
+			{
+				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
+				const double SmallEps = 1e-4;
+				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
+			}
+			return DeltaDist;
 		}
 	}
 	
@@ -471,6 +517,36 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 	const FVector A1 = LocalToWorldTM1.InverseTransformPositionNoScale(LocalToWorldTM2.TransformPositionNoScale(FVector(0.f, 0.f, CapsuleHalfLen2)));
 	const FVector A2 = LocalToWorldTM1.InverseTransformPositionNoScale(LocalToWorldTM2.TransformPositionNoScale(FVector(0.f, 0.f, -CapsuleHalfLen2)));
 
+	// Assumes End is always DEFINITELY in box (which it is by design for our case
+	auto FindAABBIntersect = [](const FVector& Start, const FVector& End, const FVector& HalfExtents)
+	{
+		// Return Start if it's already in the box
+		if (FMath::Abs(Start.X) <= FMath::Abs(HalfExtents.X)
+			&& FMath::Abs(Start.Y) <= FMath::Abs(HalfExtents.Y)
+			&& FMath::Abs(Start.Z) <= FMath::Abs(HalfExtents.Z))
+		{
+			return 0.0;
+		}
+		
+		const FVector Dir = End - Start;
+		double t = 0.0;
+		for (int32 Dim = 0; Dim < 3; ++Dim)
+		{
+			// Line doesn't move in this dim
+			if (FMath::IsNearlyZero(Dir[Dim]))
+			{
+				continue;
+			}
+			
+			const double ta = (-HalfExtents[Dim] - Start[Dim]) / Dir[Dim];
+			const double tb = (HalfExtents[Dim] - Start[Dim]) / Dir[Dim];
+			
+			t = FMath::Max(t, FMath::Min(ta, tb));
+		}
+		
+		return FMath::Clamp(t, 0.0, 1.0);
+	};
+	
 	FVector PSeg, PBox;
 	double Dist = SegmentDistToAABB(A1, A2, -HalfBoxXYZ1, HalfBoxXYZ1, PSeg, PBox);
 	const FVector LocalNormal = (PBox-PSeg).GetSafeNormal();
@@ -482,11 +558,18 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 		return CapsuleRadius2-Dist;
 	}
 	
+	const double SmallEps = 1e-4;
+	const FVector SegMid = 0.5 * (A1 + A2);
 	if (Dist > UE_SMALL_NUMBER)
 	{
 		double DistToEdge = CapsuleRadius2-Dist;
-		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(PBox)+0.5*DistToEdge*OutDeltaDir;
-		ClosestPoint2 = LocalToWorldTM1.TransformPositionNoScale(PSeg)+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+		const double t = FindAABBIntersect(SegMid, PBox, HalfBoxXYZ1);
+		
+		const FVector SharedPoint = FMath::Lerp(SegMid, PBox, t);
+		
+		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(SharedPoint)-OutDeltaDir*SmallEps;
+		ClosestPoint2 = LocalToWorldTM1.TransformPositionNoScale(SharedPoint);
+
 		return DistToEdge;
 	}
 
@@ -503,7 +586,6 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 		FMath::Max(A1.Y, A2.Y)+CapsuleRadius2,
 		FMath::Max(A1.Z, A2.Z)+CapsuleRadius2
 	);
-	FVector SegMid = 0.5f * (A1 + A2);
 	
 	FVector DeltaDir = FVector::ZeroVector;
 	double DistToEdge = UE_BIG_NUMBER;
@@ -528,9 +610,13 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 		}
 	}
 	
-	ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(0.5*(PBox+PSeg));
-	ClosestPoint2 = ClosestPoint1;
+	const double t = FindAABBIntersect(SegMid, PBox, HalfBoxXYZ1);
+	
+	const FVector SharedPoint = FMath::Lerp(SegMid, PBox, t);
 	OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale(DeltaDir);
+	ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(SharedPoint)-OutDeltaDir*SmallEps;
+	ClosestPoint2 = LocalToWorldTM1.TransformPositionNoScale(SharedPoint);
+	
 	return DistToEdge;
 }
 
