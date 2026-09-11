@@ -184,16 +184,23 @@ namespace UE
 							Branch = { ProxyIndex, LayerIndex };
 						}
 
-						// Match CompositeCore's final top-level merge classification. That merge
-						// performs location-specific scene-color conversion even without scene
-						// texture dependencies; neither it nor trailing effects may be shared.
+						// The actor pipeline converts at its last top-level merge. Earlier
+						// merges remain intermediate, even if a layer supplied another mode.
 						if (OutProxy->GetTypeName() == UE::CompositeCore::FMergePassProxy::GetTypeNameStatic())
 						{
+							static_cast<UE::CompositeCore::FMergePassProxy*>(OutProxy)->OutputMode = UE::CompositeCore::ECompositeOutputMode::Intermediate;
 							LastMerge = { ProxyIndex, LayerIndex };
 						}
 
 						LastLayer = { ProxyIndex, LayerIndex };
 					}
+				}
+
+				// Make the conversion choice explicit before render-thread execution. Conversion
+				// stays at the existing merge, even when Processing passes follow it.
+				if (LastMerge.ProxyIndex != INDEX_NONE)
+				{
+					static_cast<UE::CompositeCore::FMergePassProxy*>(OutProxies[LastMerge.ProxyIndex])->OutputMode = UE::CompositeCore::ECompositeOutputMode::SceneColor;
 				}
 
 				if (LastMerge.ProxyIndex != INDEX_NONE

@@ -41,8 +41,12 @@ namespace UE
 						MakeExternalInput(ResourceId::BuiltInCRP),
 					};
 
-					SSRInputWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
-					AfterTonemapWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
+					for (TArray<const FCompositeCorePassProxy*>* Passes : { &SSRInputWork, &AfterTonemapWork })
+					{
+						FMergePassProxy* Merge = RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs);
+						Merge->OutputMode = ECompositeOutputMode::SceneColor;
+						Passes->Add(Merge);
+					}
 
 					return RenderWork;
 				}();

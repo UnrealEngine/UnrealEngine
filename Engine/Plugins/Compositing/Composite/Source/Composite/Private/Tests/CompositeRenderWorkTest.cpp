@@ -11,6 +11,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Passes/CompositeCorePassFXAAProxy.h"
+#include "Passes/CompositeCorePassMergeProxy.h"
 #include "Passes/CompositePassColorGrading.h"
 #include "Passes/CompositePassFXAA.h"
 #include "Passes/CompositePassMaterial.h"
@@ -84,6 +85,34 @@ TEST_CLASS_WITH_FLAGS(FCompositeRenderWorkTests, "Composite.UnitTests.RenderWork
 		// Authored top-down; FXAA executes before Color Grading.
 		Layer->LayerPasses = { NewObject<UCompositePassColorGrading>(Layer), NewObject<UCompositePassFXAA>(Layer) };
 		return Layer;
+	}
+
+	TEST_METHOD(LayerMergeDefaultsToIntermediateUntilTheGraphMarksItsOutput)
+	{
+		using namespace RenderWorkTests;
+		FRenderWork Work;
+		FCompositeTraversalContext Context;
+		UCompositeLayerMainRender* Main = NewObject<UCompositeLayerMainRender>(Actor);
+		const FMergePassProxy* Merge = GetMerge(Main->GetProxy(
+			MakeExternalInput(ResourceId::BuiltInEmpty), Context, *Work.FrameAllocator));
+		ASSERT_THAT(IsNotNull(Merge));
+		ASSERT_THAT(AreEqual(ECompositeOutputMode::Intermediate, Merge->OutputMode));
+	}
+
+	TEST_METHOD(CoreDefaultGraphExplicitlyConvertsAtBothLocations)
+	{
+		using namespace RenderWorkTests;
+		const FRenderWork& Work = FRenderWork::GetDefault();
+		ASSERT_THAT(AreEqual(2, Work.FramePasses.Num()));
+		for (ELocation Location : { ELocation::SSRInput, ELocation::Tonemap })
+		{
+			const auto* Passes = Work.FramePasses.Find(Location);
+			ASSERT_THAT(IsNotNull(Passes));
+			ASSERT_THAT(AreEqual(1, Passes->Num()));
+			const FMergePassProxy* Merge = GetMerge((*Passes)[0]);
+			ASSERT_THAT(IsNotNull(Merge));
+			ASSERT_THAT(AreEqual(ECompositeOutputMode::SceneColor, Merge->OutputMode));
+		}
 	}
 
 	UCompositeLayerProcessing* MakeSceneDependentProcessing()
@@ -545,6 +574,17 @@ TEST_CLASS_WITH_FLAGS(FCompositeRenderWorkTests, "Composite.UnitTests.RenderWork
 					ASSERT_THAT(AreEqual(ECompositeCoreMergeOp::Under, Merge->MergeOp));
 					ASSERT_THAT(IsTrue(Merge->bUltimatteBlend));
 					ASSERT_THAT(AreEqual(ELensDistortionHandling::Enabled, Merge->bUseLensDistortion));
+					ASSERT_THAT(AreEqual(ECompositeOutputMode::SceneColor, Merge->OutputMode));
+					// The trailing Processing pass still follows conversion. Any earlier
+					// merge (including the shared SSR prefix) must remain intermediate.
+					ASSERT_THAT(IsTrue(MainIndex < Pair.Value.Num() - 1));
+					ASSERT_THAT(IsNull(GetMerge(Pair.Value.Last())));
+					if (MainIndex > 0)
+					{
+						const FMergePassProxy* EarlierMerge = GetMerge(Pair.Value[0]);
+						ASSERT_THAT(IsNotNull(EarlierMerge));
+						ASSERT_THAT(AreEqual(ECompositeOutputMode::Intermediate, EarlierMerge->OutputMode));
+					}
 				}
 			}
 		}

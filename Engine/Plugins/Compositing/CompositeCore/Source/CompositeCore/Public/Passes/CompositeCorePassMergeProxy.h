@@ -49,6 +49,13 @@ namespace UE
 			Enabled = 1u
 		};
 
+		/** Selects whether a merge produces an intermediate image or converts it for the renderer. */
+		enum class ECompositeOutputMode : uint8
+		{
+			Intermediate,
+			SceneColor
+		};
+
 		class FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
@@ -64,6 +71,13 @@ namespace UE
 		public:
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
+
+			/**
+			 * SceneColor applies the encoding, alpha, distortion and exposure handling required at
+			 * PassContext.Location. It does not select the output render target. Declared external-output
+			 * overrides continue to bypass this conversion, matching their existing behavior.
+			 */
+			ECompositeOutputMode OutputMode = ECompositeOutputMode::Intermediate;
 
 			/** Parent pass debug name. */
 			const TCHAR* ParentName = TEXT("MergePass");
@@ -81,6 +95,7 @@ namespace UE
 			bool bLuminanceOnly = false;
 		};
 
+		UE_DEPRECATED(5.9, "Use FMergePassProxy::GetTypeNameStatic() instead.")
 		const FName& GetMergePassPassName();
 	}
 }

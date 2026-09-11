@@ -268,7 +268,8 @@ namespace UE
 			/** Post-processing location in the scene view extension pipeline. */
 			ISceneViewExtension::EPostProcessingPass Location = ISceneViewExtension::EPostProcessingPass::BeforeDOF;
 
-			/** Is the current pass expected to output scene color? */
+			/** Deprecated: no longer read by merges or updated by the executor. */
+			UE_DEPRECATED(5.9, "Use FMergePassProxy::OutputMode instead; this context flag is no longer used.")
 			bool bOutputSceneColor = false;
 		};
 
