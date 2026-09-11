@@ -1810,22 +1810,32 @@ void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 			ALandscapeProxy* Proxy = *ProxyIt;
 			check(!Proxy->HasAnyFlags(RF_ClassDefaultObject));
 
+			if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::ForceRebuild))
+			{
+				Proxy->FlushGrassComponents();
+			}
+
 			for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
 			{
-				FComponentState* State = ComponentStates.FindRef(Component);
-
-				ValidCount += Component->GrassData->HasValidData() ? 1 : 0;
-				TotalCount ++;
-
-				bool bBuildThisComponent =
-					Component->UpdateGrassTypes() ||							// grass types changed
-					(State->Stage != EComponentStage::GrassMapsPopulated);		// not in a populated state yet
-
-				if (bBuildThisComponent)
+				if (FComponentState* State = ComponentStates.FindRef(Component))
 				{
-					Component->MarkPackageDirty();
-					LandscapeComponentsToBuild.Add(Component);
-					LandscapeProxiesToBuild.Add(Proxy);
+					ValidCount += Component->GrassData->HasValidData() ? 1 : 0;
+					TotalCount ++;
+
+					bool bBuildThisComponent =
+						// grass types changed
+						Component->UpdateGrassTypes() 
+						// not in a populated state yet
+						|| (State->Stage != EComponentStage::GrassMapsPopulated)
+						// forced rebuild
+						|| EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::ForceRebuild);
+
+					if (bBuildThisComponent)
+					{
+						Component->MarkPackageDirty();
+						LandscapeComponentsToBuild.Add(Component);
+						LandscapeProxiesToBuild.Add(Proxy);
+					}
 				}
 			}
 

@@ -1672,9 +1672,40 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Material->ConditionalPostLoad();
 		}
 		UpdateGrassTypes();
+
 		// Prior to this version, GrassData contained ULandscapeGrassType* entries. These have turned into GrassName (FName), as declared by the landscape material. We can do the fixup here
 		//  since we have access to the material-declared grass types here (while FLandscapeComponentGrassData's operator<< cannot) :
-		GrassData->FixupFallbackGrassNames(GetNamedGrassTypes());
+		if (!GrassData->FixupFallbackGrassNames(GetNamedGrassTypes()))
+		{
+			// Cheap way of tracking whether the user has executed the Rebuild Landscape Grass action across any landscape component : 
+			//  since the map check is per component and BuildGrassMaps, global, using bInSingleUse in FActionToken::Create would lead only a single entry of the 
+			//  action to be disabled, even though the fix is already applied to all landscape components
+			static bool bIsFixupPending;
+			bIsFixupPending = true;
+
+			// Ask for user action if needed :
+			TWeakObjectPtr<ALandscapeProxy> WeakLandscapeProxy(LandscapeProxy);
+			FMessageLog("MapCheck").Warning()
+				->AddToken(FUObjectToken::Create(LandscapeProxy, LandscapeProxy ? FText::FromString(LandscapeProxy->GetActorNameOrLabel()) : FText::GetEmpty()))
+				->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_LandscapeComponentInvalidGrassData_Warning", "Out-of-date grass data found in landscape proxy. Some landscape grass types will not be spawned until the grass data is refreshed.")))
+				->AddToken(FActionToken::Create(LOCTEXT("MapCheck_RebuildLandscapeGrassData_Action", "Rebuild Landscape Grass"), LOCTEXT("MapCheck_RebuildLandscapeGrassData_Tooltip", "Rebuilds the grass data on all loaded landscape proxies (only needs to be run once per landscape)."), 
+					FOnActionTokenExecuted::CreateLambda([]()
+						{
+							UE::Landscape::BuildGrassMaps(UE::Landscape::EBuildFlags::ForceRebuild | UE::Landscape::EBuildFlags::WriteFinalLog);
+							bIsFixupPending = false;
+						}), 
+					FCanExecuteActionToken::CreateLambda([WeakLandscapeProxy]()
+						{
+							// It might be confusing to let the action enabled if the proxy has been unloaded
+							return (WeakLandscapeProxy.IsValid() 
+								// If the action has already been executed, no need to keep the action enabled
+								&& bIsFixupPending);
+						})))
+				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentInvalidGrassData_Warning));
+
+			// Show MapCheck window
+			FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
+		}
 	}
 
 #endif // WITH_EDITOR

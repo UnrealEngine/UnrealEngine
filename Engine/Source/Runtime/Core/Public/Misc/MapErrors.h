@@ -126,6 +126,9 @@ struct FMapErrors
 	/** Fixed up shared weightmap texture for layer {Layer} in component {Component} (shares with {Name}): */
     static CORE_API FLazyName FixedUpSharedLayerWeightmap;
 
+	/** An error has been found in the landscape grass data, it requires a full landscape grass refresh.  */
+	static CORE_API FLazyName LandscapeComponentInvalidGrassData_Warning;
+
 	/** Landscape ({ProxyName}) has overlapping render components at location ({X, Y}): */
 	static CORE_API FLazyName LandscapeComponentPostLoad_Warning;
 

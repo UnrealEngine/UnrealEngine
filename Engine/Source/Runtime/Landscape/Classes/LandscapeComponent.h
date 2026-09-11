@@ -252,7 +252,11 @@ struct FLandscapeComponentGrassData
 #if WITH_EDITOR
 	// Initialize function meant for deserializing from old data : the new format doesn't take ULandscapeGrassType* but FName :
 	void InitializeFrom(const TArray<uint16>& HeightData, const TMap<ULandscapeGrassType*, TArray<uint8>>& WeightData);
-	void FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+
+	// Attempts to fix up the grass names in the existing component grass data based on the fallback names declared in InNamedGrassTypes. 
+	//  Returns whether the fixup was successful (an example of failure would be : an ambiguity with names that leads to some of the grass types not being spawnable). 
+	//  A manual rebuild of landscape data would then be required 
+	bool FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
 #endif // WITH_EDITOR
 	void InitializeFrom(IBuffer2DView<uint16>* HeightData, TMap<FName, IBuffer2DView<uint8>*>& WeightData, bool bStripEmptyWeights);
 

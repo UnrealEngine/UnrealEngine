@@ -1847,8 +1847,10 @@ void FLandscapeComponentGrassData::InitializeFrom(const TArray<uint16>& HeightDa
 	HeightWeightData.SetNum(CopyOffset);
 }
 
-void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+bool FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
 {
+	bool bSuccess = true;
+	
 	TMap<FName, int32> FixedUpWeightOffsets;
 	FixedUpWeightOffsets.Reserve(WeightOffsets.Num());
 	for (const TPair<FName, int32>& ItPair : WeightOffsets)
@@ -1858,7 +1860,11 @@ void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TOb
 		// If the name is already included in the official list of available grass names, keep it as is (failsafe, in case the function is run on already fixed-up data) :
 		if (InNamedGrassTypes.Contains(GrassNameToFixup))
 		{
-			check(!FixedUpWeightOffsets.Contains(GrassNameToFixup));
+			if (FixedUpWeightOffsets.Contains(GrassNameToFixup))
+			{
+				UE_LOGF(LogLandscape, Warning, "Duplicate grass name %ls while fixing up fallback grass names : dropping the fixed-up entry in favor of the one already using that name", *GrassNameToFixup.ToString());
+				bSuccess = false;
+			}
 			FixedUpWeightOffsets.Add(GrassNameToFixup, Offset);
 		}
 		else
@@ -1868,19 +1874,30 @@ void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TOb
 					const ULandscapeGrassType* GrassType = InPair.Value;
 					return (GrassType != nullptr) && (GrassType->GetGrassNameFallback() == GrassNameToFixup);
 				}))
-			{ 
-				// We've found the new, proper, grass name corresponding to the grass type's fallback name, let's use this
-				FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
+			{
+				// We've found the new, proper, grass name corresponding to the grass type's fallback name, let's use this, unless another entry already uses that name (it takes precedence)
+				if (WeightOffsets.Contains(FoundPair->Key))
+				{
+					UE_LOGF(LogLandscape, Warning, "Couldn't fixup grass name %ls to %ls : another entry already uses that name, this grass type will be unavailable for spawning grass until generating new grass data", *GrassNameToFixup.ToString(), *FoundPair->Key.ToString());
+					bSuccess = false;
+				}
+				else
+				{
+					FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
+				}
 			}
 			else
 			{
 				UE_LOGF(LogLandscape, Log, "Couldn't fixup grass name %ls : this grass type will be unavailable for spawning grass until generating new grass data", *GrassNameToFixup.ToString());
+				bSuccess = false;
 			}
 		}
 	}
 
 	// Update the weight offsets with the new names : 
 	Swap(FixedUpWeightOffsets, WeightOffsets);
+
+	return bSuccess;
 }
 #endif // WITH_EDITOR
 
