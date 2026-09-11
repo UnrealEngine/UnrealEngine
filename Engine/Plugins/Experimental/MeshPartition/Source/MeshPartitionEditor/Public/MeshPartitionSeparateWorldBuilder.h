@@ -9,6 +9,7 @@
 namespace UE::MeshPartition
 {
 class ACompiledSection;
+class UMeshPartitionEditorComponent;
 
 USTRUCT()
 struct FSeparateWorldBuilder
@@ -26,31 +27,31 @@ struct FSeparateWorldBuilder
 
 private:
 	// RAII guard for the BuilderWorld lifecycle. Constructs the BuilderWorld + package
-	// on entry and tears them down on exit. Stack-only, used by Tick().
+	// on entry and tears them down on exit.
 	class FBuilderWorldScope
 	{
 	public:
-		FBuilderWorldScope(FSeparateWorldBuilder& InOwner, const FString& InWorldPackageName);
+		FBuilderWorldScope(const FString& InWorldPackageName);
 		~FBuilderWorldScope();
 
 		UE_NONCOPYABLE(FBuilderWorldScope)
 
+		UPackage* GetBuilderPackage() const { return BuilderPackage.Get(); }
+		UWorld* GetBuilderWorld() const { return BuilderWorld.Get(); }
+
 	private:
-		FSeparateWorldBuilder& Owner;
+		TStrongObjectPtr<UPackage> BuilderPackage;
+		TStrongObjectPtr<UWorld> BuilderWorld;
 	};
 
-private:
-	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName);
+	struct FSeparateWorldBuildBatch;
 
 private:
-	// Current package used as a container for the separate world
-	UPROPERTY()
-	TObjectPtr<UPackage> BuilderPackage;
+	// Returns true if a build was launched and a pipeline was appended to the batch.
+	bool LaunchCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName, FSeparateWorldBuildBatch& InOutBatch);
 
+private:
 	UPROPERTY()
-	TObjectPtr<UWorld> BuilderWorld;
-
-	UPROPERTY()
-	TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>> CompiledSectionsToBuild;
+	TSet<TWeakObjectPtr<MeshPartition::ACompiledSection>> CompiledSectionsToBuild;
 };
 } // namespace UE::MeshPartition

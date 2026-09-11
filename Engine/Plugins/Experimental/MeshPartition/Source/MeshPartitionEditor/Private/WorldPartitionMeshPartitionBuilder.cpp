@@ -830,105 +830,61 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 								Task.State = ETaskState::Completed;
 								break;
 							}
-							Task.BuilderTask = Builds[0];
 
-							Task.State = ETaskState::LaunchedBuildTask;
+							MeshPartition::FCompiledSectionBuildPipeline::FParams PipelineParams;
+							PipelineParams.EditorComponent = Task.MeshPartitionEditorComponent;
+							PipelineParams.BuildInfo = Task.BuildInfo;
+							PipelineParams.ModifierGroup = MoveTemp(Task.ModifierGroup);
+							PipelineParams.MeshBuildTask = MoveTemp(Builds[0]);
+							// The section is saved to disk, so it must take ownership of the channel texture.
+							PipelineParams.bClaimChannelTextureOwnership = true;
+							Task.BuildPipeline.Emplace(MoveTemp(PipelineParams));
+
+							Task.State = ETaskState::BuildPipelineRunning;
 
 							++NumTasksInFlight;
 						}
 					}
 					break;
-				case ETaskState::LaunchedBuildTask:
-					if (Task.BuilderTask.IsCompleted())
+				case ETaskState::BuildPipelineRunning:
+				{
+					if (Task.BuildPipeline->AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::Completed, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Poll) != MeshPartition::FCompiledSectionBuildPipeline::EState::Completed)
 					{
-						Task.State = ETaskState::ModifiersProcessed;
-					}
-					break;
-				case ETaskState::ModifiersProcessed:
-					{
-						MeshPartition::FMeshData& FullMesh = *Task.BuilderTask.GetTask()->GetMutableMesh();
-						
-						if (FullMesh.TriangleCount() == 0)
-						{
-							Task.Result = ETaskResult::BuildSuccess;
-							Task.State = ETaskState::Completed;
-							NumTasksInFlight--;
-							break;
-						}
-
-						const FPrepareCompiledSectionParams CompiledSectionParams;
-						Task.CompiledSection = Task.MeshPartitionEditorComponent->PrepareCompiledSection(Task.BuildInfo, CompiledSectionParams);
-
-						if (Task.CompiledSection == nullptr)
-						{
-							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSection produced no section. Skipping.");
-							Task.Result = ETaskResult::BuildFail;
-							Task.State = ETaskState::Completed;
-							NumTasksInFlight--;
-							break;
-						}
-
-						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
-
-						TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = Task.BuilderTask.GetTask()->GetSectionChannels();
-
-						MeshPartition::UMeshPartitionDefinition* Definition = Task.MeshPartitionEditorComponent->GetMegaMeshDefinition();
-
-						if (Task.BuildVariant.bBuildChannelResources)
-						{
-							// The section is saved to disk, so the section must take ownership of the channel texture.
-							constexpr bool bClaimTextureOwnership = true;
-							MeshPartition::ApplyChannels(Task.CompiledSection, *SectionChannel, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
-						}
-
-						Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Task.CompiledSection, FullMesh, ModifierPtrs);
-
-						TArray<MeshPartition::FTransformerUnit> InitialUnits;
-						InitialUnits.Add(MeshPartition::MakeTransformerUnit(Task.CompiledSection, MakeShared<const MeshPartition::FMeshData>(MoveTemp(FullMesh))));
-
-						Task.TransformerContext = Task.MeshPartitionEditorComponent->LaunchTransformers(MoveTemp(InitialUnits), Definition, Task.BuildVariant);
+						break;
 					}
 
-					if (Task.TransformerContext.IsValid())
+					const MeshPartition::FCompiledSectionBuildPipeline::EResult PipelineResult = Task.BuildPipeline->GetResult();
+					Task.CompiledSection = Task.BuildPipeline->GetSection();
+
+					if (PipelineResult == MeshPartition::FCompiledSectionBuildPipeline::EResult::Success)
 					{
-						Task.State = ETaskState::TransformersLaunched;
+						// An empty build succeeds without producing a section.
+						if (Task.CompiledSection != nullptr)
+						{
+							Task.ModifiedPackages.Emplace(Task.CompiledSection->GetPackage());
+							AssignSectionToPlatformDataLayers(Task.CompiledSection);
+
+							SaveAndCollectGarbage(InWorld, InSourceControlHelper, Task);
+						}
+
+						SectionsBuilt++;
+						bUpdateLog = true;
+
+						WorldPartitionMeshPartitionBuilderLocals::LogBuildProgress(GetTotalSectionNumber(), TotalNumberOfSectionsToBuild);
+
+						Task.Result = ETaskResult::BuildSuccess;
 					}
 					else
 					{
-						Task.State = ETaskState::TransformersExecuted;
+						UE_CLOGF(!Task.BuildPipeline->GetErrorMessage().IsEmpty(), LogMegaMeshEditor, Error, "Compiled section build failed: %ls", *Task.BuildPipeline->GetErrorMessage());
+						Task.Result = ETaskResult::BuildFail;
 					}
 
-					break;
-					
-				case ETaskState::TransformersLaunched:
-					if (Task.TransformerContext->JoinTask.IsValid() && Task.TransformerContext->JoinTask.IsCompleted())
-					{
-						Task.State = ETaskState::TransformersExecuted;
-					}
-
-					break;
-
-				case ETaskState::TransformersExecuted:
-					{
-						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
-
-						Task.ModifiedPackages.Emplace(Task.CompiledSection->GetPackage());
-						Task.MeshPartitionEditorComponent->PostProcessSection(Task.CompiledSection, ModifierPtrs);
-						AssignSectionToPlatformDataLayers(Task.CompiledSection);
-					}
-
-					// save and reclaim memory
-					SaveAndCollectGarbage(InWorld, InSourceControlHelper, Task);
-					Task.Result = ETaskResult::BuildSuccess;
 					Task.State = ETaskState::Completed;
-					SectionsBuilt++;
-					bUpdateLog = true;
 					NumTasksInFlight--;
 
-					int32 TotalSectionNumber = TotalBuiltCompiledSections + TotalFailedCompiledSections + TotalReusedCompiledSections + SectionsBuilt + SectionsReused;
-					WorldPartitionMeshPartitionBuilderLocals::LogBuildProgress(GetTotalSectionNumber(), TotalNumberOfSectionsToBuild);
-
 					break;
+				}
 			}
 			
 			if (Task.State != ETaskState::Completed)

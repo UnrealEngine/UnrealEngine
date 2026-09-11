@@ -62,9 +62,6 @@ struct FPrepareCompiledSectionParams
 {
 	// Existing section actor to reuse instead of spawning a new one.
 	MeshPartition::ACompiledSection* ReuseSection = nullptr;
-
-	// Mobility for the spawned actor.
-	bool bUseStaticMobility = true;
 };
 
 UCLASS(MinimalAPI, ClassGroup=(MeshPartition))
@@ -176,22 +173,6 @@ public:
 	 * @param InModifiers The modifiers applied to this section.
 	 */
 	UE_API void PostProcessSection(AActor* InSection, TConstArrayView<TWeakObjectPtr<MeshPartition::UModifierComponent>> InModifiers) const;
-
-	/**
-	 * Runs the full synchronous post-build pipeline on a compiled section:
-	 * PrepareCompiledSection → ApplyChannels → PostBuildSectionMesh → Transformers (wait) → PostProcessSection.
-	 * Resolves Definition and BuildVariant from the section's BuildInfo internally.
-	 * Callers must ensure the section's BuildInfo is up-to-date before calling.
-	 * @param InSection The section to finalize.
-	 * @param InMesh The built mesh data (shared ownership for transformer pipeline).
-	 * @param InChannels Pre-built channel data (texture, texcoord metrics, table), or invalid when the
-	 *                   build variant has bBuildChannelResources disabled and no channel texture exists.
-	 * @param InModifierGroup The modifier group for this section.
-	 */
-	UE_API void ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
-										TSharedPtr<const MeshPartition::FMeshData>			InMesh,
-										TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
-										const MeshPartition::FModifierGroup&				InModifierGroup);
 
 	/**
 	* Called when a modifier contributing to the MegaMesh changed. Will invalidate and trigger a rebuilt of changed areas.

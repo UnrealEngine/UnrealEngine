@@ -531,7 +531,7 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 
 	if (Section->GetRootComponent())
 	{
-		Section->GetRootComponent()->SetMobility(InParams.bUseStaticMobility ? EComponentMobility::Static : EComponentMobility::Stationary);
+		Section->GetRootComponent()->SetMobility(EComponentMobility::Static);
 	}
 
 	Section->SetBuildInfo(InBuildInfo);
@@ -744,61 +744,6 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 		Modifier->PostProcessSection(InSection);
 		Modifier->UpdateLastAppliedBounds();
 	}
-}
-
-void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::ACompiledSection*					InSection,
-															TSharedPtr<const MeshPartition::FMeshData>			InMesh,
-															TSharedPtr<const MeshPartition::FSectionChannels>	InChannels,
-															const MeshPartition::FModifierGroup&				InModifierGroup)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::ApplyBuiltMeshToSection);
-
-	const MeshPartition::FCompiledSectionBuildInfo& BuildInfo = InSection->GetBuildInfo();
-
-	// Resolve definition and build variant from the section's build info.
-	MeshPartition::UMeshPartitionDefinition* Definition = TSoftObjectPtr<MeshPartition::UMeshPartitionDefinition>(FSoftObjectPath(BuildInfo.MegaMeshDefinitionPath)).Get();
-
-	if (!Definition)
-	{
-		Definition = MeshPartition::UMeshPartitionDefinition::StaticClass()->GetDefaultObject<MeshPartition::UMeshPartitionDefinition>();
-	}
-
-	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
-
-	// Prepare section (material, build info, reuse existing placeholder actor)
-	const MeshPartition::FPrepareCompiledSectionParams Params{.ReuseSection = InSection, .bUseStaticMobility = true};
-	MeshPartition::ACompiledSection* PreparedSection = PrepareCompiledSection(BuildInfo, Params);
-
-	if (!ensure(PreparedSection != nullptr))
-	{
-		UE_LOGF(LogMegaMeshEditor, Error, "ApplyBuiltMeshToSection: PrepareCompiledSection returned no section — skipping.");
-		return;
-	}
-
-	ensureMsgf(PreparedSection == InSection, TEXT("PrepareCompiledSection did not reuse the provided section actor."));
-
-	if (BuildVariant.bBuildChannelResources && InChannels.IsValid())
-	{
-		// PIE sections are transient (never saved) and their channels may come from the shared in-memory
-		// build cache, so the channel texture must stay in the transient package.
-		constexpr bool bClaimTextureOwnership = false;
-		MeshPartition::ApplyChannels(InSection, *InChannels, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
-	}
-
-	TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = InModifierGroup.AllResolvedModifierPtrs();
-	PostBuildSectionMesh(InSection, *InMesh, ModifierPtrs);
-
-	TArray<MeshPartition::FTransformerUnit> Units;
-	Units.Add(MeshPartition::MakeTransformerUnit(InSection, InMesh));
-
-	TUniquePtr<MeshPartition::FTransformerContext> TransformerContext = LaunchTransformers(MoveTemp(Units), Definition, BuildVariant);
-
-	if (TransformerContext.IsValid() && TransformerContext->JoinTask.IsValid() && !TransformerContext->JoinTask.IsCompleted())
-	{
-		MeshPartition::WaitOnGameThread(*TransformerContext);
-	}
-
-	PostProcessSection(InSection, ModifierPtrs);
 }
 
 void UMeshPartitionEditorComponent::OnModifierChanged(MeshPartition::UModifierComponent* InChangedModifier, TConstArrayView<FBox> InBoundingBoxes, const MeshPartition::EChangeType InChangeType)

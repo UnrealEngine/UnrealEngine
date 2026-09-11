@@ -4,6 +4,7 @@
 
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionCompiledSection.h"
+#include "MeshPartitionCompiledSectionBuildPipeline.h"
 #include "MeshPartitionEditorComponent.h" // FModifierDescriptorPair
 #include "Tasks/Task.h"
 #include "WorldPartition/WorldPartition.h"
@@ -53,14 +54,7 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		Ready,
 		/**	The modifier and base actor are loaded */
 		ActorLoaded,
-		/**	Launched the async mesh build task, but it has not completed */
-		LaunchedBuildTask,
-		/**	Modifiers are processed. Built mesh data is ready */
-		ModifiersProcessed,
-		/**	The Transformers pipeline is launched and processing. */
-		TransformersLaunched,
-		/**	The Transformers pipeline execution is done. */
-		TransformersExecuted,
+		BuildPipelineRunning,
 		/**	Task's work is done */
 		Completed
 	};
@@ -102,8 +96,7 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		// internal intermediate state
 		ETaskState							State = ETaskState::Invalid;
 
-		TUniquePtr<MeshPartition::FTransformerContext> TransformerContext;
-		MeshPartition::FBuildTaskHandle BuilderTask;
+		TOptional<MeshPartition::FCompiledSectionBuildPipeline> BuildPipeline;
 
 		TArray<UPackage*>					ModifiedPackages;
 		TSet<AActor*>						ModifierOwners;			// set of actors containing one of our modifier components

@@ -5,6 +5,7 @@
 #include "MeshPartition.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCompiledSection.h"
+#include "MeshPartitionCompiledSectionBuildPipeline.h"
 #include "MeshPartitionDescriptorCache.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
@@ -457,16 +458,15 @@ static bool LoadAndInitializeModifiers(
 // FSeparateWorldBuilder
 // ---------------------------------------------------------------------------
 
-FSeparateWorldBuilder::FBuilderWorldScope::FBuilderWorldScope(FSeparateWorldBuilder& InOwner, const FString& InWorldPackageName)
-	: Owner(InOwner)
+FSeparateWorldBuilder::FBuilderWorldScope::FBuilderWorldScope(const FString& InWorldPackageName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::FBuilderWorldScope);
 
-	ensure(Owner.BuilderPackage == nullptr);
-	ensure(Owner.BuilderWorld == nullptr);
 	check(GEditor);
 
-	Owner.BuilderPackage = CreatePackage(TEXT("/Temp/MeshPartitionBuilderPackage"));
+	const FName PackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/MeshPartitionBuilderPackage"));
+
+	BuilderPackage = TStrongObjectPtr<UPackage>(CreatePackage(*PackageName.ToString()));
 
 	UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
 
@@ -484,32 +484,38 @@ FSeparateWorldBuilder::FBuilderWorldScope::FBuilderWorldScope(FSeparateWorldBuil
 		.EnableTraceCollision(false)
 		.CreateFXSystem(false);
 	
-	Owner.BuilderWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld*/false, *InWorldPackageName, Owner.BuilderPackage, /*bAddToRoot*/false, EditorWorld->GetShaderPlatform(), &IVS, /*bInSkipInitWorld*/false);
+	BuilderWorld = TStrongObjectPtr<UWorld>(UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld*/false, *InWorldPackageName, BuilderPackage.Get(), /*bAddToRoot*/false, EditorWorld->GetShaderPlatform(), &IVS, /*bInSkipInitWorld*/false));
 	
-	check(Owner.BuilderWorld);
-	Owner.BuilderWorld->SetFlags(RF_Public | RF_Transient);
+	check(BuilderWorld.Get());
+	BuilderWorld->SetFlags(RF_Public | RF_Transient);
 
 	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Inactive);
-	WorldContext.SetCurrentWorld(Owner.BuilderWorld);
+	WorldContext.SetCurrentWorld(BuilderWorld.Get());
 }
 
 FSeparateWorldBuilder::FBuilderWorldScope::~FBuilderWorldScope()
 {
-	check(Owner.BuilderWorld);
-	Owner.BuilderWorld->DestroyWorld(false /*bBroadcastWorldDestroyedEvent*/);
-	GEngine->DestroyWorldContext(Owner.BuilderWorld);
+	if (!ensure(BuilderWorld))
+	{
+		return;
+	}
 
-	TrashObject(Owner.BuilderPackage);
+	BuilderWorld->DestroyWorld(false /*bBroadcastWorldDestroyedEvent*/);
+	GEngine->DestroyWorldContext(BuilderWorld.Get());
 
-	Owner.BuilderPackage = nullptr;
-	Owner.BuilderWorld = nullptr;
-
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TrashObject(BuilderPackage.Get());
 }
 
-void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName)
+struct FSeparateWorldBuilder::FSeparateWorldBuildBatch
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::BuildCompiledSectionMesh);
+	// Declared first so the modifier world outlives the pipelines during destruction.
+	TUniquePtr<FBuilderWorldScope> WorldScope;
+	TArray<MeshPartition::FCompiledSectionBuildPipeline> Pipelines;
+};
+
+bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName, FSeparateWorldBuildBatch& InOutBatch)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::LaunchCompiledSectionBuild);
 
 	// NOTE: the compiled section is the actor we need to build the mesh for
 	// however, the compiled section does NOT belong to our World (our World is a temp world loaded just for building)
@@ -520,8 +526,8 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	{
 		// The compiled section's level may have been streamed out. The actor is still
 		// reachable via weak pointer but its world is gone — skip it.
-		UE_LOGF(LogMegaMeshEditor, Warning, "BuildCompiledSectionMesh: compiled section %ls has no world — skipping (likely streamed out).", *InCompiledSection->GetActorNameOrLabel());
-		return;
+		UE_LOGF(LogMegaMeshEditor, Warning, "LaunchCompiledSectionBuild: compiled section %ls has no world — skipping (likely streamed out).", *InCompiledSection->GetActorNameOrLabel());
+		return false;
 	}
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = InCompiledSection->GetBuildInfo();
@@ -559,7 +565,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	if (Builder == nullptr)
 	{
-		return;
+		return false;
 	}
 
 	MeshPartition::FModifierDescriptorCache* DescriptorCache = UMeshPartitionEditorSubsystem::GetDescriptorCache();
@@ -573,7 +579,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	if (!Descriptors.IsValid())
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: no cached descriptors for MeshPartition '%ls'", *BuildInfo.MegaMeshPath.ToString());
-		return;
+		return false;
 	}
 
 	// find the mesh partition actor by GUID (NOTE: we can't find it by path, unless we use the PIE world path, otherwise it will get the mesh partition actor in the main editor world)
@@ -592,7 +598,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	if (MeshPartitionActor == nullptr)
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: could not find parent MeshPartition actor %ls in World %ls", *MeshPartitionActorGUID.ToString(), *CompiledSectionWorld->GetName());
-		return;
+		return false;
 	}
 
 	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartitionActor->GetMeshPartitionComponent());
@@ -604,21 +610,19 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	if (!ensure(BuildInfo.MegaMeshPath.IsValid()))
 	{
-		return;
+		return false;
 	}
 
-	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshPath, BuilderPackage, BuilderWorld);
+	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshPath, InOutBatch.WorldScope->GetBuilderPackage(), InOutBatch.WorldScope->GetBuilderWorld());
 	
 	if (!bAllModifiersLoaded)
 	{
-		return;
+		return false;
 	}
 
 	FGuid GroupHash = ModifierGroup.UpdateAndComputeModifierGroupHash();
 	BuildInfo.ModifiersHash = GroupHash;
 
-	// Stamp the PIE-fixed, hash-updated BuildInfo on the section so that downstream code
-	// (ApplyBuiltMeshToSection) can read it directly via GetBuildInfo().
 	InCompiledSection->SetBuildInfo(BuildInfo);
 
 	MeshPartition::FBuilderSettings BuilderSettings;
@@ -669,37 +673,19 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	}
 
 	constexpr bool bShouldEverAllowDDC = true;
-	MeshPartition::FBuildTaskHandle TaskHandle = Builder->Build(BuilderSettings, ModifierGroup, bShouldEverAllowDDC); 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::BlockOnBuild);
-		TaskHandle.Wait();
-	}
 
-	check(TaskHandle.IsCompleted());
+	MeshPartition::FCompiledSectionBuildPipeline::FParams PipelineParams;
+	PipelineParams.EditorComponent = MeshPartitionEditorComponent;
+	PipelineParams.SectionToUse = InCompiledSection;
+	PipelineParams.BuildInfo = BuildInfo;
+	PipelineParams.ModifierGroup = MoveTemp(ModifierGroup);
+	PipelineParams.bClaimChannelTextureOwnership = false;
 
-	TSharedPtr<const FMeshData> ProcessedMesh = TaskHandle.GetTask()->GetMesh();
-	TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
+	PipelineParams.MeshBuildTask = Builder->Build(BuilderSettings, PipelineParams.ModifierGroup, bShouldEverAllowDDC);
 
-	// Channels are only built when the variant opts into channel resources; require them only then.
-	const bool bChannelsValidOrSkipped = !BuildVariant.bBuildChannelResources || ensure(SectionChannel.IsValid());
+	InOutBatch.Pipelines.Emplace(MoveTemp(PipelineParams));
 
-	if (ensure(ProcessedMesh.IsValid()) && bChannelsValidOrSkipped)
-	{
-		if (ProcessedMesh->TriangleCount() == 0)
-		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Skipping empty placeholder compiled section: %p %ls (%d bases)",
-				   InCompiledSection, *InCompiledSection->GetActorNameOrLabel(), BuildInfo.BaseModifierPaths.Num());
-			InCompiledSection->Destroy();
-			return;
-		}
-
-		MeshPartitionEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, ProcessedMesh, SectionChannel, ModifierGroup);
-		InCompiledSection->SetIsPlaceholder(false);
-
-		UE_LOGF(LogMegaMeshEditor, Verbose, "Built Compiled Section: %p %ls (%d bases, %d vertices, %d tris)",
-			   InCompiledSection, *InCompiledSection->GetActorNameOrLabel(), BuildInfo.BaseModifierPaths.Num(),
-			   ProcessedMesh->VertexCount(), ProcessedMesh->TriangleCount());
-	}
+	return true;
 }
 
 void FSeparateWorldBuilder::RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection)
@@ -716,11 +702,11 @@ void FSeparateWorldBuilder::Tick()
 	check(IsInGameThread());
 	MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
 
-	// Swap into a local array before iterating. BuildCompiledSectionMesh pumps the game
-	// thread (WaitOnGameThread), which can trigger streaming -> new RequestCompiledSectionBuild
-	// calls that Add to CompiledSectionsToBuild. Iterating the member directly would
-	// invalidate the range-for iterator on reallocation.
-	TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>> SectionsToBuild;
+	// Swap into a local set before iterating. Launching and waiting on builds pumps the
+	// game thread (FlushAsyncLoading / WaitOnGameThread), which can trigger streaming -> new
+	// RequestCompiledSectionBuild calls that Add to CompiledSectionsToBuild. Iterating the
+	// member directly would invalidate the range-for iterator on reallocation.
+	TSet<TWeakObjectPtr<MeshPartition::ACompiledSection>> SectionsToBuild;
 	Swap(SectionsToBuild, CompiledSectionsToBuild);
 
 	// Bucket sections by their MeshPartition asset path so sections for the same
@@ -758,27 +744,66 @@ void FSeparateWorldBuilder::Tick()
 
 	int32 SectionIndex = 0;
 
-	// TODO: bucketing collapses world-switch cost within a single Tick, but successive
-	// Ticks that re-process the same MeshPartition still pay full init+teardown each time.
+	TArray<FSeparateWorldBuildBatch> BuildBatches;
+	BuildBatches.Reserve(SectionsByMeshPartition.Num());
+	int32 TotalPipelines = 0;
+
 	for (const TPair<FSoftObjectPath, TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>>>& Bucket : SectionsByMeshPartition)
 	{
-		FBuilderWorldScope Scope(*this, Bucket.Key.GetAssetPath().GetAssetName().ToString());
+		FSeparateWorldBuildBatch& Batch = BuildBatches.AddDefaulted_GetRef();
+		Batch.WorldScope = MakeUnique<FBuilderWorldScope>(Bucket.Key.GetAssetPath().GetAssetName().ToString());
+		Batch.Pipelines.Reserve(Bucket.Value.Num());
 
 		for (const TWeakObjectPtr<MeshPartition::ACompiledSection>& CompiledSectionPtr : Bucket.Value)
 		{
 			MeshPartition::ACompiledSection* CompiledSection = CompiledSectionPtr.Get();
 
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Building Placeholder Compiled Section (%d/%d) ...", SectionIndex, TotalSections);
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Launching build for Placeholder Compiled Section (%d/%d) ...", SectionIndex, TotalSections);
 			
 			if ((CompiledSection != nullptr) && CompiledSection->IsPlaceholder())
 			{
 				const FName BuildVariantName = CompiledSection->GetBuildInfo().BuildVariantName;
-				BuildCompiledSectionMesh(CompiledSection, BuildVariantName);
+
+				LaunchCompiledSectionBuild(CompiledSection, BuildVariantName, Batch);
 			}
 
-			UE_LOGF(LogMegaMeshEditor, Verbose, "BUILT Placeholder Compiled Section (%d/%d)", SectionIndex, TotalSections);
 			++SectionIndex;
 		}
+
+		TotalPipelines += Batch.Pipelines.Num();
+	}
+
+	// Launch all transformer pipelines before waiting for any of them.
+	int32 BuildIndex = 0;
+	for (FSeparateWorldBuildBatch& Batch : BuildBatches)
+	{
+		for (MeshPartition::FCompiledSectionBuildPipeline& Pipeline : Batch.Pipelines)
+		{
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Applying built Placeholder Compiled Section (%d/%d) ...", BuildIndex, TotalPipelines);
+			Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::TransformersInFlight, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Blocking);
+			++BuildIndex;
+		}
+	}
+
+	int32 FinalizeIndex = 0;
+	for (FSeparateWorldBuildBatch& Batch : BuildBatches)
+	{
+		for (MeshPartition::FCompiledSectionBuildPipeline& Pipeline : Batch.Pipelines)
+		{
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Finalizing Placeholder Compiled Section (%d/%d) ...", FinalizeIndex, TotalPipelines);
+			Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::Completed, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Blocking);
+			UE_CLOGF(!Pipeline.GetErrorMessage().IsEmpty(), LogMegaMeshEditor, Warning, "Placeholder Compiled Section (%d/%d) not built: %ls", FinalizeIndex, TotalPipelines, *Pipeline.GetErrorMessage());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "BUILT Placeholder Compiled Section (%d/%d)", FinalizeIndex, TotalPipelines);
+			++FinalizeIndex;
+		}
+	}
+
+	const bool bHadBuildBatches = !BuildBatches.IsEmpty();
+	BuildBatches.Empty();
+
+	if (bHadBuildBatches)
+	{
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
 }
 
