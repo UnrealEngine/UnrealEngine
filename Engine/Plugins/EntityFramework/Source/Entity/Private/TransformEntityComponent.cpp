@@ -98,7 +98,8 @@ void transform_component::OnInitializedInternal()
 
 	InitializeTransformDependency();
 
-	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FInstancedStruct::Make(FTransformFragment(GetGlobalFTransformDirect())));
+	const FTransformFragment TransformFragment(GetGlobalFTransformDirect());
+	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FConstStructView::Make(TransformFragment));
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
 }
 

@@ -402,7 +402,7 @@ namespace verse
 			BodyFragment.BodyInstanceOwnerObject = GetOwner();
 			BodyFragment.ChaosUserDefinedEntity = ChaosUserData;
 
-			UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FInstancedStruct::Make(MoveTemp(BodyFragment)));
+			UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(BodyFragment));
 			if (BodyInstance.bSimulatePhysics)
 			{
 				ensureMsgf(!bStrictlyStatic, TEXT("Inconsistent values: body can't be simulated if set as strictly static"));
