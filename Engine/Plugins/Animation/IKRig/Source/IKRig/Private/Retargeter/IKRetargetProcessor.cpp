@@ -1280,6 +1280,8 @@ void FIKRetargetProcessor::Initialize(const FRetargetInitParameters& Params)
 	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
 #if WITH_EDITOR
 	RetargeterInitialized.Broadcast();
+	// Force one eval after init (fixed-tick mode)
+	bFixedTickEvalAfterInit = true;
 #endif
 }
 
@@ -1327,9 +1329,20 @@ TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParame
 		if (!IsInitialized())
 		{
 			// something went wrong during reinit, bail out and return the input pose
-			return TargetSkeleton.OutputGlobalPose;	
+			return TargetSkeleton.OutputGlobalPose;
 		}
 	}
+	
+#if WITH_EDITOR
+	const bool bFixedTicking = RetargeterAsset && RetargeterAsset->bFixedTickingEnabled;
+	const bool bFrozenCheck = bFixedTicking && !bFixedTickEvalAfterInit;
+	if (bFrozenCheck && Params.DeltaTime <= 0.0f)
+	{
+		return TargetSkeleton.OutputGlobalPose;
+	}
+	// Always reset to false after an eval
+	bFixedTickEvalAfterInit = false;
+#endif //WITH_EDITOR
 	
 	// generate the pose to start retargeting from
 	GenerateBasePoses(*Params.SourceGlobalPose);

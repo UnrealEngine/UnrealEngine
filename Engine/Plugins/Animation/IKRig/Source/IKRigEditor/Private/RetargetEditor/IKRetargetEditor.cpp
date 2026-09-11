@@ -380,9 +380,16 @@ void FIKRetargetEditor::Tick(float DeltaTime)
 	// retargeter IK planting must be reset when time is reversed or playback jumps ahead 
 	const float CurrentTime = EditorController->SourceAnimInstance->GetCurrentTime();
 	constexpr float MaxSkipTimeBeforeReset = 0.25f;
-	if (CurrentTime < PreviousTime || CurrentTime > PreviousTime + MaxSkipTimeBeforeReset)
+	// Only reset on "big" time jumps, this is slightly incorrect for backward play, but is nicer than resetting filters every -frame
+	if (FMath::Abs(CurrentTime-PreviousTime) > MaxSkipTimeBeforeReset)
 	{
 		EditorController->OnPlaybackReset();
+	}
+	
+	// If we are fixed-ticking update dt when we scrub/move time
+	if (CurrentTime != PreviousTime)
+	{
+		EditorController->TargetAnimInstance->RequestFixedTick();
 	}
 	PreviousTime = CurrentTime;
 	

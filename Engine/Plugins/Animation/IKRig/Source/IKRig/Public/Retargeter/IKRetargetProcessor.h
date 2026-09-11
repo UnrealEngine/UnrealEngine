@@ -526,6 +526,10 @@ public:
 private:
 	DECLARE_MULTICAST_DELEGATE(FOnRetargeterInitialized);
 	FOnRetargeterInitialized RetargeterInitialized;
+	
+	/** Force one eval in FixedTicking mode after any reinit */
+	bool bFixedTickEvalAfterInit = false;
+	
 public:
 	/** Returns true if the bone is part of a retarget chain or root bone, false otherwise. */
 	UE_API bool IsBoneMapped(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;

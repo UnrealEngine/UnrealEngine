@@ -70,9 +70,19 @@ public:
 
 	const TArray<FTransform>& GetLocalRetargetPose() const { return PreviewPoseNode.GetLocalRetargetPose(); };
 	const TArray<FTransform>& GetGlobalRetargetPose() const { return PreviewPoseNode.GetGlobalRetargetPose(); };
+	
+	void RequestFixedTick(){bFixedTickRequested = true;};
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	
+	/** Override preupdateanim to allows preview editor fixed-dt ticks */
+	virtual void PreUpdateAnimation(float DeltaSeconds) override;
+	
+	//** Helper to get fixed dt from anim or fallback */
+	float GetFixedStepDeltaTime();
+	
+	bool bFixedTickRequested = false;
 
 	UPROPERTY(Transient)
 	FAnimNode_PreviewRetargetPose PreviewPoseNode;

@@ -434,6 +434,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	bool bProfileOps = false;
 	
+	// Freeze playback at a fixed per-frame delta-time for exact frame-to-frame debugging
+	UPROPERTY(Transient, EditAnywhere, Category = DebugSettings)
+	bool bFixedTickingEnabled = false;
+	
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
 	UPROPERTY()
 	float BoneDrawSize = 1.0f;
