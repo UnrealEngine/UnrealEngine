@@ -4,17 +4,16 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMCell.h"
-#include "VVMPackage.h"
-#include "VVMTupleType.h"
+#include "Containers/Map.h"
+#include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMIntrinsics.h"
 #include "VerseVM/VVMNameValueMap.h"
+#include "VerseVM/VVMPackage.h"
 
 namespace Verse
 {
-struct VIntrinsics;
-struct VMapBase;
+struct VTupleType;
 
 struct AUTORTFM_DISABLE VProgram : VCell
 {
@@ -25,7 +24,7 @@ struct AUTORTFM_DISABLE VProgram : VCell
 	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
 	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
-	AUTORTFM_DISABLE COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
+	COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
 
@@ -46,12 +45,14 @@ struct AUTORTFM_DISABLE VProgram : VCell
 	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
 	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
 
-	AUTORTFM_DISABLE COREUOBJECT_API void Reset(FAllocationContext Context);
+	COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	static VProgram& New(FAllocationContext Context, uint32 Capacity)
 	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VProgram))) VProgram(Context, Capacity);
+		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VProgram))) VProgram(Context, Capacity);
 	}
+
+	void ConductCensusImpl();
 
 private:
 	VProgram(FAllocationContext Context, uint32 Capacity)
@@ -61,10 +62,10 @@ private:
 	}
 
 	VNameValueMap PackageMap;
-	TWriteBarrier<VWeakCellMap> TupleTypeMap;
-	TMap<FTopLevelAssetPath, VValue> LoadingImportMap;
-	TMap<TObjectPtr<UField>, VValue> ImportMap; // For reverse lookup UField -> VNamedType
-	TMap<TObjectPtr<UField>, VValue> ShapeMap;  // For reverse lookup UStruct -> VShape
+	TMap<VUniqueString*, VTupleType*> WeakTupleTypeMap; // Kept alive by VClass archetype entries
+	TMap<FTopLevelAssetPath, TWriteBarrier<VValue>> LoadingImportMap;
+	TMap<TObjectPtr<UField>, TWriteBarrier<VValue>> ImportMap; // For reverse lookup UField -> VNamedType
+	TMap<TObjectPtr<UField>, TWriteBarrier<VValue>> ShapeMap;  // For reverse lookup UStruct -> VShape
 	TWriteBarrier<VIntrinsics> Intrinsics;
 	TWriteBarrier<VFunction> UpdatePersistentWeakMapPlayer;
 };

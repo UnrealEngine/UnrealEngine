@@ -4,21 +4,23 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/Inline/VVMWeakCellMapInline.h"
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMTupleType.h"
-#include "VerseVM/VVMWeakCellMap.h"
 
 namespace Verse
 {
 
 template <typename FunctorType> // FunctorType is (VTupleType*) -> void
-void VPackage::ForEachUsedTupleType(FunctorType&& F)
+void VPackage::ForEachUsedTupleType(FAccessContext Context, FunctorType&& F)
 {
-	if (UsedTupleTypes)
+	FCellUniqueLock Lock(Mutex);
+	for (VTupleType* Element : WeakUsedTupleTypes)
 	{
-		UsedTupleTypes->ForEach([&](VCell* Key, VCell* Value) { F(&Key->StaticCast<VTupleType>()); });
+		if (VCell* TupleType = Context.RunWeakReadBarrier(Element))
+		{
+			F(static_cast<VTupleType*>(TupleType));
+		}
 	}
 }
 

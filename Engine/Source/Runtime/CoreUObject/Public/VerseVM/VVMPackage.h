@@ -4,11 +4,11 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Misc/Optional.h"
-#include "VVMCell.h"
-#include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMNameValueMap.h"
-#include "VerseVM/VVMNames.h"
 
 class UPackage;
 struct FCoreRedirect;
@@ -54,7 +54,7 @@ struct AUTORTFM_DISABLE VPackage : VCell
 
 	COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
-	void ForEachUsedTupleType(FunctorType&& Functor);
+	void ForEachUsedTupleType(FAccessContext Context, FunctorType&& Functor);
 
 	COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
 	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
@@ -75,6 +75,8 @@ struct AUTORTFM_DISABLE VPackage : VCell
 
 	COREUOBJECT_API void RecordCells(FAllocationContext Context);
 
+	void ConductCensusImpl();
+
 	static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
@@ -91,7 +93,7 @@ private:
 
 	// Keep track of tuple types and imports here in addition to the corresponding global maps in VProgram
 	// so that during incremental compilation we can populate the global maps with these
-	TWriteBarrier<VWeakCellMap> UsedTupleTypes;
+	TSet<VTupleType*> WeakUsedTupleTypes;
 	TWriteBarrier<VMutableArray> UsedImports;
 
 	TWriteBarrier<VValue> AssociatedUPackage;

@@ -40,6 +40,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMUnion.h"
 #include "VerseVM/VVMUnionVariant.h"
 #include "VerseVM/VVMUnionVariantTag.h"

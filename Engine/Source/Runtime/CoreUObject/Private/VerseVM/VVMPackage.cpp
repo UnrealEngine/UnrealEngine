@@ -61,9 +61,20 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(RootPath, TEXT("RootPath"));
 	Visitor.Visit(Definitions, TEXT("Definitions"));
-	Visitor.Visit(UsedTupleTypes, TEXT("UsedTupleTypes"));
 	Visitor.Visit(UsedImports, TEXT("UsedImports"));
 	Visitor.Visit(AssociatedUPackage, TEXT("AssociatedUPackage"));
+}
+
+void VPackage::ConductCensusImpl()
+{
+	FCellUniqueLock Lock(Mutex);
+	for (auto It = WeakUsedTupleTypes.CreateIterator(); It; ++It)
+	{
+		if (!FHeap::IsMarked(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void VPackage::SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor)
@@ -149,11 +160,8 @@ void VPackage::ResetRedirects()
 
 void VPackage::NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType)
 {
-	if (!UsedTupleTypes)
-	{
-		UsedTupleTypes.Set(Context, VWeakCellMap::New(Context));
-	}
-	UsedTupleTypes->Add(Context, TupleType, TupleType);
+	FCellUniqueLock Lock(Mutex);
+	WeakUsedTupleTypes.Add(TupleType);
 }
 
 void VPackage::NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport)

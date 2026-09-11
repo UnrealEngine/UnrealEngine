@@ -9,6 +9,7 @@
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"

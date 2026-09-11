@@ -3,19 +3,18 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/VVMPackage.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Templates/SharedPointerFwd.h"
 #include "VerseVM/VVMType.h"
-#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 class UVerseStruct;
 
 namespace Verse
 {
-
 struct VProgram;
-struct VPropertyType;
+struct VUniqueString;
 
 struct AUTORTFM_DISABLE VTupleType : VType
 {
@@ -26,7 +25,8 @@ struct AUTORTFM_DISABLE VTupleType : VType
 	TArrayView<TWriteBarrier<VValue>> GetElements() { return {Elements, NumElements}; }
 
 	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
-	COREUOBJECT_API void AddUStruct(FAllocationContext, UPackage* Package, UVerseStruct* Struct);
+	COREUOBJECT_API void AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct);
+	void RemoveUStruct(FAccessContext Context, UPackage* Package);
 
 	COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
 
@@ -53,14 +53,8 @@ private:
 
 	TWriteBarrier<VUniqueString> MangledName;
 
-	struct FUStructMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VValue>, TWriteBarrier<VValue>, /*bInAllowDuplicateKeys*/ false>
-	{
-		static bool Matches(KeyInitType A, KeyInitType B) { return A == B; }
-		static bool Matches(KeyInitType A, UPackage* B) { return A.Get() == B; }
-		static uint32 GetKeyHash(KeyInitType Key) { return ::PointerHash(Key.Get().AsUObject()); }
-		static uint32 GetKeyHash(UPackage* Key) { return ::PointerHash(Key); }
-	};
-	TMap<TWriteBarrier<VValue>, TWriteBarrier<VValue>, FDefaultSetAllocator, FUStructMapKeyFuncs> AssociatedUStructs;
+	// TODO(SOL-8667): This should be a weak map, but the UE GC does not support those.
+	TMap<TObjectPtr<UPackage>, TObjectPtr<UVerseStruct>> NativeTypes;
 
 	int32 NumElements;
 	TWriteBarrier<VValue> Elements[];
@@ -68,13 +62,12 @@ private:
 
 inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced)
 {
-	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Package}))
+	if (TObjectPtr<UVerseStruct>* Entry = NativeTypes.Find(Package))
 	{
-		return CastChecked<UVerseStruct>(Entry->Get().AsUObject());
+		return CastChecked<UVerseStruct>(Entry->Get());
 	}
 
 	return CreateUStruct(Context, Package, bIsInstanced);
 }
-
 } // namespace Verse
 #endif // WITH_VERSE_VM

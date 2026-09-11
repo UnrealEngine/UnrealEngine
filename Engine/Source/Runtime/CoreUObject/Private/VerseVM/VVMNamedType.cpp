@@ -5,6 +5,7 @@
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "VerseVM/VVMArray.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMValuePrinting.h"

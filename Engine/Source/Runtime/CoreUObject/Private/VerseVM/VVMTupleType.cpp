@@ -24,7 +24,7 @@ void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Elements, NumElements, TEXT("Elements"));
 
 	FCellUniqueLock Lock(Mutex);
-	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
+	Visitor.Visit(NativeTypes, TEXT("NativeTypes"));
 }
 
 void VTupleType::SerializeLayout(FAllocationContext Context, VTupleType*& This, FStructuredArchiveVisitor& Visitor)
@@ -72,7 +72,13 @@ VTupleType& VTupleType::New(FAllocationContext Context, VProgram& Program, VUniq
 void VTupleType::AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct)
 {
 	FCellUniqueLock Lock(Mutex);
-	AssociatedUStructs.Add({Context, Package}, {Context, Struct});
+	NativeTypes.Add(Package, Struct);
+}
+
+void VTupleType::RemoveUStruct(FAccessContext Context, UPackage* Package)
+{
+	FCellUniqueLock Lock(Mutex);
+	NativeTypes.Remove(Package);
 }
 
 UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced)

@@ -65,6 +65,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
