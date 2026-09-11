@@ -48,8 +48,7 @@ namespace TypedElementPrefabWidgetHelpers
 		return nullptr;
 	}
 
-	// Similar to FTypeInfoWidgetSorter but handles "Prefab" and "component" text as shown in the row widget. 
-	// Without this it would sort on "mesh_component", "transform_component", etc. while only "component" is shown in the widget.
+	// Similar to FTypeInfoWidgetSorter but sorts on the same Verse-cased strings shown in the row widget.
 	class FTypedElementPrefabWidgetSorter final : public FColumnSorterInterface
 	{
 	private:
@@ -60,22 +59,22 @@ namespace TypedElementPrefabWidgetHelpers
 			// We don't need to consider the root superclass case here since it won't be sorted against other rows
 			if (const FPrefabColumn* PrefabColumn = DataStorage.GetColumn<FPrefabColumn>(TargetRow))
 			{
-				if (const UBlueprint* PrefabBlueprint = UBlueprint::GetBlueprintFromClass(PrefabColumn->Prefab))
+				if (IsValid(PrefabColumn->Prefab))
 				{
-					return PrefabBlueprint->GetName();
+					return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabColumn->Prefab).ToString();
 				}
 			}
 			if (const FTypedElementTypeInfoDisplayOverrideColumn* DisplayOverride = DataStorage.GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(TargetRow))
 			{
 				return DisplayOverride->TypeDisplayName.ToString();
 			}
- 
+
 			const FTypedElementClassTypeInfoColumn* const Column = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow);
 			if (Column)
 			{
 				if (TObjectPtr<const UClass> TypeInfoPtr = Column->TypeInfo.Get())
 				{
-					return TypeInfoPtr->GetDisplayNameText().ToString();
+					return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(TypeInfoPtr).ToString();
 				}
 			}
 
@@ -258,21 +257,20 @@ TSharedRef<SWidget> FTypedElementPrefabWidgetConstructor::CreatePrefabHyperlinkW
 					}))
 				.Text(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
 					{
+						if (!IsValid(Prefab))
+						{
+							return LOCTEXT("PrefabTypeText", "Prefab");
+						}
 						if (IsRootRow())
 						{
-							// Root: show the superclass name, or "Prefab" if there is none
-							if (const UBlueprint* SuperBlueprint = TypedElementPrefabWidgetHelpers::GetPrefabSuperclassBlueprint(Prefab))
+							// Root: show the superclass type since the prefab itself is already open
+							if (const UClass* SuperClass = Prefab->GetSuperClass())
 							{
-								return FText::FromString(SuperBlueprint->GetName());
+								return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(SuperClass);
 							}
 							return LOCTEXT("PrefabTypeText", "Prefab");
 						}
-						// Non-root: show the prefab's own class name
-						if (const UBlueprint* PrefabBlueprint = UBlueprint::GetBlueprintFromClass(Prefab))
-						{
-							return FText::FromString(PrefabBlueprint->GetName());
-						}
-						return LOCTEXT("PrefabTypeText", "Prefab");
+						return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(Prefab);
 					}))
 				.ToolTipText(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
 					{
@@ -341,8 +339,7 @@ TSharedPtr<SWidget> FTypedElementPrefabWidgetConstructor::CreateWidget(UE::Edito
 	else if (!bUseIcon && DataStorage->HasColumns<FEntityComponentTag>(TargetRow))
 	{
 		FAttributeBinder Binder(TargetRow, DataStorage);
-		
-		// For component, simply show "component"
+
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()

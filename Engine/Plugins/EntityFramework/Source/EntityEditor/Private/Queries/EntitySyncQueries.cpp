@@ -738,9 +738,13 @@ void UEntitySyncQueries::SetupQueries_SyncTypeInfoName(UE::Editor::DataStorage::
 		Select(
 			TEXT("Add type display override column to a prefab"),
 			FObserver::OnAdd<FPrefabColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
+			[](IQueryContext& Context, RowHandle Row, const FPrefabColumn& PrefabColumn)
 			{
-				Context.AddColumn(Row, FTypedElementTypeInfoDisplayOverrideColumn{ .TypeDisplayName = LOCTEXT("PrefabTypeText", "Prefab") });
+				if (const UClass* PrefabClass = PrefabColumn.Prefab)
+				{
+					Context.AddColumn(Row, FTypedElementTypeInfoDisplayOverrideColumn{
+						.TypeDisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabClass) });
+				}
 			})
 		.Where()
 			.All<FEntityTag>()
@@ -748,14 +752,19 @@ void UEntitySyncQueries::SetupQueries_SyncTypeInfoName(UE::Editor::DataStorage::
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Add type display override column to an entity component"),
+			TEXT("Add type display override column to an entity or entity component"),
 			FObserver::OnAdd<FTypedElementClassTypeInfoColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
 			{
-				Context.AddColumn(Row, FTypedElementTypeInfoDisplayOverrideColumn{ .TypeDisplayName = LOCTEXT("ComponentTypeText", "component") });
+				if (const UClass* TypeInfoClass = TypeInfoColumn.TypeInfo.Get())
+				{
+					Context.AddColumn(Row, FTypedElementTypeInfoDisplayOverrideColumn{
+						.TypeDisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(TypeInfoClass) });
+				}
 			})
 		.Where()
-			.All<FEntityComponentTag>()
+			.Any<FEntityTag, FEntityComponentTag>()
+			.None<FPrefabColumn>()
 		.Compile());
 }
 
