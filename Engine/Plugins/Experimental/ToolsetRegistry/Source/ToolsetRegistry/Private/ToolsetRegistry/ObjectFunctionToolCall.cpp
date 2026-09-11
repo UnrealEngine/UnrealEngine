@@ -13,6 +13,7 @@
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/TransactionBufferOverride.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 #include "ToolsetRegistry/WorldContextResolver.h"
@@ -307,7 +308,7 @@ namespace UE::ToolsetRegistry
 	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson,
 		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler,
-		FToolCancellationToken CancellationToken) const
+		FToolCallContext Context) const
 	{
 		UFunction* LiveFunction = Function.Get();
 		UObject* LiveInstance = InstanceObject.Get();
@@ -449,7 +450,12 @@ namespace UE::ToolsetRegistry
 		const bool bHasReturnParam = (LiveFunction->ReturnValueOffset != MAX_uint16);
 		uint8* ReturnValueAddress = (bHasReturnParam ?
 			(FrameMemory + LiveFunction->ReturnValueOffset) : nullptr);
-		LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
+		{
+#if WITH_EDITOR
+			const FTransactionBufferOverride CaptureOverride(Context.CaptureBuffer.Get());
+#endif
+			LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
+		}
 
 		// The synchronous invocation is done; any async phase (a returned UToolCallAsyncResult) starts next.
 		if (ExceptionHandler)
@@ -474,8 +480,7 @@ namespace UE::ToolsetRegistry
 						TEXT("%s failed to return a UToolCallAsyncResult instance."),
 						*FunctionName));
 			}
-			MaybeToolCallAsyncResult.GetValue()->SetCancellationToken(
-				MoveTemp(CancellationToken));
+			MaybeToolCallAsyncResult.GetValue()->SetToolCallContext(MoveTemp(Context));
 			TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
 				ToolCallAsyncResultFutureHandler =
 					UToolCallAsyncResultFutureHandler::Create(*MaybeToolCallAsyncResult);

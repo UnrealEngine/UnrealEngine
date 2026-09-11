@@ -9,7 +9,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -37,14 +37,13 @@ public:
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
 
-	// The token handed to the most recent ExecuteToolInternal call, so a test can assert what
+	// The context handed to the most recent ExecuteToolInternal call, so a test can assert what
 	// dispatch passed down.
-	FToolCancellationToken LastCancellationToken;
+	FToolCallContext LastToolCallContext;
 
 protected:
 	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput,
-		FToolCancellationToken CancellationToken) override;
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override;
 
 	UE_API virtual FToolsetJsonSchema GetJsonSchemaInternal() const override;
 

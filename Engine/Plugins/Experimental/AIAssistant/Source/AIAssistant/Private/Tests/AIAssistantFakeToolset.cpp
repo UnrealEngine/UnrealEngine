@@ -20,10 +20,10 @@ namespace UE::AIAssistant
 
 	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput,
-		UE::ToolsetRegistry::FToolCancellationToken CancellationToken)
+		UE::ToolsetRegistry::FToolCallContext Context)
 	{
 		++ToolExecutionCountsByName.FindOrAdd(ToolName);
-		LastCancellationToken = MoveTemp(CancellationToken);
+		LastToolCallContext = MoveTemp(Context);
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
 		if (!ToolPromises.RemoveAndCopyValue(ToolName, Promise) || !Promise)
 		{

@@ -10,7 +10,7 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -69,9 +69,7 @@ namespace UE::ToolsetRegistry
 		 * @param ExceptionHandler Optional handler capturing script errors raised during the call.
 		 *   Reliable only for work done on the game thread: errors raised by a tool that continues
 		 *   on a worker thread are not captured correctly.
-		 * @param CancellationToken Optional cooperative cancellation token. Installed on any
-		 *   UToolCallAsyncResult the tool returns, completed or not, so work the tool left
-		 *   running can poll IsCanceled() and stop early.
+		 * @param Context Optional per-call context.
 		 * @return Tool call result future. (See above). When tool result does not have an error -
  		 *   Returned objects will either be (1) the object itself, or (2) a value named
  		 *   'returnValue' inside an object. And this may be null JSON value if (1) function
@@ -82,7 +80,7 @@ namespace UE::ToolsetRegistry
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson =
 			TOptional<FFunctionInputParamsJson>(),
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr,
-			FToolCancellationToken CancellationToken = {}) const;
+			FToolCallContext Context = {}) const;
 
 		/**
 		 * Returns the wrapped UFunction, or nullptr if it has been destroyed or

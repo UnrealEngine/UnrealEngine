@@ -6,6 +6,8 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
 
+#include "ToolsetRegistry/TransactionBufferOverride.h"
+
 #include "AIAssistantTestFlags.h"
 #include "AIAssistantTestObject.h"
 #include "AIAssistantTransactionBufferManager.h"
@@ -135,168 +137,19 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 				{
 					TObjectPtr<UTransBuffer> Buffer =
 						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
 
+					AddExpectedMessage(
+						TEXT("while it is active as override"),
+						ELogVerbosity::Type::Warning,
+						EAutomationExpectedMessageFlags::Contains, 1, true);
+
+					const UE::ToolsetRegistry::FTransactionBufferOverride CaptureOverride(
+						Buffer.Get());
 					const bool bResult =
 						FTransactionBufferManager::DestroyTransactionBuffer(TestBufferName);
 					TestFalse(
 						TEXT("Should return false when trying to destroy active override buffer"),
 						bResult);
-
-					FTransactionBufferManager::RestoreGlobalBuffer();
-				});
-		});
-
-	Describe("SetOverrideBuffer", [this]
-		{
-			It("returns false when OverrideBuffer is null", [this]
-				{
-					const bool bResult = FTransactionBufferManager::SetOverrideBuffer(nullptr);
-					TestFalse(TEXT("Should return false for null buffer"), bResult);
-				});
-
-			It("returns true when override is set successfully", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					const bool bResult = FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					TestTrue(TEXT("Should return true when override is set"), bResult);
-				});
-
-			It("sets the override as the active editor transaction buffer", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					TestTrue(
-						TEXT("Editor Trans should be the override buffer"),
-						GEditor->Trans.Get() == Buffer.Get());
-				});
-
-			It("returns false when an override is already active", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer1 =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					TObjectPtr<UTransBuffer> Buffer2 =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName2);
-
-					const bool bFirstResult = FTransactionBufferManager::SetOverrideBuffer(Buffer1);
-					TestTrue(TEXT("First override should succeed"), bFirstResult);
-
-					const bool bSecondResult = FTransactionBufferManager::SetOverrideBuffer(Buffer2);
-					TestFalse(
-						TEXT("Second override should fail while first is active"),
-						bSecondResult);
-
-					// Verify the first override is still active
-					TestTrue(
-						TEXT("First override buffer should still be active"),
-						GEditor->Trans.Get() == Buffer1.Get());
-				});
-		});
-
-	Describe("RestoreGlobalBuffer", [this]
-		{
-			It("restores the original global buffer after override", [this]
-				{
-					UTransactor* OriginalTrans = GEditor->Trans.Get();
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					FTransactionBufferManager::RestoreGlobalBuffer();
-					TestTrue(
-						TEXT("Editor Trans should be restored to original"),
-						GEditor->Trans.Get() == OriginalTrans);
-				});
-
-			It("clears the override state after restoration", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					FTransactionBufferManager::RestoreGlobalBuffer();
-					TestFalse(
-						TEXT("Override should not be active after restoration"),
-						FTransactionBufferManager::IsOverrideActive());
-				});
-
-			It(TEXT("restores the original global buffer after garbage collection"), [this]
-				{
-					// While the override is active the saved global buffer is not
-					// referenced by GEditor->Trans, and the manager's static state
-					// is invisible to the GC. Without an explicit root, any GC
-					// during the override window (e.g. a Blueprint compile inside
-					// an agent capture window) collects the editor's transaction
-					// buffer and restoring it asserts on a stale object handle.
-					UTransactor* OriginalTrans = GEditor->Trans.Get();
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-
-					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-
-					FTransactionBufferManager::RestoreGlobalBuffer();
-					TestTrue(
-						TEXT("Editor Trans should survive GC and be restored"),
-						GEditor->Trans.Get() == OriginalTrans);
-				});
-
-			It(TEXT("keeps a previously rooted saved buffer rooted after restore"), [this]
-				{
-					// GC roots are a flag, not a count: if the saved global
-					// buffer was already rooted by its owner, the restore must
-					// not strip that root when it removes its own.
-					UTransactor* OriginalTrans = GEditor->Trans.Get();
-					TObjectPtr<UTransBuffer> SavedBuffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					TObjectPtr<UTransBuffer> OverrideBuffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName2);
-
-					// Registry buffers are rooted at creation, so installing one
-					// as the global buffer simulates an already-rooted save.
-					GEditor->Trans = SavedBuffer;
-					FTransactionBufferManager::SetOverrideBuffer(OverrideBuffer);
-					FTransactionBufferManager::RestoreGlobalBuffer();
-
-					TestTrue(
-						TEXT("Restore must not remove a root it did not add"),
-						SavedBuffer->IsRooted());
-					TestTrue(
-						TEXT("The saved buffer should be restored"),
-						GEditor->Trans.Get() == SavedBuffer.Get());
-
-					GEditor->Trans = OriginalTrans;
-				});
-		});
-
-	Describe("IsOverrideActive", [this]
-		{
-			It("returns false when no override is set", [this]
-				{
-					TestFalse(
-						TEXT("Should return false when no override is active"),
-						FTransactionBufferManager::IsOverrideActive());
-				});
-
-			It("returns true when override is set", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					TestTrue(
-						TEXT("Should return true when override is active"),
-						FTransactionBufferManager::IsOverrideActive());
-				});
-
-			It("returns false after override is restored", [this]
-				{
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					FTransactionBufferManager::RestoreGlobalBuffer();
-					TestFalse(
-						TEXT("Should return false after override is restored"),
-						FTransactionBufferManager::IsOverrideActive());
 				});
 		});
 
@@ -316,21 +169,6 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 						Buffer.Get());
 				});
 
-			It("restores global buffer if override was active", [this]
-				{
-					UTransactor* OriginalTrans = GEditor->Trans.Get();
-					TObjectPtr<UTransBuffer> Buffer =
-						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
-					FTransactionBufferManager::SetOverrideBuffer(Buffer);
-					FTransactionBufferManager::Shutdown();
-
-					TestTrue(
-						TEXT("Global buffer should be restored after shutdown"),
-						GEditor->Trans.Get() == OriginalTrans);
-					TestFalse(
-						TEXT("Override should not be active after shutdown"),
-						FTransactionBufferManager::IsOverrideActive());
-				});
 		});
 
 	Describe("GetFilenamesFromUndoStack", [this]

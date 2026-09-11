@@ -14,9 +14,9 @@
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
-#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
@@ -215,19 +215,26 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 		return AsyncResult.Get();
 	}
 
-	// This entry point never mints a source - nothing here owns the user's stop gesture - so a
-	// standalone call is simply not cancellable.
-	const UE::ToolsetRegistry::FToolCancellationToken CancellationToken =
-		ParentCall
-		? ParentCall->GetCancellationToken()
-		: UE::ToolsetRegistry::FToolCancellationToken();
+	// This tool call entry point never mints a context of its own as it is called from within 
+	// another tool call; and is therefore attributed to, and stopped with, the parent tool call.
+	// This function needs to be callable via reflection, so it cannot be passed non-UObject
+	// parameters. Therefore, the context is passed in via the parent's UToolCallAsyncResult, which
+	// is a UObject.
+	TOptional<UE::ToolsetRegistry::FToolCallContext> MaybeContext;
+	if (const UE::ToolsetRegistry::FToolCallContext* ParentContext =
+			ParentCall ? ParentCall->GetToolCallContext() : nullptr)
+	{
+		MaybeContext.Emplace(*ParentContext);
+	}
 	// Installed on the returned handle too, so a caller polling it sees what the tool sees.
-	AsyncResult->SetCancellationToken(CancellationToken);
+	AsyncResult->SetToolCallContext(MaybeContext);
 
 	FToolDescriptor ToolDescriptor;
 	ToolDescriptor.ToolsetName = ToolsetName;
 	ToolDescriptor.ToolName = ToolName;
-	Registry->ExecuteTool(ToolDescriptor, JsonInput, CancellationToken).Next(
+	const UE::ToolsetRegistry::FToolCallContext Context =
+		MaybeContext.Get(UE::ToolsetRegistry::FToolCallContext());
+	Registry->ExecuteTool(ToolDescriptor, JsonInput, Context).Next(
 		[AsyncResult](TValueOrError<FString, FString>&& ToolResult) -> void
 		{
 			if (ToolResult.HasError())

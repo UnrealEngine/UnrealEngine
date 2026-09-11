@@ -130,39 +130,50 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletionWithNoValue()
 	return MaybeBroadcastCompletion([]() -> void {});
 }
 
-void UToolCallAsyncResult::SetCancellationToken(
-	UE::ToolsetRegistry::FToolCancellationToken InCancellationToken)
+void UToolCallAsyncResult::SetToolCallContext(
+	TOptional<UE::ToolsetRegistry::FToolCallContext> InContext)
 {
-	// A null token is not an install: the call simply isn't cancellable. Refusing it here is what
-	// lets a non-null CancellationToken stand in for "installed", and it keeps a dispatch that
-	// carries no token from consuming the one install this result gets.
-	if (!InCancellationToken.IsValid())
+	check(IsInGameThread());
+	if (!InContext.IsSet())
 	{
 		return;
 	}
-	check(IsInGameThread());
-	UE::TUniqueLock Lock(TokenLock);
-	if (CancellationToken.IsValid())
+	if (bToolCallContextInstalled.load(std::memory_order_relaxed))
 	{
 		UE_LOGF(
 			LogToolsetRegistry, Error,
-			"'%ls' already has a cancellation token installed, ignoring the second",
+			"'%ls' already has a tool call context installed, ignoring the second",
 			*GetClass()->GetName());
 		return;
 	}
-	CancellationToken = MoveTemp(InCancellationToken);
+	ToolCallContext = MoveTemp(*InContext);
+	// Release so a worker that sees the flag set also sees the fields written above it.
+	bToolCallContextInstalled.store(true, std::memory_order_release);
+}
+
+FString UToolCallAsyncResult::GetToolCallId() const
+{
+	const UE::ToolsetRegistry::FToolCallContext* Context = GetToolCallContext();
+	return Context ? Context->ToolCallId : FString();
+}
+
+const UE::ToolsetRegistry::FToolCallContext* UToolCallAsyncResult::GetToolCallContext() const
+{
+	return bToolCallContextInstalled.load(std::memory_order_acquire) ? &ToolCallContext : nullptr;
 }
 
 UE::ToolsetRegistry::FToolCancellationToken UToolCallAsyncResult::GetCancellationToken() const
 {
-	UE::TUniqueLock Lock(TokenLock);
-	return CancellationToken;
+	const UE::ToolsetRegistry::FToolCallContext* Context = GetToolCallContext();
+	return Context ? Context->CancellationToken : UE::ToolsetRegistry::FToolCancellationToken();
 }
 
 bool UToolCallAsyncResult::IsCanceled() const
 {
-	UE::TUniqueLock Lock(TokenLock);
-	return CancellationToken.IsValid() && CancellationToken->IsCanceled();
+	const UE::ToolsetRegistry::FToolCallContext* Context = GetToolCallContext();
+	return Context
+		&& Context->CancellationToken.IsValid()
+		&& Context->CancellationToken->IsCanceled();
 }
 
 void UToolCallAsyncResult::BroadcastOnCompleted()

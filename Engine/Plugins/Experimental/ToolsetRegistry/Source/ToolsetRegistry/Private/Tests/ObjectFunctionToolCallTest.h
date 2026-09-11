@@ -4,9 +4,17 @@
 
 #include "CoreMinimal.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/Transactor.h"
+#endif
+
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 #include "ObjectFunctionToolCallTest.generated.h"
+
+class UTransactor;
 
 UCLASS(BlueprintType)
 class UToolCallFakeClass : public UObject
@@ -34,6 +42,19 @@ public:
 	bool TestFuncWithTOptionalParam(TOptional<FVector> InOpt) const
 	{
 		return InOpt.IsSet();
+	}
+
+	// What GEditor->Trans was while the tool below ran, so a test can see whether the dispatch
+	// bracketed the invocation with the call's capture buffer installed.
+	static inline TWeakObjectPtr<UTransactor> BufferSeenDuringInvoke;
+
+	UFUNCTION(BlueprintCallable, Category="Main")
+	static float TestFuncRecordingTheEditorsBuffer()
+	{
+#if WITH_EDITOR
+		BufferSeenDuringInvoke = GEditor ? GEditor->Trans : nullptr;
+#endif
+		return 0.0f;
 	}
 
 	// Returns a result that is never completed here, so a test can inspect what the dispatch path

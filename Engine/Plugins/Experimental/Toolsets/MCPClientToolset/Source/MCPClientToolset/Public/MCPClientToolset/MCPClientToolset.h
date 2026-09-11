@@ -130,8 +130,7 @@ public:
 
 	// FToolset interface
 	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput,
-		FToolCancellationToken CancellationToken) override;
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override;
 	UE_API virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override;
 	UE_API virtual FString GetToolsetName()    const override;
 	UE_API virtual FString GetToolsetVersion() const override;

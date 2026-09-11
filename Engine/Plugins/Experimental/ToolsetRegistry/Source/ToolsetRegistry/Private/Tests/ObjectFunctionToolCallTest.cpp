@@ -2,6 +2,11 @@
 
 #include "ObjectFunctionToolCallTest.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
+#endif
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Tasks/Task.h"
@@ -330,11 +335,13 @@ void FObjectFunctionToolCallTest::Define()
 			// float - so an already-canceled token must not change its behaviour.
 			FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
 			Source->Cancel();
+			FToolCallContext Context;
+			Context.CancellationToken = Source;
 			FJsonValueOrError Result = ToolCall->Execute(
 				FObjectFunctionToolCall::FFunctionInputParamsJson(
 					TInPlaceType<FString>(), FString(TEXT(R"({"InFloat": 3.0})"))),
 				nullptr,
-				Source).Get();
+				Context).Get();
 
 			if (!TestTrue(TEXT("result has value"), Result.HasValue()))
 			{
@@ -356,6 +363,76 @@ void FObjectFunctionToolCallTest::Define()
 			}
 		});
 
+		It(TEXT("installs the call's capture buffer for the span the tool is invoked"), [this]
+		{
+			// The dispatch bracket. A tool's edits have to land in the host's buffer while the
+			// tool is actually running and nowhere else, so the tool records what the editor's
+			// buffer was from inside its own invocation.
+			if (!TestNotNull(TEXT("the editor is available"), GEditor)) return;
+
+			TStrongObjectPtr<UTransBuffer> CaptureBuffer(
+				NewObject<UTransBuffer>(GetTransientPackage()));
+			CaptureBuffer->Initialize(1 * 1024 * 1024);
+			UTransactor* const OriginalBuffer = GEditor->Trans;
+			UToolCallFakeClass::BufferSeenDuringInvoke = nullptr;
+
+			TStrongObjectPtr<UToolCallFakeClass> Instance(NewObject<UToolCallFakeClass>());
+			const FName FunctionName(TEXT("TestFuncRecordingTheEditorsBuffer"));
+			FToolsetToolManifestEntry Entry =
+				TestHelpers::BakeToolEntry(Instance->GetClass(), FunctionName);
+			TSharedPtr<FObjectFunctionToolCall> ToolCall =
+				FObjectFunctionToolCall::Create(Instance.Get(), FunctionName, Entry);
+			if (!TestTrue(TEXT("tool call created"), ToolCall.IsValid()))
+			{
+				return;
+			}
+
+			FToolCallContext Context;
+			Context.ToolCallId = TEXT("call-1");
+			Context.CaptureBuffer = CaptureBuffer.Get();
+			TFuture<FJsonValueOrError> Done =
+				ToolCall->Execute(TOptional<FObjectFunctionToolCall::FFunctionInputParamsJson>(),
+					nullptr, Context);
+
+			TestTrue(TEXT("the tool saw the call's capture buffer while it ran"),
+				UToolCallFakeClass::BufferSeenDuringInvoke.Get()
+					== static_cast<UTransactor*>(CaptureBuffer.Get()));
+			TestTrue(TEXT("and the editor owns its own buffer again afterwards"),
+				GEditor->Trans == OriginalBuffer);
+			TestTrue(TEXT("the call completed"), Done.Get().HasValue());
+		});
+
+		It(TEXT("leaves the editor's buffer alone when the call carries no capture buffer"), [this]
+		{
+			// The state this change ships in: hosts do not supply a buffer yet, so bracketing
+			// every invocation must be inert rather than merely harmless.
+			if (!TestNotNull(TEXT("the editor is available"), GEditor)) return;
+
+			UTransactor* const OriginalBuffer = GEditor->Trans;
+			UToolCallFakeClass::BufferSeenDuringInvoke = nullptr;
+
+			TStrongObjectPtr<UToolCallFakeClass> Instance(NewObject<UToolCallFakeClass>());
+			const FName FunctionName(TEXT("TestFuncRecordingTheEditorsBuffer"));
+			FToolsetToolManifestEntry Entry =
+				TestHelpers::BakeToolEntry(Instance->GetClass(), FunctionName);
+			TSharedPtr<FObjectFunctionToolCall> ToolCall =
+				FObjectFunctionToolCall::Create(Instance.Get(), FunctionName, Entry);
+			if (!TestTrue(TEXT("tool call created"), ToolCall.IsValid()))
+			{
+				return;
+			}
+
+			TFuture<FJsonValueOrError> Done =
+				ToolCall->Execute(TOptional<FObjectFunctionToolCall::FFunctionInputParamsJson>(),
+					nullptr, FToolCallContext{});
+
+			TestTrue(TEXT("the tool saw the editor's own buffer"),
+				UToolCallFakeClass::BufferSeenDuringInvoke.Get() == OriginalBuffer);
+			TestTrue(TEXT("which is still installed afterwards"),
+				GEditor->Trans == OriginalBuffer);
+			TestTrue(TEXT("the call completed"), Done.Get().HasValue());
+		});
+
 		It(TEXT("installs the token on the async result an asynchronous tool returns"), [this]
 		{
 			// Without the install an async tool has no way to reach its token. Asserted through
@@ -373,10 +450,12 @@ void FObjectFunctionToolCallTest::Define()
 			}
 
 			FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+			FToolCallContext Context;
+			Context.CancellationToken = Source;
 			// The tool returns a result it never completes, so this stays pending until the end.
 			TFuture<FJsonValueOrError> Pending =
 				ToolCall->Execute(TOptional<FObjectFunctionToolCall::FFunctionInputParamsJson>(),
-					nullptr, Source);
+					nullptr, Context);
 
 			// Returning here does not abandon Pending: the only way this is null is that the tool
 			// returned no result, which Execute answers with an already-fulfilled error future.

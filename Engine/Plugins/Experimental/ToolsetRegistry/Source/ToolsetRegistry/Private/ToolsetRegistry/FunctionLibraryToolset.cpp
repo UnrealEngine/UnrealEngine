@@ -165,7 +165,7 @@ namespace UE::ToolsetRegistry
 	}
 
 	TFuture<TValueOrError<FString, FString>> FFunctionLibraryToolset::ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken)
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 	{
 		using namespace UE::ToolsetRegistry::Internal;
 
@@ -202,7 +202,7 @@ namespace UE::ToolsetRegistry
 		ensureAlways(IsInGameThread());
 
 		const FString ToolNameCopy = ToolName;
-		return ToolCall->Execute(JsonParams, ExceptionHandler, MoveTemp(CancellationToken)).Next(
+		return ToolCall->Execute(JsonParams, ExceptionHandler, MoveTemp(Context)).Next(
 			[
 				Toolset,  // Capture to keep alive.
 				ToolCall = ToolCall,

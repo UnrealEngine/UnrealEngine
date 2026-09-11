@@ -4,7 +4,6 @@
 
 #include <atomic>
 
-#include "Async/Mutex.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Dom/JsonObject.h"
@@ -15,29 +14,15 @@
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
+
+#include "ToolsetRegistry/ToolCallContext.h"
 
 #include "ToolCallAsyncResult.generated.h"
 
 #define UE_API TOOLSETREGISTRY_API
-
-namespace UE::Tasks {
-
-class FCancellationToken;
-
-}
-
-namespace UE::ToolsetRegistry
-{
-	/// Producer side of a tool call's cancellation flag, one per unit of work the user can
-	/// stop. Shared so that every token derived from it keeps the flag alive; trip it with
-	/// Source->Cancel().
-	using FToolCancellationSource = TSharedRef<UE::Tasks::FCancellationToken>;
-
-	/// Read-only handle a running tool polls for cancellation. Converts from a source.
-	using FToolCancellationToken = TSharedPtr<const UE::Tasks::FCancellationToken>;
-}
 
 /// Notified when an async tool call completes successfully or with an error.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FToolCallAsyncResultCompleted,
@@ -116,19 +101,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
 	UE_API bool BroadcastOnCompletedIfComplete();
 
-	/// Install the cooperative cancellation token for the tool call that produced this result.
+	/// Install the dispatching context for the tool call that produced this result.
 	///
-	/// A result only ever *observes* cancellation. The source stays with whoever owns the returned
-	/// result.
+	/// @param InContext The call's context, or unset when the dispatcher has none to give.
 	///
-	/// @param InCancellationToken The call's token. A null token installs nothing and leaves the
-	///   result installable, so IsCanceled() keeps returning false.
+	/// @note Game thread only, may only be called at most once per result.
+	UE_API void SetToolCallContext(TOptional<UE::ToolsetRegistry::FToolCallContext> InContext);
+
+	/// Identity of the call that produced this result.
 	///
-	/// @note Game thread only, and only once per result. A tool may already be polling
-	///   IsCanceled() from a worker by the time this runs, so a second install is refused rather
-	///   than overwriting a token that is being read.
-	UE_API void SetCancellationToken(
-		UE::ToolsetRegistry::FToolCancellationToken InCancellationToken);
+	/// @returns The installed id, or an empty string when no context has been installed.
+	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
+	UE_API FString GetToolCallId() const;
+
+	/// The context installed on this result.
+	///
+	/// @returns The installed context, or null when no dispatch installed one. Valid for this
+	///   result's lifetime and never mutated after installation, so it is safe to read from any
+	///   thread.
+	UE_API const UE::ToolsetRegistry::FToolCallContext* GetToolCallContext() const;
 
 	/// The token installed on this result.
 	///
@@ -199,12 +190,13 @@ private:
 	};
 	std::atomic<ECompletionState> CompletionState{ECompletionState::Unclaimed};
 
-	// Guards installing CancellationToken, and the copy GetCancellationToken() hands out.
-	mutable UE::FMutex TokenLock;
+	// The dispatching call's context. Written once on the game thread, then immutable.
+	UE::ToolsetRegistry::FToolCallContext ToolCallContext;
 
-	// The tool call's token, or null when the call is not cancellable. Non-null *is* "installed":
-	// SetCancellationToken refuses a null token, so there is no separate flag to keep in sync.
-	UE::ToolsetRegistry::FToolCancellationToken CancellationToken;
+	// Publishes ToolCallContext. Stored with release after its fields are written and loaded
+	// with acquire, so a worker polling IsCanceled() either sees no context or sees one that
+	// is finished being written - no lock, and nothing to allocate.
+	std::atomic<bool> bToolCallContextInstalled{false};
 
 public:
 	// Get the JSON schema for an async result class' value.

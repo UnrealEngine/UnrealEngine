@@ -742,10 +742,11 @@ UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::GetJsonSchemaInternal
 }
 
 TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
-	const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken)
+	const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 {
-	// CancellationToken is deliberately unused: this client never sends MCP's
-	// notifications/cancelled, so there is nothing to stop a call already on the wire.
+	// Context is deliberately unused: this client never sends MCP's notifications/cancelled, so
+	// there is nothing to stop a call already on the wire, and the work happens on the remote
+	// server rather than on this game thread, so there is nothing local to capture.
 
 	// Case-sensitive: FString's default == is case-insensitive, which would otherwise let this
 	// intercept swallow a real server tool named e.g. "Reconnect" or "RECONNECT" too - only our own

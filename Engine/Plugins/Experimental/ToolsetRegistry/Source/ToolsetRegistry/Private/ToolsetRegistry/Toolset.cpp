@@ -17,7 +17,7 @@ namespace UE::ToolsetRegistry
 	FToolset::~FToolset() = default;
 
 	TFuture<TValueOrError<FString, FString>> FToolset::ExecuteTool(
-		const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken)
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 	{
 		if (!IsEnabled())
 		{
@@ -30,7 +30,7 @@ namespace UE::ToolsetRegistry
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeError(FString(TEXT("Tool not found")))).GetFuture();
 		}
-		return ExecuteToolInternal(ToolName, JsonInput, MoveTemp(CancellationToken));
+		return ExecuteToolInternal(ToolName, JsonInput, MoveTemp(Context));
 	}
 
 	bool FToolset::IsEnabled() const

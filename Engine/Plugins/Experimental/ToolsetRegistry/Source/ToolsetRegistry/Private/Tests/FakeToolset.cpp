@@ -24,9 +24,9 @@ namespace UE::ToolsetRegistry
 	FFakeToolset::~FFakeToolset() = default;
 
 	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken)
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 	{
-		LastCancellationToken = MoveTemp(CancellationToken);
+		LastToolCallContext = MoveTemp(Context);
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
 		if (!ToolPromises.RemoveAndCopyValue(ToolName, Promise) || !Promise)
 		{

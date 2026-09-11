@@ -9,7 +9,6 @@ namespace UE::AIAssistant
 {
 
 // Manager for creating and managing multiple independent transaction buffers.
-// Allows for the creation of separate undo buffers that temporarily override the global buffer.
 class FTransactionBufferManager
 {
 public:
@@ -47,24 +46,9 @@ public:
 
 	// Shutdown and cleanup all transaction buffers.
 	// Should be called during module shutdown.
-	// Restores any active overrides and clears all registered buffers.
+	// Unroots and clears every registered buffer.
 	static void Shutdown();
 
-	// Override the global undo buffer with the provided buffer.
-	// The original global undo buffer is saved on first call and can be restored at any time.
-	//
-	// @param OverrideBuffer The transaction buffer to use as override.
-	// @return True if the override was set successfully, false otherwise.
-	static bool SetOverrideBuffer(UTransactor* OverrideBuffer);
-
-	// Clears the current override and restores the global undo buffer that was saved when
-	// SetOverrideBuffer was first called.
-	static void RestoreGlobalBuffer();
-
-	// Check if there is currently an override buffer active.
-	//
-	// @return True if an override buffer is active, false otherwise
-	static bool IsOverrideActive();
 
 	// Extract all package path names from an undo stack.
 	// Iterates through active transactions (those that haven't been undone) starting at

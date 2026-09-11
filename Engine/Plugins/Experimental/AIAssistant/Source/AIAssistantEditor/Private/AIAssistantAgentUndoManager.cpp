@@ -123,13 +123,14 @@ namespace UE::AIAssistant
 		{
 			return MakeError(FString(TEXT("Agent transaction buffer unavailable")));
 		}
-		if (!FTransactionBufferManager::SetOverrideBuffer(Buffer))
+		OpenWindow = MakeUnique<FOpenWindow>();
+		OpenWindow->CaptureOverride.Emplace(Buffer);
+		if (!OpenWindow->CaptureOverride->IsActive())
 		{
+			OpenWindow.Reset();
 			return MakeError(FString(
 				TEXT("Failed to override the global transaction buffer")));
 		}
-
-		OpenWindow = MakeUnique<FOpenWindow>();
 		OpenWindow->ConversationId = ConversationId;
 		OpenWindow->ToolCallName = ToolCallName;
 		OpenWindow->Store = MakeUnique<FAgentUndoRecordStore>();
@@ -337,10 +338,6 @@ namespace UE::AIAssistant
 		{
 			(void)Buffer->End();
 			Buffer->SetRecordStore(nullptr);
-		}
-		if (FTransactionBufferManager::IsOverrideActive())
-		{
-			FTransactionBufferManager::RestoreGlobalBuffer();
 		}
 		return MoveTemp(Window->Store);
 	}

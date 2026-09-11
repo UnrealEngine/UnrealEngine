@@ -2,6 +2,8 @@
 
 #include "Containers/Array.h"
 #include "CoreGlobals.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/SharedPointer.h"
@@ -186,12 +188,16 @@ namespace UE::AIAssistant
 					return File.DisplayName.Contains(TEXT("AgentUndoBackendSpec"));
 				});
 		}
+	// The editor's own transaction buffer, so a spec can tell whether a capture
+	// window's redirect is installed and whether it was put back.
+	UTransactor* OriginalTransBuffer = nullptr;
 	END_DEFINE_SPEC(FAIAssistantAgentUndoStagingBackendSpec)
 
 	void FAIAssistantAgentUndoStagingBackendSpec::Define()
 	{
 		BeforeEach([this]
 		{
+			OriginalTransBuffer = GEditor ? GEditor->Trans : nullptr;
 			Inner = MakeShared<FRecordingInnerBackend>();
 			Backend = MakeShared<FAgentUndoStagingBackend>(Inner);
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
@@ -211,8 +217,8 @@ namespace UE::AIAssistant
 			Object.Reset();
 			PackagedObject.Reset();
 			Package.Reset();
-			(void)TestFalse(
-				TEXT("NoOverrideLeaked"), FTransactionBufferManager::IsOverrideActive());
+			(void)TestTrue(
+				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
 		});
 
 		It(TEXT("commits the window and completes the inner scope on Complete"), [this]
@@ -277,8 +283,8 @@ namespace UE::AIAssistant
 			(void)TestTrue(TEXT("BeginFailed"), Result.HasError());
 			(void)TestFalse(
 				TEXT("WindowClosed"), Backend->GetUndoManager().IsCaptureWindowOpen());
-			(void)TestFalse(
-				TEXT("NoOverrideLeaked"), FTransactionBufferManager::IsOverrideActive());
+			(void)TestTrue(
+				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
 		});
 
 		It(TEXT("runs a second tool call without rollback while a window is already open"), [this]

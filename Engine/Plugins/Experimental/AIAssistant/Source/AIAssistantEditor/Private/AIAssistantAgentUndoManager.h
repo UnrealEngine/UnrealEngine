@@ -11,6 +11,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
+#include "ToolsetRegistry/TransactionBufferOverride.h"
+
 #include "AIAssistantAgentUndoRecords.h"
 
 class UAIAssistantAgentTransBuffer;
@@ -168,6 +170,7 @@ private:
 		FString ToolCallName;
 		TUniquePtr<FAgentUndoRecordStore> Store;
 		TUniquePtr<FAgentCreatedObjectTracker> Tracker;
+		TOptional<UE::ToolsetRegistry::FTransactionBufferOverride> CaptureOverride;
 	};
 
 	/**

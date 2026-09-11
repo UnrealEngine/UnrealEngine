@@ -96,25 +96,22 @@ namespace UE::ToolsetRegistry
 		///
 		/// @param ToolName Fully-qualified "ToolsetName.ToolName" of the tool to execute.
 		/// @param JsonInput JSON object of the tool's input parameters.
-		/// @param CancellationToken Optional cooperative cancellation token handed to the owning
-		///   toolset.
+		/// @param Context Optional per-call context handed to the owning toolset.
 		/// @returns A future holding the tool's JSON result, or an error string if the tool could
 		///   not be executed (for example, no such tool) or reported a failure.
 		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
-			const FString& ToolName, const FString& JsonInput,
-			FToolCancellationToken CancellationToken = {});
+			const FString& ToolName, const FString& JsonInput, FToolCallContext Context = {});
 
 		/// Execute a tool from a registered toolset handler.
 		///
 		/// @param ToolDescriptor Toolset and tool names of the tool to execute.
 		/// @param JsonInput JSON object of the tool's input parameters.
-		/// @param CancellationToken Optional cooperative cancellation token handed to the owning
-		///   toolset.
+		/// @param Context Optional per-call context handed to the owning toolset.
 		/// @returns A future holding the tool's JSON result, or an error string if the tool could
 		///   not be executed (for example, no such tool) or reported a failure.
 		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FToolDescriptor& ToolDescriptor, const FString& JsonInput,
-			FToolCancellationToken CancellationToken = {});
+			FToolCallContext Context = {});
 
 		// Iterate all registered toolsets.
 		UE_API void ForEachToolset(
@@ -213,8 +210,8 @@ namespace UE::ToolsetRegistry
 		bool RegisterToolsetForPlugin(FName PluginName, TSharedPtr<FToolset> ToolsetHandler) const { return FToolsetRegistry::Get()->RegisterToolsetForPlugin(PluginName, ToolsetHandler); }
 		void UnregisterToolsetsForPlugin(FName PluginName) const { FToolsetRegistry::Get()->UnregisterToolsetsForPlugin(PluginName); }
 		TSharedPtr<FToolset> Find(const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessage = nullptr) const { return FToolsetRegistry::Get()->Find(ToolsetName, LogErrors, ErrorMessage); }
-		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolName, JsonInput, MoveTemp(CancellationToken)); }
-		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCancellationToken CancellationToken = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolDescriptor, JsonInput, MoveTemp(CancellationToken)); }
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FString& ToolName, const FString& JsonInput, FToolCallContext Context = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolName, JsonInput, MoveTemp(Context)); }
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCallContext Context = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolDescriptor, JsonInput, MoveTemp(Context)); }
 		void ForEachToolset(TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const { FToolsetRegistry::Get()->ForEachToolset(Callback); }
 		TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
 		FToolsetRegistry::FOnToolsetRegistryChanged& OnToolsetRegistered() const { return FToolsetRegistry::Get()->OnToolsetRegistered(); }

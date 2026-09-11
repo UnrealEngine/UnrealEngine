@@ -559,8 +559,7 @@ namespace UE::ToolsetRegistry
 
 	protected:
 		TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-			const FString& ToolName, const FString& JsonInput,
-			FToolCancellationToken CancellationToken) override
+			const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override
 		{
 			bThrottlingSuppressedDuringExecution = IsBackgroundCPUThrottlingSuppressed();
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
@@ -604,16 +603,18 @@ namespace UE::ToolsetRegistry
 				Toolset->AddFakeToolCall(TEXT("Tool"));
 
 			const FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
-			Registry->ExecuteTool(TEXT("Fake.Tool"), FString(), Source);
+			FToolCallContext Context;
+			Context.CancellationToken = Source;
+			Registry->ExecuteTool(TEXT("Fake.Tool"), FString(), Context);
 
 			if (TestTrue(TEXT("the toolset received a token"),
-				Toolset->LastCancellationToken.IsValid()))
+				Toolset->LastToolCallContext.CancellationToken.IsValid()))
 			{
 				TestFalse(TEXT("not canceled at dispatch"),
-					Toolset->LastCancellationToken->IsCanceled());
+					Toolset->LastToolCallContext.CancellationToken->IsCanceled());
 				Source->Cancel();
 				TestTrue(TEXT("canceling the caller's source is observed through it"),
-					Toolset->LastCancellationToken->IsCanceled());
+					Toolset->LastToolCallContext.CancellationToken->IsCanceled());
 			}
 			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
 		});
@@ -634,7 +635,7 @@ namespace UE::ToolsetRegistry
 
 			TFuture<TValueOrError<FString, FString>> ToolCall =
 				Registry->ExecuteTool(TEXT("Fake.Tool"), FString());
-			TestFalse(TEXT("no token forwarded"), Toolset->LastCancellationToken.IsValid());
+			TestFalse(TEXT("no token forwarded"), Toolset->LastToolCallContext.CancellationToken.IsValid());
 			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
 			// An invalid token is also the state of a toolset dispatch never reached, so the
 			// assertion above only means something alongside this: a call that didn't arrive
@@ -671,7 +672,9 @@ namespace UE::ToolsetRegistry
 			TStrongObjectPtr<UToolCallAsyncResultString> ParentCall(
 				NewObject<UToolCallAsyncResultString>());
 			const FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
-			ParentCall->SetCancellationToken(Source);
+			FToolCallContext ParentContext;
+			ParentContext.CancellationToken = Source;
+			ParentCall->SetToolCallContext(ParentContext);
 
 			UToolCallAsyncResultString* SubCall = UToolsetRegistry::ExecuteTool(
 				TEXT("ParentCallFake"), TEXT("Tool"), TEXT("{}"), ParentCall.Get());
@@ -681,7 +684,7 @@ namespace UE::ToolsetRegistry
 				// The token reached the toolset as well as the returned handle, so the running
 				// tool and its caller observe the same cancellation.
 				TestTrue(TEXT("the toolset received the parent's token"),
-					Toolset->LastCancellationToken.IsValid());
+					Toolset->LastToolCallContext.CancellationToken.IsValid());
 
 				Source->Cancel();
 				TestTrue(TEXT("canceling the parent's source stops the sub-call too"),
@@ -732,7 +735,7 @@ namespace UE::ToolsetRegistry
 					Standalone->GetCancellationToken().IsValid());
 				TestFalse(TEXT("and so it never reports cancellation"), Standalone->IsCanceled());
 				TestFalse(TEXT("nor was one forwarded to the toolset"),
-					Toolset->LastCancellationToken.IsValid());
+					Toolset->LastToolCallContext.CancellationToken.IsValid());
 			}
 
 			Registry->UnregisterToolset(Toolset);

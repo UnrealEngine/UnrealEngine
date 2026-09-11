@@ -10,7 +10,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -28,7 +28,7 @@ public:
 
 	TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput,
-		UE::ToolsetRegistry::FToolCancellationToken CancellationToken) override;
+		UE::ToolsetRegistry::FToolCallContext Context) override;
 
 	UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
@@ -47,9 +47,9 @@ public:
 	TMap<FString, TArray<TValueOrError<FString, FString>>> ToolResultsByName;
 	TMap<FString, int32> ToolExecutionCountsByName;
 
-	// The token handed to the most recent ExecuteToolInternal call, so a test can assert what the
+	// The context handed to the most recent ExecuteToolInternal call, so a test can assert what the
 	// dispatch path passed down.
-	UE::ToolsetRegistry::FToolCancellationToken LastCancellationToken;
+	UE::ToolsetRegistry::FToolCallContext LastToolCallContext;
 
 private:
 	FString Name;

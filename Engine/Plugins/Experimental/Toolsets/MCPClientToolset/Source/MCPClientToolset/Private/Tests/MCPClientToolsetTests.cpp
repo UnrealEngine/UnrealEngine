@@ -999,7 +999,7 @@ void FMCPClientToolsetSpec::Define()
 			TValueOrError<FString, FString> Result =
 				Toolset->ExecuteToolInternal(
 					TEXT("reconnect"), FString(),
-					UE::ToolsetRegistry::FToolCancellationToken()).Get();
+					UE::ToolsetRegistry::FToolCallContext()).Get();
 
 			if (!TestTrue(TEXT("resolved with a value"), Result.HasValue())) { return; }
 			const TSharedPtr<FJsonObject> Parsed = ParseObject(Result.GetValue());
@@ -1023,7 +1023,7 @@ void FMCPClientToolsetSpec::Define()
 			TValueOrError<FString, FString> Result =
 				Toolset->ExecuteToolInternal(
 					TEXT("reconnect"), FString(),
-					UE::ToolsetRegistry::FToolCancellationToken()).Get();
+					UE::ToolsetRegistry::FToolCallContext()).Get();
 
 			TestTrue(TEXT("has error"), Result.HasError());
 		});
@@ -1047,7 +1047,7 @@ void FMCPClientToolsetSpec::Define()
 			TValueOrError<FString, FString> Result =
 				Toolset->ExecuteToolInternal(
 					TEXT("reconnect"), FString(),
-					UE::ToolsetRegistry::FToolCancellationToken()).Get();
+					UE::ToolsetRegistry::FToolCallContext()).Get();
 
 			TestTrue(TEXT("reached the real tools/call path and failed there, not locally"),
 				Result.HasError());

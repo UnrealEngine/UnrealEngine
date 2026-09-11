@@ -247,8 +247,7 @@ namespace UE::ToolsetRegistry
 	}
 
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
-		const FString& ToolsetAndToolName, const FString& JsonInput,
-		FToolCancellationToken CancellationToken)
+		const FString& ToolsetAndToolName, const FString& JsonInput, FToolCallContext Context)
 	{
 		// Split the tool name to get the toolset name and the actual tool name.
 		TValueOrError<FToolDescriptor, FString> ToolDescriptor =
@@ -260,12 +259,11 @@ namespace UE::ToolsetRegistry
 		}
 
 		// Execute the tool.
-		return ExecuteTool(ToolDescriptor.StealValue(), JsonInput, MoveTemp(CancellationToken));
+		return ExecuteTool(ToolDescriptor.StealValue(), JsonInput, MoveTemp(Context));
 	}
 
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
-		const FToolDescriptor& ToolDescriptor, const FString& JsonInput,
-		FToolCancellationToken CancellationToken)
+		const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCallContext Context)
 	{
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
 		if (!FoundToolsetHandler)
@@ -293,7 +291,7 @@ namespace UE::ToolsetRegistry
 
 		// Execute the tool.
 		return (*FoundToolsetHandler)->ExecuteTool(
-				ToolDescriptor.ToolName, JsonInput, MoveTemp(CancellationToken))
+				ToolDescriptor.ToolName, JsonInput, MoveTemp(Context))
 			.Then([ThrottleOptOutHandle](TFuture<TValueOrError<FString, FString>> Future)
 			{
 #if WITH_EDITOR

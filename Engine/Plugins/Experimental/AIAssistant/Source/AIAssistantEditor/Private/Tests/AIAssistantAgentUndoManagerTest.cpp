@@ -100,12 +100,16 @@ namespace UE::AIAssistant
 			return true;
 		}
 
+	// The editor's own transaction buffer, so a spec can tell whether a capture
+	// window's redirect is installed and whether it was put back.
+	UTransactor* OriginalTransBuffer = nullptr;
 	END_DEFINE_SPEC(FAIAssistantAgentUndoManagerSpec)
 
 	void FAIAssistantAgentUndoManagerSpec::Define()
 	{
 		BeforeEach([this]
 		{
+			OriginalTransBuffer = GEditor ? GEditor->Trans : nullptr;
 			Manager = MakeUnique<FAgentUndoManager>();
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
 			Object->SetFlags(RF_Transactional);
@@ -116,8 +120,8 @@ namespace UE::AIAssistant
 		{
 			Manager.Reset();
 			Object.Reset();
-			(void)TestFalse(
-				TEXT("NoOverrideLeaked"), FTransactionBufferManager::IsOverrideActive());
+			(void)TestTrue(
+				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
 		});
 
 		Describe(TEXT("capture windows"), [this]
@@ -202,7 +206,7 @@ namespace UE::AIAssistant
 					return;
 				}
 				(void)TestTrue(
-					TEXT("OverrideActive"), FTransactionBufferManager::IsOverrideActive());
+					TEXT("OverrideActive"), GEditor && GEditor->Trans != OriginalTransBuffer);
 				(void)Manager->AbortCaptureWindow();
 			});
 
@@ -219,8 +223,8 @@ namespace UE::AIAssistant
 				Manager->DiscardCaptureWindow();
 
 				(void)TestFalse(TEXT("WindowClosed"), Manager->IsCaptureWindowOpen());
-				(void)TestFalse(
-					TEXT("OverrideRestored"), FTransactionBufferManager::IsOverrideActive());
+				(void)TestTrue(
+					TEXT("OverrideRestored"), GEditor && GEditor->Trans == OriginalTransBuffer);
 				ExpectMutatedState();
 				(void)TestEqual(
 					TEXT("NothingQueued"), Manager->GetEntryCount(TEXT("conv-1")), 0);
@@ -378,8 +382,8 @@ namespace UE::AIAssistant
 				// The window is gone and its changes stay applied (never restore
 				// into a world that is changing underneath us).
 				(void)TestFalse(TEXT("WindowClosed"), Manager->IsCaptureWindowOpen());
-				(void)TestFalse(
-					TEXT("OverrideRestored"), FTransactionBufferManager::IsOverrideActive());
+				(void)TestTrue(
+					TEXT("OverrideRestored"), GEditor && GEditor->Trans == OriginalTransBuffer);
 				ExpectMutatedState();
 			});
 
