@@ -156,6 +156,8 @@ namespace UnrealBuildTool
 			return String.IsNullOrEmpty(extraArgs) ? [] : CommandLineArguments.Split(extraArgs);
 		}
 
+		private static readonly TimeSpan CancelKeyPressForceExitDelay = TimeSpan.FromSeconds(15);
+
 		/// <summary>
 		/// Event handler for the Console.CancelKeyPress event
 		/// </summary>
@@ -166,11 +168,15 @@ namespace UnrealBuildTool
 			Console.CancelKeyPress -= CancelKeyPressAsync;
 			Console.WriteLine($"UnrealBuildTool: Ctrl-{(e.SpecialKey == ConsoleSpecialKey.ControlC ? "C" : "Break")} pressed. Exiting...");
 
-			// Delay a few seconds to allow for the process to exit normally
-			await Task.Delay(2000);
+			// Allow the process to exit normally. Cancel is deliberately left unset, so a run with no executor
+			// handler is still killed immediately by the runtime re-raising the signal.
+			await Task.Delay(CancelKeyPressForceExitDelay);
 
-			// While the Ctrl-C handler fixes most instances of a zombie process, we still need to 
-			// force an exit from the process to handle _all_ cases.  Ctrl-C should not be a regular event! 
+			// Reaching here means an executor claimed the Ctrl-C but never finished cancelling.
+			Console.WriteLine($"UnrealBuildTool: cancellation did not complete within {CancelKeyPressForceExitDelay.TotalSeconds:0} seconds. Forcing exit.");
+
+			// While the Ctrl-C handler fixes most instances of a zombie process, we still need to
+			// force an exit from the process to handle _all_ cases.  Ctrl-C should not be a regular event!
 			// Note: this could be a dotnet (6.0.302) on macOS issue.  Recheck with next release if this is still required.
 			Environment.Exit(-1);
 		}
@@ -189,10 +195,10 @@ namespace UnrealBuildTool
 
 			ILogger Logger = Log.Logger;
 
-			// When running RunUBT.sh on a Mac we need to install a Ctrl-C handler, or hitting Ctrl-C from a terminal
-			// or from cancelling a build within Xcode, can leave a dotnet process in a zombie state. 
-			// By putting this in, the Ctrl-C may not be handled immediately, but it shouldn't leave a blocking zombie process
-			if (OperatingSystem.IsMacOS())
+			// On Unix, hitting Ctrl-C from a terminal or cancelling a build within Xcode can leave a dotnet
+			// process in a zombie state, and an executor that stalls while cancelling will hang the build.
+			// The Ctrl-C may not be handled immediately, but it shouldn't leave a blocking zombie process.
+			if (!OperatingSystem.IsWindows())
 			{
 				Console.CancelKeyPress += CancelKeyPressAsync;
 			}

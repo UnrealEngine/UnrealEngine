@@ -1042,7 +1042,7 @@ namespace uba
 		}
 	}
 
-	// Args: $1=host_pid  $2=cgroup_path (empty if unavailable)  $3=host_pgid.
+	// Args: $1=host_pid  $2=cgroup_path (empty if unavailable)  $3=host_pgid (empty when shared with the caller).
 	// /proc walk catches setsid/nsjail descendants that kill(-pgid) misses; three passes catch grandchildren.
 	static const char kWatchdogScript[] =
 		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
@@ -1067,14 +1067,30 @@ namespace uba
 		"  done; "
 		"fi";
 
+	// True when we are the foreground process group of our controlling terminal, and so the target of its
+	// ctrl-c. /dev/tty resolves the terminal even when stdin and stdout are redirected to files.
+	static bool IsTerminalForegroundGroup()
+	{
+		int fd = ::open("/dev/tty", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		pid_t foreground = tcgetpgrp(fd);
+		::close(fd);
+		return foreground != -1 && foreground == getpgrp();
+	}
+
 	void SetupOrphanReaper()
 	{
-		if (setpgid(0, 0) != 0 && errno != EPERM) {}
+		// Leaving the terminal's process group would break ctrl-c, so a foreground build forgoes the
+		// group kill and relies on cgroup.kill or the /proc walk instead.
+		bool isForeground = IsTerminalForegroundGroup();
+		if (!isForeground)
+			if (setpgid(0, 0) != 0 && errno != EPERM) {}
 
 		TryCreateSessionCgroup();
 
 		pid_t parentPid = getpid();
-		pid_t parentPgid = getpgrp();
+		pid_t parentPgid = isForeground ? 0 : getpgrp();
 
 		pid_t watcher = fork();
 		if (watcher < 0)
@@ -1086,7 +1102,11 @@ namespace uba
 
 			char hostStr[16], pgidStr[16];
 			snprintf(hostStr, sizeof(hostStr), "%d", (int)parentPid);
-			snprintf(pgidStr, sizeof(pgidStr), "%d", (int)parentPgid);
+			// An empty pgid disables the group kill; "0" would mean the watchdog's own group.
+			if (parentPgid)
+				snprintf(pgidStr, sizeof(pgidStr), "%d", (int)parentPgid);
+			else
+				pgidStr[0] = 0;
 			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
 			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
 			execve("/bin/sh", argv, ::environ);

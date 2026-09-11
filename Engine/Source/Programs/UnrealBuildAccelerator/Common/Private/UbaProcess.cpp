@@ -427,7 +427,8 @@ namespace uba
 			ThreadExit();
 
 			#if !PLATFORM_WINDOWS
-			pthread_sigmask(SIG_BLOCK, &oldMask, nullptr);
+			// SIG_BLOCK would union oldMask in, leaving SIGINT blocked.
+			pthread_sigmask(SIG_SETMASK, &oldMask, nullptr);
 			#endif
 
 			m_messageThreadDone.Set();
@@ -2856,8 +2857,9 @@ namespace uba
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_init (%s)"), strerror(errno));
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
-			// Reset signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling
-			// thread's signal mask - meaning spawned children would never receive SIGINT from ctrl-c.
+			// Reset signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling thread's
+			// signal mask - children would otherwise inherit a mask suppressing signals they handle themselves.
+			// This is not what delivers ctrl-c to them: POSIX_SPAWN_SETSID below detaches them from the terminal.
 			sigset_t emptymask;
 			sigemptyset(&emptymask);
 			res = posix_spawnattr_setsigmask(&attr, &emptymask);
