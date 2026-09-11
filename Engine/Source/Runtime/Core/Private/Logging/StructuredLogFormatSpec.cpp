@@ -27,6 +27,18 @@ void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringVi
 namespace UE::Logging::Private
 {
 
+static void LogJsonFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
+{
+	if (FCbValue Accessor = Field.GetValue(); Accessor.GetType() == ECbFieldType::String)
+	{
+		Serialization::Private::AppendQuotedJsonString(Out, Accessor.AsString());
+	}
+	else
+	{
+		LogFieldValue(Out, Field);
+	}
+}
+
 void LogFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
 {
 	switch (FCbValue Accessor = Field.GetValue(); Accessor.GetType())
@@ -81,7 +93,7 @@ void LogFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
 				bNeedsComma = true;
 				Serialization::Private::AppendQuotedJsonString(Out, It.GetName());
 				Out.AppendChar(':').AppendChar(' ');
-				LogFieldValue(Out, It);
+				LogJsonFieldValue(Out, It);
 			}
 			Out.AppendChar('}');
 		}
@@ -98,7 +110,7 @@ void LogFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
 					Out.AppendChar(',').AppendChar(' ');
 				}
 				bNeedsComma = true;
-				LogFieldValue(Out, It);
+				LogJsonFieldValue(Out, It);
 			}
 			Out.AppendChar(']');
 		}

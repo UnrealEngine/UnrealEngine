@@ -71,6 +71,28 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		Fields.AddCustom(ANSITEXTVIEW("CustomById"), 128, MakeMemoryView(CustomById));
 		Fields.AddCustom(ANSITEXTVIEW("CustomByName"), ANSITEXTVIEW("Custom"), MakeMemoryView(CustomByName));
 
+		Fields.BeginObject(ANSITEXTVIEW("ObjectWithStrings"));
+		Fields.AddString(ANSITEXTVIEW("A"), ANSITEXTVIEW("One"));
+		Fields.AddString(ANSITEXTVIEW("B"), ANSITEXTVIEW("Two, Three"));
+		Fields.AddString(ANSITEXTVIEW("C"), ANSITEXTVIEW("\"Quote\" and \\Slash\\ and \tTab"));
+		Fields.AddInteger(ANSITEXTVIEW("D"), 4);
+		Fields.EndObject();
+
+		Fields.BeginArray(ANSITEXTVIEW("ArrayWithStrings"));
+		Fields.AddString(ANSITEXTVIEW("One"));
+		Fields.AddString(ANSITEXTVIEW("Two, Three"));
+		Fields.AddString(ANSITEXTVIEW("\"Quote\""));
+		Fields.EndArray();
+
+		Fields.BeginArray(ANSITEXTVIEW("ArrayWithNestedStrings"));
+		Fields.BeginObject();
+		Fields.AddString(ANSITEXTVIEW("Name"), ANSITEXTVIEW("Inner"));
+		Fields.EndObject();
+		Fields.BeginArray();
+		Fields.AddString(ANSITEXTVIEW("Deep"));
+		Fields.EndArray();
+		Fields.EndArray();
+
 		Fields.BeginObject(ANSITEXTVIEW("ObjectText"));
 		Fields.AddInteger(ANSITEXTVIEW("X"), 1);
 		Fields.AddInteger(ANSITEXTVIEW("Y"), 2);
@@ -214,6 +236,14 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(UTF8TEXT("{CustomById}"), ANSITEXTVIEW(R"({"Id":128,"Data":"ERITFBUWFxg="})"));
 	Test(UTF8TEXT("{CustomByName}"), ANSITEXTVIEW(R"({"Name":"Custom","Data":"GRobHA=="})"));
 
+	// A string nested in the JSON fallback for an object or an array is quoted and escaped, unlike a
+	// string formatted as a top-level field value, where it is written verbatim.
+	Test(UTF8TEXT("{ObjectWithStrings}"), ANSITEXTVIEW(R"({"A": "One", "B": "Two, Three", "C": "\"Quote\" and \\Slash\\ and \tTab", "D": 4})"));
+	Test(UTF8TEXT("{ArrayWithStrings}"), ANSITEXTVIEW(R"(["One", "Two, Three", "\"Quote\""])"));
+	Test(UTF8TEXT("{ArrayWithNestedStrings}"), ANSITEXTVIEW(R"([{"Name": "Inner"}, ["Deep"]])"));
+	Test(UTF8TEXT("{ObjectWithStrings/A}"), ANSITEXTVIEW(R"(One)"), {.bAllowSubObjectReferences = true});
+	Test(UTF8TEXT("{ArrayWithStrings[1]}"), ANSITEXTVIEW(R"(Two, Three)"), {.bAllowSubObjectReferences = true});
+
 	// Test an object with a $text field.
 	Test(UTF8TEXT("{ObjectText}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
 
@@ -342,6 +372,11 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	TestLoc(LOCTEXT("ObjectId", "{ObjectId}"), ANSITEXTVIEW(R"(354fa969c46eb24d1ea03026)"));
 	TestLoc(LOCTEXT("CustomById", "{CustomById}"), ANSITEXTVIEW(R"({"Id":128,"Data":"ERITFBUWFxg="})"));
 	TestLoc(LOCTEXT("CustomByName", "{CustomByName}"), ANSITEXTVIEW(R"({"Name":"Custom","Data":"GRobHA=="})"));
+
+	// Strings nested in the JSON fallback are quoted for localized formats too.
+	TestLoc(LOCTEXT("ObjectWithStrings", "{ObjectWithStrings}"), ANSITEXTVIEW(R"({"A": "One", "B": "Two, Three", "C": "\"Quote\" and \\Slash\\ and \tTab", "D": 4})"));
+	TestLoc(LOCTEXT("ArrayWithStrings", "{ArrayWithStrings}"), ANSITEXTVIEW(R"(["One", "Two, Three", "\"Quote\""])"));
+	TestLoc(LOCTEXT("ArrayWithNestedStrings", "{ArrayWithNestedStrings}"), ANSITEXTVIEW(R"([{"Name": "Inner"}, ["Deep"]])"));
 
 	// Test an object with a $text field.
 	TestLoc(LOCTEXT("ObjectText", "{ObjectText}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
