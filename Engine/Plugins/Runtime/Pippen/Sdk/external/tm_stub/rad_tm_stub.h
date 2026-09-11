@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 #ifndef _RAD_TM_
 #define _RAD_TM_
 
