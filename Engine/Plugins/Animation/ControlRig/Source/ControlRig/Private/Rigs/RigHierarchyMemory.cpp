@@ -490,15 +490,14 @@ void FLocalBlockAllocator::FreeSlice(FSliceHeader* Slice)
 int32 FLocalBlockAllocator::AllocateBlock(uint32 InNewMemorySize, uint32 Alignment)
 {
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Elements);
-	// Double the current allocation on each grow, capped at MAX_GROW_BLOCK_SIZE.
-	// This gives O(log N) block count for typical hierarchies and fixed MAX_GROW_BLOCK_SIZE increments
-	// for very large ones. Overshoot is reclaimed by ConsolidateTopologyAllocator at
-	// PostConstruction. The request always wins if it exceeds the computed size.
+	// Each grow adds the larger of MAX_GROW_BLOCK_SIZE and an eighth of the allocation, and never more
+	// than the allocation itself, keeping the block count O(log N). The request wins if it exceeds that.
 	// For the initial block, honour the requested size with a 2 K floor.
 	const uint32 MinBlockSize = (NumAllocatedBlocks > 0)
-		? FMath::Min(AllocatedSize, (uint32)CVarRigMaxGrowBlockSize.GetValueOnAnyThread())
+		? FMath::Min(AllocatedSize, FMath::Max((uint32)CVarRigMaxGrowBlockSize.GetValueOnAnyThread(), AllocatedSize / 8))
 		: (uint32)CVarRigMinBlockSize.GetValueOnAnyThread();
-	InNewMemorySize = FMath::Max(InNewMemorySize, MinBlockSize);
+	// The whole-block free slice takes the block size as its own size, so it carries the slice alignment.
+	InNewMemorySize = Align(FMath::Max(InNewMemorySize, MinBlockSize), ALLOC_MIN_ALIGNMENT);
 
 	// PrevOffsetAndBlock stores the prev offset in 24 bits scaled by ALLOC_MIN_ALIGNMENT,
 	// capping a single block at (PREV_OFFSET_SENTINEL - 1) * 8 = ~128 MiB. No single rig

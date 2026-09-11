@@ -56,8 +56,8 @@ LLM_DECLARE_TAG_API(ControlRig_Hierarchy_Elements, CONTROLRIG_API);
  * RequiredSize to a compile-time constant, eliminating the Align() call and forwarding
  * stalls. Five tail caches mirror FreeList.Last() so the hot-path size check and split
  * need no pointer indirection. On a miss the list is lazily sorted; if still no fit,
- * CoalesceAll() merges deferred frees and retries before growing a new block -- doubling
- * up to MAX_GROW_BLOCK_SIZE per step, then in fixed MAX_GROW_BLOCK_SIZE increments.
+ * CoalesceAll() merges deferred frees and retries before growing a new block -- each grow
+ * adds the larger of MAX_GROW_BLOCK_SIZE and an eighth of the allocation.
  *
  * Reset(BlockSize) reuses all existing blocks when AllocatedSize >= min(BlockSize, ~128 MiB),
  * avoiding FMemory::Malloc calls on the hot CopyFrom path. If BlockSize exceeds the single-
@@ -89,9 +89,7 @@ public:
 	// Minimum initial block size; requests below this are rounded up to avoid per-alloc overhead.
 	// Runtime override: Rig.Allocator.MinBlockSize CVar.
 	static constexpr uint32 MIN_ALLOWED_BLOCK_SIZE = 1024 * 2;
-	// Per-grow cap; once AllocatedSize reaches this, each subsequent block is exactly this size.
-	// Construction-event rigs add elements incrementally and stay multi-block. 16 K doubles the
-	// memory headroom before the 256-block index wrap (~4 MiB) vs the prior 8 K cap (~2 MiB).
+	// Floor on a grow step; a grow adds this much, or an eighth of the allocation when that is larger.
 	// Runtime override: Rig.Allocator.MaxGrowBlockSize CVar.
 	static constexpr uint32 MAX_GROW_BLOCK_SIZE    = 1024 * 16;
 	// Base alignment guaranteed for all allocations and the granularity of every slice size.
