@@ -682,7 +682,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
       return null;
    };
 
-   const forcePreflights = tab?.toLowerCase() === "swarm" || tab?.toLowerCase() === "presubmit";
+   const forcePreflights = !!jobTab?.showPreflights || tab?.toLowerCase() === "swarm" || tab?.toLowerCase() === "presubmit";
    let preflightStartedByUserId: string | undefined;
 
    if (!forcePreflights && !filter.showOthersPreflights) {
