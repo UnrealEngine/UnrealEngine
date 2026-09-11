@@ -5168,7 +5168,8 @@ void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
 	};
 
 	uint64 Flags = Prop ? Prop->GetCastFlags() : 0;
-	if (HasAny<ContainerMask>(Flags))
+	// additional Prop check to quell static analysis
+	if (Prop && HasAny<ContainerMask>(Flags))
 	{
 		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
 		{
