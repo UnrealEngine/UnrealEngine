@@ -5,7 +5,6 @@
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
-#include "UObject/UObjectThreadContext.h"
 
 namespace UE::Ness
 {
@@ -22,11 +21,7 @@ static FDefaultStruct* NewDefaultStruct(UScriptStruct::ICppStructOps& Ops)
 	uint32 Size = sizeof(FDefaultStruct) + Ops.GetSize();
 	FDefaultStruct Header = {Ops};
 	FDefaultStruct* Out = new (FMemory::MallocZeroed(Size)) FDefaultStruct(Header);
-	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	ThreadContext.IsInConstructor++; // Hack: FWaterBrushActorDefaults is doing ConstructorHelpers::FObjectFinder<UCurveFloat>
 	Ops.Construct(Out->Instance);
-	ThreadContext.IsInConstructor--;
-	check(ThreadContext.IsInConstructor >= 0);
 	return Out;
 }
 
