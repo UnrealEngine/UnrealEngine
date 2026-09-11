@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using UnrealBuildBase;
@@ -2791,6 +2792,10 @@ namespace Gauntlet
 
 	public class AndroidDeviceFactory : IDeviceFactory
 	{
+		// Device data json is written by build scripts and device pool configuration outside this repository,
+		// which are permitted a trailing comma.
+		private static readonly JsonSerializerOptions DeviceDataJsonOptions = new() { AllowTrailingCommas = true };
+
 		public bool CanSupportPlatform(UnrealTargetPlatform? Platform)
 		{
 			return Platform == UnrealTargetPlatform.Android;
@@ -2802,7 +2807,7 @@ namespace Gauntlet
 
 			if (!string.IsNullOrEmpty(InParam))
 			{
-				DeviceData = fastJSON.JSON.Instance.ToObject<AndroidDeviceData>(InParam);
+				DeviceData = JsonSerializer.Deserialize<AndroidDeviceData>(InParam, DeviceDataJsonOptions);
 			}
 
 			return new TargetDeviceAndroid(InRef, DeviceData, InCachePath);
