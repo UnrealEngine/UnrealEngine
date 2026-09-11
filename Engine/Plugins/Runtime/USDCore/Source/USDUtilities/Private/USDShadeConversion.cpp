@@ -41,6 +41,7 @@
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
+#include "UDIMUtilities.h"
 
 #if WITH_EDITOR
 #include "Factories/TextureFactory.h"

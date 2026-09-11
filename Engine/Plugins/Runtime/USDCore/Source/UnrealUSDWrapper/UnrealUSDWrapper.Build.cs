@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using Microsoft.Extensions.Logging;
 using System.Linq;
 using System.IO;
 using System.Collections.Generic;
@@ -16,14 +15,11 @@ namespace UnrealBuildTool.Rules
 			// Must be set to true if the USD SDK was compiled with PXR_ENABLE_RUNTIME_MEMORY_OVERLOADS=ON
 			// Only relevant on Windows since on Linux/Mac, the UE allocators will always be used
 			bool bEnableUEAllocatorsInUSD = true;
-
+			bool bIsUsdSdkEnabled = EnableUsdSdk(Target, Module);
+			
 			// Only Windows require memory overloads in the USD SDK
 			bool bPlatformNeedsUsdMemoryOverloads = Target.Platform == UnrealTargetPlatform.Win64;
-			bool bUseUsdMemoryOverloads = bEnableUEAllocatorsInUSD && bPlatformNeedsUsdMemoryOverloads;
-
-			bool bIsUsdSdkEnabled = EnableUsdSdk(Target, Module, bUseUsdMemoryOverloads);
-
-			bool bEnableUsdMemoryOverloads = bIsUsdSdkEnabled && bUseUsdMemoryOverloads;
+			bool bEnableUsdMemoryOverloads = bIsUsdSdkEnabled && bEnableUEAllocatorsInUSD && bPlatformNeedsUsdMemoryOverloads;
 			Module.PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
 
 			Module.PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
@@ -200,7 +196,7 @@ namespace UnrealBuildTool.Rules
 			}
 		}
 
-		static bool EnableUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module, bool bUseUsdMemoryOverloads)
+		static bool EnableUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module)
 		{
 			// USD SDK has been built against Python 3 and won't launch if the editor is using Python 2
 
@@ -220,15 +216,13 @@ namespace UnrealBuildTool.Rules
 				bEnableUsdSdk = false;
 			}
 
-			// UE and USD have to agree on an allocator before they can exchange allocations. With the memory overloads USD
-			// allocates through the UE allocator, so they always agree and any target works. Without them USD uses the ANSI C
-			// allocators directly, and we're left with the memory manager in USDMemory.h, which overrides the operators new and
-			// delete on each module with versions that use either the ANSI (so USD-compatible) allocators or the UE allocators
-			// when appropriate. That can't work in a monolithic build, as the primary game module will already define overrides
-			// for operator new and delete with the standard UE allocators: Since we can only have one operator new/delete override
-			// on the entire monolithic executable, we can't define our own overrides. Additionally, the ANSI allocator does not
-			// work properly with FMallocPoisonProxy. Consequently, FMallocPoisonProxy has to be disabled. The only way around it
-			// is by forcing the ansi allocator and disabling FMallocPoisonProxy in your project's target file
+			// If you want to use USD in a monolithic target, you'll have to use the ANSI allocator.
+			// USD always uses the ANSI C allocators directly. In a DLL UE build (so not monolithic) we can just override the operators new and delete
+			// on each module with versions that use either the ANSI (so USD-compatible) allocators or the UE allocators (ModuleBoilerplate.h) when appropriate.
+			// In a monolithic build we can't do that, as the primary game module will already define overrides for operator new and delete with
+			// the standard UE allocators: Since we can only have one operator new/delete override on the entire monolithic executable, we can't define our own overrides.
+			// Additionally, the ANSI allocator does not work properly with FMallocPoisonProxy. Consequently, FMallocPoisonProxy has to be disabled.
+			// The only way around it is by forcing the ansi allocator and disabling FMallocPoisonProxy in your project's target file
 			// (YourProject/Source/YourProject.Target.cs) file like this:
 			//
 			//		public class YourProject : TargetRules
@@ -250,7 +244,6 @@ namespace UnrealBuildTool.Rules
 			bool bIsGameOrMonolithic = Target.LinkType == TargetLinkType.Monolithic || Target.Type == TargetType.Client || Target.Type == TargetType.Server || Target.Type == TargetType.Game;
 			if (bEnableUsdSdk &&
 				bIsGameOrMonolithic &&
-				!bUseUsdMemoryOverloads &&
 				((Target.StaticAllocator != StaticAllocatorType.Ansi) || !Target.GlobalDefinitions.Contains("UE_USE_MALLOC_FILL_BYTES=0"))
 			)
 			{
@@ -260,18 +253,6 @@ namespace UnrealBuildTool.Rules
 			else
 			{
 				Module.PublicDefinitions.Add("USD_FORCE_DISABLED=0");
-			}
-
-			// Conversely, the ANSI allocator is the one thing the memory overloads can't live with: FORCE_ANSI_ALLOCATOR makes
-			// ModuleBoilerplate.h leave the operators new and delete alone, so UE would free with the CRT what USD allocated
-			// with FMemory (_aligned_malloc), crashing on the first USD container that crosses the dll boundary
-			if (bEnableUsdSdk && bUseUsdMemoryOverloads && Target.StaticAllocator == StaticAllocatorType.Ansi)
-			{
-				Target.Logger.LogWarning(
-					"Target '{Target}' uses the USD SDK with the ANSI allocator: Remove 'StaticAllocator = StaticAllocatorType.Ansi' "
-						+ "from its target file, as USD doesn't need it anymore and it will crash on startup.",
-					Target.Name
-				);
 			}
 
 			return bEnableUsdSdk;
