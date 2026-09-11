@@ -115,6 +115,7 @@ namespace UE::UAF::Tests
 	class FVariables_FindReplaceCrossAssetPlainNode;
 	class FDataInterfaceCompile;
 	struct FUAFSystemTests;
+	struct FUAFAnimTreeBindingTestFixture;
 }
 
 enum class EAnimNextEditorDataNotifType : uint8
@@ -296,6 +297,7 @@ protected:
 	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionCreation;
 	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionOpenInWorkspace;
 	friend class UE::UAF::Tests::FVariables_FindReplaceCrossAssetPlainNode;
+	friend struct UE::UAF::Tests::FUAFAnimTreeBindingTestFixture;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FAnimNextAssetItemDetails;
 	friend class UE::UAF::Editor::FAnimNextGraphItemDetails;

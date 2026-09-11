@@ -24,6 +24,7 @@
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
+#include "UAFAnimTreeTestUtils.h"
 #include "UObject/Package.h"
 
 namespace UE::UAF::AnimNode::Tests
@@ -49,18 +50,6 @@ namespace UE::UAF::AnimNode::Tests
 			Graph->GetSchema()->CreateDefaultNodesForGraph(*Graph);
 		}
 	};
-
-	// The descriptor type is always named explicitly: TInstancedStruct<Base>::Make(Derived) has a variadic overload
-	// that would otherwise slice the argument down to Base.
-	template<typename DescType>
-	static UUAFAnimTreeEdGraphNode* AddNode(UUAFAnimTreeEdGraph& Graph, const DescType& Desc)
-	{
-		FGraphNodeCreator<UUAFAnimTreeEdGraphNode> NodeCreator(Graph);
-		UUAFAnimTreeEdGraphNode* Node = NodeCreator.CreateNode(/*bSelectNewNode*/ false);
-		Node->NodeData = TInstancedStruct<FUAFAnimNodeDesc>::Make<DescType>(Desc);
-		NodeCreator.Finalize();
-		return Node;
-	}
 
 	static void Link(UUAFAnimTreeEdGraphNode& Child, UEdGraphPin* ParentInputPin)
 	{
