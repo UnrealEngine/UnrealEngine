@@ -1483,8 +1483,10 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
-		private const ulong LinkImageMemoryFloor = 1024UL * 1024 * 1024;
-		private const ulong LinkArchiveMemoryFloor = 384UL * 1024 * 1024;
+		private const ulong LinkMemoryPerObject = 6UL * 1024 * 1024;
+		private const ulong LinkImageMemoryFloor = 900UL * 1024 * 1024;
+		private const ulong LinkArchiveMemoryFloor = 320UL * 1024 * 1024;
+		private const ulong LinkAppleMemoryFloor = 150UL * 1024 * 1024;
 		private static readonly string[] s_linkArchiveExtensions = [".lib", ".a"];
 
 		private static ulong GetPredictedMemoryUsage(LinkedAction action)
@@ -1494,14 +1496,20 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
-			ulong objectBytes = (ulong)action.PrerequisiteItems.Sum(item =>
-			{
-				item.ResetCachedInfo();
-				return Math.Max(0, item.Length);
-			});
+			ulong objectBytes = (ulong)action.PrerequisiteItems.Count(i => i.HasExtension(".obj") || i.HasExtension(".o")) * LinkMemoryPerObject;
 
-			bool producesArchive = s_linkArchiveExtensions.Any(ext => action.StatusDescription.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
-			ulong floor = producesArchive ? LinkArchiveMemoryFloor : LinkImageMemoryFloor;
+			UnrealTargetPlatform platform = action.Target?.Platform ?? BuildHostPlatform.Current.Platform;
+			ulong floor;
+			if (platform.IsInGroup(UnrealPlatformGroup.Apple))
+			{
+				floor = LinkAppleMemoryFloor;
+			}
+			else
+			{
+				bool producesArchive = s_linkArchiveExtensions.Any(ext => action.StatusDescription.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+				floor = producesArchive ? LinkArchiveMemoryFloor : LinkImageMemoryFloor;
+			}
+
 			return Math.Max(floor, objectBytes);
 		}
 
