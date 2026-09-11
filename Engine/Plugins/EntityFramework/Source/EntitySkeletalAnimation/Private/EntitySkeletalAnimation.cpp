@@ -113,10 +113,13 @@ const IEntitySkeletonModifierImplInterface* skeletal_animation::CacheModifierImp
 
 TValueOrError<UObject*, skeletal_animation::EAssetError> skeletal_animation::GetUEAsset() const
 {
-	TNonNullPtr<asset> VerseAsset = GetAsset();
-	if (UObject* Asset = VerseAsset->GetSoftObjectPtr().Get())
+	if (InternalAsset->GetObject().IsInitialized())
 	{
-		return MakeValue(Asset);
+		TNonNullPtr<asset> VerseAsset = GetAsset();
+		if (UObject* Asset = VerseAsset->GetSoftObjectPtr().Get())
+		{
+			return MakeValue(Asset);
+		}
 	}
 	return MakeError(EAssetError::UnloadedAsset);
 }
