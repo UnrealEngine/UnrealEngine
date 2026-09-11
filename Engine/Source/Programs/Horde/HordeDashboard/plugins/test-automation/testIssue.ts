@@ -342,6 +342,8 @@ class TestIssueHandler implements ITestIssueData {
                 tests?.forEach(test => this._fetchedTests.add(test));
             }
             phases?.forEach(phase => this._fetchedPhases.add(phase));
+
+            this.setIndexUpdated();
         } finally {
             this.setQueryLoading(false);
         }
