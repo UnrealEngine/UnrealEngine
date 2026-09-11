@@ -5134,6 +5134,9 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		{
 			//not drawn in game or in game view.
 			NewShapeActor->SetActorHiddenInGame(true);
+
+			NewShapeActor->SetSelected(Hierarchy->IsSelected(ControlKey));
+
 			NewShapeActors.Add(NewShapeActor);
 			ShapeDefinitions.Add(ShapeDef);
 		}
