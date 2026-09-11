@@ -875,8 +875,11 @@ namespace HordeServer.Jobs.TestData
 		{
 			FilterDefinition<TestSessionDocument> filter = FilterDefinition<TestSessionDocument>.Empty;
 			FilterDefinitionBuilder<TestSessionDocument> filterBuilder = Builders<TestSessionDocument>.Filter;
-			SortDefinition<TestSessionDocument> sortDefinition = Builders<TestSessionDocument>.Sort.Combine(
-				Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder),
+			SortDefinition<TestSessionDocument> buildOrderSortDefinition = Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder);
+			SortDefinition<TestSessionDocument> groupSortDefinition = Builders<TestSessionDocument>.Sort.Combine(
+				Builders<TestSessionDocument>.Sort.Ascending(x => x.StreamId),
+				Builders<TestSessionDocument>.Sort.Ascending(x => x.NameRef),
+				buildOrderSortDefinition,
 				Builders<TestSessionDocument>.Sort.Descending(x => x.Id));
 
 			filter &= filterBuilder.In(x => x.StreamId, streamIds);
@@ -942,28 +945,31 @@ namespace HordeServer.Jobs.TestData
 					BsonDocument groupStage = new BsonDocument("$group", new BsonDocument
 					{
 						{ "_id", new BsonDocument { { "s", "$sid" }, { "t", "$tid" }, { "m", "$m" } } },
-						{ "docs", new BsonDocument("$push", "$$ROOT") },
+						{ "ids", new BsonDocument("$push", "$_id") },
 					});
-					BsonDocument sliceStage = new BsonDocument("$project", new BsonDocument("docs", new BsonDocument("$slice", new BsonArray { "$docs", maxSessionsPerTest.Value })));
-					BsonDocument unwindStage = new BsonDocument("$unwind", "$docs");
-					BsonDocument replaceRootStage = new BsonDocument("$replaceRoot", new BsonDocument("newRoot", "$docs"));
+					BsonDocument sliceStage = new BsonDocument("$project", new BsonDocument("ids", new BsonDocument("$slice", new BsonArray { "$ids", maxSessionsPerTest.Value })));
+					BsonDocument unwindStage = new BsonDocument("$unwind", "$ids");
+					BsonDocument projectIdStage = new BsonDocument("$project", new BsonDocument("_id", "$ids"));
 
-					// $group/$push/$slice keeps each group's own sessions ordered, but groups themselves come out in no particular order, so the result is re-sorted below.
-					results = await _testSessions.Aggregate()
+					// $group/$push/$slice keeps each group's own session ids ordered, but groups themselves come out in no particular order - overall order is restored below once full documents are fetched.
+					List<TestSessionId> cappedIds = (await _testSessions.Aggregate()
 						.Match(filter)
-						.Sort(sortDefinition)
+						.Sort(groupSortDefinition)
 						.AppendStage<BsonDocument>(groupStage)
 						.AppendStage<BsonDocument>(sliceStage)
 						.AppendStage<BsonDocument>(unwindStage)
-						.AppendStage<TestSessionDocument>(replaceRootStage)
-						.ToListAsync(cancellationToken);
+						.AppendStage<BsonDocument>(projectIdStage)
+						.ToListAsync(cancellationToken))
+						.ConvertAll(x => new TestSessionId(x["_id"].AsObjectId));
+
+					results = await _testSessions.Find(Builders<TestSessionDocument>.Filter.In(x => x.Id, cappedIds)).ToListAsync(cancellationToken);
 
 					// Restores overall order across (test, metadata) groups - callers like TestHealthService regroup by test id and take history.First() as "latest", which needs this to hold across metadata combinations too.
 					results = results.OrderByDescending(x => x.BuildCommitOrder).ThenByDescending(x => x.Id.Id).ToList();
 				}
 				else
 				{
-					results = await _testSessions.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+					results = await _testSessions.Find(filter).Sort(buildOrderSortDefinition).ToListAsync(cancellationToken);
 				}
 			}
 
