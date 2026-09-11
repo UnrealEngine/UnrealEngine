@@ -3,9 +3,12 @@
 #include "AIAssistantConfig.h"
 
 #include "Containers/Set.h"
+#include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantLog.h"
@@ -83,6 +86,41 @@ namespace UE::AIAssistant
 			// Use the default config.
 			(void)Config.FromJson(FString());
 		}
+		// TODO: Remove these temporary defaults when EDA conversations support model and subagent settings.
+#if defined(UE_AIASSISTANT_DEFAULT_MODEL) || defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
+		TSharedPtr<FJsonObject> DevOptions;
+		if (Config.DevOptionsRawJson.IsEmpty())
+		{
+			DevOptions = MakeShared<FJsonObject>();
+		}
+		else
+		{
+			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Config.DevOptionsRawJson), DevOptions);
+		}
+		if (DevOptions.IsValid())
+		{
+			bool bAddedDefault = false;
+#if defined(UE_AIASSISTANT_DEFAULT_MODEL)
+			if (!DevOptions->HasField(TEXT("model_override")))
+			{
+				DevOptions->SetStringField(TEXT("model_override"), TEXT(UE_AIASSISTANT_DEFAULT_MODEL));
+				bAddedDefault = true;
+			}
+#endif
+#if defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
+			if (!DevOptions->HasField(TEXT("enable_dynamic_subagents")))
+			{
+				DevOptions->SetBoolField(TEXT("enable_dynamic_subagents"), UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS != 0);
+				bAddedDefault = true;
+			}
+#endif
+			if (bAddedDefault)
+			{
+				Config.DevOptionsRawJson.Reset();
+				FJsonSerializer::Serialize(DevOptions.ToSharedRef(), TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Config.DevOptionsRawJson));
+			}
+		}
+#endif
 		return Config;
 	}
 }

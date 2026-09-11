@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Dom/JsonObject.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "AIAssistantConfig.h"
 #include "Tests/AIAssistantTemporaryDirectory.h"
@@ -14,9 +17,10 @@
 
 using namespace UE::AIAssistant;
 
+// TODO: Remove the temporary ProgramContext flag when EDA conversations support model and subagent settings.
 BEGIN_DEFINE_SPEC(FAIAssistantConfigTest,
 	"AIAssistant.Assistant.Config",
-	AIAssistantTest::Flags)
+	AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
 
 	// Creates a temporary configuration file.
 	class FTemporaryConfig
@@ -89,6 +93,22 @@ void FAIAssistantConfigTest::Define()
 			(void)TestEqual(
 				TEXT("load_timeout_in_seconds"), Config.LoadTimeoutInSeconds,
 				FConfig::DefaultLoadTimeoutInSeconds);
+			// TODO: Remove these compiled-default checks when EDA conversations support model and subagent settings.
+			TSharedPtr<FJsonObject> DevOptions;
+			if (!TestTrue(TEXT("Valid dev options"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Config.DevOptionsRawJson.IsEmpty() ? TEXT("{}") : Config.DevOptionsRawJson), DevOptions) && DevOptions.IsValid()))
+			{
+				return;
+			}
+#if defined(UE_AIASSISTANT_DEFAULT_MODEL)
+			TestEqual(TEXT("Default model"), DevOptions->GetStringField(TEXT("model_override")), TEXT(UE_AIASSISTANT_DEFAULT_MODEL));
+#else
+			TestFalse(TEXT("No compiled model override"), DevOptions->HasField(TEXT("model_override")));
+#endif
+#if defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
+			TestEqual(TEXT("Default dynamic subagents"), DevOptions->GetBoolField(TEXT("enable_dynamic_subagents")), UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS != 0);
+#else
+			TestFalse(TEXT("No compiled dynamic subagent override"), DevOptions->HasField(TEXT("enable_dynamic_subagents")));
+#endif
 		});
 
 		It(TEXT("Returns config with main URL set"), [this]() -> void
@@ -113,9 +133,78 @@ void FAIAssistantConfigTest::Define()
 			FTemporaryConfig TemporaryConfig(
 				TEXT(R"json({"dev_options": {"foo":"bar"}})json"));
 			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
-			(void)TestEqual(
-				TEXT("dev_options"), Config.DevOptionsRawJson, TEXT(R"json({"foo":"bar"})json"));
+			TSharedPtr<FJsonObject> DevOptions;
+			if (!TestTrue(TEXT("Valid dev options"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Config.DevOptionsRawJson), DevOptions) && DevOptions.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Unrelated option"), DevOptions->GetStringField(TEXT("foo")), TEXT("bar"));
+			// TODO: Remove these compiled-default checks when EDA conversations support model and subagent settings.
+#if defined(UE_AIASSISTANT_DEFAULT_MODEL)
+			TestEqual(TEXT("Default model"), DevOptions->GetStringField(TEXT("model_override")), TEXT(UE_AIASSISTANT_DEFAULT_MODEL));
+#else
+			TestFalse(TEXT("No compiled model override"), DevOptions->HasField(TEXT("model_override")));
+#endif
+			// TODO: Remove these compiled-default checks when EDA conversations support dynamic subagent settings.
+#if defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
+			TestEqual(TEXT("Default dynamic subagents"), DevOptions->GetBoolField(TEXT("enable_dynamic_subagents")), UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS != 0);
+#else
+			TestFalse(TEXT("No compiled dynamic subagent override"), DevOptions->HasField(TEXT("enable_dynamic_subagents")));
+#endif
 		});
+
+		It(TEXT("Preserves an explicit model override"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options":{"model_override":"opus","enable_dynamic_subagents":true}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestEqual(TEXT("dev_options"), Config.DevOptionsRawJson, TEXT(R"json({"model_override":"opus","enable_dynamic_subagents":true})json"));
+		});
+
+		It(TEXT("Preserves a model override map"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options":{"model_override":{"chat.verse-coding-claude":"gpt-astra"},"enable_dynamic_subagents":false}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestEqual(TEXT("dev_options"), Config.DevOptionsRawJson, TEXT(R"json({"model_override":{"chat.verse-coding-claude":"gpt-astra"},"enable_dynamic_subagents":false})json"));
+		});
+
+		It(TEXT("Preserves a null model override"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options":{"model_override":null,"enable_dynamic_subagents":null}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestEqual(TEXT("dev_options"), Config.DevOptionsRawJson, TEXT(R"json({"model_override":null,"enable_dynamic_subagents":null})json"));
+		});
+
+		// TODO: Remove this compiled-default test when EDA conversations support dynamic subagent settings.
+#if defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
+		It(TEXT("Defaults dynamic subagents with an explicit model override"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options":{"model_override":"opus"}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TSharedPtr<FJsonObject> DevOptions;
+			if (!TestTrue(TEXT("Valid dev options"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Config.DevOptionsRawJson), DevOptions) && DevOptions.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Explicit model"), DevOptions->GetStringField(TEXT("model_override")), TEXT("opus"));
+			TestEqual(TEXT("Default dynamic subagents"), DevOptions->GetBoolField(TEXT("enable_dynamic_subagents")), UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS != 0);
+		});
+#endif
+
+		// TODO: Remove this compiled-default test when EDA conversations support model and subagent settings.
+#if defined(UE_AIASSISTANT_DEFAULT_MODEL)
+		It(TEXT("Defaults the model while dynamic subagents are explicitly disabled"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options":{"enable_dynamic_subagents":false}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TSharedPtr<FJsonObject> DevOptions;
+			if (!TestTrue(TEXT("Valid dev options"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Config.DevOptionsRawJson), DevOptions) && DevOptions.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Default model"), DevOptions->GetStringField(TEXT("model_override")), TEXT(UE_AIASSISTANT_DEFAULT_MODEL));
+			TestFalse(TEXT("Explicitly disabled dynamic subagents"), DevOptions->GetBoolField(TEXT("enable_dynamic_subagents")));
+		});
+#endif
 
 		It(TEXT("Returns config ignoring additional fields"), [this]() -> void
 		{
