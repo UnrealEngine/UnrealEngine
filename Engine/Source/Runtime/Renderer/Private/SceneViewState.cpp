@@ -73,16 +73,6 @@ static uint64 GetGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer, bool
 	return Size;
 }
 
-static uint64 GetTextureReadbackGPUSizeBytes(const FRHIGPUTextureReadback* TextureReadback, bool bLogSizes)
-{
-	uint64 Size = TextureReadback ? TextureReadback->GetGPUSizeBytes() : 0;
-	if (bLogSizes && Size)
-	{
-		UE_LOGF(LogRenderer, Log, "LogSizes\tTextureReadback\t0x%p\t%ls\t%llu", TextureReadback, *TextureReadback->GetName().ToString(), Size);
-	}
-	return Size;
-}
-
 static uint64 GetBufferReadbackGPUSizeBytes(const FRHIGPUBufferReadback* BufferReadback, bool bLogSizes)
 {
 	uint64 Size = BufferReadback ? BufferReadback->GetGPUSizeBytes() : 0;
@@ -91,11 +81,6 @@ static uint64 GetBufferReadbackGPUSizeBytes(const FRHIGPUBufferReadback* BufferR
 		UE_LOGF(LogRenderer, Log, "LogSizes\tBufferReadback\t%p\t%ls\t%llu", BufferReadback, *BufferReadback->GetName().ToString(), Size);
 	}
 	return Size;
-}
-
-uint64 FHZBOcclusionTester::GetGPUSizeBytes(bool bLogSizes) const
-{
-	return ResultsReadback.IsValid() ? GetTextureReadbackGPUSizeBytes(ResultsReadback.Get(), bLogSizes) : 0;
 }
 
 uint64 FPersistentSkyAtmosphereData::GetGPUSizeBytes(bool bLogSizes) const
@@ -493,7 +478,6 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	//  MaterialTextureBilinearWrapedSamplerCache
 	//  MaterialTextureBilinearClampedSamplerCache
 
-	TotalSize += HZBOcclusionTests.GetGPUSizeBytes(bLogSizes);
 	TotalSize += PersistentSkyAtmosphereData.GetGPUSizeBytes(bLogSizes);
 	TotalSize += EyeAdaptationManager.GetGPUSizeBytes(bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(CombinedLUTRenderTarget, bLogSizes);

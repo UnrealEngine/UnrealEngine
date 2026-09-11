@@ -96,7 +96,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsHairStrandGeometry : 1;
 	uint32 bSupportsDOFHybridScattering : 1;
 	uint32 bNeedsExtraMobileFrames : 1;
-	uint32 bSupportsHZBOcclusion : 1;
 	uint32 bSupportsWaterIndirectDraw : 1;
 	uint32 bSupportsAsyncPipelineCompilation : 1;
 	uint32 bSupportsVertexShaderSRVs : 1; // Whether SRVs can be bound to vertex shaders (may be independent from ManualVertexFetch)
@@ -689,12 +688,6 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bNeedsExtraMobileFrames;
-	}
-
-	static inline const bool GetSupportsHZBOcclusion(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsHZBOcclusion;
 	}
 
 	static inline const bool GetSupportsWaterIndirectDraw(const FStaticShaderPlatform Platform)

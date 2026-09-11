@@ -353,13 +353,6 @@ public:
 	}
 };
 
-/** A batched occlusion primitive. */
-struct FOcclusionPrimitive
-{
-	FVector Center;
-	FVector Extent;
-};
-
 // An occlusion query pool with frame based lifetime management
 class FFrameBasedOcclusionQueryPool
 {
@@ -447,51 +440,6 @@ private:
 
 	/** The number of instances for instanced stereo rendering */
 	uint32 NumInstances;
-};
-
-class FHZBOcclusionTester : public FRenderResource
-{
-public:
-	FHZBOcclusionTester();
-	~FHZBOcclusionTester() = default;
-
-	// FRenderResource interface
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseRHI() override;
-	
-	uint32 GetNum() const { return Primitives.Num(); }
-
-	uint32 AddBounds( const FVector& BoundsOrigin, const FVector& BoundsExtent );
-	void Submit(FRDGBuilder& GraphBuilder, const FViewInfo& View);
-
-	void MapResults(FRHICommandListImmediate& RHICmdList);
-	void UnmapResults(FRHICommandListImmediate& RHICmdList);
-	bool IsVisible( uint32 Index ) const;
-
-	bool IsValidFrame(uint32 FrameNumber) const;
-
-	void SetValidFrameNumber(uint32 FrameNumber);
-
-	uint64 GetGPUSizeBytes(bool bLogSizes) const;
-
-private:
-	enum { SizeX = 256 };
-	enum { SizeY = 256 };
-	enum { FrameNumberMask = 0x7fffffff };
-	enum { InvalidFrameNumber = 0xffffffff };
-
-	TArray< FOcclusionPrimitive, SceneRenderingAllocator >	Primitives;
-
-	const uint8*						ResultsBuffer;
-	int32								ResultsBufferRowPitch;
-	TUniquePtr<FRHIGPUTextureReadback>	ResultsReadback;
-
-	bool IsInvalidFrame() const;
-
-	// set ValidFrameNumber to a number that cannot be set by SetValidFrameNumber so IsValidFrame will return false for any frame number
-	void SetInvalidFrameNumber();
-
-	uint32 ValidFrameNumber;
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

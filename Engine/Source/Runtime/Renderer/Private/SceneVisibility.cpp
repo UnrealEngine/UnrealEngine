@@ -130,17 +130,6 @@ static TAutoConsoleVariable<int32> CVarInvertTemporalJitterY(
 	TEXT("Whether or not to invert the Y value of jittered positions for temporal AA."),
 	ECVF_RenderThreadSafe);
 
-static int32 GHZBOcclusion = 0;
-static FAutoConsoleVariableRef CVarHZBOcclusion(
-	TEXT("r.HZBOcclusion"),
-	GHZBOcclusion,
-	TEXT("Defines which occlusion system is used.\n")
-	TEXT(" 0: Hardware occlusion queries\n")
-	TEXT(" 1: Use HZB occlusion system (default, less GPU and CPU cost, more conservative results)")
-	TEXT(" 2: Force HZB occlusion system (overrides rendering platform preferences)"),
-	ECVF_RenderThreadSafe
-	);
-
 int32 GOcclusionFeedback_Enable = 0;
 static FAutoConsoleVariableRef CVarOcclusionFeedback_Enable(
 	TEXT("r.OcclusionFeedback.Enable"),
@@ -2846,7 +2835,6 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, View(ViewPacket.View)
 	, ViewState(*ViewPacket.ViewState)
 	, ViewElementPDI(ViewPacket.ViewElementPDI)
-	, HZBOcclusionTests(ViewState.HZBOcclusionTests)
 	, OcclusionFeedback(ViewState.OcclusionFeedback)
 	, PrimitiveOcclusionHistorySet(ViewState.Occlusion.PrimitiveOcclusionHistorySet)
 	, HistoryElementIdCache(ViewState.Occlusion.HistoryElementIdCache)
@@ -3038,14 +3026,6 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 						bThrottleFeedbackTest = true;
 					}
 				}
-				else if (OcclusionState.bHZBOcclusion)
-				{
-					if (HZBOcclusionTests.IsValidFrame(PrimitiveOcclusionHistory->LastTestFrameNumber))
-					{
-						bIsOccluded = !HZBOcclusionTests.IsVisible(PrimitiveOcclusionHistory->HZBTestIndex);
-						bOcclusionStateIsDefinite = true;
-					}
-				}
 				else
 				{
 					// Read the occlusion query results.
@@ -3219,10 +3199,6 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 					const FVector BoundExtent = OcclusionBounds.BoxExtent;
 
 					Visitor.AddOcclusionFeedback(FOcclusionFeedbackEntry(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery), BoundOrigin, BoundExtent));
-				}
-				else if (OcclusionState.bHZBOcclusion)
-				{
-					Visitor.AddHZBBounds(FHZBBound(PrimitiveOcclusionHistory, OcclusionBounds.Origin, OcclusionBounds.BoxExtent));
 				}
 				else
 				{
@@ -3463,13 +3439,6 @@ FGPUOcclusion::FGPUOcclusion(FVisibilityViewPacket& InViewPacket)
 		State.bSubmitQueries &= (FrameParity && IStereoRendering::IsAPrimaryView(View)) || (!FrameParity && IStereoRendering::IsASecondaryView(View));
 	}
 
-	// Disable HZB on OpenGL platforms to avoid rendering artifacts
-	// It can be forced on by setting HZBOcclusion to 2
-	State.bHZBOcclusion = !IsOpenGLPlatform(View.GetShaderPlatform());
-	State.bHZBOcclusion &= FDataDrivenShaderPlatformInfo::GetSupportsHZBOcclusion(View.GetShaderPlatform());
-	State.bHZBOcclusion &= GHZBOcclusion != 0;
-	State.bHZBOcclusion |= GHZBOcclusion == 2;
-
 	State.bUseRoundRobinOcclusion = bUseRoundRobinOcclusion;
 
 	State.NumBufferedFrames = FOcclusionQueryHelpers::GetNumBufferedFrames(Scene.GetFeatureLevel());
@@ -3509,12 +3478,6 @@ void FGPUOcclusion::Map(FRHICommandListImmediate& RHICmdListImmediate)
 		ViewState.OcclusionFeedback.ReadbackResults(RHICmdListImmediate);
 		ViewState.OcclusionFeedback.AdvanceFrame(ViewState.OcclusionFrameCounter);
 	}
-	else if (State.bHZBOcclusion)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_MapHZBResults);
-		check(!ViewState.HZBOcclusionTests.IsValidFrame(ViewState.OcclusionFrameCounter));
-		ViewState.HZBOcclusionTests.MapResults(RHICmdListImmediate);
-	}
 
 	ViewState.PrimitiveOcclusionQueryPool.AdvanceFrame(
 		ViewState.OcclusionFrameCounter,
@@ -3526,11 +3489,6 @@ void FGPUOcclusion::Map(FRHICommandListImmediate& RHICmdListImmediate)
 
 void FGPUOcclusion::Unmap(FRHICommandListImmediate& RHICmdListImmediate)
 {
-	if (State.bHZBOcclusion)
-	{
-		ViewState.HZBOcclusionTests.UnmapResults(RHICmdListImmediate);
-	}
-
 	if (View.FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		// Initialize/release OcclusionFeedback system on demand
@@ -3542,11 +3500,6 @@ void FGPUOcclusion::Unmap(FRHICommandListImmediate& RHICmdListImmediate)
 		{
 			ViewState.OcclusionFeedback.InitResource(RHICmdListImmediate);
 		}
-	}
-
-	if (State.bHZBOcclusion && State.bSubmitQueries)
-	{
-		ViewState.HZBOcclusionTests.SetValidFrameNumber(ViewState.OcclusionFrameCounter);
 	}
 }
 

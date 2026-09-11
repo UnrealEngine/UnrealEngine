@@ -125,7 +125,6 @@ public:
 	FRenderQueryPoolRHIRef OcclusionQueryPool;
 	FFrameBasedOcclusionQueryPool PrimitiveOcclusionQueryPool;
 
-	FHZBOcclusionTester HZBOcclusionTests;
 	FOcclusionFeedback OcclusionFeedback;
 
 	FPersistentSkyAtmosphereData PersistentSkyAtmosphereData;
@@ -718,11 +717,6 @@ public:
 	}
 
 	// FRenderResource interface.
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		HZBOcclusionTests.InitRHI(RHICmdList);
-	}
-
 	virtual void ReleaseRHI() override;
 
 	// FSceneViewStateInterface

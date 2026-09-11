@@ -456,7 +456,6 @@ void FSceneViewState::ReleaseRHI()
 	// passes registered with RDG (e.g. AddEnqueueCopyPass), so we need to sync the execution tasks prior to releasing those buffers.
 	FRDGBuilder::WaitForAsyncExecuteTask();
 
-	HZBOcclusionTests.ReleaseRHI();
 	EyeAdaptationManager.SafeRelease();
 	SubstrateViewDebugData.SafeRelease();
 	OcclusionFeedback.ReleaseResource();

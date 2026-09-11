@@ -150,7 +150,6 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	bSupportsMSAA = true;
 	bSupportsUnrestrictedHalfFloatBuffers = true;
 	bSupportsDOFHybridScattering = true;
-	bSupportsHZBOcclusion = true;
 	bSupportsWaterIndirectDraw = true;
 	bSupportsAsyncPipelineCompilation = true;
 	bSupportsVertexShaderSRVs = true; // Explicitly overriden to false for ES 3.1 platforms via DDPI ini
@@ -288,7 +287,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsHairStrandGeometry);
 	GET_SECTION_BOOL_HELPER(bSupportsDOFHybridScattering);
 	GET_SECTION_BOOL_HELPER(bNeedsExtraMobileFrames);
-	GET_SECTION_BOOL_HELPER(bSupportsHZBOcclusion);
 	GET_SECTION_BOOL_HELPER(bSupportsWaterIndirectDraw);
 	GET_SECTION_BOOL_HELPER(bSupportsAsyncPipelineCompilation);
 	GET_SECTION_BOOL_HELPER(bSupportsVertexShaderSRVs);

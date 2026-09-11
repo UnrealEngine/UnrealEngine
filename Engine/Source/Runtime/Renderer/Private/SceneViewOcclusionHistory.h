@@ -66,7 +66,6 @@ public:
 
 	uint32 LastTestFrameNumber;
 	uint32 LastConsideredFrameNumber;
-	uint32 HZBTestIndex;
 
 	/** The last time the primitive was visible. */
 	float LastProvenVisibleTime;
@@ -132,7 +131,6 @@ public:
 		: PrimitiveId(InPrimitiveId)
 		, LastTestFrameNumber(~0u)
 		, LastConsideredFrameNumber(~0u)
-		, HZBTestIndex(0)
 		, LastProvenVisibleTime(0.0f)
 		, LastConsideredTime(0.0f)
 		, LastPixelsPercentage(0.0f)
@@ -153,7 +151,6 @@ public:
 	inline FPrimitiveOcclusionHistory()
 		: LastTestFrameNumber(~0u)
 		, LastConsideredFrameNumber(~0u)
-		, HZBTestIndex(0)
 		, LastProvenVisibleTime(0.0f)
 		, LastConsideredTime(0.0f)
 		, LastPixelsPercentage(0.0f)

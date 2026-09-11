@@ -567,7 +567,7 @@ bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 	return ::ShouldRenderNanite(ShaderPlatform, ViewFamily);
 }
 
-bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
+void FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
 
@@ -577,9 +577,7 @@ bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTex
 
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-		FSceneViewState* ViewState = View.ViewState;
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
-
 
 		if (ViewPipelineState.bClosestHZB || ViewPipelineState.bFurthestHZB)
 		{
@@ -629,12 +627,6 @@ bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTex
 			}
 		}
 
-		if (FamilyPipelineState->bHZBOcclusion && ViewState && ViewState->HZBOcclusionTests.GetNum() != 0)
-		{
-			check(ViewState->HZBOcclusionTests.IsValidFrame(ViewState->OcclusionFrameCounter));
-			ViewState->HZBOcclusionTests.Submit(GraphBuilder, View);
-		}
-
 		if (Scene->InstanceCullingOcclusionQueryRenderer && View.ViewState)
 		{
 			// Render per-instance occlusion queries and save the mask to interpret results on the next frame
@@ -642,8 +634,6 @@ bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTex
 			View.ViewState->PrevFrameViewInfo.InstanceOcclusionQueryMask = OcclusionQueryMaskForThisView;
 		}
 	}
-
-	return FamilyPipelineState->bHZBOcclusion;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRenderOpaqueFXPassParameters, )
@@ -1390,9 +1380,6 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 	// Family pipeline state
 	{
 		FamilyPipelineState.Set(&FFamilyPipelineState::bNanite, UseNanite(ShaderPlatform)); // TODO: Should this respect ViewFamily.EngineShowFlags.NaniteMeshes?
-
-		static const auto ICVarHZBOcc = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HZBOcclusion"));
-		FamilyPipelineState.Set(&FFamilyPipelineState::bHZBOcclusion, ICVarHZBOcc->GetInt() != 0);	
 	}
 
 	CommitIndirectLightingState();
@@ -1417,7 +1404,6 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 
 			// Requires FurthestHZB
 			ViewPipelineState.Set(&FPerViewPipelineState::bFurthestHZB,
-				FamilyPipelineState[&FFamilyPipelineState::bHZBOcclusion] ||
 				FamilyPipelineState[&FFamilyPipelineState::bNanite] ||
 				ViewPipelineState[&FPerViewPipelineState::AmbientOcclusionMethod] == EAmbientOcclusionMethod::SSAO ||
 				ViewPipelineState[&FPerViewPipelineState::ReflectionsMethod] == EReflectionsMethod::SSR ||

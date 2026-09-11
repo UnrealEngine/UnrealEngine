@@ -955,19 +955,6 @@ struct FOcclusionFeedbackEntry
 	const FOcclusionBounds Bounds;
 };
 
-struct FHZBBound
-{
-	FHZBBound(FPrimitiveOcclusionHistory* InTargetHistory, const FVector& InBoundsOrigin, const FVector& InBoundsExtent)
-		: TargetHistory(InTargetHistory)
-		, BoundsOrigin(InBoundsOrigin)
-		, BoundsExtent(InBoundsExtent)
-	{}
-
-	FPrimitiveOcclusionHistory* const TargetHistory;
-	const FVector BoundsOrigin;
-	const FVector BoundsExtent;
-};
-
 struct FGPUOcclusionState
 {
 	int32 ReadBackLagTolerance = 0;
@@ -975,7 +962,6 @@ struct FGPUOcclusionState
 	int32 NumPrimitiveRangeTasks = 0;
 
 	bool bSubmitQueries = false;
-	bool bHZBOcclusion = false;
 	bool bUseRoundRobinOcclusion = false;
 	bool bAllowSubQueries = false;
 	bool bHistoryIdCacheEnabled = false;
@@ -1039,11 +1025,6 @@ public:
 			return &OcclusionHistories[OcclusionHistories.AddElement(History)];
 		}
 
-		void AddHZBBounds(const FHZBBound& Bounds)
-		{
-			HZBBounds.Emplace(Bounds);
-		}
-
 		void AddOcclusionFeedback(const FOcclusionFeedbackEntry& Entry)
 		{
 			OcclusionFeedbacks.Emplace(Entry);
@@ -1069,7 +1050,6 @@ public:
 		TChunkedArray<FPrimitiveOcclusionHistory, ArrayChunkSize, SceneRenderingAllocator> OcclusionHistories;
 		TArray<FOcclusionQuery, SceneRenderingAllocator> OcclusionQueries;
 		TArray<FOcclusionFeedbackEntry, SceneRenderingAllocator> OcclusionFeedbacks;
-		TArray<FHZBBound, SceneRenderingAllocator> HZBBounds;
 		TArray<TPair<FBox, FColor>, SceneRenderingAllocator> VisualizeQueries;
 	};
 
@@ -1107,11 +1087,6 @@ public:
 			DrawWireBox(&Packet.ViewElementPDI, Box, Color, SDPG_Foreground);
 		}
 
-		void AddHZBBounds(const FHZBBound& HZBBounds)
-		{
-			HZBBounds.TargetHistory->HZBTestIndex = Packet.HZBOcclusionTests.AddBounds(HZBBounds.BoundsOrigin, HZBBounds.BoundsExtent);
-		}
-
 		void AddOcclusionQuery(const FOcclusionQuery& Query);
 
 		void Replay(const FRecordVisitor& RecordVisitor)
@@ -1129,11 +1104,6 @@ public:
 			for (const TPair<FBox, FColor>& Query : RecordVisitor.VisualizeQueries)
 			{
 				AddVisualizeQuery(Query.Key, Query.Value);
-			}
-
-			for (const FHZBBound& HZBBounds : RecordVisitor.HZBBounds)
-			{
-				AddHZBBounds(HZBBounds);
 			}
 		}
 
@@ -1154,7 +1124,6 @@ protected:
 	FViewInfo& View;
 	FSceneViewState& ViewState;
 	FViewElementPDI& ViewElementPDI;
-	FHZBOcclusionTester& HZBOcclusionTests;
 	FOcclusionFeedback& OcclusionFeedback;
 	TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
 

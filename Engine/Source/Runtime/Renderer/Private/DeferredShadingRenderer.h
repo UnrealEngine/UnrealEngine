@@ -370,7 +370,7 @@ public:
 		const FBuildHZBAsyncComputeParams* BuildHZBAsyncComputeParams,
 		Froxel::FRenderer& FroxelRenderer);
 
-	bool RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer);
+	void RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer);
 
 	/** Renders the view family. */
 	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) override;
@@ -431,9 +431,6 @@ private:
 
 		// Whether Nanite is enabled.
 		bool bNanite;
-
-		// Whether the scene occlusion is made using HZB.
-		bool bHZBOcclusion;
 	};
 
 	/** Pipeline states that describe the high level topology of the entire renderer.
