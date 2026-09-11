@@ -93,6 +93,9 @@ void UInstanceDataObjectFixupDataStorageFactory::UnregisterPlaceholderToolQuerie
 	DataStorage.UnregisterQuery(ReconnectPlaceholderHierarchyQueryHandle);
 	ReconnectPlaceholderHierarchyQueryHandle = InvalidQueryHandle;
 
+	DataStorage.UnregisterQuery(DisconnectPlaceholderHierarchyQueryHandle);
+	DisconnectPlaceholderHierarchyQueryHandle = InvalidQueryHandle;
+
 	DataStorage.UnregisterQuery(PlaceholderCountQueryHandle);
 	PlaceholderCountQueryHandle = InvalidQueryHandle;
 
@@ -250,15 +253,14 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ConnectPlacehol
 		ConnectPlaceholderHierarchyQueryHandle = DataStorage.RegisterQuery(
 			Select(
 				TEXT("Connect placeholder to class type row"),
-				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-					.SetExecutionMode(EExecutionMode::GameThread),
+				FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
 				[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
 				{
 					ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
 				})
 			.AccessesHierarchy(PlaceholderFixupHierarchyName)
 			.Where()
-				.All<FTypedElementPropertyBagPlaceholderTag, FTypedElementSyncFromWorldTag>()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
 			.Compile());
 	}
 
@@ -273,6 +275,22 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ConnectPlacehol
 				[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
 				{
 					ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
+				})
+			.AccessesHierarchy(PlaceholderFixupHierarchyName)
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+
+	if (DisconnectPlaceholderHierarchyQueryHandle == InvalidQueryHandle)
+	{
+		DisconnectPlaceholderHierarchyQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Disconnect placeholder from class type row"),
+				FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.SetParentRow(Row, InvalidRowHandle);
 				})
 			.AccessesHierarchy(PlaceholderFixupHierarchyName)
 			.Where()

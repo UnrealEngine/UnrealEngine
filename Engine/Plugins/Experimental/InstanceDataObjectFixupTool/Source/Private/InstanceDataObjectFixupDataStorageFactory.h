@@ -51,6 +51,7 @@ private:
 	UE::Editor::DataStorage::QueryHandle EntityHasPlaceholderAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ConnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ReconnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle DisconnectPlaceholderHierarchyQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderCountQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderTypeRowsQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderAdditionObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
