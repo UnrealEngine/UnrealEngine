@@ -3019,45 +3019,53 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 				? TEXTVIEW("(inout FMaterialVertexParameters Parameters)")
 				: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
 
-			const bool bIsLWC = Output.Type.IsDouble();
-			bool bSupportsLWCWrapper = false;
-			if (Output.Type.IsPrimitive())
-			{
-				const MIR::FPrimitive Primitive = Output.Type.GetPrimitive();
-				bSupportsLWCWrapper = Primitive.IsScalar() || Primitive.IsRowVector() || (Primitive.NumRows == 4 && Primitive.NumColumns == 4);
-			}
-			checkf(!bIsLWC || bSupportsLWCWrapper, TEXT("Unsupported LWC custom-output shape in HLSL generation."));
-
-			const FStringView NativeSuffix = bIsLWC ? TEXTVIEW("_LWC") : TEXTVIEW("");
-
-			// Keep the implementation at native precision and convert only in the wrapper.
-			Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << NativeSuffix << Signature << OpenBlock;
+			// Print the non-LWC get function.
 			if (Output.ExpressionGetterArg)
 			{
 				// Expression getter: re-evaluate the subgraph rather than reading the cached Parameters field.
 				const MIR::EStage Stage = (Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex) ? MIR::Stage_Vertex : MIR::Stage_Pixel;
 
+				Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock;
 				Printer.Buffer.LeftChopInline(1); // GetterCG body has its own indentation; undo the tab OpenBlock added
 
 				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration);
 				GetterCG.GenerateGetterBody(Output.ExpressionGetterArg, Stage);
 				Printer.Buffer.Append(GetterCG.Printer.Buffer);
+
+				Printer << CloseBlock << NewLine;
 			}
 			else
 			{
-				Printer << TEXTVIEW("return Parameters.") << Output.Name << EndOfStatement;
+				Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock << TEXTVIEW("return ");
+
+				Output.Type.IsDouble()
+					? Printer << TEXTVIEW("WSDemote(Parameters.") << Output.Name << TEXT(')')
+					: Printer << TEXTVIEW("Parameters.") << Output.Name;
+
+				Printer << EndOfStatement << CloseBlock << NewLine;
 			}
-			Printer << CloseBlock << NewLine;
 
-			if (bSupportsLWCWrapper)
+			// Print the LWC get function (only valid for primitive float/double types).
+			if (Output.Type.IsPrimitive())
 			{
-				const MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(bIsLWC ? MIR::EScalarKind::Float : MIR::EScalarKind::Double);
-				const FStringView WrapperSuffix = bIsLWC ? TEXTVIEW("") : TEXTVIEW("_LWC");
-				const FStringView ConversionName = bIsLWC ? TEXTVIEW("WSDemote") : TEXTVIEW("WSPromote");
+				MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
+				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");
 
-				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << WrapperSuffix << Signature << OpenBlock;
-				Printer << TEXTVIEW("return ") << ConversionName << TEXTVIEW("(Get") << Output.Name << NativeSuffix << TEXTVIEW("(Parameters))") << EndOfStatement;
-				Printer << CloseBlock << NewLine;
+				if (Output.ExpressionGetterArg)
+				{
+					// Delegate to the non-LWC expression getter to avoid duplicating subgraph emission.
+					Output.Type.IsDouble()
+						? Printer << TEXTVIEW("Get") << Output.Name << TEXTVIEW("(Parameters)")
+						: Printer << TEXTVIEW("WSPromote(Get") << Output.Name << TEXTVIEW("(Parameters))");
+				}
+				else
+				{
+					Output.Type.IsDouble()
+						? Printer << TEXTVIEW("Parameters.") << Output.Name
+						: Printer << TEXTVIEW("WSPromote(Parameters.") << Output.Name << TEXT(')');
+				}
+
+				Printer << EndOfStatement << CloseBlock << NewLine;
 			}
 		}
 	}
