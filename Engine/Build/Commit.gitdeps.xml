@@ -377,7 +377,7 @@
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool.debug" Hash="c5d6596ae2edc53a7a23a464e26cf10d967102ba" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool.sym" Hash="0e25fccc11724cb4b74466214e8c19413de9c044" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin" Hash="a132e91d56b485bbe51c8f979bac38e318cd13d7" />
-    <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer" Hash="851ef4e47abdf4556d4d4f1edb4f0a050c60b8a1" />
+    <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer" Hash="851ef4e47abdf4556d4d4f1edb4f0a050c60b8a1" IsExecutable="true" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer.debug" Hash="c0a113de41b47076bea2856101788b017c656a98" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer.sym" Hash="8c0dbe921bdcceb66a562bd285a4d3b377670b6f" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/libUbaDetours.debug" Hash="075043bd499d0e53a3c003c28c5aff74a62fd09f" />
