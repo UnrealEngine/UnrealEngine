@@ -47,10 +47,10 @@ IRISCORE_API UE::Net::FInternalNetRefIndex GetDebugNetInternalIndex();
 IRISCORE_API FNetRefHandle GetDebugNetRefHandle();
 
 /** Output state data to StringBuilder for the specified Handle */
-void NetObjectStateToString(FStringBuilderBase& StringBuilder, FNetRefHandle RefHandle);
+IRISCORE_API void NetObjectStateToString(FStringBuilderBase& StringBuilder, FNetRefHandle RefHandle);
 
 /** Find all handles references registered for a protocol and output to StringBuilder */
-void NetObjectProtocolReferencesToString(FStringBuilderBase& StringBuilder, FReplicationProtocolIdentifier ProtocolId, uint32 ReplicationSystemId);
+IRISCORE_API void NetObjectProtocolReferencesToString(FStringBuilderBase& StringBuilder, FReplicationProtocolIdentifier ProtocolId, uint32 ReplicationSystemId);
 
 // Helper functions for debugging state data exposed as extern "C" that are callable from immediate and watch window in the debugger
 
