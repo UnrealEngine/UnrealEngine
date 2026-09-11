@@ -229,13 +229,13 @@ except Exception:
 
 tmp = prefix / "share/icons/hicolor/256x256/apps"
 tmp.mkdir(parents=True, exist_ok=True)
-master = tmp / "unrealgamesync.png"
-master.write_bytes(best)
+source_icon = tmp / "unrealgamesync.png"
+source_icon.write_bytes(best)
 
 for size in (16, 22, 24, 32, 48, 64, 128, 256):
     directory = prefix / f"share/icons/hicolor/{size}x{size}/apps"
     directory.mkdir(parents=True, exist_ok=True)
-    GdkPixbuf.Pixbuf.new_from_file_at_size(str(master), size, size).savev(
+    GdkPixbuf.Pixbuf.new_from_file_at_size(str(source_icon), size, size).savev(
         str(directory / "unrealgamesync.png"), "png", [], [])
 print("Installed icon at 8 sizes")
 PYTHON
