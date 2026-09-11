@@ -746,7 +746,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : Descriptor.OverrideMaterials)
 	{
 		// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
-		if (OverrideMaterial.IsLoaded() && !OverrideMaterial.LoadSynchronous())
+		if (!OverrideMaterial.IsNull() && !OverrideMaterial.LoadSynchronous())
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OverrideMaterialLoadFailed", "Unable to load override material '{0}'"), FText::FromString(OverrideMaterial.ToString())));
 			return;

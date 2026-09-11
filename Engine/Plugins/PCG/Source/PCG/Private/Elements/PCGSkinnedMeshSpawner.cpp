@@ -341,7 +341,6 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 					ObjectsToLoad.AddUnique(Descriptor.TransformProvider.ToSoftObjectPath());
 				}
 
-			#if 0 // AB-TODO
 				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : Descriptor.OverrideMaterials)
 				{
 					if (!OverrideMaterial.IsNull())
@@ -349,8 +348,6 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 						ObjectsToLoad.AddUnique(OverrideMaterial.ToSoftObjectPath());
 					}
 				}
-
-			#endif
 			}
 		}
 
@@ -569,17 +566,15 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 		return;
 	}
 
-#if 0 // AB-TODO
 	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : Descriptor.OverrideMaterials)
 	{
 		// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
-		if (OverrideMaterial.IsValid() && !OverrideMaterial.LoadSynchronous())
+		if (!OverrideMaterial.IsNull() && !OverrideMaterial.LoadSynchronous())
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OverrideMaterialLoadFailed", "Unable to load override material '{0}'"), FText::FromString(OverrideMaterial.ToString())));
 			return;
 		}
 	}
-#endif
 
 	// If we spawn the meshes, we should have computed a packed custom data.
 	if (!ensure(InPackedCustomData))
