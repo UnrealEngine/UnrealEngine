@@ -1046,6 +1046,8 @@ public:
 
 	UE_API TArray<FString> GetAddControlPythonCommands(FRigControlElement* Control) const;
 
+	UE_API TArray<FString> GetAddAvailableSpacesPythonCommands(const FRigControlElement* Control) const;
+
 	UE_API TArray<FString> GetAddCurvePythonCommands(FRigCurveElement* Curve) const;
 
 	UE_API TArray<FString> GetAddConnectorPythonCommands(FRigConnectorElement* Connector) const;
