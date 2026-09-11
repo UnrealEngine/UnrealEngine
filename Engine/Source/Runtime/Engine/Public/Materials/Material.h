@@ -1070,9 +1070,15 @@ public:
 	int32 EditorYaw;
 #endif // WITH_EDITORONLY_DATA
 
-	/** true if this Material can be assumed Opaque when set to masked. */
-	UPROPERTY()
+	/** When set, a material whose Blend Mode is Masked is treated as Opaque and its Opacity Mask input is ignored. */
+	UPROPERTY(EditAnywhere, Category=Material, AdvancedDisplay, meta=(DisplayName="Masked is Forced Opaque (Legacy)", EditCondition="bCanMaskedBeAssumedOpaqueWasSet", EditConditionHides))
 	uint8 bCanMaskedBeAssumedOpaque : 1;
+
+#if WITH_EDITORONLY_DATA
+	/** Whether bCanMaskedBeAssumedOpaque was set when this material was loaded. Drives details panel visibility of that flag only. */
+	UPROPERTY(transient)
+	uint8 bCanMaskedBeAssumedOpaqueWasSet : 1;
+#endif // WITH_EDITORONLY_DATA
 
 	/** true if Material is masked and uses custom opacity */
 	UPROPERTY()

@@ -3100,8 +3100,7 @@ void UMaterial::Serialize(FArchive& Ar)
 
 	if (Ar.UEVer() < VER_UE4_MATERIAL_MASKED_BLENDMODE_TIDY)
 	{
-		//Set based on old value. Real check may not be possible here in cooked builds?
-		//Cached using acutal check in PostEditChangProperty().
+		// Set based on old value. Real check may not be possible here in cooked builds?
 		if (BlendMode == BLEND_Masked && !bIsMasked_DEPRECATED)
 		{
 			bCanMaskedBeAssumedOpaque = true;
@@ -4578,6 +4577,9 @@ void UMaterial::PostLoad()
 	BackwardsCompatibilityInputConversion();
 	BackwardsCompatibilityVirtualTextureOutputConversion();
 	BackwardsCompatibilityDecalConversion();
+
+	// Capture whether this material arrived with the legacy assume opaque flag set.
+	bCanMaskedBeAssumedOpaqueWasSet = bCanMaskedBeAssumedOpaque;
 
 	if ( GMaterialsThatNeedSamplerFixup.Get( this ) )
 	{
