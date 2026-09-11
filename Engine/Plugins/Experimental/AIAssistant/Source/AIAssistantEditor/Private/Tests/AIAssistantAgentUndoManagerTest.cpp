@@ -109,7 +109,7 @@ namespace UE::AIAssistant
 	{
 		BeforeEach([this]
 		{
-			OriginalTransBuffer = GEditor ? GEditor->Trans : nullptr;
+			OriginalTransBuffer = GEditor ? GEditor->Trans.Get() : nullptr;
 			Manager = MakeUnique<FAgentUndoManager>();
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
 			Object->SetFlags(RF_Transactional);

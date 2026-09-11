@@ -52,7 +52,7 @@ public:
 	static float TestFuncRecordingTheEditorsBuffer()
 	{
 #if WITH_EDITOR
-		BufferSeenDuringInvoke = GEditor ? GEditor->Trans : nullptr;
+		BufferSeenDuringInvoke = GEditor ? GEditor->Trans.Get() : nullptr;
 #endif
 		return 0.0f;
 	}

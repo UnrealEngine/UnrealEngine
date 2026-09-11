@@ -197,7 +197,7 @@ namespace UE::AIAssistant
 	{
 		BeforeEach([this]
 		{
-			OriginalTransBuffer = GEditor ? GEditor->Trans : nullptr;
+			OriginalTransBuffer = GEditor ? GEditor->Trans.Get() : nullptr;
 			Inner = MakeShared<FRecordingInnerBackend>();
 			Backend = MakeShared<FAgentUndoStagingBackend>(Inner);
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
