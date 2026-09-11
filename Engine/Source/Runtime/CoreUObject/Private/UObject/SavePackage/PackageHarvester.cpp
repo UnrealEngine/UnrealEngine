@@ -1251,9 +1251,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	// 
 	// For the classes that do not opt out, and that identify the target is suppressed from cooking, we null out the
 	// path and do not add it to the cook.
-	//
-	// TODO: Finish implementation. We have added detection of uncooked softreferences but not yet enabled nulling
-	// them out.
 
 	using namespace UE::SavePackageUtilities;
 
@@ -1318,14 +1315,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 				TargetStatus->ClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
 				SaveContext.GetTargetPlatform());
 			bIncludeInRealm = bNeedsCook;
-
-			// During initial submit leave the new behavior toggled off so that we can verify the framework does not
-			// unintentionally change behavior.
-			constexpr bool bEnableRemovingReferences = false;
-			if (!bEnableRemovingReferences)
-			{
-				bIncludeInRealm = true;
-			}
 
 			if (!bIncludeInRealm)
 			{
