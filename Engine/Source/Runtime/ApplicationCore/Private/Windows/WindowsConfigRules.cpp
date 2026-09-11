@@ -45,6 +45,7 @@
 #pragma comment(lib, "bcrypt.lib")
 #include <wininet.h>
 #include <bcrypt.h>
+#include <atomic>
 
 #define CONFIGRULES_FILE_SIGNATURE (0x39d8)
 #define CONFIGRULES_KEY_SALT { 0x23, 0x71, 0xd3, 0xa3, 0x30, 0x71, 0x63, 0xe3 }
@@ -66,11 +67,15 @@ union FConfigRuleFileHeader // NOTE: Packed to match layout on disk
 struct FConfigRuleFile
 {
 	TArray<uint8> FileBytes;
+	TArray<uint8> RulesBytes;
 	FConfigRuleFileHeader Header;
 	const TCHAR *FilePath;
 
 	void ParseHeader();
 	bool Decrypt(TArray<uint8>& DecryptedBytes) const;
+
+	/** Parses, decrypts and inflates FileBytes into RulesBytes. Only a file that fully decodes is a candidate. */
+	bool Decode();
 
 	FORCEINLINE TConstArrayView<uint8> GetContent() const
 	{
@@ -176,15 +181,60 @@ bool FConfigRuleFile::Decrypt(TArray<uint8>& DecryptedBytes) const
 	return false;
 }
 
+bool FConfigRuleFile::Decode()
+{
+	RulesBytes.Reset();
+	ParseHeader();
+
+	// Bound decompression allocations from the file header
+	constexpr int32 MaxUncompressedSize = 16 << 20;
+	if (Header.Version < 0 || Header.UncompressedSize <= 0 || Header.UncompressedSize > MaxUncompressedSize)
+	{
+		UE_LOGF(LogConfigRules, Error, "Invalid header in %ls", FilePath);
+		return false;
+	}
+
+	TArray<uint8> DecryptedBytes;
+	if (!Decrypt(DecryptedBytes))
+	{
+		UE_LOGF(LogConfigRules, Error, "Failed to Decrypt %ls", FilePath);
+		return false;
+	}
+
+	RulesBytes.SetNumUninitialized(Header.UncompressedSize);
+	if (!FCompression::UncompressMemory(NAME_Zlib, RulesBytes.GetData(), RulesBytes.Num(), DecryptedBytes.GetData(), DecryptedBytes.Num()))
+	{
+		UE_LOGF(LogConfigRules, Error, "Failed to Uncompress %ls", FilePath);
+		RulesBytes.Reset();
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * Who owns a finished download. The thread moves Pending to Completed when the content is final; Init moves whatever it
+ * finds to Abandoned when it stops waiting. The side that observes the other's state owns the result, so it is consumed
+ * exactly once: by Init for this session, or by the thread as a save for the next launch.
+ */
+enum class EDownloadHandoff : int32
+{
+	Pending,
+	Completed,
+	Abandoned
+};
+
 struct FWindowsConfigRulesDownload
 {
 	HANDLE HDownloadThread;
 	TArray<uint8> DownloadContent;
+	std::atomic<EDownloadHandoff> Handoff { EDownloadHandoff::Pending };
 
 	FWindowsConfigRulesDownload();
 	~FWindowsConfigRulesDownload();
 
-	void SaveDownloadedFile();
+	void SaveDownloadedFile(TConstArrayView<uint8> Bytes);
+	void SaveLateDownload();
 };
 
 // NOTE: static boots up the download thread ASAP, and allows us to register with GetPreMainInitDelegate()
@@ -232,6 +282,19 @@ void FWindowsConfigRules::Init()
 	int32 LatestFileIndex = INDEX_NONE;
 	int32 LatestVersion = INDEX_NONE;
 
+	// Only a file that fully decodes counts, so a truncated copy on disk can neither be selected nor block its own replacement
+	auto ConsiderFile = [&Files, &LatestFileIndex, &LatestVersion](int32 Index) -> bool
+	{
+		FConfigRuleFile& File = Files[Index];
+		if (File.Decode() && File.Header.Version > LatestVersion)
+		{
+			LatestFileIndex = Index;
+			LatestVersion = File.Header.Version;
+			return true;
+		}
+		return false;
+	};
+
 	// Load file in to memory and find the one with highest version
 	for (const FString& FilePath : FilePaths)
 	{
@@ -245,12 +308,7 @@ void FWindowsConfigRules::Init()
 			bool bLoadFileResult = FFileHelper::LoadFileToArray(File.FileBytes, *FilePath);
 			if (bLoadFileResult)
 			{
-				File.ParseHeader();
-				if (File.Header.Version >= 0 && File.Header.Version > LatestVersion)
-				{
-					LatestFileIndex = Index;
-					LatestVersion = File.Header.Version;
-				}
+				ConsiderFile(Index);
 			}
 			else
 			{
@@ -263,61 +321,38 @@ void FWindowsConfigRules::Init()
 		}
 	}
 
-	DWORD DownloadWaitCode = ::WaitForSingleObject(GWindowsConfigRulesDownload.HDownloadThread, WINDOWS_CONFIGRULES_DOWNLOAD_TIMEOUT);
-	DWORD DownloadExitCode = INDEX_NONE;
-	::GetExitCodeThread(GWindowsConfigRulesDownload.HDownloadThread, &DownloadExitCode);
+	// The wait result is irrelevant; the exchange below decides who owns the download
+	::WaitForSingleObject(GWindowsConfigRulesDownload.HDownloadThread, WINDOWS_CONFIGRULES_DOWNLOAD_TIMEOUT);
 
-	if (DownloadExitCode == 0 && DownloadWaitCode == WAIT_OBJECT_0)
+	if (GWindowsConfigRulesDownload.Handoff.exchange(EDownloadHandoff::Abandoned) == EDownloadHandoff::Completed)
 	{
-		// NOTE: Performing the save here since paths/cmdline might not be initialized on the download thread yet
-		GWindowsConfigRulesDownload.SaveDownloadedFile();
-
 		// If download was successful check if it has a higher version
 		const int32 Index = Files.AddDefaulted();
 		FConfigRuleFile& File = Files[Index];
 		File.FilePath = *DownloadPath;
-
 		File.FileBytes = MoveTemp(GWindowsConfigRulesDownload.DownloadContent);
-		File.ParseHeader();
-		if (File.Header.Version >= 0 && File.Header.Version > LatestVersion)
+
+		if (ConsiderFile(Index))
 		{
-			LatestFileIndex = Index;
-			LatestVersion = File.Header.Version;
+			// Only a newer download may replace the saved file, so a stale copy from a cache cannot roll the client back.
+			// NOTE: Performing the save here since paths/cmdline might not be initialized on the download thread yet
+			GWindowsConfigRulesDownload.SaveDownloadedFile(File.FileBytes);
+		}
+		else
+		{
+			UE_LOGF(LogConfigRules, Log, "Downloaded file (version %d) not used, keeping version %d", File.Header.Version, LatestVersion);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogConfigRules, Warning, "DownloadThread unsuccessful, only using bundled file");
+		UE_LOGF(LogConfigRules, Warning, "Download did not finish in time or failed, only using local files");
 	}
-	
-	// Decrypt and Inflate the latest file
-	if (LatestFileIndex != INDEX_NONE && LatestVersion >= 0)
+
+	if (LatestFileIndex != INDEX_NONE)
 	{
-		const FConfigRuleFile& File = Files[LatestFileIndex];
+		FConfigRuleFile& File = Files[LatestFileIndex];
 		UE_LOGF(LogConfigRules, Log, "Using file %ls with version %d", File.FilePath, LatestVersion);
-
-		TArray<uint8> DecryptedBytes;
-		const bool bDecrypted = File.Decrypt(DecryptedBytes);
-
-		if (bDecrypted)
-		{
-			TArray<uint8> InflatedBytes;
-			InflatedBytes.SetNumUninitialized(File.Header.UncompressedSize);
-			const bool bInflated = FCompression::UncompressMemory(NAME_Zlib, InflatedBytes.GetData(), InflatedBytes.Num(), DecryptedBytes.GetData(), DecryptedBytes.Num());
-
-			if (bInflated)
-			{
-				ConfigRulesBytes = MoveTemp(InflatedBytes);
-			}
-			else
-			{
-				UE_LOGF(LogConfigRules, Error, "Failed to Uncompress file");
-			}
-		}
-		else
-		{
-			UE_LOGF(LogConfigRules, Error, "Failed to Decrypt file");
-		}
+		ConfigRulesBytes = MoveTemp(File.RulesBytes);
 	}
 	else
 	{
@@ -488,27 +523,42 @@ static DWORD WINAPI WinConfigRulesDownloadProc(void* Arg)
 			DownloadUrl = WINDOWS_CONFIGRULES_URL;
 		}
 
-		// This actually sends the request (blocking)
-		HINTERNET HFile = ::InternetOpenUrlW(HInternet, *DownloadUrl, NULL, 0, INTERNET_FLAG_SECURE, NULL);
+		// This actually sends the request (blocking). Bypass caches because rules can change at the same URL.
+		const DWORD OpenFlags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_PRAGMA_NOCACHE;
+		HINTERNET HFile = ::InternetOpenUrlW(HInternet, *DownloadUrl, NULL, 0, OpenFlags, NULL);
 		if (HFile)
 		{
-			TArray<uint8>& DownloadContent = This->DownloadContent;
-
-			uint8 Buffer[4096];
-			DWORD ReadBytes = 0;
-			BOOL ReadResult = 0;
-			do
+			DWORD StatusCode = 0;
+			DWORD StatusCodeSize = sizeof(StatusCode);
+			if (!::HttpQueryInfoW(HFile, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &StatusCode, &StatusCodeSize, NULL))
 			{
-				ReadResult = ::InternetReadFile(HFile, Buffer, UE_ARRAY_COUNT(Buffer), &ReadBytes);
-				if (ReadResult)
+				ExitStatus = ReportInternetError(TEXT("Failed to query status code"));
+			}
+			else if (StatusCode != HTTP_STATUS_OK)
+			{
+				UE_LOGF(LogConfigRules, Log, "Download rejected, HTTP status %u", (uint32)StatusCode);
+				ExitStatus = StatusCode;
+			}
+			else
+			{
+				TArray<uint8>& DownloadContent = This->DownloadContent;
+
+				uint8 Buffer[4096];
+				DWORD ReadBytes = 0;
+				BOOL ReadResult = 0;
+				do
 				{
-					DownloadContent.Append(Buffer, (int32)ReadBytes);
-				}
-				else
-				{
-					ExitStatus = ReportInternetError(TEXT("Failed to read response"));
-				}
-			} while (ReadResult && ReadBytes != 0);
+					ReadResult = ::InternetReadFile(HFile, Buffer, UE_ARRAY_COUNT(Buffer), &ReadBytes);
+					if (ReadResult)
+					{
+						DownloadContent.Append(Buffer, (int32)ReadBytes);
+					}
+					else
+					{
+						ExitStatus = ReportInternetError(TEXT("Failed to read response"));
+					}
+				} while (ReadResult && ReadBytes != 0);
+			}
 
 			::InternetCloseHandle(HFile);
 			HFile = NULL;
@@ -524,6 +574,11 @@ static DWORD WINAPI WinConfigRulesDownloadProc(void* Arg)
 	else
 	{
 		ExitStatus = ReportInternetError(TEXT("Failed to open connection"));
+	}
+
+	if (ExitStatus == 0 && This->Handoff.exchange(EDownloadHandoff::Completed) == EDownloadHandoff::Abandoned)
+	{
+		This->SaveLateDownload();
 	}
 
 	return ExitStatus;
@@ -546,38 +601,80 @@ FWindowsConfigRulesDownload::~FWindowsConfigRulesDownload()
 	}
 }
 
-void FWindowsConfigRulesDownload::SaveDownloadedFile()
+void FWindowsConfigRulesDownload::SaveDownloadedFile(TConstArrayView<uint8> Bytes)
 {
 	const FString& FilePath = WINDOWS_CONFIGRULES_DOWNLOAD_PATH;
+	const FString TempFilePath = FilePath + TEXT(".tmp");
 	const FString& DirectoryPath = FPaths::GetPath(FilePath);
 
 	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
 	if (PlatformFile.CreateDirectoryTree(*DirectoryPath))
 	{
-		IFileHandle* Handle = PlatformFile.OpenWrite(*FilePath, false, true);
-		if (Handle)
+		// Write a temporary file and move it into place so a crash mid-write cannot leave a truncated rules file behind
+		bool bWriteResult = false;
+		if (IFileHandle* Handle = PlatformFile.OpenWrite(*TempFilePath, false, true))
 		{
-			bool bWriteResult = Handle->Write(DownloadContent.GetData(), DownloadContent.Num());
-			if (bWriteResult)
-			{
-				UE_LOGF(LogConfigRules, Log, "Wrote %d bytes to %ls", DownloadContent.Num(), *FilePath);
-			}
-			else
-			{
-				UE_LOGF(LogConfigRules, Error, "Failed to write to %ls", *FilePath);
-			}
-
+			bWriteResult = Handle->Write(Bytes.GetData(), Bytes.Num());
 			delete Handle;
-			Handle = nullptr;
+
+			if (!bWriteResult)
+			{
+				UE_LOGF(LogConfigRules, Error, "Failed to write to %ls", *TempFilePath);
+				PlatformFile.DeleteFile(*TempFilePath);
+			}
 		}
 		else
 		{
-			UE_LOGF(LogConfigRules, Error, "Failed to OpenWrite %ls", *FilePath);
+			UE_LOGF(LogConfigRules, Error, "Failed to OpenWrite %ls", *TempFilePath);
+		}
+
+		if (bWriteResult)
+		{
+			if (::MoveFileExW(*TempFilePath, *FilePath, MOVEFILE_REPLACE_EXISTING))
+			{
+				UE_LOGF(LogConfigRules, Log, "Wrote %d bytes to %ls", Bytes.Num(), *FilePath);
+			}
+			else
+			{
+				UE_LOGF(LogConfigRules, Error, "Failed to replace %ls, LastError: %u", *FilePath, (uint32)::GetLastError());
+				PlatformFile.DeleteFile(*TempFilePath);
+			}
 		}
 	}
 	else
 	{
 		UE_LOGF(LogConfigRules, Error, "Failed to CreateDirectoryTree %ls", *DirectoryPath);
+	}
+}
+
+void FWindowsConfigRulesDownload::SaveLateDownload()
+{
+	const FString DownloadPath = WINDOWS_CONFIGRULES_DOWNLOAD_PATH;
+
+	FConfigRuleFile Downloaded;
+	Downloaded.FilePath = *DownloadPath;
+	Downloaded.FileBytes = MoveTemp(DownloadContent);
+	if (!Downloaded.Decode())
+	{
+		return;
+	}
+
+	// Replace the saved file only when the download is newer or the saved file is invalid
+	int32 SavedVersion = INDEX_NONE;
+	if (FPaths::FileExists(DownloadPath))
+	{
+		FConfigRuleFile Saved;
+		Saved.FilePath = *DownloadPath;
+		if (FFileHelper::LoadFileToArray(Saved.FileBytes, *DownloadPath) && Saved.Decode())
+		{
+			SavedVersion = Saved.Header.Version;
+		}
+	}
+
+	if (Downloaded.Header.Version > SavedVersion)
+	{
+		UE_LOGF(LogConfigRules, Log, "Late download version %d saved for the next launch", Downloaded.Header.Version);
+		SaveDownloadedFile(Downloaded.FileBytes);
 	}
 }
 
