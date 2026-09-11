@@ -186,8 +186,8 @@ static void StubNotReached(const char* what, size_t whatLen)
 #define STUB_NOT_REACHED(label) do { static const char _stub_msg[] __attribute__((section(".text"))) = label; StubNotReached(_stub_msg, sizeof(_stub_msg) - 1); } while (0)
 
 // UbaParkingLot::Table::Create calls aligned_alloc for the Futex lock table — abort-on-reach would kill every Go binary using UBA's Futex.
-extern "C" void* aligned_alloc(size_t alignment, size_t size) { return StubAllocatorAllocate(size, alignment); }
-extern "C" void free(void*) {} // bump allocator is process-lifetime
+extern "C" void* aligned_alloc(size_t alignment, size_t size) UBA_STUB_LIBC_NOEXCEPT { return StubAllocatorAllocate(size, alignment); }
+extern "C" void free(void*) UBA_STUB_LIBC_NOEXCEPT {} // bump allocator is process-lifetime
 
 // Freestanding libc-like wrappers (we build with -nostdlib; shared UBA core calls these by POSIX names).
 extern "C" void* mmap(void* addr, size_t len, int prot, int flags, int fd, long off)
@@ -320,7 +320,7 @@ extern "C" void __assert_fail(const char* expr, const char* file, unsigned int l
 }
 
 extern "C" char* strerror(int)            { return (char*)"(stub: strerror not linked)"; }
-extern "C" char* getenv(const char*)      { return nullptr; } // only FixPath2's "~" path uses this
+extern "C" char* getenv(const char*) UBA_STUB_LIBC_NOEXCEPT { return nullptr; } // only FixPath2's "~" path uses this
 // GetHugePageCount (dead path) — abort if reached so we notice rather than silently faking success.
 extern "C" FILE*   fopen(const char*, const char*) { STUB_NOT_REACHED("fopen"); }
 extern "C" ssize_t write(int, const void*, size_t) { STUB_NOT_REACHED("write"); }
@@ -420,12 +420,6 @@ extern "C" void* _ZnwmSt11align_val_t(size_t n, size_t a) { return StubAllocator
 extern "C" void  _ZdlPvmSt11align_val_t(void*, size_t, size_t) {}
 
 namespace uba {
-
-// Mirrors UbaSharedMemoryView.cpp:IsMemoryHandle. MappedFileTable::ParseNoLock's remap branch is essentially dead for static-Go but must link.
-bool IsMemoryHandle(const tchar* name)
-{
-	return *name == MemoryHandleChar || *name == FreeableMemoryHandleChar;
-}
 
 // Dead path: stub's 1 GiB reservation always succeeds under Linux over-commit. Abort loudly if reached.
 u32 GetLastError() { STUB_NOT_REACHED("GetLastError"); }

@@ -39,9 +39,16 @@
 	#include <utility>     // std::pair
 	#define ANALYSIS_NORETURN
 	// -ffreestanding strips these from stdlib; shared core references them on dead paths or via stub-local bodies — declare so .cpp compiles.
-	extern "C" char* getenv(const char* name);
-	extern "C" void* aligned_alloc(size_t alignment, size_t size);
-	extern "C" void free(void* ptr);
+	// Some toolchains declare them anyway (and clang knows them as builtins), and then this declaration has to carry the same
+	// exception specification as the one in stdlib.h or the stub's definitions won't match it
+	#if defined(__GLIBC__)
+	#define UBA_STUB_LIBC_NOEXCEPT noexcept
+	#else
+	#define UBA_STUB_LIBC_NOEXCEPT
+	#endif
+	extern "C" char* getenv(const char* name) UBA_STUB_LIBC_NOEXCEPT;
+	extern "C" void* aligned_alloc(size_t alignment, size_t size) UBA_STUB_LIBC_NOEXCEPT;
+	extern "C" void free(void* ptr) UBA_STUB_LIBC_NOEXCEPT;
 #else
 	#include <fcntl.h>
 	#include <wchar.h>
