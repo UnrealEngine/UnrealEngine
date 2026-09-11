@@ -24,7 +24,7 @@ bool UPCGDataCollectionExporter::ExportAsset(const FString& PackageName, UPCGDat
 	// Relies on default behavior to duplicate if needed
 	Asset->Data = Data;
 #if WITH_EDITOR
-	Asset->Description = FText::FromString(AssetDescription);
+	Asset->Description = FText::AsCultureInvariant(AssetDescription);
 	Asset->Color = AssetColor;
 #endif
 	return true;

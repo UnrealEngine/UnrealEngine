@@ -273,7 +273,7 @@ bool UPCGToolset::SetGraphDescription(UPCGGraph* Graph, const FString& Descripti
 
 	FScopedTransaction Transaction(INVTEXT("SetGraphDescriptionToolCall"));
 	Graph->Modify();
-	Graph->Description = FText::FromString(Description);
+	Graph->Description = FText::AsCultureInvariant(Description);
 	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
 	return true;
 }

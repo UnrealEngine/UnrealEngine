@@ -458,7 +458,7 @@ FString FPCGDataTypeIdentifier::ToString() const
 
 FText FPCGDataTypeIdentifier::ToDisplayText() const
 {
-	return FText::FromString(ToString());
+	return FText::AsCultureInvariant(ToString());
 }
 
 #if WITH_EDITOR

@@ -435,20 +435,20 @@ TArray<FPCGPinProperties> UPCGMetadataSettingsBase::InputPinProperties() const
 
 #if WITH_EDITOR
 			TArray<FText> AllTooltips;
-			TArray<FString> SupportedTypes;
+			TArray<FText> SupportedTypes;
 
 			for (uint8 TypeId = 0; TypeId < static_cast<uint8>(EPCGMetadataTypes::Count); ++TypeId)
 			{
 				bool DummyBool;
 				if (IsSupportedInputType(TypeId, InputPinIndex, DummyBool))
 				{
-					SupportedTypes.Add(PCG::Private::GetTypeName(TypeId));
+					SupportedTypes.Add(PCG::Private::GetTypeNameText(TypeId));
 				}
 			}
 
 			if (!SupportedTypes.IsEmpty())
 			{
-				AllTooltips.Add(FText::Format(LOCTEXT("PinTooltipSupportedTypes", "Supported types: {0}"), FText::FromString(FString::Join(SupportedTypes, TEXT(", ")))));
+				AllTooltips.Add(FText::Format(LOCTEXT("PinTooltipSupportedTypes", "Supported types: {0}"), FText::Join(INVTEXT(", "), SupportedTypes)));
 			}
 
 			if (GetOperandNum() > 1 && OutputDataFromPin == PinLabel)
@@ -466,7 +466,13 @@ TArray<FPCGPinProperties> UPCGMetadataSettingsBase::InputPinProperties() const
 
 			if (!AllTooltips.IsEmpty())
 			{
-				PinProperty.Tooltip = FText::Join(FText::FromString(TEXT("\n")), AllTooltips);
+				FTextBuilder Builder;
+				for (FText& Tooltip : AllTooltips)
+				{
+					Builder.AppendLine(MoveTemp(Tooltip));
+				}
+
+				PinProperty.Tooltip = Builder.ToText();
 			}
 #endif // WITH_EDITOR
 		}

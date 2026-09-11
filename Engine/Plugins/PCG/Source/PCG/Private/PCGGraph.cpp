@@ -2585,7 +2585,7 @@ UPCGGraph* UPCGGraph::AddNewEmbeddedSubgraph()
 	Modify();
 	UPCGGraph* EmbeddedSubgraph = NewObject<UPCGGraph>(this, GetEmbeddedSubgraphClass(), NAME_None, RF_Transactional);
 	EmbeddedSubgraph->bOverrideTitle = true;
-	EmbeddedSubgraph->Title = FText::FromName(EmbeddedSubgraph->GetFName());
+	EmbeddedSubgraph->Title = FText::AsCultureInvariant(EmbeddedSubgraph->GetName());
 	EmbeddedSubgraphs.Add(EmbeddedSubgraph);
 	NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GraphCustomization);
 	return EmbeddedSubgraph;

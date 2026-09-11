@@ -462,13 +462,13 @@ namespace PCG
 
 		inline FText GetTypeNameText(uint16 InType)
 		{
-			return FText::FromString(GetTypeName(InType));
+			return FText::AsCultureInvariant(GetTypeName(InType));
 		}
 
 		template <typename T>
 		FText GetTypeNameText()
 		{
-			return FText::FromString(GetTypeName<T>());
+			return FText::AsCultureInvariant(GetTypeName<T>());
 		}
 
 		template <typename T>

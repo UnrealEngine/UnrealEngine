@@ -614,19 +614,20 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 			const FProperty* Property = OverridableParam.Properties.Last();
 			check(Property);
 			static FName TooltipMetadata("Tooltip");
-			FString Tooltip;
-			if (const FString* TooltipPtr = Property->FindMetaData(TooltipMetadata))
+			FTextBuilder TooltipBuilder;
+			if (FText TooltipPtr = Property->GetMetaDataText(TooltipMetadata); !TooltipPtr.IsEmpty())
 			{
-				Tooltip = *TooltipPtr + TEXT("\n");
+				TooltipBuilder.AppendLine(MoveTemp(TooltipPtr));
 			}
 
 			const FText ContainerInfo = OverridableParam.NumContainers > 0 ? LOCTEXT("ContainerTooltip", " This is an array.") : FText{};
+			
+			TooltipBuilder.AppendLine(FText::Format(LOCTEXT("OverridableParamPinTooltip", "Attribute type is \"{0}\" and its exact name is \"{1}\".{2}"),
+				FText::AsCultureInvariant(Property->GetCPPType()),
+				FText::AsCultureInvariant(OverridableParam.GetPropertyPath()),
+				ContainerInfo));
 
-			ParamPin.Tooltip = FText::Format(LOCTEXT("OverridableParamPinTooltip", "{0}Attribute type is \"{1}\" and its exact name is \"{2}\".{3}"),
-				FText::FromString(Tooltip),
-				FText::FromString(Property->GetCPPType()),
-				FText::FromString(OverridableParam.GetPropertyPath()),
-				ContainerInfo);
+			ParamPin.Tooltip = TooltipBuilder.ToText();
 		}
 #endif // WITH_EDITOR
 	}

@@ -3630,7 +3630,7 @@ void UPropertyBagSchema::TransferPropertyBagMetadataIntoHierarchy(const FInstanc
 			{
 				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::ToolTipName))
 				{
-					CommonMetaData->Tooltip = FText::FromString(Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::ToolTipName));
+					CommonMetaData->Tooltip = FText::AsCultureInvariant(Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::ToolTipName));
 				}
 			}
 			

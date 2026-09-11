@@ -156,7 +156,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 {
 	check(World && Asset);
 	Asset->ObjectPath = FSoftObjectPath(World);
-	Asset->Description = FText::Format(NSLOCTEXT("PCGLevelToAsset", "DefaultDescriptionOnExportedLevel", "Generated from world: {0}"), FText::FromString(World->GetName()));
+	Asset->Description = FText::Format(NSLOCTEXT("PCGLevelToAsset", "DefaultDescriptionOnExportedLevel", "Generated from world: {0}"), FText::AsCultureInvariant(World->GetName()));
 	Asset->ExporterClass = GetClass();
 
 	FPCGDataCollection& DataCollection = Asset->Data;
