@@ -52,12 +52,13 @@ FLightSampler InitLightSampler(float Random)
 }
 
 // Weighted reservoir sampling
-void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float SampleWeight)
+void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float SampleWeight, float CandidateProbability)
 {
 	if (SampleWeight > 0.0)
 	{
-		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
-		LightSampler.WeightSum += SampleWeight;
+		const float ReservoirWeight = SampleWeight / CandidateProbability;
+		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ReservoirWeight);
+		LightSampler.WeightSum += ReservoirWeight;
 
 		if (LightSampler.LightIndexRandom < Tau)
 		{
@@ -73,6 +74,46 @@ void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float Sam
 
 		LightSampler.LightIndexRandom = clamp(LightSampler.LightIndexRandom, 0.0, FLOAT_ONE_MINUS_EPS);
 	}
+}
+
+uint MaxLocalLightCandidateSamples;
+
+// Iterates over at most MaxLocalLightCandidateSamples local lights
+struct FLocalLightIterator
+{
+	float Index;
+	float Stride;
+	float NumLights;
+	float Probability;
+
+	bool HasNext()
+	{
+		return Index < NumLights;
+	}
+
+	uint GetIndex()
+	{
+		return (uint)Index;
+	}
+
+	void Next()
+	{
+		Index += Stride;
+	}
+};
+
+FLocalLightIterator InitLocalLightIterator(uint NumLights, float Random)
+{
+	const uint NumCandidateSamples = min(NumLights, MaxLocalLightCandidateSamples);
+	const float InvNumCandidateSamples = 1.0 / max(NumCandidateSamples, 1.0);
+	const float CandidateOffset = floor(min(Random * NumLights, max(NumLights - 1.0, 0.0)));
+
+	FLocalLightIterator Iterator;
+	Iterator.Index = (CandidateOffset + 0.5) * InvNumCandidateSamples;
+	Iterator.Stride = NumLights * InvNumCandidateSamples;
+	Iterator.NumLights = NumCandidateSamples > 0 ? NumLights : 0;
+	Iterator.Probability = NumCandidateSamples / (float)max(NumLights, 1);
+	return Iterator;
 }
 
 float2 RayHitRayBias;
@@ -147,13 +188,16 @@ float3 SampleDirectLighting(
 	LightSampler.WeightSum = 0.0;
 
 	// Local lights
-	for (uint GridLightIndex = 0; GridLightIndex < CullData.NumLights; ++GridLightIndex)
+	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, RandSequence.Get1D());
+	while (LocalLightIterator.HasNext())
 	{
-		const uint LightIndex = CullData.GetForwardLightIndex(GridLightIndex);
+		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance, LocalLightIterator.Probability);
+
+		LocalLightIterator.Next();
 	}
 
 	// Directional lights
@@ -163,7 +207,7 @@ float3 SampleDirectLighting(
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance, /*CandidateProbability*/ 1.0);
 	}
 
 	float3 DirectLighting = 0.0;

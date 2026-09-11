@@ -119,6 +119,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - (uint2)View.ViewRectMinAndSize.xy, Material.Depth, /*EyeIndex*/ 0);
 			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
+			FLocalLightIterator LocalLightIterator = InitLocalLightIterator(NumLightsInGridCell, RandSequence.Get1D());
 
 			FLightSampler LightSampler = InitLightSampler(RandSequence.Get1D());
 
@@ -131,19 +132,24 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				Print(DebugContext, TEXT("NumLightsInGridCell: "));
 				Print(DebugContext, NumLightsInGridCell, FontValue);
 				Newline(DebugContext);
+				Print(DebugContext, TEXT("NumCandidateSamples: "));
+				Print(DebugContext, min(NumLightsInGridCell, MaxLocalLightCandidateSamples), FontValue);
+				Newline(DebugContext);
 				Print(DebugContext, TEXT("LightId | LocalLightId | Weight"), FontSilver);
 			}
 			#endif
 
 			// Local lights
-			for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
+			while (LocalLightIterator.HasNext())
 			{
-				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + GridLightIndex);
+				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + LocalLightIterator.GetIndex());
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
+				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance, LocalLightIterator.Probability);
 				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
+
+				LocalLightIterator.Next();
 			}
 
 			// Directional lights
@@ -153,7 +159,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
+				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance, /*CandidateProbability*/ 1.0);
 				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
 			}
 
