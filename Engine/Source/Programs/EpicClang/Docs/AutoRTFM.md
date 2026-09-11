@@ -29,6 +29,7 @@ architecture of each stage.
   - [Attributes and Modes](#attributes-and-modes)
   - [Module Default Modes](#module-default-modes)
   - [Mode Resolution](#mode-resolution)
+  - [Skipped Function Bodies](#skipped-function-bodies)
   - [Validators](#validators)
   - [Compile-Time Intrinsics](#compile-time-intrinsics)
   - [Mode Region Markers](#mode-region-markers)
@@ -119,7 +120,7 @@ All substantive implementation lives out-of-tree under
 
 | Path | Purpose |
 |------|---------|
-| `Source/clang/AutoRTFM/AutoRTFM.h/.cpp` | Attribute handling, declared-mode queries, `__autortfm_get_mode` evaluation, CodeGen attribute stamping |
+| `Source/clang/AutoRTFM/AutoRTFM.h/.cpp` | Attribute handling, declared-mode queries, `__autortfm_get_mode` evaluation, CodeGen attribute stamping, and whether mode resolution needs a function's body |
 | `Source/clang/AutoRTFM/CodeGen.h/.cpp` | Mode region marker emission for call sites and static-local initializers |
 | `Source/clang/AutoRTFM/ModeResolution.h/.cpp` | `ModeTracker`, the per-translation-unit call graph, infer resolution, external mapping application, and the validators |
 | `Source/clang/AutoRTFM/ModuleDefaults.h/.cpp` | The `.adm` parser, the directory-to-mode table, and the per-file lookup that answers the module default |
@@ -146,6 +147,7 @@ and `0002-AutoRTFM-clangd.patch`, and they land in these files.
 | Attributes and diagnostics | `Basic/Attr.td`, `Basic/DiagnosticSemaKinds.td`, `Basic/DiagnosticASTKinds.td`, `Basic/DiagnosticFrontendKinds.td`, `Sema/SemaDeclAttr.cpp` |
 | Mode tracker ownership | `Sema/Sema.h/.cpp` (owns the tracker), `AST/ASTContext.h` (raw alias for non-Sema callers) |
 | Body recording and finalization | `Sema/Sema.cpp` (`ActOnFinishFunctionBody`, `ActOnEndOfTranslationUnit`), `Analysis/CFG.cpp` |
+| Skipped function bodies | `Sema/SemaDecl.cpp` (`canSkipFunctionBody`) |
 | Intrinsic keywords | `Basic/TokenKinds.def`, `AST/Stmt.h`, `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
 | Lambdas, templates, redeclarations | `Parse/ParseExprCXX.cpp`, `Sema/SemaLambda.cpp`, `Sema/SemaTemplateInstantiateDecl.cpp`, `Sema/SemaDecl.cpp`, `Sema/SemaExpr.cpp`, `Sema/SemaOverload.cpp` |
 | CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGCall.cpp` (call-site markers), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
@@ -222,23 +224,23 @@ The no-sanitize property is carried separately, by
 
 `GetDeclaredMode()` in `AutoRTFM.cpp` reports the mode a *declaration*
 establishes, walking the union of lexical and semantic parents so a mode on an
-enclosing class reaches nested lambdas and local functions. Its priority ladder
-is documented at the function. It returns `std::nullopt` when the answer is not
+enclosing class reaches nested lambdas and local functions. The order it checks
+the possible sources of a mode in is documented at the function. It returns `std::nullopt` when the answer is not
 yet determinable, which is distinct from `enable`. It knows nothing of `infer`
 resolution or of an external `disable` mapping, so it is not the mode a function
 ends up with. `ModeTracker::ResolveMode` answers that, and the LLVM-side
 `GetStampedMode` reads back what CodeGen wrote from it.
 
-The last rung of that ladder is the module default, described next.
+The last source it checks is the module default, described next.
 
 ### Module Default Modes
 
 Most code carries no `AUTORTFM_*` attribute, so the mode it ends up with is a
 default. Which default is a property of the module the code was written in, which
 the build system publishes to every module that can include its headers.
-`ModuleDefaults.h` owns the mechanism, and the rung sits at the bottom of the
-`GetDeclaredMode` ladder, below the template heuristic, because a template's
-mode is a property of its arguments rather than of where it was written.
+`ModuleDefaults.h` owns the mechanism. `GetDeclaredMode` checks it last, below
+the template heuristic, because a template's mode is a property of its
+arguments rather than of where it was written.
 
 `-autortfm-module-defaults <path>` accepts one or more `.adm` files and stores
 them in `LangOpts.AutoRTFMModuleDefaultsFiles`, alongside the `.aem` mapping
@@ -382,6 +384,28 @@ The undeclared-mode diagnostic is what keeps the second of those honest, since a
 consumer that cannot see the module a declaration came from says so rather than
 quietly rederiving `enable`.
 
+### Skipped Function Bodies
+
+`-fskip-function-bodies` tells the parser to skip function bodies rather than
+parse them. Clangd uses it for the preamble it precompiles from the leading
+directives of a file, and for its background index and code completion. A
+skipped body never reaches the AST file, so the translation unit built on the
+preamble never sees it.
+
+Mode resolution reads bodies. Deprived of one it settles the callee closure as
+`enable`, and a `__autortfm_get_mode` query or a validator then answers
+differently from an ordinary compilation. `Sema::canSkipFunctionBody` therefore
+keeps the bodies mode resolution reads, alongside its existing carve-outs for
+`constexpr` and undeduced-return bodies.
+
+`BodyIsNeededForModeResolution` keeps two kinds. A declaration that does not
+decide its own mode needs its body, because an inferred mode comes from the
+functions it calls. A template needs its body whatever its declaration says,
+since `GetDeclaredMode` only infers a mode for the functions a template is
+instantiated into, and skipping the template would leave those with nothing to
+be instantiated from. Everything else is still skipped, which is most of the
+saving.
+
 ### Validators
 
 `Finalize` runs four validators over the recorded call graph, in the order
@@ -521,7 +545,11 @@ shared mappings object and the language option flags.
 `0002-AutoRTFM-clangd.patch` surfaces mode information in the IDE. `Hover.cpp`
 shows the mode in the hover card header for functions and records with an
 explicit mode, and `InlayHints.cpp` displays it as a designator-style hint
-before function declarations and lambda expressions.
+before function declarations and lambda expressions. Both report the mode a
+declaration establishes rather than the mode inference settles on.
+
+Clangd also skips function bodies. See
+[Skipped Function Bodies](#skipped-function-bodies).
 
 ---
 

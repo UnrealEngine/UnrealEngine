@@ -316,6 +316,15 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
     *ModeSourceDecl = nullptr;
   }
 
+  // Clangd's hover hands us the template for a function template. The
+  // attribute is written on the function the template declares, which is a
+  // child rather than a parent, so the outward walk below would miss it.
+  if (const auto* TemplatePattern = llvm::dyn_cast_or_null<TemplateDecl>(D)) {
+    if (const Decl* Templated = TemplatePattern->getTemplatedDecl()) {
+      D = Templated;
+    }
+  }
+
   // 1. Lambda implicit special members / conversion operators.
   if (IsNonCallMethodOfLambdaClosure(D)) {
     return autortfm_mode_infer;
@@ -355,6 +364,26 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
 
   // 4. The module default for the file this declaration was written in.
   return GetModuleDefaultMode(D, bDiagnoseUndeclared);
+}
+
+bool BodyIsNeededForModeResolution(const Decl* D) {
+  // The parser can hand over a template rather than the function it declares.
+  const FunctionDecl* FD = D ? D->getAsFunction() : nullptr;
+  if (!FD) {
+    return false;
+  }
+  if (!FD->getASTContext().getLangOpts().AutoRTFM) {
+    return false;
+  }
+  if (FD->isTemplated()) {
+    // GetDeclaredMode only infers a mode for the functions a template is
+    // instantiated into, so asked about the template itself it reports a
+    // decided mode. Skipping the body would leave those functions with nothing
+    // to be instantiated from.
+    return true;
+  }
+  return !IsFixedMode(GetDeclaredMode(FD, /*ModeSourceDecl=*/nullptr,
+                                      /*bDiagnoseUndeclared=*/false));
 }
 
 std::optional<autortfm_mode> GetUnconditionallyDeclaredMode(const Decl* D) {

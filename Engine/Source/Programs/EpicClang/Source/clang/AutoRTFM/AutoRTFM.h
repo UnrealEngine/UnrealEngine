@@ -64,6 +64,18 @@ namespace clang::AutoRTFM {
   return Mode.has_value() && *Mode != autortfm_mode_infer;
 }
 
+// True when mode resolution needs to read this function's body, so a parser
+// told to skip bodies has to parse this one anyway.
+//
+// A declaration that decides its own mode needs no body. Otherwise the body
+// matters, since an inferred mode comes from the functions it calls, and a
+// template or std member has no mode until its body is instantiated. Skipping
+// such a body leaves the resolver settling the closure as `enable`.
+//
+// The mode query is silent about an undeclared module default, which belongs to
+// the compilation that decides a mode rather than to this one.
+[[nodiscard]] bool BodyIsNeededForModeResolution(const Decl* D);
+
 // Returns the attribute spelling for the given mode, as it appears in
 // source code (e.g. "AUTORTFM_DISABLE", "AUTORTFM_OPEN").
 const char* ModeAttributeName(autortfm_mode Mode);

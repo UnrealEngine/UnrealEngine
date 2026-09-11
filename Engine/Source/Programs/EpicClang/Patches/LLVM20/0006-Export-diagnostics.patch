@@ -112,7 +112,7 @@ diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
-@@ -34,6 +34,8 @@
+@@ -35,6 +35,8 @@
  #include "clang/Basic/PartialDiagnostic.h"
  #include "clang/Basic/SourceManager.h"
  #include "clang/Basic/TargetInfo.h"
@@ -121,7 +121,7 @@ diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
  #include "clang/Lex/HeaderSearch.h" // TODO: Sema shouldn't depend on Lex
  #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
  #include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
-@@ -18307,6 +18309,12 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
+@@ -18314,6 +18316,12 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
  
    if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
      FieldCollector->FinishClass();

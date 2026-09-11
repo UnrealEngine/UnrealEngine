@@ -1593,8 +1593,9 @@ std::string GetMangledName(MangleContext& Mangler, const FunctionDecl* FD) {
 ///////////////////////////////////////////////////////////////////////////////
 
 // What is known about a function's mode right now, without resolving anything.
-// PeekMode produces it by walking the mode priority ladder once, and every
-// question the tracker asks about a function's mode is answered from here.
+// PeekMode produces it by checking each source of a mode in priority order,
+// and every question the tracker asks about a function's mode is answered from
+// here.
 struct FModeState {
     enum class EKind {
         // The mode is decided and immutable, whether by infer resolution here, by
@@ -1698,13 +1699,14 @@ private:
     bool ApplyExternalDisable(const FunctionDecl* FD);
 
     // What is known about FD's mode, without driving any callee closure or
-    // forcing any instantiation. This walks the mode priority ladder, which runs
-    // ResolvedModes, then the external -autortfm-mappings index, then any
-    // AutoRTFMResolvedMode carried by an AST file, then InProgress, and finally
-    // GetDeclaredMode. Canonicalizes FD so callers can pass any redeclaration.
+    // forcing any instantiation. It checks each source of a mode in priority
+    // order, which runs ResolvedModes, then the external -autortfm-mappings
+    // index, then any AutoRTFMResolvedMode carried by an AST file, then
+    // InProgress, and finally GetDeclaredMode. Canonicalizes FD so callers can
+    // pass any redeclaration.
     //
-    // This is the tracker's one non-resolving mode query, and the only place that
-    // ladder is written down. Callers that need a final answer, and can afford
+    // This is the tracker's one non-resolving mode query, and the only place
+    // that priority order is written down. Callers that need a final answer, and can afford
     // template instantiation and a callee-graph walk to get one, want ResolveMode
     // instead; it is built on this.
     FModeState PeekMode(const FunctionDecl* FD);

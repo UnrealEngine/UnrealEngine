@@ -31,7 +31,7 @@ Subject: AutoRTFM core
  clang/lib/Parse/ParseExpr.cpp                 | 16 +++-
  clang/lib/Parse/ParseExprCXX.cpp              | 16 +++-
  clang/lib/Sema/Sema.cpp                       | 28 ++++++
- clang/lib/Sema/SemaDecl.cpp                   | 54 +++++++++++
+ clang/lib/Sema/SemaDecl.cpp                   | 61 ++++++++++++
  clang/lib/Sema/SemaDeclAttr.cpp               | 25 +++++
  clang/lib/Sema/SemaExpr.cpp                   | 16 +++-
  clang/lib/Sema/SemaLambda.cpp                 |  7 ++
@@ -55,7 +55,7 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 54 files changed, 775 insertions(+), 20 deletions(-)
+ 54 files changed, 782 insertions(+), 20 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
@@ -989,15 +989,16 @@ diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,8 @@
  //===----------------------------------------------------------------------===//
  
  #include "TypeLocBuilder.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
 +#include "clang/AutoRTFM/ModeResolution.h"
  #include "clang/AST/ASTConsumer.h"
  #include "clang/AST/ASTContext.h"
  #include "clang/AST/ASTLambda.h"
-@@ -3648,6 +3649,52 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
+@@ -3648,6 +3650,52 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
      }
    }
  
@@ -1050,7 +1051,20 @@ diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
    if (CheckRedeclarationInModule(New, Old))
      return true;
  
-@@ -16426,6 +16473,13 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
+@@ -15868,6 +15916,12 @@ bool Sema::canSkipFunctionBody(Decl *D) {
+     if (FD->getReturnType()->getContainedDeducedType())
+       return false;
+   }
++  // AutoRTFM mode resolution reads function bodies. Skipping one leaves it
++  // unable to see the calls that body makes, so it falls back on `enable` and a
++  // mode query answers differently from an ordinary compilation.
++  if (getLangOpts().AutoRTFM &&
++      clang::AutoRTFM::BodyIsNeededForModeResolution(D))
++    return false;
+   return Consumer.shouldSkipFunctionBody(D);
+ }
+ 
+@@ -16426,6 +16480,13 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
    if (FD && !FD->isDeleted())
      checkTypeSupport(FD->getType(), FD->getLocation(), FD);
  
