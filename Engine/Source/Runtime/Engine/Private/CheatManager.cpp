@@ -668,8 +668,13 @@ void UCheatManager::DisableDebugCamera()
 	FDebugCameraManager::Get().DisableDebugCamera(GetOuterAPlayerController());
 }
 
-void UCheatManager::InitCheatManager() 
+void UCheatManager::InitCheatManager()
 {
+	if (DebugCameraControllerClass != nullptr)
+	{
+		FDebugCameraManager::Get().DebugCameraControllerClass = DebugCameraControllerClass;
+	}
+
 	ReceiveInitCheatManager(); //BP Initialization event
 	OnCheatManagerCreatedDelegate.Broadcast(this);
 	GetOuterAPlayerController()->OnEndPlay.AddDynamic(this, &UCheatManager::OnPlayerEndPlayed);

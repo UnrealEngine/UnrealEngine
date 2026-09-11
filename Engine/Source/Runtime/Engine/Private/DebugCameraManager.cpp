@@ -20,6 +20,8 @@ FDebugCameraManager::~FDebugCameraManager()
 
 void FDebugCameraManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	Collector.AddReferencedObject(DebugCameraControllerClass.GetGCPtr());
+
 	for (auto It = PlayerToDebugCameraControllerMap.CreateIterator(); It; ++It)
 	{
 		if (!IsValid(It->Value.DebugCameraController))
