@@ -984,6 +984,8 @@ namespace UnrealBuildTool
 
 			ConcurrentBag<Task> resultStoreTasks = [];
 
+			scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
+
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
 				int exitCode = info.ExitCode;
@@ -1481,13 +1483,26 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
-		private static uint GetStringHash(string str, uint hash = 5381)
+		private const ulong LinkImageMemoryFloor = 1024UL * 1024 * 1024;
+		private const ulong LinkArchiveMemoryFloor = 384UL * 1024 * 1024;
+		private static readonly string[] s_linkArchiveExtensions = [".lib", ".a"];
+
+		private static ulong GetPredictedMemoryUsage(LinkedAction action)
 		{
-			for (int idx = 0; idx < str.Length; idx++)
+			if (action.ActionType != ActionType.Link)
 			{
-				hash += (hash << 5) + str[idx];
+				return 0;
 			}
-			return hash;
+
+			ulong objectBytes = (ulong)action.PrerequisiteItems.Sum(item =>
+			{
+				item.ResetCachedInfo();
+				return Math.Max(0, item.Length);
+			});
+
+			bool producesArchive = s_linkArchiveExtensions.Any(ext => action.StatusDescription.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+			ulong floor = producesArchive ? LinkArchiveMemoryFloor : LinkImageMemoryFloor;
+			return Math.Max(floor, objectBytes);
 		}
 
 		private static ulong GetMemoryGroup(LinkedAction action)
@@ -1497,22 +1512,17 @@ namespace UnrealBuildTool
 				IoHash actionHash = ActionHasher.GetActionHash(action);
 				return actionHash.LongPrefix;
 			}
-
-			if (action.ActionType != ActionType.Compile)
+			else if (action.ActionType != ActionType.Compile)
 			{
 				return 0;
 			}
 
-			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"));
-
-			if (pch == null)
-			{
-				pch = action.Inner.PrerequisiteItems.FirstOrDefault(i => i.HasExtension(".pch"));
-			}
+			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"))
+				?? action.Inner.PrerequisiteItems.FirstOrDefault(i => i.HasExtension(".pch"));
 
 			if (pch != null)
 			{
-				return GetStringHash(pch.FullName);
+				return IoHash.Compute(pch.FullName).LongPrefix;
 			}
 			return 1;
 		}
