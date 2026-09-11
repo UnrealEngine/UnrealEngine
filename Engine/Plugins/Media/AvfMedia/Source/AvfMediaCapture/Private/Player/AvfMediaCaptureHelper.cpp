@@ -17,14 +17,14 @@
 @interface AvfMediaCaptureHelper()<AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate>
 
 @property (nonatomic, assign) AVMediaType mediaType;
-@property (nonatomic, assign) AVCaptureSession* captureSession;
-@property (nonatomic, assign) AVCaptureDevice* captureDevice;
-@property (nonatomic, assign) AVCaptureDeviceInput*	deviceInput;
-@property (nonatomic, assign) AVCaptureOutput* captureOutput;
-@property (nonatomic, assign) dispatch_queue_t callBackQueue;
+@property (nonatomic, retain) AVCaptureSession* captureSession;
+@property (nonatomic, retain) AVCaptureDevice* captureDevice;
+@property (nonatomic, retain) AVCaptureDeviceInput*	deviceInput;
+@property (nonatomic, retain) AVCaptureOutput* captureOutput;
+@property (nonatomic, retain) dispatch_queue_t callBackQueue;
 
-@property (nonatomic, assign) void (^sampleBufferCallback)(CMSampleBufferRef);
-@property (nonatomic, assign) void (^notificationCallback)(NSNotification* const Notification);
+@property (nonatomic, copy) void (^sampleBufferCallback)(CMSampleBufferRef);
+@property (nonatomic, copy) void (^notificationCallback)(NSNotification* const Notification);
 
 @end
 
@@ -42,7 +42,9 @@
 		self.captureOutput = nil;
 		self.sampleBufferCallback = nil;
 		self.notificationCallback = nil;
-		self.callBackQueue = dispatch_queue_create("AvfCaptureSessionSampleCallbackQueue", DISPATCH_QUEUE_SERIAL);
+		dispatch_queue_t sampleCallbackQueue = dispatch_queue_create("AvfCaptureSessionSampleCallbackQueue", DISPATCH_QUEUE_SERIAL);
+		self.callBackQueue = sampleCallbackQueue;
+		dispatch_release(sampleCallbackQueue);
 	}
 	return self;
 }
@@ -53,7 +55,6 @@
 	
 	if (self.callBackQueue != nil)
 	{
-		dispatch_release(self.callBackQueue);
 		self.callBackQueue = nil;
 	}
 	
@@ -75,38 +76,32 @@
 	if (self.captureOutput != nil)
 	{
 		[self.captureSession removeOutput:self.captureOutput];
-		[self.captureOutput release];
 		self.captureOutput = nil;
 	}
 	
 	if (self.deviceInput != nil)
 	{
 		[self.captureSession removeInput:self.deviceInput];
-		[self.deviceInput release];
 		self.deviceInput = nil;
 	}
 	
 	if (self.captureSession != nil)
 	{
-		[self.captureSession release];
 		self.captureSession = nil;
 	}
 	
 	if (self.captureDevice != nil)
 	{
-		[self.captureDevice release];
 		self.captureDevice = nil;
 	}
 	
 	if (self.sampleBufferCallback != nil)
 	{
-		Block_release(self.sampleBufferCallback);
 		self.sampleBufferCallback = nil;
 	}
 	
 	if (self.notificationCallback != nil)
 	{
-		Block_release(self.notificationCallback);
 		self.notificationCallback = nil;
 	}
 }
@@ -175,14 +170,14 @@
 	
 	if (sampleCallbackBlock != nil)
 	{
-		self.sampleBufferCallback = Block_copy(sampleCallbackBlock);
+		self.sampleBufferCallback = sampleCallbackBlock;
 	}
 	if (notificationCallbackBlock != nil)
 	{
-		self.notificationCallback = Block_copy(notificationCallbackBlock);
+		self.notificationCallback = notificationCallbackBlock;
 	}
 	
-	self.captureDevice = [[AVCaptureDevice deviceWithUniqueID: deviceID] retain];
+	self.captureDevice = [AVCaptureDevice deviceWithUniqueID: deviceID];
 
 	// Check that the chosen device supports the specified media type
 	if (![self.captureDevice hasMediaType: self.mediaType])
@@ -192,19 +187,24 @@
 	
 	if (self.captureDevice != nil)
 	{
-		self.captureSession = [[AVCaptureSession alloc] init];
+		AVCaptureSession* captureSession = [[AVCaptureSession alloc] init];
+		self.captureSession = captureSession;
+		[captureSession release];
 		
 		// Default to high so it starts with a reasonably good initial setting
 		self.captureSession.sessionPreset = AVCaptureSessionPresetHigh;
 		
 		// Add device input
 		{
-			self.deviceInput = [[AVCaptureDeviceInput alloc] initWithDevice:self.captureDevice error:nil];
+			AVCaptureDeviceInput* deviceInput = [[AVCaptureDeviceInput alloc] initWithDevice:self.captureDevice error:nil];
 			
-			if (self.deviceInput != nil && [self.captureSession canAddInput:self.deviceInput])
+			if (deviceInput != nil && [self.captureSession canAddInput:deviceInput])
 			{
-				[self.captureSession addInput:self.deviceInput];
+				[self.captureSession addInput:deviceInput];
+				self.deviceInput = deviceInput;
 			}
+
+			[deviceInput release];
 		}
 		
 		// If we have an input add output capture
@@ -222,6 +222,7 @@
 												(id)kCVPixelBufferMetalCompatibilityKey : @(1)};
 				
 				self.captureOutput = videoOutput;
+				[videoOutput release];
 			}
 			else
 			{
@@ -251,6 +252,7 @@
 #undef MACOS_AUDIO_CAPTURE_USR_SETTINGS
 
 				self.captureOutput = audioOutput;
+				[audioOutput release];
 			}
 			
 			if (self.captureOutput != nil && [self.captureSession canAddOutput:self.captureOutput])
