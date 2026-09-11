@@ -67,6 +67,7 @@
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
 #include "VerseVM/VVMTask.h"
+#include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMUnionVariant.h"
 #include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
