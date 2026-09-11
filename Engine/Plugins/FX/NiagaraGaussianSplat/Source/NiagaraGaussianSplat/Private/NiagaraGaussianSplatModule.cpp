@@ -3,6 +3,7 @@
 #include "NiagaraGaussianSplatModule.h"
 
 #include "NiagaraGaussianSplatRenderer.h"
+#include "NiagaraSplatRendererProperties.h"
 #include "GaussianSplatRenderer.h"
 
 #include "Interfaces/IPluginManager.h"
@@ -21,10 +22,34 @@ void FNiagaraGaussianSplatModule::StartupModule()
 
 	GNiagaraRenderer = MakeUnique<FNiagaraGaussianSplatRenderer>();
 	FGaussianSplatRendererRegistry::Get().Register(GNiagaraRenderer.Get());
+
+	// Configure property bindings now or defer if Niagara is not yet loaded
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("Niagara")))
+	{
+		UNiagaraSplatRendererProperties::InitCDOPropertiesAfterModuleStartup();
+	}
+	else
+	{
+		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda(
+			[](FName ModuleName, EModuleChangeReason ChangeReason)
+			{
+				if (ModuleName == TEXT("Niagara") && ChangeReason == EModuleChangeReason::ModuleLoaded)
+				{
+					UNiagaraSplatRendererProperties::InitCDOPropertiesAfterModuleStartup();
+				}
+			}
+		);
+	}
 }
 
 void FNiagaraGaussianSplatModule::ShutdownModule()
 {
+	if (ModulesChangedHandle.IsValid())
+	{
+		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+		ModulesChangedHandle.Reset();
+	}
+
 	if (GNiagaraRenderer.IsValid())
 	{
 		FGaussianSplatRendererRegistry::Get().Unregister(GNiagaraRenderer.Get());

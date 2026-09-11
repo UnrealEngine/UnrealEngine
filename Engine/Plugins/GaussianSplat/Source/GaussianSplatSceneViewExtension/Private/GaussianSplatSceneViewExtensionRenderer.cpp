@@ -3,10 +3,8 @@
 #include "GaussianSplatSceneViewExtensionRenderer.h"
 
 #include "GaussianSplatComponent.h"
-#include "GaussianSplatSubsystem.h"
 #include "GaussianSplatViewExtension.h"
 
-#include "Engine/World.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 bool FGaussianSplatSceneViewExtensionRenderer::IsSupportedOn(EShaderPlatform Platform) const
@@ -14,22 +12,10 @@ bool FGaussianSplatSceneViewExtensionRenderer::IsSupportedOn(EShaderPlatform Pla
 	return GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::ES3_1;
 }
 
-namespace
-{
-	FGaussianSplatViewExtension* GetViewExtension(UGaussianSplatComponent* Component)
-	{
-		if (!IsValid(Component))
-		{
-			return nullptr;
-		}
-		UGaussianSplatSubsystem* Subsystem = UWorld::GetSubsystem<UGaussianSplatSubsystem>(Component->GetWorld());
-		return (IsValid(Subsystem) && Subsystem->SceneViewExtension.IsValid()) ? Subsystem->SceneViewExtension.Get() : nullptr;
-	}
-}
-
 void FGaussianSplatSceneViewExtensionRenderer::OnComponentRegistered(UGaussianSplatComponent* Component)
 {
-	if (FGaussianSplatViewExtension* Extension = GetViewExtension(Component))
+	FGaussianSplatViewExtension* Extension = IsValid(Component) ? GaussianSplat::FindViewExtension(Component->GetWorld()) : nullptr;
+	if (Extension)
 	{
 		Extension->RegisterComponent(Component);
 	}
@@ -37,7 +23,8 @@ void FGaussianSplatSceneViewExtensionRenderer::OnComponentRegistered(UGaussianSp
 
 void FGaussianSplatSceneViewExtensionRenderer::OnComponentUnregistered(UGaussianSplatComponent* Component)
 {
-	if (FGaussianSplatViewExtension* Extension = GetViewExtension(Component))
+	FGaussianSplatViewExtension* Extension = IsValid(Component) ? GaussianSplat::FindViewExtension(Component->GetWorld()) : nullptr;
+	if (Extension)
 	{
 		Extension->UnregisterComponent(Component);
 	}

@@ -20,14 +20,14 @@ class FGaussianSplatRenderProxy
 public:
 	FGaussianSplatRenderProxy() = default;
 
-	int32 SplatID;
-	uint32 NumSplats;
-	int32  SHDegree;
-	EGaussianSplatCoordinateSpace SHCoordinateSpace;
+	int32 SplatID = INDEX_NONE;
+	uint32 NumSplats = 0;
+	int32  SHDegree = 0;
+	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 
 	TRefCountPtr<FRDGPooledBuffer> GpuBuffer; // set on render thread in RegisterComponent
-	uint32 GpuDataStride;
-	uint32 BufferFormat;
+	uint32 GpuDataStride = 0;
+	uint32 BufferFormat = 0;
 
 	// Cluster table, null with a count of zero when the asset was built without clustering
 	TRefCountPtr<FRDGPooledBuffer> ClusterBuffer; // set on render thread in RegisterComponent
@@ -42,8 +42,8 @@ public:
 	FVector4f ColorScale	= FVector4f::One();
 	FVector4f ColorBias		= FVector4f::Zero();
 
-	FMatrix44f LocalToWorld;
-	FMatrix44f WorldToLocal;
+	FMatrix44f LocalToWorld = FMatrix44f::Identity;
+	FMatrix44f WorldToLocal = FMatrix44f::Identity;
 
 	float PointScaleFactor = 1.0f;
 	float OpacityScale = 1.0f;

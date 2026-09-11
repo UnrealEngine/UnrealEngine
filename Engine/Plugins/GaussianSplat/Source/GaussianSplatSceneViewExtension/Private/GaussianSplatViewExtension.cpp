@@ -13,6 +13,8 @@
 #include "GaussianSplatComponent.h"
 #include "GaussianSplatInverseToneCurveLUT.h"
 #include "GaussianSplatSceneViewExtensionModule.h"
+#include "GaussianSplatSubsystem.h"
+#include "Engine/World.h"
 #include "Containers/SortedMap.h"
 
 #define INVALID_ID 0xFFFFFFFF
@@ -243,15 +245,22 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 
 void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FRDGTexture* SceneDepthTexture, FRDGTexture* SceneVelocityTexture)
 {
-	TSortedMap<GaussianSplat::EInverseToneCurveLUTVariant, FRHITexture*> LUTRHI;
 	FGaussianSplatSceneViewExtensionModule& Module = FModuleManager::GetModuleChecked<FGaussianSplatSceneViewExtensionModule>("GaussianSplatSceneViewExtension");
 
-	TArray<FGaussianSplatRenderItem> RenderItems;
-	RenderItems.Reserve(RenderProxy_RenderThread.Num());
-
+	// Registered components first, then whatever external sources build into this frame's graph.
+	TArray<const FGaussianSplatRenderProxy*> Proxies;
+	Proxies.Reserve(RenderProxy_RenderThread.Num());
 	for (auto Itr = RenderProxy_RenderThread.CreateIterator(); Itr; ++Itr)
 	{
-		FGaussianSplatRenderProxy* RenderProxy = Itr.Value().Get();
+		Proxies.Add(Itr.Value().Get());
+	}
+	ExternalProxySources_RenderThread.Broadcast(GraphBuilder, View, Proxies);
+
+	TSortedMap<GaussianSplat::EInverseToneCurveLUTVariant, FRHITexture*> LUTRHI;
+	TArray<FGaussianSplatRenderItem> RenderItems;
+	RenderItems.Reserve(Proxies.Num());
+	for (const FGaussianSplatRenderProxy* RenderProxy : Proxies)
+	{
 		if (!RenderProxy->bVisible || !RenderProxy->GpuBuffer.IsValid())
 		{
 			continue;
@@ -337,4 +346,31 @@ void FGaussianSplatViewExtension::UnregisterComponent(const UGaussianSplatCompon
 			}
 		}
 	);
+}
+
+void FGaussianSplatViewExtension::AddExternalProxySource(FOnCollectGaussianSplatProxies::FDelegate&& InSource)
+{
+	ENQUEUE_RENDER_COMMAND(FAddGaussianSplatExternalProxySource)(
+		[WeakThis = AsWeak(), Source = MoveTemp(InSource)](FRHICommandList&) mutable
+		{
+			if (TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin())
+			{
+				This->ExternalProxySources_RenderThread.Add(MoveTemp(Source));
+			}
+		}
+	);
+}
+
+FGaussianSplatViewExtension* GaussianSplat::FindViewExtension(UWorld* World)
+{
+	UGaussianSplatSubsystem* Subsystem = UWorld::GetSubsystem<UGaussianSplatSubsystem>(World);
+	return (IsValid(Subsystem) && Subsystem->SceneViewExtension.IsValid()) ? Subsystem->SceneViewExtension.Get() : nullptr;
+}
+
+void GaussianSplat::RegisterExternalProxySource(UWorld* World, FOnCollectGaussianSplatProxies::FDelegate&& Source)
+{
+	if (FGaussianSplatViewExtension* Extension = FindViewExtension(World))
+	{
+		Extension->AddExternalProxySource(MoveTemp(Source));
+	}
 }
