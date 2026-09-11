@@ -4471,7 +4471,8 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 	TArray<FRigElementKeyWithLabel> AvailableSpaces;
 	const FRigElementKey ControlElementKey = ControlElement->GetKey();
 	const FRigElementKey DefaultParent = Hierarchy->GetDefaultParent(ControlElementKey);
-	if(DefaultParent.IsValid())
+	const bool bHasDefaultParent = DefaultParent.IsValid();
+	if(bHasDefaultParent)
 	{
 		const FName SpaceLabel = Hierarchy->GetDisplayLabelForParent(ControlElementKey, DefaultParent);
 		AvailableSpaces.Emplace(DefaultParent, SpaceLabel);
@@ -4504,6 +4505,10 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 	// label is driven by the rig graph, so it cannot be edited from here.
 	const TArray<FRigElementKey> DefaultHierarchyParents = HierarchyToChange->GetParents(ControlElementKey);
 
+	// A control at the root of the hierarchy has no default parent, so the first row is a
+	// real available space rather than the read-only parent row.
+	const int32 FirstAvailableSpaceIndex = bHasDefaultParent ? 1 : 0;
+
 	static const FText RemoveSpaceText = LOCTEXT("RemoveSpace", "Remove Space");
 	static const FText RemoveChannelHostText = LOCTEXT("RemoveChannelHost", "Remove Channel Host");
 	static const FText RemoveSpaceToolTipText = LOCTEXT("RemoveSpaceToolTip", "Removes this space from the list of available spaces");
@@ -4513,7 +4518,8 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 	{
 		const FRigElementKey ControlKey = ControlElement->GetKey();
 		const FRigElementKeyWithLabel AvailableSpace = AvailableSpaces[Index];
-		const bool bIsParentSpace = Index == 0;
+		const bool bIsParentSpace = bHasDefaultParent && Index == 0;
+		const int32 AvailableSpaceIndex = Index - FirstAvailableSpaceIndex;
 		const bool bIsParentConstraintSpace = Index >= NumCustomizedSpaces;
 		const bool bIsProceduralSpace = bIsParentConstraintSpace && !DefaultHierarchyParents.Contains(AvailableSpace.Key);
 		const TPair<const FSlateBrush*, FSlateColor> BrushAndColor = SRigHierarchyItem::GetBrushForElementType(Hierarchy, AvailableSpace.Key);
@@ -4548,7 +4554,7 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 			[
 				SNew(SEditableText)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.IsReadOnly(((Index == 0) && bIsEnabled) || bIsProceduralSpace)
+				.IsReadOnly((bIsParentSpace && bIsEnabled) || bIsProceduralSpace)
 				.Text_Lambda([this, AvailableSpace]() -> FText
 				{
 					const FName Label = PerElementInfos[0].GetHierarchy()->GetDisplayLabelForParent(
@@ -4570,9 +4576,9 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 					URigHierarchyController* Controller = Blueprint->GetHierarchyController();
 					(void)Controller->SetAvailableSpaceLabel(PerElementInfos[0].Element.GetKey(), AvailableSpace.Key, *InText.ToString(), true);
 				})
-				.ToolTipText_Lambda([this, Index, AvailableSpace, bIsProceduralSpace]()
+				.ToolTipText_Lambda([this, bIsParentSpace, AvailableSpace, bIsProceduralSpace]()
 				{
-					if(Index == 0)
+					if(bIsParentSpace)
 					{
 						return FText::Format(
 							LOCTEXT("AvailableSpaceToolTipDefaultParentFormat", "{0}\n\nThis is the default parent - the label cannot be edited."),
@@ -4619,17 +4625,17 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 			.AutoWidth()
 			[
 				SAssignNew(MoveSpaceUpButton, SButton)
-				.Visibility((Index > 0 && !bIsAnimationChannel && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility((!bIsParentSpace && !bIsAnimationChannel && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
 				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
 				.ContentPadding(0)
-				.IsEnabled(Index > 1)
-				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, Index, PropertyUtilities]
+				.IsEnabled(AvailableSpaceIndex > 0)
+				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, AvailableSpaceIndex, PropertyUtilities]
 				{
 					if(URigHierarchyController* Controller = HierarchyToChange->GetController(true))
 					{
 						FScopedTransaction Transaction(LOCTEXT("MoveAvailableSpaceUp", "Move Available Space Up"));
 						HierarchyToChange->Modify();
-						Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, Index - 2);
+						Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, AvailableSpaceIndex - 1);
 						PropertyUtilities->ForceRefresh();
 					}
 					return FReply::Handled();
@@ -4645,17 +4651,17 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 			.AutoWidth()
 			[
 				SAssignNew(MoveSpaceDownButton, SButton)
-				.Visibility((Index > 0 && !bIsAnimationChannel && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility((!bIsParentSpace && !bIsAnimationChannel && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
 				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
 				.ContentPadding(0)
-				.IsEnabled(Index > 0 && Index < NumCustomizedSpaces - 1)
-				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, Index, PropertyUtilities]
+				.IsEnabled(!bIsParentSpace && Index < NumCustomizedSpaces - 1)
+				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, AvailableSpaceIndex, PropertyUtilities]
 				{
 					if(URigHierarchyController* Controller = HierarchyToChange->GetController(true))
 					{
 						FScopedTransaction Transaction(LOCTEXT("MoveAvailableSpaceDown", "Move Available Space Down"));
 						HierarchyToChange->Modify();
-						Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, Index);
+						Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, AvailableSpaceIndex + 1);
 						PropertyUtilities->ForceRefresh();
 					}
 					return FReply::Handled();
@@ -4671,11 +4677,11 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 			.AutoWidth()
 			[
 				SAssignNew(RemoveSpaceButton, SButton)
-				.Visibility((Index > 0 && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility((!bIsParentSpace && !bIsParentConstraintSpace) ? EVisibility::Visible : EVisibility::Collapsed)
 				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
 				.ContentPadding(0)
-				.IsEnabled(Index > 0)
-				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, Index, PropertyUtilities]
+				.IsEnabled(!bIsParentSpace)
+				.OnClicked_Lambda([this, ControlKey, AvailableSpace, HierarchyToChange, PropertyUtilities]
 				{
 					if(URigHierarchyController* Controller = HierarchyToChange->GetController(true))
 					{
@@ -4712,33 +4718,33 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 			if(!bIsAnimationChannel && !bIsParentConstraintSpace)
 			{
 				WidgetRow.AddCustomContextMenuAction(FUIAction(
-					FExecuteAction::CreateLambda([this, ControlKey, AvailableSpace, HierarchyToChange, Index, PropertyUtilities]()
+					FExecuteAction::CreateLambda([this, ControlKey, AvailableSpace, HierarchyToChange, AvailableSpaceIndex, PropertyUtilities]()
 					{
 						if(URigHierarchyController* Controller = HierarchyToChange->GetController(true))
 						{
 							FScopedTransaction Transaction(LOCTEXT("MoveAvailableSpaceUp", "Move Available Space Up"));
 							HierarchyToChange->Modify();
-							Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, Index - 2);
+							Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, AvailableSpaceIndex - 1);
 							PropertyUtilities->ForceRefresh();
 						}
 					}),
-					FCanExecuteAction::CreateLambda([Index](){ return Index > 1; })),
+					FCanExecuteAction::CreateLambda([AvailableSpaceIndex](){ return AvailableSpaceIndex > 0; })),
 					LOCTEXT("MoveUp", "Move Up"),
 					LOCTEXT("MoveAvailableSpaceUpToolTip", "Moves this available space up in the list of spaces"),
 					FSlateIcon());
 
 				WidgetRow.AddCustomContextMenuAction(FUIAction(
-					FExecuteAction::CreateLambda([this, ControlKey, AvailableSpace, HierarchyToChange, Index, PropertyUtilities]()
+					FExecuteAction::CreateLambda([this, ControlKey, AvailableSpace, HierarchyToChange, AvailableSpaceIndex, PropertyUtilities]()
 					{
 						if(URigHierarchyController* Controller = HierarchyToChange->GetController(true))
 						{
 							FScopedTransaction Transaction(LOCTEXT("MoveAvailableSpaceDown", "Move Available Space Down"));
 							HierarchyToChange->Modify();
-							Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, Index);
+							Controller->SetAvailableSpaceIndex(ControlKey, AvailableSpace.Key, AvailableSpaceIndex + 1);
 							PropertyUtilities->ForceRefresh();
 						}
 					}),
-					FCanExecuteAction::CreateLambda([Index, NumCustomizedSpaces](){ return Index > 0 && Index < NumCustomizedSpaces - 1; })),
+					FCanExecuteAction::CreateLambda([bIsParentSpace, Index, NumCustomizedSpaces](){ return !bIsParentSpace && Index < NumCustomizedSpaces - 1; })),
 					LOCTEXT("MoveDown", "Move Down"),
 					LOCTEXT("MoveAvailableSpaceDownToolTip", "Moves this available space down in the list of spaces"),
 					FSlateIcon());
