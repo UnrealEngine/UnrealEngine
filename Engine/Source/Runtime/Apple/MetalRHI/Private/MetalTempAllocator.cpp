@@ -26,11 +26,11 @@ FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
 	uint32 AlignedSize = Align(Size, Alignment);
 	
 	FTempBufferInfo* TempBuffer = nullptr;
-	for(FTempBufferInfo& Buffer : Buffers)
+	for(int32 Index = Buffers.Num() - 1; Index >= 0; --Index)
 	{
-		if(Buffer.Size - Buffer.Offset >= AlignedSize)
+		if(Buffers[Index].Size - Buffers[Index].Offset >= AlignedSize)
 		{
-			TempBuffer = &Buffer;
+			TempBuffer = &Buffers[Index];
 			break;
 		}
 	}
@@ -95,7 +95,7 @@ void FMetalTempAllocator::Cleanup()
 		FScopeLock lock(&AllocatorLock);
 		for(const FTempBufferInfo& Buffer : OldBuffers)
 		{
-			if((TotalAllocated + Buffer.Size) <= TargetAllocationLimit)
+			if(TotalAllocated <= TargetAllocationLimit)
 			{
 				Buffers.Add(Buffer);
 			}
