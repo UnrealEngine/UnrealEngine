@@ -314,7 +314,9 @@ bool FFileSystemToolsetDownloadUrlCancellationTest::RunTest(const FString& Param
 {
 	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	Result->SetCancellationToken(CancellationSource);
+	UE::ToolsetRegistry::FToolCallContext Context;
+	Context.CancellationToken = CancellationSource;
+	Result->SetToolCallContext(Context);
 	CancellationSource->Cancel();
 	bool bCancelRequestCalled = false;
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CompletionClaimed = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
@@ -333,7 +335,9 @@ bool FFileSystemToolsetDownloadUrlCancellationBeforeReplacementTest::RunTest(con
 	TestTrue(TEXT("Original destination written"), FFileHelper::SaveStringToFile(TEXT("original"), *DestinationPath));
 	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	Result->SetCancellationToken(CancellationSource);
+	UE::ToolsetRegistry::FToolCallContext Context;
+	Context.CancellationToken = CancellationSource;
+	Result->SetToolCallContext(Context);
 	CancellationSource->Cancel();
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CompletionClaimed = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 	TestFalse(TEXT("Cancellation stops polling"), UE::FileSystemToolset::Private::PollRequestCancellation(CompletionClaimed, []() {}, *Result));
@@ -385,7 +389,9 @@ bool FFileSystemToolsetDownloadUrlCancellationAfterReplacementClaimTest::RunTest
 	TestTrue(TEXT("Write claimed completion"), bWriteClaimedCompletion);
 	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	Result->SetCancellationToken(CancellationSource);
+	UE::ToolsetRegistry::FToolCallContext Context;
+	Context.CancellationToken = CancellationSource;
+	Result->SetToolCallContext(Context);
 	UE::FileSystemToolset::Private::QueueDownloadResultForTesting(*Result, WriteError);
 	CancellationSource->Cancel();
 	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);

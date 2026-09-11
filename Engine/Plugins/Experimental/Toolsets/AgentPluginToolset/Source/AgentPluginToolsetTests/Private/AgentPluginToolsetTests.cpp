@@ -1074,7 +1074,9 @@ void FAgentPluginToolsetSpec::Define()
 
 			TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList> ListingResult(UAgentPluginToolset::ListCapabilities());
 			UE::ToolsetRegistry::FToolCancellationSource ListingCancellation = MakeShared<UE::Tasks::FCancellationToken>();
-			ListingResult->SetCancellationToken(ListingCancellation);
+			UE::ToolsetRegistry::FToolCallContext ListingContext;
+			ListingContext.CancellationToken = ListingCancellation;
+			ListingResult->SetToolCallContext(ListingContext);
 			ListingCancellation->Cancel();
 			if (WaitForAsyncCompletion(ListingResult.Get()))
 			{
@@ -1083,7 +1085,9 @@ void FAgentPluginToolsetSpec::Define()
 
 			TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails> DetailsResult(UAgentPluginToolset::GetCapabilities({ TEXT("agent://missing") }));
 			UE::ToolsetRegistry::FToolCancellationSource DetailsCancellation = MakeShared<UE::Tasks::FCancellationToken>();
-			DetailsResult->SetCancellationToken(DetailsCancellation);
+			UE::ToolsetRegistry::FToolCallContext DetailsContext;
+			DetailsContext.CancellationToken = DetailsCancellation;
+			DetailsResult->SetToolCallContext(DetailsContext);
 			DetailsCancellation->Cancel();
 			if (WaitForAsyncCompletion(DetailsResult.Get()))
 			{
