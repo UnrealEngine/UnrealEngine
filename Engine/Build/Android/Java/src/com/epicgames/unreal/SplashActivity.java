@@ -36,6 +36,7 @@ public class SplashActivity extends Activity
 
 	private Intent GameActivityIntent;
 	private boolean WaitForPermission = false;
+	private boolean bDeviceUnsupported = false;
 
 	public static Logger Log = new Logger("UE", "SplashActivity");
 	
@@ -56,6 +57,16 @@ public class SplashActivity extends Activity
 				finish();
 				return;
 			}
+		}
+
+		if (!DeviceCompatibility.isDeviceArchitectureSupported())
+		{
+			bDeviceUnsupported = true;
+
+			super.onCreate(savedInstanceState);
+
+			DeviceCompatibility.showUnsupportedDeviceDialog(this);
+			return;
 		}
 
 		// trigger library loading
@@ -560,7 +571,8 @@ public class SplashActivity extends Activity
 	protected void onPause()
 	{
 		super.onPause();
-		if (!WaitForPermission)
+		// keep the activity alive while the unsupported device dialog is up
+		if (!WaitForPermission && !bDeviceUnsupported)
 		{
 			finish();
 			overridePendingTransition(0, 0);
