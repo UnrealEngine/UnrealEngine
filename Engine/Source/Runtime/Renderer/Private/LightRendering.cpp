@@ -765,8 +765,10 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 
 	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
 
-	Out.ContactShadow = FContactShadowParameters{};
-	Out.ContactShadow.ContactShadowCastingIntensity = 1.0f;
+	Out.ContactShadow.ContactShadowLength = 0.f;
+	Out.ContactShadow.bContactShadowLengthInWS = 0;
+	Out.ContactShadow.ContactShadowCastingIntensity = 1.f;
+	Out.ContactShadow.ContactShadowNonCastingIntensity = 0.f;
 
 	if (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() != 0 && View.Family->EngineShowFlags.ContactShadows)
 	{
@@ -803,8 +805,10 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	FDeferredLightUniformStruct Out;
 	Out.ShadowMapChannelMask = FVector4f(0, 0, 0, 0);
 	Out.DistanceFadeMAD = FVector2f(0, 0);
-	Out.ContactShadow = FContactShadowParameters{};
+	Out.ContactShadow.ContactShadowLength = 0.f;
+	Out.ContactShadow.bContactShadowLengthInWS = 0;
 	Out.ContactShadow.ContactShadowCastingIntensity = 1.f;
+	Out.ContactShadow.ContactShadowNonCastingIntensity = 0.f;
 	Out.VolumetricScatteringIntensity = SimpleLight.VolumetricScatteringIntensity;
 	Out.ShadowedBits = 0;
 	Out.LightingChannelMask = 0;
