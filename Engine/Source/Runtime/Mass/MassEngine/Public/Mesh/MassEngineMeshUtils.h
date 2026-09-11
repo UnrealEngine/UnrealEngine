@@ -110,7 +110,7 @@ namespace UE::MassEngine::Mesh
 	 * @param TransformFragment fragment specifying the transform
 	 * @param StaticMeshSceneProxyDesc scene proxy desc to initialize
 	 */
-	void InitializeStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FStaticMeshSceneProxyDesc& StaticMeshSceneProxyDesc);
+	UE_API void InitializeStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FStaticMeshSceneProxyDesc& StaticMeshSceneProxyDesc);
 
 	/**
 	 * Initialize the instanced static mesh scene proxy desc from mass fragments
@@ -119,7 +119,7 @@ namespace UE::MassEngine::Mesh
 	 * @param TransformFragment fragment specifying the transform
 	 * @param ISMSceneProxyDesc scene proxy desc to initialize
 	 */
-	void InitializeInstanceStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FInstancedStaticMeshSceneProxyDesc& ISMSceneProxyDesc);
+	UE_API void InitializeInstanceStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FInstancedStaticMeshSceneProxyDesc& ISMSceneProxyDesc);
 
 	/**
 	 * True when every material the mesh draws with - the override slot when set, the asset slot material otherwise,

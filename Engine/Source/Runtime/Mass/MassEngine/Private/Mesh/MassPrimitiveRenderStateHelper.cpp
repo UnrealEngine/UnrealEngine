@@ -4,6 +4,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mesh/MassDestroyRenderStateContext.h"
@@ -319,7 +320,11 @@ bool FMassPrimitiveRenderStateHelper::ShouldCreateRenderState() const
 	}
 
 	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
-	const bool bShouldCreateRenderState = (RenderPrimitiveFragment.bIsVisible && !SceneProxyDesc.bIsHidden) || SceneProxyDesc.bCastHiddenShadow || SceneProxyDesc.bAffectIndirectLightingWhileHidden || SceneProxyDesc.bRayTracingFarField;
+	// Mirrors USceneComponent::ShouldRender: the game hidden flag only applies in a world that uses it,
+	// so an editor world keeps the proxy of a hidden-in-game primitive.
+	const UWorld* World = GetWorld();
+	const bool bHiddenInWorld = SceneProxyDesc.bIsHidden && (!World || World->UsesGameHiddenFlags());
+	const bool bShouldCreateRenderState = (RenderPrimitiveFragment.bIsVisible && !bHiddenInWorld) || SceneProxyDesc.bCastHiddenShadow || SceneProxyDesc.bAffectIndirectLightingWhileHidden || SceneProxyDesc.bRayTracingFarField;
 	return bShouldCreateRenderState;
 }
 

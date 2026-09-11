@@ -168,6 +168,12 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	{
 		bChanged = SetupVisualizationMeshFragment(Entity, Component);
 	}
+	else
+	{
+		// An invisible mesh carries no visualization fragments, matching the composition InitializeMass builds for one.
+		// Their removal dispatches the render-state destroy observers, so nothing is left to signal.
+		UE::SceneGraphAPI::Mass::RemoveElements<FMassVisualizationMeshFragment, FMassOverrideMaterialsFragment>(Entity);
+	}
 
 	// Until AddToWorld the candidacy decision is its own (CPD-driving siblings are still reserving their slots);
 	// afterwards a visibility flip reconciles it: a mesh turning invisible leaves ISM batching (the ISM destroy observer

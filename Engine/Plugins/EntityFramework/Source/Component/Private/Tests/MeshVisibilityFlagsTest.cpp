@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "InstancedStaticMeshSceneProxyDesc.h"
+#include "Mass/EntityFragments.h"
+#include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassEngineMeshUtils.h"
+#include "MeshComponentTestFixtures.h"
+#include "StaticMeshSceneProxyDesc.h"
+
+#define MESH_VISIBILITY_TEST_ROOT "System.Engine.EntityFramework.Component.Mesh.Visibility"
+
+/**
+ * Pins how the Mass render backend turns FMassVisualizationMeshFragment::HiddenInGame into proxy visibility.
+ *
+ * The component path lands the flag on FPrimitiveSceneProxyDesc::bIsHidden, which FPrimitiveSceneProxy applies to DrawInGame alone,
+ * so editor views keep drawing a hidden-in-game mesh.
+ * The fragment mapping has to reach that bit and only that bit, on both the per-mesh and the instanced static mesh desc.
+ * The update processors re-run the mapping on a desc that already carries the previous value,
+ * so dropping the flag has to clear the bit again.
+ */
+namespace MeshVisibilityFlagsTests
+{
+
+static FMassVisualizationMeshFragment CreateMeshFragment(const bool bHiddenInGame)
+{
+	FMassVisualizationMeshFragment MeshFragment;
+	MeshFragment.HiddenInGame = bHiddenInGame;
+	return MeshFragment;
+}
+
+template <typename DescType>
+static void TestHiddenInGameMapping(FAutomationTestBase& Test,
+	const FString& DescName,
+	void (*Initialize)(const FMassStaticMeshFragment&, const FMassVisualizationMeshFragment&, const FTransformFragment&, DescType&))
+{
+	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
+	const FTransformFragment TransformFragment;
+
+	DescType Desc;
+	Desc.bIsVisible = true;
+	Desc.bIsVisibleEditor = true;
+
+	Initialize(StaticMeshFragment, CreateMeshFragment(true), TransformFragment, Desc);
+	Test.TestTrue(DescName + TEXT(": HiddenInGame sets bIsHidden"), Desc.bIsHidden);
+	Test.TestTrue(DescName + TEXT(": HiddenInGame leaves bIsVisible alone"), Desc.bIsVisible);
+	Test.TestTrue(DescName + TEXT(": HiddenInGame leaves bIsVisibleEditor alone"), Desc.bIsVisibleEditor);
+
+	Initialize(StaticMeshFragment, CreateMeshFragment(false), TransformFragment, Desc);
+	Test.TestFalse(DescName + TEXT(": clearing HiddenInGame clears bIsHidden on a reused desc"), Desc.bIsHidden);
+}
+
+} // namespace MeshVisibilityFlagsTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityHiddenInGameDescTest, MESH_VISIBILITY_TEST_ROOT ".HiddenInGameReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshVisibilityHiddenInGameDescTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshVisibilityFlagsTests;
+
+	TestHiddenInGameMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
+	TestHiddenInGameMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
+
+	return true;
+}
+
+#undef MESH_VISIBILITY_TEST_ROOT
+
+#endif // WITH_DEV_AUTOMATION_TESTS
