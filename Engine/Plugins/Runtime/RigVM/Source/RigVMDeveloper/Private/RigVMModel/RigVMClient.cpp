@@ -2438,7 +2438,7 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		case ERigVMGraphNotifType::NodeAdded: // A node has been added to the graph (Subject == URigVMNode)
 		{
 			// A node was added directly into the function library
-			if(InGraph->IsA<URigVMFunctionLibrary>())
+			if(URigVMFunctionLibrary* Library = Cast<URigVMFunctionLibrary>(InGraph))
 			{
 				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 				{
@@ -2446,7 +2446,15 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					{
 						if (FunctionStore && FunctionHost)
 						{
-							FunctionStore->AddFunction(CollapseNode->GetFunctionHeader(FunctionHost.GetInterface()), false);
+							FRigVMGraphFunctionHeader Header = CollapseNode->GetFunctionHeader(FunctionHost.GetInterface());
+
+							if (!Library->GetFunctionVariant(Header.Name))
+							{
+								Header.Variant.Guid = FRigVMVariant::GenerateGUID();
+								Library->FunctionToVariant.Add(Header.Name, Header.Variant);
+							}
+
+							FunctionStore->AddFunction(Header, false);
 						}
 					}
 				}

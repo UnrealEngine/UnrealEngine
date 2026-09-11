@@ -7652,10 +7652,10 @@ bool URigVMController::RenameNode(URigVMNode* InNode, const FName& InNewName, bo
 				FunctionLibrary->PublicFunctionNames.Add(ValidNewName);
 			}
 
-			if (FunctionLibrary->FunctionToVariant.Contains(InNode->PreviousName))
+			FRigVMVariant Variant;
+			if (FunctionLibrary->FunctionToVariant.RemoveAndCopyValue(InNode->PreviousName, Variant))
 			{
-				FunctionLibrary->FunctionToVariant.Remove(InNode->PreviousName);
-				FunctionLibrary->FunctionToVariant.Add(ValidNewName);
+				FunctionLibrary->FunctionToVariant.Add(ValidNewName, MoveTemp(Variant));
 			}
 		}
 	}
