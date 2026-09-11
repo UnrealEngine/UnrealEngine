@@ -308,7 +308,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 		// A definition flagged bIsRequired has to be covered by one of the succeeding preflights. This is checked
 		// against every matching definition, not just the one first-match-wins selection would have launched.
-		bool bAllRequiredTemplatesCovered = true;
+		bool bAllRequirementsCovered = true;
 		TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
 		for (const FPreflightTemplateDefinition* RequiredTemplate : PreflightService->GetRequiredPreflightTemplates())
 		{
@@ -318,11 +318,23 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 			if (!bIsCovered)
 			{
 				LogFailure(FString::Printf(TEXT("[%s] Files in this changelist require a successful preflight using template %s, none of the tagged preflights used it."), *GetValidatorName(), *RequiredTemplate->Template));
-				bAllRequiredTemplatesCovered = false;
+				bAllRequirementsCovered = false;
 			}
 		}
 
-		ValidationFinished(bAllRequiredTemplatesCovered && ValidPreflights.Num() == (PreflightValues.Num() - IgnoredPreflights));
+		for (const TPair<FString, bool>& RequiredStep : PreflightService->GetRequiredPreflightSteps())
+		{
+			const bool bStepRan = ValidPreflights.ContainsByPredicate([&RequiredStep](const FPreflightData* InData)
+				{ return InData->ContainsStep(RequiredStep.Key, RequiredStep.Value); });
+
+			if (!bStepRan)
+			{
+				LogFailure(FString::Printf(TEXT("[%s] Files in this changelist require preflight step '%s' to have %s, no tagged preflight did."), *GetValidatorName(), *RequiredStep.Key, RequiredStep.Value ? TEXT("run successfully") : TEXT("run")));
+				bAllRequirementsCovered = false;
+			}
+		}
+
+		ValidationFinished(bAllRequirementsCovered && ValidPreflights.Num() == (PreflightValues.Num() - IgnoredPreflights));
 	}
 }
 

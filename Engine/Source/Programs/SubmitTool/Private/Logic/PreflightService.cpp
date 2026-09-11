@@ -663,6 +663,32 @@ TArray<const FPreflightTemplateDefinition*> FPreflightService::GetRequiredPrefli
 	return RequiredTemplates;
 }
 
+TMap<FString, bool> FPreflightService::GetRequiredPreflightSteps(bool bCheckShelveInstead) const
+{
+	TMap<FString, bool> RequiredSteps;
+
+	const TArray<FSCFileRef>& FilesInCl = GetFilesToMatch(bCheckShelveInstead);
+
+	for (const FPreflightStepRequirement& Requirement : Definition.RequireStepsInPreflight)
+	{
+		if (Requirement.Steps.IsEmpty() || !FSubmitToolCoreUtils::AnyFileMatchesRegexPath(Requirement.RegexPath, StreamName, FilesInCl))
+		{
+			continue;
+		}
+
+		for (const FString& Step : Requirement.Steps)
+		{
+			if (!Step.IsEmpty())
+			{
+				// Requiring success also requires presence, so several rules naming one step collapse to the strictest
+				RequiredSteps.FindOrAdd(Step) |= Requirement.bRequireSuccess;
+			}
+		}
+	}
+
+	return RequiredSteps;
+}
+
 FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
 {
 	TStringBuilder<256> AdditionalTaskStrBuilder;

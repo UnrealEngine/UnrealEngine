@@ -189,6 +189,21 @@ struct FPreflightTemplateDefinition
 };
 
 USTRUCT()
+struct FPreflightStepRequirement
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString RegexPath;
+
+	UPROPERTY()
+	TArray<FString> Steps;
+
+	UPROPERTY()
+	bool bRequireSuccess = true;
+};
+
+USTRUCT()
 struct FTelemetryParameters
 {
 	GENERATED_BODY()
@@ -370,6 +385,8 @@ struct FHordeParameters
 	FString DefaultPreflightTemplate;
 	UPROPERTY()
 	TArray<FPreflightTemplateDefinition> Definitions;
+	UPROPERTY()
+	TArray<FPreflightStepRequirement> RequireStepsInPreflight;
 };
 
 USTRUCT()

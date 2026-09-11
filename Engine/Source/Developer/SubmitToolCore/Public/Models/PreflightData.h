@@ -189,6 +189,40 @@ struct FPreflightData
 		}
 	}
 
+	bool ContainsStep(const FString& InNameSubstring, bool bRequireSuccess = true) const
+	{
+		for (const FPFBatch& Batch : Batches)
+		{
+			for (const FPFStep& Step : Batch.Steps)
+			{
+				// This step has been retried, the retry is a separate entry. Ignore it.
+				if (!Step.RetryByUser.IsEmpty() || !Step.Name.Contains(InNameSubstring, ESearchCase::IgnoreCase))
+				{
+					continue;
+				}
+
+				// Horde reports Outcome Success on steps it never ran, so the state is what says it executed
+				if (ParsePreflightEnum<EPreflightState>(Step.State) != EPreflightState::Completed)
+				{
+					continue;
+				}
+
+				if (!bRequireSuccess)
+				{
+					return true;
+				}
+
+				const EPreflightOutcome StepOutcome = ParsePreflightEnum<EPreflightOutcome>(Step.Outcome);
+				if (StepOutcome == EPreflightOutcome::Success || StepOutcome == EPreflightOutcome::Warnings)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 
 	bool operator==(const FPreflightData& other) const = default;
 	bool operator!=(const FPreflightData& other) const = default;
