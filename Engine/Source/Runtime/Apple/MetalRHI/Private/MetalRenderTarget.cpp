@@ -136,7 +136,8 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 				Desc->setStorageMode(StorageMode);
 				Desc->setUsage(Texture->usage());
 				
-				TempTexture = Device->GetResourceHeap().CreateTexture(Desc, Surface);
+				// Staging copy, not this surface's texture, passing nullptr for Surface
+				TempTexture = Device->GetResourceHeap().CreateTexture(Desc, nullptr);
 				Desc->release();
 				
 				Context.CopyFromTextureToTexture(Texture.get(), 0, InFlags.GetMip(), MTL::Origin(Region.origin), MTL::Size(Region.size), TempTexture.get(), 0, 0, MTL::Origin(0, 0, 0));
