@@ -729,7 +729,10 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 	, bProducedByCPU(InParams.bProducedByCPU)
 	, DataAdaptor(InParams.DataAdaptor)
 {
-	OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
+	if (ensure(DataProviderWeakPtr.IsValid()))
+	{
+		OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
+	}
 
 	if (InParams.PinDesc)
 	{

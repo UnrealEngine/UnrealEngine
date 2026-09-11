@@ -7,6 +7,7 @@
 #include "PCGRayTrace.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Elements/PCGWorldRaycast.h"
 
 #include "ComputeWorkerInterface.h"
@@ -36,8 +37,18 @@ FComputeDataProviderRenderProxy* UPCGExportToRayTracingDataProvider::GetRenderPr
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGExportToRayTracingDataProvider::GetRenderProxy);
 
-	FPCGRawBufferDataProviderProxy::FParams RawBufferParams;
-	RawBufferParams.SizeBytes = SizeBytes;
+	FPCGRawBufferDataProviderProxy::FParams RawBufferParams =
+	{
+		.SizeBytes = SizeBytes,
+		.bZeroInitialize = bZeroInitialize,
+		.DataToUpload = DataToUpload,
+		.ExternalBufferForReuse = ExternalBufferForReuse,
+		.PinDesc = GetPinDescription(),
+		.ExportMode = GetExportMode(),
+		.OutputPinLabel = GetOutputPinLabel(),
+		.OutputPinLabelAlias = GetOutputPinLabelAlias(),
+		.DataProviderWeakPtr = this,
+	};
 
 	FPCGExportToRayTracingDataProviderProxy::FParams Params;
 	Params.NumRays = NumRays;

@@ -261,7 +261,10 @@ FPCGRawBufferDataProviderProxy::FPCGRawBufferDataProviderProxy(const FParams& In
 	, ExternalBufferForReuse(InParams.ExternalBufferForReuse)
 	, DataProviderWeakPtr(InParams.DataProviderWeakPtr)
 {
-	OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
+	if (ensure(DataProviderWeakPtr.IsValid()))
+	{
+		OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
+	}
 
 	// Ensure we will create at least a minimal valid resource (4 bytes).
 	SizeBytes = FMath::Max(4, InParams.SizeBytes);
