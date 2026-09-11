@@ -50,6 +50,7 @@ namespace UE::UAF
 
 		// FUAFTransitionDesc impl
 		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const override;
+		virtual float GetDuration() const override { return Duration; }
 	};
 
 	/**

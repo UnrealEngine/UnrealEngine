@@ -13,6 +13,7 @@
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Factory/SystemFactory.h"
@@ -37,7 +38,8 @@ public:
 		static UScriptStruct* const AllowedStructTypes[] =
 		{
 			FUAFAnimNodeTimelineState::StaticStruct(),
-			FPhaseValue::StaticStruct()
+			FPhaseValue::StaticStruct(),
+			FUAFOverrideAssetRequest::StaticStruct()
 		};
 
 		FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);

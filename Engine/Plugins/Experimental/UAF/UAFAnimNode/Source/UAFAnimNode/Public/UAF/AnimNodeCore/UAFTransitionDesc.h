@@ -24,6 +24,14 @@ namespace UE::UAF
 		virtual ~FUAFTransitionDesc() = default;
 
 		[[nodiscard]] UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const;
+
+		// The length of the blend in seconds.
+		//
+		// Read this length before you create the transition. For example, to make a blend out stop at
+		// the last frame of an asset, use the length to calculate when to start the blend.
+		//
+		// A value of zero shows that the length is not known or it is instantaneous.
+		[[nodiscard]] virtual float GetDuration() const { return 0.0f; }
 	};
 }
 

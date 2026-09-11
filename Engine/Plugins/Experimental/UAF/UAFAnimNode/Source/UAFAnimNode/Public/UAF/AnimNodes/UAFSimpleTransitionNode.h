@@ -41,6 +41,11 @@ namespace UE::UAF
 
 		// FUAFTransitionDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const override;
+
+		// Some subclasses scale the blend for each bone. FUAFBlendProfileTransitionDesc is an example.
+		// Those subclasses also give this length, because the transition completes at this time. The blend
+		// profile does not change that time.
+		virtual float GetDuration() const override { return Duration; }
 	};
 
 	/**
