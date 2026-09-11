@@ -65,7 +65,13 @@ namespace Private
 		{
 			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization, bEnableSubObjectsShadowSerialization);
 		}));
-
+	
+	int32 UseNewIdentifier = 1;
+	FAutoConsoleVariableRef CVar_UseNewIdentifier(
+		TEXT("OverridableSerializationLogic.UseNewIdentifier"),
+		UseNewIdentifier,
+		TEXT("Test the new override ID implementation. 0 = prefer current implementation, 1 = compare both"));
+	
 	struct FCapabilitiesAutoInitializer
 	{
 		FCapabilitiesAutoInitializer()
@@ -469,7 +475,115 @@ FString FOverriddenPropertyPath::ToString() const
 //----------------------------------------------------------------------//
 // FOverriddenPropertyNodeID
 //----------------------------------------------------------------------//
+
+FOverriddenPropertyNodeID::FVariantImpl::FObjectID::FObjectID(TNotNull<const UObject*> InObject)
+	: Object(InObject)
+{
+	const UObject* KeyObject = InObject;
+#if WITH_EDITORONLY_DATA
+	// subobject pointers inside IDOs never point to another IDO so to keep that consistent, we'll always redirect IDO pointers here to the instance counterpart
+	if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InObject))
+	{
+		KeyObject = Instance;
+	}
+#endif
+
+	// Note: Using ObjectIndex by itself is not sufficient for an enduring unique identifier
+	// as re-instantiation can cause a reuse of the index for another object. Appending the serial solves this issue
+	ObjectIndex = GUObjectArray.ObjectToIndex(KeyObject);
+	SerialNumber = GUObjectArray.AllocateSerialNumber(ObjectIndex);
+}
+
+bool FOverriddenPropertyNodeID::FVariantImpl::FObjectID::UEOpEquals(const FObjectID& Other) const
+{
+	if (ObjectIndex == Other.ObjectIndex && SerialNumber == Other.SerialNumber)
+	{
+		return true;
+	}
+
+	// After reinstantiation, we do not change the object index and serial number we only patch the ptr.
+	// Unfortunately we do not have a stable id that is stable through reinstantiation, so the only way is to compare ptr.
+	constexpr bool bEvenIfPendingKill = true;
+	const UObject* A = Object.Get(bEvenIfPendingKill);
+	const UObject* B = Other.Object.Get(bEvenIfPendingKill);
+	return A && B && A == B;
+}
+
+void FOverriddenPropertyNodeID::FVariantImpl::FObjectID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
+{
+	constexpr bool bEvenIfPendingKill = true;
+	if (const UObject* ObjectPtr = Object.Get(bEvenIfPendingKill))
+	{
+		if (UObject* const* ReplacedObject = Map.Find(ObjectPtr))
+		{
+			Object = *ReplacedObject;
+		}
+	}
+}
+
+void FOverriddenPropertyNodeID::FVariantImpl::FObjectID::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances,
+	const TSet<UObject*>& TemplateInstances)
+{
+	constexpr bool bEvenIfPendingKill = true;
+	if (const UObject* ObjectPtr = Object.Get(bEvenIfPendingKill))
+	{
+		if (ActiveInstances.Find(ObjectPtr) || TemplateInstances.Find(ObjectPtr) )
+		{
+			Object.Reset();
+		}
+	}
+}
+
+void FOverriddenPropertyNodeID::FVariantImpl::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
+{
+	if (FObjectID* ObjectID = Value.TryGet<FObjectID>())
+	{
+		ObjectID->HandleObjectsReInstantiated(Map);
+	}
+}
+
+void FOverriddenPropertyNodeID::FVariantImpl::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances,
+	const TSet<UObject*>& TemplateInstances)
+{
+	if (FObjectID* ObjectID = Value.TryGet<FObjectID>())
+	{
+		ObjectID->HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
+	}
+}
+
+bool FOverriddenPropertyNodeID::Serialize(FArchive& Ar)
+{
+	FOverriddenPropertyPath::StaticStruct()->SerializeItem(Ar, &Path, nullptr);
+	Ar << Object;
+	Ar << NewImpl;
+	return true;
+}
+
+FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(FName Name)
+	: Path(Name)
+	, NewImpl(Name)
+{
+}
+
+FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(FString String)
+	: Path(FName(String))
+	, NewImpl(MoveTemp(String))
+{
+}
+
+FString FOverriddenPropertyNodeID::GetMapKey() const
+{
+	FString Result = ToString();
+	if (Private::UseNewIdentifier)
+	{
+		const FString* NewResult = NewImpl.Value.TryGet<FString>();
+		checkf(NewResult && *NewResult == Result, TEXT("Expected new implementation to behave as the original one. Map key differs!"));
+	}
+	return Result;
+}
+
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property)
+	: NewImpl(Property)
 {
 	// append typename to the end of the property ID
 	UE::FPropertyTypeNameBuilder TypeNameBuilder;
@@ -484,14 +598,9 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> 
 	}
 }
 
-FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& NodeID)
-	: Path(ParentNodeID.Path + NodeID.Path) // Combine the 2 node ids
-	, Object(NodeID.Object)
-{
-}
-
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
 : Object(NotNullGet(InObject))
+, NewImpl(InObject)
 {
 	const UObject* KeyObject = InObject;
 #if WITH_EDITORONLY_DATA
@@ -510,30 +619,7 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> In
 
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::RootNodeId()
 {
-	FOverriddenPropertyNodeID Result;
-	Result.Path = FName("root");
-	return Result;
-}
-
-FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromPropertyData(const FPropertyVisitorInfo& Info, const FPropertyVisitorData& Data)
-{
-	if (const FProperty* Property = Info.Property)
-	{
-		switch (Info.PropertyInfo)
-		{
-		case EPropertyVisitorInfoType::MapKey:
-			return FromMapKey(Info.Property, Data.PropertyData);
-		case EPropertyVisitorInfoType::ContainerIndex:
-			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Info.Property))
-			{
-				return FromArrayElement(ObjectProperty, Data.PropertyData);
-			}
-			break;
-		default:
-			return FOverriddenPropertyNodeID(Property);
-		}
-	}
-	return FOverriddenPropertyNodeID();
+	return FName("root");
 }
 
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData)
@@ -560,9 +646,7 @@ FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromMapKey(const FProperty*
 	{
 		FString KeyString;
 		KeyProperty->ExportTextItem_Direct(KeyString, KeyData, /*DefaultValue*/nullptr, /*Parent*/nullptr, PPF_None);
-		FOverriddenPropertyNodeID Result;
-		Result.Path = FName(KeyString);
-		return Result;
+		return KeyString;
 	}
 		
 	ensureMsgf(false, TEXT("This case is not handled"));
@@ -591,7 +675,7 @@ int32 FOverriddenPropertyNodeID::ToMapInternalIndex(FScriptMapHelper& MapHelper)
 		void* TempKeyValueStorage = FMemory_Alloca(MapHelper.MapLayout.SetLayout.Size);
 		MapHelper.KeyProp->InitializeValue(TempKeyValueStorage);
 
-		FString KeyToFind(ToString());
+		FString KeyToFind(GetMapKey());
 		MapHelper.KeyProp->ImportText_Direct(*KeyToFind, TempKeyValueStorage, nullptr, PPF_None);
 
 		const int32 InternalIndex = MapHelper.FindMapPairIndexFromHash(TempKeyValueStorage);
@@ -625,7 +709,7 @@ FScopedPropertyValue FOverriddenPropertyNodeID::ToMapKey(FScriptMapHelper& MapHe
 	else
 	{
 		// Default case, just import the text as key value for comparison
-		FString KeyToFind(ToString());
+		FString KeyToFind(GetMapKey());
 		FScopedPropertyValue Result(MapHelper.KeyProp);
 		MapHelper.KeyProp->ImportText_Direct(*KeyToFind, Result.GetData(), nullptr, PPF_None);
 		return MoveTemp(Result);
@@ -635,27 +719,34 @@ FScopedPropertyValue FOverriddenPropertyNodeID::ToMapKey(FScriptMapHelper& MapHe
 
 bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Other) const
 {
+	bool bResult = false;
 	if (Path == Other.Path)
 	{
-		return true;
+		bResult = true;
 	}
 
 	// After reinstantiation, we do not change the path we only patch the ptr.
 	// Unfortunately we do not have a stable id that is stable through reinstantiation,
 	// so the only way is to compare ptr.
 	constexpr bool bEvenIfPendingKill = true;
-	if (Object.IsValid(bEvenIfPendingKill) && 
+	if (!bResult && Object.IsValid(bEvenIfPendingKill) && 
 		Other.Object.IsValid(bEvenIfPendingKill) && 
 		Object.Get(bEvenIfPendingKill) == Other.Object.Get(bEvenIfPendingKill))
 	{
-		return true;
+		bResult = true;
 	}
 
-	return false;
+	if (Private::UseNewIdentifier)
+	{
+		bool bNewResult = NewImpl == Other.NewImpl;
+		checkf(bNewResult == bResult, TEXT("Expected new implementation to behave as the original one. Equality differs!"));
+	}
+	return bResult;
 }
 
 void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
+	NewImpl.HandleObjectsReInstantiated(Map);
 	if (const UObject* ObjectPtr = Object.Get(/*bEvenIfGarbage*/true))
 	{
 		if (UObject*const* ReplacedObject = Map.Find(ObjectPtr))
@@ -667,6 +758,7 @@ void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*,
 
 void FOverriddenPropertyNodeID::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
 {
+	NewImpl.HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
 	if (const UObject* ObjectPtr = Object.Get(/*bEvenIfGarbage*/true))
 	{
 		if (ActiveInstances.Find(ObjectPtr) || TemplateInstances.Find(ObjectPtr) )

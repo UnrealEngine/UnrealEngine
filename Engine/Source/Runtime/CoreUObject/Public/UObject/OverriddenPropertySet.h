@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/TVariant.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
@@ -401,14 +402,161 @@ private:
 	void* Data = nullptr;
 };
 
+/** Type to identify the override of a specific property instance or container element. Prone to change, the internals are inaccessible on purpose. */
 USTRUCT()
 struct FOverriddenPropertyNodeID
 {
 	GENERATED_BODY()
+private:
+	class FVariantImpl
+	{
+		/** Subtype to identify a specific property. Expensive to construct, so using FProperty directly (e.g. for equality) is preferable. */
+		struct FPropertyID
+		{
+			FPropertyID() = default;
+			FPropertyID(TNotNull<const FProperty*> InProperty)
+				: Name(InProperty->GetFName())
+				, TypeName(InProperty)
+			{
+			}
+		
+			bool UEOpEquals(const FPropertyID& Other) const
+			{
+				return Name == Other.Name && TypeName == Other.TypeName;
+			}
+			bool UEOpEquals(TNotNull<const FProperty*> Other) const
+			{
+				// The typename is expensive to construct, but we can circumvent this by comparing directly to the FProperty.
+				return Name == Other->GetFName() && Other->CanSerializeFromTypeName(TypeName);
+			}
 
+			bool Serialize(FArchive& Ar)
+			{
+				Ar << Name << TypeName;
+				return true;
+			}
+			friend FArchive& operator<<(FArchive& Ar, FPropertyID& P)
+			{
+				P.Serialize(Ar);
+				return Ar;
+			}
+			
+			friend uint32 GetTypeHash(const FPropertyID& P)
+			{
+				return HashCombineFast(GetTypeHash(P.Name), GetTypeHash(P.TypeName));
+			}
+
+			/** The name of the represented property. If a property is renamed, we don't want the override to apply anymore. */
+			FName Name;
+			
+			/** The type of the represented property. If a property changes types, we don't want the override to apply anymore. */
+			UE::FPropertyTypeName TypeName;
+		};
+
+		/** Subtype to identify a specific UObject. After reinstantiation newly constructed IDs may have a different hash. */
+		struct FObjectID
+		{
+			FObjectID() = default;
+			UE_API FObjectID(TNotNull<const UObject*> InObject);
+
+			UE_API bool UEOpEquals(const FObjectID& Other) const;
+			bool UEOpEquals(TNotNull<const UObject*> Other) const
+			{
+				return Object == Other;
+			}
+
+			bool Serialize(FArchive& Ar)
+			{
+				Ar << Object << ObjectIndex << SerialNumber;
+				return true;
+			}
+			friend FArchive& operator<<(FArchive& Ar, FObjectID& P)
+			{
+				P.Serialize(Ar);
+				return Ar;
+			}
+			
+			friend uint32 GetTypeHash(const FObjectID& P)
+			{
+				return HashCombineFast(GetTypeHash(P.ObjectIndex), GetTypeHash(P.SerialNumber));
+			}
+						
+			void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+			void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+			
+			TWeakObjectPtr<const UObject> Object;
+
+			// Store the UObject's object index and serial number separately. This has several reasons:
+			// 1. IDOs may want to identify their instance counterpart.
+			// 2. TWeakObjectPtr changes upon reinstantiation. This would change the hash.
+			// 3. TWeakObjectPtr changes upon garbage collection. This would change equality, as two gc'd objects are equal.
+			int32 ObjectIndex = 0;
+			int32 SerialNumber = 0;
+		};
+		
+	public:
+		FVariantImpl() = default;
+		FVariantImpl(TNotNull<const FProperty*> FromProperty)
+			: Value(TInPlaceType<FPropertyID>(), FromProperty)
+		{
+		}
+		FVariantImpl(TNotNull<const UObject*> FromObject)
+			: Value(TInPlaceType<FObjectID>(), FromObject)
+		{
+		}
+		
+		bool UEOpEquals(const FVariantImpl& Other) const
+		{
+			return Value == Other.Value;
+		}
+		bool UEOpEquals(TNotNull<const FProperty*> Other) const { return IsEqual<FPropertyID>(Other); }
+		bool UEOpEquals(TNotNull<const UObject*> Other) const { return IsEqual<FObjectID>(Other); }
+
+		friend uint32 GetTypeHash(const FVariantImpl& P)
+		{
+			return GetTypeHash(P.Value);
+		}
+
+		bool Serialize(FArchive& Ar)
+		{
+			Ar << Value;
+			return true;
+		}	
+		friend FArchive& operator<<(FArchive& Ar, FVariantImpl& P)
+		{
+			P.Serialize(Ar);
+			return Ar;
+		}
+		
+		void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+		void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+		
+	private:
+		FVariantImpl(FName FromName)
+			: Value(TInPlaceType<FName>(), FromName)
+		{
+		}
+		FVariantImpl(FString FromString)
+			: Value(TInPlaceType<FString>(), MoveTemp(FromString))
+		{
+		}
+		
+		template<typename StoredType, typename OtherType>
+		bool IsEqual(const OtherType& Other) const
+		{
+			static_assert(!std::is_same_v<StoredType, FEmptyVariantState>);
+			const StoredType* StoredValue = Value.TryGet<StoredType>();
+			return StoredValue && *StoredValue == Other;
+		}
+		
+		TVariant<FEmptyVariantState, FName, FString, FPropertyID, FObjectID> Value;
+		
+		friend struct FOverriddenPropertyNodeID;
+	};
+	
+public:
 	COREUOBJECT_API FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property);
 	COREUOBJECT_API FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject);
-	COREUOBJECT_API FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& SubNodeID);
 
 	FOverriddenPropertyNodeID() = default;
 	FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID&) = default;
@@ -417,8 +565,6 @@ struct FOverriddenPropertyNodeID
 	FOverriddenPropertyNodeID& operator=(FOverriddenPropertyNodeID&&) = default;
 
 	static COREUOBJECT_API FOverriddenPropertyNodeID RootNodeId();
-
-	static COREUOBJECT_API FOverriddenPropertyNodeID FromPropertyData(const FPropertyVisitorInfo& Info, const FPropertyVisitorData& Data);
 	
 	// Overridden property node array helpers
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData);
@@ -453,15 +599,38 @@ struct FOverriddenPropertyNodeID
 		return GetTypeHash(NodeID.Path);
 	}
 
-	const FOverriddenPropertyPath& GetPath() const { return Path; }
+	COREUOBJECT_API bool Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FOverriddenPropertyNodeID& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	/** Do not use. Internals are prone to change, this function is only temporarily public. */
 	const UObject* GetObject() const { return Object.Get(); }
 
 private:
+	FOverriddenPropertyNodeID(FName Name);
+	FOverriddenPropertyNodeID(FString String);
+	FString GetMapKey() const;
+	
 	UPROPERTY()
 	FOverriddenPropertyPath Path;
 
 	UPROPERTY()
 	TWeakObjectPtr<const UObject> Object;
+	
+	FVariantImpl NewImpl;
+};
+
+template<>
+struct TStructOpsTypeTraits<FOverriddenPropertyNodeID> : public TStructOpsTypeTraitsBase2<FOverriddenPropertyNodeID>
+{
+	enum 
+	{
+		WithSerializer = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
 /*
