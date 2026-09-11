@@ -43,38 +43,53 @@ assert_semantic_error(3684):
 int_ref := class:
     var Contents:int = 0
 
+# An initially succeeding guard runs the body synchronously at registration.
 assert:
     var X:int = 0
     var Y:int = 0
-    upon(X):
+    upon(X = 0):
+        set Y = 1
+    Y = 1
+
+# An initially failing guard runs the body on its first failure-to-success
+# transition.
+assert:
+    var X:int = 0
+    var Y:int = 0
+    upon(X > 0):
         set Y = X
+    Y = 0
     set X = 1
     Y = 1
 
+# A value-preserving write does not complete a failing guard.
 assert:
     var X:int = 0
     var Y:int = 1
-    upon(X = 0):
+    upon(X > 0):
         set Y = 2
-    Y = 1
     set X = X
+    Y = 1
+    set X = 1
     Y = 2
 
+# One-shot: later transitions do not re-run the body.
 assert:
     var X:int = 0
     var Y:int = 1
-    upon(X):
+    upon(X > 0):
         set Y = Y + 1
     Y = 1
     set X = 1
     Y = 2
+    set X = 0
     set X = 3
     Y = 2
 
 Cancel := module:
     F<public>(Y:int_ref)<suspends>:int =
         var X:int = 0
-        Task := upon(X):
+        Task := upon(X > 0):
             set Y.Contents = X
         Task.Cancel()
         set X = 1
@@ -88,7 +103,7 @@ assert:
 assert:
     var X:int = 0
     var Y:int = 0
-    Task:task(int) = upon(X):
+    Task:task(int) = upon(X > 0):
         set Y = X
     set X = 1
     Y = 1
@@ -101,7 +116,7 @@ assert:
         Z := X
         if (Z >= 3):
             break
-        upon(Y):
+        upon(Y > 0):
             set Result += Z
         set X += 1
     set Y = 1

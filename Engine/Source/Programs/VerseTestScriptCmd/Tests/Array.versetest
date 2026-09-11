@@ -124,7 +124,7 @@ verse_vm_only {
 class_test:=class:
     var X:int=0
 FiddleWithVar(C:class_test)<suspends>:void=
-    await{C.X}
+    await{C.X > 0}
 
 # Test rolling back emergent type change via result of IrForLoop being rolled back
 Foo(C:class_test)<suspends>:void=

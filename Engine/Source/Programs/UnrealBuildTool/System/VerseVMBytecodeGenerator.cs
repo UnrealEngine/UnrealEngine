@@ -970,7 +970,8 @@ namespace UnrealBuildTool
 				.Suspends();
 			Inst("AwaitSuccess")
 				.CapturesReturnEffectToken()
-				.Suspends();
+				.Suspends()
+				.Const("bArmAndFail", "bool");
 			Inst("EndAwait")
 				.CapturesReturnEffectToken()
 				.Suspends();

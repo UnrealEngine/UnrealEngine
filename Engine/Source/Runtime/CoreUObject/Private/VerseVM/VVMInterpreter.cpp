@@ -4468,12 +4468,16 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult AwaitSuccessImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
-		if (Task->bAwaitInitializing)
+		if (Op.bArmAndFail && Task->bAwaitInitializing)
 		{
 			FAIL();
 		}
 		else
 		{
+			// Awaiter-set entries registered by a completing pass are reclaimed
+			// by ContainsAwaitTask's lazy filtering, like entries staled by
+			// cancellation.
+			Task->bAwaitInitializing = false;
 			Task->AwaitPC = nullptr;
 		}
 		return {FOpResult::Return};

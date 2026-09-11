@@ -96,7 +96,7 @@ box := class:
     var X:[]int = array{}
 
 WaitForChanges(Box:box)<suspends>:void =
-    when(Box.X):
+    when(Box.X.Length > 0):
         set Box.Count += 1
 
 assert:
@@ -104,7 +104,7 @@ assert:
     spawn:
         WaitForChanges(Box)
     set Box.X += (2, 3)
-    Box.Count = 2
+    Box.Count = 1
 
 } # verse_vm_only
 

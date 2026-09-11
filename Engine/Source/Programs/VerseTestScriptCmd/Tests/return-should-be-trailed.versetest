@@ -11,7 +11,7 @@ box := class:
 Bar(Box:box)<transacts>:int = Box.X
 
 Foo(Box:box)<suspends>:int =
-    await{Box.X}
+    await{Box.X > 0}
     var X:int = 1234
     if (Bar(Box); 1=1) { set X = 0 }
     X = 0 or Err()

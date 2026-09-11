@@ -2792,7 +2792,7 @@ public:
 
 	CCodeResult CompileAwait(const uLang::CExprAwait& IrNode)
 	{
-		return CompileAwait(GetLocation(IrNode), [&] {
+		return CompileAwaitImpl(GetLocation(IrNode), /*bArmAndSuspend*/ false, [&] {
 			CCodeResult Result;
 			for (const auto& SubExpr : IrNode.GetSubExprs())
 			{
@@ -2803,7 +2803,7 @@ public:
 	}
 
 	template <typename TBody>
-	CCodeResult CompileAwait(FLocation Location, TBody Body)
+	CCodeResult CompileAwaitImpl(FLocation Location, bool bArmAndSuspend, TBody Body)
 	{
 		using namespace uLang;
 		Emitter.BeginAwait(Location);
@@ -2815,7 +2815,7 @@ public:
 		CCodeResult Result = CompileDeferScope(Location, [&] {
 			auto OldContext = PushFailureContext(Location, ElseLabel);
 			CCodeResult Result = Body();
-			Emitter.AwaitSuccess(Location);
+			Emitter.AwaitSuccess(Location, /*bArmAndFail*/ bArmAndSuspend);
 			PopFailureContext(Location, OldContext, EndLabel);
 			return Result;
 		});
@@ -2849,7 +2849,7 @@ public:
 		using namespace uLang;
 		return CompileTaskClosure(Location, FValueOperand(), Scope, [&](FVmCodeGeneratorImpl& This) {
 			return This.CompileDeferScope(Location, [&] {
-				This.CompileAwait(Location, [&] {
+				This.CompileAwaitImpl(Location, /*bArmAndSuspend*/ false, [&] {
 					CompileDomain(This);
 					return CCodeResult{};
 				});
@@ -2881,6 +2881,14 @@ public:
 			});
 	}
 
+	// Loop(Loop, Task, AwaitedOutcome) :=
+	//   await. logic{Domain} = AwaitedOutcome
+	//   branch(Task). Loop(Loop, Task, logic{not AwaitedOutcome?})
+	//   if(AwaitedOutcome?). Body
+	// spawn:
+	//   Task := SelfTask
+	//   branch(Task). Loop(Loop, Task, true)
+	//   yield
 	CCodeResult CompileWhen(const uLang::CExprWhen& IrNode)
 	{
 		FLocation Location = GetLocation(IrNode);
@@ -2888,27 +2896,48 @@ public:
 		FRegisterIndex LoopFunction = Emitter.AllocateRegister(Location);
 		{
 			VUniqueString& EnclosingName = Emitter.GetProcedureName();
-			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, 2, 0);
+			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, 3, 0);
 			TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(LoopCodeGenerator.CaptureScope, IrNode._DomainScope);
 			FRegisterIndex NoRegister = LoopCodeGenerator.Emitter.NoRegister();
 			LoopCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
-				LoopCodeGenerator.CompileAwait(Location, [&] {
+				LoopCodeGenerator.CompileAwaitImpl(Location, /*bArmAndSuspend*/ false, [&] {
+					FOpEmitter::FLabel DomainFailedLabel = LoopCodeGenerator.Emitter.AllocateLabel();
+					FOpEmitter::FLabel GuardEndLabel = LoopCodeGenerator.Emitter.AllocateLabel();
+					auto OldContext = LoopCodeGenerator.PushFailureContext(Location, DomainFailedLabel);
 					for (const auto& SubExpr : IrNode.GetDomainExprs())
 					{
 						LoopCodeGenerator.CompileExpression(*SubExpr);
 					}
+					LoopCodeGenerator.PopFailureContext(Location, OldContext, GuardEndLabel);
+					LoopCodeGenerator.Emitter.Move(Location, LoopCodeGenerator.Emitter.Argument(2), LoopCodeGenerator.Emitter.AllocateConstant(GlobalTrue()));
+					LoopCodeGenerator.Emitter.Jump(Location, GuardEndLabel);
+					LoopCodeGenerator.Emitter.BindLabel(DomainFailedLabel);
+					LoopCodeGenerator.Emitter.Move(Location, LoopCodeGenerator.Emitter.Argument(2), LoopCodeGenerator.Emitter.AllocateConstant(GlobalFalse()));
+					LoopCodeGenerator.Emitter.BindLabel(GuardEndLabel);
 					return CCodeResult{};
 				});
-				LoopCodeGenerator.Emitter.CallTask(
-					Location,
-					LoopCodeGenerator.Emitter.AllocateRegister(Location),
-					/*Parent*/ LoopCodeGenerator.Emitter.Argument(1),
-					/*Callee*/ LoopCodeGenerator.Emitter.Argument(0),
-					/*Arguments*/ TArray<FValueOperand>{LoopCodeGenerator.Emitter.Argument(0), LoopCodeGenerator.Emitter.Argument(1)});
+				auto SpawnSuccessor = [&](VValue NextAwaitedOutcome) {
+					LoopCodeGenerator.Emitter.CallTask(
+						Location,
+						LoopCodeGenerator.Emitter.AllocateRegister(Location),
+						/*Parent*/ LoopCodeGenerator.Emitter.Argument(1),
+						/*Callee*/ LoopCodeGenerator.Emitter.Argument(0),
+						/*Arguments*/ TArray<FValueOperand>{LoopCodeGenerator.Emitter.Argument(0), LoopCodeGenerator.Emitter.Argument(1), LoopCodeGenerator.Emitter.AllocateConstant(NextAwaitedOutcome)});
+				};
+				FOpEmitter::FLabel FalsePhaseLabel = LoopCodeGenerator.Emitter.AllocateLabel();
+				FOpEmitter::FLabel EndLabel = LoopCodeGenerator.Emitter.AllocateLabel();
+				auto OldContext = LoopCodeGenerator.PushFailureContext(Location, FalsePhaseLabel);
+				LoopCodeGenerator.Emitter.Query(Location, LoopCodeGenerator.Emitter.AllocateRegister(Location), LoopCodeGenerator.Emitter.Argument(2));
+				LoopCodeGenerator.PopFailureContext(Location, OldContext, EndLabel);
+				SpawnSuccessor(GlobalFalse());
 				for (const auto& SubExpr : IrNode.GetRangeExprs())
 				{
 					LoopCodeGenerator.CompileExpression(*SubExpr);
 				}
+				LoopCodeGenerator.Emitter.Jump(Location, EndLabel);
+				LoopCodeGenerator.Emitter.BindLabel(FalsePhaseLabel);
+				SpawnSuccessor(GlobalTrue());
+				LoopCodeGenerator.Emitter.BindLabel(EndLabel);
 				return CCodeResult{};
 			});
 			Emitter.NewFunction(
@@ -2926,29 +2955,13 @@ public:
 				Emitter.AllocateRegister(Location),
 				/*Parent*/ Task,
 				/*Callee*/ LoopFunction,
-				/*Arguments*/ TArray<FValueOperand>{LoopFunction, Task});
+				/*Arguments*/ TArray<FValueOperand>{LoopFunction, Task, Emitter.AllocateConstant(GlobalTrue())});
 			FOpEmitter::FLabel ResumeLabel = Emitter.AllocateLabel();
 			Emitter.Yield(Location, ResumeLabel);
 			Emitter.BindLabel(ResumeLabel);
 			Emitter.NoteUnwind();
 			return CCodeResult{};
 		});
-		{
-			TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(CaptureScope, IrNode._DomainScope);
-			TGuardValue GuardCaptureScopeValue(CaptureScopeValue, ParentScope);
-			FOpEmitter::FLabel EndLabel = Emitter.AllocateLabel();
-			auto OldContext = PushFailureContext(Location, EndLabel);
-			for (const auto& SubExpr : IrNode.GetDomainExprs())
-			{
-				CompileExpression(*SubExpr);
-			}
-			PopFailureContext(Location, OldContext, EndLabel);
-			for (const auto& SubExpr : IrNode.GetRangeExprs())
-			{
-				CompileExpression(*SubExpr);
-			}
-			Emitter.BindLabel(EndLabel);
-		}
 		return Task;
 	}
 
@@ -3279,7 +3292,7 @@ public:
 	}
 
 	// loop:
-	//   X := await{Right()}
+	//   X := await_next_set{Right()}
 	//   Y := Freeze(Get())
 	//   if (Y <> X):
 	//     break
@@ -3288,7 +3301,7 @@ public:
 	CCodeResult CompileShallowSetLive(FLocation Location, TCompileGet CompileGet, TCompileSet CompileSet, TCompileRight CompileRight)
 	{
 		FOpEmitter::FLabel BeginLabel = Emitter.AllocateAndBindLabel();
-		CCodeResult FrozenRight = CompileAwait(Location, [&] {
+		CCodeResult FrozenRight = CompileAwaitImpl(Location, /*bArmAndSuspend*/ true, [&] {
 			FRegisterIndex FrozenRight = Emitter.AllocateRegister(Location);
 			Emitter.Move(Location, FrozenRight, AsValueOperand(CompileRight()));
 			return FrozenRight;
@@ -3320,7 +3333,7 @@ public:
 	// F(ExtraArgs...) := Right(ExtraArgs...)
 	// Loop(Loop, F, Task, ExtraArgs...) :=
 	//   loop:
-	//     X := await. F(ExtraArgs...)
+	//     X := await_next_set. F(ExtraArgs...)
 	//     Y := Freeze(Get(ExtraArgs...))
 	//     if (Y <> X):
 	//       break

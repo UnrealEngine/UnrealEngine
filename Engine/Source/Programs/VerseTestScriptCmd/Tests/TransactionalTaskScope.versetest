@@ -16,7 +16,7 @@ int_ref := class:
 Suspend := module:
     F<public>(X:int_ref, Y:int_ref)<transacts><suspends>:void =
         await:
-            X.Contents
+            X.Contents > 0
         set Y.Contents = 2
 
 assert:
@@ -33,7 +33,7 @@ assert:
     var X:int = 0
     var Y:int = 0
     if:
-        when(X) { set Y = 1 }
+        when(X > 1) { set Y = 1 }
         false?
     set X = 2
     Y = 0
@@ -42,7 +42,7 @@ assert:
     var X:int = 0
     var Y:int = 0
     if:
-        upon(X) { set Y = 1 }
+        upon(X > 1) { set Y = 1 }
         false?
     set X = 2
     Y = 0
@@ -70,7 +70,7 @@ assert:
     var Y:int = 0
     if:
         true?
-        upon(X):
+        upon(X > 0):
             set Y = X
         if:
             set X = 2
