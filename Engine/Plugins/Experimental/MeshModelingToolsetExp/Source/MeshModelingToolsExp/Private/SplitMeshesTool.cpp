@@ -16,9 +16,14 @@
 #include "DynamicSubmesh3.h"
 #include "Selections/GeometrySelectionUtil.h"
 #include "Util/ColorConstants.h"
+#include "Misc/ScopedSlowTask.h"
 
 #include "TargetInterfaces/DynamicMeshProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+
+#if WITH_EDITOR
+#include "AssetUtils/DeleteAssetUtil.h" // for discarding assets created before a cancel
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SplitMeshesTool)
 
@@ -93,9 +98,6 @@ void USplitMeshesTool::Setup()
 	UpdateSplitMeshes();
 
 	SetToolDisplayName(LOCTEXT("ToolName", "Split"));
-	GetToolManager()->DisplayMessage(
-		LOCTEXT("OnStartTool", "Split Meshes into parts"),
-		EToolMessageLevel::UserNotification);
 }
 
 void USplitMeshesTool::UpdatePreviewVisibility(bool bShowPreview)
@@ -131,12 +133,21 @@ void USplitMeshesTool::OnShutdown(EToolShutdownType ShutdownType)
 
 	if (ShutdownType == EToolShutdownType::Accept)
 	{
+		const int32 TotalNewMeshes = CountNewMeshes();
+
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SplitMeshesToolTransactionName", "Split Meshes"));
 
 		TArray<AActor*> NewSelectedActors;
+		TArray<UObject*> NewAssets;
 		TSet<AActor*> DeleteActors;
+		int32 MeshIndex = 0;
+		bool bCancelled = false;
 
-		for (int32 ti = 0; ti < Targets.Num(); ++ti)
+		// Each output mesh is a separate asset build, so splitting into many parts can take a while.
+		FScopedSlowTask SlowTask(static_cast<float>(TotalNewMeshes), LOCTEXT("SplitMeshesCreating", "Creating Meshes..."));
+		SlowTask.MakeDialogDelayed(0.5f, true);
+
+		for (int32 ti = 0; ti < Targets.Num() && bCancelled == false; ++ti)
 		{
 			FComponentsInfo& SplitInfo = SplitMeshes[ti];
 			if (SplitInfo.bNoComponents)
@@ -145,7 +156,6 @@ void USplitMeshesTool::OnShutdown(EToolShutdownType ShutdownType)
 			}
 			AActor* TargetActor = UE::ToolTarget::GetTargetActor(Targets[ti]);
 			check(TargetActor != nullptr);
-			DeleteActors.Add(TargetActor);
 
 			FTransform3d SourceTransform = UE::ToolTarget::GetLocalToWorldTransform(Targets[ti]);
 			FString AssetName = TargetActor->GetActorNameOrLabel();
@@ -162,9 +172,19 @@ void USplitMeshesTool::OnShutdown(EToolShutdownType ShutdownType)
 				OutputTypeProperties->ConfigureCreateMeshObjectParams(BaseMeshObjectParams);
 			}
 
+			bool bAllPartsCreated = true;
 			int32 NumComponents = SplitInfo.Meshes.Num();
 			for (int32 k = 0; k < NumComponents; ++k)
 			{
+				if (SlowTask.ShouldCancel())
+				{
+					bCancelled = true;
+					bAllPartsCreated = false;
+					break;
+				}
+				SlowTask.EnterProgressFrame(1.0f, FText::Format(
+					LOCTEXT("SplitMeshesProgress", "Creating Mesh {0} of {1}..."), ++MeshIndex, TotalNewMeshes));
+
 				FCreateMeshObjectParams NewMeshObjectParams = BaseMeshObjectParams;
 				NewMeshObjectParams.BaseName = FString::Printf(TEXT("%s_%d"), *AssetName, k);
 				FTransform3d PartTransform = SourceTransform;
@@ -180,22 +200,72 @@ void USplitMeshesTool::OnShutdown(EToolShutdownType ShutdownType)
 				if (Result.IsOK())
 				{
 					NewSelectedActors.Add(Result.NewActor);
+					// null for output types that are Actor-only, such as Volumes and Dynamic Mesh Actors
+					if (Result.NewAsset != nullptr)
+					{
+						NewAssets.Add(Result.NewAsset);
+					}
 				}
+				else
+				{
+					// creation can also be cancelled by the interactive asset-path prompt
+					bAllPartsCreated = false;
+				}
+			}
+
+			// only remove a source once all of its parts exist, so nothing is deleted without a replacement
+			if (bAllPartsCreated)
+			{
+				DeleteActors.Add(TargetActor);
 			}
 		}
 
-		for (AActor* DeleteActor : DeleteActors)
+		if (bCancelled)
 		{
-			DeleteActor->Destroy();
+			SlowTask.EnterProgressFrame(0.0f, LOCTEXT("SplitMeshesRemoving", "Removing created Meshes..."));
+
+			// destroys the Actors spawned so far and drops the transaction, so the undo history is left as it was
+			// and nothing in the undo buffer still refers to the new assets
+			GetToolManager()->CancelUndoTransaction();
+
+			// the assets are created outside the transaction, so they have to be removed directly
+			int32 RemovedCount = 0;
+#if WITH_EDITOR
+			RemovedCount = UE::AssetUtils::DeleteNewlyCreatedAssets(NewAssets);
+#endif
+			GetToolManager()->DisplayMessage(
+				FText::Format(LOCTEXT("SplitMeshesCancelled", "Split cancelled. Removed {0} of {1} Meshes that had been created."), RemovedCount, NewAssets.Num()),
+				EToolMessageLevel::UserWarning);
 		}
+		else
+		{
+			for (AActor* DeleteActor : DeleteActors)
+			{
+				DeleteActor->Destroy();
+			}
 
-		ToolSelectionUtil::SetNewActorSelection(GetToolManager(), NewSelectedActors);
+			if (NewSelectedActors.Num() > 0)
+			{
+				ToolSelectionUtil::SetNewActorSelection(GetToolManager(), NewSelectedActors);
+			}
 
-		GetToolManager()->EndUndoTransaction();
+			GetToolManager()->EndUndoTransaction();
+		}
 	}
 }
 
 
+
+
+int32 USplitMeshesTool::CountNewMeshes() const
+{
+	int32 Count = 0;
+	for (const FComponentsInfo& SplitInfo : SplitMeshes)
+	{
+		Count += SplitInfo.bNoComponents ? 0 : SplitInfo.Meshes.Num();
+	}
+	return Count;
+}
 
 
 void USplitMeshesTool::UpdateSplitMeshes()
@@ -237,12 +307,30 @@ void USplitMeshesTool::UpdateSplitMeshes()
 				NumComponents = ComponentTriIndices.Num();
 			};
 
+		// triangles of the geometry selection, and of the rest of the mesh; only filled when there is a selection
+		TArray<int32> SelectedTriangles;
+		TArray<int32> UnselectedTriangles;
+
 		const bool bMeshHasGeometrySelection = HasGeometrySelection(si);
 		if (bMeshHasGeometrySelection)
 		{
 			// when there is a geometry selection, ignore any computations the Split Tool would normally have done to
-			// decide where to split the mesh; instead split into 2 meshes regardless: the selected geometry, and everything else
-			NumComponents = 2;
+			// decide where to split the mesh; instead split into 2 meshes: the selected geometry, and everything else
+			TSet<int32> SelectionTriangles;
+			UE::Geometry::EnumerateSelectionTriangles(GetGeometrySelection(si), *SourceMesh,
+				[&](int32 TriangleID) { SelectionTriangles.Add(TriangleID); });
+
+			SelectedTriangles = SelectionTriangles.Array();
+			for (int32 TID : SourceMesh->TriangleIndicesItr())
+			{
+				if (SelectionTriangles.Contains(TID) == false)
+				{
+					UnselectedTriangles.Add(TID);
+				}
+			}
+
+			// a selection covering the whole mesh is not a split; splitting anyway would emit an empty second mesh
+			NumComponents = (UnselectedTriangles.Num() > 0) ? 2 : 1;
 		}
 		else if (BasicProperties->SplitMethod == ESplitMeshesMethod::ByMeshTopology || BasicProperties->SplitMethod == ESplitMeshesMethod::ByVertexOverlap)
 		{
@@ -286,32 +374,8 @@ void USplitMeshesTool::UpdateSplitMeshes()
 			FDynamicSubmesh3 SubmeshCalc;
 			if (bMeshHasGeometrySelection)
 			{
-				// retrieve the triangles in the current selection
-				// when using Edge or Vertex selection mode, any triangle touching the selected edges/vertices will be included
-				TSet<int> SelectionTriangles;
-				const FGeometrySelection& InputSelection = GetGeometrySelection(si);
-				
-				UE::Geometry::EnumerateSelectionTriangles(InputSelection, *SourceMesh,
-			[&](int32 TriangleID) { SelectionTriangles.Add(TriangleID); });
-
-				TArray<int> SelectionTrianglesArray = SelectionTriangles.Array();
-				
-				if (k == 0) // component made of the selected triangles
-				{
-					SubmeshCalc = FDynamicSubmesh3(SourceMesh, SelectionTrianglesArray);
-				}
-				else if (k == 1) // component made of the rest of the mesh (unselected triangles)
-				{
-					TArray<int> NonSelectedTriangles;
-					for (int TID = 0; TID < SourceMesh->MaxTriangleID(); TID++)
-					{
-						if (SourceMesh->IsTriangle(TID) && !SelectionTriangles.Contains(TID))
-						{
-							NonSelectedTriangles.Add(TID);
-						}
-					}
-					SubmeshCalc = FDynamicSubmesh3(SourceMesh, NonSelectedTriangles);
-				}
+				// k == 0 is the selected geometry, k == 1 is the rest of the mesh
+				SubmeshCalc = FDynamicSubmesh3(SourceMesh, (k == 0) ? SelectedTriangles : UnselectedTriangles);
 			}
 			else
 			{
@@ -383,6 +447,16 @@ void USplitMeshesTool::UpdateSplitMeshes()
 				}
 			}, SourceMeshes[si].Mesh.TriangleCount());
 	}
+
+	const int32 NewMeshCount = CountNewMeshes();
+	if (BasicProperties->NumNewMeshes != NewMeshCount)
+	{
+		BasicProperties->NumNewMeshes = NewMeshCount;
+		NotifyOfPropertyChangeByTool(BasicProperties);
+	}
+	GetToolManager()->DisplayMessage(
+		FText::Format(LOCTEXT("SplitCountMessage", "Split Meshes into parts. Accept will create {0} new Meshes."), NewMeshCount),
+		EToolMessageLevel::UserNotification);
 
 	if (NoSplitCount > 0)
 	{

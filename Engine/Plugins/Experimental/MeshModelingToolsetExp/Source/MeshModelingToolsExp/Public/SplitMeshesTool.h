@@ -62,6 +62,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Options)
 	bool bShowPreview = true;
 
+	// Number of meshes that will be created when the tool is accepted
+	UPROPERTY(VisibleAnywhere, Category = Options, meta = (TransientToolProperty, NoResetToDefault))
+	int32 NumNewMeshes = 0;
+
 	UPROPERTY()
 	bool bIsInSelectionMode = false;
 };
@@ -98,7 +102,7 @@ protected:
 
 	struct FComponentsInfo
 	{
-		bool bNoComponents;
+		bool bNoComponents = true;
 		TArray<UE::Geometry::FDynamicMesh3> Meshes;
 		TArray<TArray<UMaterialInterface*>> Materials;
 		TArray<FVector3d> Origins;
@@ -108,6 +112,9 @@ protected:
 	int32 NoSplitCount = 0;
 
 	UE_API void UpdateSplitMeshes();
+
+	// @return Total meshes the current split would create across all targets
+	UE_API int32 CountNewMeshes() const;
 
 private:
 	// Preview how the meshes are to be split
