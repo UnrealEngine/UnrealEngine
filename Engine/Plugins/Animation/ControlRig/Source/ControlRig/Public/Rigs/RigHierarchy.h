@@ -4137,6 +4137,8 @@ public:
 	 * Switches a multi parent element to a single parent.
 	 * This sets the new parent's weight to 1.0 and disables
 	 * weights for all other potential parents.
+	 * Only the channels reported by GetSpaceSwitchChannels are affected - the remaining
+	 * channels keep following whichever parent drove them before.
 	 * @param InChild The multi parented element
 	 * @param InParentIndex The index of the parent inside of the multi parent element
 	 * @param bInitial If true the initial weights will be used
@@ -4144,6 +4146,17 @@ public:
 	 * @return Returns true if changing the weight was successful
 	 */
 	UE_API bool SwitchToParent(FRigBaseElement* InChild, int32 InParentIndex, bool bInitial = false, bool bAffectChildren = true);
+
+	/**
+	 * Returns the parent constraint channels a space switch is allowed to move for an element.
+	 * A channel is only switchable if the element can express the resulting change of parent
+	 * in the data it stores - a Rotator control has no translation in its control value, so
+	 * moving its location channel to another space would collapse it onto that space's origin.
+	 * Channels are reported as a weight of 1.0 (switchable) or 0.0 (has to keep its parent).
+	 * @param InElement The element about to be switched to another parent
+	 * @return The switchable channels, all of them for anything but a partial control type
+	 */
+	UE_API FRigElementWeight GetSpaceSwitchChannels(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Switches a multi parent element to its first parent
