@@ -1090,7 +1090,8 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 		}
 	}
 
-	// MRPTODO: Verify this code and then remove
+	// This block should no longer be necessary, because the redirectors are registered when the AssetRegistry loads the AssetData
+	// during the startup scan.
 	{
 		TSet<FName> SoftObjectPackages;
 		GRedirectCollector.ProcessSoftObjectPathPackageList(PackageFName, false /* bGetEditorOnly */, SoftObjectPackages);
@@ -1104,7 +1105,7 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 				for (TPair<FSoftObjectPath, FSoftObjectPath>& RedirectedPath : RedirectedPaths)
 				{
 					FSoftObjectPath Existing = GRedirectCollector.GetAssetPathRedirection(RedirectedPath.Key);
-					if (Existing.IsNull())
+					if (Existing.IsNull() && !RedirectedPath.Value.IsNull())
 					{
 						UE_LOGF(LogCook, Error, "SkipOnlyEditorOnly Removal: ProcessSoftObjectPathList found an unregistered redirector when saving package %ls."
 							"\n\tSource: %ls"
