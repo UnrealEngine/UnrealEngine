@@ -222,6 +222,20 @@ void FRigVMNewEditor::HandlePreVariablesChanged(FName InName)
 
 void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 {
+	// A rename reports the name the variable ended up with, so the name recorded before the change no
+	// longer identifies anything. Fall back to the reported name once the recorded one has gone, rather
+	// than restoring a name that resolves to nothing and leaves the details panel blank.
+	if (!ElementInDetailsPanel.IsNone())
+	{
+		if (FRigVMEditorAssetInterfacePtr Asset = GetRigVMAssetInterface())
+		{
+			if (Asset->FindGeneratedPropertyByName(ElementInDetailsPanel) == nullptr)
+			{
+				ElementInDetailsPanel = InName;
+			}
+		}
+	}
+
 	// Refresh Graph Explorer to show updated variable state
 	if (GraphExplorerWidget.IsValid())
 	{
