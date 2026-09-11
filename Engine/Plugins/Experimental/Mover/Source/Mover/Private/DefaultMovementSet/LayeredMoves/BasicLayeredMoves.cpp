@@ -605,6 +605,124 @@ void FLayeredMove_MoveToDynamic::AddReferencedObjects(FReferenceCollector& Colle
 }
 
 // -------------------------------------------------------------------
+// FLayeredMove_TransformTrajectory
+// -------------------------------------------------------------------
+
+FLayeredMove_TransformTrajectory::FLayeredMove_TransformTrajectory()
+	: bCorrectDrift(true)
+{
+	DurationMs = -1.f;
+	MixMode = EMoveMixMode::OverrideAll;
+}
+
+void FLayeredMove_TransformTrajectory::InitializeFromTrajectory()
+{
+	for (FTransformTrajectorySample& Sample : Trajectory.Samples)
+	{
+		// FTransformTrajectorySample::Lerp asserts that the facings are normalized, and these samples may have come from
+		// Blueprint or from a serialized asset, so they are fixed up here rather than trusted.
+		Sample.Facing.Normalize();
+	}
+
+	if (DurationMs < 0.f && !Trajectory.Samples.IsEmpty())
+	{
+		DurationMs = FMath::Max(Trajectory.Samples.Last().TimeInSeconds, 0.f) * 1000.f;
+	}
+}
+
+void FLayeredMove_TransformTrajectory::OnActivated(const FLayeredMoveOnActivatedParams& Params)
+{
+	Super::OnActivated(Params);
+
+	InitializeFromTrajectory();
+}
+
+void FLayeredMove_TransformTrajectory::OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
+{
+	Super::OnStart_Async(SimBlackboard, SimTime);
+
+	InitializeFromTrajectory();
+}
+
+bool FLayeredMove_TransformTrajectory::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
+{
+	return GenerateMove_Async(Params.StartState, Params.TimeStep, Params.SimBlackboard, OutProposedMove);
+}
+
+bool FLayeredMove_TransformTrajectory::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+{
+	if (Trajectory.Samples.Num() < 2)
+	{
+		DurationMs = 0.f;
+		return false;
+	}
+
+	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
+	if (DeltaSeconds <= UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float ElapsedSeconds = (float)((TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0);
+
+	const FTransform TrajectoryStepStart = Trajectory.GetSampleAtTime(ElapsedSeconds, /* bExtrapolate */ false).GetTransform();
+	const FTransform TrajectoryStepEnd = Trajectory.GetSampleAtTime(ElapsedSeconds + DeltaSeconds, /* bExtrapolate */ false).GetTransform();
+
+	OutProposedMove = FProposedMove();
+	OutProposedMove.MixMode = MixMode;
+
+	FTransform StepFrom = TrajectoryStepStart;
+
+	if (bCorrectDrift)
+	{
+		// Measure from where the actor actually is instead, so that displacement it failed to achieve is made up over the
+		// following substeps. The sync state rather than the actor, because the movement simulation may be running ahead of
+		// the actor's visual representation and be positioned differently, such as in an async physics sim.
+		const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		check(SyncState);
+
+		StepFrom = FTransform(SyncState->GetOrientation_WorldSpace().Quaternion(), SyncState->GetLocation_WorldSpace());
+	}
+
+	OutProposedMove.LinearVelocity = (TrajectoryStepEnd.GetTranslation() - StepFrom.GetTranslation()) / DeltaSeconds;
+
+	const FQuat WorldSpaceRotationDelta = TrajectoryStepEnd.GetRotation() * StepFrom.GetRotation().Inverse();
+	const FQuat ShortestArcRotationDelta = WorldSpaceRotationDelta.GetShortestArcWith(FQuat::Identity);
+	OutProposedMove.AngularVelocityDegrees = FMath::RadiansToDegrees(ShortestArcRotationDelta.ToRotationVector() / DeltaSeconds);
+
+	return true;
+}
+
+FLayeredMoveBase* FLayeredMove_TransformTrajectory::Clone() const
+{
+	FLayeredMove_TransformTrajectory* CopyPtr = new FLayeredMove_TransformTrajectory(*this);
+	return CopyPtr;
+}
+
+void FLayeredMove_TransformTrajectory::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+
+	Ar << Trajectory;
+	Ar << bCorrectDrift;
+}
+
+UScriptStruct* FLayeredMove_TransformTrajectory::GetScriptStruct() const
+{
+	return FLayeredMove_TransformTrajectory::StaticStruct();
+}
+
+FString FLayeredMove_TransformTrajectory::ToSimpleString() const
+{
+	return FString::Printf(TEXT("Transform Trajectory"));
+}
+
+void FLayeredMove_TransformTrajectory::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(Collector);
+}
+
+// -------------------------------------------------------------------
 // FLayeredMove_RadialImpulse
 // -------------------------------------------------------------------
 
