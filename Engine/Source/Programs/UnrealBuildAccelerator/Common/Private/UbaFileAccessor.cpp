@@ -690,6 +690,14 @@ namespace uba
 							left -= bytesRead;
 						}
 					}
+
+					// rename keeps the timestamps, so should the copy
+					struct stat sourceStat;
+					if (fstat(sourceFd, &sourceStat) == 0)
+					{
+						timespec times[2] = { sourceStat.st_atim, sourceStat.st_mtim };
+						futimens(targetFd, times);
+					}
 					#endif
 
 					remove(realFileName); // Remove real file now when we have copied it over
