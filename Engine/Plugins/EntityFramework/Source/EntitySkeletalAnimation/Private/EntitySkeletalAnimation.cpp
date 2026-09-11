@@ -259,6 +259,12 @@ void skeletal_animation::OnTimerEvent(FName InEventName)
 
 bool skeletal_animation::RequestAssetLoad()
 {
+	// On the client, this may not have been replicated yet.
+	if (!InternalAsset->GetObject().IsInitialized())
+	{
+		return false;
+	}
+
 	TNonNullPtr<verse::asset> VerseAsset = GetAsset();
 	if (VerseAsset->GetSoftObjectPtr().IsLoaded())
 	{
