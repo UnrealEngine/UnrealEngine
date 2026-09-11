@@ -4,6 +4,7 @@
 
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Containers/Set.h"
 #include "DMXConversions.h"
 #include "DMXProtocolCommon.h"
 #include "DMXRuntimeLog.h"
@@ -19,7 +20,6 @@
 #include "Library/DMXEntityFixtureType.h"
 #include "Library/DMXLibrary.h"
 #include "UObject/Package.h"
-#include "Algo/Find.h"
 
 DECLARE_LOG_CATEGORY_CLASS(MovieSceneDMXLibrarySectionLog, Log, All);
 
@@ -760,25 +760,22 @@ void UMovieSceneDMXLibrarySection::SendDMXForChannelsToInitialize() const
 
 void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelValues /*= false*/)
 {
-	// Rebuild caches for the relevant DMX Libraries in this section. 
+	// Rebuild caches for the relevant DMX Libraries in this section.
 	// By this the DMXFixture digital twins receives the initial DMX values regardless of loading order during engine startup.
-	UDMXSubsystem* Subsystem = UDMXSubsystem::GetDMXSubsystem_Callable();
-	TArray<TSoftObjectPtr<UDMXLibrary>> DMXLibraries = Subsystem->GetDMXLibraries();
-	TArray<TSoftObjectPtr<UDMXLibrary>> RelevantDMXLibraries;
-
-	Algo::TransformIf(DMXLibraries, RelevantDMXLibraries,
-		[this](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
-		{
-			return DMXLibrary.IsLoaded() && Algo::FindBy(FixturePatchChannels, DMXLibrary, [](const FDMXFixturePatchChannel& Channel) { return Channel.DMXLibrary.Get(); }) != nullptr;
-		},
-		[](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
-		{
-			return DMXLibrary;
-		});
-
-	for (const TSoftObjectPtr<UDMXLibrary>& DMXLibrary : RelevantDMXLibraries)
+	// The libraries are gathered from the patch channels rather than queried from the asset registry, because this runs
+	// during PostLoad, where an asset registry query makes the dependencies recorded by the cooker nondeterministic.
+	TSet<UDMXLibrary*> RelevantDMXLibraries;
+	for (const FDMXFixturePatchChannel& PatchChannel : FixturePatchChannels)
 	{
-		DMXLibrary.Get()->ForEachEntityOfType<UDMXEntityFixturePatch>([](UDMXEntityFixturePatch* Patch)
+		if (IsValid(PatchChannel.DMXLibrary))
+		{
+			RelevantDMXLibraries.Add(PatchChannel.DMXLibrary);
+		}
+	}
+
+	for (UDMXLibrary* DMXLibrary : RelevantDMXLibraries)
+	{
+		DMXLibrary->ForEachEntityOfType<UDMXEntityFixturePatch>([](UDMXEntityFixturePatch* Patch)
 			{
 				Patch->RebuildCache();
 			});

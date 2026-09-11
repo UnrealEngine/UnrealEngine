@@ -32,7 +32,8 @@ DECLARE_CYCLE_STAT(TEXT("FixturePatch cache values"), STAT_DMXFixturePatchCacheV
 FDMXOnFixturePatchChangedDelegate UDMXEntityFixturePatch::OnFixturePatchChangedDelegate;
 
 UDMXEntityFixturePatch::UDMXEntityFixturePatch()
-	: UniverseID(1)
+	: FTickableGameObject(ETickableTickType::Never)
+	, UniverseID(1)
 	, ActiveMode(0)
 #if WITH_EDITORONLY_DATA
 	, EditorColor(FLinearColor(1.0f, 0.0f, 1.0f))
@@ -189,6 +190,9 @@ void UDMXEntityFixturePatch::PostInitProperties()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
+		// Ticking is enabled here rather than in the constructor because patches are constructed on the async loading thread
+		SetTickableTickType(ETickableTickType::Conditional);
+
 		UDMXEntityFixtureType::GetOnFixtureTypeChanged().AddUObject(this, &UDMXEntityFixturePatch::OnFixtureTypeChanged);
 		RebuildCache();
 	}
@@ -199,7 +203,8 @@ void UDMXEntityFixturePatch::PostLoad()
 	Super::PostLoad();
 
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-	{		
+	{
+		SetTickableTickType(ETickableTickType::Conditional);
 
 #if WITH_EDITOR	
 		// ~UE5.3, upgrade the patch to hold its fixture ID
