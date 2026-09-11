@@ -474,7 +474,7 @@ async function loadState() {
 
 	const horde = document.getElementById("headerhorde");
 	if (info.hordeUrl) {
-		horde.textContent = "Connected to Horde";
+		horde.textContent = "Horde";
 		horde.title = info.hordeUrl;
 		// Assigned rather than added: this runs again on every refresh, and addEventListener would stack up
 		// a handler per call and open a tab per refresh on the first click.
@@ -560,8 +560,8 @@ async function refreshChanges(options) {
 		setRefreshIndicator(body.refreshing, body.status);
 
 		const problem = document.getElementById("changeerror");
-		problem.textContent = body.error ? "Perforce: " + body.error : "";
-		problem.classList.toggle("hidden", !body.error);
+		problem.textContent = [body.error ? "Perforce: " + body.error : "", body.metadataError || ""].filter(Boolean).join(" ");
+		problem.classList.toggle("hidden", !problem.textContent);
 
 		if (!body.unchanged) {
 			state.version = body.version;

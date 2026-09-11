@@ -384,7 +384,8 @@ namespace UnrealGameSyncUi
 					snapshot.PendingDetails,
 					snapshot.LastRefreshTime,
 					snapshot.Status,
-					snapshot.Error
+					snapshot.Error,
+					snapshot.MetadataError
 				});
 			});
 

@@ -36,12 +36,18 @@ final class UgsApplication: NSObject, NSApplicationDelegate, WKUIDelegate, WKNav
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windowMenu
 
-        webView = WKWebView()
+        let configuration = WKWebViewConfiguration()
+        if let scriptURL = Bundle.main.url(forResource: "MacTooltips", withExtension: "js"),
+           let script = try? String(contentsOf: scriptURL, encoding: .utf8) {
+            configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = self
         webView.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "UnrealGameSync"
+        window.acceptsMouseMovedEvents = true
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = webView
         window.minSize = NSSize(width: 800, height: 500)

@@ -111,6 +111,7 @@ namespace UnrealGameSyncUi
 		DateTime? _lastRefreshTime;
 		string? _statusMessage;
 		string? _errorMessage;
+		string? _metadataError;
 		string? _stream;
 
 		// The project's UnrealGameSync.ini comes from the depot, so every read is a Perforce round trip plus
@@ -267,7 +268,7 @@ namespace UnrealGameSyncUi
 					&& (_visibleChanges.Count > returnedCount
 						|| (!_reachedOldestChange && _maxChanges < MaxChangesCap));
 
-				return new ChangeSnapshot(_version, unchanged, rows, _refreshInProgress || _refreshPending, hasMore, pendingDetails, _lastRefreshTime, _statusMessage, _errorMessage);
+				return new ChangeSnapshot(_version, unchanged, rows, _refreshInProgress || _refreshPending, hasMore, pendingDetails, _lastRefreshTime, _statusMessage, _errorMessage, _metadataError);
 			}
 		}
 
@@ -516,7 +517,7 @@ namespace UnrealGameSyncUi
 				maxChange = _visibleChanges[0].Number;
 			}
 
-			string? projectName = GetProjectName(_settings);
+			string? projectName = GetMetadataProject(_settings);
 			string requestUrl = $"{hordeUrl.TrimEnd('/')}/ugs/api/metadata?stream={Uri.EscapeDataString(stream)}&minchange={minChange}&maxchange={maxChange}";
 			if (projectName != null)
 			{
@@ -534,6 +535,10 @@ namespace UnrealGameSyncUi
 			{
 				// Badges are supplementary; the change list is still useful without them.
 				_logger.LogWarning(ex, "Unable to query Horde metadata at {Url}", requestUrl);
+				lock (_lockObject)
+				{
+					_metadataError = $"CIS badges unavailable; retrying. {ex.Message}";
+				}
 				return;
 			}
 
@@ -544,30 +549,29 @@ namespace UnrealGameSyncUi
 
 			lock (_lockObject)
 			{
-				foreach (MetadataItem item in response.Items)
+				_metadataError = null;
+				// Windows UGS combines shared stream metadata with the selected project's metadata.
+				// Project entries override matching badges; unrelated projects must never enter the row.
+				Dictionary<int, ChangeMetadata> updates = response.Items
+					.Where(x => String.IsNullOrEmpty(x.Project) || String.Equals(x.Project, projectName, StringComparison.OrdinalIgnoreCase))
+					.GroupBy(x => x.Change)
+					.ToDictionary(x => x.Key, x => ChangeMetadata.FromItems(x, _settings.UserName));
+				foreach (int number in _metadata.Keys.Where(x => x >= minChange && x <= maxChange && !updates.ContainsKey(x)).ToArray())
 				{
-					if (!_changesByNumber.ContainsKey(item.Change))
+					_metadata.Remove(number);
+					_version++;
+				}
+				foreach ((int number, ChangeMetadata metadata) in updates)
+				{
+					if (!_changesByNumber.ContainsKey(number))
 					{
 						continue;
 					}
-					// Each change comes back once per project scope. The project-scoped badges are the ones
-					// named in the config (Editor, Mac, And, ...); the unscoped set uses different names.
-					// A branch-level workspace - opened on a .uprojectdirs, so with no project name - wants
-					// the unscoped set: accepting everything instead would let the scoped entries for each
-					// project overwrite one another below, and which one won would come down to the order
-					// the server happened to list them in.
-					string itemProject = item.Project ?? String.Empty;
-					if (!String.Equals(itemProject, projectName ?? String.Empty, StringComparison.OrdinalIgnoreCase))
-					{
-						continue;
-					}
-
-					ChangeMetadata metadata = ChangeMetadata.FromItem(item, _settings.UserName);
 					// Badges are re-reported unchanged on most polls, so only count it as a change when the
 					// row would actually draw differently.
-					if (!_metadata.TryGetValue(item.Change, out ChangeMetadata? existing) || existing.Signature != metadata.Signature)
+					if (!_metadata.TryGetValue(number, out ChangeMetadata? existing) || existing.Signature != metadata.Signature)
 					{
-						_metadata[item.Change] = metadata;
+						_metadata[number] = metadata;
 						_version++;
 					}
 				}
@@ -697,7 +701,7 @@ namespace UnrealGameSyncUi
 		}
 
 		/// <summary>
-		/// The project name Horde scopes metadata by, taken from the opened .uproject.
+		/// Display name of the selected project.
 		/// </summary>
 		public static string? GetProjectName(UserWorkspaceSettings settings)
 		{
@@ -710,6 +714,17 @@ namespace UnrealGameSyncUi
 				return file.Substring(0, dot).ToLowerInvariant();
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// EventMonitor scopes metadata by the project directory relative to the stream, not the filename.
+		/// For example, Lyra uses samples/games/lyra; a root .uprojectdirs uses shared stream metadata only.
+		/// </summary>
+		internal static string? GetMetadataProject(UserWorkspaceSettings settings)
+		{
+			string path = (settings.ProjectPath ?? String.Empty).Replace('\\', '/').TrimStart('/');
+			int slash = path.LastIndexOf('/');
+			return slash > 0 ? path.Substring(0, slash).ToLowerInvariant() : null;
 		}
 
 		/// <summary>
@@ -759,6 +774,37 @@ namespace UnrealGameSyncUi
 			/// Everything above, flattened, so two polls can be compared without walking the lists.
 			/// </summary>
 			public string Signature { get; private set; } = String.Empty;
+
+			public static ChangeMetadata FromItems(IEnumerable<MetadataItem> items, string? currentUser)
+			{
+				Dictionary<string, MetadataBadge> badges = new Dictionary<string, MetadataBadge>(StringComparer.OrdinalIgnoreCase);
+				Dictionary<string, MetadataUser> users = new Dictionary<string, MetadataUser>(StringComparer.OrdinalIgnoreCase);
+				foreach (MetadataItem item in items.OrderBy(x => String.IsNullOrEmpty(x.Project) ? 0 : 1))
+				{
+					foreach (MetadataBadge badge in item.Badges ?? Enumerable.Empty<MetadataBadge>())
+					{
+						badges[badge.Name] = badge;
+					}
+					foreach (MetadataUser user in item.Users ?? Enumerable.Empty<MetadataUser>())
+					{
+						if (String.IsNullOrEmpty(user.User)) { continue; }
+						users.TryGetValue(user.User, out MetadataUser? previous);
+						users[user.User] = new MetadataUser
+						{
+							User = user.User,
+							SyncTime = user.SyncTime ?? previous?.SyncTime,
+							Vote = user.Vote ?? previous?.Vote,
+							Investigating = user.Investigating ?? previous?.Investigating,
+							Starred = user.Starred ?? previous?.Starred
+						};
+					}
+				}
+				return FromItem(new MetadataItem
+				{
+					Badges = badges.Values.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+					Users = users.Values.OrderBy(x => x.User, StringComparer.OrdinalIgnoreCase).ToList()
+				}, currentUser);
+			}
 
 			public static ChangeMetadata FromItem(MetadataItem item, string? currentUser)
 			{
@@ -821,7 +867,7 @@ namespace UnrealGameSyncUi
 					.Append(metadata.SyncedByMe ? '1' : '0');
 				foreach (BadgeRow badge in metadata.Badges)
 				{
-					signature.Append('|').Append(badge.Name).Append('=').Append(badge.State);
+					signature.Append('|').Append(badge.Name).Append('=').Append(badge.State).Append('@').Append(badge.Url);
 				}
 				foreach (string user in metadata.Users)
 				{
@@ -883,7 +929,8 @@ namespace UnrealGameSyncUi
 			int PendingDetails,
 			DateTime? LastRefreshTime,
 			string? Status,
-			string? Error);
+			string? Error,
+			string? MetadataError);
 
 		internal sealed class MetadataListResponse
 		{

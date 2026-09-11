@@ -76,6 +76,7 @@ PREFIX="$(cd "$PREFIX" && pwd)"
 APP_DIR="$(cd "$APP_DIR" && pwd)"
 APP="$APP_DIR/UnrealGameSync.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp -f "$UI_DIR/MacTooltips.js" "$APP/Contents/Resources/MacTooltips.js"
 
 # printf %q keeps spaces, quotes and shell metacharacters in installation paths literal.
 for tool in ugs ugs-ui; do
