@@ -175,6 +175,12 @@ struct FNaniteData
 
 	// Material section information that matches displaced mesh.
 	Nanite::FMeshDataSectionArray MeshSections;
+
+#if WITH_EDITORONLY_DATA
+	// Diagnostic per-category byte breakdown of the built Nanite data (see Nanite::FNaniteMeshDataStats).
+	// Populated by the build and carried through the displaced-mesh DDC value; editor-only.
+	Nanite::FNaniteMeshDataStats MeshDataStats;
+#endif
 };
 
 UCLASS(MinimalAPI)

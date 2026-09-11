@@ -58,8 +58,20 @@ namespace UE::NaniteDisplacedMesh::Private
 		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), true,
 		TEXT("Enable memory estimates for nanite displaced mesh asset cooks"),
 		ECVF_ReadOnly
-	); 
+	);
 }
+
+// Version tag for the optional diagnostic byte-breakdown trailer appended to the displaced-mesh DDC
+// value (see the FNaniteBuildAsyncCacheTask read/write paths below). The trailer is diagnostic-only and
+// is NOT part of the DDC key, so a format change cannot be caught by CreateDerivedDataKeyHash — the
+// reader instead validates this version tag (and the serialized size) and treats any mismatch as
+// "no stats" (empty), which is harmless because the breakdown is only ever used for reporting.
+//
+// A size check alone does NOT detect size-preserving layout changes to FNaniteMeshDataStats (reordering
+// members, or swapping two uint32s for a uint64), so BUMP THIS VERSION whenever that struct's layout
+// changes in ANY way, not only when its size changes. Old records then fail the version check and read
+// back as empty rather than deserializing bytes into the wrong fields.
+static constexpr uint32 NaniteMeshDataStatsTrailerVersion = 1;
 
 class FNaniteDisplacedMeshAsyncBuildWorker : public FNonAbandonableTask
 {
@@ -365,6 +377,26 @@ void FNaniteBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespons
 				Ar << SMSections;
 				Data->MeshSections = Nanite::BuildMeshSections(SMSections);
 
+				// Optional diagnostic byte-breakdown trailer. Records written before this existed have no
+				// trailer (AtEnd), and the version tag + size guard reject any format we don't recognize —
+				// a version bump (see NaniteMeshDataStatsTrailerVersion) or a size mismatch both read as
+				// empty. The size check does not catch size-preserving layout changes; the version tag is
+				// the intended guard for those, so it must be bumped when the struct layout changes.
+				Data->MeshDataStats = Nanite::FNaniteMeshDataStats();
+				if (!Ar.AtEnd())
+				{
+					uint32 TrailerVersion = 0;
+					int32 StatsSize = 0;
+					Ar << TrailerVersion;
+					Ar << StatsSize;
+					if (!Ar.IsError()
+						&& TrailerVersion == NaniteMeshDataStatsTrailerVersion
+						&& StatsSize == (int32)sizeof(Nanite::FNaniteMeshDataStats))
+					{
+						Ar.Serialize(&Data->MeshDataStats, StatsSize);
+					}
+				}
+
 				// The initialization of the resources is done by FNaniteDisplacedMeshCompilingManager to avoid race conditions
 			}
 		});
@@ -390,6 +422,13 @@ void FNaniteBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespons
 
 				FStaticMeshSectionArray SMSections = Nanite::BuildStaticMeshSections(Data->MeshSections);
 				Ar << SMSections;
+
+				// Diagnostic byte-breakdown trailer (see the read side for the version/size compat guard).
+				uint32 TrailerVersion = NaniteMeshDataStatsTrailerVersion;
+				int32 StatsSize = (int32)sizeof(Nanite::FNaniteMeshDataStats);
+				Ar << TrailerVersion;
+				Ar << StatsSize;
+				Ar.Serialize(&Data->MeshDataStats, StatsSize);
 
 				GetCache().PutValue({ {Name, Key, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
 
@@ -608,7 +647,9 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 			nullptr, // OutFallbackMeshData
 			nullptr, // OutRayTracingFallbackMeshData
 			nullptr, // RayTracingFallbackBuildSettings
-			NaniteSettings)
+			NaniteSettings,
+			nullptr, // AssemblyData
+			&Data->MeshDataStats) // diagnostic byte breakdown, carried through the DDC value below
 		)
 	{
 		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build Nanite for displaced mesh asset.");

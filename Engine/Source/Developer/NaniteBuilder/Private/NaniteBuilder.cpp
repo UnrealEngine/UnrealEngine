@@ -16,6 +16,7 @@
 #include "Encode/NaniteEncode.h"
 #include "UObject/DevObjectVersion.h"
 #include "Compression/OodleDataCompressionUtil.h"
+#include "Serialization/MemoryWriter.h"
 #include "Engine/StaticMesh.h"
 
 #if WITH_MIKKTSPACE
@@ -102,7 +103,8 @@ public:
 		FOutputMeshData* OutRayTracingFallbackMeshData,
 		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,
-		FInputAssemblyData* InputAssemblyData) override;
+		FInputAssemblyData* InputAssemblyData,
+		FNaniteMeshDataStats* OutStats) override;
 
 	virtual bool BuildFallbackMesh(
 		FInputMeshData& InputMeshData,
@@ -120,7 +122,8 @@ private:
 		IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
 		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,
-		FInputAssemblyData* InputAssemblyData);
+		FInputAssemblyData* InputAssemblyData,
+		FNaniteMeshDataStats* OutStats = nullptr);
 
 public:
 	virtual bool BuildMaterialIndices(
@@ -933,11 +936,12 @@ bool FBuilderModule::Build(
 	IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
 	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 	const FMeshNaniteSettings& Settings,
-	FInputAssemblyData* InputAssemblyData)
+	FInputAssemblyData* InputAssemblyData,
+	FNaniteMeshDataStats* OutStats)
 {
 	return BuildInternal(&Resources, InputMeshData, OutFallbackMeshData,
 		OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings,
-		Settings, InputAssemblyData);
+		Settings, InputAssemblyData, OutStats);
 }
 
 bool FBuilderModule::BuildFallbackMesh(
@@ -960,7 +964,8 @@ bool FBuilderModule::BuildInternal(
 	IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
 	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 	const FMeshNaniteSettings& Settings,
-	FInputAssemblyData* InputAssemblyData)
+	FInputAssemblyData* InputAssemblyData,
+	FNaniteMeshDataStats* OutStats)
 {
 	NANITE_BUILD_TIME_LOG_SCOPE(NaniteBuild);
 	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildData);
@@ -1047,7 +1052,7 @@ bool FBuilderModule::BuildInternal(
 		check(InputMeshData.TriangleCounts.Num()==0 || InputMeshData.CurveCounts.Num()==0);
 		check(NumMeshes);
 
-		const bool bSuccess = Encode(*Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize);
+		const bool bSuccess = Encode(*Resources, Intermediate.ClusterDAG, Settings, NumMeshes, &TotalGPUSize, OutStats);
 		if (!bSuccess)
 		{
 			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh '%ls'. An internal limitation was exceeded while encoding.", *InputMeshData.DebugName);
@@ -1058,6 +1063,22 @@ bool FBuilderModule::BuildInternal(
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return false;
+	}
+
+	// When collecting mesh-data stats, also record the serialized + Oodle-compressed on-disk sizes. The
+	// compressed figure (Mermaid/Optimal2, matching the engine's Nanite disk-size estimator) estimates
+	// the shipped/patch size, since the per-category byte breakdown is pre-compression. Opt-in via OutStats.
+	if (OutStats)
+	{
+		TArray<uint8> SerializedData;
+		FMemoryWriter Ar(SerializedData, true);
+		Resources->Serialize(Ar, nullptr, true);
+		OutStats->SerializedDiskBytes = (uint64)SerializedData.Num();
+
+		TArray<uint8> CompressedData;
+		FOodleCompressedArray::CompressTArray(CompressedData, SerializedData,
+			FOodleDataCompression::ECompressor::Mermaid, FOodleDataCompression::ECompressionLevel::Optimal2);
+		OutStats->OodleCompressedBytes = (uint64)CompressedData.Num();
 	}
 
 #if NANITE_STRIP_DATA

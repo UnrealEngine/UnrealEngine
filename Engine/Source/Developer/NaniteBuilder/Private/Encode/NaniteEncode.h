@@ -12,6 +12,7 @@ namespace Nanite
 {
 
 struct FResources;
+struct FNaniteMeshDataStats;
 class FCluster;
 class FClusterDAG;
 
@@ -22,7 +23,8 @@ bool Encode(
 	FClusterDAG& ClusterDAG,
 	const FMeshNaniteSettings& Settings,
 	uint32 NumMeshes,
-	uint32* OutTotalGPUSize
+	uint32* OutTotalGPUSize,
+	FNaniteMeshDataStats* OutStats = nullptr
 );
 
 }

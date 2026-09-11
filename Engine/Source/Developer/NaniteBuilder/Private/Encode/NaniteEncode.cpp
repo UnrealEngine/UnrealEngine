@@ -1445,12 +1445,89 @@ void BuildCurveHierarchyData(FClusterDAG& ClusterDAG)
 	#endif
 }
 
+// Diagnostic-only: sum the just-encoded mesh's per-category GPU byte breakdown into OutStats (root vs
+// streaming) from Page.GpuSizes, deriving the attribute sub-split from per-cluster FEncodingInfo bit
+// widths. Serial O(clusters) pass; must run once after WritePages, never inside the ParallelFor.
+static void AggregateMeshDataStats(
+	const FResources& Resources,
+	const TArray<FPage>& Pages,
+	const TArray<FClusterGroupPart>& Parts,
+	const TArray<FCluster>& Clusters,
+	const TArray<FEncodingInfo>& EncodingInfos,
+	FNaniteMeshDataStats& OutStats)
+{
+	OutStats = FNaniteMeshDataStats();
+
+	const uint32 NumPages = Pages.Num();
+	for (uint32 PageIndex = 0; PageIndex < NumPages; ++PageIndex)
+	{
+		const FPage& Page = Pages[PageIndex];
+		FNaniteMeshDataStatsPageClass& Class = Resources.IsRootPage(PageIndex) ? OutStats.Root : OutStats.Streaming;
+
+		// Coarse per-category sections are already summed per page in Page.GpuSizes.
+		const FPageSections& S = Page.GpuSizes;
+		Class.ClusterHeaders	+= S.Cluster;
+		Class.MaterialTable		+= (uint64)S.MaterialTable + S.VertReuseBatchInfo;
+		Class.BoneInfluence		+= (uint64)S.ClusterBoneInfluence + S.VoxelBoneInfluence + S.BoneInfluence;
+		Class.BrickData			+= S.BrickData;
+		Class.ExtendedData		+= S.ExtendedData;
+		Class.DecodeInfo		+= S.DecodeInfo;
+		Class.Index				+= S.Index;
+		Class.Position			+= S.Position;
+		Class.Attribute			+= S.Attribute;
+		Class.PageHeaders		+= NANITE_GPU_PAGE_HEADER_SIZE;
+		Class.DiskBytes			+= Resources.PageStreamingStates[PageIndex].PageSize;
+		Class.NumPages			+= 1;
+
+		// The attribute bitstream is one aggregate; derive the per-category split from per-vertex
+		// FEncodingInfo bit widths (floor(NumVerts*bits/8)); per-cluster 32-bit rounding -> AttributePadding.
+		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
+		{
+			const FCluster& Cluster = Clusters[ClusterIndex];
+			const FEncodingInfo& Info = EncodingInfos[ClusterIndex];
+			const uint64 NumVerts = Cluster.Verts.Num();
+
+			const uint32 NormalBits  = 2u * Info.NormalPrecision;
+			const uint32 TangentBits = Cluster.Verts.Format.bHasTangents ? (1u + Info.TangentPrecision) : 0u;
+			const uint32 CurveBits   = Cluster.Verts.Format.bHasCurveRadius ? Info.CurveRadiusBits : 0u;
+			const uint32 ColorBits   = (uint32)(Info.ColorBits.X + Info.ColorBits.Y + Info.ColorBits.Z + Info.ColorBits.W);
+			uint32 UVBits = 0;
+			for (uint32 t = 0; t < Cluster.Verts.Format.NumTexCoords; ++t)
+			{
+				UVBits += Info.UVs[t].NumBits.X + Info.UVs[t].NumBits.Y;
+			}
+
+			Class.Normals		+= (NumVerts * NormalBits) / 8;
+			Class.Tangents		+= (NumVerts * TangentBits) / 8;
+			Class.CurveRadius	+= (NumVerts * CurveBits) / 8;
+			Class.Colors		+= (NumVerts * ColorBits) / 8;
+			Class.UVs			+= (NumVerts * UVBits) / 8;
+			Class.NumClusters	+= 1;
+		});
+	}
+
+	auto FinishClass = [](FNaniteMeshDataStatsPageClass& C)
+	{
+		const uint64 Sub = C.UVs + C.Colors + C.Normals + C.Tangents + C.CurveRadius;
+		C.AttributePadding = (C.Attribute > Sub) ? (C.Attribute - Sub) : 0;
+	};
+	FinishClass(OutStats.Root);
+	FinishClass(OutStats.Streaming);
+
+	OutStats.HierarchyBytes		= (uint64)Resources.HierarchyNodes.Num() * Resources.HierarchyNodes.GetTypeSize()
+								+ (uint64)Resources.HierarchyRootOffsets.Num() * Resources.HierarchyRootOffsets.GetTypeSize();
+	OutStats.RootDataBytes		= Resources.RootData.Num();
+	OutStats.NumInputTriangles	= Resources.NumInputTriangles;
+	OutStats.NumInputVertices	= Resources.NumInputVertices;
+}
+
 bool Encode(
 	FResources& Resources,
 	FClusterDAG& ClusterDAG,
 	const FMeshNaniteSettings& Settings,
 	uint32 NumMeshes,
-	uint32* OutTotalGPUSize
+	uint32* OutTotalGPUSize,
+	FNaniteMeshDataStats* OutStats
 )
 {
 	{
@@ -1578,6 +1655,11 @@ bool Encode(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::WritePages);
 		WritePages(Resources, Pages, ClusterDAG, GroupParts, EncodingInfos, PageFixups, ClusterDAG.bHasSkinning, OutTotalGPUSize);
+	}
+
+	if (OutStats)
+	{
+		AggregateMeshDataStats(Resources, Pages, GroupParts, ClusterDAG.Clusters, EncodingInfos, *OutStats);
 	}
 
 	return true;

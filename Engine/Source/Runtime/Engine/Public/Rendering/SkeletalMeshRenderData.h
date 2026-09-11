@@ -6,6 +6,7 @@
 #include "Containers/IndirectArray.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/NaniteInterface.h"
+#include "Rendering/NaniteResources.h"
 
 struct FMeshUVChannelInfo;
 class USkeletalMesh;
@@ -21,6 +22,11 @@ public:
 
 	/** Nanite resource data. */
 	TPimplPtr<Nanite::FResources> NaniteResourcesPtr;
+
+#if WITH_EDITORONLY_DATA
+	/** Diagnostic per-category GPU byte breakdown of the built Nanite data. */
+	Nanite::FNaniteMeshDataStats NaniteMeshDataStats;
+#endif
 
 	/** True if rhi resources are initialized */
 	bool bReadyForStreaming;

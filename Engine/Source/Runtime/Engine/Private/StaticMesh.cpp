@@ -4612,6 +4612,17 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				const FCbObject NaniteBuildInfoObject(NaniteBuildInfoBuffer);
 				NaniteData->EstimatedNaniteTotalCompressedSize = NaniteBuildInfoObject["EstimatedTotalCompressedSize"].AsUInt64();
 				NaniteData->EstimatedNaniteStreamingCompressedSize = NaniteBuildInfoObject["EstimatedStreamingCompressedSize"].AsUInt64();
+
+				// Diagnostic byte breakdown POD blob; sizeof guard ignores pre-feature / layout-changed records.
+				const FMemoryView MeshDataStatsView = NaniteBuildInfoObject["MeshDataStats"].AsBinaryView();
+				if (MeshDataStatsView.GetSize() == sizeof(Nanite::FNaniteMeshDataStats))
+				{
+					FMemory::Memcpy(&NaniteData->NaniteMeshDataStats, MeshDataStatsView.GetData(), sizeof(Nanite::FNaniteMeshDataStats));
+				}
+				else
+				{
+					NaniteData->NaniteMeshDataStats = Nanite::FNaniteMeshDataStats();
+				}
 			}
 
 			// Reconstruct EstimatedCompressedSize

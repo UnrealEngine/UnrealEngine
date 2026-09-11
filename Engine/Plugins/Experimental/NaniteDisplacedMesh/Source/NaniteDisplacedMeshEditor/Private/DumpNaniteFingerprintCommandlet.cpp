@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CollectionManagerModule.h"
 #include "Engine/Level.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -78,9 +79,16 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 		bool bIncludeLandscapes = false; // -IncludeLandscapes scans UWorld assets for landscape
 		                                  // proxies with bEnableNanite. Opt-in because it loads
 		                                  // every matching UWorld, which is slow at Fortnite scale.
-		// > 0 enables sampling: SampleSize per asset type, applied independently (so up to 2N
-		// total, or 3N with -IncludeLandscapes). UStaticMesh is stratified into 5 log-scale
-		// triangle-count buckets; UNaniteDisplacedMesh and landscape worlds use a package-path-hash
+		bool bIncludeNonNaniteStaticMeshes = false; // -IncludeNonNaniteStaticMeshes lists ALL
+		                                  // UStaticMesh, not just NaniteEnabled=True ones (for a
+		                                  // Nanite-vs-non-Nanite build-size census).
+		bool bIncludeSkeletalMeshes = false; // -IncludeSkeletalMeshes lists USkeletalMesh (Nanite
+		                                  // and non-Nanite).
+		// > 0 enables sampling: SampleSize per asset type, applied independently. Up to five asset types
+		// are sampled separately — Nanite UStaticMesh, non-Nanite UStaticMesh (-IncludeNonNaniteStaticMeshes),
+		// UNaniteDisplacedMesh, USkeletalMesh (-IncludeSkeletalMeshes), and landscape worlds
+		// (-IncludeLandscapes) — so up to 5N total when every -Include* type is enabled. Nanite UStaticMesh
+		// is stratified into 5 log-scale triangle-count buckets; the other types use a package-path-hash
 		// pseudo-shuffle. Selection is deterministic across runs given the same asset set.
 		int32 SampleSize = 0;
 	};
@@ -214,6 +222,14 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 			{
 				OutArgs.bIncludeLandscapes = true;
 			}
+			else if (Switch.Equals(TEXT("IncludeNonNaniteStaticMeshes"), ESearchCase::IgnoreCase))
+			{
+				OutArgs.bIncludeNonNaniteStaticMeshes = true;
+			}
+			else if (Switch.Equals(TEXT("IncludeSkeletalMeshes"), ESearchCase::IgnoreCase))
+			{
+				OutArgs.bIncludeSkeletalMeshes = true;
+			}
 			else if (Switch.Equals(TEXT("OnlyWriteOnDivergence"), ESearchCase::IgnoreCase))
 			{
 				OutArgs.bOnlyWriteOnDivergence = true;
@@ -228,10 +244,10 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 				UE_LOGF(LogDumpNaniteFingerprint, Error, "-EnumerateNaniteAssets requires -OutFile=path.txt");
 				return false;
 			}
-			if (OutArgs.bSkipStaticMesh && OutArgs.bSkipDisplacedMesh && !OutArgs.bIncludeLandscapes)
+			if (OutArgs.bSkipStaticMesh && OutArgs.bSkipDisplacedMesh && !OutArgs.bIncludeLandscapes && !OutArgs.bIncludeSkeletalMeshes)
 			{
 				UE_LOGF(LogDumpNaniteFingerprint, Error,
-					"Cannot skip both UStaticMesh and UNaniteDisplacedMesh without -IncludeLandscapes — result would be empty");
+					"Cannot skip both UStaticMesh and UNaniteDisplacedMesh without -IncludeLandscapes or -IncludeSkeletalMeshes — result would be empty");
 				return false;
 			}
 			if (OutArgs.SampleSize < 0)
@@ -1096,9 +1112,10 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 	// Walk the asset registry for Nanite-enabled UStaticMesh + UNaniteDisplacedMesh assets
 	// and write a -PackageList-compatible text file. Uses AR tag inspection (no asset
 	// loads) so a Fortnite-scale content slice resolves in seconds rather than hours.
-	// -SampleSize=N enables sampling per asset type independently (so up to 2N total, or 3N
-	// with -IncludeLandscapes): UStaticMesh stratified into 5 log-scale triangle-count buckets,
-	// UNaniteDisplacedMesh and landscape worlds via a deterministic package-path-hash pseudo-shuffle.
+	// -SampleSize=N enables sampling per asset type independently (up to 5N total when every -Include*
+	// type is enabled): Nanite UStaticMesh stratified into 5 log-scale triangle-count buckets;
+	// UNaniteDisplacedMesh, non-Nanite UStaticMesh, USkeletalMesh, and landscape worlds via a
+	// deterministic package-path-hash pseudo-shuffle.
 	static int32 EnumerateNaniteAssets(const FCommandletArgs& Args)
 	{
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
@@ -1249,6 +1266,7 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 
 		// Gather all candidates first — sampling applies on top.
 		TArray<FAssetCandidate> StaticMeshCandidates;
+		TArray<FAssetCandidate> NonNaniteStaticMeshCandidates; // only populated with -IncludeNonNaniteStaticMeshes
 		int32 NumStaticMeshScanned = 0;
 		if (!Args.bSkipStaticMesh && !bEmptyCollectionResult)
 		{
@@ -1260,8 +1278,19 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 			for (const FAssetData& Data : StaticMeshes)
 			{
 				FString NaniteEnabledStr;
-				if (!Data.GetTagValue(NaniteEnabledTag, NaniteEnabledStr) || !NaniteEnabledStr.Equals(TEXT("True"), ESearchCase::IgnoreCase))
+				const bool bIsNaniteEnabled = Data.GetTagValue(NaniteEnabledTag, NaniteEnabledStr)
+					&& NaniteEnabledStr.Equals(TEXT("True"), ESearchCase::IgnoreCase);
+				if (!bIsNaniteEnabled)
 				{
+					// Non-Nanite static mesh: only listed when explicitly requested. No triangle
+					// tag / bucket (that's a Nanite tag), so it samples uniformly like displaced.
+					if (Args.bIncludeNonNaniteStaticMeshes)
+					{
+						FAssetCandidate C;
+						C.PackagePath = Data.PackageName.ToString();
+						C.ShuffleHash = FCrc::StrCrc32(*C.PackagePath);
+						NonNaniteStaticMeshCandidates.Add(MoveTemp(C));
+					}
 					continue;
 				}
 				FAssetCandidate C;
@@ -1383,6 +1412,26 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 		}
 		const int32 NumDisplacedMeshTotal = DisplacedMeshCandidates.Num();
 
+		// Skeletal-mesh scan: opt-in via -IncludeSkeletalMeshes. Lists every USkeletalMesh (Nanite
+		// and non-Nanite) via a plain class query; samples uniformly like displaced meshes.
+		TArray<FAssetCandidate> SkeletalMeshCandidates;
+		if (Args.bIncludeSkeletalMeshes && !bEmptyCollectionResult)
+		{
+			TArray<FAssetData> SkeletalMeshes;
+			AssetRegistry.GetAssets(BuildFilter(USkeletalMesh::StaticClass()), SkeletalMeshes);
+			UE_LOGF(LogDumpNaniteFingerprint, Display,
+				"AR query for USkeletalMesh returned %d asset(s)", SkeletalMeshes.Num());
+			for (const FAssetData& Data : SkeletalMeshes)
+			{
+				FAssetCandidate C;
+				C.PackagePath = Data.PackageName.ToString();
+				C.ShuffleHash = FCrc::StrCrc32(*C.PackagePath);
+				SkeletalMeshCandidates.Add(MoveTemp(C));
+			}
+		}
+		const int32 NumSkeletalMeshTotal = SkeletalMeshCandidates.Num();
+		const int32 NumNonNaniteStaticTotal = NonNaniteStaticMeshCandidates.Num();
+
 		// Landscape scan: opt-in via -IncludeLandscapes because it requires loading every
 		// matching UWorld asset to inspect its actors. Landscapes are not standalone
 		// assets in the AR — they're inner objects on ALandscapeProxy actors inside level
@@ -1496,6 +1545,14 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 			{
 				DeterministicTakeFirstK(LandscapeWorldCandidates, Args.SampleSize);
 			}
+			if (!NonNaniteStaticMeshCandidates.IsEmpty())
+			{
+				DeterministicTakeFirstK(NonNaniteStaticMeshCandidates, Args.SampleSize);
+			}
+			if (!SkeletalMeshCandidates.IsEmpty())
+			{
+				DeterministicTakeFirstK(SkeletalMeshCandidates, Args.SampleSize);
+			}
 		}
 		else
 		{
@@ -1508,12 +1565,21 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 
 		// Combine and alphabetically sort for diff-friendly output.
 		TArray<FString> PackagePaths;
-		PackagePaths.Reserve(StaticMeshCandidates.Num() + DisplacedMeshCandidates.Num() + LandscapeWorldCandidates.Num());
+		PackagePaths.Reserve(StaticMeshCandidates.Num() + NonNaniteStaticMeshCandidates.Num()
+			+ DisplacedMeshCandidates.Num() + SkeletalMeshCandidates.Num() + LandscapeWorldCandidates.Num());
 		for (const FAssetCandidate& C : StaticMeshCandidates)
 		{
 			PackagePaths.Add(C.PackagePath);
 		}
+		for (const FAssetCandidate& C : NonNaniteStaticMeshCandidates)
+		{
+			PackagePaths.Add(C.PackagePath);
+		}
 		for (const FAssetCandidate& C : DisplacedMeshCandidates)
+		{
+			PackagePaths.Add(C.PackagePath);
+		}
+		for (const FAssetCandidate& C : SkeletalMeshCandidates)
 		{
 			PackagePaths.Add(C.PackagePath);
 		}
@@ -1530,7 +1596,8 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 		if (Args.SampleSize > 0)
 		{
 			Output += FString::Printf(TEXT("# Sample size: %d per asset type "
-				"(stratified for UStaticMesh, uniform for UNaniteDisplacedMesh, deterministic across runs)\n"),
+				"(stratified for Nanite UStaticMesh, pseudo-shuffle for non-Nanite UStaticMesh / "
+				"UNaniteDisplacedMesh / USkeletalMesh / landscape worlds, deterministic across runs)\n"),
 				Args.SampleSize);
 		}
 		if (!Args.bSkipStaticMesh)
@@ -1543,10 +1610,20 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 					i, TriangleBucketLabels[i], PerBucketSelected[i], PerBucketAvailable[i]);
 			}
 		}
+		if (Args.bIncludeNonNaniteStaticMeshes)
+		{
+			Output += FString::Printf(TEXT("# UStaticMesh (non-Nanite): %d selected of %d total (of %d static meshes scanned; %d were Nanite-enabled)\n"),
+				NonNaniteStaticMeshCandidates.Num(), NumNonNaniteStaticTotal, NumStaticMeshScanned, NumStaticMeshNaniteEnabled);
+		}
 		if (!Args.bSkipDisplacedMesh)
 		{
 			Output += FString::Printf(TEXT("# UNaniteDisplacedMesh: %d selected of %d total\n"),
 				DisplacedMeshCandidates.Num(), NumDisplacedMeshTotal);
+		}
+		if (Args.bIncludeSkeletalMeshes)
+		{
+			Output += FString::Printf(TEXT("# USkeletalMesh (Nanite + non-Nanite): %d selected of %d total\n"),
+				SkeletalMeshCandidates.Num(), NumSkeletalMeshTotal);
 		}
 		if (Args.bIncludeLandscapes)
 		{
@@ -1575,10 +1652,11 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 		}
 
 		UE_LOGF(LogDumpNaniteFingerprint, Display,
-			"Wrote %d package(s) to %ls (UStaticMesh: %d/%d Nanite-enabled, UNaniteDisplacedMesh: %d/%d, Landscape worlds: %d/%d of %d UWorlds scanned)",
+			"Wrote %d package(s) to %ls (UStaticMesh: %d Nanite-enabled of %d scanned, non-Nanite: %d; UNaniteDisplacedMesh: %d/%d; USkeletalMesh: %d; Landscape worlds: %d/%d of %d UWorlds scanned)",
 			PackagePaths.Num(), *Args.OutFile,
-			StaticMeshCandidates.Num(), NumStaticMeshNaniteEnabled,
+			StaticMeshCandidates.Num(), NumStaticMeshScanned, NonNaniteStaticMeshCandidates.Num(),
 			DisplacedMeshCandidates.Num(), NumDisplacedMeshTotal,
+			SkeletalMeshCandidates.Num(),
 			LandscapeWorldCandidates.Num(), NumLandscapeWorldsTotal, NumWorldsScanned);
 		return 0;
 	}

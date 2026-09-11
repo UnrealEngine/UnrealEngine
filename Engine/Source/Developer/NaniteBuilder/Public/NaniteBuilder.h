@@ -192,7 +192,10 @@ public:
 		FOutputMeshData* OutRayTracingFallbackMeshData,
 		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,
-		FInputAssemblyData* AssemblyData = nullptr)
+		FInputAssemblyData* AssemblyData = nullptr,
+		// Opt-in diagnostic: when non-null, receives the per-category GPU byte breakdown of the
+		// built mesh (see FNaniteMeshDataStats). Null (the default) adds no overhead.
+		FNaniteMeshDataStats* OutStats = nullptr)
 	{
 		return false;
 	}

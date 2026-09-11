@@ -475,7 +475,13 @@ public:
 				nullptr, // OutRayTracingFallbackMeshData
 				nullptr, // RayTracingFallbackBuildSettings
 				NaniteSettings,
-				IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr);
+				IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr,
+			#if WITH_EDITORONLY_DATA
+				// Diagnostic byte breakdown (in-memory only; read by DumpNaniteMeshStats after a rebuild).
+				&OutRenderData.NaniteMeshDataStats);
+			#else
+				nullptr);
+			#endif
 		}
 		else
 		{

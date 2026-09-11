@@ -812,6 +812,17 @@ static bool TryFetchNaniteMeshCacheRecord(
 #if WITH_EDITORONLY_DATA
 	NaniteData.EstimatedNaniteTotalCompressedSize = BuildInfoObject["EstimatedTotalCompressedSize"].AsUInt64();
 	NaniteData.EstimatedNaniteStreamingCompressedSize = BuildInfoObject["EstimatedStreamingCompressedSize"].AsUInt64();
+
+	// Diagnostic byte breakdown POD blob; sizeof guard ignores pre-feature / layout-changed records.
+	const FMemoryView MeshDataStatsView = BuildInfoObject["MeshDataStats"].AsBinaryView();
+	if (MeshDataStatsView.GetSize() == sizeof(Nanite::FNaniteMeshDataStats))
+	{
+		FMemory::Memcpy(&NaniteData.NaniteMeshDataStats, MeshDataStatsView.GetData(), sizeof(Nanite::FNaniteMeshDataStats));
+	}
+	else
+	{
+		NaniteData.NaniteMeshDataStats = Nanite::FNaniteMeshDataStats();
+	}
 #endif
 
 	// The bounds of the Nanite input mesh are computed during input preparation, which a record
@@ -938,6 +949,9 @@ static void PutNaniteMeshCacheRecord(
 	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsRadius"), SourceMeshBounds.SphereRadius);
 	BuildInfoWriter.AddInteger(ANSITEXTVIEW("EstimatedTotalCompressedSize"), EstimatedStreamingCompressedSize + EstimatedResourcesCompressedSize);
 	BuildInfoWriter.AddInteger(ANSITEXTVIEW("EstimatedStreamingCompressedSize"), EstimatedStreamingCompressedSize);
+	// Diagnostic per-category byte breakdown as a raw POD blob; the read side uses a sizeof guard so
+	// pre-feature / layout-changed records report empty until rebuilt.
+	BuildInfoWriter.AddBinary(ANSITEXTVIEW("MeshDataStats"), FMemoryView(&NaniteData.NaniteMeshDataStats, sizeof(Nanite::FNaniteMeshDataStats)));
 	BuildInfoWriter.EndObject();
 	RecordBuilder.AddValue(UE::StaticMesh::GetNaniteBuildInfoValueId(), FValue::Compress(BuildInfoWriter.Save().GetBuffer()));
 
@@ -1057,7 +1071,9 @@ static bool BuildNanite(
 			bGenerateRayTracingFallback ? &RayTracingFallbackMeshData : nullptr,
 			bGenerateRayTracingFallback ? &RayTracingFallbackBuildContext.Settings : nullptr,
 			Context.Settings,
-			&InputAssemblyData);
+			&InputAssemblyData,
+			// Diagnostic byte breakdown, carried through the NaniteBuildInfo DDC value below.
+			&NaniteData.NaniteMeshDataStats);
 	}
 	else
 	{

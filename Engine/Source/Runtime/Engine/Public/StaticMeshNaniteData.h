@@ -48,6 +48,9 @@ public:
 
 	/** Estimate of compressed size of Nanite streaming data. */
 	uint64 EstimatedNaniteStreamingCompressedSize = 0;
+
+	/** Diagnostic per-category GPU byte breakdown of the built Nanite data. */
+	Nanite::FNaniteMeshDataStats NaniteMeshDataStats;
 #endif
 
 	/**
