@@ -7,7 +7,7 @@
 
 namespace UE::Private::EnumeratorCount
 {
-	// Implementation constaint to prevent excessive compiler recursion - increase this if you need more.
+	// Implementation constraint to prevent excessive compiler recursion - increase this if you need more.
 	constexpr uint32 MaxEnumeratorValue = 64;
 
 	template <typename EnumType, EnumType E = (EnumType)0>
