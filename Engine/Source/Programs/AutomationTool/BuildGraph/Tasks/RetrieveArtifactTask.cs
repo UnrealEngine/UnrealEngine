@@ -228,7 +228,7 @@ namespace AutomationTool.Tasks
 				{
 					candidateCount++;
 
-					DirectoryNode candidateRoot = await candidate.Content.ReadBlobAsync();
+					DirectoryNode candidateRoot = await ReadContentWithRetryAsync(candidate, Logger, CancellationToken.None);
 					if (candidateRoot.Directories.Any(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name)))
 					{
 						artifact = candidate;
@@ -269,7 +269,7 @@ namespace AutomationTool.Tasks
 
 			if (_parameters.PreserveSourceLayout)
 			{
-				DirectoryNode root = await artifact.Content.ReadBlobAsync();
+				DirectoryNode root = await ReadContentWithRetryAsync(artifact, Logger, CancellationToken.None);
 				List<DirectoryEntry> blockDirs = root.Directories
 					.Where(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name))
 					.ToList();
@@ -294,6 +294,27 @@ namespace AutomationTool.Tasks
 			}
 
 			Logger.LogInformation("Retrieved artifact {ArtifactId} in {Time:n1}s", artifact.Id, timer.Elapsed.TotalSeconds);
+		}
+
+		/// <summary>
+		/// Reads an artifact's content root, retrying on transient RefNameNotFoundException from the eventually-consistent ref index.
+		/// </summary>
+		static async Task<DirectoryNode> ReadContentWithRetryAsync(IArtifact artifact, ILogger logger, CancellationToken cancellationToken)
+		{
+			const int MaxAttempts = 5;
+			for (int attempt = 1; ; attempt++)
+			{
+				try
+				{
+					return await artifact.Content.ReadBlobAsync(cancellationToken);
+				}
+				catch (RefNameNotFoundException ex) when (attempt < MaxAttempts)
+				{
+					TimeSpan delay = TimeSpan.FromSeconds(attempt);
+					logger.LogInformation(ex, "Content ref '{RefName}' for artifact {ArtifactId} not found (attempt {Attempt}/{MaxAttempts}); retrying in {Delay:n0}s.", ex.Name, artifact.Id, attempt, MaxAttempts, delay.TotalSeconds);
+					await Task.Delay(delay, cancellationToken);
+				}
+			}
 		}
 
 		/// <inheritdoc/>
