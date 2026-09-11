@@ -75,6 +75,15 @@ void BMPConvertPS(
 #define ToneMapMethod_Hable          1u
 #define ToneMapMethod_SimpleReinhard 2u
 
+// SMPTE video levels (64-960), shared by r210 RGB 4:4:4 pack and unpack.
+#define R210_LEGAL_BLACK 64.0f
+#define R210_LEGAL_WHITE 960.0f
+
+uint SwapBytes32(uint Value)
+{
+	return ((Value & 0x000000ffu) << 24u) | ((Value & 0x0000ff00u) << 8u) | ((Value & 0x00ff0000u) >> 8u) | ((Value & 0xff000000u) >> 24u);
+}
+
 float3 ApplyColorProcessingRGB(float3 Color, float4x4 CSMtx, uint EOTF, uint ToneMapMethod = 0)
 {
 	// Go linear
@@ -439,6 +448,31 @@ void ARGB16BigConvertPS(
 }
 
 
+// shader to convert r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10) to RGB
+void RGB10BigConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint InRaw = RGB10BigConvertUB.Texture.Load(uint3(RGB10BigConvertUB.OutputWidth * InUV.x, RGB10BigConvertUB.OutputHeight * InUV.y, 0));
+	uint Swapped = SwapBytes32(InRaw);
+
+	float3 Color;
+	Color.x = float((Swapped >> 20u) & 0x3ffu);
+	Color.y = float((Swapped >> 10u) & 0x3ffu);
+	Color.z = float(Swapped & 0x3ffu);
+	Color = (Color - R210_LEGAL_BLACK) / (R210_LEGAL_WHITE - R210_LEGAL_BLACK);
+	
+	// PQ requires non-negative encoded values.
+	if (RGB10BigConvertUB.EOTF == UE_Color_EEncoding_ST2084)
+	{
+	    Color = max(Color, 0.0f);
+	}
+
+	OutColor = float4(ApplyColorProcessingRGB(Color, RGB10BigConvertUB.CSTransform, RGB10BigConvertUB.EOTF, RGB10BigConvertUB.ToneMapMethod), 1.0f);
+}
+
+
 // shader to convert three Y, U, and V textures to RGBA
 void YUVConvertPS(
 	float4 InPosition : SV_POSITION,
@@ -712,6 +746,25 @@ void RGB10toYUVv210ConvertPS(
 	uint W3 = (YUV5.x << 20) | (YUV4.z << 10) | YUV4.x;
 
 	OutColor.xyzw = uint4(W0, W1, W2, W3);
+}
+
+
+// shader to convert from RGB to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
+void RGB10toR210ConvertPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out uint OutColor : SV_Target0)
+{
+	float3 RGB = InputTexture.Sample(InputSampler, UVAndScreenPos.xy).rgb;
+
+	if (DoLinearToSrgb == 1)
+	{
+		RGB = LinearToSrgb(RGB);
+	}
+
+	uint3 Legal = uint3(round(saturate(RGB) * (R210_LEGAL_WHITE - R210_LEGAL_BLACK) + R210_LEGAL_BLACK));
+	uint Packed = (Legal.x << 20u) | (Legal.y << 10u) | Legal.z;
+
+	OutColor = SwapBytes32(Packed);
 }
 
 // Shader to convert from Android's VYU to RGBA
