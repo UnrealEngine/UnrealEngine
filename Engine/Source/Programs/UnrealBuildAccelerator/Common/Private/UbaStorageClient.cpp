@@ -243,6 +243,8 @@ namespace uba
 			if (lf.casEntry.exists)
 			{
 				out.casKey = findIt->first;
+				if (lf.casEntry.size) // Can be 0 while cas creation is deferred
+					out.size = lf.casEntry.size;
 				if (lf.casEntry.memoryHandle.IsValid())
 				{
 					out.size = lf.casEntry.size;
@@ -263,7 +265,17 @@ namespace uba
 			TimerScope ts(stats.ensureCas);
 
 			if (EnsureCasFile(casKey, nullptr))
+			{
+				// Already here, for example prefetched as a known input. For an uncompressed cas the file on disk is the content
+				if (!IsCompressed(casKey))
+				{
+					SCOPED_READ_LOCK(m_casLookupLock, sizeLock);
+					auto findCasIt = m_casLookup.find(casKey);
+					if (findCasIt != m_casLookup.end() && findCasIt->second.size)
+						out.size = findCasIt->second.size;
+				}
 				return true;
+			}
 
 			SCOPED_READ_LOCK(m_casLookupLock, lock);
 			casEntry = &m_casLookup.find(casKey)->second;
@@ -271,7 +283,11 @@ namespace uba
 
 			casEntry->internalLock.Enter();
 			if (casEntry->verified && casEntry->exists)
+			{
+				if (!IsCompressed(casKey) && casEntry->size)
+					out.size = casEntry->size;
 				return true;
+			}
 
 			if (casEntry->disallowed)
 				return false;

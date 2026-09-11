@@ -1359,6 +1359,23 @@ namespace uba
 			return fileName.data;
 		}
 
+#if !PLATFORM_WINDOWS
+		// Remote processes read files from the local cas copy, which is uncompressed even when the machine that produced the file
+		// stored it compressed. The directory table has that machine's size, the mapped file table has the size of the copy.
+		// Only done for remote since a local process that can read compressed files gets its size from CouldBeCompressedFile below.
+		if (fileSize == InvalidValue && g_runningRemote)
+		{
+			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, mappedFileLock);
+			auto mappedIt = g_mappedFileTable.m_lookup.find(fileNameKey);
+			if (mappedIt != g_mappedFileTable.m_lookup.end())
+			{
+				const FileInfo& mappedInfo = mappedIt->second;
+				if (mappedInfo.size != InvalidValue && mappedInfo.name && mappedInfo.originalName && TStrcmp(mappedInfo.name, mappedInfo.originalName) != 0)
+					fileSize = mappedInfo.size;
+			}
+		}
+#endif
+
 		if (fileSize == InvalidValue)
 			fileSize = info.size; // This can also be InvalidValue if file is open for write (Used in posix path)
 

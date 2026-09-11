@@ -873,6 +873,15 @@ namespace uba
 				}
 				else if (!rules.IsRarelyRead(fileName))
 				{
+					// Storage does not always know the size (cas creation can be deferred) and the directory table has the size from the
+					// machine that produced the file, which is the compressed size when intermediate files are stored compressed
+					if (fileSize == InvalidValue && !newName.IsEmpty())
+					{
+						FileInformation backingInfo;
+						if (GetFileInformation(backingInfo, m_logger, newName))
+							fileSize = backingInfo.size;
+					}
+
 					AddFileMapping(fileNameKey, fileName.data, newName.data, fileSize);
 				}
 			}
