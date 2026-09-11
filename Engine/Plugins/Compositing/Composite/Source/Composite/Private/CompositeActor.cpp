@@ -6,6 +6,7 @@
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeRenderTargetPool.h"
+#include "CompositeRenderWork.h"
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
 #include "Components/CompositeViewProjectionComponent.h"
@@ -138,11 +139,15 @@ namespace UE
 			FLayerBranch RegisterLayers(FCompositeTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies, int32 InStartLayerIndex = 0)
 			{
 				check(InStartLayerIndex >= 0 && InStartLayerIndex <= InLayers.Num());
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				check(Context.bIsFirstPass && !Context.bNeedsSceneTextures);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				FLayerBranch Branch;
 				FLayerBranch LastLayer;
 				OutProxies.Reserve(InLayers.Num() - InStartLayerIndex);
+
+				UE::CompositeCore::FPassInputDecl LayerInputDecl = UE::CompositeCore::MakeExternalInput(UE::CompositeCore::ResourceId::BuiltInEmpty);
 
 				for (int32 LayerIndex = InStartLayerIndex; LayerIndex < InLayers.Num(); ++LayerIndex)
 				{
@@ -153,12 +158,15 @@ namespace UE
 						continue;
 					}
 
-					UE::CompositeCore::FPassInputDecl LayerInputDecl;
 					FCompositeCorePassProxy* OutProxy = Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator);
 					if (OutProxy != nullptr)
 					{
 						OutProxies.Add(OutProxy);
+						// Preserve traversal state for subclasses using the deprecated helper.
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						Context.bIsFirstPass = false;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						LayerInputDecl = UE::CompositeCore::MakePassInput(OutProxy);
 
 						const int32 ProxyIndex = OutProxies.Num() - 1;
 						// If the pass needed scene textures specific to each post-processing location, its output
