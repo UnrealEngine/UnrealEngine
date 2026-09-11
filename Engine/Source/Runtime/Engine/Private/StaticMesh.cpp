@@ -33,7 +33,6 @@
 #include "StaticMeshDescription.h"
 #include "StaticMeshOperations.h"
 #include "Rendering/NaniteResources.h"
-#include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "NaniteVertexFactory.h"
 #include "SpeedTreeWind.h"

@@ -53,11 +53,6 @@ struct FRenderTransform;
 struct FRenderBounds;
 struct FRenderCurveResourceData;
 
-namespace Nanite
-{
-	using CoarseMeshStreamingHandle = int16;
-}
-
 struct FDesiredLODLevel
 {
 	enum class EType : uint8
@@ -469,12 +464,6 @@ public:
 	 */
 	UE_DEPRECATED(5.8, "Use GetRayTracingPrimitiveFlags() and GetStaticRayTracingInstances() instead.")
 	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(struct FRayTracingInstance& OutRayTracingInstance);
-
-	/**
-	 * If the ray tracing data is streaming then get the coarse mesh streaming handle 
-	 */
-	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated. Use reference based residency instead.")
-	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
 	/** 
 	 * @return The handle of the ray tracing geometry group used by this primitive

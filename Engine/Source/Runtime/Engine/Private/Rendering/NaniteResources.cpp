@@ -24,7 +24,6 @@
 #include "DistanceFieldAtlas.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
-#include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "Elements/SMInstance/SMInstanceElementData.h" // For SMInstanceElementDataUtil::SMInstanceElementsEnabled
 #include "MaterialCachedData.h"

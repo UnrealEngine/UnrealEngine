@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 	ContentStreaming.h: Definitions of classes used for content streaming.
@@ -50,11 +50,6 @@ class FSoundSource;
 class FAudioStreamCacheMemoryHandle;
 struct FWaveInstance;
 struct FRenderAssetStreamingManager;
-
-namespace Nanite
-{
-	class FCoarseMeshStreamingManager;
-}
 
 /** Helper function to flush resource streaming. */
 void FlushResourceStreaming();
@@ -817,12 +812,6 @@ struct FStreamingManagerCollection : public IStreamingManager
 	ENGINE_API struct FVirtualTextureChunkStreamingManager& GetVirtualTextureStreamingManager() const;
 
 	/**
-	 * Gets a reference to the Nanite Coarse Mesh Streaming Manager
-	*/
-	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated")
-	ENGINE_API Nanite::FCoarseMeshStreamingManager* GetNaniteCoarseMeshStreamingManager() const;
-
-	/**
 	 * Adds a streaming manager to the array of managers to route function calls to.
 	 *
 	 * @param StreamingManager	Streaming manager to add
@@ -926,10 +915,6 @@ protected:
 
 	/** The virtual texture streaming manager, should always exist */
 	FVirtualTextureChunkStreamingManager* VirtualTextureStreamingManager;
-
-	/** The nanite coarse mesh streaming manager, should always exist */
-	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated")
-	Nanite::FCoarseMeshStreamingManager* NaniteCoarseMeshStreamingManager;
 
 #if WITH_EDITOR
 	// Locks out any audio streaming manager call when we are re-initializing the audio streaming manager.

@@ -40,11 +40,6 @@ struct FRayTracingInstance;
 struct FRayTracingSBTAllocation;
 struct FRayTracingMaskAndFlags;
 
-namespace Nanite
-{
-	using CoarseMeshStreamingHandle = int16;
-}
-
 /** Flags needed for shadow culling.  These are pulled out of the FPrimitiveSceneProxy so we can do rough culling before dereferencing the proxy. */
 struct FPrimitiveFlagsCompact
 {

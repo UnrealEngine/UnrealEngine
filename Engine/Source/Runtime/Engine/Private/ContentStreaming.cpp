@@ -18,7 +18,6 @@
 #include "AudioStreamingCache.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "VT/VirtualTextureChunkManager.h"
-#include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "AutoRTFM.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MetadataTrace.h"
@@ -735,9 +734,6 @@ FStreamingManagerCollection::FStreamingManagerCollection()
 	, DisableResourceStreamingCount(0)
 	, LoadMapTimeLimit(5.0f)
 	, RenderAssetStreamingManager(nullptr)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, NaniteCoarseMeshStreamingManager(nullptr)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 #if PLATFORM_SUPPORTS_TEXTURE_STREAMING
 	// Disable texture streaming if that was requested (needs to happen before the call to ProcessNewlyLoadedUObjects, as that can load textures)
@@ -1031,13 +1027,6 @@ FVirtualTextureChunkStreamingManager& FStreamingManagerCollection::GetVirtualTex
 	check(VirtualTextureStreamingManager);
 	return *VirtualTextureStreamingManager;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-Nanite::FCoarseMeshStreamingManager* FStreamingManagerCollection::GetNaniteCoarseMeshStreamingManager() const
-{
-	return NaniteCoarseMeshStreamingManager;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Don't stream world resources for the next NumFrames. */
 void FStreamingManagerCollection::SetDisregardWorldResourcesForFrames(int32 NumFrames )
