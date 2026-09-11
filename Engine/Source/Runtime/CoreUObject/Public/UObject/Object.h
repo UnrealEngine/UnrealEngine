@@ -868,9 +868,13 @@ public:
 			: Name(InName), Value(MoveTemp(InValue)), Type(InType), DisplayFlags(InDisplayFlags) {}
 
 #if WITH_EDITOR
-		/** Event for listeners who want to add tags to some UObjects' GetAssetRegistryTags. 
-		  * Listeners should be threadsafe as this event may be broadcast on a background thread during concurrent save
-		  **/
+		/**
+		 * Event for listeners who want to add tags to some UObjects' GetAssetRegistryTags. 
+		 * Listeners should be threadsafe as this event may be broadcast on a background thread during concurrent save.
+		 * 
+		 * For editor localization please also provide a FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata callback.
+		 * @see FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata
+		 */
 		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnGetObjectAssetRegistryTagsWithContext, FAssetRegistryTagsContext);
 		COREUOBJECT_API static FOnGetObjectAssetRegistryTagsWithContext OnGetExtraObjectTagsWithContext;
 #endif // WITH_EDITOR
@@ -879,6 +883,7 @@ public:
 	/**
 	 * Gathers a list of asset registry searchable tags which are name/value pairs with some type information.
 	 * This only needs to be implemented for asset objects.
+	 * 
 	 * For editor localization please also implement GetAssetRegistryTagMetadata.
 	 * @see GetAssetRegistryTagMetadata
 	 */
@@ -986,6 +991,13 @@ public:
 			ImportantValue = InImportantValue;
 			return *this;
 		}
+
+		/**
+		 * Event for listeners who want to add metadata for tags to some UObjects' GetAssetRegistryTagMetadata.
+		 * @see FAssetRegistryTag::OnGetExtraObjectTagsWithContext
+		 */
+		using FOnGetObjectAssetRegistryTagMetadata = TMulticastDelegate<void(const UObject* InObject, TMap<FName, FAssetRegistryTagMetadata>&), FDefaultTSDelegateUserPolicy>;
+		static COREUOBJECT_API FOnGetObjectAssetRegistryTagMetadata OnGetExtraObjectTagMetadata;
 	};
 
 	/** Gathers a collection of asset registry tag metadata */

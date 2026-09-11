@@ -21,6 +21,9 @@ public:
 private:
 	TArray<TSharedRef<class IAssetTypeActions>> AssetTypeActions;
 
+	FDelegateHandle GetAssetRegistryTagsForDNAHandle;
+	FDelegateHandle GetAssetRegistryTagMetadataForDNAHandle;
+
 	static UE_API TSharedRef<FExtender> OnExtendSkelMeshWithDNASelectionMenu(const TArray<FAssetData>& SelectedAssets);
 	static UE_API void CreateDnaActionsSubMenu(FMenuBuilder& MenuBuilder, const TArray<FAssetData> SelectedAssets);
 	static UE_API void GetDNAMenu(FMenuBuilder& MenuBuilder, const TArray<FAssetData> SelectedAssets);
@@ -29,6 +32,7 @@ private:
 	static UE_API void ExecuteDNAReimport(UObject* Mesh);
 
 	static UE_API void GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Context);
+	static UE_API void GetAssetRegistryTagMetadataForDNA(const UObject* InObject, TMap<FName, UObject::FAssetRegistryTagMetadata>& OutMetadata);
 };
 
 #undef UE_API

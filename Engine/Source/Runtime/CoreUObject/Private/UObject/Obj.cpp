@@ -211,6 +211,7 @@ static UPackage*			GObjTransientPkg								= NULL;
 	};
 	static FUObjectAnnotationSparse<FPropagatedEditChangeAnnotation, true> PropagatedEditChangeAnnotation;
 	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTagsWithContext UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext;
+	UObject::FAssetRegistryTagMetadata::FOnGetObjectAssetRegistryTagMetadata UObject::FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata;
 	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform;
 #endif // WITH_EDITOR
 
@@ -2691,6 +2692,9 @@ void UObject::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>
 		.SetDisplayName(NSLOCTEXT("UObject", "PrimaryAssetName", "Primary Asset Name"))
 		.SetTooltip(NSLOCTEXT("UObject", "PrimaryAssetNameTooltip", "Logical name registered with the Asset Manager system"))
 	);
+
+	// Notify external sources that we need tag metadata.
+	FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata.Broadcast(this, OutMetadata);
 }
 #endif // WITH_EDITOR
 

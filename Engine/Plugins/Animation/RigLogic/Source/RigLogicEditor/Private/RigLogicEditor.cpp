@@ -27,7 +27,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogRigLogicEditor, Log, All);
 
 void FRigLogicEditor::StartupModule()
 {
-	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GetAssetRegistryTagsForDNA);
+	GetAssetRegistryTagsForDNAHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GetAssetRegistryTagsForDNA);
+	GetAssetRegistryTagMetadataForDNAHandle = UObject::FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata.AddStatic(&GetAssetRegistryTagMetadataForDNA);
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -85,8 +86,20 @@ void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Conte
 	}
 }
 
+void FRigLogicEditor::GetAssetRegistryTagMetadataForDNA(const UObject* InObject, TMap<FName, UObject::FAssetRegistryTagMetadata>& OutMetadata)
+{
+	if (Cast<USkeletalMesh>(InObject))
+	{
+		OutMetadata.Add("DNA", UObject::FAssetRegistryTagMetadata()
+			.SetDisplayName(LOCTEXT("DNATagDisplayName", "DNA")));
+	}
+}
+
 void FRigLogicEditor::ShutdownModule()
 {
+	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Remove(GetAssetRegistryTagsForDNAHandle);
+	UObject::FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata.Remove(GetAssetRegistryTagMetadataForDNAHandle);
+
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
