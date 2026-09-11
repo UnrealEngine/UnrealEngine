@@ -65,11 +65,14 @@ private:
 	void DrawCharacter(int32 penx, int32 peny, FT_GlyphSlot Glyph, int32 CurTypeIndex, float Red, float Green, float Blue);
 	void RenderStrings();
 	bool OpenFonts();
+	FT_Face GetFallbackFont();
 
 	FT_Library FontLibrary = nullptr;
 	FT_Face FontSmall = nullptr;
 	FT_Face FontNormal = nullptr;
 	FT_Face FontLarge = nullptr;
+	FT_Face FontFallback = nullptr;
+	bool bTriedFallbackFont = false;
 
 	SDL_Renderer *SplashRenderer = nullptr;
 	SDL_Texture *SplashTexture = nullptr;
@@ -135,6 +138,11 @@ FLinuxSplashState::~FLinuxSplashState()
 		FT_Done_Face(FontLarge);
 	}
 
+	if (FontFallback)
+	{
+		FT_Done_Face(FontFallback);
+	}
+
 	if (FontLibrary)
 	{
 		FT_Done_FreeType(FontLibrary);
@@ -196,8 +204,36 @@ bool FLinuxSplashState::OpenFonts()
 
 
 //---------------------------------------------------------
+FT_Face FLinuxSplashState::GetFallbackFont()
+{
+	// Opened only on first use.
+	if (!bTriedFallbackFont)
+	{
+		bTriedFallbackFont = true;
+
+		const FString FontPath = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts/DroidSansFallback.ttf"));
+
+		if (FT_New_Face(FontLibrary, TCHAR_TO_UTF8(*FontPath), 0, &FontFallback))
+		{
+			UE_LOGF(LogHAL, Warning, "*** Unable to open fallback font face for splash screen.");
+			FontFallback = nullptr;
+		}
+	}
+
+	return FontFallback;
+}
+
+
+//---------------------------------------------------------
 void FLinuxSplashState::DrawCharacter(int32 PenX, int32 PenY, FT_GlyphSlot Glyph, int32 CurTypeIndex, float Red, float Green, float Blue)
 {
+	// FT_Load_Glyph presets the bitmap dimensions but leaves the buffer null until
+	// FT_Render_Glyph fills it, so a failed render presents a size with no pixels.
+	if (Glyph->bitmap.buffer == nullptr)
+	{
+		return;
+	}
+
 	// drawing boundaries
 	const int32 MinX = SplashTextRects[CurTypeIndex].Left;
 	const int32 MaxX = SplashTextRects[CurTypeIndex].Right;
@@ -249,6 +285,7 @@ void FLinuxSplashState::DrawCharacter(int32 PenX, int32 PenY, FT_GlyphSlot Glyph
 void FLinuxSplashState::RenderStrings()
 {
 	FT_UInt LastGlyph = 0;
+	FT_Face LastGlyphFont = nullptr;
 	FT_Vector Kerning;
 	bool bRightJustify = false;
 	float Red, Blue, Green; // font color
@@ -285,6 +322,8 @@ void FLinuxSplashState::RenderStrings()
 		uint32 PenX = SplashTextRects[ CurTypeIndex].Left;
 		uint32 PenY = SplashTextRects[ CurTypeIndex].Bottom;
 		Kerning.x = 0;
+		LastGlyph = 0;
+		LastGlyphFont = nullptr;
 		bRightJustify = false;
 
 		// Set font color and text position
@@ -336,6 +375,9 @@ void FLinuxSplashState::RenderStrings()
 		{
 			FString Text = SplashText[CurTypeIndex].ToString();
 
+			FT_Face FallbackFont = nullptr;
+			bool bFallbackResolved = false;
+
 			for (int i=0; i<Text.Len(); i++)
 			{
 				FT_ULong CharacterCode;
@@ -350,40 +392,84 @@ void FLinuxSplashState::RenderStrings()
 					CharacterCode = (Uint32)(Text[i]);
 				}
 
-				FT_UInt GlyphIndex = FT_Get_Char_Index(Font, CharacterCode);
-				FT_Load_Glyph(Font, GlyphIndex, FT_LOAD_DEFAULT);
+				FT_Face GlyphFont = Font;
+				FT_UInt GlyphIndex = FT_Get_Char_Index(GlyphFont, CharacterCode);
 
-				if (Font->glyph->format != FT_GLYPH_FORMAT_BITMAP)
+				// Not in Roboto, so try the fallback face, which has much wider coverage.
+				if (GlyphIndex == 0)
 				{
-					FT_Render_Glyph(Font->glyph, FT_RENDER_MODE_NORMAL);
+					if (!bFallbackResolved)
+					{
+						bFallbackResolved = true;
+
+						// Match the fallback size to the Roboto face chosen for this text
+						// type, and drop the fallback entirely if that cannot be done.
+						const FT_UShort Ppem = Font->size->metrics.y_ppem;
+
+						if (Ppem > 0)
+						{
+							FallbackFont = GetFallbackFont();
+						}
+
+						if (FallbackFont && FT_Set_Pixel_Sizes(FallbackFont, 0, Ppem))
+						{
+							FallbackFont = nullptr;
+						}
+					}
+
+					if (FallbackFont)
+					{
+						GlyphIndex = FT_Get_Char_Index(FallbackFont, CharacterCode);
+
+						if (GlyphIndex != 0)
+						{
+							GlyphFont = FallbackFont;
+						}
+					}
+				}
+
+				FT_Load_Glyph(GlyphFont, GlyphIndex, FT_LOAD_DEFAULT);
+
+				if (GlyphFont->glyph->format != FT_GLYPH_FORMAT_BITMAP)
+				{
+					FT_Render_Glyph(GlyphFont->glyph, FT_RENDER_MODE_NORMAL);
+				}
+
+				// A kerning pair only means anything when both glyphs come from the same face.
+				const bool bCanKern = (LastGlyph != 0 && GlyphFont == LastGlyphFont);
+
+				if (!bCanKern)
+				{
+					Kerning.x = 0;
 				}
 
 				// pen advance and kerning
 				if (bRightJustify)
 				{
-					if (LastGlyph != 0)
+					if (bCanKern)
 					{
-						FT_Get_Kerning(Font, GlyphIndex, LastGlyph, FT_KERNING_DEFAULT, &Kerning);
+						FT_Get_Kerning(GlyphFont, GlyphIndex, LastGlyph, FT_KERNING_DEFAULT, &Kerning);
 					}
 
-					PenX -= (Font->glyph->metrics.horiAdvance - Kerning.x) >> 6;
+					PenX -= (GlyphFont->glyph->metrics.horiAdvance - Kerning.x) >> 6;
 				}
 				else
 				{
-					if (LastGlyph != 0)
+					if (bCanKern)
 					{
-						FT_Get_Kerning(Font, LastGlyph, GlyphIndex, FT_KERNING_DEFAULT, &Kerning);
+						FT_Get_Kerning(GlyphFont, LastGlyph, GlyphIndex, FT_KERNING_DEFAULT, &Kerning);
 					}
 				}
 
 				LastGlyph = GlyphIndex;
+				LastGlyphFont = GlyphFont;
 
 				// draw character
-				DrawCharacter(PenX, PenY, Font->glyph, CurTypeIndex, Red, Green, Blue);
+				DrawCharacter(PenX, PenY, GlyphFont->glyph, CurTypeIndex, Red, Green, Blue);
 
 				if (!bRightJustify)
 				{
-					PenX += (Font->glyph->metrics.horiAdvance - Kerning.x) >> 6;
+					PenX += (GlyphFont->glyph->metrics.horiAdvance - Kerning.x) >> 6;
 				}
 			}
 		}

@@ -123,7 +123,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	bool bIsResizable = false;
 
 	SDL_PropertiesID Props = SDL_CreateProperties();
-	SDL_SetStringProperty( Props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, TCHAR_TO_ANSI( *Definition->Title ) );
+	SDL_SetStringProperty( Props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, TCHAR_TO_UTF8( *Definition->Title ) );
 	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ClientWidth );
 	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ClientHeight );
 
@@ -1172,7 +1172,7 @@ bool FLinuxWindow::IsForegroundWindow() const
 
 void FLinuxWindow::SetText( const TCHAR* const Text )
 {
-	SDL_SetWindowTitle( HWnd, TCHAR_TO_ANSI(Text));
+	SDL_SetWindowTitle( HWnd, TCHAR_TO_UTF8(Text));
 }
 
 bool FLinuxWindow::IsRegularWindow() const
