@@ -12,6 +12,12 @@
 
 namespace uba
 {
+	// Which display server the host talks to. Auto prefers Wayland and falls back
+	// to X11, so a session that offers both keeps the existing behavior.
+	enum class VisualizerLinuxDisplay { Auto, Wayland, X11 };
+	VisualizerLinuxDisplay ResolveVisualizerLinuxDisplay(VisualizerLinuxDisplay requested);
+	const char* VisualizerLinuxDisplayName(VisualizerLinuxDisplay display);
+
 	using GLenum = unsigned int;
 	using GLuint = unsigned int;
 	using GLint = int;
@@ -101,13 +107,14 @@ namespace uba
 	inline constexpr EGLint EGL_NONE=0x3038, EGL_SURFACE_TYPE=0x3033, EGL_WINDOW_BIT=4, EGL_RENDERABLE_TYPE=0x3040, EGL_OPENGL_BIT=8;
 	inline constexpr EGLint EGL_RED_SIZE=0x3024, EGL_GREEN_SIZE=0x3023, EGL_BLUE_SIZE=0x3022, EGL_ALPHA_SIZE=0x3021;
 	inline constexpr EGLint EGL_CONTEXT_MAJOR_VERSION=0x3098, EGL_CONTEXT_MINOR_VERSION=0x30FB, EGL_CONTEXT_OPENGL_PROFILE_MASK=0x30FD;
-	inline constexpr EGLint EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT=1, EGL_HEIGHT=0x3056;
+	inline constexpr EGLint EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT=1, EGL_HEIGHT=0x3056, EGL_NATIVE_VISUAL_ID=0x302E;
 	inline constexpr EGLenum EGL_OPENGL_API=0x30A2;
 	#define UBA_VISUALIZER_EGL_API(X) \
 		X(EGLDisplay,eglGetDisplay,(EGLNativeDisplayType)) \
 		X(EGLBoolean,eglInitialize,(EGLDisplay,EGLint*,EGLint*)) \
 		X(EGLBoolean,eglBindAPI,(EGLenum)) \
 		X(EGLBoolean,eglChooseConfig,(EGLDisplay,const EGLint*,EGLConfig*,EGLint,EGLint*)) \
+		X(EGLBoolean,eglGetConfigAttrib,(EGLDisplay,EGLConfig,EGLint,EGLint*)) \
 		X(EGLContext,eglCreateContext,(EGLDisplay,EGLConfig,EGLContext,const EGLint*)) \
 		X(EGLSurface,eglCreateWindowSurface,(EGLDisplay,EGLConfig,EGLNativeWindowType,const EGLint*)) \
 		X(EGLBoolean,eglMakeCurrent,(EGLDisplay,EGLSurface,EGLSurface,EGLContext)) \
@@ -245,6 +252,105 @@ namespace uba
 		X(int,xkb_state_key_get_utf8,(xkb_state*,std::uint32_t,char*,std::size_t)) \
 		X(int,xkb_state_mod_name_is_active,(xkb_state*,const char*,int)) \
 		X(int,xkb_state_update_mask,(xkb_state*,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t))
+
+	// Xlib. X11 keysym values are the ones xkbcommon reports, so the shared view
+	// keeps taking xkb_keysym_t and no second key table is needed. Event structs
+	// are the members of the XEvent union, which all start at its base address.
+	struct Display; struct XVisual;
+	using XID=unsigned long;
+	using XWindow=XID; using XColormap=XID; using XCursor=XID; using XPixmap=XID;
+	using XAtom=unsigned long; using XVisualID=unsigned long; using XKeySym=unsigned long; using XTime=unsigned long;
+	inline constexpr XAtom XNone=0, XA_ATOM=4, XA_CARDINAL=6, XA_INTEGER=19, XA_STRING=31;
+	inline constexpr XTime XCurrentTime=0;
+	inline constexpr int XKeyPress=2, XButtonPress=4, XButtonRelease=5, XMotionNotify=6, XLeaveNotify=8;
+	inline constexpr int XFocusIn=9, XFocusOut=10, XExpose=12, XMapNotify=19, XConfigureNotify=22;
+	inline constexpr int XPropertyNotify=28, XSelectionClear=29, XSelectionRequest=30, XSelectionNotify=31;
+	inline constexpr int XClientMessage=33, XMappingNotify=34;
+	inline constexpr long XKeyPressMask=1L<<0, XButtonPressMask=1L<<2, XButtonReleaseMask=1L<<3;
+	inline constexpr long XLeaveWindowMask=1L<<5, XPointerMotionMask=1L<<6, XExposureMask=1L<<15;
+	inline constexpr long XStructureNotifyMask=1L<<17, XSubstructureNotifyMask=1L<<19, XSubstructureRedirectMask=1L<<20;
+	inline constexpr long XFocusChangeMask=1L<<21, XPropertyChangeMask=1L<<22;
+	inline constexpr unsigned long XCWBackPixel=1L<<1, XCWBorderPixel=1L<<3, XCWEventMask=1L<<11, XCWColormap=1L<<13;
+	inline constexpr unsigned XInputOutput=1;
+	inline constexpr int XAllocNone=0, XVisualIDMask=0x1, XPropModeReplace=0, XPMinSize=1<<4;
+	inline constexpr unsigned XShiftMask=1<<0, XControlMask=1<<2;
+	inline constexpr unsigned XC_left_ptr=68;
+	// _NET_WM_MOVERESIZE directions and _NET_WM_STATE actions, from the EWMH spec.
+	inline constexpr long XMoveResizeSizeRight=3, XMoveResizeSizeBottomRight=4, XMoveResizeSizeBottom=5;
+	inline constexpr long XMoveResizeSizeBottomLeft=6, XMoveResizeSizeLeft=7, XMoveResizeMove=8;
+	inline constexpr long XNetWmStateToggle=2;
+	struct XVisualInfo { XVisual* visual; XVisualID visualid; int screen,depth,visualClass;
+		unsigned long red_mask,green_mask,blue_mask; int colormap_size,bits_per_rgb; };
+	struct XSetWindowAttributes { XPixmap background_pixmap; unsigned long background_pixel; XPixmap border_pixmap;
+		unsigned long border_pixel; int bit_gravity,win_gravity,backing_store; unsigned long backing_planes,backing_pixel;
+		int save_under; long event_mask,do_not_propagate_mask; int override_redirect; XColormap colormap; XCursor cursor; };
+	struct XSizeHints { long flags; int x,y,width,height,min_width,min_height,max_width,max_height,width_inc,height_inc;
+		struct { int x,y; } min_aspect,max_aspect; int base_width,base_height,win_gravity; };
+	struct XClassHint { char* res_name; char* res_class; };
+	union XEvent { int type; long pad[24]; };
+	struct XAnyEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window; };
+	struct XKeyEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window,root,subwindow;
+		XTime time; int x,y,x_root,y_root; unsigned state,keycode; int same_screen; };
+	struct XButtonEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window,root,subwindow;
+		XTime time; int x,y,x_root,y_root; unsigned state,button; int same_screen; };
+	struct XMotionEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window,root,subwindow;
+		XTime time; int x,y,x_root,y_root; unsigned state; char is_hint; int same_screen; };
+	struct XConfigureEvent { int type; unsigned long serial; int send_event; Display* display; XWindow event,window;
+		int x,y,width,height,border_width; XWindow above; int override_redirect; };
+	struct XClientMessageEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window;
+		XAtom message_type; int format; union { char b[20]; short s[10]; long l[5]; } data; };
+	struct XSelectionRequestEvent { int type; unsigned long serial; int send_event; Display* display;
+		XWindow owner,requestor; XAtom selection,target,property; XTime time; };
+	struct XSelectionEvent { int type; unsigned long serial; int send_event; Display* display;
+		XWindow requestor; XAtom selection,target,property; XTime time; };
+	struct XPropertyEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window;
+		XAtom atom; XTime time; int state; };
+	struct XErrorEvent { int type; Display* display; XID resourceid; unsigned long serial;
+		unsigned char error_code,request_code,minor_code; };
+	using XErrorHandler=int(*)(Display*,XErrorEvent*);
+	static_assert(sizeof(XEvent)==192 && sizeof(XSetWindowAttributes)==112 && sizeof(XVisualInfo)==64,
+		"Xlib ABI declarations require a 64-bit LP64 target");
+	#define UBA_VISUALIZER_X11_API(X) \
+		X(Display*,XOpenDisplay,(const char*)) \
+		X(int,XCloseDisplay,(Display*)) \
+		X(int,XConnectionNumber,(Display*)) \
+		X(int,XDefaultScreen,(Display*)) \
+		X(XWindow,XRootWindow,(Display*,int)) \
+		X(XVisualInfo*,XGetVisualInfo,(Display*,long,XVisualInfo*,int*)) \
+		X(int,XFree,(void*)) \
+		X(XColormap,XCreateColormap,(Display*,XWindow,XVisual*,int)) \
+		X(int,XFreeColormap,(Display*,XColormap)) \
+		X(XWindow,XCreateWindow,(Display*,XWindow,int,int,unsigned,unsigned,unsigned,int,unsigned,XVisual*,unsigned long,XSetWindowAttributes*)) \
+		X(int,XDestroyWindow,(Display*,XWindow)) \
+		X(int,XMapWindow,(Display*,XWindow)) \
+		X(int,XResizeWindow,(Display*,XWindow,unsigned,unsigned)) \
+		X(int,XStoreName,(Display*,XWindow,const char*)) \
+		X(int,XSetClassHint,(Display*,XWindow,XClassHint*)) \
+		X(void,XSetWMNormalHints,(Display*,XWindow,XSizeHints*)) \
+		X(XAtom,XInternAtom,(Display*,const char*,int)) \
+		X(int,XSetWMProtocols,(Display*,XWindow,XAtom*,int)) \
+		X(int,XChangeProperty,(Display*,XWindow,XAtom,XAtom,int,int,const unsigned char*,int)) \
+		X(int,XGetWindowProperty,(Display*,XWindow,XAtom,long,long,int,XAtom,XAtom*,int*,unsigned long*,unsigned long*,unsigned char**)) \
+		X(int,XSendEvent,(Display*,XWindow,int,long,XEvent*)) \
+		X(int,XPending,(Display*)) \
+		X(int,XNextEvent,(Display*,XEvent*)) \
+		X(int,XFlush,(Display*)) \
+		X(int,XSync,(Display*,int)) \
+		X(int,XLookupString,(XKeyEvent*,char*,int,XKeySym*,void*)) \
+		X(int,XRefreshKeyboardMapping,(XEvent*)) \
+		X(int,XSetSelectionOwner,(Display*,XAtom,XWindow,XTime)) \
+		X(int,XConvertSelection,(Display*,XAtom,XAtom,XAtom,XWindow,XTime)) \
+		X(int,XDeleteProperty,(Display*,XWindow,XAtom)) \
+		X(XWindow,XGetSelectionOwner,(Display*,XAtom)) \
+		X(XCursor,XCreateFontCursor,(Display*,unsigned)) \
+		X(int,XDefineCursor,(Display*,XWindow,XCursor)) \
+		X(int,XFreeCursor,(Display*,XCursor)) \
+		X(int,XUngrabPointer,(Display*,XTime)) \
+		X(long,XExtendedMaxRequestSize,(Display*)) \
+		X(long,XMaxRequestSize,(Display*)) \
+		X(char*,XResourceManagerString,(Display*)) \
+		X(XErrorHandler,XSetErrorHandler,(XErrorHandler))
+
 	#define UBA_VISUALIZER_FREETYPE_API(X) \
 		X(FT_Init_FreeType) X(FT_Done_FreeType) X(FT_New_Face) X(FT_Done_Face) X(FT_Set_Pixel_Sizes) X(FT_Load_Char)
 	#define UBA_API_DECL(Return,Name,Args) extern Return (*Name) Args;
@@ -254,13 +360,16 @@ namespace uba
 	UBA_VISUALIZER_WAYLAND_EGL_API(UBA_API_DECL)
 	UBA_VISUALIZER_CURSOR_API(UBA_API_DECL)
 	UBA_VISUALIZER_XKB_API(UBA_API_DECL)
+	UBA_VISUALIZER_X11_API(UBA_API_DECL)
 	#undef UBA_API_DECL
 	#define UBA_FT_DECL(Name) extern decltype(&::Name) Name;
 	UBA_VISUALIZER_FREETYPE_API(UBA_FT_DECL)
 	#undef UBA_FT_DECL
 
 	// The app owns one dispatch table. Keep it alive until all fonts, EGL and
-	// Wayland objects have been destroyed; no system library is needed at link time.
+	// window-system objects have been destroyed; no system library is needed at
+	// link time. Only the libraries the selected display server needs are opened,
+	// so an X11-only machine is not asked for Wayland packages, or the reverse.
 	class VisualizerLinuxLibraries
 	{
 	public:
@@ -268,10 +377,10 @@ namespace uba
 		~VisualizerLinuxLibraries();
 		VisualizerLinuxLibraries(const VisualizerLinuxLibraries&) = delete;
 		VisualizerLinuxLibraries& operator=(const VisualizerLinuxLibraries&) = delete;
-		bool Load(std::string& error);
+		bool Load(std::string& error, VisualizerLinuxDisplay display);
 	private:
 		void Unload();
-		void* m_handles[7] = {};
+		void* m_handles[8] = {};
 		bool m_loaded = false;
 	};
 

@@ -13,36 +13,31 @@
 
 int main(int argc, char* argv[])
 {
-	if (argc == 2 && !std::strcmp(argv[1], "-check-runtime"))
-	{
-		uba::VisualizerLinuxLibraries libraries;
-		std::string error;
-		if (!libraries.Load(error)) { std::fprintf(stderr,"%s\n",error.c_str()); return 1; }
-		std::puts("Linux visualizer system runtime libraries and entry points are available.");
-		return 0;
-	}
 	if (argc == 3 && !std::strcmp(argv[1], "-live-test-producer"))
 		return uba::RunLinuxTraceProducer(argv[2]);
 	uba::VisualizerLinuxOptions options;
+	bool checkRuntime = false;
 	for (int i = 1; i < argc; ++i)
 	{
 		const char* arg = argv[i];
 		if (!std::strcmp(arg,"-help") || !std::strcmp(arg,"--help"))
 		{
-			std::puts("UbaVisualizer (native Linux / Wayland / OpenGL)\n"
+			std::puts("UbaVisualizer (native Linux / Wayland or X11 / OpenGL)\n"
 				"  -file=/path/trace.uba       Open a recorded trace\n"
 				"  -named=name                 Open a named live trace\n"
 				"  -listen[=channel]           Follow live traces (default: Default)\n"
 				"  -replay=N                   Replay a file at N times speed\n"
 				"  -config=/path/settings.toml Override settings path\n"
 				"  -font=/path/font.ttf        Use a system font file\n"
+				"  -wayland | -x11             Force a window system instead of auto-detecting\n"
 				"  -smoke-frames=N             Render N frames then exit (test only)\n"
 				"  -screenshot=/path/image.ppm Save the last smoke frame (test only)\n"
 				"  -self-test                  Run renderer/input regressions and exit\n"
 				"  -live-test                  Test independent live mapping producers\n"
 				"  -check-runtime              Check system runtime libraries without opening a window\n"
 				"  -settings-test=PHASE        Persistence regression (write/read/disable/read-disabled/manual/read-manual/close/read-close)\n"
-				"Requires a Wayland session (including WSLg) and OpenGL 3.3.\n"
+				"Requires a Wayland session (including WSLg) or an X11 display, plus OpenGL 3.3.\n"
+				"The window system follows WAYLAND_DISPLAY, then DISPLAY, unless forced.\n"
 				"Wheel: scroll; Shift+wheel: zoom; Ctrl+wheel: font/lane size.\n"
 				"Left/middle drag: pan; double-click: pin; right click: menu; F1: help; Esc: dismiss/clear.");
 			return 0;
@@ -54,6 +49,9 @@ int main(int argc, char* argv[])
 		else if (!std::strncmp(arg,"-config=",8)) options.config = arg+8;
 		else if (!std::strncmp(arg,"-font=",6)) options.font = arg+6;
 		else if (!std::strncmp(arg,"-screenshot=",12)) options.screenshot = arg+12;
+		else if (!std::strcmp(arg,"-wayland")) options.display = uba::VisualizerLinuxDisplay::Wayland;
+		else if (!std::strcmp(arg,"-x11")) options.display = uba::VisualizerLinuxDisplay::X11;
+		else if (!std::strcmp(arg,"-check-runtime")) checkRuntime = true;
 		else if (!std::strcmp(arg,"-self-test")) options.selfTest = true;
 		else if (!std::strcmp(arg,"-live-test")) options.liveTest = true;
 		else if (!std::strncmp(arg,"-settings-test=",15)) options.settingsTest = arg+15;
@@ -67,6 +65,18 @@ int main(int argc, char* argv[])
 			if (arg[1]=='r') options.replay = unsigned(value); else options.smokeFrames = unsigned(value);
 		}
 		else { std::fprintf(stderr,"Unknown argument: %s (use --help)\n",arg); return 2; }
+	}
+	if (checkRuntime)
+	{
+		// Only the selected window system's libraries are checked, so this answers
+		// "can the visualizer run here" for the host it would actually pick.
+		auto display = uba::ResolveVisualizerLinuxDisplay(options.display);
+		uba::VisualizerLinuxLibraries libraries;
+		std::string error;
+		if (!libraries.Load(error,display)) { std::fprintf(stderr,"%s\n",error.c_str()); return 1; }
+		std::printf("Linux visualizer system runtime libraries and entry points are available (%s).\n",
+			uba::VisualizerLinuxDisplayName(display));
+		return 0;
 	}
 	if ((!options.file.empty() && !options.named.empty()) || (options.replay && options.file.empty()) ||
 		(!options.screenshot.empty() && !options.smokeFrames))

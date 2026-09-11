@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Copyright Epic Games, Inc. All Rights Reserved.
-# Run inside a Wayland session/WSLg after RunUBT.bat UbaVisualizer Linux Development.
+# Run inside a Wayland session/WSLg or an X11 display after
+# RunUBT.bat UbaVisualizer Linux Development. The rendering tests use whichever
+# window system the session provides; the failure tests force one explicitly.
 set -euo pipefail
 uba="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
@@ -13,7 +15,7 @@ python3 - "$out/dynamic.txt" <<'PY'
 import pathlib
 import sys
 needed = [line for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if "(NEEDED)" in line]
-desktop = ("libwayland", "libEGL", "libGL.", "libfreetype", "libxkbcommon")
+desktop = ("libwayland", "libEGL", "libGL.", "libfreetype", "libxkbcommon", "libX11")
 assert not any(name in line for line in needed for name in desktop), "Desktop libraries must be runtime-loaded, not link inputs"
 print("PASS: desktop libraries are not ELF link dependencies")
 PY
@@ -21,8 +23,13 @@ PY
 if "$binary" -replay=invalid > "$out/invalid-argument.log" 2>&1; then
 	echo "FAIL: invalid argument accepted" >&2; exit 1
 fi
-if env WAYLAND_DISPLAY=uba-nonexistent-wayland-display "$binary" -smoke-frames=1 > "$out/no-display.log" 2>&1; then
-	echo "FAIL: missing display accepted" >&2; exit 1
+# Each host must report its own missing display, so force the backend instead of
+# letting auto-detection fall through to the other one.
+if env WAYLAND_DISPLAY=uba-nonexistent-wayland-display "$binary" -wayland -smoke-frames=1 > "$out/no-wayland-display.log" 2>&1; then
+	echo "FAIL: missing Wayland display accepted" >&2; exit 1
+fi
+if env DISPLAY=:2147483647 "$binary" -x11 -smoke-frames=1 > "$out/no-x11-display.log" 2>&1; then
+	echo "FAIL: missing X11 display accepted" >&2; exit 1
 fi
 python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/overview.uba" --helpers 8 --lanes 12 --tasks-per-lane 12 --io --links
 python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/errors.uba" --helpers 3 --lanes 8 --tasks-per-lane 8 --errors 6 --diagnostics
@@ -39,4 +46,5 @@ if "$binary" "-file=$out/not-a-trace.uba" -smoke-frames=1 > "$out/missing-file.l
 fi
 bash "$uba/Visualizer/Tests/LinuxSettingsPersistence.sh" "$binary" "$out/settings"
 echo "PASS: live shared-memory producers, argument/display/file failures, renderer/input regressions, overview, labels, errors and replay."
+cat "$out/runtime.txt"
 echo "Renderer and screenshots: $out"

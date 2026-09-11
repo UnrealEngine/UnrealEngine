@@ -28,22 +28,26 @@ The obsolete `PrepareLinuxSdk.sh`, `UBA_VISUALIZER_WSL_DISTRO` setting, and stag
 `Intermediate/Build/UbaVisualizerLinuxSdk` inputs are no longer used. The linker
 does not need `--allow-shlib-undefined` or link-time desktop libraries.
 
-The machine **running** the Linux binary still needs compatible Wayland client
-(1.20+), EGL/OpenGL, FreeType and xkbcommon runtime packages, plus a font (DejaVu
-Sans or Liberation Sans, or `-font=/path/font.ttf`). These are loaded using the
-normal system SONAMEs, not redistributed beside UBA. Missing libraries/entry
-points produce a startup diagnostic naming the requirement. Using system
-packages does not remove their license terms.
+The machine **running** the Linux binary needs EGL/OpenGL and FreeType, plus the
+libraries of the window system it uses: Wayland client (1.20+) and xkbcommon for
+the Wayland host, or Xlib for the X11 host. It also needs a font (DejaVu Sans or
+Liberation Sans, or `-font=/path/font.ttf`). Only the selected host's libraries
+are opened, so an X11-only machine is never asked for Wayland packages, or the
+reverse. These are loaded using the normal system SONAMEs, not redistributed
+beside UBA. Missing libraries/entry points produce a startup diagnostic naming
+the requirement. Using system packages does not remove their license terms.
 
 ```sh
 UbaVisualizer -check-runtime
+UbaVisualizer -x11 -check-runtime
 ```
 
-This checks libraries and entry points without connecting to a display. `--help`
-does not load any desktop libraries. The initial cross-build configuration is
+This checks libraries and entry points without connecting to a display, for the
+window system that would actually be used. `--help` does not load any desktop
+libraries. The initial cross-build configuration is
 Linux x64; a native Linux UBT build likewise only needs its normal Unreal SDK.
 
-## Run in Linux or WSLg
+## Run in Linux, X11 or WSLg
 
 ```sh
 /path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba
@@ -52,9 +56,15 @@ Linux x64; a native Linux UBT build likewise only needs its normal Unreal SDK.
 /path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba -replay=2
 ```
 
-The window is a native Wayland client; it does not use Wine or Win32.
-`WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` must identify the current Wayland session.
-WSLg normally supplies them. A successful launch prints the actual GL renderer:
+The window is a native Wayland or X11 client; it does not use Wine or Win32.
+The window system is chosen from the environment: `WAYLAND_DISPLAY` selects the
+Wayland host, otherwise `DISPLAY` selects the X11 host. `-wayland` or `-x11`
+forces one, which is also how you get an X11 window inside a session that runs
+both. For Wayland, `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` must identify the
+current session; WSLg normally supplies them. The X11 host needs no nested
+compositor, so remote desktops such as NICE DCV, VNC, Xvfb and plain
+`ssh -X`/`ssh -Y` forwarding work as-is. A launch prints the selected window
+system and the actual GL renderer:
 `llvmpipe` means software rendering, not hardware acceleration. Installing a
 recent distro alone does not guarantee working GPU drivers or WSLg acceleration.
 
@@ -86,9 +96,11 @@ when a trace opens. Turn it off explicitly to restore your manual scale after a
 restart. Wheel/menu zoom temporarily suspends fitting for the current view, but
 does not change that remembered auto-fit preference.
 
-The normal window size is restored before creating the Wayland/EGL window, in
-logical units rather than display pixels. Window position remains controlled by
-the Wayland compositor. Smoke/self-test modes suppress normal settings writes so
+The normal window size is restored before creating the Wayland/EGL or X11/EGL
+window, in logical units rather than display pixels. Window position remains
+controlled by the compositor or window manager. On X11 the UI scale comes from
+the `Xft.dpi` X resource, since X11 has no fractional-scale protocol.
+Smoke/self-test modes suppress normal settings writes so
 they cannot rewrite the user's profile or source-tree fixture configurations.
 
 ## Live shared-memory builds
@@ -129,29 +141,46 @@ the normal listener/event loop, exits on completion, and uses an isolated channe
 - Recorded files, file replay, named traces and live channel discovery.
 - OpenGL 3.3 core rendering through EGL, batched rectangles/graph geometry and
   a bounded 16 MiB GPU glyph atlas; nested clipping and opacity.
+- Wayland and X11 hosts over the same EGL/OpenGL renderer and the same view code.
+  Only window creation, input translation, the clipboard and the event loop
+  differ; both use `dlopen`/`dlsym`, with no window-system link dependency.
 - Fractional output scaling when the compositor exposes fractional-scale and
-  viewporter. Logical UI coordinates stay independent of framebuffer pixels.
+  viewporter, or from `Xft.dpi` on X11. Logical UI coordinates stay independent
+  of framebuffer pixels.
 - Pointer hover, double-click-to-pin, context menus, wheel scrolling/zoom, left/middle-button
-  pan, keyboard filtering, UTF-8 backspace, key repeat, F1 and Escape.
-- Report text copy via the Wayland clipboard, with nonblocking pipe writes.
-- Client-drawn title bar with move, resize, maximize and close controls.
-- Event-driven rendering with compositor frame callbacks; no continuous repaint
-  loop for an idle, completed trace.
+  pan, keyboard filtering, UTF-8 backspace, key repeat, F1 and Escape. X11 wheel
+  buttons 4-7 become the same detents as Wayland axis frames, and the X server's
+  own auto-repeat replaces the Wayland repeat timer.
+- Report text copy via the Wayland clipboard with nonblocking pipe writes, or via
+  X11 CLIPBOARD selection ownership answering `TARGETS`, `TIMESTAMP`,
+  `UTF8_STRING`, `STRING`, `TEXT` and the `text/plain` types, and refusing
+  anything else. A selection larger than the X server's
+  request limit is refused with a warning rather than truncated.
+- Client-drawn title bar with move, resize, maximize and close controls, using
+  xdg-shell on Wayland and `_NET_WM_MOVERESIZE`/`_NET_WM_STATE` with
+  `_MOTIF_WM_HINTS` on X11.
+- Event-driven rendering with compositor frame callbacks, or the EGL swap
+  interval on X11; no continuous repaint loop for an idle, completed trace.
 
 ## Current limitations
 
 This is an initial native implementation, not full Windows feature parity.
 
-- No X11 host, native file chooser, URI drag/drop, clipboard paste, IME integration,
+- No native file chooser, URI drag/drop, clipboard paste, IME integration,
   TCP `-host` connection UI, or source-editor launching yet. Use `-file` to open a
   recording. Unsupported platform menu actions produce an explicit warning.
+- The X11 host uses `XLookupString`, not an input method, so keyboard text is
+  Latin-1 widened to UTF-8; the Wayland host uses full xkbcommon translation.
+  Clipboard transfers are single-request, without `INCR` for very large copies.
+  X11 decoration suppression relies on `_MOTIF_WM_HINTS`; a window manager that
+  ignores it will draw its own title bar above the client-drawn one.
 - Text uses FreeType grayscale glyphs and UTF-8 decoding, but not complex-script
   shaping or automatic font fallback. The selected system font controls coverage.
 - The existing cached-label callback is implemented using cached glyph textures,
   not a full per-process bitmap atlas. Linux performance should be profiled on
   representative traces before extending the caching policy.
 - Desktop integration and output-scale behavior need testing on native GNOME/KDE,
-  not just WSLg.
+  not just WSLg and DCV/X11.
 
 ## Regression checks
 
@@ -159,14 +188,15 @@ The Linux input path recognizes double-clicks on the same target; single clicks
 remain available for dragging. Details disclosure and text selection take
 precedence over the pinned-card hit region. Wayland wheel frames are normalized
 to the shared zoom handler's detent units, without counting `axis` and
-`axis_discrete` twice; touchpad deltas accumulate across frames.
+`axis_discrete` twice; touchpad deltas accumulate across frames. X11 keysyms are
+numerically the xkbcommon ones, so both hosts feed one key table.
 
 Menu shortcut labels occupy a separate right-aligned column instead of rendering
 tab characters as glyphs. Session names reserve room for the link button, whose
 idle/hover treatment matches Info. The timeline hover readout follows the ruler
 font size and reuses its font on ordinary repaints.
 
-After the UBT build, run in Linux/WSLg:
+After the UBT build, run in a Linux, X11 or WSLg session:
 
 ```sh
 bash Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/LinuxSmoke.sh
@@ -174,21 +204,35 @@ bash Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/LinuxSmoke.s
 
 The script checks runtime loading and asserts that desktop libraries are not ELF
 link dependencies, then exercises real live shared-memory producers and generates
-fixture traces, checks argument/display/file failures, runs
-in-process rendering/input regressions, and captures overview, labels, errors and
-replay frames as PPM files under `Codex/visualizer-linux-tests`. `-self-test`
+fixture traces, checks argument/display/file failures for each forced window
+system, runs in-process rendering/input regressions, and captures overview,
+labels, errors and replay frames as PPM files under
+`Codex/visualizer-linux-tests`. The rendering tests use whichever window system
+the session provides, and the printed runtime line names it. `-self-test`
 includes pixel checks for clip-stack restoration and cached-label coordinates,
-font metrics, tabs, malformed UTF-8, UTF-8 backspace, help dismissal, and a 150% render
-scale when viewporter is available. With a trace fixture it also drives the real
+font metrics, tabs, malformed UTF-8, UTF-8 backspace, help dismissal, and a 150%
+render scale when viewporter is available or on X11. On X11 it also asks the X
+server for its own CLIPBOARD selection and checks ownership, the advertised
+`TARGETS`, the `TIMESTAMP` answer, byte-exact UTF-8 transfer, and refusal of an
+unsupported target.
+With a trace fixture it also drives the real
 Linux pointer/wheel handlers to test double-click pinning, drag cancellation,
 pinned Details, Ctrl-wheel/touchpad zoom, link/Info highlight equivalence and
 timeline font updates, and captures the reported UI cases. These tests do not replace physical input,
 clipboard interoperability or native desktop testing.
 
 `Tests/LinuxRuntimeFailures.sh` additionally checks startup diagnostics and
-partial-load cleanup with a test-only `dlopen` fault injector. It needs a C
-compiler on the runtime test machine, is not part of UBT, and changes no system
-libraries or settings. `--help` remains usable with a missing desktop runtime.
+partial-load cleanup with a test-only `dlopen` fault injector, for a hidden
+Wayland, Xlib and FreeType library in turn. It needs a C compiler on the runtime
+test machine, is not part of UBT, and changes no system libraries or settings.
+`--help` remains usable with a missing desktop runtime.
+
+The X11 host was additionally checked by hand against real X clients on a DCV
+session: `xclip` in a separate process read the copied UTF-8 report text and the
+advertised targets, and synthetic device input (XTest) through the window manager
+confirmed that the client-drawn title bar maximizes, restores to the previous
+size, drag-moves the window without resizing it, corner-resizes it, and closes
+the process cleanly with no X protocol errors.
 
 `Tests/LinuxSettingsPersistence.sh` (also run by the smoke suite) clicks the actual
 settings menu, verifies wheel behavior without modifiers, and starts fresh

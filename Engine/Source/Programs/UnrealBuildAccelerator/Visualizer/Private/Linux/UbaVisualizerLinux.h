@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+#include "UbaVisualizerLinuxApi.h"
 #include <string>
 
 namespace uba
@@ -15,6 +16,7 @@ namespace uba
 		bool listen = true;
 		bool selfTest = false;
 		bool liveTest = false;
+		VisualizerLinuxDisplay display = VisualizerLinuxDisplay::Auto;
 	};
 	int RunVisualizerLinux(const VisualizerLinuxOptions& options);
 }

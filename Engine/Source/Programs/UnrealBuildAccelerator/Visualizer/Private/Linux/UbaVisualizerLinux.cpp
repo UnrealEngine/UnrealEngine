@@ -27,6 +27,14 @@ namespace uba
 	namespace
 	{
 		class LinuxHost;
+		int ReportX11Error(Display*, XErrorEvent* error)
+		{
+			// Xlib's default handler exits the process. A requestor window that
+			// disappears mid clipboard transfer must not take the visualizer down.
+			std::fprintf(stderr,"X11 error %u (request %u.%u) on resource 0x%lx\n",unsigned(error->error_code),
+				unsigned(error->request_code),unsigned(error->minor_code),error->resourceid);
+			return 0;
+		}
 		class LinuxView final : public Visualizer
 		{
 		public:
@@ -84,6 +92,24 @@ namespace uba
 			EGLContext eglContext = EGL_NO_CONTEXT;
 			EGLSurface eglSurface = EGL_NO_SURFACE;
 			wl_egl_window* eglWindow = nullptr;
+			// X11 host. Only one of the two sets of objects is ever created.
+			VisualizerLinuxDisplay displayServer = VisualizerLinuxDisplay::Wayland;
+			bool useX11 = false;
+			Display* xDisplay = nullptr;
+			XWindow xWindow = 0;
+			XColormap xColormap = 0;
+			XCursor xCursor = 0;
+			XVisualInfo* xVisual = nullptr;
+			XAtom xaWmProtocols = XNone, xaDeleteWindow = XNone, xaNetWmName = XNone, xaNetWmState = XNone;
+			XAtom xaMaxVert = XNone, xaMaxHorz = XNone, xaMoveResize = XNone, xaMotifHints = XNone;
+			XAtom xaUtf8 = XNone, xaClipboard = XNone, xaTargets = XNone, xaText = XNone;
+			XAtom xaTextPlain = XNone, xaTextPlainUtf8 = XNone, xaTimestamp = XNone, xaSelectionTest = XNone;
+			XTime xClipboardTime = XCurrentTime;
+			XAtom xSelectionProperty = XNone;
+			bool xSelectionNotified = false;
+			XTime xTime = XCurrentTime;
+			int xRootX = 0, xRootY = 0;
+			int xPhysicalWidth = 0, xPhysicalHeight = 0;
 			std::unique_ptr<VisualizerBackendGL> backend;
 			std::unique_ptr<LinuxView> view;
 			std::unique_ptr<TraceChannel> channel;
@@ -133,6 +159,14 @@ namespace uba
 					eglTerminate(eglDisplay);
 				}
 				if (eglWindow) wl_egl_window_destroy(eglWindow);
+				if (xDisplay)
+				{
+					if (xCursor) XFreeCursor(xDisplay,xCursor);
+					if (xWindow) XDestroyWindow(xDisplay,xWindow);
+					if (xColormap) XFreeColormap(xDisplay,xColormap);
+					if (xVisual) XFree(xVisual);
+					XCloseDisplay(xDisplay);
+				}
 				if (frameCallback) wl_callback_destroy(frameCallback);
 				if (clipboardSource) wl_data_source_destroy(clipboardSource);
 				if (dataDevice) wl_data_device_release(dataDevice);
@@ -207,11 +241,29 @@ namespace uba
 				Error("Set HOME or an absolute XDG_CONFIG_HOME, or supply -config=/path/settings.toml");
 				return {};
 			}
+			// Logical UI units to framebuffer pixels. On X11 the window itself is
+			// sized in pixels, so the conversion also applies to window geometry.
+			int ToPhysical(int logical) const { return std::max(1,int(std::round(float(logical)*scale))); }
+			int ToLogical(int physical) const { return std::max(1,int(std::round(float(physical)/scale))); }
+			float ToLogicalF(int physical) const { return float(physical)/scale; }
 			void Resize()
 			{
-				if (!eglWindow) return;
-				wl_egl_window_resize(eglWindow,int(std::round(float(width)*scale)),int(std::round(float(height)*scale)),0,0);
-				if (viewport) wp_viewport_set_destination(viewport,width,height);
+				if (useX11)
+				{
+					if (!xWindow) return;
+					// The X window is the framebuffer, so a size the code asked for
+					// has to be requested from the server. Comparing against the last
+					// configured pixel size keeps rounding from starting a request loop.
+					int physicalWidth=ToPhysical(width),physicalHeight=ToPhysical(height);
+					if (physicalWidth!=xPhysicalWidth||physicalHeight!=xPhysicalHeight)
+						XResizeWindow(xDisplay,xWindow,unsigned(physicalWidth),unsigned(physicalHeight));
+				}
+				else
+				{
+					if (!eglWindow) return;
+					wl_egl_window_resize(eglWindow,ToPhysical(width),ToPhysical(height),0,0);
+					if (viewport) wp_viewport_set_destination(viewport,width,height);
+				}
 				if (backend)
 				{
 					backend->SetScale(scale); backend->Resize(width,height);
@@ -233,11 +285,13 @@ namespace uba
 			void SetTitle(const StringView& text)
 			{
 				title.assign(text.data,text.count);
-				if (toplevel) xdg_toplevel_set_title(toplevel,title.c_str());
+				if (useX11) SetX11Title();
+				else if (toplevel) xdg_toplevel_set_title(toplevel,title.c_str());
 				dirty = true;
 			}
 			void SetClipboard(const TString& text)
 			{
+				if (useX11) { SetX11Clipboard(text); return; }
 				if (!dataDevice || !serial) { logger.Warning(TC("Clipboard unavailable without a seat/input serial")); return; }
 				if (clipboardSource) wl_data_source_destroy(clipboardSource);
 				clipboard.assign(text.data(),size_t(text.size()));
@@ -262,9 +316,10 @@ namespace uba
 				wl_data_source_offer(clipboardSource,"text/plain");
 				wl_data_device_set_selection(dataDevice,clipboardSource,serial);
 			}
-			void Motion(wl_fixed_t x, wl_fixed_t y)
+			void Motion(wl_fixed_t x, wl_fixed_t y) { MotionAt(float(wl_fixed_to_double(x)),float(wl_fixed_to_double(y))); }
+			void MotionAt(float x, float y)
 			{
-				surfaceX = float(wl_fixed_to_double(x)); surfaceY = float(wl_fixed_to_double(y));
+				surfaceX = x; surfaceY = y;
 				POINT next{int(surfaceX),int(surfaceY)-TitleHeight};
 				if (lastClickValid && (std::abs(next.x-lastClickPoint.x)>4 || std::abs(next.y-lastClickPoint.y)>4)) lastClickValid=false;
 				if (view)
@@ -298,8 +353,8 @@ namespace uba
 					if(button==0x110)
 					{
 						if(surfaceX>=float(width-32))running=false;
-						else if(surfaceX>=float(width-64))xdg_toplevel_set_maximized(toplevel);
-						else xdg_toplevel_move(toplevel,seat,eventSerial);
+						else if(surfaceX>=float(width-64))ToggleMaximized();
+						else BeginWindowMove(eventSerial);
 					}
 					return;
 				}
@@ -308,7 +363,7 @@ namespace uba
 					lastClickValid=false;
 					u32 edge=surfaceY>=float(height-5)?XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM:XDG_TOPLEVEL_RESIZE_EDGE_NONE;
 					edge|=surfaceX<5?XDG_TOPLEVEL_RESIZE_EDGE_LEFT:surfaceX>=float(width-5)?XDG_TOPLEVEL_RESIZE_EDGE_RIGHT:0;
-					xdg_toplevel_resize(toplevel,seat,eventSerial,edge);return;
+					BeginWindowResize(edge,eventSerial);return;
 				}
 				if(button==0x110)
 				{
@@ -366,6 +421,31 @@ namespace uba
 				}
 				if(wheel[0].stopped || wheel[1].stopped)view->EndScrollZoomGesture();
 				wheel[0]={};wheel[1]={};
+			}
+			// The client-drawn title bar asks the window manager to take over, which
+			// is a compositor request on Wayland and an EWMH root message on X11.
+			void ToggleMaximized()
+			{
+				if(useX11){SendX11RootMessage(xaNetWmState,XNetWmStateToggle,long(xaMaxVert),long(xaMaxHorz),1,0);XFlush(xDisplay);return;}
+				if(toplevel)xdg_toplevel_set_maximized(toplevel);
+			}
+			void BeginWindowMove(u32 eventSerial)
+			{
+				if(useX11){BeginX11MoveResize(XMoveResizeMove);return;}
+				if(toplevel&&seat)xdg_toplevel_move(toplevel,seat,eventSerial);
+			}
+			void BeginWindowResize(u32 edge, u32 eventSerial)
+			{
+				if(useX11)
+				{
+					long direction=edge==(XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_LEFT)?XMoveResizeSizeBottomLeft:
+						edge==(XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT)?XMoveResizeSizeBottomRight:
+						edge==XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM?XMoveResizeSizeBottom:
+						edge==XDG_TOPLEVEL_RESIZE_EDGE_LEFT?XMoveResizeSizeLeft:XMoveResizeSizeRight;
+					BeginX11MoveResize(direction);
+					return;
+				}
+				if(toplevel&&seat)xdg_toplevel_resize(toplevel,seat,eventSerial,edge);
 			}
 			void FlushClipboard()
 			{
@@ -477,18 +557,388 @@ namespace uba
 				}
 				else if (!(capabilities & WL_SEAT_CAPABILITY_KEYBOARD) && keyboard) {wl_keyboard_release(keyboard);keyboard=nullptr;repeatKey=0;}
 			}
-			bool Initialize()
+			void SendX11RootMessage(XAtom type, long a, long b, long c, long d, long e)
 			{
-				std::string configPath=SettingsPath();
-				if(configPath.empty())return false;
-				VisualizerConfig settings(configPath.c_str());
-				bool hasSettings=access(configPath.c_str(),F_OK)==0;
-				if(hasSettings&&!settings.Load(logger)){Error("Cannot load visualizer settings; leaving the existing profile unchanged");return false;}
-				if(!hasSettings&&errno!=ENOENT){Error("Cannot access visualizer settings; check the profile path and permissions");return false;}
-				width=normalWidth=int(std::clamp(settings.width,320u,16384u));
-				height=normalHeight=int(std::clamp(settings.height,200u,16384u));
-				std::string runtimeError;
-				if(!libraries.Load(runtimeError)){Error(runtimeError.c_str());return false;}
+				XEvent event{};
+				auto& message=reinterpret_cast<XClientMessageEvent&>(event);
+				message.type=XClientMessage;message.display=xDisplay;message.window=xWindow;
+				message.message_type=type;message.format=32;
+				message.data.l[0]=a;message.data.l[1]=b;message.data.l[2]=c;message.data.l[3]=d;message.data.l[4]=e;
+				XSendEvent(xDisplay,XRootWindow(xDisplay,xVisual->screen),0,XSubstructureNotifyMask|XSubstructureRedirectMask,&event);
+			}
+			void BeginX11MoveResize(long direction)
+			{
+				// The window manager takes over the pointer for the whole drag, so
+				// the in-window drag state must not stay armed behind it.
+				XUngrabPointer(xDisplay,XCurrentTime);
+				SendX11RootMessage(xaMoveResize,xRootX,xRootY,direction,1,1);
+				XFlush(xDisplay);
+				dragging=leftDragPending=lastClickValid=false;
+			}
+			void SetX11Title()
+			{
+				if(!xWindow)return;
+				XStoreName(xDisplay,xWindow,title.c_str());
+				XChangeProperty(xDisplay,xWindow,xaNetWmName,xaUtf8,8,XPropModeReplace,
+					reinterpret_cast<const unsigned char*>(title.c_str()),int(title.size()));
+			}
+			void RefreshX11MaximizedState()
+			{
+				XAtom actualType=XNone;int actualFormat=0;unsigned long items=0,remaining=0;unsigned char* data=nullptr;
+				if(XGetWindowProperty(xDisplay,xWindow,xaNetWmState,0,64,0,XA_ATOM,&actualType,&actualFormat,&items,&remaining,&data)!=0)return;
+				bool vertical=false,horizontal=false;
+				if(data&&actualFormat==32)
+				{
+					auto* states=reinterpret_cast<const XAtom*>(data);
+					for(unsigned long i=0;i<items;++i)
+					{
+						if(states[i]==xaMaxVert)vertical=true;
+						else if(states[i]==xaMaxHorz)horizontal=true;
+					}
+				}
+				if(data)XFree(data);
+				maximized=vertical&&horizontal;
+				if(!maximized){normalWidth=width;normalHeight=height;}
+			}
+			void SetX11Clipboard(const TString& text)
+			{
+				// XChangeProperty delivers the value in a single request; an INCR
+				// transfer is not implemented, so refuse rather than truncate.
+				long units=XExtendedMaxRequestSize(xDisplay);
+				if(units<=0)units=XMaxRequestSize(xDisplay);
+				size_t maximum=size_t(std::max<long>(0,units))*4;
+				maximum=maximum>4096?maximum-4096:0;
+				if(text.size()>maximum)
+				{
+					logger.Warning(TC("Selection of %u bytes exceeds the X server limit of %u bytes; nothing was copied"),
+						unsigned(text.size()),unsigned(maximum));
+					return;
+				}
+				clipboard.assign(text.data(),size_t(text.size()));
+				xClipboardTime=xTime;
+				XSetSelectionOwner(xDisplay,xaClipboard,xWindow,xTime);
+				if(XGetSelectionOwner(xDisplay,xaClipboard)!=xWindow)
+				{
+					clipboard.clear();
+					logger.Warning(TC("The X server refused clipboard ownership"));
+				}
+			}
+			void AnswerX11SelectionRequest(const XSelectionRequestEvent& request)
+			{
+				// A requestor from before ICCCM 2.0 leaves property unset.
+				XAtom property=request.property?request.property:request.target;
+				bool answered=false;
+				if(request.selection==xaClipboard)
+				{
+					if(request.target==xaTargets)
+					{
+						XAtom targets[]={xaTargets,xaTimestamp,xaUtf8,xaTextPlainUtf8,xaTextPlain,xaText,XA_STRING};
+						XChangeProperty(xDisplay,request.requestor,property,XA_ATOM,32,XPropModeReplace,
+							reinterpret_cast<const unsigned char*>(targets),int(sizeof(targets)/sizeof(targets[0])));
+						answered=true;
+					}
+					else if(request.target==xaTimestamp)
+					{
+						// ICCCM: clipboard managers ask when ownership was taken.
+						long timestamp=long(xClipboardTime);
+						XChangeProperty(xDisplay,request.requestor,property,XA_INTEGER,32,XPropModeReplace,
+							reinterpret_cast<const unsigned char*>(&timestamp),1);
+						answered=true;
+					}
+					else if(request.target==xaUtf8||request.target==xaTextPlainUtf8||request.target==xaTextPlain||
+						request.target==xaText||request.target==XA_STRING)
+					{
+						XChangeProperty(xDisplay,request.requestor,property,request.target,8,XPropModeReplace,
+							reinterpret_cast<const unsigned char*>(clipboard.data()),int(clipboard.size()));
+						answered=true;
+					}
+				}
+				XEvent event{};
+				auto& notify=reinterpret_cast<XSelectionEvent&>(event);
+				notify.type=XSelectionNotify;notify.display=xDisplay;notify.requestor=request.requestor;
+				notify.selection=request.selection;notify.target=request.target;
+				notify.property=answered?property:XNone;notify.time=request.time;
+				XSendEvent(xDisplay,request.requestor,0,0,&event);
+				XFlush(xDisplay);
+			}
+			void UpdateX11Modifiers(unsigned state)
+			{
+				control=(state&XControlMask)!=0;
+				shift=(state&XShiftMask)!=0;
+			}
+			void HandleX11Key(XKeyEvent& key)
+			{
+				// The state is the modifier set before this key, which is what a
+				// Ctrl/Shift chord needs, and the time is what taking the clipboard
+				// selection has to quote instead of CurrentTime.
+				xTime=key.time;
+				UpdateX11Modifiers(key.state);
+				if(!view)return;
+				char latin1[32]={};
+				XKeySym keysym=0;
+				int count=XLookupString(&key,latin1,int(sizeof(latin1)),&keysym,nullptr);
+				// XLookupString produces Latin-1 without an input method; the shared
+				// view takes UTF-8. X11 and xkbcommon keysym values are identical.
+				char text[80]={};
+				size_t out=0;
+				for(int i=0;i<count&&out+2<sizeof(text);++i)
+				{
+					auto c=static_cast<unsigned char>(latin1[i]);
+					if(c<0x80)text[out++]=char(c);
+					else {text[out++]=char(0xc0|(c>>6));text[out++]=char(0x80|(c&0x3f));}
+				}
+				view->Key(xkb_keysym_t(keysym),text,control,shift);
+				dirty=true;
+			}
+			void HandleX11Event(XEvent& event)
+			{
+				switch(event.type)
+				{
+				case XConfigureNotify:
+				{
+					auto& configure=reinterpret_cast<XConfigureEvent&>(event);
+					configured=true;
+					xPhysicalWidth=configure.width;xPhysicalHeight=configure.height;
+					int logicalWidth=ToLogical(configure.width),logicalHeight=ToLogical(configure.height);
+					if(logicalWidth!=width||logicalHeight!=height)
+					{
+						width=logicalWidth;height=logicalHeight;
+						if(!maximized){normalWidth=width;normalHeight=height;}
+						Resize();
+					}
+					break;
+				}
+				case XMapNotify: configured=true; dirty=true; break;
+				case XExpose: dirty=true; break;
+				case XFocusIn: focused=true; break;
+				case XFocusOut: focused=false; control=shift=false; break;
+				case XLeaveNotify:
+					dragging=leftDragPending=lastClickValid=false;
+					if(view){view->EndScrollZoomGesture();view->m_mouseOverWindow=false;if(!view->m_selectionPinned)view->Unselect();}
+					dirty=true;
+					break;
+				case XMotionNotify:
+				{
+					auto& motion=reinterpret_cast<XMotionEvent&>(event);
+					xTime=motion.time;xRootX=motion.x_root;xRootY=motion.y_root;
+					UpdateX11Modifiers(motion.state);
+					MotionAt(ToLogicalF(motion.x),ToLogicalF(motion.y));
+					break;
+				}
+				case XButtonPress:
+				case XButtonRelease:
+				{
+					auto& button=reinterpret_cast<XButtonEvent&>(event);
+					xTime=button.time;xRootX=button.x_root;xRootY=button.y_root;
+					UpdateX11Modifiers(button.state);
+					MotionAt(ToLogicalF(button.x),ToLogicalF(button.y));
+					if(button.button>=4&&button.button<=7)
+					{
+						// Core X11 reports wheel detents as presses of buttons 4-7.
+						if(event.type==XButtonPress)
+						{
+							wheelSource=WL_POINTER_AXIS_SOURCE_WHEEL;
+							WheelDiscrete(button.button<6?WL_POINTER_AXIS_VERTICAL_SCROLL:WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+								button.button==4||button.button==6?-1:1);
+							WheelFrame();
+						}
+						break;
+					}
+					u32 code=button.button==1?0x110u:button.button==2?0x112u:button.button==3?0x111u:0u;
+					if(!code)break;
+					PointerButton(u32(button.serial),u32(button.time),code,
+						event.type==XButtonPress?WL_POINTER_BUTTON_STATE_PRESSED:WL_POINTER_BUTTON_STATE_RELEASED);
+					break;
+				}
+				case XKeyPress: HandleX11Key(reinterpret_cast<XKeyEvent&>(event)); break;
+				case XMappingNotify: XRefreshKeyboardMapping(&event); break;
+				case XPropertyNotify:
+					if(reinterpret_cast<XPropertyEvent&>(event).atom==xaNetWmState)RefreshX11MaximizedState();
+					break;
+				case XClientMessage:
+				{
+					auto& message=reinterpret_cast<XClientMessageEvent&>(event);
+					if(message.message_type==xaWmProtocols&&XAtom(message.data.l[0])==xaDeleteWindow)running=false;
+					break;
+				}
+				case XSelectionRequest: AnswerX11SelectionRequest(reinterpret_cast<XSelectionRequestEvent&>(event)); break;
+				case XSelectionClear: clipboard.clear(); break;
+				case XSelectionNotify:
+					// Only the clipboard regression asks for a selection.
+					xSelectionProperty=reinterpret_cast<XSelectionEvent&>(event).property;
+					xSelectionNotified=true;
+					break;
+				default: break;
+				}
+			}
+			// Dispatches every queued X event, first waiting up to timeoutMs (-1
+			// blocks) for one to arrive. Returns false only on a real failure.
+			bool PumpX11(int timeoutMs)
+			{
+				XFlush(xDisplay);
+				if(timeoutMs&&!XPending(xDisplay))
+				{
+					pollfd fd{XConnectionNumber(xDisplay),POLLIN,0};
+					int ready=poll(&fd,1,timeoutMs);
+					if(ready<0&&errno!=EINTR){Error("X11 poll failed");return false;}
+					if(ready>0&&(fd.revents&(POLLERR|POLLHUP|POLLNVAL))){Error("X11 connection lost");return false;}
+				}
+				while(running&&XPending(xDisplay)>0)
+				{
+					XEvent event;
+					XNextEvent(xDisplay,&event);
+					HandleX11Event(event);
+				}
+				return !failed;
+			}
+			// Asks the X server for our own clipboard selection and reads the answer
+			// back, which exercises the same path an external paste target uses.
+			bool RequestX11Selection(XAtom target, std::vector<u8>& value, XAtom& type, int& format)
+			{
+				xSelectionNotified=false;xSelectionProperty=XNone;
+				XDeleteProperty(xDisplay,xWindow,xaSelectionTest);
+				XConvertSelection(xDisplay,xaClipboard,target,xaSelectionTest,xWindow,xTime);
+				for(auto deadline=Clock::now()+2000;!xSelectionNotified&&Clock::now()<deadline;)
+					if(!PumpX11(50))return false;
+				if(!xSelectionNotified||xSelectionProperty==XNone){Error("X11 selection request was not answered");return false;}
+				XAtom actualType=XNone;unsigned long items=0,remaining=0;unsigned char* data=nullptr;
+				int actualFormat=0;
+				if(XGetWindowProperty(xDisplay,xWindow,xSelectionProperty,0,1<<16,1,XNone,
+					&actualType,&actualFormat,&items,&remaining,&data)!=0||!data)
+				{Error("X11 selection answer could not be read back");return false;}
+				size_t unit=actualFormat==8?1:actualFormat==16?2:8;
+				value.assign(data,data+items*unit);
+				type=actualType;format=actualFormat;
+				XFree(data);
+				return remaining==0;
+			}
+			bool TestX11Clipboard()
+			{
+				// Two-byte UTF-8 proves the transfer is 8-bit clean, not Latin-1.
+				const char* expected="uba-x11-clipboard-r\xc3\xa9gression";
+				SetClipboard(TString(expected));
+				if(XGetSelectionOwner(xDisplay,xaClipboard)!=xWindow){Error("X11 clipboard ownership was not taken");return false;}
+				std::vector<u8> value;XAtom type=XNone;int format=0;
+				if(!RequestX11Selection(xaTargets,value,type,format))return false;
+				bool utf8=false,string=false;
+				if(type==XA_ATOM&&format==32)
+					for(size_t i=0;i+sizeof(XAtom)<=value.size();i+=sizeof(XAtom))
+					{
+						XAtom advertised;std::memcpy(&advertised,value.data()+i,sizeof(advertised));
+						if(advertised==xaUtf8)utf8=true; else if(advertised==XA_STRING)string=true;
+					}
+				if(!utf8||!string){Error("X11 TARGETS must advertise UTF8_STRING and STRING");return false;}
+				if(!RequestX11Selection(xaTimestamp,value,type,format))return false;
+				if(type!=XA_INTEGER||format!=32){Error("X11 TIMESTAMP must answer with a 32-bit integer");return false;}
+				for(XAtom target:{xaUtf8,XAtom(XA_STRING),xaTextPlainUtf8})
+				{
+					if(!RequestX11Selection(target,value,type,format))return false;
+					if(format!=8||value.size()!=std::strlen(expected)||std::memcmp(value.data(),expected,value.size())!=0)
+					{Error("X11 clipboard returned different bytes than were copied");return false;}
+				}
+				// A target nobody offers must be refused, not answered with junk.
+				xSelectionNotified=false;xSelectionProperty=XNone;
+				XConvertSelection(xDisplay,xaClipboard,xaMotifHints,xaSelectionTest,xWindow,xTime);
+				for(auto deadline=Clock::now()+2000;!xSelectionNotified&&Clock::now()<deadline;)
+					if(!PumpX11(50))return false;
+				if(!xSelectionNotified||xSelectionProperty!=XNone){Error("An unsupported clipboard target must be refused");return false;}
+				clipboard.clear();
+				logger.Info(TC("PASS: X11 clipboard ownership, TARGETS, TIMESTAMP, UTF-8 transfer and refusal"));
+				return true;
+			}
+			float ReadX11Scale()
+			{
+				// X11 has no fractional-scale protocol; Xft.dpi is what desktops set.
+				const char* resources=XResourceManagerString(xDisplay);
+				for(const char* line=resources;line&&*line;)
+				{
+					const char* end=std::strchr(line,'\n');
+					if(!std::strncmp(line,"Xft.dpi:",8))
+					{
+						double dpi=std::atof(line+8);
+						return dpi>=48&&dpi<=768?float(std::clamp(dpi/96.0,1.0,4.0)):1.f;
+					}
+					if(!end)break;
+					line=end+1;
+				}
+				return 1;
+			}
+			bool InitializeX11()
+			{
+				XSetErrorHandler(ReportX11Error);
+				xDisplay=XOpenDisplay(nullptr);
+				if(!xDisplay){Error("Cannot connect to the X server. Check DISPLAY, or run in a Wayland session.");return false;}
+				eglDisplay=eglGetDisplay(reinterpret_cast<EGLNativeDisplayType>(xDisplay));
+				EGLint major,minor;
+				if(eglDisplay==EGL_NO_DISPLAY||!eglInitialize(eglDisplay,&major,&minor)||!eglBindAPI(EGL_OPENGL_API))
+				{Error("EGL/OpenGL initialization failed; check the Linux Mesa/vendor graphics installation");return false;}
+				EGLint attributes[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,0,EGL_NONE};
+				EGLConfig config;EGLint count;
+				if(!eglChooseConfig(eglDisplay,attributes,&config,1,&count)||!count){Error("No EGL window configuration for OpenGL");return false;}
+				// The window has to use the configuration's own visual, or creating
+				// the EGL window surface fails with a bad-match error.
+				EGLint nativeVisual=0;
+				if(!eglGetConfigAttrib(eglDisplay,config,EGL_NATIVE_VISUAL_ID,&nativeVisual)||!nativeVisual)
+				{Error("The EGL configuration does not name an X visual");return false;}
+				XVisualInfo request{};request.visualid=XVisualID(unsigned(nativeVisual));
+				int visualCount=0;
+				xVisual=XGetVisualInfo(xDisplay,XVisualIDMask,&request,&visualCount);
+				if(!xVisual||!visualCount){Error("No X visual matches the EGL configuration");return false;}
+				scale=ReadX11Scale();
+				XWindow root=XRootWindow(xDisplay,xVisual->screen);
+				xColormap=XCreateColormap(xDisplay,root,xVisual->visual,XAllocNone);
+				XSetWindowAttributes windowAttributes{};
+				windowAttributes.background_pixel=0;
+				windowAttributes.border_pixel=0;
+				windowAttributes.colormap=xColormap;
+				windowAttributes.event_mask=XKeyPressMask|XButtonPressMask|XButtonReleaseMask|XLeaveWindowMask|
+					XPointerMotionMask|XExposureMask|XStructureNotifyMask|XFocusChangeMask|XPropertyChangeMask;
+				xWindow=XCreateWindow(xDisplay,root,0,0,unsigned(ToPhysical(width)),unsigned(ToPhysical(height)),0,
+					xVisual->depth,XInputOutput,xVisual->visual,XCWBackPixel|XCWBorderPixel|XCWColormap|XCWEventMask,&windowAttributes);
+				if(!xWindow){Error("Cannot create the X11 window");return false;}
+				const struct { const char* name; XAtom* target; } atoms[]={
+					{"WM_PROTOCOLS",&xaWmProtocols},{"WM_DELETE_WINDOW",&xaDeleteWindow},{"_NET_WM_NAME",&xaNetWmName},
+					{"_NET_WM_STATE",&xaNetWmState},{"_NET_WM_STATE_MAXIMIZED_VERT",&xaMaxVert},
+					{"_NET_WM_STATE_MAXIMIZED_HORZ",&xaMaxHorz},{"_NET_WM_MOVERESIZE",&xaMoveResize},
+					{"_MOTIF_WM_HINTS",&xaMotifHints},{"UTF8_STRING",&xaUtf8},{"CLIPBOARD",&xaClipboard},
+					{"TARGETS",&xaTargets},{"TEXT",&xaText},{"text/plain",&xaTextPlain},
+					{"text/plain;charset=utf-8",&xaTextPlainUtf8},{"TIMESTAMP",&xaTimestamp},
+					{"UBA_SELECTION_TEST",&xaSelectionTest}};
+				for(auto& entry:atoms)*entry.target=XInternAtom(xDisplay,entry.name,0);
+				XAtom protocols[]={xaDeleteWindow};
+				XSetWMProtocols(xDisplay,xWindow,protocols,1);
+				// The visualizer draws its own title bar, so ask the window manager
+				// not to add a second one. Unsupporting managers simply keep theirs.
+				const long motifHints[5]={2/*MWM_HINTS_DECORATIONS*/,0,0/*no decorations*/,0,0};
+				XChangeProperty(xDisplay,xWindow,xaMotifHints,xaMotifHints,32,XPropModeReplace,
+					reinterpret_cast<const unsigned char*>(motifHints),5);
+				char resourceName[]="ubavisualizer",resourceClass[]="UbaVisualizer";
+				XClassHint classHint{resourceName,resourceClass};
+				XSetClassHint(xDisplay,xWindow,&classHint);
+				XSizeHints sizeHints{};
+				sizeHints.flags=XPMinSize;
+				sizeHints.min_width=ToPhysical(320);sizeHints.min_height=ToPhysical(200);
+				XSetWMNormalHints(xDisplay,xWindow,&sizeHints);
+				xCursor=XCreateFontCursor(xDisplay,XC_left_ptr);
+				if(xCursor)XDefineCursor(xDisplay,xWindow,xCursor);
+				SetX11Title();
+				XMapWindow(xDisplay,xWindow);
+				// Mirror the xdg_surface configure handshake: do not render until the
+				// server has actually mapped the window and told us its real size.
+				for(auto deadline=Clock::now()+2000;!configured&&running&&Clock::now()<deadline;)
+					if(!PumpX11(100))return false;
+				if(!running)return false;
+				if(!configured){Error("The X server did not map the visualizer window");return false;}
+				EGLint contextAttributes[]={EGL_CONTEXT_MAJOR_VERSION,3,EGL_CONTEXT_MINOR_VERSION,3,EGL_CONTEXT_OPENGL_PROFILE_MASK,EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,EGL_NONE};
+				eglContext=eglCreateContext(eglDisplay,config,EGL_NO_CONTEXT,contextAttributes);
+				if(eglContext==EGL_NO_CONTEXT){Error("OpenGL 3.3 core context creation failed");return false;}
+				eglSurface=eglCreateWindowSurface(eglDisplay,config,EGLNativeWindowType(xWindow),nullptr);
+				if(eglSurface==EGL_NO_SURFACE||!eglMakeCurrent(eglDisplay,eglSurface,eglSurface,eglContext)){Error("Cannot make EGL window current");return false;}
+				eglSwapInterval(eglDisplay,1);
+				return true;
+			}
+			bool InitializeWayland()
+			{
 				display=wl_display_connect(nullptr);
 				if(!display){Error("Cannot connect to Wayland. Run in a Wayland desktop or WSLg; check WAYLAND_DISPLAY and XDG_RUNTIME_DIR.");return false;}
 				xkbContext=xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -577,7 +1027,27 @@ namespace uba
 				eglSurface=eglCreateWindowSurface(eglDisplay,config,reinterpret_cast<EGLNativeWindowType>(eglWindow),nullptr);
 				if(eglSurface==EGL_NO_SURFACE || !eglMakeCurrent(eglDisplay,eglSurface,eglSurface,eglContext)){Error("Cannot make EGL window current");return false;}
 				eglSwapInterval(eglDisplay,1);
-				logger.Info(TC("Linux renderer: %s; OpenGL %s"),reinterpret_cast<const char*>(glGetString(GL_RENDERER)),reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+				return true;
+			}
+			bool Initialize()
+			{
+				std::string configPath=SettingsPath();
+				if(configPath.empty())return false;
+				VisualizerConfig settings(configPath.c_str());
+				bool hasSettings=access(configPath.c_str(),F_OK)==0;
+				if(hasSettings&&!settings.Load(logger)){Error("Cannot load visualizer settings; leaving the existing profile unchanged");return false;}
+				if(!hasSettings&&errno!=ENOENT){Error("Cannot access visualizer settings; check the profile path and permissions");return false;}
+				width=normalWidth=int(std::clamp(settings.width,320u,16384u));
+				height=normalHeight=int(std::clamp(settings.height,200u,16384u));
+				// The window system is chosen before anything is loaded, so only the
+				// libraries that host actually needs are required to be installed.
+				displayServer=ResolveVisualizerLinuxDisplay(options.display);
+				useX11=displayServer==VisualizerLinuxDisplay::X11;
+				std::string runtimeError;
+				if(!libraries.Load(runtimeError,displayServer)){Error(runtimeError.c_str());return false;}
+				if(!(useX11?InitializeX11():InitializeWayland()))return false;
+				logger.Info(TC("Linux window system: %s; renderer: %s; OpenGL %s"),VisualizerLinuxDisplayName(displayServer),
+					reinterpret_cast<const char*>(glGetString(GL_RENDERER)),reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 				backend=std::make_unique<VisualizerBackendGL>();
 				if(!backend->Initialize(options.font.c_str(),scale)){Error(backend->GetError());return false;}
 				view=std::make_unique<LinuxView>(settings,logger,*backend,*this);
@@ -641,9 +1111,13 @@ namespace uba
 				if(options.smokeFrames && frames>=options.smokeFrames && !options.screenshot.empty())
 					if(!Screenshot())Error("Cannot write screenshot");
 				if(glGetError()!=GL_NO_ERROR)Error("OpenGL rendering error");
-				frameCallback=wl_surface_frame(surface);
-				static const wl_callback_listener listener={[](void* d,wl_callback* cb,u32){auto& h=*static_cast<LinuxHost*>(d);wl_callback_destroy(cb);h.frameCallback=nullptr;}};
-				wl_callback_add_listener(frameCallback,&listener,this);
+				if(!useX11)
+				{
+					// Wayland throttles by frame callback; X11 relies on the swap interval.
+					frameCallback=wl_surface_frame(surface);
+					static const wl_callback_listener listener={[](void* d,wl_callback* cb,u32){auto& h=*static_cast<LinuxHost*>(d);wl_callback_destroy(cb);h.frameCallback=nullptr;}};
+					wl_callback_add_listener(frameCallback,&listener,this);
+				}
 				if(!eglSwapBuffers(eglDisplay,eglSurface))Error("eglSwapBuffers failed");
 				// Some EGL drivers acquire the new-size buffer on swap. Ensure a
 				// second frame after resizing, even for an otherwise idle trace.
@@ -887,7 +1361,7 @@ namespace uba
 				{
 					if(!backend->RunRegressionTests()){Error(backend->GetError());return 1;}
 					float oldScale=scale;
-					if(viewport)
+					if(viewport||useX11)
 					{
 						scale=1.5f;Resize();
 						if(!backend->RunRegressionTests()){Error(backend->GetError());return 1;}
@@ -900,13 +1374,15 @@ namespace uba
 					if(!view->m_filterString.empty()){Error("Regression: UTF-8 backspace");return 1;}
 					view->ShowHelp();view->Key(XKB_KEY_Escape,"",false,false);
 					if(view->m_helpVisible){Error("Regression: help dismissal");return 1;}
+					if(useX11&&!TestX11Clipboard())return 1;
 					if(!RunInteractionTests())return 1;
 					logger.Info(TC("Linux regressions passed: nested clips, cached-label translation, UTF-8, font metrics, DPI and help"));
 				}
 				auto nextUpdate=Clock::now();
 				while(running)
 				{
-					if(wl_display_dispatch_pending(display)<0){Error("Wayland disconnected");break;}
+					if(useX11){if(!PumpX11(0))break;}
+					else if(wl_display_dispatch_pending(display)<0){Error("Wayland disconnected");break;}
 					FlushClipboard();
 					auto now=Clock::now();
 					if(settingsSaveAt&&now>=settingsSaveAt)
@@ -949,13 +1425,17 @@ namespace uba
 						if(liveTestFinished) running=false;
 					}
 					if(!running)break;
-					// Pair prepare/read/cancel even on poll errors. A static completed
-					// trace blocks until input, rather than running an idle paint loop.
-					while(wl_display_prepare_read(display)!=0)
-						if(wl_display_dispatch_pending(display)<0){Error("Wayland dispatch failed");break;}
-					if(!running)break;
-					int flush=wl_display_flush(display);
-					if(flush<0 && errno!=EAGAIN){wl_display_cancel_read(display);Error("Wayland flush failed");break;}
+					int flush=0;
+					if(!useX11)
+					{
+						// Pair prepare/read/cancel even on poll errors. A static completed
+						// trace blocks until input, rather than running an idle paint loop.
+						while(wl_display_prepare_read(display)!=0)
+							if(wl_display_dispatch_pending(display)<0){Error("Wayland dispatch failed");break;}
+						if(!running)break;
+						flush=wl_display_flush(display);
+						if(flush<0 && errno!=EAGAIN){wl_display_cancel_read(display);Error("Wayland flush failed");break;}
+					}
 					int wait=-1;
 					now=Clock::now();
 					if(channel || (!view->m_paused && !view->m_traceView.finished && (view->m_usingNamed||!view->m_fileName.IsEmpty())))
@@ -963,6 +1443,9 @@ namespace uba
 					if(view->WantsPanelMotion()||view->WantsZoomFeedback())wait=wait<0?16:std::min(wait,16);
 					if(repeatKey){int r=std::max(0,int(nextRepeat-now));wait=wait<0?r:std::min(wait,r);}
 					if(settingsSaveAt){int s=std::max(0,int(settingsSaveAt-now));wait=wait<0?s:std::min(wait,s);}
+					// X11 needs no writable-side bookkeeping: Xlib owns its own buffer
+					// and the clipboard is served from SelectionRequest, not a pipe.
+					if(useX11){if(!PumpX11(wait))break;continue;}
 					std::vector<pollfd> fds{{wl_display_get_fd(display),short(POLLIN|(flush<0?POLLOUT:0)),0}};
 					for (auto& write : clipboardWrites) fds.push_back({write.fd,POLLOUT,0});
 					int ready=poll(fds.data(),fds.size(),wait);
@@ -1118,7 +1601,12 @@ namespace uba
 				else if(!m_filterString.empty()){m_filterString.clear();FilterChanged();}
 			}
 			else if(key==XKB_KEY_F1)ShowHelp();
-			else if(control&&(key==XKB_KEY_c||key==XKB_KEY_C))CopyTextToClipboard(GetTooltipCopyText(false));
+			else if(control&&(key==XKB_KEY_c||key==XKB_KEY_C))
+			{
+				// Match the Windows host: an empty selection leaves the clipboard alone.
+				auto selected=GetTooltipCopyText(false);
+				if(!selected.empty())CopyTextToClipboard(selected);
+			}
 			else if(control&&(key==XKB_KEY_a||key==XKB_KEY_A))SelectAllTooltipText();
 			else if(control&&key==XKB_KEY_Tab){SetActiveWorkView(!IsActiveWorkView());MarkSettingsDirty();}
 			else if(control&&(key==XKB_KEY_l||key==XKB_KEY_L))OpenMenu(VisualizerMenuKind::View,{20,20});
