@@ -1856,7 +1856,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							{
 								if (ViewRelevance.HasVelocity())
 								{
-									if (FVelocityMeshProcessor::PrimitiveHasVelocityForView(View, PrimitiveSceneProxy))
+									if (FVelocityMeshProcessor::ViewHasVelocity(View))
 									{
 										if (ViewRelevance.bVelocityRelevance &&
 											FOpaqueVelocityMeshProcessor::PrimitiveCanHaveVelocity(View.GetShaderPlatform(), PrimitiveSceneProxy) &&

@@ -861,7 +861,7 @@ bool FVelocityRendering::IsParallelVelocity(EShaderPlatform ShaderPlatform)
 		&& !IsMobilePlatform(ShaderPlatform);
 }
 
-bool FVelocityMeshProcessor::PrimitiveHasVelocityForView(const FViewInfo& View, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
+bool FVelocityMeshProcessor::ViewHasVelocity(const FViewInfo& View)
 {
 	// Skip if velocity rendering is unsupported.
 	if (!PlatformSupportsVelocityRendering(View.GetShaderPlatform()))
@@ -881,17 +881,6 @@ bool FVelocityMeshProcessor::PrimitiveHasVelocityForView(const FViewInfo& View, 
 	// Only enabled on mobile when TAA is enabled or we're rendering OpenXR motion vectors.
 	const bool bUsesTAA = (View.AntiAliasingMethod == AAM_TemporalAA);
 	if (IsMobilePlatform(View.GetShaderPlatform()) && !(bUsesTAA || View.Family->EngineShowFlags.StereoMotionVectors))
-	{
-		return false;
-	}
-
-	const FBoxSphereBounds& PrimitiveBounds = PrimitiveSceneProxy->GetBounds();
-	const float PrimitiveScreenRadiusSq = ComputeBoundsScreenRadiusSquared(PrimitiveBounds.Origin, PrimitiveBounds.SphereRadius, View);
-
-	const float MinScreenRadiusForVelocityPass = (View.FinalPostProcessSettings.MotionBlurPerObjectSize * 0.5f / 100.0f) * View.LODDistanceFactor;
-	const float MinScreenRadiusForVelocityPassSquared = FMath::Square(MinScreenRadiusForVelocityPass);
-
-	if (PrimitiveScreenRadiusSq < MinScreenRadiusForVelocityPassSquared)
 	{
 		return false;
 	}
@@ -1021,7 +1010,7 @@ void FOpaqueVelocityMeshProcessor::AddMeshBatch(
 		checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
 		FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
 
-		if (!PrimitiveHasVelocityForView(*ViewInfo, PrimitiveSceneProxy))
+		if (!ViewHasVelocity(*ViewInfo))
 		{
 			return;
 		}
@@ -1163,7 +1152,7 @@ void FTranslucentVelocityMeshProcessor::AddMeshBatch(
 		checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
 		FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
 
-		if (!PrimitiveHasVelocityForView(*ViewInfo, PrimitiveSceneProxy))
+		if (!ViewHasVelocity(*ViewInfo))
 		{
 			return;
 		}

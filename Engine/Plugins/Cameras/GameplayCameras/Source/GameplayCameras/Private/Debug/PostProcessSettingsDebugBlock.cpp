@@ -221,7 +221,6 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 
 		UE_DRAW_PP(MotionBlurAmount);
 		UE_DRAW_PP(MotionBlurMax);
-		UE_DRAW_PP(MotionBlurPerObjectSize);
 		UE_DRAW_PP(ScreenSpaceReflectionQuality);
 		UE_DRAW_PP(ScreenSpaceReflectionIntensity);
 		UE_DRAW_PP(ScreenSpaceReflectionMaxRoughness);
@@ -542,7 +541,6 @@ void FPostProcessSettingsDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSl
 
 		UE_DRAW_PP(MotionBlurAmount);
 		UE_DRAW_PP(MotionBlurMax);
-		UE_DRAW_PP(MotionBlurPerObjectSize);
 		UE_DRAW_PP(ScreenSpaceReflectionQuality);
 		UE_DRAW_PP(ScreenSpaceReflectionIntensity);
 		UE_DRAW_PP(ScreenSpaceReflectionMaxRoughness);

@@ -597,9 +597,19 @@ public:
 	UPROPERTY(interp, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "0.0", ClampMax = "100.0", DisplayName = "Max"))
 	float MotionBlurMax = 50;
 
-	/** The minimum projected screen radius for a primitive to be drawn in the velocity pass.Percentage of screen width, smaller numbers cause more draw calls, default: 4 % */
-	UPROPERTY(interp, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "0.0", UIMax = "100.0", DisplayName = "Per Object Size"))
+	UE_DEPRECATED(6.0, "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement."))
 	float MotionBlurPerObjectSize = 4;
+
+	// Workaround for clang deprecation warnings for the deprecated member in implicitly-defined special member functions
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS() = default;
+	~FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS() = default;
+	FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS(const FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS&) = default;
+	FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS(FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS&&) = default;
+	FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS& operator=(const FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS&) = default;
+	FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS& operator=(FDisplayClusterConfigurationICVFX_CameraMotionBlurOverridePPS&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT(BlueprintType)

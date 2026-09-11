@@ -168,7 +168,6 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 
 		UE_SET_PP(MotionBlurAmount);
 		UE_SET_PP(MotionBlurMax);
-		UE_SET_PP(MotionBlurPerObjectSize);
 		UE_SET_PP(ScreenSpaceReflectionQuality);
 		UE_SET_PP(ScreenSpaceReflectionIntensity);
 		UE_SET_PP(ScreenSpaceReflectionMaxRoughness);
@@ -469,7 +468,6 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(DepthOfFieldVignetteSize);
 		UE_LERP_PP(MotionBlurAmount);
 		UE_LERP_PP(MotionBlurMax);
-		UE_LERP_PP(MotionBlurPerObjectSize);
 		UE_LERP_PP(ScreenSpaceReflectionQuality);
 		UE_LERP_PP(ScreenSpaceReflectionIntensity);
 		UE_LERP_PP(ScreenSpaceReflectionMaxRoughness);

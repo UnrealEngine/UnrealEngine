@@ -1281,7 +1281,8 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_MotionBlurTargetFPS : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement.")
+	UPROPERTY()
 	uint8 bOverride_MotionBlurPerObjectSize:1;
 
 	UPROPERTY()
@@ -2428,8 +2429,8 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Motion Blur", meta=(ClampMin = "0", ClampMax = "120", editcondition = "bOverride_MotionBlurTargetFPS", DisplayName = "Target FPS"))
 	int32 MotionBlurTargetFPS;
 
-	/** The minimum projected screen radius for a primitive to be drawn in the velocity pass, percentage of screen width. smaller numbers cause more draw calls, default: 4% */
-	UPROPERTY(interp, BlueprintReadWrite, Category="Rendering Features|Motion Blur", meta=(ClampMin = "0.0", UIMax = "100.0", editcondition = "bOverride_MotionBlurPerObjectSize", DisplayName = "Per Object Size"))
+	UE_DEPRECATED(6.0, "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement."))
 	float MotionBlurPerObjectSize;
 
 	UPROPERTY()

@@ -1845,7 +1845,6 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(DepthOfFieldAspectRatioScalar);
 		LERP_PP(MotionBlurAmount);
 		LERP_PP(MotionBlurMax);
-		LERP_PP(MotionBlurPerObjectSize);
 		LERP_PP(ScreenSpaceReflectionQuality);
 		LERP_PP(ScreenSpaceReflectionIntensity);
 		LERP_PP(ScreenSpaceReflectionMaxRoughness);

@@ -292,7 +292,7 @@ enum class EInterchangePropertyTracks : int32
 	CameraPostProcessSettingsLumenSkylightLeakingTint,
 	CameraPostProcessSettingsMotionBlurAmount,
 	CameraPostProcessSettingsMotionBlurMax,
-	CameraPostProcessSettingsMotionBlurPerObjectSize,
+	CameraPostProcessSettingsMotionBlurPerObjectSize UE_DEPRECATED(6.0, "FPostProcessSettings::MotionBlurPerObjectSize is deprecated, this track no longer resolves to a property."),
 	CameraPostProcessSettingsPathTracingMaxBounces,
 	CameraPostProcessSettingsPathTracingMaxPathIntensity,
 	CameraPostProcessSettingsRayTracingAO,

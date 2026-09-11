@@ -616,9 +616,6 @@ void FDisplayClusterConfigurationICVFX_CameraMotionBlur::SetupViewInfo(const FDi
 
 		InOutViewInfo.PostProcessSettings.MotionBlurMax = MotionBlurPPS.MotionBlurMax;
 		InOutViewInfo.PostProcessSettings.bOverride_MotionBlurMax = true;
-
-		InOutViewInfo.PostProcessSettings.MotionBlurPerObjectSize = MotionBlurPPS.MotionBlurPerObjectSize;
-		InOutViewInfo.PostProcessSettings.bOverride_MotionBlurPerObjectSize = true;
 	}
 }
 

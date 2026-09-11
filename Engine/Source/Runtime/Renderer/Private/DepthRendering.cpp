@@ -1066,7 +1066,7 @@ void FDepthPassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 					checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
 					FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
 
-					if (FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForView(*ViewInfo, PrimitiveSceneProxy))
+					if (FOpaqueVelocityMeshProcessor::ViewHasVelocity(*ViewInfo))
 					{
 						bDraw = false;
 					}

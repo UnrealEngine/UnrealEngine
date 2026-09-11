@@ -169,8 +169,8 @@ public:
 
 	FMeshPassProcessorRenderState PassDrawRenderState;
 
-	/* Checks whether the primitive should emit velocity for the current view by comparing screen space size against a threshold. */
-	static bool PrimitiveHasVelocityForView(const FViewInfo& View, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
+	/* Checks whether the view has velocity. */
+	static bool ViewHasVelocity(const FViewInfo& View);
 
 protected:
 	bool Process(

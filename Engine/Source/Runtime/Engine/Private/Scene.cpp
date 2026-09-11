@@ -647,7 +647,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MotionBlurAmount = 0.5f;
 	MotionBlurMax = 5.0f;
 	MotionBlurTargetFPS = 30;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionBlurPerObjectSize = 0.f;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ScreenPercentage_DEPRECATED = 100.0f;
 	ReflectionsType_DEPRECATED = EReflectionsType::RayTracing;
 
