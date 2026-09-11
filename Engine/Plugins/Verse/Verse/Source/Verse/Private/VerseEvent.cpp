@@ -128,19 +128,6 @@ FVerseResult event::Await(TVerseCall<FVerseValue> Call)
 	return Call.Suspend(ActiveContext);
 }
 
-TInterfaceInstance<cancelable> subscribable_event_intrnl::Subscribe(TVerseFunction<void(FVerseValue const&)> Callback)
-{
-	event_subscription* Subscription = NewObject<event_subscription>();
-	SubscribeInternal(Subscription, Callback);
-
-	::Verse::Stm::OnRollback([this, Subscription]()
-		{
-			UnsubscribeInternal(Subscription);
-		});
-
-	return Subscription;
-}
-
 void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVerseFunction<void(FVerseValue const&)> Callback)
 {
 	if (!FContentScopeGuard::IsActive())
@@ -188,6 +175,19 @@ void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVer
 		});
 		
 	NotifyListenersChanged();
+}
+
+TInterfaceInstance<cancelable> event::Subscribe(TVerseFunction<void(FVerseValue const&)> Callback)
+{
+	event_subscription* Subscription = NewObject<event_subscription>();
+	SubscribeInternal(Subscription, Callback);
+
+	::Verse::Stm::OnRollback([this, Subscription]()
+		{
+			UnsubscribeInternal(Subscription);
+		});
+
+	return Subscription;
 }
 
 void event::Unsubscribe(TNonNullPtr<event_subscription> Subscription)

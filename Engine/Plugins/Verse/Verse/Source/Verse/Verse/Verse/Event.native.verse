@@ -8,7 +8,7 @@ event_base_intrnl<native><epic_internal> := class{}
 
 @doc("A *recurring*, successively signaled parametric `event` with a `payload` allowing a {
       }simple mechanism to coordinate between concurrent tasks.")
-event<native><public>(t:type) := class(event_base_intrnl, signalable(t), awaitable(t)):
+event<native><public>(t:type) := class(event_base_intrnl, signalable(t), awaitable(t), @available{MinUploadedAtFNVersion:=4300} listenable(t)):
 
     @doc("Suspends the current task until another task calls `Signal`.\n{
          }If called during another invocation of `Signal`, the the task will still suspend {
@@ -22,6 +22,11 @@ event<native><public>(t:type) := class(event_base_intrnl, signalable(t), awaitab
          }much work as it can until it encounters a blocking call, whereupon it will {
          }transfer control to the next suspended task.")
     Signal<native><override>(Val:t):void
+
+    @available{MinUploadedAtFNVersion:=4300}
+    @doc("Registers `Callback` to be invoked each time `Signal` is called.\n{
+         }Call `Cancel` on the returned `cancelable` to unregister `Callback`.")
+    Subscribe<native><override>(Callback(:t):void)<transacts>:cancelable
 
 @doc("A *recurring*, successively signaled event allowing a simple mechanism to coordinate {
      }between concurrent tasks.")
