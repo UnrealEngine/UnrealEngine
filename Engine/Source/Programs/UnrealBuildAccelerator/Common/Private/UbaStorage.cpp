@@ -624,7 +624,8 @@ namespace uba
 		if (hasExternalMapping && storeCompressed && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 		{
 			FileHandle compressedHandle = InvalidFileHandle;
-			if (OpenFileSequentialRead(m_logger, fileName, compressedHandle, false, false, false))
+			// External mapping does not have to have a file on disk, and OpenFileSequentialRead succeeds with an invalid handle then
+			if (OpenFileSequentialRead(m_logger, fileName, compressedHandle, false, false, false) && compressedHandle != InvalidFileHandle)
 			{
 				auto compressedFileGuard = MakeGuard([&]() { CloseFile(fileName, compressedHandle); });
 				// The provider recorded this when the compressed file was written, so avoid another metadata query.
