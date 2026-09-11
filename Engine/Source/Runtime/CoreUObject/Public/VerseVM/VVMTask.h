@@ -64,7 +64,7 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	// Where execution should continue when resuming.
 	FOp* ResumePC{nullptr};
 	TWriteBarrier<VFrame> ResumeFrame;
-	VReturnSlot ResumeSlot; // May point into ResumeFrame or one of its ancestors.
+	FReturnSlot ResumeSlot; // May point into ResumeFrame or one of its ancestors.
 
 	// Where execution should continue when suspending.
 	FOp* YieldPC;

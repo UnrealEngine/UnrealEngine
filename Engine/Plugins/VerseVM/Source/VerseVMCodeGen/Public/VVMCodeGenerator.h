@@ -48,7 +48,7 @@ struct VTupleType;
 class CCodeResult;
 
 // A number of useful code generation parameters bundled together
-struct FVmCodeGeneratorConfig
+struct AUTORTFM_DISABLE FVmCodeGeneratorConfig
 {
 	FAllocationContext Context;
 	uLang::CSemanticProgram& InProgram;
@@ -218,7 +218,7 @@ private:
 };
 
 // Information about how to schedule the initialization of a class or module.
-struct FGlobalInitializer
+struct AUTORTFM_DISABLE FGlobalInitializer
 {
 	enum
 	{

@@ -49,7 +49,7 @@ protected:
 };
 
 // Base struct for all bytecode suspension capture structs.
-struct FBytecodeSuspensionCaptures
+struct AUTORTFM_DISABLE FBytecodeSuspensionCaptures
 {
 	FBytecodeSuspensionCaptures() = default;
 

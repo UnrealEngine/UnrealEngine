@@ -18,9 +18,9 @@ VUniqueString& EmptyString(TContext&& Context)
 	return VUniqueString::New(::Forward<TContext>(Context), "");
 }
 
-struct FEmptyLocationOpEmitter : FOpEmitter
+struct AUTORTFM_DISABLE FEmptyLocationOpEmitter : FOpEmitter
 {
-	AUTORTFM_DISABLE FEmptyLocationOpEmitter(FAllocationContext Context, uint32 NumPositionalParameters, uint32 NumNamedParameters)
+	FEmptyLocationOpEmitter(FAllocationContext Context, uint32 NumPositionalParameters, uint32 NumNamedParameters)
 		: FOpEmitter(Context, EmptyString(Context), EmptyString(Context), /*Package*/ nullptr, /*bCanAccessEpicInternal*/ false, NumPositionalParameters, NumNamedParameters)
 	{
 	}

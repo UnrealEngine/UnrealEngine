@@ -52,7 +52,7 @@ namespace UE::Core::Private::Function
 		/**
 		 * Creates a copy of itself into the storage and returns a pointer to the new object within it.
 		 */
-		virtual void* CloneToEmptyStorage(FFunctionStorage* Storage) const = 0;
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual void* CloneToEmptyStorage(FFunctionStorage* Storage) const = 0;
 
 		/**
 		 * Returns the address of the object.

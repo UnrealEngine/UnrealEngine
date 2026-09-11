@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMBytecodeAnalysis.h"
 
@@ -11,7 +12,7 @@ namespace Verse
 {
 
 // Mapping from register index to name. VProcedures hold an array of such mappings.
-struct FRegisterName
+struct AUTORTFM_DISABLE FRegisterName
 {
 	FRegisterIndex Index;
 	TWriteBarrier<VUniqueString> Name;

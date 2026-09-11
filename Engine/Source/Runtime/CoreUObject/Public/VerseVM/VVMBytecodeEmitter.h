@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
 #include "VerseVM/VVMBytecode.h"
@@ -19,7 +20,7 @@ namespace Verse
 struct VProcedure;
 struct FAllocationContext;
 
-struct FOpEmitter
+struct AUTORTFM_DISABLE FOpEmitter
 {
 	struct FLabel
 	{

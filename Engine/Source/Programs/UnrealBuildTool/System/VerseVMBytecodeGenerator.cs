@@ -267,7 +267,7 @@ namespace UnrealBuildTool
 			// Emit bytecode structs.
 			foreach (Instruction Inst in Instructions)
 			{
-				S.Append($"struct {Inst.CppName} : public FOp\n");
+				S.Append($"struct AUTORTFM_DISABLE {Inst.CppName} : public FOp\n");
 				S.Append("{\n");
 
 				// Define fields
@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 				S.Append('\n');
 
 				S.Append("    template <typename FunctionType>\n");
-				S.Append("    AUTORTFM_INFER void ForEachJump(FunctionType&& Function)\n");
+				S.Append("    void ForEachJump(FunctionType&& Function)\n");
 				S.Append("    {\n");
 				foreach (Constant Const in Inst.Consts.Where(C => C.IsJump()))
 				{
@@ -408,7 +408,7 @@ namespace UnrealBuildTool
 			// Emit captures structs.
 			foreach (Instruction Inst in Instructions.Where(I => I._Suspends))
 			{
-				S.Append($"struct {Inst.CppCapturesName} : public FBytecodeSuspensionCaptures\n");
+				S.Append($"struct AUTORTFM_DISABLE {Inst.CppCapturesName} : public FBytecodeSuspensionCaptures\n");
 				S.Append("{\n");
 
 				// Generate the fields.
@@ -620,7 +620,7 @@ namespace UnrealBuildTool
 		private static void EmitReflectionMethods(StringBuilder S, Instruction Inst, bool bIsSuspensionCapture)
 		{
 			S.Append("    template <typename FunctionType>\n");
-			S.Append("    AUTORTFM_INFER void ForEachOperand(FunctionType&& Function)\n");
+			S.Append("    void ForEachOperand(FunctionType&& Function)\n");
 			S.Append("    {\n");
 			foreach (Argument Arg in Inst.Args)
 			{
@@ -651,7 +651,7 @@ namespace UnrealBuildTool
 
 			foreach (Instruction Inst in Instructions.Where(I => I._Suspends))
 			{
-				S.Append($"FORCEINLINE {Inst.CppCapturesName} MakeCaptures({Inst.CppName}& Op)\n{{\n");
+				S.Append($"AUTORTFM_DISABLE FORCEINLINE {Inst.CppCapturesName} MakeCaptures({Inst.CppName}& Op)\n{{\n");
 
 				if (Inst._CapturesIncomingEffectToken)
 				{

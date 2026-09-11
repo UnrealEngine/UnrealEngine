@@ -441,7 +441,7 @@ FTask* FCFG::FindCurrentTask(uint32 BytecodeOffset)
 }
 
 template <typename FunctionType>
-static void ForEachDef(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
+AUTORTFM_DISABLE static void ForEachDef(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 {
 	Op->ForEachReg(Procedure, [&](EOperandRole Role, FRegisterIndex Register) {
 		if (IsAnyDef(Role))
@@ -452,7 +452,7 @@ static void ForEachDef(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 }
 
 template <typename FunctionType>
-static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
+AUTORTFM_DISABLE static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 {
 	Op->ForEachReg(Procedure, [&](EOperandRole Role, FRegisterIndex Register) {
 		if (IsAnyUse(Role))
@@ -465,7 +465,7 @@ static void ForEachUse(VProcedure& Procedure, FOp* Op, FunctionType&& Function)
 template <typename T>
 concept COpCall = std::is_same_v<T, FOpCall> || std::is_same_v<T, FOpCallWithSelf>;
 
-bool MayYield(FOp& Op)
+AUTORTFM_DISABLE bool MayYield(FOp& Op)
 {
 	auto HandleOp = []<typename TOp>(TOp&) {
 		return TOp::bYields;
@@ -516,7 +516,7 @@ AUTORTFM_DISABLE FOp* FindUnwindPC(VProcedure& Procedure, FOp& Op)
 // `FBasicBlock`'s fact for forward analyses, but should be applied beforehand
 // for backward analyses.
 template <typename FunctionType>
-static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, FunctionType F)
+AUTORTFM_DISABLE static void ForEachImplicitSuccessor(VProcedure& Procedure, FCFG& CFG, FOp& Op, FunctionType F)
 {
 	uint32 BytecodeOffset = Procedure.BytecodeOffset(Op);
 	if (FFailureContext* FailureContext = CFG.FindCurrentFailureContext(BytecodeOffset))
@@ -603,7 +603,7 @@ TUniquePtr<FLiveness> ComputeBytecodeLiveness(FCFG& CFG, VProcedure& Procedure)
 	return Result;
 }
 
-struct FInterferenceGraph
+struct AUTORTFM_DISABLE FInterferenceGraph
 {
 	TArray<TSet<FRegisterIndex>> InterferenceEdges;
 
@@ -840,7 +840,7 @@ void AllocateRegisters(VProcedure& Procedure, FCFG& CFG)
 }
 
 template <typename T>
-static decltype(auto) Pop(TArray<T>& Buffer, FBitArray& Set)
+AUTORTFM_DISABLE static decltype(auto) Pop(TArray<T>& Buffer, FBitArray& Set)
 {
 	auto Value = Buffer.Pop();
 	Set[Value] = false;
@@ -848,7 +848,7 @@ static decltype(auto) Pop(TArray<T>& Buffer, FBitArray& Set)
 }
 
 template <typename T, typename U>
-static decltype(auto) Push(TArray<T>& Buffer, FBitArray& Set, U&& Value)
+AUTORTFM_DISABLE static decltype(auto) Push(TArray<T>& Buffer, FBitArray& Set, U&& Value)
 {
 	if (Set[Value])
 	{
@@ -874,7 +874,7 @@ concept CTransform = CFact<TFact> && requires(VProcedure& Procedure, FCFG& CFG, 
 };
 
 template <CFact TFact, CAnalyze<TFact> TAnalyze, CTransform<TFact> TTransform>
-static void ForwardAnalyzeAndTransform(
+AUTORTFM_DISABLE static void ForwardAnalyzeAndTransform(
 	VProcedure& Procedure,
 	FCFG& CFG,
 	TAnalyze Analyze,
@@ -945,20 +945,20 @@ static void ForwardAnalyzeAndTransform(
 // that _may_ be evaluated before the current instruction.
 namespace ReachingResumptions
 {
-struct FFact
+struct AUTORTFM_DISABLE FFact
 {
 	TSet<uint32> BytecodeOffsets;
 };
 
 template <typename T>
-static bool Union(TSet<T>& Left, const TSet<T>& Right)
+AUTORTFM_DISABLE static bool Union(TSet<T>& Left, const TSet<T>& Right)
 {
 	auto Num = Left.Num();
 	Left.Append(Right);
 	return Num != Left.Num();
 }
 
-static bool Join(FFact& Left, const FFact& Right)
+AUTORTFM_DISABLE static bool Join(FFact& Left, const FFact& Right)
 {
 	return Union(Left.BytecodeOffsets, Right.BytecodeOffsets);
 }
@@ -999,7 +999,7 @@ AUTORTFM_DISABLE static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFac
 namespace DominatingResets
 {
 // Registers of dominating `Reset`s, partitioned by failure context.
-struct FFact
+struct AUTORTFM_DISABLE FFact
 {
 	ReachingResumptions::FFact ReachingResumptions;
 
@@ -1045,7 +1045,7 @@ struct FFact
 	}
 };
 
-static bool Intersection(FBitArray& Left, const FBitArray& Right)
+AUTORTFM_DISABLE static bool Intersection(FBitArray& Left, const FBitArray& Right)
 {
 	bool bChanged = false;
 	// See BitwiseOperatorImpl.  The passed function's parameters are flipped
@@ -1061,7 +1061,7 @@ static bool Intersection(FBitArray& Left, const FBitArray& Right)
 	return bChanged;
 }
 
-static void Add(FBitArray& This, int32 Index)
+AUTORTFM_DISABLE static void Add(FBitArray& This, int32 Index)
 {
 	if (Index >= This.Num())
 	{
@@ -1070,12 +1070,12 @@ static void Add(FBitArray& This, int32 Index)
 	This[Index] = true;
 }
 
-static bool Contains(const FBitArray& This, int32 Index)
+AUTORTFM_DISABLE static bool Contains(const FBitArray& This, int32 Index)
 {
 	return Index < This.Num() && This[Index];
 }
 
-static bool Join(FFact& Left, const FFact& Right)
+AUTORTFM_DISABLE static bool Join(FFact& Left, const FFact& Right)
 {
 	bool bChanged = false;
 	bChanged |= Join(Left.ReachingResumptions, Right.ReachingResumptions);

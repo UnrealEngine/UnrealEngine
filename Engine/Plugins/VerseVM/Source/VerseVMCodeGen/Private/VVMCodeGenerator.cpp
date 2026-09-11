@@ -205,7 +205,7 @@ AUTORTFM_DISABLE static CCodeResult GetLiteral(const FVmCodeGeneratorConfig& Con
 }
 
 // An invocation of a defer block, on the way to an outer jump target.
-struct FDeferThunk
+struct AUTORTFM_DISABLE FDeferThunk
 {
 	FOpEmitter::FLabel ThunkLabel;
 	FRegisterIndex ThunkParam;
@@ -218,7 +218,7 @@ struct FDeferThunk
 		, ThunkParam(Param) {}
 };
 
-struct FDefer
+struct AUTORTFM_DISABLE FDefer
 {
 	// The scope exit targets at the point of this defer.
 	// Exits across this defer will go to one of these next.
@@ -229,13 +229,13 @@ struct FDefer
 	TFunction<void()> Compile;
 };
 
-struct FForFailLabel
+struct AUTORTFM_DISABLE FForFailLabel
 {
 	FOpEmitter::FLabel OnFail;
 	TOptional<FFailureContextId> Id;
 };
 
-struct FFastFailureContext
+struct AUTORTFM_DISABLE FFastFailureContext
 {
 	FOpEmitter::FLabel OnFail;
 	FRegisterIndex LeniencyIndicator;

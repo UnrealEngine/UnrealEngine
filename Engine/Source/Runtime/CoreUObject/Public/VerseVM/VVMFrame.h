@@ -24,7 +24,7 @@ struct AUTORTFM_DISABLE VFrame : VCell
 
 	FOp* CallerPC{nullptr};
 	TWriteBarrier<VFrame> CallerFrame;
-	VReturnSlot ReturnSlot;
+	FReturnSlot ReturnSlot;
 
 	TWriteBarrier<VProcedure> Procedure;
 	const uint32 NumRegisters;

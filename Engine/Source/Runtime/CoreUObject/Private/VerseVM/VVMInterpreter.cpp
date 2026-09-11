@@ -1048,9 +1048,9 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <bool bTrailed>
-	V_FORCEINLINE static ECompares DefReturnSlotImpl(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	V_FORCEINLINE static ECompares DefReturnSlotImpl(FRunningContext Context, FTrail& Trail, FReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
-		if (ReturnSlot.Kind == VReturnSlot::EReturnKind::RestValue)
+		if (ReturnSlot.Kind == FReturnSlot::EReturnKind::RestValue)
 		{
 			if (ReturnSlot.RestValue)
 			{
@@ -1070,18 +1070,18 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			checkSlow(ReturnSlot.Kind == VReturnSlot::EReturnKind::Value);
+			checkSlow(ReturnSlot.Kind == FReturnSlot::EReturnKind::Value);
 			// If this ends up doing a placeholder unification, placeholder unifications are always trailed.
 			return Def(Context, Trail, ReturnSlot.Value.Get(), Value, SuspensionsToFire);
 		}
 	}
 
-	ECompares DefReturnSlotTrailed(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	ECompares DefReturnSlotTrailed(FTrail& Trail, FReturnSlot& ReturnSlot, VValue Value)
 	{
 		return DefReturnSlotImpl<true>(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	ECompares DefReturnSlot(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	ECompares DefReturnSlot(FTrail& Trail, FReturnSlot& ReturnSlot, VValue Value)
 	{
 		return DefReturnSlotImpl<false>(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}

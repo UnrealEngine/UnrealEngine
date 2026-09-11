@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
@@ -12,7 +13,7 @@ namespace Verse
 {
 struct VFrame;
 
-struct VReturnSlot
+struct AUTORTFM_DISABLE FReturnSlot
 {
 	enum class EReturnKind : uint8
 	{
@@ -21,7 +22,7 @@ struct VReturnSlot
 	};
 
 	template <typename ReturnSlotType>
-	VReturnSlot(FAllocationContext Context, ReturnSlotType ReturnSlot)
+	FReturnSlot(FAllocationContext Context, ReturnSlotType ReturnSlot)
 	{
 		Set(Context, ReturnSlot);
 	}
@@ -77,7 +78,7 @@ struct VReturnSlot
 	}
 
 	template <typename TVisitor>
-	friend void Visit(TVisitor& Visitor, VReturnSlot& Value)
+	friend void Visit(TVisitor& Visitor, FReturnSlot& Value)
 	{
 		Visitor.Visit(Value.EffectToken, TEXT("ReturnEffectToken"));
 		if (Value.Kind == EReturnKind::Value)

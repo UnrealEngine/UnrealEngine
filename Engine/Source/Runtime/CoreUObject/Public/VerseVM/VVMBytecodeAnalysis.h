@@ -17,7 +17,7 @@ namespace BytecodeAnalysis
 using FBlockIndex = uint32;
 
 // A basic block is a list of bytecode instructions with a set of predecessors and successors.
-struct FBasicBlock
+struct AUTORTFM_DISABLE FBasicBlock
 {
 	FBlockIndex Index{std::numeric_limits<uint32>::max()};
 
@@ -35,7 +35,7 @@ struct FBasicBlock
 	TArray<FBasicBlock*> Successors;
 };
 
-struct FFailureContext
+struct AUTORTFM_DISABLE FFailureContext
 {
 	FFailureContext(FFailureContextId Id, FOp* FailurePC, FFailureContext* Parent)
 		: Id(Id)
@@ -48,7 +48,7 @@ struct FFailureContext
 	FFailureContext* Parent;
 };
 
-struct FTask
+struct AUTORTFM_DISABLE FTask
 {
 	FTask(FOp* YieldPC)
 		: YieldPC(YieldPC)
@@ -59,7 +59,7 @@ struct FTask
 
 // A CFG is composed of a list of basic blocks and some metadata to tell us about which instructions
 // belong in which tasks and/or failure contexts.
-struct FCFG
+struct AUTORTFM_DISABLE FCFG
 {
 	TArray<TUniquePtr<FBasicBlock>> Blocks;
 	TArray<TUniquePtr<FFailureContext>> FailureContexts;
@@ -88,7 +88,7 @@ struct FCFG
 using FBitArray = TBitArray<>;
 
 // Bitset used to represent the live set of registers at a point in the program.
-struct FLiveSet
+struct AUTORTFM_DISABLE FLiveSet
 {
 	FLiveSet(uint32 Num)
 	{
@@ -156,7 +156,7 @@ struct AUTORTFM_DISABLE FLiveness
 	TArray<FLiveSet> LiveIn;
 };
 
-struct FLiveRange
+struct AUTORTFM_DISABLE FLiveRange
 {
 	bool IsDead() const
 	{

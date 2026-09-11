@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -36,7 +37,7 @@ enum class EOpcode : FOpcodeInt
 
 COREUOBJECT_API const char* ToString(EOpcode Opcode);
 
-inline bool IsBranch(EOpcode Opcode)
+AUTORTFM_DISABLE inline bool IsBranch(EOpcode Opcode)
 {
 	switch (Opcode)
 	{
@@ -67,7 +68,7 @@ inline bool IsBranch(EOpcode Opcode)
 	}
 }
 
-inline bool IsTerminal(EOpcode Opcode)
+AUTORTFM_DISABLE inline bool IsTerminal(EOpcode Opcode)
 {
 	switch (Opcode)
 	{
@@ -81,7 +82,7 @@ inline bool IsTerminal(EOpcode Opcode)
 	}
 }
 
-inline bool MightFallThrough(EOpcode Opcode)
+AUTORTFM_DISABLE inline bool MightFallThrough(EOpcode Opcode)
 {
 	if (IsTerminal(Opcode))
 	{
@@ -135,7 +136,7 @@ enum class EOperandRole : uint8
 	UnifyDef,
 };
 
-inline bool IsAnyDef(EOperandRole Role)
+AUTORTFM_DISABLE inline bool IsAnyDef(EOperandRole Role)
 {
 	switch (Role)
 	{
@@ -148,7 +149,7 @@ inline bool IsAnyDef(EOperandRole Role)
 	}
 }
 
-inline bool IsAnyUse(EOperandRole Role)
+AUTORTFM_DISABLE inline bool IsAnyUse(EOperandRole Role)
 {
 	switch (Role)
 	{
@@ -161,7 +162,7 @@ inline bool IsAnyUse(EOperandRole Role)
 	}
 }
 
-struct FRegisterIndex
+struct AUTORTFM_DISABLE FRegisterIndex
 {
 	static constexpr uint32 UNINITIALIZED = INT32_MAX;
 
@@ -191,18 +192,18 @@ struct FRegisterIndex
 	}
 };
 
-inline uint32 GetTypeHash(FRegisterIndex Register)
+AUTORTFM_DISABLE inline uint32 GetTypeHash(FRegisterIndex Register)
 {
 	return ::GetTypeHash(Register.Index);
 }
 
-struct FConstantIndex
+struct AUTORTFM_DISABLE FConstantIndex
 {
 	// Unsigned, but must be less than or equal to INT32_MAX
 	uint32 Index;
 };
 
-struct FValueOperand
+struct AUTORTFM_DISABLE FValueOperand
 {
 	static constexpr uint32 UNINITIALIZED = INT32_MAX;
 
@@ -257,7 +258,7 @@ struct FValueOperand
 };
 
 template <typename OperandType>
-struct TOperandRange
+struct AUTORTFM_DISABLE TOperandRange
 {
 	int32 Index;
 	int32 Num;
@@ -273,7 +274,7 @@ constexpr uint8 OpAlignment = alignof(void*);
 
 struct FLabelOffset;
 
-struct alignas(OpAlignment) FOp
+struct alignas(OpAlignment) AUTORTFM_DISABLE FOp
 {
 	EOpcode Opcode;
 
@@ -313,7 +314,7 @@ private:
 	static void ForEachJumpImpl(VProcedure&, FLabelOffset&, const TCHAR* Name, FunctionType&&);
 };
 
-struct FLabelOffset
+struct AUTORTFM_DISABLE FLabelOffset
 {
 	int32 Offset; // In bytes, relative to the address of this FLabelOffset
 
@@ -331,7 +332,7 @@ struct FLabelOffset
 
 // A range of opcode bytes, with a target label for unwinding from calls within that range.
 // VProcedure holds a sorted array of non-overlapping unwind edges.
-struct FUnwindEdge
+struct AUTORTFM_DISABLE FUnwindEdge
 {
 	int32 Begin; // Exclusive
 	int32 End;   // Inclusive
@@ -347,7 +348,7 @@ struct FUnwindEdge
 };
 
 // Mapping of a parameter name to its corresponding register. VProcedures hold an array of such mappings.
-struct FNamedParam
+struct AUTORTFM_DISABLE FNamedParam
 {
 	TWriteBarrier<VUniqueString> Name;
 	FRegisterIndex Index;
@@ -370,7 +371,7 @@ struct FNamedParam
 
 // Mapping from an opcode offset to a location.  VProcedure holds a sorted array of such
 // mappings where an op's location is the latest entry with an equal or lesser offset.
-struct FOpLocation
+struct AUTORTFM_DISABLE FOpLocation
 {
 	int32 Begin;
 	FLocation Location;
@@ -383,9 +384,9 @@ struct FOpLocation
 	}
 };
 
-COREUOBJECT_API const FLocation* GetLocation(FOpLocation* First, FOpLocation* Last, uint32 OpOffset);
+AUTORTFM_DISABLE COREUOBJECT_API const FLocation* GetLocation(FOpLocation* First, FOpLocation* Last, uint32 OpOffset);
 
-struct FFailureContextId
+struct AUTORTFM_DISABLE FFailureContextId
 {
 	uint32 Id;
 
