@@ -2049,28 +2049,31 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
 
 	if (bPoolingEnabled)
 	{
-		const EMetalMemoryClass MemoryClass = MetalMemoryClassForResourceOptions(Desc->resourceOptions());
-		const ERHIPoolResourceTypes ResourceType = (Desc->usage() & MTL::TextureUsageRenderTarget)
-			? ERHIPoolResourceTypes::RTDSTextures
-			: ERHIPoolResourceTypes::NonRTDSTextures;
-
-		if (FMetalPoolAllocator* Allocator = FindPoolAllocator(MemoryClass, ResourceType, ERHIResourceAllocationStrategy::PlacedResource, 1))
+		if (Desc->storageMode() != MTL::StorageModeMemoryless)
 		{
-			if (MTLTexturePtr Texture = Allocator->AllocateTexture(Desc, Surface))
+			const EMetalMemoryClass MemoryClass = MetalMemoryClassForResourceOptions(Desc->resourceOptions());
+			const ERHIPoolResourceTypes ResourceType = (Desc->usage() & MTL::TextureUsageRenderTarget)
+				? ERHIPoolResourceTypes::RTDSTextures
+				: ERHIPoolResourceTypes::NonRTDSTextures;
+
+			if (FMetalPoolAllocator* Allocator = FindPoolAllocator(MemoryClass, ResourceType, ERHIResourceAllocationStrategy::PlacedResource, 1))
 			{
-				// Records where the texture came from so OnAllocationMoved can resolve the pool.
-				// Without it the surface has no way back to its allocator and declines every move.
-				if (Surface != nullptr)
+				if (MTLTexturePtr Texture = Allocator->AllocateTexture(Desc, Surface))
 				{
-					checkf(Surface->PoolAllocator == nullptr || Surface->PoolAllocator == Allocator,
-						TEXT("Surface's blocks moved between pool allocator instances; PoolAllocator assumes they never do."));
-					Surface->PoolAllocator = Allocator;
+					// Records where the texture came from so OnAllocationMoved can resolve the pool.
+					// Without it the surface has no way back to its allocator and declines every move.
+					if (Surface != nullptr)
+					{
+						checkf(Surface->PoolAllocator == nullptr || Surface->PoolAllocator == Allocator,
+							TEXT("Surface's blocks moved between pool allocator instances; PoolAllocator assumes they never do."));
+						Surface->PoolAllocator = Allocator;
+					}
+					return Texture;
 				}
-				return Texture;
 			}
 		}
 
-		// Oversized, over-aligned (MSAA), or no matching pool.
+		// Memoryless, oversized, over-aligned (MSAA), or no matching pool.
 		return CreateStandaloneTexture(Desc);
 	}
 
