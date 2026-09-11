@@ -65,6 +65,16 @@ FPropertyAccessHandle UAnimBlueprintExtension_PropertyAccess::AddAccess(TArrayVi
 
 void UAnimBlueprintExtension_PropertyAccess::HandleStartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {
+	// The property access system lives in the PropertyAccessEditor plugin, which a project can disable
+	// and which can be missing from an incomplete engine install. GetModularFeature dereferences the
+	// implementation pointer, so querying it unguarded crashes the compiler. Compile without property
+	// access instead, matching what UAnimBlueprintExtension_Base already does when it is unavailable.
+	if(!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
+	{
+		PropertyAccessLibraryCompiler.Reset();
+		return;
+	}
+
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 
 	FCompilerResultsLog& MessageLog = InCompilationContext.GetMessageLog();
@@ -165,7 +175,10 @@ void UAnimBlueprintExtension_PropertyAccess::HandleFinishCompilingClass(const UC
 {
 	OnPreLibraryCompiledDelegate.Broadcast();
 
-	if(!PropertyAccessLibraryCompiler->FinishCompilation())
+	// The compiler is null when the property access system was unavailable as compilation started.
+	// Both broadcasts still run in that case, because UAnimBlueprintExtension_Base patches its
+	// evaluation handlers from the post-compile delegate.
+	if(PropertyAccessLibraryCompiler.IsValid() && !PropertyAccessLibraryCompiler->FinishCompilation())
 	{
 		PropertyAccessLibraryCompiler->IterateErrors([&InCompilationContext](const FText& InErrorText, UObject* InObject)
         {
@@ -253,7 +266,13 @@ void UAnimBlueprintExtension_PropertyAccess::ExpandPropertyAccess(FKismetCompile
 {
 	check(InParentGraph);
 	check(InTargetPin);
-	
+
+	// There is nothing to expand without the property access system. See HandleStartCompilingClass.
+	if(!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
+	{
+		return;
+	}
+
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
