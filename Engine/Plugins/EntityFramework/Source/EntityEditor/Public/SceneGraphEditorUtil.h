@@ -270,7 +270,7 @@ namespace UE::SceneGraphEditorUtil
 	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
 	 * Verse path mapping domain.
 	 */
-	UE_INTERNAL bool CanReadComponentClassFromScope(
+	UE_INTERNAL ENTITYEDITOR_API bool CanReadComponentClassFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
 		const UClass* ComponentClass);
@@ -283,7 +283,7 @@ namespace UE::SceneGraphEditorUtil
 	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
 	 * Verse path mapping domain.
 	 */
-	UE_INTERNAL bool CanConstructClassFromScope(
+	UE_INTERNAL ENTITYEDITOR_API bool CanConstructClassFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
 		const UClass* ClassToConstruct,
