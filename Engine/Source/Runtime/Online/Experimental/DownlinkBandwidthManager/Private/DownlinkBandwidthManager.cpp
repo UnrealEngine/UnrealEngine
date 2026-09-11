@@ -801,8 +801,8 @@ void FDownlinkBandwidthManager::EvaluateGameplayNetworkingPerformance()
 	{
 		CurrentGameplayPerformanceProportion = CalculateGameplayDegradationScore();
 		const float ScoringDeltaThresholdClamped = FMath::Clamp(DefinedConfig.GameplayQualityScoringDelta, 0.0f, 1.0f);
-		const float CurrentScoringDelta = GetGameplayProtectionScoringDifference();
-		const bool bScoringDeltaWasMet = ScoringDeltaThresholdClamped <= CurrentScoringDelta;
+		CurrentGameplayScoringDelta = GetGameplayProtectionScoringDifference();
+		const bool bScoringDeltaWasMet = ScoringDeltaThresholdClamped <= CurrentGameplayScoringDelta;
 		const bool bCurrentScoreHasReachedAThreshold = FMath::IsNearlyEqual(CurrentGameplayPerformanceProportion, 0.0f) || FMath::IsNearlyEqual(CurrentGameplayPerformanceProportion, 1.0f);
 
 		if (bScoringDeltaWasMet || bCurrentScoreHasReachedAThreshold)
@@ -867,6 +867,36 @@ void FDownlinkBandwidthManager::EvaluateGameplayNetworkingPerformance()
 		GameplayBandwidthQualityPaddingKbps = 0;
 		PreviousGameplayPerformanceProportion = 0;
 		CurrentGameplayPerformanceProportion = 0;
+		CurrentGameplayScoringDelta = 0.0f;
+	}
+}
+
+void FDownlinkBandwidthManager::AccumulateGameplayProtectionTelemetry()
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (CurrentGameplayPriorityState != UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay
+		|| !DefinedConfig.EnableAdditionalGameplayProtection)
+	{
+		return;
+	}
+
+	// Accumulate the telemetry averages
+	TelemetryGameplayScoreSum += CurrentGameplayPerformanceProportion;
+	++TelemetryGameplaySampleCount;
+
+	// We only want to average the padding over the ticks where padding was actually applied
+	if (GameplayBandwidthQualityPaddingKbps > 0)
+	{
+		TelemetryGameplayPaddingKbpsSum += GameplayBandwidthQualityPaddingKbps;
+		++TelemetryGameplayPaddingActiveCount;
+	}
+
+	// We only want to measure the rate of change when the score is changing (it'll be zero for most ticks)
+	if (!FMath::IsNearlyZero(CurrentGameplayScoringDelta))
+	{
+		TelemetryGameplayScoreDeltaSum += CurrentGameplayScoringDelta;
+		++TelemetryGameplayScoreDeltaSampleCount;
 	}
 }
 
@@ -988,6 +1018,9 @@ void FDownlinkBandwidthManager::Tick()
 
 	// Called as a background poll to see if redistribution is needed
 	GeneratePriorityBucketMap();
+
+	// One sample per poll interval, whatever number of times GeneratePriorityBucketMap ran this tick
+	AccumulateGameplayProtectionTelemetry();
 
 #if CSV_PROFILER_STATS
 	UpdateCsvStats();
@@ -1421,6 +1454,27 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.ReallocationCount = TelemetryReallocationCount;
 		Telemetry.AllocatorErrors = TelemetryAllocatorErrors;
 		Telemetry.bInGameplay = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay);
+
+		// These are averaged over every in-gameplay tick since the last ResetTelemetryCounters, rather than sampled at flush time.
+		if (TelemetryGameplaySampleCount > 0)
+		{
+			const double InvSampleCount = 1.0 / static_cast<double>(TelemetryGameplaySampleCount);
+			Telemetry.AverageGameplayNetworkingScorePercentage = static_cast<float>(TelemetryGameplayScoreSum * InvSampleCount * 100.0);
+			Telemetry.PercentageTimeActivePadding = static_cast<float>(TelemetryGameplayPaddingActiveCount * InvSampleCount * 100.0);
+		}
+
+		// The padding average uses its own denominator, since ticks with no padding applied are excluded from the sum.
+		if (TelemetryGameplayPaddingActiveCount > 0)
+		{
+			Telemetry.AdditionalGameplayBandwidthPaddingKbps = static_cast<int32>(TelemetryGameplayPaddingKbpsSum / static_cast<double>(TelemetryGameplayPaddingActiveCount));
+		}
+
+		// The delta uses its own denominator, since ticks where the score did not move are excluded from the sum.
+		if (TelemetryGameplayScoreDeltaSampleCount > 0)
+		{
+			const double InvDeltaSampleCount = 1.0 / static_cast<double>(TelemetryGameplayScoreDeltaSampleCount);
+			Telemetry.AverageGameplayNetworkingScoreDeltaPercentage = static_cast<float>(TelemetryGameplayScoreDeltaSum * InvDeltaSampleCount * 100.0);
+		}
 	}
 	
 	Telemetry.bEnforcing = HasValueEnforcementPassed();
@@ -1434,10 +1488,7 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 	Telemetry.PingVarianceSoftPercentage = DefinedConfig.GameplayQualityPaddingLatencyLower * 100.0f;
 	Telemetry.PingVarianceHardPercentage = DefinedConfig.GameplayQualityPaddingLatencyUpper * 100.0f;
 
-	Telemetry.AverageGameplayNetworkingScorePercentage = CurrentGameplayPerformanceProportion * 100.0f;
-	Telemetry.AverageGameplayNetworkingScoreDeltaPercentage = GetGameplayProtectionScoringDifference() * 100.0f;
 	Telemetry.GameplayNetworkingScoreDeltaPercentage = DefinedConfig.GameplayQualityScoringDelta * 100.0f;
-	Telemetry.AdditionalGameplayBandwidthPaddingKbps = GameplayBandwidthQualityPaddingKbps;
 
 	IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature();
 	if (LastMeasurementTimeSec > 0.0 && MeasurementTool)
@@ -1515,6 +1566,13 @@ void FDownlinkBandwidthManager::ResetTelemetryCounters()
 	TelemetryDecisionCount = 0;
 	TelemetryReallocationCount = 0;
 	TelemetryAllocatorErrors = 0;
+
+	TelemetryGameplayScoreSum = 0.0;
+	TelemetryGameplayScoreDeltaSum = 0.0;
+	TelemetryGameplayPaddingKbpsSum = 0.0;
+	TelemetryGameplaySampleCount = 0;
+	TelemetryGameplayPaddingActiveCount = 0;
+	TelemetryGameplayScoreDeltaSampleCount = 0;
 }
 
 

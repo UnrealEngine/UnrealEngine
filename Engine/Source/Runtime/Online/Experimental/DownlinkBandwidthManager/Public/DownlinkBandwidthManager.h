@@ -170,6 +170,7 @@ struct FBandwidthAllocatorTelemetry
 	float AverageGameplayNetworkingScoreDeltaPercentage = 0.0f;
 	float GameplayNetworkingScoreDeltaPercentage = 0.0f;
 	int32 AdditionalGameplayBandwidthPaddingKbps = 0;
+	float PercentageTimeActivePadding = 0.0f;
 
 	// Measurement quality
 	bool bMeasurementSuccess = false;
@@ -354,6 +355,9 @@ private:
 	// Calculates the amount of gameplay protection padding to reserve from bandwidth
 	void EvaluateGameplayNetworkingPerformance();
 
+	// Adds one sample to the gameplay protection telemetry averages.
+	void AccumulateGameplayProtectionTelemetry();
+
 	// Maps Packet loss to thresholds for scoring
 	float ScorePacketLossAccordingToThresholds() const;
 
@@ -394,6 +398,9 @@ private:
 	// The Current 0-1 evaluation of gameplay performance to determine GameplayBandwidthQualityPaddingKbps
 	float CurrentGameplayPerformanceProportion = 0.0f;
 
+	// Score movement measured by the most recent EvaluateGameplayNetworkingPerformance
+	float CurrentGameplayScoringDelta = 0.0f;
+
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 
@@ -418,6 +425,14 @@ private:
 	int32 TelemetryDecisionCount = 0;
 	int32 TelemetryReallocationCount = 0;
 	int32 TelemetryAllocatorErrors = 0;
+
+	// Running sums for the gameplay protection averages (accumulated between analytics flushes, one sample per Tick)
+	double TelemetryGameplayScoreSum = 0.0;
+	double TelemetryGameplayScoreDeltaSum = 0.0;
+	double TelemetryGameplayPaddingKbpsSum = 0.0;
+	int32 TelemetryGameplaySampleCount = 0;
+	int32 TelemetryGameplayPaddingActiveCount = 0; //Count where additional gameplay padding is greater than 0
+	int32 TelemetryGameplayScoreDeltaSampleCount = 0; // Count where ScoreDelta is non-zero
 
 	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
 	double LastMeasurementTimeSec = 0.0;
