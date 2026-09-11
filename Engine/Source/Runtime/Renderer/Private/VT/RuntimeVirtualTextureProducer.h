@@ -74,16 +74,6 @@ private:
 class FRuntimeVirtualTextureProducer : public IVirtualTexture
 {
 public:
-	UE_DEPRECATED(5.6, "Use constructor that takes InCustomMaterialData.")
-	RENDERER_API FRuntimeVirtualTextureProducer(
-		FVTProducerDescription const& InDesc, 
-		int32 InRuntimeVirtualTextureId,
-		ERuntimeVirtualTextureMaterialType InMaterialType, 
-		bool InClearTextures, 
-		FSceneInterface* InScene, 
-		FTransform const& InUVToWorld,
-		FBox const& InWorldBounds);
-
 	RENDERER_API FRuntimeVirtualTextureProducer(
 		FVTProducerDescription const& InDesc,
 		int32 InRuntimeVirtualTextureId,

@@ -127,10 +127,6 @@ public:
 	 */
 	FPrimitiveComponentId LODParentComponentId;
 
-	static const uint32 MaxCachedReflectionCaptureProxies = 3;
-	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
-	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
-	
 	/** The hit proxies used by the primitive. */
 	TArray<TRefCountPtr<HHitProxy> > HitProxies;
 
@@ -255,11 +251,6 @@ public:
 	FString GetFullnameForDebuggingOnly() const;
 	/** Return primitive Owner actor name (for debugging only). */
 	FString GetOwnerActorNameOrLabelForDebuggingOnly() const;
-	UE_DEPRECATED(5.7, "Unused")
-	inline bool ShouldCacheShadowAsStatic() const
-	{
-		return false;
-	}
 
 	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PersistentIndex, GetInstanceSceneDataOffset());}
 

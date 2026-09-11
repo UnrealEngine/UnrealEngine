@@ -237,8 +237,6 @@ inline constexpr uint32 StencilBit_ComplexSpecial	= 0x80; // In sync with SceneR
 
 FIntPoint GetSubstrateTextureResolution(const FViewInfo& View, const FIntPoint& InResolution);
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View);
-UE_DEPRECATED(5.7, "Please, use the GetSubstrateUsesTileType() function instead")	
-bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);

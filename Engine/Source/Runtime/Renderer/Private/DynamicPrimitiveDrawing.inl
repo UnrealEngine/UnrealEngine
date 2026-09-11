@@ -14,7 +14,6 @@ class FBatchedElements;
 class FDynamicPrimitiveResource;
 class FHitProxyConsumer;
 class FHitProxyId;
-class FParallelCommandListSet;
 class FPrimitiveDrawInterface;
 class FRenderTask;
 class FRHICommandList;

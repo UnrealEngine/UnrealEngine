@@ -24,18 +24,6 @@ namespace RuntimeVirtualTexture
 	{
 		/** Physical target to render to. */
 		IPooledRenderTarget* PooledRenderTarget = nullptr;
-
-		UE_DEPRECATED(5.6, "Use PooledRenderTarget instead.")
-		FRHITexture* Texture = nullptr;
-		UE_DEPRECATED(5.6, "PooledRenderTarget tracks its own state.")
-		ERHIAccess TextureAccessBefore = ERHIAccess::SRVMask;
-		UE_DEPRECATED(5.6, "PooledRenderTarget tracks its own state.")
-		ERHIAccess TextureAccessAfter = ERHIAccess::SRVMask;
-
-		// Disable deprecation warnings for implicit copying of deprecated members.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FRenderPageTarget& operator=(FRenderPageTarget const& RHS) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** A single page description. Multiple of these can be placed in a single FRenderPageBatchDesc batch description. */
@@ -47,13 +35,6 @@ namespace RuntimeVirtualTexture
 		FBox2D UVRange;
 		/** Destination box to render in texel space of the target physical texture. */
 		FIntRect DestRect[MaxTextureLayers];
-		UE_DEPRECATED(5.6, "Use DestRect instead.")
-		FBox2D DestBox[MaxTextureLayers];
-	
-		// Disable deprecation warnings for implicit copying of deprecated members.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FRenderPageDesc& operator=(FRenderPageDesc const& RHS) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** A description of a batch of pages to be rendered with a single call to RenderPages(). */
@@ -61,12 +42,8 @@ namespace RuntimeVirtualTexture
 	{
 		/** Scene to use when rendering the batch. */
 		ISceneRenderer* SceneRenderer;
-		UE_DEPRECATED(5.6, "Use SceneRenderer instead.")
-		FScene* Scene;
 		/** Unique object ID of the runtime virtual texture that we are rendering. */
 		int32 RuntimeVirtualTextureId;
-		UE_DEPRECATED(5.6, "Use RuntimeVirtualTextureId instead.")
-		uint32 RuntimeVirtualTextureMask;
 		/** Virtual texture UV space to world space transform. */
 		FTransform UVToWorld;
 		/** Virtual texture world space bounds. */
@@ -91,11 +68,6 @@ namespace RuntimeVirtualTexture
 		int32 NumPageDescs;
 		/** Page descriptions for each page in the batch. */
 		FRenderPageDesc PageDescs[MaxRenderPageBatch];
-
-		// Disable deprecation warnings for implicit copying of deprecated members.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FRenderPageBatchDesc& operator=(FRenderPageBatchDesc const& RHS) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Opaque class with context for rendering a batch of pages. */
@@ -113,15 +85,4 @@ namespace RuntimeVirtualTexture
 	void RenderPageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InBatch);
 	/** Finalize all pages in a context to their final physical location. */
 	void FinalizePageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InBatch);
-
-	UE_DEPRECATED(5.6, "Use RenderPages().")
-	inline void RenderPagesStandAlone(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
-	{
-		RenderPages(GraphBuilder, InDesc);
-	}
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.6, "Use RuntimeVirtualTextureId everywhere that you would previously use a SceneIndex.")
-	RENDERER_API uint32 GetRuntimeVirtualTextureSceneIndex_GameThread(URuntimeVirtualTextureComponent* InComponent);
-#endif
 }

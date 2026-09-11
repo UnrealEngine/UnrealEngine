@@ -115,12 +115,6 @@ public:
 	RENDERER_API bool IsHardwareVRSEnabledForFrame() const;
 	RENDERER_API bool IsSoftwareVRSEnabledForFrame() const;
 
-	UE_DEPRECATED(5.5, "IsHardwareVRSEnabled() is deprecated, please use IsHardwareVRSEnabledForFrame() instead.")
-	bool IsHardwareVRSEnabled() { return IsHardwareVRSEnabledForFrame(); };
-
-	UE_DEPRECATED(5.5, "IsSoftwareVRSEnabled() is deprecated, please use IsSoftwareVRSEnabledForFrame() instead.")
-	bool IsSoftwareVRSEnabled() { return IsSoftwareVRSEnabledForFrame(); };
-
 	bool GetNeedStaticMeshUpdate() const;
 	void SetNeedStaticMeshUpdate(bool bInNeedStaticMeshUpdate);
 
@@ -146,10 +140,6 @@ private:
 
 	FRDGTextureRef CombineShadingRateImages(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, TArray<FRDGTextureRef> Sources);
 	FRDGTextureRef GetForceRateImage(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, int RateIndex = 0, bool bGetSoftwareImage = false);
-
-	UE_DEPRECATED(5.5, "This version of GetForceRateImage is deprecated, please use GetForceRateImage(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, int RateIndex, bool bGetSoftwareImage) instead.")
-	FRDGTextureRef GetForceRateImage(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, int RateIndex = 0,
-		EVRSImageType ImageType = EVRSImageType::Full, bool bGetSoftwareImage = false) { return GetForceRateImage(GraphBuilder, ViewFamily, RateIndex, bGetSoftwareImage); };
 
 	EVRSImageType GetImageTypeFromPassType(EVRSPassType PassType);
 

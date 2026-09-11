@@ -207,18 +207,6 @@ void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 }
 
 FRuntimeVirtualTextureProducer::FRuntimeVirtualTextureProducer(
-	FVTProducerDescription const& InDesc,
-	int32 InRuntimeVirtualTextureId,
-	ERuntimeVirtualTextureMaterialType InMaterialType,
-	bool InClearTextures,
-	FSceneInterface* InScene,
-	FTransform const& InUVToWorld,
-	FBox const& InWorldBounds)
-	: Finalizer(InDesc, InRuntimeVirtualTextureId, InMaterialType, InClearTextures, InScene, InUVToWorld, InWorldBounds, FVector4f::Zero())
-{
-}
-
-FRuntimeVirtualTextureProducer::FRuntimeVirtualTextureProducer(
 	FVTProducerDescription const& InDesc, 
 	int32 InRuntimeVirtualTextureId,
 	ERuntimeVirtualTextureMaterialType InMaterialType,

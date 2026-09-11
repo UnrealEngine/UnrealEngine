@@ -1672,68 +1672,6 @@ void FParallelMeshDrawCommandPass::BuildRenderingCommands(
 	bHasInstanceCullingDrawParameters = true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-void FParallelMeshDrawCommandPass::DispatchDraw(FParallelCommandListSet* ParallelCommandListSet, FRHICommandList& RHICmdList, const FInstanceCullingDrawParams* InstanceCullingDrawParams) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(ParallelMdcDispatchDraw);
-	if (MaxNumDraws <= 0)
-	{
-		return;
-	}
-
-	if (ParallelCommandListSet)
-	{
-		FMeshDrawCommandOverrideArgs OverrideArgs; 
-		if (InstanceCullingDrawParams)
-		{
-			OverrideArgs = GetMeshDrawCommandOverrideArgs(*InstanceCullingDrawParams);
-		}
-
-		const ENamedThreads::Type RenderThread = ENamedThreads::GetRenderThread();
-
-		FGraphEventArray Prereqs;
-		if (ParallelCommandListSet->GetPrereqs())
-		{
-			Prereqs.Append(*ParallelCommandListSet->GetPrereqs());
-		}
-		if (TaskEventRef.IsValid())
-		{
-			Prereqs.Add(TaskEventRef);
-		}
-
-		// Distribute work evenly to the available task graph workers based on NumEstimatedDraws.
-		// Every task will then adjust it's working range based on FVisibleMeshDrawCommandProcessTask results.
-		// GetNumWorkerThreads() can transiently report 0 while the scheduler restarts its workers; floor at 1 to avoid dividing by zero.
-		const int32 NumThreads = FMath::Min<int32>(FTaskGraphInterface::Get().GetNumWorkerThreads(), ParallelCommandListSet->Width);
-		const int32 NumTasks = FMath::Max(1, FMath::Min<int32>(NumThreads, FMath::DivideAndRoundUp(MaxNumDraws, ParallelCommandListSet->MinDrawsPerCommandList)));
-		const int32 NumDrawsPerTask = FMath::DivideAndRoundUp(MaxNumDraws, NumTasks);
-
-		for (int32 TaskIndex = 0; TaskIndex < NumTasks; TaskIndex++)
-		{
-			const int32 StartIndex = TaskIndex * NumDrawsPerTask;
-			const int32 NumDraws = FMath::Min(NumDrawsPerTask, MaxNumDraws - StartIndex);
-			checkSlow(NumDraws > 0);
-
-			FRHICommandList* CmdList = ParallelCommandListSet->NewParallelCommandList();
-
-			TGraphTask<FDrawVisibleMeshCommandsAnyThreadTask>::CreateTask(&Prereqs, RenderThread)
-				.ConstructAndDispatchWhenReady(*CmdList, TaskContext.InstanceCullingContext, TaskContext.MeshDrawCommands, TaskContext.MinimalPipelineStatePassSet,
-					OverrideArgs,
-					TaskContext.InstanceFactor,
-					TaskIndex, NumTasks);
-
-			ParallelCommandListSet->AddParallelCommandList(CmdList);
-		}
-	}
-	else
-	{
-		Draw(RHICmdList, InstanceCullingDrawParams);
-	}
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FParallelMeshDrawCommandPass::Draw(FRHICommandList& RHICmdList, const FInstanceCullingDrawParams* InstanceCullingDrawParams) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ParallelMdcDispatchDraw);

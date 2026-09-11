@@ -14,7 +14,6 @@ MeshDrawCommands.h: Mesh draw commands.
 
 struct FMeshBatchAndRelevance;
 class FStaticMeshBatch;
-class FParallelCommandListSet;
 class FInstanceCullingManager;
 
 /**
@@ -161,11 +160,6 @@ public:
 	void Draw(FRHICommandList& RHICmdList, const FInstanceCullingDrawParams* InstanceCullingDrawParams = nullptr) const;
 	void Dispatch(FRDGDispatchPassBuilder& DispatchPassBuilder, const FInstanceCullingDrawParams* InstanceCullingDrawParams = nullptr, float ViewportScale = 1.0f) const;
 	void Dispatch(FRDGDispatchPassBuilder& DispatchPassBuilder, const FInstanceCullingDrawParams* InstanceCullingDrawParams, TFunctionRef<void(FRHICommandList&)> SetupCommandListFunction) const;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "Use Draw / Dispatch instead.")
-	void DispatchDraw(FParallelCommandListSet* ParallelCommandListSet, FRHICommandList& RHICmdList, const FInstanceCullingDrawParams* InstanceCullingDrawParams = nullptr) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void Cleanup();
 	void SetDumpInstancingStats(const FString& InPassName);

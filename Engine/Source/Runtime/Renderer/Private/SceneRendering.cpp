@@ -156,7 +156,6 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/CustomRenderPass.h"
-#include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
@@ -500,10 +499,6 @@ static TAutoConsoleVariable<float> CVarLensDistortionAffectScreenPercentage(
 	0.0f,
 	TEXT("Whether the screen percentage is automatically increased to avoid any upscaling due to the distortion. Disabled by default as this affect render target sizes, and is dependent of the upscaling factor that migth be animated (different FOV or distortion settings for instance)."),
 	ECVF_RenderThreadSafe);
-
-/*-----------------------------------------------------------------------------
-	FParallelCommandListSet
------------------------------------------------------------------------------*/
 
 TAutoConsoleVariable<int32> CVarRHICmdMinDrawsPerParallelCmdList(
 	TEXT("r.RHICmdMinDrawsPerParallelCmdList"),
@@ -897,75 +892,6 @@ bool FFastVramConfig::UpdateBufferFlagFromCVar(TAutoConsoleVariable<int32>& CVar
 }
 
 FFastVramConfig GFastVRamConfig;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-void FRDGParallelCommandListSet::SetStateOnCommandList(FRHICommandList& RHICmdList)
-{
-	FParallelCommandListSet::SetStateOnCommandList(RHICmdList);
-	Bindings.SetOnCommandList(RHICmdList);
-	if (bHasRenderPasses)
-	{
-		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-	}
-}
-
-FParallelCommandListSet::FParallelCommandListSet(const FRDGPass* InPass, const FViewInfo& InView, FRHICommandListImmediate& InParentCmdList, bool bInHasRenderPasses)
-	: Pass(InPass)
-	, View(InView)
-	, ParentCmdList(InParentCmdList)
-	, NumAlloc(0)
-	, bHasRenderPasses(bInHasRenderPasses)
-{
-	Width = CVarRHICmdWidth.GetValueOnRenderThread();
-	MinDrawsPerCommandList = CVarRHICmdMinDrawsPerParallelCmdList.GetValueOnRenderThread();
-	QueuedCommandLists.Reserve(Width * 8);
-}
-
-FRHICommandList* FParallelCommandListSet::AllocCommandList()
-{
-	NumAlloc++;
-	return new FRHICommandList(ParentCmdList.GetGPUMask());
-}
-
-void FParallelCommandListSet::Dispatch(bool /*bHighPriority*/)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FParallelCommandListSet_Dispatch);
-	check(QueuedCommandLists.Num() == NumAlloc);
-
-	// We should not be submitting work off a parent command list if it's still in the middle of a renderpass.
-	// This is a bit weird since we will (likely) end up opening one in the parallel translate case but until we have
-	// a cleaner way for the RHI to specify parallel passes this is what we've got.
-	check(ParentCmdList.IsOutsideRenderPass());
-
-	NumAlloc -= QueuedCommandLists.Num();
-	ParentCmdList.QueueAsyncCommandListSubmit(QueuedCommandLists);
-	QueuedCommandLists.Reset();
-}
-
-FParallelCommandListSet::~FParallelCommandListSet()
-{
-	checkf(QueuedCommandLists.Num() == 0, TEXT("Derived class of FParallelCommandListSet did not call Dispatch in virtual destructor"));
-	checkf(NumAlloc == 0, TEXT("Derived class of FParallelCommandListSet did not call Dispatch in virtual destructor"));
-}
-
-FRHICommandList* FParallelCommandListSet::NewParallelCommandList()
-{
-	FRHICommandList* Result = AllocCommandList();
-	
-	// Command lists used with FParallelCommandListSet are graphics pipe by default.
-	Result->SwitchPipeline(ERHIPipeline::Graphics);
-
-	SetStateOnCommandList(*Result);
-	return Result;
-}
-
-void FParallelCommandListSet::AddParallelCommandList(FRHICommandList* CmdList)
-{
-	QueuedCommandLists.Emplace(CmdList);
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool IsHMDHiddenAreaMaskActive()
 {

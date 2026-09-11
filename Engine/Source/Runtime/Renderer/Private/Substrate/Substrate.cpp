@@ -229,17 +229,6 @@ bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType
 	return false;
 }	
 
-bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View)
-{
-	if (Substrate::IsSubstrateEnabled())
-	{
-		// Use the per-view value rather than the per-scene data to have more accurate dispatching of special complex tiles 
-		// and avoid unecessary empty-dispatch
-		return UsesSubstrateTileType(View.SubstrateViewData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
-	}
-	return false;
-}
-
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View)
 {
 	if (Substrate::IsSubstrateEnabled())

@@ -199,16 +199,3 @@ extern RENDERER_API void ResetSceneTextureExtentHistory();
 
 /** Registers system textures into RDG. */
 extern RENDERER_API void CreateSystemTextures(FRDGBuilder& GraphBuilder);
-
-
-/** Returns whether scene textures have been initialized. */
-UE_DEPRECATED(5.1, "Single pass multiple view family rendering makes this obsolete.  Use ViewFamily.SceneTexturesConfig.IsValid() instead.")
-extern RENDERER_API bool IsSceneTexturesValid();
-
-/** Returns the full-resolution scene texture extent. */
-UE_DEPRECATED(5.1, "Single pass multiple view family rendering makes this obsolete.  Use ViewFamily.SceneTexturesConfig.Extent instead.")
-extern RENDERER_API FIntPoint GetSceneTextureExtent();
-
-/** Returns the feature level being used by the renderer. */
-UE_DEPRECATED(5.1, "Single pass multiple view family rendering makes this obsolete.  Use ViewFamily.SceneTexturesConfig.FeatureLevel instead.")
-extern RENDERER_API ERHIFeatureLevel::Type GetSceneTextureFeatureLevel();

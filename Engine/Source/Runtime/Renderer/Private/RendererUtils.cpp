@@ -229,16 +229,6 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstratePublicGlobalUniformParameters
 
 namespace Substrate
 {
-	// This version of the function is deprecated, as FScene no longer contains FSubstrateSceneData, and so is forced to return dummy data.
-	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene)
-	{
-		if (::Substrate::IsSubstrateEnabled())
-		{
-			return CreatePublicGlobalUniformBuffer(GraphBuilder, nullptr);
-		}
-		return nullptr;
-	}
-
 	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 	{		
 		if(::Substrate::IsSubstrateEnabled())

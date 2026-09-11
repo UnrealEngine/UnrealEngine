@@ -14,13 +14,6 @@ class FRHICommandList;
  */
 struct FVirtualTextureFeedbackBufferDesc
 {
-	UE_DEPRECATED(5.6, "Directly set up members instead.")
-	RENDERER_API void Init(int32 InBufferSize);
-	UE_DEPRECATED(5.6, "All feedback buffers are 1D. Directly set up members instead.")
-	RENDERER_API void Init2D(FIntPoint InBufferSize);
-	UE_DEPRECATED(5.6, "All feedback buffers are 1D. Directly set up members instead.")
-	RENDERER_API void Init2D(FIntPoint InUnscaledBufferSize, TArrayView<FIntRect> const& InUnscaledViewRects, int32 InBufferScale);
-
 	/** Reserved number of feedback items in buffer. */
 	uint32 BufferSize = 0;
 	/** True if size of valid data in buffer is stored in the first item in the buffer. */

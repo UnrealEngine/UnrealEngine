@@ -1443,24 +1443,9 @@ TRDGUniformBufferRef<FSceneTextureUniformParameters> GetSceneTextureUnformBuffer
 	return TRDGUniformBufferRef<FSceneTextureUniformParameters>{};
 }
 
-bool IsSceneTexturesValid()
-{
-	return FSceneTexturesConfig::Get().IsValid();
-}
-
-FIntPoint GetSceneTextureExtent()
-{
-	return FSceneTexturesConfig::Get().Extent;
-}
-
 FIntPoint GetSceneTextureExtentFromView(const FViewInfo& View)
 {
 	return View.GetSceneTexturesConfig().Extent;
-}
-
-ERHIFeatureLevel::Type GetSceneTextureFeatureLevel()
-{
-	return FSceneTexturesConfig::Get().FeatureLevel;
 }
 
 void CreateSystemTextures(FRDGBuilder& GraphBuilder)

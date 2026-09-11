@@ -205,10 +205,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	
 	LODParentComponentId = InAdapter.LODParentComponentId;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FMemory::Memzero(CachedReflectionCaptureProxies);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (FInstanceCullingContext::IsGPUCullingEnabled())
 	{
 		GpuLodInstanceRadius = InAdapter.SceneProxy->GetGpuLodInstanceRadius();
