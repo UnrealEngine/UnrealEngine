@@ -248,6 +248,13 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
 			}
+			if (operationContext.PrimaryFailure is ToolOperationResult completedFailure)
+			{
+				// A failed first install was already reconciled and saved under the MSI gate.
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({result.ExitCode}).", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return completedFailure;
+			}
 			MsiProductResolution installedProduct = ResolveMsiProductSafely(declaration.ProductCode, declaration.UpgradeCode, null, null);
 			if (result.ExitCode != 0
 				|| installedProduct.Status != MsiProductResolutionStatus.Installed
@@ -347,7 +354,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task ClearUnstartedMsiLifecycleIntentAsync(Item item)
+		async Task ClearMsiLifecycleIntentAsync(Item item)
 		{
 			MsiLifecycleIntent? intent = GetItemStateSnapshot(item).MsiLifecycleIntent;
 			if (intent == null)
@@ -368,6 +375,33 @@ namespace UnrealToolbox
 					? state with { MsiLifecycleIntent = intent }
 					: state);
 				throw new MsiLifecycleIntentWriteException(ex);
+			}
+		}
+
+		async Task ClearFailedFirstMsiInstallIntentAsync(Item item, MsiProcessResult result, ToolOperationContext operationContext)
+		{
+			// These MSI outcomes are terminal failures, not success-with-reboot or process crashes.
+			if (!result.ProcessStarted || !result.TerminalExitObserved || result.Failure != null
+				|| result.ExitCode is not (1602 or 1603 or 1618))
+			{
+				return;
+			}
+			ItemState state = GetItemStateSnapshot(item);
+			if (state.Current != null || state.CurrentMsiProductCode != null || state.IsManifestMsi
+				|| state.MsiLifecycleIntent is not { Operation: MsiLifecycleOperation.Install, PreviousProductCode: null } intent
+				|| !IsValidMsiLifecycleIntent(intent))
+			{
+				return;
+			}
+
+			// The first install has no current MSI state to reconcile. Check the declared
+			// family as well as the product so an existing related installation stays protected.
+			MsiProductResolution resolution = ResolveMsiProductSafely(intent.ExpectedProductCode, intent.DeclaredUpgradeCode, intent.IntendedInstallContext, intent.IntendedUserSid);
+			if (resolution.Status == MsiProductResolutionStatus.NotInstalled)
+			{
+				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : GetMsiFailureKind(result.ExitCode), ToolboxTelemetryFailureStage.DeploymentApplication);
+				await ClearMsiLifecycleIntentAsync(item);
+				_logger.LogInformation("{ToolId}> MSI installation ended with {ExitCode} and no registered product. Cleared the first-install intent without retrying the installer.", item.Id, result.ExitCode);
 			}
 		}
 
@@ -741,7 +775,7 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					operationContext.PrimaryFailure = operationContext.GetFailure(ClassifyErrorKind(ex), ToolboxTelemetryFailureStage.DeploymentApplication);
-					await ClearUnstartedMsiLifecycleIntentAsync(item);
+					await ClearMsiLifecycleIntentAsync(item);
 					throw;
 				}
 				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
@@ -749,7 +783,7 @@ namespace UnrealToolbox
 			catch (OperationCanceledException) when (!semaphoreHeld)
 			{
 				operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
-				await ClearUnstartedMsiLifecycleIntentAsync(item);
+				await ClearMsiLifecycleIntentAsync(item);
 				throw;
 			}
 			finally
@@ -799,7 +833,13 @@ namespace UnrealToolbox
 			if (!result.ProcessStarted)
 			{
 				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, ToolboxTelemetryFailureStage.DeploymentApplication);
-				await ClearUnstartedMsiLifecycleIntentAsync(item);
+				await ClearMsiLifecycleIntentAsync(item);
+			}
+			else
+			{
+				// Still under the MSI semaphore. Persist the resolved outcome before another
+				// operation can start, and retain the intent if that write fails.
+				await ClearFailedFirstMsiInstallIntentAsync(item, result, operationContext);
 			}
 			if (result.ProcessStarted && !result.TerminalExitObserved)
 			{

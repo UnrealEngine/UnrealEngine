@@ -193,6 +193,13 @@ namespace UnrealToolbox
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, exitCode, installKind, toolConfig.RequiresElevation, InstallerProcessStarted: installerProcessStarted);
 				}
+				if (operationContext.PrimaryFailure is ToolOperationResult completedFailure)
+				{
+					// Preserve the verified failure and its diagnostics without another MSI query.
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode}).", deploymentInfo, ShowLogLink: true);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return completedFailure;
+				}
 				MsiProductResolution installedProduct = ResolveMsiProductSafely(expectedProductCode, null, stateBeforeInstall.CurrentMsiInstallContext, stateBeforeInstall.CurrentMsiUserSid);
 				if (exitCode != 0 || installedProduct.Status != MsiProductResolutionStatus.Installed || installedProduct.Instance == null)
 				{
