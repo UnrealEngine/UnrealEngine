@@ -492,9 +492,17 @@ namespace uba
 		while (m_looping)
 		{
 			DWORD timeoutMs = 2000;
-			DWORD result = MsgWaitForMultipleObjects(0, NULL, FALSE, timeoutMs, QS_ALLINPUT);
+			// Wake for input that is already queued as well as new input, so a
+			// paint or timer that became pending during the previous drain is
+			// never left waiting for the next unrelated message.
+			DWORD result = MsgWaitForMultipleObjectsEx(0, NULL, timeoutMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 			if (result == WAIT_TIMEOUT)
+			{
+				// Nothing arrived, yet part of the window is still invalid: the
+				// paint message was never synthesized, so paint it directly.
+				if (m_hwnd && GetUpdateRect(m_hwnd, nullptr, FALSE)) UpdateWindow(m_hwnd);
 				continue;
+			}
 			if (result != WAIT_OBJECT_0)
 				break;
 			MSG msg;
@@ -998,6 +1006,13 @@ namespace uba
 			// Invalidate only after validation, and only while a visible card has work.
 			// WM_PAINT is low priority: input/close messages run between layout slices.
 			if (m_tooltipLayoutPending && !IsIconic(m_hwnd)) Redraw(false);
+			// A frame the backend could not present is repainted shortly after,
+			// paced by a timer so a persistently failing device cannot spin.
+			if (m_presentFailed)
+			{
+				m_presentFailed = false;
+				SetTimer(m_hwnd, 3, 50, nullptr);
+			}
 			// DefWindowProc would validate again and erase that continuation,
 			// leaving a finished trace stuck on "Preparing diagnostics...".
 			return 0;
@@ -1045,6 +1060,12 @@ namespace uba
 		}
 		case WM_TIMER:
 		{
+			if (wParam == 3)
+			{
+				KillTimer(m_hwnd, 3);
+				if (!IsIconic(m_hwnd)) Redraw(false);
+				break;
+			}
 			if (wParam == 2)
 			{
 				u64 now = GetTime();

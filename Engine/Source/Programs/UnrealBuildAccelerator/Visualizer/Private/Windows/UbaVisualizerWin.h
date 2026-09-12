@@ -89,6 +89,7 @@ namespace uba
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
+		bool m_presentFailed = false; // Set by the backend when a painted frame was not presented.
 		u32 m_panelTimerInterval = 0;
 		bool m_settingsDirty = false;
 

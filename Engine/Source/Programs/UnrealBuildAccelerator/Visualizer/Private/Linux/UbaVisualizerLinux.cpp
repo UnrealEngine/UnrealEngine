@@ -8,6 +8,7 @@
 #include "UbaTraceChannel.h"
 #include "UbaLogger.h"
 #include "UbaVisualizerLinuxApi.h"
+#include "UbaVisualizerIcon.h"
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -55,10 +56,14 @@ namespace uba
 			bool Click(POINT point, bool doubleClick);
 			void Key(xkb_keysym_t key, const char* utf8, bool control, bool shift);
 			// The Linux window has no native scrollbars, so the view draws a
-			// vertical one over the right edge of the client area whenever the
-			// content is taller than the window (never in the active-work view,
-			// which fills the height, matching the Windows host).
-			static constexpr int ScrollbarWidth = 12, ScrollbarMinThumb = 24;
+			// vertical one beside the right edge whenever the content is taller
+			// than the window (never in the active-work view, which fills the
+			// height, matching the Windows host). It spans only the region that
+			// scrolls, between the fixed summary and the timeline, and leaves a
+			// strip at the edge so the window can still be resized there.
+			static constexpr int ScrollbarWidth = 10, ScrollbarEdgeGap = 5, ScrollbarMinThumb = 24;
+			int ScrollRegionTop() { return IsCompactView() ? GetSummaryHeight() : 0; }
+			int ScrollRegionBottom() { return m_config.showTimeline && !m_traceView.sessions.empty() ? GetTimelineTop() : m_clientHeight; }
 			RECT m_vScrollTrack = {}, m_vScrollThumb = {};
 			int m_vScrollDragOffset = 0;
 			bool m_vScrollDragging = false, m_vScrollHovered = false;
@@ -138,7 +143,7 @@ namespace uba
 			XAtom xaWmProtocols = XNone, xaDeleteWindow = XNone, xaNetWmName = XNone, xaNetWmState = XNone;
 			XAtom xaMaxVert = XNone, xaMaxHorz = XNone, xaMoveResize = XNone, xaMotifHints = XNone;
 			XAtom xaUtf8 = XNone, xaClipboard = XNone, xaTargets = XNone, xaText = XNone;
-			XAtom xaTextPlain = XNone, xaTextPlainUtf8 = XNone, xaTimestamp = XNone, xaSelectionTest = XNone;
+			XAtom xaTextPlain = XNone, xaTextPlainUtf8 = XNone, xaTimestamp = XNone, xaSelectionTest = XNone, xaNetWmIcon = XNone;
 			XTime xClipboardTime = XCurrentTime;
 			XAtom xSelectionProperty = XNone;
 			bool xSelectionNotified = false;
@@ -318,8 +323,9 @@ namespace uba
 			{
 				return (edge&(XDG_TOPLEVEL_RESIZE_EDGE_TOP|XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM))&&(edge&(XDG_TOPLEVEL_RESIZE_EDGE_LEFT|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT));
 			}
-			// The vertical scrollbar sits inside the right resize band; it takes
-			// the straight edge, the two right-hand corners still resize.
+			// The vertical scrollbar overlaps the inner part of the right resize
+			// band; it wins there, while the strip outside it and the two
+			// right-hand corners still resize.
 			bool OverVerticalScrollbar(u32 edge) const
 			{
 				return view&&!IsCorner(edge)&&view->HitVerticalScrollbar(point);
@@ -699,6 +705,69 @@ namespace uba
 				XFlush(xDisplay);
 				dragging=leftDragPending=lastClickValid=false;
 			}
+			// Without a .desktop file the shell falls back to the window's own
+			// icon, so publish the embedded Windows .ico as _NET_WM_ICON.
+			void SetX11Icon()
+			{
+				const unsigned char* file=UbaVisualizerIconFile;
+				const size_t size=sizeof(UbaVisualizerIconFile);
+				auto read16=[](const unsigned char* p){return unsigned(p[0])|unsigned(p[1])<<8;};
+				auto read32=[&](const unsigned char* p){return read16(p)|read16(p+2)<<16;};
+				if(size<6)return;
+				std::vector<long> data;
+				unsigned count=read16(file+4);
+				for(unsigned i=0;i<count;++i)
+				{
+					// ICONDIR header, then 16-byte ICONDIRENTRY records pointing at
+					// either a PNG or a BITMAPINFOHEADER DIB whose height counts the
+					// color and mask planes together. Only uncompressed 32-bit DIBs
+					// are used; the alpha channel makes the mask plane redundant.
+					const unsigned char* entry=file+6+16*i;
+					if(size_t(entry-file)+16>size)break;
+					size_t bytes=read32(entry+8),offset=read32(entry+12);
+					if(offset>size||bytes>size-offset||bytes<40)continue;
+					const unsigned char* dib=file+offset;
+					if(read32(dib)!=40||read16(dib+14)!=32||read32(dib+16)!=0)continue;
+					int iconWidth=int(read32(dib+4)),iconHeight=int(read32(dib+8))/2;
+					if(iconWidth<=0||iconHeight<=0||iconWidth>256||iconHeight>256||40+size_t(iconWidth)*size_t(iconHeight)*4>bytes)continue;
+					data.push_back(iconWidth);data.push_back(iconHeight);
+					for(int y=0;y<iconHeight;++y)
+					{
+						// DIB rows are bottom-up BGRA; _NET_WM_ICON wants top-down ARGB.
+						const unsigned char* row=dib+40+size_t(iconHeight-1-y)*size_t(iconWidth)*4;
+						for(int x=0;x<iconWidth;++x,row+=4)
+							data.push_back(long(unsigned(row[3])<<24|unsigned(row[2])<<16|unsigned(row[1])<<8|unsigned(row[0])));
+					}
+				}
+				if(data.empty())return;
+				XChangeProperty(xDisplay,xWindow,xaNetWmIcon,XA_CARDINAL,32,XPropModeReplace,
+					reinterpret_cast<const unsigned char*>(data.data()),int(data.size()));
+			}
+			bool TestX11Icon()
+			{
+				XAtom type=XNone;int format=0;unsigned long items=0,remaining=0;unsigned char* data=nullptr;
+				bool ok=XGetWindowProperty(xDisplay,xWindow,xaNetWmIcon,0,1<<18,0,XA_CARDINAL,&type,&format,&items,&remaining,&data)==0
+					&&data&&format==32&&type==XA_CARDINAL&&remaining==0;
+				unsigned long largest=0,i=0;
+				if(ok)
+				{
+					// Every (width, height, pixels) run must be complete, and the
+					// icon must include a size the shell can show without upscaling
+					// beyond recognition.
+					auto* values=reinterpret_cast<const long*>(data);
+					while(i+2<=items)
+					{
+						unsigned long w=(unsigned long)values[i]&0xffffffffu,h=(unsigned long)values[i+1]&0xffffffffu;
+						if(!w||!h||w*h>items-i-2){ok=false;break;}
+						largest=std::max(largest,w);i+=2+w*h;
+					}
+					ok=ok&&i==items&&largest>=32;
+				}
+				if(data)XFree(data);
+				if(!ok){Error("Regression: _NET_WM_ICON must carry complete icon images, at least 32 pixels wide");return false;}
+				logger.Info(TC("PASS: X11 window icon published as _NET_WM_ICON (largest %lu px)"),largest);
+				return true;
+			}
 			void SetX11Title()
 			{
 				if(!xWindow)return;
@@ -1039,7 +1108,7 @@ namespace uba
 					{"_MOTIF_WM_HINTS",&xaMotifHints},{"UTF8_STRING",&xaUtf8},{"CLIPBOARD",&xaClipboard},
 					{"TARGETS",&xaTargets},{"TEXT",&xaText},{"text/plain",&xaTextPlain},
 					{"text/plain;charset=utf-8",&xaTextPlainUtf8},{"TIMESTAMP",&xaTimestamp},
-					{"UBA_SELECTION_TEST",&xaSelectionTest}};
+					{"UBA_SELECTION_TEST",&xaSelectionTest},{"_NET_WM_ICON",&xaNetWmIcon}};
 				for(auto& entry:atoms)*entry.target=XInternAtom(xDisplay,entry.name,0);
 				XAtom protocols[]={xaDeleteWindow};
 				XSetWMProtocols(xDisplay,xWindow,protocols,1);
@@ -1051,6 +1120,7 @@ namespace uba
 				char resourceName[]="ubavisualizer",resourceClass[]="UbaVisualizer";
 				XClassHint classHint{resourceName,resourceClass};
 				XSetClassHint(xDisplay,xWindow,&classHint);
+				SetX11Icon();
 				XSizeHints sizeHints{};
 				sizeHints.flags=XPMinSize;
 				sizeHints.min_width=ToPhysical(320);sizeHints.min_height=ToPhysical(200);
@@ -1242,6 +1312,10 @@ namespace uba
 			}
 			void Paint()
 			{
+				// Clear before painting: anything the paint itself asks to redraw
+				// (incremental card layout, a menu closing, cached labels) must
+				// survive into the next iteration instead of waiting for input.
+				dirty=false;
 				RenderView();
 				++frames;
 				if(options.smokeFrames && frames>=options.smokeFrames && !options.screenshot.empty())
@@ -1256,8 +1330,11 @@ namespace uba
 				}
 				if(!eglSwapBuffers(eglDisplay,eglSurface))Error("eglSwapBuffers failed");
 				// Some EGL drivers acquire the new-size buffer on swap. Ensure a
-				// second frame after resizing, even for an otherwise idle trace.
-				dirty=resizeFrame;resizeFrame=false;
+				// second frame after resizing, even for an otherwise idle trace. A
+				// card still laying out in slices continues the same way Windows
+				// re-invalidates from WM_PAINT.
+				if(resizeFrame||view->m_tooltipLayoutPending)dirty=true;
+				resizeFrame=false;
 				if(options.smokeFrames && frames>=options.smokeFrames)running=false;
 			}
 			bool RunInteractionTests()
@@ -1406,10 +1483,10 @@ namespace uba
 					while(view->m_contentHeight<=view->m_clientHeight&&view->m_config.boxHeight<200)
 					{view->m_config.boxHeight+=20;view->UpdateProcessFont();view->DirtyBitmaps(true);RenderView();}
 					if(!require(view->m_contentHeight>view->m_clientHeight,"Scrollbar regression needs content taller than the window"))return false;
-					if(!require(view->HasVerticalScrollbar()&&view->m_vScrollThumb.top==0&&view->m_vScrollTrack.right==view->m_clientWidth&&
-						view->m_vScrollTrack.bottom==view->m_clientHeight&&view->m_vScrollThumb.bottom<view->m_vScrollTrack.bottom,
-						"Tall content must show a vertical scrollbar with the thumb at the top"))return false;
 					RECT track=view->m_vScrollTrack,thumb=view->m_vScrollThumb;
+					if(!require(view->HasVerticalScrollbar()&&thumb.top==track.top&&track.right==view->m_clientWidth-LinuxView::ScrollbarEdgeGap&&
+						track.top==view->ScrollRegionTop()&&track.top>0&&track.bottom==view->GetTimelineTop()&&track.bottom<view->m_clientHeight&&
+						thumb.bottom<track.bottom,"Tall content must show a scrollbar over the scrolling region with the thumb at the top"))return false;
 					int travel=track.bottom-track.top-(thumb.bottom-thumb.top);
 					int overflow=view->m_contentHeight-view->m_clientHeight;
 					POINT thumbCenter{(track.left+track.right)/2,(thumb.top+thumb.bottom)/2};
@@ -1421,11 +1498,13 @@ namespace uba
 					PointerButton(serial,5050,0x110,WL_POINTER_BUTTON_STATE_RELEASED);
 					RenderView();
 					float expected=-float(std::lround(double(travel/2)*double(overflow)/double(travel)));
-					if(!require(!view->m_vScrollDragging&&std::abs(view->m_scrollPosY-expected)<=1.f&&std::abs(view->m_vScrollThumb.top-travel/2)<=1,
+					if(!require(!view->m_vScrollDragging&&std::abs(view->m_scrollPosY-expected)<=1.f&&std::abs(view->m_vScrollThumb.top-track.top-travel/2)<=1,
 						"Dragging the thumb halfway must scroll halfway"))return false;
 					float paged=view->m_scrollPosY;
 					move({thumbCenter.x,(track.top+view->m_vScrollThumb.top)/2});click(5100);RenderView();
 					if(!require(view->m_scrollPosY==std::min(0.f,paged+float(view->m_clientHeight)),"Clicking the track above the thumb must page up"))return false;
+					move({view->m_clientWidth-2,thumbCenter.y});
+					if(!require(HoverCursorIndex()==5,"The strip outside the scrollbar must still resize the right edge"))return false;
 					move({view->m_clientWidth-2,view->m_clientHeight-2});
 					if(!require(HoverCursorIndex()==8,"The bottom-right corner must stay a resize handle beside the scrollbar"))return false;
 					int realHeight=view->m_contentHeight;
@@ -1576,6 +1655,17 @@ namespace uba
 						bool wasMaximized=maximized;maximized=true;ok=ok&&edge(0,0)==0&&edge(width-1,height-1)==0;maximized=wasMaximized;
 						if(!ok){Error("Regression: window resize frame hit test");return 1;}
 					}
+					{
+						// A paint that leaves card layout pending must schedule the next
+						// frame itself, and a redraw requested during a paint must not
+						// be wiped by the paint's own bookkeeping.
+						unsigned savedFrames=frames;
+						view->m_tooltipLayoutPending=true;Paint();bool pendingRearms=dirty;
+						view->m_tooltipLayoutPending=false;Paint();bool idleClears=!dirty;
+						frames=savedFrames;dirty=true;
+						if(!pendingRearms||!idleClears){Error("Regression: paint must re-arm only while card layout is pending");return 1;}
+					}
+					if(useX11&&!TestX11Icon())return 1;
 					if(useX11&&!TestX11Clipboard())return 1;
 					if(!RunInteractionTests())return 1;
 					logger.Info(TC("Linux regressions passed: nested clips, cached-label translation, UTF-8, font metrics, DPI, help and resize frame"));
@@ -1645,6 +1735,10 @@ namespace uba
 					if(view->WantsPanelMotion()||view->WantsZoomFeedback())wait=wait<0?16:std::min(wait,16);
 					if(repeatKey){int r=std::max(0,int(nextRepeat-now));wait=wait<0?r:std::min(wait,r);}
 					if(settingsSaveAt){int s=std::max(0,int(settingsSaveAt-now));wait=wait<0?s:std::min(wait,s);}
+					// A frame already requested, or a smoke run counting frames, must
+					// not sit in the event wait until the pointer happens to move.
+					// Wayland waits for its frame callback instead of spinning.
+					if((dirty||options.smokeFrames)&&!frameCallback)wait=0;
 					// X11 needs no writable-side bookkeeping: Xlib owns its own buffer
 					// and the clipboard is served from SelectionRequest, not a pipe.
 					if(useX11){if(!PumpX11(wait))break;continue;}
@@ -1692,12 +1786,14 @@ namespace uba
 				m_vScrollTrack={};m_vScrollThumb={};m_vScrollDragging=m_vScrollHovered=false;
 				return;
 			}
-			m_vScrollTrack={m_clientWidth-ScrollbarWidth,0,m_clientWidth,m_clientHeight};
-			int trackHeight=m_clientHeight;
+			int top=ScrollRegionTop(),bottom=ScrollRegionBottom();
+			if(bottom-top<ScrollbarMinThumb){m_vScrollTrack={};m_vScrollThumb={};m_vScrollDragging=m_vScrollHovered=false;return;}
+			m_vScrollTrack={m_clientWidth-ScrollbarEdgeGap-ScrollbarWidth,top,m_clientWidth-ScrollbarEdgeGap,bottom};
+			int trackHeight=bottom-top;
 			int thumbHeight=std::min(trackHeight,std::max(ScrollbarMinThumb,int((long long)trackHeight*m_clientHeight/m_contentHeight)));
 			int travel=trackHeight-thumbHeight;
-			int thumbTop=travel?std::clamp(int(std::lround(double(travel)*double(-m_scrollPosY)/double(overflow))),0,travel):0;
-			int inset=m_vScrollHovered||m_vScrollDragging?2:3;
+			int thumbTop=top+(travel?std::clamp(int(std::lround(double(travel)*double(-m_scrollPosY)/double(overflow))),0,travel):0);
+			int inset=m_vScrollHovered||m_vScrollDragging?1:2;
 			m_vScrollThumb={m_vScrollTrack.left+inset,thumbTop,m_vScrollTrack.right-inset,thumbTop+thumbHeight};
 		}
 		void LinuxView::PaintVerticalScrollbar(PaintContext& context)

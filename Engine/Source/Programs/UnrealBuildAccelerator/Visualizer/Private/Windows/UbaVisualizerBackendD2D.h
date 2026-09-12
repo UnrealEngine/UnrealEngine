@@ -472,8 +472,17 @@ namespace uba
 
 		virtual void Resize(int width, int height) override
 		{
-			if (m_d2dRenderTarget)
-				m_d2dRenderTarget->Resize(D2D1::SizeU(width, height));
+			if (!m_d2dRenderTarget)
+				return;
+			// A failed resize leaves the target unusable; recreate it on the next
+			// paint rather than presenting nothing from here on.
+			if (FAILED(m_d2dRenderTarget->Resize(D2D1::SizeU(width, height))))
+			{
+				m_owner.DirtyBitmaps(true);
+				m_d2dRenderTarget->Release();
+				m_d2dRenderTarget = nullptr;
+				m_owner.m_presentFailed = true;
+			}
 		}
 
 		// Drawing is in DIPs; the render target's DPI maps them to the window's pixels
@@ -547,6 +556,11 @@ namespace uba
 				m_d2dRenderTarget->Release();
 				m_d2dRenderTarget = nullptr;
 			}
+			// A failed EndDraw drops the whole frame while BeginPaint has already
+			// validated the window, so the screen keeps the previous state until
+			// the next unrelated invalidation. Ask the window to paint again.
+			if (FAILED(hr))
+				m_owner.m_presentFailed = true;
 
 			EndPaint(m_owner.m_hwnd, &ps);
 		}

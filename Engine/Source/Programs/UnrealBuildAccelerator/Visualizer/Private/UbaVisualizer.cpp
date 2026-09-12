@@ -3001,7 +3001,11 @@ namespace uba
 					if (end)
 						m_config.horizontalScaleValue = Max(0.001f, float(m_clientWidth - m_progressRectLeft - 12) / (m_zoomValue * TimeToS(end) * 50.0f));
 				}
-				Redraw(true);
+				// Not a synchronous paint: RefreshTraceTabs calls this before it has
+				// removed the previous tab, and an immediate frame from here shows
+				// the new trace under the old tab row. The caller's invalidation
+				// paints once, after the whole switch.
+				Redraw(false);
 				UpdateScrollbars(true);
 			});
 

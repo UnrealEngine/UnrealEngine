@@ -164,8 +164,24 @@ the normal listener/event loop, exits on completion, and uses an isolated channe
   title bar). The pointer changes to the matching edge or corner resize cursor
   over a handle and returns to the arrow inside; handles are disabled while
   maximized.
+- Client-drawn vertical scrollbar beside the right edge when the content is
+  taller than the window (hidden in the active-work view, like the native
+  Windows bar). It spans only the scrolling region between the fixed summary
+  and the timeline, and is inset from the edge so the strip outside it and the
+  two right-hand corners remain resize handles. Track clicks page, the thumb
+  drags. It overlays the content instead of reserving client width.
+- The X11 window publishes the Windows build's icon (`Resources/Windows/
+  UbaVisualizer.ico`, embedded as `UbaVisualizerIcon.h`) through
+  `_NET_WM_ICON`, so GNOME Shell and other window managers show it in the
+  dash, task switcher and title bar instead of a generic executable icon.
+  Wayland has no window-icon request in the negotiated xdg-shell version; a
+  compositor there needs a `.desktop` file matching the
+  `com.epicgames.UbaVisualizer` app id.
 - Event-driven rendering with compositor frame callbacks, or the EGL swap
-  interval on X11; no continuous repaint loop for an idle, completed trace.
+  interval on X11; no continuous repaint loop for an idle, completed trace. A
+  redraw requested while painting (incremental card layout, resize buffer
+  reacquire) is kept for the next iteration rather than waiting for input, and
+  smoke-frame runs never block in the event wait between frames.
 
 ## Current limitations
 
@@ -216,6 +232,8 @@ labels, errors and replay frames as PPM files under
 the session provides, and the printed runtime line names it. `-self-test`
 includes pixel checks for clip-stack restoration and cached-label coordinates,
 the resize-frame hit test (edges, corners, title bar and maximized state),
+the vertical scrollbar (visibility, thumb drag, track paging, corner precedence),
+the `_NET_WM_ICON` property on X11,
 font metrics, tabs, malformed UTF-8, UTF-8 backspace, help dismissal, and a 150%
 render scale when viewporter is available or on X11. On X11 it also asks the X
 server for its own CLIPBOARD selection and checks ownership, the advertised
