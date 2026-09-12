@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -12,6 +13,7 @@
 #include "Kismet2/BlueprintImpl.h"
 #include "Misc/AutomationTest.h"
 #include "Tasks/Task.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistryTestFlags.h"
@@ -578,6 +580,43 @@ namespace UE::ToolsetRegistry
 		}
 	};
 
+	// Minimal toolset whose tool records, from inside its own execution, whether
+	// GIsRunningUnattendedScript is currently set. Lets a test observe the effect the way a real
+	// tool would.
+	class FUnattendedScriptProbeToolset : public FToolset
+	{
+	public:
+		// Set when the probe tool runs; unset until then.
+		TOptional<bool> bUnattendedScriptDuringExecution;
+
+		FString GetToolsetName() const override { return TEXT("UnattendedScriptProbe"); }
+		FString GetToolsetVersion() const override { return TEXT("1.0"); }
+		FString GetToolsetDescription() const override
+		{
+			return TEXT("Records GIsRunningUnattendedScript as observed while a tool executes.");
+		}
+
+	protected:
+		TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
+			const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override
+		{
+			bUnattendedScriptDuringExecution = GIsRunningUnattendedScript;
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
+				MakeValue(FString(TEXT("{}")))).GetFuture();
+		}
+
+		FToolsetJsonSchema GetJsonSchemaInternal() const override
+		{
+			TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".Probe"));
+
+			TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("name"), GetToolsetName());
+			Schema->SetArrayField(TEXT("tools"), {MakeShared<FJsonValueObject>(Tool)});
+			return FToolsetJsonSchema(Schema);
+		}
+	};
+
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryCancellationSpec,
 		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Cancellation",
@@ -820,6 +859,108 @@ namespace UE::ToolsetRegistry
 				{
 					TestTrue(TEXT("Pre-existing throttle delegate retained"), After.Contains(Handle));
 				}
+			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FToolsetRegistryUnattendedScriptSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.UnattendedScript",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetRegistryUnattendedScriptSpec)
+
+	void FToolsetRegistryUnattendedScriptSpec::Define()
+	{
+		Describe("Executing a tool through the registry", [this]()
+		{
+			It("sets GIsRunningUnattendedScript to suppress modal dialogs while the tool executes, "
+				"restoring the previous value on completion", [this]()
+			{
+				const bool OriginalValue = GIsRunningUnattendedScript;
+
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FUnattendedScriptProbeToolset> Probe =
+					MakeShared<FUnattendedScriptProbeToolset>();
+				Registry->RegisterToolset(Probe);
+
+				// The probe records, from inside its own execution, whether the flag is set.
+				Registry->ExecuteTool(TEXT("UnattendedScriptProbe.Probe"), FString())
+					.Next([](TValueOrError<FString, FString>) {})
+					.Wait();
+
+				if (TestTrue(
+					TEXT("Probe captured GIsRunningUnattendedScript"),
+					Probe->bUnattendedScriptDuringExecution.IsSet()))
+				{
+					TestTrue(
+						TEXT("GIsRunningUnattendedScript is set while the tool executes"),
+						Probe->bUnattendedScriptDuringExecution.GetValue());
+				}
+				TestEqual(
+					TEXT("GIsRunningUnattendedScript restored after completion"),
+					GIsRunningUnattendedScript, OriginalValue);
+			});
+
+			It("keeps GIsRunningUnattendedScript set across two overlapping in-flight calls, only "
+				"restoring it once both complete", [this]()
+			{
+				const bool OriginalValue = GIsRunningUnattendedScript;
+
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(Fake);
+
+				// Two tools held "in flight" under manual control so they can be completed out of
+				// order -- the scenario a single cached-bool restore (e.g. TGuardValue) gets wrong.
+				TSharedPtr<TPromise<TValueOrError<FString, FString>>> PromiseA =
+					Fake->AddFakeToolCall(TEXT("DeferredA"));
+				TSharedPtr<TPromise<TValueOrError<FString, FString>>> PromiseB =
+					Fake->AddFakeToolCall(TEXT("DeferredB"));
+
+				TFuture<TValueOrError<FString, FString>> FutureA =
+					Registry->ExecuteTool(TEXT("Fake.DeferredA"), FString());
+				TFuture<TValueOrError<FString, FString>> FutureB =
+					Registry->ExecuteTool(TEXT("Fake.DeferredB"), FString());
+				TestTrue(
+					TEXT("GIsRunningUnattendedScript set once both calls are in flight"),
+					GIsRunningUnattendedScript);
+
+				// Complete the first call started; a non-ref-counted implementation would clear the
+				// flag here as soon as any one call finishes, instead of waiting for the last one.
+				PromiseA->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				FutureA.Wait();
+				TestTrue(
+					TEXT("GIsRunningUnattendedScript stays set while the other call is still in "
+						"flight"),
+					GIsRunningUnattendedScript);
+
+				PromiseB->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				FutureB.Wait();
+				TestEqual(
+					TEXT("GIsRunningUnattendedScript restored once both calls complete"),
+					GIsRunningUnattendedScript, OriginalValue);
+			});
+
+			It("restores a pre-existing true value rather than clearing it to false", [this]()
+			{
+				// Some other system (e.g. -RUNNINGUNATTENDEDSCRIPT, a commandlet) may have already
+				// set this before any registry call runs. Completing a call must restore that
+				// pre-existing state, not hardcode it back to false.
+				TGuardValue<bool> ForcePreexistingTrue(GIsRunningUnattendedScript, true);
+
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FUnattendedScriptProbeToolset> Probe =
+					MakeShared<FUnattendedScriptProbeToolset>();
+				Registry->RegisterToolset(Probe);
+
+				Registry->ExecuteTool(TEXT("UnattendedScriptProbe.Probe"), FString())
+					.Next([](TValueOrError<FString, FString>) {})
+					.Wait();
+
+				TestTrue(
+					TEXT("GIsRunningUnattendedScript remains set after completion, rather than "
+						"being cleared"),
+					GIsRunningUnattendedScript);
 			});
 		});
 	}

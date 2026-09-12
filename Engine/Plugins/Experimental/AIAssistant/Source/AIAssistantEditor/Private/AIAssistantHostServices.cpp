@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserDataDragDropOp.h"
 #include "ContentBrowserItem.h"
+#include "CoreGlobals.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "EditorScriptingHelpers.h"
 #include "FileHelpers.h"
@@ -13,6 +14,7 @@
 #include "IContentBrowserSingleton.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPath.h"
 
 #include "AIAssistantAgentUndoStagingBackend.h"
@@ -115,6 +117,9 @@ namespace UE::AIAssistant
 		};
 		HostServices.PrepareSuccessfulToolCompletion = []()
 		{
+			// Suppress the checkout/save-conflict dialogs SaveDirtyPackages can otherwise show;
+			// bPromptUserToSave=false only skips the "which packages to save" prompt, not those.
+			TGuardValue<bool> SuppressModalDialogs(GIsRunningUnattendedScript, true);
 			const bool bSaved = FEditorFileUtils::SaveDirtyPackages(false, true, true);
 			if (!bSaved)
 			{

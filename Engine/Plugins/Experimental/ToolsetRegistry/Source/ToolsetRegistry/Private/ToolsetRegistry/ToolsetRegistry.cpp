@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #if WITH_EDITOR
 #include "Editor.h"
@@ -24,6 +25,92 @@
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
+
+namespace UE::ToolsetRegistry::Internal
+{
+	// Editor state adjusted for the duration of a tool call. Ref-counted / per-instance so
+	// overlapping in-flight tool calls compose correctly. Acquired in the constructor on the
+	// game thread; Release() must be called explicitly on the game thread once the tool
+	// completes. This is a shared object with no fixed single owner (it's captured by multiple
+	// lambdas to stay alive across an async completion), so its destructor's calling thread is
+	// unsynchronized and cannot be relied on to perform the cleanup itself.
+	class FEditorStateGuard
+	{
+	public:
+		FEditorStateGuard()
+		{
+			check(IsInGameThread());
+
+			// Suppress modal popups. Ref-counted so only the first concurrent call saves/sets this
+			// and only the last one restores it; GIsRunningUnattendedScript is not thread-safe.
+			// Saving rather than hardcoding false on release matters because some other system may
+			// have already set it (e.g. -RUNNINGUNATTENDEDSCRIPT, a commandlet) and expects it to
+			// still be true once this call is done.
+			if (RefCount++ == 0)
+			{
+				bOriginalUnattendedScriptValue = GIsRunningUnattendedScript;
+				GIsRunningUnattendedScript = true;
+			}
+
+#if WITH_EDITOR
+			// Opt the editor out of "Use Less CPU when in Background" throttling so a backgrounded
+			// editor keeps ticking at full rate. Each in-flight tool owns its own delegate entry;
+			// with no tools running the list is empty and normal throttling resumes. The user's
+			// bThrottleCPUWhenNotForeground setting is untouched.
+			if (GEditor)
+			{
+				ThrottleOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+					UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
+					.GetHandle();
+			}
+#endif
+		}
+
+		~FEditorStateGuard()
+		{
+			checkf(bReleased, TEXT("FEditorStateGuard::Release() was never called."));
+		}
+
+		// Must be called exactly once, on the game thread.
+		void Release()
+		{
+			check(IsInGameThread());
+			checkf(!bReleased, TEXT("FEditorStateGuard::Release() must only be called once."));
+			bReleased = true;
+
+#if WITH_EDITOR
+			if (ThrottleOptOutHandle.IsValid() && GEditor)
+			{
+				const int32 Index = GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+					[this](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+					{
+						return Delegate.GetHandle() == ThrottleOptOutHandle;
+					});
+				if (ensure(Index != INDEX_NONE))
+				{
+					GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
+				}
+			}
+#endif
+
+			if (--RefCount == 0)
+			{
+				GIsRunningUnattendedScript = bOriginalUnattendedScriptValue;
+			}
+		}
+
+	private:
+#if WITH_EDITOR
+		FDelegateHandle ThrottleOptOutHandle;
+#endif
+		bool bReleased = false;
+		static int32 RefCount;
+		static bool bOriginalUnattendedScriptValue;
+	};
+
+	int32 FEditorStateGuard::RefCount = 0;
+	bool FEditorStateGuard::bOriginalUnattendedScriptValue = false;
+}
 
 namespace UE::ToolsetRegistry
 {
@@ -265,6 +352,11 @@ namespace UE::ToolsetRegistry
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
 		const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCallContext Context)
 	{
+		// GIsRunningUnattendedScript is not thread-safe and is only ever mutated below on this
+		// assumption; every known caller (HTTP server tool-call handlers, automation tests) already
+		// runs on the game thread.
+		checkf(IsInGameThread(), TEXT("FToolsetRegistry::ExecuteTool must be called from the game thread."));
+
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
 		if (!FoundToolsetHandler)
 		{
@@ -275,50 +367,20 @@ namespace UE::ToolsetRegistry
 				MakeError(Message)).GetFuture();
 		}
 
-		// While this tool runs, opt the editor out of "Use Less CPU when in Background" throttling
-		// so a backgrounded editor keeps ticking at full rate. Each in-flight tool adds its own
-		// opt-out delegate and removes it on completion; with no tools running the list is empty and
-		// normal throttling resumes. The user's bThrottleCPUWhenNotForeground setting is untouched.
-		FDelegateHandle ThrottleOptOutHandle;
-#if WITH_EDITOR
-		if (GEditor)
-		{
-			ThrottleOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
-				UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
-				.GetHandle();
-		}
-#endif
+		// Editor state adjusted for the duration of the call (CPU throttle opt-out, modal
+		// suppression); explicitly released on the game thread once the tool completes, even if
+		// that happens on another thread. RunOnMainThread runs inline when already on the game thread.
+		TSharedRef<Internal::FEditorStateGuard> EditorStateGuard = MakeShared<Internal::FEditorStateGuard>();
 
 		// Execute the tool.
 		return (*FoundToolsetHandler)->ExecuteTool(
 				ToolDescriptor.ToolName, JsonInput, MoveTemp(Context))
-			.Then([ThrottleOptOutHandle](TFuture<TValueOrError<FString, FString>> Future)
+			.Then([EditorStateGuard](TFuture<TValueOrError<FString, FString>> Future)
 			{
-#if WITH_EDITOR
-				if (ThrottleOptOutHandle.IsValid())
-				{
-					// The delegate list is owned by the game thread; remove there so we never mutate
-					// it while ShouldThrottleCPUUsage iterates, even if this tool completed on another
-					// thread. RunOnMainThread runs inline when already on the game thread.
-					Internal::RunOnMainThread([ThrottleOptOutHandle]()
-					{
-						if (GEditor)
-						{
-							const int32 Index =
-								GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
-									[ThrottleOptOutHandle](
-										const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
-									{
-										return Delegate.GetHandle() == ThrottleOptOutHandle;
-									});
-							if (ensure(Index != INDEX_NONE))
-							{
-								GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
-							}
-						}
-					});
-				}
-#endif
+				// Release() performs the actual game-thread-only mutations explicitly, rather
+				// than relying on which thread ends up destroying the last shared reference to
+				// EditorStateGuard.
+				Internal::RunOnMainThread([EditorStateGuard]() { EditorStateGuard->Release(); });
 				return Future.Get();
 			});
 	}
