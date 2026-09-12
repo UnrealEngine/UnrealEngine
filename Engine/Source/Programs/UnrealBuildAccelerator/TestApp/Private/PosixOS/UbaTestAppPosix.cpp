@@ -13,6 +13,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,6 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <wait.h>
 #include <signal.h>
 #include <sys/mount.h>
-#include <sys/mman.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
 #else
 #include <mach-o/dyld.h>
