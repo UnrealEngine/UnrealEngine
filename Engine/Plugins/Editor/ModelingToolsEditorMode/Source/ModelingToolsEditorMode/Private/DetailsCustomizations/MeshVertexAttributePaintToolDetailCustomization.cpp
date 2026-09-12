@@ -62,13 +62,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	static TSharedRef<SToolTip> MakeTooltipWithShortcut(const FText& TooltipText, const FInputChord& InputChord)
 	{
-		//return FText::Format(LOCTEXT("TooltipWithShorcut", "{0} {1}"), { TooltipText, InputChord.GetInputText() });
-
-		//FFormatNamedArguments Args;
-		//Args.Add(TEXT("ToolTipDescription"), TooltipText);
-		//Args.Add(TEXT("Keybinding"), InputChord.GetInputText());
-		//return FText::Format(NSLOCTEXT("ToolBar", "ToolTip + Keybinding", "{ToolTipDescription} ({Keybinding})"), Args);
-
 		return IDocumentation::Get()->CreateToolTip(TooltipText, nullptr, FString(), FString(), InputChord.GetInputText());
 	}
 
@@ -89,7 +82,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 		VisibilityFilterNames.Add(VisibilityFilterNone);
 		VisibilityFilterNames.Add(VisibilityFilterUnoccluded);
-
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -572,6 +564,37 @@ namespace UE::MeshVertexAttributePaintToolBase
 							if (ToolProperties.IsValid())
 							{
 								ToolProperties->DisplayProperties.MaxValue = Value;
+							}
+						})
+			];
+
+
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_FontSize_Row", "Values Display - Font Size"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_FontSize_Label", "Font Size"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_FontSize_Tooltip", "Font size to use when displaying values"))
+			]
+			.ValueContent()
+			[
+				SNew(SNumericEntryBox<int32>)
+					.MinValue(2)
+					.MaxValue(20)
+					.IsEnabled_Lambda([ToolProperties = ToolProperties]()
+						{
+							return (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
+						})
+					.Value_Lambda([ToolProperties = ToolProperties]()
+						{
+							return ToolProperties.IsValid() ? ToolProperties->DisplayProperties.ValueFontSize: 0;
+						})
+					.OnValueChanged_Lambda([ToolProperties = ToolProperties](int32 Value)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.ValueFontSize= Value;
 							}
 						})
 			];

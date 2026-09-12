@@ -2674,14 +2674,15 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 				NumberFormattingOptions.RoundingMode = ERoundingMode::HalfFromZero;
 				NumberFormattingOptions.MinimumIntegralDigits = 1;
 				NumberFormattingOptions.MaximumIntegralDigits = 6;
-				NumberFormattingOptions.MinimumFractionalDigits = 2;
+				NumberFormattingOptions.MinimumFractionalDigits = 0;
 				NumberFormattingOptions.MaximumFractionalDigits = 2;
 
 				const float MinValue = ToolProperties->DisplayProperties.MinValue;
 				const float MaxValue = ToolProperties->DisplayProperties.MaxValue;
 				const float ValueRange = MaxValue - MinValue;
 
-				UFont* EngineLargeFont = GEngine->GetLargeFont();
+				const UFont* EngineLargeFont = GEngine->GetLargeFont();
+				const FSlateFontInfo FontInfo(EngineLargeFont, (float)FMath::Clamp(ToolProperties->DisplayProperties.ValueFontSize, 2, 20), TEXT("Regular"));
 
 				const int32 MaxVertexId = Mesh->MaxVertexID();
 				TArray<bool> VertexVisibility;
@@ -2699,7 +2700,7 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 					});
 
 				auto DrawValue = 
-					[this, &VertexVisibility, &MinValue, &MaxValue, &ValueRange, &NumberFormattingOptions, &Canvas, &RenderAPI, &Mesh]
+					[this, &VertexVisibility, &MinValue, &MaxValue, &ValueRange, &NumberFormattingOptions, &Canvas, &RenderAPI, &Mesh, &FontInfo]
 					(int32 VertexID)
 					{
 						if (VertexVisibility.IsValidIndex(VertexID) && VertexVisibility[VertexID])
@@ -2713,7 +2714,7 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 							RenderAPI->GetSceneView()->WorldToPixel(VtxPosition, ScreenBrushPos2D);
 							ScreenBrushPos2D /= Canvas->GetDPIScale();
 
-							FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, GEngine->GetLargeFont(), FLinearColor::White);
+							FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, FontInfo, FLinearColor::White);
 							TextItem.EnableShadow(FLinearColor::Black);
 							TextItem.bCentreX = true;
 							Canvas->DrawItem(TextItem);
