@@ -149,7 +149,8 @@ public:
 	/** IInterface_PreviewMeshProvider interface */
 	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true);
 	virtual void SetPreviewMeshImpl(USkeletalMesh* PreviewMesh) = 0;
-	
+
+	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
 	virtual USkeletalMesh* GetPreviewMesh() const;
 
 	UE_API virtual bool IsControlRigModule() const;
