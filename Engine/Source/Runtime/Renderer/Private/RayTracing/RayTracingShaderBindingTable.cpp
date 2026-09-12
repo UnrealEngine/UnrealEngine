@@ -94,11 +94,6 @@ int32 FRayTracingSBTAllocation::GetSegmentCount() const
 	return NumSegments;
 }
 
-int32 FRayTracingSBTAllocation::GetUniqueId() const
-{
-	return BaseRecordIndex;
-}
-
 FRayTracingShaderBindingTable::FRayTracingShaderBindingTable() : NumShaderSlotsPerGeometrySegment(RAY_TRACING_NUM_SHADER_SLOTS), StaticRangeAllocator(true /*bInGrowOnly*/)
 {
 	PersistentSBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;

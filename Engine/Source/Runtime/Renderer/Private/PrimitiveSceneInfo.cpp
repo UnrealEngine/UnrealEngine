@@ -275,8 +275,6 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(FRayTracingInstanceData& Instanc
 
 		if (InstanceData.SBTAllocation != nullptr)
 		{
-			InstanceData.SBTAllocationUniqueId = InstanceData.SBTAllocation->GetUniqueId();
-
 			if (InstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base))
 			{
 				InstanceData.InstanceContributionToHitGroupIndexBase = InstanceData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
@@ -796,7 +794,7 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 
 	if (InstanceData.RayTracingInstanceIndexDecal != UINT32_MAX)
 	{
-		Scene->RayTracingScene.UpdateCachedInstanceGeometry(InstanceData.RayTracingInstanceIndexDecal, GeometryRHI, InstanceData.InstanceContributionToHitGroupIndexBase);
+		Scene->RayTracingScene.UpdateCachedInstanceGeometry(InstanceData.RayTracingInstanceIndexDecal, GeometryRHI, InstanceData.InstanceContributionToHitGroupIndexDecal);
 	}
 
 	bIsCachedRayTracingInstanceValid = GeometryRHI != nullptr || (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && Proxy->IsNaniteMesh());
