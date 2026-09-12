@@ -28,6 +28,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <wait.h>
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/mman.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
 #else
 #include <mach-o/dyld.h>
@@ -249,6 +250,62 @@ static int VRunVerb(const char* arg)
 		struct stat st; if (stat(p, &st) != 0) return VErr("size %s", p);
 		long long want = atoll(n);
 		return (long long)st.st_size == want ? 0 : VErr("size %s got=%lld want=%lld", p, (long long)st.st_size, want);
+	}
+	if (VEq(arg,nL,"filecmp"))
+	{
+		// Compares a file against a reference using fstat, read, pread, lseek and mmap, and checks that two fds have their own file position
+		char p[512], ref[512]; VSplit(v, p, 512, ref, 512);
+		int rfd = open(ref, O_RDONLY);
+		if (rfd < 0) return VErr("filecmp open ref %s", ref);
+		struct stat rst; if (fstat(rfd, &rst) != 0) { close(rfd); return VErr("filecmp fstat ref %s", ref); }
+		size_t size = (size_t)rst.st_size;
+		char* expected = (char*)malloc(size + 1);
+		char* actual = (char*)malloc(size + 1);
+		size_t got = 0;
+		while (got < size) { ssize_t r = read(rfd, expected + got, size - got); if (r <= 0) break; got += (size_t)r; }
+		close(rfd);
+		if (got != size) { free(expected); free(actual); return VErr("filecmp read ref %s got=%zu want=%zu", ref, got, size); }
+
+		auto fail = [&](const char* what) { free(expected); free(actual); return VErr("filecmp %s: %s", what, p); };
+
+		int fd = open(p, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return fail("open");
+		struct stat st;
+		if (fstat(fd, &st) != 0) { close(fd); return fail("fstat"); }
+		if ((size_t)st.st_size != size) { close(fd); printf("fstat size=%lld want=%zu\n", (long long)st.st_size, size); return fail("fstat size"); }
+		struct stat st2;
+		if (stat(p, &st2) != 0 || (size_t)st2.st_size != size) { close(fd); printf("stat size=%lld want=%zu\n", (long long)st2.st_size, size); return fail("stat size"); }
+		int fd2 = open(p, O_RDONLY);
+		if (fd2 < 0) { close(fd); return fail("open second"); }
+		// Both fds should read the beginning of the file
+		char head1[64], head2[64];
+		size_t headLen = size < 64 ? size : 64;
+		if (read(fd, head1, headLen) != (ssize_t)headLen || read(fd2, head2, headLen) != (ssize_t)headLen) { close(fd); close(fd2); return fail("read heads"); }
+		if (memcmp(head1, expected, headLen) != 0 || memcmp(head2, expected, headLen) != 0) { close(fd); close(fd2); return fail("head content (shared file position?)"); }
+		close(fd2);
+		if (lseek(fd, 0, SEEK_END) != (off_t)size) { close(fd); return fail("lseek end"); }
+		if (lseek(fd, 0, SEEK_SET) != 0) { close(fd); return fail("lseek set"); }
+		got = 0;
+		while (got < size) { ssize_t r = read(fd, actual + got, size - got); if (r <= 0) break; got += (size_t)r; }
+		if (got != size) { close(fd); printf("read got=%zu want=%zu\n", got, size); return fail("read size"); }
+		char extra;
+		if (read(fd, &extra, 1) != 0) { close(fd); return fail("read past end should return 0"); }
+		if (memcmp(actual, expected, size) != 0) { close(fd); return fail("read content"); }
+		size_t mid = size / 2;
+		memset(actual, 0, size);
+		if ((size_t)pread(fd, actual, size - mid, (off_t)mid) != size - mid) { close(fd); return fail("pread"); }
+		if (memcmp(actual, expected + mid, size - mid) != 0) { close(fd); return fail("pread content"); }
+		if (size)
+		{
+			void* mem = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+			if (mem == MAP_FAILED) { close(fd); return fail("mmap"); }
+			bool same = memcmp(mem, expected, size) == 0;
+			munmap(mem, size);
+			if (!same) { close(fd); return fail("mmap content"); }
+		}
+		if (close(fd) != 0) return fail("close");
+		free(expected); free(actual);
+		return 0;
 	}
 	if (VEq(arg,nL,"stat"))      { struct stat st; return stat(v, &st) == 0 ? 0 : VErr("stat %s", v); }
 	if (VEq(arg,nL,"notexists")) { struct stat st; return stat(v, &st) != 0 ? 0 : VErr("notexists %s", v); }

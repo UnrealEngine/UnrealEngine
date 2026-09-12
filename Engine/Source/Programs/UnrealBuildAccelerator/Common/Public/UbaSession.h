@@ -437,7 +437,9 @@ namespace uba
 	{
 		FileAccess_Read = 1,
 		FileAccess_Write = 2,
-		FileAccess_ReadWrite = 3
+		FileAccess_ReadWrite = 3,
+		FileAccess_MemoryOutput = 4 // Process wants a file mapping to write this file into. Must be combined with FileAccess_Write (see AccessFlag_MemoryOutput)
+
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

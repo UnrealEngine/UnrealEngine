@@ -12,6 +12,7 @@
 #include "UbaDetoursShared.h"           // DEBUG_LOG_*, g_directoryTable, g_mappedFileTable, FixPath, ...
 #include "UbaDetoursFileMappingTable.h" // Rpc_CreateFileW / Rpc_GetEntryOffset / Rpc_UpdateDirectory
 #include "UbaSharedMemoryView.h"        // IsMemoryHandle
+#include "UbaFileMapping.h"             // FileMapping_DuplicateFromHost
 #include "UbaPathUtils.h"               // CaseInsensitiveFs / PathSeparator
 #include "UbaDetoursRealPosix.h"        // Real_fstatat for SharedStatPath
 #include <fcntl.h>                      // O_* flags
@@ -61,6 +62,35 @@ namespace uba
 		return buf;
 	}
 #endif
+
+	// An fd from SCM_RIGHTS shares its open file description (and file position) with the session, so reopen it to get our own.
+	// Consumes shmFd. Raw syscalls only so the static stub can use this too.
+	inline int Shared_ReopenFileMappingFd(int shmFd, int flags)
+	{
+		int fd = -1;
+	#if PLATFORM_LINUX
+		char path[48] = "/proc/self/fd/";
+		u32 pos = 14;
+		char digits[16];
+		u32 digitCount = 0;
+		for (u32 v = u32(shmFd); digitCount == 0 || v; v /= 10)
+			digits[digitCount++] = char('0' + v % 10);
+		while (digitCount)
+			path[pos++] = digits[--digitCount];
+		path[pos] = 0;
+		long r = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, flags, 0).r1;
+		RawSyscallDirect(SYS_close, shmFd, 0, 0);
+		if (r >= 0)
+			fd = int(r);
+	#else
+		// TODO(mac): open("/dev/fd/N") is a dup on darwin so the file position is shared. Needs a named shm object or fcntl(F_GETPATH) reopen.
+		fd = dup(shmFd);
+		close(shmFd);
+		if (fd != -1 && (flags & O_CLOEXEC))
+			fcntl(fd, F_SETFD, FD_CLOEXEC);
+	#endif
+		return fd;
+	}
 
 	// =========================================================================
 	// Shared_prepareOpen — runs all path-decision logic before openat.
@@ -236,6 +266,18 @@ namespace uba
 			}
 		}
 
+#if !UBA_STUB_BUILD
+		// Ask for a file mapping to write this output into instead of a path on disk (mirrors keepInMemory output files on windows).
+		// The mapping starts out empty so only when the process does not expect to see existing content. Note that clang creates its
+		// object file as a unique temp with O_CREAT|O_EXCL and no O_TRUNC.
+		if (prep.isWrite && g_storeIntermediateFilesCompressed && !(flags & O_APPEND))
+		{
+			bool startsEmpty = (flags & O_TRUNC) || ((flags & O_CREAT) && !prep.fileExists);
+			if (startsEmpty && g_globalRules.FileCanBeCompressedIgnoringTmp(prep.fileName))
+				prep.desiredAccess |= AccessFlag_MemoryOutput;
+		}
+#endif
+
 		bool keepInMemory = false;
 		u64 size = InvalidValue;
 		const char* realFileName = prep.fileName.data;
@@ -282,6 +324,11 @@ namespace uba
 			if (prep.isWrite)
 			{
 				prevFileName = info.name;
+				if (info.isFileMap) // A write has to re-resolve where the content goes (mirrors Detoured_NtCreateFile)
+				{
+					info.isFileMap = false;
+					info.trueFileMapHandle = {};
+				}
 				bool shouldReport = true;
 				shouldReport = shouldReport && !keepInMemory;
 				if (shouldReport)
@@ -298,6 +345,8 @@ namespace uba
 			}
 			else
 			{
+				if (IsFreeableMemoryHandle(info.name)) // Session may have freed the mapping. Make sure it exists (mirrors Detoured_NtCreateFile)
+					Rpc_CheckRemapping(prep.fileName, prep.fileNameKey);
 				size = info.size;
 				realFileName = info.name;
 			}
@@ -320,11 +369,49 @@ namespace uba
 			return;
 		}
 
-		if (IsMemoryHandle(realFileName))
+		if (IsMemoryHandle(realFileName) || realFileName[0] == WrittenMemoryHandleChar)
 		{
-			DEBUG_LOG_DETOURED(funcName, "FAILED %s (%s)", prep.fileName.data, realFileName);
-			UBA_ASSERTF(false, "^ filenames not implemented");
-			prep.action = SharedOpenAction::UnsupportedFail;
+			// Session holds the content in a file mapping. Hand the process a real fd to it and let the kernel do the rest.
+			// Posix version of the SHAREDMEMFILE/WRITTENFILE paths in Detoured_NtCreateFile.
+			u64 mappingHandle, mappingOffset;
+			GetMappingHandleAndOffset(realFileName, mappingHandle, mappingOffset);
+			UBA_ASSERTF((mappingHandle & 0x8000'0000'0000'0000) && mappingOffset == 0, "Only external file mappings are supported on posix (%s -> %s)", prep.fileName.data, realFileName);
+			FileMappingHandle fileMapping = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(mappingHandle & ~0x8000'0000'0000'0000), prep.fileName.data);
+			int reopenFlags = (prep.isWrite ? O_RDWR : O_RDONLY) | (flags & O_CLOEXEC);
+			int memoryFd = fileMapping.shmFd == -1 ? -1 : Shared_ReopenFileMappingFd(fileMapping.shmFd, reopenFlags);
+			if (memoryFd == -1)
+			{
+				DEBUG_LOG_DETOURED(funcName, "FAILED to get fd for file mapping %s (%s)", prep.fileName.data, realFileName);
+				prep.err = EIO;
+				prep.action = SharedOpenAction::Error;
+				return;
+			}
+			if (prep.isWrite)
+			{
+				// Same mapping can be opened more than once, so O_TRUNC has to be applied here
+				if (flags & O_TRUNC)
+				{
+					long r = RawSyscallDirect(SYS_ftruncate, memoryFd, 0, 0).r1;
+					if (r < 0) // raw syscall returns -errno
+					{
+						RawSyscallDirect(SYS_close, memoryFd, 0, 0);
+						DEBUG_LOG_DETOURED(funcName, "FAILED to truncate file mapping %s (%s) (errno %i)", prep.fileName.data, realFileName, int(-r));
+						prep.err = int(-r);
+						prep.action = SharedOpenAction::Error;
+						return;
+					}
+				}
+				if (flags & O_APPEND)
+					RawSyscallDirect(SYS_lseek, memoryFd, 0, SEEK_END);
+			}
+			info.isFileMap = true;
+			info.trueFileMapHandle = SharedMemoryHandle::FromU64(mappingHandle);
+			prep.memoryFd = memoryFd;
+			prep.trueFlags = flags;
+			prep.trueMode = mode;
+			prep.tempFileName = realFileName;
+			prep.isDirectoryEntry = false;
+			prep.action = SharedOpenAction::MemoryFd;
 			return;
 		}
 
@@ -619,6 +706,14 @@ namespace uba
 
 		case SharedOpenAction::UnsupportedFail:
 			return -1;
+
+		case SharedOpenAction::MemoryFd:
+		{
+			int fd = prep.memoryFd;
+			DEBUG_LOG_TRUE(funcName, "%s (MEMORYFD %s) %s -> %i", file, prep.tempFileName, OpenFlagsToString(prep.trueFlags).data, fd);
+			Shared_postOpenSuccess(fd, prep, registerFd);
+			return fd;
+		}
 
 		case SharedOpenAction::NormalOpen:
 		{
@@ -1871,7 +1966,16 @@ namespace uba
 		DEBUG_LOG_TRUE(funcName, "(%i) Size: %llu -> %i", fd, fileSize, res);
 		(void)snapOk;
 
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), SharedMemoryHandle{}, fileSize, lastWritten, attributes, true, fi.fileNameKey);
+		SharedMemoryHandle memoryHandle;
+		if (fi.isFileMap)
+		{
+			// Hand the mapping back to the session, it is the one writing the file to disk. A memfd has no meaningful mode so
+			// report the mode the process created the file with instead.
+			memoryHandle = fi.trueFileMapHandle;
+			attributes = u32(S_IFREG) | (fo->createMode ? (fo->createMode & 07777u) : 0644u);
+		}
+
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWritten, attributes, true, fi.fileNameKey);
 		if (res < 0)
 			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
 		return res;

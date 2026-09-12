@@ -33,10 +33,14 @@ namespace uba
 	, size(other.size)
 	, m_allocator(other.m_allocator)
 	, m_handle(other.m_handle)
+	, m_mappedMemory(other.m_mappedMemory)
+	, m_mappedSize(other.m_mappedSize)
 	{
 		other.size = 0;
 		other.m_allocator = nullptr;
 		other.m_handle = {};
+		other.m_mappedMemory = nullptr;
+		other.m_mappedSize = 0;
 	}
 
 	SharedMemoryBuffer& SharedMemoryBuffer::operator=(SharedMemoryBuffer&& other) noexcept
@@ -48,9 +52,13 @@ namespace uba
 		size = other.size;
 		m_allocator = other.m_allocator;
 		m_handle = other.m_handle;
+		m_mappedMemory = other.m_mappedMemory;
+		m_mappedSize = other.m_mappedSize;
 		other.size = 0;
 		other.m_allocator = nullptr;
 		other.m_handle = {};
+		other.m_mappedMemory = nullptr;
+		other.m_mappedSize = 0;
 		return *this;
 	}
 
@@ -62,9 +70,18 @@ namespace uba
 			return;
 		SharedMemoryAllocator* allocator = m_allocator;
 		SharedMemoryHandle handle = m_handle;
+		u8* mappedMemory = m_mappedMemory;
+		u64 mappedSize = m_mappedSize;
 		m_allocator = nullptr;
 		m_handle = {};
-		allocator->ReleaseHandle(handle);
+		m_mappedMemory = nullptr;
+		m_mappedSize = 0;
+		if (mappedMemory)
+			allocator->UnmapExternalMapping(handle, mappedMemory, mappedSize);
+		if (allocator->IsExternalMapping(handle)) // Also when there is no mapped memory (zero sized buffer)
+			allocator->CloseHandle(allocator->m_logger, handle, TC("SharedMemoryBuffer"));
+		else
+			allocator->ReleaseHandle(handle);
 	}
 
 	const u8* SharedMemoryBuffer::GetMemory(u64 offset, u64 memorySize) const
@@ -254,7 +271,14 @@ namespace uba
 		if (!handle.internalHandle)
 			return {};
 		if (IsExternalMapping(handle))
+		{
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			if (findIt == m_externalMappings.end())
+				return {};
+			++findIt->second.refCount;
 			return handle;
+		}
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(DuplicateHandle);
 		++h.refCount;
@@ -275,7 +299,20 @@ namespace uba
 		if (!handle.internalHandle)
 			return;
 		if (IsExternalMapping(handle))
+		{
+			// Virtual file mappings are registered without ownership and keep being owned by the caller
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			if (findIt == m_externalMappings.end() || --findIt->second.refCount)
+				return;
+			bool owned = findIt->second.owned;
+			FileMappingHandle file = findIt->second.file;
+			m_externalMappings.erase(findIt);
+			lock.Leave();
+			if (owned)
+				m_fileMappingBackend.Close(m_logger, file, hint);
 			return;
+		}
 		ReleaseHandle(handle);
 	}
 
@@ -339,6 +376,8 @@ namespace uba
 	void SharedMemoryAllocator::TrimMemory(SharedMemoryHandle handle, u64 usedSize)
 	{
 		UBA_ASSERT(handle.internalHandle);
+		if (IsExternalMapping(handle)) // Is already exactly the size of its content
+			return;
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(TrimMemory);
 		UBA_ASSERT(h.refCount == 1);
@@ -458,6 +497,12 @@ namespace uba
 
 	u64 SharedMemoryAllocator::GetRefCount(SharedMemoryHandle handle)
 	{
+		if (IsExternalMapping(handle))
+		{
+			SCOPED_FUTEX(m_externalMappingsLock, lock);
+			auto findIt = m_externalMappings.find(handle.internalHandle);
+			return findIt != m_externalMappings.end() ? findIt->second.refCount : 0;
+		}
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(GetRefCount);
 		return h.refCount;
@@ -510,8 +555,43 @@ namespace uba
 	bool SharedMemoryAllocator::GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset, u64 size)
 	{
 		out.Reset();
-		if (!handle.internalHandle || IsExternalMapping(handle))
+		if (!handle.internalHandle)
 			return false;
+
+		if (IsExternalMapping(handle))
+		{
+			if (size == ~0ull)
+				return false;
+
+			FileMappingHandle file;
+			{
+				SCOPED_FUTEX(m_externalMappingsLock, lock);
+				auto findIt = m_externalMappings.find(handle.internalHandle);
+				if (findIt == m_externalMappings.end() || !findIt->second.owned) // Virtual file mappings keep using MapView
+					return false;
+				file = findIt->second.file;
+				++findIt->second.refCount;
+			}
+
+			out.m_allocator = this;
+			out.m_handle = handle;
+			if (!size)
+			{
+				out.size = 0;
+				return true;
+			}
+			u8* memory = m_fileMappingBackend.Map(m_logger, file, FILE_MAP_READ, offset, size, false);
+			if (!memory)
+			{
+				out.Reset();
+				return false;
+			}
+			out.m_mappedMemory = memory;
+			out.m_mappedSize = size;
+			out.slices.push_back({ memory, size });
+			out.size = size;
+			return true;
+		}
 
 		if (!DuplicateHandle(handle, TC("SharedMemoryBuffer")).IsValid())
 			return false;
@@ -600,7 +680,8 @@ namespace uba
 		{
 			// TODO: Right now we leak this mapping. Not good..
 			// .. but only used in very special situations
-			FileMappingHandle file = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
+			FileMappingHandle file;
+			GetExternalMapping(file, handle);
 			u8* mem = m_fileMappingBackend.Map(m_logger, file, FILE_MAP_READ, offset, size, false);
 			UBA_ASSERT(mem);
 			view.ReferenceExternalMemory(mem, size);
@@ -747,16 +828,38 @@ namespace uba
 		Deinit(false);
 	}
 
-	SharedMemoryHandle SharedMemoryAllocator::RegisterExternalMapping(FileMappingHandle file)
+	SharedMemoryHandle SharedMemoryAllocator::RegisterExternalMapping(FileMappingHandle file, bool takeOwnership)
 	{
 		SharedMemoryHandle h;
 		h.internalHandle = 0x8000'0000'0000'0000 + file.ToU64();
+		SCOPED_FUTEX(m_externalMappingsLock, lock);
+		auto insres = m_externalMappings.try_emplace(h.internalHandle, ExternalMapping{ file, 1, takeOwnership });
+		if (!insres.second) // Same file mapping registered again (virtual files sharing a source file)
+		{
+			UBA_ASSERT(!takeOwnership && !insres.first->second.owned);
+			++insres.first->second.refCount;
+		}
 		return h;
 	}
 
 	bool SharedMemoryAllocator::IsExternalMapping(SharedMemoryHandle handle)
 	{
 		return (handle.internalHandle & 0x8000'0000'0000'0000) != 0;
+	}
+
+	bool SharedMemoryAllocator::GetExternalMapping(FileMappingHandle& out, SharedMemoryHandle handle)
+	{
+		if (!IsExternalMapping(handle))
+			return false;
+		SCOPED_FUTEX(m_externalMappingsLock, lock);
+		auto findIt = m_externalMappings.find(handle.internalHandle);
+		if (findIt == m_externalMappings.end())
+		{
+			out = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
+			return true;
+		}
+		out = findIt->second.file;
+		return true;
 	}
 
 	void SharedMemoryAllocator::UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size)

@@ -880,43 +880,62 @@ namespace uba
 			}
 		}
 
+		if constexpr (!IsWindows)
+		{
+			// Only compressed files are worth a mapping on posix. Don't cache the result, file might be rewritten compressed later
+			if (!isDir && !isCompressed && alignment == 0)
+			{
+				entry.handled = false;
+				return false;
+			}
+		}
+
 		if (isDir)
 			out.name.Append(TCV("$d"));
 		else if (contentSize == 0)
 			out.name.Append(TCV("$f"));
-#if 0
-		else if (isCompressed && fileNameView.EndsWith(TCV(".obj")) && m_sharedMemory.GetUsed() > 16ull*1024*1024*1024)
+
+#if !PLATFORM_WINDOWS
+		else
 		{
-			m_logger.Warning(TC("SharedMemory over threshold, off-loading memory mappings to disk (%s - %llu)"), fileName, contentSize);
-			Guid g;
-			CreateGuid(g);
-			StringBuffer<> tempFileName(m_tempPath);
-			tempFileName.Append(GuidToString(g));
-			FileAccessor tempFile(m_logger, tempFileName.data);
-			if (!tempFile.CreateMemoryWrite(false, FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE, contentSize))
-				return false;
-			u8* tempFileMem = tempFile.GetData();
-			if (!m_storage.DecompressFileToMemory(fileName, fileHandle, tempFileMem, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
-				return false;
-			
-			FileHandle tempFileHandle;
-			if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)tempFile.GetHandle(), GetCurrentProcess(), (HANDLE*)&tempFileHandle, 0, false, DUPLICATE_SAME_ACCESS))
-				return false;
-			if (tempFileHandle == InvalidFileHandle)
-				return false;
-			if (!tempFile.Close())
-				return false;
-			//FileHandle tempFileHandle;
-			//if (!OpenFileSequentialRead(m_logger, tempFileName.data, tempFileHandle))
-			//	return false;
-			FileMappingHandle mappingHandle = FileMapping_CreateFromFile(m_logger, tempFileHandle, PAGE_READONLY, contentSize, tempFileName.data);
+			// Posix processes are handed a real fd to the mapping, so each file needs its own mapping sized exactly to its content
+			FileMappingHandle mappingHandle = FileMapping_Create(m_logger, PAGE_READWRITE, contentSize, nullptr, fileName);
 			if (!mappingHandle.IsValid())
+				return m_logger.Error(TC("Failed to create file mapping of size %llu for %s (%s)"), contentSize, fileName, LastErrorToText().data);
+			auto mappingGuard = MakeGuard([&]() { FileMapping_Close(m_logger, mappingHandle, fileName); });
+
+			u8* memory = FileMapping_Map(m_logger, mappingHandle, FILE_MAP_WRITE, 0, contentSize);
+			if (!memory)
+				return m_logger.Error(TC("Failed to map file mapping of size %llu for %s (%s)"), contentSize, fileName, LastErrorToText().data);
+
+			bool readSuccess;
+			if (isCompressed)
+				readSuccess = m_storage.DecompressFileToMemory(fileName, fileHandle, memory, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset);
+			else
+				readSuccess = ReadFile(m_logger, fileName, fileHandle, memory, contentSize);
+
+			FileMapping_Unmap(m_logger, memory, contentSize, fileName);
+			if (!readSuccess)
 				return false;
-			//uba::CloseFile(tempFileName.data, tempFileHandle); // it seems like this can't be closed because then the mapping might go away
-			entry.memoryHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle);
-			GetMappingString(out.name, entry.memoryHandle, 0, false);
+
+			mappingGuard.Cancel();
+			entry.canBeFreed = canBeFreed;
+			entry.memoryOffset = 0;
+			entry.memoryHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle, true);
+			GetMappingString(out.name, entry.memoryHandle, 0, entry.canBeFreed);
+
+			++m_independentMappingCreated;
+			++m_independentMappingActive;
+
+			if (canBeFreed)
+			{
+				entry.usedCount = 0;
+				entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(fileNameView);
+			}
+
+			updateRequestingProcess();
 		}
-#endif
+#else
 		else
 		{
 			SharedMemoryHandle memoryHandle;
@@ -990,6 +1009,7 @@ namespace uba
 
 			updateRequestingProcess();
 		}
+#endif
 
 		entry.success = true;
 
@@ -1542,10 +1562,11 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 		m_writePlaceholders = info.writePlaceholders && m_allowMemoryMaps;
 
-		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
-		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
+		// Mac not implemented, there is no way to reopen a shm object on darwin (see Shared_ReopenFileMappingFd)
+		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && !IsMac;
+		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && !IsMac)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
-		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && m_allowMemoryMaps;
+		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && (IsWindows ? m_allowMemoryMaps : m_readIntermediateFilesCompressed); // Posix only maps compressed files
 		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
 		m_dirTableSnapshotEnabled = info.dirTableSnapshotEnabled;
 
@@ -1807,6 +1828,8 @@ namespace uba
 					return false;
 				
 				out.handle = m_sharedMemory.DuplicateHandle(entry.memoryHandle, TC("ExternalFileMapping"));
+				if (!out.handle.IsValid())
+					return false;
 				out.offset = entry.memoryOffset;
 				out.size = entry.contentSize;
 				out.lastWriteTime = entry.lastWriteTime;
@@ -3011,7 +3034,32 @@ namespace uba
 		// if ((message.Access & FileAccess.Write) != 0)
 		m_storage.ReportFileWrite(fileNameKey, fileName.data);
 
-		if (m_runningRemote)
+		// Posix equivalent of the keepInMemory output files on windows. WriteFileToDisk compresses the mapping to disk after exit
+		SharedMemoryHandle memoryOutputHandle;
+		if (!IsWindows && m_storeIntermediateFilesCompressed && !m_runningRemote) // Nothing is in a mapping otherwise
+		{
+			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+			auto findIt = shared.outputFileMappings.find(fileNameKey);
+			if (findIt != shared.outputFileMappings.end())
+			{
+				memoryOutputHandle = findIt->second; // Content is already in a mapping, keep writing there no matter how it is reopened
+			}
+			else if ((msg.access & FileAccess_MemoryOutput) && g_globalRules.FileCanBeCompressedIgnoringTmp(fileName))
+			{
+				FileMappingHandle mappingHandle = FileMapping_Create(m_logger, PAGE_READWRITE, 0, nullptr, fileName.data);
+				if (!mappingHandle.IsValid())
+					return m_logger.Error(TC("Failed to create file mapping for output file %s (%s)"), fileName.data, LastErrorToText().data);
+				memoryOutputHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle, true);
+				shared.outputFileMappings.try_emplace(fileNameKey, memoryOutputHandle);
+				shared.sharedMemoryHandles.insert(memoryOutputHandle); // Ownership is transferred to the written file on close
+			}
+		}
+
+		if (memoryOutputHandle.IsValid())
+		{
+			out.fileName.Append(WrittenMemoryHandleChar).AppendBase62(memoryOutputHandle.ToU64());
+		}
+		else if (m_runningRemote)
 		{
 			SCOPED_FUTEX_READ(shared.writtenFilesLock, writtenLock);
 			auto wfIt = shared.writtenFiles.find(fileNameKey);
@@ -3093,6 +3141,32 @@ namespace uba
 
 		if constexpr (!IsWindows)
 		{
+			// Output file that has not been written to disk yet. Hand out the same mapping so readers see what was written
+			if (m_storeIntermediateFilesCompressed) // Nothing is in a mapping otherwise
+			{
+				SCOPED_FUTEX_READ(process.m_shared.writtenFilesLock, writtenLock);
+				auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
+				if (findIt != process.m_shared.writtenFiles.end() && findIt->second.memoryHandle.IsValid())
+				{
+					out.size = findIt->second.memoryWritten;
+					out.fileName.Append(WrittenMemoryHandleChar).AppendBase62(findIt->second.memoryHandle.ToU64());
+					return true;
+				}
+			}
+
+			// Compressed files are the only inputs served from a mapping on posix
+			if (m_readIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(fileName))
+			{
+				MemoryMap map;
+				if (GetOrCreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, 0, TC("CreateFile"), &process, true))
+				{
+					UBA_ASSERT(!map.name.IsEmpty());
+					out.size = map.size;
+					out.fileName.Append(map.name);
+					return true;
+				}
+			}
+
 			out.fileName.Append(fileName);
 			return true;
 		}
@@ -3588,6 +3662,15 @@ namespace uba
 
 				if (isMapping)
 				{
+					// Keep the mapping reachable under the new name if the process opens it for write again
+					auto mappingIt = shared.outputFileMappings.find(msg.fromKey);
+					if (mappingIt != shared.outputFileMappings.end())
+					{
+						SharedMemoryHandle handle = mappingIt->second;
+						shared.outputFileMappings.erase(mappingIt);
+						shared.outputFileMappings.try_emplace(msg.toKey, handle);
+					}
+
 					out.errorCode = ERROR_SUCCESS;
 					out.result = true;
 					updateDirTable();
@@ -4860,6 +4943,21 @@ namespace uba
 
 		if (IsMemoryHandle(out.fileName.data))
 		{
+			u64 mappingHandle, mappingOffset;
+			GetMappingHandleAndOffset(out.fileName.data, mappingHandle, mappingOffset);
+			SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(mappingHandle);
+			if (m_sharedMemory.IsExternalMapping(memoryHandle))
+			{
+				FileMappingHandle file;
+				if (!m_sharedMemory.GetExternalMapping(file, memoryHandle))
+					return m_logger.Warning(TC("Failed to find file mapping %s"), out.fileName.data);
+				u8* mem = FileMapping_Map(m_logger, file, FILE_MAP_READ, mappingOffset, out.size);
+				if (!mem)
+					return m_logger.Warning(TC("Failed to map %s"), out.fileName.data);
+				bool res = func(mem, out.size);
+				FileMapping_Unmap(m_logger, mem, out.size, fileName.data);
+				return res;
+			}
 			MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
 			if (view.memory)
 			{

@@ -596,6 +596,25 @@ namespace uba
 					}
 				});
 		}
+		else if (instance.type == DependencyCrawlerType_ClangLinker)
+		{
+			// Only used to decompress object files in parallel ahead of the linker opening them (see TraverseCodeFiles)
+			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+				{
+					StringBuffer<> sb;
+					sb.Append(arg, argLen);
+
+					if (sb[0] == '-')
+					{
+						if (sb.StartsWith(TCV("-L")))
+							AddRoot(StringView(sb).Skip(2));
+						return;
+					}
+
+					if (sb.EndsWith(TCV(".o")) || sb.EndsWith(TCV(".obj")))
+						AddCodeFile(sb, false, false);
+				});
+		}
 				
 		return true;
 	}
@@ -992,7 +1011,7 @@ namespace uba
 				}
 				instance.pch = &pch;
 			}
-			else if (instance.type == DependencyCrawlerType_MsvcLinker)
+			else if (instance.type == DependencyCrawlerType_MsvcLinker || instance.type == DependencyCrawlerType_ClangLinker)
 			{
 				// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
 				m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = cf.path](const WorkContext& context)

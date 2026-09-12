@@ -9,6 +9,7 @@
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"
 #include "UbaStorageClient.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaTest.h"
 
 UBA_DEFINE_TEST_GROUP(Session, 150)
@@ -540,6 +541,207 @@ namespace uba
 				CHECK_TRUEF(!(newInfo.lastWriteTime == oldInfo.lastWriteTime), TC("File time not changed after touch"));
 				return true;
 			});
+	}
+
+	bool RunCompressedIntermediateFileRead(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		Vector<u8> content(300 * 1024 + 123); // Not a page multiple
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('A' + ((i / 13) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("Reference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> plainObj;
+		plainObj.Append(workingDir).Append(TCV("Plain.o"));
+		{
+			FileAccessor fa(logger, plainObj.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> compressedObj;
+		compressedObj.Append(workingDir).Append(TCV("Compressed.o"));
+		{
+			CasKeyHasher hasher;
+			hasher.Update(content.data(), content.size());
+			CompressedFileHeader header(ToCasKey(hasher, true));
+			Storage::WriteResult writeResult;
+			CHECK_TRUE(session.GetStorage().WriteCompressedFile(writeResult, TC("Memory"), InvalidFileHandle, content.data(), content.size(), compressedObj.data, &header, sizeof(header)));
+			FileInformation info;
+			CHECK_TRUE(GetFileInformation(info, logger, compressedObj));
+
+			CHECK_TRUEF(info.size < content.size(), TC("Compressed file %s is not smaller than content (%llu vs %llu)"), compressedObj.data, info.size, u64(content.size()));
+		}
+
+		StringBuffer<2048> args;
+		args.Append(TCV("filecmp=")).Append(compressedObj).Append(',').Append(refFile);
+		args.Append(TCV(" filecmp=")).Append(plainObj).Append(',').Append(refFile);
+		args.Append(TCV(" size=")).Append(compressedObj).Append(',').AppendValue(content.size());
+		args.Append(TCV(" filecmp=")).Append(compressedObj).Append(',').Append(refFile); // Second open in the same process
+
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, args.data));
+
+		// Mapping might have been freed after the first process exited and needs to be recreated
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, args.data));
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileRead, IsLinux)
+	{
+		return RunLocal(logger, testRootDir, RunCompressedIntermediateFileRead);
+	}
+
+	// Process writes into a session provided file mapping and the session compresses it to disk after the process has exited
+	bool RunCompressedIntermediateFileWrite(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t readBackDetoured)
+	{
+		Vector<u8> content(280 * 1024 + 57);
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('a' + ((i / 7) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("WriteReference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> outObj;
+		outObj.Append(workingDir).Append(TCV("Written.o"));
+		CHECK_TRUE(DeleteFileW(outObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+
+		StringBuffer<2048> writeArgs; // copy= opens the destination O_WRONLY|O_CREAT|O_TRUNC and writes it with write()
+		writeArgs.Append(TCV("copy=")).Append(refFile).Append(',').Append(outObj);
+		writeArgs.Append(TCV(" filecmp=")).Append(outObj).Append(',').Append(refFile); // Read back what was written, same process
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, writeArgs.data));
+
+		FileAccessor diskFile(logger, outObj.data);
+		CHECK_TRUE(diskFile.OpenMemoryRead());
+		CHECK_TRUEF(diskFile.GetSize() > sizeof(CompressedFileHeader) + sizeof(u64), TC("%s is too small to be a compressed file (%llu bytes)"), outObj.data, diskFile.GetSize());
+		CHECK_TRUEF(diskFile.GetSize() < content.size(), TC("%s was not stored compressed (%llu bytes, content is %llu)"), outObj.data, diskFile.GetSize(), u64(content.size()));
+		const CompressedFileHeader* header = (const CompressedFileHeader*)diskFile.GetData();
+		CHECK_TRUEF(header->IsValid(), TC("%s does not have a compressed file header"), outObj.data);
+		CasKeyHasher hasher;
+		hasher.Update(content.data(), content.size());
+		CHECK_TRUEF(AsCompressed(header->casKey, false) == AsCompressed(ToCasKey(hasher, true), false), TC("%s has the wrong cas key in its header"), outObj.data);
+		u64 decompressedSize = *(const u64*)(diskFile.GetData() + sizeof(CompressedFileHeader));
+		CHECK_TRUEF(decompressedSize == content.size(), TC("%s claims decompressed size %llu, expected %llu"), outObj.data, decompressedSize, u64(content.size()));
+		CHECK_TRUE(diskFile.Close());
+
+		// Zero sized output goes through the same path but has no content to compress
+		StringBuffer<MaxPath> emptyObj;
+		emptyObj.Append(workingDir).Append(TCV("WrittenEmpty.o"));
+		CHECK_TRUE(DeleteFileW(emptyObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+		StringBuffer<1024> emptyArgs;
+		emptyArgs.Append(TCV("touch=")).Append(emptyObj);
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, emptyArgs.data));
+		CHECK_TRUEF(FileExists(logger, emptyObj.data), TC("%s was not written to disk"), emptyObj.data);
+
+		// Read it back in a new process. size= runs before any open so it also covers reporting the size of a file not opened yet.
+		// Only done for processes on the machine holding the compressed file (see CouldBeCompressedFile)
+		if (readBackDetoured)
+		{
+			StringBuffer<2048> readArgs;
+			readArgs.Append(TCV("size=")).Append(outObj).Append(',').AppendValue(content.size());
+			readArgs.Append(TCV(" filecmp=")).Append(outObj).Append(',').Append(refFile);
+			readArgs.Append(TCV(" size=")).Append(emptyObj).Append(TCV(",0"));
+			CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, readArgs.data));
+		}
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileWrite, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, RunCompressedIntermediateFileWrite, 1);
+	}
+
+	// Remote process writes to disk on the agent and the file is transferred as cas, so the server stores it compressed from cas
+	UBA_TEST_IF(Session, CompressedIntermediateFileWriteRemote, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileWrite, 0);
+	}
+
+	// Written locally, read remotely after the mapping has been evicted so the remote gets it from the compressed file on disk.
+	// Storage uses the recorded last write time to trust the deferred cas creation, so it has to match what ends up on disk.
+	// One file is written on the same file system as the storage temp dir (rename) and one on another (copy fallback) when available.
+	bool RunCompressedIntermediateFileLocalWriteRemoteRead(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		Vector<u8> content(96 * 1024 + 13);
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('A' + ((i / 5) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("LocalWriteReference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		Vector<StringBuffer<MaxPath>> outObjs;
+		outObjs.emplace_back().Append(workingDir).Append(TCV("LocalWritten.o"));
+		#if PLATFORM_LINUX
+		StringBuffer<MaxPath> otherDeviceDir; // Detour does not touch files under /dev so /dev/shm can't be used
+		if (const char* runtimeDir = getenv("XDG_RUNTIME_DIR"))
+			otherDeviceDir.Append(runtimeDir);
+		else
+			otherDeviceDir.Append(TCV("/run/user/")).AppendValue(getuid());
+		struct stat workingDirStat, otherDeviceStat;
+		if (stat(workingDir, &workingDirStat) == 0 && stat(otherDeviceDir.data, &otherDeviceStat) == 0 && workingDirStat.st_dev != otherDeviceStat.st_dev)
+		{
+			otherDeviceDir.EnsureEndsWithSlash().Append(TCV("UbaTest"));
+			CreateDirectoryW(otherDeviceDir.data);
+			outObjs.emplace_back().Append(otherDeviceDir).Append(TCV("/LocalWrittenOtherDevice.o"));
+		}
+		#endif
+
+		auto runLocal = [&](ProcessStartInfo& pi) { return session.RunProcess(pi); };
+
+		for (auto& outObj : outObjs)
+		{
+			CHECK_TRUE(DeleteFileW(outObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+			StringBuffer<2048> writeArgs;
+			writeArgs.Append(TCV("copy=")).Append(refFile).Append(',').Append(outObj);
+			CHECK_TRUE(RunTestApp(logger, workingDir, runLocal, writeArgs.data));
+
+			FileInformation diskInfo;
+			CHECK_TRUE(GetFileInformation(diskInfo, logger, outObj));
+			CHECK_TRUEF(diskInfo.size < content.size(), TC("%s was not stored compressed (%llu bytes, content is %llu)"), outObj.data, diskInfo.size, u64(content.size()));
+			Storage::CachedFileInfo cachedInfo;
+			CHECK_TRUEF(session.GetStorage().VerifyAndGetCachedFileInfo(cachedInfo, CaseInsensitiveFs ? ToStringKeyLower(outObj) : ToStringKey(outObj), diskInfo.lastWriteTime, diskInfo.size), TC("Last write time or size recorded for %s does not match the file on disk"), outObj.data);
+		}
+
+		Sleep(5000); // Written files are kept in memory for three seconds after the process exits
+
+		for (auto& outObj : outObjs)
+		{
+			StringBuffer<2048> readArgs;
+			readArgs.Append(TCV("filecmp=")).Append(outObj).Append(',').Append(refFile);
+			CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, readArgs.data));
+			DeleteFileW(outObj.data);
+		}
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileLocalWriteRemoteRead, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileLocalWriteRemoteRead, 0);
 	}
 
 	UBA_TEST_IF(Session, DetouredPopen, IsLinux)

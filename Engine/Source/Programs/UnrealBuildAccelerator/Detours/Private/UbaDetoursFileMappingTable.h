@@ -94,7 +94,8 @@ namespace uba
 
 	struct DirectoryTableEntryInformation : DirectoryTable::EntryInformation { DirTableOffset dirTableOffset; };
 
-	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2 };
+	// AccessFlag_MemoryOutput asks the session for a file mapping to write the file into instead of a path on disk
+	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2, AccessFlag_MemoryOutput = 4 };
 
 	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 accessFlags, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock);
 	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey);

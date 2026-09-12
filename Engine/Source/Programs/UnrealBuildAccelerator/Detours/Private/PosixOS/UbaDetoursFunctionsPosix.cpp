@@ -289,6 +289,27 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 		return res;
 	}
 
+	if (fi.isFileMap)
+	{
+		// Kernel knows the size of the mapping, but identity and time should look like the original file
+		int res = trueFstat(fd, attr);
+		if (res == 0)
+		{
+			DirectoryTableEntryInformation entryInfo;
+			if (Rpc_GetEntryInformation(entryInfo, fi.fileNameKey, ToView(fi.originalName)))
+			{
+				attr->st_mode = (mode_t)entryInfo.attributes;
+				attr->st_dev = entryInfo.volumeSerial;
+				attr->st_ino = (decltype(attr->st_ino))fi.fileNameKey.a;
+				attr->st_mtimespec = ToTimeSpec(entryInfo.lastWrite);
+				attr->st_ctimespec = attr->st_mtimespec;
+				attr->st_atimespec = attr->st_mtimespec;
+			}
+		}
+		DEBUG_LOG_DETOURED(funcName, "(%i) (MEMORYFD %s size: %llu) -> %i (%s)", fd, fi.originalName, (u64)attr->st_size, res, StrError(res, errno));
+		return res;
+	}
+
 	FileAttributes fileAttr = {};
 	const char* realName = Shared_GetFileAttributes(fileAttr, ToView(fi.originalName));
 
@@ -302,7 +323,14 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 
 	errno = fileAttr.lastError;
 	if (res == 0)
+	{
 		memcpy(attr, &fileAttr.data, sizeof(struct stat));
+
+		// Always use FileInfo size when available, the file the process got can be a different (larger) file than what the
+		// directory table describes. Mirrors the windows implementation (see FileStandardInfo)
+		if (fi.size != InvalidValue)
+			attr->st_size = (off_t)fi.size;
+	}
 
 	// Overlay InvalidValue (~34GiB) sentinel leaking out makes GNU cp ftruncate dest to 34GiB; fall back to kernel fstat.
 	if (res == 0 && attr->st_size == (off_t)InvalidValue)

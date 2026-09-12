@@ -3012,6 +3012,10 @@ namespace uba
 
 				if (m_runningRemote)
 					envvars.push_back("UBA_REMOTE=1");
+				if (m_session.m_readIntermediateFilesCompressed) // Posix equivalent of DetoursPayload::readIntermediateFilesCompressed
+					envvars.push_back("UBA_READ_COMPRESSED=1");
+				if (m_session.m_storeIntermediateFilesCompressed && !m_runningRemote)
+					envvars.push_back("UBA_STORE_COMPRESSED=1");
 				if (!logFile.empty())
 					envvars.push_back(logFile.data());
 			}

@@ -211,9 +211,21 @@ namespace uba
 	StringKey ToFilenameKey(const StringBufferBase& b) { return CaseInsensitiveFs ? ToStringKeyLower(b) : ToStringKey(b); }
 	StringKey ToFilenameKey(StringView b)              { return CaseInsensitiveFs ? ToStringKeyLower(b) : ToStringKey(b); }
 
-	// Posix files aren't compressed by UBA — always false. Defined here so the
-	// stub can link Shared_GetFileAttributes (which references it).
-	bool CouldBeCompressedFile(const StringView&) { return false; }
+	bool g_readIntermediateFilesCompressed;
+	bool g_storeIntermediateFilesCompressed;
+	bool g_filesCouldBeCompressed;
+
+	// Mirrors the windows implementation (UbaDetoursFunctionsWin.cpp). Defined here so the
+	// stub can link Shared_GetFileAttributes (which references it)
+	bool CouldBeCompressedFile(const StringView& fileName)
+	{
+		#if UBA_STUB_BUILD
+		(void)fileName;
+		return false; // Stub doesn't link the application rules
+		#else
+		return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
+		#endif
+	}
 
 	SharedReadlinkAction Shared_prepareReadlink(const char* funcName, const char* pathname, char* buf, u64 bufsiz, u64& outLen, int& error)
 	{
@@ -433,6 +445,7 @@ namespace uba
 		fo->closeId = prep.closeId;
 		fo->fileInfo = prep.fileInfo;
 		fo->desiredAccess = prep.desiredAccess;
+		fo->createMode = u32(prep.trueMode);
 		fo->isDirectory = isDirectory;
 		h.fileObject = fo;
 		h.hasCloexec = (prep.trueFlags & O_CLOEXEC) != 0;
@@ -740,6 +753,10 @@ namespace uba
 
 		if (g_runningRemote)
 			envvars.push_back("UBA_REMOTE=1");
+		if (g_readIntermediateFilesCompressed)
+			envvars.push_back("UBA_READ_COMPRESSED=1");
+		if (g_storeIntermediateFilesCompressed)
+			envvars.push_back("UBA_STORE_COMPRESSED=1");
 
 		// EnvLookup against envp[] instead of getenv() so this code works in
 		// the static stub (no libc). LD_PRELOAD also forwards through envp,

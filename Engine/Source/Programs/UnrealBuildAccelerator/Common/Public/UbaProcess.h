@@ -159,6 +159,7 @@ namespace uba
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
+			UnorderedMap<StringKey, SharedMemoryHandle> outputFileMappings; // Posix only. File mappings handed out for output files so reopens of the same file get the same mapping
 			DirectoryTableOverlay overlay;
 			TString m_tempPath;
 			u32 m_tempPathId = ~0u;

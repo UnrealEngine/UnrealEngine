@@ -8,7 +8,7 @@
 #include "UbaFileMapping.h"
 #include <unistd.h>
 
-namespace uba { extern bool g_parentInNonInitNs; }
+namespace uba { extern bool g_parentInNonInitNs; extern bool g_readIntermediateFilesCompressed; extern bool g_storeIntermediateFilesCompressed; extern bool g_filesCouldBeCompressed; }
 
 #include <dlfcn.h>
 #if PLATFORM_LINUX
@@ -223,6 +223,10 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);
 	g_rules = GetApplicationRules()[g_rulesIndex].rules;
 	unsetenv("UBA_RULES");
+
+	g_readIntermediateFilesCompressed = getenv("UBA_READ_COMPRESSED") != nullptr;
+	g_storeIntermediateFilesCompressed = getenv("UBA_STORE_COMPRESSED") != nullptr;
+	g_filesCouldBeCompressed = g_readIntermediateFilesCompressed && g_rules->CanDependOnCompressedFiles();
 
 	const char* realCwd = getenv("UBA_CWD");
 	UBA_ASSERT(realCwd);

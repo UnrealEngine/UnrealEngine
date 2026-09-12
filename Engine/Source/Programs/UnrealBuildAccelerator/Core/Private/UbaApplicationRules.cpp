@@ -7,14 +7,23 @@ namespace uba
 {
 	bool GlobalRules::FileCanBeCompressed(const StringView& fileName)
 	{
-		if constexpr (!IsWindows)
-			return false;
 		return fileName.EndsWith(TCV(".obj"))
 			|| (fileName.EndsWith(TCV(".o")) && !fileName.EndsWith(TCV(".native.o"))) // We can't compress the .native.o because thinlto distributed does messy things
 			|| fileName.EndsWith(TCV(".pch"))
 			|| fileName.EndsWith(TCV(".gch"))
 			|| fileName.EndsWith(TCV(".ifc"))
 			;
+	}
+
+	bool GlobalRules::FileCanBeCompressedIgnoringTmp(const StringView& fileName)
+	{
+		constexpr auto tmpExtension = TCV(".tmp");
+		if (!fileName.EndsWith(tmpExtension))
+			return FileCanBeCompressed(fileName);
+		// Note that a truncated StringView can't be passed to EndsWith (case insensitive compare reads up to the terminator), so copy it
+		StringBuffer<MaxPath> withoutTmp;
+		withoutTmp.Append(fileName.data, fileName.count - tmpExtension.count);
+		return FileCanBeCompressed(withoutTmp);
 	}
 
 	u8 GlobalRules::GetUsedCountBeforeFree(const StringView& fileName)
@@ -453,6 +462,11 @@ namespace uba
 			return true;
 		}
 
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_ClangLinker; // Used to decompress obj files in parallel instead of one by one as the linker opens them
+		}
+
 		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
@@ -813,6 +827,11 @@ namespace uba
 		virtual bool IsInvisible(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TCV(".out"));
+		}
+
+		virtual bool CanDependOnCompressedFiles() override
+		{
+			return true; // Tests reading compressed intermediate files
 		}
 	};
 

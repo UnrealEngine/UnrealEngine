@@ -26,6 +26,8 @@ namespace uba
 
 	extern bool g_isDetouring;
 	extern bool g_isUsingLocalBinary;
+	extern bool g_readIntermediateFilesCompressed; // UBA_READ_COMPRESSED. Posix equivalent of DetoursPayload::readIntermediateFilesCompressed
+	extern bool g_storeIntermediateFilesCompressed; // UBA_STORE_COMPRESSED. Output files are written through a session provided file mapping
 
 	// Virtual UID/GID reported to detoured processes — constant across local + remote so dirtable paths like /run/user/<UID> resolve consistently
 	// (kernel UID differs: WSL=1000, AL2025=990). Kernel-truth is fetched inline via raw syscall where actually needed (gid_map for userns setup).
@@ -50,6 +52,7 @@ namespace uba
 		u32 refCount = 1;
 		u32 closeId = 0;
 		u32 desiredAccess = 0;
+		u32 createMode = 0; // Mode the process passed to open. Used to report attributes for files written into a file mapping
 		bool deleteOnClose = false;
 		bool ownsFileInfo = false;
 		bool isDirectory = false;
@@ -159,6 +162,7 @@ namespace uba
 		DirectoryFd,
 		UnsupportedFail,
 		NormalOpen,
+		MemoryFd, // Session provided a file mapping and prep.memoryFd is a real fd to it
 	};
 
 	struct SharedOpenPrep
@@ -174,6 +178,7 @@ namespace uba
 		const char* tempFileName = nullptr;
 		int trueFlags = 0;
 		int trueMode = 0;
+		int memoryFd = -1; // Set when action is MemoryFd
 		Vector<u8> dataToWrite;
 		bool isDirectoryEntry = false;
 		FileInfo* fileInfo = nullptr;

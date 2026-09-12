@@ -7,6 +7,8 @@
 #include "UbaHash.h"
 #include "UbaMap.h"
 #include "UbaSharedMemoryView.h"
+#include "UbaSynchronization.h"
+#include "UbaUnorderedMap.h"
 
 // Track shared memory allocations to be able to trace biggest allocations
 #define UBA_TRACK_SHARED_MEMORY_ALLOCATIONS 0
@@ -41,6 +43,8 @@ namespace uba
 		friend class SharedMemoryAllocator;
 		SharedMemoryAllocator* m_allocator = nullptr;
 		SharedMemoryHandle m_handle;
+		u8* m_mappedMemory = nullptr; // Set when buffer is backed by an external mapping and needs to be unmapped
+		u64 m_mappedSize = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -91,8 +95,10 @@ namespace uba
 		~SharedMemoryAllocator();
 
 		// This is really ugly. But very contained for virtual file mappings
-		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file);
+		// takeOwnership makes CloseHandle close the file mapping once it is no longer referenced
+		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file, bool takeOwnership = false);
 		bool IsExternalMapping(SharedMemoryHandle handle);
+		bool GetExternalMapping(FileMappingHandle& out, SharedMemoryHandle handle);
 		void UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size);
 
 	private:
@@ -131,6 +137,10 @@ namespace uba
 
 		InternalHandle* m_priorityHandles[8];
 		Atomic<u32> m_priorityHandleCounter = 0;
+
+		struct ExternalMapping { FileMappingHandle file; u32 refCount; bool owned; };
+		Futex m_externalMappingsLock;
+		UnorderedMap<u64, ExternalMapping> m_externalMappings; // Key is SharedMemoryHandle internal value
 
 		SharedMemoryAllocator(const SharedMemoryAllocator&) = delete;
 		SharedMemoryAllocator& operator=(const SharedMemoryAllocator&) = delete;

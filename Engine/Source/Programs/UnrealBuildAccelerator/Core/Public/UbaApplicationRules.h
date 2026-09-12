@@ -10,6 +10,10 @@ namespace uba
 	{
 	public:
 		bool FileCanBeCompressed(const StringView& fileName);
+
+		// Compilers write to a temp file and rename it when done (clang: "<name>-<unique>.o.tmp" -> "<name>.o"), so the temp
+		// file needs the same treatment as the final file
+		bool FileCanBeCompressedIgnoringTmp(const StringView& fileName);
 		u8 GetUsedCountBeforeFree(const StringView& fileName);
 	};
 
