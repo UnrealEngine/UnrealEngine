@@ -164,7 +164,7 @@ public:
 	template<typename... TArguments>
 	TSharedRef<FTokenizedMessage> AddText(FTextFormat InTextFormat, TArguments&&... InArgs)
 	{
-		return AddText(FText::FormatOrdered(InTextFormat, Forward<TArguments...>(InArgs...)));
+		return AddText(FText::FormatOrdered(InTextFormat, Forward<TArguments>(InArgs)...));
 	}
 
 	/** 
