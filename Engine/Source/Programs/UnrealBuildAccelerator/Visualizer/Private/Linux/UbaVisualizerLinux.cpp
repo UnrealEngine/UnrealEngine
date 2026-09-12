@@ -54,6 +54,21 @@ namespace uba
 			bool OpenFile(const char* path, u32 replay);
 			bool Click(POINT point, bool doubleClick);
 			void Key(xkb_keysym_t key, const char* utf8, bool control, bool shift);
+			// The Linux window has no native scrollbars, so the view draws a
+			// vertical one over the right edge of the client area whenever the
+			// content is taller than the window (never in the active-work view,
+			// which fills the height, matching the Windows host).
+			static constexpr int ScrollbarWidth = 12, ScrollbarMinThumb = 24;
+			RECT m_vScrollTrack = {}, m_vScrollThumb = {};
+			int m_vScrollDragOffset = 0;
+			bool m_vScrollDragging = false, m_vScrollHovered = false;
+			bool HasVerticalScrollbar() const { return m_vScrollTrack.right > m_vScrollTrack.left; }
+			bool HitVerticalScrollbar(POINT p) const;
+			void UpdateVerticalScrollbar();
+			void PaintVerticalScrollbar(PaintContext& context);
+			bool PressVerticalScrollbar(POINT p);
+			void DragVerticalScrollbar(POINT p);
+			void ReleaseVerticalScrollbar();
 			LinuxHost& host;
 		};
 
@@ -299,11 +314,27 @@ namespace uba
 				default: return 0;
 				}
 			}
+			static bool IsCorner(u32 edge)
+			{
+				return (edge&(XDG_TOPLEVEL_RESIZE_EDGE_TOP|XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM))&&(edge&(XDG_TOPLEVEL_RESIZE_EDGE_LEFT|XDG_TOPLEVEL_RESIZE_EDGE_RIGHT));
+			}
+			// The vertical scrollbar sits inside the right resize band; it takes
+			// the straight edge, the two right-hand corners still resize.
+			bool OverVerticalScrollbar(u32 edge) const
+			{
+				return view&&!IsCorner(edge)&&view->HitVerticalScrollbar(point);
+			}
 			// The pointer shape is the only visible hint that the frame exists,
 			// so it follows the hovered handle whenever no in-window drag is on.
+			int HoverCursorIndex() const
+			{
+				if(dragging||leftDragPending||(view&&view->m_vScrollDragging))return 0;
+				u32 edge=ResizeEdgeAt(surfaceX,surfaceY);
+				return OverVerticalScrollbar(edge)?0:ResizeCursorIndex(edge);
+			}
 			void UpdateHoverCursor()
 			{
-				int index=dragging||leftDragPending?0:ResizeCursorIndex(ResizeEdgeAt(surfaceX,surfaceY));
+				int index=HoverCursorIndex();
 				if(useX11)SetX11Cursor(index);else SetWaylandCursor(index);
 			}
 			void SetX11Cursor(int index)
@@ -423,10 +454,12 @@ namespace uba
 					{
 						leftDragPending=false;dragging=true;lastClickValid=false;
 					}
-					if (dragging) view->PanView(float(next.x-dragPoint.x),float(next.y-dragPoint.y));
+					if (view->m_vScrollDragging) view->DragVerticalScrollbar(next);
+					else if (dragging) view->PanView(float(next.x-dragPoint.x),float(next.y-dragPoint.y));
 					else if (!view->UpdateTooltipInteraction(next)) { view->UpdateContextMenuHover(next); view->Visualizer::UpdateSelection(next); }
 					dragPoint = next;
 					view->m_mouseOverWindow = next.y >= 0;
+					view->m_vScrollHovered = view->m_vScrollDragging || OverVerticalScrollbar(ResizeEdgeAt(surfaceX,surfaceY));
 				}
 				point = next; dirty = true;
 				UpdateHoverCursor();
@@ -437,18 +470,25 @@ namespace uba
 				if(!view)return;
 				if(state==WL_POINTER_BUTTON_STATE_RELEASED)
 				{
-					if(button==0x110){leftDragPending=false;view->EndTooltipSelection(point);}
+					if(button==0x110){leftDragPending=false;view->ReleaseVerticalScrollbar();view->EndTooltipSelection(point);}
 					if(button==0x110 || button==0x112)dragging=false;
 					UpdateHoverCursor();
 					dirty=true;return;
 				}
 				// The frame wins over the title bar, so the top corners resize.
 				if(button==0x110)
-					if(u32 edge=ResizeEdgeAt(surfaceX,surfaceY))
+				{
+					u32 edge=ResizeEdgeAt(surfaceX,surfaceY);
+					if(OverVerticalScrollbar(edge)&&view->PressVerticalScrollbar(point))
+					{
+						lastClickValid=false;leftDragPending=false;dirty=true;return;
+					}
+					if(edge)
 					{
 						lastClickValid=false;
 						BeginWindowResize(edge,eventSerial);return;
 					}
+				}
 				if(surfaceY<TitleHeight)
 				{
 					lastClickValid=false;
@@ -581,7 +621,7 @@ namespace uba
 						{
 							auto& h = *static_cast<LinuxHost*>(data);
 							h.dragging = h.leftDragPending = h.lastClickValid = false;
-							if (h.view) { h.view->EndScrollZoomGesture(); h.view->m_mouseOverWindow=false; if (!h.view->m_selectionPinned) h.view->Unselect(); }
+							if (h.view) { h.view->ReleaseVerticalScrollbar(); h.view->EndScrollZoomGesture(); h.view->m_mouseOverWindow=false; if (!h.view->m_selectionPinned) h.view->Unselect(); }
 							h.dirty = true;
 						},
 						[](void* data,wl_pointer*,u32,wl_fixed_t x,wl_fixed_t y){static_cast<LinuxHost*>(data)->Motion(x,y);},
@@ -799,10 +839,20 @@ namespace uba
 				case XFocusIn: focused=true; break;
 				case XFocusOut: focused=false; control=shift=false; break;
 				case XLeaveNotify:
+				{
 					dragging=leftDragPending=lastClickValid=false;
-					if(view){view->EndScrollZoomGesture();view->m_mouseOverWindow=false;if(!view->m_selectionPinned)view->Unselect();}
+					// The scrollbar hugs the right edge, so a thumb drag easily drifts
+					// out of the window. The implicit grab keeps delivering motion and
+					// the release while the button stays down, so keep that drag.
+					bool held=(reinterpret_cast<XCrossingEvent&>(event).state&XButton1Mask)!=0;
+					if(view)
+					{
+						if(!held)view->ReleaseVerticalScrollbar();
+						view->EndScrollZoomGesture();view->m_mouseOverWindow=false;if(!view->m_selectionPinned)view->Unselect();
+					}
 					dirty=true;
 					break;
+				}
 				case XMotionNotify:
 				{
 					auto& motion=reinterpret_cast<XMotionEvent&>(event);
@@ -1178,6 +1228,7 @@ namespace uba
 				backend->Paint([&](VisualizerBackend::PaintContext& c,RECT rect)
 				{
 					c.SetFont(view->m_defaultFont);view->PaintAll(c,rect);
+					view->PaintVerticalScrollbar(c);
 					auto* titleContext=backend->CreateContext(width,height);
 					titleContext->FillRect({0,0,width,TitleHeight},backend->CreateSolidBrush(RGB(36,42,50)));
 					titleContext->SetFont(view->m_defaultFont);titleContext->SetTextColor(RGB(230,232,236));
@@ -1345,7 +1396,46 @@ namespace uba
 					for(u32 i=0;i<row.text.size();++i)if(row.text[i]=='\t')shortcut=true;
 				if(!require(shortcut,"Menu regression must include a tab-separated keyboard shortcut"))return false;
 				if(!capture("-menu"))return false;
-				logger.Info(TC("PASS: native double-click, drag cancellation, pinned Details, Ctrl-wheel, touchpad, link hover and timeline font"));
+				view->CloseContextMenu(false);
+				{
+					// The client-drawn vertical scrollbar must appear for tall content,
+					// take the pointer over the right edge, page on track clicks, follow
+					// thumb drags, leave the right corners to the resize frame, and hide
+					// again when the content fits.
+					view->m_scrollPosY=0;view->m_selectionPinned=false;RenderView();
+					while(view->m_contentHeight<=view->m_clientHeight&&view->m_config.boxHeight<200)
+					{view->m_config.boxHeight+=20;view->UpdateProcessFont();view->DirtyBitmaps(true);RenderView();}
+					if(!require(view->m_contentHeight>view->m_clientHeight,"Scrollbar regression needs content taller than the window"))return false;
+					if(!require(view->HasVerticalScrollbar()&&view->m_vScrollThumb.top==0&&view->m_vScrollTrack.right==view->m_clientWidth&&
+						view->m_vScrollTrack.bottom==view->m_clientHeight&&view->m_vScrollThumb.bottom<view->m_vScrollTrack.bottom,
+						"Tall content must show a vertical scrollbar with the thumb at the top"))return false;
+					RECT track=view->m_vScrollTrack,thumb=view->m_vScrollThumb;
+					int travel=track.bottom-track.top-(thumb.bottom-thumb.top);
+					int overflow=view->m_contentHeight-view->m_clientHeight;
+					POINT thumbCenter{(track.left+track.right)/2,(thumb.top+thumb.bottom)/2};
+					move(thumbCenter);
+					if(!require(HoverCursorIndex()==0,"The scrollbar must show the arrow, not the right resize cursor"))return false;
+					PointerButton(serial,5000,0x110,WL_POINTER_BUTTON_STATE_PRESSED);
+					if(!require(view->m_vScrollDragging,"Pressing the thumb must start a scrollbar drag"))return false;
+					move({thumbCenter.x,thumbCenter.y+travel/2});
+					PointerButton(serial,5050,0x110,WL_POINTER_BUTTON_STATE_RELEASED);
+					RenderView();
+					float expected=-float(std::lround(double(travel/2)*double(overflow)/double(travel)));
+					if(!require(!view->m_vScrollDragging&&std::abs(view->m_scrollPosY-expected)<=1.f&&std::abs(view->m_vScrollThumb.top-travel/2)<=1,
+						"Dragging the thumb halfway must scroll halfway"))return false;
+					float paged=view->m_scrollPosY;
+					move({thumbCenter.x,(track.top+view->m_vScrollThumb.top)/2});click(5100);RenderView();
+					if(!require(view->m_scrollPosY==std::min(0.f,paged+float(view->m_clientHeight)),"Clicking the track above the thumb must page up"))return false;
+					move({view->m_clientWidth-2,view->m_clientHeight-2});
+					if(!require(HoverCursorIndex()==8,"The bottom-right corner must stay a resize handle beside the scrollbar"))return false;
+					int realHeight=view->m_contentHeight;
+					view->m_contentHeight=view->m_clientHeight;view->UpdateVerticalScrollbar();
+					bool hidden=!view->HasVerticalScrollbar();
+					view->m_contentHeight=realHeight;view->UpdateVerticalScrollbar();
+					if(!require(hidden,"Content that fits must not show a scrollbar"))return false;
+					if(!capture("-scrollbar"))return false;
+				}
+				logger.Info(TC("PASS: native double-click, drag cancellation, pinned Details, Ctrl-wheel, touchpad, link hover, timeline font and vertical scrollbar"));
 				return true;
 			}
 			bool RunSettingsTest()
@@ -1585,7 +1675,74 @@ namespace uba
 		{
 			m_scrollPosY=std::clamp(m_scrollPosY,-float(std::max(0,m_contentHeight-m_clientHeight)),0.f);
 			m_scrollPosX=std::clamp(m_scrollPosX,-float(std::max(0,m_contentWidth-m_clientWidth)),0.f);
+			UpdateVerticalScrollbar();
 			if(redraw)Redraw(false);
+		}
+		bool LinuxView::HitVerticalScrollbar(POINT p) const
+		{
+			return HasVerticalScrollbar()&&p.x>=m_vScrollTrack.left&&p.x<m_vScrollTrack.right&&p.y>=m_vScrollTrack.top&&p.y<m_vScrollTrack.bottom;
+		}
+		void LinuxView::UpdateVerticalScrollbar()
+		{
+			// Content height is measured while painting, so this runs both after
+			// PaintAll and whenever the scroll position moves between paints.
+			int overflow=m_contentHeight-m_clientHeight;
+			if(overflow<=0||m_clientHeight<=0||ActiveProcessesShouldFillHeight())
+			{
+				m_vScrollTrack={};m_vScrollThumb={};m_vScrollDragging=m_vScrollHovered=false;
+				return;
+			}
+			m_vScrollTrack={m_clientWidth-ScrollbarWidth,0,m_clientWidth,m_clientHeight};
+			int trackHeight=m_clientHeight;
+			int thumbHeight=std::min(trackHeight,std::max(ScrollbarMinThumb,int((long long)trackHeight*m_clientHeight/m_contentHeight)));
+			int travel=trackHeight-thumbHeight;
+			int thumbTop=travel?std::clamp(int(std::lround(double(travel)*double(-m_scrollPosY)/double(overflow))),0,travel):0;
+			int inset=m_vScrollHovered||m_vScrollDragging?2:3;
+			m_vScrollThumb={m_vScrollTrack.left+inset,thumbTop,m_vScrollTrack.right-inset,thumbTop+thumbHeight};
+		}
+		void LinuxView::PaintVerticalScrollbar(PaintContext& context)
+		{
+			UpdateVerticalScrollbar();
+			if(!HasVerticalScrollbar())return;
+			// Same theme brushes as the pinned-card scrollbar; the track is
+			// translucent because it overlays the content rather than reserving
+			// client width the way the native Windows bar does.
+			context.FillRectF(float(m_vScrollTrack.left),float(m_vScrollTrack.top),float(m_vScrollTrack.right),float(m_vScrollTrack.bottom),m_traceButtonBrush,0.7f);
+			context.FillRect(m_vScrollThumb,m_vScrollHovered||m_vScrollDragging?m_tracePinBrush:m_traceButtonSelectedBrush);
+		}
+		bool LinuxView::PressVerticalScrollbar(POINT p)
+		{
+			if(!HitVerticalScrollbar(p))return false;
+			if(p.y>=m_vScrollThumb.top&&p.y<m_vScrollThumb.bottom)
+			{
+				m_vScrollDragging=true;m_vScrollDragOffset=p.y-m_vScrollThumb.top;
+			}
+			else
+			{
+				// Page towards the click, like the native bar's track.
+				m_scrollPosY+=p.y<m_vScrollThumb.top?float(m_clientHeight):-float(m_clientHeight);
+				UpdateScrollbars(false);UpdateSelection();
+			}
+			Redraw(false);
+			return true;
+		}
+		void LinuxView::DragVerticalScrollbar(POINT p)
+		{
+			if(!m_vScrollDragging||!HasVerticalScrollbar())return;
+			int thumbHeight=m_vScrollThumb.bottom-m_vScrollThumb.top;
+			int travel=m_vScrollTrack.bottom-m_vScrollTrack.top-thumbHeight;
+			int overflow=m_contentHeight-m_clientHeight;
+			int thumbTop=std::clamp(p.y-m_vScrollDragOffset,m_vScrollTrack.top,m_vScrollTrack.top+std::max(0,travel));
+			float y=travel>0?-float(std::lround(double(thumbTop-m_vScrollTrack.top)*double(overflow)/double(travel))):0.f;
+			if(y==m_scrollPosY)return;
+			m_scrollPosY=y;
+			UpdateScrollbars(true);
+		}
+		void LinuxView::ReleaseVerticalScrollbar()
+		{
+			if(!m_vScrollDragging)return;
+			m_vScrollDragging=false;
+			UpdateVerticalScrollbar();Redraw(false);
 		}
 		void LinuxView::PostNewTitle(const StringView& title){host.SetTitle(title);}
 		bool LinuxView::HasFocus()const{return host.focused;}

@@ -273,7 +273,7 @@ namespace uba
 	inline constexpr unsigned long XCWBackPixel=1L<<1, XCWBorderPixel=1L<<3, XCWEventMask=1L<<11, XCWColormap=1L<<13;
 	inline constexpr unsigned XInputOutput=1;
 	inline constexpr int XAllocNone=0, XVisualIDMask=0x1, XPropModeReplace=0, XPMinSize=1<<4;
-	inline constexpr unsigned XShiftMask=1<<0, XControlMask=1<<2;
+	inline constexpr unsigned XShiftMask=1<<0, XControlMask=1<<2, XButton1Mask=1<<8;
 	// Core cursor font glyphs, from X11/cursorfont.h.
 	inline constexpr unsigned XC_left_ptr=68, XC_left_side=70, XC_right_side=96, XC_top_side=138, XC_bottom_side=16;
 	inline constexpr unsigned XC_top_left_corner=134, XC_top_right_corner=136, XC_bottom_left_corner=12, XC_bottom_right_corner=14;
@@ -298,6 +298,8 @@ namespace uba
 		XTime time; int x,y,x_root,y_root; unsigned state,button; int same_screen; };
 	struct XMotionEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window,root,subwindow;
 		XTime time; int x,y,x_root,y_root; unsigned state; char is_hint; int same_screen; };
+	struct XCrossingEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window,root,subwindow;
+		XTime time; int x,y,x_root,y_root; int mode,detail; int same_screen,focus; unsigned state; };
 	struct XConfigureEvent { int type; unsigned long serial; int send_event; Display* display; XWindow event,window;
 		int x,y,width,height,border_width; XWindow above; int override_redirect; };
 	struct XClientMessageEvent { int type; unsigned long serial; int send_event; Display* display; XWindow window;
