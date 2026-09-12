@@ -92,6 +92,35 @@ namespace uba
 		return fd;
 	}
 
+	// Same mapping can be opened more than once, so O_TRUNC and O_APPEND have to be applied to the reopened fd.
+	// Returns 0 or -errno and closes fd on failure.
+	inline long Shared_PrepareFileMappingFdForWrite(int fd, int flags)
+	{
+	#if PLATFORM_LINUX
+		if (flags & O_TRUNC)
+		{
+			long r = RawSyscallDirect(SYS_ftruncate, fd, 0, 0).r1;
+			if (r < 0)
+			{
+				RawSyscallDirect(SYS_close, fd, 0, 0);
+				return r;
+			}
+		}
+		if (flags & O_APPEND)
+			RawSyscallDirect(SYS_lseek, fd, 0, SEEK_END);
+	#else
+		if ((flags & O_TRUNC) && ftruncate(fd, 0) != 0)
+		{
+			int err = errno;
+			close(fd);
+			return -err;
+		}
+		if (flags & O_APPEND)
+			lseek(fd, 0, SEEK_END);
+	#endif
+		return 0;
+	}
+
 	// =========================================================================
 	// Shared_prepareOpen — runs all path-decision logic before openat.
 	// =========================================================================
@@ -388,21 +417,14 @@ namespace uba
 			}
 			if (prep.isWrite)
 			{
-				// Same mapping can be opened more than once, so O_TRUNC has to be applied here
-				if (flags & O_TRUNC)
+				long r = Shared_PrepareFileMappingFdForWrite(memoryFd, flags);
+				if (r < 0)
 				{
-					long r = RawSyscallDirect(SYS_ftruncate, memoryFd, 0, 0).r1;
-					if (r < 0) // raw syscall returns -errno
-					{
-						RawSyscallDirect(SYS_close, memoryFd, 0, 0);
-						DEBUG_LOG_DETOURED(funcName, "FAILED to truncate file mapping %s (%s) (errno %i)", prep.fileName.data, realFileName, int(-r));
-						prep.err = int(-r);
-						prep.action = SharedOpenAction::Error;
-						return;
-					}
+					DEBUG_LOG_DETOURED(funcName, "FAILED to truncate file mapping %s (%s) (errno %i)", prep.fileName.data, realFileName, int(-r));
+					prep.err = int(-r);
+					prep.action = SharedOpenAction::Error;
+					return;
 				}
-				if (flags & O_APPEND)
-					RawSyscallDirect(SYS_lseek, memoryFd, 0, SEEK_END);
 			}
 			info.isFileMap = true;
 			info.trueFileMapHandle = SharedMemoryHandle::FromU64(mappingHandle);
