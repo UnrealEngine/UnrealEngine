@@ -28,6 +28,8 @@ $ StaticAnalyzerAdditionalCheckers (HashSet&lt;String&gt;): The static analyzer 
 
 $ StaticAnalyzerPVSDisabledErrors (HashSet&lt;String&gt;): The PVS Studio analysis errors that should be disabled.
 
+$ AutoRTFMExternalMappingFiles (List&lt;String&gt;): AutoRTFM external open -> closed mapping files. A facade over `AutoRTFM.ExternalMappingFiles`, which is the list to add to in new code.
+
 $ PluginDirectory (String): Property for the directory containing this plugin. Useful for adding paths to third party dependencies.
 
 $ ModuleDirectory (String): Property for the directory containing this module. Useful for adding paths to third party dependencies.
@@ -101,8 +103,6 @@ $ PublicDelayLoadDLLs (List&lt;String&gt;): List of dynamic libraries to opt int
 $ PrivateDefinitions (List&lt;String&gt;): Private compiler definitions for this module
 
 $ PublicDefinitions (List&lt;String&gt;): Public compiler definitions for this module
-
-$ AutoRTFMExternalMappingFiles (List&lt;String&gt;): AutoRTFM external open -> closed mapping files
 
 $ DynamicallyLoadedModuleNames (List&lt;String&gt;): Addition modules this module may require at run-time
 
@@ -214,13 +214,11 @@ $ bAllowConfidentialPlatformDefines (Boolean): Whether this module can use PLATF
 
 $ bRequiresPlatformSDK (Boolean): Experimental: Whether this module requires platform specific SDK files. Not supported by all platforms yet
 
-$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. The default value of this depends on whether any `TargetType` can be deduced for the module. It will default to `true` if:
-        * The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
-        * The module is part of a plugin that has a "Type" that is one of "Editor", "EditorAndProgram", "EditorNoCommandlet", or "UncookedOnly".
-        * The module is part of a plugin where the module has `"TargetAllowList"` specified and `"Server"` is not one of the allowed target types.
-        * The module is part of a plugin where the module has `"TargetDenyList"` specified and `"Server"` is one of the denied target types. Otherwise it will default to `false`.
+$ AutoRTFM (AutoRTFMModuleSettings): AutoRTFM settings for this module.
 
-$ bInjectAutoRTFMAttributeDisables (Boolean): If `bDisableAutoRTFMInstrumentation` is true, will make the modules `*_API` define contain `AUTORTFM_DISABLE` to let us enable errors for code that uses transactionally-disabled code in places that are transactionally-enabled.
+$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. A facade over `AutoRTFM.DefaultMode`, which is the property to set in new code. Reading it asks whether the mode is anything other than `AutoRTFMMode.Enabled`, and setting it picks between `AutoRTFMMode.Disabled` and `AutoRTFMMode.Uninstrumented` according to `bInjectAutoRTFMAttributeDisables`.
+
+$ bInjectAutoRTFMAttributeDisables (Boolean): If `bDisableAutoRTFMInstrumentation` is true, will make the modules `*_API` define contain `AUTORTFM_DISABLE` to let us enable errors for code that uses transactionally-disabled code in places that are transactionally-enabled. A facade over `AutoRTFM.DefaultMode`, which is the property to set in new code. The two properties being true together is `AutoRTFMMode.Disabled`.
 
 $ PrecompileForTargets (PrecompileTargetsType): Which targets this module should be precompiled for
 
@@ -251,6 +249,8 @@ $ ModuleSymbolVisibility (SymbolVisibility): Control visibility of symbols
 $ ExternalMetadata (ExternalModuleMetadata): The metadata for external (third-party) modules. Should be non- if and only if the module is of type .
 
 $ bForceIncludeTestsFolder (Boolean): Gets or sets a value indicating whether the tests folder should always be included.
+
+$ bSeparateUnityFilesForTestsFolder (Boolean): Gets or sets a value indicating whether the files in the tests folder, and the code generated from them, are placed in their own unity files instead of being combined with the rest of the module.
 
 $ bUseAVX (Boolean): Obsolete: Direct the compiler to generate AVX instructions wherever SSE or AVX intrinsics are used, on the platforms that support it. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
 
