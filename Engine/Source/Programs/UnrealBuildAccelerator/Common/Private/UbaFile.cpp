@@ -1107,7 +1107,19 @@ namespace uba
 
 		if (fileName[0] == '~' && fileName[1] == '/')
 		{
-			strcpy(source, getenv("HOME"));
+			const char* home = getenv("HOME");
+			if (!home || !*home)
+			{
+				SetLastError(ERROR_PATH_NOT_FOUND);
+				return 0;
+			}
+			size_t length = strlen(home) + 1 + strlen(fileName + 2);
+			if (length >= sizeof(source) || length >= nBufferLength)
+			{
+				SetLastError(ENAMETOOLONG);
+				return 0;
+			}
+			strcpy(source, home);
 			sourceStart = strlen(source);
 			source[sourceStart++] = '/';
 			fileNameStart = 2;

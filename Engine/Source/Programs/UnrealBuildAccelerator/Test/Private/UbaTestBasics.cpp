@@ -349,6 +349,28 @@ namespace uba
 		return true;
 	}
 
+	#if !PLATFORM_WINDOWS
+	UBA_TEST(Basic, MissingHome)
+	{
+		const char* home = getenv("HOME");
+		bool hadHome = home != nullptr;
+		TString saved = home ? home : "";
+		auto restore = MakeGuard([&]() { if (hadHome) setenv("HOME", saved.c_str(), 1); else unsetenv("HOME"); });
+		unsetenv("HOME");
+		StringBuffer<> path;
+		CHECK_TRUE(!FixPath(path, TCV("~/file"), TCV("/work/")));
+		char buffer[64] = "untouched";
+		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) == 0);
+		CHECK_TRUE(Equals(buffer, "untouched"));
+		setenv("HOME", "/some/home", 1);
+		CHECK_TRUE(GetFullPathNameW("~/file", 4, buffer, nullptr) == 0);
+		CHECK_TRUE(Equals(buffer, "untouched"));
+		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) != 0);
+		CHECK_TRUE(Equals(buffer, "/some/home/file"));
+		return true;
+	}
+	#endif
+
 	UBA_TEST(Basic, Files)
 	{
 		StringBuffer<> testFileName(testRootDir);

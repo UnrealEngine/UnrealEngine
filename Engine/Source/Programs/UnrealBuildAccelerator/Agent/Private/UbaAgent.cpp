@@ -50,7 +50,10 @@ namespace uba
 		if constexpr (IsWindows)
 			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
 		else
-			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
+		{
+			const char* home = getenv("HOME");
+			GetFullPathNameW(home && *home ? TC("~/" UE_APP_NAME) : TC("./" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
+		}
 		return buf;
 	}();
 	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();

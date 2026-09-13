@@ -298,6 +298,8 @@ namespace uba
 		if (fileName[0] == '~')
 		{
 			const char* homeDir = getenv("HOME");
+			if (!homeDir || !*homeDir)
+				return false;
 			tmp.Append(homeDir).EnsureEndsWithSlash().Append(fileName + 1, fileNameLen - 1);
 			fileName = tmp.data;
 			fileNameLen = tmp.count;
