@@ -13,6 +13,8 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <atomic>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <stdio.h>
@@ -710,6 +712,40 @@ static int VRunVerb(const char* arg)
 		if (!S_ISREG(st.st_mode) || (size_t)st.st_size != n) return VErr("forkredirectexecclose %s mode=0%o size=%lld want=%zu", p, st.st_mode, (long long)st.st_size, n);
 		return 0;
 	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"exitinputstress"))
+	{
+		char path[512], delay[32]; VSplit(v, path, sizeof(path), delay, sizeof(delay));
+		int fd = open(path, O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) return VErr("exitinputstress create");
+		ssize_t written = write(fd, "x", 1);
+		close(fd);
+		if (written != 1) return VErr("exitinputstress write");
+		struct State { char path[512]; std::atomic<unsigned> count{0}; };
+		auto* state = new State;
+		snprintf(state->path, sizeof(state->path), "%s", path);
+		auto worker = [](void* ptr) -> void*
+			{
+				auto& s = *static_cast<State*>(ptr);
+				for (;;)
+				{
+					int f = open(s.path, O_RDONLY);
+					if (f >= 0) close(f);
+					++s.count;
+				}
+			};
+		alarm(15);
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			pthread_t thread;
+			if (pthread_create(&thread, nullptr, worker, state)) _exit(91);
+			pthread_detach(thread);
+		}
+		while (state->count < 30000) usleep(100);
+		usleep(unsigned(atoi(delay)));
+		_exit(0); // Other threads may still be flushing tracked inputs.
+	}
+	#endif
 	if (VEq(arg,nL,"spawn"))
 	{
 		char self[1024]; ssize_t sl = readlink("/proc/self/exe", self, sizeof(self)-1);

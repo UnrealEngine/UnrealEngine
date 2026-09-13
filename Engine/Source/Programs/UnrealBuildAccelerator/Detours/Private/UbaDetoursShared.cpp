@@ -375,7 +375,7 @@ namespace uba
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, TC("TrackInputs"));
 	}
 
-	void SendInput()
+	static void SendInputNoLock()
 	{
 		if (!g_trackInputsMem)
 			return;
@@ -398,6 +398,13 @@ namespace uba
 		g_trackInputsBufPos = 0;
 	}
 
+	void SendInput()
+	{
+		// Exit can overlap an in-flight TrackInput flush. Serialize complete
+		// batches: interleaving their RPC chunks corrupts the string stream.
+		SCOPED_FUTEX(g_trackInputsLock, lock);
+		SendInputNoLock();
+	}
 
 	void TrackInput(StringView file)
 	{
@@ -416,7 +423,7 @@ namespace uba
 		SCOPED_FUTEX(g_trackInputsLock, l);
 
 		if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
-			SendInput();
+			SendInputNoLock();
 		UBA_ASSERTF(!file.StartsWith(TCV("\\")), TC("Error %s is not an absolute path. All tracked files must be absolute"), file.data);
 
 		BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);

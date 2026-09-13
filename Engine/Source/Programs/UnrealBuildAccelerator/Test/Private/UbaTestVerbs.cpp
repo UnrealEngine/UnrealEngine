@@ -3,6 +3,7 @@
 #include "UbaTest.h"
 #include "UbaProcess.h"
 #include "UbaSessionServer.h"
+#include "UbaBinaryReaderWriter.h"
 
 UBA_DEFINE_TEST_GROUP(Verb, 170)
 
@@ -47,6 +48,36 @@ namespace uba
 		static uba::TestRegistrar UBA_TEST_CONCAT(Verb##name##RemoteReg, __LINE__){ g_Verb, &UBA_TEST_CONCAT(Verb##name##RemoteNode, __LINE__) };
 
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
+	#if PLATFORM_LINUX
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ExitInputStream)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		for (u32 i = 0; i < 16; ++i)
+		{
+			StringBuffer<> args(TC("exitinputstress=exit-input.txt,"));
+			args.AppendValue(i * 137);
+			ProcessStartInfo info;
+			info.application = app.data;
+			info.arguments = args.data;
+			info.workingDir = workingDir;
+			info.trackInputs = true;
+			ProcessHandle process = runProcess(info);
+			CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+			CHECK_TRUE(process.GetExitCode() == 0);
+			const auto& data = process.GetTrackedInputs();
+			CHECK_TRUE(data.size() > 65536); // Exercise chunked batches, not just one RPC.
+			BinaryReader reader(data);
+			while (reader.GetLeft())
+			{
+				StringBuffer<MaxPath> path;
+				CHECK_TRUEF(reader.TryReadString(path), TC("Corrupt tracked input stream at %llu/%llu, iteration %u"),
+					reader.GetPosition(), u64(data.size()), i);
+			}
+		}
+		return true;
+	}
+	#endif
 	// Reopen-after-rename: llvm-objcopy's FileOutputBuffer (write tmp → rename → reopen final) hit a fresh-backing-path bug in Session::CreateFile remote fast-path.
 	VN(WriteRenameReopenWrite,  TC("write=wrrw.tmp,A rename=wrrw.tmp,wrrw write=wrrw,B read=wrrw,B size=wrrw,1"))
 	VN(DirCycle,                TC("mkdir=d isdir=d touch=d/x stat=d/x isfile=d/x listdir=d,1 listcontains=d,x unlink=d/x listdir=d,0 rmdir=d notexists=d"))
