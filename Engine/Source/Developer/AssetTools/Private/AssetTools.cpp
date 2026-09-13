@@ -7704,6 +7704,7 @@ void UAssetToolsImpl::UnregisterCanMigrateAsset(const FName OwnerName)
 	CanMigrateAssetDelegates.Remove(OwnerName);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowReason) const
 {
 	const FSoftObjectPath ObjectPath(AssetPath);
@@ -7723,11 +7724,68 @@ bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowRea
 
 bool UAssetToolsImpl::CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason) const
 {
-	for (const TPair<FName, UE::AssetTools::FCanAssetBePublicEx>& Pair : CanAssetBePublicDelegates)
+	// Deprecated: forward to the per-target predicate. "Can be public" is the Public target.
+	return CanSetAssetAccessTo(UE::AssetTools::FAssetAccessParams(Params.AssetPath, Params.ClassPath), EAssetAccessSpecifier::Public, DisallowReason);
+}
+
+void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate)
+{
+	// Adapt the older FStringView-based delegate to the FCanAssetBePublicEx shape, then bridge below.
+	UE::AssetTools::FCanAssetBePublicEx Wrapped = UE::AssetTools::FCanAssetBePublicEx::CreateLambda(
+		[Inner = MoveTemp(Delegate)](const UE::AssetTools::FCanAssetBePublicParams& Params, FText* Reason) -> bool
+		{
+			return !Inner.IsBound() || Inner.Execute(Params.AssetPath.ToString(), Reason);
+		});
+	RegisterCanAssetBePublic(OwnerName, MoveTemp(Wrapped));
+}
+
+void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate)
+{
+	// Deprecated: bridge the "can be public" delegate into the per-target system. It never grants Epic Internal,
+	// which needs a content-accessibility check this module cannot reach. Registers under OwnerName in the same maps
+	// the native RegisterCanSetAssetAccessTo/RegisterIsAssetAccessRelevant use, so an OwnerName must pick one API:
+	// a second registration for the same OwnerName replaces the first.
+	RegisterCanSetAssetAccessTo(OwnerName, UE::AssetTools::FCanSetAssetAccessTo::CreateLambda(
+		[Inner = MoveTemp(Delegate)](const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier, FText* Reason) -> bool
+		{
+			const UE::AssetTools::FCanAssetBePublicParams OldParams(Params.AssetPath, Params.ClassPath);
+			const bool bCanBeNonPrivate = !Inner.IsBound() || Inner.Execute(OldParams, Reason);
+			switch (Specifier)
+			{
+			case EAssetAccessSpecifier::Public:
+				return bCanBeNonPrivate;
+			case EAssetAccessSpecifier::EpicInternal:
+				return false;
+			case EAssetAccessSpecifier::Private:
+				return bCanBeNonPrivate || Params.CurrentSpecifier != EAssetAccessSpecifier::Private;
+			default:
+				return false;
+			}
+		}));
+
+	// The old menu was shown by default and let this delegate control the entries. Visibility now follows access
+	// relevance, so a registered legacy delegate must also mark access relevant to keep the menu reachable.
+	RegisterIsAssetAccessRelevant(OwnerName, UE::AssetTools::FIsAssetAccessRelevant::CreateLambda(
+		[](const UE::AssetTools::FAssetAccessParams&) -> bool
+		{
+			return true;
+		}));
+}
+
+void UAssetToolsImpl::UnregisterCanAssetBePublic(const FName OwnerName)
+{
+	UnregisterCanSetAssetAccessTo(OwnerName);
+	UnregisterIsAssetAccessRelevant(OwnerName);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UAssetToolsImpl::CanSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier, FText* DisallowReason) const
+{
+	for (const TPair<FName, UE::AssetTools::FCanSetAssetAccessTo>& Pair : CanSetAssetAccessToDelegates)
 	{
 		if (Pair.Value.IsBound())
 		{
-			if (!Pair.Value.Execute(Params, DisallowReason))
+			if (!Pair.Value.Execute(Params, Specifier, DisallowReason))
 			{
 				return false;
 			}
@@ -7736,28 +7794,49 @@ bool UAssetToolsImpl::CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicPa
 	return true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate)
+bool UAssetToolsImpl::CanModifyAssetAccess(const UE::AssetTools::FAssetAccessParams& Params) const
 {
-	// Wrapping deprecated delegates with a FCanAssetBePublic lambda adapter.
-	// This way, only one code-path needs to be maintained until the FCanAssetBePublic implementation is phased out.
-	UE::AssetTools::FCanAssetBePublicEx Wrapped = UE::AssetTools::FCanAssetBePublicEx::CreateLambda(
-		[Inner = MoveTemp(Delegate)](const UE::AssetTools::FCanAssetBePublicParams& Params, FText* Reason) -> bool
+	for (uint8 SpecifierIndex = 0; SpecifierIndex < static_cast<uint8>(EAssetAccessSpecifier::Count); ++SpecifierIndex)
+	{
+		const EAssetAccessSpecifier Specifier = static_cast<EAssetAccessSpecifier>(SpecifierIndex);
+		if (Specifier != Params.CurrentSpecifier && CanSetAssetAccessTo(Params, Specifier))
 		{
-			return !Inner.IsBound() || Inner.Execute(Params.AssetPath.ToString(), Reason);
-		});
-	CanAssetBePublicDelegates.Add(OwnerName, MoveTemp(Wrapped));
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate)
-{
-	CanAssetBePublicDelegates.Add(OwnerName, MoveTemp(Delegate));
+			return true;
+		}
+	}
+	return false;
 }
 
-void UAssetToolsImpl::UnregisterCanAssetBePublic(const FName OwnerName)
+bool UAssetToolsImpl::IsAssetAccessRelevant(const UE::AssetTools::FAssetAccessParams& Params) const
 {
-	CanAssetBePublicDelegates.Remove(OwnerName);
+	for (const TPair<FName, UE::AssetTools::FIsAssetAccessRelevant>& Pair : IsAssetAccessRelevantDelegates)
+	{
+		if (Pair.Value.IsBound() && Pair.Value.Execute(Params))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UAssetToolsImpl::RegisterCanSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FCanSetAssetAccessTo Delegate)
+{
+	CanSetAssetAccessToDelegates.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterCanSetAssetAccessTo(const FName OwnerName)
+{
+	CanSetAssetAccessToDelegates.Remove(OwnerName);
+}
+
+void UAssetToolsImpl::RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate)
+{
+	IsAssetAccessRelevantDelegates.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterIsAssetAccessRelevant(const FName OwnerName)
+{
+	IsAssetAccessRelevantDelegates.Remove(OwnerName);
 }
 
 #undef LOCTEXT_NAMESPACE

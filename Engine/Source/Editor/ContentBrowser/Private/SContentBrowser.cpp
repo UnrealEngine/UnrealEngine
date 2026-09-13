@@ -282,8 +282,6 @@ SContentBrowser::SContentBrowser() = default;
 
 SContentBrowser::~SContentBrowser()
 {
-	IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(CVarSinkHandle);
-
 	// Remove the listener for when view settings are changed
 	UContentBrowserSettings::OnSettingChanged().RemoveAll( this );
 
@@ -387,12 +385,8 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	SourcesSearch->SetHintText(LOCTEXT("SearchPathsHint", "Search Paths"));
 
 	static const FName DefaultForegroundName("DefaultForeground");
-	
+
 	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SContentBrowser::OnContentBrowserSettingsChanged);
-	
-	// Register console variable sink for private content setting changing
-	CVarSinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(FConsoleCommandDelegate::CreateSP(this, &SContentBrowser::OnConsoleVariableChanged));
-	UpdatePrivateContentFeatureEnabled(false /* bUpdateFilterIfChanged */);
 
 	ChildSlot
 	[
@@ -3514,15 +3508,6 @@ void SContentBrowser::OnContentBrowserSettingsChanged(FName PropertyName)
 	}
 }
 
-void SContentBrowser::OnConsoleVariableChanged()
-{
-	UpdatePrivateContentFeatureEnabled(true /* bUpdateFilterIfChanged */);
-}
-
-void SContentBrowser::UpdatePrivateContentFeatureEnabled(bool bUpdateFilterIfChanged)
-{
-}
-
 void SContentBrowser::OnLegacyContentSourceEnabled()
 {
 	// Re-bind our commands so they work properly
@@ -3594,7 +3579,8 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 
 	const FContentBrowserInstanceConfig* Config = GetConstInstanceConfig();
 
-	const bool bShowAssetAccessSpecifier = Config ? Config->bShowAssetAccessSpecifier : false;
+	static const IConsoleVariable* EnablePublicAssetFeatureCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("AssetTools.EnablePublicAssetFeature"));
+	const bool bShowAssetAccessSpecifier = ensure(EnablePublicAssetFeatureCVar) && EnablePublicAssetFeatureCVar->GetBool();
 	
 	LegacyContentSourceWidgets->AssetViewPtr = SNew(SAssetView)
 			.ThumbnailLabel(InitConfig.ThumbnailLabel)

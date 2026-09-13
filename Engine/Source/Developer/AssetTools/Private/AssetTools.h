@@ -205,6 +205,13 @@ public:
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) override;
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) override;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) override;
+	virtual bool CanSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier, FText* DisallowReason = nullptr) const override;
+	virtual bool CanModifyAssetAccess(const UE::AssetTools::FAssetAccessParams& Params) const override;
+	virtual bool IsAssetAccessRelevant(const UE::AssetTools::FAssetAccessParams& Params) const override;
+	virtual void RegisterCanSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FCanSetAssetAccessTo Delegate) override;
+	virtual void UnregisterCanSetAssetAccessTo(const FName OwnerName) override;
+	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) override;
+	virtual void UnregisterIsAssetAccessRelevant(const FName OwnerName) override;
 
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) override;
 	virtual void SyncBrowserToAssets(const TArray<FAssetData>& AssetsToSync) override;
@@ -365,7 +372,8 @@ private:
 
 	TMap<FName, UE::AssetTools::FCanMigrateAsset> CanMigrateAssetDelegates;
 	
-	TMap<FName, UE::AssetTools::FCanAssetBePublicEx> CanAssetBePublicDelegates;
+	TMap<FName, UE::AssetTools::FCanSetAssetAccessTo> CanSetAssetAccessToDelegates;
+	TMap<FName, UE::AssetTools::FIsAssetAccessRelevant> IsAssetAccessRelevantDelegates;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

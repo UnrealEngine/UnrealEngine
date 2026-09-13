@@ -3156,7 +3156,7 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 				.SortMode(TAttribute<EColumnSortMode::Type>::Create(TAttribute< EColumnSortMode::Type >::FGetter::CreateSP(this, &SAssetView::GetColumnSortMode, SortManager->AssetAccessSpecifierColumnId)))
 				.SortPriority(TAttribute<EColumnSortPriority::Type>::Create(TAttribute<EColumnSortPriority::Type>::FGetter::CreateSP(this, &SAssetView::GetColumnSortPriority, SortManager->AssetAccessSpecifierColumnId)))
 				.OnSort(FOnSortModeChanged::CreateSP(this, &SAssetView::OnSortColumnHeader))
-				.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Asset Access Specifier"))
+				.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Access"))
 			);
 
 			const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->AssetAccessSpecifierColumnId.ToString());
@@ -3261,7 +3261,7 @@ TSharedRef<SAssetColumnView> SAssetView::CreateColumnView()
 			.SortMode(TAttribute<EColumnSortMode::Type>::Create(TAttribute< EColumnSortMode::Type >::FGetter::CreateSP(this, &SAssetView::GetColumnSortMode, SortManager->AssetAccessSpecifierColumnId)))
 			.SortPriority(TAttribute<EColumnSortPriority::Type>::Create(TAttribute<EColumnSortPriority::Type>::FGetter::CreateSP(this, &SAssetView::GetColumnSortPriority, SortManager->AssetAccessSpecifierColumnId)))
 			.OnSort(FOnSortModeChanged::CreateSP(this, &SAssetView::OnSortColumnHeader))
-			.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Asset Access Specifier"))
+			.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Access"))
 		);
 
 		const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->AssetAccessSpecifierColumnId.ToString());

@@ -118,7 +118,8 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FContentBrowserMenuExten
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FContentBrowserMenuExtender_SelectedPaths, const TArray<FString>& /*SelectedPaths*/);
 
 /** Called to check if should show menu entries to set asset public/private */
-DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnContentBrowserCanShowSetAssetAccessMenu, const FStringView /*AssetPath*/, const FAssetData& /*Asset*/);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnContentBrowserCanShowAssetAccessMenu, const FStringView /*AssetPath*/, const FAssetData& /*Asset*/);
+using FOnContentBrowserCanShowSetAssetAccessMenu UE_DEPRECATED(6.0, "FOnContentBrowserCanShowSetAssetAccessMenu has been renamed to FOnContentBrowserCanShowAssetAccessMenu.") = FOnContentBrowserCanShowAssetAccessMenu;
 
 /** Called to request the menu when right clicking on an asset */
 DECLARE_DELEGATE_RetVal_ThreeParams(TSharedPtr<SWidget>, FOnGetFolderContextMenu, const TArray<FString>& /*SelectedPaths*/, FContentBrowserMenuExtender_SelectedPaths /*MenuExtender*/, FOnCreateNewFolder /*CreationDelegate*/);

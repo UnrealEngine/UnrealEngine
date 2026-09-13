@@ -1547,10 +1547,10 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		{
 			const FTopLevelAssetPath ClassPath = Asset->GetClass()->GetClassPathName();
 			const FTopLevelAssetPath NewTopLevelAssetPath = RenameData.NewObjectPath.GetAssetPath();
-			const UE::AssetTools::FCanAssetBePublicParams CanNewAssetBePublicParams(NewTopLevelAssetPath, ClassPath);
+			const UE::AssetTools::FAssetAccessParams CanNewAssetAccessParams(NewTopLevelAssetPath, ClassPath);
 			FText DisallowedSetPublicReason;
 
-			if (AssetTools.CanAssetBePublic(CanNewAssetBePublicParams, &DisallowedSetPublicReason))
+			if (AssetTools.CanSetAssetAccessTo(CanNewAssetAccessParams, EAssetAccessSpecifier::Public, &DisallowedSetPublicReason))
 			{
 				RenameData.TargetAccessSpecifier = ContentBrowserModule.Get().IsAssetAccessible(FIsAssetAccessibleParams(NewTopLevelAssetPath, EAssetAccessSpecifier::EpicInternal)) ?
 					 EAssetAccessSpecifier::EpicInternal :  EAssetAccessSpecifier::Public;

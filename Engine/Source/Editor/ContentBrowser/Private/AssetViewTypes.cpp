@@ -14,13 +14,13 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/PackageName.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/NameTypes.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
 FAssetViewItem::FAssetViewItem(int32 InIndex)
 	: Index(InIndex)
 	, bShowingContentVersePath(false)
-	, bHasCachedVersePathText(false)
 {
 }
 
@@ -28,7 +28,6 @@ FAssetViewItem::FAssetViewItem(int32 InIndex, FContentBrowserItem&& InItem)
 	: Item(MoveTemp(InItem))
 	, Index(InIndex)
 	, bShowingContentVersePath(false)
-	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
 
@@ -39,7 +38,6 @@ FAssetViewItem::FAssetViewItem(int32 InIndex, const FContentBrowserItem& InItem)
 	: Item(InItem)
 	, Index(InIndex)
 	, bShowingContentVersePath(false)
-	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
 
@@ -50,7 +48,6 @@ FAssetViewItem::FAssetViewItem(int32 InIndex, FContentBrowserItemData&& InItemDa
 	: Item(MoveTemp(InItemData))
 	, Index(InIndex)
 	, bShowingContentVersePath(false)
-	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
 
@@ -61,7 +58,6 @@ FAssetViewItem::FAssetViewItem(int32 InIndex, const FContentBrowserItemData& InI
 	: Item(InItemData)
 	, Index(InIndex)
 	, bShowingContentVersePath(false)
-	, bHasCachedVersePathText(false)
 {
 	checkf(Item.IsValid(), TEXT("FAssetViewItem was constructed from an invalid item!"));
 
@@ -90,10 +86,13 @@ void FAssetViewItem::BroadcastItemDataChanged()
 	CacheAssetPathText();
 
 	// If CacheVersePathTextForTextFiltering has been called, update the Verse path too.
-	if (bHasCachedVersePathText)
+	if (CachedVersePathText.IsSet())
 	{
 		CacheVersePathText();
 	}
+
+	// Item has changed, so the cached display-eligibility is stale.
+	CachedShouldDisplayAssetAccess.Reset();
 
 	ItemDataChangedEvent.Broadcast();
 }
@@ -146,10 +145,9 @@ void FAssetViewItem::CacheVersePathTextForTextFiltering()
 {
 	checkf(IsInGameThread(), TEXT("Verse paths can only be computed on the main thread."));
 
-	if (!bHasCachedVersePathText)
+	if (!CachedVersePathText.IsSet())
 	{
 		CacheVersePathText();
-		bHasCachedVersePathText = true;
 	}
 }
 
@@ -176,15 +174,14 @@ const FText& FAssetViewItem::GetAssetPathText() const
 	// This function is called when viewing the path column if it is avalible, or sorting on the path column.
 	if (bShowingContentVersePath)
 	{
-		if (!bHasCachedVersePathText)
+		if (!CachedVersePathText.IsSet())
 		{
 			CacheVersePathText();
-			bHasCachedVersePathText = true;
 		}
 
-		if (!CachedVersePathText.IsEmpty())
+		if (!CachedVersePathText.GetValue().IsEmpty())
 		{
-			return CachedVersePathText;
+			return CachedVersePathText.GetValue();
 		}
 	}
 
@@ -193,9 +190,9 @@ const FText& FAssetViewItem::GetAssetPathText() const
 
 const FText& FAssetViewItem::GetVersePathTextForTextFiltering() const
 {
-	checkf(bHasCachedVersePathText, TEXT("Need to call CacheVersePathTextForTextFiltering first."));
+	checkf(CachedVersePathText.IsSet(), TEXT("Need to call CacheVersePathTextForTextFiltering first."));
 
-	return CachedVersePathText;
+	return CachedVersePathText.GetValue();
 }
 
 void FAssetViewItem::ClearCachedCustomColumns()
@@ -298,8 +295,8 @@ bool FAssetViewItem::GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAsset
 
 FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
 {
-	// Items that don't have a modifable access specifier shouldn't render anything.
-	if (!CanModifyItemAssetAccessSpecifier())
+	// Only display the specifier state where the asset's "Access" menu section would show.
+	if (!ShouldDisplayAssetAccess())
 	{
 		return FText::GetEmpty();
 	}
@@ -318,11 +315,11 @@ FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
 
 FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix) const
 {
-	// Items that don't have a modifable access specifier shouldn't render anything.
+	// Only display the specifier state where the asset's "Access" menu section would show.
 	FName IconName = NAME_None;
 
 	EAssetAccessSpecifier AssetAccessSpecifier = EAssetAccessSpecifier::Private;
-	if (CanModifyItemAssetAccessSpecifier() && GetItemAssetAccessSpecifier(AssetAccessSpecifier) )
+	if (ShouldDisplayAssetAccess() && GetItemAssetAccessSpecifier(AssetAccessSpecifier) )
 	{
 		switch (AssetAccessSpecifier)
 		{
@@ -375,6 +372,18 @@ FName FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(const TCH
 bool FAssetViewItem::CanModifyItemAssetAccessSpecifier() const
 {
 	return Item.CanModifyItemAssetAccessSpecifier();
+}
+
+bool FAssetViewItem::ShouldDisplayAssetAccess() const
+{
+	if (!CachedShouldDisplayAssetAccess.IsSet())
+	{
+		FAssetData ItemAssetData;
+		CachedShouldDisplayAssetAccess = Item.Legacy_TryGetAssetData(ItemAssetData)
+			&& IAssetTools::Get().IsAssetAccessRelevant(UE::AssetTools::FAssetAccessParams(ItemAssetData));
+	}
+
+	return CachedShouldDisplayAssetAccess.GetValue();
 }
 
 const FContentBrowserItem& FAssetViewItem::GetItem() const
@@ -476,7 +485,7 @@ void FAssetViewItem::CacheVersePathText() const
 		}
 	}
 
-	CachedVersePathText = {};
+	CachedVersePathText = FText();
 }
 
 #undef LOCTEXT_NAMESPACE

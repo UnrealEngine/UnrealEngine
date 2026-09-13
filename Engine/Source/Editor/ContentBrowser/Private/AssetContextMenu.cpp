@@ -86,17 +86,12 @@ namespace AssetContextMenu
 		return ensure(CVar) ? CVar->GetBool() : false;
 	}
 
-	static bool bAlwaysShowSetAssetScopeMenus = false;
-	static FAutoConsoleVariableRef CVarAlwaysShowSetAssetScopeMenus(
-		TEXT("ContentBrowser.AlwaysShowSetAssetScopeMenus"),
-		bAlwaysShowSetAssetScopeMenus,
-		TEXT("Enables always showing menu entries to change asset referencable scope (False: disabled, True: enabled")
+	static bool bForceAllowSetAssetAccess = false;
+	static FAutoConsoleVariableRef CVarForceAllowSetAssetAccess(
+		TEXT("ContentBrowser.ForceAllowSetAssetAccess"),
+		bForceAllowSetAssetAccess,
+		TEXT("Forces the Access menu to appear with every access-level entry enabled, regardless of eligibility. Use to repair an asset stuck with the wrong access specifier. (False: normal eligibility applies, True: always allow)")
 	);
-
-	bool IsAlwaysShowSetAssetScopeMenus()
-	{
-		return bAlwaysShowSetAssetScopeMenus;
-	}
 
 	bool GetAssetAccessSpecifierFromItem(const FContentBrowserItem& InContentBrowserItem, EAssetAccessSpecifier& OutAssetAccessSpecifier)
 	{
@@ -640,23 +635,23 @@ void FAssetContextMenu::AddExploreMenuOptions(UToolMenu* Menu)
 bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 {
 	bool bHasDisallowSetPublicReason = !DisallowSetPublicReason.IsEmpty();
-	if (!(bHasDisallowSetPublicReason || bCanShowSetAssetAccessMenu || bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset))
+	if (!(bHasDisallowSetPublicReason || bCanShowAssetAccessMenu || bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset))
 	{
 		return false;
 	}
 
 	UContentBrowserDataMenuContext_FileMenu* Context = Menu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
 	{
-		FToolMenuSection& Section = Menu->AddSection("AssetPublicState", LOCTEXT("PublicStateHandling", "Asset State"));
+		FToolMenuSection& Section = Menu->AddSection("AssetAccess", LOCTEXT("AssetAccessHeading", "Access"));
 
 		if (SelectedFiles.Num() == 1)
 		{
-			if (bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bHasDisallowSetPublicReason || bCanShowSetAssetAccessMenu)
+			if (bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bHasDisallowSetPublicReason || bCanShowAssetAccessMenu)
 			{
 				Section.AddMenuEntry(
 					"PublicAsset",
-					LOCTEXT("PublicAssetToggle", "Public Asset"),
-					bHasDisallowSetPublicReason ? DisallowSetPublicReason : LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
+					LOCTEXT("PublicAssetToggle", "Public"),
+					bHasDisallowSetPublicReason ? DisallowSetPublicReason : LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other plugins"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Public),
@@ -670,7 +665,7 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 				{
 					Section.AddMenuEntry(
 						"EpicInternalAsset",
-						LOCTEXT("SetInternalAsset", "Epic Internal Asset"),
+						LOCTEXT("SetInternalAsset", "Epic Internal"),
 						bHasDisallowSetPublicReason ? DisallowSetPublicReason : LOCTEXT("SetInternalAssetTooltip", "Sets the asset to be referencable by Epic internal plugins and mount points"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 						FUIAction(
@@ -684,8 +679,8 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 
 				Section.AddMenuEntry(
 					"PrivateAsset",
-					LOCTEXT("SetPrivateAsset", "Private Asset"),
-					LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other Plugins"),
+					LOCTEXT("SetPrivateAsset", "Private"),
+					LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other plugins"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Private),
@@ -1329,11 +1324,12 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 						continue;
 					}
 
-					if (DestScope != EAssetAccessSpecifier::Private)
+					// ForceAllowSetAssetAccess bypasses this eligibility guard so a stuck asset can be forced to any scope.
+					if (DestScope != EAssetAccessSpecifier::Private && !AssetContextMenu::bForceAllowSetAssetAccess)
 					{
-						if (!IAssetTools::Get().CanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(ItemAssetData)))
+						if (!IAssetTools::Get().CanSetAssetAccessTo(UE::AssetTools::FAssetAccessParams(ItemAssetData), DestScope))
 						{
-							// Assets without public permissions might end up in our bulk selection. Make sure to skip those.
+							// Assets that cannot be set to the destination scope might end up in our bulk selection. Make sure to skip those.
 							continue;
 						}
 					}
@@ -1529,7 +1525,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 {
 	bCanExecuteFindInExplorer = false;
 
-	bCanShowSetAssetAccessMenu = false;
+	bCanShowAssetAccessMenu = false;
 
 	bCanExecuteSetPublicAsset = false;
 	bCanExecuteSetEpicInternalAsset = false;
@@ -1541,28 +1537,14 @@ void FAssetContextMenu::CacheCanExecuteVars()
 
 	DisallowSetPublicReason = FText::GetEmpty();
 
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-
-	const FOnContentBrowserCanShowSetAssetAccessMenu& OnContentBrowserCanShowSetAssetAccessMenu = ContentBrowserModule.GetOnContentBrowserCanShowSetAssetAccessMenu();
-
 	const bool bIsEpicInternalAssetFeatureEnabled = AssetContextMenu::IsEpicInternalAssetFeatureEnabled();
-	const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = ContentBrowserModule.Get().GetShowEpicInternalContentPermissionList();
-	bool bAnyPathPassesShowEpicInternal = !ShowEpicInternalContentPermissionList->HasFiltering();
+
+	IAssetTools& AssetTools = IAssetTools::Get();
 
 	auto CheckCanExecuteFindInExplorer = [](const FContentBrowserItem& SelectedItem) -> bool
 	{
 		FString ItemFilename;
 		return SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename);
-	};
-
-	auto CheckCanAssetBePublic = [](const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason) -> bool
-	{
-		return IAssetTools::Get().CanAssetBePublic(Params, DisallowReason);
-	};
-
-	auto CheckCanShowSetAssetAccessMenu = [&OnContentBrowserCanShowSetAssetAccessMenu](const FStringView AssetPath, const FAssetData& Asset) -> bool
-	{
-		return !OnContentBrowserCanShowSetAssetAccessMenu.IsBound() || OnContentBrowserCanShowSetAssetAccessMenu.Execute(AssetPath, Asset);
 	};
 
 	if (SelectedFiles.Num() == 1)
@@ -1575,25 +1557,15 @@ void FAssetContextMenu::CacheCanExecuteVars()
 			const FNameBuilder ItemInternalPath(SelectedItem.GetInternalPath());
 			const FStringView AssetPath(ItemInternalPath);
 			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
-			if (AssetData.IsValid() && CheckCanShowSetAssetAccessMenu(AssetPath, AssetData))
+			if (AssetData.IsValid())
 			{
-				bCanShowSetAssetAccessMenu = true;
-
-				// Only show menu entries when asset can be made externally referenceable 
-				if (CheckCanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(AssetData), &DisallowSetPublicReason))
+				const UE::AssetTools::FAssetAccessParams Params(AssetData);
+				if (AssetTools.IsAssetAccessRelevant(Params))
 				{
-					bCanExecuteSetPublicAsset = true;
-					// Only allow to set to EpicInternal when the asset would be accessible.
-					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled && IContentBrowserSingleton::Get().IsAssetAccessible(
-						FIsAssetAccessibleParams(
-							FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName),
-							EAssetAccessSpecifier::EpicInternal));
-					bCanExecuteSetPrivateAsset = true;
-				}
-				else if (AssetData.GetAssetAccessSpecifier() != EAssetAccessSpecifier::Private)
-				{
-					// Allow user to manually fix asset that should be private
-					bCanExecuteSetPrivateAsset = true;
+					bCanShowAssetAccessMenu = true;
+					bCanExecuteSetPublicAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Public, &DisallowSetPublicReason);
+					bCanExecuteSetEpicInternalAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::EpicInternal, nullptr);
+					bCanExecuteSetPrivateAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Private, nullptr);
 				}
 			}
 		}
@@ -1614,61 +1586,38 @@ void FAssetContextMenu::CacheCanExecuteVars()
 				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
 				if (AssetData.IsValid())
 				{
-					const UE::AssetTools::FCanAssetBePublicParams CanAssetBePublicParams(AssetData);
-					// If any selected asset can be made public, show menu entries to bulk set as Public/Internal/Private
-					if (!bCanExecuteBulkSetPublicAsset && CheckCanAssetBePublic(CanAssetBePublicParams, nullptr))
+					const UE::AssetTools::FAssetAccessParams Params(AssetData);
+					if (AssetTools.IsAssetAccessRelevant(Params))
 					{
-						bCanExecuteBulkSetPublicAsset = true;
-						bCanExecuteBulkSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
-						bCanExecuteBulkSetPrivateAsset = true;
-					}
-
-					// If any selected can be set to Epic internal
-					if (!bAnyPathPassesShowEpicInternal && bIsEpicInternalAssetFeatureEnabled)
-					{
-						if (CheckCanAssetBePublic(CanAssetBePublicParams, nullptr) &&
-							IContentBrowserSingleton::Get().IsAssetAccessible(
-								FIsAssetAccessibleParams(
-									FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName),
-									EAssetAccessSpecifier::EpicInternal)))
+						if (!bCanExecuteBulkSetPublicAsset && AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Public, nullptr))
 						{
-							bAnyPathPassesShowEpicInternal = true;
+							bCanExecuteBulkSetPublicAsset = true;
 						}
-					}
-
-					// If any selected asset not private, show menu entry to bulk set to private
-					if (!bCanExecuteBulkSetPrivateAsset && (AssetData.GetAssetAccessSpecifier() != EAssetAccessSpecifier::Private))
-					{
-						bCanExecuteBulkSetPrivateAsset = true;
+						if (!bCanExecuteBulkSetEpicInternalAsset && AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::EpicInternal, nullptr))
+						{
+							bCanExecuteBulkSetEpicInternalAsset = true;
+						}
+						if (!bCanExecuteBulkSetPrivateAsset && AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Private, nullptr))
+						{
+							bCanExecuteBulkSetPrivateAsset = true;
+						}
 					}
 				}
 			}
 		}
 
-		// Hide menu entries when nothing passes IAssetTools::Get().CanAssetBePublic()
+		// If nothing in the selection can be made public, hide the bulk entries entirely.
 		if (!bCanExecuteBulkSetPublicAsset)
 		{
-			bAnyPathPassesShowEpicInternal = false;
 			bCanExecuteBulkSetEpicInternalAsset = false;
 			bCanExecuteBulkSetPrivateAsset = false;
 		}
-
-		if (!bAnyPathPassesShowEpicInternal)
-		{
-			bCanExecuteBulkSetEpicInternalAsset = false;
-		}
-	}
-
-	if (!bIsEpicInternalAssetFeatureEnabled)
-	{
-		bAnyPathPassesShowEpicInternal = false;
-		bCanExecuteBulkSetEpicInternalAsset = false;
 	}
 
 	// CVar bypass to always show. For repairing broken assets stuck with the wrong flags.
-	if (AssetContextMenu::IsAlwaysShowSetAssetScopeMenus())
+	if (AssetContextMenu::bForceAllowSetAssetAccess)
 	{
-		bCanShowSetAssetAccessMenu = true;
+		bCanShowAssetAccessMenu = true;
 
 		if (SelectedFiles.Num() == 1)
 		{

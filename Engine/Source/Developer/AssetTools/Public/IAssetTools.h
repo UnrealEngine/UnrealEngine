@@ -61,6 +61,32 @@ namespace UE::AssetTools
 
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublicEx, const FCanAssetBePublicParams& /*Params*/, FText* /*DisallowReason*/);
 
+	/** Parameters describing an asset for the asset access specifier predicates. */
+	struct FAssetAccessParams
+	{
+		FAssetAccessParams(const FTopLevelAssetPath& InAssetPath, const FTopLevelAssetPath& InClassPath, EAssetAccessSpecifier InCurrentSpecifier = EAssetAccessSpecifier::Private)
+			: AssetPath(InAssetPath)
+			, ClassPath(InClassPath)
+			, CurrentSpecifier(InCurrentSpecifier)
+		{}
+
+		explicit FAssetAccessParams(const FAssetData& AssetData)
+			: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+			, ClassPath(AssetData.AssetClassPath)
+			, CurrentSpecifier(AssetData.GetAssetAccessSpecifier())
+		{}
+
+		FTopLevelAssetPath AssetPath;
+		FTopLevelAssetPath ClassPath;
+		EAssetAccessSpecifier CurrentSpecifier;
+	};
+
+	/** Returns whether an asset can be set to the given access specifier. Bound by the owning game. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FCanSetAssetAccessTo, const FAssetAccessParams& /*Params*/, EAssetAccessSpecifier /*Specifier*/, FText* /*DisallowReason*/);
+
+	/** Returns whether an asset's access specifier is actively managed and worth surfacing. Bound by the owning game. */
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetAccessRelevant, const FAssetAccessParams& /*Params*/);
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
 	DECLARE_DELEGATE_RetVal(bool, FShowingContentVersePath);
@@ -985,6 +1011,7 @@ public:
 	/** Returns whether the specified asset can be public (referenceable from another mount point / plugin) */
 	UE_DEPRECATED(5.9, "Use CanAssetBePublic's version using FCanAssetBePublicParams instead.")
 	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const = 0;
+	UE_DEPRECATED(6.0, "Use CanSetAssetAccessTo with EAssetAccessSpecifier::Public instead.")
 	virtual bool CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason = nullptr) const = 0;
 
 	/**
@@ -995,8 +1022,30 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.9, "Use RegisterCanAssetBePublic's version using FCanAssetBePublicEx instead.")
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) = 0;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Use RegisterCanSetAssetAccessTo instead.")
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) = 0;
+	UE_DEPRECATED(6.0, "Use UnregisterCanSetAssetAccessTo instead.")
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) = 0;
+
+	/**
+	 * Returns whether an asset can be set to the given access specifier.
+	 * By default any specifier is allowed; a registered delegate may restrict it.
+	 */
+	virtual bool CanSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier, FText* DisallowReason = nullptr) const = 0;
+
+	/** Returns whether the asset's access specifier can be changed to any value other than its current one. */
+	virtual bool CanModifyAssetAccess(const UE::AssetTools::FAssetAccessParams& Params) const = 0;
+
+	/** Returns whether the asset's access specifier is actively managed and worth surfacing in the editor. */
+	virtual bool IsAssetAccessRelevant(const UE::AssetTools::FAssetAccessParams& Params) const = 0;
+
+	/** Register/unregister the delegate that decides whether an asset can be set to a given access specifier. */
+	virtual void RegisterCanSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FCanSetAssetAccessTo Delegate) = 0;
+	virtual void UnregisterCanSetAssetAccessTo(const FName OwnerName) = 0;
+
+	/** Register/unregister the delegate that decides whether an asset's access specifier is actively managed. */
+	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) = 0;
+	virtual void UnregisterIsAssetAccessRelevant(const FName OwnerName) = 0;
 
 	/** Syncs the primary content browser to the specified assets, whether or not it is locked. Most syncs that come from AssetTools -feel- like they came from the content browser, so this is okay. */
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) = 0;

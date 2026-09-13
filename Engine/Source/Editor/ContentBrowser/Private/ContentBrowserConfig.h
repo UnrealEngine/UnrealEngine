@@ -71,9 +71,6 @@ struct FContentBrowserInstanceConfig
 
 	UPROPERTY()
 	bool bSearchCollections = false;
-
-	UPROPERTY()
-	bool bShowAssetAccessSpecifier = false;
 };
 
 USTRUCT()

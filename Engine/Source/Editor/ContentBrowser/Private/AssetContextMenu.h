@@ -192,7 +192,7 @@ private:
 	/** Cached CanExecute vars */
 	bool bCanExecuteFindInExplorer = false;
 
-	bool bCanShowSetAssetAccessMenu = false;
+	bool bCanShowAssetAccessMenu = false;
 
 	bool bCanExecuteSetPublicAsset = false;
 	bool bCanExecuteSetEpicInternalAsset = false;

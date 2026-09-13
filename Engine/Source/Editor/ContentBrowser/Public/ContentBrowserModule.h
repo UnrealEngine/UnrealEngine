@@ -201,7 +201,11 @@ public:
 	FOnAssetPathChanged& GetOnAssetPathChanged() { return OnAssetPathChanged; }
 	FOnContentBrowserSettingChanged& GetOnContentBrowserSettingChanged() { return OnContentBrowserSettingChanged; }
 	FOnDeleteFolders& GetOnDeleteFolders() { return OnDeleteFolders; }
-	FOnContentBrowserCanShowSetAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowSetAssetAccessMenu; }
+	UE_DEPRECATED(6.0, "Use IAssetTools::RegisterIsAssetAccessRelevant instead.")
+	FOnContentBrowserCanShowAssetAccessMenu& GetOnContentBrowserCanShowAssetAccessMenu() { return OnContentBrowserCanShowAssetAccessMenu; }
+
+	UE_DEPRECATED(6.0, "GetOnContentBrowserCanShowSetAssetAccessMenu has been renamed to GetOnContentBrowserCanShowAssetAccessMenu.")
+	FOnContentBrowserCanShowAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowAssetAccessMenu; }
 
 	/** Override list of paths to select by default */
 	FDefaultSelectedPathsDelegate& GetDefaultSelectedPathsDelegate() { return DefaultSelectedPathsDelegate; }
@@ -316,6 +320,6 @@ private:
 	/** The currently active asset search override, if any. Only one may be registered at a time. */
 	TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride> ActiveAssetSearchOverride = nullptr;
 
-	/** Override to selectively hide menu entries for viewing and setting asset as Public/Private */
-	FOnContentBrowserCanShowSetAssetAccessMenu OnContentBrowserCanShowSetAssetAccessMenu;
+	/** Deprecated and no longer consulted; asset access menu visibility follows IAssetTools::RegisterIsAssetAccessRelevant. */
+	FOnContentBrowserCanShowAssetAccessMenu OnContentBrowserCanShowAssetAccessMenu;
 };

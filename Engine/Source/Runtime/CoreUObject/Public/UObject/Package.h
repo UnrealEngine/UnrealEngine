@@ -229,6 +229,7 @@ enum class EAssetAccessSpecifier : uint8
 	Private,
 	Public,
 	EpicInternal,
+	Count,
 };
 
 COREUOBJECT_API FText AssetAccessSpecifierAsText(EAssetAccessSpecifier);

@@ -448,13 +448,7 @@ private:
 
 	/** Called to handle the Content Browser settings changing */
 	void OnContentBrowserSettingsChanged(FName PropertyName);
-	
-	/**
-	 * Called when engine Cvars change to update content browser settings
-	 * e.g. private content feature
-	 */
-	void OnConsoleVariableChanged();
-	
+
 	/** Handler for clicking the history back button */
 	FReply BackClicked();
 
@@ -694,8 +688,6 @@ private:
 	/** Initialize an editor config for this instance if one does not exist. */
 	FContentBrowserInstanceConfig* CreateEditorConfigIfRequired();
 
-	void UpdatePrivateContentFeatureEnabled(bool bUpdateFilterIfChanged);
-
 	/** Executed when the legacy content source is enabled. */
 	void OnLegacyContentSourceEnabled();
 	
@@ -848,9 +840,6 @@ private:
 
 	/** When viewing a dynamic collection, the active search query will be stashed in this variable so that it can be restored again later */
 	TOptional<FText> StashedSearchBoxText;
-
-	/** Handle to a callback for when CVars change */
-	FConsoleVariableSinkHandle CVarSinkHandle;
 
 	/** Widget that contains the content sources selector (if enabled) and the currently enabled content source */
 	TSharedPtr<UE::Editor::ContentBrowser::SContentSourcesView> ContentSourcesContainer;

@@ -7,6 +7,7 @@
 #include "ContentBrowserItem.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Optional.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -100,14 +101,14 @@ public:
 	/**
 	 * Query a readable FText of the EAssetAccessSpecifier for the item.
 	 
-	 * @return If the item has a modifiable EAssetAccessSpecifier, then a readable text version. Otherwise blank.
+	 * @return If the item's asset access should be displayed, then a readable text version. Otherwise blank.
 	 */
 	FText GetItemAssetAccessSpecifierText() const;
 
 	/**
 	 * Query the icon brush style name to use for the EAssetAccessSpecifier of the item.
 
-	 * @return If the item has a modifiable EAssetAccessSpecifier, then the style name of the brush to use. Otherwise NAME_None.
+	 * @return If the item's asset access should be displayed, then the style name of the brush to use. Otherwise NAME_None.
 	 */
 	FName GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT("")) const;
 
@@ -117,6 +118,17 @@ public:
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
 	bool CanModifyItemAssetAccessSpecifier() const;
+
+	/**
+	 * Query whether the item's asset access should be displayed (icon, column, tooltip).
+	 *
+	 * True wherever the asset participates in the access-system (IAssetTools::IsAssetAccessRelevant).
+	 * This is display-only and does not require edit access; the "Access" context menu keeps its own CanEdit gate,
+	 * so a read-only but relevant asset shows the state without the menu offering to change it.
+	 *
+	 * @return True if the asset access should be displayed for this item.
+	 */
+	bool ShouldDisplayAssetAccess() const;
 
 	 /** Returns the brush style name to use for a public asset access specifier */
 	static FName GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT(""));
@@ -167,9 +179,10 @@ private:
 	std::atomic<int32> Index;
 
 	bool bShowingContentVersePath;
-	mutable bool bHasCachedVersePathText;
 	FText CachedAssetPathText;
-	mutable FText CachedVersePathText;
+	mutable TOptional<FText> CachedVersePathText;
+
+	mutable TOptional<bool> CachedShouldDisplayAssetAccess;
 
 	/** An event to fire when the data for this item changes */
 	FSimpleMulticastDelegate ItemDataChangedEvent;
