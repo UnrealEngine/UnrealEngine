@@ -700,7 +700,7 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
 		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
-		UnbindMembers(*Schema, Struct);
+		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
 
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);

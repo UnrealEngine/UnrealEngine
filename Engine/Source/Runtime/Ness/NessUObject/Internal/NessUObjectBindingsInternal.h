@@ -88,7 +88,7 @@ bool			ShouldBind(const FProperty* Property);
 
 TSet<FBindId>	BindStructMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk);
 
-void			UnbindMembers(const FSchemaBinding& Schema, const UStruct* Struct);
+void			UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct);
 
 UE_INTERNAL UE_API const ILeafRangeBinding& GetVerseStringLeafBinding();
 

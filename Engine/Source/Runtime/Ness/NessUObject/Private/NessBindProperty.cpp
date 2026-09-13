@@ -551,7 +551,7 @@ void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
 	}
 }
 
-void UnbindMember(FMemberVisitor& It, const UStruct* Struct)
+void UnbindMember(FMemberVisitor& It, FMemberId Name, const UStruct* Struct)
 {
 	switch (It.PeekKind())
 	{
@@ -562,19 +562,19 @@ void UnbindMember(FMemberVisitor& It, const UStruct* Struct)
 		case EMemberKind::Range:
 		{
 			FRangeMemberBinding Range = It.GrabRange();
-			UnbindMember(Range, Struct->FindPropertyByOffset(static_cast<int32>(Range.Offset)));
+			UnbindMember(Range, Struct->FindPropertyByName(GUE.Names.ResolveName(Name.Id).ToName()));
 			break;
 		}
 		case EMemberKind::Struct:
 		{
 			FStructMemberBinding Member = It.GrabStruct();
-			UnbindMember(Member, Struct->FindPropertyByOffset(static_cast<int32>(Member.Offset)));
+			UnbindMember(Member, Struct->FindPropertyByName(GUE.Names.ResolveName(Name.Id).ToName()));
 			break;
 		}
 	}
 }
 
-void UnbindMembers(const FSchemaBinding& Schema, const UStruct* Struct)
+void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct)
 {
 	FMemberVisitor It(Schema);
 
@@ -583,9 +583,10 @@ void UnbindMembers(const FSchemaBinding& Schema, const UStruct* Struct)
 		It.SkipMember();
 	}
 
-	while (It.HasMore())
+	for (FMemberId Name : Decl.GetMemberOrder())
 	{
-		UnbindMember(It, Struct);
+		check(It.HasMore());
+		UnbindMember(It, Name, Struct);
 	}
 }
 
