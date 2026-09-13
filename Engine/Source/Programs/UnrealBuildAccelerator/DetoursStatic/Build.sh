@@ -16,6 +16,7 @@
 #   bash Build.sh
 #
 # Environment overrides:
+#   UBA_STUB_OUTPUT_DIR — optional isolated output directory for regression testing.
 #   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM, LLVMREADELF  — toolchain paths.
 #     Optional: the script uses the engine's own linux toolchain when present
 #     (LINUX_MULTIARCH_ROOT / UE_SDKS_ROOT / ../AutoSDK / ~/UnrealToolchains)
@@ -59,7 +60,7 @@ BLAKE3_NO_SIMD=(
     -DBLAKE3_NO_SSE2
     -DBLAKE3_USE_NEON=0
 )
-out_dir="$engine_root/Engine/Binaries/Linux/UnrealBuildAccelerator"
+out_dir="${UBA_STUB_OUTPUT_DIR:-$engine_root/Engine/Binaries/Linux/UnrealBuildAccelerator}"
 out_bin="$out_dir/UbaStaticStub.bin"
 
 # Toolchain discovery. Any recent clang with lld plus objcopy/nm/readelf works; no specific vendor toolchain is required.
