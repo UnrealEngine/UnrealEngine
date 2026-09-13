@@ -1650,13 +1650,11 @@ namespace uba
 					CoordinatorCreateInfo cinfo;
 					cinfo.workDir = coordinatorWorkDir.data;
 					cinfo.binariesDir = binariesDir.data;
-					cinfo.maxCoreCount = maxCoordinatorCoreCount;
-
 					cinfo.logging = false;
 					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, sessionServer.GetTrace()))
 						return false;
 					coordinator.SetScheduler(scheduler);
-					coordinator.RequestHelpers(1);
+					coordinator.RequestHelpers(scheduler ? maxCoordinatorCoreCount : 1);
 					return true;
 				};
 			destroyCoordinator = [&]() { coordinator.Destroy(); };
