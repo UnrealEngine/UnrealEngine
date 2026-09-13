@@ -1251,9 +1251,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	// 
 	// For the classes that do not opt out, and that identify the target is suppressed from cooking, we null out the
 	// path and do not add it to the cook.
-	//
-	// TODO: Finish implementation. We have added detection of uncooked softreferences but not yet enabled nulling
-	// them out.
 
 	using namespace UE::SavePackageUtilities;
 
@@ -1362,12 +1359,20 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	TargetStatus->bRequestCookOfTarget |= bCollectable;
 	TargetStatus->bReportToCookImportChecker |= bCollectable;
 	bOutRecordedRuntimeDependency = bCollectable;
+	FHarvestedRealm& Realm = SaveContext.GetHarvestedRealm(ESaveRealm::Game);
 	if (bCollectable)
 	{
-		FHarvestedRealm& Realm = SaveContext.GetHarvestedRealm(ESaveRealm::Game);
 		FName PackageName = Value.GetLongPackageFName();
 		Realm.GetNamesReferencedFromPackageHeader().Add(PackageName.GetDisplayIndex());
 		Realm.GetSoftPackageReferenceList().Add(PackageName);
+	}
+
+	if (!bIncludeInRealm)
+	{
+		// If we are not including the SoftObjectPath in the realm, then when the package attempts to serialize it
+		// to LinkerSave, we will replace it with FSoftObjectPath(). LinkerSave serialization of FSoftObjectPath()
+		// will forward to operator<<(FName) with NAME_None, so we have to make sure we have harvested NAME_None.
+		Realm.GetNamesReferencedFromExportData().Add(FName(NAME_None).GetDisplayIndex());
 	}
 }
 #endif // WITH_EDITOR
