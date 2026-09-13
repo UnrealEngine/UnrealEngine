@@ -1,0 +1,268 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NessBindMap.h"
+#include "NessRestoreOverridableInternal.h"
+#include "NessSaveOverridableInternal.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
+
+class FArrayProperty;
+
+namespace UE::Ness
+{
+
+class FOverridableArrayBindings
+{
+	// Cached bindings shared per element shape, released when the last bound property unbinds
+	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
+
+public:
+	~FOverridableArrayBindings();
+
+	FBindId	Bind(FArrayProperty* Property, FMemberBinding InnerBinding);
+	void	Unbind(FBindId Id, FArrayProperty*);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Todo: Temporary utilities that allow us to access overridable serialization state with just a pointer
+// to property data. These should be replaced by keeping track of the current override node.
+
+inline void FindPropertyWithData(UObject* Owner, const void* PropertyData,
+								 const TFunctionRef<void(const FPropertyVisitorContext& /*Context*/)> PropertyMatchFunc)
+{
+	TSet<const FProperty*> VisitedProperties;
+
+	Owner->GetClass()->Visit(Owner, [&VisitedProperties, PropertyData, &PropertyMatchFunc](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
+
+		const FProperty* Property = PropertyPath.Top().Property;
+
+		if (!Property || VisitedProperties.Contains(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		if (Data.PropertyData == PropertyData)
+		{
+			// We don't stop the visit here because we want to find the innermost matching property.
+			PropertyMatchFunc(Context);
+		}
+
+		VisitedProperties.Emplace(Property);
+
+		// Don't step into references to other objects to avoid cycles.
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+		else
+		{
+			return EPropertyVisitorControlFlow::StepInto;
+		}
+	});
+}
+
+inline const FOverriddenPropertyNode* GetOverriddenNode(const FOverriddenPropertySet& Overrides, const void* PropertyData)
+{
+	const FOverriddenPropertyNode* CurrentNode = nullptr;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&CurrentNode, &Overrides](const FPropertyVisitorContext& Context)
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+
+		FArchiveSerializedPropertyChain PropertyChain = PropertyPath.ToSerializedPropertyChain();
+
+		if (const FOverriddenPropertyNode* Node = Overrides.GetOverriddenPropertyNode(&PropertyChain))
+		{
+			CurrentNode = Node;
+		}
+	});
+
+	return CurrentNode;
+}
+
+inline FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySet& Overrides, EOverriddenPropertyOperation Operation, const void* PropertyData, FPropertyVisitorPath* PathPtr = nullptr)
+{
+	FPropertyVisitorPath FoundPath;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&FoundPath](const FPropertyVisitorContext& Context)
+	{
+		FoundPath = Context.Path;
+	});
+
+	FOverriddenPropertyNode* OverriddenNode = nullptr;
+
+	if (FoundPath.Num() > 0)
+	{
+		FArchiveSerializedPropertyChain PropertyChain = FoundPath.ToSerializedPropertyChain();
+		OverriddenNode = Overrides.RestoreOverriddenPropertyOperation(Operation, &PropertyChain, /*Property*/nullptr);
+
+	}
+
+	if (PathPtr)
+	{
+		*PathPtr = FoundPath;
+	}
+
+	return OverriddenNode;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+template <EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
+{
+	using Super = TMapPropertyCustomBinding<KeyKind, ValueKind>;
+	using Super::Layout;
+	using Super::InnerKey;
+	using Super::InnerValue;
+	using Super::KeyRange;
+	using Super::PairRange;
+
+	FMapProperty*	MapProperty;
+
+	TOverridableMapBinding(FMapProperty* Map, FMapMemberBindings Members)
+		: Super(Map, Members)
+		, MapProperty(Map)
+	{
+	}
+
+	FStructDeclarationPtr Declare(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec KeysSpec = KeyRange.SpecMember();
+		FMemberSpec PairsSpec = PairRange.SpecMember();
+		return UE::Ness::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });
+	}
+
+	inline void SaveOverrides(FMemberBuilder& Dst, const FScriptMap& Map, const FScriptMap& Default,
+							  const FOverriddenPropertySet& Overrides,
+							  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
+	{
+		bIsFullyReplaced = false;
+
+		if (const FOverriddenPropertyNode* MapNode = GetOverriddenNode(Overrides, &Map))
+		{
+			if (MapNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+			{
+				bIsFullyReplaced = true;
+			}
+			else
+			{
+				FScriptMapHelper MapHelper(MapProperty, &Map);
+				FScriptMapHelper DefaultMapHelper(MapProperty, &Default);
+
+				for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
+				{
+					switch (SubNode.GetOperation())
+					{
+					case EOverriddenPropertyOperation::Remove:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultMapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Default.GetMaxIndex());
+							RemoveIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Add:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							InsertIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Modified:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							ModifyIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Externalized:
+					{
+						// Todo: Handle external objects.
+						break;
+					}
+					default:
+						checkf(false, TEXT("Unsupported map operation"));
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src,
+								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+		if (Overrides)
+		{
+			if (Operation == EOverriddenPropertyOperation::Replace)
+			{
+				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Map);
+			}
+			else if (Operation == EOverriddenPropertyOperation::Add ||
+					 Operation == EOverriddenPropertyOperation::Remove ||
+					 Operation == EOverriddenPropertyOperation::Modified)
+			{
+				TArray<uint8, TInlineAllocator<64>> Buffer;
+				Buffer.SetNumUninitialized(Layout.SetLayout.Size);
+				void* Tmp = Buffer.GetData();
+
+				InnerKey.InitItem(Tmp);
+				InnerValue.InitItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+
+				if (!Src.IsEmpty())
+				{
+					FOptionalSchemaId InnerLoadIds[2];
+					FStructRangeLoadView Structs = Src.AsStructs();
+					Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
+					for (FStructLoadView Struct : Structs)
+					{
+						LoadStruct(Tmp, Struct);
+
+						// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+						if (FOverriddenPropertyNode* MapNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Map))
+						{
+							FOverriddenPropertyNodeID KeyID = FOverriddenPropertyNodeID::FromMapKey(MapProperty->GetKeyProperty(), Tmp);
+							Overrides->RestoreSubPropertyOperation(Operation, *MapNode, KeyID);
+						}
+					}
+				}
+
+				InnerKey.DestroyItem(Tmp);
+				InnerValue.DestroyItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+			}
+			else
+			{
+				checkf(false, TEXT("Unsupported override operation for maps"));
+			}
+		}
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetOverrides(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx, GetSaveOverrides());
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FScriptMap*>(Dst), Src, GetRestoreOverrides());
+	}
+};
+
+} // namespace UE::Ness

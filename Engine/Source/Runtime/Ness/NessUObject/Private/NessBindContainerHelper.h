@@ -1,0 +1,878 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NessDiff.h"
+#include "NessUObjectRuntime.h"
+#include "Algo/Compare.h"
+#include "Hash/xxhash.h"
+#include "Math/PreciseFP.h"
+#include "UObject/OverriddenPropertySet.h"
+
+class FProperty;
+
+// Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers
+// and delegate APIs for non-intrusive serialization or integrate UE::Ness into Core/CoreUObject.
+// Defined once, at global scope, in NessBindContainerHelper.cpp via UE_DEFINE_PRIVATE_MEMBER_PTR.
+extern void	 (FProperty::* GInitPropertyValue)(void*) const;
+extern void	 (FProperty::* GDestroyPropertyValue)(void*) const;
+extern uint32 (FProperty::* GHashPropertyValue)(const void*) const;
+
+namespace UE::Ness
+{
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Foundational building blocks shared by every per-binding-kind factory (NessBindArray.h,
+// NessBindSet.h, NessBindMap.h, NessBindOptional.h, NessBindInterface.h, NessBindDelegate.h,
+// NessBindString.h, NessBindOverridableContainer.h).
+
+inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
+{
+	return static_cast<uint32>(FXxHash64::HashBuffer(In.GetData(), In.NumBytes()).Hash);
+}
+
+inline uint32 HashSkipOffset(FMemberBinding In)
+{
+	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostId), GetTypeHash(In.InnermostType));
+	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
+}
+
+inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
+{
+	return A.InnermostType == B.InnermostType && A.InnermostId == B.InnermostId && Algo::Compare(A.RangeBindings, B.RangeBindings);
+}
+
+// Helper to cache various property bindings instead of a TMap KeyFunc
+struct FParameterBinding : FMemberBinding
+{
+	friend uint32 GetTypeHash(FParameterBinding In) { return HashSkipOffset(In); };
+	inline bool operator==(FParameterBinding O) const { return EqSkipOffset(*this, O); }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FRefCountedItemRangeBinding : IItemRangeBinding
+{
+	int32	RefCount = 1;
+
+	using IItemRangeBinding::IItemRangeBinding;
+};
+
+struct FRefCountedCustomBinding : ICustomBinding
+{
+	int32	RefCount = 1;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Type-erased just enough to call LeafPropertyHash / LeafPropertyIdentical and FLeafRangeLoadView::As/AsBitcast
+enum class EPropertyKind : uint8 { Range, Struct, Bool, U8, U16, U32, U64, F32, F64 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline uint64 NumBytes(int32 NumItems, SIZE_T ItemSize)
+{
+	return static_cast<uint64>(NumItems) * ItemSize;
+}
+
+inline bool HasConstructor(const FProperty* Property)
+{
+	return !(Property->PropertyFlags & CPF_ZeroConstructor);
+}
+
+inline bool HasDestructor(const FProperty* Property)
+{
+	return !(Property->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor));
+}
+
+inline bool HasHash(const FProperty* Property)
+{
+	return !!(Property->PropertyFlags & CPF_HasGetValueTypeHash);
+}
+
+inline void ConstructValue(const FProperty* Property, void* Value)
+{
+	((*Property).*GInitPropertyValue)(Value);
+}
+
+inline void DestroyValue(const FProperty* Property, void* Value)
+{
+	((*Property).*GDestroyPropertyValue)(Value);
+}
+
+inline uint32 HashValue(const FProperty* Property, const void* Item)
+{
+	return ((*Property).*GHashPropertyValue)(Item);
+}
+
+inline void ConstructValues(const FProperty* Property, uint8* Values, int32 Num, SIZE_T Stride)
+{
+	for (uint8* It = Values, *End = Values + Num*Stride; It != End; It += Stride)
+	{
+		((*Property).*GInitPropertyValue)(It);
+	}
+}
+
+inline void MemzeroStrided(uint8* Values, int32 Num, SIZE_T Size, SIZE_T Stride)
+{
+	for (uint8* It = Values, *End = Values + Num*Stride; It != End; It += Stride)
+	{
+		FMemory::Memzero(It, Size);
+	}
+}
+
+inline void DestroyValues(const FProperty* Property, uint8* Values, int32 Num, SIZE_T Stride)
+{
+	for (uint8* It = Values, *End = Values + Num*Stride; It != End; It += Stride)
+	{
+		((*Property).*GDestroyPropertyValue)(It);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Helpers to avoid using leaf FProperty instances after binding
+//
+// Below must match FFloatProperty, FDoubleProperty, FBoolProperty, FEnumProperty, TNumericProperty
+// Identical() and GetValueTypeHashInternal() implementations perfectly except not supporting nullptrs
+inline uint32	LeafPropertyHash(float In)											{ return ::UE::PreciseFPHash(In); }
+inline uint32	LeafPropertyHash(double In)											{ return ::UE::PreciseFPHash(In); }
+inline bool		LeafPropertyIdentical(float A, float B)								{ return ::UE::PreciseFPEqual(A, B); }
+inline bool		LeafPropertyIdentical(double A, double B)							{ return ::UE::PreciseFPEqual(A, B); }
+template<typename T>
+inline uint32	LeafPropertyHash(T In) requires (std::is_unsigned_v<T>)				{ return ::GetTypeHash(In); }
+template<typename T>
+inline bool		LeafPropertyIdentical(T A, T B) requires (std::is_unsigned_v<T>)	{ return A == B; }
+
+template<EPropertyKind Kind>
+struct TEquivalentLeafType									{ using Type = void; };
+template<> struct TEquivalentLeafType<EPropertyKind::Bool>	{ using Type = bool; };
+template<> struct TEquivalentLeafType<EPropertyKind::U8>	{ using Type = uint8; };
+template<> struct TEquivalentLeafType<EPropertyKind::U16>	{ using Type = uint16; };
+template<> struct TEquivalentLeafType<EPropertyKind::U32>	{ using Type = uint32; };
+template<> struct TEquivalentLeafType<EPropertyKind::U64>	{ using Type = uint64; };
+template<> struct TEquivalentLeafType<EPropertyKind::F32>	{ using Type = float; };
+template<> struct TEquivalentLeafType<EPropertyKind::F64>	{ using Type = double; };
+
+template<EPropertyKind Kind>
+using EquivalentLeafType = typename TEquivalentLeafType<Kind>::Type;
+
+template<typename LeafType>
+inline auto CastAs(FLeafRangeLoadView In)
+{
+	if constexpr (std::is_floating_point_v<LeafType>)
+	{
+		return In.As<LeafType>();
+	}
+	else
+	{
+		return In.AsBitCast<LeafType>();
+	}
+}
+
+inline EPropertyKind GetPropertyKind(FLeafBindType In)
+{
+	ELeafType Type = ToLeafType(In.Bind.Type);
+	ELeafWidth Width = In.Basic.Width;
+
+	if (Type == ELeafType::Float)
+	{
+		return Width == ELeafWidth::B32 ? EPropertyKind::F32 : EPropertyKind::F64;
+	}
+	else if (Type == ELeafType::Bool)
+	{
+		return EPropertyKind::Bool;
+	}
+	else switch (Width)
+	{
+		case ELeafWidth::B8:	return EPropertyKind::U8;
+		case ELeafWidth::B16:	return EPropertyKind::U16;
+		case ELeafWidth::B32:	return EPropertyKind::U32;
+		default:				return EPropertyKind::U64;
+	}
+}
+
+inline EPropertyKind GetPropertyKind(FMemberBinding In)
+{
+	return (In.RangeBindings.Num() > 0) ? EPropertyKind::Range
+										: In.InnermostType.IsStruct()
+										? EPropertyKind::Struct
+										: GetPropertyKind(In.InnermostType.AsLeaf());
+}
+
+// @pre Binding.InnermostId isn't lowered
+// Shared with NessBindArray.cpp (BindStaticArray), NessBindMap.cpp (FPairBindings::BindImpl) and
+// NessBindProperty.cpp (FPropertyBinder::BindMember).
+FMemberSpec ToSpec(FMemberBinding Binding);
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Inner leaf property, e.g. FEnumProperty, FNumericProperty
+template<Arithmetic EquivalentType>
+struct TInnerLeafProperty
+{
+	static constexpr EMemberKind	Kind = EMemberKind::Leaf;
+	static constexpr bool			bConstruct = false;
+	static constexpr bool			bDestruct = false;
+	static constexpr bool			bHashable = true;
+	static constexpr int32			Size = sizeof(EquivalentType);
+
+	TInnerLeafProperty(FProperty* In) { check(Size == In->GetElementSize());}
+
+	inline static void				InitItem(void* In)						{} // Note doesn't zero out items about to be overwritten
+	inline static void				DestroyItem(void* In)					{}
+	inline static EquivalentType	Cast(const void* In)					{ return *static_cast<const EquivalentType*>(In); } // Todo: Consider if BitCast is needed
+	inline static uint32			Hash(const void* In)					{ return LeafPropertyHash(Cast(In)); }
+	inline static bool				Identical(const void* A, const void* B) { return LeafPropertyIdentical(Cast(A), Cast(B)); }
+};
+
+// Inner struct-bound property, e.g. FStructProperty, FNameProperty, FObjectProperty
+// Inner range-bound property, e.g. FArrayProperty, FStringProperty, FSetProperty, FOptionalProperty
+template <EMemberKind InKind>
+struct TInnerStructuralProperty
+{
+	static constexpr EMemberKind	Kind = InKind;
+
+	FProperty*						Property;
+	uint32							Size;
+	bool							bConstruct;
+	bool							bDestruct;
+	bool							bHashable;
+
+	TInnerStructuralProperty(FProperty* In)
+	: Property(In)
+	, Size(In->GetElementSize())
+	, bConstruct(HasConstructor(In))
+	, bDestruct(HasDestructor(In))
+	, bHashable(HasHash(In))
+	{}
+
+	inline void						InitItem(void* Item) const
+	{
+		if (bConstruct)
+		{
+			ConstructValue(Property, Item);
+		}
+		else
+		{
+			FMemory::Memzero(Item, Size);
+		}
+	}
+
+	inline void						DestroyItem(void* Item) const
+	{
+		if (bDestruct)
+		{
+			DestroyValue(Property, Item);
+		}
+	}
+};
+
+template<EPropertyKind Kind> struct TSelectInnerProperty		{ using Type = TInnerLeafProperty<EquivalentLeafType<Kind>>; };
+template<> struct TSelectInnerProperty<EPropertyKind::Range>	{ using Type = TInnerStructuralProperty<EMemberKind::Range>; };
+template<> struct TSelectInnerProperty<EPropertyKind::Struct>	{ using Type = TInnerStructuralProperty<EMemberKind::Struct>; };
+
+template<EPropertyKind Kind>
+using TInnerProperty = typename TSelectInnerProperty<Kind>::Type;
+
+template<typename InnerPropertyType>
+inline auto	MakeHashFn(const InnerPropertyType& Inner)
+{
+	if constexpr (InnerPropertyType::Kind == EMemberKind::Leaf)
+	{
+		return &InnerPropertyType::Hash;
+	}
+	else
+	{
+		return [P = Inner.Property](const void* In) { return HashValue(P, In); };
+	}
+}
+
+template<typename InnerPropertyType>
+inline auto	MakeIdenticalFn(const InnerPropertyType& Inner)
+{
+	if constexpr (InnerPropertyType::Kind == EMemberKind::Leaf)
+	{
+		return &InnerPropertyType::Identical;
+	}
+	else
+	{
+		return [P = Inner.Property](const void* A, const void* B) { return P->Identical(A, B); };
+	}
+}
+
+template<typename InnerPropertyType>
+inline void InitStridedItems(const InnerPropertyType& Inner, void* Items, uint64 Num, SIZE_T Stride)
+{
+	if constexpr (InnerPropertyType::Kind == EMemberKind::Leaf)
+	{}
+	else if (Inner.bConstruct)
+	{
+		ConstructValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
+	}
+	else
+	{
+		MemzeroStrided(static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Inner.Size, Stride);
+	}
+}
+
+template<typename InnerPropertyType>
+inline void DestroyStridedItems(const InnerPropertyType& Inner, void* Items, uint64 Num, SIZE_T Stride)
+{
+	if constexpr (InnerPropertyType::Kind == EMemberKind::Leaf)
+	{}
+	else if (Inner.bDestruct)
+	{
+		DestroyValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename EquivalentType>
+struct TLeafRangeSerializer
+{
+	using RangeSaver = TLeafRangeSaver<EquivalentType>;
+	static constexpr SIZE_T	Size = sizeof(EquivalentType);
+
+	FLeafBindType			LeafBindType;
+	FMemberType				InnerType;
+	FOptionalInnerId		EnumId;
+
+	explicit TLeafRangeSerializer(FMemberBinding In)
+	: LeafBindType(In.InnermostType.AsLeaf())
+	, InnerType(ToLeafType(LeafBindType))
+	, EnumId(In.InnermostId)
+	{
+		check(In.RangeBindings.IsEmpty());
+		check(InnerType.AsLeaf().Width == WidthOf(Size));
+	}
+
+	inline static EquivalentType Cast(const void* In)
+	{
+		return *static_cast<const EquivalentType*>(In);
+	}
+
+	inline FMemberSchema MakeMemberSchema() const
+	{
+		return { FMemberType(DefaultRangeMax), InnerType, 1, EnumId, nullptr };
+	}
+
+	inline FMemberSpec SpecMember() const
+	{
+		return DefaultRangeOf(FMemberSpec(InnerType, FOptionalInnerId(EnumId)));
+	}
+
+	inline FLeafMemberBinding GetMemberBinding() const
+	{
+		return { FUnpackedLeafBindType(LeafBindType), ToOptionalEnum(EnumId), 0 };
+	}
+
+	inline static EquivalentType SaveItem(const void* In, const FSaveContext&)
+	{
+		return Cast(In);
+	}
+
+	inline static void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, FOptionalSchemaId, const FLoadBatch&) requires (std::is_same_v<EquivalentType, bool>)
+	{
+		*static_cast<bool*>(Dst) = SrcBits.GrabNext(SrcBytes);
+	}
+
+	inline static void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader&, FOptionalSchemaId, const FLoadBatch&)
+	{
+		*static_cast<EquivalentType*>(Dst) = Cast(SrcBytes.GrabBytes(Size));
+	}
+};
+
+struct FStructRangeSerializer
+{
+	using RangeSaver = FStructRangeSaver;
+
+	FMemberType				InnerType;
+	FBindId					SaveId;
+
+	explicit FStructRangeSerializer(FMemberBinding Item)
+	: InnerType(Item.InnermostType.AsStruct())
+	, SaveId(Item.InnermostId.Get().AsStruct())
+	{
+		check(Item.RangeBindings.IsEmpty());
+	}
+
+	inline FMemberSchema MakeMemberSchema() const
+	{
+		return { FMemberType(DefaultRangeMax), InnerType, 1, FInnerId(SaveId), nullptr };
+	}
+
+	inline FMemberSpec SpecMember() const
+	{
+		// Lowercast is safe since FProperty doesnt support type-erasure
+		return DefaultRangeOf(LowerCast(SaveId));
+	}
+
+	inline FStructMemberBinding GetMemberBinding() const
+	{
+		return { InnerType.AsStruct(), SaveId, 0 };
+	}
+
+	inline FBuiltStruct* SaveItem(const void* In, const FSaveContext& Ctx) const
+	{
+		return SaveStruct(In, SaveId, Ctx);
+	}
+
+	void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader&, FOptionalSchemaId LoadId, const FLoadBatch& Batch) const
+	{
+		LoadStruct(Dst, FByteReader(SrcBytes.GrabSkippableSlice()), static_cast<FStructSchemaId>(LoadId.Get()), Batch);
+	}
+};
+
+struct FNestedRangeSerializer
+{
+	using RangeSaver = FNestedRangeSaver;
+
+	FOptionalInnerId								InnermostSaveId;
+	uint16											NumInners;
+	TArray<FMemberType, TInlineAllocator<8>>		InnerTypes;
+	TArray<FMemberBindType, TInlineAllocator<8>>	InnerBindTypes;
+	TArray<FRangeBinding, TInlineAllocator<2>>		InnerBindings;
+
+	explicit FNestedRangeSerializer(FMemberBinding Item)
+	: InnermostSaveId(Item.InnermostId)
+	, NumInners(IntCastChecked<uint16>(1 + Item.RangeBindings.Num()))
+	, InnerBindings(Item.RangeBindings)
+	{
+		check(NumInners >= 2);
+		for (FRangeBinding Inner : Item.RangeBindings)
+		{
+			InnerTypes.Emplace(Inner.GetSizeType());
+			InnerBindTypes.Emplace(Inner.GetSizeType());
+		}
+		InnerTypes.Emplace(Item.InnermostType.IsStruct() ? FMemberType(Item.InnermostType.AsStruct())
+														 : FMemberType(ToLeafType(Item.InnermostType.AsLeaf())));
+		InnerBindTypes.Emplace(Item.InnermostType);
+	}
+
+	inline FMemberSchema MakeMemberSchema() const
+	{
+		return { FMemberType(DefaultRangeMax), InnerTypes[0], NumInners, InnermostSaveId, InnerTypes.GetData() };
+	}
+
+	inline FMemberSpec SpecMember() const
+	{
+		// InnermostSaveId is safe since FProperty doesnt support type-erasure
+		return DefaultRangeOf(FMemberSpec(InnerTypes, InnermostSaveId));
+	}
+
+	inline FRangeMemberBinding GetMemberBinding() const
+	{
+		return { InnerBindTypes.GetData() + 1, InnerBindings.GetData(), static_cast<uint16>(NumInners - 1), InnermostSaveId, 0 };
+	}
+
+	FBuiltRange* SaveItem(const void* In, const FSaveContext& Ctx) const
+	{
+		return SaveRange(In, GetMemberBinding(), Ctx);
+	}
+
+	inline void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, FOptionalSchemaId InnermostLoadId, const FLoadBatch& Batch) const
+	{
+		FRangeLoadSchema Schema = { InnerTypes[1], InnermostLoadId, InnerTypes.GetData() + 2, Batch};
+		LoadRange(Dst, SrcBytes, SrcBits, DefaultRangeMax, Schema, InnerBindings);
+	}
+};
+
+template<EPropertyKind Kind> struct TSelectRangeSerializer		{ using Type = TLeafRangeSerializer<EquivalentLeafType<Kind>>; };
+template<> struct TSelectRangeSerializer<EPropertyKind::Range>	{ using Type = FNestedRangeSerializer; };
+template<> struct TSelectRangeSerializer<EPropertyKind::Struct>	{ using Type = FStructRangeSerializer; };
+
+template<EPropertyKind Kind>
+using TPropertyRangeSerializer = typename TSelectRangeSerializer<Kind>::Type;
+
+template<EPropertyKind Kind> struct TSelectMemberBinding { using Type = FLeafMemberBinding; };
+template<> struct TSelectMemberBinding<EPropertyKind::Range> { using Type = FRangeMemberBinding; };
+template<> struct TSelectMemberBinding<EPropertyKind::Struct> { using Type = FStructMemberBinding; };
+
+template<EPropertyKind Kind>
+using TPropertyMemberBinding = typename TSelectMemberBinding<Kind>::Type;
+
+template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TPairRangeSerializer : public FStructRangeSerializer
+{
+	uint64										ValueOffset;
+	TPropertyMemberBinding<KeyKind>				KeyMemberBinding;
+	TPropertyMemberBinding<ValueKind>			ValueMemberBinding;
+	mutable FStructDeclarationPtr				DeclarationPtr;
+
+	TPairRangeSerializer(FMemberBinding Pair, const TPropertyMemberBinding<KeyKind>& InKeyMemberBinding, const TPropertyMemberBinding<ValueKind>& InValueMemberBinding, uint64 InValueOffset)
+	: FStructRangeSerializer(Pair)
+	, ValueOffset(InValueOffset)
+	, KeyMemberBinding(InKeyMemberBinding)
+	, ValueMemberBinding(InValueMemberBinding)
+	{
+		check(Pair.InnermostType.IsStruct());
+	}
+
+	inline FBuiltStruct* SaveItem(const void* In, const FSaveContext& Ctx) const
+	{
+		if (!DeclarationPtr)
+		{
+			DeclarationPtr = &Ctx.Schemas.GetDeclaration(SaveId);
+		}
+
+		const FStructDeclaration& Declaration = *DeclarationPtr;
+
+		// todo: find a way to reuse this instead of reconstructing (might be able to keep as a reusable mutable member if there are no thread safety concerns)
+		FMemberBuilder Builder;
+		const uint8* Pair = static_cast<const uint8*>(In);
+
+		// todo: temp solution to disable delta serialization until we extend SaveMember API
+		FSaveContext NoDefaults(Ctx);
+		NoDefaults.Defaults = nullptr;
+		SaveMember(Builder, Pair,				GUE.Members.Key,	NoDefaults, KeyMemberBinding);
+		SaveMember(Builder, Pair + ValueOffset,	GUE.Members.Value,	Ctx,		ValueMemberBinding);
+		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if !UE_USE_COMPACT_SET_AS_DEFAULT
+inline FScriptSparseArray& AsSparseArray(FScriptSet& In) { return reinterpret_cast<FScriptSparseArray&>(In); }
+inline FScriptSparseArray& AsSparseArray(FScriptMap& In) { return reinterpret_cast<FScriptSparseArray&>(In); }
+
+// @pre Elems.Num() > 0
+inline FExistingItemSlice GetContiguousSlice(int32 Idx, const FScriptSparseArray& Elems, const uint8* Data, SIZE_T Stride)
+{
+	checkSlow(!Elems.IsEmpty());
+	int32 Num = 1;
+	for (;!Elems.IsValidIndex(Idx); ++Idx) { checkSlow(Idx < Elems.GetMaxIndex()); }
+	for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
+	return { Data + NumBytes(Idx, Stride), static_cast<uint64>(Num) };
+}
+
+// Save flat TSet/TMap
+inline void ReadSparseItems(FExistingItems& Dst, const FScriptSparseArray& Src, const FScriptSparseArrayLayout& Layout)
+{
+	const uint8* Data = static_cast<const uint8*>(Src.GetData(0, Layout));
+
+	if (Src.IsEmpty())
+	{
+		Dst.SetAll(nullptr, 0, Layout.Size);
+	}
+	else if (FExistingItemSlice LastRead = Dst.Slice)
+	{
+		// Continue partial response
+		int64 PriorBytesRead = static_cast<const uint8*>(LastRead.Data) - Data;
+		check(PriorBytesRead % Layout.Size == 0);
+		int32 LastIdx = (int32)(PriorBytesRead / Layout.Size);
+		int32 NextIdx = (int32)(LastIdx + LastRead.Num + /* skip one known invalid */ 1);
+		check(NextIdx < Src.GetMaxIndex());
+		Dst.Slice = GetContiguousSlice(NextIdx, Src, Data, Layout.Size);
+	}
+	else if (Src.IsCompact())
+	{
+		Dst.SetAll(Data, static_cast<uint64>(Src.Num()), Layout.Size);
+	}
+	else
+	{
+		// Start partial response
+		Dst.NumTotal = Src.Num();
+		Dst.Stride = Layout.Size;
+		Dst.Slice = GetContiguousSlice(0, Src, Data, Layout.Size);
+	}
+}
+#endif
+
+template<typename ScriptSet>
+inline bool IsCompact(const ScriptSet& Set)
+{
+	return Set.NumUnchecked() == Set.GetMaxIndex();
+}
+
+// There's no TScriptSparseArray::SetNumUninitialized() (yet),
+// reserve using Empty() and add items one by one instead
+template<class ScriptType, class LayoutType>
+uint8* SetNumUninitialized(ScriptType& Dst, const LayoutType& Layout, uint64 Num)
+{
+	check(Dst.IsEmpty());
+	Dst.Empty(static_cast<int32>(Num), Layout);
+	for (uint64 Idx = 0; Idx < Num; ++Idx)
+	{
+		Dst.AddUninitialized(Layout);
+	}
+	check(IsCompact(Dst));
+
+	return static_cast<uint8*>(Dst.GetData(0, Layout));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Helps save TSet/TMap deltas
+template<class ScriptType, class LayoutType>
+struct TSubSetIterator
+{
+	const LayoutType			Layout;
+	const ScriptType&			Set;
+	const TBitArray<>&			Subset;
+	const int32					Max;
+	int32						Idx;
+
+	TSubSetIterator(const LayoutType& InLayout, const ScriptType& InSet, const TBitArray<>& InSubset)
+	: Layout(InLayout)
+	, Set(InSet)
+	, Subset(InSubset)
+	, Max(InSet.GetMaxIndex())
+	, Idx(Max > 0 ? Subset.Find(true) : INDEX_NONE)
+	{}
+
+	explicit operator bool() const	{ return Idx != INDEX_NONE; }
+	const void* operator*() const	{ return Set.GetData(Idx, Layout); }
+	void operator++()				{ Idx = ++Idx < Max ? Subset.FindFrom(true, Idx) : INDEX_NONE; }
+	uint32 CountNum() const			{ return Subset.CountSetBits(); }
+};
+
+// Helps save TSet/TMap deltas
+template<class ScriptType, class LayoutType, class SerializerType>
+FTypedRange SaveAll(const ScriptType& Set, const LayoutType& Layout, const SerializerType& Serializer, const FSaveContext& Ctx)
+{
+	if (Set.IsEmpty())
+	{
+		return { Serializer.MakeMemberSchema(), nullptr };
+	}
+
+	typename SerializerType::RangeSaver Range(Ctx.Scratch, static_cast<uint64>(Set.Num()));
+	for (int32 Idx = 0, Max = Set.GetMaxIndex(); Idx < Max; ++Idx)
+	{
+		if (Set.IsValidIndex(Idx))
+		{
+			Range.AddItem(Serializer.SaveItem(Set.GetData(Idx, Layout), Ctx));
+		}
+	}
+	return Range.Finalize(Serializer.MakeMemberSchema());
+}
+
+// Helps save TSet/TMap deltas
+template<class SubSetIteratorType, class SerializerType>
+FTypedRange SaveSome(SubSetIteratorType& It, const SerializerType& Serializer, const FSaveContext& Ctx)
+{
+	typename SerializerType::RangeSaver Range(Ctx.Scratch, It.CountNum());
+	for (; It; ++It)
+	{
+		Range.AddItem(Serializer.SaveItem(*It, Ctx));
+	}
+	return Range.Finalize(Serializer.MakeMemberSchema());
+}
+
+template<typename BindingType, typename ScriptType>
+void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx)
+{
+	if (!Default)
+	{
+		Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+	}
+	else if (Default->IsEmpty())
+	{
+		if (!Src.IsEmpty())
+		{
+			Dst.AddRange(GUE.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		}
+	}
+	else if (Src.IsEmpty())
+	{
+		Dst.AddRange(GUE.Members.Remove, SaveAll(*Default, Binding.Layout, Binding.GetKeyRange(), Ctx));
+	}
+	else // Neither are empty
+	{
+		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
+		for (int32 Idx = 0, Max = Default->GetMaxIndex(); Idx < Max; ++Idx)
+		{
+			RemoveIds[Idx] = Default->IsValidIndex(Idx) && !Binding.HasKey(Src, Default->GetData(Idx, Binding.Layout));
+		}
+		if (typename BindingType::SubSetIterator Removed{Binding.Layout, *Default, RemoveIds})
+		{
+			Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+		}
+
+		TBitArray<> InsertIds(false, Src.GetMaxIndex());
+		for (int32 Idx = 0, Max = Src.GetMaxIndex(); Idx < Max; ++Idx)
+		{
+			InsertIds[Idx] = Src.IsValidIndex(Idx) && !Binding.HasItem(*Default, Src.GetData(Idx, Binding.Layout));
+		}
+		if (typename BindingType::SubSetIterator Inserted{Binding.Layout, Src, InsertIds})
+		{
+			Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+		}
+	}
+}
+
+template<typename BindingType, typename ScriptType>
+void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx,
+					  const FOverriddenPropertySet* Overrides)
+{
+	if (Overrides && Default)
+	{
+		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
+		TBitArray<> InsertIds(false, Src.GetMaxIndex());
+		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
+		bool bIsFullyReplaced = false;
+
+		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
+
+		if (bIsFullyReplaced)
+		{
+			Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		}
+		else
+		{
+			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
+			{
+				Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
+			{
+				Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
+			{
+				Dst.AddRange(GUE.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
+			}
+		}
+	}
+	else
+	{
+		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
+void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView Items)
+{
+	// Insert
+	if (Dst.IsEmpty())
+	{
+		Binding.AssignEmpty(Dst, Items);
+	}
+	else
+	{
+		Binding.InsertNonEmpty(Dst, Items);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
+void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides = nullptr)
+{
+	FMemberLoader Members(Src);
+	FOptionalMemberId Name = Members.PeekName();
+	FRangeLoadView Range = Members.GrabRange();
+	if (Name == GUE.Members.Insert)
+	{
+		InsertSetItems(Binding, Dst, Range);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
+	}
+	else if (Name == GUE.Members.Assign)
+	{
+		Binding.DestroyAll(Dst);
+		Dst.Empty(Dst.Max(), Binding.Layout);
+		Binding.AssignEmpty(Dst, Range);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
+	}
+	else if (Name == GUE.Members.Remove)
+	{
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
+
+		Binding.Remove(Dst, Range);
+		if (Members.HasMore())
+		{
+			checkSlow(Members.PeekNameUnchecked() == GUE.Members.Insert);
+			InsertSetItems(Binding, Dst, Members.GrabRange());
+		}
+	}
+	else
+	{
+		checkSlow(Name == GUE.Members.Modify);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
+	}
+
+	checkSlow(!Members.HasMore());
+}
+
+template<typename BindingType, typename ScriptType>
+inline bool DiffSet(const BindingType& Binding, const ScriptType& A, const ScriptType& B)
+{
+	if (A.NumUnchecked() != B.NumUnchecked())
+	{
+		return true;
+	}
+
+	if (A.NumUnchecked() > 0)
+	{
+		for (int32 IdxA = 0, MaxA = A.GetMaxIndex(); IdxA < MaxA; ++IdxA)
+		{
+			if (A.IsValidIndex(IdxA) && !Binding.HasItem(B, A.GetData(IdxA, Binding.Layout)))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+// FDiffContext version of DiffSet that tries to generate extra debug info for nested differences inside TMaps
+template<typename BindingType, typename ScriptType>
+bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& B, FDiffContext& Ctx)
+{
+	auto VerifyDebugDiff = [&Binding, &A, &B](bool bDebugDiff) -> bool
+	{
+#if DO_CHECK
+		bool bActualDiff = DiffSet<BindingType, ScriptType>(Binding, A, B);
+		check(bDebugDiff == bActualDiff);
+		return bActualDiff;
+#else
+		return bDebugDiff;
+#endif
+	};
+
+	if (A.NumUnchecked() != B.NumUnchecked())
+	{
+		return VerifyDebugDiff(true);
+	}
+
+	if (A.NumUnchecked() > 0)
+	{
+		for (int32 IdxA = 0, MaxA = A.GetMaxIndex(); IdxA < MaxA; ++IdxA)
+		{
+			if (!A.IsValidIndex(IdxA))
+			{
+				continue;
+			}
+			const void* KeyA = A.GetData(IdxA, Binding.Layout);
+			int32 IdxB = Binding.FindKey(B, KeyA);
+			if (IdxB == INDEX_NONE)
+			{
+				return VerifyDebugDiff(true);
+			}
+
+			const void* PairA = KeyA;
+			const void* PairB = B.GetData(IdxB, Binding.Layout);
+			FBindId ValueId = Binding.PairRange.SaveId;
+			// Diff the whole Pair to try to generate extra nested diffs for the different values
+			if (DiffStructs(PairA, PairB, ValueId, Ctx))
+			{
+				return VerifyDebugDiff(true);
+			}
+
+			// Fallback to the DiffSet version.
+			// This is required since custom bindings may diff a more restricted subset of members than Identical.
+			if (!Binding.HasItem(B, PairA))
+			{
+				return VerifyDebugDiff(true);
+			}
+		}
+	}
+
+	return VerifyDebugDiff(false);
+}
+
+} // namespace UE::Ness

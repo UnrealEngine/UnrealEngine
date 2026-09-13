@@ -1,0 +1,397 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NessBindContainerHelper.h"
+
+class FMapProperty;
+
+namespace UE::Ness
+{
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Flat TMap binding
+template<class ScriptMap, EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
+{
+	const FScriptMapLayout							Layout;
+	const TInnerProperty<KeyKind>					InnerKey;
+	const TInnerProperty<ValueKind>					InnerValue;
+
+	TMapPropertyItemBinding(FMapProperty* In)
+	: FRefCountedItemRangeBinding(GUE.Typenames.Map)
+	, Layout(In->MapLayout)
+	, InnerKey(In->KeyProp)
+	, InnerValue(In->ValueProp)
+	{
+		check(InnerKey.Size <= static_cast<uint64>(Layout.ValueOffset));
+		check(InnerValue.Size <= static_cast<uint64>(Layout.SetLayout.Size - Layout.ValueOffset));
+	}
+
+	inline SIZE_T GetStride() const	{ return Layout.SetLayout.Size; }
+
+	inline uint8* InitMap(ScriptMap& Map, int32 Num) const
+	{
+		uint8* It = SetNumUninitialized(Map, Layout, Num);
+		InitStridedItems(InnerKey, It, Num, GetStride());
+		InitStridedItems(InnerValue, It + Layout.ValueOffset, Num, GetStride());
+		return It;
+	}
+
+	inline void Rehash(ScriptMap& Map) const
+	{
+		Map.Rehash(Layout, MakeHashFn(InnerKey));
+	}
+
+	inline void DestroyAll(ScriptMap& Map) const
+	{
+		if (InnerKey.bDestruct || InnerValue.bDestruct)
+		{
+			const SIZE_T Stride = GetStride();
+			const int32 ValueOffset = Layout.ValueOffset;
+			const int32 Num = Map.NumUnchecked();
+			uint8* It = static_cast<uint8*>(Map.GetData(0, Layout));
+			if (IsCompact(Map))
+			{
+				DestroyStridedItems(InnerKey, It, Num, Stride);
+				DestroyStridedItems(InnerValue, It + ValueOffset, Num, Stride);
+			}
+			else
+			{
+				for (int32 Idx = 0, Max = Map.GetMaxIndex(); Idx < Max; ++Idx)
+				{
+					if (Map.IsValidIndex(Idx))
+					{
+						InnerKey.DestroyItem(It);
+						InnerValue.DestroyItem(It + ValueOffset);
+					}
+					It += Stride;
+				}
+			}
+		}
+	}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+		const FScriptMap& Set = Ctx.Request.GetRange<FScriptMap>();
+		Ctx.Items.SetAll(Set.GetData(0, Layout), Set.Num(), Layout.SetLayout.Size);
+#else
+		ReadSparseItems(/* out */ Ctx.Items, Ctx.Request.GetRange<FScriptSparseArray>(), Layout.SetLayout.SparseArrayLayout);
+#endif
+	}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		ScriptMap& Map = Ctx.Request.GetRange<ScriptMap>();
+		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+
+		if (Ctx.Request.IsFirstCall())
+		{
+			DestroyAll(Map);
+			Map.Empty(NewNum, Layout);
+			if (NewNum)
+			{
+				void* Items = InitMap(Map, NewNum);
+				Ctx.Items.Set(Items, Ctx.Request.NumTotal(), static_cast<uint32>(GetStride()));
+				Ctx.Items.RequestFinalCall();
+			}
+		}
+		else
+		{
+			check(Ctx.Request.IsFinalCall());
+			Rehash(Map);
+		}
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FMapMemberBindings
+{
+	FMemberBinding Key;
+	FMemberBinding Value;
+	FMemberBinding Pair;
+};
+
+template <EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>, FRefCountedCustomBinding
+{
+	using Super = TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>;
+	using Super::Layout;
+	using Super::InnerKey;
+	using Super::InnerValue;
+	using Super::GetStride;
+	using Super::InitMap;
+	using Super::Rehash;
+	using SubSetIterator = TSubSetIterator<FScriptMap, FScriptMapLayout>;
+
+	const TPropertyRangeSerializer<KeyKind>			KeyRange;
+	const TPropertyRangeSerializer<ValueKind>		ValueRange;
+	const TPairRangeSerializer<KeyKind, ValueKind>	PairRange;
+
+	const TPropertyRangeSerializer<KeyKind>&		GetKeyRange() const { return KeyRange; }
+	const TPairRangeSerializer<KeyKind, ValueKind>& GetItemRange() const { return PairRange; }
+
+	TMapPropertyCustomBinding(FMapProperty* Map, FMapMemberBindings Members)
+	: Super(Map)
+	, KeyRange(Members.Key)
+	, ValueRange(Members.Value)
+	, PairRange(Members.Pair, KeyRange.GetMemberBinding(), ValueRange.GetMemberBinding(), Members.Value.Offset)
+	{}
+
+	FStructDeclarationPtr Declare(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert };
+		FMemberSpec KeysSpec = KeyRange.SpecMember();
+		FMemberSpec PairsSpec = PairRange.SpecMember();
+		return UE::Ness::Declare({Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec}});
+	}
+
+	inline const void* GetValue(const void* Pair) const
+	{
+		return static_cast<const uint8*>(Pair) + Layout.ValueOffset;
+	}
+
+	inline int32 FindKey(const FScriptMap& Map, const void* Key) const
+	{
+		return Map.FindPairIndex(Key, Layout, MakeHashFn(InnerKey), MakeIdenticalFn(InnerKey));
+	}
+
+	inline bool HasKey(const FScriptMap& Map, const void* Key) const
+	{
+		return FindKey(Map, Key) != INDEX_NONE;
+	}
+
+	inline bool HasItem(const FScriptMap& Map, const void* Pair) const
+	{
+		const void* Key = Pair;
+		if (int32 Idx = FindKey(Map, Key); Idx != INDEX_NONE)
+		{
+			const void* FoundPair = Map.GetData(Idx, Layout);
+			return MakeIdenticalFn(InnerValue)(GetValue(Pair), GetValue(FoundPair));
+		}
+		return false;
+	}
+
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+	}
+
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+	inline void RemoveKey(FScriptMap& Map, const void* Key) const
+	{
+		if (int32 Idx = FindKey(Map, Key); Idx != INDEX_NONE)
+		{
+			Map.RemoveAt(Idx, Layout, MakeHashFn(InnerKey), [this](void* Pair)
+				{
+					InnerKey.DestroyItem(Pair);
+					InnerValue.DestroyItem(static_cast<uint8*>(Pair) + Layout.ValueOffset);
+				});
+		}
+	}
+#else
+	inline void DestroyPair(FScriptMap& Map, int32 Idx) const
+	{
+		if (InnerKey.bDestruct || InnerValue.bDestruct)
+		{
+			void* Pair = Map.GetData(Idx, Layout);
+			InnerKey.DestroyItem(Pair);
+			InnerValue.DestroyItem(static_cast<uint8*>(Pair) + Layout.ValueOffset);
+		}
+	}
+
+	inline void RemoveKey(FScriptMap& Map, const void* Key) const
+	{
+		if (int32 Idx = FindKey(Map, Key); Idx != INDEX_NONE)
+		{
+			DestroyPair(Map, Idx);
+			Map.RemoveAt(Idx, Layout);
+		}
+	}
+#endif
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetDelta(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx);
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FScriptMap*>(Dst), Src);
+	}
+
+	// Load into empty set
+	inline void AssignEmpty(FScriptMap& Dst, FRangeLoadView Src) const
+	{
+		const int32 ValueOffset = Layout.ValueOffset;
+		const SIZE_T Stride = GetStride();
+
+		uint8* It = InitMap(Dst, IntCastChecked<int32>(Src.Num()));
+
+		if (!Src.IsEmpty())
+		{
+			FOptionalSchemaId InnerLoadIds[2];
+			FStructRangeLoadView Structs = Src.AsStructs();
+			Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
+			for (FStructLoadView Struct : Structs)
+			{
+				// Equivalent to LoadStruct(It, Struct);
+				FBitCacheReader Bits;
+				KeyRange.LoadItem(It,					/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[0], Struct.Schema.Batch);
+				ValueRange.LoadItem(It + ValueOffset,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
+				It += Stride;
+			}
+		}
+
+		Rehash(Dst);
+	}
+
+	// Load structs or ranges into non-empty map
+	inline void InsertNonEmpty(FScriptMap& Dst, FRangeLoadView Src) const
+	{
+		// Create temporary key
+		TArray<uint8, TInlineAllocator<32>> TmpData;
+		TmpData.SetNumUninitialized(InnerKey.Size);
+		void* TmpKey = TmpData.GetData();
+		InnerKey.InitItem(TmpKey);
+
+		auto HashFn = MakeHashFn(InnerKey);
+		auto IdenticalFn = MakeIdenticalFn(InnerKey);
+		auto ConstructFn = [this, TmpKey](void* Pair)
+		{
+			FMemory::Memcpy(Pair, TmpKey, InnerKey.Size);							// Move construct key (assuming trivial relocatability)
+			InnerKey.InitItem(TmpKey);												// Reinit moved from tmp key
+			InnerValue.InitItem(static_cast<uint8*>(Pair) + Layout.ValueOffset);	// Default construct value
+		};
+
+		FOptionalSchemaId InnerLoadIds[2];
+		FStructRangeLoadView Structs = Src.AsStructs();
+		Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
+		for (FStructLoadView Struct : Structs)
+		{
+			// Equivalent to LoadStruct(It, Struct);
+			FBitCacheReader Bits;
+			KeyRange.LoadItem(/* out*/ TmpKey,	/* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[0], Struct.Schema.Batch);
+
+			void* Value = Dst.FindOrAdd(TmpKey, Layout, HashFn, IdenticalFn, ConstructFn);
+
+			ValueRange.LoadItem(/* out */ Value, /* in-out */ Struct.Values, /* in-out */ Bits, InnerLoadIds[1], Struct.Schema.Batch);
+		}
+
+		InnerKey.DestroyItem(TmpKey);
+	}
+
+	inline void Remove(FScriptMap& Dst, FRangeLoadView Src) const
+	{
+		using LeafType = EquivalentLeafType<KeyKind>;
+		for (LeafType Item : CastAs<LeafType>(Src.AsLeaves()))
+		{
+			RemoveKey(Dst, &Item);
+		}
+	}
+
+	inline void Remove(FScriptMap& Dst, FRangeLoadView Src) const requires (KeyKind == EPropertyKind::Range)
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(InnerKey.Size);
+		void* Tmp = Buffer.GetData();
+
+		InnerKey.InitItem(Tmp);
+		for (FRangeLoadView Item : Src.AsRanges())
+		{
+			LoadRange(Tmp, Item, KeyRange.InnerBindings);
+			RemoveKey(Dst, Tmp);
+		}
+		InnerKey.DestroyItem(Tmp);
+	}
+
+	inline void Remove(FScriptMap& Dst, FRangeLoadView Src) const requires (KeyKind == EPropertyKind::Struct)
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(InnerKey.Size);
+		void* Tmp = Buffer.GetData();
+
+		InnerKey.InitItem(Tmp);
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			RemoveKey(Dst, Tmp);
+		}
+		InnerKey.DestroyItem(Tmp);
+	}
+
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
+	{
+		return DiffSet(*this, *static_cast<const FScriptMap*>(A), *static_cast<const FScriptMap*>(B));
+	}
+
+	virtual bool DiffCustom(const void* A, const void* B, FDiffContext& Ctx) const override
+	{
+		return DiffMap(*this, *static_cast<const FScriptMap*>(A), *static_cast<const FScriptMap*>(B), Ctx);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FMapBindings
+{
+	struct FRefCountedMap
+	{
+		FRefCountedCustomBinding*	Binding;
+		FBindId						PairId;
+		bool						bDefaultsBound;
+	};
+
+	// Cached bindings shared per key/value shape, released when the last bound property unbinds
+	TMap<FBindId, FRefCountedMap>				NormalBindings;
+	TMap<FBindId, FRefCountedItemRangeBinding*>	FrozenBindings;
+
+	template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+	static FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+
+	template<EPropertyKind KeyKind>
+	FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+
+	FRefCountedItemRangeBinding* New(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+
+public:
+	~FMapBindings();
+
+	FBindId BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+	FRangeBinding BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+
+	// Returns the pair id the dropped binding referenced so the caller can release it
+	FBindId UnbindNormal(FBindId CustomId);
+	void UnbindFreezable(FBindId PairId);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FPairBindings
+{
+	struct FRefCountedPair
+	{
+		int32 RefCount; // Todo: multithreading
+	};
+
+	// Cached pair schemas shared per key/value shape, released when the last bound map unbinds
+	TMap<FBindId, FRefCountedPair> Bindings;
+
+	FBindId BindImpl(FMemberBinding Key, FMemberBinding Value);
+
+public:
+	inline FMemberBinding Bind(FMemberBinding Key, FMemberBinding Value)
+	{
+		FMemberBinding Out(0);
+		Out.InnermostId = FInnerId(BindImpl(Key, Value));
+		Out.InnermostType = DefaultStructBindType;
+		return Out;
+	}
+
+	void Unbind(FBindId Id);
+};
+
+} // namespace UE::Ness

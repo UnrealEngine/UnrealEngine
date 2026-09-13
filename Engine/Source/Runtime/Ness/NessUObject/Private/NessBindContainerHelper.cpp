@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "NessBindContainerHelper.h"
+#include "Misc/DefinePrivateMemberPtr.h"
+
+// These must be defined exactly once. Declared extern in NessBindContainerHelper.h for the
+// array/set/map/optional/overridable-container translation units that share ConstructValue/
+// DestroyValue/HashValue.
+UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GInitPropertyValue, FProperty, InitializeValueInternal);
+UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GDestroyPropertyValue, FProperty, DestroyValueInternal);
+UE_DEFINE_PRIVATE_MEMBER_PTR(uint32(const void*) const, GHashPropertyValue, FProperty, GetValueTypeHashInternal);
+
+namespace UE::Ness
+{
+
+FMemberSpec ToSpec(FMemberBinding Binding)
+{
+	FMemberSpec Out = Binding.InnermostType.IsLeaf()
+		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostId))
+		: FMemberSpec(Binding.InnermostId.Get().AsStructDeclId());
+
+	for (FRangeBinding RangeBinding : ReverseIterate(Binding.RangeBindings))
+	{
+		Out.RangeWrap(RangeBinding.GetSizeType());
+	}
+
+	return Out;
+}
+
+} // namespace UE::Ness
