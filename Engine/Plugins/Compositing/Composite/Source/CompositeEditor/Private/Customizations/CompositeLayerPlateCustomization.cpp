@@ -783,7 +783,7 @@ void FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded(TArray<TSoftO
 
 	for (const TSoftObjectPtr<AActor>& Actor : InActors)
 	{
-		if (Actor.IsValid())
+		if (Actor.IsLoaded())
 		{
 			UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(Plates[0].Get(), Actor.Get());
 		}
