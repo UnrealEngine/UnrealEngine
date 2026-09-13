@@ -83,6 +83,9 @@ namespace uba
 	#endif
 	// Reopen-after-rename: llvm-objcopy's FileOutputBuffer (write tmp → rename → reopen final) hit a fresh-backing-path bug in Session::CreateFile remote fast-path.
 	VN(WriteRenameReopenWrite,  TC("write=wrrw.tmp,A rename=wrrw.tmp,wrrw write=wrrw,B read=wrrw,B size=wrrw,1"))
+	#if PLATFORM_LINUX
+	VN(AnonymousTmpfileFallback, TC("mkdir=anonymous anonymous_tmpfile=anonymous listdir=anonymous,0"))
+	#endif
 	VN(DirCycle,                TC("mkdir=d isdir=d touch=d/x stat=d/x isfile=d/x listdir=d,1 listcontains=d,x unlink=d/x listdir=d,0 rmdir=d notexists=d"))
 	VN(Copy,                    TC("write=src.txt,abc copy=src.txt,dst.txt read=dst.txt,abc size=dst.txt,3 unlink=src.txt unlink=dst.txt"))
 	VN(Append,                  TC("write=f.txt,foo append=f.txt,bar read=f.txt,foobar size=f.txt,6"))

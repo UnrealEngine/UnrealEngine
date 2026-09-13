@@ -748,6 +748,31 @@ static int VRunVerb(const char* arg)
 		_exit(0); // Other threads may still be flushing tracked inputs.
 	}
 	#endif
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"anonymous_tmpfile"))
+	{
+		int fd = open(v, O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+		if (fd < 0)
+		{
+			if (errno != EOPNOTSUPP) return VErr("anonymous_tmpfile errno=%d", errno);
+			char name[512];
+			snprintf(name, sizeof(name), "%s/anon.XXXXXX", v);
+			fd = mkstemp(name);
+			if (fd < 0) return VErr("anonymous_tmpfile mkstemp");
+			if (unlink(name)) { close(fd); return VErr("anonymous_tmpfile unlink"); }
+		}
+		if (ftruncate(fd, 4096)) { close(fd); return VErr("anonymous_tmpfile truncate"); }
+		void* writable = mmap(nullptr, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+		if (writable == MAP_FAILED) { close(fd); return VErr("anonymous_tmpfile mmap write"); }
+		memcpy(writable, "UBA", 3);
+		void* executable = mmap(nullptr, 4096, PROT_READ|PROT_EXEC, MAP_SHARED, fd, 0);
+		bool ok = executable != MAP_FAILED && memcmp(executable, "UBA", 3) == 0;
+		if (executable != MAP_FAILED) munmap(executable, 4096);
+		munmap(writable, 4096);
+		close(fd);
+		return ok ? 0 : VErr("anonymous_tmpfile executable view");
+	}
+	#endif
 	if (VEq(arg,nL,"spawn"))
 	{
 		char self[1024]; ssize_t sl = readlink("/proc/self/exe", self, sizeof(self)-1);

@@ -258,10 +258,14 @@ namespace uba
 			if (IsDirectory(prep.entryInfo.attributes))
 			{
 				#if PLATFORM_LINUX
-				if ((flags & O_TMPFILE) && flags & (O_WRONLY|O_RDWR))
+				if ((flags & O_TMPFILE) == O_TMPFILE)
 				{
-					UBA_ASSERTF(false, "Tmpfile not implemented");
-					prep.action = SharedOpenAction::UnsupportedFail;
+					// This namespace doesn't implement unnamed-file publication
+					// (linkat AT_EMPTY_PATH). Report the normal filesystem
+					// capability error so libffi/tempfile can use mkstemp+unlink.
+					// O_TMPFILE includes O_DIRECTORY; test the complete mask.
+					prep.err = (flags & O_ACCMODE) == O_RDONLY ? EINVAL : EOPNOTSUPP;
+					prep.action = SharedOpenAction::Error;
 					return;
 				}
 				#endif
