@@ -6,6 +6,12 @@
 #include "IControlRigObjectBinding.h"
 #include "ControlRig.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
+#include "Components/SceneComponent.h"
+#include "ConstraintsManager.h"
+#include "Constraints/ControlRigTransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigPose)
 
@@ -14,6 +20,64 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "ControlRigPose"
+
+//Returns the world-space transform of the scene component the control rig is bound to (identity if unbound). Used to
+//convert a control's rig-space global into world space when compensating for constraints.
+static FTransform GetControlRigComponentTransform(UControlRig* ControlRig)
+{
+	if (const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+	{
+		if (const USceneComponent* BoundSceneComponent = Cast<USceneComponent>(ObjectBinding->GetBoundObject()))
+		{
+			return BoundSceneComponent->GetComponentTransform();
+		}
+	}
+	return FTransform::Identity;
+}
+
+//If the control is driven by an active transform constraint, applies the pose value in "constraint space"
+static bool ApplyConstrainedControlTransform(UControlRig* ControlRig, FRigControlElement* ControlElement,
+	const FTransform& DesiredLocal, const FTransform& DesiredGlobal, const FTransform* AdditiveBaseLocal,
+	bool bNotify, const FRigControlModifiedContext& InContext, bool bSetupUndo)
+{
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(ControlRig->GetWorld());
+	const uint32 ControlHash = UTransformableControlHandle::ComputeHash(ControlRig, ControlElement->GetFName());
+	const TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Controller.GetParentConstraints(ControlHash, true);
+	if (Constraints.IsEmpty())
+	{
+		return false;
+	}
+	//only compensate when an active constraint with a dynamic offset is actually driving the control
+	const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints);
+	if (!Constraints.IsValidIndex(LastActiveIndex))
+	{
+		return false;
+	}
+
+	//express the desired resolved (rig-space) global in world space, then convert into the constraint's parent space so the
+	//value survives the constraint re-solving; DesiredLocal supplies any channels the constraint does not drive
+	const FTransform WorldTransform = DesiredGlobal * GetControlRigComponentTransform(ControlRig);
+	FTransform LocalToSet = DesiredLocal;
+	const TOptional<FTransform> RelativeTransform =
+		UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, DesiredLocal, WorldTransform);
+	if (RelativeTransform)
+	{
+		LocalToSet = *RelativeTransform;
+	}
+
+	//additive rigs store the value as a delta on top of the backwards-solve pose
+	if (AdditiveBaseLocal)
+	{
+		LocalToSet = LocalToSet.GetRelativeTransform(*AdditiveBaseLocal);
+	}
+
+	FRigControlModifiedContext Context = InContext;
+	Context.EventName = FRigUnit_BeginExecution::EventName;
+	ControlRig->SetControlLocalTransform(ControlElement->GetFName(), LocalToSet, bNotify, Context, bSetupUndo, true/* bFixEulerFlips*/);
+	ControlRig->Evaluate_AnyThread();
+	Controller.EvaluateAllConstraints();
+	return true;
+}
 
 //Snapshots one control into OutControls. For controls in a non-default parent space this compensates by
 //switching to default parent space (which requires a rig evaluate) and restoring afterwards - hence saving a
@@ -374,7 +438,15 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 				}
 				if (bDoMirror == false)
 				{
-					if (bDoLocal) // -V547  
+					//constrained controls need their value converted into constraint space so it survives the constraint
+					//re-solving; skip this for space-switched controls, which are handled by the default-parent bracket
+					const FTransform* AdditiveBaseLocal = (AdditiveControlIndex != INDEX_NONE) ? &ControlsAfterBackwardsSolve[AdditiveControlIndex].LocalTransform : nullptr;
+					if (!bHasNonDefaultParent && ApplyConstrainedControlTransform(ControlRig, ControlElement,
+						CopyRigControl->LocalTransform, CopyRigControl->GlobalTransform, AdditiveBaseLocal, true, Context, bSetupUndo))
+					{
+						break;
+					}
+					if (bDoLocal) // -V547
 					{
 						FTransform Transform = CopyRigControl->LocalTransform;
 						if (AdditiveControlIndex != INDEX_NONE)
@@ -416,7 +488,14 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 						}
 					}
 					MirrorTable.GetMirrorTransform(*CopyRigControl, MirrorContext, GlobalTransform, LocalTransform);
-					SetControlMirrorTransform(bDoLocal,ControlRig, ControlElement->GetFName(), bIsMatched, GlobalTransform,LocalTransform,true,Context,bSetupUndo);
+					//route constrained controls through constraint-space compensation; space-switched or unconstrained
+					//controls fall back to the normal mirror set
+					const FTransform* AdditiveBaseLocal = (AdditiveControlIndex != INDEX_NONE) ? &ControlsAfterBackwardsSolve[AdditiveControlIndex].LocalTransform : nullptr;
+					if (bHasNonDefaultParent || !ApplyConstrainedControlTransform(ControlRig, ControlElement,
+						LocalTransform, GlobalTransform, AdditiveBaseLocal, true, Context, bSetupUndo))
+					{
+						SetControlMirrorTransform(bDoLocal,ControlRig, ControlElement->GetFName(), bIsMatched, GlobalTransform,LocalTransform,true,Context,bSetupUndo);
+					}
 				}				
 				break;
 			}
