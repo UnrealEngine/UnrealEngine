@@ -32,6 +32,8 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <signal.h>
 #include <sys/mount.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
+extern "C" ssize_t __readlink_chk(const char*, char*, size_t, size_t);
+extern "C" ssize_t __readlinkat_chk(int, const char*, char*, size_t, size_t);
 #else
 #include <mach-o/dyld.h>
 extern char** environ;
@@ -799,6 +801,36 @@ static int VRunVerb(const char* arg)
 		buf[r] = 0;
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
 	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"readlinkchk"))
+	{
+		char path[UBA_TEST_MAX_PATH], expected[UBA_TEST_MAX_PATH];
+		VSplit(v, path, sizeof(path), expected, sizeof(expected));
+		int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return VErr("readlinkchk open directory");
+		auto fail = [&](const char* reason) { close(fd); return VErr("readlinkchk %s: %s", path, reason); };
+		char buffer[UBA_TEST_MAX_PATH];
+		size_t sizes[] = { sizeof(buffer), 4, 0 };
+		for (size_t size : sizes)
+			for (int at = 0; at != 2; ++at)
+			{
+				memset(buffer, 'Z', sizeof(buffer));
+				ssize_t result = at ? __readlinkat_chk(fd, path, buffer, size, sizeof(buffer))
+					: __readlink_chk(path, buffer, size, sizeof(buffer));
+				size_t want = strlen(expected) < size ? strlen(expected) : size;
+				if (!size)
+				{
+					if (result != -1 || errno != EINVAL) return fail("zero size must fail with EINVAL");
+				}
+				else if (result != ssize_t(want) || memcmp(buffer, expected, want))
+					return fail("incorrect link contents or length");
+				for (size_t i = want; i != sizeof(buffer); ++i)
+					if (buffer[i] != 'Z') return fail("unexpected terminator or overwrite");
+			}
+		close(fd);
+		return 0;
+	}
+	#endif
 	// readlink MUST fail with the named errno. IsVfsParentDir synthesized dirs must return EINVAL for `readlink -f`.
 	if (VEq(arg,nL,"readlinkerr"))
 	{

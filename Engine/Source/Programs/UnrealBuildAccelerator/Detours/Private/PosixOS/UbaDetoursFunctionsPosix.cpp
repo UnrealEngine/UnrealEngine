@@ -1088,6 +1088,26 @@ UBA_EXPORT ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char
 	return res;
 }
 
+#if PLATFORM_LINUX
+// Fortified libc entry points call hidden libc implementations, bypassing the
+// public readlink symbols. Preserve their bounds check, then use the same VFS path.
+UBA_EXPORT ssize_t UBA_WRAPPER(__readlink_chk)(const char* path, char* buffer, size_t size, size_t bufferSize)
+{
+	UBA_INIT_DETOUR(__readlink_chk, path, buffer, size, bufferSize);
+	if (size > bufferSize)
+		return TRUE_WRAPPER(__readlink_chk)(path, buffer, size, bufferSize);
+	return UBA_WRAPPER(readlink)(path, buffer, size);
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(__readlinkat_chk)(int dirfd, const char* path, char* buffer, size_t size, size_t bufferSize)
+{
+	UBA_INIT_DETOUR(__readlinkat_chk, dirfd, path, buffer, size, bufferSize);
+	if (size > bufferSize)
+		return TRUE_WRAPPER(__readlinkat_chk)(dirfd, path, buffer, size, bufferSize);
+	return UBA_WRAPPER(readlinkat)(dirfd, path, buffer, size);
+}
+#endif
+
 UBA_EXPORT int UBA_WRAPPER(fcntl)(int fd, int cmd, ...)
 {
 	va_list ap;
