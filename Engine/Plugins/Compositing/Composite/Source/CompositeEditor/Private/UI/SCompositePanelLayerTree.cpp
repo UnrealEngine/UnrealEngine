@@ -2,9 +2,9 @@
 
 #include "SCompositePanelLayerTree.h"
 
-#include "ActorFactories/ActorFactory.h"
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
 #include "UI/CompositeEditorPanelWorld.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -22,7 +22,6 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "CompositeAnalytics.h"
 #include "CompositeEditorStyle.h"
 #include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
@@ -2278,32 +2277,7 @@ TSharedPtr<SWidget> SCompositePanelLayerTree::CreateTreeContextMenu()
 
 void SCompositePanelLayerTree::AddCompositeActor()
 {
-	// Authored actors are always spawned into the editor world, never the transient PIE world (deliberately not the resolver).
-	UWorld* World = CompositeEditorPanelWorld::GetEditorWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	FScopedTransaction AddCompositeActorTransaction(LOCTEXT("AddCompositeActorTransaction", "Add Composite Actor"));
-	
-	ACompositeActor* AddedActor = nullptr;
-
-	if (GEditor)
-	{
-		UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(ACompositeActor::StaticClass());
-		if (ActorFactory)
-		{
-			AddedActor = Cast<ACompositeActor>(ActorFactory->CreateActor(ACompositeActor::StaticClass(), World->GetCurrentLevel(), FTransform()));
-		}
-	}
-
-	// Fallback to world spawn if the factory spawn failed
-	if (!AddedActor)
-	{
-		AddedActor = World->SpawnActor<ACompositeActor>(ACompositeActor::StaticClass());
-	}
-
+	ACompositeActor* AddedActor = UCompositeEditorLibrary::CreateDefaultCompositeActor();
 	if (AddedActor)
 	{
 		if (GEditor)
@@ -2349,31 +2323,11 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 		return;
 	}
 
-	FScopedTransaction LayerAddedTransaction(LOCTEXT("LayerAddedTransaction", "Add Layer"));
-	CompositeActor->Modify();
-
-	UCompositeLayerBase* NewLayer = NewObject<UCompositeLayerBase>(CompositeActor.Get(), InLayerClass, NAME_None, RF_Transactional);
-
-	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-	CompositeActor->PreEditChange(CompositeLayersProperty);
-	
-	CompositeActor->CompositeLayers.Insert(NewLayer, NewLayerIndex);
-
-	// Auto-increment display name if a sibling of the same type already exists
-	const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewLayer->GetDisplayName(), MakeArrayView(CompositeActor->CompositeLayers), NewLayer);
-	NewLayer->SetDisplayName(UniqueName);
-
-	FEditPropertyChain EditChain;
-	EditChain.AddTail(CompositeLayersProperty);
-	EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
-	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-
-	Composite::Analytics::RecordLayerAdded(*NewLayer);
-
-	RefreshCompositeActorLayers(CompositeActor.Get());
+	if (UCompositeEditorLibrary::AddLayer(
+		CompositeActor.Get(), TSubclassOf<UCompositeLayerBase>(const_cast<UClass*>(InLayerClass)), NewLayerIndex))
+	{
+		RefreshCompositeActorLayers(CompositeActor.Get());
+	}
 }
 
 void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<ACompositeActor>& CompositeActor)

@@ -269,7 +269,7 @@ private:
 	void UnregisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
 
 	/** Update the (media) texture on all composite meshes. We also add a user asset data to track changes. */
-	void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
+	UE_API void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
 	
 	/** Update the (media) texture on a primitive component. */
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
@@ -379,6 +379,7 @@ private:
 	mutable bool bRebindRenderTarget = false;
 
 	friend class FCompositeLayerPlateCustomization;
+	friend class UCompositeEditorLibrary;
 };
 
 #undef UE_API

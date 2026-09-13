@@ -292,6 +292,7 @@ private:
 	friend class FCompositeActorPanelDetailCustomization;
 	friend struct FColorGradingHierarchyConfig_Composite;
 	friend class UCompositeActorFactory;
+	friend class UCompositeEditorLibrary;
 };
 
 #undef UE_API

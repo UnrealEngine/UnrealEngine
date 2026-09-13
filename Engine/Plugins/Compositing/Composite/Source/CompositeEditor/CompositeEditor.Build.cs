@@ -12,7 +12,9 @@ public class CompositeEditor : ModuleRules
 			new string[]
 			{
 				"Core",
-				"Composite"
+				"CoreUObject",
+				"Engine",
+				"Composite",
 			}
 		);
 		
@@ -21,17 +23,16 @@ public class CompositeEditor : ModuleRules
 			{
 				"ApplicationCore",
 				"AppFramework",
+				"AssetRegistry",
 				"ColorGradingEditor",
 				"CompositeCore",
 				"ConcertSyncClient",
 				"ContentBrowserData",
-				"CoreUObject",
 				"DetailCustomizations",
 				"EditorFramework",
 				"EditorWidgets",
 				"EditorScriptingUtilities",
 				"EditorViewport",
-				"Engine",
 				"InputCore",
 				"LevelEditor",
 				"LevelSequence",
