@@ -138,7 +138,14 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		else if (err == 2) // ENOENT
 			hint = " - shm file missing; host and this process disagree on UBA_FILE_MAPPING_DIR/UBA_FILE_MAPPING_MEMFD";
 		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)%s\n", getpid(), comIdUid, err, hint);
+		#if PLATFORM_LINUX
+		// Never continue an instrumented command untracked, especially after
+		// a virtualized chroot. An attach failure must fail the build action.
+		RawSyscallDirect(SYS_exit_group, 126, 0, 0);
+		__builtin_trap();
+		#else
 		return;
+		#endif
 	}
 
 	g_messageMappingMem = rptr;
