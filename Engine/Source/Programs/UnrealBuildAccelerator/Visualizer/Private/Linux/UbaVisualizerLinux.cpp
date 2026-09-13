@@ -1271,6 +1271,7 @@ namespace uba
 					if(options.channel.size()>=view->m_listenChannel.capacity){Error("Channel name is too long");return false;}
 					channel=std::make_unique<TraceChannel>(logger);
 					if(!channel->Init(options.channel.c_str())||!channel->StartListening()){Error("Cannot listen on trace channel");return false;}
+					logger.Info(TC("Listening on trace channel file %s"),channel->GetChannelFile().c_str());
 					view->m_listenChannel.Append(options.channel.c_str());
 					view->m_autoScroll=false;
 					StringBuffer<> listeningTitle;

@@ -118,8 +118,11 @@ traces in the trace controls, and follows new builds automatically. Pinning a
 trace intentionally prevents a new build from stealing the view; unpinning
 resumes following the pending build. You can also select another active trace.
 
-Discovery uses the existing UBA trace channel (`$TMPDIR/UbaTrace_<channel>`,
-defaulting to `/tmp`). The trace data itself is read directly from the producer's
+Discovery uses the existing UBA trace channel (`/tmp/UbaTrace_<channel>`, or
+`$UBA_TRACE_CHANNEL_DIR/UbaTrace_<channel>` when that variable is set). It
+deliberately ignores `TMPDIR`, which soong, UBA's detoured child processes and
+desktop launchers each set differently; a visualizer opened from the dock and
+a build started from a shell must meet at the same file. The trace data itself is read directly from the producer's
 shared-memory mapping, acquired through UBA's fd-transfer socket. Reader and
 producer must have access to the same Linux environment/channel directory.
 The reader uses the actual mapping capacity, retries initializing traces, ignores

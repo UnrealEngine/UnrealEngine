@@ -8,6 +8,8 @@
 #if PLATFORM_WINDOWS
 #include <tlhelp32.h>
 #include <psapi.h>
+#else
+#include <sys/file.h>
 #endif
 
 namespace uba
@@ -59,10 +61,16 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		fileName.Append(TCV("d:\\temp\\"));
 		#else
-		const char* tmpdir = getenv("TMPDIR");
-		if (!tmpdir || tmpdir[0] == '\0')
-			tmpdir = "/tmp";
-		fileName.Append(tmpdir);
+		// The channel is how producers and visualizers on one machine find each
+		// other, so its location must not depend on the caller's environment.
+		// TMPDIR is per process here: soong, UBA's own detoured children and a
+		// desktop launcher all differ, which used to leave a visualizer opened
+		// from the dock listening on an empty /tmp channel while the build
+		// published elsewhere. Only an explicit UBA-specific override moves it.
+		const char* channelDir = getenv("UBA_TRACE_CHANNEL_DIR");
+		if (!channelDir || channelDir[0] == '\0')
+			channelDir = "/tmp";
+		fileName.Append(channelDir);
 		#endif
 
 		m_channelFile = fileName.EnsureEndsWithSlash().Append(TCV("UbaTrace_")).Append(channelName).ToString();
@@ -185,6 +193,17 @@ namespace uba
 				continue;
 			}
 			auto g = MakeGuard([&]() { CloseFile(channelFile.data, file); });
+
+#if !PLATFORM_WINDOWS
+			// Windows serializes this read-modify-write through the exclusive share
+			// mode and the open retry above. POSIX ignores share modes, so without a
+			// lock two producers publishing at once, or a producer and a listener
+			// pruning a dead entry, overwrite each other and a live trace vanishes
+			// from the channel. The lock is released with the descriptor.
+			while (flock(int(u64(file)), LOCK_EX) != 0)
+				if (errno != EINTR)
+					return logger.Error(TC("Failed to lock trace channel file %s (%s)"), channelFile.data, LastErrorToText().data);
+#endif
 
 			u64 fileSize = 0;
 			if (!GetFileSizeEx(fileSize, file))

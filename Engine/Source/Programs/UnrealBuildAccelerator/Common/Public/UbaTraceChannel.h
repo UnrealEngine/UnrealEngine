@@ -41,6 +41,7 @@ namespace uba
 		#if UBA_USE_TRACE_CHANNEL_FILE
 		TString m_channelFile;
 		TString m_listenerFile;
+		const TString& GetChannelFile() const { return m_channelFile; }
 		struct timespec m_lastModified;
 		#else
 		// Shared memory layout: SlotCount name slots (slot 0 == newest), then header, then
