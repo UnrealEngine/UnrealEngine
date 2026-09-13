@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/GarbageCollection.h"
@@ -13,7 +14,7 @@ namespace Verse
 {
 struct VNativeStruct;
 
-struct FMarkStackVisitor
+struct AUTORTFM_DISABLE FMarkStackVisitor
 {
 	UE_NONCOPYABLE(FMarkStackVisitor);
 

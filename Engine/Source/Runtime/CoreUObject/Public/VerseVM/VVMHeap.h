@@ -48,7 +48,7 @@ enum class EWeakBarrierState
 	CheckMarkedOnRead
 };
 
-class FHeap final
+class AUTORTFM_DISABLE FHeap final
 {
 public:
 	enum EState
@@ -63,7 +63,7 @@ public:
 	};
 
 	// Must call this before doing anything with the heap.
-	AUTORTFM_DISABLE COREUOBJECT_API static void Initialize();
+	COREUOBJECT_API static void Initialize();
 
 	COREUOBJECT_API static void Deinitialize();
 
@@ -114,7 +114,7 @@ public:
 		return State == EState::Marking;
 	}
 
-	static bool IsDestroying()
+	AUTORTFM_ENABLE static bool IsDestroying()
 	{
 		return State == EState::Destroying;
 	}
@@ -169,7 +169,7 @@ public:
 		return Offset;
 	}
 
-	static VEmergentType* EmergentTypeOffsetToPtr(uint32 Offset)
+	AUTORTFM_ENABLE static VEmergentType* EmergentTypeOffsetToPtr(uint32 Offset)
 	{
 		return BitCast<VEmergentType*>(BitCast<uint8*>(FHeap::EmergentTypeBase) + static_cast<size_t>(Offset) * FHeap::EmergentTypeAlignment);
 	}
@@ -370,8 +370,8 @@ private:
 	static void EndCollection(FIOContext Context);
 
 	static void LiveBytesTriggerCallback();
-	AUTORTFM_DISABLE static void CensusCallback(void* Object, void* Arg);
-	AUTORTFM_DISABLE static void DestructorCallback(void* Object, void* Arg);
+	static void CensusCallback(void* Object, void* Arg);
+	static void DestructorCallback(void* Object, void* Arg);
 
 	static void CheckCycleTriggerInvariants();
 	static FCollectionCycleRequest RequestCollectionCycle(uint64 DesiredRequestCompleteDelta);

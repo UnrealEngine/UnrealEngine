@@ -25,8 +25,6 @@ namespace Verse
 template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	// TODO(SOL-8993): Concurrent GC incorrectly garbage collects memory that is
 	// in the AutoRTFM write log. Until this is fixed, we depend on the
 	// "FrankenGC" being enabled, which guarantees that GC only happens when
@@ -70,8 +68,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	}
 
 	auto SetupAndRun = [&]() {
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 		if (bTopLevel)
 		{

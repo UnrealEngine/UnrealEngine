@@ -4,13 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 
 namespace Verse
 {
 struct FAccessContext;
 
-struct FStoppedWorld
+struct AUTORTFM_DISABLE FStoppedWorld
 {
 	FStoppedWorld() = default;
 

@@ -137,7 +137,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
 	template <typename VFrameCallback, typename NativeFrameCallback>
 	AUTORTFM_INFER void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
-	AUTORTFM_DISABLE VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const;
+	VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const;
 
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
@@ -151,7 +151,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 
 // One must have a FContext to talk to Verse VM objects on some thread. Each thread should only have one
 // FContext.
-struct FContextImpl
+struct AUTORTFM_DISABLE FContextImpl
 {
 	typedef uint8 TState;
 
@@ -205,8 +205,6 @@ struct FContextImpl
 	template <typename IfDebuggerOrProfilerCallback>
 	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 		uint8 CurrentState = State.load(std::memory_order_relaxed);
 		if (CurrentState != HasAccessBit)
@@ -362,54 +360,52 @@ struct FContextImpl
 			return nullptr;
 		}
 
-		return AutoRTFM::Open([&]() -> T* {
-			if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
-			{
-				MarkFunc(Cell);
-				return Cell;
-			}
-
-			V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate); // means that `AttemptToTerminate()` was called
-			TUniqueLock Lock(FHeap::Mutex);
-			WeakBarrierState = FHeap::GetWeakBarrierState();
-
-			/*
-			 * We can hit this TOCTOU race on the following conditions:
-			 * - The GC is attempting to terminate. We've read the weak barrier state by this point, but haven't yet acquired the lock.
-			 * - During the soft handshake with mutator threads, one of them ends up marking items and thus cancels termination. The weak barrier state is now inactive.
-			 * - We then acquire the lock and read the barrier state which is inactive.
-			 * In this case, we should be safe to return the cell because the GC is inactive and the memory should be safe to read from.
-			 */
-			if (WeakBarrierState == EWeakBarrierState::Inactive)
-			{
-				return Cell;
-			}
-
-			if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
-			{
-				// This means that we've since terminated, so the object could have become marked.
-				if (FHeap::IsMarked(Cell))
-				{
-					return Cell;
-				}
-				else
-				{
-					return nullptr;
-				}
-			}
-
-			if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
-			{
-				MarkFunc(Cell);
-				return Cell;
-			}
-
-			V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
-			FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
-			FHeap::ConditionVariable.NotifyAll();
+		if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+		{
 			MarkFunc(Cell);
 			return Cell;
-		});
+		}
+
+		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate); // means that `AttemptToTerminate()` was called
+		TUniqueLock Lock(FHeap::Mutex);
+		WeakBarrierState = FHeap::GetWeakBarrierState();
+
+		/*
+		 * We can hit this TOCTOU race on the following conditions:
+		 * - The GC is attempting to terminate. We've read the weak barrier state by this point, but haven't yet acquired the lock.
+		 * - During the soft handshake with mutator threads, one of them ends up marking items and thus cancels termination. The weak barrier state is now inactive.
+		 * - We then acquire the lock and read the barrier state which is inactive.
+		 * In this case, we should be safe to return the cell because the GC is inactive and the memory should be safe to read from.
+		 */
+		if (WeakBarrierState == EWeakBarrierState::Inactive)
+		{
+			return Cell;
+		}
+
+		if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
+		{
+			// This means that we've since terminated, so the object could have become marked.
+			if (FHeap::IsMarked(Cell))
+			{
+				return Cell;
+			}
+			else
+			{
+				return nullptr;
+			}
+		}
+
+		if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+		{
+			MarkFunc(Cell);
+			return Cell;
+		}
+
+		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
+		FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
+		FHeap::ConditionVariable.NotifyAll();
+		MarkFunc(Cell);
+		return Cell;
 	}
 
 	std::byte* AllocateFastCell(size_t NumBytes)
@@ -490,7 +486,7 @@ struct FContextImpl
 		_CurrentTaskGroup = TaskGroup;
 	}
 
-	FNativeFrame* NativeFrame() const
+	AUTORTFM_ENABLE FNativeFrame* NativeFrame() const
 	{
 		return _NativeFrame;
 	}
@@ -515,7 +511,7 @@ struct FContextImpl
 	COREUOBJECT_API static void AttachedDebugger();
 	COREUOBJECT_API static void DetachedDebugger();
 
-	AUTORTFM_DISABLE COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
+	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
 	{
 #if WITH_EDITORONLY_DATA
@@ -524,8 +520,8 @@ struct FContextImpl
 		return nullptr;
 #endif
 	}
-	AUTORTFM_DISABLE void RecordCell(VCell* Cell);
-	AUTORTFM_DISABLE VPackage* PackageForCell(VCell* Cell);
+	void RecordCell(VCell* Cell);
+	VPackage* PackageForCell(VCell* Cell);
 
 	void PushImport(FTopLevelAssetPath Path)
 	{
@@ -613,7 +609,7 @@ private:
 	COREUOBJECT_API FContextImpl();
 	COREUOBJECT_API ~FContextImpl();
 
-	COREUOBJECT_API static FContextImpl* GetCurrentImpl();
+	AUTORTFM_ENABLE COREUOBJECT_API static FContextImpl* GetCurrentImpl();
 
 	COREUOBJECT_API void AcquireAccessSlow();
 	COREUOBJECT_API void RelinquishAccessSlow();

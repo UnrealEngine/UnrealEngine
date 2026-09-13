@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMLog.h"
 
 namespace Verse
@@ -11,7 +12,7 @@ namespace Verse
 struct FContextImpl;
 
 // For use by FContextImpl.
-struct FThreadLocalContextHolder
+struct AUTORTFM_DISABLE FThreadLocalContextHolder
 {
 	FThreadLocalContextHolder() = default;
 	COREUOBJECT_API ~FThreadLocalContextHolder();
@@ -23,7 +24,7 @@ struct FThreadLocalContextHolder
 		Context = InContext;
 	}
 
-	FContextImpl* Get() const
+	AUTORTFM_ENABLE FContextImpl* Get() const
 	{
 		return Context;
 	}

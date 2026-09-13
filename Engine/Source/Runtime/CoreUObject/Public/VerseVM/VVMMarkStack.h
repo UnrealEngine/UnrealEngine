@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "VVMHeap.h"
@@ -18,7 +19,7 @@ namespace Verse
 {
 struct VCell;
 
-struct FMarkStack
+struct AUTORTFM_DISABLE FMarkStack
 {
 	FMarkStack() = default;
 

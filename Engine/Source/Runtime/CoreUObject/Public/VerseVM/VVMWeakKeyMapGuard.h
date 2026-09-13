@@ -4,13 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMHeapClientDataGuard.h"
 #include "VVMWeakKeyMap.h"
 
 namespace Verse
 {
 
-struct FWeakKeyMapGuard final
+struct AUTORTFM_DISABLE FWeakKeyMapGuard final
 {
 	FWeakKeyMapGuard(FHeapPageHeader* Header)
 		: Guard(Header)

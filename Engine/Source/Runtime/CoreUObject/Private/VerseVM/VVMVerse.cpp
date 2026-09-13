@@ -70,6 +70,8 @@ void VerseVM::Startup()
 
 void VerseVM::Shutdown()
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	FHeap::Deinitialize();
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

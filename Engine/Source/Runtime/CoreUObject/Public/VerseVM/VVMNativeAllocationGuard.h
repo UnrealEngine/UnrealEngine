@@ -4,13 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMHeap.h"
 
 namespace Verse
 {
 
 template <typename THolder>
-struct TNativeAllocationGuard
+struct AUTORTFM_DISABLE TNativeAllocationGuard
 {
 	TNativeAllocationGuard(THolder* InHolder)
 		: Holder(InHolder)

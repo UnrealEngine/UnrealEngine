@@ -16,8 +16,6 @@ FMarkStack::~FMarkStack()
 template <std::memory_order MemoryOrder>
 void FMarkStack::MarkSlowImpl(const VCell* Cell)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	std::atomic<uint32>* Word = FHeap::GetMarkBitWord(Cell);
 	const uint32 Mask = FHeap::GetMarkBitMask(Cell);
 	if (!(Word->fetch_or(Mask, MemoryOrder) & Mask))
@@ -39,8 +37,6 @@ void FMarkStack::FencedMarkSlow(const VCell* Cell)
 template <std::memory_order MemoryOrder>
 void FMarkStack::MarkAuxSlowImpl(const void* Aux)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	std::atomic<uint32>* Word = FHeap::GetMarkBitWord(Aux);
 	const uint32 Mask = FHeap::GetMarkBitMask(Aux);
 	Word->fetch_or(Mask, MemoryOrder);

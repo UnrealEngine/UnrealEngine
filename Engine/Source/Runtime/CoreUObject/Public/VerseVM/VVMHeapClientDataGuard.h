@@ -4,12 +4,13 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMHeapPageHeader.h"
 
 namespace Verse
 {
 
-struct FHeapClientDataGuard final
+struct AUTORTFM_DISABLE FHeapClientDataGuard final
 {
 	FHeapClientDataGuard(FHeapPageHeader* InHeader)
 		: Header(InHeader)

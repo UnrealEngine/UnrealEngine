@@ -93,8 +93,6 @@ AUTORTFM_DISABLE static FString RenderCallstack(const FNativeFrame& TopNativeFra
 
 void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FCallstackData& Callstack)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (Verse::CVarBreakOnVerseRuntimeError->GetBool() == true && FPlatformMisc::IsDebuggerPresent())
 	{
 		PLATFORM_BREAK();

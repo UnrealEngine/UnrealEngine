@@ -224,6 +224,8 @@ bool FSolarisPersistence::TryAddPlayerOnJoin(const FString& Path, const void* Ke
 	ValueProperty->DestroyAndFreeValue(RetValue);
 	return bDeserialized;
 #else
+	AutoRTFM::UnreachableIfClosed();
+
 	bool bSuccess = false;
 	Verse::FPersistentContext Context = Verse::MakePersistentContext();
 	Context.EnterVM([&] {

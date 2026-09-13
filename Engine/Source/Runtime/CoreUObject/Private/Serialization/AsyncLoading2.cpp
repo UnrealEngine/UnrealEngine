@@ -1808,6 +1808,8 @@ public:
 
 	void StorePublicCellExport(uint64 ExportHash, Verse::VCell* Cell)
 	{
+		AutoRTFM::UnreachableIfClosed();
+
 		check(bPinned);
 		UE::TUniqueLock Lock(Mutex);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -1826,6 +1828,8 @@ public:
 
 	void PinPublicCellExportsForGC()
 	{
+		AutoRTFM::UnreachableIfClosed();
+
 		UE::TUniqueLock Lock(Mutex);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
@@ -6626,6 +6630,7 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 				[this, ParentState = ThreadState]()
 				{
 #if WITH_VERSE_VM
+					AutoRTFM::UnreachableIfClosed();
 					Verse::FRunningContext::Create([this, ParentState](Verse::FRunningContext Context) { ParallelLoadingWork(ParentState); });
 #else
 					ParallelLoadingWork(ParentState);
@@ -11481,6 +11486,8 @@ bool FAsyncLoadingThread2::Init()
 
 uint32 FAsyncLoadingThread2::Run()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const FTaskTagScope AsyncLoadingScope(ETaskTag::EAsyncLoadingThread);
 
 	LLM_SCOPE(ELLMTag::AsyncLoading);
@@ -11567,6 +11574,8 @@ uint32 FAsyncLoadingThread2::Run()
 					Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
 					ON_SCOPE_EXIT
 					{
+						AutoRTFM::UnreachableIfClosed();
+
 						RunningContext.RelinquishAccessForManualStackScanning();
 						Context.SetIsInManuallyEmptyStack(true);
 					};

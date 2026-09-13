@@ -4,13 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 
 namespace Verse
 {
 struct FIOContext;
 
-struct FCollectionCycleRequest
+struct AUTORTFM_DISABLE FCollectionCycleRequest
 {
 	FCollectionCycleRequest() = default;
 

@@ -835,7 +835,7 @@ void VCycleTest::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Index, TEXT("Index"));
 }
 
-void ForceGC()
+AUTORTFM_DISABLE void ForceGC()
 {
 	// Delete what we have created
 	FIOContext::Create([](FIOContext Context) {

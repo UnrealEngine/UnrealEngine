@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h" // IWYU pragma: keep
 #include "verse_local_allocator_ue.h"
 #include <cstddef>
@@ -13,15 +14,30 @@ namespace Verse
 class FSubspace;
 
 // This is really pas_local_allocator.
-struct alignas(PAS_LOCAL_ALLOCATOR_ALIGNMENT) FLocalAllocator final
+struct alignas(PAS_LOCAL_ALLOCATOR_ALIGNMENT) AUTORTFM_DISABLE FLocalAllocator final
 {
 	FLocalAllocator() = default;
 	COREUOBJECT_API ~FLocalAllocator();
 
-	COREUOBJECT_API void Initialize(FSubspace* Subspace, size_t Size);
-	COREUOBJECT_API void Stop();
-	COREUOBJECT_API std::byte* Allocate();
-	COREUOBJECT_API std::byte* TryAllocate();
+	void Initialize(FSubspace* Subspace, size_t Size)
+	{
+		verse_local_allocator_construct(reinterpret_cast<pas_local_allocator*>(this), reinterpret_cast<pas_heap*>(Subspace), Size, sizeof(FLocalAllocator));
+	}
+
+	void Stop()
+	{
+		verse_local_allocator_stop(reinterpret_cast<pas_local_allocator*>(this));
+	}
+
+	std::byte* Allocate()
+	{
+		return static_cast<std::byte*>(verse_local_allocator_allocate(reinterpret_cast<pas_local_allocator*>(this)));
+	}
+
+	std::byte* TryAllocate()
+	{
+		return static_cast<std::byte*>(verse_local_allocator_try_allocate(reinterpret_cast<pas_local_allocator*>(this)));
+	}
 
 private:
 	// It so happens to be the case that we only create FLocalAllocators on the UE side when it's for sizes that qualify for the small segregated page config variant.

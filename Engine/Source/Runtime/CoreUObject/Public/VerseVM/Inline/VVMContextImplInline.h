@@ -55,7 +55,7 @@ void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* 
 	}
 }
 
-AUTORTFM_DISABLE inline VProcedure* FNativeFrame::ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const
+inline VProcedure* FNativeFrame::ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const
 {
 	check(CallerDepth >= 1);
 

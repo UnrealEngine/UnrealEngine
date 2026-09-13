@@ -361,7 +361,7 @@ AUTORTFM_DISABLE void ResetVerseVMTestGlobalsAtEndOfGCTest()
 	});
 }
 
-struct WTObject
+struct AUTORTFM_DISABLE WTObject
 {
 	WTObject();
 	virtual ~WTObject();
@@ -387,7 +387,7 @@ static void WTMark(WTObject* Object)
 	}
 }
 
-static bool WTCanTerminate()
+AUTORTFM_DISABLE static bool WTCanTerminate()
 {
 	UE::TUniqueLock Lock(WTMutex);
 	return WTMarkStack.IsEmpty() && WTVMarkStack.IsEmpty();
@@ -406,7 +406,7 @@ static WTObject* WTPop()
 	}
 }
 
-static void WTDonateToVerse()
+AUTORTFM_DISABLE static void WTDonateToVerse()
 {
 	UE::TUniqueLock Lock(WTMutex);
 	Verse::FHeap::AddExternalMarkStack(MoveTemp(WTVMarkStack));
@@ -426,7 +426,7 @@ void WTObject::MarkReferencedObjects()
 {
 }
 
-struct WTArray : WTObject
+struct AUTORTFM_DISABLE WTArray : WTObject
 {
 	void MarkReferencedObjects() override
 	{
@@ -439,7 +439,7 @@ struct WTArray : WTObject
 	TArray<WTObject*> Stuff;
 };
 
-struct WTVBox : WTObject
+struct AUTORTFM_DISABLE WTVBox : WTObject
 {
 	WTVBox(Verse::VValue Value)
 		: Value(Verse::FAccessContextPromise(), Value)

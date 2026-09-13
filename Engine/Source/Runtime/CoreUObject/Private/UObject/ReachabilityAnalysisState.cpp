@@ -44,6 +44,8 @@ void FReachabilityAnalysisState::FinishIteration()
 static bool VerseGCIsTerminationPending()
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AutoRTFM::UnreachableIfClosed();
+
 	if (GIsFrankenGCCollecting)
 	{
 		Verse::FIOContext Context = Verse::FIOContextPromise{};

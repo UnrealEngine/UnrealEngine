@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Map.h"
 
 namespace Verse
@@ -32,7 +33,7 @@ struct VCell;
 // these maps.
 //
 // Most of this is "owned" by VCell. VCell accesses this via FWeakKeyMapGuard.
-struct FWeakKeyMap final
+struct AUTORTFM_DISABLE FWeakKeyMap final
 {
 	FWeakKeyMap();
 	~FWeakKeyMap();

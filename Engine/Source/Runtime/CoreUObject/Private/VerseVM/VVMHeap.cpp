@@ -207,7 +207,6 @@ void FHeap::Deinitialize()
 void FHeap::OnLowLevelMemTrackerTick()
 {
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
-	AutoRTFM::UnreachableIfClosed();
 	pas_heap_summary HeapSummary = pas_all_heaps_lock_and_compute_total_non_utility_summary(pas_lock_is_not_held);
 
 	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Platform, LLM_TAG_NAME(Libpas), ELLMTagSet::None, HeapSummary.committed, /*bAddToTotal*/ false);
@@ -232,7 +231,6 @@ bool FHeap::IsWithoutThreadingDuringCollection()
 
 bool FHeap::NormalizeWithoutThreadingAtCollectionStart()
 {
-	AutoRTFM::UnreachableIfClosed();
 	using namespace UE;
 
 	if (bWithoutThreading)
@@ -320,8 +318,6 @@ void FHeap::RunCollectionCycle(FIOContext Context)
 
 void FHeap::RunPreMarking(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	V_DIE_UNLESS(State == EState::Idle);
 
 	TimeOfPreMarking = FPlatformTime::Seconds();
@@ -357,7 +353,6 @@ void FHeap::RunPostMarking(FIOContext Context)
 
 void FHeap::BeginCollection(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed();
 	using namespace UE;
 
 	UE_LOGF(LogVerseGC, Verbose, "GC received trigger for GC %llu", CompletedCycleVersion + 1);
@@ -421,8 +416,6 @@ void FHeap::BeginCollection(FIOContext Context)
 
 void FHeap::MarkRoots(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
@@ -456,8 +449,6 @@ void FHeap::MarkRoots(FIOContext Context)
 
 void FHeap::Mark(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Marking);
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::Inactive);
@@ -532,8 +523,6 @@ void FHeap::CancelTermination()
 
 bool FHeap::AttemptToTerminate(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	using namespace UE;
 	V_DIE_IF(bIsTerminated);
 	V_DIE_UNLESS(State == EState::Marking);
@@ -679,8 +668,6 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 
 void FHeap::ConductCensus(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	using namespace UE;
 
 	V_DIE_UNLESS(State == EState::Census);
@@ -750,7 +737,6 @@ void FHeap::RunDestructors(FIOContext Context)
 
 void FHeap::Sweep(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed();
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Sweeping);
 	V_DIE_UNLESS(bIsTerminated);
@@ -772,7 +758,6 @@ void FHeap::Sweep(FIOContext Context)
 
 void FHeap::EndCollection(FIOContext Context)
 {
-	AutoRTFM::UnreachableIfClosed();
 	using namespace UE;
 	V_DIE_UNLESS(State == EState::Finishing);
 	V_DIE_UNLESS(bIsTerminated);

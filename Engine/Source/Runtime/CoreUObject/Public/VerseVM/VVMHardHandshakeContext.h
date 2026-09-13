@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMContext.h"
 #include "VVMStoppedWorld.h"
 
@@ -14,7 +15,7 @@ struct FContextImpl;
 // Hard handshake is another way of saying "stop the world, do something, and resume the world". This is the
 // kind of context you get when you stop the world via FIOContext::HardHandshake(). It lets you do anything an
 // IO context can do, plus it lets you access all of the stopped contexts.
-struct FHardHandshakeContext : FIOContext
+struct AUTORTFM_DISABLE FHardHandshakeContext : FIOContext
 {
 	FHardHandshakeContext(const FHardHandshakeContext&) = default;
 

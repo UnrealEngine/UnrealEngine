@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMAccessor.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 
@@ -12,7 +13,7 @@ namespace Verse
 
 struct VFunction;
 
-struct FLoadFieldCacheCase
+struct AUTORTFM_DISABLE FLoadFieldCacheCase
 {
 	FLoadFieldCacheCase() = default;
 	FLoadFieldCacheCase(const FLoadFieldCacheCase& Other)

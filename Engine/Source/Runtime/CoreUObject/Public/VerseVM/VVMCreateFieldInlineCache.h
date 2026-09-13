@@ -4,12 +4,13 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMShape.h"
 
 namespace Verse
 {
 
-struct FCreateFieldCacheCase
+struct AUTORTFM_DISABLE FCreateFieldCacheCase
 {
 	enum class EKind : uint8
 	{

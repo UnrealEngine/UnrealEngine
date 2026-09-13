@@ -302,7 +302,7 @@ struct FNodeState
 		return !LocalThunks.IsEmpty();
 	}
 
-	void CallAfterNextTick(float Delay, TFunction<void()> Func)
+	void CallAfterNextTick(float Delay, AUTORTFM_IMPLICIT_ENABLE TFunction<void()> Func)
 	{
 		PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
 		{
@@ -815,7 +815,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	}
 
 #if WITH_VERSE_VM
-	void ConductCensus()
+	AUTORTFM_DISABLE void ConductCensus()
 	{
 		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "vvm gc: run census");
 

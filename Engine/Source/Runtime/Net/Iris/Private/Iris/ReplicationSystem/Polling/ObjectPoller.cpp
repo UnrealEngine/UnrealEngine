@@ -242,6 +242,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 						// Acquire Verse heap access in case the property data to be copied includes VCell references.
 						// Copying references may need to run the write barrier, which requires a context with access.
+						AutoRTFM::UnreachableIfClosed();
 						if (IsInGameThread())
 						{
 							Verse::FIOContext Context = Verse::FIOContextPromise{};
@@ -266,6 +267,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		// Relinquish heap access while blocked, to prevent deadlock when the GC thread tries to handshake.
 		// If the game thread runs one of the tasks, it will re-acquire access.
+		AutoRTFM::UnreachableIfClosed();
 		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
 		Verse::FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
 #endif
