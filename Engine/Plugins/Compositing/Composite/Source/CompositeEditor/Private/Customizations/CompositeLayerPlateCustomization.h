@@ -122,7 +122,4 @@ private:
 private:
 	TWeakPtr<SCompositeActorPickerTable> CompositeMeshPicker;
 	TSharedPtr<IPropertyHandle> TexturePropertyHandle;
-
-	/** The custom material the user has selected to auto-apply to actors added to the composite meshes list */
-	FAssetData CustomMaterialAsset = FAssetData();
 };

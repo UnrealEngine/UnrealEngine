@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "CompositeEditorPanelSettings.generated.h"
 
+class UMaterialInterface;
+
 UENUM()
 enum class ECompositeMeshAppliedMaterialType : uint8
 {
@@ -42,6 +44,10 @@ public:
 	/** The material type to apply to actors that are added to the composite meshes list in the Plate layer */
 	UPROPERTY(Config)
 	ECompositeMeshAppliedMaterialType CompositeMeshMaterialType = ECompositeMeshAppliedMaterialType::LitMaskedMaterial;
+
+	/** Custom material to apply when CompositeMeshMaterialType is CustomMaterial. */
+	UPROPERTY(Config)
+	TSoftObjectPtr<UMaterialInterface> CustomCompositeMeshMaterial;
 
 	/** List of columns that have been hidden by the user in the composite meshes list in the Plate layer */
 	UPROPERTY(Config)
