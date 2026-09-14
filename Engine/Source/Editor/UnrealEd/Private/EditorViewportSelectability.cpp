@@ -13,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Volume.h"
 #include "HAL/CriticalSection.h"
+#include "IViewportSelectableObject.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
@@ -887,6 +888,12 @@ bool FEditorViewportSelectability::IsTypedElementSelectable(const FTypedElementH
 
 	AActor* const Actor = PrimitiveComponent->GetOwner();
 	if (!IsValid(Actor))
+	{
+		return false;
+	}
+
+	// Viewport-selectable actors are proxies whose active editor mode owns the final selection state
+	if (Cast<IViewportSelectableObject>(Actor))
 	{
 		return false;
 	}
