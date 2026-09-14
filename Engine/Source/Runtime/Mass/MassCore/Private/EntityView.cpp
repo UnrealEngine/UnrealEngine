@@ -87,28 +87,60 @@ FConstStructView FMassEntityView::GetSparseFragmentPtr(const TNotNull<const UScr
 
 const void* FMassEntityView::GetConstSharedFragmentPtr(const UScriptStruct& FragmentType) const
 {
-	const FConstSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
-	return (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (LIKELY(testableEnsureMsgf(Archetype, "%hs: Trying to access shared fragments while no archetype set", __FUNCTION__)))
+	{
+		CA_ASSUME(Archetype);
+		const TArray<FConstSharedStruct>& ConstSharedFragments = Archetype->GetSharedFragmentValues(Entity).GetConstSharedFragments();
+		const FConstSharedStruct* SharedFragment = ConstSharedFragments.FindByPredicate(FStructTypeEqualOperator(&FragmentType));
+		return (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+	}
+	return nullptr;
 }
 
 const void* FMassEntityView::GetConstSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const
 {
-	const FConstSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
-	check(SharedFragment != nullptr);
-	return SharedFragment->GetMemory();
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (LIKELY(testableEnsureMsgf(Archetype, "%hs: Trying to access shared fragments while no archetype set", __FUNCTION__)))
+	{
+		CA_ASSUME(Archetype);
+		const TArray<FConstSharedStruct>& ConstSharedFragments = Archetype->GetSharedFragmentValues(Entity).GetConstSharedFragments();
+		const FConstSharedStruct* SharedFragment = ConstSharedFragments.FindByPredicate(FStructTypeEqualOperator(&FragmentType));
+		check(SharedFragment != nullptr);
+		return SharedFragment->GetMemory();
+	}
+	return nullptr;
 }
 
 void* FMassEntityView::GetSharedFragmentPtr(const UScriptStruct& FragmentType) const
 {
-	const FSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
-	return (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (LIKELY(testableEnsureMsgf(Archetype, "%hs: Trying to access shared fragments while no archetype set", __FUNCTION__)))
+	{
+		CA_ASSUME(Archetype);
+		const TArray<FSharedStruct>& SharedFragments = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments();
+		const FSharedStruct* SharedFragment = SharedFragments.FindByPredicate(FStructTypeEqualOperator(&FragmentType));
+		return (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+	}
+	return nullptr;
 }
 
 void* FMassEntityView::GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const
 {
-	const FSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
-	check(SharedFragment != nullptr);
-	return SharedFragment->GetMemory();
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (testableEnsureMsgf(Archetype, "%hs: Trying to access shared fragments while no archetype set", __FUNCTION__))
+	{
+		CA_ASSUME(Archetype);
+		const TArray<FSharedStruct>& SharedFragments = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments();
+		const FSharedStruct* SharedFragment = SharedFragments.FindByPredicate(FStructTypeEqualOperator(&FragmentType));
+		check(SharedFragment != nullptr);
+		return SharedFragment->GetMemory();
+	}
+	return nullptr;
 }
 
 bool FMassEntityView::HasTag(TNotNull<const UScriptStruct*> TagType) const

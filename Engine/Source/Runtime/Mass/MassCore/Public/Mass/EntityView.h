@@ -15,6 +15,13 @@ struct FMassArchetypeHandle;
 /**
  * The type representing a single entity in a single archetype. It's of a very transient nature so we guarantee it's
  * validity only within the scope it has been created in. Don't store it.
+ *
+ * Reading element data through an unset view (the state TryMakeView produces for a stale or reserved handle) is a caller error.
+ * With DO_GUARD_SLOW enabled (debug builds) the accessors' leading checkSlow makes that error fatal;
+ * otherwise the data accessors return null or an empty struct view.
+ * The Has* queries return false in that case.
+ * "Checked" in the *Checked accessors refers to fragment presence in the archetype, not to the view being set.
+ * The reference-returning wrappers require IsSet() first.
  */
 USTRUCT()
 struct FMassEntityView
