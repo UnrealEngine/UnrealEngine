@@ -1146,11 +1146,24 @@ namespace Audio
 
 	void DownmixAndSumIntoBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, TArrayView<const float> SourceBuffer, TArrayView<float> BufferToSumTo, const float* RESTRICT Gains)
 	{
+		// Validate before dividing by NumSourceChannels below.
+		if (!ensure(NumSourceChannels > 0 && NumSourceChannels <= 8 && NumDestinationChannels > 0 && NumDestinationChannels <= 8))
+		{
+			return;
+		}
+
 		DownmixAndSumIntoBuffer(NumSourceChannels, NumDestinationChannels, SourceBuffer.GetData(), BufferToSumTo.GetData(), SourceBuffer.Num() / NumSourceChannels, Gains);
 	}
 
 	void DownmixAndSumIntoBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, const float* RESTRICT SourceBuffer, float* RESTRICT BufferToSumTo, int32 NumFrames, const float* RESTRICT Gains)
 	{
+		// Gains is sized by the caller for NumSourceChannels * NumDestinationChannels (see the matching
+		// check in DownmixBuffer() above); bail out rather than reading past it on an invalid channel count.
+		if (!ensure(NumSourceChannels > 0 && NumSourceChannels <= 8 && NumDestinationChannels > 0 && NumDestinationChannels <= 8))
+		{
+			return;
+		}
+
 		for (int32 FrameIndex = 0; FrameIndex < NumFrames; FrameIndex++)
 		{
 			float* RESTRICT OutputFrame = &BufferToSumTo[FrameIndex * NumDestinationChannels];

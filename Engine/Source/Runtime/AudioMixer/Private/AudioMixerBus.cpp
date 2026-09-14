@@ -3,11 +3,13 @@
 #include "AudioMixerBus.h"
 
 #include "Algo/ForEach.h"
+#include "AudioMixer.h"
 #include "AudioMixerCVars.h"
 #include "AudioMixerSourceManager.h"
 #include "AudioRenderScheduler.h"
 #include "DSP/AlignedBuffer.h"
 #include "DSP/FloatArrayMath.h"
+#include "Sound/AudioBus.h"
 
 namespace Audio
 {
@@ -19,6 +21,15 @@ namespace Audio
 		, BusKey(InBusKey)
 		, bIsAutomatic(bInIsAutomatic)
 	{
+		// No legitimate mixer source or bus asset can exceed this channel count. Clamp defensively rather
+		// than letting an out-of-range value reach the fixed-size channel map buffers used in MixBuffer().
+		const int32 MaxAudioBusChannels = FMath::Max(AUDIO_MIXER_MAX_OUTPUT_CHANNELS, (int32)EAudioBusChannels::MaxChannelCount);
+		if (!ensure(NumChannels > 0 && NumChannels <= MaxAudioBusChannels))
+		{
+			UE_LOGF(LogAudioMixer, Error, "FMixerAudioBus created with invalid channel count %d for bus id %u; clamping to %d.", NumChannels, BusKey.ObjectId, MaxAudioBusChannels);
+			NumChannels = FMath::Clamp(NumChannels, 1, MaxAudioBusChannels);
+		}
+
 		SetNumOutputChannels(NumChannels);
 
 		if (SourceManager->UseRenderScheduler())
@@ -250,7 +261,13 @@ namespace Audio
 						FAlignedFloatBuffer ChannelMap;
 						SourceManager->Get2DChannelMap(AudioBusSend.SourceId, NumChannels, ChannelMap);
 						Algo::ForEach(ChannelMap, [SendLevel = AudioBusSend.SendLevel](float& ChannelValue) { ChannelValue *= SendLevel; });
+
+						// Get2DChannelMap() falls back to a small zeroed map when the channel configuration is
+						// unsupported. Guard against indexing past it instead of reading out of bounds below.
+						if (ensure(ChannelMap.Num() >= NumSourceChannels * NumChannels))
+						{
 							DownmixAndSumIntoBuffer(NumSourceChannels, NumChannels, FilteredSourcePtr, BusDataBufferPtr, NumOutputFrames, ChannelMap.GetData());
+						}
 					}
 					else
 					{
