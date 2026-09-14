@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace SheetsHelper
+namespace SheetsHelper;
+
+public enum ESheetsValueInputOption
 {
-	public enum ESheetsValueInputOption
-	{
-		RAW,
-		USER_ENTERED
-	}
+	RAW,
+	USER_ENTERED
 }

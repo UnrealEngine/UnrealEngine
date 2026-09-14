@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace SheetsHelper
+namespace SheetsHelper;
+
+public enum EAuthTokenType
 {
-	public enum EAuthTokenType 
-	{ 
-		UserToken,
-		ServiceAccountToken
-	}
+	UserToken,
+	ServiceAccountToken
 }
