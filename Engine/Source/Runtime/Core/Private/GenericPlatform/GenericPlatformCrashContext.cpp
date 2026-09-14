@@ -1238,6 +1238,11 @@ void FGenericCrashContext::SetCrashTrigger(ECrashTrigger Type)
 	NCached::Session.CrashTrigger = (int32)Type;
 }
 
+ECrashTrigger FGenericCrashContext::GetCrashTrigger()
+{
+	return (ECrashTrigger)NCached::Session.CrashTrigger;
+}
+
 void FGenericCrashContext::GetUniqueCrashName(TCHAR* GUIDBuffer, int32 BufferSize) const
 {
 	FCString::Snprintf(GUIDBuffer, BufferSize, TEXT("%s_%04i"), NCached::Session.CrashGUIDRoot, CrashContextIndex);
