@@ -563,6 +563,8 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording()
 
 	//Set this up here so we know that it's parent sources have also been added so we record in the correct space
 	FAnimationRecordingSettings RecordingSettings;
+	// Each section records into a new asset, do not transact its intermediate animation data.
+	RecordingSettings.bTransactRecording = false;
 	RecordingSettings.SampleFrameRate = SampleRate;
 	RecordingSettings.InterpMode = AnimSettings->InterpMode;
 	RecordingSettings.TangentMode = AnimSettings->TangentMode;
