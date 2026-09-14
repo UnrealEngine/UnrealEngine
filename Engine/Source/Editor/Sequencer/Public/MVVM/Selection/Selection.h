@@ -51,7 +51,7 @@ struct FKeySelection : TUniqueFragmentSelectionSet<FKeyHandle, FChannelModel>
 	/**
 	 * Overridden Empty function to remove duplicate keys on deselection
 	 */
-	void Empty();
+	SEQUENCER_API void Empty();
 };
 
 

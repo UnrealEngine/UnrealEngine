@@ -199,6 +199,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API TArray<FMovieSceneBindingProxy> GetSelectedBindings();
 
+	/** Gets the currently selected marked frames, as indices into the focused movie scene's marked frames array. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	static UE_API TArray<int32> GetSelectedMarkedFrames();
+
 	/** Select tracks */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectTracks(const TArray<UMovieSceneTrack*>& Tracks);
@@ -227,9 +231,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void DeselectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
 
+	/** Select marked frames by index into the focused movie scene's marked frames array. Adds to the current marked frame selection. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void SelectMarkedFrames(const TArray<int32>& MarkedFrameIndices);
+
+	/** Deselect marked frames by index into the focused movie scene's marked frames array. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void DeselectMarkedFrames(const TArray<int32>& MarkedFrameIndices);
+
 	/** Empties the current selection. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void EmptySelection();
+
+	/** Empties the marked frame selection, leaving all other selection intact. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void EmptyMarkedFrameSelection();
+
+	/** Empties the key selection, leaving all other selection intact. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void EmptyKeySelection();
 
 	/** Set the selection range start frame. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")

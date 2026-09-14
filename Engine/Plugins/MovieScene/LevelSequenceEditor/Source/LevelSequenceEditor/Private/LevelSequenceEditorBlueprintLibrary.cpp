@@ -14,6 +14,7 @@
 #include "Channels/MovieSceneChannel.h"
 
 #include "LevelEditorViewport.h"
+#include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -624,12 +625,118 @@ void ULevelSequenceEditorBlueprintLibrary::DeselectBindings(const TArray<FMovieS
 	}
 }
 
+static TSharedPtr<UE::Sequencer::FSequencerSelection> GetViewModelSelection()
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	return ViewModel->GetSelection();
+}
+
+TArray<int32> ULevelSequenceEditorBlueprintLibrary::GetSelectedMarkedFrames()
+{
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = GetViewModelSelection();
+	return Selection.IsValid() ? Selection->MarkedFrames.GetSelected().Array() : TArray<int32>{};
+}
+
+void ULevelSequenceEditorBlueprintLibrary::SelectMarkedFrames(const TArray<int32>& MarkedFrameIndices)
+{
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return;
+	}
+
+	const UMovieScene* const MovieScene = FocusedSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = ViewModel->GetSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	// Only indices of marked frames that exist on the focused movie scene may
+	// enter the selection set, mirroring the per-index validation SelectKeys
+	// does above.
+	const int32 NumMarkedFrames = MovieScene->GetMarkedFrames().Num();
+	for (const int32 MarkedFrameIndex : MarkedFrameIndices)
+	{
+		if (MarkedFrameIndex >= 0 && MarkedFrameIndex < NumMarkedFrames)
+		{
+			Selection->MarkedFrames.Select(MarkedFrameIndex);
+		}
+	}
+}
+
+void ULevelSequenceEditorBlueprintLibrary::DeselectMarkedFrames(const TArray<int32>& MarkedFrameIndices)
+{
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = GetViewModelSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	for (const int32 MarkedFrameIndex : MarkedFrameIndices)
+	{
+		Selection->MarkedFrames.Deselect(MarkedFrameIndex);
+	}
+}
+
 void ULevelSequenceEditorBlueprintLibrary::EmptySelection()
 {
 	if (CurrentSequencer.IsValid())
 	{
 		CurrentSequencer.Pin()->EmptySelection();
 	}
+}
+
+void ULevelSequenceEditorBlueprintLibrary::EmptyMarkedFrameSelection()
+{
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = GetViewModelSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	Selection->MarkedFrames.Empty();
+}
+
+void ULevelSequenceEditorBlueprintLibrary::EmptyKeySelection()
+{
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = GetViewModelSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	Selection->KeySelection.Empty();
 }
 
 void ULevelSequenceEditorBlueprintLibrary::SetSelectionRangeStart(int32 NewFrame)
