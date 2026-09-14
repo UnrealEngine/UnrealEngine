@@ -1479,12 +1479,12 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 bool FRigModuleInstanceDetails::CanRemoveBinding(FName InPropertyName) const
 {
 	// offer the "removing binding" button if any of the selected module instances
-	// has a binding for the given variable
+	// has a binding for the given variable.
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
+		if (const FRigModuleReference* ModuleReference = Info.GetReference())
 		{
-			if(ModuleInstance->VariableBindings.Contains(InPropertyName))
+			if(ModuleReference->Bindings.Contains(InPropertyName))
 			{
 				return true;
 			}
