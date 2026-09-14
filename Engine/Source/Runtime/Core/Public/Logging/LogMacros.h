@@ -102,8 +102,8 @@ CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<FormatCharType> Log, cons
 CORE_API void DynamicBasicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, ...);
 AUTORTFM_OPEN CORE_API void DynamicBasicLogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, va_list Args);
 
-UE_DEPRECATED_FORENGINE(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedLog() {}
-UE_DEPRECATED_FORENGINE(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
+UE_DEPRECATED(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedLog() {}
+UE_DEPRECATED(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
 
 template <ELogVerbosity::Type Verbosity>
 inline constexpr bool bIsFatal = (Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Fatal;
