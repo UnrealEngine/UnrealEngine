@@ -15,6 +15,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Optional.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -1530,7 +1531,21 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		// Store the Anim Class so it can be applied later in UpdateSkeletalMesh (where InstanceUpdateData may be empty).
 		ComponentData.AnimClass = Component->AnimClass;
+		
+		// Geometry already generated.
+		if (Component->SkeletalMeshObject)
+		{
+			SkeletalMeshes.Add(ComponentName, Component->SkeletalMeshObject.Get());
+			continue;
+		}
 
+		// Geometry already generated.
+		if (Component->SkeletalMeshObjectReuse)
+		{
+			SkeletalMeshes.Add(ComponentName, Component->SkeletalMeshObjectReuse.Get());
+			continue;
+		}
+		
 		if (Component->SkeletalMesh->PassthroughObject)
 		{
 			if (USkeletalMesh* SkeletalMesh = Component->SkeletalMesh->PassthroughObject.Get())
@@ -1539,26 +1554,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			}
 			
 			continue;
-		}
-		
-		// If the component doesn't need an update copy the previously generated mesh.
-		if (!Context->MeshChangedPerInstanceComponent[ComponentIndex])
-		{
-			if (TObjectPtr<USkeletalMesh>* Result = OldSkeletalMeshes.Find(ComponentName))
-			{
-				SkeletalMeshes.Add(ComponentName, *Result);
-				continue;
-			}
-		}
-
-		if (Context->bUseSkeletalMeshCache)
-		{
-			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = CustomizableObject->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshGeometryId);
-			if (SkeletalMesh)
-			{
-				SkeletalMeshes.Add(ComponentName, SkeletalMesh.Get());
-				continue;
-			}
 		}
 
 		// We need the first valid mesh. get it from the component, considering that some LOSs may have been skipped.
@@ -1667,7 +1662,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		ensure(RenderData && RenderData->LODRenderData.Num() > 0);
 		ensure(SkeletalMesh->GetLODNum() > 0);
 
-		if(RenderData)
+		if (RenderData)
 		{
 			for (FSkeletalMeshLODRenderData& LODResource : RenderData->LODRenderData)
 			{
@@ -1675,11 +1670,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			}
 		}
 		
-		if (Context->bUseSkeletalMeshCache)
-		{
-			CustomizableObject->GetPrivate()->SkeletalMeshCache.Add(Component->SkeletalMeshGeometryId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
-		}
-
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
 		{
 			check(Component->SkeletalMesh);
@@ -3724,34 +3714,41 @@ FName TextureName(const FInstanceUpdateData::FImage& Image, bool bBake)
 	return MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
 }
 
-UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const int32 ImageInex, bool bCanReuseTexture)
+
+struct FBuildTextureOut
 {
+	UTexture* Texture = nullptr;
+	bool bFunctionalHolds = true;
+};
+
+
+FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const int32 ImageInex, bool bCanReuseTexture)
+{
+	FBuildTextureOut Out;
+
 	const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[ImageInex];
 	
-	const FTextureCache::FId TextureCacheKey(Image->ImageID, Context->bNeverStreamMips, Context->bBake);
-	
-	TStrongObjectPtr<UTexture>* CachedTexture = Context->TextureUpdateCache.Find(TextureCacheKey);
-	if (CachedTexture)
+	const FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+
+	if (const FUpdateContextPrivate::FTextureUpdateCacheEntry* CachedTexture = Context->TextureUpdateCache.Find(TextureCacheKey))
 	{
-		return CachedTexture->Get();
+		Out.Texture = CachedTexture->Texture.Get();
+		Out.bFunctionalHolds = CachedTexture->bFunctionalHolds;
+
+		return Out;
 	}
 	
 	if (Image->Image && Image->Image->PassthroughObject)
 	{
-		UTexture* Texture = Image->Image->PassthroughObject.Get(); // TODO GMT Why not also cache Passthrough?
+		Out.Texture = Image->Image->PassthroughObject.Get(); // TODO GMT Why not also cache Passthrough?
 
-		if (Texture)
-		{
-			Context->Instance->GetPrivate()->Textures.AddUnique(Texture);
-		}
-
-		return Texture;
+		return Out;
 	}
 
 	const UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
 
 	// Get the cache of resources of all live instances of this object
-	FTextureCache& TextureCache = Context->Object->GetPrivate()->TextureCache;
+	FGeneratedResourceCache& ResourceCache = *Context->ResourceCache;
 
 	FString CurrentState = Context->Instance->GetCurrentState();
 	bool bNeverStream = Context->bNeverStreamMips;
@@ -3763,23 +3760,22 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& LastTextureReuseCache = Context->Instance->GetPrivate()->LastTextureReuseCache; 
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& CurrentTextureReuseCache = Context->Instance->GetPrivate()->CurrentTextureReuseCache;
 	
+	// TODO Hotfix, to be removed. Should already be solved properly.
 	const UE::Mutable::Private::FGeneratedImageKey* ImageIDKey = Image->ImageID.GetKey();
 	if (!ensure(ImageIDKey))
 	{
 		UE_LOGF(LogMutable, Warning, "Skipping texture for an image with an invalid/unregistered ImageID (%ls).", *Image->ImageID.ToString());
-		return nullptr;
+		return {};
 	}
 
-	const FTextureReuseCacheKey TextureReuseCacheKey(ImageIDKey->Address);
-	
+	const FTextureReuseCacheKey TextureReuseCacheKey(Image->ImageID.GetKey()->Address);
+
 	// If the mutable image is null, it must be in the cache
 	if (!MutableImage)
 	{
 		if (Context->bUseCaches)
 		{
-			bCanReuseTexture = false; // TODO GMT If a Texture was already in the CO Cache, we can not modify it.
-			
-			const TStrongObjectPtr<UTexture2D> FoundTexture = TextureCache.Get(TextureCacheKey);
+			const TStrongObjectPtr<UTexture2D> FoundTexture = ResourceCache.FindShared(TextureCacheKey, Context->Instance);
 			Texture = FoundTexture.Get();
 			check(Texture);
 		}
@@ -3793,11 +3789,17 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
     	const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
     	
 		UTexture2D* ReusedTexture = nullptr;
-		if (Context->bUseCaches &&  Context->bUseResueTextureCache && bCanReuseTexture)
+		if (Context->bUseResueTextureCache && bCanReuseTexture)
 		{
 			if (TStrongObjectPtr<UTexture2D>* ReuseTexture = LastTextureReuseCache.Find(TextureReuseCacheKey))
 			{
-				ReusedTexture = ReuseTexture->Get();
+				// Patching the mips of a texture another instance can still reach, directly or through a published
+				// material or mesh, would change what that instance renders. Build a new texture in that case.
+				if (ResourceCache.AcquireExclusive(ReuseTexture->Get(), Context->Instance))
+				{
+					ReusedTexture = ReuseTexture->Get();
+				}
+
 				LastTextureReuseCache.Remove(TextureReuseCacheKey);
 			}
 		}
@@ -3837,7 +3839,7 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 			*Props.TextureParameterName,
 			*Image->ImageID.ToString());
 			
-			return nullptr;
+			return { nullptr, false};
 		}
 		
 		SetTexturePropertiesFromMutableImageProps(Texture, Props, bNeverStream);
@@ -3855,6 +3857,8 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 			// This shared ptr will hold the reused texture platform data (mips) until the reused texture is updated 
 			// and delete it automatically
 			ReuseTexture(ReusedTexture, MoveTemp(PlatformData));
+			
+			Out.bFunctionalHolds = false;
 		}
 		else
 		{
@@ -3899,28 +3903,23 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 
 			Texture->UpdateResource();
 		}
-	}
-
-	if (Texture)
-	{
-		Context->Instance->GetPrivate()->Textures.Add(Texture);
-	}
 		
-	if (Context->bUseCaches)
-	{
 		if (Context->bUseResueTextureCache && bCanReuseTexture)
 		{
 			CurrentTextureReuseCache.Add(TextureReuseCacheKey, TStrongObjectPtr(Texture));
 		}
-		else
+		
+		if (Context->bUseCaches && Out.bFunctionalHolds)
 		{
-			TextureCache.Add(TextureCacheKey, Texture);
+			ResourceCache.Publish(TextureCacheKey, Texture, Context->Instance);
 		}
 	}
 
-	Context->TextureUpdateCache.Add(TextureCacheKey, TStrongObjectPtr(Texture));
-	
-	return Texture;
+	Context->TextureUpdateCache.Add(TextureCacheKey, { TStrongObjectPtr<UTexture>(Texture), Out.bFunctionalHolds });
+
+	Out.Texture = Texture;
+
+	return Out;
 }
 
 
@@ -3928,10 +3927,14 @@ struct FBuildMaterialOut
 {
 	UMaterialInterface* Material = nullptr;
 	bool bNotifyPrimitiveUpdated = false;
+	bool bFunctionalHolds = true;
 };
 
 
-FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context, const int32 MaterialIndex, const bool bCanReuseMaterial)
+/** bMeshUnchanged gates texture reuse, where the generated image has to keep the same mips and dimensions as the one
+ * being patched. It no longer gates material reuse: whether a material instance may be re-parameterized is answered by
+ * FGeneratedResourceCache::AcquireExclusive, which knows who else can reach it. */
+FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context, const int32 MaterialIndex, const bool bMeshUnchanged)
 {
 	FBuildMaterialOut Out;
 
@@ -3948,12 +3951,25 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		return Out;
 	}
 
-	TStrongObjectPtr<UMaterialInterface>* CachedMaterial = Context->MaterialUpdateCache.Find(Material->MaterialId);
-	if (CachedMaterial)
+	if (const FUpdateContextPrivate::FMaterialUpdateCacheEntry* CachedMaterial = Context->MaterialUpdateCache.Find(Material->MaterialId))
 	{
-		Out.Material = CachedMaterial->Get();
-		
+		Out.Material = CachedMaterial->Material.Get();
+		Out.bNotifyPrimitiveUpdated = CachedMaterial->bNotifyPrimitiveUpdated;
+		Out.bFunctionalHolds = CachedMaterial->bFunctionalHolds;
+
 		return Out;
+	}
+	
+	FGeneratedResourceCache& ResourceCache = *Context->ResourceCache;
+	const FGeneratedResourceCache::FMaterialKey MaterialCacheKey(Material->MaterialId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+
+	if (Context->bUseCaches)
+	{
+		if (TStrongObjectPtr<UMaterialInterface> Result = ResourceCache.FindShared(MaterialCacheKey, Context->Instance))
+		{
+			Out.Material = Result.Get();
+			return Out;
+		}
 	}
 	
 	if (!Material->Material->PassthroughObject.Get())
@@ -3970,11 +3986,22 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 
 	UMaterialInterface* MaterialInterface = nullptr;
 	
-	if (Context->bUseCaches && bCanReuseMaterial)
+	if (Context->bUseCaches)
 	{
 		if (const TStrongObjectPtr<UMaterialInterface>* ReuseMaterial = LastMaterialReuseCache.Find(MaterialReuseCacheKey))
 		{
-			MaterialInterface = ReuseMaterial->Get();	
+			// Only a dynamic instance we generated can be re-parameterized. A bare template belongs to the source asset
+			// and is shared by everything using it.
+			UMaterialInstanceDynamic* ReusableInstance = Cast<UMaterialInstanceDynamic>(ReuseMaterial->Get());
+
+			// The reuse key is only the template plus the op address, so the same material instance is handed back for
+			// any parameter values. Re-parameterizing it is only safe while nothing else can reach it: another instance
+			// may have taken it from the cache by FMaterialId, or be rendering a published mesh whose slots point at it.
+			if (ReusableInstance && ResourceCache.AcquireExclusive(ReusableInstance, Context->Instance))
+			{
+				MaterialInterface = ReusableInstance;
+			}
+
 			LastMaterialReuseCache.Remove(MaterialReuseCacheKey);
 		}
 	}
@@ -4055,16 +4082,17 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		{
 			const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[Material->FirstImage + ImageIndex];
 				
-			UTexture* Texture = BuildTexture(Context, Material->FirstImage + ImageIndex, bCanReuseMaterial);
-				
+			FBuildTextureOut BuildTextureOut = BuildTexture(Context, Material->FirstImage + ImageIndex, bMeshUnchanged);
+			Out.bFunctionalHolds &= BuildTextureOut.bFunctionalHolds;
+			
 			if (Image->MaterialLayer < 0)
 			{
-				MaterialInstance->SetTextureParameterValue(Image->ParameterName, Texture);
+				MaterialInstance->SetTextureParameterValue(Image->ParameterName, BuildTextureOut.Texture);
 			}
 			else
 			{
 				FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Image->ParameterName, EMaterialParameterAssociation::LayerParameter, Image->MaterialLayer);
-				MaterialInstance->SetTextureParameterValueByInfo(ParameterInfo, Texture);
+				MaterialInstance->SetTextureParameterValueByInfo(ParameterInfo, BuildTextureOut.Texture);
 			}
 
 			if (!bDisableNotifyComponentsOfTextureUpdates)
@@ -4074,24 +4102,20 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		}
 	}
 
-	if (MaterialInterface)
-	{
-		Context->Instance->GetPrivate()->Materials.AddUnique(MaterialInterface);
-	}
-		
 	if (Context->bUseCaches)
 	{
-		if (bCanReuseMaterial)
+		if (bMeshUnchanged)
 		{
 			CurrentMaterialReuseCache.Add(MaterialReuseCacheKey, TStrongObjectPtr(MaterialInterface));
 		}
-		else
+
+		if (Out.bFunctionalHolds)
 		{
-			// Add it to the CO cache. Currently, we do not have one for Materials.
+			ResourceCache.Publish(MaterialCacheKey, MaterialInterface, Context->Instance);
 		}
 	}
 
-	Context->MaterialUpdateCache.Add(Material->MaterialId, TStrongObjectPtr(MaterialInterface));
+	Context->MaterialUpdateCache.Add(Material->MaterialId, { TStrongObjectPtr<UMaterialInterface>(MaterialInterface), Out.bNotifyPrimitiveUpdated, Out.bFunctionalHolds });
 
 	Out.Material = MaterialInterface;
 	
@@ -4126,9 +4150,6 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 	}
 
 	Context->UpdateImageContext = UpdateImageContext;
-	
-	Materials.Empty();
-	Textures.Empty();
 
 	const int32 NumComponents = Context->InstanceUpdateData.Components.Num();
 	
@@ -4147,7 +4168,16 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			continue;
 		}
 		const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component->Id];
-		
+
+		// ComponentsData persists across updates, so clear it before rebuilding: a slot that no longer has an overlay or
+		// override material must not keep the one from the previous update. Cleared before the early-out below because a
+		// component that produced no mesh is rendering nothing and so holds nothing, and the generated resources walk at
+		// the end of the update reports whatever is left here.
+		FCustomizableInstanceComponentData& ComponentData = *GetComponentData(Component->Id);
+		ComponentData.OverrideMaterials.Reset();
+		ComponentData.OverlayMaterial = nullptr;
+		ComponentData.OverlayMaterials.Reset();
+
 		TObjectPtr<USkeletalMesh> SkeletalMesh = SkeletalMeshes.Contains(ComponentName) ? SkeletalMeshes[ComponentName] : nullptr;
 		if (!SkeletalMesh)
 		{
@@ -4162,136 +4192,135 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 		// It is not safe to replace the materials of a SkeletalMesh whose resources are initialized. Use overrides instead.
 		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (Context->bUseSkeletalMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
 		
-		FCustomizableInstanceComponentData& ComponentData = *GetComponentData(Component->Id);
-		ComponentData.OverrideMaterials.Reset();
+		bool bFunctionalHolds = true;
 
-		TArray<FSkeletalMaterial> SkeletalMaterials;
-		
-		// SurfaceId per MaterialSlotIndex
-		TArray<int32> SurfaceIdToMaterialIndex;
-
-		MUTABLE_CPUPROFILER_SCOPE(BuildResources_LODLoop);
-
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; LODIndex++)
+		// A mesh that arrived complete, with its materials already set, was not built by this update. Whoever provided it
+		// may still be using it, so it is neither ours to modify nor ours to hand to other instances. Only the component
+		// level materials further down are rebuilt for it.
+		if (!Component->SkeletalMeshObject)
 		{
-			const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+			TArray<FSkeletalMaterial> SkeletalMaterials;
 			
-			if (!bUseOverrideMaterialsOnly && LODIndex < SkeletalMesh->GetLODNum())
-			{
-				SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Reset();
-			}
+			// SurfaceId per MaterialSlotIndex
+			TArray<int32> SurfaceIdToMaterialIndex;
 
-			// Pass-through components will not have a reference mesh.
-			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
-			{
-				const TSharedRef<const FInstanceUpdateData::FSurface>& Surface = Context->InstanceUpdateData.Surfaces[LOD->FirstSurface + SurfaceIndex];
+			MUTABLE_CPUPROFILER_SCOPE(BuildResources_LODLoop);
 
-				// Reuse MaterialSlot from the previous LOD.
-				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface->SurfaceId); MaterialIndex != INDEX_NONE)
+			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; LODIndex++)
+			{
+				const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+				
+				if (!bUseOverrideMaterialsOnly && LODIndex < SkeletalMesh->GetLODNum())
 				{
+					SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Reset();
+				}
+
+				// Pass-through components will not have a reference mesh.
+				for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
+				{
+					const TSharedRef<const FInstanceUpdateData::FSurface>& Surface = Context->InstanceUpdateData.Surfaces[LOD->FirstSurface + SurfaceIndex];
+
+					// Reuse MaterialSlot from the previous LOD.
+					if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface->SurfaceId); MaterialIndex != INDEX_NONE)
+					{
+						if (!bUseOverrideMaterialsOnly)
+						{
+							const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialIndex);
+							SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
+						}
+
+						continue;
+					}
+					
+					// This section will require a new slot
+					SurfaceIdToMaterialIndex.Add(Surface->SurfaceId);
+
+					// Add and set up the material data for this slot
+					const int32 MaterialSlotIndex = SkeletalMaterials.Num();
+					FSkeletalMaterial& MaterialSlot = SkeletalMaterials.AddDefaulted_GetRef();
+					
+					MaterialSlot.MaterialSlotName = Surface->MaterialSlotName;
+
+#if WITH_EDITOR
+					// Unique to avoid automatic merge of sections using same name when building the mesh in the editor.
+					MaterialSlot.ImportedMaterialSlotName = FName(FString::Printf(TEXT("%s%i"), *MaterialSlot.MaterialSlotName.ToString(), MaterialSlotIndex));
+#endif
+
+					if (bIsTransientMesh)
+					{
+						MaterialSlot.UVChannelData.bInitialized = true;
+						MaterialSlot.UVChannelData.bOverrideDensities = Surface->UVChannelDensities.bOverrideDensities;
+
+						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+						{
+							MaterialSlot.UVChannelData.LocalUVDensities[UVIndex] = Surface->UVChannelDensities.Densities[UVIndex];
+						}
+
+						// Channel 0 is what the streamer falls back to. A zero here means a texel factor of zero, holding every texture on this slot at its lowest MIP.
+						ensure(MaterialSlot.UVChannelData.LocalUVDensities[0] > 0.f);
+					}
+
 					if (!bUseOverrideMaterialsOnly)
 					{
-						const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialIndex);
-						SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
+						if (SkeletalMesh->GetResourceForRendering()->LODRenderData.IsValidIndex(LODIndex) &&
+							SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections.IsValidIndex(SurfaceIndex))
+						{
+							const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialSlotIndex);
+							SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
+						}
+						else
+						{
+							ensure(false);
+						}
 					}
 
-					continue;
-				}
-				
-				// This section will require a new slot
-				SurfaceIdToMaterialIndex.Add(Surface->SurfaceId);
+					FBuildMaterialOut Out = BuildMaterial(Context, Surface->MaterialIndex, !bUVChanged);
+					bFunctionalHolds &= Out.bFunctionalHolds;
 
-				// Add and set up the material data for this slot
-				const int32 MaterialSlotIndex = SkeletalMaterials.Num();
-				FSkeletalMaterial& MaterialSlot = SkeletalMaterials.AddDefaulted_GetRef();
-				
-				MaterialSlot.MaterialSlotName = Surface->MaterialSlotName;
-
-#if WITH_EDITOR
-				// Unique to avoid automatic merge of sections using same name when building the mesh in the editor.
-				MaterialSlot.ImportedMaterialSlotName = FName(FString::Printf(TEXT("%s%i"), *MaterialSlot.MaterialSlotName.ToString(), MaterialSlotIndex));
-#endif
-
-				if (bIsTransientMesh)
-				{
-					MaterialSlot.UVChannelData.bInitialized = true;
-					MaterialSlot.UVChannelData.bOverrideDensities = Surface->UVChannelDensities.bOverrideDensities;
-
-					for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+					if (!Out.Material)
 					{
-						MaterialSlot.UVChannelData.LocalUVDensities[UVIndex] = Surface->UVChannelDensities.Densities[UVIndex];
+						Out.Material = UMaterial::GetDefaultMaterial(MD_Surface);
 					}
-
-					// Channel 0 is what the streamer falls back to. A zero here means a texel factor of zero, holding every texture on this slot at its lowest MIP.
-					ensure(MaterialSlot.UVChannelData.LocalUVDensities[0] > 0.f);
-				}
-
-				if (!bUseOverrideMaterialsOnly)
-				{
-					if (SkeletalMesh->GetResourceForRendering()->LODRenderData.IsValidIndex(LODIndex) &&
-						SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections.IsValidIndex(SurfaceIndex))
-					{
-						const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialSlotIndex);
-						SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
-					}
-					else
-					{
-						ensure(false);
-					}
-				}
-
-				FBuildMaterialOut Out = BuildMaterial(Context, Surface->MaterialIndex, !bUVChanged);
+						
+					MaterialSlot.MaterialInterface = Out.Material;
 					
-				if (!Out.Material)
-				{
-					Out.Material = UMaterial::GetDefaultMaterial(MD_Surface);
-				}
+					if (bUseOverrideMaterialsOnly)
+					{
+						ComponentData.OverrideMaterials.Add(Out.Material);
+					}
 					
-				MaterialSlot.MaterialInterface = Out.Material;
-				ComponentData.OverrideMaterials.Add(Out.Material);
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+					NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+				}
 			}
-		}
 
-		if (!bUseOverrideMaterialsOnly)
-		{
-			// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
-			RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != SkeletalMaterials;
-
-			SkeletalMesh->SetMaterials(SkeletalMaterials);
-
-#if WITH_EDITOR
-			if (GEditor && RecreateRenderStateOnInstanceComponent[ComponentIndex])
-			{
-				// Close all open editors for this mesh to invalidate viewports.
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(SkeletalMesh);
-			}
-#endif
-		}
-
-		// Ensure the number of materials is the same on both sides when using overrides. 
-		//check(SkeletalMesh->GetMaterials().Num() == Materials.Num());
-
-		// Component overlay material
-		{
-			ComponentData.OverlayMaterial = nullptr;
-			if (Component->OverlayMaterialIndex != INDEX_NONE)
-			{
-				const FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
-				ComponentData.OverlayMaterial = Out.Material;
-				
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
-			}
-		
 			if (!bUseOverrideMaterialsOnly)
 			{
-				RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetOverlayMaterial() != ComponentData.OverlayMaterial;
-				SkeletalMesh->SetOverlayMaterial(ComponentData.OverlayMaterial);
+				// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
+				RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != SkeletalMaterials;
+
+				SkeletalMesh->SetMaterials(SkeletalMaterials);
+
+#if WITH_EDITOR
+				if (GEditor && RecreateRenderStateOnInstanceComponent[ComponentIndex])
+				{
+					// Close all open editors for this mesh to invalidate viewports.
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(SkeletalMesh);
+				}
+#endif
 			}
+		}
+		
+		// Component overlay material
+		if (Component->OverlayMaterialIndex != INDEX_NONE)
+		{
+			const FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
+			bFunctionalHolds &= Out.bFunctionalHolds;
+			ComponentData.OverlayMaterial = Out.Material;
+
+			NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
 		}
 		
 		// MAT SLOT OVERLAY MATERIALS
-		ComponentData.OverlayMaterials.Reset();
 		for (int32 OverlayMaterialIndex = 0; OverlayMaterialIndex < Component->OverlayMaterialCount; ++OverlayMaterialIndex)
 		{
 			const FInstanceUpdateData::FOverlayMaterial& OverlayMaterial = Context->InstanceUpdateData.OverlayMaterials[Component->FirstOverlayMaterial + OverlayMaterialIndex];
@@ -4303,16 +4332,17 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				
 			if (SlotIndex != INDEX_NONE)
 			{
-				const FBuildMaterialOut NewMaterial = BuildMaterial(Context, OverlayMaterial.MaterialIndex, !bUVChanged);
-				
+				const FBuildMaterialOut Out = BuildMaterial(Context, OverlayMaterial.MaterialIndex, !bUVChanged);
+				bFunctionalHolds &= Out.bFunctionalHolds;
+
 				if (!ComponentData.OverlayMaterials.IsValidIndex(SlotIndex))
 				{
 					ComponentData.OverlayMaterials.SetNum(SlotIndex + 1);
 				}
 				
-				ComponentData.OverlayMaterials[SlotIndex] = NewMaterial.Material;
+				ComponentData.OverlayMaterials[SlotIndex] = Out.Material;
 					
-				NotifyUpdateOnInstanceComponent[ComponentIndex] = NewMaterial.bNotifyPrimitiveUpdated;
+				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
 			}
 		}
 		
@@ -4329,7 +4359,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			if (SlotIndex != INDEX_NONE)
 			{
 				const FBuildMaterialOut Out = BuildMaterial(Context, OverrideMaterial.MaterialIndex, !bUVChanged);
-				
+				bFunctionalHolds &= Out.bFunctionalHolds;
+					
 				if (!ComponentData.OverrideMaterials.IsValidIndex(SlotIndex))
 				{
 					ComponentData.OverrideMaterials.SetNum(SlotIndex + 1);
@@ -4341,6 +4372,20 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			}
 		}
 	
+		if (Context->bUseCaches)
+		{
+			// A full mesh entry is only valid when the mesh carries its own slot materials. An override-only mesh keeps
+			// them in ComponentData instead, so register its geometry alone.
+			const bool bCacheFullSkeletalMesh = !Context->bUseSkeletalMeshCache && !bUseOverrideMaterialsOnly && bFunctionalHolds;
+			UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId = bCacheFullSkeletalMesh ? Component->SkeletalMeshId : UE::Mutable::Private::FSkeletalMeshId();
+
+			const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(SkeletalMeshId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+			const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+
+			// Publishing pins the materials now in the slots of the mesh, and their textures, so no instance can patch
+			// them while the mesh is shared.
+			Context->ResourceCache->Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
+		}
 	}
 
 	// Force recreate render state if the mesh is reused and the materials have changed.
@@ -4406,6 +4451,96 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 		Context->Instance->GetPrivate()->LastMaterialsReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentMaterialsReuseCache);
 		Context->Instance->GetPrivate()->LastTextureReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentTextureReuseCache);
+	}
+	
+	{
+		MUTABLE_CPUPROFILER_SCOPE(BuildResources_GeneratedResources);
+
+		// Sole owner of these two arrays. Registering resources as they get built does not work: anything served from a cache is not
+		// built during this update, so it would never register. Walk the result of the update instead, which is agnostic to the path
+		// that produced each resource. SkeletalMeshes is not rebuilt here because BuildSkeletalMeshes already fills it on every path.
+		Materials.Empty();
+		Textures.Empty();
+
+		const auto AddGeneratedMaterial = [this](UMaterialInterface* MaterialInterface)
+		{
+			// Only Mutable generated resources are transient. Anything else belongs to a pass-through asset and is not ours to report.
+			if (!MaterialInterface || !MaterialInterface->HasAllFlags(EObjectFlags::RF_Transient))
+			{
+				return;
+			}
+
+			Materials.AddUnique(MaterialInterface);
+
+			const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInterface);
+			if (!MaterialInstance)
+			{
+				return;
+			}
+
+			for (const FTextureParameterValue& TextureParameter : MaterialInstance->TextureParameterValues)
+			{
+				UTexture* Texture = TextureParameter.ParameterValue;
+				if (Texture && Texture->HasAllFlags(EObjectFlags::RF_Transient))
+				{
+					Textures.AddUnique(Texture);
+				}
+			}
+		};
+
+		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& SkeletalMeshPair : SkeletalMeshes)
+		{
+			const USkeletalMesh* SkeletalMesh = SkeletalMeshPair.Value;
+			if (!SkeletalMesh)
+			{
+				continue;
+			}
+
+			for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
+			{
+				AddGeneratedMaterial(SkeletalMaterial.MaterialInterface);
+			}
+		}
+
+		// Meshes that can not have their materials replaced, either because they are pass-through or because their render resources are
+		// already initialized, carry their materials here instead of in the mesh itself.
+		for (const FCustomizableInstanceComponentData& ComponentData : ComponentsData)
+		{
+			for (const TObjectPtr<UMaterialInterface>& OverrideMaterial : ComponentData.OverrideMaterials)
+			{
+				AddGeneratedMaterial(OverrideMaterial);
+			}
+
+			AddGeneratedMaterial(ComponentData.OverlayMaterial);
+
+			for (const TObjectPtr<UMaterialInterface>& OverlayMaterial : ComponentData.OverlayMaterials)
+			{
+				AddGeneratedMaterial(OverlayMaterial);
+			}
+		}
+
+		// Declare what this instance is using now, which also releases whatever it stopped using. Done here, at the end
+		// of the update, rather than at the start: until the swap the instance is still rendering its previous
+		// resources, and nothing else may take them over.
+		TArray<UObject*> HeldResources;
+		HeldResources.Reserve(SkeletalMeshes.Num() + Materials.Num() + Textures.Num());
+
+		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& SkeletalMeshPair : SkeletalMeshes)
+		{
+			HeldResources.Add(SkeletalMeshPair.Value.Get());
+		}
+
+		for (const TObjectPtr<UMaterialInterface>& Material : Materials)
+		{
+			HeldResources.Add(Material.Get());
+		}
+
+		for (const TObjectPtr<UTexture>& Texture : Textures)
+		{
+			HeldResources.Add(Texture.Get());
+		}
+
+		Context->ResourceCache->ReplaceHoldsFor(Context->Instance, HeldResources);
 	}
 }
 

@@ -35,6 +35,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MuR/LOD.h"
+#include "Streaming/IoStoreStreamingMetadata.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -2055,32 +2056,6 @@ namespace impl
 			UE::Mutable::Private::FComponentId MutableComponentId = Instance->GetComponentId(ComponentIndex);
 			Component->Id = MutableComponentId;
 			
-			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
-			Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
-
-			if (OperationData->bUseSkeletalMeshCache)
-			{
-				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = OperationData->Object->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshGeometryId);
-				if (SkeletalMesh)
-				{
-					OperationData->Objects.Emplace(SkeletalMesh);
-				}
-			}
-			
-			const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
-			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshGeometryId, ExecutionOptions);
-			UE::Tasks::AddNested(GetSkeletalMeshTask);
-			LastTask = GetSkeletalMeshTask;
-			
-			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
-			{
-				const UE::Mutable::Private::FGetSkeletalMeshResult Result = GetSkeletalMeshTask.GetResult();
-				check(Result.MutableSkeletalMesh);
-				Component->SkeletalMesh = Result.MutableSkeletalMesh;
-			},
-			GetSkeletalMeshTask,
-			LowLevelTasks::ETaskPriority::Inherit));
-
 			// Anim Class (only present if the component has one connected).
 			Component->AnimClassId = Instance->GetAnimClassId(ComponentIndex);
 			if (Component->AnimClassId)
@@ -2139,6 +2114,59 @@ namespace impl
 					Material->MaterialId = MaterialId;
 				}	
 			}
+			
+			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
+			Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
+
+			FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
+
+			const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+			const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+
+			if (OperationData->bUseCaches)
+			{
+				TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(SkeletalMeshKey, OperationData->Instance);
+				if (SkeletalMesh)
+				{
+					Component->SkeletalMeshObject = SkeletalMesh;
+					continue;
+				}
+			}
+
+			if (OperationData->bUseSkeletalMeshCache)
+			{
+				// Shared: the mesh stays published, so its materials are not ours to touch. BuildResources puts them in
+				// the component override list instead of in the mesh.
+				TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(GeometryKey, OperationData->Instance);
+				if (SkeletalMesh)
+				{
+					// TODO GMT Even though we had a hit, we are still requesting geometry
+					Component->SkeletalMeshObjectReuse = SkeletalMesh;
+				}
+			}
+
+			if (OperationData->bUseCaches)
+			{
+				// Exclusive: nobody else can reach the mesh any more, so its geometry can be rebuilt in place.
+				if (TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.AcquireExclusive(GeometryKey, OperationData->Instance))
+				{
+					Component->SkeletalMeshObjectReuse = SkeletalMesh;
+				}
+			}
+			
+			const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
+			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshGeometryId, ExecutionOptions);
+			UE::Tasks::AddNested(GetSkeletalMeshTask);
+			LastTask = GetSkeletalMeshTask;
+			
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
+			{
+				const UE::Mutable::Private::FGetSkeletalMeshResult Result = GetSkeletalMeshTask.GetResult();
+				check(Result.MutableSkeletalMesh);
+				Component->SkeletalMesh = Result.MutableSkeletalMesh;
+			},
+			GetSkeletalMeshTask,
+			LowLevelTasks::ETaskPriority::Inherit));
 		}
 	}
 	
@@ -2325,13 +2353,13 @@ namespace impl
 			}
 			else
 			{
-				// Access the CO TextureCache and try to grab the texture from there if found.
+				// Access the CO resource cache and try to grab the texture from there if found.
 				if (OperationData->bUseCaches)
 				{
-					FTextureCache& TextureCache = StrongObject->GetPrivate()->TextureCache;
-					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->bNeverStreamMips, OperationData->bBake);
+					FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
+					const FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
 
-					if (const TStrongObjectPtr<const UTexture> CachedTexture = TextureCache.Get(TextureCacheKey))
+					if (const TStrongObjectPtr<const UTexture> CachedTexture = ResourceCache.FindShared(TextureCacheKey, OperationData->Instance))
 					{
 						UE_LOGF(LogMutable, VeryVerbose, "Texture resource with id [%ls] is cached.", *Image->ImageID.ToString());
 						OperationData->Objects.Add(CachedTexture);
@@ -2690,7 +2718,9 @@ namespace impl
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Object->GetName()); // So that we know what we are currently updating.
 		
 		UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
-		
+
+		Operation->ResourceCache = ObjectPrivate->ResourceCache;
+
 		// If the object is locked (for instance, compiling) we skip any instance update.
 		if (ObjectPrivate->bLocked)
 		{

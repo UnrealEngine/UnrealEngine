@@ -11,6 +11,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Input/Reply.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -929,9 +930,8 @@ void UCustomizableObjectPrivate::PostCompile()
 {
 	ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 	
-	SkeletalMeshCache.Clear();
+	ResourceCache->Clear();
 	SkeletonCache.Clear();
-	TextureCache.Clear();
 
 	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
@@ -1823,39 +1823,380 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FSkeletalMeshCache::Get(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key)
-{
-	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
-	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* Result = GeneratedSkeletalMeshes.Find(Key);
-	if (!Result)
+namespace
+{
+	/** Look a resource up and take a strong reference to it, ignoring entries whose resource has already been collected. */
+	template<typename KeyType, typename ObjectType>
+	TStrongObjectPtr<ObjectType> FindAndPin(TMap<KeyType, TWeakObjectPtr<ObjectType>>& Map, const KeyType& Key)
 	{
-		return {};
+		TWeakObjectPtr<ObjectType>* Result = Map.Find(Key);
+		if (!Result)
+		{
+			return {};
+		}
+
+		bool bWasPinSuccessful = false;
+		return Result->TryPin(bWasPinSuccessful);
 	}
-	
-	bool bWasPinSuccessful = false;
-	return Result->TryPin(bWasPinSuccessful);
+
+
+	/** Drop every key that no longer resolves to a live resource. */
+	template<typename KeyType, typename ObjectType>
+	void RemoveStaleKeys(TMap<KeyType, TWeakObjectPtr<ObjectType>>& Map)
+	{
+		for (typename TMap<KeyType, TWeakObjectPtr<ObjectType>>::TIterator It = Map.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+
+	/** Drop every key that resolves to Object. */
+	template<typename KeyType, typename ObjectType>
+	void RemoveKeysFor(TMap<KeyType, TWeakObjectPtr<ObjectType>>& Map, const UObject* Object)
+	{
+		for (typename TMap<KeyType, TWeakObjectPtr<ObjectType>>::TIterator It = Map.CreateIterator(); It; ++It)
+		{
+			if (It.Value().Get() == Object)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 }
 
 
-void FSkeletalMeshCache::Add(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key, UCustomizableObjectSkeletalMesh* Value)
+void FGeneratedResourceCache::Shrink()
 {
-	if (!Value)
+	for (TMap<TWeakObjectPtr<UObject>, FEntry>::TIterator It = Resources.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		It.Value().Holders.RemoveAll([](const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+			{
+				return !Holder.IsValid();
+			});
+	}
+
+	RemoveStaleKeys(SkeletalMeshes);
+	RemoveStaleKeys(SkeletalMeshesGeometry);
+	RemoveStaleKeys(Materials);
+	RemoveStaleKeys(Textures);
+}
+
+
+void FGeneratedResourceCache::RecordChildren(FEntry& Entry, UObject* Object)
+{
+	Entry.Children.Reset();
+
+	// A material bound into a published mesh may not have been published itself, so walking the mesh is the only thing
+	// that stops its textures from being patched while the mesh is still shared.
+	const auto AddTextures = [&Entry](const UMaterialInterface* MaterialInterface)
+		{
+			const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInterface);
+			if (!MaterialInstance)
+			{
+				return;
+			}
+
+			for (const FTextureParameterValue& TextureParameter : MaterialInstance->TextureParameterValues)
+			{
+				if (UTexture* Texture = TextureParameter.ParameterValue)
+				{
+					Entry.Children.Add(Texture);
+				}
+			}
+		};
+
+	const auto AddMaterial = [&Entry, &AddTextures](UMaterialInterface* MaterialInterface)
+		{
+			if (!MaterialInterface)
+			{
+				return;
+			}
+
+			Entry.Children.Add(MaterialInterface);
+			AddTextures(MaterialInterface);
+		};
+
+	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
+	{
+		for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
+		{
+			AddMaterial(SkeletalMaterial.MaterialInterface);
+		}
+
+		AddMaterial(SkeletalMesh->GetOverlayMaterial());
+	}
+	else if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
+	{
+		AddTextures(MaterialInterface);
+	}
+}
+
+
+void FGeneratedResourceCache::AddHolder(UObject* Object, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Object || !Holder.IsValid())
 	{
 		return;
 	}
-	
-	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
-	GeneratedSkeletalMeshes.Add(Key, TWeakObjectPtr(Value));
+	Resources.FindOrAdd(TWeakObjectPtr<UObject>(Object)).Holders.AddUnique(Holder);
 }
 
 
-void FSkeletalMeshCache::Clear()
+TStrongObjectPtr<USkeletalMesh> FGeneratedResourceCache::FindShared(const FSkeletalMeshKey& Key, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Key.SkeletalMeshId)
+	{
+		return {};
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = FindAndPin(SkeletalMeshes, Key);
+	AddHolder(SkeletalMesh.Get(), Holder);
+
+	return SkeletalMesh;
+}
+
+
+TStrongObjectPtr<USkeletalMesh> FGeneratedResourceCache::FindShared(const FGeometryKey& Key, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Key.SkeletalMeshGeometryId)
+	{
+		return {};
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = FindAndPin(SkeletalMeshesGeometry, Key);
+	AddHolder(SkeletalMesh.Get(), Holder);
+
+	return SkeletalMesh;
+}
+
+
+TStrongObjectPtr<UMaterialInterface> FGeneratedResourceCache::FindShared(const FMaterialKey& Key, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Key.MaterialId)
+	{
+		return {};
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	TStrongObjectPtr<UMaterialInterface> Material = FindAndPin(Materials, Key);
+	AddHolder(Material.Get(), Holder);
+
+	return Material;
+}
+
+
+TStrongObjectPtr<UTexture2D> FGeneratedResourceCache::FindShared(const FTextureKey& Key, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Key.ImageId)
+	{
+		return {};
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	TStrongObjectPtr<UTexture2D> Texture = FindAndPin(Textures, Key);
+	AddHolder(Texture.Get(), Holder);
+
+	return Texture;
+}
+
+
+bool FGeneratedResourceCache::AcquireExclusive(UObject* Object, const TWeakObjectPtr<UCustomizableObjectInstance>& Requester)
+{
+	if (!Object)
+	{
+		return false;
+	}
+	
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	return AcquireExclusiveInternal(*Object, Requester);
+}
+
+
+bool FGeneratedResourceCache::AcquireExclusiveInternal(UObject& Object, const TWeakObjectPtr<UCustomizableObjectInstance>& Requester)
+{
+	// Refuse if anything published references Object, since modifying it would change that resource for whoever is using
+	// it. Scanned rather than tracked in a set: a resource must stop being pinned the moment the last published parent
+	// referencing it goes away, and garbage collection provides no point at which to decrement.
+	for (const TPair<TWeakObjectPtr<UObject>, FEntry>& Pair : Resources)
+	{
+		if (!Pair.Key.IsValid())
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<UObject>& Child : Pair.Value.Children)
+		{
+			if (Child.Get() == &Object)
+			{
+				return false;
+			}
+		}
+	}
+
+	if (const FEntry* Entry = Resources.Find(TWeakObjectPtr<UObject>(&Object)))
+	{
+		for (const TWeakObjectPtr<UCustomizableObjectInstance>& Holder : Entry->Holders)
+		{
+			// A collected instance is not using anything, and its hold is dropped by the next Shrink.
+			if (Holder.IsValid() && Holder != Requester)
+			{
+				return false;
+			}
+		}
+	}
+
+	// Dropping Object from the tables is what makes it exclusive: it stops being reachable by key, and it stops pinning
+	// the resources it references, which is what lets a caller take over a material and then that material's textures.
+	Resources.Remove(TWeakObjectPtr<UObject>(&Object));
+
+	RemoveKeysFor(SkeletalMeshes, &Object);
+	RemoveKeysFor(SkeletalMeshesGeometry, &Object);
+	RemoveKeysFor(Materials, &Object);
+	RemoveKeysFor(Textures, &Object);
+
+	return true;
+}
+
+
+TStrongObjectPtr<USkeletalMesh> FGeneratedResourceCache::AcquireExclusive(const FGeometryKey& Key, const TWeakObjectPtr<UCustomizableObjectInstance>& Requester)
+{
+	if (!Key.SkeletalMeshGeometryId)
+	{
+		return {};
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = FindAndPin(SkeletalMeshesGeometry, Key);
+
+	if (!SkeletalMesh)
+	{
+		return {};
+	}
+
+	if (!AcquireExclusiveInternal(*SkeletalMesh.Get(), Requester))
+	{
+		return {};
+	}
+
+	return SkeletalMesh;
+}
+
+
+void FGeneratedResourceCache::Publish(const FSkeletalMeshKey& Key, const FGeometryKey& GeometryKey, USkeletalMesh* Value, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Value || (!Key.SkeletalMeshId && !GeometryKey.SkeletalMeshGeometryId))
+	{
+		return;
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	if (Key.SkeletalMeshId)
+	{
+		SkeletalMeshes.Add(Key, Value);
+	}
+
+	if (GeometryKey.SkeletalMeshGeometryId)
+	{
+		SkeletalMeshesGeometry.Add(GeometryKey, Value);
+	}
+
+	FEntry& Entry = Resources.FindOrAdd(TWeakObjectPtr<UObject>(Value));
+	Entry.Holders.AddUnique(Holder);
+	RecordChildren(Entry, Value);
+}
+
+
+void FGeneratedResourceCache::Publish(const FMaterialKey& Key, UMaterialInterface* Value, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Value || !Key.MaterialId)
+	{
+		return;
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	Materials.Add(Key, Value);
+
+	FEntry& Entry = Resources.FindOrAdd(TWeakObjectPtr<UObject>(Value));
+	Entry.Holders.AddUnique(Holder);
+	RecordChildren(Entry, Value);
+}
+
+
+void FGeneratedResourceCache::Publish(const FTextureKey& Key, UTexture2D* Value, const TWeakObjectPtr<UCustomizableObjectInstance>& Holder)
+{
+	if (!Value || !Key.ImageId)
+	{
+		return;
+	}
+
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	Textures.Add(Key, Value);
+
+	FEntry& Entry = Resources.FindOrAdd(TWeakObjectPtr<UObject>(Value));
+	Entry.Holders.AddUnique(Holder);
+	RecordChildren(Entry, Value);
+}
+
+
+void FGeneratedResourceCache::ReplaceHoldsFor(const TWeakObjectPtr<UCustomizableObjectInstance>& Holder, TConstArrayView<UObject*> Objects)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
-	GeneratedSkeletalMeshes.Empty();
+	for (TPair<TWeakObjectPtr<UObject>, FEntry>& Pair : Resources)
+	{
+		Pair.Value.Holders.Remove(Holder);
+	}
+
+	for (UObject* Object : Objects)
+	{
+		if (!Object)
+		{
+			continue;
+		}
+
+		// Only published resources need a holder: nobody else can reach the rest.
+		if (FEntry* Entry = Resources.Find(TWeakObjectPtr<UObject>(Object)))
+		{
+			Entry->Holders.AddUnique(Holder);
+		}
+	}
+
+	Shrink();
+}
+
+
+void FGeneratedResourceCache::Clear()
+{
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	Resources.Empty();
+	SkeletalMeshes.Empty();
+	SkeletalMeshesGeometry.Empty();
+	Materials.Empty();
+	Textures.Empty();
 }
 
 
@@ -1889,68 +2230,6 @@ void FSkeletonCache::Add(const TArray<FName>& Key, USkeleton* Value)
 void FSkeletonCache::Clear()
 {
 	MergedSkeletons.Empty();
-}
-
-
-TStrongObjectPtr<UTexture2D> FTextureCache::Get(const FId& Key)
-{
-	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-
-	const TWeakObjectPtr<UTexture2D>* FoundTexture = GeneratedTextures.Find(Key);
-	if (!FoundTexture)
-	{
-		return TStrongObjectPtr<UTexture2D>();
-	}
-	
-	bool bWasPinSuccessful = false;
-	return FoundTexture->TryPin(bWasPinSuccessful);
-}
-
-
-void FTextureCache::Add(const FId& Key, UTexture2D* Value)
-{
-	if (!Value)
-	{
-		return;
-	}
-
-	{
-		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-		
-		GeneratedTextures.Add(Key, Value);
-
-		// Remove invalid SkeletalMeshes from the cache.
-		for (auto SkeletonIterator = GeneratedTextures.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
-		{
-			if (SkeletonIterator.Value().IsStale())
-			{
-				SkeletonIterator.RemoveCurrent();
-			}
-		}
-	}
-}
-
-
-void FTextureCache::Remove(const UTexture2D& Value)
-{
-	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-	
-	for (auto It = GeneratedTextures.CreateIterator(); It; ++It)
-	{
-		if (It->Value.Get() == &Value)
-		{
-			It.RemoveCurrent();
-			break;
-		}
-	}
-}
-
-
-void FTextureCache::Clear()
-{
-	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-	
-	GeneratedTextures.Empty();
 }
 
 
@@ -3342,9 +3621,27 @@ FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InPa
 }
 
 
-uint32 GetTypeHash(const FTextureCache::FId& Key)
+uint32 GetTypeHash(const FGeneratedResourceCache::FSkeletalMeshKey& Key)
 {
-	return HashCombine(GetTypeHash(Key.Resource), Key.bNeverStreamMips, Key.bIsBake);
+	return HashCombine(GetTypeHash(Key.SkeletalMeshId), uint32(Key.bNeverStreamMips), Key.bStreamMeshLODs, Key.bIsBake);
+}
+
+
+uint32 GetTypeHash(const FGeneratedResourceCache::FGeometryKey& Key)
+{
+	return HashCombine(GetTypeHash(Key.SkeletalMeshGeometryId), uint32(Key.bNeverStreamMips), Key.bStreamMeshLODs, Key.bIsBake);
+}
+
+
+uint32 GetTypeHash(const FGeneratedResourceCache::FMaterialKey& Key)
+{
+	return HashCombine(GetTypeHash(Key.MaterialId), uint32(Key.bNeverStreamMips), Key.bStreamMeshLODs, Key.bIsBake);
+}
+
+
+uint32 GetTypeHash(const FGeneratedResourceCache::FTextureKey& Key)
+{
+	return HashCombine(GetTypeHash(Key.ImageId), uint32(Key.bNeverStreamMips), Key.bStreamMeshLODs, Key.bIsBake);
 }
 
 

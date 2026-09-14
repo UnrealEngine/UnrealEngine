@@ -189,6 +189,12 @@ struct FInstanceUpdateData
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
 
 		TArray<FBone> BonePose;
+		
+		/** Skeletal Mesh with all Materials already set. */
+		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObject;
+
+		/** Skeletal Mesh without Materials. */
+		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObjectReuse;
 	};
 
 	TArray<TSharedRef<FComponent>> Components;
@@ -256,7 +262,6 @@ public:
 	// between AdditionalAssetsAsyncLoaded() and their setting into the generated materials in BuildResources()
 	TArray<TStrongObjectPtr<const UTexture>> LoadedPassThroughTexturesPendingSetMaterial;
 	
-
 	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>> ExtensionData;
 	
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
@@ -267,11 +272,33 @@ public:
 	/** List of component names. Key is the FComponentId. */
 	TArray<FName> ComponentNames;
 
+	/** Outcome of building a resource in this update. The flags are part of the outcome, not just the object: a texture
+	 * whose mips were patched into a reused one is not a stable resource, and the second material to ask for it has to
+	 * know that as much as the first one did. */
+	struct FMaterialUpdateCacheEntry
+	{
+		TStrongObjectPtr<UMaterialInterface> Material;
+
+		bool bNotifyPrimitiveUpdated = false;
+
+		bool bFunctionalHolds = true;
+	};
+
+	struct FTextureUpdateCacheEntry
+	{
+		TStrongObjectPtr<UTexture> Texture;
+
+		bool bFunctionalHolds = true;
+	};
+
 	/** Materials already build in this update. */
-	TMap<UE::Mutable::Private::FMaterialId, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache;
+	TMap<UE::Mutable::Private::FMaterialId, FMaterialUpdateCacheEntry> MaterialUpdateCache;
 
 	/** Textures already build in this update. */
-	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
+	TMap<FGeneratedResourceCache::FTextureKey, FTextureUpdateCacheEntry> TextureUpdateCache;
+
+	/** Resource cache of the object being updated, held for the duration of the update. */
+	TSharedPtr<FGeneratedResourceCache> ResourceCache;
 	
 	/** Calculated at runtime. */
 	TMap<FName, uint8> FirstLODAvailable;
