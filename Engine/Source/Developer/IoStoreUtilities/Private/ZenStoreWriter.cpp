@@ -810,7 +810,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 	CommitEventArgs.PlatformName = TargetPlatformFName;
 	CommitEventArgs.PackageName = CommitInfo.PackageName;
-	CommitEventArgs.EntryIndex = INDEX_NONE;
+	CommitEventArgs.bPackageCommitted = false;
+	CommitEventArgs.PackageWriter = this;
 
 	const bool bWriteHashFlag = EnumHasAnyFlags(CommitInfo.WriteOptions, EWriteOptions::ComputeHash);
 	const bool bWriteOp = EnumHasAnyFlags(CommitInfo.WriteOptions, EWriteOptions::Write);
@@ -1122,16 +1123,17 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 		{
 			FWriteScopeLock _(EntriesLock);
-			CommitEventArgs.EntryIndex = PackageNameToIndex.FindOrAdd(
+			CommitEventArgs.bPackageCommitted = true;
+			int32 EntryIndex = PackageNameToIndex.FindOrAdd(
 				CommitInfo.PackageName, PackageStoreEntries.Num());
-			if (CommitEventArgs.EntryIndex == PackageStoreEntries.Num())
+			if (EntryIndex == PackageStoreEntries.Num())
 			{
 				PackageStoreEntries.Emplace();
 				CookedPackagesInfo.Emplace(CommitInfo.PackageName);
 			}
-			PackageStoreEntries[CommitEventArgs.EntryIndex] = MoveTemp(PackageStoreEntry);
+			PackageStoreEntries[EntryIndex] = MoveTemp(PackageStoreEntry);
 
-			FOplogCookInfo& CookInfo = CookedPackagesInfo[CommitEventArgs.EntryIndex];
+			FOplogCookInfo& CookInfo = CookedPackagesInfo[EntryIndex];
 			CookInfo.bUpToDate = true;
 			CookInfo.Attachments = MoveTemp(CookInfoAttachments);
 		}
@@ -1205,6 +1207,19 @@ void FZenStoreWriter::GetEntries(TFunction<void(TArrayView<const FPackageStoreEn
 {
 	FReadScopeLock _(EntriesLock);
 	Callback(PackageStoreEntries, CookedPackagesInfo);
+}
+
+bool FZenStoreWriter::TryReadEntry(FName PackageName,
+	TFunctionRef<void(const FPackageStoreEntryResource& Entry, const FOplogCookInfo& CookInfo)> Reader)
+{
+	FReadScopeLock _(EntriesLock);
+	int32* EntryIndex = PackageNameToIndex.Find(PackageName);
+	if (!EntryIndex)
+	{
+		return false;
+	}
+	Reader(PackageStoreEntries[*EntryIndex], CookedPackagesInfo[*EntryIndex]);
+	return true;
 }
 
 void FZenStoreWriter::PopulateOplog(const FAssetRegistryState& /* PreviousState*/, int32& OutNumPackagesInOplog)
@@ -1989,8 +2004,6 @@ void FZenStoreWriter::BroadcastCommit(IPackageStoreWriter::FCommitEventArgs& Eve
 	
 	if (CommitEvent.IsBound())
 	{
-		FReadScopeLock _(EntriesLock);
-		EventArgs.Entries = PackageStoreEntries;
 		CommitEvent.Broadcast(EventArgs);
 	}
 }

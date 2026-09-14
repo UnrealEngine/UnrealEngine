@@ -5,7 +5,40 @@
 #include "Serialization/BasePackageWriter.h"
 #include "Serialization/PackageStore.h"
 
+class IPackageStoreWriter;
 class FZenStoreWriter;
+
+namespace UE::PackageStoreWriter
+{
+
+/** Extra information stored in the oplog entry for a package that is not needed for staging the package. */
+struct FOplogCookInfo
+{
+	struct FAttachment
+	{
+		const UTF8CHAR* Key;
+		FIoHash Hash;
+	};
+
+	FName PackageName;
+	TArray<FAttachment> Attachments;
+	bool bUpToDate = false;
+};
+
+/**
+ * Package commit event arguments
+ */
+struct FCommitEventArgs
+{
+	FName PlatformName;
+	FName PackageName;
+	TArray<UE::PackageWriter::FAdditionalFileInfo> AdditionalFiles;
+	/** Backpointer, non-null during OnCommit, to the PackageWriter sending the event, provides TryReadEntry. */
+	IPackageStoreWriter* PackageWriter = nullptr;
+	bool bPackageCommitted = false;
+};
+
+} // namespace UE::PackageStoreWriter
 
 class IPackageStoreWriter : public FBaseCookedPackageWriter
 {
@@ -22,23 +55,21 @@ public:
 		return nullptr;
 	}
 
-	struct FOplogCookInfo
-	{
-		struct FAttachment
-		{
-			const UTF8CHAR* Key;
-			FIoHash Hash;
-		};
-
-		FName PackageName;
-		TArray<FAttachment> Attachments;
-		bool bUpToDate = false;
-	};
+	using FOplogCookInfo = UE::PackageStoreWriter::FOplogCookInfo;
 
 	/**
-	 * Returns all cooked package store entries.
+	 * Returns all cooked package store entries. The Reader callback is executed inside the PackageStoreWriter's lock;
+	 * it must not call any other functions on the PackageStoreWriter.
 	 */
-	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&&) = 0;
+	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Reader) = 0;
+
+	/**
+	 * View the locally stored data for a single package that is present in the oplog. The Reader callback is executed inside
+	 * the PackageStoreWriter's lock; it must not call any other functions on the PackageStoreWriter. Returns true if the package is
+	 * found and the Reader was called, otherwise returns false.
+	 */
+	virtual bool TryReadEntry(FName PackageName,
+		TFunctionRef<void(const FPackageStoreEntryResource& Entry, const FOplogCookInfo& CookInfo)> Reader) = 0;
 
 	struct FEntryCreatedEventArgs
 	{
@@ -49,18 +80,7 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FEntryCreatedEvent, const FEntryCreatedEventArgs&);
 	virtual FEntryCreatedEvent& OnEntryCreated() = 0;
 
-	/**
-	 * Package commit event arguments
-	 */
-	struct FCommitEventArgs
-	{
-		FName PlatformName;
-		FName PackageName;
-		int32 EntryIndex = INDEX_NONE;
-		TArrayView<const FPackageStoreEntryResource> Entries;
-		TArrayView<const FOplogCookInfo> CookInfos;
-		TArray<FAdditionalFileInfo> AdditionalFiles;
-	};
+	using FCommitEventArgs = UE::PackageStoreWriter::FCommitEventArgs;
 
 	/**
 	 * Broadcasted after a package has been committed, i.e cooked.

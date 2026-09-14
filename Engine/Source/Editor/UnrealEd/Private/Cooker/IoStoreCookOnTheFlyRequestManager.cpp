@@ -944,11 +944,17 @@ private:
 			FPlatformContext& Context = GetContext(EventArgs.PlatformName);
 			FScopeLock _(&Context.GetLock());
 
-			if (EventArgs.EntryIndex >= 0)
+			bool bMarkedAsCooked = false;
+			if (EventArgs.bPackageCommitted)
 			{
-				Context.MarkAsCooked(FPackageId::FromName(EventArgs.PackageName), EventArgs.Entries[EventArgs.EntryIndex], NewCompletedPackages);
+				bMarkedAsCooked = EventArgs.PackageWriter->TryReadEntry(EventArgs.PackageName,
+					[&Context, &NewCompletedPackages]
+					(const FPackageStoreEntryResource& Entry, const UE::PackageStoreWriter::FOplogCookInfo& CookInfo)
+					{
+						Context.MarkAsCooked(Entry.GetPackageId(), Entry, NewCompletedPackages);
+					});
 			}
-			else
+			if (!bMarkedAsCooked)
 			{
 				Context.MarkAsFailed(FPackageId::FromName(EventArgs.PackageName), EventArgs.PackageName, NewCompletedPackages);
 			}

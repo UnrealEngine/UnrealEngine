@@ -51,7 +51,21 @@ namespace UE::Cook::Artifact
 		*/
 		Attachment,
 	};
-}
+} // namespace UE::Cook::Artifact
+
+namespace UE::PackageWriter
+{
+
+struct FAdditionalFileInfo
+{
+	/** Associated Package Name Entry */
+	FName		PackageName;
+	FString		Filename;
+	FIoChunkId	ChunkId = FIoChunkId::InvalidChunkId;
+	uint16		MultiOutputIndex = 0;
+};
+
+} // namespace UE::PackageWriter
 
 enum class EPackageWriterResult : uint8
 {
@@ -200,14 +214,7 @@ public:
 		// will need to decide to use the info or not.
 	}
 
-	struct FAdditionalFileInfo
-	{
-		/** Associated Package Name Entry */
-		FName		PackageName;
-		FString		Filename;
-		FIoChunkId	ChunkId = FIoChunkId::InvalidChunkId;
-		uint16		MultiOutputIndex = 0;
-	};
+	using FAdditionalFileInfo = UE::PackageWriter::FAdditionalFileInfo;
 
 	/** Write separate files written by UObjects during cooking via UObject::CookAdditionalFiles. */
 	virtual void WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData) = 0;
