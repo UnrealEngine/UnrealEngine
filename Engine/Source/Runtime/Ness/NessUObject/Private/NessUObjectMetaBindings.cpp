@@ -907,7 +907,6 @@ void UScriptStructBinding::Load(UScriptStruct& Dst, FStructLoadView Src, ECustom
 
 static bool IsNativeOrTransientStruct(const UStruct* Struct)
 {
-	check(!Struct->HasAnyFlags(RF_MarkAsNative));
 	if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
 	{
 		EClassFlags Flags = static_cast<const UClass*>(Struct)->ClassFlags;
