@@ -5,28 +5,35 @@
 #include "DataStorage/CommonTypes.h"
 #include "Widgets/Pickers/TedsPickerDelegates.h"
 
+#include "CoreTypes.h"
+#include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FMenuBuilder;
 class UStruct;
+enum class EThumbnailSize : uint8;
+struct FVirtualPathColumn_Experimental;
 
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+	class STedsTableViewer;
 } // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::QueryStack
 {
 	class FQueryNode;
 	class FRelationRowNode;
+	class FRowFilterNode;
+	class IRowNode;
 } // namespace UE::Editor::DataStorage::QueryStack
 
 namespace UE::Editor::AssetData
 {
-	// The Verse-type-picker context: lists the assets referenced by Verse type rows (via the VerseTypeAsset relation),
-	// presenting their Content Browser rows in an STedsAssetPickerView so the standard asset widgets and tooltips apply.
+	// Lists the assets referenced by Verse type rows with the standard asset widgets and tooltips.
 	// Selection reports the Verse type row, not the asset row.
 	class SVerseTypePickerContext : public SCompoundWidget
 	{
@@ -66,6 +73,24 @@ namespace UE::Editor::AssetData
 		TEDSASSETDATA_API void Construct(const FArguments& InArgs);
 
 	private:
+		TSharedRef<SWidget> MakeTableViewer(const TSharedPtr<DataStorage::QueryStack::IRowNode>& InViewerRowsNode);
+		TSharedRef<SWidget> MakeToolbar(bool bSearchingEnabled);
+		TSharedRef<SWidget> MakeViewOptionsMenu();
+		void AddThumbnailSizeSection(FMenuBuilder& MenuBuilder);
+		void AddTooltipExpansionSection(FMenuBuilder& MenuBuilder);
+
+		void RestoreThumbnailSize();
+		void SetThumbnailSize(EThumbnailSize NewSize);
+		bool IsThumbnailSizeChecked(EThumbnailSize Size) const;
+
+		void InitializeTooltipExpansion(bool bExpandToolTips);
+		void ToggleExpandToolTips();
+		bool AreToolTipsExpanded() const;
+
+		TSharedRef<DataStorage::QueryStack::FRowFilterNode> MakeSearchFilterNode(const TSharedRef<DataStorage::QueryStack::IRowNode>& InRowSource);
+		bool MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const;
+		void OnSearchTextChanged(const FText& InSearchText);
+
 		// Translates the selected asset row back to the Verse type row that redirected to it before reporting.
 		void OnAssetPickerSelectionChanged(DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
 
@@ -82,5 +107,15 @@ namespace UE::Editor::AssetData
 
 		// The relation type followed to find a Verse type row's asset row.
 		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;
+
+		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> SearchFilterNode;
+		FText SearchText;
+
+		// None disables persistence.
+		FName SaveSettingsName;
+
+		TSharedPtr<DataStorage::STedsTableViewer> TableViewer;
+		EThumbnailSize CurrentThumbnailSize{};
+		bool bGenerateRowToolTips = true;
 	};
 } // namespace UE::Editor::AssetData

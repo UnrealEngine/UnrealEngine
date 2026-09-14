@@ -22,7 +22,7 @@ enum class ETedsPickerToolTipExpansion : uint8
 	Expanded,
 };
 
-/** View state shared by the TEDS pickers, embedded in each picker's per-instance config. */
+/** Persisted view preferences for a picker instance. */
 USTRUCT()
 struct FTedsPickerViewConfig
 {
@@ -43,7 +43,7 @@ struct FTedsPickerViewConfig
 	bool GetExpandToolTips(bool bDefaultValue) const;
 };
 
-/** Persisted per-instance view options for STedsAssetPickerView. */
+/** Persisted per-instance picker options. */
 USTRUCT()
 struct FTedsPickerInstanceConfig
 {
@@ -54,8 +54,7 @@ struct FTedsPickerInstanceConfig
 };
 
 /**
- * EditorConfig store for STedsAssetPickerView options, keyed by a caller-supplied picker id,
- * so each picker instance remembers its own options regardless of which context hosts it.
+ * EditorConfig store for picker options, keyed by a caller-supplied picker id.
  * Pickers that don't supply an id keep their options as transient widget state and never reach this store.
  */
 UCLASS(EditorConfig="TedsPicker")
