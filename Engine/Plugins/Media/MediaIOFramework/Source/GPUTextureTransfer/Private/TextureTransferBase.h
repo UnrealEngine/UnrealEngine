@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GPUTextureTransfer.h"
+#include "GPUTextureTransferModule.h"
 
 #if DVP_SUPPORTED_PLATFORM
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -13,6 +14,34 @@ class FRHITexture;
 
 namespace UE::GPUTextureTransfer::Private
 {
+	inline DVPBufferFormats GetDVPBufferFormat(EPixelFormat PixelFormat)
+	{
+		switch (PixelFormat)
+		{
+		case EPixelFormat::PF_8Bit: return DVP_BGRA;
+		case EPixelFormat::PF_10Bit: return DVP_RGBA_INTEGER;
+		case EPixelFormat::PF_R32_UINT: return DVP_RED_INTEGER;
+		default:
+			UE_LOGF(LogGPUTextureTransfer, Error, "Unsupported GPU transfer pixel format %d when selecting the DVP buffer format.", static_cast<int32>(PixelFormat));
+			checkNoEntry();
+			return DVP_BGRA;
+		}
+	}
+
+	inline DVPBufferTypes GetDVPBufferType(EPixelFormat PixelFormat)
+	{
+		switch (PixelFormat)
+		{
+		case EPixelFormat::PF_8Bit: return DVP_UNSIGNED_BYTE;
+		case EPixelFormat::PF_10Bit: return DVP_INT;
+		case EPixelFormat::PF_R32_UINT: return DVP_UNSIGNED_INT;
+		default:
+			UE_LOGF(LogGPUTextureTransfer, Error, "Unsupported GPU transfer pixel format %d when selecting the DVP buffer type.", static_cast<int32>(PixelFormat));
+			checkNoEntry();
+			return DVP_UNSIGNED_BYTE;
+		}
+	}
+
 	class FTextureTransferBase : public ITextureTransfer
 	{
 	public:

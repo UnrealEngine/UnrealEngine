@@ -22,8 +22,30 @@ namespace UE::GPUTextureTransfer
 	enum class EPixelFormat : uint8_t
 	{
 		PF_8Bit,
-		PF_10Bit
+		PF_10Bit,
+		/** One unsigned 32-bit component per texel, including packed r210 words. */
+		PF_R32_UINT
 	};
+
+	/** Maps supported RHI transfer layouts. The packed 10-bit mapping does not imply native RGB DMA support. */
+	inline bool TryGetTransferPixelFormat(::EPixelFormat InFormat, EPixelFormat& OutFormat)
+	{
+		switch (InFormat)
+		{
+		case ::PF_B8G8R8A8:
+			OutFormat = EPixelFormat::PF_8Bit;
+			return true;
+		case ::PF_A2B10G10R10:
+		case ::PF_R32G32B32A32_UINT:
+			OutFormat = EPixelFormat::PF_10Bit;
+			return true;
+		case ::PF_R32_UINT:
+			OutFormat = EPixelFormat::PF_R32_UINT;
+			return true;
+		default:
+			return false;
+		}
+	}
 
 	struct FRegisterDMABufferArgs
 	{

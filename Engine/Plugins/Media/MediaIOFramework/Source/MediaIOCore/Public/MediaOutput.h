@@ -22,6 +22,7 @@ enum class EMediaCaptureConversionOperation : int8
 	RGB10_TO_YUVv210_10BIT,
 	INVERT_ALPHA,
 	SET_ALPHA_ONE,
+	RGB10_TO_R210_444,
 	CUSTOM, //~ If Custom used, OnCustomCapture_RenderingThread, GetCustomOutputSize and GetCustomOutputPixelFormat on the MediaCapture need to be implemented
 };
 

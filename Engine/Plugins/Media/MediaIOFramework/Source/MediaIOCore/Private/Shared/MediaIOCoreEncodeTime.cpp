@@ -32,6 +32,17 @@ FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InF
 	{
 		// Handled directly in SetPixel()
 	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::R210)
+	{
+		// r210 legal range (SMPTE 64-960), packed 2:10:10:10 then byte-swapped to big-endian
+		auto PackR210 = [](uint32 InLevel)
+		{
+			uint32 Packed = (InLevel << 20) | (InLevel << 10) | InLevel;
+			return ((Packed & 0x000000ff) << 24) | ((Packed & 0x0000ff00) << 8) | ((Packed & 0x00ff0000) >> 8) | ((Packed & 0xff000000) >> 24);
+		};
+		ColorBlack = static_cast<TColor>(PackR210(64));
+		ColorWhite = static_cast<TColor>(PackR210(960));
+	}
 	else
 	{
 		check(false);
