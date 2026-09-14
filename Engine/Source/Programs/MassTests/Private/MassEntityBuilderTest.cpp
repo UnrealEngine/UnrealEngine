@@ -786,6 +786,30 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::WithInstancedStruc
 	}
 }
 
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::MoveAssignComposition", "[Mass][EntityBuilder]")
+{
+	REQUIRE(EntityManager);
+
+	FEntityBuilder SourceBuilder(*EntityManager.Get());
+	SourceBuilder.SetForceDeferredCommit(false)
+		.Add<FTestFragment_Float>();
+
+	FEntityBuilder TargetBuilder(*EntityManager.Get());
+	TargetBuilder.Add<FTestFragment_Int>();
+	// forcing the target's archetype cache so the move has to refresh it, not just the composition
+	(void)TargetBuilder.GetArchetypeHandle();
+
+	TargetBuilder = MoveTemp(SourceBuilder);
+	INFO("The moved-from builder is invalid");
+	CHECK_FALSE(SourceBuilder.IsValid());
+
+	const FMassEntityHandle CreatedEntity = TargetBuilder.Commit();
+	INFO("The moved-into builder committed successfully");
+	CHECK(EntityManager->IsEntityActive(CreatedEntity));
+	INFO("The created entity's archetype matches the source builder's composition");
+	CHECK(EntityManager->GetArchetypeForEntity(CreatedEntity) == FloatsArchetype);
+}
+
 } // namespace UE::Mass::LLT
 
 UE_ENABLE_OPTIMIZATION_SHIP

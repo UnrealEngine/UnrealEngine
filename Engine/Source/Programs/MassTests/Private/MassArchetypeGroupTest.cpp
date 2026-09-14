@@ -2,6 +2,8 @@
 
 #include "MassEntityLLTFixture.h"
 #include "Mass/ArchetypeGroup.h"
+#include "Mass/ArchetypeGroupCommands.h"
+#include "Mass/CommandBuffer.h"
 #include "Mass/ExecutionContext.h"
 #include "Algo/Compare.h"
 
@@ -628,6 +630,51 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Archetype::Group::Remove", "[Mass
 		INFO("The archetype after removing the entity from both groups; and the original archetype, scenario 2");
 		CHECK(ArchetypeNoGroups == OriginalArchetype);
 	}
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::GroupEntities::Deferred", "[Mass][Commands][ArchetypeGroup]")
+{
+	REQUIRE(EntityManager);
+
+	const FArchetypeGroupType GroupType = EntityManager->FindOrAddArchetypeGroupType(TEXT("TestGroup"));
+	const FArchetypeGroupHandle GroupA(GroupType, 7);
+	const FArchetypeGroupHandle GroupB(GroupType, 8);
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	auto PushAndFlush = [this](const FArchetypeGroupHandle GroupHandle, const FMassEntityHandle Entity)
+		{
+			TArray<FMassEntityHandle> Batch = { Entity };
+			EntityManager->Defer().PushCommand<UE::Mass::Command::FGroupEntities>(GroupHandle, MoveTemp(Batch));
+			EntityManager->FlushCommands();
+		};
+
+	// FMassEntityManager cycles NumCommandBuffers command buffers per flush, each with its own per-type FGroupEntities instance.
+	// Round three reuses round one's instance (asserted below), pinning Reset actually clearing Groups between flushes.
+	const FMassCommandBuffer* FirstRoundBuffer = &EntityManager->Defer();
+
+	PushAndFlush(GroupA, Entities[0]);
+	INFO("Flushing executes the deferred grouping");
+	CHECK(EntityManager->GetGroupForEntity(Entities[0], GroupType) == GroupA);
+
+	PushAndFlush(GroupA, Entities[1]);
+	INFO("The second round groups through the other command buffer");
+	CHECK(EntityManager->GetGroupForEntity(Entities[1], GroupType) == GroupA);
+
+	const FMassCommandBuffer* ThirdRoundBuffer = &EntityManager->Defer();
+	INFO("Rounds one and three share a command buffer, and with it one FGroupEntities instance");
+	CHECK(ThirdRoundBuffer == FirstRoundBuffer);
+
+	// regroup the first entity directly, then push an unrelated batch under the same group handle on the instance round one
+	// used, pinning that round one's Reset drops its Groups entry rather than letting it replay onto the round-three flush
+	EntityManager->BatchGroupEntities(GroupB, MakeArrayView(&Entities[0], 1));
+	PushAndFlush(GroupA, Entities[2]);
+
+	INFO("The third flush affects only entities added since the first round");
+	CHECK(EntityManager->GetGroupForEntity(Entities[0], GroupType) == GroupB);
+	INFO("The third flush executes the third deferred grouping");
+	CHECK(EntityManager->GetGroupForEntity(Entities[2], GroupType) == GroupA);
 }
 
 } // namespace UE::Mass::LLT

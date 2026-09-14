@@ -3,6 +3,8 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "StructUtils/StructUtilsTypes.h"
+#include "StructUtils/StructView.h"
 
 #include "TestHarness.h"
 
@@ -154,6 +156,51 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::SharedFragmentValues::CreateC
 		INFO("Combined hash is not the stale cached hash of the pre-removal Original");
 		CHECK(GetTypeHash(Combined) != OriginalHash);
 	}
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::ResetLeavesSortedState", "[Mass][Coverage][SharedFragmentValues]")
+{
+	FMassArchetypeSharedFragmentValues SharedValues;
+	SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+	SharedValues.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Float>(3.14f));
+	SharedValues.Sort();
+
+	SharedValues.Reset();
+
+	INFO("An emptied value set is sorted");
+	CHECK(SharedValues.IsSorted());
+	// a reset set used to be flagged unsorted, so hashing it tripped CalculateHash's sortedness ensure; the value
+	// it produced was right anyway, since the bail-out and an empty fold both yield 0
+	INFO("An emptied value set hashes as an empty one");
+	CHECK(GetTypeHash(SharedValues) == GetTypeHash(FMassArchetypeSharedFragmentValues()));
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::MutableSharedFragmentViews", "[Mass][Coverage][SharedFragmentValues]")
+{
+	const FSharedStruct SharedInt = FSharedStruct::Make<FTestSharedFragment_Int>(10);
+	FMassArchetypeSharedFragmentValues SharedValues;
+	SharedValues.Add(SharedInt);
+	SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Float>(1.f));
+	SharedValues.Sort();
+
+	const FStructView ByType = SharedValues.FindMutableSharedFragmentView(FTestSharedFragment_Int::StaticStruct());
+	INFO("A stored type is found");
+	REQUIRE(ByType.IsValid());
+	INFO("The view addresses the stored instance");
+	CHECK(ByType.GetMemory() == SharedInt.GetMemory());
+	ByType.Get<FTestSharedFragment_Int>().Value = 42;
+	INFO("Writing through the view reaches the shared instance");
+	CHECK(SharedInt.Get<FTestSharedFragment_Int>().Value == 42);
+
+	INFO("A type that was never added is not found");
+	CHECK_FALSE(SharedValues.FindMutableSharedFragmentView(FTestSharedFragment_Array::StaticStruct()).IsValid());
+
+	const int32 IntIndex = SharedValues.GetSharedFragments().IndexOfByPredicate(
+		FStructTypeEqualOperator(FTestSharedFragment_Int::StaticStruct()));
+	INFO("The stored type has an index to look up by");
+	REQUIRE(IntIndex != INDEX_NONE);
+	INFO("Index and type lookups address the same instance");
+	CHECK(SharedValues.GetMutableSharedFragmentView(IntIndex).GetMemory() == ByType.GetMemory());
 }
 
 } // namespace UE::Mass::LLT

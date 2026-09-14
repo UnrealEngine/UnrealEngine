@@ -15,7 +15,8 @@ status: production
 ## Testing
 
 - Tests live in `Private/` (core MassEntity behavior), `Private/Coverage/` (focused per-API coverage), and `Private/StressTests/` (high-volume/scaling cases). Run them from the editor Automation window or `RunEngineTests -testfilter="System.Mass"`.
-- The standalone `Engine/Source/Programs/MassTests` Catch2/LLT program mirrors these cases for low-level-test runs. Author tests here as Automation first; the Catch2 peers are auto-converted, not hand-maintained.
+- The standalone `Engine/Source/Programs/MassTests` Catch2/LLT program mirrors these cases for low-level-test runs. Author tests here as Automation first: this suite is the source of truth. **There is no converter - the Catch2 peers are ported by hand**, so adding or changing a case here leaves the mirror stale until someone ports it. The contract for doing that, including which mechanisms cannot be replicated in Catch2 and how to annotate the ones that cannot, is `MassTests_ConversionGuide.md`.
+- Some cases are deliberately automation-only, because the mechanism they rely on has no Catch2 equivalent (`testableCheckfReturn` recovery, `FBreakpoint::DebugBreak`, `UWorld`/`GEngine`, and ensures raised on worker threads). Those carry a comment saying so, and their disabled peers point back here. If you touch such a case, it is the only live coverage of that behavior.
 
 ## Dependencies
 
@@ -31,6 +32,6 @@ status: production
 
 ## See also
 
-- `../../Programs/MassTests` - standalone Catch2/LLT program that recompiles the auto-converted peers of these tests against MassEntity's `Internal/` headers.
+- `../../Programs/MassTests` - standalone Catch2/LLT program holding the hand-ported peers of these tests, compiled against MassEntity's `Internal/` headers.
 - `../../../Plugins/Runtime/MassGameplay/Source/MassGameplayTestSuite` - sibling test module consuming this harness for MassGameplay-layer tests.
 - `../../../Plugins/Experimental/MassIrisReplication/Source/MassIrisReplicationTestSuite` - sibling test module consuming this harness for Mass replication tests.

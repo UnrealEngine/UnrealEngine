@@ -90,6 +90,11 @@ UMassLLTStaticCounterProcessor::UMassLLTStaticCounterProcessor()
 }
 
 //----------------------------------------------------------------------//
+// UMassLLTInitializeHookProcessor
+//----------------------------------------------------------------------//
+TFunction<void()> UMassLLTInitializeHookProcessor::OnInitializeHook;
+
+//----------------------------------------------------------------------//
 // UMassLLTProcessorAutoExecuteQuery
 //----------------------------------------------------------------------//
 UMassLLTProcessorAutoExecuteQuery::UMassLLTProcessorAutoExecuteQuery()

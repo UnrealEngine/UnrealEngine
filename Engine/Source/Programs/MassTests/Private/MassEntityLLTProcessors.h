@@ -137,6 +137,30 @@ public:
 	static int32 StaticCounter;
 };
 
+/**
+ * Fires OnInitializeHook from inside InitializeInternal, which for a phase-seeded processor runs under
+ * FPhaseProcessorConfigurationHelper::Configure - the graph-build window. Tests use it to reach that window.
+ */
+UCLASS()
+class UMassLLTInitializeHookProcessor : public UMassLLTProcessorBase
+{
+	GENERATED_BODY()
+public:
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override
+	{
+		if (OnInitializeHook)
+		{
+			OnInitializeHook();
+		}
+		Super::InitializeInternal(Owner, EntityManager);
+	}
+	virtual void Execute(FMassEntityManager&, FMassExecutionContext&) override
+	{
+	}
+
+	static TFunction<void()> OnInitializeHook;
+};
+
 //-----------------------------------------------------------------------------
 // Auto-execute query processors
 //-----------------------------------------------------------------------------

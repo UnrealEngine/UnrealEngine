@@ -11,6 +11,7 @@
 #include "Mass/Relations/ChildOf.h"
 
 #include "TestHarness.h"
+#include "TestMacros/Assertions.h"
 
 
 UE_DISABLE_OPTIMIZATION_SHIP
@@ -576,6 +577,50 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::ChildOfRelation::SetChildAsParent
 	TArray<FMassEntityHandle> ParentObjects = RelationManager.GetRelationSubjects(RelationTypeHandle, CreatedEntities[0]);
 	TArray<FMassEntityHandle> ChildSubjects = RelationManager.GetRelationSubjects(RelationTypeHandle, CreatedEntities[1]);
 	TArray<FMassEntityHandle> ChildObjects = RelationManager.GetRelationSubjects(RelationTypeHandle, CreatedEntities[1]);
+}
+
+// exposes the protected containers so the test can observe what Add recorded
+struct FTestMakeRelation : FMassCommandMakeRelation<FMassChildOfRelation>
+{
+	using FMassCommandMakeRelation<FMassChildOfRelation>::Parents;
+	using FMassCommandMakeRelation<FMassChildOfRelation>::TargetEntities;
+};
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::MakeRelation::EmptyInput", "[Mass][Commands][Relation]")
+{
+	REQUIRE(EntityManager);
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+
+	FTestMakeRelation Command;
+
+	{
+		// both rejections are testableEnsureMsgf, whose recovery rides the return value, so Add refuses with or
+		// without the automation suite's counter; the scope only absorbs the ensures, and their count is not
+		// asserted because ensureMsgf is one-shot per callsite and Catch2 randomises test order
+		FEnsureScope EnsureScope;
+
+		Command.Add(MakeArrayView(Entities), TConstArrayView<FMassEntityHandle>());
+		INFO("Adding children with no parents gets rejected");
+		CHECK_FALSE(Command.HasWork());
+		INFO("A rejected batch records no children");
+		CHECK(Command.TargetEntities.Num() == 0);
+		INFO("A rejected batch records no parents");
+		CHECK(Command.Parents.Num() == 0);
+
+		Command.Add(TConstArrayView<FMassEntityHandle>(), MakeArrayView(&Entities[0], 1));
+		INFO("Adding parents with no children gets rejected");
+		CHECK_FALSE(Command.HasWork());
+		INFO("A rejected batch records no parents");
+		CHECK(Command.Parents.Num() == 0);
+	}
+
+	Command.Add(MakeArrayView(Entities), MakeArrayView(&Entities[0], 1));
+	INFO("A valid multi-children single-parent batch gets accepted");
+	CHECK(Command.HasWork());
+	INFO("The single parent gets replicated to match the children count");
+	CHECK(Command.Parents.Num() == Entities.Num());
 }
 
 } // namespace UE::Mass::LLT

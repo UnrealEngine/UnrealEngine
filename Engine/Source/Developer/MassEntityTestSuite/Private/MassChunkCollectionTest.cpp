@@ -842,6 +842,11 @@ IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_ExportHandles, "
  * Covers the stale-range guard in ExecutionFunctionForChunk, which is the per-range entry point the parallel
  * path uses; ParallelExecutionFlags::Force keeps the call off the serial fallback. Before the guard the stale
  * range indexed Chunks directly.
+ *
+ * This case is the only live coverage of the guard: its MassTests peer is deliberately disabled, because the
+ * ensure fires on a task-graph worker and FEnsureScope's handler is thread_local, so no absorber the Catch2
+ * harness can construct sits on the raising thread. MASS_SCOPED_ENSURE_TEST has no such constraint, absorbing
+ * through the automation framework's error channel rather than a per-thread handler. Keep the coverage here.
  */
 struct FArchetypeEntityCollection_StaleRange_ParallelExecute : FArchetypeEntityCollection_StaleRangeTestBase
 {

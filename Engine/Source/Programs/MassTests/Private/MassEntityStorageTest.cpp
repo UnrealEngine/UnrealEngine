@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
+#include "MassEntityLLTTypes.h"
+
+#include "TestMacros/Assertions.h"
 
 #if WITH_MASS_CONCURRENT_RESERVE
 
@@ -386,6 +389,53 @@ TEST_CASE("Mass::Storage::Concurrent::MixedOperations", "[Mass][Storage][Concurr
 		++OpsCount;
 		CurrentOperation = FEntityStorageFixture::EEntityOperation(Fixture.RandomStream.RandRange(0, 3));
 	}
+}
+
+TEST_CASE("Mass::Storage::Concurrent::Exhaustion", "[Mass][Storage][Concurrent]")
+{
+	constexpr uint32 MaxEntitiesPerPage = 1 << 4;
+	constexpr uint32 MaxEntityCount = 1 << 6;
+	// A page is only accepted while (PageIndex + 1) * MaxEntitiesPerPage stays strictly below MaxEntityCount, so the
+	// last page is unreachable, and index 0 is the reserved invalid handle.
+	constexpr int32 ReservableCount = int32(MaxEntityCount - MaxEntitiesPerPage) - 1;
+
+	const TSharedRef<FMassEntityManager> EntityManager = MakeShareable(new FMassEntityManager());
+	EntityManager->SetDebugName(TEXT("TestEntityManager_Exhaustion"));
+
+	FMassEntityManagerStorageInitParams InitializationParams;
+	InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+	FMassEntityManager_InitParams_Concurrent& ConcurrentParams = InitializationParams.Get<FMassEntityManager_InitParams_Concurrent>();
+	ConcurrentParams.MaxEntityCount = MaxEntityCount;
+	ConcurrentParams.MaxEntitiesPerPage = MaxEntitiesPerPage;
+	EntityManager->Initialize(InitializationParams);
+
+	for (int32 Index = 0; Index < ReservableCount; ++Index)
+	{
+		INFO("Every entity up to the storage limit is expected to be reserved");
+		CHECK(EntityManager->ReserveEntity().IsSet());
+	}
+
+	{
+		// Exhaustion is reported through testableEnsureMsgf, which recovers on its return value, so the refusals
+		// below happen with or without the automation suite's counter. The scope only absorbs the ensures; the
+		// automation twin pins their exact messages and counts, which one-shot ensureMsgf makes unassertable here.
+		FEnsureScope EnsureScope;
+
+		INFO("Reserving past the storage limit is expected to produce an unset handle");
+		CHECK_FALSE(EntityManager->ReserveEntity().IsSet());
+
+		TArray<FMassEntityHandle> BatchReserved;
+		const TConstArrayView<FMassEntityHandle> BatchResult = EntityManager->BatchReserveEntities(4, BatchReserved);
+		INFO("Batch reserving past the storage limit is expected to produce no entities");
+		CHECK(BatchResult.Num() == 0);
+
+		// The creation path has to refuse the unset reservation rather than building at the sentinel index.
+		const FMassArchetypeHandle ArchetypeHandle = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct() });
+		INFO("Creating an entity past the storage limit is expected to produce an unset handle");
+		CHECK_FALSE(EntityManager->CreateEntity(ArchetypeHandle).IsSet());
+	}
+
+	EntityManager->Deinitialize();
 }
 
 #if WITH_MASSENTITY_DEBUG

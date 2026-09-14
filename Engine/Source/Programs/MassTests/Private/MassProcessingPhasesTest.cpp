@@ -5,14 +5,100 @@
 #include "MassEntityLLTTypes.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Mass/PhaseCoordinator.h"
+#include "Misc/ScopeExit.h"
 
 #include "TestHarness.h"
+#include "TestMacros/Assertions.h"
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::Mass::LLT
 {
+
+//-----------------------------------------------------------------------------
+// Helpers
+//-----------------------------------------------------------------------------
+/**
+ * RAII console-variable override, standing in for the automation suite's TGuardConsoleVariable. Tests that need
+ * a code path the CVar gates force it on rather than skipping when it is off, so the coverage does not depend on
+ * the environment's CVar state.
+ */
+struct FScopedBoolCVar
+{
+	explicit FScopedBoolCVar(const TCHAR* Name, const bool bValue)
+		: Variable(IConsoleManager::Get().FindConsoleVariable(Name))
+	{
+		// a renamed CVar would otherwise leave the test running against the ambient value, passing or failing for the wrong reason
+		INFO("The guarded console variable is expected to exist");
+		CHECK(Variable != nullptr);
+		if (Variable)
+		{
+			bPreviousValue = Variable->GetBool();
+			Variable->Set(bValue);
+		}
+	}
+	~FScopedBoolCVar()
+	{
+		if (Variable)
+		{
+			Variable->Set(bPreviousValue);
+		}
+	}
+
+private:
+	IConsoleVariable* Variable = nullptr;
+	bool bPreviousValue = false;
+};
+
+/** Joins recorded phase names, so a failed sequence assertion logs the actual and expected orders. */
+FString JoinNames(TConstArrayView<FName> Names)
+{
+	FString Result;
+	for (const FName& Name : Names)
+	{
+		if (Result.Len() > 0)
+		{
+			Result += TEXT(", ");
+		}
+		Result += Name.ToString();
+	}
+	return Result;
+}
+
+/** Game-thread task driving a coordinator-registered phase by handle - the handle-keyed sibling of FMassLLTPhaseTickTask. */
+struct FCustomPhaseTickTask
+{
+	FCustomPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const UE::Mass::FPhaseHandle InPhase, const float InDeltaTime)
+		: PhaseManager(InPhaseManager), Phase(InPhase), DeltaTime(InDeltaTime)
+	{
+	}
+
+	static TStatId GetStatId()
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomPhaseTickTask, STATGROUP_TaskGraphTasks);
+	}
+	static ENamedThreads::Type GetDesiredThread()
+	{
+		return ENamedThreads::GameThread;
+	}
+	static ESubsequentsMode::Type GetSubsequentsMode()
+	{
+		return ESubsequentsMode::TrackSubsequents;
+	}
+	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+	{
+		PhaseManager->GetPhaseCoordinator().ExecutePhase(Phase, DeltaTime, MyCompletionGraphEvent, CurrentThread);
+	}
+
+private:
+	const TSharedRef<FMassProcessingPhaseManager> PhaseManager;
+	const UE::Mass::FPhaseHandle Phase;
+	const float DeltaTime = 0.f;
+};
 
 //----------------------------------------------------------------------//
 // This test verifies the basic phase-ticking setup works: the processor
@@ -44,12 +130,8 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Setup
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::LocalQueueDispatch", "[Mass][ProcessingPhases]")
 {
-	const IConsoleVariable* UseProcessingQueueCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.UseProcessingQueue"));
-	if (UseProcessingQueueCVar == nullptr || UseProcessingQueueCVar->GetBool() == false)
-	{
-		SUCCEED("Skipped: this test requires mass.UseProcessingQueue to be enabled, so the local-queue path was never exercised.");
-		return;
-	}
+	// Forced on rather than skipped-when-off, so the coverage does not depend on the environment's CVar state.
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
 
 	PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
 	InitializePhaseManager();
@@ -85,6 +167,1512 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Local
 
 	INFO("Pumping the local queue should also run work already waiting on it");
 	CHECK(bLocalQueueTaskRan);
+}
+
+/**
+ * Appends a custom phase to a live, initialized phase manager and drives it by handle: the append has to succeed,
+ * leave the canonical phases' handles intact, and execute the custom phase's processors; malformed descriptors
+ * (duplicate name, no name, cycle markers) have to get rejected with an invalid handle.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseRegistration", "[Mass][ProcessingPhases]")
+{
+	// canonical phases run empty - only the appended custom phase hosts a processor
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandleBefore = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	UE::Mass::FPhaseDescriptor CustomPhase;
+	CustomPhase.Name = TEXT("LLTCustomPhase");
+	CustomPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(CustomPhase);
+
+	INFO("Appending a custom phase to an initialized coordinator is expected to succeed");
+	REQUIRE(CustomPhaseHandle.IsValid());
+	INFO("Appending is expected to grow the phase set by one");
+	CHECK(Coordinator.GetNumPhases() == int32(EMassProcessingPhase::MAX) + 1);
+	INFO("Canonical phase handles are expected to survive the append");
+	CHECK(PrePhysicsHandleBefore == Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+	INFO("The appended phase is expected to be findable by name");
+	CHECK(Coordinator.FindPhaseByName(CustomPhase.Name) == CustomPhaseHandle);
+
+	{
+		// every rejection below reports through a plain ensureMsgf that recovers on its return value, so the
+		// refusal happens with or without the automation suite's expected-error registrations. The scope only
+		// absorbs the ensures; counts are not asserted, since ensureMsgf is one-shot per callsite per process
+		// and Catch2 randomises test order.
+		FEnsureScope EnsureScope;
+
+		UE::Mass::FPhaseDescriptor DuplicateNamePhase;
+		DuplicateNamePhase.Name = CustomPhase.Name;
+		INFO("Registering a phase under an already-taken name is expected to get rejected");
+		CHECK_FALSE(Coordinator.RegisterPhase(DuplicateNamePhase).IsValid());
+
+		UE::Mass::FPhaseDescriptor NoneNamePhase;
+		INFO("Registering a phase without a name is expected to get rejected");
+		CHECK_FALSE(Coordinator.RegisterPhase(NoneNamePhase).IsValid());
+
+		UE::Mass::FPhaseDescriptor CycleMarkerPhase;
+		CycleMarkerPhase.Name = TEXT("LLTCycleMarkerPhase");
+		CycleMarkerPhase.bIsCycleStart = true;
+		INFO("Registering an appended phase with cycle markers is expected to get rejected");
+		CHECK_FALSE(Coordinator.RegisterPhase(CycleMarkerPhase).IsValid());
+
+		UE::Mass::FPhaseDescriptor WellKnownIdentityPhase;
+		WellKnownIdentityPhase.Name = TEXT("LLTWellKnownIdentityPhase");
+		WellKnownIdentityPhase.WellKnownPhase = EMassProcessingPhase::PrePhysics;
+		INFO("Registering an appended phase claiming a well-known phase identity is expected to get rejected");
+		CHECK_FALSE(Coordinator.RegisterPhase(WellKnownIdentityPhase).IsValid());
+	}
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+		const FGraphEventArray Prerequisites = { CompletionEvent };
+		CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), CustomPhaseHandle, DeltaTime);
+	}
+
+	WaitForCompletion();
+	INFO("The custom phase's processor is expected to have run once per custom-phase execution");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+}
+
+/**
+ * Chains a custom phase off a canonical one with ExecutePhaseDeferred: the request made at PrePhysics' end has to
+ * execute at that same boundary - after PrePhysics' command flush (deferred commands visible, none pending) and
+ * before the next canonical phase starts.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseDeferredExecution", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	const FMassEntityHandle TestEntity = EntityManager->CreateEntity(FloatsArchetype);
+	TArray<FName> FirstTickSequence;
+	bool bSequenceRecorded = false;
+	bool bCommandsPendingAtCustomStart = false;
+	bool bFragmentVisibleAtCustomStart = false;
+	bool bFragmentCommandPushed = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	UE::Mass::FPhaseDescriptor CustomPhase;
+	CustomPhase.Name = TEXT("LLTDeferredPhase");
+	CustomPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(CustomPhase);
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	const UE::Mass::FPhaseHandle StartPhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics);
+
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([&, CustomPhaseHandle](const float)
+		{
+			if (bSequenceRecorded == false)
+			{
+				FirstTickSequence.Add(TEXT("PrePhysicsEnd"));
+			}
+			if (bFragmentCommandPushed == false)
+			{
+				bFragmentCommandPushed = true;
+				EntityManager->Defer().AddFragment<FTestFragment_Int>(TestEntity);
+			}
+			PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(CustomPhaseHandle);
+		});
+	Coordinator.GetOnPhaseStart(CustomPhaseHandle).AddLambda([&](const float)
+		{
+			if (bSequenceRecorded == false)
+			{
+				FirstTickSequence.Add(TEXT("CustomStart"));
+			}
+			bCommandsPendingAtCustomStart |= EntityManager->Defer().HasPendingCommands();
+			// sampled on the first tick only - the fragment persists, so later ticks would mask a first-tick miss
+			if (bSequenceRecorded == false)
+			{
+				bFragmentVisibleAtCustomStart = (EntityManager->GetFragmentDataPtr<FTestFragment_Int>(TestEntity) != nullptr);
+			}
+		});
+	Coordinator.GetOnPhaseStart(StartPhysicsHandle).AddLambda([&](const float)
+		{
+			if (bSequenceRecorded == false)
+			{
+				FirstTickSequence.Add(TEXT("StartPhysicsStart"));
+				bSequenceRecorded = true;
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("The deferred phase is expected to have executed once per tick");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+	INFO("Expecting three recorded phase-boundary events on the first tick");
+	REQUIRE(FirstTickSequence.Num() == 3);
+	INFO("The deferred phase is expected to start after the requesting phase's end");
+	CHECK(FirstTickSequence[0] == FName(TEXT("PrePhysicsEnd")));
+	INFO("The deferred phase is expected to run at the requesting boundary");
+	CHECK(FirstTickSequence[1] == FName(TEXT("CustomStart")));
+	INFO("The next canonical phase is expected to start after the deferred phase");
+	CHECK(FirstTickSequence[2] == FName(TEXT("StartPhysicsStart")));
+	INFO("No commands are expected to be pending when the deferred phase starts");
+	CHECK_FALSE(bCommandsPendingAtCustomStart);
+	INFO("Commands deferred by the requesting phase are expected to be visible to the deferred phase");
+	CHECK(bFragmentVisibleAtCustomStart);
+}
+
+/**
+ * RegisterPhase called mid-phase (here from a phase-start delegate, with the appending phase still executing) must
+ * issue a working phase, the appended phase must be requestable from the very callback that appended it (the
+ * request executes at the appending phase's own boundary, running a real first graph build there), and the
+ * appending phase's own graph must keep executing across the append.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::MidPhaseAppend", "[Mass][ProcessingPhases]")
+{
+	PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseHandle AppendedHandle;
+	int32 AppendedPhaseStartCount = 0;
+	bool bAppended = false;
+	bool bHandleValidAtAppendSite = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&](const float)
+		{
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			if (bAppended == false)
+			{
+				bAppended = true;
+				UE::Mass::FPhaseDescriptor AppendedPhase;
+				AppendedPhase.Name = TEXT("LLTMidPhaseAppendedPhase");
+				// a seed processor so the appended phase's first execution runs a real graph build inside the boundary drain
+				AppendedPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTInitializeHookProcessor>());
+				AppendedHandle = LocalCoordinator.RegisterPhase(AppendedPhase);
+				bHandleValidAtAppendSite = AppendedHandle.IsValid();
+				if (bHandleValidAtAppendSite)
+				{
+					LocalCoordinator.GetOnPhaseStart(AppendedHandle).AddLambda([&AppendedPhaseStartCount](const float)
+						{
+							++AppendedPhaseStartCount;
+						});
+				}
+			}
+			if (AppendedHandle.IsValid())
+			{
+				LocalCoordinator.ExecutePhaseDeferred(AppendedHandle);
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("RegisterPhase is expected to succeed from inside an executing phase");
+	CHECK(bHandleValidAtAppendSite);
+	INFO("The appended phase is expected to have executed once per tick, the appending tick included");
+	CHECK(AppendedPhaseStartCount == TickIndex + 1);
+	INFO("The appending phase's own graph is expected to have kept executing across the append");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+}
+
+/**
+ * RegisterPhase called from inside a phase graph build - a seeded processor's InitializeInternal, running under
+ * FPhaseProcessorConfigurationHelper::Configure - is the harshest append site: the rebuild holds a reference to
+ * the appending phase's own build state across the call, and the first append always grows the build-state array.
+ * The append must succeed and leave that build intact.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::ConfigureWindowAppend", "[Mass][ProcessingPhases]")
+{
+	PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassLLTInitializeHookProcessor>());
+	PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseHandle AppendedHandle;
+	int32 AppendedPhaseStartCount = 0;
+	int32 HookFireCount = 0;
+
+	// OnInitializeHook is a process-wide static capturing this test's locals, so it has to be cleared before they
+	// die - including on an assertion-triggered early exit, hence the scope exit rather than a trailing statement.
+	// Graphs build at first execution, so installing it here is well ahead of the window it instruments.
+	UMassLLTInitializeHookProcessor::OnInitializeHook = [&]()
+		{
+			++HookFireCount;
+			if (AppendedHandle.IsValid())
+			{
+				return;
+			}
+			UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+			UE::Mass::FPhaseDescriptor AppendedPhase;
+			AppendedPhase.Name = TEXT("LLTConfigureWindowAppendedPhase");
+			AppendedHandle = Coordinator.RegisterPhase(AppendedPhase);
+			if (AppendedHandle.IsValid())
+			{
+				Coordinator.GetOnPhaseStart(AppendedHandle).AddLambda([&AppendedPhaseStartCount](const float)
+					{
+						++AppendedPhaseStartCount;
+					});
+				Coordinator.ExecutePhaseDeferred(AppendedHandle);
+			}
+		};
+	ON_SCOPE_EXIT
+	{
+		UMassLLTInitializeHookProcessor::OnInitializeHook = nullptr;
+	};
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("The seeded processor's InitializeInternal is expected to have run");
+	CHECK(HookFireCount > 0);
+	INFO("RegisterPhase is expected to succeed from inside the appending phase's graph build");
+	CHECK(AppendedHandle.IsValid());
+	INFO("The appended phase is expected to have executed exactly once (requested from the build-time append site only)");
+	CHECK(AppendedPhaseStartCount == 1);
+	INFO("The appending phase's graph, built around the append, is expected to have executed every tick");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+}
+
+/**
+ * RemovePhase tombstones an appended phase: its handles fail validation, its name frees for re-registration
+ * (the replacement takes a fresh slot), its graph stops executing (the seeded processor's counter freezes)
+ * and stays dead across a mid-run same-shape Initialize, its dynamic processors are dropped (a queued
+ * unregister op carrying a divergent phase index included), base phases and mid-phase calls reject removal,
+ * and a second removal of the same handle rejects.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseRemoval", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseHandle ReplacementHandle;
+	int32 OldPhaseStartCount = 0;
+	int32 NewPhaseStartCount = 0;
+	int32 NumPhasesBeforeRemoval = 0;
+	int32 NumPhasesAfterRemoval = 0;
+	int32 NumPhasesAfterReplacement = 0;
+	bool bRemovalSucceeded = false;
+	bool bBaseRemovalRejected = false;
+	bool bMidPhaseRemovalRejected = false;
+	bool bMidPhaseRemovalAttempted = false;
+	bool bDoubleRemovalRejected = false;
+	bool bNameGoneAfterRemoval = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	UE::Mass::FPhaseDescriptor RemovablePhase;
+	RemovablePhase.Name = TEXT("LLTRemovablePhase");
+	// a seeded processor gives the phase a real graph, so removal has a populated host and queue to drop
+	RemovablePhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle RemovedHandle = Coordinator.RegisterPhase(RemovablePhase);
+	REQUIRE(RemovedHandle.IsValid());
+
+	// the three rejection paths under test report through ensureMsgf, which recovers on its return value. The
+	// scope spans the whole test because one of them fires from inside a phase delegate rather than from the
+	// drive loop; it only absorbs the ensures, and the booleans below are what the test asserts.
+	FEnsureScope EnsureScope;
+
+	Coordinator.GetOnPhaseStart(RemovedHandle).AddLambda([&, RemovedHandle](const float)
+		{
+			++OldPhaseStartCount;
+			if (bMidPhaseRemovalAttempted == false)
+			{
+				bMidPhaseRemovalAttempted = true;
+				// mid-phase removal (the removable phase is executing right now) must reject and change nothing
+				bMidPhaseRemovalRejected = (PhaseManager->GetPhaseCoordinator().RemovePhase(RemovedHandle) == false);
+			}
+		});
+
+	// a dynamic processor registered with the removable phase - removal must drop it and the divergent-index
+	// unregister op queued for it below
+	UMassLLTProcessor_A* DynamicProcessor = NewTestProcessor<UMassLLTProcessor_A>(EntityManager);
+	DynamicProcessor->ExecutionFunction = [](FMassEntityManager&, FMassExecutionContext&) {};
+	Coordinator.RegisterDynamicProcessor(*DynamicProcessor, RemovedHandle);
+
+	// requested every tick, before and after removal - post-removal requests must discard quietly
+	Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)).AddLambda([&, RemovedHandle](const float)
+		{
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			LocalCoordinator.ExecutePhaseDeferred(RemovedHandle);
+			if (ReplacementHandle.IsValid())
+			{
+				LocalCoordinator.ExecutePhaseDeferred(ReplacementHandle);
+			}
+		});
+
+	for (int32 Index = 0; Index <= 3; ++Index)
+	{
+		WaitForCompletion();
+
+		if (TickIndex == 0)
+		{
+			NumPhasesBeforeRemoval = Coordinator.GetNumPhases();
+
+			// enqueued right before removal - it must discard quietly at the next boundary instead of executing
+			Coordinator.ExecutePhaseDeferred(RemovedHandle);
+			// a queued unregister carrying a divergent phase index - removal's pending-op filter must drop it
+			// by processor identity, or its apply would checkf on the already-stripped processor
+			Coordinator.UnregisterDynamicProcessor(*DynamicProcessor, Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+
+			bBaseRemovalRejected = (Coordinator.RemovePhase(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)) == false);
+			bRemovalSucceeded = Coordinator.RemovePhase(RemovedHandle);
+			bDoubleRemovalRejected = (Coordinator.RemovePhase(RemovedHandle) == false);
+			NumPhasesAfterRemoval = Coordinator.GetNumPhases();
+			bNameGoneAfterRemoval = (Coordinator.FindPhaseByName(TEXT("LLTRemovablePhase")).IsValid() == false);
+
+			UE::Mass::FPhaseDescriptor ReplacementPhase;
+			ReplacementPhase.Name = TEXT("LLTRemovablePhase");
+			ReplacementHandle = Coordinator.RegisterPhase(ReplacementPhase);
+			NumPhasesAfterReplacement = Coordinator.GetNumPhases();
+			if (ReplacementHandle.IsValid())
+			{
+				Coordinator.GetOnPhaseStart(ReplacementHandle).AddLambda([&NewPhaseStartCount](const float)
+					{
+						++NewPhaseStartCount;
+					});
+			}
+		}
+		else if (TickIndex == 1)
+		{
+			// same-shape reconfigure while running; the tombstone must stay dead through it
+			PhaseManager->Initialize(*GetTransientPackageAsObject(), PhasesConfig);
+		}
+
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("RemovePhase is expected to succeed for an appended phase");
+	CHECK(bRemovalSucceeded);
+	INFO("RemovePhase is expected to reject a base phase");
+	CHECK(bBaseRemovalRejected);
+	INFO("RemovePhase is expected to reject a call made while the phase executes");
+	CHECK(bMidPhaseRemovalRejected);
+	INFO("RemovePhase is expected to reject a second removal of the same handle");
+	CHECK(bDoubleRemovalRejected);
+	INFO("The removed phase's name is expected to stop resolving");
+	CHECK(bNameGoneAfterRemoval);
+	INFO("The removed phase's seeded processor is expected to have executed only before removal");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 1);
+	INFO("Re-registering the freed name is expected to succeed");
+	CHECK(ReplacementHandle.IsValid());
+	INFO("The replacement is expected to take a fresh slot, not the tombstoned one");
+	CHECK(ReplacementHandle != RemovedHandle);
+	INFO("Removal is expected to keep the slot (index space unchanged)");
+	CHECK(NumPhasesAfterRemoval == NumPhasesBeforeRemoval);
+	INFO("The replacement is expected to append a new slot");
+	CHECK(NumPhasesAfterReplacement == NumPhasesBeforeRemoval + 1);
+	INFO("The removed phase is expected to have executed only before removal - "
+		"the pre-removal pending request and every later stale request must discard");
+	CHECK(OldPhaseStartCount == 1);
+	INFO("The replacement phase is expected to have executed every tick since re-registration, the mid-run Initialize included");
+	CHECK(NewPhaseStartCount == 3);
+}
+
+#if WITH_MASSENTITY_DEBUG
+/**
+ * A deferred request naming a removed phase is a legal race and must discard QUIETLY. The discard is asserted
+ * through the coordinator's debug counter rather than the error channel: the stale-handle ensure a regression
+ * would fall into fires once per session and other tests legitimately absorb it, so its absence here proves
+ * nothing in a full-suite run.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::StaleRequestQuietDiscard", "[Mass][ProcessingPhases][Debug]")
+{
+	InitializePhaseManager();
+
+	int32 RemovedPhaseStartCount = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	UE::Mass::FPhaseDescriptor RemovablePhase;
+	RemovablePhase.Name = TEXT("LLTQuietDiscardPhase");
+	const UE::Mass::FPhaseHandle Handle = Coordinator.RegisterPhase(RemovablePhase);
+	REQUIRE(Handle.IsValid());
+
+	Coordinator.GetOnPhaseStart(Handle).AddLambda([&RemovedPhaseStartCount](const float)
+		{
+			++RemovedPhaseStartCount;
+		});
+
+	// request first, remove second: the request must survive to the first boundary and discard there
+	Coordinator.ExecutePhaseDeferred(Handle);
+	REQUIRE(Coordinator.RemovePhase(Handle));
+
+	for (int32 Index = 0; Index <= 1; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("A request naming a removed phase is expected to discard without executing");
+	CHECK(RemovedPhaseStartCount == 0);
+	INFO("The discard is expected to take the quiet path, not the stale-handle ensure");
+	CHECK(Coordinator.DebugGetNumQuietRequestDiscards() == 1);
+}
+#endif // WITH_MASSENTITY_DEBUG - the quiet path is only observable through the debug counter, so a config without it does not run the test
+
+/**
+ * Ordering edges execute as part of the anchor: the after-set at the anchor's boundary (transitively - an attached
+ * phase's own after-set fires too), the before-set ahead of the anchor's graph, and a multi-anchor subject
+ * executes once per anchor execution. The first tick's event order is asserted exactly.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseOrderingChain", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	TArray<FName> Sequence;
+	int32 CountA = 0;
+	int32 CountB = 0;
+	int32 CountC = 0;
+	int32 CountD = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	auto AppendCounting = [&Coordinator, &Sequence](const TCHAR* Name, int32& Counter) -> UE::Mass::FPhaseHandle
+		{
+			UE::Mass::FPhaseDescriptor Descriptor;
+			Descriptor.Name = Name;
+			const UE::Mass::FPhaseHandle Handle = Coordinator.RegisterPhase(Descriptor);
+			if (Handle.IsValid())
+			{
+				Coordinator.GetOnPhaseStart(Handle).AddLambda([&Sequence, &Counter, PhaseName = FName(Name)](const float)
+					{
+						++Counter;
+						if (Sequence.Num() < 7)
+						{
+							Sequence.Add(PhaseName);
+						}
+					});
+			}
+			return Handle;
+		};
+
+	const UE::Mass::FPhaseHandle HandleA = AppendCounting(TEXT("LLTOrderA"), CountA);
+	const UE::Mass::FPhaseHandle HandleB = AppendCounting(TEXT("LLTOrderB"), CountB);
+	const UE::Mass::FPhaseHandle HandleC = AppendCounting(TEXT("LLTOrderC"), CountC);
+	const UE::Mass::FPhaseHandle HandleD = AppendCounting(TEXT("LLTOrderD"), CountD);
+	REQUIRE((HandleA.IsValid() && HandleB.IsValid() && HandleC.IsValid() && HandleD.IsValid()));
+
+	// a real graph on one chain member, so a chained execution covers the forced-inline path with work in it
+	UE::Mass::FPhaseDescriptor SeededPhase;
+	SeededPhase.Name = TEXT("LLTOrderSeeded");
+	SeededPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle SeededHandle = Coordinator.RegisterPhase(SeededPhase);
+	REQUIRE(SeededHandle.IsValid());
+	REQUIRE(Coordinator.AddPhaseOrdering(SeededHandle, UE::Mass::EPhaseOrdering::After, HandleC));
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	const UE::Mass::FPhaseHandle StartPhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics);
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([&Sequence](const float)
+		{
+			if (Sequence.Num() < 7)
+			{
+				Sequence.Add(TEXT("PrePhysicsEnd"));
+			}
+		});
+	Coordinator.GetOnPhaseStart(StartPhysicsHandle).AddLambda([&Sequence](const float)
+		{
+			if (Sequence.Num() < 7)
+			{
+				Sequence.Add(TEXT("StartPhysicsStart"));
+			}
+		});
+
+	// A after PrePhysics; C and D after A; B before StartPhysics; D also after B (multi-anchor)
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, PrePhysicsHandle));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleC, UE::Mass::EPhaseOrdering::After, HandleA));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleD, UE::Mass::EPhaseOrdering::After, HandleA));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleB, UE::Mass::EPhaseOrdering::Before, StartPhysicsHandle));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleD, UE::Mass::EPhaseOrdering::After, HandleB));
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	const TArray<FName> ExpectedSequence = { TEXT("PrePhysicsEnd"), TEXT("LLTOrderA"), TEXT("LLTOrderC"), TEXT("LLTOrderD")
+		, TEXT("LLTOrderB"), TEXT("LLTOrderD"), TEXT("StartPhysicsStart") };
+	INFO("Attached phases are expected to execute in chain order: anchor boundary, attachment order, "
+		"before-set ahead of the anchor's start");
+	CHECK(JoinNames(Sequence) == JoinNames(ExpectedSequence));
+	INFO("A single-anchor subject is expected to execute once per tick");
+	CHECK(CountA == TickIndex + 1);
+	INFO("A transitively attached subject is expected to execute once per tick");
+	CHECK(CountC == TickIndex + 1);
+	INFO("A before-attached subject is expected to execute once per tick");
+	CHECK(CountB == TickIndex + 1);
+	INFO("A dual-anchor subject is expected to execute twice per tick");
+	CHECK(CountD == (TickIndex + 1) * 2);
+	INFO("A chain member with a real graph is expected to have run it once per tick");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+}
+
+/**
+ * AddPhaseOrdering's rejections: cycles (direct and transitive), duplicates, base-phase subjects, and
+ * self-edges all return false; RemovePhaseOrdering detaches a live edge (the subject stops auto-executing)
+ * and rejects a nonexistent one.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseOrderingValidation", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	int32 CountA = 0;
+	bool bDirectCycleRejected = false;
+	bool bTransitiveCycleRejected = false;
+	bool bBeforeListCycleRejected = false;
+	bool bDuplicateRejected = false;
+	bool bBaseSubjectRejected = false;
+	bool bSelfEdgeRejected = false;
+	bool bEdgeRemoved = false;
+	bool bMissingEdgeRemovalRejected = false;
+	int32 CountAtDetach = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = TEXT("LLTEdgePhaseA");
+	const UE::Mass::FPhaseHandle HandleA = Coordinator.RegisterPhase(Descriptor);
+	Descriptor.Name = TEXT("LLTEdgePhaseB");
+	const UE::Mass::FPhaseHandle HandleB = Coordinator.RegisterPhase(Descriptor);
+	Descriptor.Name = TEXT("LLTEdgePhaseC");
+	const UE::Mass::FPhaseHandle HandleC = Coordinator.RegisterPhase(Descriptor);
+	Descriptor.Name = TEXT("LLTEdgePhaseD");
+	const UE::Mass::FPhaseHandle HandleD = Coordinator.RegisterPhase(Descriptor);
+	REQUIRE((HandleA.IsValid() && HandleB.IsValid() && HandleC.IsValid() && HandleD.IsValid()));
+
+	Coordinator.GetOnPhaseStart(HandleA).AddLambda([&CountA](const float)
+		{
+			++CountA;
+		});
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	// A after PrePhysics (the live edge removed later); B after A; C after B
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, PrePhysicsHandle));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleB, UE::Mass::EPhaseOrdering::After, HandleA));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleC, UE::Mass::EPhaseOrdering::After, HandleB));
+
+	{
+		// each rejection is an ensureMsgf recovering on its return value; the scope absorbs them, and the
+		// booleans below are what the test actually asserts
+		FEnsureScope EnsureScope;
+
+		bDirectCycleRejected = (Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, HandleB) == false);
+		bTransitiveCycleRejected = (Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::Before, HandleC) == false);
+		// a cycle whose detection has to walk a Before list: D before A, then A after D would close the loop
+		bBeforeListCycleRejected = Coordinator.AddPhaseOrdering(HandleD, UE::Mass::EPhaseOrdering::Before, HandleA)
+			&& (Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, HandleD) == false);
+		bDuplicateRejected = (Coordinator.AddPhaseOrdering(HandleB, UE::Mass::EPhaseOrdering::After, HandleA) == false);
+		bBaseSubjectRejected = (Coordinator.AddPhaseOrdering(PrePhysicsHandle, UE::Mass::EPhaseOrdering::After, HandleA) == false);
+		bSelfEdgeRejected = (Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, HandleA) == false);
+		bMissingEdgeRemovalRejected = (Coordinator.RemovePhaseOrdering(HandleC, UE::Mass::EPhaseOrdering::After, HandleA) == false);
+	}
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		WaitForCompletion();
+		if (TickIndex == 0)
+		{
+			CountAtDetach = CountA;
+			bEdgeRemoved = Coordinator.RemovePhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, PrePhysicsHandle);
+		}
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("A direct cycle is expected to be rejected");
+	CHECK(bDirectCycleRejected);
+	INFO("A transitive cycle is expected to be rejected");
+	CHECK(bTransitiveCycleRejected);
+	INFO("A cycle reached through a Before list is expected to be rejected");
+	CHECK(bBeforeListCycleRejected);
+	INFO("A duplicate edge is expected to be rejected");
+	CHECK(bDuplicateRejected);
+	INFO("A base phase is expected to be rejected as a subject");
+	CHECK(bBaseSubjectRejected);
+	INFO("A self-edge is expected to be rejected");
+	CHECK(bSelfEdgeRejected);
+	INFO("Removing a nonexistent edge is expected to be rejected");
+	CHECK(bMissingEdgeRemovalRejected);
+	INFO("Removing a live edge is expected to succeed");
+	CHECK(bEdgeRemoved);
+	INFO("The detached subject is expected to have stopped auto-executing");
+	CHECK(CountA == CountAtDetach);
+}
+
+/**
+ * RemovePhase splices ordering edges through the removed phase, position-preservingly: with A's after-set
+ * [B, Z], B's after-set [C], and S attached before B, removing B leaves A's after-set [S, C, Z] - B's
+ * dependents (both directions) take B's slot ahead of Z, and B never executes again.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseOrderingSplice", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	TArray<FName> FirstTickSequence;
+	TArray<FName> PostRemovalSequence;
+	int32 CountB = 0;
+	int32 CountC = 0;
+	bool bRemoved = false;
+	bool bRemovalSucceeded = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	auto AppendRecording = [&](const TCHAR* Name, int32* Counter) -> UE::Mass::FPhaseHandle
+		{
+			UE::Mass::FPhaseDescriptor Descriptor;
+			Descriptor.Name = Name;
+			const UE::Mass::FPhaseHandle Handle = Coordinator.RegisterPhase(Descriptor);
+			if (Handle.IsValid())
+			{
+				Coordinator.GetOnPhaseStart(Handle).AddLambda(
+					[&FirstTickSequence, &PostRemovalSequence, &bRemoved, Counter, PhaseName = FName(Name)](const float)
+					{
+						if (Counter)
+						{
+							++(*Counter);
+						}
+						TArray<FName>& Target = bRemoved ? PostRemovalSequence : FirstTickSequence;
+						const int32 Cap = bRemoved ? 4 : 5;
+						if (Target.Num() < Cap)
+						{
+							Target.Add(PhaseName);
+						}
+					});
+			}
+			return Handle;
+		};
+
+	const UE::Mass::FPhaseHandle HandleA = AppendRecording(TEXT("LLTSpliceA"), nullptr);
+	const UE::Mass::FPhaseHandle HandleB = AppendRecording(TEXT("LLTSpliceB"), &CountB);
+	const UE::Mass::FPhaseHandle HandleC = AppendRecording(TEXT("LLTSpliceC"), &CountC);
+	const UE::Mass::FPhaseHandle HandleS = AppendRecording(TEXT("LLTSpliceS"), nullptr);
+	const UE::Mass::FPhaseHandle HandleZ = AppendRecording(TEXT("LLTSpliceZ"), nullptr);
+	REQUIRE((HandleA.IsValid() && HandleB.IsValid() && HandleC.IsValid() && HandleS.IsValid() && HandleZ.IsValid()));
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleA, UE::Mass::EPhaseOrdering::After, PrePhysicsHandle));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleB, UE::Mass::EPhaseOrdering::After, HandleA));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleZ, UE::Mass::EPhaseOrdering::After, HandleA));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleC, UE::Mass::EPhaseOrdering::After, HandleB));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleS, UE::Mass::EPhaseOrdering::Before, HandleB));
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		WaitForCompletion();
+		if (TickIndex == 0 && bRemoved == false)
+		{
+			bRemovalSucceeded = Coordinator.RemovePhase(HandleB);
+			bRemoved = true;
+		}
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("Removing the chain's middle phase is expected to succeed");
+	CHECK(bRemovalSucceeded);
+	const TArray<FName> ExpectedFirst = { TEXT("LLTSpliceA"), TEXT("LLTSpliceS"), TEXT("LLTSpliceB")
+		, TEXT("LLTSpliceC"), TEXT("LLTSpliceZ") };
+	INFO("Pre-removal, the chain is expected to run A, then B's chain (S before, C after), then Z");
+	CHECK(JoinNames(FirstTickSequence) == JoinNames(ExpectedFirst));
+	const TArray<FName> ExpectedPostRemoval = { TEXT("LLTSpliceA"), TEXT("LLTSpliceS")
+		, TEXT("LLTSpliceC"), TEXT("LLTSpliceZ") };
+	INFO("Post-removal, B's dependents are expected to hold B's position ahead of Z");
+	CHECK(JoinNames(PostRemovalSequence) == JoinNames(ExpectedPostRemoval));
+	INFO("The removed middle phase is expected to have executed only before removal");
+	CHECK(CountB == 1);
+	INFO("The chain tail is expected to have kept executing through the splice");
+	CHECK(CountC == TickIndex + 1);
+}
+
+/**
+ * Nothing may run between a chain member and its anchor: an ad-hoc deferred request pending while a chain executes
+ * must wait for the anchor's own boundary, not sneak in at a member's - the member's boundary does not drain.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::ChainMemberDrainGuard", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	TArray<FName> Sequence;
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	auto AppendRecording = [&Coordinator, &Sequence](const TCHAR* Name) -> UE::Mass::FPhaseHandle
+		{
+			UE::Mass::FPhaseDescriptor Descriptor;
+			Descriptor.Name = Name;
+			const UE::Mass::FPhaseHandle Handle = Coordinator.RegisterPhase(Descriptor);
+			if (Handle.IsValid())
+			{
+				Coordinator.GetOnPhaseStart(Handle).AddLambda([&Sequence, PhaseName = FName(Name)](const float)
+					{
+						if (Sequence.Num() < 4)
+						{
+							Sequence.Add(PhaseName);
+						}
+					});
+			}
+			return Handle;
+		};
+
+	const UE::Mass::FPhaseHandle HandleX = AppendRecording(TEXT("LLTGuardX"));
+	const UE::Mass::FPhaseHandle HandleM = AppendRecording(TEXT("LLTGuardM"));
+	const UE::Mass::FPhaseHandle HandleR = AppendRecording(TEXT("LLTGuardR"));
+	REQUIRE((HandleX.IsValid() && HandleM.IsValid() && HandleR.IsValid()));
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, HandleR](const float)
+		{
+			// pending while X's chain executes at this boundary - it must run after the whole chain
+			PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(HandleR);
+		});
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleX, UE::Mass::EPhaseOrdering::After, PrePhysicsHandle));
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleM, UE::Mass::EPhaseOrdering::Before, HandleX));
+
+	Tick();
+	WaitForCompletion();
+
+	const TArray<FName> ExpectedSequence = { TEXT("LLTGuardM"), TEXT("LLTGuardX"), TEXT("LLTGuardR") };
+	INFO("The pending request is expected to run after the whole chain, never between a member and its anchor");
+	CHECK(JoinNames(Sequence) == JoinNames(ExpectedSequence));
+}
+
+/**
+ * A drained request must not run a phase whose ordering chain reaches the boundary phase: with A's after-set
+ * containing P, a request for A pending at P's own boundary would re-execute P nested inside its completion path.
+ * The drain has to route such a request to a follow-up task - so at the moment P's trigger returns, P has executed
+ * exactly once, and A (with its chained P) only runs when the queue gets pumped afterwards.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::OrderedRequestNestingGuard", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	int32 CountP = 0;
+	int32 CountA = 0;
+	bool bRequested = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = TEXT("LLTNestingP");
+	const UE::Mass::FPhaseHandle HandleP = Coordinator.RegisterPhase(Descriptor);
+	Descriptor.Name = TEXT("LLTNestingA");
+	const UE::Mass::FPhaseHandle HandleA = Coordinator.RegisterPhase(Descriptor);
+	REQUIRE((HandleP.IsValid() && HandleA.IsValid()));
+
+	Coordinator.GetOnPhaseStart(HandleP).AddLambda([&CountP](const float)
+		{
+			++CountP;
+		});
+	Coordinator.GetOnPhaseStart(HandleA).AddLambda([&CountA](const float)
+		{
+			++CountA;
+		});
+	Coordinator.GetOnPhaseEnd(HandleP).AddLambda([this, &bRequested, HandleA](const float)
+		{
+			if (bRequested == false)
+			{
+				bRequested = true;
+				PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(HandleA);
+			}
+		});
+	REQUIRE(Coordinator.AddPhaseOrdering(HandleP, UE::Mass::EPhaseOrdering::After, HandleA));
+
+	const FGraphEventRef CompletionEventLocal = FGraphEvent::CreateGraphEvent();
+	Coordinator.ExecutePhase(HandleP, DeltaTime, CompletionEventLocal, ENamedThreads::GameThread);
+	const int32 CountPAtTriggerReturn = CountP;
+	CompletionEventLocal->DispatchSubsequents();
+	// the routed request executes from a follow-up game-thread task - give it its queue
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	INFO("At trigger return the phase is expected to have executed exactly once - "
+		"the pending request for its chain anchor must not run inside its completion path");
+	CHECK(CountPAtTriggerReturn == 1);
+	INFO("The chain anchor is expected to have executed once, from the follow-up task");
+	CHECK(CountA == 1);
+	INFO("The chained phase is expected to have executed twice in total - its own drive plus the anchor's after-set");
+	CHECK(CountP == 2);
+}
+
+/**
+ * A phase re-requesting itself from its own OnPhaseEnd must not spin the boundary that drained it: each boundary
+ * executes only the requests pending when it was reached, so a self-requeueing phase executes at most once per
+ * boundary.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseSelfRequeue", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	TArray<int32> ExecutionBoundaryIds;
+	int32 BoundaryCounter = 0;
+	int32 RemainingRequeues = 3;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	UE::Mass::FPhaseDescriptor CustomPhase;
+	CustomPhase.Name = TEXT("LLTSelfRequeuePhase");
+	CustomPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(CustomPhase);
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
+	{
+		Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(PhaseIndex)).AddLambda([&BoundaryCounter](const float)
+			{
+				++BoundaryCounter;
+			});
+	}
+
+	Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)).AddLambda(
+		[this, &bKicked, CustomPhaseHandle](const float)
+		{
+			if (bKicked == false)
+			{
+				bKicked = true;
+				PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(CustomPhaseHandle);
+			}
+		});
+	Coordinator.GetOnPhaseStart(CustomPhaseHandle).AddLambda([&ExecutionBoundaryIds, &BoundaryCounter](const float)
+		{
+			ExecutionBoundaryIds.Add(BoundaryCounter);
+		});
+	Coordinator.GetOnPhaseEnd(CustomPhaseHandle).AddLambda([this, &RemainingRequeues, CustomPhaseHandle](const float)
+		{
+			if (RemainingRequeues-- > 0)
+			{
+				PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(CustomPhaseHandle);
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("The self-requeueing phase is expected to have executed the kick plus one per requeue");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 4);
+	INFO("Expecting one recorded boundary id per execution");
+	CHECK(ExecutionBoundaryIds.Num() == 4);
+	bool bBoundariesStrictlyIncreasing = true;
+	for (int32 Index = 1; Index < ExecutionBoundaryIds.Num(); ++Index)
+	{
+		bBoundariesStrictlyIncreasing = bBoundariesStrictlyIncreasing && (ExecutionBoundaryIds[Index - 1] < ExecutionBoundaryIds[Index]);
+	}
+	INFO("Each execution is expected to land at a distinct, later boundary");
+	CHECK(bBoundariesStrictlyIncreasing);
+}
+
+/**
+ * A deferred request naming the boundary phase itself (here: a tick-driven phase re-requesting itself from its own
+ * OnPhaseEnd) cannot execute at that boundary - executing a phase from within its own completion path would
+ * re-enter its processing queue - so it executes from a follow-up task once that path unwinds.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseBoundarySelfRequest", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	int32 PrePhysicsStartCount = 0;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&PrePhysicsStartCount](const float)
+		{
+			++PrePhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, &bKicked](const float)
+		{
+			if (bKicked == false)
+			{
+				bKicked = true;
+				UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+				LocalCoordinator.ExecutePhaseDeferred(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+		// the follow-up task lands on the main game-thread queue, which nothing in this program services on its
+		// own - the automation twin gets that pumping for free from the latent-command loop between Update calls
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+	WaitForCompletion();
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	// one tick-driven execution per tick, plus exactly one deferred execution at the boundary after the kick
+	INFO("The self-requested phase is expected to have executed once per tick plus once deferred");
+	CHECK(PrePhysicsStartCount == TickIndex + 2);
+}
+
+/**
+ * A drained execution nesting a second processing queue's full run - blocking execution, cleanup, and command
+ * flush - inside the boundary phase's completion path: both the requested phase and the phase whose boundary
+ * drains the request carry processors, so both sides of the nesting are real queue runs. Completing at all is the
+ * point - a lock held across either queue's completion fan-out wedges this shape instead of finishing it.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseNonEmptyNestedDrain", "[Mass][ProcessingPhases]")
+{
+	PhasesConfig[int32(EMassProcessingPhase::PrePhysics)].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	PhasesConfig[int32(EMassProcessingPhase::StartPhysics)].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	InitializePhaseManager();
+
+	int32 StartPhysicsStartCount = 0;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	Coordinator.GetOnPhaseStart(Coordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics)).AddLambda([&StartPhysicsStartCount](const float)
+		{
+			++StartPhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)).AddLambda([this, &bKicked](const float)
+		{
+			if (bKicked == false)
+			{
+				bKicked = true;
+				// a request for a different, non-empty phase: drained at PrePhysics' boundary,
+				// it runs StartPhysics' queue nested inside PrePhysics' completion path
+				UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+				LocalCoordinator.ExecutePhaseDeferred(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics));
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	// one tick-driven execution per tick, plus exactly one nested drained execution after the kick
+	INFO("The requested non-empty phase is expected to have executed once per tick plus once from the nested drain");
+	CHECK(StartPhysicsStartCount == TickIndex + 2);
+}
+
+/**
+ * ExecutePhase called while another phase is executing must not start a second phase - the coordinator defers it
+ * to the executing phase's boundary instead. The call is made from a phase-start delegate, so what this covers is
+ * synchronous re-entry rather than the async-tail overlap a non-blocking tick group produces; both reach the gate
+ * through the same CurrentPhaseIndex state, and this way round is deterministic.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseOverlapDeferral", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	TArray<FName> Sequence;
+	FGraphEventRef DeferredCallEvent;
+	bool bEventCompleteRightAfterDeferral = true;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	UE::Mass::FPhaseDescriptor CustomPhase;
+	CustomPhase.Name = TEXT("LLTOverlapPhase");
+	CustomPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(CustomPhase);
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&, CustomPhaseHandle](const float DeltaSeconds)
+		{
+			if (bKicked)
+			{
+				return;
+			}
+			bKicked = true;
+			Sequence.Add(TEXT("PrePhysicsStart"));
+
+			// the illegal call this test is about: PrePhysics is mid-execution, so this must not run inline
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			DeferredCallEvent = FGraphEvent::CreateGraphEvent();
+			LocalCoordinator.ExecutePhase(CustomPhaseHandle, DeltaSeconds, DeferredCallEvent, ENamedThreads::GameThread);
+			DeferredCallEvent->DispatchSubsequents();
+			// the deferred call's signal has to keep the event open until the phase actually runs -
+			// a caller ordering other work against this phase relies on exactly that
+			bEventCompleteRightAfterDeferral = DeferredCallEvent->IsComplete();
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([&Sequence](const float)
+		{
+			if (Sequence.Num() == 1)
+			{
+				Sequence.Add(TEXT("PrePhysicsEnd"));
+			}
+		});
+	Coordinator.GetOnPhaseStart(CustomPhaseHandle).AddLambda([&Sequence](const float)
+		{
+			Sequence.Add(TEXT("CustomStart"));
+		});
+	Coordinator.GetOnPhaseStart(Coordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics)).AddLambda([&Sequence](const float)
+		{
+			if (Sequence.Num() == 3)
+			{
+				Sequence.Add(TEXT("StartPhysicsStart"));
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+	}
+	WaitForCompletion();
+
+	// the deferred phase belongs to the boundary of the phase that displaced it, so it has to land after that
+	// phase ended and before the driver's next phase started - not merely "somewhere later"
+	const TArray<FName> ExpectedSequence = { TEXT("PrePhysicsStart"), TEXT("PrePhysicsEnd"), TEXT("CustomStart"), TEXT("StartPhysicsStart") };
+	INFO("The deferred phase is expected to run at the executing phase's boundary, after it ended and before the next phase started");
+	CHECK(JoinNames(Sequence) == JoinNames(ExpectedSequence));
+	INFO("The deferred phase is expected to have executed exactly once - deferring must not drop or duplicate it");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 1);
+	INFO("The deferred call's completion event is expected to stay open until the phase actually runs");
+	CHECK_FALSE(bEventCompleteRightAfterDeferral);
+	INFO("The deferred call's completion event is expected to have completed once the phase ran");
+	CHECK((DeferredCallEvent.IsValid() && DeferredCallEvent->IsComplete()));
+}
+
+/**
+ * The overlap shape the gate exists for, produced asynchronously: a phase's async tail outliving its own driving
+ * task, with the next phase's task already on the game thread. Two phase tasks are dispatched back-to-back with
+ * deliberately no prerequisite between them, and the first phase's graph blocks on an event released only after
+ * the second task's trigger has returned - the overlap is guaranteed, not raced for, so the gate must defer the
+ * second phase. Both completion events resolving, in order, is the contract under test; a regression here wedges
+ * rather than fails, so the blocking wait carries a timeout backstop and completion is polled with a budget.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::AsyncPhaseOverlapDeferral", "[Mass][ProcessingPhases]")
+{
+	/** Runs a phase and records, right after the trigger returned, whether the phase had started - a deferred call returns without starting it. */
+	struct FRecordingPhaseTickTask
+	{
+		FRecordingPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase
+				, const float InDeltaTime, TFunction<void()> InAfterTrigger)
+			: PhaseManager(InPhaseManager), Phase(InPhase), DeltaTime(InDeltaTime), AfterTrigger(MoveTemp(InAfterTrigger))
+		{
+		}
+		static TStatId GetStatId()
+		{
+			RETURN_QUICK_DECLARE_CYCLE_STAT(FRecordingPhaseTickTask, STATGROUP_TaskGraphTasks);
+		}
+		static ENamedThreads::Type GetDesiredThread()
+		{
+			return ENamedThreads::GameThread;
+		}
+		static ESubsequentsMode::Type GetSubsequentsMode()
+		{
+			return ESubsequentsMode::TrackSubsequents;
+		}
+		void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+		{
+			PhaseManager->TriggerPhase(Phase, DeltaTime, MyCompletionGraphEvent, CurrentThread);
+			AfterTrigger();
+		}
+
+	private:
+		const TSharedRef<FMassProcessingPhaseManager> PhaseManager;
+		const EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
+		const float DeltaTime = 0.f;
+		TFunction<void()> AfterTrigger;
+	};
+
+	// The async tail needs both; forced on rather than skipped-when-off, so the coverage does not depend on the environment.
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+	FScopedBoolCVar ForcedFullyParallel(TEXT("mass.FullyParallel"), true);
+
+	InitializePhaseManager();
+
+	TArray<FName> Sequence;
+	int32 StartPhysicsStartCount = 0;
+	bool bDeferralObserved = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	// a worker-thread-capable payload holds PrePhysics' async tail open until the second task's trigger has
+	// returned and released it - the overlap window is deterministic, not a timing bet. The timeout is a
+	// wedge backstop only: with a working gate the release always comes first.
+	FEvent* ReleaseTailEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
+	UMassLLTProcessor_A* SlowProcessor = NewTestProcessor<UMassLLTProcessor_A>(EntityManager);
+	SlowProcessor->ExecutionFunction = [Event = ReleaseTailEvent](FMassEntityManager&, FMassExecutionContext&)
+		{
+			Event->Wait(/*WaitTime=*/10000);
+		};
+	Coordinator.RegisterDynamicProcessor(*SlowProcessor, PrePhysicsHandle);
+
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([&Sequence](const float)
+		{
+			if (Sequence.Num() == 0)
+			{
+				Sequence.Add(TEXT("PrePhysicsEnd"));
+			}
+		});
+	Coordinator.GetOnPhaseStart(Coordinator.GetPhaseHandle(EMassProcessingPhase::StartPhysics)).AddLambda([&](const float)
+		{
+			++StartPhysicsStartCount;
+			if (Sequence.Num() == 1)
+			{
+				Sequence.Add(TEXT("StartPhysicsStart"));
+			}
+		});
+
+	// deliberately no prerequisite between the two - the second task has to arrive while the first phase's tail
+	// is still in flight for the gate to engage
+	const FGraphEventRef FirstPhaseEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask()
+		.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::PrePhysics, DeltaTime);
+	const FGraphEventRef SecondPhaseEvent = TGraphTask<FRecordingPhaseTickTask>::CreateTask()
+		.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::StartPhysics, DeltaTime
+			, [&bDeferralObserved, &StartPhysicsStartCount, ReleaseTailEvent]()
+			{
+				// a deferred call returns without the phase having started; a direct one starts it inline.
+				// Only now may the first phase's graph finish - the overlap existed for the whole trigger.
+				bDeferralObserved = (StartPhysicsStartCount == 0);
+				ReleaseTailEvent->Trigger();
+			});
+
+	int32 PumpBudget = 30000;
+	while (PumpBudget-- > 0)
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		if (FirstPhaseEvent->IsComplete() && SecondPhaseEvent->IsComplete())
+		{
+			break;
+		}
+		FPlatformProcess::Sleep(0.001f);
+	}
+
+	// sampled before the waits below, which would otherwise make the two completion assertions tautological
+	const bool bFirstPhaseCompleted = FirstPhaseEvent->IsComplete();
+	const bool bSecondPhaseCompleted = SecondPhaseEvent->IsComplete();
+
+	// releases the blocked processor on the wedged path too, so the fixture's teardown wait can finish
+	ReleaseTailEvent->Trigger();
+	// the release above unblocks the tail, so both graphs can now be waited to completion. Teardown destroys the
+	// entity manager and stops the phase manager, and FPhaseCoordinator::Deinitialize ensures if a phase is still
+	// executing, so a task left in flight here would turn a failed CHECK into an unabsorbed ensure and a use-after-free
+	FTaskGraphInterface::Get().WaitUntilTaskCompletes(FirstPhaseEvent);
+	FTaskGraphInterface::Get().WaitUntilTaskCompletes(SecondPhaseEvent);
+
+	INFO("The gate is expected to have deferred the overlapping call - the second phase must not start inside its own trigger");
+	CHECK(bDeferralObserved);
+	INFO("The first phase's completion event is expected to resolve");
+	CHECK(bFirstPhaseCompleted);
+	INFO("The overlapping second phase's completion event is expected to resolve - deferral must not strand it");
+	CHECK(bSecondPhaseCompleted);
+	const TArray<FName> ExpectedSequence = { TEXT("PrePhysicsEnd"), TEXT("StartPhysicsStart") };
+	INFO("The second phase is expected to start only after the first one fully ended");
+	CHECK(JoinNames(Sequence) == JoinNames(ExpectedSequence));
+
+	// the waits above returned, so no task can still be inside the processor's Wait on this event
+	FPlatformProcess::ReturnSynchEventToPool(ReleaseTailEvent);
+}
+
+/**
+ * The follow-up-task path end to end: a phase re-requested through ExecutePhase from its own OnPhaseEnd gets
+ * gate-deferred, and the boundary drain cannot run it inside the phase's own completion path - it executes from a
+ * follow-up game-thread task after that path unwinds, still within the frame, with the deferred call's completion
+ * event resolving only once the extra execution ran.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SamePhaseGateDeferral", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	FGraphEventRef GateDeferredEvent;
+	int32 PrePhysicsStartCount = 0;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&PrePhysicsStartCount](const float)
+		{
+			++PrePhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, &GateDeferredEvent, &bKicked](const float DeltaSeconds)
+		{
+			if (bKicked)
+			{
+				return;
+			}
+			bKicked = true;
+			// re-requesting the phase from its own end: the gate defers (the phase is still executing), and the
+			// boundary cannot run it inline - the follow-up task has to
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			GateDeferredEvent = FGraphEvent::CreateGraphEvent();
+			LocalCoordinator.ExecutePhase(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)
+				, DeltaSeconds, GateDeferredEvent, ENamedThreads::GameThread);
+			GateDeferredEvent->DispatchSubsequents();
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+		// give the follow-up task a chance to run between ticks - it lands on the main game-thread queue
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+	WaitForCompletion();
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	INFO("The re-requested phase is expected to have executed once per tick plus once from the follow-up task");
+	CHECK(PrePhysicsStartCount == TickIndex + 2);
+	INFO("The deferred call's completion event is expected to have resolved with the follow-up execution");
+	CHECK((GateDeferredEvent.IsValid() && GateDeferredEvent->IsComplete()));
+}
+
+/**
+ * The local-queue sibling of the same-phase gate test: a driver that dispatches phases on the game thread's local
+ * queue and pumps only that queue (the editor's phase manager does exactly this) has to be able to resolve a
+ * same-phase deferral without anyone servicing the main queue - the follow-up task must land on the requesting
+ * call's queue, not a hardcoded one. Covers both request kinds: a gate-deferred ExecutePhase carries its own
+ * CurrentThread, while a default-argument ExecutePhaseDeferred has to resolve to the queue the coordinator learned
+ * from the driver.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::LocalQueueSamePhaseDeferral", "[Mass][ProcessingPhases]")
+{
+	// Forced on rather than skipped-when-off, so the coverage does not depend on the environment.
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+
+	InitializePhaseManager();
+
+	// the local-queue driver shape: blocking execution, phases dispatched and pumped on GameThread_Local
+	PhaseManager->SetBlockMainThreadDuringProcessing(true);
+
+	FGraphEventRef GateDeferredEvent;
+	int32 PrePhysicsStartCount = 0;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&PrePhysicsStartCount](const float)
+		{
+			++PrePhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, &GateDeferredEvent, &bKicked](const float DeltaSeconds)
+		{
+			if (bKicked)
+			{
+				return;
+			}
+			bKicked = true;
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			GateDeferredEvent = FGraphEvent::CreateGraphEvent();
+			LocalCoordinator.ExecutePhase(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)
+				, DeltaSeconds, GateDeferredEvent, ENamedThreads::GameThread_Local);
+			GateDeferredEvent->DispatchSubsequents();
+			// the default-argument flavour: this one has to resolve to the driver's queue on its own
+			LocalCoordinator.ExecutePhaseDeferred(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+		});
+
+	FGraphEventRef LocalQueueCompletionEvent;
+	for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
+	{
+		const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
+		LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
+				, ENamedThreads::GameThread_Local);
+	}
+
+	// pumping ONLY the local queue is the point: the deferral this test causes has to resolve without anything
+	// servicing the main game-thread queue
+	if (LocalQueueCompletionEvent.IsValid())
+	{
+		FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+	}
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
+
+	INFO("The phase is expected to have executed from the tick plus once per same-phase request kind");
+	CHECK(PrePhysicsStartCount == 3);
+	INFO("The deferred call's completion event is expected to have resolved from the local queue alone");
+	CHECK((GateDeferredEvent.IsValid() && GateDeferredEvent->IsComplete()));
+
+	// hygiene: if a regression parked the follow-up on the main queue, run it now rather than leaking it into the next test
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+}
+
+/**
+ * The driver-queue stamp must learn only from calls that actually execute a phase. Under a local-queue driver, a
+ * gate-deferred mid-phase ExecutePhase naming the main queue (the interloper) must not re-point the learned driver
+ * queue - a default-argument ExecutePhaseDeferred made in the same phase has to keep resolving to the local queue
+ * the driver pumps. With the stamp above the gate the interloper re-points the queue, the fire-and-forget
+ * follow-up lands where nothing pumps, and the local-pump execution count falls short - a failure, not a hang,
+ * since the wait is on the phase-task chain. The interloper's own follow-up lands on the main queue by explicit
+ * request and only runs at the hygiene pump.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::LocalQueueDriverStamp", "[Mass][ProcessingPhases]")
+{
+	// Forced on rather than skipped-when-off, so the coverage does not depend on the environment.
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+
+	InitializePhaseManager();
+	PhaseManager->SetBlockMainThreadDuringProcessing(true);
+
+	FGraphEventRef InterloperEvent;
+	int32 PrePhysicsStartCount = 0;
+	bool bKicked = false;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&PrePhysicsStartCount](const float)
+		{
+			++PrePhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, &InterloperEvent, &bKicked](const float DeltaSeconds)
+		{
+			if (bKicked)
+			{
+				return;
+			}
+			bKicked = true;
+			UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+			const UE::Mass::FPhaseHandle Handle = LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+			// the interloper: gate-deferred, naming the main queue - its thread must not get learned
+			InterloperEvent = FGraphEvent::CreateGraphEvent();
+			LocalCoordinator.ExecutePhase(Handle, DeltaSeconds, InterloperEvent, ENamedThreads::GameThread);
+			InterloperEvent->DispatchSubsequents();
+
+			// the probe: the default argument means "the driver's queue", which has to still be the local one the driver pumps
+			LocalCoordinator.ExecutePhaseDeferred(Handle);
+		});
+
+	FGraphEventRef LocalQueueCompletionEvent;
+	for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
+	{
+		const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
+		LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
+				, ENamedThreads::GameThread_Local);
+	}
+
+	if (LocalQueueCompletionEvent.IsValid())
+	{
+		FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+	}
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
+	const int32 CountAfterLocalPump = PrePhysicsStartCount;
+
+	// tick execution plus the probe's follow-up; the interloper's follow-up sits on the main queue
+	INFO("The default-argument request is expected to have resolved to the driver's local queue despite the interloper");
+	CHECK(CountAfterLocalPump == 2);
+
+	// hygiene plus completing the picture: the interloper asked for the main queue, so its follow-up runs exactly there
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	INFO("The interloper's follow-up is expected to have run from the main queue");
+	CHECK(PrePhysicsStartCount == 3);
+	INFO("The interloper's completion event is expected to have resolved once its queue was pumped");
+	CHECK((InterloperEvent.IsValid() && InterloperEvent->IsComplete()));
+}
+
+/**
+ * The chain bound: a phase that re-requests itself through ExecutePhase on every one of its own executions may
+ * only advance at driver-reached boundaries - requests made during a followed-up or drained execution wait for the
+ * next boundary the driver itself reaches. Without that (the follow-up execution escaping the drain guard), each
+ * follow-up's own boundary would drain the next request immediately and the whole budget would burn in one chain;
+ * the execution-count ceiling is what pins the difference. The request budget also bounds the failure mode, so a
+ * regression fails on the count instead of wedging the run.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SamePhaseChainBound", "[Mass][ProcessingPhases]")
+{
+	PhasesConfig[int32(EMassProcessingPhase::PrePhysics)].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	InitializePhaseManager();
+
+	TArray<FGraphEventRef> RequestEvents;
+	int32 PrePhysicsStartCount = 0;
+	int32 RemainingRequests = 100;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+
+	Coordinator.GetOnPhaseStart(PrePhysicsHandle).AddLambda([&PrePhysicsStartCount](const float)
+		{
+			++PrePhysicsStartCount;
+		});
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this, &RequestEvents, &RemainingRequests](const float DeltaSeconds)
+		{
+			// re-request from EVERY execution's end (tick-driven, drained, and followed-up alike) while the budget lasts;
+			// the last tick makes no requests so every pending one resolves in-run
+			if (RemainingRequests > 0 && TickIndex <= 1)
+			{
+				--RemainingRequests;
+				UE::Mass::FPhaseCoordinator& LocalCoordinator = PhaseManager->GetPhaseCoordinator();
+				const FGraphEventRef RequestEvent = FGraphEvent::CreateGraphEvent();
+				LocalCoordinator.ExecutePhase(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)
+					, DeltaSeconds, RequestEvent, ENamedThreads::GameThread);
+				RequestEvent->DispatchSubsequents();
+				RequestEvents.Add(RequestEvent);
+			}
+		});
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+	WaitForCompletion();
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	// the chain has to advance at all...
+	INFO("The self-chaining phase is expected to have executed several extra times");
+	CHECK(PrePhysicsStartCount >= TickIndex + 1 + 3);
+	// ...but only by one execution per pending request per driver-reached boundary: three ticks of six boundaries each cannot legitimately reach
+	// even half the request budget, while a chain advancing at its own boundaries burns the whole budget within the first tick
+	INFO("The self-chain is expected to advance only at driver-reached boundaries");
+	CHECK(PrePhysicsStartCount <= 40);
+
+	bool bAllRequestEventsResolved = RequestEvents.Num() > 0;
+	for (const FGraphEventRef& RequestEvent : RequestEvents)
+	{
+		bAllRequestEventsResolved = bAllRequestEventsResolved && RequestEvent->IsComplete();
+	}
+	INFO("Every chained request's completion event is expected to have resolved");
+	CHECK(bAllRequestEventsResolved);
+}
+
+/**
+ * ExecutePhaseDeferred is documented callable from any thread; every other call site in this suite is a
+ * game-thread phase delegate. This one requests from a worker task, then drives the canonical phases and expects
+ * the request to execute at the first boundary.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::CustomPhaseWorkerThreadRequest", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	UE::Mass::FPhaseDescriptor CustomPhase;
+	CustomPhase.Name = TEXT("LLTWorkerRequestedPhase");
+	CustomPhase.SeedProcessors.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(CustomPhase);
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		// the request is made off the game thread and has to be in the queue before the phases run
+		const FGraphEventRef RequestEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([this, CustomPhaseHandle]()
+			{
+				PhaseManager->GetPhaseCoordinator().ExecutePhaseDeferred(CustomPhaseHandle);
+			}, TStatId(), nullptr, ENamedThreads::AnyThread);
+		FTaskGraphInterface::Get().WaitUntilTaskCompletes(RequestEvent);
+
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("A worker-thread request is expected to execute at the next boundary, once per request");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
 }
 
 } // namespace UE::Mass::LLT

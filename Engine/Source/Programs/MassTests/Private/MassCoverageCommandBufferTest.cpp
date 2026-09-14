@@ -10,10 +10,12 @@
 #include "Mass/CommandBufferPool.h"
 #include "Mass/Commands.h"
 #include "Mass/EntityView.h"
+#include "Mass/ExecutionContext.h"
 #include "Mass/TestableEnsures.h"
 #include "Tasks/Task.h"
 
 #include "TestHarness.h"
+#include "TestMacros/Assertions.h"
 
 // Out-of-line definition of the copy-probe fragment's static counters. This is the
 // only translation unit that exercises FTestFragment_CopyProbe.
@@ -752,6 +754,181 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::Accumula
 	CHECK(Pool.DebugGetPooledBufferCount() == UE::Mass::FCommandBufferPool::MaxPooledBuffersCeiling);
 }
 #endif // WITH_MASSENTITY_DEBUG
+
+// FlushCommands(Buffer) refuses to flush while a processing scope is open (the guard is expected to trip), but
+// it still takes ownership of the caller's commands: they are appended and carried by the next flush rather
+// than dying with the caller's buffer.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::FlushDuringProcessingAppends", "[Mass][Coverage][CommandBuffer]")
+{
+	REQUIRE(EntityManager);
+
+	const FMassEntityHandle Entity = EntityManager->CreateEntity(FloatsArchetype);
+
+	TSharedPtr<FMassCommandBuffer> Buffer = MakeShared<FMassCommandBuffer>();
+	Buffer->AddFragment<FTestFragment_Int>(Entity);
+
+	{
+		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager->NewProcessingScope();
+		// the refusal is a testableEnsureMsgf whose recovery rides its return value, so the hand-over below
+		// happens with or without the automation suite's counter; the scope only absorbs the ensure, and its
+		// count is not asserted because ensureMsgf is one-shot per callsite and Catch2 randomises test order
+		FEnsureScope EnsureScope;
+		EntityManager->FlushCommands(Buffer);
+	}
+
+	INFO("The refused flush hands the commands over to the manager");
+	CHECK_FALSE(Buffer->HasPendingCommands());
+	INFO("No command has been executed while processing was still active");
+	CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
+
+	EntityManager->FlushCommands();
+
+	INFO("The handed-over command was carried by the next flush");
+	CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() != nullptr);
+}
+
+// FlushCommands(Buffer) called off the game thread refuses to flush (the guard is expected to trip) and
+// declines ownership: the caller's commands are cancelled deterministically on the calling thread. A
+// manager-owned buffer is exempt - its commands stay pending and are carried by the next regular flush.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::FlushOffGameThreadCancels", "[Mass][Coverage][CommandBuffer]")
+{
+	REQUIRE(EntityManager);
+
+	// UE::Tasks::Launch only promises a worker thread where workers exist; without them the task would run
+	// inline and the completion spin below would never be serviced
+	if (FPlatformProcess::SupportsMultithreading() == false)
+	{
+		SUCCEED("Skipped: no worker threads, so the flush could not be driven off the game thread.");
+		return;
+	}
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(FloatsArchetype, 2, Entities);
+	INFO("All requested entities have been created");
+	REQUIRE(Entities.Num() == 2);
+
+	TSharedPtr<FMassCommandBuffer> ExternalBuffer = MakeShared<FMassCommandBuffer>();
+	ExternalBuffer->AddFragment<FTestFragment_Int>(Entities[0]);
+
+	// execution contexts alias the manager's currently open buffer (see CreateExecutionContext), which is
+	// how a manager-owned buffer legitimately ends up passed to FlushCommands
+	FMassExecutionContext ExecutionContext = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
+	const TSharedPtr<FMassCommandBuffer> ManagerBuffer = ExecutionContext.GetSharedDeferredCommandBuffer();
+	INFO("The execution context aliases a manager-owned buffer");
+	REQUIRE(ManagerBuffer.Get() != nullptr);
+	ManagerBuffer->AddFragment<FTestFragment_Int>(Entities[1]);
+
+	bool bRanOnGameThread = true;
+	{
+		// the cancellation logs a production Warning unconditionally, on this test's PASS path. Unlike
+		// FEnsureScope's handler the verbosity override is category-global rather than thread_local, so one
+		// constructed here covers the worker's log.
+		FExpectMassWarnings ExpectedCancellationWarning;
+
+		const UE::Tasks::FTask FlushTask = UE::Tasks::Launch(TEXT("Mass Test Off-Thread Flush"),
+			[this, &ExternalBuffer, &ManagerBuffer, &bRanOnGameThread]()
+			{
+				// constructed inside the task on purpose: FEnsureScope installs a thread_local handler, so one built
+				// on the game thread would not absorb the IsInGameThread ensure this task is here to trip
+				FEnsureScope EnsureScope;
+				bRanOnGameThread = IsInGameThread();
+				EntityManager->FlushCommands(ExternalBuffer);
+				EntityManager->FlushCommands(ManagerBuffer);
+			});
+
+		// busy-wait rather than Wait(): waiting could retract the task and run it inline on the game thread,
+		// which would flush for real instead of exercising the off-thread refusal
+		while (FlushTask.IsCompleted() == false)
+		{
+			FPlatformProcess::Yield();
+		}
+	}
+	INFO("The flushing task ran off the game thread");
+	CHECK_FALSE(bRanOnGameThread);
+
+	INFO("The off-thread flush cancelled the external buffer's commands");
+	CHECK_FALSE(ExternalBuffer->HasPendingCommands());
+	INFO("The off-thread flush left the manager-owned buffer's commands pending");
+	CHECK(ManagerBuffer->HasPendingCommands());
+
+	EntityManager->FlushCommands();
+
+	INFO("The cancelled command never ran");
+	CHECK(FMassEntityView(*EntityManager, Entities[0]).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
+	INFO("The manager-owned buffer's command was carried by the regular flush");
+	CHECK(FMassEntityView(*EntityManager, Entities[1]).GetFragmentDataPtr<FTestFragment_Int>() != nullptr);
+}
+
+// The uninitialized/deinitialized failure path: a manager that cannot run commands cancels the buffer's
+// commands regardless of ownership - with no flush left to carry them, the manager-owned exemption the
+// other failure paths grant does not apply here.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::FlushOnUninitializedManagerCancels", "[Mass][Coverage][CommandBuffer]")
+{
+	REQUIRE(EntityManager);
+
+	// command content never executes on these managers, so an entity of the test's own manager will do
+	const FMassEntityHandle Entity = EntityManager->CreateEntity(FloatsArchetype);
+
+	{
+		const TSharedRef<FMassEntityManager> UninitializedManager = MakeShareable(new FMassEntityManager());
+		const TSharedPtr<FMassCommandBuffer> Buffer = MakeShared<FMassCommandBuffer>();
+		Buffer->AddFragment<FTestFragment_Int>(Entity);
+
+		{
+			// the uninitialized branch logs a production Warning on this test's PASS path
+			FExpectMassWarnings ExpectedUninitializedWarning;
+			UninitializedManager->FlushCommands(Buffer);
+		}
+		INFO("The uninitialized manager cancelled the external buffer's commands");
+		CHECK_FALSE(Buffer->HasPendingCommands());
+		// an emptied buffer alone cannot tell cancellation from execution; the fragment's absence can
+		INFO("The cancelled command never ran");
+		CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
+	}
+
+	{
+		// a processing scope can be opened on a manager that was never initialized - NewProcessingScope only
+		// touches the window state built by the constructor - and the uninitialized state has to win over the
+		// during-processing hand-over, whose AppendCommands would reach into the still-unpopulated
+		// DeferredCommandBuffers. No FEnsureScope: the initialization-state branch returns before the
+		// processing ensure, so a regression announces itself
+		const TSharedRef<FMassEntityManager> UninitializedManager = MakeShareable(new FMassEntityManager());
+		const TSharedPtr<FMassCommandBuffer> Buffer = MakeShared<FMassCommandBuffer>();
+		Buffer->AddFragment<FTestFragment_Int>(Entity);
+
+		FMassEntityManager::FScopedProcessing ProcessingScope = UninitializedManager->NewProcessingScope();
+		{
+			FExpectMassWarnings ExpectedUninitializedWarning;
+			UninitializedManager->FlushCommands(Buffer);
+		}
+		INFO("The uninitialized manager cancelled the commands rather than handing them over");
+		CHECK_FALSE(Buffer->HasPendingCommands());
+		INFO("The cancelled command never ran");
+		CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
+	}
+
+	{
+		const TSharedRef<FMassEntityManager> LocalManager = MakeShareable(new FMassEntityManager());
+		FMassEntityManagerStorageInitParams InitializationParams;
+		InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+		LocalManager->Initialize(InitializationParams);
+
+		FMassExecutionContext LocalContext = LocalManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
+		const TSharedPtr<FMassCommandBuffer> ManagerBuffer = LocalContext.GetSharedDeferredCommandBuffer();
+		INFO("The execution context aliases a manager-owned buffer");
+		REQUIRE(ManagerBuffer.Get() != nullptr);
+
+		LocalManager->Deinitialize();
+		// pushed after Deinitialize's clean-up, so the buffer holds pending commands on the deinitialized path
+		ManagerBuffer->AddFragment<FTestFragment_Int>(Entity);
+
+		LocalManager->FlushCommands(ManagerBuffer);
+		INFO("The deinitialized manager cancelled its own buffer's commands");
+		CHECK_FALSE(ManagerBuffer->HasPendingCommands());
+		INFO("The cancelled command never ran");
+		CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
+	}
+}
 
 } // namespace UE::Mass::LLT
 

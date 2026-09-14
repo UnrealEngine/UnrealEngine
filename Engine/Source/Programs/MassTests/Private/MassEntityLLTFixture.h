@@ -21,10 +21,13 @@ namespace UE::Mass::LLT
 // Named-intent RAII log clamp for negative-path tests
 //-----------------------------------------------------------------------------
 /**
- * RAII clamp for negative-path tests whose PASS behavior intentionally drives production log output
- * (which would otherwise flip the Horde step outcome on log severity alone).
- * Scope one to the exact triggering statement(s) - never to a fixture or a whole test - so that
- * unexpected Errors/Warnings outside these scopes still fail the step.
+ * RAII clamp for negative-path tests whose PASS behavior intentionally drives production log output.
+ * The verdict does not depend on it: Gauntlet's LowLevelTestNode derives the result from the Catch2
+ * report and the exit code, and neither it nor LowLevelTests.LogParser inspects log severity. What the
+ * clamp buys is a run log in which every remaining Warning is unexpected, so triaging a red run does not
+ * start by re-deriving which of them a passing test meant to emit.
+ * Scope one to the exact triggering statement(s), never to a fixture or a whole test, or it also hides
+ * the output of everything else in that scope.
  * (Guarded because the raw FLogScopedVerbosityOverride member form does not compile under NO_LOGGING.)
  * The solver-specific clamps live in MassDependencyTest.cpp (their only user).
  */

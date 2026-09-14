@@ -5,7 +5,6 @@
 #include "MassEntityLLTTypes.h"
 #include "MassArchetypeData.h"
 #include "Mass/EntityManager.h"
-#include "Mass/TestableEnsures.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/Executor.h"
 #include "Mass/ProcessingContext.h"
@@ -15,6 +14,9 @@
 #include "Algo/RemoveIf.h"
 
 #include "TestHarness.h"
+#include "TestMacros/Assertions.h"
+
+#include <atomic>
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -210,9 +212,46 @@ TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Crea
 	}
 }
 
-// @todo Re-enable once test body is implemented. Original used MASS_SCOPED_ENSURE_TEST("Invalid entity handle passed in", 2).
-DISABLED_TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Create::InvalidDuplicatesWithPayload", "[Mass][ArchetypeEntityCollection]")
+// The invalid handles are reported by a plain UE_LOGF Warning in CreateEntityRangesWithPayload, not by an
+// ensure or a check, so there is nothing for FEnsureScope to absorb and a warning does not fail the run;
+// the automation twin's MASS_SCOPED_ENSURE_TEST only pins that log's message and count.
+TEST_CASE_METHOD(FChunkCollectionFixture, "Mass::ArchetypeEntityCollection::Create::InvalidDuplicatesWithPayload", "[Mass][ArchetypeEntityCollection]")
 {
+	REQUIRE(EntityManager);
+
+	TArray<FMassEntityHandle> EntitiesSubSet;
+	TArray<FTestFragment_Int> Payload;
+
+	EntitiesSubSet.Add(FMassEntityHandle());
+	Payload.Add(FTestFragment_Int(int32(2)));
+
+	EntitiesSubSet.Add(Entities[0]);
+	Payload.Add(FTestFragment_Int(int32(0)));
+
+	EntitiesSubSet.Add(Entities[0]);
+	Payload.Add(FTestFragment_Int(int32(1)));
+
+	EntitiesSubSet.Add(FMassEntityHandle());
+	Payload.Add(FTestFragment_Int(int32(3)));
+
+	// transform typed payload array into generic one for sorting purposes
+	FStructArrayView PayloadView(Payload);
+	TArray<FMassArchetypeEntityCollectionWithPayload> Result;
+	{
+		// one Warning per invalid handle is the PASS behaviour here; the automation twin's MASS_SCOPED_ENSURE_TEST
+		// registers them, and this clamp is the harness's equivalent
+		FExpectMassWarnings ExpectedInvalidHandleWarnings;
+		FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(*EntityManager, EntitiesSubSet
+			, FMassArchetypeEntityCollection::FoldDuplicates, FMassGenericPayloadView(MakeArrayView(&PayloadView, 1)), Result);
+	}
+
+	INFO("We expect only a single result");
+	REQUIRE(Result.Num() == 1);
+	INFO("We expect only a single resulting range");
+	REQUIRE(Result[0].GetEntityCollection().GetRanges().Num() == 1);
+	INFO("We expect only a single entity in the resulting range");
+	CHECK(Result[0].GetEntityCollection().GetRanges()[0].SubchunkStart == 0);
+	CHECK(Result[0].GetEntityCollection().GetRanges()[0].Length == 1);
 }
 
 #if WITH_MASSENTITY_DEBUG
@@ -528,6 +567,28 @@ TEST_CASE_METHOD(FEmptyMiddleChunkFixture, "Mass::Entity::ZeroLengthRanges::Empt
 	CHECK_FALSE(ArchetypeData.HasSparseElementForEntity(SparseType, Entities.Last()));
 }
 
+// Regression guard rather than a reproduction, same as EmptyMiddleChunk::Destroy: the empty chunk's range
+// resolves to zero entities, and emptying a chunk frees its RawMemory, so pre-guard the export formed
+// nullptr + EntityListOffsetWithinChunk and memcpy'd zero bytes from it - UB that no build configuration
+// would have caught. The guard pins the deliberate skip.
+TEST_CASE_METHOD(FEmptyMiddleChunkFixture, "Mass::Entity::ZeroLengthRanges::EmptyMiddleChunk::ExportHandles"
+	, "[Mass][ArchetypeEntityCollection][Debug]")
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+	INFO("Emptying the middle chunk keeps the chunk count intact");
+	REQUIRE(ArchetypeData.GetChunkCount() == NumChunks);
+
+	FMassArchetypeEntityCollection Collection(FloatsArchetype);
+	INFO("Whole-archetype collection covers every chunk, the empty one included");
+	REQUIRE(Collection.GetRanges().Num() == NumChunks);
+
+	TArray<FMassEntityHandle> ExportedHandles;
+	INFO("The export reports it produced handles");
+	CHECK(Collection.ExportEntityHandles(ExportedHandles));
+	INFO("The empty chunk contributes nothing and the populated ones export in order");
+	CHECK(Algo::Compare(ExportedHandles, Entities));
+}
+
 // Drives a payload-consuming batch operation into an invalid range: destroying a trailing chunk's entities
 // removes the chunk itself, so a collection built beforehand keeps a range referring to a chunk index that
 // no longer exists. The batch must apply the ranges preceding the invalid one, then abort and report it.
@@ -552,8 +613,12 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRa
 	TArray<FTestFragment_SparseInt> Payload;
 	Payload.Init(FTestFragment_SparseInt(PayloadValue), EntityCount);
 
-	UE::Mass::Test::FInProgressTestScope TestScope;
-	const bool bApplied = ArchetypeData.BatchAddSparseElementToEntities(Collection, SparseType, FStructArrayView(Payload));
+	bool bApplied = true;
+	{
+		// the abort is reported through testableEnsureAlwaysMsgf in TryResolveRangeLength, on this thread
+		FEnsureScope ExpectedStaleRangeEnsure;
+		bApplied = ArchetypeData.BatchAddSparseElementToEntities(Collection, SparseType, FStructArrayView(Payload));
+	}
 	INFO("The batch reports it got aborted on the invalid range");
 	CHECK_FALSE(bApplied);
 	INFO("Ranges preceding the invalid one still got their payload applied");
@@ -589,7 +654,8 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRa
 		// the expected refusal drives a production Error log; clamp it so log severity alone cannot flip
 		// the step (the AITEST twin pins the message and count; this harness only has verbosity clamps)
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
-		UE::Mass::Test::FInProgressTestScope TestScope;
+		// the refusal itself is a testableEnsureAlwaysMsgf raised on this thread, so FEnsureScope absorbs it
+		FEnsureScope ExpectedRefusalEnsure;
 		bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
 			, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
 	}
@@ -630,7 +696,8 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::ShrunkC
 		// the expected refusal drives a production Error log; clamp it so log severity alone cannot flip
 		// the step (the AITEST twin pins the message and count; this harness only has verbosity clamps)
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
-		UE::Mass::Test::FInProgressTestScope TestScope;
+		// the refusal itself is a testableEnsureAlwaysMsgf raised on this thread, so FEnsureScope absorbs it
+		FEnsureScope ExpectedRefusalEnsure;
 		bApplied = ArchetypeData.BatchSetFragmentValues(Collection.GetRanges()
 			, FMassGenericPayloadViewSlice(GenericPayload, 0, Payload.Num()));
 	}
@@ -640,6 +707,83 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::ShrunkC
 	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk - 1]).Value == 0.f);
 	INFO("No partial writes: the second chunk's entities kept their values");
 	CHECK(EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entities[EntitiesPerChunk]).Value == 0.f);
+}
+
+// Covers ExportEntityHandles' rejection of a stale range, which resolves to INDEX_NONE rather than to a
+// length spanning a chunk that is gone.
+// Goes at the archetype directly because FMassArchetypeEntityCollection::ExportEntityHandles gates on
+// IsUpToDate() first, and every removal path bumps EntityOrderVersion, so a stale range implies that gate
+// fails: it is a check() that would take the process down before the guard is reached. The guard's live
+// audience is Shipping, where DO_CHECK strips that gate and the range would otherwise be read out of bounds.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRange::ExportHandles", "[Mass][ArchetypeEntityCollection][Debug]")
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+	const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(FloatsArchetype, {}, 2 * EntitiesPerChunk, Entities);
+
+	FMassArchetypeEntityCollection Collection(FloatsArchetype);
+	INFO("Whole-archetype collection covers both chunks");
+	REQUIRE(Collection.GetRanges().Num() == 2);
+
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+	Entities.SetNum(EntitiesPerChunk, EAllowShrinking::No);
+	INFO("Emptied trailing chunk got trimmed");
+	REQUIRE(ArchetypeData.GetChunkCount() == 1);
+
+	TArray<FMassEntityHandle> ExportedHandles;
+	{
+		// TryResolveRangeLength reports the stale range through testableEnsureAlwaysMsgf and recovers on the
+		// return value, so the skip happens without the automation suite's TestsInProgress counter. The scope
+		// only absorbs the ensure; the behaviour below is what is asserted.
+		FEnsureScope EnsureScope;
+		ArchetypeData.ExportEntityHandles(Collection.GetRanges(), ExportedHandles);
+	}
+
+	INFO("The surviving chunk's range still exported, the stale one contributed nothing");
+	CHECK(Algo::Compare(ExportedHandles, Entities));
+}
+
+// Covers the stale-range guard in ExecutionFunctionForChunk, which is the per-range entry point the parallel
+// path uses; ParallelExecutionFlags::Force keeps the call off the serial fallback. Before the guard the stale
+// range indexed Chunks directly.
+//
+// DISABLED in LLT: the guard reports through testableEnsureAlwaysMsgf in FMassArchetypeData::TryResolveRangeLength,
+// reached from FMassArchetypeData::ExecuteFunction on a task-graph worker. FEnsureScope installs its handler in a
+// thread_local (Core/Private/Misc/AssertionMacros.cpp:497), ParallelForEachEntityChunk queues one job per range
+// (MassCore/Private/EntityQuery.cpp) and exposes no per-job setup hook, and which worker takes the stale range is
+// the scheduler's choice - so no absorber placed in test code can sit on the raising thread. This stays covered by
+// the automation suite.
+DISABLED_TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Entity::ZeroLengthRanges::StaleRange::ParallelExecute", "[Mass][ArchetypeEntityCollection][Debug]")
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+	const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(FloatsArchetype, {}, 2 * EntitiesPerChunk, Entities);
+
+	FMassArchetypeEntityCollection Collection(FloatsArchetype);
+	INFO("Whole-archetype collection covers both chunks");
+	REQUIRE(Collection.GetRanges().Num() == 2);
+
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+	INFO("Emptied trailing chunk got trimmed");
+	REQUIRE(ArchetypeData.GetChunkCount() == 1);
+
+	FMassEntityQuery Query(EntityManager);
+	Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+
+	std::atomic<int32> ProcessedEntitiesCount = 0;
+	FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
+	// lvalue on purpose: the rvalue overload asserts the collection is up to date, which is exactly what it is not
+	Context.SetEntityCollection(Collection);
+
+	Query.ParallelForEachEntityChunk(Context, [&ProcessedEntitiesCount](FMassExecutionContext& Context)
+		{
+			ProcessedEntitiesCount += Context.GetNumEntities();
+		}, FMassEntityQuery::EParallelExecutionFlags::Force);
+
+	INFO("Only the surviving chunk's entities got processed");
+	CHECK(ProcessedEntitiesCount.load() == EntitiesPerChunk);
 }
 
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::ArchetypeEntityCollection::ExportHandles::CreatedEntities", "[Mass][ArchetypeEntityCollection][Debug]")
