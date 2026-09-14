@@ -8,6 +8,8 @@
 #include "MassProcessingPhaseManager.h"
 #include "MassEntitySettings.h"
 #include "MassEntityTestTypes.h"
+#include "Mass/TestableEnsures.h"
+#include "Misc/Optional.h"
 #include "Engine/World.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -152,6 +154,9 @@ struct FReportingPhasesTestBase : FProcessingPhasesTestBase
 
 	bool bSetUpComplete = false;
 
+	/** Emplaced by BeginTestableEnsureScope; a member, not a SetUp local, since rejections under test also fire from Update. */
+	TOptional<UE::Mass::Test::FInProgressTestScope> TestableEnsureScope;
+
 	virtual bool TrySetUp()
 	{
 		return Super::SetUp();
@@ -169,20 +174,10 @@ struct FReportingPhasesTestBase : FProcessingPhasesTestBase
 		AITEST_TRUE_LATENT("Test setup is expected to succeed", bSetUpComplete);
 	}
 
-	/**
-	 * Suppresses the error output shared by every handled ensure: the condition and message lines, "=== Handled ensure: ===",
-	 * "Stack:", blanks, the multi-line callstack, and the begin/end "stack for UAT" markers FDebug::LogFormattedMessageWithCallstack
-	 * brackets the callstack with when running under UAT (-CrashForUAT -stdout). Tests add their own patterns for the specific
-	 * ensure messages they trigger. Occurrences = -1 silently ignores any number of matches, including none.
-	 */
-	void AddExpectedEnsureSuppressions()
+	/** Callers still add an expected-error pattern per rejection message; the scope only turns the ensures into warnings. */
+	void BeginTestableEnsureScope()
 	{
-		GetTestRunner().AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
-		GetTestRunner().AddExpectedError(TEXT("stack for UAT"), EAutomationExpectedErrorFlags::Contains, -1);
+		TestableEnsureScope.Emplace();
 	}
 };
 
@@ -349,8 +344,7 @@ struct FCustomPhaseRegistrationTest : FReportingPhasesTestBase
 		bCanonicalHandleStable = (PrePhysicsHandleBefore == Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
 		bFoundByName = (Coordinator.FindPhaseByName(CustomPhase.Name) == CustomPhaseHandle);
 
-		// the rejection paths report through ensures; each fires at most once per session
-		AddExpectedEnsureSuppressions();
+		BeginTestableEnsureScope();
 		GetTestRunner().AddExpectedError(TEXT("is already registered"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("requires a valid phase name"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("cannot carry cycle markers"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -769,11 +763,8 @@ struct FPhaseRemovalTest : FReportingPhasesTestBase
 				}
 			});
 
-		// the three rejection paths under test (base phase, mid-phase, double removal) report through ensures.
-		// The stale-request quiet-discard path deliberately has its own suppression-free test
-		// (see FStaleRequestQuietDiscardTest) - a regression to an ensure there would be invisible under
-		// these blanket patterns.
-		AddExpectedEnsureSuppressions();
+		// FStaleRequestQuietDiscardTest covers the quiet-discard path outside this scope, where a regressed diagnostic stays visible.
+		BeginTestableEnsureScope();
 		GetTestRunner().AddExpectedError(TEXT("base phases are not removable"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("called while the coordinator is busy"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("called with an invalid phase handle"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -1109,7 +1100,7 @@ struct FPhaseOrderingValidationTest : FReportingPhasesTestBase
 
 		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
 
-		AddExpectedEnsureSuppressions();
+		BeginTestableEnsureScope();
 		GetTestRunner().AddExpectedError(TEXT("trigger itself"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("the edge already exists"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("base phases cannot be ordering subjects"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -2605,7 +2596,6 @@ struct FDeclaredDynamicProcessorRoutingTest : FReportingPhasesTestBase
 		DeclaredProcessor->SetProcessingPhaseName(Descriptor.Name);
 		bDeclaredRegisterAccepted = PhaseManager->RegisterDynamicProcessor(*DeclaredProcessor);
 
-		AddExpectedEnsureSuppressions();
 		GetTestRunner().AddExpectedError(TEXT("which is not registered"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("has no registration with this manager"), EAutomationExpectedErrorFlags::Contains, -1);
 
@@ -2700,7 +2690,7 @@ struct FSetPhaseSeedProcessorsTest : FReportingPhasesTestBase
 		Descriptor.Name = TEXT("TestSeedSwapPhase");
 		CustomPhaseHandle = Coordinator.RegisterPhase(Descriptor);
 
-		AddExpectedEnsureSuppressions();
+		BeginTestableEnsureScope();
 		GetTestRunner().AddExpectedError(TEXT("base phases get their seeds from Initialize"), EAutomationExpectedErrorFlags::Contains, -1);
 		GetTestRunner().AddExpectedError(TEXT("called with an invalid phase handle"), EAutomationExpectedErrorFlags::Contains, -1);
 

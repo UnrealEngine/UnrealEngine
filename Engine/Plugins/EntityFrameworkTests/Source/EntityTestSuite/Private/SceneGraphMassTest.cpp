@@ -33,6 +33,7 @@
 #include "SceneTypes.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/AutomationCommon.h"
 #include "TransformEntityComponent.h"
 
@@ -2561,7 +2562,13 @@ bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameter
 	static const TCHAR* SecondMeshAssetPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 	verse::mesh* SameWrapper = MeshComponent->Mesh.Get().Get();
 	UTEST_NOT_NULL(TEXT("The component's resolved mesh wrapper is reachable"), SameWrapper);
-	SameWrapper->SetAssetPath(SecondMeshAssetPath);
+	{
+#if !UE_BUILD_SHIPPING
+		// The path change is meant to ensure; keep an attached debugger from breaking on it.
+		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
+#endif
+		SameWrapper->SetAssetPath(SecondMeshAssetPath);
+	}
 	UTEST_EQUAL(TEXT("The path change under the snapshot is reported exactly once"), ReportedPathChanges, 1);
 
 	const FMassStaticMeshFragment* FragmentAfterReportedChange = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>();

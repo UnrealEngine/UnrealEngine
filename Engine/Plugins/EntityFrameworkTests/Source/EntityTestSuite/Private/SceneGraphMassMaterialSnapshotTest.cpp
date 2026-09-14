@@ -23,6 +23,7 @@
 #include "SceneGraphMassCVarNames.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/AutomationCommon.h"
 #include "TransformEntityComponent.h"
 
@@ -278,7 +279,13 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 
 	// A second real material rather than unassigning: in the editor UpdateSoftObjectPtr backfills an empty path from the
 	// editor asset, which would undo the change.
-	Wrapper->SetAssetPath(SecondSnapshotMaterialAssetPath);
+	{
+#if !UE_BUILD_SHIPPING
+		// The path change is meant to ensure; keep an attached debugger from breaking on it.
+		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
+#endif
+		Wrapper->SetAssetPath(SecondSnapshotMaterialAssetPath);
+	}
 	UTEST_EQUAL(TEXT("The path change under the snapshot is reported exactly once"), ReportedPathChanges, 1);
 
 	Overrides = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>();

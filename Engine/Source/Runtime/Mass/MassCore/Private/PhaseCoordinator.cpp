@@ -504,34 +504,34 @@ inline bool FPhaseCoordinator::ValidateAppendDescriptor(const FPhaseDescriptor& 
 	// an ensure rather than a check for the thread contract: with the mid-phase window open, phase-event
 	// delegates are legal append sites, and a driver running the completion path off the game thread must
 	// get a diagnosed rejection while DO_ENSURE is on rather than growing the phase arrays off-thread
-	if (!ensureMsgf(IsInGameThread()
-			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(bIsInitialized && Owner.IsValid()
-			, TEXT("%hs requires an initialized coordinator (with a live owner) - Initialize creates the state ")
-			TEXT("the appended phase's host needs, Deinitialize tears it down"), __FUNCTION__))
+	if (!testableEnsureMsgf(bIsInitialized && Owner.IsValid()
+			, "%hs requires an initialized coordinator (with a live owner) - Initialize creates the state "
+			"the appended phase's host needs, Deinitialize tears it down", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(Descriptor.Name.IsNone() == false
-			, TEXT("%hs requires a valid phase name - by-name lookups, trace regions, and the processor host's object name key on it"), __FUNCTION__))
+	if (!testableEnsureMsgf(Descriptor.Name.IsNone() == false
+			, "%hs requires a valid phase name - by-name lookups, trace regions, and the processor host's object name key on it", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(FindPhaseByName(Descriptor.Name).IsValid() == false
-			, TEXT("%hs: a phase named %s is already registered"), __FUNCTION__, *Descriptor.Name.ToString()))
+	if (!testableEnsureMsgf(FindPhaseByName(Descriptor.Name).IsValid() == false
+			, "%hs: a phase named %ls is already registered", __FUNCTION__, *Descriptor.Name.ToString()))
 	{
 		return false;
 	}
-	if (!ensureMsgf(Descriptor.bIsCycleStart == false && Descriptor.bIsCycleEnd == false
-			, TEXT("%hs: appended phases cannot carry cycle markers - pause cycles belong to the base phase set"), __FUNCTION__))
+	if (!testableEnsureMsgf(Descriptor.bIsCycleStart == false && Descriptor.bIsCycleEnd == false
+			, "%hs: appended phases cannot carry cycle markers - pause cycles belong to the base phase set", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(Descriptor.WellKnownPhase == EMassProcessingPhase::MAX
-			, TEXT("%hs: appended phases cannot claim a well-known phase identity - the canonical phases already carry those"), __FUNCTION__))
+	if (!testableEnsureMsgf(Descriptor.WellKnownPhase == EMassProcessingPhase::MAX
+			, "%hs: appended phases cannot claim a well-known phase identity - the canonical phases already carry those", __FUNCTION__))
 	{
 		return false;
 	}
@@ -576,15 +576,15 @@ FPhaseHandle FPhaseCoordinator::RegisterPhase(const FPhaseDescriptor& Descriptor
 
 bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
 {
-	if (!ensureMsgf(IsInGameThread()
-			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
-		|| !ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
-			, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, "%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs"
 			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no")
-		|| !ensureMsgf(IsValidHandle(Phase)
-			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__)
-		|| !ensureMsgf(Phase.GetIndex() >= NumBasePhases
-			, TEXT("%hs: base phases are not removable - only phases appended with RegisterPhase are"), __FUNCTION__))
+		|| !testableEnsureMsgf(IsValidHandle(Phase)
+			, "%hs called with an invalid phase handle", __FUNCTION__)
+		|| !testableEnsureMsgf(Phase.GetIndex() >= NumBasePhases
+			, "%hs: base phases are not removable - only phases appended with RegisterPhase are", __FUNCTION__))
 	{
 		return false;
 	}
@@ -669,29 +669,29 @@ bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
 
 inline bool FPhaseCoordinator::ValidateSeedReplacement(const FPhaseHandle Phase) const
 {
-	if (!ensureMsgf(IsInGameThread()
-			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
-			, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+	if (!testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, "%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs"
 			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no"))
 	{
 		return false;
 	}
-	if (!ensureMsgf(bIsInitialized && Owner.IsValid()
-			, TEXT("%hs requires an initialized coordinator (with a live owner) - the replacement recreates the phase's processor host"), __FUNCTION__))
+	if (!testableEnsureMsgf(bIsInitialized && Owner.IsValid()
+			, "%hs requires an initialized coordinator (with a live owner) - the replacement recreates the phase's processor host", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(IsValidHandle(Phase)
-			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsValidHandle(Phase)
+			, "%hs called with an invalid phase handle", __FUNCTION__))
 	{
 		return false;
 	}
-	if (!ensureMsgf(Phase.GetIndex() >= NumBasePhases
-			, TEXT("%hs: base phases get their seeds from Initialize - only phases appended with RegisterPhase are accepted"), __FUNCTION__))
+	if (!testableEnsureMsgf(Phase.GetIndex() >= NumBasePhases
+			, "%hs: base phases get their seeds from Initialize - only phases appended with RegisterPhase are accepted", __FUNCTION__))
 	{
 		return false;
 	}
@@ -783,14 +783,14 @@ bool FPhaseCoordinator::WouldOrderingCycle(const int32 SubjectIndex, const int32
 
 bool FPhaseCoordinator::AddPhaseOrdering(const FPhaseHandle Subject, const EPhaseOrdering Ordering, const FPhaseHandle Anchor)
 {
-	if (!ensureMsgf(IsInGameThread()
-			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
-		|| !ensureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
-			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__)
-		|| !ensureMsgf(Subject.GetIndex() >= NumBasePhases
-			, TEXT("%hs: base phases cannot be ordering subjects - their tick functions already drive them, an edge would run them twice"), __FUNCTION__)
-		|| !ensureMsgf(Subject != Anchor
-			, TEXT("%hs: a phase cannot be ordered against itself"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
+			, "%hs called with an invalid phase handle", __FUNCTION__)
+		|| !testableEnsureMsgf(Subject.GetIndex() >= NumBasePhases
+			, "%hs: base phases cannot be ordering subjects - their tick functions already drive them, an edge would run them twice", __FUNCTION__)
+		|| !testableEnsureMsgf(Subject != Anchor
+			, "%hs: a phase cannot be ordered against itself", __FUNCTION__))
 	{
 		return false;
 	}
@@ -798,10 +798,10 @@ bool FPhaseCoordinator::AddPhaseOrdering(const FPhaseHandle Subject, const EPhas
 	TArray<int32, TInlineAllocator<4>>& EdgeList = Ordering == EPhaseOrdering::Before
 		? Phases[Anchor.GetIndex()]->BeforePhases
 		: Phases[Anchor.GetIndex()]->AfterPhases;
-	if (!ensureMsgf(EdgeList.Contains(Subject.GetIndex()) == false
-			, TEXT("%hs: the edge already exists"), __FUNCTION__)
-		|| !ensureMsgf(WouldOrderingCycle(Subject.GetIndex(), Anchor.GetIndex()) == false
-			, TEXT("%hs: rejected - the edge would make phase %s trigger itself, directly or transitively")
+	if (!testableEnsureMsgf(EdgeList.Contains(Subject.GetIndex()) == false
+			, "%hs: the edge already exists", __FUNCTION__)
+		|| !testableEnsureMsgf(WouldOrderingCycle(Subject.GetIndex(), Anchor.GetIndex()) == false
+			, "%hs: rejected - the edge would make phase %ls trigger itself, directly or transitively"
 			, __FUNCTION__, *Phases[Anchor.GetIndex()]->Name.ToString()))
 	{
 		return false;
@@ -829,10 +829,10 @@ bool FPhaseCoordinator::AddPhaseOrdering(const FPhaseHandle Subject, const EPhas
 
 bool FPhaseCoordinator::RemovePhaseOrdering(const FPhaseHandle Subject, const EPhaseOrdering Ordering, const FPhaseHandle Anchor)
 {
-	if (!ensureMsgf(IsInGameThread()
-			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__)
-		|| !ensureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
-			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(IsValidHandle(Subject) && IsValidHandle(Anchor)
+			, "%hs called with an invalid phase handle", __FUNCTION__))
 	{
 		return false;
 	}
@@ -841,7 +841,7 @@ bool FPhaseCoordinator::RemovePhaseOrdering(const FPhaseHandle Subject, const EP
 		? Phases[Anchor.GetIndex()]->BeforePhases
 		: Phases[Anchor.GetIndex()]->AfterPhases;
 	const int32 EdgeIndex = EdgeList.IndexOfByKey(Subject.GetIndex());
-	if (!ensureMsgf(EdgeIndex != INDEX_NONE, TEXT("%hs: no such edge"), __FUNCTION__))
+	if (!testableEnsureMsgf(EdgeIndex != INDEX_NONE, "%hs: no such edge", __FUNCTION__))
 	{
 		return false;
 	}
