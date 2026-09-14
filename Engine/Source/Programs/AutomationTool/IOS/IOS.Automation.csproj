@@ -10,6 +10,7 @@
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\Platforms\IOS</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Ionic.Zip.Reduced">
@@ -31,5 +32,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Resources.Extensions" PrivateAssets="all" />
+    <!-- Required by Ionic.Zip.Reduced -->
+    <PackageReference Include="System.Security.Permissions" />
+    <PackageReference Include="System.Drawing.Common" />
   </ItemGroup>
 </Project>

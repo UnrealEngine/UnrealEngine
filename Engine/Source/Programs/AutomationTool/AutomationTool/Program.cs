@@ -13,6 +13,7 @@ using EpicGames.Core;
 using EpicGames.LogMatchers;
 using System.IO;
 using System.Collections.Generic;
+using System.Text.Json;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
 using AutomationTool;
@@ -177,58 +178,77 @@ namespace AutomationToolDriver
 			}
 		}
 
-		private static string ParseList(string Key, List<object> Value)
+		private static string ParseList(string Key, JsonElement Value)
 		{
 			string param = "-" + Key + "=";
 			bool bStart = true;
-			foreach (var Val in Value)
+			foreach (JsonElement Val in Value.EnumerateArray())
 			{
 				if (!bStart)
 				{
 					param += "+";
 				}
-				param += Val as string;
+				// Elements that are not strings contribute nothing, which is what happened when this was
+				// parsed into a List<object> and each element was cast with 'as string'
+				if (Val.ValueKind == JsonValueKind.String)
+				{
+					param += Val.GetString();
+				}
 				bStart = false;
 			}
 			return param;
 		}
 
-		private static void ParseDictionary(Dictionary<string, object> Value, List<string> Arguments)
+		/// <param name="Value">Object whose properties become arguments</param>
+		/// <param name="Arguments">Receives the arguments</param>
+		/// <param name="ExcludeKey">Property to skip, if any</param>
+		private static void ParseDictionary(JsonElement Value, List<string> Arguments, string ExcludeKey = null)
 		{
-			foreach (KeyValuePair<string, object> Pair in Value)
+			foreach (JsonProperty Pair in Value.EnumerateObject())
 			{
-				if ((Pair.Value as string) != null && !string.IsNullOrEmpty(Pair.Value as string))
+				if (ExcludeKey != null && Pair.NameEquals(ExcludeKey))
 				{
-					Arguments.Add(ParseString(Pair.Key, Pair.Value as string));
+					continue;
 				}
-				else if (Pair.Value.GetType() == typeof(bool))
+
+				// Numbers, nulls and false produce no argument. That is inherited behaviour rather than a
+				// deliberate design: the previous implementation type-tested for string, bool, list and object
+				// and silently ignored anything else.
+				switch (Pair.Value.ValueKind)
 				{
-					if ((bool)Pair.Value)
-					{
-						Arguments.Add("-" + Pair.Key);
-					}
-				}
-				else if ((Pair.Value as List<object>) != null)
-				{
-					Arguments.Add(ParseList(Pair.Key, Pair.Value as List<object>));
-				}
-				else if ((Pair.Value as Dictionary<string, object>) != null)
-				{
-					string param = "-" + Pair.Key + "=\"";
-					List<string> Args = new List<string>();
-					ParseDictionary(Pair.Value as Dictionary<string, object>, Args);
-					bool bStart = true;
-					foreach (var Arg in Args)
-					{
-						if (!bStart)
+					case JsonValueKind.String:
+						string StringValue = Pair.Value.GetString();
+						if (!string.IsNullOrEmpty(StringValue))
 						{
-							param += " ";
+							Arguments.Add(ParseString(Pair.Name, StringValue));
 						}
-						param += Arg.Replace("\"", "\'");
-						bStart = false;
-					}
-					param += "\"";
-					Arguments.Add(param);
+						break;
+
+					case JsonValueKind.True:
+						Arguments.Add("-" + Pair.Name);
+						break;
+
+					case JsonValueKind.Array:
+						Arguments.Add(ParseList(Pair.Name, Pair.Value));
+						break;
+
+					case JsonValueKind.Object:
+						string param = "-" + Pair.Name + "=\"";
+						List<string> Args = new List<string>();
+						ParseDictionary(Pair.Value, Args);
+						bool bStart = true;
+						foreach (string Arg in Args)
+						{
+							if (!bStart)
+							{
+								param += " ";
+							}
+							param += Arg.Replace("\"", "\'", StringComparison.Ordinal);
+							bStart = false;
+						}
+						param += "\"";
+						Arguments.Add(param);
+						break;
 				}
 			}
 		}
@@ -254,19 +274,30 @@ namespace AutomationToolDriver
 			{
 				if (File.Exists(Profile))
 				{
-					// find if the command has been specified
-					var text = File.ReadAllText(Profile);
-					Dictionary<string, object> RawObject = fastJSON.JSON.Instance.Parse(text) as Dictionary<string, object>;
-					List<object> Params = RawObject["scripts"] as List<object>;
-					foreach (var Script in Params)
+					// Read as text to handle any BOM that's present
+					using JsonDocument Document = JsonDocument.Parse(File.ReadAllText(Profile),
+						new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+
+					if (!Document.RootElement.TryGetProperty("scripts", out JsonElement Scripts))
 					{
-						string ScriptName = (Script as Dictionary<string, object>)["script"] as string;
-						if (!string.IsNullOrEmpty(ScriptName) && !Arguments.Contains(ScriptName))
+						throw new Exception($"Profile '{Profile}' does not contain a 'scripts' array.");
+					}
+
+					foreach (JsonElement Script in Scripts.EnumerateArray())
+					{
+						// find if the command has been specified
+						if (Script.TryGetProperty("script", out JsonElement ScriptNameValue)
+							&& ScriptNameValue.ValueKind == JsonValueKind.String)
 						{
-							Arguments.Add(ScriptName);
+							string ScriptName = ScriptNameValue.GetString();
+							if (!string.IsNullOrEmpty(ScriptName) && !Arguments.Contains(ScriptName))
+							{
+								Arguments.Add(ScriptName);
+							}
 						}
-						(Script as Dictionary<string, object>).Remove("script");
-						ParseDictionary((Script as Dictionary<string, object>), Arguments);
+
+						// 'script' names the command rather than one of its arguments, so it is not passed on
+						ParseDictionary(Script, Arguments, "script");
 					}
 				}
 			}

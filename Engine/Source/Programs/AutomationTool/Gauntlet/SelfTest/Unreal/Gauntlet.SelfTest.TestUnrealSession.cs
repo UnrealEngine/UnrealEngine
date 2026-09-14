@@ -10,7 +10,6 @@ using System.Net;
 using System.Threading;
 using System.Drawing;
 using UnrealBuildTool;
-using System.Drawing.Imaging;
 using ImageMagick;
 
 namespace Gauntlet.SelfTest

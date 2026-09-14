@@ -32,13 +32,6 @@
     <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
   </PropertyGroup>
 
-  <ItemGroup>
-    <Reference Include="fastJSON">
-      <HintPath>..\..\..\..\Binaries\ThirdParty\fastJSON\netstandard2.0\fastJSON.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-  </ItemGroup>
-
   <!-- Host-side FrameworkReference for Microsoft.AspNetCore.App. AutomationTool is the exe that
        loads Gauntlet.Automation.dll at runtime, so the ASP.NET Core shared framework must appear
        in AutomationTool's runtimeconfig.json for Kestrel (used by the Gauntlet RPC relay) to
@@ -56,20 +49,7 @@
     <None Include="..\..\..\..\Intermediate\ProjectFiles\AutomationTool.csproj.References" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="AWSSDK.S3" />
-    <PackageReference Include="AWSSDK.SecurityToken" />
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" />
-    <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" PrivateAssets="all">
-      <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="Microsoft.Build.Locator" />
-    <!-- Added as a temporary workaround to running from visual studio where the system version of dotnet is run. 
-         Adding a loader context resolves many of the issues, but it still fails when MSBuild tries to write the json -->
-    <PackageReference Include="Newtonsoft.Json" />
-  </ItemGroup>
-
-  <!-- This set of dependencies should be kept as small as possible. -->
+  <!-- This set of dependencies should be kept as small as possible -->
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="all" />

@@ -43,13 +43,4 @@
     <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
     <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>true</Private></ProjectReference>
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" PrivateAssets="all" />
-    <PackageReference Include="System.Drawing.Common" />
-    <!--Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" />
-
-    <PackageReference Include="Google.Apis.Drive.v3" PrivateAssets="all" />
-    <PackageReference Include="Google.Apis.Sheets.v4" PrivateAssets="all" />
-  </ItemGroup>
 </Project>
