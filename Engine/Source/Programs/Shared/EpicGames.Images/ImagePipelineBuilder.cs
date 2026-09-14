@@ -5,8 +5,6 @@ using ImageMagick;
 using Microsoft.Extensions.Logging;
 using System;
 
-#nullable enable
-
 namespace AutomationTool
 {
 	/// <summary>
