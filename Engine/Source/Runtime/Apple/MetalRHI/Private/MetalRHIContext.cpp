@@ -32,7 +32,7 @@ static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
 	GMetalSampleComputeEncoderTimings,
 	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
 
-static int32 GMetalConcurrentDispatch = PLATFORM_MAC;
+static int32 GMetalConcurrentDispatch = 1;
 static FAutoConsoleVariableRef CVarMetalConcurrentDispatch(
 	TEXT("rhi.Metal.ConcurrentDispatch"),
 	GMetalConcurrentDispatch,
@@ -735,6 +735,25 @@ void TMetalRHICommandContext<TEnc>::Finalize(TArray<FMetalPayload*>& OutPayloads
 
 	FlushProfilerStats();
 	
+	// A suspending chain encoder (parallel children only) leaves the command buffer in a suspended
+	// state once closed, after which WriteTimestamp can no longer target it. The teardown below
+	// closes it via RHIEndRenderPass, so take the end-of-work timestamp here while the encoder is
+	// still open — otherwise FEndWork resolves to zero and the CB's work marker is never drawn.
+	if constexpr (TEnc::bIsMetal4)
+	{
+		FMetalCommandBuffer* CommandBuffer = Encoder.GetCommandBuffer();
+		if (CommandBuffer
+			&& ChainPosition != EMetal4RenderEncoderChainPosition::Standalone
+			&& Encoder.IsAnyCommandEncoderActive()
+			&& !CommandBuffer->EndWorkTimestamp)
+		{
+			auto& Event = CommandBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
+			Event.GPUTimestampBOP = 0;
+			CommandBuffer->SetEndWorkTimestamp(&Event.GPUTimestampBOP);
+			Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &Event.GPUTimestampBOP);
+		}
+	}
+
 	if (Encoder.IsAnyCommandEncoderActive())
 	{
 		if (Encoder.IsRenderCommandEncoderActive())
@@ -863,9 +882,16 @@ void TMetalRHICommandContext<TEnc>::EndCommandBuffer()
 	check(!bWithinRenderPass);
 
 	FMetalCommandBuffer* CommandBuffer = Encoder.GetCommandBuffer();
-	auto& Event = CommandBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-	Event.GPUTimestampBOP = 0;
-	CommandBuffer->SetEndWorkTimestamp(&Event.GPUTimestampBOP);
+
+	// Finalize may already have taken this CB's end-of-work timestamp before closing a suspending
+	// chain encoder; a second FEndWork here would unbalance the profiler's work markers.
+	UE::RHI::GPUProfiler::FEvent::FEndWork* EndWorkEvent = nullptr;
+	if (!CommandBuffer->EndWorkTimestamp)
+	{
+		EndWorkEvent = &CommandBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
+		EndWorkEvent->GPUTimestampBOP = 0;
+		CommandBuffer->SetEndWorkTimestamp(&EndWorkEvent->GPUTimestampBOP);
+	}
 
 	if (Encoder.IsAnyCommandEncoderActive())
 	{
@@ -874,7 +900,10 @@ void TMetalRHICommandContext<TEnc>::EndCommandBuffer()
 
 	if constexpr (TEnc::bIsMetal4)
 	{
-		Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &Event.GPUTimestampBOP);
+		if (EndWorkEvent)
+		{
+			Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &EndWorkEvent->GPUTimestampBOP);
+		}
 	}
 
 	Encoder.EndCommandBuffer(this);

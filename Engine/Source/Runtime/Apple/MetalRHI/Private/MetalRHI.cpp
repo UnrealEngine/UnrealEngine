@@ -1354,8 +1354,11 @@ void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Brea
 
 		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
-			// Pair this End with its matching Begin via the per-context lookup. Missing entry
-			// indicates the Begin was gated out by parallel-pass handling — drop this End cleanly.
+			// Emitted unconditionally to stay balanced with the Begin. Begin and End can land on
+			// different contexts, so a missing map entry means "no samples to resolve", not "no End".
+			auto& Event = CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
+			Event.GPUTimestampBOP = 0;
+
 			TRefCountPtr<FMetalBreadcrumbInstance>* InstancePtr = ActiveBreadcrumbInstances.Find(Breadcrumb);
 			if (InstancePtr)
 			{
@@ -1365,8 +1368,7 @@ void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Brea
 				ActiveBreadcrumbInstances.Remove(Breadcrumb);
 
 				Instance->bWithinRenderPass |= bWithinRenderPass;
-				Instance->TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
-				*Instance->TimestampBOP = 0;
+				Instance->TimestampBOP = &Event.GPUTimestampBOP;
 
 				CmdBuffer->EndBreadcrumb(Instance);
 			}
