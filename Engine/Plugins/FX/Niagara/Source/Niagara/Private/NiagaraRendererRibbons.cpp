@@ -264,12 +264,15 @@ struct FNiagaraRibbonIndexBuffer final : FIndexBuffer
 	#if RHI_RAYTRACING
 		if (IsRayTracingAllowed())
 		{
-			const uint32 IndexStride = IndexBufferRHI->GetDesc().Stride;
+			const uint32 IndexStride = IndexAllocation.IndexStride;
+			// The ray tracing paths index this view from zero, so it must cover only our allocation within the shared buffer
 			SRV = RHICmdList.CreateShaderResourceView(
-				IndexBufferRHI, 
+				IndexBufferRHI,
 				FRHIViewDesc::CreateBufferSRV()
 					.SetType(FRHIViewDesc::EBufferType::Typed)
-					.SetFormat(IndexStride == 2 ? PF_R16_UINT : PF_R32_UINT));
+					.SetFormat(IndexStride == 2 ? PF_R16_UINT : PF_R32_UINT)
+					.SetOffsetInBytes(IndexAllocation.FirstIndex * IndexStride)
+					.SetNumElements(IndexAllocation.NumIndices));
 		}
 	#endif
 	}
@@ -1264,15 +1267,13 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	FRayTracingInstance RayTracingInstance;
 	RayTracingInstance.Geometry = &RayTracingGeometry;
 	RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
-	if (bDataGeneratedOnGpu == false)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
-		RayTracingGeometry.Initializer.IndexBuffer = RenderingViewResources->IndexBuffer->IndexBufferRHI;
-		RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
-		RayTracingGeometry.Initializer.IndexBufferStride = RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// TODO: Shouldn't directly modify FRayTracingGeometry initializer
+	// Packed ribbon ids are not offsets into the expanded ray tracing vertex buffer, so keep the geometry non indexed and resolve the ids in the hit group
+	RayTracingGeometry.Initializer.IndexBuffer = nullptr;
+	RayTracingGeometry.Initializer.IndexBufferOffset = 0;
+	RayTracingGeometry.Initializer.IndexBufferStride = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 	if (bDataGeneratedOnGpu)
@@ -2317,7 +2318,7 @@ inline void FNiagaraRendererRibbons::SetupMeshBatchAndCollectorResourceForView(F
 	FNiagaraRibbonVFLooseParameters VFLooseParams;
 #if RHI_RAYTRACING
 	VFLooseParams.IndexBuffer = GetSrvOrDefaultUInt(RenderingViewResources->IndexBuffer->SRV);
-	VFLooseParams.UseIndexBufferForRayTracing = bShouldUseGPUInitIndices;
+	VFLooseParams.UseIndexBufferForRayTracing = 1;
 #else
 	VFLooseParams.IndexBuffer = GetDummyUIntBuffer();
 	VFLooseParams.UseIndexBufferForRayTracing = false;
