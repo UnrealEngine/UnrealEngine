@@ -174,6 +174,12 @@ public:
 	ANALYTICS_API void End(FAnalyticsTimelineSpanHandle Handle);
 
 	/**
+	 * Ends a span by name, and force closes everything still open below it.
+	 * @param Name The name of the event to attempt to end.
+	 */
+	ANALYTICS_API void End(FName Name);
+
+	/**
 	 * Closes every open span. Use on cancel paths.
 	 */
 	ANALYTICS_API void EndAll();
@@ -330,6 +336,12 @@ private:
 	 * Ends the span at a resolved index.
 	 */
 	void EndAt(int32 Index);
+
+	/**
+	 * Ends the entire subtree at a given index.
+	 * @param Index The index to end the entire subtree of.
+	 */
+	void EndSubtreeAt(int32 Index);
 
 	/** Depth-first order, which for one line of execution is just creation order. */
 	TArray<FAnalyticsTimelineSpan> Spans;

@@ -177,6 +177,53 @@ SPAN_TEST(End)
 	return true;
 }
 
+SPAN_TEST(EndByName)
+{
+	SPAN_TIMELINE(Timeline);
+	const FAnalyticsTimelineSpanHandle Outer = Timeline.Begin(TEXT("Outer"));
+	const FAnalyticsTimelineSpanHandle Inner = Timeline.Begin(TEXT("Inner"));
+
+	SPAN_AT(2.0);
+	Timeline.End("Inner");
+	TestFalse(TEXT("End closes the span"), Timeline.Find(Inner)->IsOpen());
+	TEST_HANDLE("End rewinds the cursor to the parent", Timeline.GetCurrent(), Outer);
+	TestTrue(TEXT("And resumes it"), Timeline.IsSelfActive(Outer));
+
+	// A second End must not extend the span.
+	SPAN_AT(8.0);
+	Timeline.End("Inner");
+	TEST_NEAR("End is idempotent", Timeline.GetTotalSeconds(Inner), 2.0);
+
+	// Unknown handles are inert rather than fatal.
+	Timeline.End("DoesNotExist");
+	TEST_HANDLE("Ending nothing moves nothing", Timeline.GetCurrent(), Outer);
+
+	// Closing a span takes everything still open below it with it, however deep and whatever kind.
+	{
+		SPAN_TIMELINE(Forced);
+		const FAnalyticsTimelineSpanHandle Root = Forced.Begin(TEXT("Root"));
+		const FAnalyticsTimelineSpanHandle Mid = Forced.Begin(TEXT("Mid"));
+		const FAnalyticsTimelineSpanHandle Leaf = Forced.Begin(TEXT("Leaf"));
+		const FAnalyticsTimelineSpanHandle Wait = Forced.Begin(TEXT("Wait"), Blocking);
+
+		SPAN_AT(4.0);
+		Forced.End("Mid");
+
+		TestFalse(TEXT("The span closed"), Forced.Find(Mid)->IsOpen());
+		TestFalse(TEXT("So did the descendant below it"), Forced.Find(Leaf)->IsOpen());
+		TestFalse(TEXT("And the keyed wait below that"), Forced.Find(Wait)->IsOpen());
+		TestTrue(TEXT("The ancestor is untouched"), Forced.Find(Root)->IsOpen());
+		TEST_HANDLE("The cursor rewinds out of the closed subtree", Forced.GetCurrent(), Root);
+
+		// Nothing is left reading as "now".
+		SPAN_AT(50.0);
+		TEST_NEAR("The descendant is pinned at the end time", Forced.GetTotalSeconds(Leaf), 4.0);
+		TEST_NEAR("As is the wait", Forced.GetTotalSeconds(Wait), 4.0);
+	}
+
+	return true;
+}
+
 SPAN_TEST(EndAll)
 {
 	SPAN_TIMELINE(Timeline);

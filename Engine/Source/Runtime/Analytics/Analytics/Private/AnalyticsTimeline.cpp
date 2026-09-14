@@ -119,6 +119,21 @@ FAnalyticsTimelineSpanHandle FAnalyticsTimeline::Begin(FName Name, EAnalyticsTim
 	return FAnalyticsTimelineSpanHandle{Spans[NewIndex].Id};
 }
 
+void FAnalyticsTimeline::EndSubtreeAt(int32 Index)
+{
+	const int32 SubtreeEnd = FindSubtreeEnd(Index);
+	if (SubtreeEnd == INDEX_NONE)
+	{
+		return;
+	}
+
+	// Deepest first, so a span never closes while something below it is still open.
+	for (int32 Cursor = SubtreeEnd; Cursor >= Index; --Cursor)
+	{
+		EndAt(Cursor);
+	}
+}
+
 void FAnalyticsTimeline::EndAt(int32 Index)
 {
 	if (!Spans.IsValidIndex(Index))
@@ -164,17 +179,25 @@ void FAnalyticsTimeline::EndAt(int32 Index)
 void FAnalyticsTimeline::End(FAnalyticsTimelineSpanHandle Handle)
 {
 	const int32 Index = FindIndex(Handle);
-	const int32 SubtreeEnd = FindSubtreeEnd(Index);
-	if (SubtreeEnd == INDEX_NONE)
+	EndSubtreeAt(Index);
+}
+
+void FAnalyticsTimeline::End(FName Name)
+{
+	int32 SpanIdx = Spans.FindLastByPredicate([Name](const FAnalyticsTimelineSpan& Handle) {return Handle.Name == Name && Handle.IsOpen();});
+	if (SpanIdx == INDEX_NONE)
 	{
 		return;
 	}
 
-	// Deepest first, so a span never closes while something below it is still open.
-	for (int32 Cursor = SubtreeEnd; Cursor >= Index; --Cursor)
+	const int32* Index = IdToIndex.Find(Spans[SpanIdx].Id);
+	
+	if (Index == nullptr)
 	{
-		EndAt(Cursor);
+		return;
 	}
+
+	EndSubtreeAt(*Index);
 }
 
 void FAnalyticsTimeline::EndAll()
