@@ -643,6 +643,26 @@ export const TestIssueSummarySimple: React.FC<{ issue: TestIssueType }> = observ
             </Stack>
 });
 
+// hover trigger overlaid on a known-issue status indicator, showing the matched issue's status/name/summary
+export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, directionalHint?: DirectionalHint, triggerStyle?: React.CSSProperties }> = ({ issue, directionalHint, triggerStyle }) => {
+    return <HoverCard
+                plainCardProps={{
+                    onRenderPlainCard: (data: TestIssueType) =>
+                        <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
+                            <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={data}/></Stack>
+                            <TestIssueDisplayNameSimple issue={data}/>
+                            <TestIssueSummarySimple issue={data}/>
+                        </Stack>,
+                    renderData: issue,
+                    directionalHint: directionalHint ?? DirectionalHint.topLeftEdge,
+                    calloutProps: { isBeakVisible: false }
+                }}
+                type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
+            >
+                <div style={{ position: 'absolute', zIndex: 100, ...triggerStyle }}/>
+            </HoverCard>
+}
+
 export const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, isAlt?: boolean }> = observer(({ issue, statusContext, isAlt }) => {
     const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
 

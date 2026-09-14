@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, List, IPage, IDetailsHeaderProps, IRenderFunction, Sticky, StickyPositionType, IColumn, DetailsList, SelectionMode, DetailsListLayoutMode, ScrollablePane, ScrollToMode, HoverCardType, HoverCard, DirectionalHint } from "@fluentui/react";
+import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, List, IPage, IDetailsHeaderProps, IRenderFunction, Sticky, StickyPositionType, IColumn, DetailsList, SelectionMode, DetailsListLayoutMode, ScrollablePane, ScrollToMode } from "@fluentui/react";
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, MetadataRef, PhaseSessionResult } from "./testData";
@@ -9,7 +9,7 @@ import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, IChe
 import { getEventStyling } from "./testAutomationEvents";
 import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid";
 import { TestIssuesModal } from "./testAutomationIssue";
-import { TestIssueDisplayNameSimple, TestIssueStatus, TestIssueSummarySimple, testIssueColor } from "./testAutomationIssueList";
+import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 
 type PhaseNavInfo = { key: string, testId: string };
@@ -73,20 +73,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                 onClick={() => onClick(group.phase.key, m)}
                                 >                                    
                                     { !!knownIssue &&
-                                        <HoverCard
-                                            plainCardProps={{
-                                                onRenderPlainCard: (issue) =>
-                                                    <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
-                                                        <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
-                                                        <TestIssueDisplayNameSimple issue={issue}/>
-                                                        <TestIssueSummarySimple issue={issue}/>
-                                                    </Stack>,
-                                                renderData: knownIssue,
-                                                directionalHint: DirectionalHint.topLeftEdge,
-                                                calloutProps: { isBeakVisible: false }
-                                            }}
-                                            type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
-                                        ><div style={{ height: 30, width: metaWidth, position: 'absolute', top: -4, left: -4, zIndex: 100 }}/></HoverCard>
+                                        <KnownTestIssueHoverCard issue={knownIssue} triggerStyle={{ height: 30, width: metaWidth, top: -4, left: -4 }} />
                                     }
                                     { !!status && <FontIcon style={{ fontSize: 12 * (iconSizeFactor + 1), color: iconColor }} iconName="Square" /> }
                                     { !!status && !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: 25, left: 0 }} iconName="StatusCircleOuter" /> }

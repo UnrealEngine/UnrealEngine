@@ -17,6 +17,8 @@ import { getJobParams, JobContext } from "./phaseCompare";
 import { getEventStyling, PhaseEventsPane } from "./testAutomationEvents";
 import { comparisonContext, PhaseComparisonPane } from "./testAutomationPhaseCompare";
 import { EventEntry } from "./testEventsModel";
+import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
+import { testIssueHandler } from "./testIssue";
 
 const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(observer(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
@@ -117,13 +119,19 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
             </Stack>
 }));
 
-const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, toggleView: (phaseKey: string) => void, onNext?: () => void, onBack?: () => void }> = memo(({ phase, expanded, toggleView, onNext, onBack }) => {
+const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, toggleView: (phaseKey: string) => void, onNext?: () => void, onBack?: () => void }> = memo(observer(({ phase, expanded, toggleView, onNext, onBack }) => {
     const onClick = useCallback(() => {
         toggleView(phase.key);
     }, [phase]);
 
+    phase.errorFingerprint && testIssueHandler.subscribeToIndexUpdate();
+
     const color = getPhaseSessionStatusColor(phase);
     const eventStyles = getEventStyling();
+    const knownIssue = useMemo(() => (phase.errorFingerprint && phase.test)
+        ? testIssueHandler.getAllIssuesByTestId(phase.test.id).find(i => i.errorFingerprints.includes(phase.errorFingerprint!) && (!phase.phaseRef || i.matchPhase(phase.phaseRef.id)))
+        : undefined,
+    [phase.errorFingerprint, phase.test, phase.phaseRef, testIssueHandler.indexUpdated]);
     return <Stack tokens={{childrenGap: 2}} disableShrink style={{cursor: "pointer" }} onClick={onClick} horizontal verticalAlign="center">
                 <Stack>
                     <Stack horizontal verticalAlign="center">
@@ -133,8 +141,10 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                         <Text style={{width: 'calc(100vw - 150px)', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "text"}} onClick={(ev) => ev.stopPropagation()}>{phase.name}</Text>
                     </Stack>
                     <Stack horizontal verticalAlign="center">
-                        <Stack style={{ paddingLeft: 5, paddingRight: 4 }}>
+                        <Stack style={{ paddingLeft: 5, paddingRight: 4, position: 'relative' }}>
+                            { !!knownIssue && <KnownTestIssueHoverCard issue={knownIssue} triggerStyle={{ height: 20, width: 20, top: -4, left: 1 }} /> }
                             <FontIcon style={{ fontSize: 12, color: color }} iconName="Square" />
+                            { !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: -4, left: 5 }} iconName="StatusCircleOuter" /> }
                         </Stack>
                         <Text style={{fontSize: 11}}>{phase.outcome}</Text>
                         {!!phase.tags &&
@@ -170,7 +180,7 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                     }
                 </Stack>
             </Stack>
-});
+}));
 
 const TestPhaseSection: React.FC<{ phase: TestPhaseStatus, handler: TestDataHandler, onCollapse: (phaseKey: string) => void, onNext: () => void, onBack: () => void }> = ({ phase, handler, onCollapse, onNext, onBack }) => {
     const toggleView = useCallback((phaseKey: string) => {
@@ -347,6 +357,9 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
                 updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);
+                if (fetchedSessionDetails.test) {
+                    testIssueHandler.query([fetchedSessionDetails.test]);
+                }
             }
         });
         setSessionDetails(undefined);
