@@ -875,12 +875,10 @@ namespace HordeServer.Jobs.TestData
 		{
 			FilterDefinition<TestSessionDocument> filter = FilterDefinition<TestSessionDocument>.Empty;
 			FilterDefinitionBuilder<TestSessionDocument> filterBuilder = Builders<TestSessionDocument>.Filter;
-			SortDefinition<TestSessionDocument> buildOrderSortDefinition = Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder);
 			SortDefinition<TestSessionDocument> groupSortDefinition = Builders<TestSessionDocument>.Sort.Combine(
 				Builders<TestSessionDocument>.Sort.Ascending(x => x.StreamId),
 				Builders<TestSessionDocument>.Sort.Ascending(x => x.NameRef),
-				buildOrderSortDefinition,
-				Builders<TestSessionDocument>.Sort.Descending(x => x.Id));
+				Builders<TestSessionDocument>.Sort.Descending(x => x.BuildCommitOrder));
 
 			filter &= filterBuilder.In(x => x.StreamId, streamIds);
 
@@ -941,35 +939,55 @@ namespace HordeServer.Jobs.TestData
 				{
 					span.SetAttribute("horde.test_data.max_sessions_per_test", maxSessionsPerTest.Value);
 
-					// Groups dynamically by (stream, test, metadata) so a test with several metadata combinations - or the same test/metadata reported in multiple requested streams - is capped per combination, not pooled.
-					BsonDocument groupStage = new BsonDocument("$group", new BsonDocument
+					results = new List<TestSessionDocument>();
+
+					StreamId? currentStreamId = null;
+					TestId? currentNameRef = null;
+					Dictionary<TestMetaId, int> lastCommitOrderByMeta = new Dictionary<TestMetaId, int>();
+					Dictionary<TestMetaId, int> commitCountByMeta = new Dictionary<TestMetaId, int>();
+
+					using (IAsyncCursor<TestSessionDocument> cursor = await _testSessions.Find(filter).Sort(groupSortDefinition).ToCursorAsync(cancellationToken))
 					{
-						{ "_id", new BsonDocument { { "s", "$sid" }, { "t", "$tid" }, { "m", "$m" } } },
-						{ "ids", new BsonDocument("$push", "$_id") },
-					});
-					BsonDocument sliceStage = new BsonDocument("$project", new BsonDocument("ids", new BsonDocument("$slice", new BsonArray { "$ids", maxSessionsPerTest.Value })));
-					BsonDocument unwindStage = new BsonDocument("$unwind", "$ids");
-					BsonDocument projectIdStage = new BsonDocument("$project", new BsonDocument("_id", "$ids"));
+						while (await cursor.MoveNextAsync(cancellationToken))
+						{
+							foreach (TestSessionDocument document in cursor.Current)
+							{
+								if (document.StreamId != currentStreamId || document.NameRef != currentNameRef)
+								{
+									currentStreamId = document.StreamId;
+									currentNameRef = document.NameRef;
+									lastCommitOrderByMeta.Clear();
+									commitCountByMeta.Clear();
+								}
 
-					// $group/$push/$slice keeps each group's own session ids ordered, but groups themselves come out in no particular order - overall order is restored below once full documents are fetched.
-					List<TestSessionId> cappedIds = (await _testSessions.Aggregate()
-						.Match(filter)
-						.Sort(groupSortDefinition)
-						.AppendStage<BsonDocument>(groupStage)
-						.AppendStage<BsonDocument>(sliceStage)
-						.AppendStage<BsonDocument>(unwindStage)
-						.AppendStage<BsonDocument>(projectIdStage)
-						.ToListAsync(cancellationToken))
-						.ConvertAll(x => new TestSessionId(x["_id"].AsObjectId));
+								int commitCount;
+								if (!lastCommitOrderByMeta.TryGetValue(document.Metadata, out int lastCommitOrder) || lastCommitOrder != document.BuildCommitOrder)
+								{
+									lastCommitOrderByMeta[document.Metadata] = document.BuildCommitOrder;
+									commitCount = commitCountByMeta.GetValueOrDefault(document.Metadata) + 1;
+									commitCountByMeta[document.Metadata] = commitCount;
+								}
+								else
+								{
+									commitCount = commitCountByMeta[document.Metadata];
+								}
 
-					results = await _testSessions.Find(Builders<TestSessionDocument>.Filter.In(x => x.Id, cappedIds)).ToListAsync(cancellationToken);
+								if (commitCount <= maxSessionsPerTest.Value)
+								{
+									results.Add(document);
+								}
+							}
+						}
+					}
 
 					// Restores overall order across (test, metadata) groups - callers like TestHealthService regroup by test id and take history.First() as "latest", which needs this to hold across metadata combinations too.
 					results = results.OrderByDescending(x => x.BuildCommitOrder).ThenByDescending(x => x.Id.Id).ToList();
+					span.SetAttribute("horde.test_data.result_count", results.Count);
 				}
 				else
 				{
-					results = await _testSessions.Find(filter).Sort(buildOrderSortDefinition).ToListAsync(cancellationToken);
+					results = await _testSessions.Find(filter).Sort(groupSortDefinition).ToListAsync(cancellationToken);
+					span.SetAttribute("horde.test_data.result_count", results.Count);
 				}
 			}
 

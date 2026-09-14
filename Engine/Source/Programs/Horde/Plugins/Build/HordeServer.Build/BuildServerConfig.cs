@@ -156,10 +156,7 @@ namespace HordeServer
 		public int TestHealthReportRemindDays { get; set; } = 14;
 
 		/// <summary>
-		/// Maximum number of test sessions to fetch per (test, metadata) pair when evaluating test health. Bounds
-		/// the per-test query fan-out so a frequently-run test cannot crowd out session history for other tests
-		/// being evaluated in the same pass. A test reporting under several metadata combinations (platform,
-		/// config, ...) is bounded independently for each one, so its total contribution can exceed this value.
+		/// Maximum number of distinct commit orders to fetch per (test, metadata) pair when evaluating test health - every session at a kept commit is included, so the actual count can exceed this.
 		/// </summary>
 		public int TestHealthMaxSessionsPerTest { get; set; } = 1000;
 

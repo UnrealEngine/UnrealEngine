@@ -956,6 +956,64 @@ namespace HordeServer.Tests.Jobs.TestData
 		}
 
 		[TestMethod]
+		public async Task FindTestSessionsMaxSessionsPerTestIncludesAlternateRunsAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines3));
+			List<(string key, BsonDocument)> items = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				items.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			// Commit 107 is reported 3 times (e.g. retries/reruns of the same build), commits 105 and 106 once each.
+			(int change, int runCount)[] builds = { (105, 1), (106, 1), (107, 3) };
+			foreach ((int change, int runCount) in builds)
+			{
+				for (int i = 0; i < runCount; i++)
+				{
+					IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+					IJobStep step = job.Batches[0].Steps[0];
+					await TestDataCollectionV2.AddAsync(job, step, items.ToArray());
+				}
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = new List<string> { _mainStreamId.ToString() } };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value!;
+			Assert.AreEqual(1, testnames.Count);
+
+			TestId testId = TestId.Parse(testnames[0].Id);
+			StreamId[] mainStream = new[] { _mainStreamId };
+
+			// Sanity check: 5 total sessions (1 + 1 + 3) when uncapped.
+			IReadOnlyList<ITestSession> uncapped = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { testId });
+			Assert.AreEqual(5, uncapped.Count);
+
+			// A cap of 2 keeps the 2 most recent commit orders (107, 106) - all 3 alternate runs at 107 are included,
+			// so the total exceeds the cap value even though only 2 distinct commit orders are retained.
+			IReadOnlyList<ITestSession> capped = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { testId }, maxSessionsPerTest: 2);
+			Assert.AreEqual(4, capped.Count);
+			Assert.AreEqual(3, capped.Count(s => s.BuildCommitId.Order == 107));
+			Assert.AreEqual(1, capped.Count(s => s.BuildCommitId.Order == 106));
+
+			// A cap of 1 keeps only the single most recent commit order (107), still including all 3 alternate runs.
+			IReadOnlyList<ITestSession> cappedToOne = await TestDataCollectionV2.FindTestSessionsAsync(mainStream, new[] { testId }, maxSessionsPerTest: 1);
+			Assert.AreEqual(3, cappedToOne.Count);
+			Assert.IsTrue(cappedToOne.All(s => s.BuildCommitId.Order == 107));
+		}
+
+		[TestMethod]
 		public async Task FindTestSessionsMaxSessionsPerTestPerMetadataAsync()
 		{
 			await TestDataService.StartAsync(CancellationToken.None);
