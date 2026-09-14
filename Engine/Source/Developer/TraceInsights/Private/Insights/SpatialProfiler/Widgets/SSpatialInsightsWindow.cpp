@@ -135,7 +135,7 @@ void SSpatialInsightsWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SSpatialInsightsWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("SpatialInsightsLayout_v1.4")
+	return FTabManager::NewLayout("SpatialInsightsLayout_v1.5")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()

@@ -200,10 +200,8 @@ TSharedRef<SDockTab> FSpatialProfilerManager::SpatialInsightsWindow_SpawnTab(con
 
 void FSpatialProfilerManager::SpatialInsightsWindow_TabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
-	if (TSharedPtr<SSpatialInsightsWindow> SpatialInsightsWindow = WeakSpatialInsightsWindow.Pin())
-	{
-		SpatialInsightsWindow->CloseAllOpenTabs();
-	}
+	OnWindowClosedEvent();
+
 	WeakSpatialInsightsWindow.Reset();
 
 	TabBeingClosed->SetOnTabClosed({});
