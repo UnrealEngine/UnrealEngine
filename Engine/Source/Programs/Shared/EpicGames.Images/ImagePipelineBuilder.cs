@@ -5,7 +5,7 @@ using ImageMagick;
 using Microsoft.Extensions.Logging;
 using System;
 
-namespace AutomationTool
+namespace EpicGames.Images
 {
 	/// <summary>
 	/// Performs a set of operations on an existing image

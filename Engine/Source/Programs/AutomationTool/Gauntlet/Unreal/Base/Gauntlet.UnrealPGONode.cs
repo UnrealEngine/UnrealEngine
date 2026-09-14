@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using AutomationTool;
+using EpicGames.Images;
 using UnrealBuildTool;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;

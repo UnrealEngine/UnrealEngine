@@ -2,7 +2,7 @@
 
 using ImageMagick;
 
-namespace AutomationTool
+namespace EpicGames.Images
 {
 	/// <summary>
 	/// Rewrites image files at a different scale, format or quality.
