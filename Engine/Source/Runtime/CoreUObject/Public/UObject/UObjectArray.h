@@ -30,7 +30,7 @@ namespace Verse
 // TODO: remote object id used to live in FUObjectItem but has been moved to UOBjectBase, the !UE_WITH_REMOTE_OBJECT_HANDLE clause can be
 // dropped to allow packing alongside remote handles. Do this as a separate, independently-tested change (it interacts
 // with the WeakObjectPtr ForceReturnObjectHandles temp-item path and the not-thread-safe packed SetObject).
-#	define UE_ENABLE_FUOBJECT_ITEM_PACKING UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE
+#	define UE_ENABLE_FUOBJECT_ITEM_PACKING (UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE)
 #endif
 
 namespace UE::GC::Private
