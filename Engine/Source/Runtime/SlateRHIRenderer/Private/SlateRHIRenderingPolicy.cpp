@@ -985,6 +985,15 @@ const FSlateClippingOp* CreateSlateClipping(FRDGBuilder& GraphBuilder, const FVe
 			TConstArrayView<FSlateClippingZone> StencilQuads = ClippingState->StencilQuads;
 			check(StencilQuads.Num() > 0);
 
+			// Add a reference here to the clip state so that the rendering thread doesn't signal 
+			// to the game thread that the clipping state is no longer needed. The rendering thread 
+			// will do that now by allocating the shared ref and shallow copy it so the clipping state
+			// can be kept alive till the rendering async task is done with it.
+			if (ClippingState->DoesSharedInstanceExist())
+			{
+				GraphBuilder.AllocObject<TSharedRef<const FSlateClippingState, ESPMode::ThreadSafe>>(ClippingState->AsShared());
+			}
+
 			// Reset the masking ID back to zero if stencil is going to overflow.
 			if (Context.MaskingId + StencilQuads.Num() > 255)
 			{

@@ -547,6 +547,7 @@ void FSlateCachedElementData::CleanupUnusedClipStates()
 		const FSlateCachedClipState& CachedState = CachedClipStates[CachedStateIdx];
 		if (CachedState.ClippingState.IsUnique())
 		{
+			RetireCachedClipState(CachedState);
 			CachedClipStates.RemoveAtSwap(CachedStateIdx);
 		}
 		else

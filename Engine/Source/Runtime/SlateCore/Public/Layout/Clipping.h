@@ -204,6 +204,7 @@ ENUM_CLASS_FLAGS(EClippingFlags)
  * Captures everything about a single draw calls clipping state.
  */
 class FSlateClippingState
+	: public TSharedFromThis<FSlateClippingState, ESPMode::ThreadSafe>
 {
 public:
 	SLATECORE_API FSlateClippingState(EClippingFlags InFlags = EClippingFlags::None);
