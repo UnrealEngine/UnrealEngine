@@ -10,6 +10,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "S3/S3Client.h"
+#include "Ssl.h"
 
 namespace ASDTool
 {
@@ -289,6 +290,12 @@ static bool UploadItems(UE::FS3Client& Client, const FUploadPSDBsArgs& Args, con
 
 int32 UploadPSDBs()
 {
+	// Load the SSL module here, on the game thread. FSslModule::Get() asserts IsInGameThread() only
+	// while the module is still unloaded, because it lazily calls FModuleManager::LoadModuleChecked.
+	// The uploads below run through ParallelFor, and S3Client's SSL context callback is the first
+	// thing that would touch the module, so without this warm-up that load lands on a worker thread.
+	FSslModule::Get();
+
 	FUploadPSDBsArgs Args;
 	if (!ParseArgs(Args))
 	{
