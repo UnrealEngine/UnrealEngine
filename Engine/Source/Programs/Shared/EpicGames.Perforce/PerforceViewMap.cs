@@ -294,18 +294,19 @@ namespace EpicGames.Perforce
 		}
 
 		/// <summary>
-		/// Parse a view map entry from a string, as returned by spec documents
+		/// Parse a view map entry from a string, as returned by spec documents. Paths containing spaces
+		/// must be enclosed in double quotes, as per Perforce convention.
 		/// </summary>
 		/// <param name="entry"></param>
 		/// <returns></returns>
 		public static PerforceViewMapEntry Parse(string entry)
 		{
-			Match match = Regex.Match(entry, @"^\s*(-?)\s*([^ ]+)\s+([^ ]+)\s*$");
+			Match match = Regex.Match(entry, "^\\s*(-?)\\s*(?:\"(?<source>[^\"]+)\"|(?<source>[^ \"]+))\\s+(?:\"(?<target>[^\"]+)\"|(?<target>[^ \"]+))\\s*$");
 			if (!match.Success)
 			{
 				throw new PerforceException($"Unable to parse view map entry: {entry}");
 			}
-			return new PerforceViewMapEntry(match.Groups[1].Length == 0, match.Groups[2].Value, match.Groups[3].Value);
+			return new PerforceViewMapEntry(match.Groups[1].Length == 0, match.Groups["source"].Value, match.Groups["target"].Value);
 		}
 
 		/// <summary>
@@ -353,8 +354,17 @@ namespace EpicGames.Perforce
 			{
 				builder.Append('-');
 			}
-			builder.Append($"{SourcePrefix}{Wildcard}{SourceSuffix} {TargetPrefix}{Wildcard}{TargetSuffix}");
+			builder.Append(Quote(Source));
+			builder.Append(' ');
+			builder.Append(Quote(Target));
 			return builder.ToString();
 		}
+
+		/// <summary>
+		/// Encloses a path in quotes if it contains a space, so that it can be parsed back as a single token
+		/// </summary>
+		/// <param name="path">The path to quote</param>
+		/// <returns>The path, quoted if necessary</returns>
+		static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;
 	}
 }
