@@ -126,7 +126,10 @@ struct FRelativeBodyBakeUtils
 		const TArray<FName>& DomainBodyNames,
 		const TArray<FName>& ContactBodyNames,
 		const TArray<FPropsInfo>& PropsData,
-		bool bAddFloorPlane);
+		const TArray<FName>& BodyFloorPelvisAnchors,
+		bool bBakePropFloor,
+		bool bBakeTrackingFloor,
+		bool bBakeEffectorFloor);
 
 	// Transform a world-space contact point to unit-body space for the given nodes
 	static FVector ToUnitBodySpace(

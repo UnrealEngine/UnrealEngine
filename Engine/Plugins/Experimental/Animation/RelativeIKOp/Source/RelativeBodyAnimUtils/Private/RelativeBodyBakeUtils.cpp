@@ -277,7 +277,8 @@ void BuildBodyNodesAndPairs(
 	int32 CharAnimSourceIdx,
 	const TArray<FName>& DomainBodyNames,
 	const TArray<FName>& ContactBodyNames,
-	bool bBakeFloor)
+	bool bBakeTrackingFloor,
+	bool bBakeEffectorFloor)
 {
 	// Bucket char verts by dominant-influence bone → physics body
 
@@ -370,6 +371,7 @@ void BuildBodyNodesAndPairs(
 			continue;
 		}
 
+		const bool bBakeFloor = (BodyIsDomain[BodyIdx]) ? bBakeTrackingFloor : bBakeEffectorFloor;
 		const int32 GraphNodeIdx = AddBakeNode(
 			OutBakeData,
 			BoneName,
@@ -778,7 +780,10 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	const TArray<FName>& DomainBodyNames,
 	const TArray<FName>& ContactBodyNames,
 	const TArray<FPropsInfo>& Props,
-	bool bBakeFloor)
+	const TArray<FName>& BodyFloorPelvisAnchors,
+	bool bBakePropFloor,
+	bool bBakeTrackingFloor,
+	bool bBakeEffectorFloor)
 {
 	if (!SkelMesh || !PhysAsset || !InAnimation)
 	{
@@ -809,7 +814,8 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		0,
 		DomainBodyNames,
 		ContactBodyNames,
-		false);
+		bBakeTrackingFloor,
+		bBakeEffectorFloor);
 
 	const int32 NumBodyNodes = OutBakeData.AttributeGraph.Nodes.Num();
 
@@ -822,7 +828,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			CharRefSkel,
 			BodyNodeIsDomain,
 			NumBodyNodes,
-			bBakeFloor);
+			bBakePropFloor);
 	}
 
 	// Add floor node/edges if any requests
@@ -859,7 +865,13 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			continue;
 		}
 		
-		AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector);
+		// If this is in the bodyfloorpelvisanchor list add (body-side) as anchor
+		const FName NodeName = OutBakeData.AttributeGraph.Nodes[GraphNodeIdx].BoneName;
+		const bool bBakeFloorPelvisAnchor = BodyFloorPelvisAnchors.Contains(NodeName);
+		
+		int32 NewEdgeIdx = AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector);
+		// Set pelvic-anchor for body nodes
+		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+0].bPelvisOffsetAnchor = bBakeFloorPelvisAnchor;
 	}
 }
 

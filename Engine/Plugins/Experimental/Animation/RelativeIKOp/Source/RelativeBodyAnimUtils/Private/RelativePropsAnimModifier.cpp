@@ -60,7 +60,18 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	}
 
 	FBakeData BakeData;
-	FRelativeBodyBakeUtils::BuildBakeData(BakeData, SkeletalMeshAsset, PhysicsAsset, InAnimation, DomainBodyNames, ContactBodyNames, PropsData, bPropsFloorInfoBaking);
+	FRelativeBodyBakeUtils::BuildBakeData(
+		BakeData,
+		SkeletalMeshAsset,
+		PhysicsAsset,
+		InAnimation,
+		DomainBodyNames,
+		ContactBodyNames,
+		PropsData,
+		{},
+		bPropsFloorInfoBaking,
+		false,
+		false);
 
 	// Translator emits nothing if every prop was invalid -- skip prop-notify writing only,
 	// body data still needs to bake and write below (this modifier doubles as the main

@@ -37,7 +37,17 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	}
 
 	FBakeData BakeData;
-	FRelativeBodyBakeUtils::BuildBakeData(BakeData, SkeletalMeshAsset, PhysicsAsset, InAnimation, TrackingBodyNames, EffectorBodyNames, PropsData, bPropsFloorInfoBaking);
+	FRelativeBodyBakeUtils::BuildBakeData(BakeData, 
+		SkeletalMeshAsset,
+		PhysicsAsset,
+		InAnimation,
+		TrackingBodyNames,
+		EffectorBodyNames,
+		PropsData,
+		BodyFloorPelvisAnchors,
+		bPropsFloorInfoBaking,
+		bBodyFloorBaking,
+		bEffectorFloorBaking);
 
 	// Unlike the legacy props modifier, invalid props don't bail the whole bake -- they just mean
 	// no prop-body edges got added; the body-body bake is unaffected and still worth writing.
@@ -103,9 +113,12 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 void URelativeGraphAnimModifier::OnRevert_Implementation(UAnimSequence* InAnimation)
 {
 	// Remove graph notify
-	// TODO: Remove once we think it's not necessary
-	FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");
-	UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(InAnimation, TrackName);
+	if (IsValid(SkeletalMeshAsset))
+	{
+		// TODO: Remove once we think it's not necessary
+		FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");
+		UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(InAnimation, TrackName);
+	}
 	
 	// Remove generated attributes
 	IAnimationDataModel* Model = InAnimation->GetDataModel();

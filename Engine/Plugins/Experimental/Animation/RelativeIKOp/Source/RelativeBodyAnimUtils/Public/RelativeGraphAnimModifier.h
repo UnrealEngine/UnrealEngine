@@ -54,10 +54,22 @@ public:
 	// Props Info
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "SocketName"))
 	TArray<FPropsInfo> PropsData;
-
+	
+	// Bake tracking body-floor interactions
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bBodyFloorBaking = false;
+	
+	// Bake effector-floor interactions
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bEffectorFloorBaking = false;
+	
 	// Bake prop-floor interactions
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bPropsFloorInfoBaking = false;
+	
+	// Bake tracking body-floor interactions
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FName> BodyFloorPelvisAnchors = {};
 	
 	// Temporal smoothing amount
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0"))
