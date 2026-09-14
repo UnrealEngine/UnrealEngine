@@ -88,6 +88,7 @@ extern int32 GRDGTransientAllocator;
 extern int32 GRDGAsyncComputeTransientAliasing;
 extern int32 GRDGTransientExtractedResources;
 extern int32 GRDGTransientIndirectArgBuffers;
+extern int32 GRDGCoalesceWholeResourceTransitions;
 
 #if RDG_ENABLE_PARALLEL_TASKS
 

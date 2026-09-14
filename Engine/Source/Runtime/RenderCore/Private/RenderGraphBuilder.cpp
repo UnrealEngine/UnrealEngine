@@ -4312,6 +4312,28 @@ void FRDGBuilder::AddCulledReservedCommitTransition(FRDGBufferRef Buffer)
 	AddBufferTransition(Buffer, StateBefore, StateAfter);
 }
 
+/** 
+ * Returns whether two subresource states are interchangeable for the purpose of emitting a transition, meaning
+ * they produce the same answer from IsTransitionRequired and land in the same barrier batch.
+ */
+static bool DoSubresourceStatesMatch(FRDGSubresourceState const& InLHS, FRDGSubresourceState const& InRHS)
+{
+	if (InLHS.Access != InRHS.Access || InLHS.Flags != InRHS.Flags || InLHS.BarrierLocation != InRHS.BarrierLocation)
+	{
+		return false;
+	}
+
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	{
+		if (InLHS.FirstPass[Pipeline] != InRHS.FirstPass[Pipeline] || InLHS.LastPass[Pipeline] != InRHS.LastPass[Pipeline])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 template <typename FilterSubresourceLambdaType>
 void FRDGBuilder::AddTextureTransition(FRDGTexture* Texture, FRDGTextureSubresourceState& StateBefore, FRDGTextureSubresourceState& StateAfter, FilterSubresourceLambdaType&& FilterSubresourceLambda)
 {
@@ -4389,6 +4411,86 @@ void FRDGBuilder::AddTextureTransition(FRDGTexture* Texture, FRDGTextureSubresou
 		}
 	}
 
+	// The 64 subresource ceiling is only so the filter results fit in FilterMask below. Depth/stencil is excluded.
+	const bool bTryCoalesceWholeResource =
+		GRDGCoalesceWholeResourceTransitions != 0
+		&& SubresourceCount > 1 && SubresourceCount <= 64
+		&& !IsDepthOrStencilFormat(Texture->Desc.Format);
+
+	uint64 FilterMask = 0;
+	uint32 NumFilteredSubresources = 0;
+	bool bCoalesceWholeResource = false;
+
+	if (bTryCoalesceWholeResource)
+	{
+		// Prove every subresource moves between the same pair of states, running the filter as we go so the
+		// resource is only walked once. The filter records per subresource bookkeeping in the caller, so
+		// whatever it has already answered is cached in FilterMask and must not be asked again below.
+		bCoalesceWholeResource = true;
+
+		while (NumFilteredSubresources < SubresourceCount)
+		{
+			const uint32 SubresourceIndex = NumFilteredSubresources;
+			FRDGSubresourceState* SubresourceStateBefore = StateBefore[SubresourceIndex];
+			FRDGSubresourceState* SubresourceStateAfter = StateAfter[SubresourceIndex];
+
+			// UAV barriers are filtered per subresource.
+			// So a run of them is not interchangeable with a single barrier covering the whole resource.
+			// Transient discards stay per subresource too so discard count matches subresource total taken at acquire.
+			if (!SubresourceStateBefore || !SubresourceStateAfter
+				|| EnumHasAnyFlags(SubresourceStateBefore->Access | SubresourceStateAfter->Access, ERHIAccess::UAVMask | ERHIAccess::Discard)
+				|| !DoSubresourceStatesMatch(*SubresourceStateBefore, *StateBefore[0])
+				|| !DoSubresourceStatesMatch(*SubresourceStateAfter, *StateAfter[0]))
+			{
+				bCoalesceWholeResource = false;
+				break;
+			}
+
+			++NumFilteredSubresources;
+
+			if (FilterSubresourceLambda(SubresourceStateAfter, SubresourceIndex))
+			{
+				FilterMask |= 1ull << SubresourceIndex;
+			}
+			else
+			{
+				// Coalescing here would transition a subresource the caller wants left for a later batch.
+				bCoalesceWholeResource = false;
+				break;
+			}
+		}
+	}
+
+	if (bCoalesceWholeResource)
+	{
+		FRDGSubresourceState* WholeResourceStateBefore = StateBefore[0];
+		FRDGSubresourceState* WholeResourceStateAfter = StateAfter[0];
+
+		check(WholeResourceStateAfter->Access != ERHIAccess::Unknown);
+
+		if (FRDGSubresourceState::IsTransitionRequired(*WholeResourceStateBefore, *WholeResourceStateAfter))
+		{
+			FRDGTransitionInfo Info;
+			Info.AccessBefore            = (uint32)WholeResourceStateBefore->Access;
+			Info.AccessAfter             = (uint32)WholeResourceStateAfter->Access;
+			Info.ResourceHandle          = Texture->Handle.GetIndex();
+			Info.ResourceType            = (uint32)ERDGViewableResourceType::Texture;
+			Info.ResourceTransitionFlags = (uint32)WholeResourceStateAfter->Flags;
+			Info.Texture.ArraySlice      = FRHISubresourceRange::kAllSubresources;
+			Info.Texture.MipIndex        = FRHISubresourceRange::kAllSubresources;
+			Info.Texture.PlaneSlice      = FRHISubresourceRange::kAllSubresources;
+
+			AddTransition(Texture, *WholeResourceStateBefore, *WholeResourceStateAfter, Info);
+		}
+
+		for (uint32 SubresourceIndex = 0; SubresourceIndex < SubresourceCount; ++SubresourceIndex)
+		{
+			StateBefore[SubresourceIndex] = StateAfter[SubresourceIndex];
+		}
+
+		return;
+	}
+
 	for (uint32 SubresourceIndex = 0; SubresourceIndex < SubresourceCount; ++SubresourceIndex)
 	{
 		FRDGSubresourceState*& SubresourceStateBefore = StateBefore[SubresourceIndex];
@@ -4399,7 +4501,11 @@ void FRDGBuilder::AddTextureTransition(FRDGTexture* Texture, FRDGTextureSubresou
 			continue;
 		}
 
-		if (FilterSubresourceLambda(SubresourceStateAfter, SubresourceIndex))
+		const bool bFilterAccepted = SubresourceIndex < NumFilteredSubresources
+			? (FilterMask & (1ull << SubresourceIndex)) != 0
+			: FilterSubresourceLambda(SubresourceStateAfter, SubresourceIndex);
+
+		if (bFilterAccepted)
 		{
 			check(SubresourceStateAfter->Access != ERHIAccess::Unknown);
 

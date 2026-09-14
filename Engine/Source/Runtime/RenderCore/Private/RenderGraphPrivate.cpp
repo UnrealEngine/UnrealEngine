@@ -264,6 +264,14 @@ FAutoConsoleVariableRef CVarRDGTransientExtractedResource(
 	TEXT(" 2: force enables all external transient resources (not recommended);"),
 	ECVF_RenderThreadSafe);
 
+int32 GRDGCoalesceWholeResourceTransitions = 0;
+FAutoConsoleVariableRef CVarRDGCoalesceWholeResourceTransitions(
+	TEXT("r.RDG.CoalesceWholeResourceTransitions"), GRDGCoalesceWholeResourceTransitions,
+	TEXT("RDG will replace a transition covering every subresource of a texture with a single whole-resource RHI transition.")
+	TEXT(" 0: always transition per subresource (default);")
+	TEXT(" 1: coalesce whenever every subresource moves between the same pair of states;"),
+	ECVF_RenderThreadSafe);
+
 int32 GRDGAsyncComputeTransientAliasing = 1;
 FAutoConsoleVariableRef CVarRDGAsyncComputeTransientAliasing(
 	TEXT("r.RDG.AsyncComputeTransientAliasing"), GRDGAsyncComputeTransientAliasing,

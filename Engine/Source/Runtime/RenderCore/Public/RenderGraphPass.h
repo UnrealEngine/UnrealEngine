@@ -71,8 +71,8 @@ struct FRDGTransitionInfo
 		struct
 		{
 			uint16 ArraySlice;
-			uint8  MipIndex;
-			uint8  PlaneSlice;
+			uint16 MipIndex;
+			uint16 PlaneSlice;
 
 		} Texture;
 
@@ -83,6 +83,7 @@ struct FRDGTransitionInfo
 
 		} Buffer;
 	};
+	static_assert(FRHISubresourceRange::kAllSubresources == TNumericLimits<uint16>::Max(), "FRDGTransitionInfo::Texture fields must match the width of FRHISubresourceRange.");
 
 	uint64 GetBufferCommitSize() const
 	{

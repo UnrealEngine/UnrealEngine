@@ -1106,10 +1106,17 @@ void FRDGBarrierValidation::ValidateBarrierBatchBegin(const FRDGPass* Pass, cons
 
 		const FRDGTextureSubresourceLayout SubresourceLayout = Texture->GetSubresourceLayout();
 
+		const auto SubresourceToString = [](uint32 Index)
+		{
+			return Index == FRHISubresourceRange::kAllSubresources ? FString(TEXT("All")) : FString::FromInt(Index);
+		};
+
 		for (const FRDGTransitionInfo& Transition : Transitions)
 		{
-			UE_LOGF(LogRDG, Display, "\t\tMip(%d), Array(%d), Slice(%d): [%ls, %ls] -> [%ls, %ls]",
-				Transition.Texture.MipIndex, Transition.Texture.ArraySlice, Transition.Texture.PlaneSlice,
+			UE_LOGF(LogRDG, Display, "\t\tMip(%ls), Array(%ls), Slice(%ls): [%ls, %ls] -> [%ls, %ls]",
+				*SubresourceToString(Transition.Texture.MipIndex),
+				*SubresourceToString(Transition.Texture.ArraySlice),
+				*SubresourceToString(Transition.Texture.PlaneSlice),
 				*GetRHIAccessName((ERHIAccess)Transition.AccessBefore),
 				*GetRHIPipelineName(Batch.PipelinesToBegin),
 				*GetRHIAccessName((ERHIAccess)Transition.AccessAfter),
