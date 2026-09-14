@@ -9,6 +9,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "UObject/Interface.h"
 #include "Input/Events.h"
+#include "Layout/Margin.h"
 #include "Styling/SlateBrush.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Blueprint/DragDropOperation.h"
@@ -21,6 +22,16 @@ class UMaterialInterface;
 class USlateBrushAsset;
 class UTexture2D;
 class UUserWidget;
+
+/** Unit space for safe zone padding values. */
+UENUM(BlueprintType)
+enum class ESafeZonePaddingUnits : uint8
+{
+	/** Raw display pixels, as reported by the platform. */
+	PhysicalPixels,
+	/** Layout units after the viewport DPI scale, usable directly as widget or slot padding. */
+	SlateUnits
+};
 
 UCLASS(meta=(ScriptName="WidgetLibrary"), MinimalAPI)
 class UWidgetBlueprintLibrary : public UBlueprintFunctionLibrary
@@ -330,8 +341,15 @@ public:
 	/**
 	 * Gets the amount of padding that needs to be added when accounting for the safe zone on TVs.
 	 */
-	UFUNCTION(BlueprintCallable, Category="Widget|Safe Zone", meta=( WorldContext="WorldContextObject" ))
+	UFUNCTION(BlueprintCallable, Category="Widget|Safe Zone", meta=( WorldContext="WorldContextObject", DeprecatedFunction="Note", DeprecationMessage="Use Get Safe Zone Padding (GetSafeZonePaddingInUnits) instead; it returns a named margin and can report Slate units." ))
 	static UMG_API void GetSafeZonePadding(const UObject* WorldContextObject, FVector4& SafePadding, FVector2D& SafePaddingScale, FVector4& SpillOverPadding);
+
+	/**
+	 * Gets the padding needed to keep widgets inside the display's safe zone, in the chosen units.
+	 * Slate units feed slot padding directly; physical pixels match what GetSafeZonePadding returned.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Widget|Safe Zone", meta=( WorldContext="WorldContextObject", DisplayName="Get Safe Zone Padding" ))
+	static UMG_API void GetSafeZonePaddingInUnits(const UObject* WorldContextObject, FMargin& OutSafePadding, FVector2D& OutSafePaddingScale, ESafeZonePaddingUnits Units = ESafeZonePaddingUnits::SlateUnits);
 
 	/**
 	* Apply color deficiency correction settings to the game window 

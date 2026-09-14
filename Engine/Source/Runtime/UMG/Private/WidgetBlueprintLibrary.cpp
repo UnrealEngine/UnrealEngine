@@ -655,17 +655,39 @@ FInputEvent UWidgetBlueprintLibrary::GetInputEventFromNavigationEvent(const FNav
 
 void UWidgetBlueprintLibrary::GetSafeZonePadding(const UObject* WorldContextObject, FVector4& SafePadding, FVector2D& SafePaddingScale, FVector4& SpillOverPadding)
 {
-	FVector2D ViewportSize = UWidgetLayoutLibrary::GetViewportSize(WorldContextObject);
-
 	FMargin PaddingSize;
-	FSlateApplication::Get().GetSafeZoneSize(PaddingSize, ViewportSize);
+	GetSafeZonePaddingInUnits(WorldContextObject, PaddingSize, SafePaddingScale, ESafeZonePaddingUnits::PhysicalPixels);
 	SafePadding.X = PaddingSize.Left;
 	SafePadding.Y = PaddingSize.Top;
 	SafePadding.Z = PaddingSize.Right;
 	SafePadding.W = PaddingSize.Bottom;
-	FVector2D padding(FMath::Max(SafePadding.Z, SafePadding.X), FMath::Max(SafePadding.W, SafePadding.Y));
-	SafePaddingScale = padding / ViewportSize;
 	SpillOverPadding = SafePadding;
+}
+
+void UWidgetBlueprintLibrary::GetSafeZonePaddingInUnits(const UObject* WorldContextObject, FMargin& OutSafePadding, FVector2D& OutSafePaddingScale, ESafeZonePaddingUnits Units)
+{
+	FVector2D ViewportSize = UWidgetLayoutLibrary::GetViewportSize(WorldContextObject);
+
+	FMargin PaddingSize;
+	FSlateApplication::Get().GetSafeZoneSize(PaddingSize, ViewportSize);
+
+	FVector2D MaxPadding(FMath::Max(PaddingSize.Right, PaddingSize.Left), FMath::Max(PaddingSize.Bottom, PaddingSize.Top));
+	OutSafePaddingScale = MaxPadding / ViewportSize;
+
+	if (Units == ESafeZonePaddingUnits::SlateUnits)
+	{
+		// GetViewportScale is floored above zero, so the divide is safe.
+		// Round like SSafeZone::ComputeScaledSafeMargin so padding lands on whole Slate units.
+		const float ViewportScale = UWidgetLayoutLibrary::GetViewportScale(WorldContextObject);
+		OutSafePadding.Left = FMath::RoundToFloat(PaddingSize.Left / ViewportScale);
+		OutSafePadding.Top = FMath::RoundToFloat(PaddingSize.Top / ViewportScale);
+		OutSafePadding.Right = FMath::RoundToFloat(PaddingSize.Right / ViewportScale);
+		OutSafePadding.Bottom = FMath::RoundToFloat(PaddingSize.Bottom / ViewportScale);
+	}
+	else
+	{
+		OutSafePadding = PaddingSize;
+	}
 }
 
 void UWidgetBlueprintLibrary::SetColorVisionDeficiencyType(EColorVisionDeficiency Type, float Severity, bool CorrectDeficiency, bool ShowCorrectionWithDeficiency)
