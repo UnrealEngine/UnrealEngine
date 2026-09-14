@@ -27,6 +27,7 @@ namespace PerfSummaries
 			public double threshold;
 			public double frameExponent; // Exponent for relative frame time (0-1) in streamingstressmetric formula
 			public double statExponent; // Exponent for stat value in streamingstressmetric formula
+			public int windowSizeFrames; // Window size in frames for rollingwindowmaxratio formula
 			public ColourThresholdList colourThresholdList;
 
 			public Column() { }
@@ -46,6 +47,7 @@ namespace PerfSummaries
 				threshold = inCol.threshold;
 				frameExponent = inCol.frameExponent;
 				statExponent = inCol.statExponent;
+				windowSizeFrames = inCol.windowSizeFrames;
 				colourThresholdList = inCol.colourThresholdList;
 			}
 		};
@@ -95,6 +97,18 @@ namespace PerfSummaries
 				column.applyEndOffset = columnEl.GetSafeAttribute<bool>(vars, "applyEndOffset", true);
 				column.frameExponent = columnEl.GetSafeAttribute<double>(vars, "frameExponent", 4.0);
 				column.statExponent = columnEl.GetSafeAttribute<double>(vars, "statExponent", 0.25);
+				column.windowSizeFrames = columnEl.GetSafeAttribute<int>(vars, "windowSizeFrames", 30);
+				if (column.formula == "rollingwindowmaxratio")
+				{
+					if (column.windowSizeFrames < 1)
+					{
+						throw new Exception($"BoundedStatValuesSummary: windowSizeFrames must be at least 1 for column '{column.name}' (got {column.windowSizeFrames})");
+					}
+					if (String.IsNullOrWhiteSpace(column.otherStatName))
+					{
+						throw new Exception($"BoundedStatValuesSummary: otherStat is required for column '{column.name}' with formula 'rollingwindowmaxratio'");
+					}
+				}
 				columns.Add(column);
 			}
 		}
@@ -437,6 +451,41 @@ namespace PerfSummaries
 						}
 						t += tInc;
 					}
+				}
+				else if (col.formula == "rollingwindowmaxratio")
+				{
+					// The maximum, over the column's frame range, of a fixed-size rolling-window ratio of
+					// statValues to otherStatValues (e.g. the largest N-frame-smoothed percentage of frame
+					// time spent on a given stat).
+					int windowSizeFrames = col.windowSizeFrames;
+					float[] numWindow = new float[windowSizeFrames];
+					float[] denWindow = new float[windowSizeFrames];
+					double numSum = 0.0;
+					double denSum = 0.0;
+					double maxRatio = 0.0;
+					int nextIndex = 0;
+					int framesSeen = 0;
+					for (int i = startFrame; i < colEndFrame; i++)
+					{
+						numSum += statValues[i] - numWindow[nextIndex];
+						denSum += otherStatValues[i] - denWindow[nextIndex];
+						numWindow[nextIndex] = statValues[i];
+						denWindow[nextIndex] = otherStatValues[i];
+						nextIndex = (nextIndex + 1) % windowSizeFrames;
+						framesSeen++;
+
+						// Only consider the ratio once the window is fully populated with real samples, otherwise
+						// an early spike gets diluted by fewer frames than windowSizeFrames and produces a
+						// spuriously high ratio. If the column's frame range is shorter than the window, the
+						// window never fills and maxRatio is left at its default of 0.0.
+						bool bWindowFull = framesSeen >= windowSizeFrames;
+						if (bWindowFull && denSum > 0.0)
+						{
+							maxRatio = Math.Max(maxRatio, numSum / denSum);
+						}
+					}
+					value = maxRatio;
+					totalFrameWeight = 1.0;
 				}
 				else if (col.formula == "ratio" || col.formula == "sumratio")
 				{
