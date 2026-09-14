@@ -427,7 +427,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UChaosClothAsset::Build(
 	const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections,
-	TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache,
+	TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache,
 	FText* ErrorText,
 	FText* VerboseText)
 {
@@ -577,7 +577,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
+void UChaosClothAsset::Build(TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache)
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -649,7 +649,7 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	OnAssetChanged(bReregisterComponents);
 }
 
-void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
+void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache)
 {
 	ClothSimulationModel = MakeShared<FChaosClothSimulationModel>(const_cast<const UChaosClothAsset*>(this)->GetClothCollections(), 
 		GetRefSkeleton(), InOutTransitionCache);

@@ -8,7 +8,7 @@
 
 struct FReferenceSkeleton;
 struct FManagedArrayCollection;
-struct FChaosClothAssetLodTransitionDataCache;
+struct FChaosDeformableLodTransitionDataCache;
 
 /** Deprecated name kept for source compatibility; the LOD model is now shared across the deformable asset family. */
 using FChaosClothSimulationLodModel = FChaosDeformableSimulationLodModel;
@@ -23,9 +23,9 @@ struct FChaosClothSimulationModel : public FChaosDeformableSimulationModelBase
 	GENERATED_BODY()
 
 	FChaosClothSimulationModel() = default;
-	CHAOSCLOTHASSETENGINE_API FChaosClothSimulationModel(const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections, const FReferenceSkeleton& ReferenceSkeleton, TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	CHAOSCLOTHASSETENGINE_API FChaosClothSimulationModel(const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections, const FReferenceSkeleton& ReferenceSkeleton, TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
-	void CalculateLODTransitionUpDownData(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	void CalculateLODTransitionUpDownData(TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 	virtual UScriptStruct* TypedScriptStruct() const override { return StaticStruct(); }
 };

@@ -1,31 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Misc/SecureHash.h"
-#include "SkeletalMeshTypes.h"
-#include "ClothLodTransitionDataCache.generated.h"
 
-USTRUCT()
-struct FChaosClothAssetLodTransitionDataCache
-{
-	GENERATED_BODY()
+#include "ChaosDeformableBase/DeformableLodTransitionDataCache.h"
 
-	/** Hash of this model. Require valid hash of Up and Down models to be able to re-use the transition data.**/
-	FMD5Hash ModelHash;
-
-	/** LOD Transition mesh to mesh skinning weights. */
-	TArray<FMeshToMeshVertData> LODTransitionUpData;
-	TArray<FMeshToMeshVertData> LODTransitionDownData;
-
-	// Custom serialize for MD5Hash
-	bool Serialize(FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FChaosClothAssetLodTransitionDataCache> : public TStructOpsTypeTraitsBase2<FChaosClothAssetLodTransitionDataCache>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+/** Deprecated name kept for source compatibility; the LOD transition cache is now shared across the deformable asset family. */
+using FChaosClothAssetLodTransitionDataCache = FChaosDeformableLodTransitionDataCache;

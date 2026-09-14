@@ -27,6 +27,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
 				"ChaosClothAssetTools",
+				"ChaosDeformableBaseEngine",
 				"ClothingSystemRuntimeCommon",
 				"CoreUObject",
 				"DataflowCore",

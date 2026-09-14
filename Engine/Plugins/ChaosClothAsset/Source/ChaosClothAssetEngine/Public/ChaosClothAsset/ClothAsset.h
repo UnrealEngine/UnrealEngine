@@ -15,7 +15,7 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
 class FSkeletalMeshModel;
 struct FSkeletalMeshLODInfo;
-struct FChaosClothAssetLodTransitionDataCache;
+struct FChaosDeformableLodTransitionDataCache;
 
 UENUM()
 enum class EClothAssetAsyncProperties : uint64
@@ -105,12 +105,12 @@ public:
 	 */
 	UE_API void Build(
 		const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections,
-		TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr,
+		TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache = nullptr,
 		FText* ErrorText = nullptr,
 		FText* VerboseText = nullptr);
 
 	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
-	UE_API void Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	UE_API void Build(TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 	/**
 	 * Copy the draped simulation mesh patterns into the render mesh data.
@@ -210,7 +210,7 @@ private:
 	//~ End USkinnedAsset interface
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
-	UE_API void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	UE_API void BuildClothSimulationModel(TArray<FChaosDeformableLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 	/** Return the cloth collection array with async protection access. */
 	TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollectionsInternal()  // TODO: Can be renamed GetClothCollections() once the current public method is removed in 5.9

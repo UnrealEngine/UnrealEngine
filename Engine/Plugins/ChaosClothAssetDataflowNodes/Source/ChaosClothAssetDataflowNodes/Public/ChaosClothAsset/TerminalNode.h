@@ -5,7 +5,7 @@
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowTerminalNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "ChaosClothAsset/ClothLodTransitionDataCache.h"
+#include "ChaosDeformableBase/DeformableLodTransitionDataCache.h"
 #include "TerminalNode.generated.h"
 
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
@@ -58,7 +58,7 @@ private:
 	UE::Dataflow::TConnectionReference<FManagedArrayCollection> GetConnectionReference(int32 Index) const;
 
 	UPROPERTY()
-	mutable TArray<FChaosClothAssetLodTransitionDataCache> LODTransitionDataCache;
+	mutable TArray<FChaosDeformableLodTransitionDataCache> LODTransitionDataCache;
 
 	// This is for runtime only--used to determine if only properties need to be updated.
 	mutable bool bClothCollectionChecksumValid = false;
@@ -131,7 +131,7 @@ private:
 	const FManagedArrayCollection* GetCollectionLod(int32 LodIndex) const;
 
 	UPROPERTY()
-	mutable TArray<FChaosClothAssetLodTransitionDataCache> LODTransitionDataCache;
+	mutable TArray<FChaosDeformableLodTransitionDataCache> LODTransitionDataCache;
 
 	// This is for runtime only--used to determine if only properties need to be updated.
 	mutable bool bClothCollectionChecksumValid = false;

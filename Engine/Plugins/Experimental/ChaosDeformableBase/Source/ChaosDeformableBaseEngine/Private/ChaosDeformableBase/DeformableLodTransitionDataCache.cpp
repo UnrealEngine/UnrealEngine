@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/ClothLodTransitionDataCache.h"
+#include "ChaosDeformableBase/DeformableLodTransitionDataCache.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothLodTransitionDataCache)
+#include "Serialization/Archive.h"
 
-bool FChaosClothAssetLodTransitionDataCache::Serialize(FArchive& Ar)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformableLodTransitionDataCache)
+
+bool FChaosDeformableLodTransitionDataCache::Serialize(FArchive& Ar)
 {
 	// Serialize normal tagged property data
 	if (Ar.IsLoading() || Ar.IsSaving())
 	{
-		UScriptStruct* const Struct = FChaosClothAssetLodTransitionDataCache::StaticStruct();
+		UScriptStruct* const Struct = FChaosDeformableLodTransitionDataCache::StaticStruct();
 		Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
 	}
 
