@@ -984,7 +984,7 @@ namespace UnrealBuildTool
 
 			ConcurrentBag<Task> resultStoreTasks = [];
 
-			scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
+			//scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
 
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
@@ -1483,6 +1483,7 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
+		/*
 		private const ulong LinkMemoryPerObject = 6UL * 1024 * 1024;
 		private const ulong LinkImageMemoryFloor = 900UL * 1024 * 1024;
 		private const ulong LinkArchiveMemoryFloor = 320UL * 1024 * 1024;
@@ -1512,6 +1513,7 @@ namespace UnrealBuildTool
 
 			return Math.Max(floor, objectBytes);
 		}
+		*/
 
 		private static ulong GetMemoryGroup(LinkedAction action)
 		{
