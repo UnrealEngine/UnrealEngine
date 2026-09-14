@@ -5311,7 +5311,9 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 		UE::TScopeLock Lock(ExecuteContextLock);
 		if(ExecuteContext != nullptr)
 		{
-			QueueNotification(InNotifType, InSubject);
+			const bool bRaisedDuringConstructionEvent =
+				ExecuteContext->GetPublicData<FControlRigExecuteContext>().IsRunningAConstructionEvent();
+			QueueNotification(InNotifType, InSubject, bRaisedDuringConstructionEvent);
 			return;
 		}
 	}
@@ -5387,10 +5389,11 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 #endif
 }
 
-void URigHierarchy::QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject)
+void URigHierarchy::QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject, bool bInRaisedDuringConstructionEvent)
 {
 	FQueuedNotification Entry;
 	Entry.Type = InNotification;
+	Entry.bRaisedDuringConstructionEvent = bInRaisedDuringConstructionEvent;
 	if(InSubject.ComponentKey.Name != NAME_None)
 	{
 		Entry.Key = InSubject.ComponentKey.ElementKey;
@@ -5457,14 +5460,19 @@ void URigHierarchy::SendQueuedNotifications()
 			case ERigHierarchyNotification::ComponentRenamed:
 			case ERigHierarchyNotification::ComponentReparented:
 			{
-				// we don't allow these to happen during the run of a VM
-				if(const URigHierarchyController* Controller = GetController())
+				// we don't allow these to happen during the run of a VM, with the exception of the
+				// construction events - dynamic hierarchy nodes such as Spawn Bone, Remove Element
+				// and Reset Hierarchy only run there, so their notifications are expected.
+				if(!Entry.bRaisedDuringConstructionEvent)
 				{
-					static constexpr TCHAR InvalidNotificationReceivedMessage[] =
-						TEXT("Found invalid queued notification %s - %s. Skipping notification.");
-					const FString NotificationText = StaticEnum<ERigHierarchyNotification>()->GetNameStringByValue((int64)Entry.Type);
-					
-					Controller->ReportErrorf(InvalidNotificationReceivedMessage, *NotificationText, *Entry.Key.ToString());	
+					if(const URigHierarchyController* Controller = GetController())
+					{
+						static constexpr TCHAR InvalidNotificationReceivedMessage[] =
+							TEXT("Found invalid queued notification %s - %s. Skipping notification.");
+						const FString NotificationText = StaticEnum<ERigHierarchyNotification>()->GetNameStringByValue((int64)Entry.Type);
+
+						Controller->ReportErrorf(InvalidNotificationReceivedMessage, *NotificationText, *Entry.Key.ToString());
+					}
 				}
 				bSkipNotification = true;
 				break;
@@ -8022,6 +8030,16 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 
 	// Captured for the post-destroy Notify below; InElement is freed inside the guard scope.
 	const FRigElementKey RemovedKey = InElement->GetKey();
+
+	// SetElementSelected only clears the storage bit, while OrderedSelection is a parallel store
+	// that only SelectHierarchyKey keeps in sync. A key left behind here outlives the element, and
+	// SetHierarchySelection then fails for good as it tries to deselect that stale entry - which
+	// makes callers such as SRigHierarchy::OnSelectionChanged bail before syncing anything.
+	// GetElement() resolves to the owning element for component keys, so this covers those too.
+	OrderedSelection.RemoveAll([&RemovedKey](const FRigHierarchyKey& SelectedKey)
+	{
+		return SelectedKey.GetElement() == RemovedKey;
+	});
 
 	{
 		FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::TopologyAndStorageLayout);

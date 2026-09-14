@@ -6235,7 +6235,8 @@ private:
 		ERigHierarchyNotification Type;
 		FRigElementKey Key;
 		FName ComponentName;
-		
+		bool bRaisedDuringConstructionEvent = false;
+
 		bool operator == (const FQueuedNotification& InOther) const
 		{
 			return Type == InOther.Type && Key == InOther.Key && ComponentName == InOther.ComponentName;
@@ -6244,7 +6245,7 @@ private:
 	int32 NotifyDeferralDepth = 0;
 	TQueue<FQueuedNotification, EQueueMode::SingleThreaded> QueuedNotifications;
 
-	UE_API void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject);
+	UE_API void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject, bool bInRaisedDuringConstructionEvent = false);
 	UE_API void SendQueuedNotifications();
 	// Drains QueuedNotifications and fires each Notify(...) call for real. Called by ~FRigHierarchyNotifyDeferral
 	// when the outermost deferral exits; see FRigHierarchyNotifyDeferral for ordering rationale.
