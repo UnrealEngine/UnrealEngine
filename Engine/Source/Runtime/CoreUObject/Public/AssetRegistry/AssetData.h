@@ -553,7 +553,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	/** 
+	/**
 	 * Returns the asset UObject if it is loaded or loads the asset if it is unloaded then returns the result 
 	 * 
 	 * Note this can return nullptr even if it looks like the asset exists because it doesn't handle redirects.
@@ -565,6 +565,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return FastGetAsset(true /* bLoad */, MoveTemp(LoadTags));
 	}
+
+	/**
+	 * Loads the assets as efficiently as possible through the async loader, blocking until they are all done.
+	 * Callback is invoked once per asset, from this thread, with the loaded asset or nullptr on failure.
+	 *
+	 * @param Assets the assets to load.
+	 * @param Callback the function to call for each asset as it finishes loading.
+	 * @param LoadTags (optional) allows passing specific tags to the linker when loading the assets (@see ULevel::LoadAllExternalObjectsTag for an example usage)
+	 */
+	static COREUOBJECT_API void LoadAssets(TConstArrayView<FAssetData> Assets, TFunctionRef<void(UObject* Asset)> Callback, TSet<FName> LoadTags = {});
 
 	/**
 	 * Used to check whether the any of the passed flags are set in the cached asset package flags.

@@ -1700,14 +1700,19 @@ void FAssetFileContextMenu::ExecuteLoad()
 	SlowTask.MakeDialogDelayed(1.0f);
 
 	TArray<UObject*> LoadedAssets;
-	for (const FAssetData& SelectedAsset : SelectedAssets)
-	{
-		if (UObject* LoadedAsset = SelectedAsset.GetAsset())
+	LoadedAssets.Reserve(SelectedAssets.Num());
+
+	// Load in batch to benefit from async loading pipelining
+	FAssetData::LoadAssets(SelectedAssets,
+		[&SlowTask, &LoadedAssets](UObject* Asset)
 		{
-			LoadedAssets.Add(LoadedAsset);
-		}
-		SlowTask.EnterProgressFrame(1);
-	}
+			if (Asset)
+			{
+				LoadedAssets.Add(Asset);
+			}
+
+			SlowTask.EnterProgressFrame(1);
+		});
 
 	if (bFullyLoad)
 	{

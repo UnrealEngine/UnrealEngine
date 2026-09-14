@@ -681,6 +681,46 @@ FPrimaryAssetId FAssetData::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
+void FAssetData::LoadAssets(TConstArrayView<FAssetData> Assets, TFunctionRef<void(UObject* Asset)> Callback, TSet<FName> LoadTags)
+{
+	FLinkerInstancingContext InstancingContext(MoveTemp(LoadTags));
+
+	TArray<int32> Requests;
+	Requests.Reserve(Assets.Num());
+	for (const FAssetData& Asset : Assets)
+	{
+		// Resolve assets already in memory immediately, without a round-trip through the loader.
+		if (UObject* Object = Asset.FastGetAsset(false /* bLoad */))
+		{
+			Callback(Object);
+			continue;
+		}
+
+		if (!Asset.IsValid())
+		{
+			Callback(nullptr);
+			continue;
+		}
+
+		FLoadPackageAsyncOptionalParams Params;
+		Params.InstancingContext = &InstancingContext;
+		Params.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(FLoadPackageAsyncDelegate::CreateLambda(
+			[&Asset, Callback](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+			{
+				Callback(Asset.FastGetAsset(false /* bLoad */));
+			}));
+
+		Requests.Add(LoadPackageAsync(Asset.PackageName.ToString(), MoveTemp(Params)));
+	}
+
+	// An empty request array would flush all in-flight async loading, not just our requests.
+	if (!Requests.IsEmpty())
+	{
+		// The completion delegates reference stack state; make sure they have all run before returning.
+		FlushAsyncLoading(Requests);
+	}
+}
+
 void FAssetData::SerializeForCacheInternal(FArchive& Ar, FAssetRegistryVersion::Type Version, void (*SerializeTagsAndBundles)(FArchive& , FAssetData&, FAssetRegistryVersion::Type))
 {
 	// Serialize out the asset info
