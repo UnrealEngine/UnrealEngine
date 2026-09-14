@@ -415,7 +415,7 @@ void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForPlaceholders(UE
 						}
 						return true;
 					},
-					EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient, EInternalObjectFlags::Garbage);
+					EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject | RF_Transient, EInternalObjectFlags::Garbage);
 			}
 		}
 	}
