@@ -1,3 +1,10 @@
+1.92.0.1
+* Show UnrealVS settings natively in Visual Studio's modern Settings UI.
+* Preserve legacy option storage, defaults, automation and Apply/Cancel behavior on older VS.
+* Refresh running option consumers when modern settings change, without polling.
+* Support VS 2026 installation while retaining VS 2022 installation targets.
+* Warn and fall back to a module-version cache tag if the embedded settings manifest is absent.
+
 1.90.0.0
 * Update the solution name to use UE.sln. It still works with UE4 and UE5 for backward compatibility.
 

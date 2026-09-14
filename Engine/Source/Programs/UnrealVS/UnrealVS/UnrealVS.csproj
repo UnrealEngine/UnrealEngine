@@ -14,6 +14,8 @@
     <SignAssembly>True</SignAssembly>
     <AssemblyOriginatorKeyFile>Key.snk</AssemblyOriginatorKeyFile>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <!-- This extension pins its VS SDK dependencies; do not replace them with engine-wide versions. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <SccProjectName>
     </SccProjectName>
     <SccLocalPath>
@@ -111,11 +113,20 @@
     <Compile Include="UnrealVSOptions.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="UnrealVSSettingsRegistration.cs" />
     <Compile Include="UnrealVSPackage.cs" />
     <Compile Include="Utils.cs" />
     <Compile Include="WatchQuickAdd.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="UnrealVS.settings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <!-- Recompile/re-register when the schema changes, invalidating its registration CacheTag. -->
+    <EmbeddedResource Include="UnrealVS.settings.json">
+      <LogicalName>UnrealVS.SettingsRegistration</LogicalName>
+    </EmbeddedResource>
     <Page Include="BatchBuilderToolControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -297,6 +308,22 @@
   <Import Project="$(MSBuildBinPath)\Microsoft.CSharp.targets" />
   <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="'$(VSToolsPath)' != ''" />
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v11.0\VSSDK\Microsoft.VsSDK.targets" Condition="false" />
+  <!-- Keep the original ProvideOptionPage attribute for legacy automation. Writing this
+       registration flag avoids referencing a property absent from the VS 2022 RTM SDK.
+       Always start with pristine generator output, so incremental builds do not append repeatedly. -->
+  <Target Name="RegisterUnrealVSModernOptions" AfterTargets="GeneratePkgDef"
+          Condition="'$(GeneratePkgDefFile)' == 'true' And Exists('$(IntermediateOutputPath)$(TargetName).latest.pkgdef')">
+    <ReadLinesFromFile File="$(IntermediateOutputPath)$(TargetName).latest.pkgdef">
+      <Output TaskParameter="Lines" ItemName="_UnrealVSOriginalPkgdef" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_UnrealVSModernOptions Include="[$RootKey$\ToolsOptionsPages\UnrealVS\General]" />
+      <_UnrealVSModernOptions Include="&quot;IsInUnifiedSettings&quot;=dword:00000001" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)$(TargetName).pkgdef"
+                      Lines="@(_UnrealVSOriginalPkgdef);@(_UnrealVSModernOptions)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="utf-8" />
+  </Target>
   <PropertyGroup>
     <PostBuildEvent>if "$(ConfigurationName)" == "Release" xcopy /F /Y "$(TargetDir)$(TargetName).vsix" "$(ProjectDir)..\..\..\..\Extras\UnrealVS\$(TargetName).vsix"</PostBuildEvent>
   </PropertyGroup>

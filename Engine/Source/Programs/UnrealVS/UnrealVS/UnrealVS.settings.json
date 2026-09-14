@@ -1,0 +1,208 @@
+{
+  "categories": {
+    "unrealVS": {
+      "title": "UnrealVS",
+      "legacyOptionPageId": "fac770bd-a983-4f40-9364-868d645af16d"
+    },
+    "unrealVS.general": {
+      "title": "General",
+      "order": 0
+    },
+    "unrealVS.perforce": {
+      "title": "Perforce",
+      "order": 1
+    },
+    "unrealVS.fileBrowser": {
+      "title": "File Browser",
+      "order": 2
+    },
+    "unrealVS.watch": {
+      "title": "Watch",
+      "order": 3
+    }
+  },
+  "properties": {
+    "unrealVS.general.hideNonGameStartupProjects": {
+      "type": "boolean",
+      "title": "Hide Non-UProject Startup Entries",
+      "description": "Shows only entries with a matching .uproject file in the startup project list",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.HideNonGameStartupProjects",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.allowUnrealVSCheckoutOnEdit": {
+      "type": "boolean",
+      "title": "Enable Auto Checkout on Save",
+      "description": "Uses P4 ini / environment settings to automatically checkout files on save, use 'RunUAT P4WriteConfig' to initialize those settings",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.AllowUnrealVSCheckoutOnEdit",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.allowUnrealVSOverrideDiffSettings": {
+      "type": "boolean",
+      "title": "Override VS Compare Options",
+      "description": "Unreal VS will override built in diff settings to the ideal for code, does not alter P4",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.AllowUnrealVSOverrideDiffSettings",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.useP4VDiff": {
+      "type": "boolean",
+      "title": "Use P4V Diff",
+      "description": "Uses P4V to diff files",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.UseP4VDiff",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.allowUnrealVSP4": {
+      "type": "boolean",
+      "title": "Allow Perforce operations",
+      "description": "Uses P4 ini / environment settings to call P4 functionality, use 'RunUAT P4WriteConfig' to initialize those settings",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.AllowUnrealVSP4",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.allowAsyncP4Checkout": {
+      "type": "boolean",
+      "title": "Allow Async Checkout",
+      "description": "Switches checkout (on edit or manual) to an async method, note if the p4 operation fails the local file will still be writable",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.AllowAsyncP4Checkout",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.forceOutputWindow": {
+      "type": "boolean",
+      "title": "Force P4 Output Window to Active",
+      "description": "When set, normal P4 operations will force the output window to the surface",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.ForceOutputWindow",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.allowReconcileToMarkForEdit": {
+      "type": "boolean",
+      "title": "Allow Reconcile to Mark for Edit",
+      "description": "Switches Reconcile from preview mode to marking files for edit in the default CL",
+      "default": false,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.AllowReconcileToMarkForEdit",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.perforce.reconcileExtensions": {
+      "type": "string",
+      "title": "Reconcile Extensions",
+      "description": "Reconcile will attempt to resolve these extensions (including wildcards)",
+      "default": "c*;h*;ini;uproject;uplugin",
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.ReconcileExtensions",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.general.includeFolderInUE5SolutionName": {
+      "type": "boolean",
+      "title": "Prefix UE Solution Name with Folder",
+      "description": "Will include name of folder that UE.sln is located in to Visual Studio window title.",
+      "default": true,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.IncludeFolderInUE5SolutionName",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.fileBrowser.keepOpenAfterSelection": {
+      "type": "boolean",
+      "title": "Keep Open After Selection",
+      "description": "When enabled, the File Browser window stays open after opening a file instead of closing automatically.",
+      "default": true,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.FileBrowserKeepOpenAfterSelection",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.watch.quickAddEnabled": {
+      "type": "boolean",
+      "title": "Enable Watch Quick-Add",
+      "description": "Shows the UE Watch Expressions button in the Watch window toolbar.",
+      "default": true,
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.WatchQuickAddEnabled",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    },
+    "unrealVS.watch.additionalFiles": {
+      "type": "string",
+      "title": "Additional Watch Files",
+      "description": "Semicolon-separated list of paths to additional watch.json files merged into the Watch Quick-Add dropdown. On conflict, the most recently modified file wins.",
+      "default": "",
+      "migration": {
+        "pass": {
+          "input": {
+            "path": "UnrealVS.UnrealVsOptions.WatchQuickAddAdditionalFiles",
+            "store": "SettingsManager"
+          }
+        }
+      }
+    }
+  }
+}

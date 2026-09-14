@@ -64,6 +64,7 @@ namespace UnrealVS
 
 	// This attribute registers an options page for the package.
 	[ProvideOptionPage(typeof(UnrealVsOptions), ExtensionName, "General", 101, 102, true)]
+	[ProvideUnrealVSSettings]
 	[ProvideSolutionProperties(GuidList.UnrealVSPackageString)]
 
 	/// <summary>
@@ -82,7 +83,7 @@ namespace UnrealVS
 	{
 		/** Constants */
 
-		private const string VersionString = "v1.89";
+		private const string VersionString = "v1.92";
 		private const string UnrealSolutionFileNamePrefix = "UE";
 		private const string ExtensionName = "UnrealVS";
 		private const string CommandLineOptionKey = ExtensionName + "CommandLineMRU";

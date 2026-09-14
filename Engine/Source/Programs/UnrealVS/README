@@ -4,6 +4,37 @@ Ex. Microsoft.VisualStudio.SDK 16.9.31025.194 = Minimum Visual Studio version ne
 
 # Installation
 
+## Modern and legacy settings
+
+UnrealVS.settings.json registers General, Perforce, File Browser and Watch
+settings in Visual Studio's Unified Settings UI. Existing values migrate through
+the SettingsManager keys UnrealVS.UnrealVsOptions.<PropertyName>. Do not rename
+these legacy keys, the option-page GUID, or the stable modern monikers.
+
+The legacy DialogPage and UnrealVS.General automation registration are retained.
+Older hosts use the original page. Modern hosts receive UnifiedSettingsMoniker
+metadata through a TypeDescriptionProvider only when their DialogPage assembly
+provides that attribute; the extension has no newer-SDK attribute dependency.
+Native DialogPage storage/change observation supplies property updates. UnrealVS
+forwards actual descriptor value changes to its existing consumers, suppressing
+notifications during initial loads and legacy edits until Apply. Cancel remains
+non-applying. No polling or separate preference store is introduced.
+
+The build registers the manifest and marks the legacy page migrated through
+pkgdef data, not a property absent from the VS 2022 RTM SDK. The final pkgdef is
+derived from pristine generator output on each build to avoid duplicate
+incremental additions. The manifest is also embedded so schema edits invalidate
+the package's content-hash registration cache tag. If the embedded resource is
+missing or misnamed, registration warns and uses a stable module-version cache
+tag rather than failing the entire package; fix the resource declaration to
+restore content-based invalidation. Keep defaults/titles/descriptions
+in the manifest aligned with the annotated option properties.
+
+Compatibility validation should cover existing and clean profiles, modern
+edits, legacy Apply/Cancel, automation, disposal and repeated/incremental builds.
+Adding VS 2026 support does not add support for VS versions outside the existing
+VS 2022-and-later target range. No UnrealProxy code is part of this migration.
+
 In Visual Studio
 Tool->Options->Environment->Extension
 Add an Addition Extension Gallery.
