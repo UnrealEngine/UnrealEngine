@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "EditorPythonScriptingLibrary.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "IPythonScriptPlugin.h"
 #include "Misc/AsyncTaskNotification.h"
 #include "Misc/CommandLine.h"
@@ -94,6 +95,8 @@ namespace InternalEditorPythonRunner
 						{
 							if (bErrorsAreFatal)
 							{
+								// Flag the fatal error as not being an engine issue
+								FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Deliberate);
 								UE_LOGF(LogEditorPythonExecuter, Fatal, "Python script executed with errors");
 							}
 							else
