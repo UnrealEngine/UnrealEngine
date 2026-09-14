@@ -119,7 +119,7 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 	Delaunay.FillRule = Geometry::FConstrainedDelaunay2d::EFillRule::NonZero;
 	for (const Geometry::FGeneralPolygon2d& Polygon : InPolygons)
 	{
-		Delaunay.Add(Polygon);
+		Delaunay.AddWithIntersectionResolution(Polygon);
 	}
 
 	Delaunay.Triangulate();
