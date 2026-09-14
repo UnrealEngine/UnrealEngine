@@ -31,6 +31,7 @@ namespace Metasound::Frontend
 	namespace NodeRegistrationPrivate
 	{
 		// Utilize base class to reduce template bloat in TNodeRegistryEntry
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 		class FNodeRegistryEntryBase : public INodeClassRegistryEntry
 		{
 		public:
@@ -157,6 +158,7 @@ namespace Metasound::Frontend
 			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata, InOwningModuleInfo));
 		}
 	}
+PRAGMA_ENABLE_INTERNAL_WARNINGS
  
 
 	template <typename TNodeType, typename ConfigurationType=void>

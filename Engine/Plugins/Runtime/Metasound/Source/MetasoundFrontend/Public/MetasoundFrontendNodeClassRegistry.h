@@ -37,7 +37,7 @@ namespace Metasound::Frontend
 	/** INodeClassRegistryEntry declares the interface for a node registry entry.
 		* Each node class in the registry must satisfy this interface. 
 		*/
-	class INodeClassRegistryEntry
+	class UE_INTERNAL INodeClassRegistryEntry
 	{
 	public:
 		virtual ~INodeClassRegistryEntry() = default;
@@ -55,7 +55,9 @@ namespace Metasound::Frontend
 
 		/** Clone this registry entry. */
 		UE_DEPRECATED(5.6, "Node Class Registration Entries do not need to be cloned.")
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 		virtual TUniquePtr<INodeClassRegistryEntry> Clone() const { return nullptr; }
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		/** Returns set of implemented interface versions.
 			*
@@ -91,7 +93,9 @@ namespace Metasound::Frontend
 #endif
 	};
 
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 	using INodeRegistryEntry UE_DEPRECATED(5.6, "Use INodeClassRegistryEntry instead") = INodeClassRegistryEntry;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 	struct FConverterNodeClassRegistryKey
 	{
@@ -297,7 +301,9 @@ namespace Metasound::Frontend
 		 * @return A node registration key. If the registration failed, then the registry 
 		 *         key will be invalid.
 		 */
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 		virtual FNodeClassRegistryKey RegisterNode(TUniquePtr<INodeClassRegistryEntry>&& InEntry) = 0;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		/** Unregister an external node from the frontend.
 		 *

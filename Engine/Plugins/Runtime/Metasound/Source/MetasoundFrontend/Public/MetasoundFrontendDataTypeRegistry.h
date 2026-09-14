@@ -171,7 +171,7 @@ namespace Metasound
 #endif // WITH_DEV_AUTOMATION_TESTS
 
 		/** Registry entry interface for a MetaSound data type. */
-		class IDataTypeRegistryEntry
+		class UE_INTERNAL IDataTypeRegistryEntry
 		{
 		public:
 			virtual ~IDataTypeRegistryEntry() = default;
@@ -298,7 +298,9 @@ namespace Metasound
 
 			/** Clone this registry entry. */
 			UE_DEPRECATED(5.6, "Cloning is not required for IDataTypeRegistryEntries")
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const { return nullptr; }
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 			/** Return optional test support for this data type, or null when the type cannot be
@@ -320,7 +322,9 @@ namespace Metasound
 			 *
 			 * @return True on success, false on failure.
 			 */
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 			virtual bool RegisterDataType(TUniquePtr<IDataTypeRegistryEntry>&& InEntry) = 0;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			/** Unregister a data type.
 			 * @param InDataTypeName
@@ -332,7 +336,9 @@ namespace Metasound
 			/** Provides all names of registered DataTypes. */
 			virtual void GetRegisteredDataTypeNames(TArray<FName>& OutNames) const = 0;
 
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 			virtual const IDataTypeRegistryEntry* FindDataTypeRegistryEntry(const FName& InDataTypeName) const = 0;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			/** Returns DataType info associated with the provided object. */
 			virtual bool GetDataTypeInfo(const UObject* InObject, FDataTypeRegistryInfo& OutInfo) const = 0;
@@ -445,12 +451,14 @@ namespace Metasound
 			 */
 			virtual TSharedPtr<const IDataTypeTestInterface> GetTestInterfaceForDataType(const FName& InDataType) const
 			{
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 				if (const IDataTypeRegistryEntry* Entry = FindDataTypeRegistryEntry(InDataType))
 				{
 					return Entry->GetTestInterface();
 				}
 
 				return nullptr;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 			}
 #endif // WITH_DEV_AUTOMATION_TESTS
 		};

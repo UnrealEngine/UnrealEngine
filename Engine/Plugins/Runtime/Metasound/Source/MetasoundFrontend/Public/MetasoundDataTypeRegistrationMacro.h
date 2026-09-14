@@ -303,6 +303,7 @@ namespace Metasound::Frontend
 		struct HasRawParameterAssignmentOp<T, decltype(&T::AssignRawParameter, void())> { bool value = true; };
 
 		// Base registry entry for any data type
+PRAGMA_DISABLE_INTERNAL_WARNINGS
 		class FDataTypeRegistryEntryBase : public IDataTypeRegistryEntry
 		{
 		public:
@@ -685,6 +686,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			};
 
 			bool bSucceeded = IDataTypeRegistry::Get().RegisterDataType(MakeUnique<FDataTypeRegistryEntry>());
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			if (bSucceeded)
 			{

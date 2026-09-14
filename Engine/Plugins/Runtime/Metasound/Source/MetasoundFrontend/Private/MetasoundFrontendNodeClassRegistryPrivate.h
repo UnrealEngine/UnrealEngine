@@ -30,7 +30,7 @@ namespace Metasound::Frontend
 	/** INodeClassRegistryTemplateEntry declares the interface for a node registry entry.
 	 * Each node class in the registry must satisfy this interface.
 	 */
-	class INodeTemplateRegistryEntry
+	class UE_INTERNAL INodeTemplateRegistryEntry
 	{
 	public:
 		virtual ~INodeTemplateRegistryEntry() = default;
