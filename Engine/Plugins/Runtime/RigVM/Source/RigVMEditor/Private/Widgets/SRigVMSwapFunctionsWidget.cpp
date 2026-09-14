@@ -255,9 +255,11 @@ FText FRigVMTreeFunctionIdentifierNode::GetLabel() const
 	static const FString RigVMFunctionLibraryPrefix = TEXT("RigVMFunctionLibrary.");
 	FText Label = FRigVMTreeNode::GetLabel();
 	const FString LabelString = Label.ToString();
-	if(LabelString.StartsWith(RigVMFunctionLibraryPrefix))
+
+	const int32 PrefixIndex = LabelString.Find(RigVMFunctionLibraryPrefix, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	if(PrefixIndex != INDEX_NONE)
 	{
-		Label = FText::FromString(LabelString.Mid(RigVMFunctionLibraryPrefix.Len()));
+		Label = FText::FromString(LabelString.Mid(PrefixIndex + RigVMFunctionLibraryPrefix.Len()));
 	}
 	return Label;
 }
