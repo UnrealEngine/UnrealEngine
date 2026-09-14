@@ -188,6 +188,11 @@ static FAutoConsoleVariableRef CNiagaraRibbonForceIndex32(
 	ECVF_Default
 );
 
+static bool AllowGpuRibbons(ERHIFeatureLevel::Type FeatureLevel)
+{
+	return GRHISupportsRWTextureBuffers && (GNiagaraRibbonGpuEnabled != 0) && FNiagaraUtilities::AllowComputeShaders(GShaderPlatformForFeatureLevel[FeatureLevel]);
+}
+
 namespace NiagaraRendererRibbonsPrivate
 {
 	// max absolute error 9.0x10^-3
@@ -1048,7 +1053,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererRibbons::GenerateDynamicData(const FNia
 			return nullptr;
 		}
 
-		if ((SimTarget == ENiagaraSimTarget::GPUComputeSim) && GNiagaraRibbonGpuEnabled == 0)
+		if ((SimTarget == ENiagaraSimTarget::GPUComputeSim) && !AllowGpuRibbons(FeatureLevel))
 		{
 			return nullptr;
 		}
@@ -1072,8 +1077,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererRibbons::GenerateDynamicData(const FNia
 			// We always run GPU init when we're a GPU system
 			const bool bIsGPUSystem = SimTarget == ENiagaraSimTarget::GPUComputeSim;
 			
-			// We disable compute initialization when compute isn't available or they're CVar'd off
-			const bool bCanUseComputeGenForCPUSystems = FNiagaraUtilities::AllowComputeShaders(GShaderPlatformForFeatureLevel[FeatureLevel]) && (GNiagaraRibbonGpuInitMode != 2) && (GNiagaraRibbonGpuEnabled != 0);
+			const bool bCanUseComputeGenForCPUSystems = AllowGpuRibbons(FeatureLevel) && (GNiagaraRibbonGpuInitMode != 2);
 			const bool bWantsGPUInit = bCanUseComputeGenForCPUSystems && (Properties->bUseGPUInit || (GNiagaraRibbonGpuInitMode == 1));
 			
 			DynamicData->bUseGPUInit = bIsGPUSystem || bWantsGPUInit;
