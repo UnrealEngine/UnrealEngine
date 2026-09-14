@@ -451,7 +451,7 @@ FRayTracingGeometryManager::FRayTracingGeometryManager()
 	StreamingRequests.SetNum(GRayTracingStreamingMaxPendingRequests);
 
 	const int32 StagingPoolSizeMB = FMath::Max(1, GRayTracingStreamingStagingPoolSizeMB);
-	const int64 StagingPoolSize = FUnitConversion::Convert(StagingPoolSizeMB, EUnit::Megabytes, EUnit::Bytes);
+	const int64 StagingPoolSize = FUnitConversion::Convert((int64)StagingPoolSizeMB, EUnit::Megabytes, EUnit::Bytes);
 	StreamingStagingMemory.SetNumUninitialized(StagingPoolSize);
 	StreamingStagingAllocator = MakePimpl<FRingBufferAllocator>((uint32)StreamingStagingMemory.Num());
 
@@ -1586,7 +1586,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 	else
 	{
 		const int32 MaxInflightDataSizeMB = FMath::Max(1, GRayTracingStreamingMaxInflightDataSizeMB);
-		const int64 MaxInflightDataSize = FUnitConversion::Convert(MaxInflightDataSizeMB, EUnit::Megabytes, EUnit::Bytes);
+		const int64 MaxInflightDataSize = FUnitConversion::Convert((int64)MaxInflightDataSizeMB, EUnit::Megabytes, EUnit::Bytes);
 
 		// Throttle requests based on GRayTracingStreamingMaxPendingRequests and GRayTracingStreamingMaxInflightDataSizeMB.
 		// InflightStreamingDataSize is compared to MaxInflightDataSize before the new request is accounted to prevent starving requests larger than the cap.
