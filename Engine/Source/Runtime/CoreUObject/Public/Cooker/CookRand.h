@@ -71,6 +71,13 @@ private:
 	FRandomStream RandomStreamVar;
 };
 
+/**
+ * Returns the FRandomStream of the FCookRand in scope on this thread, or null if none is in scope. The returned
+ * pointer stays valid for as long as that scope is active, because the thread-local global holds a reference to the
+ * in-scope FCookRand for that duration.
+ */
+COREUOBJECT_API const FRandomStream* GetThreadScopeRandomStream();
+
 enum class ECookRandScope
 {
 	/** If an FCookRand is already in scope, use it, otherwise create a new one and use that. */

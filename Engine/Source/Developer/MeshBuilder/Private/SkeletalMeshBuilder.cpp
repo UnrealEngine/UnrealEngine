@@ -307,6 +307,18 @@ public:
 			Options
 		);
 
+		// Ensure consistent output for DDC determinism
+		if (!ImportData.bHasVertexColors)
+		{
+			for (FSkelMeshSection& Section : LODModel.Sections)
+			{
+				for (FSoftSkinVertex& Vertex : Section.SoftVertices)
+				{
+					Vertex.Color = FColor::White;
+				}
+			}
+		}
+
 		// Set texture coordinate count on the new model.
 		LODModel.NumTexCoords = GetNumTexCoords();
 

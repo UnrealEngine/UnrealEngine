@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "BodySetupEnums.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryHasher.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "EngineLogs.h"
@@ -55,9 +56,14 @@
 #include "MeshBudgetProjectSettings.h"
 #include "NaniteBuilder.h"
 #include "MeshUtilitiesCommon.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
 #include "DerivedDataCacheInterface.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "PlatformInfo.h"
 #include "ScopedTransaction.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "IMeshBuilderModule.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshReductionInterfaces.h"
@@ -500,7 +506,7 @@ uint8 FStaticMeshLODResources::GenerateClassStripFlags(FArchive& Ar, UStaticMesh
 		&& OwnerStaticMesh
 		&& GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh) > Index;
 	const bool bSupportRayTracing = OwnerStaticMesh ? OwnerStaticMesh->bSupportRayTracing : false;
-	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!Ar.CookingTarget()->UsesRayTracing() || !bSupportRayTracing);
+	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()) || !bSupportRayTracing);
 
 	return
 		(bWantToStripLOD ? MinLodDataStripFlag : 0) |
@@ -918,7 +924,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			bool bHasRayTracingGeometry = (RayTracingGeometry != nullptr);
 
 #if WITH_EDITOR
-			if (Ar.IsCooking() && !Ar.CookingTarget()->UsesRayTracing())
+			if (Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()))
 			{
 				bHasRayTracingGeometry = false; // strip ray tracing geometry
 			}
@@ -2595,7 +2601,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		bool bHasRayTracingProxy = (RayTracingProxy != nullptr);
 
 #if WITH_EDITOR
-		if (Ar.IsCooking() && !Ar.CookingTarget()->UsesRayTracing())
+		if (Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()))
 		{
 			bHasRayTracingProxy = false; // strip ray tracing proxy
 		}
@@ -3595,15 +3601,44 @@ bool UStaticMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) c
 	}
 }
 
-void UStaticMesh::PostDuplicate(bool bDuplicateForPIE)
+#if WITH_EDITOR
+bool UStaticMesh::ComputeDeterministicLightingGuid()
 {
-	Super::PostDuplicate(bDuplicateForPIE);
-
-	if (!bDuplicateForPIE)
+	FStaticMeshRenderData* LocalRenderData = GetRenderData();
+	if (!LocalRenderData || LocalRenderData->DerivedDataKey.IsEmpty())
 	{
-		SetLightingGuid();
+		UE_LOG(LogStaticMesh, Verbose, TEXT("ComputeDeterministicLightingGuid: render data unavailable for %s; keeping existing LightingGuid %s"),
+			*GetPathName(), *GetLightingGuid().ToString());
+		return false;
 	}
+
+	// Deterministic content hash of the inputs that should invalidate static lighting
+	FMemoryHasherBlake3 Hasher;
+	Hasher << LocalRenderData->DerivedDataKey;
+	int32 LocalLightMapCoordinate = GetLightMapCoordinateIndex();
+	int32 LocalLightMapResolution = GetLightMapResolution();
+	Hasher << LocalLightMapCoordinate;
+	Hasher << LocalLightMapResolution;
+
+	for (int32 LODIndex = 0; LODIndex < LocalRenderData->LODResources.Num(); ++LODIndex)
+	{
+		// Same generated-LOD rule as FStaticMeshRenderData::ResolveSectionInfo: generated LODs inherit the
+		// base LOD's section flags, so their SectionInfoMap entries (seeded only on a DDC miss) do not apply.
+		const bool bIsGeneratedLOD = LODIndex > 0 && (!IsMeshDescriptionValid(LODIndex) || IsReductionActive(LODIndex));
+		const int32 FlagLODIndex = bIsGeneratedLOD ? 0 : LODIndex;
+
+		const FStaticMeshLODResources& LOD = LocalRenderData->LODResources[LODIndex];
+		for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
+		{
+			uint8 bSectionCastShadow = GetSectionInfoMap().Get(FlagLODIndex, SectionIndex).bCastShadow ? 1 : 0;
+			Hasher << bSectionCastShadow;
+		}
+	}
+
+	SetLightingGuid(FGuid::NewGuidFromHash(Hasher.Finalize()));
+	return true;
 }
+#endif // WITH_EDITOR
 
 static void SerializeReductionSettingsForDDC(FArchive& Ar, FMeshReductionSettings& ReductionSettings)
 {
@@ -3900,7 +3935,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		KeySuffix += "_";
 	}
 
-	if (Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing())
+	if (Mesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 	{
 		KeySuffix += TEXT("RT1");
 
@@ -4375,7 +4410,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				}
 
 #if RHI_RAYTRACING
-				if (Owner->bSupportRayTracing && TargetPlatform->UsesRayTracing())
+				if (Owner->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 				{
 					InitializeRayTracingRepresentationFromRenderingLODs();
 				}
@@ -5496,16 +5531,6 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		for (int32 LODIndex = 1; LODIndex < GetNumSourceModels(); ++LODIndex)
 		{
 			GetSourceModel(LODIndex).ScreenSize = GetRenderData()->ScreenSize[LODIndex];
-		}
-	}
-
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		// Only unbuild lighting for properties which affect static lighting
-		if (PropertyName == UStaticMesh::GetLightMapResolutionName()
-			|| PropertyName == UStaticMesh::GetLightMapCoordinateIndexName())
-		{
-			SetLightingGuid();
 		}
 	}
 
@@ -7988,6 +8013,68 @@ void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 }
 #endif
 
+#if WITH_EDITOR
+namespace UE::StaticMesh::Private
+{
+
+constexpr int32 StaticMeshRayTracingSupportForCookVersion = 1;
+
+void HashStaticMeshRayTracingSupportForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	FCbFieldViewIterator ArgField(Args);
+	const int32 Version = (ArgField++).AsInt32();
+	if (Version != StaticMeshRayTracingSupportForCookVersion)
+	{
+		Context.LogError(FString::Printf(TEXT("Unsupported version %d."), Version));
+		return;
+	}
+	const FString PlatformName((ArgField++).AsString());
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName);
+	if (!TargetPlatform)
+	{
+		Context.LogError(FString::Printf(TEXT("Target platform %s is not available."), *PlatformName));
+		return;
+	}
+	const bool bUsesRayTracing = UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform);
+	Context.Update(&bUsesRayTracing, sizeof(bUsesRayTracing));
+}
+
+UE_COOK_DEPENDENCY_FUNCTION(HashStaticMeshRayTracingSupportForCook, HashStaticMeshRayTracingSupportForCook);
+
+void RecordStaticMeshRayTracingSupportForCook(UE::Cook::FCookEventContext& CookContext)
+{
+	// Cooked static mesh data keeps or strips its ray tracing data based on the target platform's ray tracing
+	// settings, and the reads of those settings are excluded from automatic config-access tracking (see
+	// UStaticMesh::DoesTargetPlatformUseRayTracing), so record the dependency explicitly for the platform being
+	// cooked.
+	FCbWriter Writer;
+	Writer << StaticMeshRayTracingSupportForCookVersion;
+	Writer << CookContext.GetTargetPlatform()->PlatformName();
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
+		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashStaticMeshRayTracingSupportForCook), Writer.Save()));
+}
+
+} // namespace UE::StaticMesh::Private
+
+void UStaticMesh::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		UE::StaticMesh::Private::RecordStaticMeshRayTracingSupportForCook(CookContext);
+	}
+}
+
+bool UStaticMesh::DoesTargetPlatformUseRayTracing(const ITargetPlatform* TargetPlatform)
+{
+	// This is read on conditional cook paths (e.g. only on DDC misses), so letting the cook's config-access tracker
+	// record the underlying config read would produce non-deterministic per-package dependencies; the dependency is
+	// instead recorded explicitly for every static mesh in OnCookEvent.
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
+	return TargetPlatform && TargetPlatform->UsesRayTracing();
+}
+#endif
+
 void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 {
 #if WITH_EDITOR
@@ -10258,6 +10345,17 @@ FName UStaticMesh::AddMaterial(UMaterialInterface* Material)
 
 	// Create a unique slot name for the material
 	FName MaterialName = Material->GetFName();
+
+	// Transient materials (e.g. a UMaterialInstanceDynamic created via MakeUniqueObjectName by a procedural mesh
+	// builder such as the Water plugin's WaterInfoMesh/WaterBodyMesh) have a non-deterministic numeric suffix in
+	// their object name. Using that name as the material slot name bakes the volatile suffix into the cooked
+	// StaticMaterials array and makes the cooked package non-deterministic from run to run. When cooking, derive a
+	// stable slot name from the slot index instead; the slot is referenced by index at runtime, not by this name.
+	if (IsRunningCookCommandlet() && Material->HasAnyFlags(RF_Transient))
+	{
+		MaterialName = FName(*FString::Printf(TEXT("MaterialSlot_%d"), GetStaticMaterials().Num()));
+	}
+
 	for (const FStaticMaterial& StaticMaterial : GetStaticMaterials())
 	{
 		const FName ExistingName = StaticMaterial.MaterialSlotName;

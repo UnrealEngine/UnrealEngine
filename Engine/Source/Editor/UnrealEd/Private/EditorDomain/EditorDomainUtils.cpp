@@ -1653,10 +1653,22 @@ UE::DerivedData::FCacheKey GetEditorDomainPackageKey(const FIoHash& EditorDomain
 	return UE::DerivedData::FCacheKey{EditorDomainPackageCacheBucket, EditorDomainHash };
 }
 
-static UE::DerivedData::FCacheKey GetBulkDataListKey(const FIoHash& EditorDomainHash)
+static UE::DerivedData::FCacheKey GetBulkDataListKey(FName PackageName, const FIoHash& EditorDomainHash)
 {
 	static UE::DerivedData::FCacheBucket BulkDataListBucket(BulkDataListBucketName);
-	return UE::DerivedData::FCacheKey{ BulkDataListBucket, EditorDomainHash };
+
+	// Include the package name in the key. The EditorDomainHash covers the package contents but not
+	// its name, so byte-identical duplicates of a package (e.g. branch copies made in revision
+	// control) would otherwise share a single record while writing package-specific values into it
+	// (the cached list embeds the package name and package-name-salted bulkdata identifiers),
+	// making the record's contents dependent on which duplicate wrote last. The name is lowercased
+	// so the key is invariant to the casing with which the package name was encountered.
+	FString PackageNameString = PackageName.ToString();
+	PackageNameString.ToLowerInline();
+	FBlake3 Builder;
+	Builder.Update(&EditorDomainHash.GetBytes(), sizeof(EditorDomainHash.GetBytes()));
+	Builder.Update(*PackageNameString, PackageNameString.Len() * sizeof(TCHAR));
+	return UE::DerivedData::FCacheKey{ BulkDataListBucket, Builder.Finalize() };
 }
 
 static UE::DerivedData::FCacheKey GetBulkDataPayloadIdKey(const FIoHash& PackageAndGuidHash)
@@ -2332,7 +2344,7 @@ void GetBulkDataList(FName PackageName, UE::DerivedData::IRequestOwner& Owner, T
 
 	using namespace UE::DerivedData;
 	ICache& Cache = GetCache();
-	Cache.Get({{{WriteToString<128>(PackageName)}, GetBulkDataListKey(PackageDigest.Hash)}}, Owner,
+	Cache.Get({{{WriteToString<128>(PackageName)}, GetBulkDataListKey(PackageName, PackageDigest.Hash)}}, Owner,
 		[InnerCallback = MoveTemp(Callback)](FCacheGetResponse&& Response)
 		{
 			bool bOk = Response.Status == EStatus::Ok;
@@ -2359,7 +2371,7 @@ void PutBulkDataList(FName PackageName, FSharedBuffer Buffer)
 	using namespace UE::DerivedData;
 	ICache& Cache = GetCache();
 	FRequestOwner Owner(EPriority::Normal);
-	FCacheRecordBuilder RecordBuilder(GetBulkDataListKey(PackageDigest.Hash));
+	FCacheRecordBuilder RecordBuilder(GetBulkDataListKey(PackageName, PackageDigest.Hash));
 	RecordBuilder.AddValue(GetBulkDataValueId(), Buffer);
 	Cache.Put({{{WriteToString<128>(PackageName)}, RecordBuilder.Build()}}, Owner);
 	Owner.KeepAlive();

@@ -47,6 +47,16 @@ static TAutoConsoleVariable<int32> CVarAllowDestroyNonNetworkActors(
 	TEXT("When enabled, allows Clients in Networked Games to destroy non-networked actors (AActor::Role == ROLE_None). Does not change behavior on Servers or Standalone games.")
 );
 
+static bool DoesRequestedActorNameViolateUniqueness(FName RequestedName, bool bNeedGloballyUniqueName)
+{
+	if (bNeedGloballyUniqueName)
+	{
+		return !FActorSpawnUtils::IsGloballyUniqueName(RequestedName);
+	}
+
+	return false;
+}
+
 namespace UE::Gameplay::CVars
 {
 	bool bDelayOnActorSpawnedUntilFinishedSpawning = true;
@@ -573,7 +583,7 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 		NewActorName = FActorSpawnUtils::MakeUniqueActorName(LevelToSpawnIn, Template->GetClass(), BaseName, bNeedGloballyUniqueName);
 	}
-	else if (StaticFindObjectFast(nullptr, LevelToSpawnIn, NewActorName) || ((bNeedGloballyUniqueName != FActorSpawnUtils::IsGloballyUniqueName(NewActorName)) && (SpawnParameters.NameMode == FActorSpawnParameters::ESpawnActorNameMode::Requested)))
+	else if (StaticFindObjectFast(nullptr, LevelToSpawnIn, NewActorName) || (DoesRequestedActorNameViolateUniqueness(NewActorName, bNeedGloballyUniqueName) && (SpawnParameters.NameMode == FActorSpawnParameters::ESpawnActorNameMode::Requested)))
 	{
 		// If the supplied name is already in use or doesn't respect globally uniqueness, then either fail in the requested manner or determine a new name to use if the caller indicates that's ok
 		switch(SpawnParameters.NameMode)

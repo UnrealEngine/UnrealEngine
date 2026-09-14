@@ -586,39 +586,40 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 				// We currently only support maps with keys of FNames. Anything else should generate a warning.
 				if (MapHelper.GetKeyProperty()->GetClass() == FNameProperty::StaticClass())
 				{
-					// To be safe, let's gather up all the keys and sort them lexicographically so that this is stable across application runs.
-					TArray<FName> Names;
-					Names.Reserve(MapHelper.Num());
+					// Gather the valid map entries and sort them lexicographically by key so that BOTH the keys and the
+					// values are hashed in an order that is stable across processes. TMap storage order depends on FName
+					// hashing, which varies between runs; iterating it raw (and pairing sorted key labels with raw-order
+					// values) made the compile hash - and therefore the cooked NiagaraScript - non-deterministic even when
+					// the compiled output was byte-identical.
+					TArray<int32> SortedIndices;
+					SortedIndices.Reserve(MapHelper.Num());
 					for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
 					{
-						const FName* KeyPtr = (FName*)MapHelper.GetKeyPtr(It);
-						// Iterator guarantees a valid FName key
-						Names.Add(*KeyPtr);
+						SortedIndices.Add(It.GetInternalIndex());
 					}
-					// Sort stably over runs
-					Names.Sort(FNameLexicalLess());
-
-					// Now hash out the values directly.
-					// We support map values of POD types or map values of structs with POD types internally. Anything else we should generate a warning on.
-					if (MapHelper.GetValueProperty()->IsA(FStructProperty::StaticClass()))
+					SortedIndices.Sort([&MapHelper](int32 A, int32 B)
 					{
-						FStructProperty* StructProp = CastFieldChecked<FStructProperty>(MapHelper.GetValueProperty());
+						return FNameLexicalLess()(*(const FName*)MapHelper.GetKeyPtr(A), *(const FName*)MapHelper.GetKeyPtr(B));
+					});
 
-						for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
+					// Now hash each key together with its matching value, in that stable key order.
+					// We support map values of POD types or map values of structs with POD types internally. Anything else we should generate a warning on.
+					const bool bMapValueIsStruct = MapHelper.GetValueProperty()->IsA(FStructProperty::StaticClass());
+					FStructProperty* ValueStructProp = bMapValueIsStruct ? CastFieldChecked<FStructProperty>(MapHelper.GetValueProperty()) : nullptr;
+					for (int32 SortedOrdinal = 0; SortedOrdinal < SortedIndices.Num(); ++SortedOrdinal)
+					{
+						const int32 InternalIndex = SortedIndices[SortedOrdinal];
+						InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), SortedOrdinal), ((const FName*)MapHelper.GetKeyPtr(InternalIndex))->ToString());
+						if (bMapValueIsStruct)
 						{
-							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
-							if (!NestedPropertiesAppendCompileHash(MapHelper.GetValuePtr(It), StructProp->Struct, EFieldIteratorFlags::IncludeSuper, FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
+							if (!NestedPropertiesAppendCompileHash(MapHelper.GetValuePtr(InternalIndex), ValueStructProp->Struct, EFieldIteratorFlags::IncludeSuper, FString::Printf(TEXT("Value[%d]"), SortedOrdinal), InVisitor))
 							{
 								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 							}
 						}
-					}
-					else
-					{
-						for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
+						else
 						{
-							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
-							if (!PODPropertyAppendCompileHash(MapHelper.GetPairPtr(It), MapHelper.GetValueProperty(), FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
+							if (!PODPropertyAppendCompileHash(MapHelper.GetPairPtr(InternalIndex), MapHelper.GetValueProperty(), FString::Printf(TEXT("Value[%d]"), SortedOrdinal), InVisitor))
 							{
 								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in PODPropertyAppendCompileHash!", *Property->GetName());
 							}

@@ -29,7 +29,12 @@ struct FStaticMeshBuildVertex
 
 	float CurveRadius;
 
+	// Ensure that the UVs are zero initialized in editor to avoid non-determinism in built data
+#if WITH_EDITOR
+	FVector2f UVs[MAX_STATIC_TEXCOORDS] = {};
+#else
 	FVector2f UVs[MAX_STATIC_TEXCOORDS];
+#endif
 	FColor Color;
 };
 

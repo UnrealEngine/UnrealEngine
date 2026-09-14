@@ -47,6 +47,15 @@ private:
 	void FinishPlatform();
 	void FinishPackage();
 
+	/**
+	 * Performs the save-time initialization of the package's world that UEditorEngine::Save would otherwise perform
+	 * and undo around each save, once for all the saves of the platform, so that every save serializes the same
+	 * objects. No-op for packages that are not worlds or whose world already has a physics scene.
+	 */
+	void SetupWorldForPlatform();
+	/** Undoes SetupWorldForPlatform, if it initialized anything. */
+	void TeardownWorldForPlatform();
+
 	// private helper functions
 	void CalculatePlatformAgnosticRuntimeDependencies();
 	void CalculatePlatformRuntimeDependencies();
@@ -102,6 +111,9 @@ private:
 	EReachability CommitType = static_cast<EReachability>(0);
 	bool bPlatformSetupSuccessful = false;
 	bool bEndianSwap = false;
+	/** Whether SetupWorldForPlatform initialized the World, and whether it had to initialize the world as a whole. */
+	bool bWorldInitializedForPlatform = false;
+	bool bWorldInitializationForPlatformWasForced = false;
 
 	friend class ::UCookOnTheFlyServer;
 };

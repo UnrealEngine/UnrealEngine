@@ -60,6 +60,31 @@ static float dot(ir_constant* op0, ir_constant* op1)
 	return result;
 }
 
+/* Constant folding of transcendental expressions should produce the same bits on every
+ * machine that compiles the shader: the folded value is baked into the compiled output,
+ * and derived data caches require that output to be a pure function of the source. The
+ * float C runtime functions (sinf, tanf, powf, ...) do not provide that - their results
+ * are not specified by IEEE 754 and differ in the last bit between CPU
+ * micro-architectures because the CRT dispatches to different implementations at
+ * runtime, which showed up as 1 ULP DDC mismatches between cook machines. Mirror the
+ * DirectX Shader Compiler's constant folding policy instead (DxilConstantFolding.cpp):
+ * evaluate with the double precision C runtime function and round the result to float.
+ * A last-bit difference between host double implementations survives the rounding to
+ * float only when the exact result lies within ~2^-29 of a float rounding boundary,
+ * making machine-dependent output vanishingly unlikely instead of expected. Operations
+ * with correctly rounded IEEE semantics (sqrt, rcp, rsq, arithmetic, fmod, ...) are
+ * already exact and are left untouched.
+ */
+static float fold_transcendental(double(*func)(double), double x)
+{
+	return (float)func(x);
+}
+
+static float fold_transcendental2(double(*func)(double, double), double x, double y)
+{
+	return (float)func(x, y);
+}
+
 ir_constant* ir_rvalue::constant_expression_value()
 {
 	check(this->type->is_error());
@@ -353,7 +378,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = sinf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(sin, op[0]->value.f[c]);
 		}
 		break;
 
@@ -361,7 +386,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = cosf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(cos, op[0]->value.f[c]);
 		}
 		break;
 
@@ -369,7 +394,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = tanf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(tan, op[0]->value.f[c]);
 		}
 		break;
 
@@ -377,7 +402,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = asinf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(asin, op[0]->value.f[c]);
 		}
 		break;
 
@@ -385,7 +410,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = acosf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(acos, op[0]->value.f[c]);
 		}
 		break;
 
@@ -393,7 +418,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = atanf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(atan, op[0]->value.f[c]);
 		}
 		break;
 
@@ -401,7 +426,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = sinhf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(sinh, op[0]->value.f[c]);
 		}
 		break;
 
@@ -409,7 +434,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = coshf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(cosh, op[0]->value.f[c]);
 		}
 		break;
 
@@ -417,7 +442,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = tanhf(op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(tanh, op[0]->value.f[c]);
 		}
 		break;
 
@@ -538,7 +563,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float() || op[0]->type->is_integer());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = expf(op[0]->type->is_integer() ? op[0]->value.i[c] : op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(exp, op[0]->type->is_integer() ? op[0]->value.i[c] : op[0]->value.f[c]);
 		}
 		break;
 
@@ -546,7 +571,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float() || op[0]->type->is_integer());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = exp2f(op[0]->type->is_integer() ? op[0]->value.i[c] : op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(exp2, op[0]->type->is_integer() ? op[0]->value.i[c] : op[0]->value.f[c]);
 		}
 		break;
 
@@ -554,7 +579,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float() || op[0]->type->is_integer());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = logf(op[0]->type->is_integer() ? op[0]->value.u[c] : op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(log, op[0]->type->is_integer() ? op[0]->value.u[c] : op[0]->value.f[c]);
 		}
 		break;
 
@@ -562,7 +587,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float() || op[0]->type->is_integer());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = log2f(op[0]->type->is_integer() ? op[0]->value.u[c] : op[0]->value.f[c]);
+			data.f[c] = fold_transcendental(log2, op[0]->type->is_integer() ? op[0]->value.u[c] : op[0]->value.f[c]);
 		}
 		break;
 
@@ -603,7 +628,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[0]->type->is_float());
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = powf(op[0]->value.f[c], op[1]->value.f[c]);
+			data.f[c] = fold_transcendental2(pow, op[0]->value.f[c], op[1]->value.f[c]);
 		}
 		break;
 
@@ -612,7 +637,7 @@ ir_constant* ir_expression::constant_expression_value()
 		check(op[1] && op[1]->type->base_type == op[0]->type->base_type);
 		for (unsigned c = 0; c < op[0]->type->components(); c++)
 		{
-			data.f[c] = atan2f(op[0]->value.f[c], op[1]->value.f[c]);
+			data.f[c] = fold_transcendental2(atan2, op[0]->value.f[c], op[1]->value.f[c]);
 		}
 		break;
 

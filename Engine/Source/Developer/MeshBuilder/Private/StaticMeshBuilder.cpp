@@ -792,7 +792,7 @@ bool PrepareRayTracingFallbackBuild(
 	const ITargetPlatform* TargetPlatform = NaniteBuildContext.TargetPlatform;
 	check(StaticMesh && TargetPlatform);
 
-	if (StaticMesh->bSupportRayTracing && TargetPlatform->UsesRayTracing())
+	if (StaticMesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 	{
 		static const TConsoleVariableData<bool>* CVarRayTracingProxies = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.StaticMesh.RayTracingProxies"));
 		static const TConsoleVariableData<int32>* CVarRayTracingProxiesLOD1MaxNumOfTriangles = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StaticMesh.RayTracingProxies.LOD1MaxNumOfTriangles"));
@@ -1428,7 +1428,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		}
 	}
 
-	if (StaticMesh->bSupportRayTracing && BuildParameters.TargetPlatform->UsesRayTracing())
+	if (StaticMesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(BuildParameters.TargetPlatform))
 	{
 		if (!StaticMeshRenderData.RayTracingProxy)
 		{

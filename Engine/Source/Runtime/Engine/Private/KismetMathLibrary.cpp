@@ -183,6 +183,12 @@ void UKismetMathLibrary::ReportError_DaysInMonth()
 
 bool UKismetMathLibrary::RandomBoolWithWeight(float Weight)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomBoolWithWeightFromStream(*CookStream, Weight);
+	}
+#endif
 	//If the Weight equals to 0.0f then always return false
 	if (Weight <= 0.0f)
 	{
@@ -575,16 +581,34 @@ void UKismetMathLibrary::SetQuaternionSpringStateAngularVelocity(FQuaternionSpri
 
 FVector UKismetMathLibrary::RandomUnitVector()
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomUnitVectorFromStream(*CookStream);
+	}
+#endif
 	return FMath::VRand();
 }
 
 FVector UKismetMathLibrary::RandomUnitVectorInEllipticalConeInRadians(FVector ConeDir, float MaxYawInRadians, float MaxPitchInRadians)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomUnitVectorInEllipticalConeInRadiansFromStream(*CookStream, ConeDir, MaxYawInRadians, MaxPitchInRadians);
+	}
+#endif
 	return FMath::VRandCone(ConeDir, MaxYawInRadians, MaxPitchInRadians);
 }
 
 FRotator UKismetMathLibrary::RandomRotator(bool bRoll)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomRotatorFromStream(*CookStream, bRoll);
+	}
+#endif
 	FRotator RRot;
 	RRot.Yaw = FMath::FRand() * 360.f;
 	RRot.Pitch = FMath::FRand() * 360.f;
@@ -1127,6 +1151,18 @@ void UKismetMathLibrary::ResetRandomStream(const FRandomStream& Stream)
 
 void UKismetMathLibrary::SeedRandomStream(FRandomStream& Stream)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		// Draw the seed from the cook stream so a cooked construction script bakes a deterministic seed. Deliberately
+		// does not mirror FMath::Rand()'s [0, RAND_MAX] range: RAND_MAX is 32767 with the MSVC CRT but MAX_int32 with
+		// libstdc++/libc++, so a RAND_MAX-derived seed would differ between a Windows cook and a Linux cook, and
+		// RAND_MAX + 1 overflows int32 on the latter. Any int32 is a valid seed - Initialize casts it to uint32, and
+		// Initialize(FName) already seeds from an arbitrary int32 hash.
+		Stream.Initialize(static_cast<int32>(CookStream->GetUnsignedInt()));
+		return;
+	}
+#endif
 	Stream.GenerateNewSeed();
 }
 

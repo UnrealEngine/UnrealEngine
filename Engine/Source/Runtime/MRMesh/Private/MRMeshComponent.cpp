@@ -1133,7 +1133,6 @@ void UMRMeshBodyHolder::Initialize(IMRMesh::FBrickId InBrickId)
 	BrickId = InBrickId;
 
 	BodySetup = NewObject<UBodySetup>(this, NAME_None, (IsTemplate() ? RF_Public | RF_ArchetypeObject : RF_NoFlags));
-	BodySetup->BodySetupGuid = FGuid::NewGuid();
 	BodySetup->bGenerateMirroredCollision = false;
 	BodySetup->bHasCookedCollisionData = true;
 	//BodySetup->bDoubleSidedGeometry = true;

@@ -125,6 +125,23 @@ void FStaticMeshVertexBuffer::Init(const FConstMeshBuildVertexView& InVertices, 
 {
 	Init(InVertices.Position.Num(), InVertices.UVs.Num(), InInitFlags.bNeedsCPUAccess);
 
+#if WITH_EDITOR
+	// Ensure that if we have any unused UV channels that we set the texcoords to zeros instead of uninitialized memory to avoid non-determinism
+	bool bHasEmptyUVChannel = false;
+	for (int32 UVIndex = 0; UVIndex < InVertices.UVs.Num(); UVIndex++)
+	{
+		if (InVertices.UVs[UVIndex].Num() == 0)
+		{
+			bHasEmptyUVChannel = true;
+			break;
+		}
+	}
+	if (bHasEmptyUVChannel && TexcoordDataPtr != nullptr)
+	{
+		FMemory::Memzero(TexcoordDataPtr, TexcoordData->GetResourceSize());
+	}
+#endif // WITH_EDITOR
+
 	// Copy the vertices into the buffer.
 	for (int32 VertexIndex = 0; VertexIndex < InVertices.Position.Num(); VertexIndex++)
 	{
@@ -133,6 +150,13 @@ void FStaticMeshVertexBuffer::Init(const FConstMeshBuildVertexView& InVertices, 
 
 		for (int32 UVIndex = 0; UVIndex < InVertices.UVs.Num(); UVIndex++)
 		{
+#if WITH_EDITOR
+			if (InVertices.UVs[UVIndex].Num() == 0)
+			{
+				// Empty channel: leave the slot at the zero written above rather than reading out of bounds.
+				continue;
+			}
+#endif // WITH_EDITOR
 			SetVertexUV(DestVertexIndex, UVIndex, InVertices.UVs[UVIndex][VertexIndex], InInitFlags.bUseBackwardsCompatibleF16TruncUVs);
 		}
 	}
