@@ -59,7 +59,7 @@ FCommand MakeCopyCommand()
 	return FCommand(TEXT("Copy"))
 		.SetDescription(
 			"Copy data from a source cache to one or more target caches.\n\n"
-			"-Source specifies a cache graph and is optional when using -Preview.\n"
+			"-Source specifies a cache graph and is optional when using -Preview without -Key.\n"
 			"\tExamples:\n"
 			"\t-Source=Default\n"
 			"\t-Source=(Cloud)\n\n"
@@ -69,11 +69,12 @@ FCommand MakeCopyCommand()
 			"\t-Target=Cloud(ServerID=Backup)\n"
 			"\t-Target=CloudBackup=Cloud(ServerID=Backup)\n"
 			"\t-Target=Zen=(Type=Zen,ServerID=Backup)\n\n"
-			"-Filter and -FilterRate allow filtering keys from replays. Default inclusion rate is 100%.")
-		.SetUsage("-Source=<GraphNameOrConfig> -Target=<StoreNameOrConfig> [-Replay=<Path>]* [-Overwrite] [-Preview]")
+			"-Filter and -FilterRate allow filtering keys from replays. Default inclusion rate is 100%.\n"
+			"Keys from -Key are always copied and are never filtered.")
+		.SetUsage("-Source=<GraphNameOrConfig> -Target=<StoreNameOrConfig> [-Replay=<Path>]* [-Key=<Bucket>/<Hash>]* [-Overwrite] [-Preview]")
 		.AddSwitch("Source=<GraphNameOrConfig>", "Source graph name or config.")
 		.AddSwitch("Target=<StoreNameOrConfig>", "Target store name or config. Supports multiple targets.")
-		//.AddSwitch("Key=<Bucket>/<Hash>", "Key to copy from source to target(s). Supports multiple keys.")
+		.AddSwitch("Key=<Bucket>/<Hash>", "Key to copy from source to target(s). Supports multiple keys.")
 		.AddSwitch("Replay=<Path>", "Replay to copy from source to target(s). Supports multiple replays.")
 		.AddSwitch("Filter=<Bucket>[@<Rate>][+...]", "Filter cache keys to copy. Rate is 0-100 percent.")
 		.AddSwitch("FilterRate=<Rate>", "Filter rate (0-100) to apply to keys not matched by a bucket or key filter.")
@@ -518,9 +519,7 @@ struct FCopyParams
 		FCacheKey Key;
 		if (TryLexFromString(Key, Value))
 		{
-			OutParams.Keys.Add(Key);
-			UE_LOGFMT(LogDerivedDataTool, Error, "Support for '-Key' is not yet implemented.");
-			bOk = false;
+			OutParams.Keys.AddUnique(Key);
 		}
 		else
 		{
@@ -567,7 +566,7 @@ struct FCopyParams
 		bOk = false;
 	}
 
-	if (OutParams.SourceNameOrConfig.IsEmpty() && !OutParams.TargetConfigs.IsEmpty() && (!OutParams.bPreview || !OutParams.Keys.IsEmpty()))
+	if (OutParams.SourceNameOrConfig.IsEmpty() && ((!OutParams.TargetConfigs.IsEmpty() && !OutParams.bPreview) || !OutParams.Keys.IsEmpty()))
 	{
 		UE_LOGFMT(LogDerivedDataTool, Error, "Argument '-Source' is required for non-preview copies or when individual keys are provided.");
 		bOk = false;
@@ -891,79 +890,14 @@ inline static FCachePutValueRequest MakePutRequest(const FCopyValue& Value, ECac
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheCopyReplayReader final : public ICacheReplayReader
+class FCacheCopyKeyCollector
 {
 public:
-	inline explicit FCacheCopyReplayReader(FCopyContext& InContext)
+	inline explicit FCacheCopyKeyCollector(FCopyContext& InContext)
 		: Context(InContext)
-		, Filter(Context.Params.Filter)
 	{
 	}
 
-	void Read(TConstArrayView<FCachePutRequest> Requests, TConstArrayView<FCachePutResponse> Responses, EPriority Priority) final
-	{
-		for (const FCachePutResponse& Response : Responses)
-		{
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
-			{
-				AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
-			}
-		}
-	}
-
-	void Read(TConstArrayView<FCacheGetRequest> Requests, TConstArrayView<FCacheGetResponse> Responses, EPriority Priority) final
-	{
-		for (const FCacheGetResponse& Response : Responses)
-		{
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
-			{
-				AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
-			}
-		}
-	}
-
-	void Read(TConstArrayView<FCachePutValueRequest> Requests, TConstArrayView<FCachePutValueResponse> Responses, EPriority Priority) final
-	{
-		for (const FCachePutValueResponse& Response : Responses)
-		{
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
-			{
-				AddValue(Response.Name, Response.Key, Response.Value);
-			}
-		}
-	}
-
-	void Read(TConstArrayView<FCacheGetValueRequest> Requests, TConstArrayView<FCacheGetValueResponse> Responses, EPriority Priority) final
-	{
-		for (const FCacheGetValueResponse& Response : Responses)
-		{
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
-			{
-				AddValue(Response.Name, Response.Key, Response.Value);
-			}
-		}
-	}
-
-	void Read(TConstArrayView<FCacheGetChunkRequest> Requests, TConstArrayView<FCacheGetChunkResponse> Responses, EPriority Priority) final
-	{
-		for (const FCacheGetChunkResponse& Response : Responses)
-		{
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
-			{
-				if (Response.Id.IsNull())
-				{
-					AddValue(Response.Name, Response.Key, FValue(Response.RawHash, Response.RawSize));
-				}
-				else
-				{
-					// Chunk requests from records are ignored because they do not provide enough information about
-					// what else is in the record to validate that the expected data is fetched and stored.
-				}
-			}
-		}
-	}
-
-private:
 	void AddRecord(const FSharedString& Name, const FCacheKey& Key, TConstArrayView<FValueWithId> Values)
 	{
 		FCopyBucket& Bucket = FindOrCreateBucket(Key.Bucket);
@@ -1092,6 +1026,7 @@ private:
 		}
 	}
 
+private:
 	FCopyBucket& FindOrCreateBucket(FCacheBucket BucketName)
 	{
 		const uint32 BucketNameHash = GetTypeHash(BucketName);
@@ -1114,9 +1049,87 @@ private:
 	}
 
 	FCopyContext& Context;
-	const FCacheKeyFilter Filter;
 	alignas(PLATFORM_CACHE_LINE_SIZE) FSharedMutex BucketsMutex;
 	Core::TAlignedElement<FMutex, PLATFORM_CACHE_LINE_SIZE> BucketKeysMutex[BucketShardCount];
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FCacheCopyReplayReader final : public ICacheReplayReader
+{
+public:
+	inline explicit FCacheCopyReplayReader(FCopyContext& Context)
+		: Collector(Context)
+		, Filter(Context.Params.Filter)
+	{
+	}
+
+	void Read(TConstArrayView<FCachePutRequest> Requests, TConstArrayView<FCachePutResponse> Responses, EPriority Priority) final
+	{
+		for (const FCachePutResponse& Response : Responses)
+		{
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
+			{
+				Collector.AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
+			}
+		}
+	}
+
+	void Read(TConstArrayView<FCacheGetRequest> Requests, TConstArrayView<FCacheGetResponse> Responses, EPriority Priority) final
+	{
+		for (const FCacheGetResponse& Response : Responses)
+		{
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
+			{
+				Collector.AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
+			}
+		}
+	}
+
+	void Read(TConstArrayView<FCachePutValueRequest> Requests, TConstArrayView<FCachePutValueResponse> Responses, EPriority Priority) final
+	{
+		for (const FCachePutValueResponse& Response : Responses)
+		{
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
+			{
+				Collector.AddValue(Response.Name, Response.Key, Response.Value);
+			}
+		}
+	}
+
+	void Read(TConstArrayView<FCacheGetValueRequest> Requests, TConstArrayView<FCacheGetValueResponse> Responses, EPriority Priority) final
+	{
+		for (const FCacheGetValueResponse& Response : Responses)
+		{
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
+			{
+				Collector.AddValue(Response.Name, Response.Key, Response.Value);
+			}
+		}
+	}
+
+	void Read(TConstArrayView<FCacheGetChunkRequest> Requests, TConstArrayView<FCacheGetChunkResponse> Responses, EPriority Priority) final
+	{
+		for (const FCacheGetChunkResponse& Response : Responses)
+		{
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
+			{
+				if (Response.Id.IsNull())
+				{
+					Collector.AddValue(Response.Name, Response.Key, FValue(Response.RawHash, Response.RawSize));
+				}
+				else
+				{
+					// Chunk requests from records are ignored because they do not provide enough information about
+					// what else is in the record to validate that the expected data is fetched and stored.
+				}
+			}
+		}
+	}
+
+private:
+	FCacheCopyKeyCollector Collector;
+	const FCacheKeyFilter Filter;
 };
 
 static void DisplayLoadSummary(const FCopyLoadSummary& Summary, FAnsiStringView BucketPrefix)
@@ -1144,6 +1157,10 @@ static void DisplayLoadSummary(const FCopyLoadSummary& Summary, FAnsiStringView 
 
 static void DisplayLoadSummary(const FCopyContext& Context)
 {
+	if (Context.Buckets.IsEmpty())
+	{
+		return;
+	}
 	UE_LOGFMT(LogDerivedDataTool, Display, "---");
 	FCopyLoadSummary Summary;
 	for (const TPair<FCacheBucket, TUniquePtr<FCopyBucket>>& BucketPair : Context.Buckets)
@@ -1179,8 +1196,91 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 	});
 	const double EndTime = FPlatformTime::Seconds();
 	UE_LOGFMT(LogDerivedDataTool, Display, "Loaded {ReplayCount:L} cache replay(s) in {Duration:.3f}s.", Params.Replays.Num(), EndTime - StartTime);
-	DisplayLoadSummary(Context);
 	return bOk.load(std::memory_order_relaxed);
+}
+
+struct FCopyKeyStatus
+{
+	bool bFoundRecord = false;
+	bool bFoundValue = false;
+};
+
+[[nodiscard]] static bool LoadKeys(FCopyContext& Context)
+{
+	const FCopyParams& Params = Context.Params;
+	if (Params.Keys.IsEmpty())
+	{
+		return true;
+	}
+
+	check(Context.Source);
+	UE_LOGFMT(LogDerivedDataTool, Display, "Querying {KeyCount:L} cache key(s) from the source...", Params.Keys.Num());
+
+	TArray<FCacheGetRequest> RecordRequests;
+	TArray<FCacheGetValueRequest> ValueRequests;
+	RecordRequests.Reserve(Params.Keys.Num());
+	ValueRequests.Reserve(Params.Keys.Num());
+	for (int32 KeyIndex = 0; KeyIndex < Params.Keys.Num(); ++KeyIndex)
+	{
+		const FCacheKey& Key = Params.Keys[KeyIndex];
+		const FSharedString Name(WriteToString<128>(Key));
+		RecordRequests.Add({Name, Key, ECachePolicy::Query | ECachePolicy::SkipData | ECachePolicy::SkipMeta, uint64(KeyIndex)});
+		ValueRequests.Add({Name, Key, ECachePolicy::Query | ECachePolicy::SkipData, uint64(KeyIndex)});
+	}
+
+	TArray<FCopyKeyStatus> KeyStatus;
+	KeyStatus.SetNum(Params.Keys.Num());
+
+	FCacheCopyKeyCollector Collector(Context);
+
+	const double StartTime = FPlatformTime::Seconds();
+	FRequestOwner Owner(EPriority::High);
+	{
+		FRequestBarrier Barrier(Owner);
+
+		Context.Source->Get(RecordRequests, Owner, [&Collector, &KeyStatus](FCacheGetResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok)
+			{
+				KeyStatus[int32(Response.UserData)].bFoundRecord = true;
+				Collector.AddRecord(Response.Name, Response.Record.GetKey(), Response.Record.GetValues());
+			}
+		});
+
+		Context.Source->GetValue(ValueRequests, Owner, [&Collector, &KeyStatus](FCacheGetValueResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok)
+			{
+				KeyStatus[int32(Response.UserData)].bFoundValue = true;
+				Collector.AddValue(Response.Name, Response.Key, Response.Value);
+			}
+		});
+	}
+	Owner.Wait();
+	const double EndTime = FPlatformTime::Seconds();
+
+	int32 FoundCount = 0;
+	for (int32 KeyIndex = 0; KeyIndex < Params.Keys.Num(); ++KeyIndex)
+	{
+		const FCopyKeyStatus& Status = KeyStatus[KeyIndex];
+		if (Status.bFoundRecord || Status.bFoundValue)
+		{
+			++FoundCount;
+			const FStringView FoundAs =
+				Status.bFoundRecord && Status.bFoundValue ? TEXTVIEW("a record and a value") :
+				Status.bFoundRecord ? TEXTVIEW("a record") : TEXTVIEW("a value");
+			UE_LOGFMT(LogDerivedDataTool, Display, "Found {Key} in the source as {FoundAs}.", Params.Keys[KeyIndex], FoundAs);
+		}
+		else
+		{
+			UE_LOGFMT(LogDerivedDataTool, Error, "Failed to find {Key} in the source.", Params.Keys[KeyIndex]);
+		}
+	}
+
+	UE_LOGFMT(LogDerivedDataTool, Display, "Queried {KeyCount:L} cache key(s) from the source in {Duration:.3f}s with {FoundCount:L} found.",
+		Params.Keys.Num(), EndTime - StartTime, FoundCount);
+
+	return FoundCount == Params.Keys.Num();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1195,7 +1295,7 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 	}
 	else
 	{
-		UE_LOGFMT(LogDerivedDataTool, Error, "Failed to create target cache from graph config '{Config}'.", Context.Params.SourceNameOrConfig);
+		UE_LOGFMT(LogDerivedDataTool, Error, "Failed to create source cache from graph config '{Config}'.", Context.Params.SourceNameOrConfig);
 		return false;
 	}
 }
@@ -1995,7 +2095,18 @@ int32 Copy(const TCHAR* Tokens, const TCHAR* Options)
 		return 1;
 	}
 
-	if (!LoadReplays(Context))
+	if ((!Context.Params.bPreview && !Context.Params.TargetConfigs.IsEmpty()) || !Context.Params.Keys.IsEmpty())
+	{
+		if (!CreateCopySource(Context))
+		{
+			return 1;
+		}
+	}
+
+	const bool bLoadedReplays = LoadReplays(Context);
+	const bool bLoadedKeys = LoadKeys(Context);
+	DisplayLoadSummary(Context);
+	if (!bLoadedReplays || !bLoadedKeys)
 	{
 		return 1;
 	}
@@ -2003,14 +2114,6 @@ int32 Copy(const TCHAR* Tokens, const TCHAR* Options)
 	if (Context.Params.TargetConfigs.IsEmpty())
 	{
 		return 0;
-	}
-
-	if (!Context.Params.bPreview || !Context.Params.Keys.IsEmpty())
-	{
-		if (!CreateCopySource(Context))
-		{
-			return 1;
-		}
 	}
 
 	if (!CreateCopyTargets(Context))
