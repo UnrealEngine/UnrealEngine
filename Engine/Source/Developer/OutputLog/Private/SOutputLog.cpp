@@ -53,9 +53,17 @@ namespace OutputLogUtils
 {
 	TArray<IConsoleCommandExecutor*> GetAllowedConsoleCommandExecutors()
 	{
+		// This is reached from the modular feature registration delegates, which can broadcast while modules are being
+		// unloaded at shutdown. Query for the already-loaded module rather than forcing a load of one that is gone.
+		FOutputLogModule* OutputLogModule = FOutputLogModule::TryGet();
+		if (!OutputLogModule)
+		{
+			return {};
+		}
+
 		TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
 
-		const TUniquePtr<FNamePermissionList>& PermissionList = FOutputLogModule::Get().GetConsoleCommandExecutorPermissionList();
+		const TUniquePtr<FNamePermissionList>& PermissionList = OutputLogModule->GetConsoleCommandExecutorPermissionList();
 		if (PermissionList->HasFiltering())
 		{
 			TArray<IConsoleCommandExecutor*> FilteredCommandExecutors;
