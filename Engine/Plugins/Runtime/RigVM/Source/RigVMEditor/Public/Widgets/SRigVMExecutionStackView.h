@@ -175,6 +175,9 @@ private:
 	/** Offers a dialog to move to a specific instruction */
 	UE_API void HandleGoToInstruction();
 
+	/** Expands all of the ancestors of an entry so that it has a row in the tree */
+	UE_API void ExpandParentEntries(const TSharedPtr<FRigStackEntry>& InEntry);
+
 	/** Selects the target instructions for the current selection */
 	UE_API void HandleSelectTargetInstructions();
 

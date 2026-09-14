@@ -1223,6 +1223,11 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 
 void SRigVMExecutionStackView::HandleGoToInstruction()
 {
+	if (InstructionToEntry.IsEmpty())
+	{
+		return;
+	}
+
 	// figure out the current instruction's index
 	int32 Index = 0;
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
@@ -1233,16 +1238,19 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 			Index = SelectedItems[0]->SubjectIndex;
 		}
 	}
-	
+
 	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
-	
+
 	SWindow::FArguments WindowArguments;
 	WindowArguments.ScreenPosition(MouseCursorLocation);
 	WindowArguments.AutoCenter(EAutoCenter::None);
 	WindowArguments.FocusWhenFirstShown(true);
 
 	TSharedPtr<SNumericEntryBox<int32>> NumericBox;
-	const TSharedRef<SCustomDialog> OptionsDialog = SNew(SCustomDialog)
+	TSharedPtr<SCustomDialog> OptionsDialog;
+	bool bConfirmed = false;
+
+	SAssignNew(OptionsDialog, SCustomDialog)
 	.Title(FText(LOCTEXT("GoToInstructionDialog", "Go to...")))
 	.WindowArguments(WindowArguments)
 	.Content()
@@ -1255,29 +1263,77 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 		[
 			SAssignNew(NumericBox, SNumericEntryBox<int32>)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Value(Index)
+			.Value_Lambda([&Index]()
+			{
+				return TOptional<int32>(Index);
+			})
 			.MinDesiredValueWidth(250)
 			.MinValue(0)
-			.MaxValue(RootEntries.Num() - 1)
-			.OnValueChanged_Lambda([&Index](const int32& InIndex)
+			.MaxValue(InstructionToEntry.Num() - 1)
+			.OnValueChanged_Lambda([&Index](int32 InIndex)
 			{
 				Index = InIndex;
+			})
+			.OnValueCommitted_Lambda([&Index, &bConfirmed, &OptionsDialog](int32 InIndex, ETextCommit::Type InCommitType)
+			{
+				Index = InIndex;
+
+				if (InCommitType == ETextCommit::OnEnter && OptionsDialog.IsValid())
+				{
+					bConfirmed = true;
+					OptionsDialog->RequestDestroyWindow();
+				}
 			})
 			.IsEnabled(true)
 		]
 	]
 	.Buttons({
-		SCustomDialog::FButton(LOCTEXT("OK", "OK")),
-		SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+		SCustomDialog::FButton(LOCTEXT("OK", "OK"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm),
+		SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
 	});
+
+	OptionsDialog->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateLambda([NumericBox]() -> TSharedPtr<SWidget>
+	{
+		return NumericBox;
+	}));
 
 	if(OptionsDialog->ShowModal() == 0)
 	{
-		if (const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+		bConfirmed = true;
+	}
+
+	if(!bConfirmed)
+	{
+		return;
+	}
+
+	Index = FMath::Clamp(Index, 0, InstructionToEntry.Num() - 1);
+
+	if (const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+	{
+		ExpandParentEntries(*EntryPtr);
+		TreeView->SetSelection(*EntryPtr);
+		TreeView->RequestScrollIntoView(*EntryPtr);
+	}
+}
+
+void SRigVMExecutionStackView::ExpandParentEntries(const TSharedPtr<FRigStackEntry>& InEntry)
+{
+	TMap<TSharedPtr<FRigStackEntry>, TSharedPtr<FRigStackEntry>> EntryToParent;
+	EntryToParent.Reserve(AllEntries.Num());
+	for (const TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+	{
+		for (const TSharedPtr<FRigStackEntry>& Child : Entry->Children)
 		{
-			TreeView->SetSelection(*EntryPtr);
-			TreeView->SetScrollOffset(static_cast<float>(FMath::Max(Index-5, 0)));
+			EntryToParent.Add(Child, Entry);
 		}
+	}
+
+	TSharedPtr<FRigStackEntry> Parent = EntryToParent.FindRef(InEntry);
+	for (int32 Depth = 0; Parent.IsValid() && Depth < AllEntries.Num(); Depth++)
+	{
+		TreeView->SetItemExpansion(Parent, true);
+		Parent = EntryToParent.FindRef(Parent);
 	}
 }
 
