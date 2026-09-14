@@ -1253,7 +1253,8 @@ TArray<TArray<FUObjectGenerator::FCycle>> FUObjectGenerator::Plan()
 	// Plan the classes.
 	for (FTaskInfo& TaskInfo : TaskInfos)
 	{
-		if (EnumHasAnyFlags(TaskInfo.Tasks, ETaskMask::Link))
+		// We check both Link and InitCDO since UHT classes will only have InitCDO set.
+		if (EnumHasAnyFlags(TaskInfo.Tasks, ETaskMask::Link | ETaskMask::InitCDO))
 		{
 			if (TaskInfo.Object->IsA<UClass>())
 			{
