@@ -166,6 +166,7 @@ namespace Detail
 	bool GetTensorDescFromMLDescription(
 		TArray<NNE::FTensorDesc>& OutTensorDescs,
 		bool& bOutAllTensorDescsValid,
+		const TArray<FString>& FeatureNames,
 		const NSDictionary<NSString*, MLFeatureDescription*>* FeatureDictionary, 
 		const bool AreUndefinedShapesAnError, 
 		const FString& Context)
@@ -178,11 +179,22 @@ namespace Detail
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Invalid feature dictionary for model %ls. Was nil expecting a valid dictionary.", *Context);
 			return false;
 		}
-
-		for(NSString* Key in FeatureDictionary)
+		uint64 FeatureDictionaryCount = FeatureDictionary.count;
+		if (FeatureDictionaryCount != static_cast<uint64>(FeatureNames.Num()))
 		{
-			MLFeatureDescription* FeatureDescription = FeatureDictionary[Key];
-			const FString FeatureName = FeatureDescription.name;
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Feature name count of %i doesn't match feature count of %llu for model %ls.", FeatureNames.Num(), FeatureDictionaryCount, *Context);
+			return false;
+		}
+
+		for (const FString& FeatureName : FeatureNames)
+		{
+			NSString* NSFeatureName = [NSString stringWithFString:FeatureName];
+			MLFeatureDescription* FeatureDescription = FeatureDictionary[NSFeatureName];
+			if (FeatureDescription == nil)
+			{
+				UE_LOGF(LogNNERuntimeCoreML, Error, "Couldn't find feature of name %ls in model %ls", *FeatureName, *Context);
+				return false;
+			}
 			
 			if (FeatureDescription.optional)
 			{
@@ -581,20 +593,56 @@ bool FModelInstanceCoreML::Init(TConstArrayView64<uint8> ModelData, EComputeDevi
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to make an instance from compiled model (%ls)", *Error);
 		return false;
 	}
-	
+
+	// Get Function description
+	const TArray<FFunctionDescription>& Functions = CoreMLModelData.ModelDescription.Functions;
+	const FString& DefaultFunctionName = CoreMLModelData.ModelDescription.DefaultFunctionName;
+	const FFunctionDescription* FunctionDescription = nullptr;
+	if (DefaultFunctionName.IsEmpty())
+	{
+		if (!ensure(Functions.Num() == 1))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Model description for a single function model contains %i functions", Functions.Num());
+			return false;
+		}
+		FunctionDescription = &Functions[0];
+	}
+	else
+	{
+		for (const FFunctionDescription& Function : Functions)
+		{
+			if (Function.Name == DefaultFunctionName)
+			{
+				FunctionDescription = &Function;
+				break;
+			}
+		}
+		if (!ensure(FunctionDescription))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Couldn't find function with name '%ls'", *DefaultFunctionName);
+			return false;
+		}
+	}
+
 	// Extract model metadata
 	bool bTmpInputTensorDescsValid = false;
 	if (!Detail::GetTensorDescFromMLDescription(
-		InputTensorDescs, bTmpInputTensorDescsValid, 
-		ModelInstance.modelDescription.inputDescriptionsByName, 
-		true, TEXT("inputs")))
+		InputTensorDescs,
+		bTmpInputTensorDescsValid,
+		FunctionDescription->InputNames,
+		ModelInstance.modelDescription.inputDescriptionsByName,
+		true,
+		TEXT("inputs")))
 	{
 		return false;
 	}
 	if (!Detail::GetTensorDescFromMLDescription(
-		OutputTensorDescs, bOutputTensorDescsValid, 
-		ModelInstance.modelDescription.outputDescriptionsByName, 
-		false, TEXT("outputs")))
+		OutputTensorDescs,
+		bOutputTensorDescsValid,
+		FunctionDescription->OutputNames,
+		ModelInstance.modelDescription.outputDescriptionsByName,
+		false,
+		TEXT("outputs")))
 	{
 		return false;
 	}

@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Misc/Guid.h"
+#include "NNERuntimeCoreMLUtils.h"
 
 namespace UE::NNERuntimeCoreML::Private
 {
@@ -19,9 +20,12 @@ namespace UE::NNERuntimeCoreML::Private
 	public:
 
 		static constexpr uint32 FormatMagic = uint32('C') | (uint32('O') << 8) | (uint32('M') << 16) | (uint32('L') << 24);
-		static constexpr uint32 FormatVersion = 3;
+		static constexpr uint32 OldestCompatibleVersion = 4;
+		static constexpr uint32 LatestVersion = 4;
 
 		EModelType ModelType = EModelType::MLModel;
+
+		FModelDescription ModelDescription;
 
 		FGuid FileId;
 		
@@ -29,7 +33,7 @@ namespace UE::NNERuntimeCoreML::Private
 		TConstArrayView64<uint8> FileDataView;
 
 		// Tries to load FModelData from serialized buffer.
-		// Returns true if loading was successfull and the serialized buffer was stored with the latest version
+		// Returns true if loading was successful and the serialized buffer has a valid format and compatible version
 		bool Load(TConstArrayView64<uint8> InData);
 
 		bool Store(TArray64<uint8>& OutData);

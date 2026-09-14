@@ -69,17 +69,13 @@ namespace UE::NNERuntimeCoreML::Private::Details
 			OutModelType = EModelType::MLPackage;
 			return true;
 		}
-		if (Extension == TEXT("mlmodelc"))
-		{
-			OutModelType = EModelType::MLModelC;
-			return true;
-		}
 		return false;
 	}
 } // UE::NNERuntimeCoreML::Private::Details
 
 UNNERuntimeCoreML::ECanCreateModelDataStatus UNNERuntimeCoreML::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
+#if WITH_EDITOR
 	using namespace UE::NNERuntimeCoreML::Private;
 
 	if (FileData.IsEmpty())
@@ -92,10 +88,15 @@ UNNERuntimeCoreML::ECanCreateModelDataStatus UNNERuntimeCoreML::CanCreateModelDa
 		return ECanCreateModelDataStatus::FailFileIdNotSupported;
 	}
 	return ECanCreateModelDataStatus::Ok;
+#else
+	return ECanCreateModelDataStatus::Fail;
+#endif // WITH_EDITOR
 }
 
 TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform)
 {
+#if WITH_EDITOR
+	using namespace UE::NNERuntimeCoreML;
 	using namespace UE::NNERuntimeCoreML::Private;
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
@@ -111,33 +112,51 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 		return {};
 	}
 
+	FModelDescription ModelDescription;
+	FString Error;
+	bool bSuccess = false;
+	switch (ModelType)
+	{
+		case EModelType::MLModel:
+			bSuccess = LoadDescriptionFromMLModel(FileData, ModelDescription, Error);
+			break;
+		case EModelType::MLPackage:
+			bSuccess = LoadDescriptionFromMLPackage(FileData, ModelDescription, Error);
+			break;
+		default:
+			Error = FString::Printf(TEXT("Unexpected model type %i"), static_cast<int>(ModelType));
+			break;
+	}
+	if (!bSuccess)
+	{
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load model description: %ls", *Error);
+		return {};
+	}
+
 	TConstArrayView64<uint8> ModelFileData = FileData;
 #if defined(__APPLE__)
 	TArray64<uint8> CompiledModel;
-	if (ModelType != EModelType::MLModelC)
+	FString CompiledModelPath;
+	if (!CompileModel(FileData, FileId, ModelType, /*bCached*/false, CompiledModelPath, Error))
 	{
-		FString CompiledModelPath, Error;
-		if (!CompileModel(FileData, FileId, ModelType, /*bCached*/false, CompiledModelPath, Error))
+		UE_LOGF(LogNNERuntimeCoreML, Warning, "Model compilation of model with id %ls and file type %ls failed with error: '%ls'. Falling back to compiling at runtime.", 
+				*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType, *Error);
+	}
+	else
+	{
+		if (!UE::NNERuntimeCoreML::LoadDirectoryToArray(CompiledModel, CompiledModelPath))
 		{
-			UE_LOGF(LogNNERuntimeCoreML, Warning, "Model compilation of model with id %ls and file type %ls failed with error: '%ls'. Falling back to compiling at runtime.", 
-					*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType, *Error);
+			UE_LOGF(LogNNERuntimeCoreML, Warning, "Failed to load compiled model with id %ls and file type %ls. Falling back to compiling at runtime.", 
+				*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		}
 		else
 		{
-			if(!UE::NNERuntimeCoreML::LoadDirectoryToArray(CompiledModel, CompiledModelPath))
-			{
-				UE_LOGF(LogNNERuntimeCoreML, Warning, "Failed to load compiled model with id %ls and file type %ls. Falling back to compiling at runtime.", 
-					*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
-			}
-			else
-			{
-				ModelFileData = CompiledModel;
-				ModelType = EModelType::MLModelC;
-			}
-			if (!FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*CompiledModelPath))
-			{
-				UE_LOGF(LogNNERuntimeCoreML, Warning, "Could not cleanup model temp directory %ls.", *CompiledModelPath);
-			}
+			ModelFileData = CompiledModel;
+			ModelType = EModelType::MLModelC;
+		}
+		if (!FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*CompiledModelPath))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Warning, "Could not cleanup model temp directory %ls.", *CompiledModelPath);
 		}
 	}
 #else
@@ -147,6 +166,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 	FModelData ModelData
 	{
 		.ModelType = ModelType,
+		.ModelDescription = ModelDescription,
 		.FileId = FileId,
 		.FileDataView = ModelFileData
 	};
@@ -159,11 +179,14 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 	}
 
 	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(Result)), 0);
+#else
+	return {};
+#endif // WITH_EDITOR
 }
 
 FString UNNERuntimeCoreML::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
-	return FileId.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UE::NNERuntimeCoreML::Private::FModelData::FormatVersion);
+	return FileId.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UE::NNERuntimeCoreML::Private::FModelData::LatestVersion);
 }
 
 FString UNNERuntimeCoreML::GetRuntimeName() const
