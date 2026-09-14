@@ -3344,12 +3344,34 @@ bool FWindowsPlatformMisc::HasCPUIDInstruction()
 
 FString FWindowsPlatformMisc::GetCPUVendor()
 {
+#if PLATFORM_CPU_ARM_FAMILY
+	// ARM64 has no CPUID; read the vendor published by Windows.
+	static const FString RegistryVendor = []()
+	{
+		FString Vendor;
+		QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), TEXT("VendorIdentifier"), Vendor);
+		return Vendor.TrimStartAndEnd();
+	}();
+	return RegistryVendor;
+#else
 	return FCPUIDQueriedData::GetVendor();
+#endif
 }
 
 FString FWindowsPlatformMisc::GetCPUBrand()
 {
+#if PLATFORM_CPU_ARM_FAMILY
+	// ARM64 has no CPUID; read the processor name published by Windows.
+	static const FString RegistryBrand = []()
+	{
+		FString Brand;
+		QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), TEXT("ProcessorNameString"), Brand);
+		return Brand.TrimStartAndEnd();
+	}();
+	return RegistryBrand;
+#else
 	return FCPUIDQueriedData::GetBrand();
+#endif
 }
 
 uint32 FWindowsPlatformMisc::GetCPUModelID()
