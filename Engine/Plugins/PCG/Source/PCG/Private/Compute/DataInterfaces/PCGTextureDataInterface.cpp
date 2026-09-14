@@ -154,6 +154,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGTextureDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2DArray, TextureArray, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, TextureUAV, [PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS])
 	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
+	SHADER_PARAMETER_SAMPLER_ARRAY(SamplerState, TextureSampler, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
+	SHADER_PARAMETER_SAMPLER_ARRAY(SamplerState, TextureArraySampler, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureInverseTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER(uint32, NumTextureInfos)
@@ -429,6 +431,8 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 		{
 			Parameters.Texture[BindingIndex] = TextureSRV[BindingIndex];
 			Parameters.TextureArray[BindingIndex] = TextureArraySRV[BindingIndex];
+			Parameters.TextureSampler[BindingIndex] = Parameters.Sampler;
+			Parameters.TextureArraySampler[BindingIndex] = Parameters.Sampler;
 
 			if (BindingIndex < BindingInfos.Num())
 			{

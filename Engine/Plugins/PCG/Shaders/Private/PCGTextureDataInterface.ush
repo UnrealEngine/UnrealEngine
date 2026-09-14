@@ -11,10 +11,25 @@
 //#define PCG_TextureDimension_TextureCube      3
 //#define PCG_TextureDimension_TextureCubeArray 4
 
+// OpenGL requires a distinct combined-sampler binding for each texture.
+#if OPENGL_PROFILE
+	#define PCG_TEXTURE_SAMPLER(Index) {DataInterfaceName}_TextureSampler_##Index
+	#define PCG_TEXTURE_ARRAY_SAMPLER(Index) {DataInterfaceName}_TextureArraySampler_##Index
+	#define PCG_TEXTURE_SAMPLER_DECLARATION(Index) \
+		SamplerState {DataInterfaceName}_TextureSampler_##Index; \
+		SamplerState {DataInterfaceName}_TextureArraySampler_##Index;
+#else
+	SamplerState {DataInterfaceName}_Sampler;
+	#define PCG_TEXTURE_SAMPLER(Index) {DataInterfaceName}_Sampler
+	#define PCG_TEXTURE_ARRAY_SAMPLER(Index) {DataInterfaceName}_Sampler
+	#define PCG_TEXTURE_SAMPLER_DECLARATION(Index)
+#endif
+
 // @todo_pcg: The Texture2DArray binding can go away in the future if we support a UPCGTexture2DArrayData.
 #define PCG_TEXTURE_SRV_DECLARATION(Index) \
 	Texture2D {DataInterfaceName}_Texture_##Index; \
-	Texture2DArray {DataInterfaceName}_TextureArray_##Index;
+	Texture2DArray {DataInterfaceName}_TextureArray_##Index; \
+	PCG_TEXTURE_SAMPLER_DECLARATION(Index)
 
 PCG_TEXTURE_SRV_DECLARATION(0);
 #if PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS
@@ -28,6 +43,7 @@ PCG_TEXTURE_SRV_DECLARATION(7);
 #endif // PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS
 
 #undef PCG_TEXTURE_SRV_DECLARATION
+#undef PCG_TEXTURE_SAMPLER_DECLARATION
 
 #define PCG_TEXTURE_UAV_DECLARATION(Index) \
 	RWTexture2D<float4> {DataInterfaceName}_TextureUAV_##Index; \
@@ -35,8 +51,6 @@ PCG_TEXTURE_SRV_DECLARATION(7);
 PCG_TEXTURE_UAV_DECLARATION(0);
 
 #undef PCG_TEXTURE_UAV_DECLARATION
-
-SamplerState {DataInterfaceName}_Sampler;
 
 float4x4 {DataInterfaceName}_TextureTransforms[PCG_MAX_NUM_SRV_BINDINGS];
 float4x4 {DataInterfaceName}_TextureInverseTransforms[PCG_MAX_NUM_SRV_BINDINGS];
@@ -180,11 +194,11 @@ float4x4 GetTransform_{DataInterfaceName}(uint InDataIndex)
 	{ \
 		if (TextureDimension == PCG_TextureDimension_Texture2D) \
 		{ \
-			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler, InTextureUV, 0); \
+			return {DataInterfaceName}_Texture_##Index.SampleLevel(PCG_TEXTURE_SAMPLER(Index), InTextureUV, 0); \
 		} \
 		else if (TextureDimension == PCG_TextureDimension_Texture2DArray) \
 		{ \
-			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler, float3(InTextureUV, SliceIndex), 0); \
+			return {DataInterfaceName}_TextureArray_##Index.SampleLevel(PCG_TEXTURE_ARRAY_SAMPLER(Index), float3(InTextureUV, SliceIndex), 0); \
 		} \
 		else \
 		{ \
@@ -217,11 +231,11 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 #else
 	if (TextureDimension == PCG_TextureDimension_Texture2D)
 	{
-		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler, InTextureUV, 0);
+		return {DataInterfaceName}_Texture_0.SampleLevel(PCG_TEXTURE_SAMPLER(0), InTextureUV, 0);
 	}
 	else if (TextureDimension == PCG_TextureDimension_Texture2DArray)
 	{
-		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler, float3(InTextureUV, SliceIndex), 0);
+		return {DataInterfaceName}_TextureArray_0.SampleLevel(PCG_TEXTURE_ARRAY_SAMPLER(0), float3(InTextureUV, SliceIndex), 0);
 	}
 	else
 	{
@@ -238,11 +252,11 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(Index, WorldPos); \
 		if (TextureDimension == PCG_TextureDimension_Texture2D) \
 		{ \
-			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler, TextureUV, 0); \
+			return {DataInterfaceName}_Texture_##Index.SampleLevel(PCG_TEXTURE_SAMPLER(Index), TextureUV, 0); \
 		} \
 		else if (TextureDimension == PCG_TextureDimension_Texture2DArray) \
 		{ \
-			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler, float3(TextureUV, SliceIndex), 0); \
+			return {DataInterfaceName}_TextureArray_##Index.SampleLevel(PCG_TEXTURE_ARRAY_SAMPLER(Index), float3(TextureUV, SliceIndex), 0); \
 		} \
 		else \
 		{ \
@@ -277,11 +291,11 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float3 WorldPos)
 
 	if (TextureDimension == PCG_TextureDimension_Texture2D)
 	{
-		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler, TextureUV, 0);
+		return {DataInterfaceName}_Texture_0.SampleLevel(PCG_TEXTURE_SAMPLER(0), TextureUV, 0);
 	}
 	else if (TextureDimension == PCG_TextureDimension_Texture2DArray)
 	{
-		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler, float3(TextureUV, SliceIndex), 0);
+		return {DataInterfaceName}_TextureArray_0.SampleLevel(PCG_TEXTURE_ARRAY_SAMPLER(0), float3(TextureUV, SliceIndex), 0);
 	}
 	else
 	{
@@ -414,6 +428,9 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 InWorldPos)
 {
 	return SampleWorldPos_{DataInterfaceName}(InDataIndex, float3(InWorldPos, 0.0f));
 }
+
+#undef PCG_TEXTURE_SAMPLER
+#undef PCG_TEXTURE_ARRAY_SAMPLER
 
 #undef PCG_TextureDimension_Texture2D
 #undef PCG_TextureDimension_Texture2DArray
