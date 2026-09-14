@@ -21,6 +21,12 @@ namespace UE::Mass::ProcessorGroupNames
 {
 	inline const FName CharacterInterpolation = FName(TEXT("CharacterInterpolation"));
 	inline const FName CharacterVisualization = FName(TEXT("CharacterVisualization"));
+
+	/**
+	 * Everything that offers a pose for the full body slot. Drivers order against this group and the sink
+	 * that follows it, so a game can add one without naming an engine processor.
+	 */
+	inline const FName CharacterFullBodyDrivers = FName(TEXT("CharacterFullBodyDrivers"));
 }
 
 USTRUCT(BlueprintType)
