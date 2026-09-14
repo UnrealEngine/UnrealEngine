@@ -503,7 +503,12 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 	// - Both DYLD_INSERT_LIBRARIES and METAL_LOAD_INTERPOSER seem to be new for Catalina (10.15.2) compared to Mojave (10.14.6).
 	// - Using DYLD_INSERT_LIBRARIES seem to be causing a stall at child process startup with Xcode debugger attached to the parent process.
 	// - Removing DYLD_INSERT_LIBRARIES removes the stall for child process startup which is especially useful for ShaderCompileWorker when invoking MetalCompiler and it's other child processes tools.
+
+	// Ownership is tracked with an explicit flag rather than by comparing against environ: setenv()/putenv()
+	// on any thread reallocates the array and reassigns the global, so a pointer comparison below could claim
+	// we own a block that actually belongs to libc.
 	char** EnvVariables = environ;
+	bool bFreeEnvVariables = false;
 	if (WITH_EDITOR && FPlatformMisc::IsDebuggerPresent())
 	{
 		int32 NumEnvVariables = 0;
@@ -521,6 +526,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 		if (DyldInsertLibrariesEnvVarIndex != -1)
 		{
 			EnvVariables = (char**)FMemory::Malloc(sizeof(char*) * NumEnvVariables + 1);
+			bFreeEnvVariables = true;
 
 			int32 NewCount = 0;
 			for (int32 VarIndex = 0; VarIndex < NumEnvVariables; ++VarIndex)
@@ -596,8 +602,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 
 	posix_spawnattr_destroy(&SpawnAttr);
 
-	// Free the allocated memory if we modified the env variables instead of using environ directly
-	if (EnvVariables != environ)
+	if (bFreeEnvVariables)
 	{
 		FMemory::Free(EnvVariables);
 	}
