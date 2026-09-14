@@ -78,6 +78,8 @@ public class CloudAppDependencyTree
 			CatalogItemId = CatalogItemId,
 			Dependencies = Dependencies?.ToHashSet() ?? new HashSet<string>()
 		};
+		// Prevent entries from depending on themselves
+		NewEntry.Dependencies.Remove(ArtifactId);
 		Entries.Add(ArtifactId, NewEntry);
 		Aliases.Add(CloudAppName, ArtifactId);
 	}
@@ -168,12 +170,13 @@ public class CloudAppDependencyTree
 			IEnumerable<BundleUtils.BundleSettings> BundleDependencies = BundleUtils.GetBundleDependencies(Bundle, Bundles);
 			foreach (BundleUtils.BundleSettings BundleDependency in BundleDependencies)
 			{
-				if (BundleDependency.Name == Bundle.Name)
+				string DependencyName = SanitizeCloudAppName(BundleDependency.CloudAppNameOverride, BaseAppName);
+				if (BundleDependency.Name == Bundle.Name || DependencyName == BundleCloudAppName)
 				{
-					// Do not allow a bundle to depend on itself
+					// Do not allow a bundle to depend on itself or the cloud app it belongs to
 					continue;
 				}
-				CloudAppDependencies.Add(SanitizeCloudAppName(BundleDependency.CloudAppNameOverride, BaseAppName));
+				CloudAppDependencies.Add(DependencyName);
 			}
 		}
 
