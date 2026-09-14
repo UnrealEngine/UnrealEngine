@@ -9,13 +9,11 @@ public class XAudio2_9 : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicDelayLoadDLLs.Add("XAudio2_9.dll");
-			PublicSystemLibraries.Add("xaudio2.lib");
-			if (Target.Architecture.bIsX64)
-			{
-				// TODO: Wait for EOS to catch up to fully remove redist.
-				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll");
-			}
+			string XAudio2_9Dir = Target.UEThirdPartySourceDirectory + "Windows/XAudio2_9";
+			PublicSystemIncludePaths.Add(XAudio2_9Dir + "/Include");
+			PublicDelayLoadDLLs.Add("XAudio2_9redist.dll");
+			PublicAdditionalLibraries.Add(XAudio2_9Dir + $"/Lib/{Target.Architecture.WindowsLibDir}/xaudio2_9redist.lib");
+			RuntimeDependencies.Add($"$(EngineDir)/Binaries/ThirdParty/Windows/XAudio2_9/{Target.Architecture.WindowsLibDir}/xaudio2_9redist.dll");
 		}
 	}
 }

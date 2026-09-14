@@ -3,6 +3,7 @@
 #include "WinDualShock.h"
 #include "Containers/CircularQueue.h"
 #include "Engine/Engine.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
@@ -22,7 +23,7 @@
 THIRD_PARTY_INCLUDES_START
 #include <Audioclient.h>					// WASAPI api
 #include <winreg.h>
-#include <xaudio2.h>
+#include <xaudio2Redist.h>
 THIRD_PARTY_INCLUDES_END
 #endif // PLATFORM_WINDOWS
 
@@ -144,7 +145,7 @@ public:
 			if (Controllers.GetControllerTypeIdentifier(UserIndex) != ESonyControllerType::None)
 			{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
+				FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Controllers.SendControllerEvents(UserIndex, MessageHandler);
 			}
@@ -576,16 +577,6 @@ protected:
 			}
 			SAFE_RELEASE(Context);
 
-			if (XAudio2Dll)
-			{
-				if (!FreeLibrary(XAudio2Dll))
-				{
-					UE_LOGF(LogAudioMixer, Warning, "FXAudio2Device failed to free XAudio2 Dll");
-				}
-
-				XAudio2Dll = nullptr;
-			}
-
 			bStreamStarted = false;
 		}
 
@@ -628,7 +619,6 @@ protected:
 		uint32					NumOutputChannels;
 
 	private:
-		HMODULE					XAudio2Dll = nullptr;
 		IXAudio2*				Context = nullptr;
 		IXAudio2MasteringVoice*	MasterVoice = nullptr;
 		IXAudio2SourceVoice*	SourceVoice = nullptr;
@@ -787,12 +777,24 @@ public:
 	{
 		IInputDeviceModule::StartupModule();
 
+		// Preload the staged redist before the first delay-loaded XAudio2 call.
+		// Leave it loaded for process lifetime so cached imports remain valid.
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+		const FString RedistPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/XAudio2_9/arm64/xaudio2_9redist.dll"));
+#else
+		const FString RedistPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll"));
+#endif
+		if (FPlatformProcess::GetDllHandle(*RedistPath) == nullptr)
+		{
+			UE_LOGF(LogAudioMixer, Warning, "Failed to load %ls", *RedistPath);
+		}
+
 		// We only need to register the audio submix endpoints if this input API is preferred.
 		// Otherwise, we may be creating endpoints which are not useable. 
 		if (FGenericPlatformMisc::IsPreferredInputDevice(GetPreferredDeviceAPIString()))
 		{
 			PadSpeakerEndpoint.Register();
-			VibrationEndpoint.Register();	
+			VibrationEndpoint.Register();
 		}
 	}
 #endif

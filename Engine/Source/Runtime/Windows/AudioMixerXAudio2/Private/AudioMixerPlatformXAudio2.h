@@ -4,7 +4,11 @@
 
 #include "AudioMixer.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
+#if PLATFORM_WINDOWS
+#include <xaudio2Redist.h>
+#else
 #include <xaudio2.h>
+#endif
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #include "Async/Future.h"
