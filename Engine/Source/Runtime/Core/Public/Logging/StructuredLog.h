@@ -530,7 +530,7 @@ struct FLogContext
 	do \
 	{ \
 		UE_PRIVATE_LOGFMT_SAN_VALIDATE(UTF8TEXT(Format), ::UE::Logging::Private::FmtSan::EFormatType::Standard, ##__VA_ARGS__); \
-		if constexpr (::UE::Logging::Private::bIsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(CategoryName))>) \
+		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(CategoryName))>) \
 		{ \
 			static const constinit ::UE::Logging::Private::FStaticLogRecord \
 				LOG_Static(UTF8TEXT(Format) UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION, ::ELogVerbosity::Verbosity); \
@@ -543,7 +543,7 @@ struct FLogContext
 	do \
 	{ \
 		UE_PRIVATE_LOGFMT_SAN_VALIDATE(UTF8TEXT(Format), ::UE::Logging::Private::FmtSan::EFormatType::Localized, ##__VA_ARGS__); \
-		if constexpr (::UE::Logging::Private::bIsLogActiveAtCompileTime<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(CategoryName))>) \
+		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(CategoryName))>) \
 		{ \
 			static const constinit ::UE::Logging::Private::FStaticLocalizedLogRecord \
 				LOG_Static(TEXT(Namespace), TEXT(Key), UTF8TEXT(Format) UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION, ::ELogVerbosity::Verbosity); \
