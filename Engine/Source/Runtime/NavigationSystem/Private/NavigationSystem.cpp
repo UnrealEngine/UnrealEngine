@@ -2049,6 +2049,8 @@ FPathFindingResult UNavigationSystemV1::FindPathSync(const FNavAgentProperties& 
 		Query.NavData = GetNavDataForProps(AgentProperties, Query.StartLocation);
 	}
 
+	Query.SetDefaultQueryFilterIfUnset();
+
 	FPathFindingResult Result(ENavigationQueryResult::Error);
 	if (Query.NavData.IsValid())
 	{
@@ -2074,7 +2076,9 @@ FPathFindingResult UNavigationSystemV1::FindPathSync(FPathFindingQuery Query, EP
 	{
 		Query.NavData = GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
 	}
-	
+
+	Query.SetDefaultQueryFilterIfUnset();
+
 	FPathFindingResult Result(ENavigationQueryResult::Error);
 	if (Query.NavData.IsValid())
 	{
@@ -2100,7 +2104,9 @@ bool UNavigationSystemV1::TestPathSync(FPathFindingQuery Query, EPathFindingMode
 	{
 		Query.NavData = GetDefaultNavDataInstance();
 	}
-	
+
+	Query.SetDefaultQueryFilterIfUnset();
+
 	bool bExists = false;
 	if (Query.NavData.IsValid())
 	{
@@ -2131,6 +2137,8 @@ uint32 UNavigationSystemV1::FindPathAsync(const FNavAgentProperties& AgentProper
 	{
 		Query.NavData = GetNavDataForProps(AgentProperties, Query.StartLocation);
 	}
+
+	Query.SetDefaultQueryFilterIfUnset();
 
 	if (Query.NavData.IsValid())
 	{

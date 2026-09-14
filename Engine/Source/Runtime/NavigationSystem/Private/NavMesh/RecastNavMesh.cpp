@@ -4426,12 +4426,12 @@ FPathFindingResult ARecastNavMesh::FindPath(const FNavAgentProperties& AgentProp
 		NavMeshPath = NavPath ? NavPath->CastPath<FNavMeshPath>() : nullptr;
 	}
 
-	const FNavigationQueryFilter* NavFilter = Query.QueryFilter.Get();
-	if (NavMeshPath && NavFilter)
+	const FNavigationQueryFilter& FilterToUse = RecastNavMesh->GetRightFilterRef(Query.QueryFilter);
+	if (NavMeshPath)
 	{
 		NavMeshPath->ApplyFlags(Query.NavDataFlags);
 
-		const FVector AdjustedEndLocation = NavFilter->GetAdjustedEndLocation(Query.EndLocation);
+		const FVector AdjustedEndLocation = FilterToUse.GetAdjustedEndLocation(Query.EndLocation);
 		if ((Query.StartLocation - AdjustedEndLocation).IsNearlyZero() == true)
 		{
 			Result.Path->GetPathPoints().Reset();
@@ -4440,7 +4440,8 @@ FPathFindingResult ARecastNavMesh::FindPath(const FNavAgentProperties& AgentProp
 		}
 		else
 		{
-			Result.Result = RecastNavMesh->RecastNavMeshImpl->FindPath(Query.StartLocation, AdjustedEndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, *NavMeshPath, *NavFilter, Query.Owner.Get());
+			Result.Result = RecastNavMesh->RecastNavMeshImpl->FindPath(
+				Query.StartLocation, AdjustedEndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, *NavMeshPath, FilterToUse, Query.Owner.Get());
 
 			const bool bPartialPath = Result.IsPartial();
 			if (bPartialPath)
@@ -4467,17 +4468,16 @@ bool ARecastNavMesh::TestPath(const FNavAgentProperties& AgentProperties, const 
 		return false;
 	}
 
-	bool bPathExists = true;
+	const FNavigationQueryFilter& FilterToUse = RecastNavMesh->GetRightFilterRef(Query.QueryFilter);
 
-	const FNavigationQueryFilter* NavFilter = Query.QueryFilter.Get();
-	if (NavFilter)
+	bool bPathExists = true;
+	const FVector AdjustedEndLocation = FilterToUse.GetAdjustedEndLocation(Query.EndLocation);
+	if ((Query.StartLocation - AdjustedEndLocation).IsNearlyZero() == false)
 	{
-		const FVector AdjustedEndLocation = NavFilter->GetAdjustedEndLocation(Query.EndLocation);
-		if ((Query.StartLocation - AdjustedEndLocation).IsNearlyZero() == false)
-		{
-			ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestPath(Query.StartLocation, AdjustedEndLocation, Query.bRequireNavigableEndLocation, *NavFilter, Query.Owner.Get(), NumVisitedNodes);
-			bPathExists = (Result == ENavigationQueryResult::Success);
-		}
+		const ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestPath(
+			Query.StartLocation, AdjustedEndLocation, Query.bRequireNavigableEndLocation, FilterToUse, Query.Owner.Get(), NumVisitedNodes);
+
+		bPathExists = (Result == ENavigationQueryResult::Success);
 	}
 
 	return bPathExists;
@@ -4494,42 +4494,41 @@ bool ARecastNavMesh::TestHierarchicalPath(const FNavAgentProperties& AgentProper
 		return false;
 	}
 
-	const bool bCanUseHierachicalPath = (Query.QueryFilter == RecastNavMesh->GetDefaultQueryFilter());
+	const FNavigationQueryFilter& FilterToUse = RecastNavMesh->GetRightFilterRef(Query.QueryFilter);
+	const bool bCanUseHierarchicalPath = (&FilterToUse == RecastNavMesh->GetDefaultQueryFilter().Get());
+
 	bool bPathExists = true;
-
-	const FNavigationQueryFilter* NavFilter = Query.QueryFilter.Get();
-	if (NavFilter)
+	const FVector AdjustedEndLocation = FilterToUse.GetAdjustedEndLocation(Query.EndLocation);
+	if ((Query.StartLocation - AdjustedEndLocation).IsNearlyZero() == false)
 	{
-		const FVector AdjustedEndLocation = NavFilter->GetAdjustedEndLocation(Query.EndLocation);
-		if ((Query.StartLocation - AdjustedEndLocation).IsNearlyZero() == false)
+		bool bUseFallbackSearch = false;
+		if (bCanUseHierarchicalPath)
 		{
-			bool bUseFallbackSearch = false;
-			if (bCanUseHierachicalPath)
-			{
 #if WITH_NAVMESH_CLUSTER_LINKS
-				ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestClusterPath(Query.StartLocation, AdjustedEndLocation, NumVisitedNodes);
-				bPathExists = (Result == ENavigationQueryResult::Success);
+			const ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestClusterPath(Query.StartLocation, AdjustedEndLocation, NumVisitedNodes);
+			bPathExists = (Result == ENavigationQueryResult::Success);
 
-				if (Result == ENavigationQueryResult::Error)
-				{
-					bUseFallbackSearch = true;
-				}
-#else
-				UE_LOGF(LogNavigation, Error, "Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them.");
-				bPathExists = false;
-#endif // WITH_NAVMESH_CLUSTER_LINKS
-			}
-			else
+			if (Result == ENavigationQueryResult::Error)
 			{
-				UE_LOGF(LogNavigation, Log, "Hierarchical path finding test failed: filter doesn't match!");
 				bUseFallbackSearch = true;
 			}
+#else
+			UE_LOGF(LogNavigation, Error, "Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them.");
+			bPathExists = false;
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+		}
+		else
+		{
+			UE_LOGF(LogNavigation, Log, "Hierarchical path finding needs the navmesh default filter; using the fallback search.");
+			bUseFallbackSearch = true;
+		}
 
-			if (bUseFallbackSearch)
-			{
-				ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestPath(Query.StartLocation, AdjustedEndLocation, Query.bRequireNavigableEndLocation, *NavFilter, Query.Owner.Get(), NumVisitedNodes);
-				bPathExists = (Result == ENavigationQueryResult::Success);
-			}
+		if (bUseFallbackSearch)
+		{
+			const ENavigationQueryResult::Type Result = RecastNavMesh->RecastNavMeshImpl->TestPath(
+				Query.StartLocation, AdjustedEndLocation, Query.bRequireNavigableEndLocation, FilterToUse, Query.Owner.Get(), NumVisitedNodes);
+
+			bPathExists = (Result == ENavigationQueryResult::Success);
 		}
 	}
 
@@ -4668,7 +4667,8 @@ int32 ARecastNavMesh::DebugPathfinding(const FPathFindingQuery& Query, TArray<FR
 
 	if ((Query.StartLocation - Query.EndLocation).IsNearlyZero() == false)
 	{
-		NumSteps = RecastNavMesh->RecastNavMeshImpl->DebugPathfinding(Query.StartLocation, Query.EndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, *(Query.QueryFilter.Get()), Query.Owner.Get(), Steps);
+		const FNavigationQueryFilter& FilterToUse = RecastNavMesh->GetRightFilterRef(Query.QueryFilter);
+		NumSteps = RecastNavMesh->RecastNavMeshImpl->DebugPathfinding(Query.StartLocation, Query.EndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, FilterToUse, Query.Owner.Get(), Steps);
 	}
 
 	return NumSteps;

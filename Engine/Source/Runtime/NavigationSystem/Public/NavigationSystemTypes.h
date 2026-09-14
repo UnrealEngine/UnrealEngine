@@ -62,6 +62,9 @@ struct FPathFindingQuery : public FPathFindingQueryData
 
 	NAVIGATIONSYSTEM_API explicit FPathFindingQuery(FNavPathSharedRef PathToRecalculate, const ANavigationData* NavDataOverride = NULL);
 
+	/** Takes NavData's default query filter when the query carries none. */
+	NAVIGATIONSYSTEM_API FPathFindingQuery& SetDefaultQueryFilterIfUnset();
+
 	FPathFindingQuery& SetPathInstanceToUpdate(FNavPathSharedPtr InPathInstanceToFill) { PathInstanceToFill = InPathInstanceToFill; return *this; }
 	FPathFindingQuery& SetAllowPartialPaths(const bool bAllow) { bAllowPartialPaths = bAllow; return *this; }
 	FPathFindingQuery& SetRequireNavigableEndLocation(const bool bRequire) { bRequireNavigableEndLocation = bRequire; return *this; }

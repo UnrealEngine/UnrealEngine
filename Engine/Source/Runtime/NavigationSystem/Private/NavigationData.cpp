@@ -50,20 +50,14 @@ FPathFindingQuery::FPathFindingQuery(const UObject* InOwner, const ANavigationDa
 	FPathFindingQueryData(InOwner, Start, End, SourceQueryFilter, 0 /*InNavDataFlags*/, true /*bInAllowPartialPaths*/, CostLimit, bInRequireNavigableEndLocation),
 	NavData(&InNavData), PathInstanceToFill(InPathInstanceToFill), NavAgentProperties(InNavData.GetConfig())
 {
-	if (!QueryFilter.IsValid() && NavData.IsValid())
-	{
-		QueryFilter = NavData->GetDefaultQueryFilter();
-	}
+	SetDefaultQueryFilterIfUnset();
 }
 
 FPathFindingQuery::FPathFindingQuery(const INavAgentInterface& InNavAgent, const ANavigationData& InNavData, const FVector& Start, const FVector& End, FSharedConstNavQueryFilter SourceQueryFilter, FNavPathSharedPtr InPathInstanceToFill, const FVector::FReal CostLimit, const bool bInRequireNavigableEndLocation) :
 	FPathFindingQueryData(Cast<UObject>(&InNavAgent), Start, End, SourceQueryFilter, 0 /*InNavDataFlags*/, true /*bInAllowPartialPaths*/, CostLimit, bInRequireNavigableEndLocation),
 	NavData(&InNavData), PathInstanceToFill(InPathInstanceToFill), NavAgentProperties(InNavAgent.GetNavAgentPropertiesRef())
 {
-	if (!QueryFilter.IsValid() && NavData.IsValid())
-	{
-		QueryFilter = NavData->GetDefaultQueryFilter();
-	}
+	SetDefaultQueryFilterIfUnset();
 }
 
 FPathFindingQuery::FPathFindingQuery(FNavPathSharedRef PathToRecalculate, const ANavigationData* NavDataOverride) :
@@ -88,15 +82,22 @@ FPathFindingQuery::FPathFindingQuery(FNavPathSharedRef PathToRecalculate, const 
 		}
 	}
 
+	SetDefaultQueryFilterIfUnset();
+
 	if (NavData.IsValid())
 	{
-		if (!QueryFilter.IsValid())
-		{
-			QueryFilter = NavData->GetDefaultQueryFilter();
-		}
-
 		NavAgentProperties = NavData->GetConfig();
 	}
+}
+
+FPathFindingQuery& FPathFindingQuery::SetDefaultQueryFilterIfUnset()
+{
+	if (!QueryFilter.IsValid() && NavData.IsValid())
+	{
+		QueryFilter = NavData->GetDefaultQueryFilter();
+	}
+
+	return *this;
 }
 
 FVector::FReal FPathFindingQuery::ComputeCostLimitFromHeuristic(const FVector& StartPos, const FVector& EndPos, const FVector::FReal HeuristicScale, const FVector::FReal CostLimitFactor, const FVector::FReal MinimumCostLimit)
