@@ -66,10 +66,8 @@ public:
 	static void AddLockAllMarkedFramesEntry(FToolMenuSection& InSection
 		, const TWeakPtr<FSequencer>& InWeakSequencer, const TWeakPtr<FSequencerTimeSliderController>& InWeakTimeSliderController);
 	static void AddLockAllMarkedFramesEntry(FToolMenuSection& InSection, const FUIAction& InAction);
-	static void AddAddMarkAtPlayheadEntry(FToolMenuSection& InSection
-		, const TWeakPtr<FSequencer>& InWeakSequencer, const TWeakPtr<FSequencerTimeSliderController>& InWeakTimeSliderController);
-	static void AddDeleteMarkEntries(FToolMenuSection& InSection
-		, const TWeakPtr<FSequencer>& InWeakSequencer, const TWeakPtr<FSequencerTimeSliderController>& InWeakTimeSliderController);
+	static void AddAddMarkAtPlayheadEntry(FToolMenuSection& InSection, const TWeakPtr<FSequencer>& InWeakSequencer);
+	static void AddDeleteMarkEntries(FToolMenuSection& InSection, const TWeakPtr<FSequencer>& InWeakSequencer);
 	static void AddTimelineMarkedFramesSections(UToolMenu* const InMenu, const FArgs& InArgs);
 	static void AddMarkedFrameContextSection(UToolMenu* const InMenu, const FArgs& InArgs);
 	static UE_API void AddMarkedFrameContextSection(UToolMenu* const InMenu

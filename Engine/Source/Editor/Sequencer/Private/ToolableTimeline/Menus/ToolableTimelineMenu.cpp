@@ -9,10 +9,10 @@
 #include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "MovieScene.h"
 #include "MVVM/Extensions/IClockExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SequencerToolMenuContext.h"
 #include "SSequencer.h"
 #include "SSequencerPlayRateCombo.h"
@@ -401,27 +401,17 @@ void FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 		MarkedIndex = INDEX_NONE;
 	}
 
-	FSequencerSelection& SequencerSelection = Resolved->Sequencer->GetSelection();
-
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Marks"), LOCTEXT("MarksHeader", "Marks"));
 
-	if (MarkedIndex != INDEX_NONE)
+	if (MarkedIndex != INDEX_NONE
+		&& FSequencerMarkedFrameHelper::SelectMarkedFrame(*Resolved->Sequencer, MarkedIndex))
 	{
-		const bool bIsSelected = SequencerSelection.MarkedFrames.IsSelected(MarkedIndex);
-		if (!bIsSelected)
-		{
-			SequencerSelection.MarkedFrames.Empty();
-			SequencerSelection.MarkedFrames.Select(MarkedIndex);
-		}
-
 		const TSharedRef<SMarkedFrameDetails> Widget = SNew(SMarkedFrameDetails, MarkedIndex, Resolved->Sequencer.ToWeakPtr());
-
 		Section.AddEntry(FToolMenuEntry::InitWidget(NAME_None, Widget, FText::GetEmpty(), false));
 	}
 
-	const TWeakPtr<FSequencerTimeSliderController> WeakTimeSliderController = TimeSliderController;
-	FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(Section, Resolved->Sequencer, WeakTimeSliderController);
-	FSequencerMarkedFrameContextMenu::AddDeleteMarkEntries(Section, Resolved->Sequencer, WeakTimeSliderController);
+	FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(Section, Resolved->Sequencer);
+	FSequencerMarkedFrameContextMenu::AddDeleteMarkEntries(Section, Resolved->Sequencer);
 }
 
 void FToolableTimelineMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu)
