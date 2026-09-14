@@ -984,8 +984,6 @@ namespace UnrealBuildTool
 
 			ConcurrentBag<Task> resultStoreTasks = [];
 
-			//scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
-
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
 				int exitCode = info.ExitCode;
@@ -1232,7 +1230,7 @@ namespace UnrealBuildTool
 
 				uint bucket = GetCacheBucket(logger, action);
 				ulong memoryGroup = GetMemoryGroup(action);
-				ulong predictedMemoryUsage = 0; // uba would do a better job scheduling if we knew approx memory usage
+				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action);
 
 				ProcessUserData userData = new ProcessUserData() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
@@ -1483,7 +1481,6 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
-		/*
 		private const ulong LinkMemoryPerObject = 6UL * 1024 * 1024;
 		private const ulong LinkImageMemoryFloor = 900UL * 1024 * 1024;
 		private const ulong LinkArchiveMemoryFloor = 320UL * 1024 * 1024;
@@ -1513,7 +1510,6 @@ namespace UnrealBuildTool
 
 			return Math.Max(floor, objectBytes);
 		}
-		*/
 
 		private static ulong GetMemoryGroup(LinkedAction action)
 		{
