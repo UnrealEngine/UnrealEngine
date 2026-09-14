@@ -71,6 +71,6 @@ public class GeometryScriptingCore : ModuleRules
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

@@ -19,8 +19,7 @@ public class uLangDigests : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = true;
-		bInjectAutoRTFMAttributeDisables = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

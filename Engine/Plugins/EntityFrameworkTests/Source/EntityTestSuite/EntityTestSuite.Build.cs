@@ -79,7 +79,7 @@ namespace UnrealBuildTool.Rules
 			// We want to be able to run the Entity tests themselves under AutoRTFM to
 			// test their behaviour under transactions. So we make sure we are not
 			// disabling AutoRTFM.
-			bDisableAutoRTFMInstrumentation = false;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		}
 	}
 }

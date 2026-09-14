@@ -7,7 +7,7 @@ public class TextureGraphInsight : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		bEnableExceptions = true;
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",

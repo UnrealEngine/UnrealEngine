@@ -61,6 +61,6 @@ public class RigVMDeveloper : ModuleRules
         PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/inja/inja-3.5.0/third_party/include"));
 
 		// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

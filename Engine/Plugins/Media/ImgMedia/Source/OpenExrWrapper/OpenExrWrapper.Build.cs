@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 		public OpenExrWrapper(ReadOnlyTargetRules Target) : base(Target)
 		{
 			bEnableExceptions = true;
-			bDisableAutoRTFMInstrumentation = true; // AutoRTFM cannot be used with exceptions
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 			bUseRTTI = true;
 
             PublicDependencyModuleNames.AddRange(

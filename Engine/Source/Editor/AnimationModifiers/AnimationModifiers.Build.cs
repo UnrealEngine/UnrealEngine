@@ -31,6 +31,6 @@ public class AnimationModifiers : ModuleRules
 		);
 
 		// Hit in a transaction during from `FAssetRegistryTag::OnGetExtraObjectTagsWithContext`.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

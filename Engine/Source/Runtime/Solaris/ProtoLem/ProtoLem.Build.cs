@@ -68,6 +68,6 @@ public class ProtoLem : ModuleRules
 			PrivateDependencyModuleNames.Add("CoreUObject");
 		}
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

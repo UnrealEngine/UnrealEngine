@@ -70,6 +70,6 @@ public class DaySequenceEditor : ModuleRules
 			}
 			);
 
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

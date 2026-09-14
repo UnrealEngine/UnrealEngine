@@ -10,8 +10,8 @@ public class AudioCaptureRtAudio : ModuleRules
 	{
 		// RtAudio throws exceptions for errors.
 		bEnableExceptions = true;
-		// AutoRTFM cannot be used with exceptions.
-		bDisableAutoRTFMInstrumentation = true;
+
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("AudioCaptureCore");

@@ -34,6 +34,6 @@ public class ContentBrowserData : ModuleRules
 		);
 
 		// Hit in a transaction during from `FCoreUObjectDelegates::OnObjectPropertyChanged`.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

@@ -78,6 +78,6 @@ public class BlueprintGraph : ModuleRules
 		);
 		
 		// This module needs AutoRTFM so disable the auto-disable since its an editor module.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

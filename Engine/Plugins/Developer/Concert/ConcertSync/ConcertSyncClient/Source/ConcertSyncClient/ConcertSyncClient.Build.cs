@@ -73,7 +73,7 @@ namespace UnrealBuildTool.Rules
 			}
 
 			// This module is reached transactionally from asset and object change processing.
-			bDisableAutoRTFMInstrumentation = false;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		}
 	}
 }

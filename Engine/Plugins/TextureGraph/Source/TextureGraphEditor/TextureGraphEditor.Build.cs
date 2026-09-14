@@ -7,7 +7,7 @@ public class TextureGraphEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bEnableExceptions = true;
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		PublicIncludePaths.AddRange(
 			new string[] {

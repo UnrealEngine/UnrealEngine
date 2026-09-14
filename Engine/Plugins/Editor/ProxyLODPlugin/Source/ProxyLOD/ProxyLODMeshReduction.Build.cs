@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 		public ProxyLODMeshReduction(ReadOnlyTargetRules Target) : base(Target)
 		{
 			bEnableExceptions = true;
-			bDisableAutoRTFMInstrumentation = true;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 			// For boost:: and TBB:: code
 			bUseRTTI = true;

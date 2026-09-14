@@ -39,7 +39,7 @@ public class GeometryAlgorithms : ModuleRules
 			);
 		}
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "MikkTSpace");
 	}

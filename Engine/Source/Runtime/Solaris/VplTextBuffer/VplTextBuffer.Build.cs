@@ -18,7 +18,7 @@ public class VplTextBuffer : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

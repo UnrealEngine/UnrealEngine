@@ -52,7 +52,7 @@ namespace UnrealBuildTool.Rules
 			);
 
 			// Hit in a transaction during from `FAssetRegistryTag::OnGetExtraObjectTagsWithContext`.
-			bDisableAutoRTFMInstrumentation = false;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		}
 	}
 }

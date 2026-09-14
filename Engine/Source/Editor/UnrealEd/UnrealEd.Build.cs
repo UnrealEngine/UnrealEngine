@@ -351,6 +351,6 @@ public class UnrealEd : ModuleRules
 
 		// Unreal editor adds delegates that are triggered in `UObject` construction and thus
 		// requires transactional support.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

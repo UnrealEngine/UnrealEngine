@@ -46,6 +46,6 @@ public class WaterEditor : ModuleRules
 			});
 
 		// Hit transactionally from GEngine->OnLevelActorAdded.
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

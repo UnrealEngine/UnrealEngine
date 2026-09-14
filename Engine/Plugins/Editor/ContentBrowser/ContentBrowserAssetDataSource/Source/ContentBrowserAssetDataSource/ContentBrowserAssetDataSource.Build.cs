@@ -55,7 +55,7 @@ namespace UnrealBuildTool.Rules
 
 			// This module needs AutoRTFM so disable the auto disable since its in a plugin.
 			// The call to the delegate `OnObjectPropertyChanged` calls into here.
-			bDisableAutoRTFMInstrumentation = false;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		}
 	}
 }

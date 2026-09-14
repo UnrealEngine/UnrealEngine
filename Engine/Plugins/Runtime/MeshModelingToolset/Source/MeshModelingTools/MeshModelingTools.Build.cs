@@ -37,6 +37,6 @@ public class MeshModelingTools : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

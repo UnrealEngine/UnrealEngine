@@ -16,31 +16,31 @@ namespace UnrealBuildTool.Rules
 			);
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 
-			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
-			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
+			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
+			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
 
 			if (Target.bPGOProfile)
 			{
-				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGO.aem");
+				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGO.aem");
 			}
 			
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Windows.aem");
+				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Windows.aem");
 
 				if (Target.WindowsPlatform.bEnableAddressSanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
 				}
 
 				if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
 				}
 				
 				if (Target.StaticAllocator == StaticAllocatorType.Ansi)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Windows.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Windows.aem");
 				}
 
 				if (Target.WindowsPlatform.bEnableInstrumentation)
@@ -52,31 +52,31 @@ namespace UnrealBuildTool.Rules
 			}
 			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
-				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
+				AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
 
 				if (Target.LinuxPlatform.bEnableAddressSanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
 				}
 
 				if (Target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
 				}
 
 				if (Target.LinuxPlatform.bEnableMemorySanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/MSAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/MSAN.aem");
 				}
 
 				if (Target.LinuxPlatform.bEnableThreadSanitizer)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/TSAN.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/TSAN.aem");
 				}
 
 				if (Target.StaticAllocator == StaticAllocatorType.Ansi)
 				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Linux.aem");
+					AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Linux.aem");
 				}
 			}
 

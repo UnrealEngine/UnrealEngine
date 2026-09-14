@@ -15,7 +15,7 @@ public class VerseRefactoringToolsTests : TestModuleRules
 	public VerseRefactoringToolsTests(ReadOnlyTargetRules Target) : base(Target, true)
 	{
 		bAllowUETypesInNamespaces = true;
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		SetResourcesFolder("Resources");
 

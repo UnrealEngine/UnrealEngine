@@ -53,7 +53,7 @@ namespace UnrealBuildTool.Rules
 			if (Target.bBuildEditor)
 			{
 				bEnableExceptions = true;
-				bDisableAutoRTFMInstrumentation = true;
+				AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 				// Public because MaterialX headers are #include'd in
 				// public InterchangeImport headers.

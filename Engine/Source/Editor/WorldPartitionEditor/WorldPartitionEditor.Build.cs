@@ -66,6 +66,6 @@ public class WorldPartitionEditor : ModuleRules
 		);
 
         // Editor state capture is reached transactionally during map/object change processing.
-        bDisableAutoRTFMInstrumentation = false;
+        AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

@@ -49,6 +49,6 @@ public class DrawDebugLibrary : ModuleRules
 			}
 			);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

@@ -7,7 +7,7 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 	public MovieRenderPipelineRenderPasses(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bEnableExceptions = true;
-		bDisableAutoRTFMInstrumentation = true; // AutoRTFM cannot be used with exceptions
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

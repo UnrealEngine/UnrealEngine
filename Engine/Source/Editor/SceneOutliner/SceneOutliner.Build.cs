@@ -44,6 +44,6 @@ public class SceneOutliner : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

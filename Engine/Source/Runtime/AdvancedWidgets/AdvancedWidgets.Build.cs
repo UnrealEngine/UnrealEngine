@@ -30,6 +30,6 @@ public class AdvancedWidgets : ModuleRules
 			PrivateDependencyModuleNames.Add("PropertyEditor");
 		}
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

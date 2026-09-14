@@ -19,6 +19,6 @@ public class AudioWidgetToolkitTests : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

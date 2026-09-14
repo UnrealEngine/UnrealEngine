@@ -44,7 +44,7 @@ public class NNERuntimeORT : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			bEnableExceptions = true;
-			bDisableAutoRTFMInstrumentation = true;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 		}
 	}
 }

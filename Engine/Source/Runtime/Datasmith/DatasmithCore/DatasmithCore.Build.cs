@@ -28,7 +28,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			bDisableAutoRTFMInstrumentation = true;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 		}
 	}
 }

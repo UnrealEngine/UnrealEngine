@@ -54,7 +54,6 @@ public class MetaHumanCalibrationLib : ModuleRules
 		// This module uses exceptions in the core tech libs, so they must be enabled here
 		bEnableExceptions = true;
 
-		// AutoRTFM cannot be used with exceptions.
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

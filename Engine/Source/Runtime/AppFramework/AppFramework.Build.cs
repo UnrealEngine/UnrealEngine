@@ -39,6 +39,6 @@ public class AppFramework : ModuleRules
 			);
 		}
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

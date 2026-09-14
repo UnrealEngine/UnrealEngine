@@ -56,6 +56,6 @@ public class Learning : ModuleRules
 			}
 			);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

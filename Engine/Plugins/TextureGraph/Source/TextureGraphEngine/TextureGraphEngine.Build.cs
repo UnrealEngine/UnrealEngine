@@ -32,7 +32,7 @@ public class TextureGraphEngine : ModuleRules
 	{
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         bEnableExceptions = true;
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 
 		// Disable Clang analysis due to a crash in clang-cl
 		if (Target.StaticAnalyzer != StaticAnalyzer.None

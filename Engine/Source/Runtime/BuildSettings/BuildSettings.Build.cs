@@ -27,7 +27,7 @@ public class BuildSettings : ModuleRules
 
 		if (Target.bBuildEditor)
 		{
-			bDisableAutoRTFMInstrumentation = true;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 		}
 
 		PrivateDefinitions.Add($"ENGINE_VERSION_MAJOR={Target.Version.MajorVersion}");

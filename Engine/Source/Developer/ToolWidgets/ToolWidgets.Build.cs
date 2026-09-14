@@ -32,6 +32,6 @@ public class ToolWidgets : ModuleRules
 			}
 		);
 
-		bDisableAutoRTFMInstrumentation = true;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }

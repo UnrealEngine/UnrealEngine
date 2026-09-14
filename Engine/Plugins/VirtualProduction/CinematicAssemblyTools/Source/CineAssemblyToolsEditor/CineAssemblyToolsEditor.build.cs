@@ -63,7 +63,7 @@ namespace UnrealBuildTool.Rules
 			);
 
 			// FCoreUObjectDelegates::OnObjectPropertyChanged is hit transactionally.
-			bDisableAutoRTFMInstrumentation = false;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 		}
 	}
 }

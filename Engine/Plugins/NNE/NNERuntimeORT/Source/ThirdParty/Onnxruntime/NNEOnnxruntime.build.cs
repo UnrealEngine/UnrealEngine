@@ -59,7 +59,7 @@ public class NNEOnnxruntime : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			bEnableExceptions = true;
-			bDisableAutoRTFMInstrumentation = true;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 		}
 		else
 		{
