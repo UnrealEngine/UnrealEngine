@@ -2545,16 +2545,21 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(const FShadowRenderingSt
 		if (!ShadowLODToRender.IsLODRange() && ShadowLODToRender.IsValid()) // todo: GPU LOD doesn't support this bias.
 		{
 			extern ENGINE_API int32 GFarShadowStaticMeshLODBias;
-			int8 LODToRenderScan = ShadowLODToRender.LODIndex0 + GFarShadowStaticMeshLODBias;
+			const int32 DesiredLOD = ShadowLODToRender.LODIndex0 + GFarShadowStaticMeshLODBias;
+			int8 BestLOD = ShadowLODToRender.LODIndex0;
 
 			const TArray<FStaticMeshBatchRelevance>& StaticMeshRelevances = StaticMeshesEntry.Relevances;
-			for (int32 Index = StaticMeshRelevances.Num() - 1; Index >= 0; Index--)
+			for (int32 Index = 0; Index < StaticMeshRelevances.Num(); ++Index)
 			{
-				if (LODToRenderScan == StaticMeshRelevances[Index].GetLODIndex())
+				const int8 LOD = StaticMeshRelevances[Index].GetLODIndex();
+				if (LOD > BestLOD && LOD <= DesiredLOD)
 				{
-					ShadowLODToRender.SetLOD(LODToRenderScan);
-					break;
+					BestLOD = LOD;
 				}
+			}
+			if (BestLOD != ShadowLODToRender.LODIndex0)
+			{
+				ShadowLODToRender.SetLOD(BestLOD);
 			}
 		}
 	}
