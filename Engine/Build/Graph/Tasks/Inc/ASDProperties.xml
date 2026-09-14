@@ -3,20 +3,20 @@
 
 	<!-- ASD delivery settings; sites can override this include. -->
 
-	<Option Name="ASDPropertiesFile" DefaultValue="Engine/Restricted/NotForLicensees/Build/Graph/Tasks/Inc/ASDProperties.xml" Description="ASD delivery settings file to use (relative from root view)." />
+	<Option Name="AsdPropertiesFile" DefaultValue="Engine/Restricted/NotForLicensees/Build/Graph/Tasks/Inc/ASDProperties.xml" Description="ASD delivery settings file to use (relative from root view)." />
 
 	<!-- Empty settings disable upload. -->
-	<Property Name="ASDPSDBBaseUrl" Value=""/>
-	<Property Name="ASDS3Bucket" Value=""/>
-	<Property Name="ASDS3Region" Value=""/>
+	<Property Name="AsdPsdbBaseUrl" Value=""/>
+	<Property Name="AsdS3Bucket" Value=""/>
+	<Property Name="AsdS3Region" Value=""/>
 
 	<!-- AWS credential settings. -->
-	<Property Name="ASDS3CredentialsFile" Value=""/>
-	<Property Name="ASDS3CredentialsProfile" Value=""/>
+	<Property Name="AsdS3CredentialsFile" Value=""/>
+	<Property Name="AsdS3CredentialsProfile" Value=""/>
 
 	<!-- Load site settings. -->
-	<Do If="Exists('$(RootDir)/$(ASDPropertiesFile)')">
-		<Include Script="$(RootDir)/$(ASDPropertiesFile)"/>
+	<Do If="Exists('$(RootDir)/$(AsdPropertiesFile)')">
+		<Include Script="$(RootDir)/$(AsdPropertiesFile)"/>
 	</Do>
 
 </BuildGraph>
