@@ -292,6 +292,7 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bTwoSided = MaterialResource.IsTwoSided() || MeshBatch.bForceTwoSidedInRayTracing;
 	MeshCommand.bIsTranslucent = IsTranslucentBlendMode(MaterialResource);
 	MeshCommand.bReverseCulling = MeshBatch.ReverseCulling;
+	MeshCommand.bNaniteRayTracing = VertexFactory->GetType()->SupportsNaniteRendering();
 
 	MeshCommand.InstanceMask = BlendModeToRayTracingInstanceMask(MaterialResource.GetBlendMode(), MaterialResource.IsDitherMasked(), MeshCommand.bCastRayTracedShadows, RayTracingType);
 
@@ -305,8 +306,6 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	// For ray tracing, only the user decision of wanting reversed culling matters, so query this directly here.
 	// In the case that that this mesh command is not associated with a primitive, the mesh batch value will still apply.
 	MeshCommand.bReverseCulling = PrimitiveSceneProxy->IsCullingReversedByComponent();
-
-	MeshCommand.bNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && PrimitiveSceneProxy->IsNaniteMesh();
 
 	FSceneProxyRayTracingMaskInfo MaskInfo = GetSceneProxyRayTracingMaskInfo(*PrimitiveSceneProxy);
     MaskInfo.RayTracingType = RayTracingType;
