@@ -140,6 +140,8 @@ public:
 	virtual FText GetTransactionLabel() const = 0;
 
 	virtual void Begin(const FBeginParams& InParams) = 0;
+
+	/** Every delta below arrives in the frame of the gizmo driving the gesture, not in world space. */
 	virtual void ApplyTranslation(const FVector& InTranslation) = 0;
 	virtual void ApplyRotation(const FQuat& InRotation) = 0;
 	virtual void ApplyScale(const FVector& InScale) = 0;

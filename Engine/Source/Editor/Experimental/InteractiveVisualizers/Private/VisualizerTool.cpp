@@ -5,12 +5,16 @@
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "BaseBehaviors/SingleKeyCaptureBehavior.h"
-#include "BaseGizmos/CombinedTransformGizmo.h"
-#include "BaseGizmos/TransformGizmoUtil.h"
+#include "BaseGizmos/GizmoElementHitTargets.h"
+#include "BaseGizmos/TransformProxy.h"
 #include "ContextObjectStore.h"
 #include "ConvexVolume.h"
 #include "CoreMinimal.h"
 #include "DataStorage/Features.h"
+#include "EditorGizmos/EditorTransformGizmoBuilder.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "EngineUtils.h"
@@ -32,6 +36,7 @@
 #include "ViewportPanelStyle.h"
 #include "VisualizerColumns.h"
 #include "VisualizerInterfaces.h"
+#include "VisualizerToolGizmoSource.h"
 #include "Widgets/Layout/SBorder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualizerTool)
@@ -284,7 +289,7 @@ void UVisualizerTool::Setup()
 	TransformProxy->OnTransformChanged.AddUObject(this, &UVisualizerTool::UpdateTransform);
 	TransformProxy->OnEndTransformEdit.AddUObject(this, &UVisualizerTool::EndTransform);
 
-	RebuildGizmo(CurrentGizmoSubElements);
+	CreateGizmo();
 
 	UpdateGizmo(true);
 
@@ -309,6 +314,12 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	GetToolManager()->GetPairedGizmoManager()->DestroyAllGizmosByOwner(this);
+
+	if (bGizmoBuilderRegistered)
+	{
+		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier());
+		bGizmoBuilderRegistered = false;
+	}
 
 	Super::Shutdown(ShutdownType);
 }
@@ -375,47 +386,137 @@ void UVisualizerTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 
 void UVisualizerTool::OnTick(float DeltaTime)
 {
-	if (Transformers.Num() == 0)
+	if (bTransformGizmoDirty && Transformers.Num() == 0)
 	{
-		if (PendingGizmoSubElements.IsSet())
-		{
-			RebuildGizmo(PendingGizmoSubElements.GetValue());
-			PendingGizmoSubElements.Reset();
-			bTransformGizmoDirty = true;
-		}
-
-		if (bTransformGizmoDirty)
-		{
-			UpdateGizmo(/* bSilent = */ true);
-		}
+		UpdateGizmo(/* bSilent = */ true);
 	}
 }
 
-void UVisualizerTool::RebuildGizmo(ETransformGizmoSubElements SubElements)
+namespace UE::InteractiveVisualizers::GizmoSourceLocals
 {
-	check(Transformers.Num() == 0);
-
-	if (TransformGizmo)
+	/**
+	 * Axes of InGizmoMode present in InSubElements, or None when the mode has no elements at all. Only the
+	 * per-axis elements are mapped: the editor gizmo derives its planar, screen space and uniform handles from
+	 * the axes it is given.
+	 */
+	static EAxisList::Type GetModeAxes(ETransformGizmoSubElements InSubElements, EGizmoTransformMode InGizmoMode)
 	{
-		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(TransformGizmo);
-		TransformGizmo = nullptr;
+		ETransformGizmoSubElements AxisXElement = ETransformGizmoSubElements::None;
+		ETransformGizmoSubElements AxisYElement = ETransformGizmoSubElements::None;
+		ETransformGizmoSubElements AxisZElement = ETransformGizmoSubElements::None;
+
+		switch (InGizmoMode)
+		{
+			case EGizmoTransformMode::Translate:
+				AxisXElement = ETransformGizmoSubElements::TranslateAxisX;
+				AxisYElement = ETransformGizmoSubElements::TranslateAxisY;
+				AxisZElement = ETransformGizmoSubElements::TranslateAxisZ;
+				break;
+
+			case EGizmoTransformMode::Rotate:
+				AxisXElement = ETransformGizmoSubElements::RotateAxisX;
+				AxisYElement = ETransformGizmoSubElements::RotateAxisY;
+				AxisZElement = ETransformGizmoSubElements::RotateAxisZ;
+				break;
+
+			case EGizmoTransformMode::Scale:
+				AxisXElement = ETransformGizmoSubElements::ScaleAxisX;
+				AxisYElement = ETransformGizmoSubElements::ScaleAxisY;
+				AxisZElement = ETransformGizmoSubElements::ScaleAxisZ;
+				break;
+
+			default:
+				return EAxisList::None;
+		}
+
+		int32 Axes = EAxisList::None;
+		if (EnumHasAnyFlags(InSubElements, AxisXElement))
+		{
+			Axes |= EAxisList::X;
+		}
+		if (EnumHasAnyFlags(InSubElements, AxisYElement))
+		{
+			Axes |= EAxisList::Y;
+		}
+		if (EnumHasAnyFlags(InSubElements, AxisZElement))
+		{
+			Axes |= EAxisList::Z;
+		}
+
+		return static_cast<EAxisList::Type>(Axes);
+	}
+}
+
+EGizmoTransformMode UVisualizerToolGizmoSource::GetGizmoMode() const
+{
+	using namespace UE::InteractiveVisualizers::GizmoSourceLocals;
+
+	// Fallback to viewport mode, if not defined
+	const EGizmoTransformMode ViewportMode = Super::GetGizmoMode();
+	if (GetModeAxes(SubElements, ViewportMode) != EAxisList::None)
+	{
+		return ViewportMode;
 	}
 
-	// URepositionableTransformGizmo::SetActiveTarget null-derefs for a gizmo built with no sub-elements, so
-	// build the minimal valid one and leave it hidden.
-	const ETransformGizmoSubElements ElementsToBuild = (SubElements == ETransformGizmoSubElements::None)
-		? ETransformGizmoSubElements::TranslateAxisX
-		: SubElements;
+	// The selection has nothing to offer in that mode, so fall back to one it does support
+	for (uint8 ModeIndex = static_cast<uint8>(EGizmoTransformMode::Translate); ModeIndex < static_cast<uint8>(EGizmoTransformMode::Max); ++ModeIndex)
+	{
+		const EGizmoTransformMode CandidateMode = static_cast<EGizmoTransformMode>(ModeIndex);
+		if (GetModeAxes(SubElements, CandidateMode) != EAxisList::None)
+		{
+			return CandidateMode;
+		}
+	}
 
-	TransformGizmo = UE::TransformGizmoUtil::CreateCustomRepositionableTransformGizmo(
-		GetToolManager()->GetPairedGizmoManager(), ElementsToBuild, this);
-	TransformGizmo->SetIsNonUniformScaleAllowedFunction([]() { return true; });
-	TransformGizmo->SetActiveTarget(TransformProxy, nullptr);
-	// The gizmo is in the Local coordinate system mode. We have various paths to align its coordinate system with world, targets, or selections in UpdateGizmo.
-	// We do this because we want gizmo deltas in the frame of the gizmo, and
-	TransformGizmo->bUseContextCoordinateSystem = false;
+	return EGizmoTransformMode::None;
+}
 
-	CurrentGizmoSubElements = SubElements;
+EAxisList::Type UVisualizerToolGizmoSource::GetGizmoAxisToDraw(EGizmoTransformMode InGizmoMode) const
+{
+	return UE::InteractiveVisualizers::GizmoSourceLocals::GetModeAxes(SubElements, InGizmoMode);
+}
+
+EToolContextCoordinateSystem UVisualizerToolGizmoSource::GetGizmoCoordSystemSpace() const
+{
+	// Local, so deltas arrive in the frame UpdateGizmo aligned the gizmo to.
+	return EToolContextCoordinateSystem::Local;
+}
+
+bool UVisualizerToolGizmoSource::GetVisible(const EViewportContext InViewportContext) const
+{
+	return bVisible;
+}
+
+bool UVisualizerToolGizmoSource::CanInteract(const EViewportContext InViewportContext) const
+{
+	// A hidden gizmo must not capture input either.
+	return bVisible;
+}
+
+void UVisualizerTool::CreateGizmo()
+{
+	// Gizmo builders are registered per gizmo manager and are not inherited from the parent tools context.
+	// So it requires specific builder registration to ensure CreateTransformGizmo returns a gizmo.
+	if (!bGizmoBuilderRegistered)
+	{
+		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(
+			UEditorInteractiveGizmoManager::TransformBuilderIdentifier(),
+			NewObject<UEditorTransformGizmoBuilder>(this));
+		bGizmoBuilderRegistered = true;
+	}
+
+	// Gizmo survives a selection asking for different elements and only ever has to be created once
+	// Visibility is handled in UpdateGizmo
+	GizmoSource = NewObject<UVisualizerToolGizmoSource>(this);
+	GizmoSource->SetContext(GetToolManager()->GetContextObjectStore()->FindContext<UEditorTransformGizmoContextObject>());
+
+	// Empty instance identifier to keep it private to the tool.
+	TransformGizmo = UE::EditorTransformGizmoUtil::CreateTransformGizmo(GetToolManager(), FString(), this);
+	if (ensure(TransformGizmo))
+	{
+		TransformGizmo->TransformGizmoSource = GizmoSource.Get();
+		SetGizmoActiveTarget();
+	}
 }
 
 ETransformGizmoSubElements UVisualizerTool::GetDesiredGizmoSubElements() const
@@ -449,6 +550,60 @@ ETransformGizmoSubElements UVisualizerTool::GetDesiredGizmoSubElements() const
 	return (Requested.IsSet() && !bConflict) ? Requested.GetValue() : ETransformGizmoSubElements::FullTranslateRotateScale;
 }
 
+void UVisualizerTool::SetGizmoActiveTarget()
+{
+	if (!TransformGizmo)
+	{
+		return;
+	}
+
+	TransformGizmo->SetActiveTarget(TransformProxy, nullptr);
+
+	// Hit testing runs against the proxy, and silently misses everything while it is unset.
+	if (UGizmoElementHitMultiTarget* HitMultiTarget = Cast<UGizmoElementHitMultiTarget>(TransformGizmo->HitTarget))
+	{
+		HitMultiTarget->GizmoTransformProxy = TransformProxy;
+	}
+}
+
+void UVisualizerTool::ClearGizmoActiveTarget()
+{
+	if (TransformGizmo)
+	{
+		TransformGizmo->ClearActiveTarget();
+	}
+}
+
+bool UVisualizerTool::HasGizmoActiveTarget() const
+{
+	return TransformGizmo && TransformGizmo->ActiveTarget != nullptr;
+}
+
+void UVisualizerTool::SetGizmoVisibility(bool bVisible)
+{
+	if (!TransformGizmo || !GizmoSource)
+	{
+		return;
+	}
+
+	// Both flags: the gizmo tests its own against the source's, and the source's is what gates interaction.
+	TransformGizmo->SetVisibility(bVisible);
+	GizmoSource->SetVisible(bVisible);
+}
+
+bool UVisualizerTool::IsGizmoVisible() const
+{
+	return GizmoSource && GizmoSource->GetVisible(EViewportContext::Focused);
+}
+
+void UVisualizerTool::SetGizmoTransform(const FTransform& NewTransform, bool bSilent)
+{
+	// The gizmo has no transform of its own, it reads the proxy's every frame, so moving the proxy is the whole
+	// operation. Pivot mode is what keeps a silent move from reaching the tool's transform handlers.
+	TGuardValue<bool> PivotModeGuard(TransformProxy->bSetPivotMode, bSilent);
+	TransformProxy->SetTransform(NewTransform);
+}
+
 FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 {
 	// Always capture clicks during mouse transform mode (LMB = confirm)
@@ -472,7 +627,7 @@ FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 	UE_LOGF(LogVisualizerTool, Verbose, "IsHitByClick: hitter=%p", HittingSelector);
 
 	// A press that hits nothing is never captured: nobody can drop the selection. Clear it.
-	if (HittingSelector == nullptr && !TransformGizmo->IsVisible())
+	if (HittingSelector == nullptr && !IsGizmoVisible())
 	{
 		ClearSelectionExcept(nullptr);
 		
@@ -490,7 +645,7 @@ void UVisualizerTool::OnClicked(const FInputDeviceRay& InClickPos)
 	{
 		MouseTransformState.Reset();
 		TransformProxy->EndTransformEditSequence();
-		TransformGizmo->SetActiveTarget(TransformProxy, nullptr);
+		SetGizmoActiveTarget();
 		// EndTransform's own UpdateGizmo early-returned on the cleared target, so visibility is applied here.
 		UpdateGizmo(/* bSilent = */ true);
 		return;
@@ -546,6 +701,11 @@ void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 		}
 		HoverOwner = BestSelector;
 	}
+
+	// Every update, not just a transition: a manipulator raised by hover can stop being manipulable while
+	// hover ownership stays put, and a gizmo left on screen then reads as dead rather than hidden. Deferred to
+	// OnTick, where rebuilding it is safe.
+	bTransformGizmoDirty = true;
 
 	if (HoverOwner)
 	{
@@ -644,15 +804,6 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 
 	UpdateGizmo(/* bSilent = */ true);
 
-	// Safe here, unlike from UpdateGizmo's usual callers, so the drag runs against the gizmo this
-	// selection asked for rather than the previous one's.
-	if (PendingGizmoSubElements.IsSet())
-	{
-		RebuildGizmo(PendingGizmoSubElements.GetValue());
-		PendingGizmoSubElements.Reset();
-		UpdateGizmo(/* bSilent = */ true);
-	}
-
 	FHandleDragState NewDragState;
 	NewDragState.InitialTransform = TransformProxy->GetTransform();
 	NewDragState.ConstraintAxis = GetSelectionConstraintAxis();
@@ -670,7 +821,7 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 
 	// The gizmo only moves when it drives the proxy, so it would sit at the handle's old position for the
 	// length of a direct drag. UpdateGizmo restores it, repositioned, when the drag ends.
-	TransformGizmo->SetVisibility(false);
+	SetGizmoVisibility(false);
 
 	GetToolManager()->PostInvalidation();
 }
@@ -824,7 +975,7 @@ void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 		CloseTransaction(/* bCancel = */ true);
 		Transformers.Empty();
 		TransformProxy->EndTransformEditSequence();  // balance the BeginTransformEditSequence that started this mode
-		TransformGizmo->SetActiveTarget(TransformProxy, nullptr);
+		SetGizmoActiveTarget();
 		UpdateGizmo(/* bSilent = */ true);
 		MouseTransformState.Reset();
 		return;
@@ -853,8 +1004,8 @@ void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 			return;
 		}
 
-		TransformGizmo->ClearActiveTarget();
-		TransformGizmo->SetVisibility(false);
+		ClearGizmoActiveTarget();
+		SetGizmoVisibility(false);
 
 		TransformProxy->BeginTransformEditSequence();
 
@@ -867,19 +1018,13 @@ void UVisualizerTool::UpdateGizmo(bool bSilent)
 {
 	using namespace UE::InteractiveVisualizers;
 
-	if (!TransformGizmo->ActiveTarget ||
+	if (!HasGizmoActiveTarget() ||
 		!ensureAlwaysMsgf(Transformers.Num() == 0, TEXT("Cannot call UpdateGizmo while a transform is in progress!")))
 	{
 		return;
 	}
 
-	// Deferred to OnTick: this runs inside the transform proxy's end-edit broadcast, where destroying the
-	// gizmo is unsafe.
-	if (const ETransformGizmoSubElements DesiredSubElements = GetDesiredGizmoSubElements();
-		DesiredSubElements != CurrentGizmoSubElements)
-	{
-		PendingGizmoSubElements = DesiredSubElements;
-	}
+	GizmoSource->SetGizmoSubElements(GetDesiredGizmoSubElements());
 
 	EPivotOrientationMode PivotOrientationMode = GetPivotOrientationMode();
 	FTransform NewTransform = FTransform::Identity;
@@ -912,11 +1057,10 @@ void UVisualizerTool::UpdateGizmo(bool bSilent)
 					break;
 			}
 
-			// A restricted target only makes sense in the frame that defined the restriction, so it overrides
-			// the pivot orientation mode.
+			// A drag restricted to an axis only makes sense in the frame that defined it, so it overrides the pivot orientation mode. 
 			Selector->EnumerateTransformTargets([&NewTransform, &TargetLocalToWorld](const FTransformTarget& TransformTarget)
 			{
-				if (TransformTarget.GizmoSubElements.IsSet() || TransformTarget.DragConstraintAxis.IsSet())
+				if (TransformTarget.DragConstraintAxis.IsSet())
 				{
 					NewTransform.SetRotation(TargetLocalToWorld.GetRotation() * static_cast<FQuat>(TransformTarget.TargetFrame.Rotation));
 				}
@@ -935,19 +1079,12 @@ void UVisualizerTool::UpdateGizmo(bool bSilent)
 		NewTransform.SetTranslation(TranslationFactor * NewTransform.GetTranslation());
 	}
 
-	if (bSilent)
-	{
-		TransformGizmo->ReinitializeGizmoTransform(NewTransform);
-	}
-	else
-	{
-		TransformGizmo->SetNewGizmoTransform(NewTransform);
-	}
+	SetGizmoTransform(NewTransform, bSilent);
 
 	bHasActiveSelection = NumActiveSelections > 0;
 
 	// A selection that asked for no gizmo keeps it hidden: its handle is the manipulator.
-	TransformGizmo->SetVisibility(bHasActiveSelection && CurrentGizmoSubElements != ETransformGizmoSubElements::None);
+	SetGizmoVisibility(bHasActiveSelection && GizmoSource->GetGizmoSubElements() != ETransformGizmoSubElements::None);
 
 	bTransformGizmoDirty = false;
 }

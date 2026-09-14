@@ -21,8 +21,9 @@
 struct FConvexVolume;
 
 class IAssetViewport;
-class UCombinedTransformGizmo;
+class UTransformGizmo;
 class UTransformProxy;
+class UVisualizerToolGizmoSource;
 class SWidget;
 
 /**
@@ -87,11 +88,21 @@ private:
 	/** Updates the transform gizmo frame. If bSilent is true, the update is performed without invoking any callbacks. */
 	void UpdateGizmo(bool bSilent = false);
 
-	/** Creates the transform gizmo with the given sub-elements, destroying any existing one. */
-	void RebuildGizmo(ETransformGizmoSubElements SubElements);
+	/** Creates the gizmo and its source. Called once: the gizmo is reconfigured in place, never rebuilt. */
+	void CreateGizmo();
 
 	/** Sub-elements the current selection wants, defaulting to a full gizmo when nothing asks for less. */
 	ETransformGizmoSubElements GetDesiredGizmoSubElements() const;
+
+	/** Gizmo accessors. */
+	void SetGizmoActiveTarget();
+	void ClearGizmoActiveTarget();
+	bool HasGizmoActiveTarget() const;
+	void SetGizmoVisibility(bool bVisible);
+	bool IsGizmoVisible() const;
+
+	/** Moves the gizmo. When bSilent is true the move does not run the tool's transform handlers. */
+	void SetGizmoTransform(const FTransform& NewTransform, bool bSilent);
 
 	/** IInteractiveToolEditorGizmoAPI Interface */
 	virtual bool GetAllowStandardEditorGizmos() override;
@@ -121,12 +132,6 @@ private:
 	// Used to trigger deferred gizmo updates when computing the gizmo position would be unsafe.
 	// The primary use case is when a TEDS query callback needs to cause the gizmo position to update.
 	bool bTransformGizmoDirty = false;
-
-	// Sub-elements the live gizmo was built with, and the set it needs to be rebuilt with.
-	// Rebuilding is deferred to OnTick because UpdateGizmo runs inside the transform proxy's end-edit
-	// broadcast, where destroying the gizmo would pull the ground out from under the caller.
-	ETransformGizmoSubElements CurrentGizmoSubElements = ETransformGizmoSubElements::FullTranslateRotateScale;
-	TOptional<ETransformGizmoSubElements> PendingGizmoSubElements;
 
 	// Whether any selector currently holds a selection, refreshed by UpdateGizmo. Cached so the standard-gizmo
 	// query does not have to run a TEDS query per call.
@@ -161,10 +166,16 @@ private:
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
 
 	UPROPERTY()
-    TObjectPtr<UTransformProxy> TransformProxy = nullptr;
+	TObjectPtr<UTransformProxy> TransformProxy = nullptr;
 
-    UPROPERTY()
-	TObjectPtr<UCombinedTransformGizmo> TransformGizmo = nullptr;
+	// The gizmo, along with the source that configures it. The gizmo re-reads its mode and axes from the source every tick.
+	UPROPERTY()
+	TObjectPtr<UTransformGizmo> TransformGizmo = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UVisualizerToolGizmoSource> GizmoSource = nullptr;
+
+	bool bGizmoBuilderRegistered = false;
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UWorld> ToolWorld = nullptr;
