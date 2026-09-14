@@ -315,13 +315,6 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 				return;
 			}
 
-			// Record how many calibrations exist before Process so we can detect the newly created one.
-			const UCameraCalibration* Last = nullptr;
-			if (!Capture->CameraCalibrations.IsEmpty())
-			{
-				Last = Capture->CameraCalibrations.Last();
-			}
-
 			const bool bProcessOk = Generator->Process(Capture, RawOptions);
 			if (!bProcessOk)
 			{
@@ -356,6 +349,10 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 				{
 					Label = ErrorLabel::InvalidBoardConfig;
 				}
+				else if (LastError.Contains(TEXT("Failed to create")))
+				{
+					Label = ErrorLabel::AssetResolutionFailed;
+				}
 				Fail(Label, LastError.IsEmpty() ? TEXT("Failed to calibrate the footage.") : LastError);
 				return;
 			}
@@ -367,8 +364,8 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 			{
 				Created = Capture->CameraCalibrations.Last();
 			}
-
-			if (Last != Created)
+	
+			if (Created)
 			{
 				FMetaHumanCalibrateResult Payload;
 				Payload.RMSError = RMSError;
