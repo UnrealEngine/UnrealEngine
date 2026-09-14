@@ -1070,7 +1070,8 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 	static const auto CVarHDRSceneColorMultiplier = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.Aces.SceneColorMultiplier"));
 	static const auto CVarHDRGamutCompression = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.Aces.GamutCompression"));
 
-	if (GRHIVendorId == 0)
+	// HDR capabilities are not final until RHI initialization completes.
+	if (GRHIVendorId == 0 || !GIsRHIInitialized)
 	{
 		return;
 	}
@@ -1084,7 +1085,8 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 
 	bool bIsHDREnabled = IsHDREnabled();
 	const UGameUserSettings* const GameUserSettings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	int32 DisplayNitLevel = GameUserSettings ? GameUserSettings->GetCurrentHDRDisplayNits() : 0;
+	// Before GEngine exists, preserve the display nit level preloaded by PreloadResolutionSettings.
+	int32 DisplayNitLevel = GameUserSettings ? GameUserSettings->GetCurrentHDRDisplayNits() : CVarHDRMaxLuminance->GetValueOnAnyThread();
 
 	// We'll naively fall back to 1000 if DisplayNits is 0. This can happen also if HDR is disabled from GameUserSettings
 	if (DisplayNitLevel == 0)

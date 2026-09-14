@@ -751,6 +751,12 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	EWindowMode::Type WindowMode = GetDefaultWindowMode();
 	bool bUseDesktopResolution = false;
 	bool bUseHDR = FPlatformMisc::UseHDRByDefault();
+	// Only apply positive saved luminance values; otherwise preserve the current CVar values.
+	bool bUseHDRCalibration = false;
+	int32 HDRCalibratedNits = 0;
+	float HDRPaperWhiteNits = 0.0f;
+	float HDRUILuminanceNits = 0.0f;
+	bool bHDRUILuminanceSeparate = false;
 	FString DisplayID;
 	int32 DisplayIndex = -1;
 
@@ -790,19 +796,45 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 #endif
 
 		GConfig->GetBool(*GameUserSettingsCategory, TEXT("bUseHDRDisplayOutput"), bUseHDR, GGameUserSettingsIni);
+		GConfig->GetBool(*GameUserSettingsCategory, TEXT("bUseHDRDisplayCalibration"), bUseHDRCalibration, GGameUserSettingsIni);
+		GConfig->GetInt(*GameUserSettingsCategory, TEXT("HDRDisplayOutputNits"), HDRCalibratedNits, GGameUserSettingsIni);
+		GConfig->GetFloat(*GameUserSettingsCategory, TEXT("HDRPaperWhiteNits"), HDRPaperWhiteNits, GGameUserSettingsIni);
+		GConfig->GetFloat(*GameUserSettingsCategory, TEXT("HDRUILuminanceNits"), HDRUILuminanceNits, GGameUserSettingsIni);
+		GConfig->GetBool(*GameUserSettingsCategory, TEXT("bIsHDRUILuminanceSeparate"), bHDRUILuminanceSeparate, GGameUserSettingsIni);
 	}
 
-#if !PLATFORM_MANAGES_HDR_SETTING
 	if (IsHDRAllowed())
 	{
-		// Set the user-preference HDR switch
-		static auto CVarHDROutputEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.EnableHDROutput"));
+#if !PLATFORM_MANAGES_HDR_SETTING
+		IConsoleVariable* const CVarHDROutputEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.EnableHDROutput"));
 		if (CVarHDROutputEnabled)
 		{
 			CVarHDROutputEnabled->Set(bUseHDR ? 1 : 0, ECVF_SetByGameSetting);
 		}
-	}
 #endif
+		IConsoleVariable* const CVarHDROverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+		if (CVarHDROverrideOSMaxLuminance)
+		{
+			CVarHDROverrideOSMaxLuminance->Set(bUseHDRCalibration);
+		}
+		IConsoleVariable* const CVarHDRDisplayMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.MaxLuminance"));
+		if (CVarHDRDisplayMaxLuminance && bUseHDR && HDRCalibratedNits > 0)
+		{
+			CVarHDRDisplayMaxLuminance->Set(HDRCalibratedNits);
+		}
+		IConsoleVariable* const CVarHDRPaperWhite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.PaperWhite"));
+		if (CVarHDRPaperWhite && HDRPaperWhiteNits > 0.0f)
+		{
+			CVarHDRPaperWhite->Set(HDRPaperWhiteNits);
+		}
+		IConsoleVariable* const CVarHDRUILuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
+		IConsoleVariable* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+		if (CVarHDRUILuminance && CVarHDRUILuminanceMode && HDRUILuminanceNits > 0.0f)
+		{
+			CVarHDRUILuminance->Set(HDRUILuminanceNits);
+			CVarHDRUILuminanceMode->Set(bHDRUILuminanceSeparate ? 1 : 0);
+		}
+	}
 
 	const int32 MonitorIndex = GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
 	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides, MonitorIndex);
