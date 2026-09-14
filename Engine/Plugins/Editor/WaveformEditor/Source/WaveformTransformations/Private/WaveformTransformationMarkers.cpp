@@ -194,7 +194,7 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 	check(InOutConfiguration.StartTime >= 0.f);
 	check(InOutDuration > 0.f);
 
-	StartFrameOffset = static_cast<int64>(InOutConfiguration.StartTime * InOutConfiguration.SampleRate);
+	StartFrameOffset = InOutConfiguration.GetStartFrameOffset();
 	SampleRate = InOutConfiguration.SampleRate;
 	AvailableWaveformDuration = InOutDuration;
 	NumChannels = InOutConfiguration.NumChannels;
@@ -283,7 +283,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	}
 
 	Markers->Modify();
-	const int64 MaxTotalFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
+	const int64 MaxTotalFrames = static_cast<int64>(PCMArray.Num()) / static_cast<int64>(NumChannels);
 	check(MaxTotalFrames > 0);
 
 	switch (Modification)
@@ -610,13 +610,13 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 				if (CuePoint.FramePosition != StartLoopFramePos)
 				{
 					StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / SampleRate;
-					check(StartLoopTime >= 0);
 					bTransformationChanged = true;
 				}
 
 				if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
 				{
-					EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+					EndLoopTime = FMath::Max(StartLoopTime, static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength - StartFrameOffset) / SampleRate);
+					check(EndLoopTime > 0.0);
 					bTransformationChanged = true;
 				}
 			}
@@ -770,11 +770,17 @@ void UWaveformTransformationMarkers::PreviewSelectedLoop()
 		{
 			check(CuePoint.FrameLength > 0);
 
-			// Set Loop preview handles
-			const float StartLoopPosInSeconds = static_cast<float>(CuePoint.FramePosition) / SampleRate;
-			const float EndLoopPosInSeconds = static_cast<float>(LoopEndFramePosition) / SampleRate;
+			// Clamp the bounds of the loop region to be within the trim area
+			const int64 StartLoopFrame = FMath::Max<int64>(CuePoint.FramePosition - StartFrameOffset, 0);
+			const int64 EndLoopFrame = FMath::Max<int64>(LoopEndFramePosition - StartFrameOffset, StartLoopFrame + UWaveCueArray::MinLoopSize);
 
-			SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
+			// Set Loop preview handles
+			const double StartLoopPosInSeconds = static_cast<double>(StartLoopFrame) / SampleRate;
+			const double EndLoopPosInSeconds = static_cast<double>(EndLoopFrame) / SampleRate;
+
+			check(StartLoopPosInSeconds >= 0.0);
+
+			SetIsPreviewingLoopRegion(StartLoopPosInSeconds, EndLoopPosInSeconds, true);
 		}
 	}
 }
