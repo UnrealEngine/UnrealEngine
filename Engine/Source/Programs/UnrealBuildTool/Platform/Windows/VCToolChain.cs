@@ -1562,12 +1562,12 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				if (!Target.WindowsPlatform.Architecture.bIsX64)
+				if (!Target.WindowsPlatform.Architecture.bIsX64 && EnvVars.ClangVersion < new VersionNumber(23))
 				{
-					// Workaround for compiler error for arm64 & arm64ec : "unknown codeview register Q16_Q17_Q18_Q19"  #jira UE-300337
-					// Use Dwarf instead of CodeView - debugging through VS is not possible
-					Arguments.Add("-gdwarf");
-					Arguments.Add("-gsplit-dwarf");
+					// Before LLVM 23, MachineCopyPropagation could assign variable locations to NEON register tuples
+					// that CodeView cannot encode ("unknown codeview register Q16_Q17_Q18_Q19", UE-300337).
+					// Emit CodeView line tables without variable locations until the fix is available:
+					// https://github.com/llvm/llvm-project/pull/207861
 					Arguments.Add("-gline-tables-only");
 				}
 				
