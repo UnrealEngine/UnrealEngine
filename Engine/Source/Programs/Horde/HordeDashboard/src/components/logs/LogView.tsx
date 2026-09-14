@@ -11,7 +11,7 @@ import { CommitCache } from '../../backend/CommitCache';
 import dashboard from '../../backend/Dashboard';
 import { Markdown } from '../../base/components/Markdown';
 import { useWindowSize } from '../../base/utilities/hooks';
-import { displayTimeZone, getElapsedString } from '../../base/utilities/timeUtils';
+import { displayTimeZone, getElapsedStringAligned } from '../../base/utilities/timeUtils';
 import { getHordeStyling } from '../../styles/Styles';
 import { getHordeTheme } from '../../styles/theme';
 import { AgentTelemetrySparkline } from "../agents/AgentTelemetrySparkline";
@@ -262,8 +262,9 @@ const StepHistoryModal: React.FC<{ jobDetails: JobDetailsV2, stepId: string | un
             end = moment(ref.finishTime);
          }
          if (item.ref.startTime) {
-            const time = getElapsedString(start, end);
-            return <Stack verticalAlign="center" horizontalAlign="end" tokens={{ childrenGap: 0, padding: 0 }} style={{ width: "100%", height: "100%" }}><Stack style={{ paddingRight: 8 }}><Text>{time}</Text></Stack></Stack>;
+            const time = getElapsedStringAligned(start, end);
+            // Tabular figures, so each unit lines up with the same unit on adjacent rows
+            return <Stack verticalAlign="center" horizontalAlign="end" tokens={{ childrenGap: 0, padding: 0 }} style={{ width: "100%", height: "100%" }}><Stack style={{ paddingRight: 8 }}><Text style={{ fontVariantNumeric: "tabular-nums" }}>{time}</Text></Stack></Stack>;
          } else {
             return "???";
          }

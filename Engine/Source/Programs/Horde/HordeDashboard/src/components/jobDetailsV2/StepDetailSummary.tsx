@@ -6,7 +6,7 @@ import React, { useEffect } from 'react';
 import { GetReportResponse, JobStepError, JobStepOutcome, JobStepState } from '../../backend/Api';
 import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
-import { getNiceTime, getStepElapsed, getStepETA, getStepFinishTime, getStepTimingDelta } from '../../base/utilities/timeUtils';
+import { getNiceTime, getStepElapsedAligned, getStepETA, getStepFinishTime, getStepTimingDelta } from '../../base/utilities/timeUtils';
 import { getHordeStyling } from '../../styles/Styles';
 import { getBatchText } from '../JobDetailCommon';
 import { JobDataView, JobDetailsV2 } from './JobDetailsViewCommon';
@@ -57,7 +57,7 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
       return "";
    }
 
-   const duration = getStepElapsed(step);
+   const duration = getStepElapsedAligned(step);
    let eta = getStepETA(step, jobData);
 
    const text: string[] = [];

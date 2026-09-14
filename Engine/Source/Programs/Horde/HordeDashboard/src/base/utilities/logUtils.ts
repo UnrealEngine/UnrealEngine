@@ -3,7 +3,7 @@
 import { JobStepBatchState, JobStepState, JobStepError, JobStepOutcome } from "horde/backend/Api";
 import { getBatchText } from "horde/components/JobDetailCommon";
 import { JobDetailsV2 } from "horde/components/jobDetailsV2/JobDetailsViewCommon";
-import { getBatchInitElapsed, getNiceTime, getStepElapsed, getStepETA, getStepTimingDelta, getStepFinishTime } from "./timeUtils";
+import { getBatchInitElapsedAligned, getNiceTime, getStepElapsedAligned, getStepETA, getStepTimingDelta, getStepFinishTime } from "./timeUtils";
 import { NavigateFunction } from "react-router-dom";
 
 /**
@@ -28,7 +28,7 @@ export const getBatchSummaryMarkdown = (jobDetails: JobDetailsV2, batchId: strin
         if (batch.state === JobStepBatchState.Running || batch.state === JobStepBatchState.Complete) {
             let duration = "";
             if (batch.startTime) {
-                duration = getBatchInitElapsed(batch);
+                duration = getBatchInitElapsedAligned(batch);
                 summaryText = `Batch started ${getNiceTime(batch.startTime)} and ${batch.finishTime ? "ran" : "is running"} on [${batch.agentId}](?batch=${batchId}&agentId=${encodeURIComponent(batch.agentId)}) with a setup time of ${duration}.`;
             }
         }
@@ -69,7 +69,7 @@ export const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string)
         return "";
     }
 
-    const duration = getStepElapsed(step);
+    const duration = getStepElapsedAligned(step);
     let eta = getStepETA(step, jobDetails.jobData!);
 
     const text: string[] = [];

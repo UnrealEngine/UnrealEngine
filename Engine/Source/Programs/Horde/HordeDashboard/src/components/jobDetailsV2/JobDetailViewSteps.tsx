@@ -7,7 +7,7 @@ import { Link, useParams } from "react-router-dom";
 import { BatchData, GetBatchResponse, JobStepBatchError, JobStepBatchState, JobStepOutcome, JobStepState, StepData } from "../../backend/Api";
 import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
-import { getBatchInitElapsed, getNiceTime, getStepElapsed, getStepETA, getStepFinishTime, getStepPercent, getStepStartTime, getStepTimingDelta, HordeTime } from "../../base/utilities/timeUtils";
+import { getBatchInitElapsedAligned, getNiceTime, getStepElapsedAligned, getStepETA, getStepFinishTime, getStepPercent, getStepStartTime, getStepTimingDelta, HordeTime } from "../../base/utilities/timeUtils";
 import { HistoryModal } from "../agents/HistoryModal";
 import { getBatchText, getStepStatusMessage } from "../JobDetailCommon";
 import { StepStatusIcon } from "../StatusIcon";
@@ -108,18 +108,19 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 
          if (batch?.startTime) {
 
-            duration = getBatchInitElapsed(batch);
+            duration = getBatchInitElapsedAligned(batch);
          }
 
       }
 
       if (step && !duration) {
          if (step.startTime) {
-            duration = getStepElapsed(step);
+            duration = getStepElapsedAligned(step);
          }
       }
 
-      return <Stack horizontalAlign={"end"}><Text>{duration}</Text></Stack>;
+      // Tabular figures, so each unit lines up with the same unit on adjacent rows
+      return <Stack horizontalAlign={"end"}><Text style={{ fontVariantNumeric: "tabular-nums" }}>{duration}</Text></Stack>;
 
    }
 

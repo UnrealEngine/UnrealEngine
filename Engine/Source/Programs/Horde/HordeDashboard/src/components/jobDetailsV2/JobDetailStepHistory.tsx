@@ -9,7 +9,7 @@ import backend from "../../backend";
 import { BatchLogEventsEntry, EventData, EventSeverity, GetJobStepRefResponse, JobStepOutcome } from "../../backend/Api";
 import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
-import { displayTimeZone, getElapsedString } from "../../base/utilities/timeUtils";
+import { displayTimeZone, getElapsedStringAligned } from "../../base/utilities/timeUtils";
 import { ChangeButton } from "../ChangeButton";
 import { renderLine } from '../logs/LogRender';
 import { StepRefStatusIcon } from "../StatusIcon";
@@ -368,8 +368,9 @@ export const StepHistoryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
             end = moment(ref.finishTime);
          }
          if (item.ref.startTime) {
-            const time = getElapsedString(start, end);
-            return <Stack horizontal horizontalAlign={"end"} style={{ paddingRight: 8 }}><Text>{time}</Text></Stack>;
+            const time = getElapsedStringAligned(start, end);
+            // Tabular figures, so each unit lines up with the same unit on adjacent rows
+            return <Stack horizontal horizontalAlign={"end"} style={{ paddingRight: 8 }}><Text style={{ fontVariantNumeric: "tabular-nums" }}>{time}</Text></Stack>;
          } else {
             return "???";
          }

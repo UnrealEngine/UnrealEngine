@@ -18,6 +18,31 @@ export type HordeTime = {
     serverNice?: string;
 }
 
+type ElapsedUnit = {
+    value: number;
+    suffix: string;
+};
+
+// Fixed width fields, so that right aligned with tabular figures each unit falls in the same band on
+// every row: the 23 of "1h 00m 23s" sits under the 23s of "1h 15m 23s", not under the minutes.
+const formatElapsedUnitsAligned = (units: ElapsedUnit[]): string => {
+
+    const first = units.findIndex(unit => unit.value > 0);
+
+    if (first === -1) {
+        return "";
+    }
+
+    return units.slice(first).map((unit, index) => {
+
+        // Unpadded: the leading unit is the magnitude, with no band above it to line up with
+        const value = index === 0 ? `${unit.value}` : unit.value.toString().padStart(2, "0");
+
+        return `${value}${unit.suffix}`;
+
+    }).join(" ");
+};
+
 export const msecToElapsed = (millisec: number, includeMinutes: boolean = true, includeSeconds: boolean = true): string => {
 
     let duration = "";
@@ -328,10 +353,47 @@ export const getElapsedString = (start: Moment, end: Moment, includeSeconds: boo
 
 };
 
-export const getBatchInitElapsed = (batch: BatchData | undefined): string => {
+// Deliberately separate from getElapsedString rather than replacing it: that one also feeds more views than
+// step duration, which needs padding to improve comprehensibility
+export const getElapsedStringAligned = (start: Moment, end: Moment, includeSeconds: boolean = true): string => {
+
+    // Clamped because a window measured against the client clock goes negative when the server is ahead
+    const d = moment.duration(Math.max(end.diff(start), 0));
+
+    // Days and longer are prose, which caps the unit list below at "23h 59m 59s"
+    const prose = [
+        { value: d.years(), unit: "year" },
+        { value: d.months(), unit: "month" },
+        { value: d.days(), unit: "day" }
+    ].find(part => part.value);
+
+    if (prose) {
+        return `${prose.value} ${prose.unit}${prose.value > 1 ? "s" : ""}`;
+    }
+
+    const units: ElapsedUnit[] = [
+        { value: d.hours(), suffix: "h" },
+        { value: d.minutes(), suffix: "m" }
+    ];
+
+    // The fallback keeps a sub minute window reading as a time instead of "0s"
+    if (includeSeconds || !units.some(unit => unit.value)) {
+        units.push({ value: d.seconds(), suffix: "s" });
+    }
+
+    return formatElapsedUnitsAligned(units) || "0s";
+};
+
+type ElapsedWindow = {
+    start: Moment;
+    end: Moment;
+};
+
+// Shared, so the plain and aligned renderings cannot disagree about the window they measure
+const getBatchInitWindow = (batch: BatchData | undefined): ElapsedWindow | undefined => {
 
     if (!batch || !batch.startTime) {
-        return "";
+        return undefined;
     }
 
     const start = moment(batch.startTime);
@@ -348,20 +410,19 @@ export const getBatchInitElapsed = (batch: BatchData | undefined): string => {
 
             const time = moment(step.startTime);
 
-            if (time.unix() < end.unix()) {
+            if (time.isBefore(end)) {
                 end = time;
             }
         });
     }
 
-
-    return getElapsedString(start, end);
+    return { start: start, end: end };
 };
 
-export const getStepElapsed = (step: StepData | BatchData | undefined): string => {
+const getStepWindow = (step: StepData | BatchData | undefined): ElapsedWindow | undefined => {
 
     if (!step) {
-        return "";
+        return undefined;
     }
 
     const start = moment(step.startTime);
@@ -371,8 +432,28 @@ export const getStepElapsed = (step: StepData | BatchData | undefined): string =
         end = moment(step.finishTime);
     }
 
-    return getElapsedString(start, end);
+    return { start: start, end: end };
+};
 
+export const getBatchInitElapsedAligned = (batch: BatchData | undefined): string => {
+
+    const window = getBatchInitWindow(batch);
+
+    return window ? getElapsedStringAligned(window.start, window.end) : "";
+};
+
+export const getStepElapsed = (step: StepData | BatchData | undefined): string => {
+
+    const window = getStepWindow(step);
+
+    return window ? getElapsedString(window.start, window.end) : "";
+};
+
+export const getStepElapsedAligned = (step: StepData | BatchData | undefined): string => {
+
+    const window = getStepWindow(step);
+
+    return window ? getElapsedStringAligned(window.start, window.end) : "";
 };
 
 export const getLeaseElapsed = (lease: GetAgentLeaseResponse | undefined): string => {
