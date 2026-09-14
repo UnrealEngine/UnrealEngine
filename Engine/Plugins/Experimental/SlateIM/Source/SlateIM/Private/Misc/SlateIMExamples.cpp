@@ -990,6 +990,114 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::EndTable();
 		}
 
+		// Driven tree: the caller owns selection and expansion and pushes both every frame, the way a tool syncing two views does
+		{
+			SCOPED_NAMED_EVENT_TEXT("Driven Tree Example", FColorList::Goldenrod);
+			constexpr int32 NumGroups = 8;
+			constexpr int32 LeavesPerGroup = 6;
+
+			SlateIM::BeginHorizontalStack();
+			{
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Text(TEXT("Leading rows "));
+				SlateIM::MinWidth(60.f);
+				SlateIM::SpinBox(DrivenTreeLeadingRows, {.Min = 0, .Max = 50});
+				if (SlateIM::Button(TEXT("Select Next Leaf")))
+				{
+					DrivenTreeSelectedLeaf = (DrivenTreeSelectedLeaf + 1) % (NumGroups * LeavesPerGroup);
+					DrivenTreeExpandedGroups.Add(DrivenTreeSelectedLeaf / LeavesPerGroup);
+					bDrivenTreeScrollToSelection = true;
+				}
+				if (SlateIM::Button(TEXT("Expand All")))
+				{
+					for (int32 Group = 0; Group < NumGroups; ++Group)
+					{
+						DrivenTreeExpandedGroups.Add(Group);
+					}
+				}
+				if (SlateIM::Button(TEXT("Collapse All")))
+				{
+					DrivenTreeExpandedGroups.Reset();
+				}
+			}
+			SlateIM::EndHorizontalStack();
+
+			SlateIM::MinHeight(200.f);
+			SlateIM::MaxHeight(200.f);
+			SlateIM::Fill();
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::VAlign(VAlign_Fill);
+			SlateIM::BeginTable({ .SelectionMode = ESelectionMode::Single });
+			SlateIM::AddTableColumn(TEXT("Name"), {.Label = TEXT("Name")});
+			SlateIM::AddTableColumn(TEXT("Kind"), {.Label = TEXT("Kind")});
+
+			for (int32 Row = 0; Row < DrivenTreeLeadingRows; ++Row)
+			{
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Text(FString::Printf(TEXT("Leading %d"), Row + 1));
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Text(TEXT("Filler"));
+				}
+			}
+
+			for (int32 Group = 0; Group < NumGroups; ++Group)
+			{
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Text(FString::Printf(TEXT("Group %d"), Group + 1));
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::Text(TEXT("Group"));
+				}
+
+				const bool bWantExpanded = DrivenTreeExpandedGroups.Contains(Group);
+				const bool bIsExpanded = SlateIM::BeginTableRowChildren({ .ParentRowId = GetTypeHash(Group + 1), .ExpansionOverride = bWantExpanded });
+				if (bIsExpanded != bWantExpanded)
+				{
+					if (bIsExpanded)
+					{
+						DrivenTreeExpandedGroups.Add(Group);
+					}
+					else
+					{
+						DrivenTreeExpandedGroups.Remove(Group);
+					}
+				}
+				if (bIsExpanded)
+				{
+					for (int32 Leaf = 0; Leaf < LeavesPerGroup; ++Leaf)
+					{
+						const int32 LeafIndex = Group * LeavesPerGroup + Leaf;
+						bool bIsSelected = DrivenTreeSelectedLeaf == LeafIndex;
+						bool bRowPressed = false;
+						if (SlateIM::NextTableCell(&bIsSelected, &bRowPressed))
+						{
+							SlateIM::Text(FString::Printf(TEXT("Leaf %d.%d"), Group + 1, Leaf + 1));
+							if (bIsSelected && bDrivenTreeScrollToSelection)
+							{
+								SlateIM::ScrollTableRowIntoView();
+							}
+						}
+						if (bRowPressed)
+						{
+							DrivenTreeSelectedLeaf = bIsSelected ? LeafIndex : INDEX_NONE;
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::Text(TEXT("Leaf"));
+						}
+					}
+				}
+				SlateIM::EndTableRowChildren();
+			}
+			SlateIM::EndTable();
+			bDrivenTreeScrollToSelection = false;
+		}
+
 		// Dynamic add/remove rows and columns
 		{
 			constexpr int32 MaxColumnCount = 10;

@@ -69,6 +69,12 @@ namespace SlateIM
 
 		/** Set the default expansion state of the parent (whether the children following are visible.) Only applies to rows with a parent id. */
 		bool bDefaultExpanded = false;
+
+		/**
+		 * When set, forces and saves the parent's expansion state for this call, overriding the default and any earlier state. Only applies to rows with a parent id.
+		 * A toggle the user made since the previous frame wins over the override for that frame, so callers may pass their own expansion state every frame and read the result back.
+		 */
+		TOptional<bool> ExpansionOverride;
 	};
 
 	// Sync with FSlateIMTextParams

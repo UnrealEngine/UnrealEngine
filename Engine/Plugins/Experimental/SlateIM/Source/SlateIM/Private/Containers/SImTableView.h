@@ -196,6 +196,8 @@ public:
 	void EndTableUpdates();
 
 	bool IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const;
+	bool WasAnyRowPressedThisFrame() const;
+	bool WasRowExpansionToggledByUserThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const;
 
 	void BeginTableContent();
 
@@ -265,6 +267,32 @@ private:
 	TWeakPtr<FSlateIMTableRow> PendingPressedRow;
 	// Row that is "pressed" for the current frame's NextTableCell reads. Promoted from PendingPressedRow at frame start.
 	TWeakPtr<FSlateIMTableRow> PressedRowThisFrame;
+
+	// Rows whose expansion the user toggled since the previous BeginTableUpdates, and the promoted set BeginTableRowChildren reads this frame.
+	// Expansion changes made during the table build come from SetItemExpansion and are not recorded.
+	// Row widgets are reused by position, so a row with an id is remembered by id; only id-less rows fall back to the widget.
+	struct FUserToggledRow
+	{
+		TWeakPtr<FSlateIMTableRow> Row;
+		uint32 RowId = 0;
+	};
+	TArray<FUserToggledRow> PendingUserToggledRows;
+	TArray<FUserToggledRow> UserToggledRowsThisFrame;
+	bool bIsBuildingTable = false;
+
+	// The scroll offset is a row index, so rows added or removed above the viewport would shift what is shown.
+	// The row at the top of the viewport is remembered before the build as a path of row ids (or child indices for rows without an id) and the offset is moved back onto it afterwards.
+	struct FScrollAnchorNode
+	{
+		uint32 RowId = 0;
+		int32 ChildIndex = INDEX_NONE;
+	};
+	TArray<FScrollAnchorNode> ScrollAnchorPath;
+	int32 ScrollAnchorIndex = INDEX_NONE;
+	double ScrollAnchorFraction = 0.0;
+
+	void CaptureScrollAnchor();
+	void RestoreScrollAnchor();
 
 	mutable int32 CachedNumLiveWidgets = 0;
 

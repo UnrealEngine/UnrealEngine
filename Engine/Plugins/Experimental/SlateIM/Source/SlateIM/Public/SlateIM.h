@@ -325,6 +325,8 @@ namespace SlateIM
 	 * @param bInOutSelected (optional) If supplied:
 	 *   - input: when the value differs from the row's actual selection state, drives Slate selection
 	 *     via SetItemSelection(..., ESelectInfo::Direct). Allows code to programmatically select/deselect rows.
+	 *     In SelectionMode::Single, selecting a row this way clears the previous selection. It does not scroll; see ScrollTableRowIntoView().
+	 *     In Single and SingleToggle modes, on a frame where the user clicked any row of the table, requested states are ignored so the click is not undone.
 	 *   - output: after the call, contains the row's actual selection state (in SelectionMode::None, always false).
 	 *   Pass nullptr to skip all selection handling (no cost).
 	 * @param bOutPressed (optional) If supplied, receives true on the frame the row was clicked by the user (mouse).
@@ -336,6 +338,11 @@ namespace SlateIM
 	 * @note There is no "End" function counterpart to this call. This function supports the various slot functions (Padding, HAlign, VAlign, Min/Max Width/Height, etc).
 	 */
 	SLATEIM_API bool NextTableCell(bool* bInOutSelected = nullptr, bool* bOutPressed = nullptr);
+
+	/**
+	 * Scroll the table row currently being filled into view. Call after NextTableCell() for that row.
+	 */
+	SLATEIM_API void ScrollTableRowIntoView();
 
 	/**
 	 * Begin adding content as a child to the current table row. NextTableCell() must still be called after this function.

@@ -2,8 +2,10 @@
 
 #include "SImTableView.h"
 
+#include "Algo/Reverse.h"
 #include "Misc/SlateIMLogging.h"
 #include "Misc/SlateIMSlotData.h"
+#include "Templates/Function.h"
 
 SLATE_IMPLEMENT_WIDGET(SImTableHeader)
 SLATE_IMPLEMENT_WIDGET(SImTableRow)
@@ -13,6 +15,44 @@ namespace SlateIM::Private
 {
 	const FName ExpanderColumnName = TEXT("Expander");
 	const uint32 NoRowId = 0;
+
+	// Child rows of a body or a row, visited without copying them into an array. The visitor returns false to stop.
+	void ForEachChildRow(ISlateIMContainer& Container, TFunctionRef<bool(const TSharedRef<FSlateIMTableRow>&)> Visitor)
+	{
+		const int32 NumChildren = Container.GetNumChildren();
+		for (int32 Index = 0; Index < NumChildren; ++Index)
+		{
+			if (TSharedPtr<FSlateIMTableRow> ChildRow = Container.GetChild(Index).GetChild<FSlateIMTableRow>())
+			{
+				if (!Visitor(ChildRow.ToSharedRef()))
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	// Counts the rows shown before AnchorRow, descending only into expanded rows. Returns false once the anchor is reached so callers stop.
+	bool CountRowsBeforeAnchor(const SImTableView& Table, ISlateIMContainer& Container, const TSharedRef<FSlateIMTableRow>& AnchorRow, int32& InOutIndex)
+	{
+		bool bKeepGoing = true;
+		ForEachChildRow(Container, [&Table, &AnchorRow, &InOutIndex, &bKeepGoing](const TSharedRef<FSlateIMTableRow>& Row)
+			{
+				if (Row == AnchorRow)
+				{
+					bKeepGoing = false;
+					return false;
+				}
+				++InOutIndex;
+				if (Table.IsItemExpanded(Row) && !CountRowsBeforeAnchor(Table, *Row, AnchorRow, InOutIndex))
+				{
+					bKeepGoing = false;
+					return false;
+				}
+				return true;
+			});
+		return bKeepGoing;
+	}
 }
 
 void SImTableHeader::PrivateRegisterAttributes(FSlateAttributeInitializer&)
@@ -592,6 +632,115 @@ void SImTableView::BeginTableUpdates()
 	// Promote any click received since the last frame so NextTableCell can read it consistently this frame.
 	PressedRowThisFrame = PendingPressedRow;
 	PendingPressedRow.Reset();
+	UserToggledRowsThisFrame = MoveTemp(PendingUserToggledRows);
+	PendingUserToggledRows.Reset();
+	bIsBuildingTable = true;
+
+	CaptureScrollAnchor();
+}
+
+void SImTableView::CaptureScrollAnchor()
+{
+	ScrollAnchorPath.Reset();
+	ScrollAnchorIndex = INDEX_NONE;
+
+	const double ScrollOffset = GetScrollOffset();
+	const int32 TopIndex = FMath::FloorToInt32(ScrollOffset);
+	if (TopIndex <= 0 || !LinearizedItems.IsValidIndex(TopIndex))
+	{
+		return;
+	}
+
+	// The path is built leaf first; a row without an id is only acceptable as the leaf, where its position among siblings still identifies it well enough
+	TSharedPtr<FSlateIMTableRow> Row = LinearizedItems[TopIndex];
+	bool bIsLeaf = true;
+	while (Row)
+	{
+		TSharedPtr<ISlateIMContainer> Parent = Row->GetParent();
+		if (!Parent || (!bIsLeaf && Row->GetRowId() == 0))
+		{
+			ScrollAnchorPath.Reset();
+			return;
+		}
+
+		int32 ChildIndex = INDEX_NONE;
+		TSharedPtr<FSlateIMTableRow> ParentRow;
+		if (Parent->IsA<FSlateIMTableBody>())
+		{
+			ChildIndex = StaticCastSharedPtr<FSlateIMTableBody>(Parent)->GetTableRows().IndexOfByKey(Row.ToSharedRef());
+		}
+		else
+		{
+			ParentRow = StaticCastSharedPtr<FSlateIMTableRow>(Parent);
+			for (int32 Index = 0; Index < ParentRow->GetNumChildren(); ++Index)
+			{
+				if (ParentRow->GetChild(Index).GetChild<FSlateIMTableRow>() == Row)
+				{
+					ChildIndex = Index;
+					break;
+				}
+			}
+		}
+
+		ScrollAnchorPath.Add({ Row->GetRowId(), ChildIndex });
+		Row = ParentRow;
+		bIsLeaf = false;
+	}
+	Algo::Reverse(ScrollAnchorPath);
+
+	ScrollAnchorIndex = TopIndex;
+	ScrollAnchorFraction = ScrollOffset - TopIndex;
+}
+
+void SImTableView::RestoreScrollAnchor()
+{
+	if (ScrollAnchorIndex == INDEX_NONE || !Body)
+	{
+		return;
+	}
+
+	// Follow the recorded path. An id that matches several siblings means the caller does not keep ids unique, so the anchor is ambiguous and the offset is left alone.
+	TSharedPtr<FSlateIMTableRow> AnchorRow;
+	ISlateIMContainer* Container = Body.Get();
+	for (const FScrollAnchorNode& Node : ScrollAnchorPath)
+	{
+		TSharedPtr<FSlateIMTableRow> Match;
+		int32 NumMatches = 0;
+		int32 ChildIndex = 0;
+		SlateIM::Private::ForEachChildRow(*Container, [&Node, &Match, &NumMatches, &ChildIndex](const TSharedRef<FSlateIMTableRow>& Sibling)
+		{
+			const bool bMatches = Node.RowId != 0 ? Sibling->GetRowId() == Node.RowId : ChildIndex == Node.ChildIndex;
+			if (bMatches)
+			{
+				Match = Sibling;
+				++NumMatches;
+			}
+			++ChildIndex;
+			return NumMatches < 2;
+		});
+		if (NumMatches != 1)
+		{
+			return;
+		}
+		AnchorRow = Match;
+		Container = Match.Get();
+	}
+
+	int32 NewIndex = 0;
+	const bool bFound = !SlateIM::Private::CountRowsBeforeAnchor(*this, *Body, AnchorRow.ToSharedRef(), NewIndex);
+	if (bFound && NewIndex != ScrollAnchorIndex)
+	{
+		SetScrollOffset(static_cast<float>(NewIndex + ScrollAnchorFraction));
+	}
+}
+
+bool SImTableView::WasRowExpansionToggledByUserThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const
+{
+	const uint32 RowId = Row->GetRowId();
+	return UserToggledRowsThisFrame.ContainsByPredicate([&Row, RowId](const FUserToggledRow& ToggledRow)
+	{
+		return ToggledRow.RowId != 0 ? ToggledRow.RowId == RowId : ToggledRow.Row.Pin() == Row;
+	});
 }
 
 bool SImTableView::IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const
@@ -599,8 +748,16 @@ bool SImTableView::IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row
 	return PressedRowThisFrame.Pin() == Row;
 }
 
+bool SImTableView::WasAnyRowPressedThisFrame() const
+{
+	return PressedRowThisFrame.IsValid();
+}
+
 void SImTableView::EndTableUpdates()
 {
+	bIsBuildingTable = false;
+	RestoreScrollAnchor();
+
 	if (DirtyState == NeedsRefresh)
 	{
 		DirtyState = Clean;
@@ -743,6 +900,11 @@ void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& 
 
 void SImTableView::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded)
 {
+	if (!bIsBuildingTable)
+	{
+		PendingUserToggledRows.Add({ InItem, InItem->GetRowId() });
+	}
+
 	if (TSharedPtr<ISlateIMContainer> Parent = InItem->GetParent())
 	{
 		if (Parent->IsA<FSlateIMTableBody>())

@@ -753,10 +753,21 @@ namespace SlateIM
 					const bool bIsPressed = OwningTable->IsRowPressedThisFrame(Row.ToSharedRef());
 					if (bInOutSelected)
 					{
+						// In the single-selection modes a click anywhere in the table wins over programmatic selection for the whole frame, otherwise rows drawn
+						// before the clicked one would restore their requested state and undo the click. Multi-selection keeps the per-row rule, since there
+						// a click on one row says nothing about the others.
+						const ESelectionMode::Type SelectionMode = OwningTable->Private_GetSelectionMode();
+						const bool bSingleSelection = SelectionMode == ESelectionMode::Single || SelectionMode == ESelectionMode::SingleToggle;
 						const bool bIsCurrentlySelected = OwningTable->IsItemSelected(Row.ToSharedRef());
-						const bool bDesiredSelection = bIsPressed ? bIsCurrentlySelected : *bInOutSelected;
+						const bool bYieldToClick = bSingleSelection ? OwningTable->WasAnyRowPressedThisFrame() : bIsPressed;
+						const bool bDesiredSelection = bYieldToClick ? bIsCurrentlySelected : *bInOutSelected;
 						if (bIsCurrentlySelected != bDesiredSelection)
 						{
+							// SetItemSelection only adds to the selected set, so Single mode must drop the previous row here
+							if (bDesiredSelection && SelectionMode == ESelectionMode::Single)
+							{
+								OwningTable->ClearSelection();
+							}
 							OwningTable->SetItemSelection(Row.ToSharedRef(), bDesiredSelection, ESelectInfo::Direct);
 						}
 						if (*bInOutSelected != bDesiredSelection)
@@ -786,6 +797,18 @@ namespace SlateIM
 		}
 
 		return false;
+	}
+
+	void ScrollTableRowIntoView()
+	{
+		TSharedPtr<FSlateIMTableRow> Row = FSlateIMManager::Get().FindMostRecentContainer<FSlateIMTableRow>();
+		if (ensureMsgf(Row, TEXT("ScrollTableRowIntoView must be called while adding content to a table row. Did you forget to call NextTableCell()?")))
+		{
+			if (TSharedPtr<SImTableView> OwningTable = Row->GetOwningTable())
+			{
+				OwningTable->RequestScrollIntoView(Row.ToSharedRef());
+			}
+		}
 	}
 
 	bool BeginTableRowChildren(uint32 ParentRowId, bool bDefaultExpanded)
@@ -819,10 +842,18 @@ namespace SlateIM
 				bool bExpanded = Params.bDefaultExpanded;
 				TSharedPtr<ISlateIMContainer> GrandParent = ParentRow->GetParent();
 
+				// A row the user just toggled keeps the toggled state for this frame even when the caller drives expansion every frame
+				const bool bApplyOverride = Params.ExpansionOverride.IsSet() && !OwningTable->WasRowExpansionToggledByUserThisFrame(ParentRow.ToSharedRef());
+
 				if (GrandParent->IsA<FSlateIMTableBody>())
 				{
 					TSharedPtr<FSlateIMTableBody> GrandParentRow = StaticCastSharedPtr<FSlateIMTableBody>(GrandParent);
-					
+
+					if (bApplyOverride)
+					{
+						GrandParentRow->SetSavedExpansionState(Params.ParentRowId, Params.ExpansionOverride.GetValue());
+					}
+
 					if (GrandParentRow->HasSavedExpansionState(Params.ParentRowId))
 					{
 						bHasExpansionState = true;
@@ -832,6 +863,11 @@ namespace SlateIM
 				else
 				{
 					TSharedPtr<FSlateIMTableRow> GrandParentBody = StaticCastSharedPtr<FSlateIMTableRow>(GrandParent);
+
+					if (bApplyOverride)
+					{
+						GrandParentBody->SetSavedExpansionState(Params.ParentRowId, Params.ExpansionOverride.GetValue());
+					}
 
 					if (GrandParentBody->HasSavedExpansionState(Params.ParentRowId))
 					{

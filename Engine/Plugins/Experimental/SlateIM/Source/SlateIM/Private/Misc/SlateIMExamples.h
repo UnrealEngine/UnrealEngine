@@ -52,6 +52,10 @@ private:
 	TArray<int32> TableExampleSelectedItems;
 	bool bShouldAddCanada = true;
 	bool bShouldAddChildRow = false;
+	int32 DrivenTreeLeadingRows = 0;
+	TSet<int32> DrivenTreeExpandedGroups;
+	int32 DrivenTreeSelectedLeaf = INDEX_NONE;
+	bool bDrivenTreeScrollToSelection = false;
 	bool bSplitterTwoPaneTopExpanded = true;
 	bool bSplitterTwoPaneBottomExpanded = true;
 	bool bSplitterTwoPaneLeftExpanded = true;
