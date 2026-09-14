@@ -12,6 +12,7 @@ namespace UE::Mass::Signals
 	const FName TransformChanged = FName(TEXT("TransformChanged"));
 	const FName MeshChanged = FName(TEXT("MeshChanged"));
 	const FName MeshVisualPropertyChanged = FName(TEXT("MeshVisualPropertyChanged"));
+	const FName CollisionSettingsChanged = FName(TEXT("CollisionSettingsChanged"));
 	const FName RenderStateDirty = FName(TEXT("RenderStateDirty"));
 	
 #if WITH_EDITOR

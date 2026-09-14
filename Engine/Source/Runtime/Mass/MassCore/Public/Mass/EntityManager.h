@@ -537,12 +537,13 @@ public:
 
 	/**
 	 * Adds a new const shared fragment to the given entity if it doesn't have a shared fragment of the given type,
-	 * moves it to its new archetype and notify observers.
-	 * In case a fragment of that type is already present, then it replaces it,
-	 * moves the entity to its new chunk within the archetype and notifies the observers.
+	 * moves it to its new archetype and notifies the Add observers.
+	 * In case a fragment of that type is already present, then it replaces it and moves the entity to its new chunk
+	 * within the archetype; Notification decides whether that replacement reaches the type's Remove and Add observers.
 	 * @return whether the Fragment value is valid and successfully assigned to the entity (added or replaced)
 	 */
-	UE_API bool SwapConstSharedFragmentForEntity(const FMassEntityHandle EntityHandle, const FConstSharedStruct& InConstSharedFragment);
+	UE_API bool SwapConstSharedFragmentForEntity(FMassEntityHandle EntityHandle, const FConstSharedStruct& InConstSharedFragment
+		, EMassSharedFragmentSwapNotification Notification = EMassSharedFragmentSwapNotification::NotifyObservers);
 
 	/**
 	 * Adds a new const shared fragment to the given entity. Note that it only works if the given entity doesn't have

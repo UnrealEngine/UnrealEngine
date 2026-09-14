@@ -24,6 +24,9 @@
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseEnum.h"
+#include "AI/MassEngineNavigationFragments.h"
+#include "AI/Navigation/NavigationElement.h"
+#include "AI/NavigationSystemBase.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
@@ -48,11 +51,14 @@
 #include "HasDynamicsInterface.h"
 #include "HasUEPhysicsProperties.h"
 #include "Mass/EntityView.h"
+#include "MassEngineTypes.h"
+#include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "Physics/VerseRigidBody.h"
 #include "ReplicationEntityComponent.h"
+#include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
 
 #include "EntityTestSuite.EntityTestSuite.TestPhysicsHook.gen.ipp"
@@ -682,6 +688,15 @@ namespace FEntityTest
 	GWorld = TestWorld->Clients[0].GetWorld(); \
 	ON_SCOPE_EXIT{ GWorld = PrevWorld; }; 
 
+	// Both UNavigationObjectRepository ensures: a handle released twice, and a key registered while still registered.
+	// They are ensureMsgf, so each call site fires once per process; callers re-arm them with ResetEnsureState() before counting.
+	bool IsNavigationRepositoryEnsure(const FEnsureHandlerArgs& Args)
+	{
+		return Args.Message != nullptr
+			&& (FCString::Strstr(Args.Message, TEXT("Navigation element can't be removed")) != nullptr
+				|| FCString::Strstr(Args.Message, TEXT("Same element can't be registered twice")) != nullptr);
+	}
+
 	BEGIN_DEFINE_SPEC(FSceneGraphPhysics, "SceneGraph.Physics.Editor", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	struct FTestEntity
 	{
@@ -974,6 +989,92 @@ namespace FEntityTest
 		}
 
 		return TOptional<bool>();
+	}
+
+	// Puts the entity in the state UMassNavigationElementProcessor leaves a registered entity in, without depending on the
+	// sphere mesh's navigation collision or asynchronous compilation. Invalid handle, after logging, when a precondition fails.
+	FNavigationElementHandle SeedNavigationRegistration(verse::entity* Entity, UWorld* World)
+	{
+		const FMassEntityView SeedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		if (!TestTrue(TEXT("Sphere entity should have a Mass representation right after spawning"), SeedView.IsValid()))
+		{
+			return FNavigationElementHandle::Invalid;
+		}
+		if (!TestNull(TEXT("Sphere entity should not be navigation-registered before the test seeds it"), SeedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()))
+		{
+			return FNavigationElementHandle::Invalid;
+		}
+
+		FMassNavigationRelevantFragment NavigationRelevantFragment;
+		NavigationRelevantFragment.RegisterOrUpdate(World, FNavigationElement(*Entity));
+		if (!TestTrue(TEXT("Server world should register navigation elements"), NavigationRelevantFragment.IsRegistered()))
+		{
+			return FNavigationElementHandle::Invalid;
+		}
+
+		UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(FMassNavigationRelevantParameters()));
+		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(NavigationRelevantFragment));
+		UE::SceneGraphAPI::Mass::AddTag<FMassNavigationEvaluatedTag>(Entity);
+		return NavigationRelevantFragment.GetHandle();
+	}
+
+	// The update processors only touch a navigation-relevant entity, so tests driving them require the sphere to be one:
+	// its mesh compiled and navigation-relevant, and its collision queryable and blocking pawns or vehicles.
+	bool RequireNavigationRelevantSphere(const verse::entity* Entity)
+	{
+		const FMassEntityView EntityView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		const FMassStaticMeshFragment* MeshFragment = EntityView.IsValid() ? EntityView.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>() : nullptr;
+		const FMassPhysicsCollisionSettingsFragment* CollisionSettings = EntityView.IsValid()
+			? EntityView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>()
+			: nullptr;
+		const UStaticMesh* Mesh = MeshFragment ? MeshFragment->Mesh.Get() : nullptr;
+		if (!TestNotNull(TEXT("Sphere entity should carry a static mesh"), Mesh) || !TestNotNull(TEXT("Sphere entity should carry collision settings"), CollisionSettings))
+		{
+			return false;
+		}
+		FStaticMeshCompilingManager::Get().FinishAllCompilation();
+
+		const FCollisionResponseContainer& CollisionResponse = CollisionSettings->CollisionResponse;
+		const bool bBlocksPawnsOrVehicles = CollisionResponse.GetResponse(ECC_Pawn) == ECR_Block || CollisionResponse.GetResponse(ECC_Vehicle) == ECR_Block;
+		bool bRelevant = TestTrue(TEXT("Sphere mesh should be navigation-relevant"), Mesh->IsNavigationRelevant());
+		bRelevant &= TestTrue(TEXT("Sphere should affect navigation"), CollisionSettings->bCanAffectNavigation);
+		bRelevant &= TestTrue(TEXT("Sphere collision should be queryable"), CollisionEnabledHasQuery(CollisionSettings->CollisionType));
+		bRelevant &= TestTrue(TEXT("Sphere collision should block pawns or vehicles"), bBlocksPawnsOrVehicles);
+		return bRelevant;
+	}
+
+	// Ticks until the repository holds the expected number of elements or the budget runs out.
+	void TickUntilNavigationElementCount(UWorld* World, int32 ExpectedNumElements, int32 MaxTicks)
+	{
+		for (int32 Tick = 0; Tick < MaxTicks && CountRegisteredNavigationElements(World) != ExpectedNumElements; ++Tick)
+		{
+			TestWorld->TickAll();
+		}
+	}
+
+	// The repository has no public query API; its dump command is the one way to observe how many elements a world holds.
+	// Returns INDEX_NONE, after logging, when the command is unavailable or its output has no total.
+	int32 CountRegisteredNavigationElements(UWorld* World)
+	{
+		IConsoleObject* DumpCommand = IConsoleManager::Get().FindConsoleObject(TEXT("ai.debug.nav.DumpRepositoryElements"));
+		if (!TestNotNull(TEXT("ai.debug.nav.DumpRepositoryElements should be registered"), DumpCommand))
+		{
+			return INDEX_NONE;
+		}
+		if (!TestNotNull(TEXT("ai.debug.nav.DumpRepositoryElements should be a command"), DumpCommand->AsCommand()))
+		{
+			return INDEX_NONE;
+		}
+
+		FStringOutputDevice Output;
+		DumpCommand->AsCommand()->Execute(TArray<FString>(), World, Output);
+
+		int32 NumElements = INDEX_NONE;
+		if (!TestTrue(TEXT("ai.debug.nav.DumpRepositoryElements should report a total"), FParse::Value(*Output, TEXT("Total: "), NumElements)))
+		{
+			return INDEX_NONE;
+		}
+		return NumElements;
 	}
 	END_DEFINE_SPEC(FSceneGraphPhysics);
 
@@ -1585,6 +1686,471 @@ namespace FEntityTest
 						ENTITY_TEST_TRUE(TEXT("CanAffectNavigation should be true again"), SphereMesh->CanAffectNavigation());
 						ENTITY_TEST_TRUE(TEXT("Rigid body should affect navigation again"), RigidBody->GetCanAffectNavigation());
 						ENTITY_TEST_EQUAL(TEXT("Collision settings fragment should have been re-authored back to true"), GetFragmentCanAffectNavigation(SphereMesh), TOptional<bool>{true});
+					});
+			});
+
+		// FMassNavigationRelevantFragment owns its element: released only through Release, when the fragment leaves the entity
+		// or relevance is lost, never on a collision settings or mesh swap, which updates the element in place.
+		Describe("NavigationElement", [this]()
+			{
+				It("CollidableToggleUpdatesTheElementInPlace", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						// The sentinel below is refreshed by the throttled update path only.
+						IConsoleVariable* ThrottleConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.navigation.ThrottleDirtyUpdates"));
+						if (!TestNotNull(TEXT("mass.navigation.ThrottleDirtyUpdates should be registered"), ThrottleConsoleVariable))
+						{
+							return;
+						}
+						const bool bPreviousThrottle = ThrottleConsoleVariable->GetBool();
+						ON_SCOPE_EXIT{ ThrottleConsoleVariable->SetWithCurrentPriority(bPreviousThrottle); };
+						ThrottleConsoleVariable->SetWithCurrentPriority(true);
+
+						// Registered by the producer rather than seeded, so the toggle has a real registration to preserve;
+						// RequireNavigationRelevantSphere makes that first tick deterministic.
+						if (!RequireNavigationRelevantSphere(Entity))
+						{
+							return;
+						}
+						TestWorld->TickAll();
+
+						const FMassEntityView RegisteredView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
+							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						const int32 NumElementsRegistered = CountRegisteredNavigationElements(World);
+						if (!TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment) || NumElementsRegistered == INDEX_NONE)
+						{
+							return;
+						}
+						const FNavigationElementHandle RegisteredHandle = RegisteredFragment->GetHandle();
+						if (!TestTrue(TEXT("The producer should have registered a valid element"), RegisteredHandle.IsValid()))
+						{
+							return;
+						}
+
+						// The in-place update is observable through the throttle bookkeeping it refreshes.
+						const FTransform SentinelTransform(FVector(12345.0, 0.0, 0.0));
+						RegisteredFragment->LastDirtiedTransform = SentinelTransform;
+
+						ResetEnsureState();
+						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
+
+						// The writer raises CollisionSettingsChanged synchronously; the update processor consumes it on the next tick.
+						SphereMesh->SetCollidable(Eaccessor{}, false);
+						SphereMesh->SetCollidable(Eaccessor{}, true);
+						TestWorld->TickAll();
+
+						const FMassEntityView UpdatedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* UpdatedFragment = UpdatedView.IsValid()
+							? UpdatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment))
+						{
+							return;
+						}
+						TestTrue(TEXT("A settings change must keep the registered element"), UpdatedFragment->GetHandle() == RegisteredHandle);
+						TestFalse(TEXT("A settings change must update the element in place"), UpdatedFragment->LastDirtiedTransform.Equals(SentinelTransform));
+						TestEqual(TEXT("A settings change must register no other element"), CountRegisteredNavigationElements(World), NumElementsRegistered);
+						TestEqual(TEXT("A settings change must not release or double-register"), RepositoryEnsures.GetCount(), 0);
+					});
+
+				// Only the motion hold-out defers a re-add to the settle check; an entity released for irrelevance that moved
+				// earlier registers on the tick its settings make it relevant again.
+				It("IrrelevanceReleaseAfterAMoveDoesNotHoldOutTheReAdd", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						IConsoleVariable* ThrottleConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.navigation.ThrottleDirtyUpdates"));
+						if (!TestNotNull(TEXT("mass.navigation.ThrottleDirtyUpdates should be registered"), ThrottleConsoleVariable))
+						{
+							return;
+						}
+						const bool bPreviousThrottle = ThrottleConsoleVariable->GetBool();
+						ON_SCOPE_EXIT{ ThrottleConsoleVariable->SetWithCurrentPriority(bPreviousThrottle); };
+						ThrottleConsoleVariable->SetWithCurrentPriority(true);
+
+						if (!RequireNavigationRelevantSphere(Entity))
+						{
+							return;
+						}
+						TestWorld->TickAll();
+
+						const FMassEntityView RegisteredView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
+							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						const int32 NumElementsRegistered = CountRegisteredNavigationElements(World);
+						if (!TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment)
+							|| !TestTrue(TEXT("The producer should have registered a valid element"), RegisteredFragment->IsRegistered())
+							|| NumElementsRegistered == INDEX_NONE)
+						{
+							return;
+						}
+
+						// A move arms the settle check; the irrelevance release then keeps the entity out with the check still in flight.
+						UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::TransformChanged);
+						TestWorld->TickAll();
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+						TestWorld->TickAll();
+
+						const FMassEntityView ReleasedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* ReleasedFragment = ReleasedView.IsValid()
+							? ReleasedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("Becoming irrelevant must keep the navigation fragment"), ReleasedFragment)
+							|| !TestFalse(TEXT("Becoming irrelevant must release the element"), ReleasedFragment->IsRegistered())
+							|| !TestTrue(TEXT("The settle check armed by the move must still be in flight"), ReleasedFragment->bSettleCheckScheduled))
+						{
+							return;
+						}
+
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
+						TestWorld->TickAll();
+
+						const FMassEntityView ReAddedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* ReAddedFragment = ReAddedView.IsValid()
+							? ReAddedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("Becoming relevant again must keep the navigation fragment"), ReAddedFragment))
+						{
+							return;
+						}
+						TestTrue(TEXT("Becoming relevant again must re-add the element without waiting for the settle check"), ReAddedFragment->IsRegistered());
+						TestEqual(TEXT("Exactly one element is registered"), CountRegisteredNavigationElements(World), NumElementsRegistered);
+					});
+
+				It("SettingsChangeOnIrrelevantEntityUnregistersOnce", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						// Off before the seeding: the registered state then reads as "was relevant, no longer is". The tick drains the
+						// spawn's initialization signals, so only the settings change can reach the update processor afterwards.
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+						TestWorld->TickAll();
+
+						const int32 NumElementsBeforeSeeding = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeSeeding == INDEX_NONE || !SeedNavigationRegistration(Entity, World).IsValid())
+						{
+							return;
+						}
+
+						ResetEnsureState();
+						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
+
+						// The writer raises CollisionSettingsChanged synchronously; the update processor consumes it on the next tick.
+						SphereMesh->SetCollidable(Eaccessor{}, false);
+						SphereMesh->SetCollidable(Eaccessor{}, true);
+						TickUntilNavigationElementCount(World, NumElementsBeforeSeeding, /*MaxTicks*/ 3);
+
+						const FMassEntityView UpdatedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* UpdatedFragment = UpdatedView.IsValid()
+							? UpdatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment))
+						{
+							return;
+						}
+						TestFalse(TEXT("An irrelevant entity must end up with no element"), UpdatedFragment->IsRegistered());
+						TestEqual(TEXT("The seeded element must be released"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
+
+						SphereMesh->SetCollidable(Eaccessor{}, false);
+						SphereMesh->SetCollidable(Eaccessor{}, true);
+						TestWorld->TickAll();
+						TestWorld->TickAll();
+						TestEqual(TEXT("Further settings changes must not release again"), RepositoryEnsures.GetCount(), 0);
+						TestEqual(TEXT("Further settings changes must register nothing"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
+					});
+
+				It("SettingsChangeOnIrrelevantEntityRegistersInPlace", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						// Not relevant when the producer first sees it, so it is tagged as evaluated without a fragment.
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+						FStaticMeshCompilingManager::Get().FinishAllCompilation();
+						TestWorld->TickAll();
+
+						const FMassEntityView EvaluatedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should have a Mass representation"), EvaluatedView.IsValid()))
+						{
+							return;
+						}
+						if (!TestTrue(TEXT("The producer should have evaluated the sphere"), EvaluatedView.HasTag<FMassNavigationEvaluatedTag>())
+							|| !TestNull(TEXT("An irrelevant sphere should have no navigation fragment"), EvaluatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()))
+						{
+							return;
+						}
+						const int32 NumElementsBeforeChange = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeChange == INDEX_NONE)
+						{
+							return;
+						}
+
+						// The writer raises CollisionSettingsChanged synchronously; the update processor consumes it on the next tick.
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
+						TestWorld->TickAll();
+
+						const FMassEntityView RegisteredView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
+							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("Becoming relevant must add the navigation fragment"), RegisteredFragment))
+						{
+							return;
+						}
+						TestTrue(TEXT("Becoming relevant must register an element"), RegisteredFragment->IsRegistered());
+						TestTrue(TEXT("The entity stays evaluated, no producer round trip"), RegisteredView.HasTag<FMassNavigationEvaluatedTag>());
+						TestEqual(TEXT("Exactly one element is registered"), CountRegisteredNavigationElements(World), NumElementsBeforeChange + 1);
+					});
+
+				// The collision settings swap is silent, so the body instance re-initialization request has to come from the
+				// same signal the navigation update consumes.
+				It("CollisionSettingsChangeRequestsBodyInstanceReInitialization", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+
+						// The spawn's own collision settings authoring raises the signal too; drain it before seeding the tag.
+						TestWorld->TickAll();
+						UE::SceneGraphAPI::Mass::AddTag<FMassPhysicsBodyInstanceInitializedTag>(Entity);
+						TestWorld->TickAll();
+
+						const FMassEntityView TaggedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should have a Mass representation"), TaggedView.IsValid()))
+						{
+							return;
+						}
+						if (!TestTrue(TEXT("The body instance should read as initialized before the change"), TaggedView.HasTag<FMassPhysicsBodyInstanceInitializedTag>()))
+						{
+							return;
+						}
+
+						SphereMesh->SetCollidable(Eaccessor{}, false);
+						TestWorld->TickAll();
+
+						const FMassEntityView ChangedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should survive the change"), ChangedView.IsValid()))
+						{
+							return;
+						}
+						TestFalse(TEXT("A collision settings change must request a re-initialization"), ChangedView.HasTag<FMassPhysicsBodyInstanceInitializedTag>());
+					});
+
+				// Losing a relevance fragment drops the navigation fragment one phase later and the releaser frees its element.
+				// No signal can interfere in between: the update processor requires all three relevance fragments.
+				It("LosingCollisionSettingsReleasesOnce", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						const int32 NumElementsBeforeSeeding = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeSeeding == INDEX_NONE || !SeedNavigationRegistration(Entity, World).IsValid())
+						{
+							return;
+						}
+
+						ResetEnsureState();
+						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
+
+						UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassPhysicsCollisionSettingsFragment>(Entity);
+						TestWorld->TickAll();
+
+						const FMassEntityView FlushedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should survive the flush"), FlushedView.IsValid()))
+						{
+							return;
+						}
+						TestNull(TEXT("Losing the collision settings must drop the navigation fragment"), FlushedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>());
+						TestEqual(TEXT("Dropping the fragment must release its element"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
+						TestEqual(TEXT("The element must be released exactly once"), RepositoryEnsures.GetCount(), 0);
+					});
+
+				// An evaluated, non-relevant entity that loses a relevance fragment is evaluated again by the producer once it holds
+				// all three, so it registers if it comes back relevant.
+				It("LosingCollisionSettingsWhileIrrelevantClearsTheEvaluation", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+						FStaticMeshCompilingManager::Get().FinishAllCompilation();
+						TestWorld->TickAll();
+
+						const FMassEntityView EvaluatedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should have a Mass representation"), EvaluatedView.IsValid())
+							|| !TestTrue(TEXT("The producer should have evaluated the sphere"), EvaluatedView.HasTag<FMassNavigationEvaluatedTag>())
+							|| !TestNull(TEXT("An irrelevant sphere should have no navigation fragment"), EvaluatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()))
+						{
+							return;
+						}
+						const int32 NumElementsWhileIrrelevant = CountRegisteredNavigationElements(World);
+						if (NumElementsWhileIrrelevant == INDEX_NONE)
+						{
+							return;
+						}
+
+						UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassPhysicsCollisionSettingsFragment>(Entity);
+						TestWorld->TickAll();
+
+						const FMassEntityView ClearedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						if (!TestTrue(TEXT("Sphere entity should survive the flush"), ClearedView.IsValid()))
+						{
+							return;
+						}
+						TestFalse(TEXT("Losing the collision settings must clear the evaluation"), ClearedView.HasTag<FMassNavigationEvaluatedTag>());
+
+						// The writer adds the collision settings back with navigation enabled; the producer evaluates the untagged entity.
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
+						TestWorld->TickAll();
+
+						const FMassEntityView RegisteredView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
+							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						if (!TestNotNull(TEXT("Coming back relevant must add the navigation fragment"), RegisteredFragment))
+						{
+							return;
+						}
+						TestTrue(TEXT("Coming back relevant must register an element"), RegisteredFragment->IsRegistered());
+						TestEqual(TEXT("Exactly one element is registered"), CountRegisteredNavigationElements(World), NumElementsWhileIrrelevant + 1);
+					});
+
+				It("EntityRemovalReleasesTheElement", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						const int32 NumElementsBeforeSeeding = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeSeeding == INDEX_NONE || !SeedNavigationRegistration(Entity, World).IsValid())
+						{
+							return;
+						}
+
+						ResetEnsureState();
+						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
+
+						Entity->RemoveFromParent();
+						TickUntilNavigationElementCount(World, NumElementsBeforeSeeding, /*MaxTicks*/ 10);
+
+						TestEqual(TEXT("Removing the entity must release its element"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
+						TestEqual(TEXT("The element must be released exactly once"), RepositoryEnsures.GetCount(), 0);
+					});
+
+				// The non-throttled update path unregisters an entity that stopped being navigation-relevant; the handle it leaves
+				// behind must not send the next signal through the same removal.
+				It("NonThrottledUpdateUnregistersANoLongerRelevantEntityOnce", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						IConsoleVariable* ThrottleConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.navigation.ThrottleDirtyUpdates"));
+						if (!TestNotNull(TEXT("mass.navigation.ThrottleDirtyUpdates should be registered"), ThrottleConsoleVariable))
+						{
+							return;
+						}
+						const bool bPreviousThrottle = ThrottleConsoleVariable->GetBool();
+						ON_SCOPE_EXIT{ ThrottleConsoleVariable->SetWithCurrentPriority(bPreviousThrottle); };
+						ThrottleConsoleVariable->SetWithCurrentPriority(false);
+
+						// Not relevant before the registration is seeded, so the first signal takes the removal branch.
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+
+						const int32 NumElementsBeforeSeeding = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeSeeding == INDEX_NONE || !SeedNavigationRegistration(Entity, World).IsValid())
+						{
+							return;
+						}
+
+						ResetEnsureState();
+						FEnsureScope DoubleUnregisterEnsures([](const FEnsureHandlerArgs& Args)
+							{
+								return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Navigation element can't be removed")) != nullptr;
+							});
+
+						UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshChanged);
+						TestWorld->TickAll();
+						TestEqual(TEXT("The first signal should unregister the entity"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
+
+						UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshChanged);
+						TestWorld->TickAll();
+						TestEqual(TEXT("The second signal must not unregister the entity again"), DoubleUnregisterEnsures.GetCount(), 0);
 					});
 			});
 

@@ -4,6 +4,7 @@
 
 #include "Mass/EntityHandle.h"
 #include "MassCoreConcepts.h"
+#include "MassCoreTypes.h"
 #include "Math/MathFwd.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "StructUtils/InstancedStruct.h"
@@ -94,8 +95,11 @@ namespace UE::SceneGraphAPI::Mass
 	 * the swap cannot fail at flush time, since the deferred command interns the value right before swapping.
 	 * bOutChanged, when given, reports whether the value differed from the live one: false on a failed call or an absorbed
 	 * same-value swap, true on the deferred and pending paths, which cannot compare against a settled value.
+	 * Notification applies to a live replacement only (see FMassEntityManager::SwapConstSharedFragmentForEntity);
+	 * a value pending the entity creation lands with the creation.
 	 */
-	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged = nullptr);
+	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged = nullptr
+		, EMassSharedFragmentSwapNotification Notification = EMassSharedFragmentSwapNotification::NotifyObservers);
 
 	/**
 	 * Removes the const shared fragment of the given type from the Mass entity if already created,

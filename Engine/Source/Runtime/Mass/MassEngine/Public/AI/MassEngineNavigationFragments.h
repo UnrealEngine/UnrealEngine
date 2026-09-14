@@ -7,6 +7,10 @@
 
 #include "MassEngineNavigationFragments.generated.h"
 
+#define UE_API MASSENGINE_API
+
+class UWorld;
+
 
 /**
  * Shared Fragment holding the properties defining how a given entity should affect navigation data
@@ -33,23 +37,39 @@ struct FMassNavigationEvaluatedTag : public FMassTag
 };
 
 /**
- * Fragment holding the registration handle to the navigation element created from a Mass entity.
+ * Fragment owning the navigation element registered for a Mass entity.
  * The fragment is added to indicate that a Mass entity is relevant to the AI navigation system.
+ * RegisterOrUpdate and Release are the only ways an element is registered or unregistered for a Mass entity;
+ * UMassNavigationElementReleaser calls Release when the fragment leaves the entity.
+ * @todo Split the throttle bookkeeping below into its own fragment so this one is the 16-byte ownership token
+ *       the releaser and the relevance observers read.
  */
 USTRUCT()
 struct FMassNavigationRelevantFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	FMassNavigationRelevantFragment() = default;
-	explicit FMassNavigationRelevantFragment(const FNavigationElementHandle Handle)
-		: Handle(Handle)
+	/** Registers Element for the entity when none is registered, otherwise updates the registered element in place. */
+	UE_API void RegisterOrUpdate(UWorld* World, FNavigationElement&& Element);
+
+	/** Unregisters the element when one is registered. */
+	UE_API void Release(UWorld* World);
+
+	bool IsRegistered() const
 	{
+		return Handle.IsValid();
 	}
 
-	/** Handle to the Navigation element created and registered for the entity */
+	const FNavigationElementHandle& GetHandle() const
+	{
+		return Handle;
+	}
+
+private:
+	/** Valid iff an element with this handle is registered in the owning world's navigation repository. */
 	FNavigationElementHandle Handle;
 
+public:
 	/** World transform at which navigation was last dirtied for this entity. Used to throttle updates from continuous movement. */
 	FTransform LastDirtiedTransform = FTransform::Identity;
 
@@ -61,4 +81,9 @@ struct FMassNavigationRelevantFragment : public FMassFragment
 
 	/** True while a delayed settle-check signal is in flight for this entity. */
 	bool bSettleCheckScheduled = false;
+
+	/** True while the throttle keeps the element out of the navmesh for motion; cleared once it is re-added or released for irrelevance. */
+	bool bHeldOutForMotion = false;
 };
+
+#undef UE_API

@@ -108,6 +108,15 @@ enum class EMassObservedOperationFlags : uint8
 ENUM_CLASS_FLAGS(EMassObservedOperationFlags);
 UE_API FString LexToString(const EMassObservedOperationFlags Value);
 
+/** Whether replacing the value of a const shared fragment an entity already has reports the change to that type's observers. */
+enum class EMassSharedFragmentSwapNotification : uint8
+{
+	/** The type's Remove observers run before the value is replaced and its Add observers after, as if the type left and re-entered the entity. */
+	NotifyObservers,
+	/** No observer runs; the writer signals the consumers that must react to the new value. */
+	Silent,
+};
+
 enum class EMassExecutionContextType : uint8
 {
 	Local,

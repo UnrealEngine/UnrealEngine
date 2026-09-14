@@ -1681,7 +1681,8 @@ void FMassEntityManager::RemoveElementFromEntity(FMassEntityHandle Entity, TNotN
 	}
 }
 
-bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandle Entity, const FConstSharedStruct& InConstSharedFragment)
+bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandle Entity, const FConstSharedStruct& InConstSharedFragment
+	, const EMassSharedFragmentSwapNotification Notification)
 {
 	CHECK_SYNC_API_RETURN(return false);
 
@@ -1702,17 +1703,20 @@ bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandl
 	const UScriptStruct* FragmentType = InConstSharedFragment.GetScriptStruct();
 	if (!CurrentArchetype->GetCompositionBitSet().Contains(FragmentType))
 	{
-		// Observers will get notify by the call to AddConstSharedFragmentToEntity
 		AddConstSharedFragmentToEntity(Entity, InConstSharedFragment);
 	}
-	else
+	else if (Notification == EMassSharedFragmentSwapNotification::NotifyObservers)
 	{
-		// SetSharedFragmentsData won't notify observers so we have to do it here to allow observers to handle the change
+		// SetSharedFragmentsData notifies no observer; the replacement is reported as the type leaving and re-entering the entity.
 		ObserverManager.OnPreCompositionRemoved(Entity, FMassArchetypeCompositionDescriptor(FMassElementBitSet{FragmentType}));
 
 		CurrentArchetype->SetSharedFragmentsData(Entity, MakeArrayView<FConstSharedStruct>({ InConstSharedFragment }));
 
 		ObserverManager.OnPostCompositionAdded(Entity, FMassElementBitSet(FragmentType));
+	}
+	else
+	{
+		CurrentArchetype->SetSharedFragmentsData(Entity, MakeArrayView<FConstSharedStruct>({ InConstSharedFragment }));
 	}
 
 	return true;

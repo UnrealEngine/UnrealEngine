@@ -171,7 +171,15 @@ namespace verse
 			, *UEnum::GetValueAsString(CollisionSettingsFragment.CollisionType)
 			, CollisionSettingsFragment.bCanAffectNavigation ? "true" : "false");
 
-		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment)));
+		bool bChanged = false;
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment)), &bChanged
+			, EMassSharedFragmentSwapNotification::Silent);
+
+		// The silent swap reaches no observer, so consumers learn about the new value from this signal.
+		if (bChanged)
+		{
+			UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::CollisionSettingsChanged);
+		}
 	}
 
 	void FVerseRigidBody::AddReferencedObjects(UObject* InOwner, FReferenceCollector& Collector)
@@ -593,8 +601,6 @@ namespace verse
 
 		bCanAffectNavigation = bInCanAffectNavigation;
 
-		// Re-author the collision settings fragment. The const-shared swap also re-triggers navigation evaluation:
-		// the deinitializer unregisters the entity and clears its evaluated tag, so it is re-registered with the new value.
 		UpdateCollisionSettingsFragment(*this);
 	}
 

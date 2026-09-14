@@ -7,6 +7,7 @@
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
+#include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/HashBuilder.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -467,5 +468,44 @@ void UMassPhysicsBodyInstanceReInitializer::Execute(FMassEntityManager& EntityMa
 	EntityQuery.ForEachEntityChunk(ExecutionContext, [this](const FMassExecutionContext& Context)
 		{
 			Context.GetEntityManagerChecked().Defer().PushCommand<FMassCommandRemoveElements<FMassPhysicsBodyInstanceInitializedTag>>(Context.GetEntities());
+		});
+}
+
+//----------------------------------------------------------------------//
+// UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor
+//----------------------------------------------------------------------//
+UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor::UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::SetupBatchedInitializations);
+}
+
+void UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Super::InitializeInternal(Owner, EntityManager);
+
+	if (const UWorld* World = GetWorld())
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>())
+		{
+			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::CollisionSettingsChanged);
+		}
+	}
+}
+
+void UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddTagRequirement<FMassPhysicsBodyInstanceInitializedTag>(EMassFragmentPresence::All);
+}
+
+void UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor::SignalEntities(
+	FMassEntityManager& EntityManager,
+	FMassExecutionContext& ExecutionContext,
+	FMassSignalNameLookup& EntitySignals)
+{
+	EntityQuery.ForEachEntityChunk(ExecutionContext, [](FMassExecutionContext& Context)
+		{
+			Context.Defer().RemoveTag<FMassPhysicsBodyInstanceInitializedTag>(Context.GetEntities());
 		});
 }

@@ -5,6 +5,7 @@
 #include "Mass/EntityQuery.h"
 #include "Mass/ObserverProcessor.h"
 #include "Mass/Processor.h"
+#include "MassSignalProcessorBase.h"
 #include "MassPhysicsProcessors.generated.h"
 
 struct FMassEntityManager;
@@ -65,4 +66,23 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
 
 	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Processor requesting a body instance re-initialization when the entity's collision settings value changes.
+ * FVerseRigidBody swaps the collision settings without notifying observers, so the change reaches this processor as
+ * UE::Mass::Signals::CollisionSettingsChanged rather than through UMassPhysicsBodyInstanceReInitializer.
+ */
+UCLASS()
+class UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor : public UMassSignalProcessorBase
+{
+	GENERATED_BODY()
+
+public:
+	explicit UMassPhysicsBodyInstanceCollisionSettingsChangedProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+protected:
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
 };

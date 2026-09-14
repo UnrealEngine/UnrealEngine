@@ -1391,6 +1391,64 @@ struct FLinkedEntityRemoveObserver_DestroyedLinkedEntity : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FLinkedEntityRemoveObserver_DestroyedLinkedEntity, "System.Mass.Observer.LinkedEntity.RemoveObserverWithDestroyedLinkedEntity");
 
+
+// Replacing a const shared fragment value reaches the type's Remove and Add observers by default and no observer
+// when the swap is Silent; both modes still see the type genuinely entering and leaving the entity.
+struct FConstSharedFragmentSwapNotification : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> AddedEntities;
+		TArray<FMassEntityHandle> RemovedEntities;
+		UMassTestProcessorBase* AddObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		AddObserver->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+		AddObserver->ForEachEntityChunkExecutionFunction = [AddedEntitiesPtr = &AddedEntities](FMassExecutionContext& Context)
+			{
+				AddedEntitiesPtr->Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+			};
+		UMassTestProcessorBase* RemoveObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		RemoveObserver->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+		RemoveObserver->ForEachEntityChunkExecutionFunction = [RemovedEntitiesPtr = &RemovedEntities](FMassExecutionContext& Context)
+			{
+				RemovedEntitiesPtr->Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+			};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, AddObserver);
+		ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Remove, RemoveObserver);
+
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(IntsArchetype);
+		const FConstSharedStruct FirstValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(1));
+		const FConstSharedStruct SecondValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(2));
+		const FConstSharedStruct ThirdValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(3));
+
+		AITEST_TRUE(TEXT("Adding the missing fragment type succeeds"), EntityManager->SwapConstSharedFragmentForEntity(Entity, FirstValue));
+		AITEST_EQUAL(TEXT("The type entering the entity notifies the Add observer"), AddedEntities.Num(), 1);
+		AITEST_EQUAL(TEXT("The type entering the entity does not notify the Remove observer"), RemovedEntities.Num(), 0);
+
+		AITEST_TRUE(TEXT("Swapping the value succeeds"), EntityManager->SwapConstSharedFragmentForEntity(Entity, SecondValue));
+		AITEST_EQUAL(TEXT("A default swap notifies the Remove observer"), RemovedEntities.Num(), 1);
+		AITEST_EQUAL(TEXT("A default swap notifies the Add observer"), AddedEntities.Num(), 2);
+		const FTestConstSharedFragment_Int* SwappedValue = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(Entity);
+		AITEST_NOT_NULL(TEXT("The entity keeps a fragment of the swapped type"), SwappedValue);
+		AITEST_EQUAL(TEXT("The entity holds the swapped value"), SwappedValue->Value, 2);
+
+		AITEST_TRUE(TEXT("Silently swapping the value succeeds")
+			, EntityManager->SwapConstSharedFragmentForEntity(Entity, ThirdValue, EMassSharedFragmentSwapNotification::Silent));
+		AITEST_EQUAL(TEXT("A silent swap does not notify the Remove observer"), RemovedEntities.Num(), 1);
+		AITEST_EQUAL(TEXT("A silent swap does not notify the Add observer"), AddedEntities.Num(), 2);
+		SwappedValue = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(Entity);
+		AITEST_NOT_NULL(TEXT("The entity keeps a fragment of the silently swapped type"), SwappedValue);
+		AITEST_EQUAL(TEXT("The entity holds the silently swapped value"), SwappedValue->Value, 3);
+
+		AITEST_TRUE(TEXT("Removing the fragment type succeeds"), EntityManager->RemoveConstSharedFragmentFromEntity(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+		AITEST_EQUAL(TEXT("The type leaving the entity notifies the Remove observer"), RemovedEntities.Num(), 2);
+		AITEST_EQUAL(TEXT("The type leaving the entity does not notify the Add observer"), AddedEntities.Num(), 2);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragmentSwapNotification, "System.Mass.Observer.ConstSharedFragment.SwapNotification");
+
 } // UE::Mass::Test::Observers
 
 UE_ENABLE_OPTIMIZATION_SHIP

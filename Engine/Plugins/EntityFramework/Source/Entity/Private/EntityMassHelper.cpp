@@ -756,7 +756,10 @@ static bool MatchesLiveConstSharedFragment(const FMassEntityManager& EntityManag
 		&& Desired.GetScriptStruct()->CompareScriptStruct(CurrentFragment.GetMemory(), Desired.GetMemory(), PPF_None);
 }
 
-bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged)
+bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
+	, FInstancedStruct&& DesiredSharedFragment
+	, bool* bOutChanged
+	, const EMassSharedFragmentSwapNotification Notification)
 {
 	checkf(DesiredSharedFragment.IsValid(), TEXT("%hs expects a valid fragment"), __FUNCTION__);
 
@@ -789,7 +792,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 				// No same-value skip at call time - the live value is stale against commands already queued in this window.
 				const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
 				PushLiveMutationCommand(EntityManager, State.EntityHandle
-					, [Fragment = MoveTemp(DesiredSharedFragment)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					, [Fragment = MoveTemp(DesiredSharedFragment), Notification](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
 					{
 						// Two changes queued in one window can produce identical values, making this swap a no-op by execution time - absorb it.
 						if (MatchesLiveConstSharedFragment(Manager, EntityHandle, Fragment))
@@ -798,7 +801,8 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 						}
 						// No result check: the swap cannot fail once the value is interned on the line below.
 						Manager.SwapConstSharedFragmentForEntity(EntityHandle
-							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory()));
+							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory())
+							, Notification);
 					});
 
 				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Queued swap of const shared fragment '%ls' for '%ls' [%ls]"
@@ -823,7 +827,8 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 			}
 
 			const bool bResult = EntityManager.SwapConstSharedFragmentForEntity(State.EntityHandle
-				, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory()));
+				, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory())
+				, Notification);
 
 			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%ls const shared fragment '%ls' for '%ls' [%ls]"
 				, bResult ? TEXT("Swapped") : TEXT("Failed to swap")
