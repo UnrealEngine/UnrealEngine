@@ -180,11 +180,8 @@ void UMassEntitySettings::BuildPhase(const int32 PhaseIndex)
 
 void UMassEntitySettings::BuildProcessorList()
 {
+	// the per-phase buckets are RebuildPhaseBuckets' to reset
 	ProcessorCDOs.Reset();
-	for (FMassProcessingPhaseConfig& PhaseConfig : ProcessingPhasesConfig)
-	{
-		PhaseConfig.ProcessorCDOs.Reset();
-	}
 
 	TArray<UClass*> SubClasses;
 	GetDerivedClasses(UMassProcessor::StaticClass(), SubClasses);
@@ -212,24 +209,55 @@ void UMassEntitySettings::BuildProcessorList()
 			}
 
 			ProcessorCDOs.Add(ProcessorCDO);
-			if (ProcessorCDO->ShouldAutoAddToGlobalList())
-			{
-				// MAX or anything past it indexes beyond the fixed-size array; MAX is reachable via config
-				// (enum values import by name, and MAX is a legal entry name), arbitrary values via an
-				// unchecked SetProcessingPhase call - so guard the range, not just the sentinel
-				const EMassProcessingPhase ProcessingPhase = ProcessorCDO->GetProcessingPhase();
-				if (ensureMsgf(ProcessingPhase < EMassProcessingPhase::MAX
-					, TEXT("%s is marked for auto-registration but has no valid processing phase; skipping it."), *ProcessorCDO->GetName()))
-				{
-					ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)].ProcessorCDOs.Add(ProcessorCDO);
-				}
-			}
 		}
 	}
+
+	RebuildPhaseBuckets();
 
 	ProcessorCDOs.Sort([](UMassProcessor& LHS, UMassProcessor& RHS) {
 		return LHS.GetName().Compare(RHS.GetName()) < 0;
 	});
+}
+
+void UMassEntitySettings::RebuildPhaseBuckets()
+{
+	for (FMassProcessingPhaseConfig& PhaseConfig : ProcessingPhasesConfig)
+	{
+		PhaseConfig.ProcessorCDOs.Reset();
+	}
+
+	for (const TObjectPtr<UMassProcessor>& ProcessorCDO : ProcessorCDOs)
+	{
+		if (ProcessorCDO->ShouldAutoAddToGlobalList() == false)
+		{
+			continue;
+		}
+		// name-overrides-enum: well-known names bucket like enum declarations, other names stay out of the
+		// fixed buckets for UE::Mass::Settings::AppendDeclaredProcessors to pick up at phase registration
+		const EMassProcessingPhase ResolvedPhase = ProcessorCDO->GetResolvedProcessingPhase();
+		if (ResolvedPhase < EMassProcessingPhase::MAX)
+		{
+			ProcessingPhasesConfig[static_cast<int32>(ResolvedPhase)].ProcessorCDOs.Add(ProcessorCDO);
+		}
+		else if (ProcessorCDO->GetProcessingPhaseName().IsNone())
+		{
+			// MAX is a legal config entry name and SetProcessingPhase is unchecked, so values at or past MAX do reach this sweep
+			ensureMsgf(false, TEXT("%s is marked for auto-registration but has no valid processing phase; skipping it."), *ProcessorCDO->GetName());
+		}
+#if !NO_LOGGING
+		else
+		{
+			// once per declared name, so a plugin loaded after the first sweep still reports
+			bool bAlreadyReported = false;
+			ReportedNameDeclaredPhaseNames.Add(ProcessorCDO->GetProcessingPhaseName(), &bAlreadyReported);
+			if (bAlreadyReported == false)
+			{
+				UE_LOGF(LogMass, Log, "%hs: %ls declares membership in phase '%ls' - it joins when a phase of that name is registered. Logged once per name."
+					, __FUNCTION__, *ProcessorCDO->GetName(), *ProcessorCDO->GetProcessingPhaseName().ToString());
+			}
+		}
+#endif // !NO_LOGGING
+	}
 }
 
 void UMassEntitySettings::AddToActiveProcessorsList(TSubclassOf<UMassProcessor> ProcessorClass)
@@ -256,6 +284,41 @@ void UMassEntitySettings::AddToActiveProcessorsList(TSubclassOf<UMassProcessor> 
 		}
 	}
 }
+
+namespace UE::Mass::Settings
+{
+
+void AppendDeclaredProcessors(FPhaseDescriptor& InOutDescriptor)
+{
+	UMassEntitySettings* MassEntitySettings = GetMutableDefault<UMassEntitySettings>();
+	check(MassEntitySettings);
+	// phase registration may be the processor list's first consumer
+	MassEntitySettings->BuildProcessorListAndPhases();
+	if (ensureMsgf(MassEntitySettings->HasBuiltProcessorList()
+		, TEXT("%hs called before the engine finished initializing - the processor list is not available yet, no declared members appended"), __FUNCTION__))
+	{
+		AppendDeclaredProcessors(MassEntitySettings->ProcessorCDOs, InOutDescriptor);
+	}
+}
+
+void AppendDeclaredProcessors(TConstArrayView<TObjectPtr<UMassProcessor>> ProcessorCDOs, FPhaseDescriptor& InOutDescriptor)
+{
+	if (InOutDescriptor.Name.IsNone())
+	{
+		return;
+	}
+	for (const TObjectPtr<UMassProcessor>& ProcessorCDO : ProcessorCDOs)
+	{
+		if (ProcessorCDO && ProcessorCDO->ShouldAutoAddToGlobalList()
+			&& ProcessorCDO->GetProcessingPhaseName() == InOutDescriptor.Name)
+		{
+			// the caller's explicit seeds may already list a declarer of this name
+			InOutDescriptor.SeedProcessors.AddUnique(ProcessorCDO);
+		}
+	}
+}
+
+} // namespace UE::Mass::Settings
 
 TConstArrayView<FMassProcessingPhaseConfig> UMassEntitySettings::GetProcessingPhasesConfig()
 {

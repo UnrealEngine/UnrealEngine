@@ -235,6 +235,21 @@ public:
 	UE_API bool RemovePhase(FPhaseHandle Phase);
 
 	/**
+	 * Replaces an appended phase's seed processors wholesale (see FPhaseDescriptor::SeedProcessors for the seeds' contract).
+	 * The phase's processor host is recreated and its graph rebuilds from the new set on its next execution,
+	 * so per-instance state of the previous runtime copies does not survive the replacement.
+	 * Dynamic processors are unaffected: they re-slot into the fresh host at the next graph build.
+	 * Null seeds are dropped (diagnosed, like RegisterPhase).
+	 * Base phases are not accepted - their seeds belong to Initialize.
+	 * Game thread only, between phase executions only (ensured), initialized coordinator only.
+	 * @param Phase handle of the appended phase whose seeds to replace.
+	 * @param SeedProcessors the replacement seed set; may be empty.
+	 * @return true when the seeds were replaced; false on an invalid handle, a base phase, an uninitialized
+	 *	coordinator, or a call off the game thread or while a phase executed or a boundary drained.
+	 */
+	UE_API bool SetPhaseSeedProcessors(FPhaseHandle Phase, TConstArrayView<UMassProcessor*> SeedProcessors);
+
+	/**
 	 * Attaches the subject phase to the anchor with a persistent ordering edge:
 	 * every execution of the anchor - driver-driven, deferred, or chained - also executes the subject,
 	 * before the anchor's graph (Before) or at the anchor's boundary after its command flush (After),
@@ -298,6 +313,17 @@ public:
 
 	/** @return handle of the phase registered under the given name; invalid handle if not found. O(NumPhases). */
 	UE_API FPhaseHandle FindPhaseByName(FName Name) const;
+
+	/**
+	 * Whether the handle is current for this coordinator: issued by it (matching serial), in range, and its phase not removed.
+	 * What every handle-taking entry point checks, except ExecutePhaseDeferred, which defers validation to execution time.
+	 * Exposed for callers holding handles across RemovePhase or a phase-set reshape.
+	 */
+	bool IsValidHandle(const FPhaseHandle Phase) const
+	{
+		return Phases.IsValidIndex(Phase.Index) && Phase.OwnerSerial == CoordinatorSerial
+			&& Phases[Phase.Index]->bIsTombstoned == false;
+	}
 
 	/** Number of phase slots, tombstoned (removed) slots included - slot indices are never reused within the current registration. */
 	int32 GetNumPhases() const
@@ -420,6 +446,16 @@ public:
 	}
 
 	/**
+	 * Whether a phase is executing, a boundary drain is running, or an attached chain is executing - the
+	 * window the mutating entry points (RemovePhase, SetPhaseSeedProcessors, Initialize) ensure against.
+	 * Meaningful on the game thread only, like the state it reads.
+	 */
+	bool IsBusy() const
+	{
+		return CurrentPhaseIndex != INDEX_NONE || bIsDrainingDeferredPhaseRequests || bIsExecutingAttachedPhases;
+	}
+
+	/**
 	 * Requests a pause. The toggle latches at the cycle-end phase's end when a cycle is declared (letting the
 	 * current cycle complete), at the start of the next executed phase otherwise - never mid-phase and never
 	 * from this call itself, so IsPaused stays consistent for the whole of any given phase execution.
@@ -438,6 +474,10 @@ public:
 	 * the target phase's graph picks the insertion up when that phase next executes. The processor needs to
 	 * be fully formed. The target phase is fixed at registration - changing the processor's configured
 	 * ProcessingPhase afterwards has no effect on its phase membership.
+	 * A processor whose execution flags exclude this world's execution mode is skipped at apply time (logged),
+	 * the same per-world filter seed processors get at graph build.
+	 * The verdict is taken once: a skipped processor whose flags later widen has to be registered again, RefreshDynamicProcessorScheduling does not revisit it.
+	 * A later unregister of a skipped processor is a quiet no-op.
 	 */
 	UE_API void RegisterDynamicProcessor(UMassProcessor& Processor, FPhaseHandle Phase);
 	/** Queues removal of a previously registered dynamic processor from the given phase's graph. */
@@ -592,6 +632,9 @@ protected:
 	/** RegisterPhase's validation: one diagnosed (ensure) rule per block. False means the append is rejected. */
 	bool ValidateAppendDescriptor(const FPhaseDescriptor& Descriptor) const;
 
+	/** SetPhaseSeedProcessors' validation: one diagnosed (ensure) rule per block. False means the replacement is rejected. */
+	bool ValidateSeedReplacement(FPhaseHandle Phase) const;
+
 	/**
 	 * Executes the deferred phase requests pending at a phase boundary.
 	 * Requests naming the boundary phase itself cannot run inside that phase's completion path -
@@ -669,12 +712,6 @@ protected:
 
 	/** Applies and clears the parked unload manifest, if any, and tells the ledger. */
 	UE_API void ApplyParkedUnloadSweep();
-
-	bool IsValidHandle(const FPhaseHandle Phase) const
-	{
-		return Phases.IsValidIndex(Phase.Index) && Phase.OwnerSerial == CoordinatorSerial
-			&& Phases[Phase.Index]->bIsTombstoned == false;
-	}
 
 	/** True for a handle that was valid until RemovePhase tombstoned its slot - the quiet-discard case, not a caller bug. */
 	bool IsTombstonedHandle(const FPhaseHandle Phase) const

@@ -62,7 +62,8 @@ void UMassCreateRenderStateProcessor::InitializeInternal(UObject& Owner, const T
 
 	// Proxy creation notifies the editor object cache with a raw helper pointer, which is only safe outside the end-of-frame queue window
 	// where it would be deferred onto a FIFO with no removal API (see FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged).
-	ensureMsgf(GetProcessingPhase() != EMassProcessingPhase::FrameEnd,
+	// a name-registered phase resolves to MAX and passes; whether it runs inside the end-of-frame queue window is its driver's to guarantee
+	ensureMsgf(GetResolvedProcessingPhase() != EMassProcessingPhase::FrameEnd,
 		TEXT("%s must not run in the FrameEnd processing phase: render state creation would queue editor object-cache events that can outlive the entity they point at. Move it to a phase that precedes end-of-frame updates."),
 		*GetClass()->GetName());
 }

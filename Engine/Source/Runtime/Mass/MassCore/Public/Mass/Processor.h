@@ -124,8 +124,23 @@ public:
 	 */
 	UE_API virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const;
 
+	/** The configured enum alone - a declared ProcessingPhaseName is not applied here; see GetResolvedProcessingPhase. */
 	UE_API virtual EMassProcessingPhase GetProcessingPhase() const;
 	UE_API virtual void SetProcessingPhase(EMassProcessingPhase Phase);
+
+	/** The phase name this processor declares membership in; NAME_None when membership is declared via ProcessingPhase alone. */
+	FName GetProcessingPhaseName() const;
+	UE_API void SetProcessingPhaseName(FName PhaseName);
+
+	/**
+	 * The processor's phase membership with the name-overrides-enum rule applied.
+	 * ProcessingPhase when no name is declared.
+	 * The matching well-known phase when the declared name is an EMassProcessingPhase entry name.
+	 * MAX otherwise: a name-registered phase, resolvable only against a coordinator's phase set (see FPhaseCoordinator::FindPhaseByName).
+	 * Every routing decision that reads GetProcessingPhase directly bypasses declared names; route through this instead.
+	 */
+	UE_API EMassProcessingPhase GetResolvedProcessingPhase() const;
+
 	bool DoesRequireGameThreadExecution() const;
 
 	const FMassProcessorExecutionOrder& GetExecutionOrder() const;
@@ -269,9 +284,23 @@ protected:
 
 	/** Processing phase this processor will be automatically run as part of. Needs to be set before the processor gets
 	 *  registered with MassProcessingPhaseManager, otherwise it will have no effect. This property is usually read via
-	 *  a given class's CDO, so it's recommended to set it in the constructor. */
+	 *  a given class's CDO, so it's recommended to set it in the constructor.
+	 *  Overridden by ProcessingPhaseName below when that is set (see GetResolvedProcessingPhase). */
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
 	EMassProcessingPhase ProcessingPhase = EMassProcessingPhase::PrePhysics;
+
+	/**
+	 *  Names the phase this processor belongs to, overriding ProcessingPhase when set.
+	 *  Accepts the well-known phase names (the EMassProcessingPhase entry names)
+	 *  and names of phases registered at runtime via FPhaseCoordinator::RegisterPhase.
+	 *  Membership in a runtime-registered phase resolves when a phase of that name is registered.
+	 *  Automatic membership additionally requires bAutoRegisterWithProcessingPhases;
+	 *  with that flag off, a declared name is inert and nothing diagnoses it.
+	 *  The settings sweep reads it from the class's CDO, the dynamic-registration path from the instance being registered;
+	 *  set it in the constructor to cover both.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
+	FName ProcessingPhaseName;
 
 	/** Whether this processor should be executed on StandAlone or Server or Client */
 	UPROPERTY(EditAnywhere, Category = "Pipeline", meta = (Bitmask, BitmaskEnum = "/Script/MassCore.EProcessorExecutionFlags"), config)
@@ -523,6 +552,11 @@ inline bool UMassProcessor::ShouldExecute(const TNotNull<const UObject*> Owner, 
 inline EProcessorExecutionFlags UMassProcessor::GetExecutionFlags() const
 {
 	return static_cast<EProcessorExecutionFlags>(ExecutionFlags);
+}
+
+inline FName UMassProcessor::GetProcessingPhaseName() const
+{
+	return ProcessingPhaseName;
 }
 
 inline bool UMassProcessor::ShouldExecute(const EProcessorExecutionFlags CurrentExecutionFlags) const

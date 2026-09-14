@@ -65,6 +65,12 @@ public:
 		return OnInitializedEvent;
 	}
 
+	/** Whether BuildProcessorListAndPhases has completed - false until OnPostEngineInit lets the lazy build run. */
+	bool HasBuiltProcessorList() const
+	{
+		return bInitialized;
+	}
+
 	UE_DEPRECATED(5.8, "Use the instance method GetOnInitialized")
 	static FOnInitialized& GetOnInitializedEvent()
 	{
@@ -104,6 +110,13 @@ protected:
 	MASSENTITY_API void BuildPhases();
 	MASSENTITY_API void BuildProcessorList();
 
+	/**
+	 * Rebuilds the per-phase CDO buckets from the current ProcessorCDOs list,
+	 * applying the name-overrides-enum rule (UMassProcessor::GetResolvedProcessingPhase).
+	 * The single place that decides a CDO's bucket; the module-unload sweep only removes entries.
+	 */
+	MASSENTITY_API void RebuildPhaseBuckets();
+
 private:
 	/** Editor-only: instantiates PhaseIndex's PhaseProcessor and its description for the settings page. */
 	void BuildPhase(const int32 PhaseIndex);
@@ -140,6 +153,33 @@ protected:
 
 	bool bInitialized = false;
 	bool bEngineInitialized = false;
+#if !NO_LOGGING
+	/** Declared phase names RebuildPhaseBuckets already reported, so each logs once per name across rebuilds. */
+	TSet<FName> ReportedNameDeclaredPhaseNames;
+#endif // !NO_LOGGING
 
 	FOnInitialized OnInitializedEvent;
 };
+
+namespace UE::Mass::Settings
+{
+	/**
+	 * Appends the auto-registering processor CDOs whose declared ProcessingPhaseName matches InOutDescriptor.Name
+	 * to the descriptor's seed processors, deduplicated against seeds already present.
+	 * The declarative-membership resolution point for phases registered at runtime:
+	 * call it on a descriptor before handing it to FPhaseCoordinator::RegisterPhase.
+	 * FMassProcessingPhaseManager::RegisterDeclaredPhase calls it and also re-resolves on reinitialization.
+	 * Forces the settings' lazy processor-list build.
+	 * Calling before engine init is diagnosed (ensure) and appends nothing.
+	 * @param InOutDescriptor the descriptor of the phase being registered; only SeedProcessors is modified.
+	 */
+	MASSENTITY_API void AppendDeclaredProcessors(UE::Mass::FPhaseDescriptor& InOutDescriptor);
+
+	/**
+	 * The matching core of the one-parameter overload, resolving against an explicit CDO list instead of the
+	 * settings singleton.
+	 * @param ProcessorCDOs candidate processors; null entries are skipped.
+	 * @param InOutDescriptor the descriptor of the phase being registered; only SeedProcessors is modified.
+	 */
+	MASSENTITY_API void AppendDeclaredProcessors(TConstArrayView<TObjectPtr<UMassProcessor>> ProcessorCDOs, UE::Mass::FPhaseDescriptor& InOutDescriptor);
+}

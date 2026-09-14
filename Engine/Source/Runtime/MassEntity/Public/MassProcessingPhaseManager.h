@@ -3,10 +3,12 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
 #include "Mass/PhaseCoordinator.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "MassProcessingPhaseManager.generated.h"
 
 
@@ -192,7 +194,7 @@ public:
 	 * and for binding an entity manager directly when Start's side effects are not wanted -
 	 * that is how tick-less drivers (like the test phase managers) arm execution,
 	 * skipping both Start's tick-function enabling and its debug processor-provider registration.
-	 * Also the route to appending custom phases (see FPhaseCoordinator::RegisterPhase).
+	 * Also a route to appending custom phases (FPhaseCoordinator::RegisterPhase); phases meant to pick up declared members belong in RegisterDeclaredPhase.
 	 */
 	UE::Mass::FPhaseCoordinator& GetPhaseCoordinator()
 	{
@@ -301,11 +303,19 @@ public:
 	/**
 	 * Registers a dynamic processor.
 	 * This needs to be a fully formed processor and will be slotted in during the next tick.
-	 * Keyed on the processor's configured ProcessingPhase, so it cannot target a phase appended with FPhaseCoordinator::RegisterPhase -
-	 * register with the coordinator's handle-keyed overload for those.
+	 * Keyed on the processor's declared phase: ProcessingPhaseName when set, the configured ProcessingPhase otherwise.
+	 * A declared name resolves against the coordinator's registered phases, appended ones included, then against the well-known names.
+	 * The coordinator's handle-keyed overload remains the route for targeting a phase the processor does not itself declare.
+	 * @return whether the registration was accepted and forwarded (the coordinator's execution-flags filter may still skip it, see FPhaseCoordinator::RegisterDynamicProcessor);
+	 *	false (warning-logged) when the declared phase name is not registered, re-register once the phase exists.
 	 */
-	MASSENTITY_API void RegisterDynamicProcessor(UMassProcessor& Processor);
-	/** Removes a previously registered dynamic processor of throws an assert if not found. */
+	MASSENTITY_API bool RegisterDynamicProcessor(UMassProcessor& Processor);
+	/**
+	 * Removes a previously registered dynamic processor, consuming this manager's registration record.
+	 * An unregister of a registration whose phase has since been removed is a quiet no-op.
+	 * A processor with no registration here, including one whose RegisterDynamicProcessor returned false, is a warning-logged no-op.
+	 * Coordinator-registered processors are the coordinator's to unregister.
+	 */
 	MASSENTITY_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
 	/**
 	 * Queues a rebuild of the processor's phase graph, applied when that phase next executes, to pick up scheduling
@@ -313,6 +323,17 @@ public:
 	 * it between phases.
 	 */
 	MASSENTITY_API void RefreshDynamicProcessorScheduling(UMassProcessor& Processor);
+
+	/**
+	 * Appends a custom phase (see FPhaseCoordinator::RegisterPhase) with declarative membership applied and kept current.
+	 * Auto-registering processors declaring the phase's name (UMassProcessor::ProcessingPhaseName)
+	 * are appended to the descriptor's seeds now (UE::Mass::Settings::AppendDeclaredProcessors).
+	 * The membership is re-resolved on every Initialize, the same cadence at which base phases re-read their seeds from settings.
+	 * Game thread, between phase executions only (both ensured).
+	 * @param Descriptor the phase's registration-time description; explicit seeds are kept alongside the declared ones, across re-resolutions too.
+	 * @return handle of the newly appended phase; an invalid handle if the descriptor got rejected.
+	 */
+	MASSENTITY_API UE::Mass::FPhaseHandle RegisterDeclaredPhase(UE::Mass::FPhaseDescriptor Descriptor);
 
 	FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase)
 	{
@@ -349,6 +370,15 @@ protected:
 	MASSENTITY_API void ExecutePhaseFromTick(const FMassProcessingPhase& Phase, float DeltaTime
 		, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
 
+	/**
+	 * Maps a processor to the phase its configuration declares (ProcessingPhaseName first, ProcessingPhase as the fallback).
+	 * Unresolvable declarations are diagnosed under the caller's name.
+	 * @param Processor the processor whose declaration to resolve.
+	 * @param CallerName the entry point named in the diagnostics.
+	 * @return the declared phase's handle; an invalid handle when the declaration does not resolve.
+	 */
+	MASSENTITY_API UE::Mass::FPhaseHandle ResolveProcessorPhase(TNotNull<const UMassProcessor*> Processor, TNotNull<const ANSICHAR*> CallerName) const;
+
 protected:
 	UE::Mass::FPhaseCoordinator Coordinator;
 
@@ -357,6 +387,48 @@ protected:
 	TWeakObjectPtr<UObject> Owner;
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
+
+	/**
+	 * One record per processor with manager-routed dynamic registrations outstanding.
+	 * Unregister and refresh consume the record rather than re-resolving the declared name, which may have started resolving since registration.
+	 */
+	struct FDynamicProcessorRecord
+	{
+		/** One handle per forwarded registration - a processor may be registered into several phases at once. */
+		TArray<UE::Mass::FPhaseHandle, TInlineAllocator<1>> ForwardedPhases;
+	};
+	TMap<TObjectKey<UMassProcessor>, FDynamicProcessorRecord> DynamicProcessorRegistrations;
+
+	/**
+	 * One entry per RegisterDeclaredPhase call, driving seed re-resolution on Initialize.
+	 * Stale entries (phase removed, or the phase set reshaped) are pruned by Initialize and RegisterDeclaredPhase.
+	 */
+	struct FDeclaredPhaseRegistration
+	{
+		UE::Mass::FPhaseHandle Phase;
+		FName Name;
+		/**
+		 * The caller's explicit seeds, held weakly.
+		 * The coordinator's module-unload scrub drops a reclaimed seed from its rooted copy while the phase lives; re-resolution skips dead entries.
+		 */
+		TArray<TWeakObjectPtr<UMassProcessor>> ExplicitSeeds;
+	};
+	TArray<FDeclaredPhaseRegistration> DeclaredPhaseRegistrations;
+
+	/** Drops tracking entries whose phase no longer stands under their name (removed, or the set reshaped). */
+	MASSENTITY_API void PruneDeclaredPhaseRegistrations();
+
+	/**
+	 * Manifest unload sweep over the two registration records above: explicit seeds and dynamic-registration keys
+	 * whose class the manifest names are removed.
+	 * Seeds: a re-resolution (Initialize) before the collection must not hand the coordinator an explicit seed from a dying package
+	 * (the declared ones are swept by the settings' participant).
+	 * Keys: an unregister for a dying processor arriving after the broadcast must not forward to the coordinator, whose drain
+	 * would call into the unloaded class (FPhaseCoordinator::UnregisterDynamicProcessorInternal's ShouldExecute check).
+	 */
+	MASSENTITY_API void OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadManifest& Manifest);
+
+	UE::Mass::FModuleUnloadParticipantHandle UnloadParticipantHandle;
 
 	//-----------------------------------------------------------------------------
 	// DEPRECATED

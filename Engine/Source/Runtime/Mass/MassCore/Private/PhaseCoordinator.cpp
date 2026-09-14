@@ -2,6 +2,7 @@
 
 #include "Mass/PhaseCoordinator.h"
 #include "Mass/Debugger.h"
+#include "Mass/EntityUtils.h"
 #include "Mass/DebugLogging.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityTrace.h"
@@ -428,7 +429,7 @@ void FPhaseCoordinator::Initialize(UObject& InOwner, TConstArrayView<FPhaseDescr
 		, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no");
 
 	Owner = &InOwner;
-	ProcessorExecutionFlags = InExecutionFlags;
+	ProcessorExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlagsForOwner(&InOwner, InExecutionFlags);
 
 	RegisterPhases(InPhases);
 
@@ -661,6 +662,71 @@ bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
 	}
 
 	PhaseState.Tombstone();
+	GraphBuildStates[PhaseIndex]->Reset();
+
+	return true;
+}
+
+inline bool FPhaseCoordinator::ValidateSeedReplacement(const FPhaseHandle Phase) const
+{
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - the coordinator's phase set is game-thread state"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, TEXT("%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, chain execution in progress: %hs")
+			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no"))
+	{
+		return false;
+	}
+	if (!ensureMsgf(bIsInitialized && Owner.IsValid()
+			, TEXT("%hs requires an initialized coordinator (with a live owner) - the replacement recreates the phase's processor host"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(IsValidHandle(Phase)
+			, TEXT("%hs called with an invalid phase handle"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (!ensureMsgf(Phase.GetIndex() >= NumBasePhases
+			, TEXT("%hs: base phases get their seeds from Initialize - only phases appended with RegisterPhase are accepted"), __FUNCTION__))
+	{
+		return false;
+	}
+	return true;
+}
+
+bool FPhaseCoordinator::SetPhaseSeedProcessors(const FPhaseHandle Phase, TConstArrayView<UMassProcessor*> SeedProcessors)
+{
+	if (ValidateSeedReplacement(Phase) == false)
+	{
+		return false;
+	}
+
+	const int32 PhaseIndex = Phase.GetIndex();
+	FPhaseState& PhaseState = *Phases[PhaseIndex];
+	PhaseState.SeedProcessors.Reset(SeedProcessors.Num());
+	int32 NumNullSeeds = 0;
+	for (UMassProcessor* SeedProcessor : SeedProcessors)
+	{
+		// null seed processors are not tolerated downstream (reference collection verify-fails on them)
+		if (SeedProcessor)
+		{
+			PhaseState.SeedProcessors.Add(SeedProcessor);
+		}
+		else
+		{
+			++NumNullSeeds;
+		}
+	}
+	ensureMsgf(NumNullSeeds == 0, TEXT("%hs: ignoring %d null entries among %s's replacement seed processors")
+		, __FUNCTION__, NumNullSeeds, *PhaseState.Name.ToString());
+
+	// mirrors a base phase's Initialize-time reconfigure (fresh host, reset build state);
+	// graph rebuilds start from the host's existing children, so seed removal only lands through a fresh host
+	CreatePhaseProcessorHost(PhaseState, *Owner.Get());
 	GraphBuildStates[PhaseIndex]->Reset();
 
 	return true;
@@ -1633,10 +1699,21 @@ void FPhaseCoordinator::RegisterDynamicProcessorInternal(TNotNull<UMassProcessor
 		return;
 	}
 
+	UObject* const EntityManagerOwner = EntityManager->GetOwner();
+	check(EntityManagerOwner);
+
+	// the graph build's own flag gate (UMassCompositeProcessor::UpdateProcessorsCollection) keeps such a processor from running regardless;
+	// filtering at registration also spares it initialization, the coordinator's GC reference, and dependency solving
+	if (Processor->ShouldExecute(EntityManagerOwner, ProcessorExecutionFlags) == false)
+	{
+		UE_LOGF(LogMass, Log, "%hs: skipping %ls - its execution flags exclude this world's execution mode"
+			, __FUNCTION__, *Processor->GetName());
+		return;
+	}
+
 	if (Processor->IsInitialized() == false)
 	{
-		check(EntityManager->GetOwner());
-		Processor->CallInitialize(EntityManager->GetOwner(), EntityManager.ToSharedRef());
+		Processor->CallInitialize(EntityManagerOwner, EntityManager.ToSharedRef());
 	}
 	DynamicProcessors.Add(Processor);
 	DynamicProcessorPhaseIndices.Add(PhaseIndex);
@@ -1677,7 +1754,12 @@ void FPhaseCoordinator::UnregisterDynamicProcessorInternal(TNotNull<UMassProcess
 	}
 	else
 	{
-		checkf(false, TEXT("Unable to remove Processor '%s', as it was never added or already removed."), *Processor->GetName());
+		// a registration the execution-flags filter skipped leaves nothing to remove;
+		// re-evaluating assumes the processor's execution flags did not change since (UMassProcessor::GetExecutionFlagsInternal)
+		UObject* const EntityManagerOwner = EntityManager->GetOwner();
+		check(EntityManagerOwner);
+		checkf(Processor->ShouldExecute(EntityManagerOwner, ProcessorExecutionFlags) == false
+			, TEXT("Unable to remove Processor '%s', as it was never added or already removed."), *Processor->GetName());
 	}
 }
 
@@ -1712,7 +1794,11 @@ void FPhaseCoordinator::RefreshDynamicProcessorSchedulingInternal(TNotNull<UMass
 	}
 	else
 	{
-		checkf(false, TEXT("Unable to refresh Processor '%s', as it was never added or already removed."), *Processor->GetName());
+		// a registration the execution-flags filter skipped leaves nothing to refresh; same flags assumption as the unregister path
+		UObject* const EntityManagerOwner = EntityManager->GetOwner();
+		check(EntityManagerOwner);
+		checkf(Processor->ShouldExecute(EntityManagerOwner, ProcessorExecutionFlags) == false
+			, TEXT("Unable to refresh Processor '%s', as it was never added or already removed."), *Processor->GetName());
 	}
 }
 

@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassProcessingPhaseManager.h"
+#include "MassEntitySettings.h"
 #include "MassWorldUtils.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Debugger.h"
 #include "Mass/Processor.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityTrace.h"
+#include "Mass/ModuleElementLedger.h"
 #include "MassEntitySubsystem.h"
 #include "MassLogging.h"
 #include "Engine/World.h"
@@ -119,9 +121,28 @@ FMassProcessingPhaseManager::FMassProcessingPhaseManager(EProcessorExecutionFlag
 	// OnPhaseStart/OnPhaseEnd delegates are usable straight away - consumers commonly subscribe to phase
 	// events before Initialize gets called
 	Coordinator.RegisterPhases(UE::Mass::Private::BuildCanonicalPhaseDescriptors({}));
+
+	// lifetime-long like the coordinator's: DeclaredPhaseRegistrations survive Deinitialize and feed the next Initialize
+	auto SweepRegistrationRecords = [this](const UE::Mass::FModuleUnloadContext&, const TSharedRef<const UE::Mass::FModuleUnloadManifest>& Manifest)
+	{
+		// applied unconditionally: nothing this sweep invalidates is held across a call that reaches it - the dynamic-record
+		// entry points finish with the record first, and it never resizes DeclaredPhaseRegistrations under Initialize's walk
+		OnModulePackagesUnloaded(*Manifest);
+		return UE::Mass::EModuleUnloadDisposition::Applied;
+	};
+	auto DeadlineUnreachable = [](const UE::Mass::EModuleUnloadDeadline)
+	{
+		// deadlines are broadcast only to parked work, and this participant never parks
+		checkNoEntry();
+	};
+	UnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterManifestUnloadParticipant(MoveTemp(SweepRegistrationRecords)
+		, MoveTemp(DeadlineUnreachable), TEXT("MassProcessingPhaseManager"));
 }
 
-FMassProcessingPhaseManager::~FMassProcessingPhaseManager() = default;
+FMassProcessingPhaseManager::~FMassProcessingPhaseManager()
+{
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
+}
 
 void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> InProcessingPhasesConfig, const FString& DependencyGraphFileName)
 {
@@ -140,10 +161,71 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	}
 
 	Coordinator.Initialize(InOwner, UE::Mass::Private::BuildCanonicalPhaseDescriptors(InProcessingPhasesConfig), ProcessorExecutionFlags);
+
+	// re-resolve declaratively registered phases' seeds, matching the cadence at which the canonical
+	// descriptors above just re-read the base phases' seeds from settings
+	PruneDeclaredPhaseRegistrations();
+	for (const FDeclaredPhaseRegistration& Registration : DeclaredPhaseRegistrations)
+	{
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = Registration.Name;
+		for (const TWeakObjectPtr<UMassProcessor>& ExplicitSeed : Registration.ExplicitSeeds)
+		{
+			// a dead weak seed was reclaimed by module unload or GC since registration;
+			// it stays tracked but is not handed to the coordinator this round
+			if (UMassProcessor* Seed = ExplicitSeed.Get())
+			{
+				Descriptor.SeedProcessors.Add(Seed);
+			}
+		}
+		UE::Mass::Settings::AppendDeclaredProcessors(Descriptor);
+		Coordinator.SetPhaseSeedProcessors(Registration.Phase, Descriptor.SeedProcessors);
+	}
+}
+
+void FMassProcessingPhaseManager::PruneDeclaredPhaseRegistrations()
+{
+	// a stored handle that no longer matches the by-name lookup means the phase was removed (or the phase
+	// set reshaped, regenerating the coordinator serial)
+	for (int32 Index = DeclaredPhaseRegistrations.Num() - 1; Index >= 0; --Index)
+	{
+		if (Coordinator.FindPhaseByName(DeclaredPhaseRegistrations[Index].Name) != DeclaredPhaseRegistrations[Index].Phase)
+		{
+			DeclaredPhaseRegistrations.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+	}
+}
+
+void FMassProcessingPhaseManager::OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadManifest& Manifest)
+{
+	check(IsInGameThread());
+
+	// resolved garbage-tolerant below: an entry already marked garbage still has to be recognized as the manifest's, not skipped as merely dead
+	const auto IsFromUnloadedPackage = [&Manifest](const UObject* Object)
+	{
+		return Object && Manifest.IsAffected(Object->GetClass());
+	};
+
+	for (FDeclaredPhaseRegistration& Registration : DeclaredPhaseRegistrations)
+	{
+		Registration.ExplicitSeeds.RemoveAllSwap([&IsFromUnloadedPackage](const TWeakObjectPtr<UMassProcessor>& Seed)
+			{
+				return IsFromUnloadedPackage(Seed.Get(/*bEvenIfGarbage=*/true));
+			}, EAllowShrinking::No);
+	}
+
+	for (auto It = DynamicProcessorRegistrations.CreateIterator(); It; ++It)
+	{
+		if (IsFromUnloadedPackage(It.Key().ResolveObjectPtrEvenIfGarbage()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void FMassProcessingPhaseManager::Deinitialize()
 {
+	DynamicProcessorRegistrations.Reset();
 	Coordinator.Deinitialize();
 }
 
@@ -314,29 +396,151 @@ FString FMassProcessingPhaseManager::GetName() const
 	return GetNameSafe(Owner.Get()) + TEXT("_MassProcessingPhaseManager");
 }
 
-void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Processor)
+UE::Mass::FPhaseHandle FMassProcessingPhaseManager::ResolveProcessorPhase(const TNotNull<const UMassProcessor*> Processor, const TNotNull<const ANSICHAR*> CallerName) const
 {
-	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
-		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
+	// varargs bypass TNotNull's implicit conversion, so the log sites take the raw pointer
+	const ANSICHAR* Caller = CallerName;
+	// the name-overrides-enum rule as the settings sweep applies it: a well-known phase, whether from the enum
+	// or a declared name spelling enum-name resolution accepts (qualified, core-redirected), needs no phase lookup
+	const EMassProcessingPhase ResolvedPhase = Processor->GetResolvedProcessingPhase();
+	if (ResolvedPhase != EMassProcessingPhase::MAX)
 	{
-		Coordinator.RegisterDynamicProcessor(Processor, Coordinator.GetPhaseHandle(Processor.GetProcessingPhase()));
+		return Coordinator.GetPhaseHandle(ResolvedPhase);
 	}
+	const FName DeclaredPhaseName = Processor->GetProcessingPhaseName();
+	if (DeclaredPhaseName.IsNone())
+	{
+		ensureMsgf(false, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), Caller, *Processor->GetName());
+		return UE::Mass::FPhaseHandle();
+	}
+	const UE::Mass::FPhaseHandle Phase = Coordinator.FindPhaseByName(DeclaredPhaseName);
+	if (Phase.IsValid() == false)
+	{
+		// a phase registered only on some worlds makes an unresolved name a legitimate per-world outcome
+		UE_LOGF(LogMass, Warning, "%hs: processor %ls declares membership in phase '%ls', which is not registered with this manager's coordinator; ignoring the call"
+			, Caller, *Processor->GetName(), *DeclaredPhaseName.ToString());
+	}
+	return Phase;
+}
+
+bool FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Processor)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("%hs is a game-thread operation - it mutates the manager's registration record"), __FUNCTION__))
+	{
+		return false;
+	}
+	const UE::Mass::FPhaseHandle Phase = ResolveProcessorPhase(&Processor, __FUNCTION__);
+	if (Phase.IsValid() == false)
+	{
+		return false;
+	}
+	DynamicProcessorRegistrations.FindOrAdd(&Processor).ForwardedPhases.Add(Phase);
+	Coordinator.RegisterDynamicProcessor(Processor, Phase);
+	return true;
 }
 
 void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Processor)
 {
-	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
-		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
+	if (!ensureMsgf(IsInGameThread(), TEXT("%hs is a game-thread operation - it mutates the manager's registration record"), __FUNCTION__))
 	{
-		Coordinator.UnregisterDynamicProcessor(Processor, Coordinator.GetPhaseHandle(Processor.GetProcessingPhase()));
+		return;
+	}
+	FDynamicProcessorRecord* Record = DynamicProcessorRegistrations.Find(&Processor);
+	if (Record == nullptr)
+	{
+		// a failed RegisterDynamicProcessor leaves no record either, and already reported to its caller
+		UE_LOGF(LogMass, Warning, "%hs: %ls has no registration with this manager to remove; ignoring the call"
+			, __FUNCTION__, *Processor.GetName());
+		return;
+	}
+	// each call consumes one outstanding registration, a still-valid handle first - a stale one (its phase
+	// removed, which already dropped the phase's dynamic processors) forwards nothing
+	int32 ConsumedIndex = Record->ForwardedPhases.IndexOfByPredicate([this](const UE::Mass::FPhaseHandle& Handle)
+		{
+			return Coordinator.IsValidHandle(Handle);
+		});
+	UE::Mass::FPhaseHandle ForwardedHandle;
+	if (ConsumedIndex != INDEX_NONE)
+	{
+		ForwardedHandle = Record->ForwardedPhases[ConsumedIndex];
+	}
+	else if (ensureMsgf(Record->ForwardedPhases.IsEmpty() == false
+		, TEXT("%hs: a record with no forwarded handles should have been erased by the consume paths"), __FUNCTION__))
+	{
+		ConsumedIndex = Record->ForwardedPhases.Num() - 1;
+	}
+	else
+	{
+		DynamicProcessorRegistrations.Remove(&Processor);
+		return;
+	}
+	// the record is consumed before the coordinator call so no pointer into the map outlives this function's own writes
+	Record->ForwardedPhases.RemoveAtSwap(ConsumedIndex, 1, EAllowShrinking::No);
+	if (Record->ForwardedPhases.IsEmpty())
+	{
+		DynamicProcessorRegistrations.Remove(&Processor);
+	}
+	if (ForwardedHandle.IsValid())
+	{
+		Coordinator.UnregisterDynamicProcessor(Processor, ForwardedHandle);
 	}
 }
 
 void FMassProcessingPhaseManager::RefreshDynamicProcessorScheduling(UMassProcessor& Processor)
 {
-	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
-		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
+	if (!ensureMsgf(IsInGameThread(), TEXT("%hs is a game-thread operation - it reads the manager's registration record"), __FUNCTION__))
 	{
-		Coordinator.RefreshDynamicProcessorScheduling(Processor, Coordinator.GetPhaseHandle(Processor.GetProcessingPhase()));
+		return;
 	}
+	const FDynamicProcessorRecord* Record = DynamicProcessorRegistrations.Find(&Processor);
+	if (Record == nullptr)
+	{
+		UE_LOGF(LogMass, Warning, "%hs: %ls has no registration with this manager to refresh; ignoring the call"
+			, __FUNCTION__, *Processor.GetName());
+		return;
+	}
+	// any still-valid recorded handle serves - it only passes the coordinator's validation; the entry to
+	// refresh (and the phase it dirties) is resolved there by processor identity
+	const UE::Mass::FPhaseHandle* ValidHandle = Record->ForwardedPhases.FindByPredicate([this](const UE::Mass::FPhaseHandle& Handle)
+		{
+			return Coordinator.IsValidHandle(Handle);
+		});
+	if (ValidHandle)
+	{
+		Coordinator.RefreshDynamicProcessorScheduling(Processor, *ValidHandle);
+	}
+}
+
+UE::Mass::FPhaseHandle FMassProcessingPhaseManager::RegisterDeclaredPhase(UE::Mass::FPhaseDescriptor Descriptor)
+{
+	// checked before any mutation or settings work - the coordinator's own guards sit past both
+	if (!ensureMsgf(IsInGameThread()
+			, TEXT("%hs is a game-thread operation - it mutates the manager's registration tracking and drives the settings' processor-list build"), __FUNCTION__)
+		|| !ensureMsgf(Coordinator.IsBusy() == false
+			, TEXT("%hs called while the coordinator is busy - the settings' processor-list build it forces is not safe under a running phase"), __FUNCTION__))
+	{
+		return UE::Mass::FPhaseHandle();
+	}
+
+	// register/remove cycles between initializations leave stale entries for this prune, not only Initialize's
+	PruneDeclaredPhaseRegistrations();
+
+	// the pre-augmentation seed set (the caller's explicit seeds) is what re-resolution reruns against - see Initialize
+	FDeclaredPhaseRegistration Registration;
+	Registration.Name = Descriptor.Name;
+	Registration.ExplicitSeeds.Reserve(Descriptor.SeedProcessors.Num());
+	for (UMassProcessor* ExplicitSeed : Descriptor.SeedProcessors)
+	{
+		Registration.ExplicitSeeds.Add(ExplicitSeed);
+	}
+
+	UE::Mass::Settings::AppendDeclaredProcessors(Descriptor);
+
+	const UE::Mass::FPhaseHandle Phase = Coordinator.RegisterPhase(Descriptor);
+	if (Phase.IsValid())
+	{
+		Registration.Phase = Phase;
+		DeclaredPhaseRegistrations.Add(MoveTemp(Registration));
+	}
+	return Phase;
 }

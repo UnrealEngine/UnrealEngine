@@ -518,6 +518,24 @@ void UMassProcessor::SetProcessingPhase(EMassProcessingPhase Phase)
 	ProcessingPhase = Phase;
 }
 
+void UMassProcessor::SetProcessingPhaseName(const FName PhaseName)
+{
+	ProcessingPhaseName = PhaseName;
+}
+
+EMassProcessingPhase UMassProcessor::GetResolvedProcessingPhase() const
+{
+	if (ProcessingPhaseName.IsNone())
+	{
+		return GetProcessingPhase();
+	}
+	const int64 PhaseValue = StaticEnum<EMassProcessingPhase>()->GetValueByName(ProcessingPhaseName);
+	// the upper bound catches the reflected MAX entry itself along with anything else that is not a well-known phase
+	return (PhaseValue != INDEX_NONE && PhaseValue < static_cast<int64>(EMassProcessingPhase::MAX))
+		? static_cast<EMassProcessingPhase>(PhaseValue)
+		: EMassProcessingPhase::MAX;
+}
+
 void UMassProcessor::ExportRequirements(FMassExecutionRequirements& OutRequirements) const
 {
 	ProcessorRequirements.ExportRequirements(OutRequirements);

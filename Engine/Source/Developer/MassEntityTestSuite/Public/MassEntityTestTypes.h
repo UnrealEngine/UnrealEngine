@@ -481,6 +481,17 @@ public:
 
 	void SetShouldAllowMultipleInstances(const bool bInShouldAllowDuplicated) { bAllowMultipleInstances = bInShouldAllowDuplicated; }
 
+	void SetExecutionFlags(const EProcessorExecutionFlags InExecutionFlags)
+	{
+		ExecutionFlags = static_cast<uint8>(InExecutionFlags);
+	}
+
+	/** Direct field write: the public setter is CDO-only and, in editor builds, persists the value to DefaultMass.ini. */
+	void SetAutoRegisterForTests(const bool bAutoRegister)
+	{
+		bAutoRegisterWithProcessingPhases = bAutoRegister;
+	}
+
 	UE_API void SetUseParallelForEachEntityChunk(bool bEnable);
 	UE_API void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
 
@@ -580,6 +591,12 @@ public:
 	}
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
+
+	/** Direct field write: the public setter is CDO-only and, in editor builds, persists the value to DefaultMass.ini. */
+	void SetAutoRegisterForTests(const bool bAutoRegister)
+	{
+		bAutoRegisterWithProcessingPhases = bAutoRegister;
+	}
 
 	static UE_API int StaticCounter;
 };

@@ -2633,6 +2633,133 @@ struct FLedger_ObserverSweep_DeadObserverClass : FLedgerUnloadingModuleTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FLedger_ObserverSweep_DeadObserverClass, "System.Mass.ModuleElementLedger.ObserverSweep.DeadObserverClass");
 
+/**
+ * Rig for the phase manager's own manifest participant: a manager whose registration records (declared-phase
+ * explicit seeds, dynamic-registration keys) name a dying-class processor. Observability is the coordinator's
+ * reference report - what Initialize re-roots is exactly what the report lists.
+ */
+struct FPhaseManagerSweepTestBase : FLedgerUnloadingModuleTestBase
+{
+	UClass* DyingClass = nullptr;
+	UObject* Owner = nullptr;
+	TUniquePtr<UE::Mass::Testing::FMassTestProcessingPhaseManager> PhaseManager;
+	TArray<FMassProcessingPhaseConfig> PhaseConfigs;
+
+	bool SetUpPhaseManagerRig()
+	{
+		if (SetUpUnloadingModule() == false)
+		{
+			return false;
+		}
+		DyingClass = FindObject<UClass>(ModulePackage, TEXT("MassUnloadingTestDynamicProcessor"));
+		AITEST_NOT_NULL("The module's dynamic processor class is expected to be reachable", DyingClass);
+
+		Owner = NewObject<UMassTestWorldSubsystem>(GetTransientPackage());
+		AddAutoDestroyObject(*Owner);
+		PhaseManager = MakeUnique<UE::Mass::Testing::FMassTestProcessingPhaseManager>();
+		PhaseConfigs.AddDefaulted(static_cast<int32>(EMassProcessingPhase::MAX));
+		PhaseManager->Initialize(*Owner, PhaseConfigs);
+		PhaseManager->Start(EntityManager.ToSharedRef());
+		return true;
+	}
+
+	virtual void TearDown() override
+	{
+		if (PhaseManager)
+		{
+			PhaseManager->Deinitialize();
+			PhaseManager.Reset();
+		}
+		FLedgerUnloadingModuleTestBase::TearDown();
+	}
+
+	bool CoordinatorReferences(const UObject* Object) const
+	{
+		TArray<UObject*> Referenced;
+		FReferenceFinder Finder(Referenced, /*InOuter=*/nullptr, /*bInRequireDirectOuter=*/false);
+		// through the FGCObject interface: the coordinator's override is protected, the collector-facing surface is the base's
+		static_cast<FGCObject&>(PhaseManager->GetPhaseCoordinator()).AddReferencedObjects(Finder);
+		return Referenced.Contains(Object);
+	}
+};
+
+/**
+ * A declared phase seeded with a dying-class CDO and a survivor, unloaded, then re-resolved before any collection:
+ * the manager's weak seed still resolves, so without its own sweep Initialize would hand the CDO back to the
+ * coordinator and re-root it. The re-resolved phase is expected to stand, with the survivor and without the dead seed.
+ */
+struct FPhaseManagerSweep_DeclaredSeedNotReRooted : FPhaseManagerSweepTestBase
+{
+	virtual bool InstantTest() override
+	{
+		if (SetUpPhaseManagerRig() == false)
+		{
+			return false;
+		}
+		UMassProcessor* DyingCDO = Cast<UMassProcessor>(DyingClass->GetDefaultObject());
+		AITEST_NOT_NULL("The dying class is expected to have a UMassProcessor CDO", DyingCDO);
+
+		UMassProcessor* SurvivingSeed = NewObject<UMassTestProcessor_A>(GetTransientPackage());
+		AddAutoDestroyObject(*SurvivingSeed);
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = TEXT("MassLedgerTestDeclaredSeedPhase");
+		Descriptor.SeedProcessors.Add(DyingCDO);
+		Descriptor.SeedProcessors.Add(SurvivingSeed);
+		const UE::Mass::FPhaseHandle DeclaredPhase = PhaseManager->RegisterDeclaredPhase(Descriptor);
+		AITEST_TRUE("Registering the declared phase is expected to succeed", DeclaredPhase.IsValid());
+		AITEST_TRUE("The dying explicit seed is expected to be rooted by the coordinator before the unload", CoordinatorReferences(DyingCDO));
+		AITEST_TRUE("The surviving explicit seed is expected to be rooted by the coordinator before the unload", CoordinatorReferences(SurvivingSeed));
+
+		AITEST_TRUE("Any USubsystem or FMassSystem wrapper in the fodder package must be a sanctioned sacrificial type"
+			, FodderPackageSystemTypesAreSanctioned());
+		AITEST_TRUE("The unload broadcast is expected to be dispatched", UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
+		AITEST_FALSE("The coordinator's own sweep is expected to have dropped the dying seed", CoordinatorReferences(DyingCDO));
+
+		PhaseManager->Initialize(*Owner, PhaseConfigs);
+		AITEST_TRUE("The declared phase is expected to survive re-resolution"
+			, PhaseManager->GetPhaseCoordinator().FindPhaseByName(Descriptor.Name) == DeclaredPhase);
+		AITEST_TRUE("Re-resolution is expected to hand the surviving seed back to the coordinator", CoordinatorReferences(SurvivingSeed));
+		AITEST_FALSE("Re-resolution is expected not to hand the dying seed back to the coordinator", CoordinatorReferences(DyingCDO));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FPhaseManagerSweep_DeclaredSeedNotReRooted, "System.Mass.ModuleElementLedger.PhaseManagerSweep.DeclaredSeedNotReRooted");
+
+/**
+ * The manager's dynamic-registration record for a dying-class processor is dropped by the unload, so an
+ * unregister call arriving after the broadcast is diagnosed as recordless rather than forwarded; a survivor's
+ * record is untouched.
+ */
+struct FPhaseManagerSweep_DynamicRecordDropped : FPhaseManagerSweepTestBase
+{
+	virtual bool InstantTest() override
+	{
+		if (SetUpPhaseManagerRig() == false)
+		{
+			return false;
+		}
+		UMassProcessor* DyingProcessor = NewObject<UMassProcessor>(GetTransientPackage(), DyingClass);
+		AddAutoDestroyObject(*DyingProcessor);
+		UMassProcessor* SurvivingProcessor = NewObject<UMassTestProcessor_A>(GetTransientPackage());
+		AddAutoDestroyObject(*SurvivingProcessor);
+		AITEST_TRUE("Registering the dying-class processor is expected to be accepted", PhaseManager->RegisterDynamicProcessor(*DyingProcessor));
+		AITEST_TRUE("Registering the surviving processor is expected to be accepted", PhaseManager->RegisterDynamicProcessor(*SurvivingProcessor));
+
+		AITEST_TRUE("Any USubsystem or FMassSystem wrapper in the fodder package must be a sanctioned sacrificial type"
+			, FodderPackageSystemTypesAreSanctioned());
+		AITEST_TRUE("The unload broadcast is expected to be dispatched", UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
+
+		// exactly one: the dying processor's record is gone, the survivor's is consumed normally
+		GetTestRunner().AddExpectedMessagePlain(TEXT("has no registration with this manager to remove"), EAutomationExpectedMessageFlags::Contains, 1);
+		PhaseManager->UnregisterDynamicProcessor(*DyingProcessor);
+		PhaseManager->UnregisterDynamicProcessor(*SurvivingProcessor);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FPhaseManagerSweep_DynamicRecordDropped, "System.Mass.ModuleElementLedger.PhaseManagerSweep.DynamicRecordDropped");
+
 } // namespace FMassModuleElementLedgerTest
 
 UE_ENABLE_OPTIMIZATION_SHIP

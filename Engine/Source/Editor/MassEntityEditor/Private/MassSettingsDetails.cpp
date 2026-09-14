@@ -47,12 +47,26 @@ namespace UE::Mass::Editor::Private
 			: StaticEnum<EMassProcessingPhase>()->GetDisplayNameTextByValue(static_cast<int64>(Phase));
 	}
 
+	/**
+	 * The phase text for a processor with the name-overrides-enum rule applied: the well-known phase's display
+	 * name when the membership resolves to one, the declared name verbatim for a name-registered phase.
+	 */
+	FText GetProcessorPhaseLabel(const TNotNull<const UMassProcessor*> Processor)
+	{
+		const EMassProcessingPhase ResolvedPhase = Processor->GetResolvedProcessingPhase();
+		if (ResolvedPhase == EMassProcessingPhase::MAX && Processor->GetProcessingPhaseName().IsNone() == false)
+		{
+			return FText::FromName(Processor->GetProcessingPhaseName());
+		}
+		return GetProcessingPhaseLabel(ResolvedPhase);
+	}
+
 	FText GetProcessorDescription(const UMassProcessor& Processor)
 	{
 		TArray<FText> Parts;
-		if (Processor.GetProcessingPhase() != EMassProcessingPhase::MAX)
+		if (Processor.GetResolvedProcessingPhase() != EMassProcessingPhase::MAX || Processor.GetProcessingPhaseName().IsNone() == false)
 		{
-			Parts.Add(GetProcessingPhaseLabel(Processor.GetProcessingPhase()));
+			Parts.Add(GetProcessorPhaseLabel(&Processor));
 		}
 		if (!Processor.GetExecutionOrder().ExecuteInGroup.IsNone())
 		{
@@ -78,7 +92,12 @@ namespace UE::Mass::Editor::Private
 	{
 		if (Grouping == EMassProcessorGrouping::ProcessingPhase)
 		{
-			return StaticEnum<EMassProcessingPhase>()->GetNameStringByValue(static_cast<int64>(Processor.GetProcessingPhase()));
+			const EMassProcessingPhase ResolvedPhase = Processor.GetResolvedProcessingPhase();
+			if (ResolvedPhase == EMassProcessingPhase::MAX && Processor.GetProcessingPhaseName().IsNone() == false)
+			{
+				return Processor.GetProcessingPhaseName().ToString();
+			}
+			return StaticEnum<EMassProcessingPhase>()->GetNameStringByValue(static_cast<int64>(ResolvedPhase));
 		}
 		return ModuleName;
 	}
@@ -87,7 +106,7 @@ namespace UE::Mass::Editor::Private
 	{
 		if (Grouping == EMassProcessorGrouping::ProcessingPhase)
 		{
-			return GetProcessingPhaseLabel(Processor.GetProcessingPhase());
+			return GetProcessorPhaseLabel(&Processor);
 		}
 		return FText::FromString(ModuleName);
 	}
@@ -744,10 +763,15 @@ void FMassProcessorListBuilder::GenerateChildContent(IDetailChildrenBuilder& Chi
 			break;
 		}
 		case EMassProcessorGrouping::ProcessingPhase:
-			// enum order rather than alphabetical, so groups follow frame execution order (MAX/unspecified last)
-			if (LHS.Processor->GetProcessingPhase() != RHS.Processor->GetProcessingPhase())
+			// enum order rather than alphabetical, so groups follow frame execution order; name-registered
+			// phases all resolve to MAX and land last, ordered among themselves by declared name
+			if (LHS.Processor->GetResolvedProcessingPhase() != RHS.Processor->GetResolvedProcessingPhase())
 			{
-				return LHS.Processor->GetProcessingPhase() < RHS.Processor->GetProcessingPhase();
+				return LHS.Processor->GetResolvedProcessingPhase() < RHS.Processor->GetResolvedProcessingPhase();
+			}
+			if (LHS.Processor->GetProcessingPhaseName() != RHS.Processor->GetProcessingPhaseName())
+			{
+				return LHS.Processor->GetProcessingPhaseName().LexicalLess(RHS.Processor->GetProcessingPhaseName());
 			}
 			break;
 		default:

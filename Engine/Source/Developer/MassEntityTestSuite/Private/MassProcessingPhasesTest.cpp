@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Mass/EntityManager.h"
 #include "MassProcessingPhaseManager.h"
+#include "MassEntitySettings.h"
 #include "MassEntityTestTypes.h"
 #include "Engine/World.h"
 
@@ -2409,6 +2410,421 @@ struct FCustomPhaseWorkerThreadRequestTest : FReportingPhasesTestBase
 	}
 };
 IMPLEMENT_AI_LATENT_TEST(FCustomPhaseWorkerThreadRequestTest, "System.Mass.ProcessingPhases.CustomPhaseWorkerThreadRequest");
+
+/**
+ * The name-overrides-enum rule in one place.
+ * GetResolvedProcessingPhase maps a declared well-known name to its enum value (regardless of the configured ProcessingPhase) and any other name to MAX.
+ * AppendDeclaredProcessors matches on the declared name gated by the auto-register flag, deduplicating against seeds already present.
+ */
+struct FDeclaredPhaseResolutionTest : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		UMassTestProcessor_A* Processor = NewObject<UMassTestProcessor_A>(GetTransientPackage());
+
+		AITEST_EQUAL("With no declared name the configured enum is expected to resolve as-is"
+			, static_cast<int32>(Processor->GetResolvedProcessingPhase()), static_cast<int32>(EMassProcessingPhase::PrePhysics));
+
+		Processor->SetProcessingPhaseName(TEXT("DuringPhysics"));
+		AITEST_EQUAL("A declared well-known name is expected to override the configured enum"
+			, static_cast<int32>(Processor->GetResolvedProcessingPhase()), static_cast<int32>(EMassProcessingPhase::DuringPhysics));
+
+		Processor->SetProcessingPhaseName(TEXT("TestOnlyCustomPhase"));
+		AITEST_EQUAL("A declared name that is not a well-known phase is expected to resolve to MAX"
+			, static_cast<int32>(Processor->GetResolvedProcessingPhase()), static_cast<int32>(EMassProcessingPhase::MAX));
+
+		Processor->SetProcessingPhaseName(TEXT("MAX"));
+		AITEST_EQUAL("The MAX sentinel's own entry name is expected to resolve to MAX, not to a phase"
+			, static_cast<int32>(Processor->GetResolvedProcessingPhase()), static_cast<int32>(EMassProcessingPhase::MAX));
+
+		Processor->SetProcessingPhaseName(TEXT("TestOnlyCustomPhase"));
+		const TArray<TObjectPtr<UMassProcessor>> CandidateCDOs = { Processor, nullptr };
+
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = TEXT("TestOnlyCustomPhase");
+		UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+		AITEST_EQUAL("A non-auto-registering processor is expected to be left out of declared membership"
+			, Descriptor.SeedProcessors.Num(), 0);
+
+		Processor->SetAutoRegisterForTests(true);
+		UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+		AITEST_EQUAL("An auto-registering processor declaring the descriptor's name is expected to get appended"
+			, Descriptor.SeedProcessors.Num(), 1);
+
+		UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+		AITEST_EQUAL("Re-resolving against the same candidates is expected to not duplicate the seed"
+			, Descriptor.SeedProcessors.Num(), 1);
+
+		UE::Mass::FPhaseDescriptor OtherDescriptor;
+		OtherDescriptor.Name = TEXT("SomeOtherPhase");
+		UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, OtherDescriptor);
+		AITEST_EQUAL("A descriptor whose name nothing declares is expected to stay seedless"
+			, OtherDescriptor.SeedProcessors.Num(), 0);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FDeclaredPhaseResolutionTest, "System.Mass.ProcessingPhases.DeclaredPhaseResolution");
+
+/**
+ * Declarative membership end to end: a CDO declaring a phase name (via the settings' processor list) joins the phase at
+ * RegisterDeclaredPhase without being named in the descriptor, and a later Initialize re-resolves the membership - after
+ * the declaration is withdrawn, the re-resolved phase runs empty, matching the settings-change cadence base phases get.
+ */
+struct FDeclaredMembershipRegistrationTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	static constexpr const TCHAR* DeclaredPhaseName = TEXT("TestDeclaredCounterPhase");
+
+	UE::Mass::FPhaseHandle DeclaredPhaseHandle;
+	bool bHandleSurvivedReinitialize = false;
+	bool bAddedCounterCDOToSettings = false;
+	int32 CounterAfterFirstFrame = -1;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+		UMassTestStaticCounterProcessor::StaticCounter = 0;
+
+		// route the counter CDO through the settings' processor list, the same table production processors are swept into;
+		// SetShouldAutoRegisterWithGlobalList would persist the flag to DefaultMass.ini in editor builds
+		UMassTestStaticCounterProcessor* CounterCDO = GetMutableDefault<UMassTestStaticCounterProcessor>();
+		CounterCDO->SetProcessingPhaseName(DeclaredPhaseName);
+		CounterCDO->SetAutoRegisterForTests(true);
+		TArray<TObjectPtr<UMassProcessor>>& SettingsCDOs = GetMutableDefault<UMassEntitySettings>()->ProcessorCDOs;
+		bAddedCounterCDOToSettings = (SettingsCDOs.Contains(CounterCDO) == false);
+		SettingsCDOs.AddUnique(CounterCDO);
+
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = DeclaredPhaseName;
+		DeclaredPhaseHandle = PhaseManager->RegisterDeclaredPhase(Descriptor);
+		return true;
+	}
+
+	virtual void TearDown() override
+	{
+		UMassTestStaticCounterProcessor* CounterCDO = GetMutableDefault<UMassTestStaticCounterProcessor>();
+		CounterCDO->SetProcessingPhaseName(FName());
+		CounterCDO->SetAutoRegisterForTests(false);
+		if (bAddedCounterCDOToSettings)
+		{
+			GetMutableDefault<UMassEntitySettings>()->ProcessorCDOs.Remove(CounterCDO);
+		}
+		Super::TearDown();
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		if (TickIndex == 0)
+		{
+			// between executions (the base Update just waited out the previous frame): withdraw the declaration
+			// and reinitialize - the re-resolution has to leave the phase registered but seedless
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			CounterAfterFirstFrame = UMassTestStaticCounterProcessor::StaticCounter;
+			GetMutableDefault<UMassTestStaticCounterProcessor>()->SetAutoRegisterForTests(false);
+			PhaseManager->Initialize(*World, PhasesConfig);
+			bHandleSurvivedReinitialize = (PhaseManager->GetPhaseCoordinator().FindPhaseByName(DeclaredPhaseName) == DeclaredPhaseHandle);
+		}
+		Super::Update();
+		if (DeclaredPhaseHandle.IsValid())
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), DeclaredPhaseHandle, DeltaTime);
+		}
+		return TickIndex >= 2;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_TRUE_LATENT("Registering a declared phase is expected to succeed", DeclaredPhaseHandle.IsValid());
+		AITEST_EQUAL_LATENT("The declared CDO is expected to have run with the phase's first frame despite not being named in the descriptor"
+			, CounterAfterFirstFrame, 1);
+		AITEST_TRUE_LATENT("The declared phase's handle is expected to survive reinitialization", bHandleSurvivedReinitialize);
+		AITEST_EQUAL_LATENT("After the declaration got withdrawn and the manager reinitialized, the phase is expected to have run empty"
+			, UMassTestStaticCounterProcessor::StaticCounter, 1);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FDeclaredMembershipRegistrationTest, "System.Mass.ProcessingPhases.DeclaredMembershipRegistration");
+
+/**
+ * The manager's dynamic path applies the name-overrides-enum rule: a processor declaring a registered custom phase's name
+ * lands there and not in its configured (class-default) ProcessingPhase, and a declaration nothing registered is a
+ * diagnosed no-op rather than a silent fallback to the enum.
+ */
+struct FDeclaredDynamicProcessorRoutingTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	UE::Mass::FPhaseHandle CustomPhaseHandle;
+	TStrongObjectPtr<UMassTestProcessor_A> DeclaredProcessor;
+	TStrongObjectPtr<UMassTestProcessor_B> UnresolvableProcessor;
+	bool bDeclaredRegisterAccepted = false;
+	bool bUnresolvableRegisterRejected = false;
+	int32 DeclaredRunCount = 0;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = TEXT("TestDeclaredRoutingPhase");
+		CustomPhaseHandle = PhaseManager->GetPhaseCoordinator().RegisterPhase(Descriptor);
+
+		DeclaredProcessor = TStrongObjectPtr<UMassTestProcessor_A>(NewObject<UMassTestProcessor_A>(GetTransientPackage()));
+		DeclaredProcessor->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++DeclaredRunCount;
+		};
+		// ProcessingPhase stays at its class default (PrePhysics) on purpose - the declared name has to win
+		DeclaredProcessor->SetProcessingPhaseName(Descriptor.Name);
+		bDeclaredRegisterAccepted = PhaseManager->RegisterDynamicProcessor(*DeclaredProcessor);
+
+		AddExpectedEnsureSuppressions();
+		GetTestRunner().AddExpectedError(TEXT("which is not registered"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("has no registration with this manager"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		UnresolvableProcessor = TStrongObjectPtr<UMassTestProcessor_B>(NewObject<UMassTestProcessor_B>(GetTransientPackage()));
+		UnresolvableProcessor->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++DeclaredRunCount;
+		};
+		UnresolvableProcessor->SetProcessingPhaseName(TEXT("TestLateRegisteredPhase"));
+		bUnresolvableRegisterRejected = (PhaseManager->RegisterDynamicProcessor(*UnresolvableProcessor) == false);
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		if (TickIndex == 1)
+		{
+			// between frames, the two unregister asymmetries: the declared processor's name is changed to something unregistered
+			// before its unregister (the record carries the removal), the rejected processor's name is registered before its
+			// unregister (no record, so a warning-logged no-op rather than a forward into the coordinator's checkf)
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			DeclaredProcessor->SetProcessingPhaseName(TEXT("TestRenamedAwayPhase"));
+			PhaseManager->UnregisterDynamicProcessor(*DeclaredProcessor);
+
+			UE::Mass::FPhaseDescriptor LateDescriptor;
+			LateDescriptor.Name = TEXT("TestLateRegisteredPhase");
+			PhaseManager->GetPhaseCoordinator().RegisterPhase(LateDescriptor);
+			PhaseManager->UnregisterDynamicProcessor(*UnresolvableProcessor);
+		}
+		Super::Update();
+		// canonical phases run every frame; the custom phase on frames 1 and 2 - a processor misrouted to
+		// PrePhysics would overshoot the expected count, and one surviving its unregister would too
+		if (TickIndex >= 1 && CustomPhaseHandle.IsValid())
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), CustomPhaseHandle, DeltaTime);
+		}
+		return TickIndex >= 2;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_TRUE_LATENT("Registering the routing test's custom phase is expected to succeed", CustomPhaseHandle.IsValid());
+		AITEST_TRUE_LATENT("Registering the name-declaring processor is expected to report acceptance", bDeclaredRegisterAccepted);
+		AITEST_TRUE_LATENT("Registering a processor declaring an unregistered phase is expected to report rejection", bUnresolvableRegisterRejected);
+		AITEST_EQUAL_LATENT("The name-declaring processor is expected to have run with the custom phase only - once, not once per canonical frame"
+			, DeclaredRunCount, 1);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FDeclaredDynamicProcessorRoutingTest, "System.Mass.ProcessingPhases.DeclaredDynamicProcessorRouting");
+
+/**
+ * SetPhaseSeedProcessors replaces an appended phase's seeds wholesale between executions: a seedless phase picks up a seed
+ * and runs it, a subsequent replacement with an empty set silences it again, and the primitive rejects base phases and
+ * invalid handles.
+ */
+struct FSetPhaseSeedProcessorsTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	UE::Mass::FPhaseHandle CustomPhaseHandle;
+	bool bBasePhaseRejected = false;
+	bool bInvalidHandleRejected = false;
+	int32 CounterAfterSeedlessFrame = -1;
+	int32 CounterAfterSeededFrame = -1;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+		UMassTestStaticCounterProcessor::StaticCounter = 0;
+
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		UE::Mass::FPhaseDescriptor Descriptor;
+		Descriptor.Name = TEXT("TestSeedSwapPhase");
+		CustomPhaseHandle = Coordinator.RegisterPhase(Descriptor);
+
+		AddExpectedEnsureSuppressions();
+		GetTestRunner().AddExpectedError(TEXT("base phases get their seeds from Initialize"), EAutomationExpectedErrorFlags::Contains, -1);
+		GetTestRunner().AddExpectedError(TEXT("called with an invalid phase handle"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		bBasePhaseRejected = (Coordinator.SetPhaseSeedProcessors(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics), {}) == false);
+		bInvalidHandleRejected = (Coordinator.SetPhaseSeedProcessors(UE::Mass::FPhaseHandle(), {}) == false);
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		// the base Update waits out the previous frame before dispatching the next, so this runs between executions
+		if (CompletionEvent.IsValid())
+		{
+			CompletionEvent->Wait();
+		}
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		if (TickIndex == 0)
+		{
+			CounterAfterSeedlessFrame = UMassTestStaticCounterProcessor::StaticCounter;
+			UMassProcessor* CounterCDO = GetMutableDefault<UMassTestStaticCounterProcessor>();
+			Coordinator.SetPhaseSeedProcessors(CustomPhaseHandle, MakeArrayView(&CounterCDO, 1));
+		}
+		else if (TickIndex == 1)
+		{
+			CounterAfterSeededFrame = UMassTestStaticCounterProcessor::StaticCounter;
+			Coordinator.SetPhaseSeedProcessors(CustomPhaseHandle, {});
+		}
+		Super::Update();
+		if (CustomPhaseHandle.IsValid())
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), CustomPhaseHandle, DeltaTime);
+		}
+		return TickIndex >= 2;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_TRUE_LATENT("Registering the seed-swap test's custom phase is expected to succeed", CustomPhaseHandle.IsValid());
+		AITEST_TRUE_LATENT("Replacing a base phase's seeds is expected to get rejected", bBasePhaseRejected);
+		AITEST_TRUE_LATENT("Replacing seeds through an invalid handle is expected to get rejected", bInvalidHandleRejected);
+		AITEST_EQUAL_LATENT("The phase is expected to have run its first frame seedless", CounterAfterSeedlessFrame, 0);
+		AITEST_EQUAL_LATENT("The replacement seed is expected to have run with the following frame", CounterAfterSeededFrame, 1);
+		AITEST_EQUAL_LATENT("Replacing the seeds with an empty set is expected to silence the phase again"
+			, UMassTestStaticCounterProcessor::StaticCounter, 1);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FSetPhaseSeedProcessorsTest, "System.Mass.ProcessingPhases.SetPhaseSeedProcessors");
+
+/**
+ * The dynamic-processor path applies the same per-world execution-flags filter the seed path gets: a processor whose flags
+ * exclude the test world's execution mode never joins the graph (logged, not asserted), and unregistering it afterwards is
+ * a quiet no-op instead of the not-found checkf.
+ */
+struct FDynamicProcessorExecutionFlagsFilterTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	TStrongObjectPtr<UMassTestProcessor_A> ServerOnlyProcessor;
+	int32 RunCount = 0;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+
+		ServerOnlyProcessor = TStrongObjectPtr<UMassTestProcessor_A>(NewObject<UMassTestProcessor_A>(GetTransientPackage()));
+		ServerOnlyProcessor->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&)
+		{
+			++RunCount;
+		};
+		// the test worlds run standalone, so server-only flags exclude this world's execution mode
+		ServerOnlyProcessor->SetExecutionFlags(EProcessorExecutionFlags::Server);
+
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		Coordinator.RegisterDynamicProcessor(*ServerOnlyProcessor, Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		if (TickIndex == 0)
+		{
+			// the filtered registration was applied with the previous frame's first phase; the unregister queued here
+			// takes the quiet-no-op path when the next frame drains it
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+			Coordinator.UnregisterDynamicProcessor(*ServerOnlyProcessor, Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
+		}
+		Super::Update();
+		return TickIndex >= 2;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_EQUAL_LATENT("A dynamic processor whose execution flags exclude this world is expected to never run", RunCount, 0);
+		// the run count alone cannot distinguish the registration-time filter from the graph build's own
+		// flag gate - staying uninitialized is what only the former delivers
+		AITEST_FALSE_LATENT("The filtered processor is expected to have been left uninitialized, not just unscheduled"
+			, ServerOnlyProcessor->IsInitialized());
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FDynamicProcessorExecutionFlagsFilterTest, "System.Mass.ProcessingPhases.DynamicProcessorExecutionFlagsFilter");
 
 } // FMassProcessingPhasesTest
 
