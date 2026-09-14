@@ -46,8 +46,18 @@ FBlendSpaceDetails::~FBlendSpaceDetails()
 FReply FBlendSpaceDetails::HandleClearSamples()
 {
 	FSlateApplication::Get().DismissAllMenus();
+
+	// Modify records into the open transaction, so without one this handler destroys the sample list
+	// and the runtime data that indexes it with nothing to undo. The other mutating handlers here
+	// open a transaction first.
+	FScopedTransaction ScopedTransaction(LOCTEXT("ClearBlendSpaceSamples", "Removing all Blend Space samples"));
 	BlendSpace->Modify();
 	BlendSpace->SampleData.Empty();
+
+	// The runtime data indexes the samples that just went away. This event carries no property, so
+	// UBlendSpace::PostEditChangeProperty cannot tell that the sample list changed. Rebuild the
+	// runtime data here instead.
+	BlendSpace->ResampleData();
 
 	FPropertyChangedEvent ChangedEvent(nullptr, EPropertyChangeType::ArrayClear);
 	BlendSpace->PostEditChangeProperty(ChangedEvent);
