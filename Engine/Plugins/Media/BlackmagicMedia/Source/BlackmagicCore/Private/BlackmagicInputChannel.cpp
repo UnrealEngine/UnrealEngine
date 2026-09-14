@@ -128,22 +128,23 @@ namespace BlackmagicDesign
 
 			if ((InNotificationEvents & bmdVideoInputColorspaceChanged) != 0)
 			{
-				//Verify what is the 'new' color space. This gets called even if it's what was requested since 11.6
-				//Since we only support YUV input, if it's not in the signal, trigger a format changed
-				if ((InDetectedSignalFlags & bmdDetectedVideoInputYCbCr422) == 0)
+				// The SDK reports colorspace even when it matches the requested input format.
+				const BMDDetectedVideoInputFormatFlags ExpectedColorSpace = Helpers::IsRGB(InputChannel->ChannelOptions.PixelFormat)
+					? bmdDetectedVideoInputRGB444 : bmdDetectedVideoInputYCbCr422;
+				if ((InDetectedSignalFlags & ExpectedColorSpace) == 0)
 				{
 					bProcessFormatChanged = true;
 
 					//Color space did change to something not supported / expected
 					if (bHasProcessedVideoInput)
 					{
-						UE_LOGF(LogBlackmagicCore, Display,"The color space have changed on the device '%d'. Only YUV is supported.", InputChannel->ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicCore, Display,"The color space changed on device '%d' and no longer matches the requested pixel format.", InputChannel->ChannelInfo.DeviceIndex);
 
-						if (InDetectedSignalFlags == bmdDetectedVideoInputYCbCr422)
+						if ((InDetectedSignalFlags & bmdDetectedVideoInputYCbCr422) != 0)
 						{
 							UE_LOGF(LogBlackmagicCore, Display,"VideoInputYCbCr422");
 						}
-						if (InDetectedSignalFlags == bmdDetectedVideoInputRGB444)
+						if ((InDetectedSignalFlags & bmdDetectedVideoInputRGB444) != 0)
 						{
 							UE_LOGF(LogBlackmagicCore, Display,"VideoInputRGB444");
 						}
@@ -634,8 +635,11 @@ namespace BlackmagicDesign
 				return false;
 			}
 
-			// Always start with 8bits YUV, maybe in the future we will have to support RGB (the SDI stream is an RGB444 and not a YCbCr422)
-			PixelFormat = ENUM(BMDPixelFormat)::bmdFormat8BitYUV;
+			if (!Helpers::EPixelFormatToBMDPixelFormat(ChannelOptions.PixelFormat, PixelFormat))
+			{
+				UE_LOGF(LogBlackmagicCore, Error,"Could not find the pixel format '%d'.", (int32_t)ChannelOptions.PixelFormat);
+				return false;
+			}
 			DisplayMode = static_cast<BMDDisplayMode>(InChannelOptions.FormatInfo.DisplayMode);
 
 			if (!VerifyFormatSupport())
