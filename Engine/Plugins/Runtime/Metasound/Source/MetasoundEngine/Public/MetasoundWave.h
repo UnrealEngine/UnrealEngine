@@ -72,6 +72,18 @@ namespace Metasound
 			}
 			return INDEX_NONE;
 		}
+
+		// Proxy identity, which is stricter than GetTypeHash above: that hashes the source USoundWave, so two
+		// proxies of one wave hash alike but compare unequal. Equal still implies equal hashes.
+		friend inline bool operator==(const Metasound::FWaveAsset& InLHS, const Metasound::FWaveAsset& InRHS)
+		{
+			return InLHS.SoundWaveProxy == InRHS.SoundWaveProxy;
+		}
+
+		friend inline bool operator!=(const Metasound::FWaveAsset& InLHS, const Metasound::FWaveAsset& InRHS)
+		{
+			return !(InLHS == InRHS);
+		}
 	};
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FWaveAsset, METASOUNDENGINE_API, FWaveAssetTypeInfo, FWaveAssetReadRef, FWaveAssetWriteRef)

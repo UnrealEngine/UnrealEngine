@@ -30,6 +30,7 @@
 #include "Analysis/MetasoundFrontendVertexAnalyzerTriggerDensity.h"
 #include "Analysis/MetasoundFrontendVertexAnalyzerTriggerToTime.h"
 #include "Analysis/MetasoundVertexAnalyzerAudioBusWriter.h"
+#include "Analysis/MetasoundVertexAnalyzerWaveAsset.h"
 #include "Interfaces/MetasoundDeprecatedInterfaces.h"
 #include "Interfaces/MetasoundInterface.h"
 #include "Interfaces/MetasoundInterfaceBindingsPrivate.h"
@@ -129,6 +130,7 @@ namespace Metasound::Engine
 		METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(Frontend::FVertexAnalyzerTriggerDensity)
 		METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(Frontend::FVertexAnalyzerTriggerToTime)
 		METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(Engine::FVertexAnalyzerAudioBusWriter)
+		METASOUND_REGISTER_VERTEX_ANALYZER_FACTORY(Engine::FVertexAnalyzerForwardWaveAsset)
 
 		// Register passthrough output analyzers
 		UMetasoundGeneratorHandle::RegisterPassthroughAnalyzerForType(
@@ -155,6 +157,10 @@ namespace Metasound::Engine
 			GetMetasoundDataTypeName<FTrigger>(),
 			Frontend::FVertexAnalyzerTriggerToTime::GetAnalyzerName(),
 			Frontend::FVertexAnalyzerTriggerToTime::FOutputs::GetValue().Name);
+		UMetasoundGeneratorHandle::RegisterPassthroughAnalyzerForType(
+			GetMetasoundDataTypeName<FWaveAsset>(),
+			Engine::FVertexAnalyzerForwardWaveAsset::GetAnalyzerName(),
+			Engine::FVertexAnalyzerForwardWaveAsset::FOutputs::GetValue().Name);
 #if WITH_EDITOR
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		if (AssetRegistryModule.Get().IsLoadingAssets())

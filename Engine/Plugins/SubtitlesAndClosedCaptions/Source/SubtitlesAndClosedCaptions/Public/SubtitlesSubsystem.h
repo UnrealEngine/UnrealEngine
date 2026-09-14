@@ -16,7 +16,6 @@
 #define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
 
 class FCanvas;
-class IAssetRegistry;
 class UAssetUserData;
 class UFont;
 struct FQueueSubtitleParameters;
@@ -52,9 +51,6 @@ public:
 	// If the subtitle asset has a non-zero StartOffset, it will sit in a delayed-start queue instead of being queued for display.
 	UE_API virtual void QueueSubtitle(FQueueSubtitleParameters Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
-	// Metasounds may reference a soundwave, but can only really provide the sound's name from the audio thread.
-	UE_API virtual void QueueSubtitleFromSoundWaveName(const FName& SoundName, const FName& PackageName, const float Duration);
-
 	// Returns true if the given subtitle asset is being displayed.
 	UE_API virtual bool IsSubtitleActive(FSubtitleAssetData Data) const;
 
@@ -88,8 +84,6 @@ protected:
 protected:
 	UE_API virtual void AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing);
 
-	UE_API virtual void FindAndQueueSubtitleFromSoundName(const FName& SoundName, const FName& PackageName, const float Duration);
-
 	// These need to be UFUNCTIONs for the Timer Delegate bindings.
 	UFUNCTION()
 	UE_API virtual void MakeDelayedSubtitleActive(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing);
@@ -115,7 +109,6 @@ private:
 	TObjectPtr<UViewportWidgetOverlay> ViewportWidget = nullptr;
 
 	bool bInitializedWidget = false;
-	IAssetRegistry* AssetRegistry = nullptr;
 	UE_API bool TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubtitleWidget>& WidgetToUse);
 	UE_API bool TryCreateUMGWidget();
 	UE_API void UpdateWidgetData();

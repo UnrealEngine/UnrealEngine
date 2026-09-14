@@ -4,6 +4,7 @@
 
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
+#include "SubtitlesMetaSoundInterface.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 DEFINE_LOG_CATEGORY(LogSubtitlesAndClosedCaptions);
@@ -11,6 +12,9 @@ DEFINE_LOG_CATEGORY(LogSubtitlesAndClosedCaptions);
 void FSubtitlesAndClosedCaptionsModule::StartupModule()
 {
 	IModularFeatures::Get().RegisterModularFeature(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName(), this);
+
+	// RegisterExternalInterfaces picks this up whichever of the two modules starts first.
+	SubtitlesMetaSoundInterface::RegisterInterface();
 }
 
 void FSubtitlesAndClosedCaptionsModule::ShutdownModule()

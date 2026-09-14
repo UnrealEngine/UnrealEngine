@@ -41,7 +41,27 @@ namespace Metasound
 				"Created a FMetaSoundGeneratorHandle for a UAudioComponent that is allowed to play multiple instances. This may not work as expected.")
 		}
 	}
-	
+
+	FMetasoundGeneratorHandle::FMetasoundGeneratorHandle(FPrivateToken,
+	TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID)
+		: AudioComponentId(INDEX_NONE)
+		, InstanceSource(MoveTemp(InSource))
+		, InstanceID(InInstanceID)
+		, bIsInstanceKeyed(true)
+	{
+		METASOUND_LLM_SCOPE;
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::FMetasoundGeneratorHandle_Instance);
+
+		// INDEX_NONE is the "instance id unknown" sentinel used when matching generators, so it cannot also be a real ID.
+		check(InInstanceID != INDEX_NONE);
+
+		// No bCanPlayMultipleInstances warning: an instance id addresses exactly one generator.
+		if (!InstanceSource.IsValid())
+		{
+			UE_LOGF(LogMetaSound, Error, "Created a FMetaSoundGeneratorHandle with an invalid UMetaSoundSource.");
+		}
+	}
+
 	TSharedPtr<FMetasoundGeneratorHandle> FMetasoundGeneratorHandle::Create(
 		TWeakObjectPtr<UAudioComponent>&& InAudioComponent)
 	{
@@ -49,39 +69,67 @@ namespace Metasound
 			FPrivateToken{},
 			MoveTemp(InAudioComponent));
 
-		if (Handle->IsValid())
+		if (Handle->IsValid() && Handle->Initialize())
 		{
-			const TWeakObjectPtr<UMetaSoundSource> Source = Handle->GetMetaSoundSource();
-
-			if (!Source.IsValid())
-			{
-				UE_LOGF(LogMetaSound, Error, "FMetaSoundGeneratorHandle missing source: %ls.", *Handle->ToString());
-				return nullptr;
-			}
-			
-			const uint64 AudioComponentId = Handle->GetAudioComponentId();
-			TWeakPtr<FMetasoundGenerator> GeneratorForComponent = Source->GetGeneratorForAudioComponent(AudioComponentId);
-
-			// If we have a generator already, set it.
-			if (GeneratorForComponent.IsValid())
-			{
-				Handle->SetGenerator(MoveTemp(GeneratorForComponent));
-			}
-			
-			// Listen for the source creating a new generator
-			Handle->GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceInfoCreated.AddSP(
-				Handle,
-				&FMetasoundGeneratorHandle::HandleGeneratorCreated);
-
-			// Listen for the generator being destroyed
-			Handle->GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceInfoDestroyed.AddSP(
-				Handle,
-				&FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
-
 			return Handle;
 		}
 
 		return nullptr;
+	}
+
+	TSharedPtr<FMetasoundGeneratorHandle> FMetasoundGeneratorHandle::Create(
+		TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID)
+	{
+		TSharedRef<FMetasoundGeneratorHandle> Handle = MakeShared<FMetasoundGeneratorHandle>(
+			FPrivateToken{},
+			MoveTemp(InSource),
+			InInstanceID);
+
+		if (Handle->IsValid() && Handle->Initialize())
+		{
+			return Handle;
+		}
+
+		return nullptr;
+	}
+
+	bool FMetasoundGeneratorHandle::Initialize()
+	{
+		const TWeakObjectPtr<UMetaSoundSource> Source = GetMetaSoundSource();
+
+		if (!Source.IsValid())
+		{
+			UE_LOGF(LogMetaSound, Error, "FMetaSoundGeneratorHandle missing source: %ls.", *ToString());
+			return false;
+		}
+
+		// If the generator already exists, bind it now; otherwise the subscriptions below catch it.
+		TWeakPtr<FMetasoundGenerator> ExistingGenerator = bIsInstanceKeyed
+			? Source->GetGeneratorForInstanceID(InstanceID)
+			: Source->GetGeneratorForAudioComponent(AudioComponentId);
+
+		if (ExistingGenerator.IsValid())
+		{
+			// The component-keyed lookup can't report an instance id, so it stays INDEX_NONE - see HandleGeneratorDestroyed.
+			if (bIsInstanceKeyed)
+			{
+				CurrentGeneratorInstanceID = InstanceID;
+			}
+
+			SetGenerator(MoveTemp(ExistingGenerator));
+		}
+
+		// Listen for the source creating a new generator
+		GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceInfoCreated.AddSP(
+			AsShared(),
+			&FMetasoundGeneratorHandle::HandleGeneratorCreated);
+
+		// Listen for the generator being destroyed
+		GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceInfoDestroyed.AddSP(
+			AsShared(),
+			&FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
+
+		return true;
 	}
 
 	// Remove these PRAGMAs when cleaning up the deprecated OnGeneratorIOUpdated. 
@@ -97,8 +145,17 @@ namespace Metasound
 			
 			if (Source.IsValid())
 			{
-				Source->OnGeneratorInstanceCreated.Remove(GeneratorCreatedDelegateHandle);
-				Source->OnGeneratorInstanceDestroyed.Remove(GeneratorDestroyedDelegateHandle);
+				// Must stay in sync with what Initialize() subscribes to, or subscriptions accumulate on the source.
+				// The handles are unset if Initialize() never ran, or failed before reaching them.
+				if (GeneratorCreatedDelegateHandle.IsValid())
+				{
+					Source->OnGeneratorInstanceInfoCreated.Remove(GeneratorCreatedDelegateHandle);
+				}
+
+				if (GeneratorDestroyedDelegateHandle.IsValid())
+				{
+					Source->OnGeneratorInstanceInfoDestroyed.Remove(GeneratorDestroyedDelegateHandle);
+				}
 			}
 		}
 
@@ -109,7 +166,7 @@ namespace Metasound
 
 	bool FMetasoundGeneratorHandle::IsValid() const
 	{
-		return AudioComponent.IsValid();
+		return bIsInstanceKeyed ? InstanceSource.IsValid() : AudioComponent.IsValid();
 	}
 
 	uint64 FMetasoundGeneratorHandle::GetAudioComponentId() const
@@ -213,6 +270,11 @@ namespace Metasound
 		if (!IsValid())
 		{
 			return FString::Printf(TEXT("Invalid Handle"));
+		}
+
+		if (bIsInstanceKeyed)
+		{
+			return FString::Printf(TEXT("%s [InstanceId:%llu]"), *GetNameSafe(InstanceSource.Get()), InstanceID);
 		}
 
 		check(AudioComponent.IsValid());
@@ -327,6 +389,12 @@ namespace Metasound
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::GetMetaSoundSource);
+
+		if (bIsInstanceKeyed)
+		{
+			// Held directly, so no UAudioComponent::GetSound() and no game thread requirement.
+			return InstanceSource;
+		}
 
 		check(IsInGameThread()); // UAudioComponent::GetSound() isn't thread-safe.
 
@@ -457,7 +525,7 @@ namespace Metasound
 	{
 		// Make the analyzer address.
 		Frontend::FAnalyzerAddress AnalyzerAddress;
-		AnalyzerAddress.InstanceID = GetAudioComponentId();
+		AnalyzerAddress.InstanceID = GetInstanceKey();
 		AnalyzerAddress.OutputName = OutputName;
 		AnalyzerAddress.AnalyzerName = AnalyzerName;
 		AnalyzerAddress.AnalyzerMemberName = AnalyzerOutputName;
@@ -604,8 +672,9 @@ namespace Metasound
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorCreated);
-					
-		if (GeneratorInfo.AudioComponentID == GetAudioComponentId())
+
+		const uint64 GeneratorKey = bIsInstanceKeyed ? GeneratorInfo.InstanceID : GeneratorInfo.AudioComponentID;
+		if (GeneratorKey == GetInstanceKey())
 		{
 			CurrentGeneratorInstanceID = GeneratorInfo.InstanceID;
 
@@ -625,7 +694,13 @@ namespace Metasound
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
 
-		if (GeneratorInfo.AudioComponentID == GetAudioComponentId() && GeneratorInfo.InstanceID == CurrentGeneratorInstanceID)
+		const uint64 GeneratorKey = bIsInstanceKeyed ? GeneratorInfo.InstanceID : GeneratorInfo.AudioComponentID;
+
+		// An unknown instance id matches on the key alone, otherwise a generator bound by Initialize would
+		// never be unbound.
+		const bool bInstanceMatches = CurrentGeneratorInstanceID == INDEX_NONE || GeneratorInfo.InstanceID == CurrentGeneratorInstanceID;
+
+		if (GeneratorKey == GetInstanceKey() && bInstanceMatches)
 		{
 			// Unset the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()

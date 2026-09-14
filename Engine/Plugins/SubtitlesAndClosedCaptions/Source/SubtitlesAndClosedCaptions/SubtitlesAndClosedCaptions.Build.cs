@@ -20,11 +20,15 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AudioExtensions",
 					"Core",
 					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
 					"InputCore",
+					"MetasoundEngine",
+					"MetasoundFrontend",
+					"MetasoundGraphCore",
 					"MovieSceneTracks",
 					"MovieScene",
 					"UMG",

@@ -50,12 +50,30 @@ namespace Metasound
 		UE_API explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
 
 		/**
+		 * NOTE: This constructor is effectively private, but will work with TSharedPtr/TSharedFromThis.
+		 * (see TIntrusiveReferenceController for explanation)
+		 * Use FMetasoundGeneratorHandle::Create instead
+		 */
+		UE_API explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID);
+
+		/**
 		 * Create a handle to a MetaSound generator on the given audio component
 		 * 
 		 * @param InAudioComponent The audio component to attach to
 		 * @return The generator handle, if successfully created
 		 */
 		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
+
+		/**
+		 * Create a handle to a MetaSound generator by instance id rather than by audio component. Addresses
+		 * exactly one generator, so use this for sounds played without a component
+		 * (FAudioDevice::PlaySoundAtLocation) or where one component plays several instances.
+		 *
+		 * @param InSource The MetaSound source being played
+		 * @param InInstanceID As given to the generator in FSoundGeneratorInitParams, i.e. Audio::GetTransmitterID(...)
+		 * @return The generator handle, if successfully created
+		 */
+		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UMetaSoundSource>&& InSource, uint64 InInstanceID);
 		
 		UE_API ~FMetasoundGeneratorHandle();
 
@@ -202,6 +220,9 @@ namespace Metasound
 		UE_API FString ToString() const;
 
 	private:
+		// Shared tail of both Create overloads. False if the handle has no usable source.
+		UE_API bool Initialize();
+
 		UE_API void SetGenerator(TWeakPtr<FMetasoundGenerator>&& InGenerator);
 
 		UE_API void RegisterGeneratorEvents();
@@ -249,6 +270,14 @@ namespace Metasound
 
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
 		const uint64 AudioComponentId;
+
+		// Set only in instance-keyed mode, where there may be no audio component to read the source from.
+		TWeakObjectPtr<UMetaSoundSource> InstanceSource;
+		uint64 InstanceID = INDEX_NONE;
+		bool bIsInstanceKeyed = false;
+
+		// The value generators are matched against, and the key used for analyzer addresses.
+		uint64 GetInstanceKey() const { return bIsInstanceKeyed ? InstanceID : AudioComponentId; }
 
 		/**
 		 * Delegate management
@@ -398,7 +427,8 @@ namespace Metasound
 			{}
 		};
 	
-		uint64 CurrentGeneratorInstanceID;
+		// INDEX_NONE until a generator is bound, or when one was bound without its instance id being known.
+		uint64 CurrentGeneratorInstanceID = INDEX_NONE;
 
 		TSpscQueue<FOutputPayload> ChangedOutputs;
 

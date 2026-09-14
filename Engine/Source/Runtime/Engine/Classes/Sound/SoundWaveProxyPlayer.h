@@ -397,12 +397,9 @@ private:
 	
 	bool bFallbackSeekMethodWarningLogged = false;
 
-	// Whether the decoder has produced at least one valid (non-silent) frame. Subtitles only start queueing
-	// once this is set, so they don't begin during the initial silent stall while a streamed wave decodes.
+	// Whether the decoder has produced at least one valid (non-silent) frame. Consumers use this to avoid
+	// reacting during the initial silent stall while a streamed wave decodes.
 	bool bHasGeneratedRealAudio = false;
-
-	// Track how many samples played before queueing another subtitle chunk.
-	int64 Chan0SamplesSinceQueuedSubtitles = 0;
 };
 
 #undef UE_API

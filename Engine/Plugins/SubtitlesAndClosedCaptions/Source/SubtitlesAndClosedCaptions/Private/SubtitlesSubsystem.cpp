@@ -4,19 +4,14 @@
 
 #include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Containers/Ticker.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "UObject/SoftObjectPath.h"
 #include "Logging/StructuredLog.h"
 #include "Math/UnrealMathUtility.h"
-#include "Sound/SoundWave.h"
 #include "Styling/CoreStyle.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
 #include "SubtitlesSettings.h"
@@ -34,9 +29,6 @@ static constexpr float InfiniteDuration = FLT_MAX;
 
 void USubtitlesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	AssetRegistry = &AssetRegistryModule.Get();
-
 	BindDelegates();
 }
 
@@ -50,7 +42,6 @@ void USubtitlesSubsystem::BindDelegates()
 	if (TryCreateUMGWidget())
 	{
 		FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.BindUObject(this, &USubtitlesSubsystem::QueueSubtitle);
-		FSubtitlesAndClosedCaptionsDelegates::QueueSubtitleFromSoundWaveName.BindUObject(this, &USubtitlesSubsystem::QueueSubtitleFromSoundWaveName);
 		FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.BindUObject(this, &USubtitlesSubsystem::IsSubtitleActive);
 		FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.BindUObject(this, &USubtitlesSubsystem::StopSubtitle);
 		FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.BindUObject(this, &USubtitlesSubsystem::StopAllSubtitles);
@@ -60,7 +51,6 @@ void USubtitlesSubsystem::BindDelegates()
 void USubtitlesSubsystem::UnbindDelegates()
 {
 	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.Unbind();
-	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitleFromSoundWaveName.Unbind();
 	FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Unbind();
 	FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.Unbind();
 	FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.Unbind();
@@ -110,28 +100,6 @@ void USubtitlesSubsystem::QueueSubtitle(FQueueSubtitleParameters Params, const E
 	}
 }
 
-void USubtitlesSubsystem::QueueSubtitleFromSoundWaveName(const FName& SoundName, const FName& PackageName, const float Duration)
-{
-	// Move this work to the game thread.
-	if (IsInGameThread())
-	{
-		FindAndQueueSubtitleFromSoundName(SoundName, PackageName, Duration);
-	}
-	else
-	{
-		ExecuteOnGameThread(
-			TEXT("USubtitlesSubsystem::FindAndQueueSubtitleFromSoundName"),
-			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this), SoundName, PackageName, Duration]()
-			{
-				if (TStrongObjectPtr<USubtitlesSubsystem> ThisPin = WeakThis.Pin())
-				{
-					ThisPin->FindAndQueueSubtitleFromSoundName(SoundName, PackageName, Duration);
-				}
-			}
-		);
-	}
-}
-
 void USubtitlesSubsystem::AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("AddActiveSubtitle must be run on the GameThread. This should be done automatically through public functions like QueueSubtitle.")))
@@ -173,39 +141,6 @@ void USubtitlesSubsystem::AddActiveSubtitle(const FSubtitleAssetData& Subtitle, 
 		}
 		
 		AddAndDisplaySubtitle(NewActiveSubtitle);
-	}
-}
-
-void USubtitlesSubsystem::FindAndQueueSubtitleFromSoundName(const FName& SoundName, const FName& PackageName, const float Duration)
-{
-	if (GEngine == nullptr || !GEngine->bSubtitlesEnabled || GEngine->bSubtitlesForcedOff)
-	{
-		return;
-	}
-
-	if (!ensure(AssetRegistry))
-	{
-		UE_LOGFMT(LogSubtitlesAndClosedCaptions, Error, "Couldn't queue subtitles from {SoundName}; the AssetRegistry module wasn't loaded.", SoundName);
-		return;
-	}
-
-	const FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(PackageName, SoundName)));
-
-	// These can't be const because GetAssetUserDataOfClass isn't
-	// FastGetAsset does not load the asset. Don't bother loading if it isn't already.
-	// It's already be loaded by the calling MSS, and this is called too often to do any blocking loads.
-	UObject* SoundWaveAsset = AssetData.FastGetAsset(/* bLoad = false */);
-	USoundWave* AsSoundWave = Cast<USoundWave>(SoundWaveAsset);
-
-	if (IsValid(AsSoundWave))
-	{
-		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(AsSoundWave->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
-		{
-			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
-			{
-				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle, Duration }, ESubtitleTiming::InternallyTimed);
-			}
-		}
 	}
 }
 
