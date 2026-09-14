@@ -3,20 +3,21 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "ExecutionManager.h"
 #include "Containers/Array.h"
-#include "Delegates/Delegate.h"
-#include "UObject/Object.h"
+#include "ExecutionManager.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API EXECUTION_API
 
-class FExecutionPhase;
+class IExecutionPhase;
 
 struct FExecutionPhaseDependencies
 {
-	FExecutionPhase*			OuterPhase = nullptr;
-	TArray<FExecutionPhase*>	RunBeforePhases;
-	TArray<FExecutionPhase*>	RunAfterPhases;
+	IExecutionPhase*			OuterPhase = nullptr;
+	TArray<IExecutionPhase*>	RunBeforePhases;
+	TArray<IExecutionPhase*>	RunAfterPhases;
 
 	void Reset()
 	{
@@ -26,172 +27,124 @@ struct FExecutionPhaseDependencies
 	}
 };
 
-class FExecutionPhase : public IExecutionRegistrar
+/**
+* An execution window bounded by a Begin and an End node: content registered through the phase runs inside it.
+* Phases chain through FExecutionPhaseDependencies, which only needs this surface, so leaf and composite phases mix.
+* The head interfaces below implement their kind's API over GetBegin and GetName, so any phase deriving from them gets it.
+*/
+class IExecutionPhase : public IExecutionRegistrar
 {
 public:
 
 	/**
-	* Creates a new Update Phase
+	* Destroys a phase: unregisters its nodes (and sub phases), deletes it and sets Phase to nullptr; a no-op on nullptr, like delete.
+	* Graph links to a stand alone phase belong to their registrant and must be unregistered before the phase.
 	*
-	* Note: Phases without outside node can be managed more efficiently. 
-	*
-	* @param Name The phase name for debugging purposes
-	* @param Dependencies The set of dependent phases associated with this phase
-	* @param bAllowExternalConnectors Whether we allow the phase update nodes to connect to outside nodes. 
-	*
-	* @return The phase which can be used to register various types of updates. 
-	*/
-	[[nodiscard]] static UE_API FExecutionPhase* Create(FName Name, const FExecutionPhaseDependencies& Dependencies, bool bAllowExternalConnectors);
-
-	/**
-	* Destroys an Update Phase. Sets Phase pointer to nullptr afterwards.
-	*
-	* @param Phase The phase to be destroyed	
-	* @param Manager The manager to use for unregistration, leave to nullptr. 
+	* @param Phase The phase to be destroyed
+	* @param Manager The manager to use for unregistration, leave to nullptr for the global one.
 	*/
 	template<typename PhaseType>
 	static void Destroy(PhaseType*& Phase, FExecutionManager* Manager = nullptr)
 	{
-		DestroyInternal(Phase, Manager);
+		if (!Phase)
+		{
+			return;
+		}
+		IExecutionPhase* Interface = Phase;
+		Interface->UnregisterNodes(Manager ? *Manager : FExecutionManager::Get());
+		delete Interface;
 		Phase = nullptr;
 	}
 
-	/**
-	* Creates and adds a sync node in the phase
-	*
-	* Sync nodes have no callbacks, but can be signalable (must be signaled manually) and can
-	* be used as dependencies.
-	*
-	* @param Name The name of the node for debugging purposes
-	* @param Signalable Indicates this node (and nodes exclusively gated on this node) must be signaled manually
-	* @param Dependencies The set of dependent nodes associated with this node
-	*
-	* @return The connector that can be used to setup dependencies & unregister the update
-	*/
-	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies = FUpdateDependencies()) override;
-
-
-	/**
-	 * Creates and adds a function node in the phase.
-	 *
-	 * Function nodes are invoked depending on their dependencies and their interval.
-	 *
-	 * @param Name The node name; when none, the node takes a phase-derived name
-	 * @param Function The function to call
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which the function will be called.
-	 *
-	 * @return The connector that can be used to setup dependencies & unregister the update
-	 */
-	using IExecutionRegistrar::RegisterFunction;
-	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName Name, TExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f) override;
-
-
-	/**
-	 * Creates and adds an object delegate node in the phase.
-	 *
-	 * Object nodes are invoked depending on their dependencies and their interval, but have batching/multithreading behaviors that
-	 * differentiate them from function nodes. All registrations which only differ by their object are merged together in a single node
-	 * in the graph and are managed as a single unit. The invocation of the update is then batched and can go (occur on multiple threads)
-	 * wide depending on the specific desired behavior.
-	 *
-	 * Due to this merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration.
-	 * @todo-ec Note: this behavior is still tentative, could be supported by making the connector use a handle to the node and support
-	 * merging/unmerging of nodes at the handle level, the cost of this is mostly incurred at the memory level.
-	 *
-	 *
-	 * @param Object The object on which to invoke the function
-	 * @param Function the delegate to invoke
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which the function will be called.
-	 * @param MaxThreadWidth The maximum number of threads who can concurrently invoke this function on a list of objects.
-	 *
-	 * @return The connector that can be used to setup dependencies & unregister the update
-	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
-
-	/**
-	 * Unregisters an update, it'll not be called anymore and all dependents are disconnected from it.
-	 *
-	 * @param Connector The connector that was returned from a registration.
-	 */
-	UE_API void Unregister(FUpdateConnector& Node);
-
-
-	/**
-	 * Modifies an update node so that it'll run after a specified node.
-	 *
-	 * @param Node The connector that'll be modified
-	 * @param RunAfter The connector that node will run after
-	 */
-	UE_API void RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAfter);
-
-	/**
-	 * Modifies an update node so that it'll run before a specified node.
-	 *
-	 * @param Node The connector that'll be modified
-	 * @param RunBefore The connector that node will run before
-	 */
-	UE_API void RunBefore(FUpdateConnector& Node, FUpdateConnector& RunBefore);
-
-	/**
-	 * Advanced: content registered into the phase afterwards runs after this connector in addition
-	 * to the phase Begin (the Begin anchor is kept so content stays inside the window if the
-	 * connector's node is later unregistered). Used by stand alone phase entry links (see
-	 * FStandAloneExecutionPhase::ScheduleAtEntryOf).
-	 */
-	UE_API void SetWindowStartConnector(const FUpdateConnector& Connector);
-
-	FUpdateConnectorWeak GetBegin() { return BeginConnector; }
-	FUpdateConnectorWeak GetEnd() { return EndConnector; }
+	virtual FUpdateConnectorWeak GetBegin() = 0;
+	virtual FUpdateConnectorWeak GetEnd() = 0;
 
 	// A stand alone phase's graph starts at its own continuation: nothing can be ordered ahead of it
-	bool IsStandAlone() const { return bStandAlonePhase; }
+	virtual bool IsStandAlone() const = 0;
 
-	// Whether any window content was registered through this phase (see ScheduleAtEntryOf ordering)
-	bool HasRegisteredWindowContent() const { return bHasWindowContent; }
+	virtual FName GetName() const = 0;
 
 protected:
-	FUpdateConnector BeginConnector;
-	FUpdateConnector EndConnector;
-	// When active, phase updates anchor after this connector in addition to Begin (see SetWindowStartConnector)
-	FUpdateConnectorWeak WindowStartConnector;
+	// Never deleted through the interface: Destroy releases the nodes first
+	virtual ~IExecutionPhase() = default;
 
-	FName						Name;
-	FExecutionPhaseDependencies	PhaseDependencies;
-
-	bool						bAllowExternalConnectors = false;
-	bool						bStandAlonePhase = false;
-	bool						bHasWindowContent = false;
-
-	UE_API FExecutionPhase();
-	virtual ~FExecutionPhase() = default;
-	UE_API void InitializePhase(FName InName, const FExecutionPhaseDependencies& Dependencies, bool bInAllowExternalConnectors, bool bContinuationBegin, bool bStandAlone);
-	UE_API virtual void UnregisterNodes(FExecutionManager* Manager);
-	UE_API void InitDependencies(FUpdateDependencies& Dependencies);
-	UE_API bool ValidateNodesCanBeOrdered(FUpdateConnector& NodeA, FUpdateConnector& NodeB);
-
-	static UE_API void DestroyInternal(FExecutionPhase* Phase, FExecutionManager* Manager);
+	// Releases the phase nodes, or a composite's sub phases (see Destroy)
+	virtual void UnregisterNodes(FExecutionManager& Manager) = 0;
 };
 
 /**
-* A phase whose entry node is a continuation instead of a regular sync node: when the containing graph
-* reaches the phase, execution suspends and an external Continue runs the phase window.
+* A leaf phase of the given head kind: a Begin and an End node bracket the window,
+* and content registered through the phase is anchored between them.
+* Begin is a sync node or, for continuation heads, the continuation node (see the head kinds below).
 */
-class FContinuableExecutionPhase : public FExecutionPhase
+template<typename HeadType>
+class TExecutionPhase final : public HeadType::InterfaceType
 {
 public:
 
 	/**
-	* Creates a new continuable Update Phase (see class comment).
+	* Creates a new phase
 	*
-	* @param Name The phase name, also used for the entry continuation node
+	* @param Name The phase name for debugging purposes, also the entry continuation node name for continuation heads
 	* @param Dependencies The set of dependent phases associated with this phase
-	* @param bAllowExternalConnectors Whether we allow the phase update nodes to connect to outside nodes.
 	*
 	* @return The phase which can be used to register various types of updates.
 	*/
-	[[nodiscard]] static UE_API FContinuableExecutionPhase* Create(FName Name, const FExecutionPhaseDependencies& Dependencies, bool bAllowExternalConnectors);
+	[[nodiscard]] UE_API static TExecutionPhase* Create(FName Name, const FExecutionPhaseDependencies& Dependencies) requires (!HeadType::bStandAlone);
+
+	/**
+	* Creates a new stand alone phase; the kind takes no phase dependencies (see IStandAloneExecutionPhase).
+	*
+	* @param Name The phase name, also used for the entry continuation node
+	*
+	* @return The phase which can be used to register various types of updates.
+	*/
+	[[nodiscard]] UE_API static TExecutionPhase* Create(FName Name) requires (HeadType::bStandAlone);
+
+	//~ Begin IExecutionRegistrar Interface
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterSyncNode(FName InName, bool Signalable, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override;
+	using IExecutionRegistrar::RegisterFunction;
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterFunction(FName InName, TExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f) override;
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
+	// Anchored inside the window like any other content, unordered against it unless the dependencies say otherwise
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterGraphLink(FName InName, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override;
+	//~ End IExecutionRegistrar Interface
+
+	//~ Begin IExecutionPhase Interface
+	virtual FUpdateConnectorWeak GetBegin() override { return BeginConnector; }
+	virtual FUpdateConnectorWeak GetEnd() override { return EndConnector; }
+	UE_API virtual bool IsStandAlone() const override;
+	virtual FName GetName() const override
+	{
+		return Name;
+	}
+	//~ End IExecutionPhase Interface
+
+private:
+	UE_NONCOPYABLE(TExecutionPhase)
+	TExecutionPhase() = default;
+	// Destruction goes through IExecutionPhase::Destroy so the phase nodes unregister first
+	virtual ~TExecutionPhase() override = default;
+
+	// @todo-ec : should we return phase handles and manage the phase objects internally? would avoid some object lifetime complications
+	UE_API void InitializePhase(FName InName, const FExecutionPhaseDependencies& Dependencies);
+
+	UE_API virtual void UnregisterNodes(FExecutionManager& Manager) override;
+
+	UE_API FUpdateDependencies WindowDependencies(const FUpdateDependencies& InDependencies) const;
+
+	FUpdateConnector	BeginConnector;
+	FUpdateConnector	EndConnector;
+	FName				Name;
+};
+
+/**
+* A phase whose Begin node is a continuation instead of a regular sync node: when the containing graph
+* reaches the phase, execution suspends and an external Continue runs the phase window.
+*/
+class IContinuableExecutionPhase : public IExecutionPhase
+{
+public:
 
 	/**
 	* Defensively continues the phase: runs the window if the graph is suspended on (or, for stand
@@ -209,73 +162,58 @@ public:
 	UE_API bool ContinuationIsEmpty();
 
 protected:
-	UE_API FContinuableExecutionPhase();
-	// Destruction goes through FExecutionPhase::Destroy so the phase nodes unregister first
-	virtual ~FContinuableExecutionPhase() = default;
+	virtual ~IContinuableExecutionPhase() = default;
 };
 
 /**
-* A phase whose graph starts at its own stand alone continuation: nothing can be ordered ahead of
-* it, and it can be continued at any time in the frame, any number of times. Phases chained after
-* it (RunAfterPhases) or nested inside it (OuterPhase) join its graph by design and are carried by
-* its re-entry; signal propagation dependencies cross into other graphs without merging them.
-* Scheduling (Schedule/ScheduleBetween/ScheduleAtEntryOf) places auto-continue link nodes in other
-* graphs that run it automatically when their execution reaches them; the links' ordering
-* dependencies order the links inside their hosting graphs, never the stand alone graph's own
-* nodes.
+* A phase whose graph starts at its own stand alone continuation: nothing can be ordered ahead of it,
+* and it can be continued at any time in the frame, any number of times.
+* Phases chained after it (RunAfterPhases) or nested inside it (OuterPhase) join its graph by design
+* and are carried by its re-entry; signal propagation dependencies cross into other graphs without merging them.
+* IExecutionRegistrar::RegisterGraphLink places auto-continue links to its Begin in other graphs, owned by their registrant;
+* the links' ordering dependencies order the links inside their hosting graphs, never the stand alone graph's own nodes.
+* Stand alone phases take no phase dependencies: their graph is only reachable through Continue and graph links.
 */
-class FStandAloneExecutionPhase final : public FContinuableExecutionPhase
+class IStandAloneExecutionPhase : public IContinuableExecutionPhase
 {
-public:
-
-	/**
-	* Creates a new stand alone Update Phase (see class comment). Stand alone phases take no phase
-	* dependencies: their graph is only reachable through Continue and graph links.
-	*
-	* @param Name The phase name, also used for the entry continuation node
-	* @param bAllowExternalConnectors Whether we allow the phase update nodes to connect to outside nodes.
-	*
-	* @return The phase which can be used to register various types of updates.
-	*/
-	[[nodiscard]] static UE_API FStandAloneExecutionPhase* Create(FName Name, bool bAllowExternalConnectors);
-
-	/**
-	* Schedules this phase at the point described by the given dependencies: an auto-continue link node
-	* is registered there (in any graph) and this phase's graph is run inline when execution reaches it.
-	*
-	* @param LinkName The name of the link node for debugging purposes
-	* @param Dependencies The set of dependent nodes placing the link node
-	*/
-	UE_API void Schedule(FName LinkName, const FUpdateDependencies& Dependencies);
-
-	/**
-	* Schedules this phase between two phases: right after AfterPhase's window, before BeforePhase begins.
-	* BeforePhase must not be a stand alone phase (nothing can be ordered ahead of its continuation).
-	* A stand alone AfterPhase is only valid when BeforePhase already belongs to that phase's chain:
-	* the link's ordering edges merge the graphs involved, and a merge that brings foreign head nodes
-	* into a stand alone graph fails the stand-alone-first validation at the next rebuild.
-	*
-	* @param AfterPhase The phase whose window end places the link
-	* @param BeforePhase The phase the link must run before
-	*/
-	UE_API void ScheduleBetween(FExecutionPhase& AfterPhase, FExecutionPhase& BeforePhase);
-
-	/**
-	* Schedules this phase at the entry of the given phase's window. Content registered into that phase
-	* afterwards runs after the link - schedule at entry before registering the window content.
-	*
-	* @param Phase The phase hosting the link at its window entry
-	*/
-	UE_API void ScheduleAtEntryOf(FExecutionPhase& Phase);
-
 protected:
-	// Auto-continue links to this phase, owned by the phase and unregistered with it
-	TArray<FUpdateConnector> Links;
-
-	UE_API FStandAloneExecutionPhase();
-	// Destruction goes through FExecutionPhase::Destroy so the phase nodes and links unregister first
-	virtual ~FStandAloneExecutionPhase() = default;
-	UE_API virtual void UnregisterNodes(FExecutionManager* Manager) override;
+	virtual ~IStandAloneExecutionPhase() = default;
 };
+
+/**
+* Head kinds: the interface a phase of the kind exposes and how its Begin node registers.
+* Regular: Begin is a sync node, the window runs when the containing graph reaches it.
+* Continuable: Begin is a continuation, the containing graph suspends there until Continue (see IContinuableExecutionPhase).
+* Stand alone: Begin is a stand alone continuation, the phase owns its graph (see IStandAloneExecutionPhase).
+*/
+struct FRegularPhaseHead
+{
+	using InterfaceType = IExecutionPhase;
+	static constexpr bool bContinuationBegin = false;
+	static constexpr bool bStandAlone = false;
+};
+
+struct FContinuablePhaseHead
+{
+	using InterfaceType = IContinuableExecutionPhase;
+	static constexpr bool bContinuationBegin = true;
+	static constexpr bool bStandAlone = false;
+};
+
+struct FStandAlonePhaseHead
+{
+	using InterfaceType = IStandAloneExecutionPhase;
+	static constexpr bool bContinuationBegin = true;
+	static constexpr bool bStandAlone = true;
+};
+
+using FExecutionPhase = TExecutionPhase<FRegularPhaseHead>;
+using FContinuableExecutionPhase = TExecutionPhase<FContinuablePhaseHead>;
+using FStandAloneExecutionPhase = TExecutionPhase<FStandAlonePhaseHead>;
+
+// Defined and instantiated for the three head kinds in ExecutionPhase.cpp, exported through the members' UE_API
+extern template class TExecutionPhase<FRegularPhaseHead>;
+extern template class TExecutionPhase<FContinuablePhaseHead>;
+extern template class TExecutionPhase<FStandAlonePhaseHead>;
 
 #undef UE_API

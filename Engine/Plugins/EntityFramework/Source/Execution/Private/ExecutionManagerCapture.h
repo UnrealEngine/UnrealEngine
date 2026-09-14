@@ -60,7 +60,7 @@ public:
 	void OnSignal(const FUpdateConnector& Connector);
 	void OnExecuteStart(float DT);
 	void OnExecuteEnd();
-	void OnContinueStart(FUpdateConnectorRef FromConnector, float DT);
+	void OnContinueStart(const FUpdateConnector& FromConnector, float DT);
 	void OnContinueEnd();
 	void OnNodeExeStart(uint32 NodeId);
 	void OnNodeExeEnd(uint32 NodeId);

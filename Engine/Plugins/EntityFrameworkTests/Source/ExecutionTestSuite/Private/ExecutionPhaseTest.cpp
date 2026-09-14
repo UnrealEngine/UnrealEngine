@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExecutionPhase.h"
+#include "CompositeExecutionPhase.h"
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
 #include "Misc/AutomationTest.h"
@@ -31,9 +32,10 @@ namespace FExecutionPhaseTest
 		bool bOperationSucceeded ;
 		uint32 ExecutionOrder ;
 		TObjectPtr<UContentScopeRepository> ContentScopeRepository = nullptr;
-		// Failure-path safety net: phases registered here are destroyed by AfterEach before the
+		// Failure-path safety net: phases and connectors registered here are released by AfterEach before the
 		// manager is deleted, even when an ENTITY_TEST early-return skips a test's tail
-		TArray<FExecutionPhase*> ScratchPhases;
+		TArray<IExecutionPhase*> ScratchPhases;
+		TArray<TUniquePtr<FUpdateConnector>> ScratchConnectors;
 
 		template<typename PhaseType>
 		PhaseType* TrackPhase(PhaseType* Phase)
@@ -42,13 +44,11 @@ namespace FExecutionPhaseTest
 			return Phase;
 		}
 
-		// For tests that must destroy a tracked phase mid-body (e.g. a link-owning phase before
-		// its anchor nodes unregister); removes it from the safety net to avoid a double destroy
-		template<typename PhaseType>
-		void DestroyTrackedPhase(PhaseType*& Phase)
+		// For connectors that must go before the scratch phases, such as graph links targeting or anchored into them
+		FUpdateConnector& TrackConnector(FUpdateConnector&& Connector)
 		{
-			ScratchPhases.Remove(Phase);
-			FExecutionPhase::Destroy(Phase);
+			ScratchConnectors.Add(MakeUnique<FUpdateConnector>(MoveTemp(Connector)));
+			return *ScratchConnectors.Last();
 		}
 	END_DEFINE_SPEC(FExecutionPhaseTestFixture)
 
@@ -77,6 +77,7 @@ namespace FExecutionPhaseTest
 				bOperationSucceeded = false;
 				ExecutionOrder = 1;
 				ScratchPhases.Reset();
+				ScratchConnectors.Reset();
 				verse::test_phase_user::ResetCounter();
 			});
 
@@ -85,20 +86,20 @@ namespace FExecutionPhaseTest
 				It("CreationAndDestruction", [this]()
 					{
 						FExecutionPhaseDependencies Deps;
-						Engine = FExecutionPhase::Create(FName("Engine"), Deps, true);
+						Engine = FExecutionPhase::Create(FName("Engine"), Deps);
 
 						ENTITY_TEST_NOT_NULL("PhaseMustBeCreated", Engine);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
-						EngineBegin = FExecutionPhase::Create(FName("EngineBegin"), Deps, false);
+						EngineBegin = FExecutionPhase::Create(FName("EngineBegin"), Deps);
 
 						ENTITY_TEST_NOT_NULL("PhaseMustBeCreated", EngineBegin);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
 						Deps.RunAfterPhases.Add(EngineBegin);
-						EngineEnd = FExecutionPhase::Create(FName("EngineEnd"), Deps, false);
+						EngineEnd = FExecutionPhase::Create(FName("EngineEnd"), Deps);
 
 						ENTITY_TEST_NOT_NULL("PhaseMustBeCreated", EngineEnd);
 
@@ -117,28 +118,28 @@ namespace FExecutionPhaseTest
 				BeforeEach([this]()
 					{
 						FExecutionPhaseDependencies Deps;
-						Engine = FExecutionPhase::Create(FName("Engine"), Deps, true);
+						Engine = FExecutionPhase::Create(FName("Engine"), Deps);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
-						EngineBegin = FExecutionPhase::Create(FName("EngineBegin"), Deps, false);
+						EngineBegin = FExecutionPhase::Create(FName("EngineBegin"), Deps);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
 						Deps.RunAfterPhases.Add(EngineBegin);
-						EngineEnd = FExecutionPhase::Create(FName("EngineEnd"), Deps, false);
+						EngineEnd = FExecutionPhase::Create(FName("EngineEnd"), Deps);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
 						Deps.RunBeforePhases.Add(EngineEnd);
 						Deps.RunAfterPhases.Add(EngineBegin);
-						EnginePhysic = FExecutionPhase::Create(FName("Physic"), Deps, false);
+						EnginePhysic = FExecutionPhase::Create(FName("Physic"), Deps);
 
 						Deps.Reset();
 						Deps.OuterPhase = Engine;
 						Deps.RunBeforePhases.Add(EnginePhysic);
 						Deps.RunAfterPhases.Add(EngineBegin);
-						EngineGameplay= FExecutionPhase::Create(FName("Gameplay"), Deps, false);
+						EngineGameplay= FExecutionPhase::Create(FName("Gameplay"), Deps);
 
 					});
 
@@ -272,7 +273,7 @@ namespace FExecutionPhaseTest
 						uint32 WindowOrder = 0;
 
 						FExecutionPhaseDependencies Deps;
-						FContinuableExecutionPhase* Phase = TrackPhase(FContinuableExecutionPhase::Create(FName("ContinuablePhase"), Deps, false));
+						FContinuableExecutionPhase* Phase = TrackPhase(FContinuableExecutionPhase::Create(FName("ContinuablePhase"), Deps));
 
 						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
 							{
@@ -298,10 +299,10 @@ namespace FExecutionPhaseTest
 						uint32 SecondWindowOrder = 0;
 
 						FExecutionPhaseDependencies Deps;
-						FExecutionPhase* FirstPhase = TrackPhase(FExecutionPhase::Create(FName("FirstPhase"), Deps, false));
+						FExecutionPhase* FirstPhase = TrackPhase(FExecutionPhase::Create(FName("FirstPhase"), Deps));
 
 						Deps.RunAfterPhases.Add(FirstPhase);
-						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("SecondPhase"), Deps, false));
+						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("SecondPhase"), Deps));
 
 						FUpdateConnector FirstWindow = FirstPhase->RegisterFunction([&](float DT)
 							{
@@ -331,7 +332,7 @@ namespace FExecutionPhaseTest
 						// A stand alone phase lives in its own graph and can be continued at any time
 						uint32 WindowRuns = 0;
 
-						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("StandAlonePhase"), false));
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("StandAlonePhase")));
 
 						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
 							{
@@ -359,11 +360,11 @@ namespace FExecutionPhaseTest
 						uint32 HeadWindowRuns = 0;
 						uint32 SecondWindowRuns = 0;
 
-						FStandAloneExecutionPhase* HeadPhase = TrackPhase(FStandAloneExecutionPhase::Create(FName("ChainHeadPhase"), false));
+						FStandAloneExecutionPhase* HeadPhase = TrackPhase(FStandAloneExecutionPhase::Create(FName("ChainHeadPhase")));
 
 						FExecutionPhaseDependencies Deps;
 						Deps.RunAfterPhases.Add(HeadPhase);
-						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("ChainSecondPhase"), Deps, false));
+						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("ChainSecondPhase"), Deps));
 
 						FUpdateConnector HeadWindow = HeadPhase->RegisterFunction([&](float DT)
 							{
@@ -406,7 +407,7 @@ namespace FExecutionPhaseTest
 								HostOrder = ExecutionOrder++;
 							}, FUpdateDependencies());
 
-						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("LinkedPhase"), false));
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("LinkedPhase")));
 
 						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
 							{
@@ -415,7 +416,7 @@ namespace FExecutionPhaseTest
 
 						FUpdateDependencies LinkDeps;
 						LinkDeps.RunAfter.Add(Host);
-						Phase->Schedule(FName("LinkedPhaseLink"), LinkDeps);
+						FUpdateConnector& Link = TrackConnector(ExecutionManager->RegisterGraphLink(FName("LinkedPhaseLink"), Phase->GetBegin(), LinkDeps));
 
 						ExecutionManager->Execute();
 
@@ -427,51 +428,230 @@ namespace FExecutionPhaseTest
 						ENTITY_TEST_EQUAL("Expecting the window to run again on demand", WindowOrder, 3);
 
 						ExecutionManager->Unregister(Window);
-						// The phase owns the link anchored to Host: destroy it (links first) before
-						// unregistering Host, or the link would lose its anchor while scheduled
-						DestroyTrackedPhase(Phase);
+						// The link goes before its anchor (Host) and before the phase it runs, which the safety net destroys
+						ExecutionManager->Unregister(Link);
 						ExecutionManager->Unregister(Host);
 					});
+			});
 
-				It("EntryLink", [this]()
+		Describe("CompositePhases", [this]()
+			{
+				It("SubPhasesRunInOrder", [this]()
 					{
-						// An entry link runs the stand alone phase at the entry of the host phase's window,
-						// before content registered afterwards
-						uint32 LinkedOrder = 0;
-						uint32 HostWindowOrder = 0;
+						// Pre, Main and Post run in order; registering through the composite lands in Main, a phase
+						// nested into Main runs inside the Main sub phase, and a phase ordered before the whole composite
+						// runs before its Pre sub phase
+						uint32 BeforeOrder = 0;
+						uint32 PreOrder = 0;
+						uint32 MainOrder = 0;
+						uint32 NestedOrder = 0;
+						uint32 PostOrder = 0;
 
-						// The host goes first: the safety net destroys in reverse creation order, and
-						// the link-owning phase must be destroyed before the host it anchors to
 						FExecutionPhaseDependencies Deps;
-						FContinuableExecutionPhase* Host = TrackPhase(FContinuableExecutionPhase::Create(FName("EntryLinkHost"), Deps, false));
+						FCompositeExecutionPhase* Composite = TrackPhase(FCompositeExecutionPhase::Create(FName("Composite"), Deps));
 
-						FStandAloneExecutionPhase* LinkedPhase = TrackPhase(FStandAloneExecutionPhase::Create(FName("EntryLinkedPhase"), false));
+						// The sub phases are reached through the head-agnostic interface
+						ICompositeExecutionPhase* SubPhases = Composite;
 
-						FUpdateConnector LinkedWindow = LinkedPhase->RegisterFunction([&](float DT)
+						Deps.OuterPhase = &SubPhases->GetMainPhase();
+						FExecutionPhase* Nested = TrackPhase(FExecutionPhase::Create(FName("NestedInMain"), Deps));
+
+						Deps.Reset();
+						Deps.RunBeforePhases.Add(Composite);
+						FExecutionPhase* Before = TrackPhase(FExecutionPhase::Create(FName("BeforeComposite"), Deps));
+
+						// Registered in reverse sub phase order: the sub phases decide, not the registration order
+						FUpdateConnector PostContent = SubPhases->GetPostPhase().RegisterFunction([this, &PostOrder](float DT)
 							{
-								LinkedOrder = ExecutionOrder++;
+								PostOrder = ExecutionOrder++;
 							});
-
-						LinkedPhase->ScheduleAtEntryOf(*Host);
-
-						// Registered after the entry link, runs after it
-						FUpdateConnector HostWindow = Host->RegisterFunction([&](float DT)
+						FUpdateConnector NestedContent = Nested->RegisterFunction([this, &NestedOrder](float DT)
 							{
-								HostWindowOrder = ExecutionOrder++;
+								NestedOrder = ExecutionOrder++;
+							});
+						FUpdateConnector MainContent = Composite->RegisterFunction([this, &MainOrder](float DT)
+							{
+								MainOrder = ExecutionOrder++;
+							});
+						FUpdateConnector PreContent = SubPhases->GetPrePhase().RegisterFunction([this, &PreOrder](float DT)
+							{
+								PreOrder = ExecutionOrder++;
+							});
+						FUpdateConnector BeforeContent = Before->RegisterFunction([this, &BeforeOrder](float DT)
+							{
+								BeforeOrder = ExecutionOrder++;
 							});
 
 						ExecutionManager->Execute();
 
-						ENTITY_TEST_EQUAL("Nothing should run before the host phase is continued", LinkedOrder, 0);
-						ENTITY_TEST_EQUAL("Nothing should run before the host phase is continued", HostWindowOrder, 0);
+						ENTITY_TEST_EQUAL("Expecting the phase ordered before the composite to run 1st", BeforeOrder, 1);
+						ENTITY_TEST_EQUAL("Expecting the Pre content to run 2nd", PreOrder, 2);
+						ENTITY_TEST_TRUE("Expecting the Main content to run after Pre and before Post", MainOrder > PreOrder && MainOrder < PostOrder);
+						ENTITY_TEST_TRUE("Expecting the nested phase to run after Pre and before Post", NestedOrder > PreOrder && NestedOrder < PostOrder);
+						ENTITY_TEST_EQUAL("Expecting the Post content to run last", PostOrder, 5);
+
+						ExecutionManager->Unregister(BeforeContent);
+						ExecutionManager->Unregister(PreContent);
+						ExecutionManager->Unregister(MainContent);
+						ExecutionManager->Unregister(NestedContent);
+						ExecutionManager->Unregister(PostContent);
+					});
+
+				It("EntryLinks", [this]()
+					{
+						// Stand alone graphs registered into the Pre sub phase run at the window entry, ahead of the
+						// Main content whether it registered before or after the links
+						uint32 FirstLinkedOrder = 0;
+						uint32 SecondLinkedOrder = 0;
+						uint32 EarlyContentOrder = 0;
+						uint32 LateContentOrder = 0;
+
+						// The links are released at the end of the test, before anything they target or anchor to
+						FExecutionPhaseDependencies Deps;
+						FContinuableCompositeExecutionPhase* Host = TrackPhase(FContinuableCompositeExecutionPhase::Create(FName("EntryLinkHost"), Deps));
+
+						FUpdateConnector EarlyContent = Host->RegisterFunction([this, &EarlyContentOrder](float DT)
+							{
+								EarlyContentOrder = ExecutionOrder++;
+							});
+
+						FStandAloneExecutionPhase* FirstLinked = TrackPhase(FStandAloneExecutionPhase::Create(FName("FirstLinkedPhase")));
+						FStandAloneExecutionPhase* SecondLinked = TrackPhase(FStandAloneExecutionPhase::Create(FName("SecondLinkedPhase")));
+
+						FUpdateConnector FirstLinkedWindow = FirstLinked->RegisterFunction([this, &FirstLinkedOrder](float DT)
+							{
+								FirstLinkedOrder = ExecutionOrder++;
+							});
+						FUpdateConnector SecondLinkedWindow = SecondLinked->RegisterFunction([this, &SecondLinkedOrder](float DT)
+							{
+								SecondLinkedOrder = ExecutionOrder++;
+							});
+
+						FUpdateConnector& FirstLink = TrackConnector(Host->GetPrePhase().RegisterGraphLink(FName("FirstEntryLink"), FirstLinked->GetBegin()));
+						FUpdateConnector& SecondLink = TrackConnector(Host->GetPrePhase().RegisterGraphLink(FName("SecondEntryLink"), SecondLinked->GetBegin()));
+
+						FUpdateConnector LateContent = Host->RegisterFunction([this, &LateContentOrder](float DT)
+							{
+								LateContentOrder = ExecutionOrder++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Nothing should run before the host phase is continued", ExecutionOrder, 1);
 
 						Host->Continue(0.0f);
 
-						ENTITY_TEST_EQUAL("Expecting the linked stand alone window to run 1st", LinkedOrder, 1);
-						ENTITY_TEST_EQUAL("Expecting the host window content to run 2nd", HostWindowOrder, 2);
+						ENTITY_TEST_TRUE("Expecting the 1st linked window to run before the Main content", FirstLinkedOrder > 0 && FirstLinkedOrder < EarlyContentOrder && FirstLinkedOrder < LateContentOrder);
+						ENTITY_TEST_TRUE("Expecting the 2nd linked window to run before the Main content", SecondLinkedOrder > 0 && SecondLinkedOrder < EarlyContentOrder && SecondLinkedOrder < LateContentOrder);
+						ENTITY_TEST_EQUAL("Expecting the four updates to have run", ExecutionOrder, 5);
 
+						ExecutionManager->Unregister(EarlyContent);
+						ExecutionManager->Unregister(LateContent);
+						ExecutionManager->Unregister(FirstLinkedWindow);
+						ExecutionManager->Unregister(SecondLinkedWindow);
+						ExecutionManager->Unregister(FirstLink);
+						ExecutionManager->Unregister(SecondLink);
+					});
+
+				It("ExitLink", [this]()
+					{
+						// A stand alone graph linked between Main and Post runs after the Main content and before the Post content
+						uint32 MainOrder = 0;
+						uint32 LinkedOrder = 0;
+						uint32 PostOrder = 0;
+
+						FExecutionPhaseDependencies Deps;
+						FCompositeExecutionPhase* Host = TrackPhase(FCompositeExecutionPhase::Create(FName("ExitLinkHost"), Deps));
+						FStandAloneExecutionPhase* Linked = TrackPhase(FStandAloneExecutionPhase::Create(FName("ExitLinkedPhase")));
+
+						FUpdateConnector MainContent = Host->RegisterFunction([this, &MainOrder](float DT)
+							{
+								MainOrder = ExecutionOrder++;
+							});
+						FUpdateConnector PostContent = Host->GetPostPhase().RegisterFunction([this, &PostOrder](float DT)
+							{
+								PostOrder = ExecutionOrder++;
+							});
+						FUpdateConnector LinkedWindow = Linked->RegisterFunction([this, &LinkedOrder](float DT)
+							{
+								LinkedOrder = ExecutionOrder++;
+							});
+
+						// Between two sub phases there is no window to register into: the manager places the link by its dependencies
+						FUpdateDependencies LinkDeps;
+						LinkDeps.RunAfter.Add(Host->GetMainPhase().GetEnd());
+						LinkDeps.RunBefore.Add(Host->GetPostPhase().GetBegin());
+						FUpdateConnector& Link = TrackConnector(ExecutionManager->RegisterGraphLink(FName("ExitLink"), Linked->GetBegin(), LinkDeps));
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Expecting the Main content to run 1st", MainOrder, 1);
+						ENTITY_TEST_EQUAL("Expecting the linked window to run 2nd", LinkedOrder, 2);
+						ENTITY_TEST_EQUAL("Expecting the Post content to run 3rd", PostOrder, 3);
+
+						ExecutionManager->Unregister(MainContent);
+						ExecutionManager->Unregister(PostContent);
 						ExecutionManager->Unregister(LinkedWindow);
-						ExecutionManager->Unregister(HostWindow);
+						ExecutionManager->Unregister(Link);
+					});
+
+				It("StandAloneComposite", [this]()
+					{
+						// A stand alone composite is continued on demand, runs its three sub phases each time and
+						// carries the phases chained after it
+						uint32 PreRuns = 0;
+						uint32 MainRuns = 0;
+						uint32 PostRuns = 0;
+						uint32 ChainedRuns = 0;
+
+						FStandAloneCompositeExecutionPhase* Composite = TrackPhase(FStandAloneCompositeExecutionPhase::Create(FName("StandAloneComposite")));
+
+						FExecutionPhaseDependencies Deps;
+						Deps.RunAfterPhases.Add(Composite);
+						FExecutionPhase* Chained = TrackPhase(FExecutionPhase::Create(FName("ChainedAfterComposite"), Deps));
+
+						FUpdateConnector PreContent = Composite->GetPrePhase().RegisterFunction([&PreRuns](float DT)
+							{
+								PreRuns++;
+							});
+						FUpdateConnector MainContent = Composite->RegisterFunction([&MainRuns](float DT)
+							{
+								MainRuns++;
+							});
+						FUpdateConnector PostContent = Composite->GetPostPhase().RegisterFunction([&PostRuns](float DT)
+							{
+								PostRuns++;
+							});
+						FUpdateConnector ChainedContent = Chained->RegisterFunction([&ChainedRuns](float DT)
+							{
+								ChainedRuns++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Nothing should run before the composite is continued", PreRuns + MainRuns + PostRuns + ChainedRuns, 0);
+
+						// The head kind API is reached through the interface, leaf or composite alike
+						IContinuableExecutionPhase* Continuable = Composite;
+						ENTITY_TEST_TRUE("Expecting the stand alone composite to be continuable at any time", Continuable->CanBeContinued());
+						Continuable->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the Pre sub phase to have run once", PreRuns, 1);
+						ENTITY_TEST_EQUAL("Expecting the Main sub phase to have run once", MainRuns, 1);
+						ENTITY_TEST_EQUAL("Expecting the Post sub phase to have run once", PostRuns, 1);
+						ENTITY_TEST_EQUAL("Expecting the chained phase to have run once", ChainedRuns, 1);
+
+						Continuable->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the Pre sub phase to have run again", PreRuns, 2);
+						ENTITY_TEST_EQUAL("Expecting the Main sub phase to have run again", MainRuns, 2);
+						ENTITY_TEST_EQUAL("Expecting the Post sub phase to have run again", PostRuns, 2);
+						ENTITY_TEST_EQUAL("Expecting the chained phase to have run again", ChainedRuns, 2);
+
+						ExecutionManager->Unregister(PreContent);
+						ExecutionManager->Unregister(MainContent);
+						ExecutionManager->Unregister(PostContent);
+						ExecutionManager->Unregister(ChainedContent);
 					});
 			});
 
@@ -480,15 +660,16 @@ namespace FExecutionPhaseTest
 				It("RegistersIntoAPhaseThroughTheInterface", [this]()
 					{
 						FExecutionPhaseDependencies Deps;
-						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps, true));
+						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps));
 
 						IExecutionRegistrar& Registrar = *Phase;
 						FUpdateConnector Connector = Registrar.RegisterObject(Obj, &UExecTestObject::Update, FUpdateDependencies());
 
 						ExecutionManager->Execute();
-						ExecutionManager->Unregister(Connector);
+						Registrar.Unregister(Connector);
 
 						ENTITY_TEST_TRUE("Expecting the object to run with the phase window", Obj->bHasRun);
+						ENTITY_TEST_TRUE("Expecting the registrar to release the connector", !Connector.IsConnected());
 					});
 
 				It("RegistersIntoTheGlobalManagerThroughTheInterface", [this]()
@@ -506,7 +687,7 @@ namespace FExecutionPhaseTest
 				It("RegistersNamedFunctionsOnBothPaths", [this]()
 					{
 						FExecutionPhaseDependencies Deps;
-						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps, true));
+						FExecutionPhase* Phase = TrackPhase(FExecutionPhase::Create(FName("RegistrarPhase"), Deps));
 
 						uint32 RunCount = 0;
 						const auto CountRun = [&RunCount](float DT) { ++RunCount; };
@@ -527,10 +708,20 @@ namespace FExecutionPhaseTest
 
 		AfterEach([this]()
 			{
-				// Destroy in reverse creation order so dependents go before their dependencies
+				// Connectors first (links target and anchor into the phases), then the phases in reverse creation
+				// order so dependents go before their dependencies
+				for (TUniquePtr<FUpdateConnector>& Connector : ScratchConnectors)
+				{
+					if (Connector->IsConnected())
+					{
+						ExecutionManager->Unregister(*Connector);
+					}
+				}
+				ScratchConnectors.Reset();
+
 				for (int32 i = ScratchPhases.Num() - 1; i >= 0; --i)
 				{
-					FExecutionPhase::Destroy(ScratchPhases[i]);
+					IExecutionPhase::Destroy(ScratchPhases[i]);
 				}
 				ScratchPhases.Reset();
 

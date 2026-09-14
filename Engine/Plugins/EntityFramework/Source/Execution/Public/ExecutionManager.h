@@ -310,15 +310,19 @@ class FIndexPool
 #pragma endregion
 
 /**
-* The shared registration surface of the execution system,
-* implemented natively by the global FExecutionManager and as a window-anchoring facade over it by FExecutionPhase.
+* The shared registration surface of the execution system, implemented natively by the global FExecutionManager
+* and, as a window-anchoring facade over it, by the phases (IExecutionPhase): TExecutionPhase anchors content inside
+* its own window, TCompositeExecutionPhase forwards it into its Main sub phase.
 * The UWorldExecutionSubsystem phase-or-global resolvers return it,
 * so call sites register the same way whether or not a world execution window is reachable.
 */
 class IExecutionRegistrar
 {
-public:
+protected:
+	// Never deleted through the interface: phases go through IExecutionPhase::Destroy, the manager belongs to its subsystem
 	virtual ~IExecutionRegistrar() = default;
+
+public:
 
 	/**
 	 * Creates and adds a sync node in the implementor's registration scope.
@@ -364,10 +368,10 @@ public:
 	/**
 	 * Creates and adds an object delegate node in the implementor's registration scope.
 	 *
-	 * Object nodes are invoked depending on their dependencies and their interval,
-	 * but have batching/multithreading behaviors that differentiate them from function nodes;
-	 * see the implementors for the merging semantics.
-	 * Due to the merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration.
+	 * Object nodes are invoked depending on their dependencies and their interval, but have batching/multithreading behaviors
+	 * that differentiate them from function nodes: all registrations which only differ by their object are merged into a single
+	 * node managed as a single unit, whose invocation is batched and can go wide over several threads.
+	 * Due to this merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration.
 	 *
 	 * @param Object The object on which to invoke the function
 	 * @param Function The delegate to invoke
@@ -397,6 +401,30 @@ public:
 	{
 		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);
 	}
+
+	/**
+	 * Creates and adds a graph link node in the implementor's registration scope.
+	 *
+	 * When execution reaches the link, the stand alone graph behind the given continuation runs inline
+	 * before the current graph proceeds.
+	 * The caller owns the link and unregisters it before the linked continuation
+	 * and before the nodes it is anchored to (see FExecutionManager::RunLinkedGraph).
+	 *
+	 * @param Name The name of the node for debugging purposes
+	 * @param LinkedContinuation The stand alone continuation to run when the link is reached, a stand alone phase's Begin
+	 * @param Dependencies The set of dependent nodes placing the link
+	 *
+	 * @return The link connector, to unregister the link
+	 */
+	[[nodiscard]] virtual FUpdateConnector RegisterGraphLink(FName Name, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& Dependencies = FUpdateDependencies()) = 0;
+
+	/**
+	 * Unregisters an update, whichever registrar registered it: it will not be called anymore and its dependents are disconnected from it.
+	 * Nodes belong to the manager, so the default forwards there; a registrar that is gone does not take its content with it.
+	 *
+	 * @param Connector The connector that was returned from a registration.
+	 */
+	UE_API virtual void Unregister(FUpdateConnector& Connector);
 };
 
 class FExecutionManager final : public IExecutionRegistrar
@@ -405,61 +433,19 @@ public:
 
 	// Registration & Unregistration
 
-	/**
-	 * Creates and adds a sync node in the update manager
-	 * 
-	 * Sync nodes have no callbacks, but can be signalable (must be signaled manually) and can 
-	 * be used as dependencies. 
-	 * 
-	 * @param Name The name of the node for debugging purposes
-	 * @param Signalable Indicates this node (and nodes exclusively conditionnal on this node) are must be signaled manually
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which this node should be signaled (when signalable), setting an interval is invalid on non signalable nodes.
-	 * 
-	 * @return The connector that can be used to setup dependencies & unregister the update
-	 */
+	//~ Begin IExecutionRegistrar Interface
 	[[nodiscard]] UE_API FUpdateConnector RegisterSyncNode(FName Name, bool Signalable, const FUpdateDependencies& Dependencies/*, float Interval = 0.0f*/) override;
+	using IExecutionRegistrar::RegisterFunction;
+	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f) override;
+	// @todo-ec Object node merging is still tentative: a handle-based connector could support merging/unmerging at the node level, at a memory cost
+	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
+	// Placed by its dependencies alone
+	[[nodiscard]] UE_API FUpdateConnector RegisterGraphLink(FName Name, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& Dependencies) override;
+	UE_API void Unregister(FUpdateConnector& Connector) override;
+	//~ End IExecutionRegistrar Interface
 
 	//@todo-ec :  implement if we feel having the ability to hook tick functions directly is a useful thing
 	//FUpdateConnector RegisterTickFunction(FTickFunction Tick, const FUpdateDependencies& Dependencies, float Interval = 0.0f);
-
-	/**
-	 * Creates and adds a function node in the update manager. 
-	 *
-	 * Function nodes are invoked depending on their dependencies and their interval. 
-	 *
-	 * @param name The node name for debugging purposes
-	 * @param Function The function to call
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which the function will be called.
-	 *
-	 * @return The connector that can be used to setup dependencies & unregister the update
-	 */
-	using IExecutionRegistrar::RegisterFunction;
-	[[nodiscard]] UE_API FUpdateConnector RegisterFunction(FName name, TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f) override;
-
-	/**
-	 * Creates and adds an object delegate node in the update manager.
-	 *
-	 * Object nodes are invoked depending on their dependencies and their interval, but have batching/multithreading behaviors that 
-	 * differentiate them from function nodes. All registrations which only differ by their object are merged together in a single node
-	 * in the graph and are managed as a single unit. The invocation of the update is then batched and can go (occur on multiple threads)
-	 * wide depending on the specific desired behavior. 
-	 * 
-	 * Due to this merging behavior, Object updates can't be modified by RunAfter/RunBefore post registration. 
-	 * @todo-ec Note: this behavior is still tentative, could be supported by making the connector use a handle to the node and support 
-	 * merging/unmerging of nodes at the handle level, the cost of this is mostly incurred at the memory level. 
-	 *  
-	 *
-	 * @param Object The object on which to invoke the function
-	 * @param Function the delegate to invoke
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 * @param Interval The interval at which the function will be called.
-	 * @param MaxThreadWidth The maximum number of threads who can concurrently invoke this function on a list of objects. 
-	 *
-	 * @return The connector that can be used to setup dependencies & unregister the update
-	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1) override;
 
 	/**
 	 * Creates and adds a continuation node.
@@ -471,25 +457,6 @@ public:
 	 * @param bStandAlone The generated graph under this node must start with it (validated after graph generation), allowing Continue() to enter the graph at any time in the frame
 	 */
 	[[nodiscard]] UE_API FUpdateConnector RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies, bool bStandAlone = false);
-
-	/**
-	 * Creates and adds a graph link node.
-	 *
-	 * When execution reaches the link node, the linked stand alone graph is run inline (from its
-	 * continuation) before the current graph proceeds. Links can only target stand alone continuations.
-	 *
-	 * @param Name The name of the node for debugging purposes
-	 * @param LinkedContinuation The stand alone continuation of the graph to run when the link is reached
-	 * @param Dependencies The set of dependent nodes associated with this node
-	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterGraphLink(FName Name, FUpdateConnectorRef LinkedContinuation, const FUpdateDependencies& Dependencies);
-
-	/**
-	 * Unregisters an update, it'll not be called anymore and all dependents are disconnected from it. 
-	 *	 
-	 * @param Connector The connector that was returned from a registration. 
-	 */
-	UE_API void Unregister(FUpdateConnector& Connector);
 
 
 	// Order modifications & signals
@@ -571,7 +538,7 @@ public:
 	 * @param DT delta time of the current frame
 	 * @return true if it successfully executed all nodes in the graphs and no suspension, if false will need to call Continue again to finish execution
 	 */
-	UE_API bool Continue(FUpdateConnectorRef FromConnector, float DT = 0.0f);
+	UE_API bool Continue(const FUpdateConnector& FromConnector, float DT = 0.0f);
 
 	/**
 	 * Determines if the execution graph can be continued from a specific connector. A stand alone
@@ -581,7 +548,7 @@ public:
 	 * @param FromConnector Expected connector to resume execution
 	 * @return true if the graph can be successfully continued from this connector, false otherwise
 	 */
-	UE_API bool CanBeContinued(FUpdateConnectorRef FromConnector);
+	UE_API bool CanBeContinued(const FUpdateConnector& FromConnector);
 
 	/**
 	 * Determines if continuing the execution graph from a specific connector would have executed
@@ -590,7 +557,7 @@ public:
 	 * @param FromConnector Expected connector to resume execution
 	 * @return true if continuation wouldn't have executed anything, false otherwise
 	 */
-	UE_API bool ContinuationIsEmpty(FUpdateConnectorRef FromConnector);
+	UE_API bool ContinuationIsEmpty(const FUpdateConnector& FromConnector);
 
 	/** Returns total memory used for tracking purposes */
 	UE_API SIZE_T GetAllocatedSize() const;

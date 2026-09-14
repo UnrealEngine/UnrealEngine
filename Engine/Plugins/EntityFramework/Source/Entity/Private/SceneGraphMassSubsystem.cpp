@@ -14,7 +14,7 @@ void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// UWorldExecutionSubsystem initializes first so its phase can host the node; a missing phase (ensure'd) leaves this world without publication.
 	UWorldExecutionSubsystem* ExecutionSubsystem = Collection.InitializeDependency<UWorldExecutionSubsystem>();
-	FExecutionPhase* PrePhysicsPhase = ExecutionSubsystem != nullptr ? ExecutionSubsystem->GetPrePhysics() : nullptr;
+	IExecutionPhase* PrePhysicsPhase = ExecutionSubsystem != nullptr ? ExecutionSubsystem->GetPrePhysics() : nullptr;
 	if (ensureMsgf(PrePhysicsPhase != nullptr, TEXT("%hs: no PrePhysics execution phase - SceneGraph transforms will not publish into Mass in this world"), __FUNCTION__))
 	{
 		TransformQueue.PublicationNode = PrePhysicsPhase->RegisterFunction(

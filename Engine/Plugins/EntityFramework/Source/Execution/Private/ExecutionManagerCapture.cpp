@@ -597,7 +597,7 @@ void FExecutionCaptureRecorder::OnExecuteEnd()
 	WriteEventType(*Archive, EExecCaptureEvent::ExecuteEnd);
 }
 
-void FExecutionCaptureRecorder::OnContinueStart(FUpdateConnectorRef FromConnector, float DT)
+void FExecutionCaptureRecorder::OnContinueStart(const FUpdateConnector& FromConnector, float DT)
 {
 	if (!Archive)
 	{

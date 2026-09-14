@@ -82,14 +82,7 @@ namespace verse {
 		{
 			if (ensureMsgf(UExecutionSubsystem::Get(), TEXT("Expecting to have the Execution subsystem to exist by this time")) )
 			{
-				if (Phase)
-				{
-					Phase->RunAfter(Connector, InRunAfter->Connector);
-				}
-				else
-				{
-					UExecutionSubsystem::Get()->GetManager().RunAfter(Connector, InRunAfter->Connector);
-				}
+				UExecutionSubsystem::Get()->GetManager().RunAfter(Connector, InRunAfter->Connector);
 			}
 		}
 	}
@@ -101,14 +94,7 @@ namespace verse {
 		{
 			if (ensureMsgf(UExecutionSubsystem::Get(), TEXT("Expecting to have the Execution subsystem to exist by this time")) )
 			{
-				if (Phase)
-				{
-					Phase->RunBefore(Connector, InRunBefore->Connector);
-				}
-				else
-				{
-					UExecutionSubsystem::Get()->GetManager().RunBefore(Connector, InRunBefore->Connector);
-				}
+				UExecutionSubsystem::Get()->GetManager().RunBefore(Connector, InRunBefore->Connector);
 			}
 		}
 	}
@@ -120,7 +106,7 @@ namespace verse {
 		Super::BeginDestroy();
 	}
 
-	void execution_subscription::Setup(TNotNull<UBaseExecution*> InOwner, TFunction<void(float)> InCallback, const FUpdateDependencies& InDependencies, FExecutionPhase* InPhase, const TVerseFunction<void(FVerseValue const&)>& InVerseCallback)
+	void execution_subscription::Setup(TNotNull<UBaseExecution*> InOwner, TFunction<void(float)> InCallback, const FUpdateDependencies& InDependencies, IExecutionPhase* InPhase, const TVerseFunction<void(FVerseValue const&)>& InVerseCallback)
 	{
 		Owner = InOwner;
 		Callback = InCallback;
@@ -184,14 +170,7 @@ namespace verse {
 		// in the GC waiting to be destroyed so, we're extra safe. 
 		if (UExecutionSubsystem::Get())
 		{
-			if (Phase)
-			{
-				Phase->Unregister(Connector);
-			}
-			else
-			{
-				UExecutionSubsystem::Get()->GetManager().Unregister(Connector);
-			}
+			UExecutionSubsystem::Get()->GetManager().Unregister(Connector);
 		}
 
 		if (IsValid(Owner))

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ExecutionPhase.h"
+#include "CompositeExecutionPhase.h"
 #include "Entity.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "TickEvents.h"
@@ -22,7 +22,6 @@ struct FWorldExecutionPhase : public FTickFunction
 
 protected:
 	UE_API virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
-	UE_API void ExecuteDelegate(float DeltaTime);
 
 	UE_API virtual FString DiagnosticMessage() override;
 	UE_API virtual FName DiagnosticContext(bool bDetailed) override;
@@ -40,14 +39,7 @@ public:
 	 * @param ChainAfterPhase The phase this one's continuation runs after, or nullptr for the chain head
 	 * @param ExecutionPhaseName The graph phase name; defaults to InPhaseName when empty
 	 */
-	UE_API void Initialize(ULevel* Level, ETickingGroup InTickGroup, const FString& InPhaseName, FExecutionPhase* ChainAfterPhase, const FString& ExecutionPhaseName = FString());
-
-	/**
-	 * Creates a stand alone execution phase: no tick function, continued through delegates and graph links.
-	 *
-	 * @param InPhaseName The phase name, used for diagnostics and the continuation node
-	 */
-	UE_API void InitializeStandAlone(const FString& InPhaseName);
+	UE_API void Initialize(ULevel* Level, ETickingGroup InTickGroup, const FString& InPhaseName, IExecutionPhase* ChainAfterPhase, const FString& ExecutionPhaseName = FString());
 
 	/**
 	 * Destroys the execution phase and unregisters the tick function.
@@ -55,9 +47,8 @@ public:
 	UE_API void Deinitialize(FExecutionManager* Manager);
 
 	FString PhaseName;
-	FContinuableExecutionPhase* ExecutionPhase = nullptr;
-	// Used for gettting called other moments than tick functions
-	FDelegateHandle DelegateHandle;
+	// The tick window: a continuable phase chained after the previous tick's, or the stand alone chain head
+	IContinuableExecutionPhase* ExecutionPhase = nullptr;
 };
 
 // It is unsafe to copy FTickFunctions and any subclasses of FTickFunction should specify the type trait WithCopy = false
@@ -80,6 +71,7 @@ public:
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 	TNonNullPtr<verse::tick_events> GetTickEvents() const
@@ -88,8 +80,8 @@ public:
 	}
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	
-	FExecutionPhase* GetPrePhysics() const
+
+	IExecutionPhase* GetPrePhysics() const
 	{
 		return PrePhysics.ExecutionPhase;
 	}
@@ -98,38 +90,39 @@ public:
 	{
 		return &PrePhysics;
 	}
-	FExecutionPhase* GetTransformComputation() const
+	IExecutionPhase* GetTransformComputation() const
 	{
 		return TransformComputation;
 	}
-	FExecutionPhase* GetPrePhysicsTransformUpdated() const
+	ICompositeExecutionPhase* GetPrePhysicsTransformUpdated() const
 	{
 		return PrePhysicsTransformUpdated;
 	}
-	FExecutionPhase* GetStartPhysics() const
+	IExecutionPhase* GetStartPhysics() const
 	{
 		return StartPhysics.ExecutionPhase;
-	} 
-	FExecutionPhase* GetDuringPhysics() const
+	}
+	IExecutionPhase* GetDuringPhysics() const
 	{
 		return DuringPhysics.ExecutionPhase;
-	} 
-	FExecutionPhase* GetEndPhysics() const
+	}
+	IExecutionPhase* GetEndPhysics() const
 	{
 		return EndPhysics.ExecutionPhase;
-	} 
-	FExecutionPhase* GetPostPhysics() const
+	}
+	IExecutionPhase* GetPostPhysics() const
 	{
 		return PostPhysics.ExecutionPhase;
-	} 
-	FExecutionPhase* GetEndFrame() const
+	}
+	FStandAloneCompositeExecutionPhase* GetEndFrame() const
 	{
-		return EndFrame.ExecutionPhase;
+		return EndFrame;
 	}
 
 	/**
 	 * Phase-or-global resolvers: the named execution window of the given world,
 	 * or the global execution manager when the world, its execution subsystem, or the phase is unavailable.
+	 * Composite windows resolve to their Main sub phase.
 	 */
 	static UE_API IExecutionRegistrar& GetPrePhysicsTransformUpdatedOrGlobal(const UWorld* World);
 	static UE_API IExecutionRegistrar& GetTransformComputationOrGlobal(const UWorld* World);
@@ -143,17 +136,41 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UExecutionSubsystem>	ExecutionSystem;
-	
+
 	FWorldExecutionPhase PrePhysics;
-	/** Stand-alone graph computing the transform hierarchy; scheduled between the Gameplay and TransformUpdated windows, and at the entry of the EndFrame window. */
+	/**
+	 * Stand-alone graph computing the transform hierarchy.
+	 * Linked at the entry of the PrePhysicsTransformUpdated and EndFrame windows.
+	 */
 	FStandAloneExecutionPhase* TransformComputation = nullptr;
-	/** Window at the end of the PrePhysics tick: consumers of the finalized transforms run here, right before the physics simulation. */
-	FExecutionPhase* PrePhysicsTransformUpdated = nullptr;
+	/**
+	 * Links running TransformComputation in the PrePhysicsTransformUpdated and EndFrame Pre sub phases.
+	 * Released before the phase and the windows they anchor to.
+	 */
+	FUpdateConnector TransformComputationPrePhysicsLink;
+	FUpdateConnector TransformComputationEndFrameLink;
+	/**
+	 * Window at the end of the PrePhysics tick: consumers of the finalized transforms run in its Main sub phase,
+	 * right before the physics simulation.
+	 * Its Pre sub phase hosts the graphs that must run ahead of them.
+	 */
+	FCompositeExecutionPhase* PrePhysicsTransformUpdated = nullptr;
 	FWorldExecutionPhase StartPhysics;
 	FWorldExecutionPhase DuringPhysics;
 	FWorldExecutionPhase EndPhysics;
 	FWorldExecutionPhase PostPhysics;
-	FWorldExecutionPhase EndFrame;
+	/**
+	 * Stand-alone window continued at the end of the world tick through EndFrameDelegateHandle.
+	 * Its Pre sub phase hosts the TransformComputation entry link.
+	 */
+	FStandAloneCompositeExecutionPhase* EndFrame = nullptr;
+	FDelegateHandle EndFrameDelegateHandle;
+
+	/** Removes the end frame delegate from whichever world delegate it was bound to. */
+	void UnregisterEndFrameDelegate();
+
+	/** Releases the delegate, the links and every phase Initialize created; a no-op once they are gone. */
+	void ReleasePhases(FExecutionManager& Manager);
 };
 
 #undef UE_API

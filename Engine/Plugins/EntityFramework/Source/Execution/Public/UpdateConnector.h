@@ -5,32 +5,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 struct FUpdateNodeBase;
-struct FUpdateConnector;
 namespace verse{ class execution_subscription; }
-
-struct FUpdateConnectorRef
-{
-	FUpdateConnectorRef(FUpdateConnector& InConnector)
-	{
-		Connector = &InConnector;
-	}
-
-	operator FUpdateConnector& ()
-	{
-		return *Connector;
-	}
-
-	operator const FUpdateConnector& () const 
-	{
-		return *Connector;
-	}
-	
-
-private:
-
-	friend FUpdateConnector;
-	FUpdateConnector* Connector;
-};
 
 struct FUpdateConnector
 {

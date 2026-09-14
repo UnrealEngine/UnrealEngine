@@ -3914,10 +3914,9 @@ namespace FExecutionManagerTest
 			It("IdleGraphReEntersFromItsFirstNodeContinuation", [this]()
 			{
 				EXECUTION_MANAGER_TEST_HARNESS
-				// The world execution phases rely on this: a continuation that heads its graph
-				// re-enters it whenever the graph is idle, without being declared stand alone
-				// (see FWorldExecutionPhase::ExecuteDelegate). Registering the continuation with
-				// RunBefore severs the window's Root auto-edge, making it the graph's first node.
+				// A continuation that heads its graph re-enters it whenever the graph is idle, declared
+				// stand alone or not (see IContinuableExecutionPhase::Continue). Registering the continuation
+				// with RunBefore severs the window's Root auto-edge, making it the graph's first node.
 				FUpdateDependencies Deps;
 				int  WindowRunCount = 0;
 

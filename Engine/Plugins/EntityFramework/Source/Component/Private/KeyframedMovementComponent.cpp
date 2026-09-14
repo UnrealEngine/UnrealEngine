@@ -806,7 +806,7 @@ void keyframed_movement_component::InterpolateAndApply(const FKeyframeBoundaries
 	}
 }
 
-FExecutionPhase* keyframed_movement_component::GetAnimationTickExecutionPhase() const
+IExecutionPhase* keyframed_movement_component::GetAnimationTickExecutionPhase() const
 {
 	if (const UWorld* World = GetWorld())
 	{
@@ -910,17 +910,17 @@ void keyframed_movement_component::SetAnimationTickEnabled(const bool bAnimation
 		return;
 	}
 
-	if (FExecutionPhase* ExecutionPhase = GetAnimationTickExecutionPhase())
+	if (bAnimationEnabled)
 	{
-		// Enable/Disable tick
-		if (bAnimationEnabled)
+		if (IExecutionPhase* ExecutionPhase = GetAnimationTickExecutionPhase())
 		{
 			AnimationTickConnector = ExecutionPhase->RegisterObject(this, static_cast<TUObjectExecuteFn>(&keyframed_movement_component::OnPrePhysics), FUpdateDependencies{});
 		}
-		else
-		{
-			ExecutionPhase->Unregister(AnimationTickConnector);
-		}
+	}
+	else if (FExecutionManager* Manager = FExecutionManager::TryGet())
+	{
+		// The world phase may already be gone at teardown; releasing the node only needs the manager
+		Manager->Unregister(AnimationTickConnector);
 	}
 }
 

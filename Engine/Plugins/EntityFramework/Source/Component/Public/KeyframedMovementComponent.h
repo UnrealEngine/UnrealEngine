@@ -40,7 +40,7 @@
  * subclassing to users and have a way to run client-side user code.
  */
 
-class FExecutionPhase;
+class IExecutionPhase;
 namespace verse { class listenable; }
 
 namespace verse {
@@ -288,7 +288,7 @@ private:
 	void SeekTo(FKeyframeBoundaries& OutKeyframeBoundaries, double AnimationTimestamp, double& OutTimeInKeyframe);
 	FKeyframeIndexAndDirection GetNextKeyframeIndexAndDirection(const FKeyframeIndexAndDirection& CurrentKeyframe);
 	void InterpolateAndApply(const FKeyframeBoundaries CurrentBoundaries, const double ElapsedTimeInKeyframe);
-	FExecutionPhase* GetAnimationTickExecutionPhase() const;
+	IExecutionPhase* GetAnimationTickExecutionPhase() const;
 
 	void NotifyKeyframeReached(const int64 LastKeyframePassed, const bool bWasInReverse);
 	void NotifyMovementComplete();

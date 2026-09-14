@@ -641,19 +641,19 @@ FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpda
 	return Result;
 }
 
-FUpdateConnector FExecutionManager::RegisterGraphLink(FName Name, FUpdateConnectorRef LinkedContinuation, const FUpdateDependencies& Dependencies)
+FUpdateConnector FExecutionManager::RegisterGraphLink(FName Name, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& Dependencies)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::RegisterGraphLink);
 
-	FUpdateNodeBase* LinkedNode = ((FUpdateConnector&)LinkedContinuation).UpdateNode;
-	checkf(((FUpdateConnector&)LinkedContinuation).IsActive() && LinkedNode->IsValid(), TEXT("Expecting a live registered connector to link to"));
+	FUpdateNodeBase* LinkedNode = LinkedContinuation.UpdateNode;
+	checkf(LinkedContinuation.IsActive() && LinkedNode->IsValid(), TEXT("Expecting a live registered connector to link to"));
 	checkf(LinkedNode->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)LinkedNode)->bStandAlone, TEXT("Graph links can only target stand alone continuations"));
 
 	FGraphLinkNode& LinkNode = GraphLinkNodes.Allocate();
 	check(LinkNode.AllocIndex != INDEX_NONE);
 	LinkNode.Type = FUpdateNodeBase::GraphLink;
 	LinkNode.Name = Name;
-	LinkNode.LinkedContinuation = (FUpdateConnector&)LinkedContinuation;
+	LinkNode.LinkedContinuation = LinkedContinuation;
 	LinkNode.Index = IndexPool.AcquireIndex();
 	++NumLiveNodes;
 
@@ -666,7 +666,7 @@ FUpdateConnector FExecutionManager::RegisterGraphLink(FName Name, FUpdateConnect
 	ConditionalValidate();
 
 	FUpdateConnector Result(LinkNode);
-	UE_EXEC_CAPTURE(OnRegisterGraphLink(Name, (FUpdateConnector&)LinkedContinuation, Dependencies, Result));
+	UE_EXEC_CAPTURE(OnRegisterGraphLink(Name, LinkedContinuation, Dependencies, Result));
 	return Result;
 }
 
@@ -1216,6 +1216,14 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 	// valid when Signal(Node) is called. See the D1 loop in TryIncrementalInsert.
 }
 
+void IExecutionRegistrar::Unregister(FUpdateConnector& Connector)
+{
+	if (FExecutionManager* Manager = FExecutionManager::TryGet())
+	{
+		Manager->Unregister(Connector);
+	}
+}
+
 void FExecutionManager::Unregister(FUpdateConnector& Connector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Unregister);
@@ -1302,6 +1310,20 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 		{
 			Connector.Reset();
 			return;
+		}
+	}
+
+	// A stand alone continuation must outlive the graph links targeting it (see RunLinkedGraph): a link left behind
+	// is a teardown-order bug at the caller, named here once instead of on every reach. Runs at the actual removal,
+	// so links unregistered ahead of the continuation are already gone when their removal was deferred.
+	if (UpdateNode->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)UpdateNode)->bStandAlone)
+	{
+		for (FGraphLinkNode& Link : GraphLinkNodes)
+		{
+			if (Link.IsValid() && Link.LinkedContinuation.IsActive() && Link.LinkedContinuation.UpdateNode == UpdateNode)
+			{
+				UE_LOGF(LogExecutionManager, Warning, "Unregistering stand alone continuation '%ls' while graph link '%ls' still targets it", *UpdateNode->GetName(), *Link.Name.ToString());
+			}
 		}
 	}
 
@@ -3586,9 +3608,9 @@ bool FExecutionManager::Execute(float DT)
 	return bAllGraphHaveFinishExecuting;
 }
 
-bool FExecutionManager::CanBeContinued(FUpdateConnectorRef FromConnector)
+bool FExecutionManager::CanBeContinued(const FUpdateConnector& FromConnector)
 {
-	FUpdateNodeBase* FromNode = ((FUpdateConnector&)FromConnector).UpdateNode;
+	FUpdateNodeBase* FromNode = FromConnector.UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
 	checkf(FromNode->Type == FUpdateNodeBase::Continuation, TEXT("Expecting a continuation update node to continue on"));
 
@@ -3602,18 +3624,17 @@ bool FExecutionManager::CanBeContinued(FUpdateConnectorRef FromConnector)
 		}
 
 		// The graph is not suspended: only its first node can (re)enter it, at any time in the
-		// frame. Declared stand alone continuations are validated to be that first node; the
-		// implicit head-of-graph form covers the world execution phases, whose re-ticked worlds
-		// enter the phase chain from its head.
+		// frame. Declared stand alone continuations are validated to be that first node; an
+		// undeclared continuation that happens to head its graph re-enters it the same way.
 		return FromGraph->UpdateNodeList.Num() > 0 && FromGraph->UpdateNodeList[0] == FromNode;
 	}
 
 	return false;
 }
 
-bool FExecutionManager::ContinuationIsEmpty(FUpdateConnectorRef FromConnector)
+bool FExecutionManager::ContinuationIsEmpty(const FUpdateConnector& FromConnector)
 {
-	FUpdateNodeBase* FromNode = ((FUpdateConnector&)FromConnector).UpdateNode;
+	FUpdateNodeBase* FromNode = FromConnector.UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
 
 	const FExecutionSubGraph* FromGraph = FromNode->SubGraph;
@@ -3698,13 +3719,13 @@ SIZE_T FExecutionManager::GetAllocatedSize() const
 	return AllocatedSize;
 }
 
-bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
+bool FExecutionManager::Continue(const FUpdateConnector& FromConnector, float DT)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Continue);
 	UE_EXEC_CAPTURE_SCOPED(OnContinueStart(FromConnector, DT), OnContinueEnd());
 
-	FUpdateNodeBase* FromNode = ((FUpdateConnector&)FromConnector).UpdateNode;
+	FUpdateNodeBase* FromNode = FromConnector.UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
 
 	const FExecutionSubGraph* FromGraph = FromNode->SubGraph;

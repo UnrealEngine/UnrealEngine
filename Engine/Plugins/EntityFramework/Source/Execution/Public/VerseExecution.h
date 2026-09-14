@@ -28,7 +28,7 @@ public:
 
 	UE_API void BeginDestroy() override;
 
-	void SetPhase(FExecutionPhase* InPhase)
+	void SetPhase(IExecutionPhase* InPhase)
 	{
 		Phase = InPhase;
 	}
@@ -51,7 +51,7 @@ public:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
-	FExecutionPhase* Phase = nullptr;
+	IExecutionPhase* Phase = nullptr;
 	TArray<TObjectPtr<verse::execution_subscription>> RegisteredSubscriptions;
 
 	TObjectPtr<verse::execution_subscription> AwaitSubscription;
@@ -74,7 +74,7 @@ namespace verse
 
 	public:
 		EXECUTION_API void Cancel();
-		EXECUTION_API void Setup(TNotNull<UBaseExecution*> InOwner, TFunction<void(float)> InCallback, const FUpdateDependencies& InDependencies, FExecutionPhase* InPhase = nullptr, const TVerseFunction<void(FVerseValue const&)>& InVerseCallback = { EDefaultConstructVerseFunction::UnsafeDoNotUse });
+		EXECUTION_API void Setup(TNotNull<UBaseExecution*> InOwner, TFunction<void(float)> InCallback, const FUpdateDependencies& InDependencies, IExecutionPhase* InPhase = nullptr, const TVerseFunction<void(FVerseValue const&)>& InVerseCallback = { EDefaultConstructVerseFunction::UnsafeDoNotUse });
 		EXECUTION_API bool RegisterFunction();
 		EXECUTION_API bool UnregisterFunction();
 
@@ -84,7 +84,7 @@ namespace verse
 	private:
 
 		TObjectPtr<UBaseExecution> Owner;
-		FExecutionPhase* Phase = nullptr;
+		IExecutionPhase* Phase = nullptr;
 		FUpdateDependencies Dependencies;
 		TFunction<void(float)> Callback;
 		TVerseFunction<void(FVerseValue const&)> VerseCallback = { EDefaultConstructVerseFunction::UnsafeDoNotUse };
