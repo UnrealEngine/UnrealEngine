@@ -108,6 +108,12 @@ namespace AutomationTool.Tasks
 		public string? AccessToken { get; set; }
 
 		/// <summary>
+		/// Opt-in: reapply Host/Namespace/BaselineBranch env var overrides after reading the project ini
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool ReapplyEnvHostOverride { get; set; } = false;
+
+		/// <summary>
 		/// Set this to use the latest match if multiple artifacts are possible matches
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -324,6 +330,10 @@ namespace AutomationTool.Tasks
 				{
 					// initialize from the explicitly defined project name property for backwards compatibility reasons, this is usually read by the -ProjectFile argument to UAT
 					options.ReadFromIni(projectPath);
+					if (_parameters.ReapplyEnvHostOverride)
+					{
+						options.ReadFromEnv();
+					}
 				}
 			});
 
