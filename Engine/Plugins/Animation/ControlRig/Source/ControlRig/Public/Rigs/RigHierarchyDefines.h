@@ -7,6 +7,7 @@
 #include "EulerTransform.h"
 #include "ControlRigObjectVersion.h"
 #include "RigName.h"
+#include "UObject/Class.h"
 #include "RigHierarchyDefines.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -2229,6 +2230,15 @@ private:
 	
 	TOptional<FRigElementKey> Element;
 	TOptional<FRigComponentKey> Component;
+};
+
+template<>
+struct TStructOpsTypeTraits<FRigHierarchyKey> : public TStructOpsTypeTraitsBase2<FRigHierarchyKey>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 // As of 5.8 Key and Index are owned values (previously const-refs into live element storage).
