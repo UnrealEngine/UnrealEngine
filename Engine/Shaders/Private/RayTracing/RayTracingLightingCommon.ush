@@ -344,7 +344,7 @@ void AccumulateResults(
 
 	if (ShouldDoDirectLighting && Payload.IsValid())
 	{
-		FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
+		FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 
 		// Local lights
 		for (uint GridLightIndex = 0; GridLightIndex < CullData.NumLights; ++GridLightIndex)

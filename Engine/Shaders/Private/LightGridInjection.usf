@@ -1023,17 +1023,24 @@ void LightGridInjectionCS(
 #endif // LightGridInjectionCS
 
 
-#ifdef SHADER_DEBUG_LIGHT_GRID_PS
+#if defined(SHADER_DEBUG_LIGHT_GRID_PS) || defined(SHADER_DEBUG_WORLD_LIGHT_GRID_CS)
 
 #define SUPPORT_CONTACT_SHADOWS 0
-#include "/Engine/Private/ShaderPrint.ush"
+#include "MiniFontCommon.ush"
 #include "ColorMap.ush"
 #include "ScreenPass.ush"
 
 Texture2D<float4> DepthTexture;
 FScreenTransform ScreenToPrimaryScreenPos;
-uint DebugMode;
 uint MaxThreshold;
+
+#endif // SHADER_DEBUG_LIGHT_GRID_PS || SHADER_DEBUG_WORLD_LIGHT_GRID_CS
+
+#ifdef SHADER_DEBUG_LIGHT_GRID_PS
+
+#include "/Engine/Private/ShaderPrint.ush"
+
+uint DebugMode;
 
 void DebugLightGridPS(
 	in float4 SVPos : SV_POSITION,
@@ -1121,6 +1128,85 @@ void DebugLightGridPS(
 }
 
 #endif // SHADER_DEBUG_LIGHT_GRID_PS
+
+#ifdef SHADER_DEBUG_WORLD_LIGHT_GRID_CS
+
+RWTexture2D<float4> RWSceneColor;
+int4 OutputViewRect;
+
+FCulledWorldLightList GetCulledWorldLightListAtPixel(float2 PixelPosDynRes)
+{
+	const float DeviceZ = DepthTexture.Load(int3(PixelPosDynRes, 0)).r;
+	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(PixelPosDynRes + 0.5f, DeviceZ, 1.0f));
+	return GetCulledWorldLightList(TranslatedWorldPosition);
+}
+
+// Figure out whether pixel is on border between WorldLightGrid cells
+bool IsOnWorldLightGridCellBorder(uint2 PixelPos, uint CellId)
+{
+	const int2 ViewSizeDynRes = int2(View.ViewSizeAndInvSize.xy);
+	const int2 NeighborOffsets[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+
+	bool bBorder = false;
+	UNROLL
+	for (uint NeighborIndex = 0; NeighborIndex < 4; ++NeighborIndex)
+	{
+		const int2 NeighborPixelPos = int2(PixelPos) + NeighborOffsets[NeighborIndex];
+		const float2 NeighborPixelPosDynRes = ApplyScreenTransform(float2(NeighborPixelPos), ScreenToPrimaryScreenPos);
+		const int2 NeighborLocalPixelPosDynRes = int2(NeighborPixelPosDynRes.xy - View.ViewRectMin.xy);
+		if (all(NeighborLocalPixelPosDynRes >= 0) && all(NeighborLocalPixelPosDynRes < ViewSizeDynRes))
+		{
+			bBorder = bBorder || (GetCulledWorldLightListAtPixel(NeighborPixelPosDynRes).LightGridOffset != CellId);
+		}
+	}
+	return bBorder;
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DebugWorldLightGridCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelPos = uint2(OutputViewRect.xy) + DispatchThreadId;
+	if (any(PixelPos >= uint2(OutputViewRect.zw)))
+	{
+		return;
+	}
+
+	float4 SceneColor = RWSceneColor[PixelPos];
+
+	const float2 PixelPosDynRes = ApplyScreenTransform(PixelPos, ScreenToPrimaryScreenPos);
+	const uint2 LocalPixelPosDynRes = (PixelPosDynRes.xy - View.ViewRectMin.xy);
+	if (all(LocalPixelPosDynRes < uint2(View.ViewSizeAndInvSize.xy)))
+	{
+		const FCulledWorldLightList CulledLightList = GetCulledWorldLightListAtPixel(PixelPosDynRes);
+		if (CulledLightList.LightGridOffset != ~0u)
+		{
+			const uint NumLightsInGridCell = CulledLightList.NumLights;
+
+			if (NumLightsInGridCell > 0)
+			{
+				SceneColor.xyz = GetHSVDebugColor(float(NumLightsInGridCell) / MaxThreshold);
+			}
+
+			// Print number of grid cell elements at the center of each 64x64 pixel tile
+			{
+				const uint DebugTileSize = 64;
+				const float2 TileCenterPixelPosDynRes = (LocalPixelPosDynRes / DebugTileSize + 0.5) * DebugTileSize + View.ViewRectMin.xy;
+				const int2 TextTopLeftPosition = int2((TileCenterPixelPosDynRes - ScreenToPrimaryScreenPos.zw) / ScreenToPrimaryScreenPos.xy); // invert ScreenToPrimaryScreenPos transform
+				const float3 FontColor = float3(1.0, 1.0, 1.0);
+				PrintSmallUint(PixelPos, SceneColor.xyz, FontColor, TextTopLeftPosition, CulledLightList.NumLights);
+			}
+
+			if (IsOnWorldLightGridCellBorder(PixelPos, CulledLightList.LightGridOffset))
+			{
+				SceneColor.xyz = float3(0.25, 0.25, 0.25);
+			}
+		}
+	}
+
+	RWSceneColor[PixelPos] = SceneColor;
+}
+
+#endif // SHADER_DEBUG_WORLD_LIGHT_GRID_CS
 
 #ifdef FeedbackStatusCS
 

@@ -179,7 +179,7 @@ float3 SampleDirectLighting(
 {
 	float3 CameraVector = -ViewDirection;
 
-	FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
+	FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 
 	FLightSampler LightSampler;
 	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;

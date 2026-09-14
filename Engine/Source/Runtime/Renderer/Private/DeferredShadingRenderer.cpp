@@ -1314,7 +1314,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 #endif // RHI_RAYTRACING
 
-bool FDeferredShadingSceneRenderer::ShouldBuildWorldSpaceLightGrid(const FViewInfo& View) const
+bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& View) const
 {
 #if RHI_RAYTRACING
 	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])

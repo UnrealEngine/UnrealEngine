@@ -236,7 +236,7 @@ FLightViewData GetLightViewData(int LightId, uint EyeIndex)
 	return Out;
 }
 
-struct FWorldSpaceCulledLightList
+struct FCulledWorldLightList
 {
 	uint NumLights;
 	uint LightGridOffset;
@@ -248,55 +248,58 @@ struct FWorldSpaceCulledLightList
 
 	uint GetForwardLightIndex(uint LightNum)
 	{
-		return ForwardLightStruct.WorldSpaceLightDataGrid[LightGridOffset + LightNum];
+		return ForwardLightStruct.WorldLightDataGrid[LightGridOffset + LightNum];
 	}
 };
 
-/*
- * Use a 2D grid built along the longest axes of the bounding boxes of all finite light sources.
-*/
-FWorldSpaceCulledLightList GetWorldSpaceCulledLightList(float3 TranslatedWorldPosition)
+float GetWorldLightGridClipmapExtent(uint ClipmapIndex)
 {
-	FWorldSpaceCulledLightList Result = (FWorldSpaceCulledLightList)0;
+	return ForwardLightStruct.WorldLightGridFirstClipmapExtent * float(1u << ClipmapIndex);
+}
+
+uint GetWorldLightGridClipmapIndex(float3 TranslatedWorldPosition)
+{
+	const float3 Distance3 = abs(TranslatedWorldPosition);
+	const float Distance = max3(Distance3.x, Distance3.y, Distance3.z);
+	const float Extent0 = ForwardLightStruct.WorldLightGridFirstClipmapExtent;
+	return Distance <= Extent0 ? 0u : uint(ceil(log2(Distance / Extent0)));
+}
+
+int3 GetWorldLightGridCellCoord(float3 TranslatedWorldPosition, uint ClipmapIndex)
+{
+	const int Resolution = ForwardLightStruct.WorldLightGridResolution;
+	const float ClipmapExtent = GetWorldLightGridClipmapExtent(ClipmapIndex);
+	return clamp(int3(floor(Resolution * (TranslatedWorldPosition + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, Resolution - 1);
+}
+
+uint ComputeWorldLightGridCellIndex(int3 CellCoordinate, uint ClipmapIndex)
+{
+	const uint Resolution = ForwardLightStruct.WorldLightGridResolution;
+	return CellCoordinate.x + Resolution * (CellCoordinate.y + Resolution * (CellCoordinate.z + Resolution * ClipmapIndex));
+}
+
+/**
+ * Returns list of local lights affecting given TranslatedWorldPosition using WorldLightGrid
+ */
+FCulledWorldLightList GetCulledWorldLightList(float3 TranslatedWorldPosition)
+{
+	FCulledWorldLightList Result = (FCulledWorldLightList)0;
 	Result.NumLights = 0;
 	Result.LightGridOffset = ~0u;
 
-	const uint Resolution = ForwardLightStruct.WorldSpaceLightGridResolution;
-	const float3 BoundMin = ForwardLightStruct.WorldSpaceLightGridBoundMin;
-	const float3 BoundMax = ForwardLightStruct.WorldSpaceLightGridBoundMax;
-
-	if (Resolution > 0 &&
-		all(BoundMin <= TranslatedWorldPosition) &&
-		all(TranslatedWorldPosition <= BoundMax))
+	const uint ClipmapIndex = GetWorldLightGridClipmapIndex(TranslatedWorldPosition);
+	if (ClipmapIndex >= ForwardLightStruct.WorldLightGridNumClipmaps)
 	{
-		const float3 P = TranslatedWorldPosition - BoundMin;
-		const float3 D = BoundMax - BoundMin;
-		const int2 UVx = clamp(int2(floor(Resolution * P.yz / D.yz)), 0, (int)Resolution - 1);
-		const int2 UVy = clamp(int2(floor(Resolution * P.xz / D.xz)), 0, (int)Resolution - 1);
-		const int2 UVz = clamp(int2(floor(Resolution * P.xy / D.xy)), 0, (int)Resolution - 1);
-
-		const uint LightGridNx = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVx, 0, 0));
-		const uint LightGridNy = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVy, 1, 0));
-		const uint LightGridNz = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVz, 2, 0));
-
-		const uint LightGridAxis = ForwardLightStruct.WorldSpaceLightGridAxis;
-		const uint LightGridMaxCount = ForwardLightStruct.WorldSpaceLightGridMaxCount;
-
-		uint LightGridN = LightGridNx;
-		uint LightGridOffset = LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * Resolution));
-		if ((LightGridAxis >= 3 && LightGridNy < LightGridN) || LightGridAxis == 1)
-		{
-			LightGridN = LightGridNy;
-			LightGridOffset = LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * Resolution));
-		}
-		if ((LightGridAxis >= 3 && LightGridNz < LightGridN) || LightGridAxis == 2)
-		{
-			LightGridN = LightGridNz;
-			LightGridOffset = LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * Resolution));
-		}
-		Result.LightGridOffset = LightGridOffset;
-		Result.NumLights = min(LightGridN, LightGridMaxCount);
+		return Result;
 	}
+
+	const uint Resolution = ForwardLightStruct.WorldLightGridResolution;
+	const int3 CellCoordinate = GetWorldLightGridCellCoord(TranslatedWorldPosition, ClipmapIndex);
+	const uint LightGridN = ForwardLightStruct.WorldLightGrid.Load(int4(CellCoordinate.xy, CellCoordinate.z + ClipmapIndex * Resolution, 0));
+	const uint LightGridMaxCount = ForwardLightStruct.WorldLightGridMaxCount;
+
+	Result.LightGridOffset = LightGridMaxCount * ComputeWorldLightGridCellIndex(CellCoordinate, ClipmapIndex);
+	Result.NumLights = min(LightGridN, LightGridMaxCount);
 
 	return Result;
 }
