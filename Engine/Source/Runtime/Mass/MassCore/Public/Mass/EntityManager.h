@@ -454,7 +454,15 @@ public:
 	 */
 	UE_API void AddFragmentListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<const UScriptStruct*> FragmentList);
 
-	UE_API void AddFragmentInstanceListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<FInstancedStruct> FragmentInstanceList);
+	/**
+	 *  Adds the fragment types carried by FragmentInstanceList that the entity lacks and writes every listed value.
+	 *  Values are in place before the composition-added observers run.
+	 */
+	void AddFragmentInstanceListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<FInstancedStruct> FragmentInstanceList);
+
+	template<UE::Mass::CStructType TStruct>
+	void AddFragmentInstanceListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<TStruct> FragmentInstanceList);
+
 	UE_API void RemoveFragmentFromEntity(FMassEntityHandle EntityHandle, const UScriptStruct* FragmentType);
 	UE_API void RemoveFragmentListFromEntity(FMassEntityHandle EntityHandle, TConstArrayView<const UScriptStruct*> FragmentList);
 
@@ -1944,6 +1952,11 @@ bool FMassEntityManager::BatchCreateRelations(TArrayView<FMassEntityHandle> Subj
 	return BatchCreateRelations(UE::Mass::FTypeManager::MakeTypeHandle(T::StaticStruct()), Subjects, Objects);
 }
 
+inline void FMassEntityManager::AddFragmentInstanceListToEntity(FMassEntityHandle EntityHandle, TConstArrayView<FInstancedStruct> FragmentInstanceList)
+{
+	AddFragmentInstanceListToEntity<FInstancedStruct>(EntityHandle, FragmentInstanceList);
+}
+
 inline void FMassEntityManager::SetEntityFragmentValues(FMassEntityHandle EntityHandle, TArrayView<const FInstancedStruct> FragmentInstanceList)
 {
 	SetEntityFragmentValues<FInstancedStruct>(EntityHandle, FragmentInstanceList);
@@ -1959,6 +1972,9 @@ inline void FMassEntityManager::BatchSetEntityFragmentValues(TConstArrayView<FMa
 	BatchSetEntityFragmentValues<FInstancedStruct>(EntityCollections, FragmentInstanceList);
 }
 
+extern template UE_API void FMassEntityManager::AddFragmentInstanceListToEntity<FInstancedStruct>(FMassEntityHandle EntityHandle, TConstArrayView<FInstancedStruct> FragmentInstanceList);
+extern template UE_API void FMassEntityManager::AddFragmentInstanceListToEntity<FStructView>(FMassEntityHandle EntityHandle, TConstArrayView<FStructView> FragmentInstanceList);
+extern template UE_API void FMassEntityManager::AddFragmentInstanceListToEntity<FConstStructView>(FMassEntityHandle EntityHandle, TConstArrayView<FConstStructView> FragmentInstanceList);
 extern template UE_API void FMassEntityManager::SetEntityFragmentValues<FInstancedStruct>(FMassEntityHandle EntityHandle, TConstArrayView<FInstancedStruct> FragmentInstanceList);
 extern template UE_API void FMassEntityManager::SetEntityFragmentValues<FStructView>(FMassEntityHandle EntityHandle, TConstArrayView<FStructView> FragmentInstanceList);
 extern template UE_API void FMassEntityManager::SetEntityFragmentValues<FConstStructView>(FMassEntityHandle EntityHandle, TConstArrayView<FConstStructView> FragmentInstanceList);

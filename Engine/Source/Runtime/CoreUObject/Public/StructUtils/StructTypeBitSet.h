@@ -8,6 +8,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/FunctionFwd.h"
 #include <type_traits>
+#include <utility>
 
 /**
  * Default number of 32-bit words a bitset container stores inline before spilling to the heap, i.e. the number
@@ -1503,12 +1504,33 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 	/**
 	 * This constructor is only available for UScriptStructs.
 	 * Initializes the bitset with an array view of FInstancedStruct.
+	 * Kept beside the deduced overload below so containers, mutable views and braced lists still convert to the parameter: deduction never applies conversions.
 	 * @param InitList - The array view of FInstancedStruct.
 	 */
 	template<typename T = TBaseStruct, typename = typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived>::Type>
 	explicit TStructTypeBitSet(TConstArrayView<FInstancedStruct> InitList)
 	{
-		for (const FInstancedStruct& StructInstance : InitList)
+		AddStructInstances(InitList);
+	}
+
+	/**
+	 * This constructor is only available for UScriptStructs.
+	 * Initializes the bitset with an array view of struct instances or struct views: any element type exposing GetScriptStruct(), such as FStructView or FConstStructView.
+	 * @param InitList - The array view of struct instances or views.
+	 */
+	template<typename TStructType, typename T = TBaseStruct
+		, typename = typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived
+			&& std::is_convertible_v<decltype(std::declval<const TStructType&>().GetScriptStruct()), const UScriptStruct*>>::Type>
+	explicit TStructTypeBitSet(TConstArrayView<TStructType> InitList)
+	{
+		AddStructInstances(InitList);
+	}
+
+private:
+	template<typename TStructType>
+	void AddStructInstances(TConstArrayView<TStructType> InitList)
+	{
+		for (const TStructType& StructInstance : InitList)
 		{
 			if (StructInstance.GetScriptStruct())
 			{
@@ -1517,7 +1539,6 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 		}
 	}
 
-private:
 	/** 
 	 * A private constructor for creating an instance straight from TBitArrays. 
 	 * Note that this constructor needs to remain private to ensure consistency of stored values with data tracked 
