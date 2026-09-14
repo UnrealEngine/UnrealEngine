@@ -1731,7 +1731,8 @@ namespace FEntityTest
 							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
 						const int32 NumElementsRegistered = CountRegisteredNavigationElements(World);
-						if (!TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment) || NumElementsRegistered == INDEX_NONE)
+						TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment);
+						if (RegisteredFragment == nullptr || NumElementsRegistered == INDEX_NONE)
 						{
 							return;
 						}
@@ -1757,7 +1758,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* UpdatedFragment = UpdatedView.IsValid()
 							? UpdatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment))
+						TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment);
+						if (UpdatedFragment == nullptr)
 						{
 							return;
 						}
@@ -1802,7 +1804,8 @@ namespace FEntityTest
 							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
 						const int32 NumElementsRegistered = CountRegisteredNavigationElements(World);
-						if (!TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment)
+						TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment);
+						if (RegisteredFragment == nullptr
 							|| !TestTrue(TEXT("The producer should have registered a valid element"), RegisteredFragment->IsRegistered())
 							|| NumElementsRegistered == INDEX_NONE)
 						{
@@ -1819,7 +1822,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* ReleasedFragment = ReleasedView.IsValid()
 							? ReleasedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("Becoming irrelevant must keep the navigation fragment"), ReleasedFragment)
+						TestNotNull(TEXT("Becoming irrelevant must keep the navigation fragment"), ReleasedFragment);
+						if (ReleasedFragment == nullptr
 							|| !TestFalse(TEXT("Becoming irrelevant must release the element"), ReleasedFragment->IsRegistered())
 							|| !TestTrue(TEXT("The settle check armed by the move must still be in flight"), ReleasedFragment->bSettleCheckScheduled))
 						{
@@ -1833,7 +1837,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* ReAddedFragment = ReAddedView.IsValid()
 							? ReAddedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("Becoming relevant again must keep the navigation fragment"), ReAddedFragment))
+						TestNotNull(TEXT("Becoming relevant again must keep the navigation fragment"), ReAddedFragment);
+						if (ReAddedFragment == nullptr)
 						{
 							return;
 						}
@@ -1877,7 +1882,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* UpdatedFragment = UpdatedView.IsValid()
 							? UpdatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment))
+						TestNotNull(TEXT("A settings change must keep the navigation fragment"), UpdatedFragment);
+						if (UpdatedFragment == nullptr)
 						{
 							return;
 						}
@@ -1934,7 +1940,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
 							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("Becoming relevant must add the navigation fragment"), RegisteredFragment))
+						TestNotNull(TEXT("Becoming relevant must add the navigation fragment"), RegisteredFragment);
+						if (RegisteredFragment == nullptr)
 						{
 							return;
 						}
@@ -2070,7 +2077,8 @@ namespace FEntityTest
 						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
 							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
 							: nullptr;
-						if (!TestNotNull(TEXT("Coming back relevant must add the navigation fragment"), RegisteredFragment))
+						TestNotNull(TEXT("Coming back relevant must add the navigation fragment"), RegisteredFragment);
+						if (RegisteredFragment == nullptr)
 						{
 							return;
 						}
