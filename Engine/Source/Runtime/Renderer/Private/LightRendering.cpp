@@ -1509,7 +1509,18 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 					if (bHandledByMegaLights)
 					{
-						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
+						extern bool IsLightBufferUsingStableIndices();
+						if (IsLightBufferUsingStableIndices())
+						{
+							// Stable indices require sorting by light index
+							SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
+						}
+						else
+						{
+							// Otherwise stochastic lights should be mainly sorted by type in order to keep sampling coherent
+							SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfoCompact.LightType;
+						}
+						
 						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
 					}
 
