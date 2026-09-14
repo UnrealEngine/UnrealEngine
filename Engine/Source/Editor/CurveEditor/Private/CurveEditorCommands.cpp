@@ -40,6 +40,9 @@ void FCurveEditorCommands::RegisterCommands()
 
 	UI_COMMAND(FlattenTangents, "Flatten", "Flatten Tangents", EUserInterfaceActionType::Button, FInputChord(EKeys::Six));
 	UI_COMMAND(StraightenTangents, "Straighten", "Straighten Tangents", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(FlipSelectedKeysVertical, "Flip Selected Keys Vertically", "Mirror the selected keys across the midpoint of their values, flipping the selection upside down.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FlattenKeys, "Flatten Keys", "Move the selected keys to match the value of the last selected key, flattening user tangents on the moved keys.", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(SmartSnapKeys, "Smart Snap", "Snaps selected keys to the closest whole frame.\nThe key is placed where the curve intersects with the frame (imagine vertical line going down from the frame).", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::H));
 

@@ -155,6 +155,8 @@ void FContextMenuBuilder::BuildKeyMenu(FMenuBuilder& MenuBuilder)
 
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().FlattenTangents);
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().StraightenTangents);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().FlipSelectedKeysVertical);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().FlattenKeys);
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SmartSnapKeys);
 			
 			MenuBuilder.AddMenuSeparator();
