@@ -316,6 +316,14 @@ void SRigVMEditorGraphExplorer::ClearSelection()
 	TreeView->ClearSelection();
 }
 
+void SRigVMEditorGraphExplorer::SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey)
+{
+	if (TreeView.IsValid())
+	{
+		TreeView->PendingSelectionKey = InKey;
+	}
+}
+
 void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	switch (InNotifType)

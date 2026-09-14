@@ -225,6 +225,7 @@ void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 	// A rename reports the name the variable ended up with, so the name recorded before the change no
 	// longer identifies anything. Fall back to the reported name once the recorded one has gone, rather
 	// than restoring a name that resolves to nothing and leaves the details panel blank.
+	bool bVariableWasRenamed = false;
 	if (!ElementInDetailsPanel.IsNone())
 	{
 		if (FRigVMEditorAssetInterfacePtr Asset = GetRigVMAssetInterface())
@@ -232,6 +233,7 @@ void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 			if (Asset->FindGeneratedPropertyByName(ElementInDetailsPanel) == nullptr)
 			{
 				ElementInDetailsPanel = InName;
+				bVariableWasRenamed = Asset->FindGeneratedPropertyByName(InName) != nullptr;
 			}
 		}
 	}
@@ -239,6 +241,11 @@ void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 	// Refresh Graph Explorer to show updated variable state
 	if (GraphExplorerWidget.IsValid())
 	{
+		if (bVariableWasRenamed)
+		{
+			GraphExplorerWidget->SelectElementAfterRefresh(FRigVMExplorerElementKey(ERigVMExplorerElementType::Variable, ElementInDetailsPanel.ToString()));
+		}
+
 		GraphExplorerWidget->Refresh();
 	}
 
