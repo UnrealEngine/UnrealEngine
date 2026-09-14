@@ -4,7 +4,6 @@
 
 #include "Templates/SharedPointer.h"
 
-#include "MetaHumanStereoCalibrator.h"
 #include "MetaHumanCalibrationGeneratorOptions.h"
 #include "MetaHumanCalibrationGeneratorConfig.h"
 
@@ -12,34 +11,41 @@
 
 #include "MetaHumanCalibrationGenerator.generated.h"
 
-UCLASS(BlueprintType, Blueprintable)
+#define UE_API METAHUMANCALIBRATIONGENERATOR_API
+
+namespace UE::Wrappers
+{
+class FMetaHumanStereoCalibrator;
+}
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationGenerator : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanCalibrationGenerator();
+	UE_API UMetaHumanCalibrationGenerator();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	bool Init(const UMetaHumanCalibrationGeneratorConfig* InConfig);
+	UE_API bool Init(const UMetaHumanCalibrationGeneratorConfig* InConfig);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	bool ConfigureCameras(const UFootageCaptureData* InCaptureData);
+	UE_API bool ConfigureCameras(const UFootageCaptureData* InCaptureData);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	bool Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions);
+	UE_API bool Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	double GetLastRMSError() const;
+	UE_API double GetLastRMSError() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	FString GetLastError();
+	UE_API FString GetLastError();
 
-	bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
+	UE_API bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
-	static bool ExportCalibration(UCameraCalibration* InCameraCalibration, const FDirectoryPath& InPath);
+	static UE_API bool ExportCalibration(UCameraCalibration* InCameraCalibration, const FDirectoryPath& InPath);
 
 private:
 
@@ -53,3 +59,5 @@ private:
 	int32 PatternHeight = 0;
 	float PatternSquareSize = 0.0f;
 };
+
+#undef UE_API

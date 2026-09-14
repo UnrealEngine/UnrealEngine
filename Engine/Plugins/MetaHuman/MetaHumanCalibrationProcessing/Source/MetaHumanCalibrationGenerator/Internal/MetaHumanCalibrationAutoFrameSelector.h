@@ -9,7 +9,9 @@
 
 #include "MetaHumanCalibrationAutoFrameSelector.generated.h"
 
-UCLASS(BlueprintType, Blueprintable)
+#define UE_API METAHUMANCALIBRATIONGENERATOR_API
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationAutoFrameSelector : public UObject
 {
 	GENERATED_BODY()
@@ -17,7 +19,9 @@ class UMetaHumanCalibrationAutoFrameSelector : public UObject
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Frame Selector")
-	TArray<int32> Run(const UFootageCaptureData* InCaptureData, 
-					  const UMetaHumanCalibrationGeneratorConfig* InConfig, 
-					  const UMetaHumanCalibrationGeneratorOptions* InOptions);
+	UE_API TArray<int32> Run(const UFootageCaptureData* InCaptureData,
+							 const UMetaHumanCalibrationGeneratorConfig* InConfig, 
+							 const UMetaHumanCalibrationGeneratorOptions* InOptions);
 };
+
+#undef UE_API

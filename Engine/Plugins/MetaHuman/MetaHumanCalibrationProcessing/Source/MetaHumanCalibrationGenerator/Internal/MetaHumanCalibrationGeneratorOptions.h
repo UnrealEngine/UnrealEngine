@@ -11,8 +11,10 @@
 
 #include "MetaHumanCalibrationGeneratorOptions.generated.h"
 
+#define UE_API METAHUMANCALIBRATIONGENERATOR_API
+
 /** Options that will used as part of the camera calibration process */
-UCLASS(BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationGeneratorOptions
 	: public UObject
 {
@@ -95,11 +97,11 @@ public:
 	 * MaximumEdgeBlurPercent expressed as the plain fraction the pattern detector compares against.
 	 * Single conversion point so no caller has to remember the percent-to-fraction division.
 	 */
-	float GetMaximumEdgeBlurRatio() const;
+	UE_API float GetMaximumEdgeBlurRatio() const;
 
-	TValueOrError<void, FString> CheckOptionsValidity() const;
+	UE_API TValueOrError<void, FString> CheckOptionsValidity() const;
 
-	TOptional<float> GetLegacySharpnessThresholdPixels() const;
+	UE_API TOptional<float> GetLegacySharpnessThresholdPixels() const;
 
 private:
 
@@ -115,3 +117,5 @@ private:
 	UFUNCTION(BlueprintSetter)
 	void SetSharpnessThreshold(float InSharpnessThreshold);
 };
+
+#undef UE_API

@@ -8,6 +8,9 @@
 #include "Async/Async.h"
 #include "Async/Monitor.h"
 #include "Async/ParallelFor.h"
+#include "Async/HelperFunctions.h"
+#include "Async/Future.h"
+#include "Containers/Ticker.h"
 
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
@@ -24,6 +27,8 @@
 #include "Metadata/MetadataHandler.h"
 #include "CaptureMetadata.h"
 #include "CameraCalibrationMetadata.h"
+
+#include "MetaHumanStereoCalibrator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCalibrationGenerator)
 
@@ -105,9 +110,9 @@ static TArray<FCameraCalibration> MatchImageSequenceWithCalibration(const TArray
 	return MatchedCameraCalibrations;
 }
 
-static void AddMetadataInformation(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-								   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
-								   TStrongObjectPtr<const UFootageCaptureData> InCaptureData,
+static void AddMetadataInformation(const UMetaHumanCalibrationGenerator* InOwner,
+								   const UMetaHumanCalibrationGeneratorOptions* InOptions,
+								   const UFootageCaptureData* InCaptureData,
 								   TObjectPtr<UCameraCalibration> OutCameraCalibration)
 {
 	UCameraCalibrationMetadata* Metadata = NewObject<UCameraCalibrationMetadata>();
@@ -126,17 +131,22 @@ static void AddMetadataInformation(TStrongObjectPtr<const UMetaHumanCalibrationG
 	UE::SetMetadataObject<UCameraCalibrationMetadata>(OutCameraCalibration, Metadata);
 }
 
-static void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-											  TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+static bool CreateCalibrationAsset_GameThread(const UMetaHumanCalibrationGenerator* InOwner,
+											  const UMetaHumanCalibrationGeneratorOptions* InOptions,
 											  TArray<FCameraCalibration> InCameraCalibrations,
 											  TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
-											  TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+											  UFootageCaptureData* OutCaptureData)
 {
 	TArray<FCameraCalibration> MatchedCalibrations =
 		MatchImageSequenceWithCalibration(OutCaptureData->ImageSequences, InCameraCalibrations);
 
 	TObjectPtr<UCameraCalibration> CalibrationAsset =
 		UE::MetaHuman::Private::CreateCameraCalibrationAsset(InOptions->PackagePath.Path, InOptions->AssetName);
+
+	if (!IsValid(CalibrationAsset))
+	{
+		return false;
+	}
 
 	CalibrationAsset->CameraCalibrations.Reset();
 	CalibrationAsset->StereoPairs.Reset();
@@ -152,41 +162,62 @@ static void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanC
 	{
 		SaveCalibrationProcessCreatedAssets(InOptions->PackagePath.Path);
 	}
+
+	return true;
 }
 
-static void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-											   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+static bool CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenerator* InOwner,
+											   const UMetaHumanCalibrationGeneratorOptions* InOptions,
 											   TArray<FCameraCalibration> InCameraCalibrations,
 											   TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
-											   TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+											   UFootageCaptureData* OutCaptureData)
 {
 	if (IsInGameThread())
 	{
-		CreateCalibrationAsset_GameThread(
-			MoveTemp(InOwner),
-			MoveTemp(InOptions),
-			MoveTemp(InCameraCalibrations),
-			MoveTemp(InNotificationManager),
-			MoveTemp(OutCaptureData));
+		return CreateCalibrationAsset_GameThread(InOwner, InOptions, MoveTemp(InCameraCalibrations), MoveTemp(InNotificationManager), OutCaptureData);
 	}
-	else
+
+	struct FTickerContext
 	{
-		// UMetaHumanCalibrationGenerated, UFootageCaptureData and FCalibrationNotificationManager are captured here to protect their lifecycle. 
-		ExecuteOnGameThread(TEXT("CalibrationAssetCreation"),
-							[Owner = MoveTemp(InOwner),
-							Options = MoveTemp(InOptions),
-							CaptureData = MoveTemp(OutCaptureData),
-							CameraCalibrations = MoveTemp(InCameraCalibrations),
-							NotificationManager = MoveTemp(InNotificationManager)]() mutable
-							{
-								CreateCalibrationAsset_GameThread(
-									MoveTemp(Owner),
-									MoveTemp(Options),
-									MoveTemp(CameraCalibrations),
-									MoveTemp(NotificationManager),
-									MoveTemp(CaptureData));
-							});
+		FSharedEventRef Event;
+		std::atomic_bool bSuccess = false;
+	};
+	
+	TSharedPtr<FTickerContext> TickerContext = MakeShared<FTickerContext>();
+
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([Owner = TStrongObjectPtr<const UMetaHumanCalibrationGenerator>(InOwner),
+									  Options = TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions>(InOptions),
+									  CameraCalibrations = MoveTemp(InCameraCalibrations), 
+									  NotificationManager = MoveTemp(InNotificationManager),
+									  CaptureData = TStrongObjectPtr<UFootageCaptureData>(OutCaptureData), 
+									  TickerContext = TickerContext](float) mutable -> bool
+	{
+		if (IsEngineExitRequested())
+		{
+			return false;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			TickerContext->Event->Trigger();
+		};
+
+		TickerContext->bSuccess = CreateCalibrationAsset_GameThread(Owner.Get(), Options.Get(), MoveTemp(CameraCalibrations), MoveTemp(NotificationManager), CaptureData.Get());
+
+		return false;
+	}));
+
+	while (!TickerContext->Event->Wait(FTimespan::FromMilliseconds(100)))
+	{
+		if (IsEngineExitRequested())
+		{
+			UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "Calibration asset creation was interrupted by engine shutdown.");
+			return false;
+		}
 	}
+
+	return TickerContext->bSuccess;
 }
 
 }
@@ -244,10 +275,17 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 	FIntVector2 FirstCameraImageDimensions;
 	int32 NumberOfImages = 0;
-	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, FirstCameraImageDimensions, NumberOfImages);
+	const bool bHasFirstCameraInfo = FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, FirstCameraImageDimensions, NumberOfImages);
 
 	FIntVector2 SecondCameraImageDimensions;
-	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, SecondCameraImageDimensions, NumberOfImages);
+	const bool bHasSecondCameraInfo = FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, SecondCameraImageDimensions, NumberOfImages);
+	if (!bHasFirstCameraInfo || !bHasSecondCameraInfo)
+	{
+		ErrorMessage = TEXT("Could not read image-sequence metadata from one or both camera streams");
+
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
+		return false;
+	}
 
 	UE_LOGF(LogMetaHumanCalibrationGenerator, Display, "Adding %ls camera with image size %dx%d", *FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
 	StereoCalibrator->AddCamera(FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
@@ -451,11 +489,14 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	LastRMSError = OutReprojectionError;
 
-	CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator>(this),
-									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions>(InOptions),
-									   MoveTemp(CameraCalibrations),
-									   MoveTemp(NotificationManager), 
-									   TStrongObjectPtr<UFootageCaptureData>(InCaptureData));
+	bResult = CreateCalibrationAssetOnGameThread(this, InOptions, MoveTemp(CameraCalibrations), MoveTemp(NotificationManager), InCaptureData);
+	if (!bResult)
+	{
+		ErrorMessage = FString::Format(TEXT("Failed to create the calibration asset named {0} at {1}"), { InOptions->AssetName, InOptions->PackagePath.Path });
+
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
+		return false;
+	}
 
 	return true;
 }

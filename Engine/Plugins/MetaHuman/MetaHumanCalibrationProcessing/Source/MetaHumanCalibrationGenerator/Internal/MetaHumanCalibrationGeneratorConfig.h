@@ -10,8 +10,10 @@
 
 #include "MetaHumanCalibrationGeneratorConfig.generated.h"
 
+#define UE_API METAHUMANCALIBRATIONGENERATOR_API
+
 /** Options that will used as part of the camera calibration process */
-UCLASS(BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationGeneratorConfig
 	: public UObject
 {
@@ -31,5 +33,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (Units = "Centimeters"))
 	float BoardSquareSize = 0.75f;
 
-	TValueOrError<void, FString> CheckConfigValidity() const;
+	UE_API TValueOrError<void, FString> CheckConfigValidity() const;
 };
+
+#undef UE_API
