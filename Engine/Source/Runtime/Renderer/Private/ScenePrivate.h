@@ -1148,7 +1148,18 @@ public:
 	virtual bool HasAnyLights() const override 
 	{ 
 		check(IsInGameThread());
-		return NumVisibleLights_AnyThread > 0 || NumEnabledSkylights_GameThread > 0;
+
+		if (NumEnabledSkylights_GameThread > 0)
+		{
+			return true;
+		}
+
+		const bool bAnyVisibleLights = AutoRTFM::Open([&]
+		{
+			return NumVisibleLights_AnyThread > 0;
+		});
+
+		return bAnyVisibleLights;
 	}
 
 	virtual bool IsEditorScene() const override { return bIsEditorScene; }

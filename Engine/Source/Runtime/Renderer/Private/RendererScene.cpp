@@ -1984,8 +1984,18 @@ void FScene::BatchAddLights(TArrayView<FLightSceneDesc> InLights)
 
 			INC_DWORD_STAT(STAT_SceneLights);
 
-			// Adding a new light
-			++NumVisibleLights_AnyThread;
+			// Adding a new light.
+			UE_AUTORTFM_OPEN
+			{
+				++NumVisibleLights_AnyThread;
+			};
+
+			// Undo if we abort.
+			UE_AUTORTFM_ONABORT(this)
+			{
+				--NumVisibleLights_AnyThread;
+			};
+			
 
 			LightsToAdd.Emplace(Proxy->LightSceneInfo);
 		}
@@ -3134,8 +3144,11 @@ void FScene::BatchRemoveLights(TArrayView<FLightSceneDesc> InLights)
 
 			if (LightSceneInfo->bVisible)
 			{
-				// Removing one visible light
-				--NumVisibleLights_AnyThread;
+				// Removing one visible light.
+				UE_AUTORTFM_ONCOMMIT(this)
+				{
+					--NumVisibleLights_AnyThread;
+				};
 			}
 
 			LightsToRemove.Emplace(LightSceneInfo);
