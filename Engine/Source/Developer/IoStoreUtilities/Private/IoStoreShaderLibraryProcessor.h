@@ -201,7 +201,7 @@ public:
 	FIoStoreShaderLibraryProcessor();
 	~FIoStoreShaderLibraryProcessor();
 
-	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter);
+	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter);
 
 private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
@@ -210,12 +210,12 @@ private:
 	// Reads [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entries from GEngineIni, resolves each
 	// referenced container against ContainerTarget->Name, validates that the configured format is one the cook
 	// actually produces, and populates FormatToOverrideContainer.
-	void ResolveFormatTargetContainerOverrides(TArrayView<FContainerTargetSpec*> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames);
+	void ResolveFormatTargetContainerOverrides(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames);
 
 	// Routes containers' packages to a redirect destination, excluding them from override assignment.
 	// Qualifies: IAD containers when IAD assignment is disabled, or non-numeric pakchunks with no
 	// cook-emitted shader library. Skips FormatTargetContainer overrides.
-	void BuildShaderAssignmentRedirects(TArrayView<FContainerTargetSpec*> ContainerTargets);
+	void BuildShaderAssignmentRedirects(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets);
 
 	// Builds the chunk dependency information for the specified container target.
 	void BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget);

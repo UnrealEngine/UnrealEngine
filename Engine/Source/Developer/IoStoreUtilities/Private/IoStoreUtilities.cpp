@@ -1509,7 +1509,7 @@ static void AssignPackagesDiskOrder(
 using FOrderingOptionsToContainersMap = TMap<FIoStoreOrderingOptions, TArray<const FContainerTargetSpec*>>;
 
 static void CreateDiskLayout(
-	const TArray<FContainerTargetSpec*>& ContainerTargets,
+	TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
 	const TArray<FCookedPackage*>& Packages,
 	const TArray<FFileOrderMap>& OrderMaps,
 	const FPackageIdMap& PackageIdMap,
@@ -1539,7 +1539,7 @@ static void CreateDiskLayout(
 		}
 	}
 
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		TArray<FContainerTargetFile*> SortedTargetFiles;
 		SortedTargetFiles.Reserve(ContainerTarget->TargetFiles.Num());
@@ -1601,7 +1601,7 @@ static void CreateDiskLayout(
 				for (FShaderInfo* Shader : TargetFile->Package->Shaders)
 				{
 					check(Shader->ReferencedByPackages.Num() > 0);
-					FShaderInfo::EShaderType* ShaderType = Shader->TypeInContainer.Find(ContainerTarget);
+					FShaderInfo::EShaderType* ShaderType = Shader->TypeInContainer.Find(ContainerTarget.Get());
 					if (ShaderType && *ShaderType == FShaderInfo::Inline)
 					{
 						check(ContainerTarget->InlineShaders.Contains(Shader));
@@ -1676,10 +1676,10 @@ static void CreateDiskLayout(
 
 FContainerTargetSpec* AddContainer(
 	FName Name,
-	TArray<FContainerTargetSpec*>& Containers)
+	TArray<TUniquePtr<FContainerTargetSpec>>& Containers)
 {
 	FIoContainerId ContainerId = FIoContainerId::FromName(Name);
-	for (FContainerTargetSpec* ExistingContainer : Containers)
+	for (const TUniquePtr<FContainerTargetSpec>& ExistingContainer : Containers)
 	{
 		if (ExistingContainer->Name == Name)
 		{
@@ -1693,11 +1693,10 @@ FContainerTargetSpec* AddContainer(
 		}
 	}
 	
-	FContainerTargetSpec* ContainerTargetSpec = new FContainerTargetSpec();
+	TUniquePtr<FContainerTargetSpec>& ContainerTargetSpec = Containers.Emplace_GetRef(new FContainerTargetSpec());
 	ContainerTargetSpec->Name = Name;
 	ContainerTargetSpec->ContainerId = ContainerId;
-	Containers.Add(ContainerTargetSpec);
-	return ContainerTargetSpec;
+	return ContainerTargetSpec.Get();
 }
 
 FCookedPackage& FindOrAddPackage(
@@ -1954,7 +1953,7 @@ static bool InitializeContainerTargetsAndPackages(
 	TArray<FCookedPackage*>& Packages,
 	FPackageNameMap& PackageNameMap,
 	FPackageIdMap& PackageIdMap,
-	TArray<FContainerTargetSpec*>& ContainerTargets)
+	TArray<TUniquePtr<FContainerTargetSpec>>& ContainerTargets)
 {
 	auto CreateTargetFileFromCookedFile = [
 		&Arguments,
@@ -2797,7 +2796,7 @@ void LogWriterResults(
 	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(PatchReportBorderLength, '-'));
 }
 
-void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTargets)
+void LogContainerPackageInfo(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	uint64 TotalStoreSize = 0;
 	uint64 TotalPackageCount = 0;
@@ -2805,7 +2804,7 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 
 	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
 	int32 ColumnWidth = 10;
-	for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		int32 ContainerNamePadding = ((ContainerTarget->Name.ToString().Len() / 10) + 1) * 10;
 		ColumnWidth = FMath::Max(ColumnWidth, ContainerNamePadding);
@@ -2824,7 +2823,7 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 	const int32 BorderLength = ColumnWidth + 3 + 15 + 15 + 15; // +3 to account for spaces between columns
 	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(BorderLength, '-'));
 
-	for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		uint64 StoreSize = ContainerTarget->Header.StoreEntries.Num();
 		uint64 PackageCount = ContainerTarget->Packages.Num();
@@ -5520,7 +5519,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	FPackageStoreOptimizer PackageStoreOptimizer;
 	PackageStoreOptimizer.Initialize(*Arguments.ScriptObjects);
 
-	TArray<FContainerTargetSpec*> ContainerTargets;
+	TArray<TUniquePtr<FContainerTargetSpec>> ContainerTargets;
 	UE_LOGF(LogIoStore, Display, "Creating container targets...");
 	{
 		IOSTORE_CPU_SCOPE(CreateContainerTargets);
@@ -5558,7 +5557,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 			IoStoreWriters.Add(GlobalIoStoreWriter);
 			IoStoreWriterInfos.Add({UE::Cook::EPluginSizeTypes::Installed, "global"});
 		}
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			IOSTORE_CPU_SCOPE(InitializeWriter);
 			check(ContainerTarget->ContainerId.IsValid());
@@ -5678,7 +5677,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		if (Arguments.bFileRegions)
 		{
 			// The file regions for packages are relative to the start of the uexp file so we need to make them relative to the start of the export bundle chunk instead
-			for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+			for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 			{
 				for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
 				{
@@ -5721,7 +5720,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		FCookedPackageStore& PackageStore = *Arguments.PackageStore;
 		// use PatchInPlaceChunkDatabase if available
 		IIoStoreWriterReferenceChunkDatabase* RefDb = PatchInPlaceChunkDatabase.IsValid() ? PatchInPlaceChunkDatabase.Get() : ChunkDatabase.Get();
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			DetectDuplicatesForContainer(*ContainerTarget, PackageStore, RefDb, PerWriterDedupStats);
 		}
@@ -5781,13 +5780,13 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	{
 		IOSTORE_CPU_SCOPE(AppendChunks);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (ContainerTarget->IoStoreWriter)
 			{
 				for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
 				{
-					AppendTargetFileChunk(ContainerTarget, TargetFile);
+					AppendTargetFileChunk(ContainerTarget.Get(), TargetFile);
 				}
 			}
 		}
@@ -5806,7 +5805,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	// Map and flip the relationship of the ordering options map
 	FOrderingOptionsToContainersMap OrderingOptionsOverrides;
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		const FString* PrevMatchedPrefix = nullptr;
 		const FString ContainerName = ContainerTarget->Name.ToString();
@@ -5825,7 +5824,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 				UE_LOGF(LogIoStore, Display,
 					"Applying ordering options override for %ls (cluster-by-order: %d, alpha-sort-clusters: %d, fallback-mode: %d)",
 					*ContainerName, OrderingOptions.bClusterByOrderFilePriority, OrderingOptions.bAlphaSortClusterPackageLists, EnumToUnderlyingType(OrderingOptions.FallbackOrderMode));
-				OrderingOptionsOverrides.FindOrAdd(OrderingOptions).Add(ContainerTarget);
+				OrderingOptionsOverrides.FindOrAdd(OrderingOptions).Add(ContainerTarget.Get());
 			}
 		}
 	}
@@ -5835,7 +5834,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	{
 		IOSTORE_CPU_SCOPE(AppendContainerHeaderChunks);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (ContainerTarget->IoStoreWriter)
 			{
@@ -6244,7 +6243,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	uint64 SharedShaderSize = 0;
 	uint64 UniqueShaderSize = 0;
 	uint64 InlineShaderSize = 0;
-	for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->GlobalShaders)
 		{

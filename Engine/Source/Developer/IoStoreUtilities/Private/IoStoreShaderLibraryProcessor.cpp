@@ -1050,16 +1050,16 @@ class FContainerTargetFileIterator
 public:
 	FContainerTargetFileIterator() = default;
 
-	FContainerTargetFileIterator(const TArrayView<FContainerTargetSpec*>& InContainerTargets, EContainerChunkType InChunkType)
+	FContainerTargetFileIterator(TConstArrayView<TUniquePtr<FContainerTargetSpec>> InContainerTargets, EContainerChunkType InChunkType)
 	{
 		ResetCache(InContainerTargets, InChunkType);
 	}
 
-	void ResetCache(const TArrayView<FContainerTargetSpec*>& InContainerTargets, EContainerChunkType InChunkType)
+	void ResetCache(TConstArrayView<TUniquePtr<FContainerTargetSpec>> InContainerTargets, EContainerChunkType InChunkType)
 	{
 		// Cache all target files for the input chunk type.
 		CachedTargetFiles.Reset(CachedTargetFiles.Num());
-		for (FContainerTargetSpec* ContainerTarget : InContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : InContainerTargets)
 		{
 			for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
 			{
@@ -1247,16 +1247,16 @@ static bool DoesContainerNameMatchSpec(FStringView ContainerName, FStringView Sp
 
 // Resolves the configured [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForOnDemandShaderLibTOC name against the active container target list
 // Returns nullptr when no primary is configured or the configured name doesn't resolve.
-static FContainerTargetSpec* FindPrimaryContainerForOnDemandShaderLibTOC(TArrayView<FContainerTargetSpec*> ContainerTargets)
+static FContainerTargetSpec* FindPrimaryContainerForOnDemandShaderLibTOC(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	const FString PrimaryContainerName = GetPrimaryContainerForOnDemandShaderLibTOC();
 	if (!PrimaryContainerName.IsEmpty())
 	{
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), PrimaryContainerName))
 			{
-				return ContainerTarget;
+				return ContainerTarget.Get();
 			}
 		}
 	}
@@ -1269,7 +1269,7 @@ static FContainerTargetSpec* FindPrimaryContainerForOnDemandShaderLibTOC(TArrayV
 //   3. The container with chunk ID 0 (always installed).
 // Returns nullptr when none of the above exists. Shared by MoveShaderLibraryTOCsToInstalledContainers
 // (TOC move) and BuildShaderAssignmentRedirects (code redirect) so both passes pick the same destination.
-static FContainerTargetSpec* FindNonOnDemandContainerTarget(TArrayView<FContainerTargetSpec*> ContainerTargets,
+static FContainerTargetSpec* FindNonOnDemandContainerTarget(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
 	FContainerTargetSpec* PrimaryContainerForOnDemandShaderLibTOC, int32 InChunkId)
 {
 	if (PrimaryContainerForOnDemandShaderLibTOC)
@@ -1277,20 +1277,20 @@ static FContainerTargetSpec* FindNonOnDemandContainerTarget(TArrayView<FContaine
 		return PrimaryContainerForOnDemandShaderLibTOC;
 	}
 
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		if (GetConditionalChunkId(*ContainerTarget, false) == InChunkId)
 		{
-			return ContainerTarget;
+			return ContainerTarget.Get();
 		}
 	}
 
 	constexpr int32 kAlwaysInstalledChunkId = 0;
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
 		{
-			return ContainerTarget;
+			return ContainerTarget.Get();
 		}
 	}
 
@@ -1299,14 +1299,14 @@ static FContainerTargetSpec* FindNonOnDemandContainerTarget(TArrayView<FContaine
 
 // Finds the always-installed chunk0 container. Used as the unconditional destination for the named-pakchunk
 // safety-net redirect and as the IAD-redirect fallback when no PrimaryContainerForIADShaderCodeRedirect is configured.
-static FContainerTargetSpec* FindAlwaysInstalledContainer(TArrayView<FContainerTargetSpec*> ContainerTargets)
+static FContainerTargetSpec* FindAlwaysInstalledContainer(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	constexpr int32 kAlwaysInstalledChunkId = 0;
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
 		{
-			return ContainerTarget;
+			return ContainerTarget.Get();
 		}
 	}
 	return nullptr;
@@ -1317,12 +1317,12 @@ static FContainerTargetSpec* FindAlwaysInstalledContainer(TArrayView<FContainerT
 //   1. [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForIADShaderCodeRedirect
 //   2. The container with chunk ID 0
 // Returns nullptr if neither resolves.
-static FContainerTargetSpec* FindIADShaderRedirectDestination(TArrayView<FContainerTargetSpec*> ContainerTargets)
+static FContainerTargetSpec* FindIADShaderRedirectDestination(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	const FString ConfiguredName = GetPrimaryContainerForIADShaderCodeRedirect();
 	if (!ConfiguredName.IsEmpty())
 	{
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), ConfiguredName))
 			{
@@ -1336,7 +1336,7 @@ static FContainerTargetSpec* FindIADShaderRedirectDestination(TArrayView<FContai
 						*ConfiguredName, *ContainerTarget->Name.ToString());
 					break;
 				}
-				return ContainerTarget;
+				return ContainerTarget.Get();
 			}
 		}
 
@@ -1387,7 +1387,7 @@ static bool HasContainerShaderLibraryFormat(const FContainerTargetSpec& InContai
 }
 
 // Returns the name of the project that is being packaged and all target shader-platform formats.
-static bool GetPackagedProjectNameAndTargetFormats(TArrayView<FContainerTargetSpec*> InContainerTargets, FString& OutProjectName, FString& OutProjectDir, TArray<FString>& OutFormatAndPlatformNames)
+static bool GetPackagedProjectNameAndTargetFormats(TConstArrayView<TUniquePtr<FContainerTargetSpec>> InContainerTargets, FString& OutProjectName, FString& OutProjectDir, TArray<FString>& OutFormatAndPlatformNames)
 {
 	OutProjectName.Empty();
 	OutProjectDir.Empty();
@@ -1627,7 +1627,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 	}
 }
 
-void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter)
+void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter)
 {
 	IOSTORE_CPU_SCOPE(ProcessShaderLibraries);
 
@@ -1709,10 +1709,10 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					}
 					else
 					{
-						for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+						for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 						{
 							// Redirected containers don't get a proxy; the destination's proxy/source picks up their shaders.
-							if (ContainersRedirectedFromAssignment.Contains(ContainerTarget))
+							if (ContainersRedirectedFromAssignment.Contains(ContainerTarget.Get()))
 							{
 								continue;
 							}
@@ -1731,7 +1731,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 							if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
 							{
 								// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
-								FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget, ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
+								FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget.Get(), ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
 								UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to container '%ls'", *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
 							}
 						}
@@ -1748,9 +1748,9 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 		// Cache all target files and sort them by chunk dependency to ensure we deduplicate redundant shadermaps as tight as possible. 
 		{
-			for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+			for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 			{
-				BuildContainerTargetChunkDependencies(ContainerTarget);
+				BuildContainerTargetChunkDependencies(ContainerTarget.Get());
 			}
 
 			TargetFileIterator.ResetCache(ContainerTargets, EContainerChunkType::ShaderCodeLibrary);
@@ -1855,7 +1855,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		{
 			IOSTORE_CPU_SCOPE(DropOverriddenFormatSourceFiles);
 			bool bDroppedAny = false;
-			for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+			for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 			{
 				for (auto Iter = ContainerTarget->TargetFiles.CreateIterator(); Iter; ++Iter)
 				{
@@ -1875,7 +1875,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
 					if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
 					{
-						const bool bIsInOverrideContainer = (*OverrideTarget == ContainerTarget);
+						const bool bIsInOverrideContainer = (*OverrideTarget == ContainerTarget.Get());
 						// Drop unless this target file is the override container's canonical proxy.
 						const bool bIsCanonicalProxy = bIsInOverrideContainer &&
 							DoesTargetFileMatchCanonicalProxyName(*Iter, *ContainerTarget, *ProjectName, FormatAndPlatformName);
@@ -1964,7 +1964,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 	{
 		IOSTORE_CPU_SCOPE(UpdatePackageStoreShaders);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			for (FCookedPackage* Package : ContainerTarget->Packages)
 			{
@@ -1976,9 +1976,9 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	// Transfer ownership of shader information (all previously allocated FShaderInfo entries) to the container targets
 	{
 		IOSTORE_CPU_SCOPE(AddShaderCodeToContainer);
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
-			AddAllReferencedShadersToContainerTarget(ContainerTarget, Output);
+			AddAllReferencedShadersToContainerTarget(ContainerTarget.Get(), Output);
 		}
 	}
 
@@ -1992,7 +1992,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 		FContainerTargetSpec* PrimaryContainerForOnDemandShaderLibTOC = FindPrimaryContainerForOnDemandShaderLibTOC(ContainerTargets);
 
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (const int32 ChunkId = GetConditionalChunkId(*ContainerTarget, true); ChunkId != INDEX_NONE)
 			{
@@ -2140,7 +2140,7 @@ static FString PrintChunkDependenciesToString(const TSet<int32>& InChunkDependen
 // the configured value must equal the container name exactly OR be the same name minus its '-<Platform>' suffix.
 // So "pakchunk0" resolves to "pakchunk0-WindowsClient" or "pakchunk0-Windows", but NOT to "pakchunk00" or
 // "pakchunk0optional". To target a suffix-bearing container, write its name in full (e.g. "pakchunk0optional").
-void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArrayView<FContainerTargetSpec*> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames)
+void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames)
 {
 	FormatToOverrideContainer.Empty();
 	AllPackagesAcrossContainers.Empty();
@@ -2178,11 +2178,11 @@ void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArra
 		// "pakchunk32-WindowsClient" but NOT "pakchunk320" or "pakchunk32optional". Plain substring matching would
 		// silently mis-route shaders to a similarly-prefixed container.
 		FContainerTargetSpec* ResolvedContainer = nullptr;
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), Container))
 			{
-				ResolvedContainer = ContainerTarget;
+				ResolvedContainer = ContainerTarget.Get();
 				break;
 			}
 		}
@@ -2223,7 +2223,7 @@ void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArra
 	// every shadermap referenced by any package," which is the intended semantics for a format-redirect override.
 	if (FormatToOverrideContainer.Num() > 0)
 	{
-		for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 		{
 			for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
 			{
@@ -2251,7 +2251,7 @@ bool FIoStoreShaderLibraryProcessor::IsTargetFileExcludedFromChunkReassignment(c
 	return false;
 }
 
-void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<FContainerTargetSpec*> ContainerTargets)
+void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	ContainersRedirectedFromAssignment.Empty();
 	AdditionalAssignmentPackages.Empty();
@@ -2279,7 +2279,7 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<F
 		FormatTargetContainers.Add(Pair.Value);
 	}
 
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		const bool bIsIADRedirect = bRedirectIAD && IsIADContainer(*ContainerTarget);
 
@@ -2295,7 +2295,7 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<F
 			continue;
 		}
 
-		if (FormatTargetContainers.Contains(ContainerTarget))
+		if (FormatTargetContainers.Contains(ContainerTarget.Get()))
 		{
 			UE_LOGF(LogIoStore, Display,
 				"Shader assignment redirect skipped for container '%ls': container is an explicit FormatTargetContainer override.",
@@ -2312,7 +2312,7 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<F
 			continue;
 		}
 
-		ContainersRedirectedFromAssignment.Add(ContainerTarget);
+		ContainersRedirectedFromAssignment.Add(ContainerTarget.Get());
 		TSet<FName>& RedirectedPackages = AdditionalAssignmentPackages.FindOrAdd(Destination);
 		for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
 		{
