@@ -23,9 +23,7 @@ struct FBuildStatistics
 	}
 
 	FBuildStatistics(const uLang::SBuildStatistics& Other)
-		: NumPersistentWeakMaps(Other.NumPersistentWeakMaps)
-		, NumPersistentExternalWriteWeakMaps(Other.NumPersistentExternalWriteWeakMaps)
-		, NumEntitlementSubclasses(Other.NumEntitlementSubclasses)
+		: NumEntitlementSubclasses(Other.NumEntitlementSubclasses)
 		, NumFunctions(Other.NumFunctions)
 		, NumClasses(Other.NumClasses)
 		, NumTopLevelDefinitions(Other.NumTopLevelDefinitions)
@@ -69,8 +67,13 @@ struct FBuildStatistics
 		}
 	}
 
+	/// The module-scoped persistent `var`s each package declares, by full Verse path, keyed by Verse package name,
+	/// and their totals.
 	uint32 NumPersistentWeakMaps = 0;
 	uint32 NumPersistentExternalWriteWeakMaps = 0;
+	TMap<FString, TArray<FName>> PersistentWeakMapsByPackage;
+	TMap<FString, TArray<FName>> PersistentExternalWriteWeakMapsByPackage;
+
 	uint32 NumEntitlementSubclasses = 0;
 	uint32 NumFunctions = 0;
 	uint32 NumClasses = 0;

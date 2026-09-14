@@ -23,7 +23,6 @@ enum class EBuildPhase : uint8_t
 
 enum class EBuildEvent
 {
-    PersistentWeakMapDefinition,
     EntitlementSubclassDefinition,
     FunctionDefinition,
     ClassDefinition,
@@ -33,7 +32,6 @@ enum class EBuildEvent
     UseOfDiscontinuedDefinition,
     MissingEntitlement,
     ExportedMetadata,
-    PersistentExternalWriteWeakMapDefinition,
     PhaseStarted,
     PhaseCompleted,
     DeprecatedTypeMarker,
@@ -220,8 +218,6 @@ struct SDeprecatedTypeMarker
 /// Various statistics for a given build that can be used in analytics.
 struct SBuildStatistics
 {
-    uint32_t NumPersistentWeakMaps = 0;
-    uint32_t NumPersistentExternalWriteWeakMaps = 0;
     uint32_t NumEntitlementSubclasses = 0;
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
@@ -315,18 +311,6 @@ public:
             return;
         }
 
-        for (uint32_t I = Other._Statistics.NumPersistentWeakMaps; I != 0; --I)
-        {
-            _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentWeakMapDefinition, 1});
-        }
-        _Statistics.NumPersistentWeakMaps += Other._Statistics.NumPersistentWeakMaps;
-
-        for (uint32_t I = Other._Statistics.NumPersistentExternalWriteWeakMaps; I != 0; --I)
-        {
-            _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentExternalWriteWeakMapDefinition, 1});
-        }
-        _Statistics.NumPersistentExternalWriteWeakMaps += Other._Statistics.NumPersistentExternalWriteWeakMaps;
-
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::EntitlementSubclassDefinition, Other._Statistics.NumEntitlementSubclasses});
         _Statistics.NumEntitlementSubclasses += Other._Statistics.NumEntitlementSubclasses;
 
@@ -382,8 +366,6 @@ public:
         {
             const SBuildStatistics& Source = Pair._Value;
             SBuildStatistics& Destination = _StatisticsByPackage[Pair._Key];
-            Destination.NumPersistentWeakMaps += Source.NumPersistentWeakMaps;
-            Destination.NumPersistentExternalWriteWeakMaps += Source.NumPersistentExternalWriteWeakMaps;
             Destination.NumFunctions += Source.NumFunctions;
             Destination.NumClasses += Source.NumClasses;
             Destination.NumTopLevelDefinitions += Source.NumTopLevelDefinitions;
@@ -411,28 +393,6 @@ public:
         CDiagnostics& _Diagnostics;
         bool _bWasSuppressed;
     };
-
-    void AppendPersistentWeakMap(const CUTF8String& PackageName)
-    {
-        if (_bStatisticsSuppressed) { return; }
-        ++_Statistics.NumPersistentWeakMaps;
-        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
-        {
-            ++PackageStatistics->NumPersistentWeakMaps;
-        }
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentWeakMapDefinition, 1});
-    }
-
-    void AppendPersistentExternalWriteWeakMap(const CUTF8String& PackageName)
-    {
-        if (_bStatisticsSuppressed) { return; }
-        ++_Statistics.NumPersistentExternalWriteWeakMaps;
-        if (SBuildStatistics* PackageStatistics = FindOrAddStatisticsForPackage(PackageName))
-        {
-            ++PackageStatistics->NumPersistentExternalWriteWeakMaps;
-        }
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentExternalWriteWeakMapDefinition, 1});
-    }
 
     void AppendEntitlementSubclasses(uint32_t Count)
     {

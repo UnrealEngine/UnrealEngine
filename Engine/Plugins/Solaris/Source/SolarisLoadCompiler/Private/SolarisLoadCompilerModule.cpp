@@ -169,7 +169,8 @@ private:
 	AUTORTFM_DISABLE TSharedPtr<FSolBuildResults> RunRecompileIncremental();
 	AUTORTFM_DISABLE void RunRecompileAll(const TArray<FString>& Args);
 	const TCHAR* GetCurrentProjectName() const;
-	void IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults);
+	AUTORTFM_DISABLE void IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults);
+	AUTORTFM_DISABLE void IngestPersistentWeakMaps(FSolBuildResults& BuildResults);
 
 	FString CurrentProjectName;
 
@@ -259,10 +260,13 @@ struct FSolBuildResultsFactory
 		}
 	}
 
-	~FSolBuildResultsFactory()
+	// Reading the weak maps goes through `ISolarisIde`, which is AutoRTFM-disabled. Every site that builds a
+	// factory is disabled already, so this only makes the existing constraint explicit.
+	AUTORTFM_DISABLE ~FSolBuildResultsFactory()
 	{
 		// Union this build's deprecated-type markers before anyone reacts to the completed build.
 		Compiler.IngestDeprecatedVerseTypeUsageMarkers(*BuildResults);
+		Compiler.IngestPersistentWeakMaps(*BuildResults);
 
 		// Inform our listeners that the build has finished
 		if (Compiler.ActiveResults)
@@ -891,8 +895,7 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 	CookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddLambda(
 		[this,
 		 CompileDiagnosticsFileName = MoveTemp(CompileDiagnosticsFileName),
-		 NumPersistentWeakMaps = BuildResults->BuildStatistics.NumPersistentWeakMaps,
-		 NumPersistentExternalWriteWeakMaps = BuildResults->BuildStatistics.NumPersistentExternalWriteWeakMaps,
+		 DLCPluginName = DLCPluginMounted,
 		 NumEntitlementSubclasses = BuildResults->BuildStatistics.NumEntitlementSubclasses,
 		 UsedExperimentalDefinitions = BuildResults->BuildStatistics.UsedExperimentalDefinitions,
 		 NumPackagesCompiled = BuildResults->NumPackagesCompiled]
@@ -917,15 +920,65 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 				return;
 			}
 
+			// Read the weak maps from the compiled package registry.
+			// The registry outlives a single build, so an incremental build that recompiled none of the
+			// packages declaring weak maps still reports the real totals. It also outlives a single project:
+			// this file describes the DLC being cooked, so ask only for that plugin's Verse package rather
+			// than for every package this process happens to have compiled.
+			TArray<FName> PersistentWeakMaps;
+			TArray<FName> PersistentExternalWriteWeakMaps;
+			const bool bGotWeakMaps = ISolarisModule::Get().GetRuntime()->GetPackagePersistentWeakMaps(
+				FName(Verse::FPackageName::GetVersePackageNameForContent(*DLCPluginName)),
+				PersistentWeakMaps,
+				PersistentExternalWriteWeakMaps);
+
+			if (bGotWeakMaps)
+			{
+				UE_LOGF(LogSolLoadCompiler, Verbose, "Verse persistence for '%ls': %d persistent weak map(s), %d of them externally writable.",
+					*DLCPluginName,
+					PersistentWeakMaps.Num(),
+					PersistentExternalWriteWeakMaps.Num());
+			}
+			else
+			{
+				UE_LOGF(LogSolLoadCompiler, Verbose, "We did not find any info for DLCPluginName '%ls', will write 0 weak map counts for this package.",
+					*DLCPluginName);
+			}
+
+			if (UE_LOG_ACTIVE(LogSolLoadCompiler, Verbose))
+			{
+				for (const FName& PersistentWeakMap : PersistentWeakMaps)
+				{
+					UE_LOGF(LogSolLoadCompiler, Verbose, "  %ls%ls", *PersistentWeakMap.ToString(),
+						PersistentExternalWriteWeakMaps.Contains(PersistentWeakMap) ? TEXT(" (external write)") : TEXT(""));
+				}
+			}
+
 			FArchiveUtf8Stream Stream{*CompileDiagnosticsFile};
 			FArchiveUtf8Writer Writer{Stream};
 			Writer.StartObject();
 			Writer.Key(UTF8TEXT("version"));
 			Writer.Int64(0);
 			Writer.Key(UTF8TEXT("numPersistentWeakMaps"));
-			Writer.Int64(NumPackagesCompiled > 0 ? NumPersistentWeakMaps : 0);
+			Writer.Int64(PersistentWeakMaps.Num());
 			Writer.Key(UTF8TEXT("numPersistentExternalWriteWeakMaps"));
-			Writer.Int64(NumPackagesCompiled > 0 ? NumPersistentExternalWriteWeakMaps : 0);
+			Writer.Int64(PersistentExternalWriteWeakMaps.Num());
+			Writer.Key(UTF8TEXT("persistentWeakMaps"));
+			Writer.StartArray();
+			for (const FName& N : PersistentWeakMaps)
+			{
+				FUtf8String S = N.ToUtf8String();
+				Writer.String(*S, S.Len());
+			}
+			Writer.EndArray();
+			Writer.Key(UTF8TEXT("persistentExternalWriteWeakMaps"));
+			Writer.StartArray();
+			for (const FName& N : PersistentExternalWriteWeakMaps)
+			{
+				FUtf8String S = N.ToUtf8String();
+				Writer.String(*S, S.Len());
+			}
+			Writer.EndArray();
 			Writer.Key(UTF8TEXT("numProductSubclasses"));
 			Writer.Int64(NumPackagesCompiled > 0 ? NumEntitlementSubclasses : 0);
 			Writer.Key(UTF8TEXT("bUsesExperimentalDefinition"));
@@ -1529,6 +1582,46 @@ void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSo
 	// signature of an undercount bug.
 	UE_LOGF(LogSolLoadCompiler, Display, "Deprecated-type usage markers after build %d: %d from this build, %d total",
 		BuildResults.BuildId, BuildResults.BuildStatistics.DeprecatedTypeMarkers.Num(), DeprecatedVerseTypeUsageMarkers.Num());
+}
+
+void FSolarisLoadCompilerModule::IngestPersistentWeakMaps(FSolBuildResults& BuildResults)
+{
+	// Only do this for Build type builds, the others do not use EditorIde and would either emit irrelevant leftover data or a warning.
+	if (BuildResults.BuildRequestType != ESolBuildRequestType::Build)
+	{
+		return;
+	}
+
+	Verse::FBuildStatistics& Statistics = BuildResults.BuildStatistics;
+	if (!EditorIde.IsValid()
+		|| !EditorIde->GetPersistentWeakMaps(Statistics.PersistentWeakMapsByPackage, Statistics.PersistentExternalWriteWeakMapsByPackage))
+	{
+		UE_LOGF(LogSolLoadCompiler, Warning,
+			"Could not read the persistent weak maps of build %d; anything reporting them will report none.",
+			BuildResults.BuildId);
+		return;
+	}
+
+	TArray<FName> WeakMapsList;
+	uint32 NumWeakMaps = 0;
+	for (const TPair<FString, TArray<FName>>& Package : Statistics.PersistentWeakMapsByPackage)
+	{
+		NumWeakMaps += Package.Value.Num();
+		if (Package.Value.Num())
+		{
+			WeakMapsList.Append(Package.Value);
+		}
+	}
+	uint32 NumExternalWriteWeakMaps = 0;
+	for (const TPair<FString, TArray<FName>>& Package : Statistics.PersistentExternalWriteWeakMapsByPackage)
+	{
+		NumExternalWriteWeakMaps += Package.Value.Num();
+	}
+	Statistics.NumPersistentWeakMaps = NumWeakMaps;
+	Statistics.NumPersistentExternalWriteWeakMaps = NumExternalWriteWeakMaps;
+
+	UE_LOGF(LogSolLoadCompiler, Display, "Persistent weak maps after build %d: %u (%u externally writable) across %d package(s) weak_map list:[%ls]",
+		BuildResults.BuildId, NumWeakMaps, NumExternalWriteWeakMaps, Statistics.PersistentWeakMapsByPackage.Num(), *FString::JoinBy(WeakMapsList, TEXT(" "), [](FName Name) { return Name.ToString(); }));
 }
 
 void FSolarisLoadCompilerModule::SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes)

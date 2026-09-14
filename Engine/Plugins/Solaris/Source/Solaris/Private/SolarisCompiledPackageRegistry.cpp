@@ -851,6 +851,37 @@ bool FCompiledPackageRegistry::SetPackageBuildStatistics(const FName VersePackag
 }
 #endif // WITH_VERSE_COMPILER
 
+bool FCompiledPackageRegistry::GetPackagePersistentWeakMaps(FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutWeakMaps = CompiledPackage->PersistentWeakMaps;
+		OutExternalWriteWeakMaps = CompiledPackage->PersistentExternalWriteWeakMaps;
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackagePersistentWeakMaps(FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PersistentWeakMaps = WeakMaps;
+	CompiledPackage->PersistentExternalWriteWeakMaps = ExternalWriteWeakMaps;
+
+	return bDidPackageExist;
+}
+
+
 void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports)
 {
 	FAssetsPackage& CompiledPackage = AssetsPackages.FindOrAdd(VersePackageName);

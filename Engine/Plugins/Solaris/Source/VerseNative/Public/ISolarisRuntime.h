@@ -188,4 +188,20 @@ public:
 	 */
 	virtual bool SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics) = 0;
 #endif // WITH_VERSE_COMPILER
+
+	virtual bool GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) = 0;
+
+	/**
+	 * Records the module-scoped persistent `var`s declared by a package. Pass empty arrays to clear a package
+	 * that no longer declares any. Only packages compiled as source declare weak maps, so packages that were
+	 * not rebuilt must be left alone rather than cleared - retaining their entries is what keeps the totals
+	 * complete across incremental builds.
+	 *
+	 * @param VersePackageName			The package to record the weak maps for.
+	 * @param WeakMaps					Every persistent `var` the package declares, by full Verse path.
+	 * @param ExternalWriteWeakMaps		The subset of `WeakMaps` that is externally writable.
+	 *
+	 * @return							`true` if the entry already existed, `false` otherwise.
+	 */
+	virtual bool SetPackagePersistentWeakMaps(const FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps) = 0;
 };

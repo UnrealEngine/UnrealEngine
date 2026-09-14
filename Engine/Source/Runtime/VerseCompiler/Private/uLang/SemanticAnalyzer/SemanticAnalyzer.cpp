@@ -19776,11 +19776,20 @@ private:
                             CUTF8String("Only %d persistent `var`s allowed (used %d).", _BuildParams._MaxNumPersistentVars, Package->_NumPersistentVars));
                     }
                 });
+
                 DataDefinition->MarkPersistenceCompatConstraint();
-                _Diagnostics->AppendPersistentWeakMap(Package->_Name);
-                if (IsExternallyWritable(DataDefinition->GetPersistenceExternalAccess()))
+                if (Package->_Role == EPackageRole::Source)
                 {
-                    _Diagnostics->AppendPersistentExternalWriteWeakMap(Package->_Name);
+                    CUTF8String WeakMapPath(
+                        "%s/%s",
+                        DataDefinition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                        DataDefinition->AsNameCString());
+
+                    Package->_PersistentWeakMaps.Add(WeakMapPath);
+                    if (IsExternallyWritable(DataDefinition->GetPersistenceExternalAccess()))
+                    {
+                        Package->_PersistentExternalWriteWeakMaps.Add(Move(WeakMapPath));
+                    }
                 }
 
 				ValidateMatchmakingAttributeRating(DataDefAst, Package, ValueType);

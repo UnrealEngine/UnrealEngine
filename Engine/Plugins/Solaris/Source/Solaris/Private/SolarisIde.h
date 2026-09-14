@@ -66,6 +66,7 @@ public:
 	virtual bool GetUsedPluginDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) override;
 	virtual void UpdateUsedAssetDependencies() override;
 	virtual bool GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutAssetDependencyMap) override;
+	virtual bool GetPersistentWeakMaps(TMap<FString, TArray<FName>>& OutWeakMaps, TMap<FString, TArray<FName>>& OutExternalWriteWeakMaps) override;
 	virtual bool SetBuildManager(const uLang::TSRef<uLang::CProgramBuildManager>& InBuildManager) override;
 	virtual uLang::TSPtr<uLang::CProgramBuildManager> GetBuildManager() const override;
 	//~ End ISolarisIde interface	
@@ -99,6 +100,9 @@ private:
 	* incremental builds skip that package. Packages skipped by this build keep what they cached before.
 	*/
 	void UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagnostics);
+	
+	/** Updates the compiled package registry with the module-scoped persistent `var`s gathered from a successful compilation. */
+	void UpdatePersistentWeakMaps();
 
 	/** Records what each just-compiled package contributed, for a later build that compiles nothing to replay. */
 	void UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnostics);

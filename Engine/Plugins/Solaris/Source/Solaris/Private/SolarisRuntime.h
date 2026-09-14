@@ -119,6 +119,8 @@ public:
 	virtual bool SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics) override;
 #endif // WITH_VERSE_COMPILER
 
+	virtual bool GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) override;
+	virtual bool SetPackagePersistentWeakMaps(const FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps) override;
 	//~ End ISolarisRuntime interface
 
 	static UPackage* FindOrCreateMetadataPackage(const TCHAR* VersePackageName, const TCHAR* MetadataName);

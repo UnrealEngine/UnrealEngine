@@ -3648,6 +3648,11 @@ public:
     // Track the number of concrete entitlement subclasses found per-package.
     int32_t _NumConcreteEntitlementSubclasses = 0;
 
+    // Track the module-scoped persistent `var`s found per-package, by full Verse path.
+    // The externally writable ones are recorded in both arrays.
+    TArray<CUTF8String> _PersistentWeakMaps;
+    TArray<CUTF8String> _PersistentExternalWriteWeakMaps;
+
     bool _bAllowNative; // If the native attribute is allowed
     bool _bTreatModulesAsImplicit; // If true, module macros in this package's source and digest will be treated as implicit
 

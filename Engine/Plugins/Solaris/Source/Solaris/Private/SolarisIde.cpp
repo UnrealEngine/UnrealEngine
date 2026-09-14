@@ -1434,6 +1434,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			}
 			UpdateUsedPluginDependencies();
 			UpdateExportedMetadata();
+			UpdatePersistentWeakMaps();
 			// In step with the fingerprints above: a package is only ever skipped on a build that cached it.
 			UpdateCachedBuildDiagnostics(*Diagnostics);
 			UpdateCachedBuildStatistics(*Diagnostics);
@@ -1730,6 +1731,58 @@ void FSolarisIde::UpdateExportedMetadata()
 	}
 }
 
+void FSolarisIde::UpdatePersistentWeakMaps()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdatePersistentWeakMaps);
+
+	if (!ensureMsgf(TargetRuntime, TEXT("No valid Verse-UE runtime available!")) || !BuildManager.IsValid())
+	{
+		return;
+	}
+
+	// The program the build just ran with, which is not necessarily `SemProgram`: an incremental build can
+	// swap in a fresh program, leaving the member with no AST project to walk.
+	const uLang::TSRef<uLang::CSemanticProgram>& Program = BuildManager->GetProgramContext()._Program;
+	if (!Program->_AstProject)
+	{
+		return;
+	}
+
+	auto ToFNames = [](const uLang::TArray<uLang::CUTF8String>& WeakMapPaths)
+	{
+		TArray<FName> Names;
+		Names.Reserve(WeakMapPaths.Num());
+		for (const uLang::CUTF8String& WeakMapPath : WeakMapPaths)
+		{
+			Names.Emplace(FULangConversionUtils::ULangStrToFName(WeakMapPath));
+		}
+		return Names;
+	};
+
+	// Only a package compiled as source declares weak maps. An incremental build marks everything it isn't
+	// rebuilding as external, so those packages are skipped here and keep the entry recorded by the build that
+	// last compiled them as source - that is what makes the registry's totals complete across incremental builds.
+	// A module represented as a digest is always marked as external so a weak_map in such a module that is not
+	// from a different package would be missed, this is currently unsupported.
+	for (const uLang::CAstCompilationUnit* CompilationUnit : Program->_AstProject->OrderedCompilationUnits())
+	{
+		for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
+		{
+			if (Package->_Role != uLang::EPackageRole::Source)
+			{
+				continue;
+			}
+
+			// Store the result even when empty, since the last build might have had a value and some source
+			// change has now cleared it.
+			(*TargetRuntime)->SetPackagePersistentWeakMaps(
+				FULangConversionUtils::ULangStrToFName(Package->_Name),
+				ToFNames(Package->_PersistentWeakMaps),
+				ToFNames(Package->_PersistentExternalWriteWeakMaps));
+		}
+	}
+}
+
 void FSolarisIde::UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagnostics)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateCachedBuildDiagnostics);
@@ -1768,6 +1821,29 @@ void FSolarisIde::UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagno
 	{
 		(*TargetRuntime)->SetPackageBuildDiagnostics(Pair.Key, Pair.Value);
 	}
+}
+
+bool FSolarisIde::GetPersistentWeakMaps(TMap<FString, TArray<FName>>& OutWeakMaps, TMap<FString, TArray<FName>>& OutExternalWriteWeakMaps)
+{
+	if (!ensureMsgf(TargetRuntime, TEXT("No valid Verse-UE runtime available!")) || !BuildManager.IsValid())
+	{
+		return false;
+	}
+
+	const uLang::TSRef<uLang::CSourceProject>& SourceProject = BuildManager->GetSourceProject();
+	OutWeakMaps.Reserve(SourceProject->_Packages.Num());
+	OutExternalWriteWeakMaps.Reserve(SourceProject->_Packages.Num());
+	for (const uLang::CSourceProject::SPackage& Package : SourceProject->_Packages)
+	{
+		const FName PackageName = FULangConversionUtils::ULangStrToFName(Package._Package->GetName());
+		const FString PackageNameString = PackageName.ToString();
+		// Entries are added even for a package that declares none, so a caller can tell "declares none" from
+		// "not in this project" by whether the key is present.
+		TArray<FName>& WeakMaps = OutWeakMaps.FindOrAdd(PackageNameString);
+		TArray<FName>& ExternalWriteWeakMaps = OutExternalWriteWeakMaps.FindOrAdd(PackageNameString);
+		(*TargetRuntime)->GetPackagePersistentWeakMaps(PackageName, WeakMaps, ExternalWriteWeakMaps);
+	}
+	return true;
 }
 
 void FSolarisIde::UpdateCachedBuildStatistics(const uLang::CDiagnostics& Diagnostics)

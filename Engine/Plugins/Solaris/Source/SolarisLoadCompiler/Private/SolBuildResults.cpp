@@ -42,12 +42,6 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 {
 	switch (EventInfo.Type)
 	{
-	case uLang::EBuildEvent::PersistentWeakMapDefinition:
-		BuildStatistics.NumPersistentWeakMaps += EventInfo.Int32;
-		break;
-	case uLang::EBuildEvent::PersistentExternalWriteWeakMapDefinition:
-		BuildStatistics.NumPersistentExternalWriteWeakMaps += EventInfo.Int32;
-		break;
 	case uLang::EBuildEvent::EntitlementSubclassDefinition:
 		BuildStatistics.NumEntitlementSubclasses += EventInfo.Int32;
 		break;

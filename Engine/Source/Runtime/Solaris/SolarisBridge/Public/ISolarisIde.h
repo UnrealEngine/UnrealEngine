@@ -223,6 +223,12 @@ public:
 	/// These are only accurate at the time of a Verse build being performed with the `WithAssetUsage` flag set.
 	virtual bool GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) = 0;
 
+	/// Gets the module-scoped persistent `var`s declared by each package within the current source project, by
+	/// full Verse path. These come from the compiled package registry, so a package an incremental build
+	/// skipped still reports what it declared when it was last compiled.
+	/// The externally writable ones appear in both maps.
+	virtual bool GetPersistentWeakMaps(TMap<FString, TArray<FName>>& OutWeakMaps, TMap<FString, TArray<FName>>& OutExternalWriteWeakMaps) = 0;
+
 	virtual bool SetBuildManager(const uLang::TSRef<uLang::CProgramBuildManager>& InBuildManager) = 0;
 	virtual uLang::TSPtr<uLang::CProgramBuildManager> GetBuildManager() const = 0;
 

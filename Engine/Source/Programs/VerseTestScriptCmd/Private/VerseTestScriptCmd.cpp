@@ -2212,7 +2212,6 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
     TOptional<bool> MaybeExpectUseOfExperimentalDefinition;
     TOptional<bool> MaybeExpectUseOfDeprecatedDefinition;
     TOptional<bool> MaybeExpectUseOfDiscontinuedDefinition;
-    TOptional<int32_t> MaybeExpectedNumPersistentWeakMaps;
     TOptional<uint32_t> MaybeCurrentFNVersion;
 
     // Parses an `?ExpectUseOf*Definition:=false|true` named argument. Returns true if the value
@@ -2251,38 +2250,7 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
             const TNodeRef<Identifier>& ArgNameIdentifier = NamedArgument->_Name;
             const TNodeRef<Node>& ArgValueNode = NamedArgument->_Value;
 
-            if (ArgNameIdentifier->GetSourceText() == "ExpectedNumPersistentWeakMaps")
-            {
-                // Handle ?ExpectedNumPersistentWeakMaps:=Integer
-                if (const IntLiteral* ArgValueIntLiteral = ArgValueNode->AsNullable<IntLiteral>())
-                {
-                    int32_t ExpectedNumPersistentWeakMaps = 0;
-                    if (ParseIntLiteral(
-                            ArgValueIntLiteral->GetStringValue(), ExpectedNumPersistentWeakMaps, 0, INT32_MAX))
-                    {
-                        MaybeExpectedNumPersistentWeakMaps = ExpectedNumPersistentWeakMaps;
-                    }
-                    else
-                    {
-                        // Require that the version is in the right range.
-                        BuildContext._Diagnostics->AppendGlitch(
-                            SGlitchResult(
-                                EDiagnostic::ErrSystem_InvalidVerseVersion,
-                                CUTF8String("ExpectedNumPersistentWeakMaps must be an integer in the range %u..%u",
-                                            0,
-                                            INT32_MAX)),
-                            SGlitchLocus(ArgValueNode));
-                    }
-                }
-                else
-                {
-                    BuildContext._Diagnostics->AppendGlitch(
-                        SGlitchResult(EDiagnostic::ErrSystem_InvalidVerseVersion,
-                                      "Malformed 'assert_valid' ExpectedNumPersistentWeakMaps value."),
-                        SGlitchLocus(ArgValueNode));
-                }
-            }
-            else if (ArgNameIdentifier->GetSourceText() == "ExpectUseOfExperimentalDefinition")
+            if (ArgNameIdentifier->GetSourceText() == "ExpectUseOfExperimentalDefinition")
             {
                 ParseBoolNamedArg(
                     ArgValueNode, "ExpectUseOfExperimentalDefinition", MaybeExpectUseOfExperimentalDefinition);
@@ -2321,8 +2289,9 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
                 BuildContext._Diagnostics->AppendGlitch(
                     SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                                   CUTF8String("Unknown 'assert_valid' named argument '%s'. Known named arguments: "
-                                              "CurrentFNVersion, ExpectedNumPersistentWeakMaps, "
-                                              "ExpectUseOfExperimentalDefinition, ExpectUseOfDeprecatedDefinition, "
+                                              "CurrentFNVersion, "
+                                              "ExpectUseOfExperimentalDefinition, "
+                                              "ExpectUseOfDeprecatedDefinition, "
                                               "ExpectUseOfDiscontinuedDefinition.",
                                               ArgNameIdentifier->GetSourceText().AsCString())),
                     SGlitchLocus(ArgNameIdentifier));
@@ -2366,20 +2335,6 @@ void ProcessAssertValid(const Verse::SLocus& AssertLocus,
         CheckExpectedUse(MaybeExpectUseOfDiscontinuedDefinition,
                          NestedBuildContext._Diagnostics->HasUseOfDiscontinuedDefinition(),
                          "use-of-discontinued-definitions");
-
-        if (MaybeExpectedNumPersistentWeakMaps.IsSet())
-        {
-            const int32_t ExpectedNumPersistentWeakMaps = MaybeExpectedNumPersistentWeakMaps.GetValue();
-            if (ExpectedNumPersistentWeakMaps != NestedBuildContext._Diagnostics->GetStatistics().NumPersistentWeakMaps)
-            {
-                ReportError(AssertLocus,
-                            CUTF8String("assert_valid successfully compiled, but processed an unexpected number of "
-                                        "persistent weak maps. Expected: %i, Actual: %i",
-                                        ExpectedNumPersistentWeakMaps,
-                                        NestedBuildContext._Diagnostics->GetStatistics().NumPersistentWeakMaps)
-                                .AsCString());
-            }
-        }
     }
 }
 
@@ -3225,7 +3180,6 @@ const char* IncrementalOutcomeName(ISolarisModule::EPackageIncrementalOutcome Ou
 
 struct FIncrementalStatistics
 {
-    uint32 NumPersistentWeakMaps = 0;
     uint32 NumFunctions = 0;
     uint32 NumClasses = 0;
     uint32 NumTopLevelDefinitions = 0;
@@ -3236,7 +3190,6 @@ struct FIncrementalStatistics
     static const ::TArray<::TPair<const char*, uint32 FIncrementalStatistics::*>>& Fields()
     {
         static const ::TArray<::TPair<const char*, uint32 FIncrementalStatistics::*>> Names{
-            {"persistent_weak_maps", &FIncrementalStatistics::NumPersistentWeakMaps},
             {"functions", &FIncrementalStatistics::NumFunctions},
             {"classes", &FIncrementalStatistics::NumClasses},
             {"top_level_definitions", &FIncrementalStatistics::NumTopLevelDefinitions},
@@ -3250,9 +3203,6 @@ struct FIncrementalStatistics
     {
         switch (EventInfo.Type)
         {
-        case uLang::EBuildEvent::PersistentWeakMapDefinition:
-            NumPersistentWeakMaps += EventInfo.Int32;
-            break;
         case uLang::EBuildEvent::FunctionDefinition:
             NumFunctions += EventInfo.Int32;
             break;
@@ -3646,6 +3596,93 @@ void CheckExpectedStatistics(const FIncrementalScope& Scope,
                                                                                  Scope.BuildCount,
                                                                                  MismatchBuilder.AsCString())),
                                                 SGlitchLocus(&ErrorLocus));
+    }
+}
+
+// Confirms the module-scoped persistent `var`s recorded for the named package(s), by full Verse path.
+// Queried through `ISolarisIde` rather than straight from the compiled package registry, so that the
+// accessor the cook and analytics paths read through is covered too.
+// A named package absent from that build is a test-authoring error. Reports on mismatch.
+AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& Scope,
+                                                      const ::TArray<FName>& TargetPackages,
+                                                      const ::TArray<FName>& ExpectedPaths,
+                                                      const uLang::SBuildContext& BuildContext,
+                                                      const Verse::Vst::Node& ErrorLocus)
+{
+    auto SortedPaths = [](::TArray<FName> Paths) -> ::TArray<FString> {
+        ::TArray<FString> Strings;
+        Strings.Reserve(Paths.Num());
+        for (const FName Path : Paths)
+        {
+            Strings.Add(Path.ToString());
+        }
+        Strings.Sort();
+        return Strings;
+    };
+
+    auto FormatPaths = [](const ::TArray<FString>& Paths) -> CUTF8String {
+        if (Paths.IsEmpty())
+        {
+            return CUTF8String("<none>");
+        }
+        CUTF8StringBuilder Builder;
+        for (int32 Index = 0; Index < Paths.Num(); ++Index)
+        {
+            Builder.AppendFormat(Index == 0 ? "`%s`" : ", `%s`",
+                                 FULangConversionUtils::FStringToULangStr(Paths[Index]).AsCString());
+        }
+        return Builder.MoveToString();
+    };
+
+    ::TMap<FString, ::TArray<FName>> PackageWeakMapMap;
+    ::TMap<FString, ::TArray<FName>> PackageExternalWriteWeakMapMap;
+    if (!Scope.Ide->GetPersistentWeakMaps(PackageWeakMapMap, PackageExternalWriteWeakMapMap))
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`expected_persistent_weak_maps`: failed to query persistent weak maps.")),
+            SGlitchLocus(&ErrorLocus));
+        return;
+    }
+
+    ::TArray<FName> ActualWeakMaps;
+    for (const FName TargetPackage : TargetPackages)
+    {
+        const FString TargetName = TargetPackage.ToString();
+        const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
+            [&TargetName](const FVersePackageContainer& Pkg) { return Pkg.Name == TargetName; });
+        if (!bInProject)
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(
+                    EDiagnostic::ErrToolchain_Injection,
+                    uLang::CUTF8String("`expected_persistent_weak_maps`: package `%s` was not built in this scope.",
+                                       FULangConversionUtils::FNameToULangStr(TargetPackage).AsCString())),
+                SGlitchLocus(&ErrorLocus));
+            return;
+        }
+
+        if (const ::TArray<FName>* PackageWeakMaps = PackageWeakMapMap.Find(TargetName))
+        {
+            ActualWeakMaps.Append(*PackageWeakMaps);
+        }
+    }
+
+    const ::TArray<FString> Expected = SortedPaths(ExpectedPaths);
+    const ::TArray<FString> Actual = SortedPaths(MoveTemp(ActualWeakMaps));
+    if (Expected != Actual)
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(
+                EDiagnostic::ErrToolchain_Injection,
+                uLang::CUTF8String("`expected_persistent_weak_maps` mismatch after build %d: expected %s, actual %s",
+                                   Scope.BuildCount,
+                                   FormatPaths(Expected).AsCString(),
+                                   FormatPaths(Actual).AsCString())),
+            SGlitchLocus(&ErrorLocus));
     }
 }
 
@@ -5602,10 +5639,12 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     "Invalid usage. Correct usage: `incremental_compilation { <stmt>... }` where each statement is a "
                     "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`) "
                     "barrier, "
-                    "`expected_rebuild_set := array{\"P0\", ...}`, "
-                    "`expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`, or "
-                    "`expected_diagnostics := array{\"2009\", ...}`, or "
-                    "`expected_statistics := array{\"classes=1\", ...}`. Each `expected_*` asserts "
+                    "`expected_rebuild_set := array{\"P0\", ...}`"
+                    ", `expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`"
+                    ", `expected_diagnostics := array{\"2009\", ...}`"
+                    ", `expected_statistics := array{\"classes=1\", ...}`"
+                    ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"Mod/Global\", ...}`"
+                    ". Each `expected_*` asserts "
                     "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumIncrementalCompilationCommands;
@@ -5631,7 +5670,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectRebuildSet,
                         ExpectUsedAssets,
                         ExpectDiagnostics,
-                        ExpectStatistics
+                        ExpectStatistics,
+                        ExpectPersistentWeakMaps
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
@@ -5640,6 +5680,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ::TArray<FName> TargetPackages;     // ExpectUsedAssets: package(s) to inspect
                     // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths;
                     // ExpectDiagnostics: diagnostic reference codes; ExpectStatistics: "<name>=<count>"
+                    // ExpectPersistentWeakMaps: full Verse weak-map paths of TargetPackages
                     ::TArray<FName> ExpectedNames;
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
@@ -5796,6 +5837,57 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (IsMacroIdentifier(*Child, "expected_persistent_weak_maps"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_persistent_weak_maps` must follow a `build_packages{}`.",
+                                BuildContext,
+                                *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::Macro& ExpectedWeakMapsMacro = Child->As<Verse::Vst::Macro>();
+                        if (ExpectedWeakMapsMacro.GetChildCount() != 3 ||
+                            ExpectedWeakMapsMacro.GetClause(0)->GetChildCount() < 1 ||
+                            ExpectedWeakMapsMacro.GetClause(1)->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectPersistentWeakMaps;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*ExpectedWeakMapsMacro.GetClause(0)->GetChildren()[0],
+                                                     "expected_persistent_weak_maps target package list",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.TargetPackages) ||
+                            !ParseStringLiteralArray(*ExpectedWeakMapsMacro.GetClause(1)->GetChildren()[0],
+                                                     "expected_persistent_weak_maps",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        if (Step.TargetPackages.IsEmpty())
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_persistent_weak_maps` target must name at least one package.",
+                                BuildContext,
+                                *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     if (IsMacroIdentifier(*Child, "expected_used_assets"))
                     {
                         if (!bSawBuild)
@@ -5893,6 +5985,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         break;
                     case FIncrementalStep::EKind::ExpectStatistics:
                         CheckExpectedStatistics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectPersistentWeakMaps:
+                        CheckExpectedPersistentWeakMaps(
+                            Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)

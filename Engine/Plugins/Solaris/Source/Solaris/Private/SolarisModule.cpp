@@ -681,8 +681,6 @@ AUTORTFM_DISABLE static void EmitCount(ISolarisIdeDiagnostics& Sink, uLang::EBui
 /// count, since consumers accumulate the payload rather than count events.
 AUTORTFM_DISABLE static void Emit(ISolarisIdeDiagnostics& Sink, const uLang::SBuildStatistics& Statistics)
 {
-	EmitCount(Sink, uLang::EBuildEvent::PersistentWeakMapDefinition, Statistics.NumPersistentWeakMaps);
-	EmitCount(Sink, uLang::EBuildEvent::PersistentExternalWriteWeakMapDefinition, Statistics.NumPersistentExternalWriteWeakMaps);
 	EmitCount(Sink, uLang::EBuildEvent::FunctionDefinition, Statistics.NumFunctions);
 	EmitCount(Sink, uLang::EBuildEvent::ClassDefinition, Statistics.NumClasses);
 	EmitCount(Sink, uLang::EBuildEvent::TopLevelDefinition, Statistics.NumTopLevelDefinitions);

@@ -663,10 +663,8 @@ assert_semantic_error(3502, 3502, 3502, 3502, 3502, 3502):
     var X4:weak_map(class1, int) = map{}
     var X5:weak_map(class1, int) = map{}
 
-# Test that the number of persistent weak maps is reported correctly in compilation metadata.
-assert_valid(?ExpectedNumPersistentWeakMaps:=0){class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}}
-assert_valid(?ExpectedNumPersistentWeakMaps:=1){class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}; var X0:weak_map(class1, int) = map{}}
-assert_valid(?ExpectedNumPersistentWeakMaps:=2){class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}; var X0:weak_map(class1, int) = map{}; var X1:weak_map(class1, int) = map{}}
+# How many persistent weak maps a project has, and which package owns each, is covered by
+# `Incremental/11_persistence_counts.versetest`.
 
 # Test transient keys
 

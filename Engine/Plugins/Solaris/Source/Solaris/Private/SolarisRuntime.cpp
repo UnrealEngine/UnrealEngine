@@ -560,6 +560,19 @@ bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, co
 
 #endif // WITH_VERSE_COMPILER
 
+bool FSolarisRuntime::GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackagePersistentWeakMaps(VersePackageName, OutWeakMaps, OutExternalWriteWeakMaps);
+}
+
+bool FSolarisRuntime::SetPackagePersistentWeakMaps(const FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackagePersistentWeakMaps(VersePackageName, WeakMaps, ExternalWriteWeakMaps);
+}
+
+
 const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
 {
 	return CompiledPackageRegistry ? CompiledPackageRegistry->GetManifest(VersePackageName, Dependencies, ClassImports) : nullptr;

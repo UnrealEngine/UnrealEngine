@@ -117,6 +117,16 @@ struct FCompiledPackageRegistry : FGCObject
 	bool SetPackageBuildStatistics(FName VersePackageName, const uLang::SBuildStatistics& Statistics);
 #endif // WITH_VERSE_COMPILER
 
+	// Records the module-scoped persistent `var`s declared by the compiled verse package (may be empty).
+	// Only packages compiled as source declare weak maps; entries for packages that were not rebuilt are
+	// retained, so the totals stay complete across incremental builds.
+	// Returns `true` if the entry exists, `false` otherwise.
+	bool GetPackagePersistentWeakMaps(FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) const;
+
+	// Returns `true` if the entry already existed, `false` otherwise.
+	bool SetPackagePersistentWeakMaps(FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps);
+
+
 	// Records the redirects produced by the first build to include an external cooked package.
 	void AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects);
 
@@ -212,6 +222,11 @@ private:
 		/// compiles nothing.
 		uLang::SBuildStatistics BuildStatistics;
 #endif // WITH_VERSE_COMPILER
+
+		// Module-scoped persistent `var`s declared by this package, by full Verse path.
+		// The externally writable ones are recorded in both arrays.
+		TArray<FName> PersistentWeakMaps;
+		TArray<FName> PersistentExternalWriteWeakMaps;
 	};
 
 	void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);
