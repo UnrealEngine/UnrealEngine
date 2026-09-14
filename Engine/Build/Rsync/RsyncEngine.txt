@@ -70,7 +70,6 @@ protect /Binaries/TVOS/
 - /Binaries/ThirdParty/DotNet/**
 + /Binaries/ThirdParty/VisualStudio/
 + /Binaries/ThirdParty/VisualStudio/**
-+ /Binaries/ThirdParty/fastJSON/***
 + /Binaries/ThirdParty/Python3/
 + /Binaries/ThirdParty/Python3/Mac/
 + /Binaries/ThirdParty/Python3/Mac/lib/
