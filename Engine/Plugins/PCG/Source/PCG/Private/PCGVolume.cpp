@@ -18,8 +18,7 @@ APCGVolume::APCGVolume(const FObjectInitializer& ObjectInitializer)
 	{
 		if (UBrushComponent* MyBrushComponent = GetBrushComponent())
 		{
-			MyBrushComponent->SetCollisionObjectType(ECC_WorldStatic);
-			MyBrushComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+			MyBrushComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			MyBrushComponent->SetGenerateOverlapEvents(false);
 		}
 	}
