@@ -653,6 +653,8 @@ namespace uba
 			lss.Leave();
 			logger.Info(TC("  Active messages"));
 			u64 now = GetTime();
+			struct ActiveMessageSummary { u8 serviceId; u8 messageType; u64 longestWait; };
+			Vector<ActiveMessageSummary> summaries;
 			for (auto m : m_activeMessages)
 				if (m)
 				{
@@ -660,9 +662,24 @@ namespace uba
 					#if UBA_TRACK_NETWORK_TIMES
 					sendTime = m->m_sendTime;
 					#endif
-
-					logger.Info(TC("     %s (%u): %s"), MessageToString(m->GetServiceId(), m->GetMessageType()).data, u32(m->m_id), TimeToText(now - sendTime).str);
+					auto serviceId = m->GetServiceId();
+					auto messageType = m->GetMessageType();
+					ActiveMessageSummary* summary = nullptr;
+					for (auto& candidate : summaries)
+						if (candidate.serviceId == serviceId && candidate.messageType == messageType)
+						{
+							summary = &candidate;
+							break;
+						}
+					if (!summary)
+					{
+						summaries.push_back({serviceId, messageType, 0});
+						summary = &summaries.back();
+					}
+					summary->longestWait = Max(summary->longestWait, now - sendTime);
 				}
+			for (const auto& summary : summaries)
+				logger.Info(TC("     %s: %s"), MessageToString(summary.serviceId, summary.messageType).data, TimeToText(summary.longestWait).str);
 		}
 
 		for (auto& kv : backends)

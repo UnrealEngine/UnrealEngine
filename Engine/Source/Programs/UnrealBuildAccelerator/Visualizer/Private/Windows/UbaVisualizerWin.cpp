@@ -1107,7 +1107,12 @@ namespace uba
 			point = ToDip(point);
 			bool control = (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0;
 			bool shift = (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0;
-			m_settingsDirty |= HandleScroll(point, 0, float(GET_WHEEL_DELTA_WPARAM(wParam)), control, shift);
+			if (HandleScroll(point, 0, float(GET_WHEEL_DELTA_WPARAM(wParam)), control, shift))
+			{
+				m_settingsDirty = true;
+				if (m_config.parent && m_config.AutoSaveSettings)
+					SaveSettings();
+			}
 			return 0;
 		}
 		case WM_TRACESCHANGED:
@@ -1126,7 +1131,12 @@ namespace uba
 			POINTS p = MAKEPOINTS(lParam); POINT point{p.x, p.y};
 			ScreenToClient(hWnd, &point);
 			point = ToDip(point);
-			m_settingsDirty |= HandleScroll(point, -float(GET_WHEEL_DELTA_WPARAM(wParam)), 0, false, false);
+			if (HandleScroll(point, -float(GET_WHEEL_DELTA_WPARAM(wParam)), 0, false, false))
+			{
+				m_settingsDirty = true;
+				if (m_config.parent && m_config.AutoSaveSettings)
+					SaveSettings();
+			}
 			return 0;
 		}
 		case WM_NCHITTEST:

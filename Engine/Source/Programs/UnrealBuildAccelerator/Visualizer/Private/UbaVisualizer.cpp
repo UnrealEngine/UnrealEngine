@@ -203,7 +203,6 @@ namespace uba
 	,	m_trace(logger)
 	,	m_backend(backend)
 	{
-		if (m_config.parent) m_config.ActiveWorkView = true;
 		m_autoScaleHorizontalPreference = m_config.AutoScaleHorizontal;
 		m_overviewScale = m_config.horizontalScaleValue;
 	}
@@ -231,7 +230,7 @@ namespace uba
 				m_autoScaleHorizontalPreference = stored.AutoScaleHorizontal;
 		}
 		bool activeForCurrentView = m_config.AutoScaleHorizontal;
-		m_config.AutoScaleHorizontal = m_autoScaleHorizontalPreference;
+		m_config.AutoScaleHorizontal = m_config.parent && IsActiveWorkView() ? activeForCurrentView : m_autoScaleHorizontalPreference;
 		bool result = m_config.Save(m_logger);
 		m_config.AutoScaleHorizontal = activeForCurrentView;
 		if (result)

@@ -177,7 +177,10 @@ int wmain()
 	VisualizerConfig embeddedConfig(TC(""));
 	embeddedConfig.parent = 1;
 	Visualizer embedded(embeddedConfig, logger, backend);
-	Check(embedded.IsActiveWorkView() && !embeddedConfig.ActiveWorkView, "embedding selects the separate view without mutating caller config");
+	Check(!embedded.IsActiveWorkView() && !embeddedConfig.ActiveWorkView, "embedding honors the caller-selected persisted view");
+	embeddedConfig.ActiveWorkView = true;
+	Visualizer embeddedActive(embeddedConfig, logger, backend);
+	Check(embeddedActive.IsActiveWorkView(), "embedding restores the saved Active Work view");
 	bool embeddedLayers[Visualizer::VisualizerFlag_Count];
 	memcpy(embeddedLayers, &embedded.m_config.showProgress, sizeof(embeddedLayers));
 	embedded.m_clientWidth = 1100; embedded.m_clientHeight = 450;

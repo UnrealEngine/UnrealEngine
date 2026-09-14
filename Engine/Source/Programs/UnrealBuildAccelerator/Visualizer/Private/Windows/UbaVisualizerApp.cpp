@@ -344,7 +344,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	visualizerConfig.parent = parent;
 	visualizerConfig.ShowAllTraces = showAllTraces;
 
-	if (!visualizerConfig.Load(logger) && configPath.count && legacyConfigPath.count)
+	bool loadedConfig = visualizerConfig.Load(logger);
+	if (!loadedConfig && configPath.count && legacyConfigPath.count)
 	{
 		// No per-user settings yet; migrate legacy machine-global settings forward and persist them.
 		visualizerConfig.filename = legacyConfigPath.data;
@@ -353,6 +354,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		if (migrated)
 			visualizerConfig.Save(logger);
 	}
+	if (parent && !visualizerConfig.hasActiveWorkViewSetting)
+		visualizerConfig.ActiveWorkView = true;
 
 	if (useGDI)
 		visualizerConfig.useGDI = true;
