@@ -22,7 +22,7 @@ namespace UE::MetaHuman::StateOps
 	}
 
 	// ------------------------------------------------------------------------
-	// Hydration
+	// Migration
 	// ------------------------------------------------------------------------
 	bool MigrateLegacyV1States(const FIdentityModels& InIdentityModels, FFaceState& InOutFaceState, FBodyState& InOutBodyState)
 	{
@@ -114,116 +114,12 @@ namespace UE::MetaHuman::StateOps
 		return true;
 	}
 
-	bool HydrateStates(const FEditState& InState, const FIdentityModels& InIdentityModels, TSharedPtr<FFaceState>& OutFaceState, TSharedPtr<FBodyState>& OutBodyState)
-	{
-		const FIdentityModels& IdentityModels = InIdentityModels;
-
-		// Transactional out-params: hydration works on local states and publishes them only after every
-		// step has succeeded, so a false return leaves the caller's states exactly as they were.
-
-		// The face solver is required in every mode, so an invalid one is a caller error rather than a supported
-		// configuration. It is checked (not assumed) because FIdentityModels arrives by reference from any caller,
-		// not only from UMetaHumanSkeletalMeshEditToolConfig - which does guarantee a valid Face on a published result.
-		if (!IdentityModels.Face.IsValid())
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot hydrate states: the identity models carry no face solver");
-			return false;
-		}
-
-		// A fixed body-mesh character has no body solver (see UMetaHumanSkeletalMeshEditToolConfig: it builds one only
-		// in parametric mode). BodyState is a non-nullable TSharedRef everywhere the tool holds it, so BodyState
-		// gets a plain solver-less state rather than null; every solver-backed step below is skipped for it.
-		const bool bHasBodySolver = IdentityModels.Body.IsValid();
-
-		TSharedPtr<FFaceState> FaceState = IdentityModels.Face->CreateState();
-		TSharedPtr<FBodyState> BodyState = bHasBodySolver ? IdentityModels.Body->CreateState() : MakeShared<FBodyState>();
-
-		if (!FaceState.IsValid())
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Error, "Identity model failed to create face state");
-			return false;
-		}
-
-		if (bHasBodySolver && !BodyState.IsValid())
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Error, "Identity model failed to create body state");
-			return false;
-		}
-
-		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
-		FaceStateSettings.SetGlobalVertexDeltaScale(InState.FaceEvaluationSettings.GlobalDelta);
-		FaceStateSettings.SetGlobalHighFrequencyScale(InState.FaceEvaluationSettings.HighFrequencyDelta);
-		FaceState->SetSettings(FaceStateSettings);
-
-		// An EMPTY payload means this character has never committed a state (it was just registered), not that the
-		// state is corrupt. FState::Deserialize rejects an empty buffer outright, so hydrating one would report
-		// failure for what is really the first-run case; keep the freshly created archetype state instead. A
-		// NON-empty buffer that fails to deserialize is still a genuine error and still fails here.
-		const bool bHasCommittedFaceState = InState.FaceStateData.GetSize() > 0;
-		if (bHasCommittedFaceState && !FaceState->Deserialize(InState.FaceStateData))
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to deserialize face state data");
-			return false;
-		}
-
-		FaceState->SetHighFrequencyVariant(InState.FaceTextureIndex);
-		FaceState->SetFaceScale(InState.FaceEvaluationSettings.HeadScale);
-
-		// Body hydration is solver-backed: FState::Deserialize check()s its solver state, so it must not run
-		// without one. Commit skips writing BodyStateData in the same case, keeping the two halves symmetric.
-		if (bHasBodySolver)
-		{
-			// Same first-run rule as the face above: an empty payload keeps the archetype state.
-			if (InState.BodyStateData.GetSize() > 0 && !BodyState->Deserialize(InState.BodyStateData))
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to deserialize body state data");
-				return false;
-			}
-
-			// Applied to the archetype state too, so a first-run character resolves its body type the same way a
-			// restored one does.
-			if (InState.BlendableBodyFallback.IsSet() &&
-				BodyState->GetMetaHumanBodyType() == EMetaHumanBodyType::BlendableBody)
-			{
-				BodyState->SetMetaHumanBodyType(InState.BlendableBodyFallback.GetValue());
-			}
-		}
-
-		// A version-one face state is converted before hydration succeeds; a failed conversion mutates only the
-		// unpublished local states. Only a restored state can be legacy - a freshly created archetype is
-		// always current - so this cannot trigger on the first-run path above.
-		if (FaceState->GetInternalSerializationVersion() == 1)
-		{
-			// Migration derives the face from the body slice, so it reads the body's bind pose and vertices - both
-			// solver-backed. A legacy face state alongside a fixed (solver-less) body cannot be migrated.
-			if (!bHasBodySolver)
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error,
-					"Cannot migrate a legacy version-1 face state without a body model; the character's face state "
-					"predates the current format but its body is a fixed mesh with no solver to migrate against");
-				return false;
-			}
-
-			if (!MigrateLegacyV1States(IdentityModels, *FaceState, *BodyState))
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to migrate legacy version-1 identity states");
-				return false;
-			}
-		}
-
-		// Publish only after full success.
-		OutFaceState = MoveTemp(FaceState);
-		OutBodyState = MoveTemp(BodyState);
-		return true;
-	}
-
 	// ------------------------------------------------------------------------
 	// DNA
 	// ------------------------------------------------------------------------
 	TSharedPtr<IDNAReader> BuildMergedFaceDna(const FIdentityModels& InIdentityModels, const FBodyState& InBodyState, const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints)
 	{
-		// Both readers are dereferenced immediately below. AlignFaceDnaWithBody guards them, but this
-		// function is also reachable directly, so it validates rather than trusting the caller.
+		// Direct callers can bypass AlignFaceDnaWithBody, so validate both readers here too.
 		if (!InFaceDna.IsValid() || !InBodyDna.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot merge face DNA: face DNA valid=%d, body DNA valid=%d", InFaceDna.IsValid(), InBodyDna.IsValid());
@@ -286,7 +182,7 @@ namespace UE::MetaHuman::StateOps
 
 	TSharedPtr<IDNAReader> BodyStateToDna(const FBodyState& InBodyState, TSharedPtr<IDNAReader> InBaseDna)
 	{
-		// Converts the current body state using the caller-supplied base Dna reader; serialization may return no reader.
+		// Converts body state using read-only InBaseDna into an independently owned reader; an absent base returns nullptr.
 		if (InBaseDna)
 		{
 			return InBodyState.StateToDna(InBaseDna->Unwrap());
@@ -387,14 +283,12 @@ namespace UE::MetaHuman::StateOps
 
 	TMap<FString, float> GetFaceAndBodyMeasurements(const FIdentityModels& InIdentityModels, const FFaceState& InFaceState, const FBodyState& InBodyState)
 	{
-		// The archetype Dna reader travels on the identity models, replacing the face archetype reader source.
 		TMap<FString, float> BodyMeasurements;
 
 		TArray<FVector3f> FaceRawVertices;
 		if (!InIdentityModels.FaceArchetypeDna.IsValid())
 		{
-			// Body-only measurements are a legitimate degraded result, but it is worth knowing that the face
-			// contribution was skipped rather than silently measuring zero head vertices.
+			// Report missing face data so callers know these measurements include only the body.
 			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Face archetype DNA reader missing from identity models; returning body-only measurements");
 		}
 
@@ -547,9 +441,7 @@ namespace UE::MetaHuman::StateOps
 		const int32 TeethCharacterCount = 8;
 		const int32 RequiredVariantCount = VariationsStartIndex + TeethCharacterCount;
 
-		// The table length comes from the MODEL, not from these constants. A face model with a shorter teeth
-		// variant set would be written out of bounds below, so bail instead of corrupting memory or writing a
-		// partially populated weight table.
+		// The model defines the table size. Reject short tables to avoid out-of-bounds writes.
 		const int32 VariantCount = InOutFaceState.GetVariantsCount(TEXT("teeth"));
 		if (VariantCount < RequiredVariantCount)
 		{
@@ -625,11 +517,7 @@ namespace UE::MetaHuman::StateOps
 
 	void SetHighFrequencyVariantFromTextureIndex(FFaceState& InOutFaceState, int32 InFaceTextureIndex)
 	{
-		// Maps the texture index to a high-frequency variant.
-		// A model with no high-frequency variants would make the clamp range [0, -1]: the clamp yields 0, and
-		// MapTextureHFToStateHFIndex then returns -1 with a misleading "variants less than input index" warning.
-		// -1 happens to be the state's own "no variant" value, so the outcome is harmless, but the warning is
-		// noise and the two-step derivation obscures that. Handled explicitly instead.
+		// With no variants, there is no valid clamp range. Leave the state unchanged.
 		if (InOutFaceState.GetNumHighFrequencyVariants() <= 0)
 		{
 			return;
@@ -651,8 +539,7 @@ namespace UE::MetaHuman::StateOps
 			return nullptr;
 		}
 
-		// Each supplied part must match the model's LOD0 vertex count. The solver has no way to report a
-		// mis-sized target, so an empty or wrong-length array would otherwise produce a silently bogus fit.
+		// Local validation rejects wrong LOD0 vertex counts before fitting.
 		for (const TPair<EHeadFitToTargetMeshes, TArray<FVector3f>>& PartMesh : InTargetVertices)
 		{
 			const int32 ExpectedVertexCount = GetNumFaceLOD0MeshVertices(InIdentityModels, PartMesh.Key);
@@ -702,8 +589,7 @@ namespace UE::MetaHuman::StateOps
 
 	TSharedPtr<FBodyState> ConformBodyState(const FBodyState& InState, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh)
 	{
-		// Vertex count validation stays with the solver (it owns the topology contract),
-		// but an empty target is rejected here so the failure is attributable.
+		// The solver checks topology. Report an empty target here to identify the missing input.
 		if (InVertices.IsEmpty())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot conform body state: no target vertices supplied");
@@ -727,7 +613,7 @@ namespace UE::MetaHuman::StateOps
 			return nullptr;
 		}
 
-		// A half-applied working copy is discarded rather than returned; the caller's state is never touched.
+		// Discard the copy on either setter failure; leave the caller's state unchanged.
 		TSharedRef<FBodyState> BodyState = MakeShared<FBodyState>(InState);
 		if (!BodyState->SetJointTranslations(InTranslations, bInImportHelperJoints))
 		{
@@ -789,8 +675,7 @@ namespace UE::MetaHuman::StateOps
 
 	TSharedPtr<FFaceState> FitFaceFromBodyVertices(const FFaceState& InFaceState, const TArray<FVector3f>& InBodyVertices)
 	{
-		// The solver result is reported: an unfitted state must
-		// never masquerade as a fitted one.
+		// Return a state only when fitting succeeds.
 		if (InBodyVertices.IsEmpty())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot fit face from body: no body vertices supplied");
@@ -810,8 +695,7 @@ namespace UE::MetaHuman::StateOps
 
 	TSharedRef<FFaceState> FaceFromBodyCore(const FFaceState& InFaceState, const FBodyState& InBodyState)
 	{
-		// State-driven face-from-body. Returns a new face state with body joints, vertices, and normals
-		// installed; the UCLASS installs it into LiveState and MeshOps reproduces the mesh.
+		// Copies body joints, vertices, and normals into a new face state for installation before mesh updates.
 		TSharedRef<FFaceState> FaceState = MakeShared<FFaceState>(InFaceState);
 		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = InBodyState.GetVerticesAndVertexNormals();
 		FaceState->SetBodyJointsAndBodyFaceVertices(InBodyState.CopyComponentPose(), VerticesAndVertexNormals.Vertices);
@@ -838,13 +722,10 @@ namespace UE::MetaHuman::StateOps
 			return Out;
 		};
 
-		// Every non-Success return clears OutVertices; the result is built into a local and only published
-		// on success, so a caller that ignores the error code cannot pick up a half-built vertex array.
+		// Keep results local until success so failures leave OutVertices empty.
 		OutVertices.Reset();
 
-		// The vertex-count and mapping queries below are solver-backed. A fixed body-mesh identity has no body
-		// solver (see UMetaHumanSkeletalMeshEditToolConfig: it builds one only in parametric mode) and conforming a
-		// body has no meaning without one, so this is rejected here rather than dereferencing a null model.
+		// Fixed bodies have no solver. Reject them before querying solver vertex counts and mappings.
 		if (!InIdentityModels.Body.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
@@ -871,14 +752,8 @@ namespace UE::MetaHuman::StateOps
 				return EImportErrorCode::InvalidHeadMesh;
 			}
 
-			// The combined array starts as the HEAD vertices, is grown to the combined size, and then has the body
-			// vertices scattered into it through the mapping. Between the head prefix and the mapping's entries every
-			// index is EXPECTED to be covered -- but nothing in this function establishes that, it is a property of
-			// the body model's mapping table. An index missed by both used to be uninitialised memory passed to the
-			// conform solver, which surfaces as wrong geometry rather than a crash, so the array is zeroed instead:
-			// an uncovered index then produces a deterministic, debuggable origin vertex.
-				// The two guards below cover what the zeroing cannot: a mapping that does not line up with the body
-			// vertices (read past the end) or that addresses outside the combined array (write past the end).
+			// Keep head vertices first and map body vertices into the combined array; zero new entries for defined unmapped positions.
+			// Validate mapping size and indices before reading or writing.
 			TArray<FVector3f> CombinedVertices = PackToVectorView(InHeadDna->GetVertexPositionXs(0), InHeadDna->GetVertexPositionYs(0), InHeadDna->GetVertexPositionZs(0));
 			const TArray<int32> Mapping = GetBodyToCombinedMapping(InIdentityModels);
 
@@ -914,8 +789,7 @@ namespace UE::MetaHuman::StateOps
 		OutJointRotations.Empty();
 		OutJointWorldTranslations.Empty();
 
-		// No WITH_EDITOR guard: this module is editor-only, and the alternate build path returned Success with EMPTY
-		// outputs — a failure that reported success.
+		// This module is editor-only, so joint extraction needs no WITH_EDITOR guard.
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = InIdentityModels.BodyArchetypeDna;
 		if (!ArchetypeDnaReader)
 		{
@@ -926,8 +800,7 @@ namespace UE::MetaHuman::StateOps
 		{
 			return EImportErrorCode::InvalidInputBones;
 		}
-		// Only the rotations are sized here: the translations are ASSIGNED wholesale below, so pre-sizing them
-		// would be immediately discarded.
+		// Allocate rotations only; the translation array is replaced below.
 		OutJointRotations.SetNumUninitialized(InBodyDna->GetJointCount());
 		for (int i = 0; i < OutJointRotations.Num(); ++i)
 		{
@@ -937,9 +810,8 @@ namespace UE::MetaHuman::StateOps
 		}
 		OutJointWorldTranslations = UE::MetaHuman::GetJointWorldTranslations(InBodyDna);
 
-		// The two arrays are consumed in lockstep by ConformBodyState / SetBodyJointsState, so a translation
-		// count that disagrees with the joint count is a failure even though every guard above passed --
-		// reporting Success here would hand the solver two arrays of different lengths.
+		// Return matching translation/rotation arrays; SetBodyJointsState requires one of each per joint.
+		// Reject mismatched counts before the caller passes them to the solver.
 		if (OutJointWorldTranslations.Num() != OutJointRotations.Num())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Body DNA yielded %i joint translations for %i joints", OutJointWorldTranslations.Num(), OutJointRotations.Num());

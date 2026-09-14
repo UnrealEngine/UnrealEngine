@@ -30,9 +30,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 	using FFaceState = FMetaHumanCharacterIdentity::FState;
 	using FBodyState = FMetaHumanCharacterBodyIdentity::FState;
 
-	// Validate the fixture and test data. Runs with or without content and reports availability rather than failing,
-	// so the availability signal itself is visible on every machine. The data-driven sections below
-	// treat missing content as an error instead (see the wrapper's BeforeEach).
+	// This check reports missing content without failing; data-driven tests treat it as an error.
 	Describe("Fixture and data validation", [this]()
 	{
 		It("Resolve identity-model init params", [this]()
@@ -112,8 +110,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 		});
 	});
 
-	// The BeforeEach below is the single availability gate. The MetaHuman content is required for
-	// these rows, so a missing model set is reported as an error (a loud failure).
+	// BeforeEach reports missing MetaHuman content as an error for these tests.
 	Describe("StateOps", [this]()
 	{
 		BeforeEach([this]()
@@ -130,426 +127,8 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 			SharedModels = nullptr;
 		});
 
-		Describe("State hydrate", [this]()
+		Describe("State migration", [this]()
 		{
-			It("Initialize usable face and body states from serialized archetype data", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				TSharedPtr<FFaceState> FaceState;
-				TSharedPtr<FBodyState> BodyState;
-				TestTrue(TEXT("HydrateStates succeeded"), StateOps::HydrateStates(EditState, *SharedModels, FaceState, BodyState));
-
-				TestTrue(TEXT("Face state valid"), FaceState.IsValid());
-				TestTrue(TEXT("Body state valid"), BodyState.IsValid());
-				if (FaceState.IsValid())
-				{
-					TestTrue(TEXT("Face state evaluates to vertices"), FaceState->Evaluate().Vertices.Num() > 0);
-				}
-				if (BodyState.IsValid())
-				{
-					TestTrue(TEXT("Body state evaluates to vertices"), BodyState->GetVerticesAndVertexNormals().Vertices.Num() > 0);
-				}
-			});
-
-			It("Round-trip the state buffers byte-for-byte", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				// Hydrating the archetype's own settings is an identity transform, so re-serializing must
-				// reproduce the input bytes exactly.
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				TSharedPtr<FFaceState> FaceState;
-				TSharedPtr<FBodyState> BodyState;
-				if (!StateOps::HydrateStates(EditState, *SharedModels, FaceState, BodyState))
-				{
-					AddError(TEXT("HydrateStates failed on archetype data"));
-					return;
-				}
-
-				const FSharedBuffer FaceRoundTrip = SkelMeshToolTest::SerializeFaceState(*FaceState);
-				const FSharedBuffer BodyRoundTrip = SkelMeshToolTest::SerializeBodyState(*BodyState);
-
-				TestTrue(FString::Printf(TEXT("Face state round-trip (in: %s, out: %s)"),
-					*SkelMeshToolTest::DescribeBuffer(EditState.FaceStateData), *SkelMeshToolTest::DescribeBuffer(FaceRoundTrip)),
-					SkelMeshToolTest::AreBuffersEqual(EditState.FaceStateData, FaceRoundTrip));
-
-				TestTrue(FString::Printf(TEXT("Body state round-trip (in: %s, out: %s)"),
-					*SkelMeshToolTest::DescribeBuffer(EditState.BodyStateData), *SkelMeshToolTest::DescribeBuffer(BodyRoundTrip)),
-					SkelMeshToolTest::AreBuffersEqual(EditState.BodyStateData, BodyRoundTrip));
-			});
-
-			It("Read the vertex delta scale from the serialized state and the other settings from the input", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				const UMetaHumanSkeletalMeshEditTool::FIdentityModels& Models = *SharedModels;
-
-				// Pins the current split of FEditState::FaceEvaluationSettings. Hydration seeds the settings,
-				// deserializes over them, then applies the head scale and the high-frequency variant. Today
-				// the vertex delta scale comes from the serialized state; everything else comes from the
-				// input. A serialization-format change can legitimately move a field between columns. If this
-				// row starts failing, re-derive the expectations here rather than "fixing" hydration.
-				TSharedPtr<FFaceState> SourceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
-				if (!SourceState.IsValid())
-				{
-					return;
-				}
-				if (SourceState->GetNumHighFrequencyVariants() < 3)
-				{
-					SkelMeshToolTest::SkipRow(*this, TEXT("the face model reports fewer than 3 high-frequency variants, so the variant column cannot be distinguished"));
-					return;
-				}
-
-				// Every expectation must also differ from the archetype default, or a hydration that ignored
-				// both the buffer and the input would satisfy this row.
-				const FMetaHumanCharacterIdentity::FSettings DefaultSettings = SourceState->GetSettings();
-				const float DefaultVertexDeltaScale = DefaultSettings.GlobalVertexDeltaScale();
-				const float DefaultHighFrequencyScale = DefaultSettings.GlobalHighFrequencyScale();
-				const float DefaultHeadScale = SourceState->GetFaceScale();
-				const int32 DefaultHighFrequencyVariant = SourceState->GetHighFrequencyVariant();
-
-				// Every value below differs from the input, so any field the input fails to control is visible.
-				constexpr int32 SourceHighFrequencyVariant = 1;
-				{
-					FMetaHumanCharacterIdentity::FSettings SourceSettings = SourceState->GetSettings();
-					SourceSettings.SetGlobalVertexDeltaScale(0.25f);
-					SourceSettings.SetGlobalHighFrequencyScale(0.5f);
-					SourceState->SetSettings(SourceSettings);
-					SourceState->SetFaceScale(1.2f);
-					SourceState->SetHighFrequencyVariant(SourceHighFrequencyVariant);
-				}
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-				EditState.FaceStateData = SkelMeshToolTest::SerializeFaceState(*SourceState);
-				EditState.FaceEvaluationSettings.GlobalDelta = 0.375f;
-				EditState.FaceEvaluationSettings.HighFrequencyDelta = 0.625f;
-				EditState.FaceEvaluationSettings.HeadScale = 1.125f;
-				EditState.FaceTextureIndex = 2;
-
-				AddInfo(FString::Printf(TEXT("Archetype defaults: vertex delta scale %f, high frequency scale %f, head scale %f, variant %i."),
-					DefaultVertexDeltaScale, DefaultHighFrequencyScale, DefaultHeadScale, DefaultHighFrequencyVariant));
-				TestFalse(TEXT("The serialized vertex delta scale equals the archetype default (fixture cannot distinguish the columns)"), FMath::IsNearlyEqual(0.25f, DefaultVertexDeltaScale));
-				TestFalse(TEXT("The input high frequency scale equals the archetype default (fixture cannot distinguish the columns)"), FMath::IsNearlyEqual(0.625f, DefaultHighFrequencyScale));
-				TestFalse(TEXT("The input head scale equals the archetype default (fixture cannot distinguish the columns)"), FMath::IsNearlyEqual(1.125f, DefaultHeadScale));
-				TestFalse(TEXT("The input texture index equals the archetype default (fixture cannot distinguish the columns)"), EditState.FaceTextureIndex == DefaultHighFrequencyVariant);
-
-				TSharedPtr<FFaceState> FaceState;
-				TSharedPtr<FBodyState> BodyState;
-				if (!StateOps::HydrateStates(EditState, Models, FaceState, BodyState))
-				{
-					AddError(TEXT("HydrateStates failed on archetype data"));
-					return;
-				}
-
-				const FMetaHumanCharacterIdentity::FSettings Settings = FaceState->GetSettings();
-				TestEqual(TEXT("Vertex delta scale comes from the serialized state"), Settings.GlobalVertexDeltaScale(), 0.25f);
-				TestEqual(TEXT("High frequency scale comes from the input"), Settings.GlobalHighFrequencyScale(), 0.625f);
-				TestEqual(TEXT("Head scale comes from the input"), FaceState->GetFaceScale(), 1.125f);
-				TestEqual(TEXT("High frequency variant comes from the input"), FaceState->GetHighFrequencyVariant(), EditState.FaceTextureIndex);
-			});
-
-			It("Force a blendable body to the fallback type, changing evaluation", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				const UMetaHumanSkeletalMeshEditTool::FIdentityModels& Models = *SharedModels;
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				// The fallback type must differ from the type the hydrated state would report anyway.
-				// f_med_nrw is 0 and several states report 0, so a distinctive fixed body is used instead.
-				const EMetaHumanBodyType FallbackType = EMetaHumanBodyType::m_tal_ovw;
-
-				// Baseline with the fallback unset: the serialized body type survives hydration untouched.
-				// This also pins which branch the rest of the row takes (the archetype body is blendable).
-				TSharedPtr<FFaceState> BaselineFace;
-				TSharedPtr<FBodyState> BaselineBody;
-				if (!StateOps::HydrateStates(EditState, Models, BaselineFace, BaselineBody))
-				{
-					AddError(TEXT("HydrateStates failed"));
-					return;
-				}
-				const EMetaHumanBodyType SerializedBodyType = BaselineBody->GetMetaHumanBodyType();
-				AddInfo(FString::Printf(TEXT("Body state type after hydrating with no fallback: %i."), static_cast<int32>(SerializedBodyType)));
-				TestTrue(TEXT("A blendable body survives hydration when no fallback is set"), SerializedBodyType == EMetaHumanBodyType::BlendableBody);
-				if (SerializedBodyType != EMetaHumanBodyType::BlendableBody)
-				{
-					return;
-				}
-
-				const TArray<FVector3f> BaselineVertices = BaselineBody->GetVerticesAndVertexNormals().Vertices;
-
-				// Setting the body type replaces the state with one of the fixed bodies. A fallback that only
-				// rewrote metadata would leave the vertices identical.
-				EditState.BlendableBodyFallback = FallbackType;
-				TSharedPtr<FFaceState> FallbackFace;
-				TSharedPtr<FBodyState> FallbackBody;
-				if (!StateOps::HydrateStates(EditState, Models, FallbackFace, FallbackBody))
-				{
-					AddError(TEXT("HydrateStates failed with a fallback body type"));
-					return;
-				}
-
-				TestEqual(TEXT("Blendable body forced to the fallback type"), static_cast<int32>(FallbackBody->GetMetaHumanBodyType()), static_cast<int32>(FallbackType));
-
-				float MaxDelta = 0.0f;
-				const TArray<FVector3f> FallbackVertices = FallbackBody->GetVerticesAndVertexNormals().Vertices;
-				const bool bFallbackChangedTheBody = SkelMeshToolTest::VerticesDiffer(BaselineVertices, FallbackVertices, 0.0f, MaxDelta);
-				TestTrue(FString::Printf(TEXT("Fallback changes the evaluated body (max delta %f)"), MaxDelta), bFallbackChangedTheBody);
-			});
-
-			It("Non-blendable body is left untouched by the fallback", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				// Control for the fallback row above: the fallback type applies only to a blendable body. The
-				// archetype's own buffer is blendable, so a non-blendable one is built explicitly to prove
-				// the fallback is conditional.
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				TSharedPtr<FBodyState> FixedSource = SkelMeshToolTest::RequireArchetypeBodyState(*this);
-				if (!FixedSource.IsValid())
-				{
-					return;
-				}
-				constexpr EMetaHumanBodyType FixedType = EMetaHumanBodyType::f_med_nrw;
-				const EMetaHumanBodyType FallbackType = EMetaHumanBodyType::m_tal_ovw;
-				FixedSource->SetMetaHumanBodyType(FixedType);
-				if (FixedSource->GetMetaHumanBodyType() != FixedType)
-				{
-					AddError(FString::Printf(TEXT("Could not build a non-blendable control state: asked for %i, got %i"), (int32)FixedType, (int32)FixedSource->GetMetaHumanBodyType()));
-					return;
-				}
-
-				EditState.BodyStateData = SkelMeshToolTest::SerializeBodyState(*FixedSource);
-				EditState.BlendableBodyFallback = FallbackType;
-
-				TSharedPtr<FFaceState> HydratedFace;
-				TSharedPtr<FBodyState> HydratedBody;
-				if (!StateOps::HydrateStates(EditState, *SharedModels, HydratedFace, HydratedBody))
-				{
-					AddError(TEXT("HydrateStates failed on the non-blendable control state"));
-					return;
-				}
-				AddInfo(FString::Printf(TEXT("Control body state type after hydrating with the fallback set: %i (asked for %i, fallback %i)."),
-					(int32)HydratedBody->GetMetaHumanBodyType(), (int32)FixedType, (int32)FallbackType));
-				TestTrue(TEXT("A non-blendable body keeps its own type"), HydratedBody->GetMetaHumanBodyType() == FixedType);
-				TestFalse(TEXT("A non-blendable body type is changed to the fallback"), HydratedBody->GetMetaHumanBodyType() == FallbackType);
-				TestTrue(TEXT("A non-blendable body state is unchanged by the fallback"),
-					SkelMeshToolTest::AreBuffersEqual(EditState.BodyStateData, SkelMeshToolTest::SerializeBodyState(*HydratedBody)));
-			});
-
-			It("Out-params are untouched when the face state data cannot be deserialized", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				AddExpectedError(TEXT("Failed to deserialize face state data"), EAutomationExpectedErrorFlags::Contains, 1);
-
-				// Collateral decoder errors from the Titan/CoreTechLib decode path. The wording depends on
-				// where the stream is rejected, so they are suppressed (negative) rather than counted.
-				AddExpectedError(TEXT("stream does not contain a MHC state"), EAutomationExpectedErrorFlags::Contains, -1);
-				AddExpectedError(TEXT("failed to deserialize string"), EAutomationExpectedErrorFlags::Contains, -1);
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				// The corrupt payload must not be empty: an empty buffer is the documented first-run case
-				// and hydrates the archetype successfully (pinned by its own row below). Only garbage
-				// exercises the failure path.
-				TArray<uint8> Garbage;
-				Garbage.SetNumZeroed(64);
-				for (int32 Index = 0; Index < Garbage.Num(); ++Index)
-				{
-					Garbage[Index] = static_cast<uint8>(Index * 7 + 13);
-				}
-				EditState.FaceStateData = FSharedBuffer::Clone(Garbage.GetData(), Garbage.Num());
-
-				// Pre-seeded out-params: the transactional contract is that failure leaves the caller's
-				// states exactly as they were.
-				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::MakeArchetypeFaceState();
-				TSharedPtr<FBodyState> BodyState = SkelMeshToolTest::MakeArchetypeBodyState();
-				if (!FaceState.IsValid() || !BodyState.IsValid())
-				{
-					AddError(TEXT("Failed to pre-seed the out-params, so 'untouched' cannot be observed"));
-					return;
-				}
-
-				// Identity and contents: the pointers must still refer to the caller's objects, and those
-				// objects must not have been written through.
-				const FFaceState* FaceObject = FaceState.Get();
-				const FBodyState* BodyObject = BodyState.Get();
-				const FSharedBuffer FaceBefore = SkelMeshToolTest::SerializeFaceState(*FaceState);
-				const FSharedBuffer BodyBefore = SkelMeshToolTest::SerializeBodyState(*BodyState);
-
-				TestFalse(TEXT("HydrateStates reports failure"), StateOps::HydrateStates(EditState, *SharedModels, FaceState, BodyState));
-				TestTrue(TEXT("Face out-param still points at the caller's state"), FaceState.Get() == FaceObject);
-				TestTrue(TEXT("Body out-param still points at the caller's state"), BodyState.Get() == BodyObject);
-				TestTrue(TEXT("The caller's face state was not written through"),
-					SkelMeshToolTest::AreBuffersEqual(FaceBefore, SkelMeshToolTest::SerializeFaceState(*FaceState)));
-				TestTrue(TEXT("The caller's body state was not written through"),
-					SkelMeshToolTest::AreBuffersEqual(BodyBefore, SkelMeshToolTest::SerializeBodyState(*BodyState)));
-			});
-
-			It("Out-params are untouched when only the body state data is unusable", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				// The decoder's messages depend on where Titan rejects, or fails to reject, the stream. All
-				// are optional (negative = suppress) because FBodyState::Deserialize accepting garbage is a
-				// documented known gap (see the posed-state row). On that path the decode errors fire but
-				// no deserialize failure is reported.
-				AddExpectedError(TEXT("Failed to deserialize body state data"), EAutomationExpectedErrorFlags::Contains, -1);
-				AddExpectedError(TEXT("stream does not contain a MHC body state"), EAutomationExpectedErrorFlags::Contains, -1);
-				AddExpectedError(TEXT("is not supported"), EAutomationExpectedErrorFlags::Contains, -1);
-				AddExpectedError(TEXT("failed to find legacy dna body type"), EAutomationExpectedErrorFlags::Contains, -1);
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				TArray<uint8> Garbage;
-				Garbage.SetNumZeroed(64);
-				for (int32 Index = 0; Index < Garbage.Num(); ++Index)
-				{
-					Garbage[Index] = static_cast<uint8>(Index * 7 + 13);
-				}
-				EditState.BodyStateData = FSharedBuffer::Clone(Garbage.GetData(), Garbage.Num());
-
-				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::MakeArchetypeFaceState();
-				TSharedPtr<FBodyState> BodyState = SkelMeshToolTest::MakeArchetypeBodyState();
-				if (!FaceState.IsValid() || !BodyState.IsValid())
-				{
-					AddError(TEXT("Failed to pre-seed the out-params, so 'untouched' cannot be observed"));
-					return;
-				}
-
-				const FFaceState* FaceObject = FaceState.Get();
-				const FBodyState* BodyObject = BodyState.Get();
-				const FSharedBuffer FaceBefore = SkelMeshToolTest::SerializeFaceState(*FaceState);
-				const FSharedBuffer BodyBefore = SkelMeshToolTest::SerializeBodyState(*BodyState);
-
-				const bool bHydrated = StateOps::HydrateStates(EditState, *SharedModels, FaceState, BodyState);
-				if (bHydrated)
-				{
-					// Success is only reachable through the known gap: Titan RestoreState accepted a
-					// garbage stream, so HydrateStates cannot reject it. This row characterizes the
-					// behavior; it does not pin it.
-					AddWarning(TEXT("KNOWN GAP: a corrupt body state buffer was accepted. FBodyState::Deserialize (Titan RestoreState) reports success on garbage, so the all-or-nothing failure contract cannot be exercised for the body until CoreTechLib reports decode failures."));
-
-					// Success must still honor the publish contract: the out-params are replaced rather
-					// than written through.
-					TestTrue(TEXT("Success replaces the face out-param"), FaceState.Get() != FaceObject);
-					TestTrue(TEXT("Success replaces the body out-param"), BodyState.Get() != BodyObject);
-				}
-				else
-				{
-					// The transactional contract under test: hydration is all-or-nothing, and failure
-					// leaves the caller's states exactly as they were despite a successful face deserialize.
-					TestTrue(TEXT("Face out-param still points at the caller's state"), FaceState.Get() == FaceObject);
-					TestTrue(TEXT("Body out-param still points at the caller's state"), BodyState.Get() == BodyObject);
-					TestTrue(TEXT("The caller's face state was not written through (all-or-nothing)"),
-						SkelMeshToolTest::AreBuffersEqual(FaceBefore, SkelMeshToolTest::SerializeFaceState(*FaceState)));
-					TestTrue(TEXT("The caller's body state was not written through"),
-						SkelMeshToolTest::AreBuffersEqual(BodyBefore, SkelMeshToolTest::SerializeBodyState(*BodyState)));
-				}
-			});
-
-			It("Init the archetype from an empty first-run payload, replacing the out-params", [this]()
-			{
-				if (!SharedModels)
-				{
-					return;
-				}
-
-				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
-				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
-				{
-					AddError(TEXT("Failed to build the archetype edit state"));
-					return;
-				}
-
-				// An empty buffer means first-run data: the character has never committed a state.
-				// Hydration keeps the freshly created archetype state and succeeds.
-				EditState.FaceStateData = FSharedBuffer();
-				EditState.BodyStateData = FSharedBuffer();
-
-				// Pre-seeded so the publish is observable as a replacement rather than a write-through.
-				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::MakeArchetypeFaceState();
-				TSharedPtr<FBodyState> BodyState = SkelMeshToolTest::MakeArchetypeBodyState();
-				if (!FaceState.IsValid() || !BodyState.IsValid())
-				{
-					AddError(TEXT("Failed to pre-seed the out-params, so the replacement cannot be observed"));
-					return;
-				}
-				const FFaceState* FaceObject = FaceState.Get();
-				const FBodyState* BodyObject = BodyState.Get();
-
-				TestTrue(TEXT("HydrateStates succeeds on empty first-run payloads"), StateOps::HydrateStates(EditState, *SharedModels, FaceState, BodyState));
-				TestTrue(TEXT("Success replaces the face out-param"), FaceState.IsValid() && FaceState.Get() != FaceObject);
-				TestTrue(TEXT("Success replaces the body out-param"), BodyState.IsValid() && BodyState.Get() != BodyObject);
-				if (FaceState.IsValid())
-				{
-					TestTrue(TEXT("The first-run face state evaluates"), FaceState->Evaluate().Vertices.Num() > 0);
-				}
-			});
-
 			It("Migrate a legacy state pair by re-deriving the face from the body", [this]()
 			{
 				if (!SharedModels)
@@ -557,8 +136,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				// HydrateStates only runs this migration for serialization version 1, and no available test
-				// data provides such a buffer. Drive the migration directly on a current state pair instead.
+				// No v1 fixture is available, so test migration directly on current states instead of through InitIdentityStates.
 				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
 				TSharedPtr<FBodyState> BodyState = SkelMeshToolTest::RequireArchetypeBodyState(*this);
 				if (!FaceState.IsValid() || !BodyState.IsValid())
@@ -762,8 +340,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				StateOps::GetFaceModelCoefficients(*FaceState, Fresh);
 				TestTrue(TEXT("Coefficients returned"), Fresh.Num() > 0);
 
-				// Junk in the out-param must not survive or shift the result (append instead of assign is the
-				// classic regression here).
+				// Seed the output to detect an append where replacement is required.
 				TArray<float> PreFilled = { -1.0f, -2.0f, -3.0f, -4.0f, -5.0f, -6.0f, -7.0f };
 				StateOps::GetFaceModelCoefficients(*FaceState, PreFilled);
 
@@ -1803,8 +1380,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				// Hydration lets the buffer win the vertex delta scale, so the only way to change it is to apply
-				// the settings after hydrating. That is the same order the session setup uses.
+				// Deserialize restores the saved vertex delta scale; apply settings afterward to override it.
 				UMetaHumanSkeletalMeshEditTool::FEditState EditState;
 				if (!SkelMeshToolTest::MakeArchetypeEditState(EditState))
 				{
@@ -1812,23 +1388,26 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				TSharedPtr<FFaceState> HydratedFace;
-				TSharedPtr<FBodyState> HydratedBody;
-				if (!StateOps::HydrateStates(EditState, *SharedModels, HydratedFace, HydratedBody))
+				TSharedPtr<FFaceState> RestoredFace = SkelMeshToolTest::RequireArchetypeFaceState(*this);
+				if (!RestoredFace.IsValid())
 				{
-					AddError(TEXT("HydrateStates failed on archetype data"));
+					return;
+				}
+				if (!RestoredFace->Deserialize(EditState.FaceStateData))
+				{
+					AddError(TEXT("The archetype face buffer failed to deserialize"));
 					return;
 				}
 
-				const float HydratedVertexDeltaScale = HydratedFace->GetSettings().GlobalVertexDeltaScale();
-				FMetaHumanSkelMeshToolFaceEvaluationSettings AfterHydration;
-				AfterHydration.GlobalDelta = FMath::IsNearlyEqual(HydratedVertexDeltaScale, 0.35f) ? 0.65f : 0.35f;
-				AfterHydration.HighFrequencyDelta = 0.45f;
-				AfterHydration.HeadScale = 1.15f;
-				StateOps::ApplyFaceEvaluationSettings(*HydratedFace, AfterHydration);
+				const float RestoredVertexDeltaScale = RestoredFace->GetSettings().GlobalVertexDeltaScale();
+				FMetaHumanSkelMeshToolFaceEvaluationSettings AfterRestore;
+				AfterRestore.GlobalDelta = FMath::IsNearlyEqual(RestoredVertexDeltaScale, 0.35f) ? 0.65f : 0.35f;
+				AfterRestore.HighFrequencyDelta = 0.45f;
+				AfterRestore.HeadScale = 1.15f;
+				StateOps::ApplyFaceEvaluationSettings(*RestoredFace, AfterRestore);
 
-				TestEqual(TEXT("Applying the settings after hydration overrides the value the buffer supplied"),
-					HydratedFace->GetSettings().GlobalVertexDeltaScale(), AfterHydration.GlobalDelta);
+				TestEqual(TEXT("Applying the settings after the restore overrides the value the buffer supplied"),
+					RestoredFace->GetSettings().GlobalVertexDeltaScale(), AfterRestore.GlobalDelta);
 			});
 
 			It("Set and clear the eyelashes variant", [this]()
@@ -1900,8 +1479,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				// Previous behavior: the index is bounds-checked, and anything outside the range leaves
-				// every weight at zero. This swallow is intentional, so it is pinned here.
+				// Out-of-range indices clear all weights. Check that behavior explicitly.
 				TSharedPtr<FFaceState> ClearedState = SkelMeshToolTest::MakeArchetypeFaceState();
 				if (!ClearedState.IsValid())
 				{
@@ -2271,8 +1849,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				// This entry point clamps into range, deliberately different from
-				// hydration's straight passthrough.
+				// This entry point clamps the index; state restoration passes it through unchanged.
 				StateOps::SetHighFrequencyVariantFromTextureIndex(*FaceState, -5);
 				TestEqual(TEXT("A negative index clamps to the first variant"), FaceState->GetHighFrequencyVariant(), 0);
 
@@ -2347,8 +1924,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				AddInfo(FString::Printf(TEXT("Face scale: %s"), *DescribeField(WrittenFaceScale, RoundTripped->GetFaceScale(), DefaultFaceScale)));
 				AddInfo(FString::Printf(TEXT("High frequency variant: wrote %i, got %i (archetype default %i)."), WrittenVariant, RoundTripped->GetHighFrequencyVariant(), DefaultVariant));
 
-				// The vertex delta scale is the one field proven to round-trip, which is why the buffer wins it
-				// at hydration time.
+				// The saved vertex delta scale overrides the setting applied before state restoration.
 				TestEqual(TEXT("Vertex delta scale survives the round-trip"), Restored.GlobalVertexDeltaScale(), WrittenVertexDeltaScale);
 
 				// The eyelashes variant does not serialize, so the restored state may not evaluate to the source
@@ -3070,6 +2646,8 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				// owners; it does not pin it as correct.
 				AddExpectedError(TEXT("stream does not contain a MHC body state"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedError(TEXT("is not supported"), EAutomationExpectedErrorFlags::Contains, -1);
+				// Accepted garbage can decode to an invalid body type and fail the legacy lookup in SetMetaHumanBodyType.
+				AddExpectedError(TEXT("failed to find legacy dna body type"), EAutomationExpectedErrorFlags::Contains, -1);
 
 				TArray<uint8> Garbage;
 				Garbage.SetNumZeroed(64);
@@ -3628,8 +3206,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				TestEqual(TEXT("Every measurement is finite"), NonFiniteCount, 0);
 				TestEqual(TEXT("Every measurement is named"), NamelessCount, 0);
 
-				// Separately created states, not two calls on the same one: the model caches its evaluation, so
-				// a repeat call cannot distinguish determinism from a cache hit.
+				// Use separate states so cached evaluation cannot make this determinism check pass.
 				TSharedPtr<FFaceState> SecondFace = SkelMeshToolTest::RequireArchetypeFaceState(*this);
 				TSharedPtr<FBodyState> SecondBody = SkelMeshToolTest::RequireArchetypeBodyState(*this);
 				if (!SecondFace.IsValid() || !SecondBody.IsValid())

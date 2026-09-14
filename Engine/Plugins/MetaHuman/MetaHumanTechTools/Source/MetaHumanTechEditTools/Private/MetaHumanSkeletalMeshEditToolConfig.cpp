@@ -10,6 +10,8 @@
 #include "DNA.h"
 #include "DNAReader.h"
 
+#include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -35,6 +37,26 @@ namespace UE::MetaHuman::Private
 		}
 
 		return Dna->GetDNAReader();
+	}
+
+	/**
+	 * Loads the archetype's skeleton path, or warns and returns empty for unset/unloadable meshes or missing skeletons.
+	 * Warnings identify the face/body InLabel and owning InConfigName.
+	 */
+	static FSoftObjectPath GetArchetypeSkeletonPath(const TSoftObjectPtr<USkeletalMesh>& InArchetype, const TCHAR* InLabel, const FString& InConfigName)
+	{
+		// Load the archetype mesh to read its skeleton.
+		USkeletalMesh* ArchetypeMesh = InArchetype.LoadSynchronous();
+		USkeleton* Skeleton = ArchetypeMesh ? ArchetypeMesh->GetSkeleton() : nullptr;
+		if (!Skeleton)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"Identity config '%ls': cannot derive the %ls archetype skeleton - the %ls archetype mesh %ls",
+				*InConfigName, InLabel, InLabel, ArchetypeMesh ? TEXT("has no skeleton assigned") : TEXT("is unset or failed to load"));
+			return FSoftObjectPath();
+		}
+
+		return FSoftObjectPath(Skeleton);
 	}
 }
 
@@ -74,6 +96,16 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditToolConfig::LoadCombinedBodyDna
 	return UE::MetaHuman::Private::LoadDnaReader(CombinedBodyDna);
 }
 
+FSoftObjectPath UMetaHumanSkeletalMeshEditToolConfig::GetFaceArchetypeSkeletonPath() const
+{
+	return UE::MetaHuman::Private::GetArchetypeSkeletonPath(FaceArchetypeMesh, TEXT("face"), GetName());
+}
+
+FSoftObjectPath UMetaHumanSkeletalMeshEditToolConfig::GetBodyArchetypeSkeletonPath() const
+{
+	return UE::MetaHuman::Private::GetArchetypeSkeletonPath(BodyArchetypeMesh, TEXT("body"), GetName());
+}
+
 FString UMetaHumanSkeletalMeshEditToolConfig::ResolveDirectory(const FDirectoryPath& InDirectory) const
 {
 	return ResolvePath(InDirectory.Path);
@@ -102,8 +134,7 @@ FString UMetaHumanSkeletalMeshEditToolConfig::ResolvePath(const FString& InPath)
 
 TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> UMetaHumanSkeletalMeshEditToolConfig::GetOrBuildIdentityModels() const
 {
-	// Build-once, cache for the asset's loaded lifetime. A failed build leaves the cache null, so a later call
-	// retries (and re-logs); a successful build is shared by every character referencing this asset.
+	// Shares cached models while the asset is loaded; later calls retry failed builds.
 	if (!CachedIdentityModels.IsValid() || !CachedIdentityModels->Face.IsValid())
 	{
 		BuildIdentityModels();
@@ -119,9 +150,7 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 	// Start null; only publish fully-built models on success so a partial failure leaves the cache invalid.
 	CachedIdentityModels.Reset();
 
-	// The models are built here rather than through UMetaHumanSkeletalMeshEditTool::CreateIdentityModels because
-	// that entry point takes loose .dna filesystem paths, while this config authors DNA as assets. It also
-	// check()s on solver-init failure, whereas a misauthored config should report an error, not crash.
+	// Loads DNA assets and reports config errors instead of using CreateIdentityModels' file paths and checks.
 	const TSharedPtr<IDNAReader> FaceArchetypeReader = LoadDnaReader(FaceArchetypeDna);
 	const TSharedPtr<IDNAReader> CombinedBodyReader = LoadDnaReader(CombinedBodyDna);
 	if (!FaceArchetypeReader.IsValid() || !CombinedBodyReader.IsValid())
@@ -153,14 +182,10 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 		return;
 	}
 
-	// The body solver is built ONLY in parametric mode. A fixed mesh-set body is a prebuilt asset with no
-	// editable shape, so it needs no solver - and building one would demand body model directories that a
-	// fixed-body config has no reason to author. Consumers must therefore treat FIdentityModels::Body as
-	// optional; the tool skips body hydration, serialization and reproduction when it is null.
+	// Fixed bodies need no solver/model directories; a null FIdentityModels::Body skips body solver restoration and updates.
 	TSharedPtr<FMetaHumanCharacterBodyIdentity> Body;
-	// BodyArchetypeDna is EditConditionHides-gated to parametric mode (EditConditionHides only hides the
-	// property in the UI; it does not clear a previously authored value), so it is only loaded here, inside
-	// the parametric branch - matching the documented invariant that FixedMeshSet leaves it null.
+
+	// Load BodyArchetypeDna only in parametric mode; EditConditionHides does not clear saved values.
 	TSharedPtr<IDNAReader> BodyArchetypeReader;
 	if (BodyMode == EMetaHumanIdentityBodyMode::ParametricModel)
 	{
@@ -177,9 +202,8 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 			return;
 		}
 
-		// BodyArchetypeDna is optional, and LoadDnaReader returns null both for "unset" and for "set but failed to
-		// load" - so test the soft pointer to tell them apart. Leaving them conflated would let a broken asset
-		// reference publish as the documented "no body archetype" case with no diagnostic.
+		// Check the soft pointer to distinguish absent DNA from a failed load, which must report an error.
+		
 		if (!BodyArchetypeDna.IsNull())
 		{
 			BodyArchetypeReader = LoadDnaReader(BodyArchetypeDna);
@@ -194,8 +218,7 @@ void UMetaHumanSkeletalMeshEditToolConfig::BuildIdentityModels() const
 		}
 	}
 
-	// Success - publish the fully-built models. The archetype readers travel with the result so later
-	// operations reuse these same readers rather than reloading the assets.
+	// Publish complete models with their archetype readers so later calls do not reload the assets.
 	CachedIdentityModels = MakeShared<UMetaHumanSkeletalMeshEditTool::FIdentityModels>();
 	CachedIdentityModels->Face = Face;
 	CachedIdentityModels->Body = Body;

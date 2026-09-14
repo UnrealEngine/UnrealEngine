@@ -28,13 +28,7 @@ class USkeletalMesh;
 class UTexture2D;
 
 /**
- * How a character class defines its body identity.
- *
- * MetaHuman drives the body from a parametric solver, so its shape is sculptable. Fort has no body solver: it
- * ships a fixed, curated set of body meshes the user selects from.
- *
- * Only ParametricModel requires the body identity model paths to be authored — see
- * UMetaHumanSkeletalMeshEditToolConfig::BodyIdentityModelDir. FixedMeshSet builds no body solver and hides them.
+ * ParametricModel uses body model paths for sculpting; FixedMeshSet selects prebuilt bodies without a solver.
  */
 UENUM()
 enum class EMetaHumanIdentityBodyMode : uint8
@@ -77,9 +71,9 @@ struct FMetaHumanIdentityBodyMesh
 	TSoftObjectPtr<USkeletalMesh> Mesh;
 
 	/**
-	 * Combined head+body skeletal mesh for this body, used to neck-adapt the generated face to the body seam.
-	 * Fixed mesh-set mode has no body solver to drive face-from-body, so the neck is aligned against this mesh
-	 * instead of against a body state. Must share topology with the config's CombinedBodyDna.
+	 * Adapts the face neck without a body solver; must match CombinedBodyDna topology and use the MergeHeadAndBody body
+	 * skeleton.
+	 * Bind-pose sync copies only combined-archetype joint names, excluding additional bones.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Body")
 	TSoftObjectPtr<USkeletalMesh> CombinedMesh;
@@ -90,27 +84,8 @@ struct FMetaHumanIdentityBodyMesh
 };
 
 /**
- * The data-driven definition of a character's IDENTITY — the solver model directories, archetype DNA, head
- * orientation and body mode that were otherwise hard-coded per character class (see
- * UMetaHumanCharacterEditorSubsystem::GetOrCreateCharacterIdentity, which branches on
- * EMetaHumanCharacterTemplateType). Authoring one asset per character class replaces that branching with data.
- * BuildIdentityModels() constructs the solvers directly rather than going through
- * UMetaHumanSkeletalMeshEditTool::CreateIdentityModels - see its implementation comment for why.
- *
- * The FACE identity is always a parametric (sculptable) solver. BodyMode selects whether the body is a
- * parametric solver whose shape is user-editable (ParametricModel), or a fixed selection from a curated mesh
- * catalog (FixedMeshSet). In fixed mode NO body solver is built at all, so every parametric-body input below is
- * hidden and unused - the body is a prebuilt asset with no editable state.
- *
- * DNA inputs are authored as asset references so they cook and survive renames. The solvers are fed the loaded
- * readers through FMetaHumanCharacterIdentity's reader-based Init overload, which exists for callers holding a
- * UDNA rather than a loose .dna file. The ML model directories stay filesystem paths because the solvers read
- * them from disk directly; relative ones resolve against the content directory of the plugin owning this asset
- * — see ResolveDirectory.
- *
- * The config also owns the built solver models (GetOrBuildIdentityModels): they derive purely from this asset's
- * data, are expensive to build, and are shared by every character referencing the asset, so the config builds
- * them once and caches them for its loaded lifetime.
+ * Defines archetype DNA, head orientation, and models: face always uses a solver; BodyMode selects a solver or fixed catalog.
+ * Shares models while loaded; DNA uses rename/cook-safe assets, and ML filesystem paths use ResolveDirectory.
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UMetaHumanSkeletalMeshEditToolConfig : public UDataAsset
@@ -203,13 +178,20 @@ public:
 	UE_API TSharedPtr<IDNAReader> LoadCombinedBodyDnaReader() const;
 
 	/**
-	 * Builds (once) and returns the identity solver models for this config. Cached for the asset's loaded
-	 * lifetime and shared by every character referencing it; reload the asset to pick up edits. Returns a
-	 * null pointer when a required input is missing or a solver fails to initialize, so callers must check
-	 * IsValid() (not just Face) before use.
-	 *
-	 * In FixedMeshSet mode a valid result's Body and BodyArchetypeDna are deliberately left null: no body
-	 * solver exists, so the body has no editable state. Consumers must treat Body as optional.
+	 * Loads the face archetype synchronously and returns its skeleton path for DNA builds.
+	 * Warns and returns empty if the mesh cannot load or has no skeleton.
+	 */
+	FSoftObjectPath GetFaceArchetypeSkeletonPath() const;
+
+	/**
+	 * Loads the body archetype synchronously and returns its skeleton path for DNA builds.
+	 * Warns and returns empty if the mesh cannot load or has no skeleton.
+	 */
+	FSoftObjectPath GetBodyArchetypeSkeletonPath() const;
+
+	/**
+	 * Shares cached models; reload for config edits and check IsValid for missing data/init failures.
+	 * FixedMeshSet leaves Body and BodyArchetypeDna null.
 	 */
 	UE_API TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> GetOrBuildIdentityModels() const;
 

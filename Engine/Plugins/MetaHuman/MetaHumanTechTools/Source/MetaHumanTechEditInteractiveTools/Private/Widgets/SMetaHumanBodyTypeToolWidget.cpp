@@ -28,7 +28,7 @@ namespace
 {
 	constexpr float BodyTypeThumbnailSize = 128.0f;
 
-	/** Padding around the panel's own chrome (title row, tile area, empty-state message). */
+	/** Padding around the title, tiles, and empty-state message. */
 	constexpr float BodyTypePanelPadding = 8.0f;
 
 	// Keep these dimensions aligned with SCharacterWardrobeSection::OnGenerateItemTile.
@@ -36,8 +36,7 @@ namespace
 	constexpr float BodyTypeTilePadding = 2.0f;
 
 	/**
-	 * The item extents must cover BOTH padding layers - the row's own padding and the card border inside it -
-	 * or the row has no room to draw its selection background and the highlight is clipped at the item bounds.
+	 * Include row and card padding so the item bounds do not clip the selection highlight.
 	 */
 	constexpr float BodyTypeTileWidth = BodyTypeThumbnailSize + BodyTypeTilePadding * 4.0f;
 	constexpr float BodyTypeTileHeight = BodyTypeThumbnailSize + BodyTypeTileTextHeight + BodyTypeTilePadding * 4.0f;
@@ -111,7 +110,7 @@ void SMetaHumanBodyTypeToolWidget::Construct(const FArguments& InArgs, UMetaHuma
 
 	if (InTool)
 	{
-		MeshTargetsChangedHandle = InTool->OnMeshTargetsChanged.AddSP(this, &SMetaHumanBodyTypeToolWidget::HandleMeshTargetsChanged);
+		MeshTargetsChangedHandle = InTool->OnTargetsInvalidated.AddSP(this, &SMetaHumanBodyTypeToolWidget::HandleMeshTargetsChanged);
 	}
 
 	RebuildItems();
@@ -136,7 +135,7 @@ SMetaHumanBodyTypeToolWidget::~SMetaHumanBodyTypeToolWidget()
 {
 	if (UMetaHumanSkeletalMeshEditTool* Tool = ToolWeak.Get())
 	{
-		Tool->OnMeshTargetsChanged.Remove(MeshTargetsChangedHandle);
+		Tool->OnTargetsInvalidated.Remove(MeshTargetsChangedHandle);
 	}
 }
 
@@ -196,8 +195,7 @@ TSharedRef<ITableRow> SMetaHumanBodyTypeToolWidget::GenerateTile(
 		.Padding(BodyTypeTilePadding)
 		[
 			SNew(SBorder)
-			// No BorderBackgroundColor: the brush is used at its authored tint, as the wardrobe tiles do. Tinting
-			// with the foreground colour flattens the card into one light slab.
+			// Keep the authored brush tint; foreground tint would hide the card's shading.
 			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 			.Padding(2.0f)
 			.ToolTipText(InItem->DisplayName)
@@ -206,8 +204,7 @@ TSharedRef<ITableRow> SMetaHumanBodyTypeToolWidget::GenerateTile(
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					// The authored thumbnail is a plain texture, so it needs the recessed well the content browser's
-					// asset thumbnails draw for themselves - without it the image floats on the card background.
+					// Plain thumbnail textures need a background to separate them from the card.
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
 					.Padding(0.0f)
@@ -252,8 +249,7 @@ TSharedRef<SWidget> SMetaHumanBodyTypeToolWidget::MakeThumbnail(FMetaHumanBodyTy
 			];
 	}
 
-	// Built once per item and reused: the tile view recycles rows while scrolling, so rebuilding here would
-	// re-register with the pool and re-issue a render request on every regeneration.
+	// Reuse thumbnails across recycled rows to avoid registering and rendering them again.
 	if (!InOutItem.AssetThumbnail.IsValid())
 	{
 		const FAssetData AssetData = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))

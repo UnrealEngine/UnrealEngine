@@ -40,7 +40,7 @@ namespace UE::MetaHuman
 }
 
 UMetaHumanSkeletalMeshEditTool::UMetaHumanSkeletalMeshEditTool()
-	// Live states start as empty shared values (the previous implementation FMetaHumanSkeletalMeshEditData pattern).
+	// Initialize fills these empty states.
 	: FaceState(MakeShared<FFaceState>())
 	, BodyState(MakeShared<FBodyState>())
 {
@@ -54,25 +54,44 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 {
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 
+	// Params other than the config and the edit state.
 	ToolName = InParams.ToolName;
 	SetTransactionLabel(InParams.TransactionSessionName);
+	OuterForGeneratedAssets = InParams.OuterForGeneratedAssets;
+	Extensions = InParams.Extensions;
 
-	// The host owns the target set. The tool writes generated meshes into it.
-	TargetSet = InParams.TargetSet;
-	if (!ensure(TargetSet))
+	// Everything derived from the config and edit state except the identity states and DNA.
+	FEditState EditState = InParams.InitialState;
+	if (!InitFromConfig(InParams, EditState))
 	{
 		return false;
 	}
 
+	// Restore face/body states, apply extensions, and adapt only default or migrated faces.
+	if (!InitIdentityStates(EditState, InParams.Extensions))
+	{
+		return false;
+	}
+	FaceEvaluationSettings = EditState.FaceEvaluationSettings;
+
+	CommittedEditState = EditState;
+	LastMaterializedFixedBodyName = CommittedEditState.bFixedBodyType ? CommittedEditState.BodyMeshName : NAME_None;
+	bFaceDirtySinceCommit = false;
+	bBodyDirtySinceCommit = false;
+	FaceTarget = FMetaHumanSkelMeshEditTarget();
+	BodyTarget = FMetaHumanSkelMeshEditTarget();
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::InitFromConfig(const FInitParams& InParams, FEditState& InOutEditState)
+{
 	Config = InParams.Config;
 	if (!ensure(Config))
 	{
 		return false;
 	}
-	bUpdateNeutralOnlyWithFaceDna = false;
 
-	// Retained rather than used locally: a fixed-body selection made later has to re-resolve the catalog, and
-	// the config is the only thing that can validate a body name against it.
+	// Keep the config so later fixed-body selections can resolve and validate catalog entries.
 
 	// The config owns and caches the solver models, sharing them across every character that references it.
 	const TSharedPtr<FIdentityModels> ConfigIdentityModels = Config->GetOrBuildIdentityModels();
@@ -84,34 +103,20 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 	}
 
 	const bool bFixedBodyType = Config->BodyMode == EMetaHumanIdentityBodyMode::FixedMeshSet;
-
-	FEditState EditState = InParams.InitialState;
-	EditState.bFixedBodyType = bFixedBodyType;
-
-	FCreationParams CreationParams;
-	CreationParams.OuterForGeneratedAssets = InParams.OuterForGeneratedAssets;
-	OuterForGeneratedAssets = InParams.OuterForGeneratedAssets;
-	CreationParams.bCreateMeshFromDNA = false;
-	CreationParams.bBuildArchetypeMeshesFromDna = false;
-	CreationParams.FaceArchetypeMeshAsset = Config->FaceArchetypeMesh.ToSoftObjectPath();
-	CreationParams.IdentityModels = ConfigIdentityModels;
-
-	FSetupParams SetupParams;
-	SetupParams.Extensions = InParams.Extensions;
-
+	InOutEditState.bFixedBodyType = bFixedBodyType;
 	if (bFixedBodyType)
 	{
 		// Resolve the character's selection, then the config default. Check each entry because catalog data can be stale.
-		const FMetaHumanIdentityBodyMesh* ResolvedBodyMesh = EditState.BodyMeshName.IsNone()
+		const FMetaHumanIdentityBodyMesh* ResolvedBodyMesh = InOutEditState.BodyMeshName.IsNone()
 			? nullptr
-			: Config->FindBodyMesh(EditState.BodyMeshName);
+			: Config->FindBodyMesh(InOutEditState.BodyMeshName);
 
-		if (!ResolvedBodyMesh && !EditState.BodyMeshName.IsNone())
+		if (!ResolvedBodyMesh && !InOutEditState.BodyMeshName.IsNone())
 		{
 			// The catalog may change after the character is saved. Fall back when the selection is stale.
 			UE_LOGF(LogMetaHumanTechEditTools, Warning,
 				"Initialize: body selection '%ls' matches no entry in identity config '%ls'; using the default",
-				*EditState.BodyMeshName.ToString(), *Config->GetName());
+				*InOutEditState.BodyMeshName.ToString(), *Config->GetName());
 		}
 
 		if (!ResolvedBodyMesh)
@@ -129,10 +134,10 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 		}
 
 		// Record the resolved entry so a stale selection is fixed instead of reported on every load.
-		EditState.BodyMeshName = ResolvedBodyMesh->Name;
+		InOutEditState.BodyMeshName = ResolvedBodyMesh->Name;
 
-		CreationParams.BodyArchetypeMeshAsset = ResolvedBodyMesh->Mesh.ToSoftObjectPath();
-		if (CreationParams.BodyArchetypeMeshAsset.IsNull())
+		FSoftObjectPath BodyArchetypeMeshAsset = ResolvedBodyMesh->Mesh.ToSoftObjectPath();
+		if (BodyArchetypeMeshAsset.IsNull())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
 				"Initialize: body '%ls' in identity config '%ls' has no Mesh set",
@@ -141,8 +146,6 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 		}
 
 		// Fixed bodies use the prebuilt mesh. Face-from-body adapts to its combined head/body mesh.
-		CreationParams.bBodyMeshDrivenByState = false;
-
 		USkeletalMesh* CombinedBodyMesh = ResolvedBodyMesh->CombinedMesh.LoadSynchronous();
 		const TSharedPtr<IDNAReader> CombinedBodyDnaReader = Config->LoadCombinedBodyDnaReader();
 		if (!CombinedBodyMesh || !CombinedBodyDnaReader.IsValid())
@@ -160,263 +163,247 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 		FMetaHumanSkelMeshToolNeckAdaptParams FixedBodyNeckAdaptParams;
 		FixedBodyNeckAdaptParams.CombinedArchetypeDna = CombinedBodyDnaReader;
 		FixedBodyCombinedMesh = CombinedBodyMesh;
-		ActiveFixedBodyMeshName = ResolvedBodyMesh->Name;
 		FixedBodyNeckAdaptParams.GetCombinedBodyMesh = [this](EMetaHumanBodyType) -> USkeletalMesh*
 			{
 				return FixedBodyCombinedMesh;
 			};
-		CreationParams.NeckAdaptParams = MoveTemp(FixedBodyNeckAdaptParams);
-
-		// Match the neck-adapt setup sequencing: evaluate the face state before face-from-body, and only update
-		// the neutral when face DNA is present (never, for a fixed body).
-		SetupParams.bEvaluateFaceStateBeforeFaceFromBody = true;
-		SetupParams.bUpdateNeutralOnlyWithFaceDna = true;
-		bUpdateNeutralOnlyWithFaceDna = SetupParams.bUpdateNeutralOnlyWithFaceDna;
+		NeckAdaptParams = MoveTemp(FixedBodyNeckAdaptParams);
 	}
-	else
+	else if (ConfigIdentityModels->Body.IsValid() && !ConfigIdentityModels->BodyArchetypeDna.IsValid())
 	{
-		// Parametric body: the mesh is deformed from the solved body state, and face-from-body is state-driven
-		// (no neck-adapt), so the archetype body mesh comes from the config rather than a catalog entry.
-		CreationParams.BodyArchetypeMeshAsset = Config->BodyArchetypeMesh.ToSoftObjectPath();
+		UE_LOGF(LogMetaHumanTechEditTools, Warning,
+			"Initialize: identity config '%ls' is in parametric body mode but has no BodyArchetypeDna; body mesh "
+			"generation and the face bind-pose sync are disabled (state editing only)",
+			*Config->GetName());
 	}
 
-	const bool bBuiltMeshes = BuildMeshesAndHydrateStates(EditState, CreationParams);
-	if (!bBuiltMeshes)
+	IdentityModels = ConfigIdentityModels;
+	
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::MaterializeStatesFromEditState(
+	const FEditState& InEditState, 
+	const FInitExtensionParams& InExtensions, 
+	TSharedPtr<FFaceState>& OutFaceState, 
+	TSharedPtr<FBodyState>& OutBodyState) const
+{
+	if (!IdentityModels.IsValid() || !IdentityModels->Face.IsValid())
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Error,
-			"Initialize: failed to build the face and body meshes from identity config '%ls'", *Config->GetName());
 		return false;
 	}
 
-	Setup(EditState, SetupParams);
+	// Set evaluation settings before Deserialize, then apply the texture index and head scale.
+	TSharedPtr<FFaceState> Face = IdentityModels->Face->CreateState();
+	if (!Face.IsValid())
+	{
+		return false;
+	}
+
+	FMetaHumanCharacterIdentity::FSettings Settings = Face->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(InEditState.FaceEvaluationSettings.GlobalDelta);
+	Settings.SetGlobalHighFrequencyScale(InEditState.FaceEvaluationSettings.HighFrequencyDelta);
+	Face->SetSettings(Settings);
+
+	const bool bFaceWasDefault = InEditState.FaceStateData.GetSize() == 0;
+	if (!bFaceWasDefault && !Face->Deserialize(InEditState.FaceStateData))
+	{
+		return false;
+	}
+	Face->SetHighFrequencyVariant(InEditState.FaceTextureIndex);
+	Face->SetFaceScale(InEditState.FaceEvaluationSettings.HeadScale);
+
+	// ---- Body: solver-backed only; a fixed body keeps the inert placeholder. ----
+	TSharedPtr<FBodyState> Body = IsBodyModelValid() ? IdentityModels->Body->CreateState() : MakeShared<FBodyState>();
+	if (IsBodyModelValid() && !Body.IsValid())
+	{
+		return false;
+	}
+	if (IsBodyModelValid() && InEditState.BodyStateData.GetSize() > 0 && !Body->Deserialize(InEditState.BodyStateData))
+	{
+		return false;
+	}
+
+	// Restored face parameters omit derived body context; do not fit the neck again.
+	if (!bFaceWasDefault && !RestoreFaceBodyContext(*Face, *Body, InEditState))
+	{
+		return false;
+	}
+
+	// Reapply variants and expression activations after restore; serialization omits them and the setters replace their
+	// values.
+	if (InExtensions.EyelashesVariantIndex.IsSet())
+	{
+		UE::MetaHuman::StateOps::SetEyelashesVariant(*Face, InExtensions.EyelashesVariantIndex.GetValue());
+	}
+	if (InExtensions.Teeth.IsSet())
+	{
+		UE::MetaHuman::StateOps::SetTeethExpressionActivations(*Face, InExtensions.Teeth.GetValue());
+		UE::MetaHuman::StateOps::SetTeethVariant(*Face, InExtensions.Teeth.GetValue());
+	}
+
+	OutFaceState = MoveTemp(Face);
+	OutBodyState = MoveTemp(Body);
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::InitIdentityStates(FEditState& InOutEditState, const FInitExtensionParams& InExtensions)
+{
+	TSharedPtr<FFaceState> NewFace;
+	TSharedPtr<FBodyState> NewBody;
+	const bool bFaceWasDefault = InOutEditState.FaceStateData.GetSize() == 0;
+	const bool bBodyWasDefault = InOutEditState.BodyStateData.GetSize() == 0;
+	if (!MaterializeStatesFromEditState(InOutEditState, InExtensions, NewFace, NewBody))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"Initialize: identity config '%ls' failed to create states from the supplied edit state", *Config->GetName());
+		return false;
+	}
+
+	// Migrate restored v1 face states; new archetype states already use the current version.
+	const bool bIsV1Face = !bFaceWasDefault && NewFace->GetInternalSerializationVersion() == 1;
+	if (bIsV1Face)
+	{
+		if (!IsBodyModelValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Initialize: cannot migrate a legacy version-1 face state without a body model");
+			return false;
+		}
+		if (!UE::MetaHuman::StateOps::MigrateLegacyV1States(*IdentityModels, *NewFace, *NewBody))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Initialize: failed to migrate legacy version-1 identity states");
+			return false;
+		}
+	}
+
+	FaceState = NewFace.ToSharedRef();
+	BodyState = NewBody.ToSharedRef();
+
+	// Adapt only what is not already adapted: a default state (fresh archetype) or a just-migrated v1 state.
+	if (bFaceWasDefault || bIsV1Face)
+	{
+		FaceState = AdaptFaceStateToBody(FaceState, *BodyState);
+
+		// Save the adapted face state as the initial committed state.
+		FSharedBuffer FaceBuffer;
+		FaceState->Serialize(FaceBuffer);
+		InOutEditState.FaceStateData = FaceBuffer;
+	}
+
+	// Seed the default solver body's restore point and retain migrated state.
+	if (IsBodyModelValid() && (bBodyWasDefault || bIsV1Face))
+	{
+		FSharedBuffer BodyBuffer;
+		if (!BodyState->Serialize(BodyBuffer))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Initialize: failed to serialize the initial body state");
+			return false;
+		}
+		InOutEditState.BodyStateData = MoveTemp(BodyBuffer);
+	}
 
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::BuildMeshesAndHydrateStates(
-	const FEditState& InEditState,
-	const FCreationParams& InParams)
+TSharedRef<UMetaHumanSkeletalMeshEditTool::FFaceState> UMetaHumanSkeletalMeshEditTool::AdaptFaceStateToBody(const TSharedRef<FFaceState>& InFaceState, const FBodyState& InBodyState) const
 {
-	check(!HasAnyFlags(RF_ClassDefaultObject));
-	check(InParams.IdentityModels.IsValid());
-
-	// Build meshes first; an empty result indicates mesh construction failed, while reader setup may already be local.
-	USkeletalMesh* FaceMesh = nullptr;
-	USkeletalMesh* BodyMesh = nullptr;
-	UE::MetaHuman::Construction::GetFaceAndBodySkeletalMeshes(InEditState, InParams, FaceMesh, BodyMesh);
-	if (!FaceMesh || !BodyMesh)
+	if (NeckAdaptParams.IsSet())
 	{
-		return false;
+		// Fixed mode: neck-adapt against the fixed-body combined-mesh
+		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
+			FixedBodyCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
+		return UE::MetaHuman::MeshOps::AdaptNeckState(*InFaceState, Inputs);
 	}
+	if (IsBodyModelValid())
+	{
+		// Parametric mode: the supplied body state drives the face's body-dependent region.
+		return UE::MetaHuman::StateOps::FaceFromBodyCore(*InFaceState, InBodyState);
+	}
+	// Neither a fixed body nor a body model: there is nothing to adapt against.
+	return InFaceState;
+}
 
-	TSharedPtr<FDNAToSkelMeshMap> NewFaceDnaMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
-	TSharedPtr<FDNAToSkelMeshMap> NewBodyDnaMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
-
+bool UMetaHumanSkeletalMeshEditTool::RestoreFaceBodyContext(FFaceState& InOutFace, const FBodyState& InBody, const FEditState& InEditState) const
+{
 	if (InEditState.bHasFaceDNA)
 	{
-		TArray<uint8> FaceDNABuffer = InEditState.FaceDNABuffer;
-		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
-		FaceDna = FaceDNAReader;
+		return true;
+	}
 
-		// Joint-only face Dna can update the existing mesh and map without rebuilding blendshape geometry.
-		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
+	if (InEditState.bFixedBodyType)
+	{
+		// Resolve the restored selection, never an attached output or the previous selection's cache.
+		const FMetaHumanIdentityBodyMesh* Definition = Config ? Config->FindBodyMesh(InEditState.BodyMeshName) : nullptr;
+		USkeletalMesh* CombinedMesh = Definition ? Definition->CombinedMesh.LoadSynchronous() : nullptr;
+		if (!CombinedMesh || !CombinedMesh->GetMeshDescription(0)
+			|| !NeckAdaptParams.IsSet() || !NeckAdaptParams->CombinedArchetypeDna.IsValid())
 		{
-			const FMetaHumanSkeletalMeshUtils::EUpdateFlags Flags = FMetaHumanSkeletalMeshUtils::EUpdateFlags::All & ~FMetaHumanSkeletalMeshUtils::EUpdateFlags::BaseMesh;
-			TSharedRef<FDNAToSkelMeshMap> FaceDnaMapRef = NewFaceDnaMap.ToSharedRef();
-			FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(), Flags, FaceDnaMapRef, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
-			*NewFaceDnaMap = *FaceDnaMapRef;
+			return false;
 		}
+
+		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
+			CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
+		if (Inputs.BodyJoints.IsEmpty() || Inputs.CombinedVertices.IsEmpty())
+		{
+			return false;
+		}
+
+		FMetaHumanCharacterIdentity::FSettings Settings = InOutFace.GetSettings();
+		Settings.SetCompatibilityEvaluation(true);
+		Settings.LockBodyFaceState(false);
+		InOutFace.SetSettings(Settings);
+		// The snapshot already converts coordinates. Retain the deserialized fixed-body normals.
+		InOutFace.SetBodyJointsAndBodyFaceVertices(Inputs.BodyJoints, Inputs.CombinedVertices);
 	}
-	if (InEditState.bHasBodyDNA)
+	else if (IsBodyModelValid())
 	{
-		TArray<uint8> BodyDNABuffer = InEditState.BodyDNABuffer;
-		BodyDna = ReadDNAFromBuffer(&BodyDNABuffer, EDNADataLayer::All);
+		const FMetaHumanRigEvaluatedState BodyEvaluation = InBody.GetVerticesAndVertexNormals();
+		InOutFace.SetBodyJointsAndBodyFaceVertices(InBody.CopyComponentPose(), BodyEvaluation.Vertices);
+		InOutFace.SetBodyVertexNormals(BodyEvaluation.VertexNormals, InBody.GetNumVerticesPerLOD());
 	}
-
-	// Hydrate both live states; failure leaves the tool uninitialized.
-	TSharedPtr<FFaceState> HydratedFace;
-	TSharedPtr<FBodyState> HydratedBody;
-	if (!UE::MetaHuman::StateOps::HydrateStates(InEditState, *InParams.IdentityModels, HydratedFace, HydratedBody))
-	{
-		return false;
-	}
-
-	// A fixed body-mesh config supplies no body solver, so the hydrated body is an inert placeholder. Latch that
-	// here: it gates body serialization, evaluation and reproduction for the tool's lifetime.
-	bHasBodyModel = InParams.IdentityModels->Body.IsValid();
-
-	// Install hydrated copies and seed the committed slot before attaching weak mesh targets.
-	FaceState = HydratedFace.ToSharedRef();
-	BodyState = HydratedBody.ToSharedRef();
-	FaceEvaluationSettings = InEditState.FaceEvaluationSettings;
-	CommittedEditState = InEditState;
-	bFaceDirtySinceCommit = false;
-	bBodyDirtySinceCommit = false;
-
-	// -- Environment --
-	IdentityModels = InParams.IdentityModels;
-	bBodyMeshDrivenByState = InParams.bBodyMeshDrivenByState;
-	FaceSkeleton = InParams.FaceSkeleton;
-	BodySkeleton = InParams.BodySkeleton;
-	NeckAdaptParams = InParams.NeckAdaptParams;
-
-	// Attach the newly built meshes and their DNA maps to the host-owned target set.
-	if (!ensure(TargetSet))
-	{
-		return false;
-	}
-	TargetSet->FaceMesh = FaceMesh;
-	TargetSet->BodyMesh = BodyMesh;
-	TargetSet->FaceDnaMap = NewFaceDnaMap;
-	TargetSet->BodyDnaMap = NewBodyDnaMap;
 
 	return true;
 }
 
 USkeletalMesh* UMetaHumanSkeletalMeshEditTool::GetFaceMeshTarget() const
 {
-	return TargetSet ? TargetSet->FaceMesh : nullptr;
+	return FaceTarget.Mesh.Get();
 }
 
 USkeletalMesh* UMetaHumanSkeletalMeshEditTool::GetBodyMeshTarget() const
 {
-	return TargetSet ? TargetSet->BodyMesh : nullptr;
+	return BodyTarget.Mesh.Get();
 }
 
 TSharedPtr<FDNAToSkelMeshMap> UMetaHumanSkeletalMeshEditTool::GetFaceDnaMap() const
 {
-	return TargetSet ? TargetSet->FaceDnaMap : nullptr;
+	return FaceTarget.DnaMap.Pin();
 }
 
 TSharedPtr<FDNAToSkelMeshMap> UMetaHumanSkeletalMeshEditTool::GetBodyDnaMap() const
 {
-	return TargetSet ? TargetSet->BodyDnaMap : nullptr;
+	return BodyTarget.DnaMap.Pin();
 }
 
-void UMetaHumanSkeletalMeshEditTool::AttachFaceMeshTarget(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap)
+void UMetaHumanSkeletalMeshEditTool::SetFaceMeshTarget(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap)
 {
-	if (!ensure(TargetSet))
-	{
-		return;
-	}
+	FaceTarget.Mesh = InFaceMesh;
+	FaceTarget.DnaMap = InFaceDnaMap;
 
-	TargetSet->FaceMesh = InFaceMesh;
-	TargetSet->FaceDnaMap = MoveTemp(InFaceDnaMap);
+	// DNA-driven targets are not solver-synced, even after a successful build; detached targets are pending.
+	FaceTarget.bSyncedToActiveState = !CommittedEditState.bHasFaceDNA && InFaceMesh != nullptr && InFaceDnaMap.IsValid();
 }
 
-void UMetaHumanSkeletalMeshEditTool::AttachBodyMeshTarget(
+void UMetaHumanSkeletalMeshEditTool::SetBodyMeshTarget(
 	USkeletalMesh* InBodyMesh,
 	TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap)
 {
-	if (!ensure(TargetSet))
-	{
-		return;
-	}
+	BodyTarget.Mesh = InBodyMesh;
+	BodyTarget.DnaMap = InBodyDnaMap;
 
-	TargetSet->BodyMesh = InBodyMesh;
-	TargetSet->BodyDnaMap = MoveTemp(InBodyDnaMap);
-}
-
-
-// Perform the post-initialize reproduction pass without dirtying committed state or broadcasting.
-void UMetaHumanSkeletalMeshEditTool::Setup(const FEditState& InEditState, const FSetupParams& InParams)
-{
-	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (!FaceMesh || !BodyMesh)
-	{
-		// Detached or stale targets make setup a no-op.
-		UE_LOGF(LogMetaHumanTechEditTools, Warning,
-			"Setup: no-op for tool '%ls' - %ls target is detached or stale",
-			*ToolName.ToString(), !FaceMesh ? TEXT("face mesh") : TEXT("body mesh"));
-		return;
-	}
-
-	if (InEditState.bHasBodyDNA && InEditState.bFixedBodyType)
-	{
-		// Already loaded via GetFaceAndBodySkeletalMeshes — nothing to do.
-	}
-	else if (InEditState.bHasBodyDNA && !InEditState.bFixedBodyType)
-	{
-		TArray<uint8> DNABuffer = InEditState.BodyDNABuffer;
-		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-		if (BodyDnaReader.IsValid())
-		{
-			UE::MetaHuman::MeshOps::UpdateBodyMeshFromDnaForBuild(BodyMesh, GetBodyDnaMap(), BodyDnaReader.ToSharedRef(), *BodyState);
-		}
-		else
-		{
-			// Setup continues so the face mesh is still built and published, but the result is degraded, not merely
-			// missing a body update: the face path below reproduces against this same un-updated BodyMesh, so the
-			// face is bind-posed against the archetype body rather than the DNA's. Hence Error, not Warning.
-			UE_LOGF(LogMetaHumanTechEditTools, Error,
-				"Setup: tool '%ls' - failed to parse body DNA buffer; body mesh left unchanged and the face will be "
-				"reproduced against it", *ToolName.ToString());
-		}
-	}
-	else if (bBodyMeshDrivenByState && bHasBodyModel)
-	{
-		const FMetaHumanRigEvaluatedState BodyEval = BodyState->GetVerticesAndVertexNormals();
-		UE::MetaHuman::MeshOps::ReproduceBodyMesh(BodyMesh, GetBodyDnaMap(), *BodyState, BodyEval, ELodUpdateOption::All, true, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-	}
-	// else: the body mesh is a prebuilt asset; body mesh replacement is handled by the caller.
-
-	if (InParams.bEvaluateFaceStateBeforeFaceFromBody)
-	{
-		const FMetaHumanRigEvaluatedState FaceEval = FaceState->Evaluate();
-		UE::MetaHuman::MeshOps::ReproduceFaceMesh(FaceMesh, GetFaceDnaMap(), *FaceState, FaceEval, GetUpdateOptionForEditing(), PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-	}
-
-	// Select neutral updating from the input state, then choose neck-adapt or state-driven face-from-body.
-	bUpdateNeutralOnlyWithFaceDna = InParams.bUpdateNeutralOnlyWithFaceDna;
-	const bool bUpdateNeutral = bUpdateNeutralOnlyWithFaceDna ? InEditState.bHasFaceDNA : true;
-	if (NeckAdaptParams.IsSet())
-	{
-		// Skip only the adaptation when the combined mesh cannot be resolved - do not return. By this point
-		// ReproduceFaceMesh may already have written new LOD vertices, and the tail of this function is what
-		// rebuilds the render data and mesh description from them; returning early would leave the face mesh
-		// modified but unpublished while Initialize still reported success.
-		if (USkeletalMesh* CombinedMesh = ResolveNeckAdaptCombinedMesh())
-		{
-			const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-			TSharedRef<FFaceState> NewFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
-			FaceState = NewFace;
-			const FMetaHumanRigEvaluatedState FaceEval = NewFace->Evaluate();
-			UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(FaceMesh, BodyMesh, GetFaceDnaMap(), *NewFace, FaceEval, ELodUpdateOption::All, bUpdateNeutral, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-		}
-	}
-	else
-	{
-		TSharedRef<FFaceState> NewFace = UE::MetaHuman::StateOps::FaceFromBodyCore(*FaceState, *BodyState);
-		FaceState = NewFace;
-		const FMetaHumanRigEvaluatedState FaceEval = NewFace->Evaluate();
-		UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(FaceMesh, BodyMesh, GetFaceDnaMap(), *NewFace, FaceEval, ELodUpdateOption::All, bUpdateNeutral, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-	}
-
-	FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(FaceMesh);
-
-	// Each extension is applied only when requested: an unset option leaves that part of the archetype alone,
-	// which is not the same as applying an empty/none variant over it. One reproduction covers them all.
-	const FInitExtensionParams& Extensions = InParams.Extensions;
-	if (Extensions.EyelashesVariantIndex.IsSet() || Extensions.Teeth.IsSet())
-	{
-		if (Extensions.EyelashesVariantIndex.IsSet())
-		{
-			UE::MetaHuman::StateOps::SetEyelashesVariant(*FaceState, Extensions.EyelashesVariantIndex.GetValue());
-		}
-
-		if (Extensions.Teeth.IsSet())
-		{
-			UE::MetaHuman::StateOps::SetTeethExpressionActivations(*FaceState, Extensions.Teeth.GetValue());
-			UE::MetaHuman::StateOps::SetTeethVariant(*FaceState, Extensions.Teeth.GetValue());
-		}
-
-		const FMetaHumanRigEvaluatedState FaceEval = FaceState->Evaluate();
-		UE::MetaHuman::MeshOps::ReproduceFaceMesh(FaceMesh, GetFaceDnaMap(), *FaceState, FaceEval, ELodUpdateOption::All, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-	}
-
-	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
-	FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
+	// DNA-driven targets are not solver-synced, even after a successful build; detached targets are pending.
+	BodyTarget.bSyncedToActiveState = !CommittedEditState.bHasBodyDNA && InBodyMesh != nullptr && InBodyDnaMap.IsValid();
 }
 
 UMetaHumanSkeletalMeshEditTool::FIdentityModels UMetaHumanSkeletalMeshEditTool::CreateIdentityModels(const FIdentityModelInitParams& InParams)
@@ -426,27 +413,13 @@ UMetaHumanSkeletalMeshEditTool::FIdentityModels UMetaHumanSkeletalMeshEditTool::
 
 USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 {
-	// Delegate mesh construction; ownership remains with the caller-supplied outer.
+	// InOuter supplies the asset package; the caller must keep the returned mesh alive.
 	return UE::MetaHuman::Construction::CreateFaceMeshFromDna(InSkeleton, InOuter, InDNAReader);
 }
 
 USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 {
 	return UE::MetaHuman::Construction::CreateBodyMeshFromDna(InSkeleton, InOuter, InDNAReader);
-}
-
-USkeletalMesh* UMetaHumanSkeletalMeshEditTool::ImportBodyDna(TSharedRef<IDNAReader> InBodyDNAReader)
-{
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (!BodyMesh)
-	{
-		return nullptr;
-	}
-	if (!FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
-	{
-		return nullptr;
-	}
-	return UE::MetaHuman::Construction::CreateBodyMeshFromDna(BodySkeleton, GetTransientPackage(), InBodyDNAReader.ToSharedPtr());
 }
 
 UPhysicsAsset* UMetaHumanSkeletalMeshEditTool::CreatePhysicsAssetForCharacter(UPhysicsAsset* InArchetype, const FString& InCharacterName, TNotNull<UObject*> InOuter, const FBodyState& InBodyState) const
@@ -458,14 +431,417 @@ UPhysicsAsset* UMetaHumanSkeletalMeshEditTool::CreatePhysicsAssetForCharacter(UP
 // State access & queries
 // ============================================================================
 
-UMetaHumanSkelMeshTargetSet* UMetaHumanSkeletalMeshEditTool::GetMeshTargets() const
+FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::GetAttachedTargets() const
 {
-	return TargetSet;
+	FMetaHumanSkelMeshToolMeshTargets Targets;
+	Targets.FaceMesh = FaceTarget.Mesh.Get();
+	Targets.BodyMesh = BodyTarget.Mesh.Get();
+	Targets.FaceDnaMap = FaceTarget.DnaMap.Pin();
+	Targets.BodyDnaMap = BodyTarget.DnaMap.Pin();
+	return Targets;
 }
 
-void UMetaHumanSkeletalMeshEditTool::SetTargetSet(UMetaHumanSkelMeshTargetSet* InTargetSet)
+void UMetaHumanSkeletalMeshEditTool::SetMeshTargets(const FMetaHumanSkelMeshToolMeshTargets& InTargets)
 {
-	TargetSet = InTargetSet;
+	SetFaceMeshTarget(InTargets.FaceMesh, InTargets.FaceDnaMap);
+	SetBodyMeshTarget(InTargets.BodyMesh, InTargets.BodyDnaMap);
+}
+
+UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool::GenerateBodyTarget(const TSharedPtr<const FBodyState>& InCommittedBody) const
+{
+	FGeneratedTarget Result;
+
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateBodyTarget: tool '%ls' has no identity models; call Initialize first", *ToolName.ToString());
+		return Result;
+	}
+
+	const bool bRequiresBodyArchetypeDna = !CommittedEditState.bFixedBodyType
+		&& !CommittedEditState.bHasBodyDNA && IsBodyModelValid();
+	if (bRequiresBodyArchetypeDna && !IdentityModels->BodyArchetypeDna.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateBodyTarget: tool '%ls' requires body archetype DNA to generate a state-driven body mesh",
+			*ToolName.ToString());
+		return Result;
+	}
+
+	TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap{};
+	USkeletalMesh* BodyMesh = nullptr;
+	if (CommittedEditState.bFixedBodyType)
+	{
+		// Fixed mode: duplicate the selected catalog body
+		const FMetaHumanIdentityBodyMesh* BodyDefinition = Config ? Config->FindBodyMesh(CommittedEditState.BodyMeshName) : nullptr;
+		USkeletalMesh* CatalogBodyMesh = BodyDefinition ? BodyDefinition->Mesh.LoadSynchronous() : nullptr;
+		if (CatalogBodyMesh && OuterForGeneratedAssets)
+		{
+			BodyMesh = UE::MetaHuman::DuplicatePrebuiltBodyMesh(CatalogBodyMesh, OuterForGeneratedAssets);
+		}
+
+		if (!BodyMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateBodyTarget: failed to resolve selected fixed body '%ls' from identity config '%ls'",
+				*CommittedEditState.BodyMeshName.ToString(), Config ? *Config->GetName() : TEXT("<null>"));
+			return Result;
+		}
+
+		// Fixed bodies carry no DNA and are never reproduced into; attach an empty map 
+		BodyDnaMap = MakeShared<FDNAToSkelMeshMap>();
+	}
+	else
+	{
+		FCreationParams CreationParams;
+		CreationParams.OuterForGeneratedAssets = OuterForGeneratedAssets;
+		CreationParams.FaceArchetypeMeshAsset = Config ? Config->FaceArchetypeMesh.ToSoftObjectPath() : FSoftObjectPath();
+		CreationParams.BodyArchetypeMeshAsset = Config ? Config->BodyArchetypeMesh.ToSoftObjectPath() : FSoftObjectPath();
+		// Only DNA builds need the archetype skeleton; otherwise Interchange creates an unshared skeleton.
+		// Skip loading the archetype for state-driven builds.
+		if (CommittedEditState.bHasBodyDNA)
+		{
+			CreationParams.BodySkeleton = Config ? Config->GetBodyArchetypeSkeletonPath() : FSoftObjectPath();
+			if (CreationParams.BodySkeleton.IsNull())
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"GenerateBodyTarget: tool '%ls' cannot build the body from DNA without the body archetype skeleton", *ToolName.ToString());
+				return Result;
+			}
+		}
+		CreationParams.IdentityModels = IdentityModels;
+		CreationParams.bCreateMeshFromDNA = false;
+		CreationParams.bBuildArchetypeMeshesFromDna = false;
+		CreationParams.NeckAdaptParams = NeckAdaptParams;
+		BodyMesh = UE::MetaHuman::Construction::GenerateBodySKMFromStateDNAOrArchetype(CommittedEditState, CreationParams);
+		if (!BodyMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateBodyTarget: archetype body construction failed for tool '%ls'", *ToolName.ToString());
+			return Result;
+		}
+
+		BodyDnaMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
+		if (!BodyDnaMap.IsValid() || BodyDnaMap->ImportDNAVtxToUEVtxIndex.IsEmpty())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateBodyTarget: failed to create a DNA map for the generated body mesh of tool '%ls'", *ToolName.ToString());
+			return Result;
+		}
+
+		if (CommittedEditState.bHasBodyDNA)
+		{
+			// TODO: Does the MH character class need state-derived normals after loading body DNA?
+
+			// Body-DNA-driven build.
+			TArray<uint8> DNABuffer = CommittedEditState.BodyDNABuffer;
+			TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+			if (BodyDnaReader.IsValid())
+			{
+				check(InCommittedBody.IsValid());
+				UE::MetaHuman::MeshOps::UpdateBodyMeshFromDnaForBuild(BodyMesh, BodyDnaMap, BodyDnaReader.ToSharedRef(), *InCommittedBody);
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"GenerateBodyTarget: tool '%ls' - failed to parse body DNA buffer; body mesh left at its archetype build",
+					*ToolName.ToString());
+			}
+		}
+		else if (IsBodyModelValid())
+		{
+			// Update the new archetype copy from committed body state.
+			check(InCommittedBody.IsValid());
+			UE::MetaHuman::MeshOps::ReproduceBodyMesh(
+				BodyMesh,
+				BodyDnaMap.ToSharedRef(),
+				*InCommittedBody,
+				InCommittedBody->GetVerticesAndVertexNormals(),
+				ELodUpdateOption::All,
+				/*bInUpdateDnaState*/ true,
+				nullptr,
+				nullptr,
+				IdentityModels->BodyArchetypeDna.ToSharedRef());
+		}
+	}
+
+	Result.Mesh = TStrongObjectPtr<USkeletalMesh>(BodyMesh);
+	Result.DnaMap = BodyDnaMap;
+	return Result;
+}
+
+UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool::GenerateFaceTarget(
+	const TSharedPtr<const FFaceState>& InCommittedFace, 
+	const TSharedPtr<const FBodyState>& InCommittedBody) const
+{
+	FGeneratedTarget Result;
+
+	if (!Config)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateFaceTarget: tool '%ls' has no config; call Initialize first", *ToolName.ToString());
+		return Result;
+	}
+
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateFaceTarget: tool '%ls' has no identity models; call Initialize first", *ToolName.ToString());
+		return Result;
+	}
+
+	if (!OuterForGeneratedAssets)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateFaceTarget: tool '%ls' has no valid outer for generated assets", *ToolName.ToString());
+		return Result;
+	}
+
+	USkeletalMesh* FaceMesh = nullptr;
+	TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap;
+	TSharedPtr<IDNAReader> CommittedFaceDna;
+	if (CommittedEditState.bHasFaceDNA)
+	{
+		TArray<uint8> FaceDnaBuffer = CommittedEditState.FaceDNABuffer;
+		CommittedFaceDna = ReadDNAFromBuffer(&FaceDnaBuffer, EDNADataLayer::All);
+		if (!CommittedFaceDna.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateFaceTarget: tool '%ls' failed to parse the committed face DNA buffer", *ToolName.ToString());
+			return Result;
+		}
+	}
+
+	const bool bFaceIsDnaDriven = CommittedFaceDna.IsValid();
+	const bool bUseBlendShapeDna = bFaceIsDnaDriven && CommittedFaceDna->GetBlendShapeChannelCount() > 0;
+
+	if (bUseBlendShapeDna)
+	{
+		// DNA with blend shapes based path
+		
+		FaceMesh = UE::MetaHuman::Construction::CreateFaceMeshFromDna(
+			Config->GetFaceArchetypeSkeletonPath(), OuterForGeneratedAssets, CommittedFaceDna);
+		if (!FaceMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateFaceTarget: blendshape face DNA construction failed for tool '%ls'", *ToolName.ToString());
+			return Result;
+		}
+	}
+	else
+	{
+		// Without blend shapes, copy the archetype and apply committed face state or stored DNA.
+
+		const FName FaceMeshName = MakeUniqueObjectName(
+			OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
+		if (USkeletalMesh* FaceArchetypeMesh = Cast<USkeletalMesh>(Config->FaceArchetypeMesh.LoadSynchronous()))
+		{
+			FaceMesh = DuplicateObject(FaceArchetypeMesh, OuterForGeneratedAssets, FaceMeshName);
+		}
+
+		if (!FaceMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"GenerateFaceTarget: archetype face construction failed for tool '%ls'", *ToolName.ToString());
+			return Result;
+		}
+	}
+
+	// In this editor path, CreateMapForUpdatingNeutralMesh allocates even if initialization fails.
+	// Check for an empty vertex mapping, not just a null map.
+	FaceDnaMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
+	if (!FaceDnaMap.IsValid() || FaceDnaMap->ImportDNAVtxToUEVtxIndex.IsEmpty())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GenerateFaceTarget: face DNA map construction failed for tool '%ls' (mesh has no usable DNA user data)", *ToolName.ToString());
+		return Result;
+	}
+
+	if (!bUseBlendShapeDna)
+	{
+		if (bFaceIsDnaDriven)
+		{
+			const FMetaHumanSkeletalMeshUtils::EUpdateFlags Flags = FMetaHumanSkeletalMeshUtils::EUpdateFlags::All;
+			TSharedRef<FDNAToSkelMeshMap> FaceDnaMapRef = FaceDnaMap.ToSharedRef();
+			FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(CommittedFaceDna.ToSharedRef(), Flags, FaceDnaMapRef, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
+			*FaceDnaMap = *FaceDnaMapRef;
+		}
+		else
+		{
+			// TODO: fixed body does not quite use the InCommittedBody state, this is only needed for getting 
+			// the face bind pose source of the same function
+			check(InCommittedFace.IsValid() && InCommittedBody.IsValid());
+
+			const FFaceState& MaterializedFace = *InCommittedFace;
+			const FMetaHumanRigEvaluatedState FaceEval = MaterializedFace.Evaluate();
+
+			const bool bUpdateNeutral = ShouldUpdateNeutralOnReproduce();
+			UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(
+				FaceMesh,
+				MakeFaceBindPoseSource(*InCommittedBody),
+				FaceDnaMap,
+				MaterializedFace,
+				FaceEval,
+				ELodUpdateOption::All,
+				bUpdateNeutral,
+				nullptr,
+				nullptr);
+
+			FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(FaceMesh);
+			USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
+			FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
+		}
+	}
+
+	Result.Mesh = TStrongObjectPtr<USkeletalMesh>(FaceMesh);
+	Result.DnaMap = FaceDnaMap;
+
+	return Result;
+}
+
+UE::MetaHuman::MeshOps::FFaceBindPoseSource UMetaHumanSkeletalMeshEditTool::MakeFaceBindPoseSource(const FBodyState& InBodyState) const
+{
+	UE::MetaHuman::MeshOps::FFaceBindPoseSource Source;
+	if (CommittedEditState.bFixedBodyType || NeckAdaptParams.IsSet())
+	{
+		// Use the selected catalog's combined mesh, not the body target; unresolved selections make UpdateBindPose a no-op.
+		Source.CombinedOrBodyMesh = FixedBodyCombinedMesh;
+		// Fixed mode uses combined-archetype joint names to filter bind-pose sync, matching neck adaptation's joint set.
+		Source.ArchetypeBodyDna = NeckAdaptParams.IsSet()
+			? NeckAdaptParams->CombinedArchetypeDna
+			: (IdentityModels.IsValid() ? IdentityModels->CombinedArchetypeDna : nullptr);
+	}
+	else if (IsBodyModelValid())
+	{
+		// Use neutral joint transforms from the supplied body state.
+		Source.bUseJointTransforms = true;
+		InBodyState.GetNeutralJointTransforms(InBodyState.CopyComponentPose(), Source.JointTranslations, Source.JointRotations);
+		Source.ArchetypeBodyDna = IdentityModels.IsValid() ? IdentityModels->BodyArchetypeDna : nullptr;
+	}
+	// else: neither a fixed body nor a body model - an empty source; the bind-pose sync is a uniform no-op.
+
+	return Source;
+}
+
+FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::RebuildTargets(EMetaHumanSkelMeshRebuildScope InScope) const
+{
+	FMetaHumanSkelMeshToolMeshTargets Targets;
+
+	bool bBuildFace = 
+		InScope == EMetaHumanSkelMeshRebuildScope::All 
+		|| InScope == EMetaHumanSkelMeshRebuildScope::Face
+		|| (InScope == EMetaHumanSkelMeshRebuildScope::Invalidated && !FaceTarget.bSyncedToActiveState);
+	bool bBuildBody = 
+		InScope == EMetaHumanSkelMeshRebuildScope::All 
+		|| InScope == EMetaHumanSkelMeshRebuildScope::Body
+		|| (InScope == EMetaHumanSkelMeshRebuildScope::Invalidated && !BodyTarget.bSyncedToActiveState);
+
+	const bool bFaceNeedsStates = bBuildFace && !CommittedEditState.bHasFaceDNA;
+	const bool bBodyNeedsStates = bBuildBody;
+
+	// Restore committed states once if needed; DNA-driven face generation does not use them.
+	
+	TSharedPtr<FFaceState> CommittedFace;
+	TSharedPtr<FBodyState> CommittedBody;
+	if (bFaceNeedsStates || bBodyNeedsStates)
+	{
+		// If the face state is required, it should not be the default when rebuilding 
+		ensure(!bFaceNeedsStates || CommittedEditState.FaceStateData.GetSize() > 0);
+		
+		if (!MaterializeStatesFromEditState(CommittedEditState, Extensions, CommittedFace, CommittedBody))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"RebuildTargets: tool '%ls' failed to materialize the committed states; no halves regenerated", *ToolName.ToString());
+			// Failed targets stay empty. Keep existing targets only outside the requested scope.
+			FMetaHumanSkelMeshToolMeshTargets FailedTargets{};
+			if (!bBuildFace)
+			{
+				FailedTargets.FaceMesh = FaceTarget.Mesh.Get();
+				FailedTargets.FaceDnaMap = FaceTarget.DnaMap.Pin();
+			}
+			if (!bBuildBody)
+			{
+				FailedTargets.BodyMesh = BodyTarget.Mesh.Get();
+				FailedTargets.BodyDnaMap = BodyTarget.DnaMap.Pin();
+			}
+			return FailedTargets;
+		}
+	}
+
+	// Follow the body-then-face update order; neither target depends on the other.
+	
+	FGeneratedTarget Body;
+	FGeneratedTarget Face;
+	if (bBuildBody)
+	{
+		Body = GenerateBodyTarget(CommittedBody);
+		Targets.BodyMesh = Body.Mesh.Get();
+		Targets.BodyDnaMap = Body.DnaMap;
+	}
+	else
+	{
+		// Keep the existing body target, including any live edits.
+		Targets.BodyMesh = BodyTarget.Mesh.Get();
+		Targets.BodyDnaMap = BodyTarget.DnaMap.Pin();
+	}
+
+	if (bBuildFace)
+	{
+		Face = GenerateFaceTarget(CommittedFace, CommittedBody);
+		Targets.FaceMesh = Face.Mesh.Get();
+		Targets.FaceDnaMap = Face.DnaMap;
+	}
+	else
+	{
+		// Keep the existing face target, including any live edits.
+		Targets.FaceMesh = FaceTarget.Mesh.Get();
+		Targets.FaceDnaMap = FaceTarget.DnaMap.Pin();
+	}
+
+	return Targets;
+}
+
+FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope InScope)
+{
+	// Record the requested targets before rebuilding.
+	const bool bFaceWasInScope = 
+		InScope == EMetaHumanSkelMeshRebuildScope::All 
+		|| InScope == EMetaHumanSkelMeshRebuildScope::Face
+		|| (InScope == EMetaHumanSkelMeshRebuildScope::Invalidated && !FaceTarget.bSyncedToActiveState);
+	const bool bBodyWasInScope = 
+		InScope == EMetaHumanSkelMeshRebuildScope::All 
+		|| InScope == EMetaHumanSkelMeshRebuildScope::Body
+		|| (InScope == EMetaHumanSkelMeshRebuildScope::Invalidated && !BodyTarget.bSyncedToActiveState);
+
+	const FMetaHumanSkelMeshToolMeshTargets Targets = RebuildTargets(InScope);
+
+	// Leave attachments and sync flags unchanged for targets outside the scope.
+	if (bFaceWasInScope)
+	{
+		if (Targets.FaceMesh)
+		{
+			SetFaceMeshTarget(Targets.FaceMesh, Targets.FaceDnaMap);
+		}
+		else
+		{
+			// Face generation failed: detach.
+			FaceTarget = FMetaHumanSkelMeshEditTarget();
+		}
+	}
+	if (bBodyWasInScope)
+	{
+		if (Targets.BodyMesh)
+		{
+			SetBodyMeshTarget(Targets.BodyMesh, Targets.BodyDnaMap);
+		}
+		else
+		{
+			// Output failure must not change the committed selection or its resolved context.
+			BodyTarget = FMetaHumanSkelMeshEditTarget();
+		}
+	}
+
+	return Targets;
 }
 
 TConstArrayView<FMetaHumanIdentityBodyMesh> UMetaHumanSkeletalMeshEditTool::GetAvailableBodyMeshes() const
@@ -480,6 +856,7 @@ FName UMetaHumanSkeletalMeshEditTool::GetSelectedBodyMesh() const
 	return CommittedEditState.BodyMeshName;
 }
 
+// Changing the body does not re-align previously committed face DNA; callers own DNA freshness.
 bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 {
 	if (!Config || Config->BodyMode != EMetaHumanIdentityBodyMode::FixedMeshSet)
@@ -500,58 +877,89 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 		return false;
 	}
 
-	USkeletalMesh* CatalogBodyMesh = BodyDefinition->Mesh.LoadSynchronous();
 	USkeletalMesh* NewCombinedMesh = BodyDefinition->CombinedMesh.LoadSynchronous();
-	if (!CatalogBodyMesh || !NewCombinedMesh || !OuterForGeneratedAssets)
+	if (!NewCombinedMesh || !OuterForGeneratedAssets)
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "SetFixedBodyMesh rejected: body '%ls' is missing Mesh, CombinedMesh, or a working outer", *InBodyMeshName.ToString());
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, 
+			"SetFixedBodyMesh rejected: body '%ls' has no loadable CombinedMesh, or the tool has no outer for generated assets", *InBodyMeshName.ToString());
 		return false;
 	}
 
-	// The face half of this operation is not optional: the documented contract re-adapts the face to the new
-	// body's combined mesh, and the caller treats a false return as "nothing changed, revert the selection UI".
-	// Check face-adaptation prerequisites before changing the body.
-	if (!GetFaceMeshTarget() || !NeckAdaptParams.IsSet())
+	// Without neck adaptation data, change only the selected body.
+	const bool bIsFaceAdapted = NeckAdaptParams.IsSet();
+	bool bFaceReproduced = false;
+	if (bIsFaceAdapted)
+	{
+		// Adapt the face against the newly selected combined mesh and serialize it
+		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
+			NewCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
+		if (Inputs.BodyJoints.IsEmpty() || Inputs.CombinedVertices.IsEmpty())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"SetFixedBodyMesh rejected: body '%ls' has no body joints or combined vertices for neck adaptation",
+				*InBodyMeshName.ToString());
+			return false;
+		}
+
+		TSharedRef<FFaceState> AdaptedFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
+		FSharedBuffer AdaptedFaceBuffer;
+		AdaptedFace->Serialize(AdaptedFaceBuffer);
+		
+		// Set FixedBodyCombinedMesh before reproduction because MakeFaceBindPoseSource reads it.
+		// It is NonTransactional; reconciliation restores it from the committed body name.
+		FixedBodyCombinedMesh = NewCombinedMesh;
+
+		// Update the attached face mesh; do nothing when detached.
+		bFaceReproduced = ReproduceAdaptedFaceIntoTarget(*AdaptedFace);
+
+		// Scoped transaction with neck adapt
+		{
+			const FText TransactionLabel = LOCTEXT("SetFixedBodyMesh", "Select MetaHuman Body");
+			FScopedTransaction Transaction(TransactionLabel);
+			Modify();
+
+			CommittedEditState.BodyMeshName = BodyDefinition->Name;
+			LastMaterializedFixedBodyName = CommittedEditState.BodyMeshName;
+			CommittedEditState.FaceStateData = AdaptedFaceBuffer;
+			CommittedEditState.FaceEvaluationSettings = FaceEvaluationSettings;
+			FaceState = AdaptedFace;
+			bFaceDirtySinceCommit = false;
+			BodyTarget.bSyncedToActiveState = false;
+		}
+	}
+	else
 	{
 		UE_LOGF(LogMetaHumanTechEditTools, Warning,
-			"SetFixedBodyMesh rejected: body '%ls' cannot be adapted because the face target or neck adaptation data is unavailable",
+			"SetFixedBodyMesh: body '%ls' cannot be adapted because the neck adaptation data is unavailable",
 			*InBodyMeshName.ToString());
-		return false;
+
+		// Scoped transaction with body only set
+		{
+			const FText TransactionLabel = LOCTEXT("SetFixedBodyMesh", "Select MetaHuman Body");
+			FScopedTransaction Transaction(TransactionLabel);
+			Modify();
+
+			FixedBodyCombinedMesh = NewCombinedMesh;
+			CommittedEditState.BodyMeshName = BodyDefinition->Name;
+			LastMaterializedFixedBodyName = CommittedEditState.BodyMeshName;
+			CommittedEditState.FaceEvaluationSettings = FaceEvaluationSettings;
+			BodyTarget.bSyncedToActiveState = false;
+		}
 	}
 
-	USkeletalMesh* NewBodyMesh = UE::MetaHuman::DuplicatePrebuiltBodyMesh(CatalogBodyMesh, OuterForGeneratedAssets);
-	if (!NewBodyMesh)
-	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "SetFixedBodyMesh rejected: failed to duplicate body '%ls'", *InBodyMeshName.ToString());
-		return false;
-	}
+	OnTargetsInvalidated.Broadcast();
 
-	// Modify the persistent host tool so the body selection can be undone after the transient tool closes.
-	const FText TransactionLabel = LOCTEXT("SetFixedBodyMesh", "Select MetaHuman Body");
-	FScopedTransaction Transaction(TransactionLabel);
-	Modify();
-
-	const TSharedPtr<FDNAToSkelMeshMap> NewBodyDnaMap =
-		MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(NewBodyMesh));
-	if (!NewBodyDnaMap.IsValid())
-	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "SetFixedBodyMesh rejected: failed to create a DNA map for body '%ls'", *InBodyMeshName.ToString());
-		return false;
-	}
-
-	AttachBodyMeshTarget(NewBodyMesh, NewBodyDnaMap);
-	FixedBodyCombinedMesh = NewCombinedMesh;
-	ActiveFixedBodyMeshName = BodyDefinition->Name;
-	CommittedEditState.BodyMeshName = BodyDefinition->Name;
-	// Broadcast face state only when the face was rebuilt.
-	const bool bFaceRebuilt = RebuildFaceForFixedBody();
-	OnMeshTargetsChanged.Broadcast();
-	if (bFaceRebuilt)
+	if (bFaceReproduced)
 	{
 		OnFaceMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);
+	}
+	if (bIsFaceAdapted)
+	{
 		OnFaceStateChanged.Broadcast();
 	}
+	
 	NotifyCommitted();
+	
 	return true;
 }
 
@@ -565,9 +973,14 @@ TSharedRef<const UMetaHumanSkeletalMeshEditTool::FBodyState> UMetaHumanSkeletalM
 	return BodyState;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::HasBodyModel() const
+bool UMetaHumanSkeletalMeshEditTool::IsBodyModelValid() const
 {
-	return bHasBodyModel;
+	return IdentityModels.IsValid() && IdentityModels->Body.IsValid();
+}
+
+bool UMetaHumanSkeletalMeshEditTool::ShouldUpdateNeutralOnReproduce() const
+{
+	return CommittedEditState.bFixedBodyType ? CommittedEditState.bHasFaceDNA : true;
 }
 
 TSharedRef<UMetaHumanSkeletalMeshEditTool::FFaceState> UMetaHumanSkeletalMeshEditTool::CopyFaceState() const
@@ -622,10 +1035,9 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::GetFaceLandmarks() const
 
 TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::GetBodyGizmos() const
 {
-	// The body queries below all read through the solver state, which a fixed body mesh does not have. They
-	// return empty rather than asserting so body UI can be driven uniformly; test HasBodyModel() to know
-	// whether to offer body editing at all.
-	if (!bHasBodyModel)
+	// Fixed-body queries return empty/default values; check IsBodyModelValid before offering body editing.
+	
+	if (!IsBodyModelValid())
 	{
 		return {};
 	}
@@ -635,7 +1047,7 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::GetBodyGizmos() const
 
 TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanSkeletalMeshEditTool::GetBodyConstraints(bool bInScaleWithHeight) const
 {
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid())
 	{
 		return {};
 	}
@@ -650,7 +1062,7 @@ void UMetaHumanSkeletalMeshEditTool::GetFaceModelCoefficients(TArray<float>& Out
 
 float UMetaHumanSkeletalMeshEditTool::GetBodyGlobalDeltaScale() const
 {
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid())
 	{
 		return 0.0f;
 	}
@@ -665,7 +1077,7 @@ int32 UMetaHumanSkeletalMeshEditTool::SelectFaceVertex(const FRay& InRay, FVecto
 
 int32 UMetaHumanSkeletalMeshEditTool::SelectBodyVertex(const FRay& InRay, FVector& OutHitLocation, FVector& OutHitNormal) const
 {
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid())
 	{
 		OutHitLocation = FVector::ZeroVector;
 		OutHitNormal = FVector::ZeroVector;
@@ -678,7 +1090,7 @@ int32 UMetaHumanSkeletalMeshEditTool::SelectBodyVertex(const FRay& InRay, FVecto
 TMap<FString, float> UMetaHumanSkeletalMeshEditTool::GetFaceAndBodyMeasurements(const FIdentityModels& InIdentityModels) const
 {
 	// Measurements are body-solver derived; a fixed body mesh has no measurable state.
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid())
 	{
 		return {};
 	}
@@ -734,32 +1146,36 @@ void UMetaHumanSkeletalMeshEditTool::SetHighFrequencyVariantFromTextureIndex(TSh
 }
 
 // ============================================================================
-// Reproduction helpers are the sole MeshUpdated broadcasters; public call sites own StateChanged ordering.
+// Reproduction helpers broadcast MeshUpdated, except ReproduceAdaptedFaceIntoTarget, whose caller broadcasts on success.
+// Public callers order StateChanged events.
 // ============================================================================
 
-bool UMetaHumanSkeletalMeshEditTool::RebuildFaceForFixedBody()
+bool UMetaHumanSkeletalMeshEditTool::ReproduceAdaptedFaceIntoTarget(const FFaceState& InAdaptedFaceState)
 {
 	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (!FaceMesh || !BodyMesh || !NeckAdaptParams.IsSet() || !FixedBodyCombinedMesh)
+	const TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap = GetFaceDnaMap();
+	if (!FaceMesh || !FaceDnaMap.IsValid())
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "RebuildFaceForFixedBody skipped: required targets or neck adaptation data are missing");
 		return false;
 	}
 
-	const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
-		FixedBodyCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-	TSharedRef<FFaceState> NewFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
-	FaceState = NewFace;
-	bFaceDirtySinceCommit = true;
-	const FMetaHumanRigEvaluatedState FaceEval = NewFace->Evaluate();
-	const bool bUpdateNeutral = bUpdateNeutralOnlyWithFaceDna ? CommittedEditState.bHasFaceDNA : true;
-	UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(
-		FaceMesh, BodyMesh, GetFaceDnaMap(), *NewFace, FaceEval, ELodUpdateOption::All, bUpdateNeutral,
-		PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
-	FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(FaceMesh);
-	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
-	FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
+	const FMetaHumanRigEvaluatedState FaceEval = InAdaptedFaceState.Evaluate();
+
+	// The mesh description remains invalid but is not required until new generation
+	UE::MetaHuman::MeshOps::ReproduceFaceMesh(
+		FaceMesh,
+		FaceDnaMap,
+		InAdaptedFaceState,
+		FaceEval,
+		ELodUpdateOption::All,
+		PreviewMergedHeadAndBodyMesh,
+		&PreviewMergedMeshMapping);
+
+	if (ShouldUpdateNeutralOnReproduce())
+	{
+		UE::MetaHuman::MeshOps::UpdateBindPose(MakeFaceBindPoseSource(*BodyState), FaceMesh);
+	}
+
 	return true;
 }
 
@@ -767,22 +1183,45 @@ void UMetaHumanSkeletalMeshEditTool::ReproduceFace(const FMetaHumanRigEvaluatedS
 {
 	if (USkeletalMesh* FaceMesh = GetFaceMeshTarget())
 	{
-		UE::MetaHuman::MeshOps::ReproduceFaceMesh(FaceMesh, GetFaceDnaMap(), *FaceState, InFaceEval, InLodUpdateOption, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
+		const TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap = GetFaceDnaMap();
+		if (!FaceDnaMap.IsValid())
+		{
+			return;
+		}
+
+		UE::MetaHuman::MeshOps::ReproduceFaceMesh(FaceMesh, FaceDnaMap, *FaceState, InFaceEval, InLodUpdateOption, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
 		OnFaceMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);   // MeshUpdated follows successful face reproduction.
 	}
 }
 
 void UMetaHumanSkeletalMeshEditTool::ReproduceBody(const FMetaHumanRigEvaluatedState& InBodyEval, ELodUpdateOption InLodUpdateOption, bool bInUpdateDnaState)
 {
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid() || !IdentityModels->BodyArchetypeDna.IsValid())
 	{
-		// No body solver: the body mesh is a prebuilt asset that is never deformed from state.
+		// No body solver or archetype DNA: the body cannot be reproduced safely.
 		return;
 	}
 
 	if (USkeletalMesh* BodyMesh = GetBodyMeshTarget())
 	{
-		UE::MetaHuman::MeshOps::ReproduceBodyMesh(BodyMesh, GetBodyDnaMap(), *BodyState, InBodyEval, InLodUpdateOption, bInUpdateDnaState, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
+		const TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap = GetBodyDnaMap();
+		if (!BodyDnaMap.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning, "ReproduceBody: body DNA map is no longer valid; body mesh cannot be reproduced");
+			return;
+		}
+
+		UE::MetaHuman::MeshOps::ReproduceBodyMesh(
+			BodyMesh, 
+			BodyDnaMap.ToSharedRef(), 
+			*BodyState, 
+			InBodyEval, 
+			InLodUpdateOption, 
+			bInUpdateDnaState, 
+			PreviewMergedHeadAndBodyMesh, 
+			&PreviewMergedMeshMapping, 
+			IdentityModels->BodyArchetypeDna.ToSharedRef());
+
 		// Body reproduction emits MeshUpdated only after the mesh operation succeeds; the face path follows the same contract.
 		OnBodyMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);
 	}
@@ -818,7 +1257,7 @@ void UMetaHumanSkeletalMeshEditTool::UpdateFaceFromBody(ELodUpdateOption InLodUp
 		}
 		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
 		NewFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
-		// The previous implementation neck-adapt path drives its own full update irrespective of the requested option.
+		// Neck adaptation updates all LODs, regardless of the requested scope.
 		FaceUpdateOption = ELodUpdateOption::All;
 	}
 	else
@@ -829,18 +1268,34 @@ void UMetaHumanSkeletalMeshEditTool::UpdateFaceFromBody(ELodUpdateOption InLodUp
 	FaceState = NewFace;
 	bFaceDirtySinceCommit = true;
 
-	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (FaceMesh && BodyMesh)
+	if (USkeletalMesh* FaceMesh = GetFaceMeshTarget())
 	{
+		const TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap = GetFaceDnaMap();
+		if (!FaceDnaMap.IsValid())
+		{
+			return;
+		}
+
 		const FMetaHumanRigEvaluatedState FaceEval = NewFace->Evaluate();
-		UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(FaceMesh, BodyMesh, GetFaceDnaMap(), *NewFace, FaceEval, FaceUpdateOption, bInUpdateNeutral, PreviewMergedHeadAndBodyMesh, &PreviewMergedMeshMapping);
+		UE::MetaHuman::MeshOps::ReproduceFaceAfterBody(
+			FaceMesh, 
+			MakeFaceBindPoseSource(*BodyState), 
+			FaceDnaMap, 
+			*NewFace, 
+			FaceEval, 
+			FaceUpdateOption, 
+			bInUpdateNeutral, 
+			PreviewMergedHeadAndBodyMesh, 
+			&PreviewMergedMeshMapping);
 		OnFaceMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);
 	}
 }
 
 // ============================================================================
 // Interactive edit
+//
+// Edits to live face state may diverge from committed face DNA; state commits preserve that DNA,
+// and target generation still uses it.
 // ============================================================================
 
 TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::SetFaceGizmoPosition(TSharedRef<const FFaceState> InStartState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds)
@@ -947,7 +1402,7 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::BlendFaceRegion(int32 InRegion
 
 TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::BlendBodyRegion(int32 InRegionIndex, EBodyBlendOptions InBodyBlendOptions, const TSharedPtr<const FBodyState>& InStartState, const TArray<TSharedPtr<const FBodyState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("BlendBodyRegion requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("BlendBodyRegion requires a body model; this character has a fixed body mesh")))
 	{
 		return {};
 	}
@@ -970,7 +1425,7 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::BlendBodyRegion(int32 InRegion
 
 void UMetaHumanSkeletalMeshEditTool::SetBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& InConstraints)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetBodyConstraints requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyConstraints requires a body model; this character has a fixed body mesh")))
 	{
 		return;
 	}
@@ -988,7 +1443,7 @@ void UMetaHumanSkeletalMeshEditTool::SetBodyConstraints(const TArray<FMetaHumanC
 
 void UMetaHumanSkeletalMeshEditTool::SetBodyGlobalDeltaScale(float InGlobalDeltaScale)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetBodyGlobalDeltaScale requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyGlobalDeltaScale requires a body model; this character has a fixed body mesh")))
 	{
 		return;
 	}
@@ -1014,7 +1469,7 @@ void UMetaHumanSkeletalMeshEditTool::ApplyFaceEvaluationSettings(const FMetaHuma
 	ReproduceFace(FaceEval, GetUpdateOptionForEditing());
 
 	FaceEvaluationSettings = InFaceEvaluationSettings;
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	OnFaceStateChanged.Broadcast();   
 }
 
 void UMetaHumanSkeletalMeshEditTool::ApplyEyelashesAndTeethProperties(int32 InEyelashesVariantIndex, const FTeethVariantParams& InTeethParams, bool bInApplyEyelashes, bool bInApplyTeeth, ELodUpdateOption InLodUpdateOption)
@@ -1033,7 +1488,7 @@ void UMetaHumanSkeletalMeshEditTool::ApplyEyelashesAndTeethProperties(int32 InEy
 
 	const FMetaHumanRigEvaluatedState FaceEval = FaceState->Evaluate();
 	ReproduceFace(FaceEval, InLodUpdateOption);
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	OnFaceStateChanged.Broadcast();   
 }
 
 void UMetaHumanSkeletalMeshEditTool::ResetFaceNeckRegion()
@@ -1056,12 +1511,12 @@ void UMetaHumanSkeletalMeshEditTool::ResetFace()
 
 	const FMetaHumanRigEvaluatedState FaceEval = FaceState->Evaluate();
 	ReproduceFace(FaceEval, GetUpdateOptionForEditing());
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	OnFaceStateChanged.Broadcast();   
 }
 
 void UMetaHumanSkeletalMeshEditTool::ResetParametricBody()
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("ResetParametricBody requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("ResetParametricBody requires a body model; this character has a fixed body mesh")))
 	{
 		return;
 	}
@@ -1079,7 +1534,7 @@ void UMetaHumanSkeletalMeshEditTool::ResetParametricBody()
 
 bool UMetaHumanSkeletalMeshEditTool::ParametricFitToCompatibilityBody()
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("ParametricFitToCompatibilityBody requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("ParametricFitToCompatibilityBody requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1112,7 +1567,7 @@ void UMetaHumanSkeletalMeshEditTool::ApplyFaceState(TSharedRef<const FFaceState>
 	FaceState = MakeShared<FFaceState>(*InFaceState);
 	bFaceDirtySinceCommit = true;
 
-	// Mirror the state's evaluation parameters into the stored settings (previous implementation kept them in sync here).
+	// Keep stored evaluation settings consistent with the copied state.
 	FaceEvaluationSettings.GlobalDelta = FaceState->GetSettings().GlobalVertexDeltaScale();
 	FaceEvaluationSettings.HighFrequencyDelta = FaceState->GetSettings().GlobalHighFrequencyScale();
 	FaceEvaluationSettings.HeadScale = FaceState->GetFaceScale();
@@ -1129,7 +1584,7 @@ void UMetaHumanSkeletalMeshEditTool::ApplyFaceState(TSharedRef<const FFaceState>
 
 void UMetaHumanSkeletalMeshEditTool::ApplyBodyState(const FBodyState& InBodyState, EBodyMeshUpdateMode InUpdateMode, bool bInEvaluateBodyPose, TArray<FTransform>& OutDebugBoneTransforms)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("ApplyBodyState requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("ApplyBodyState requires a body model; this character has a fixed body mesh")))
 	{
 		OutDebugBoneTransforms.Empty();
 		return;
@@ -1168,13 +1623,13 @@ void UMetaHumanSkeletalMeshEditTool::ApplyBodyState(const FBodyState& InBodyStat
 	}
 
 	OnBodyStateChanged.Broadcast();
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	OnFaceStateChanged.Broadcast();   
 }
 
 void UMetaHumanSkeletalMeshEditTool::ApplyBodyStateIfMeshDriven(const FBodyState& InBodyState, EBodyMeshUpdateMode InUpdateMode)
 {
-	// Prebuilt body meshes are not driven by body state, so skip installation and reproduction.
-	if (!bBodyMeshDrivenByState)
+	// Prebuilt (fixed-type) body meshes are not driven by body state, so skip installation and reproduction.
+	if (CommittedEditState.bFixedBodyType)
 	{
 		return;
 	}
@@ -1200,47 +1655,58 @@ void UMetaHumanSkeletalMeshEditTool::SetTransactionLabel(const FText& InLabel)
 	TransactionSessionName = InLabel;
 }
 
-void UMetaHumanSkeletalMeshEditTool::CommitFaceState()
+void UMetaHumanSkeletalMeshEditTool::CommitBodyStateAndAdaptFaceState()
 {
-	if (bSuppressCommit || !bFaceDirtySinceCommit)
+	if (bSuppressCommit || (!bFaceDirtySinceCommit && !bBodyDirtySinceCommit))
 	{
 		return;
 	}
 
+	// Adapt the face using UpdateFaceFromBody's mode selection before committing the pair; do not update meshes here.
+	if (NeckAdaptParams.IsSet())
+	{
+		if (USkeletalMesh* CombinedMesh = ResolveNeckAdaptCombinedMesh())
+		{
+			const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
+				CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
+			FaceState = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"CommitBodyStateAndAdaptFaceState: failed to resove combined body mesh; the face wiil not be adapted.");
+		}
+	}
+	else if (IsBodyModelValid())
+	{
+		FaceState = UE::MetaHuman::StateOps::FaceFromBodyCore(*FaceState, *BodyState);
+	}
+
+	FSharedBuffer BodyBuffer;
+	const bool bDoBody = IsBodyModelValid();
+	if (bDoBody && !BodyState->Serialize(BodyBuffer))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning,
+			"CommitBodyStateAndAdaptFaceState: the body state failed to serialize; the committed state is unchanged.");
+		return;
+	}
+
+	// Serialize before opening the transaction; reject reported body failures before writing committed state.
+	// FFaceState::Serialize returns no status.
 	FSharedBuffer FaceBuffer;
 	FaceState->Serialize(FaceBuffer);
 
-	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitFaceState", "Edit MetaHuman Face") : TransactionSessionName;
+	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitBodyAndFace", "Edit MetaHuman Body and Adapt Face") : TransactionSessionName;
 	FScopedTransaction Transaction(Label);
 	Modify();
 
 	CommittedEditState.FaceStateData = FaceBuffer;
 	CommittedEditState.FaceEvaluationSettings = FaceEvaluationSettings;
+	if (bDoBody)
+	{
+		CommittedEditState.BodyStateData = BodyBuffer;
+	}
 	bFaceDirtySinceCommit = false;
-
-	NotifyCommitted();
-}
-
-void UMetaHumanSkeletalMeshEditTool::CommitBodyState()
-{
-	// Without a solver the body state cannot serialize (FState::Serialize check()s it) and has nothing to persist.
-	if (bSuppressCommit || !bBodyDirtySinceCommit || !bHasBodyModel)
-	{
-		return;
-	}
-
-	FSharedBuffer BodyBuffer;
-	if (!BodyState->Serialize(BodyBuffer))
-	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitBodyState: the body state failed to serialize; the committed state is unchanged.");
-		return;
-	}
-
-	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitBodyState", "Edit MetaHuman Body") : TransactionSessionName;
-	FScopedTransaction Transaction(Label);
-	Modify();
-
-	CommittedEditState.BodyStateData = BodyBuffer;
 	bBodyDirtySinceCommit = false;
 
 	NotifyCommitted();
@@ -1261,9 +1727,8 @@ void UMetaHumanSkeletalMeshEditTool::Commit()
 		FaceState->Serialize(FaceBuffer);
 	}
 
-	// A fixed body mesh has no serializable state, so its half of the commit is skipped and BodyStateData stays
-	// empty - which is exactly what HydrateStates expects to find on the way back in.
-	bool bDoBody = bBodyDirtySinceCommit && bHasBodyModel;
+	// Fixed bodies have no solver state; leave BodyStateData unchanged on commit.
+	bool bDoBody = bBodyDirtySinceCommit && IsBodyModelValid();
 	FSharedBuffer BodyBuffer;
 	if (bDoBody && !BodyState->Serialize(BodyBuffer))
 	{
@@ -1318,10 +1783,10 @@ void UMetaHumanSkeletalMeshEditTool::CancelInteraction()
 		return;
 	}
 
-	// Restore both slots verbatim (no face-from-body rerun — the snapshots are the exact pre-drag
-	// pair), reproduce, broadcast state-changed only. NO transaction: the cancel path has no write
-	// access to the committed slot, so accept/cancel corruption is impossible by construction. The
-	// dirty flags stay conservatively set — the worst case is a later byte-identical commit.
+	// Restore pre-drag states and update targets before state events; do not re-adapt, change committed state, or open a
+	// transaction.
+	// Keep dirty flags set, even if a later commit writes identical state.
+	
 	FaceState = MakeShared<FFaceState>(*InteractionFaceSnapshot);
 	BodyState = MakeShared<FBodyState>(*InteractionBodySnapshot);
 	InteractionFaceSnapshot.Reset();
@@ -1329,7 +1794,7 @@ void UMetaHumanSkeletalMeshEditTool::CancelInteraction()
 
 	// Evaluating the body requires a solver (GetVerticesAndVertexNormals check()s it), so a fixed body mesh
 	// restores the placeholder state and reproduces the face only.
-	if (bHasBodyModel)
+	if (IsBodyModelValid())
 	{
 		ReproduceBody(BodyState->GetVerticesAndVertexNormals(), ELodUpdateOption::All, /*bInUpdateDnaState*/ false);
 	}
@@ -1340,19 +1805,20 @@ void UMetaHumanSkeletalMeshEditTool::CancelInteraction()
 
 void UMetaHumanSkeletalMeshEditTool::RevertToCommitted()
 {
-	// Same recipe as the undo reconcile: hydrate committed -> live, reproduce, state-changed only.
-	ReconcileAfterUndo();
+	// Revert and PostEditUndo share reconciliation; OnTargetsInvalidated asks the host to rebuild targets.
+	ReconcileToCommittedState();
 }
 
 void UMetaHumanSkeletalMeshEditTool::Shutdown()
 {
-	// Release the tool's reference to the host-owned target set and drop the identity models. The meshes
-	// themselves survive - the host still owns the set - but this tool can no longer reach them, which is what
-	// makes a post-teardown ReconcileAfterUndo a no-op rather than reproducing into released resources.
-	TargetSet = nullptr;
+	// Drop weak targets and identity models so later undo cannot update released meshes; the host retains ownership.
+	
+	FaceTarget = FMetaHumanSkelMeshEditTarget();
+	BodyTarget = FMetaHumanSkelMeshEditTarget();
 
 	IdentityModels.Reset();
 	NeckAdaptParams.Reset();
+	LastMaterializedFixedBodyName = NAME_None;
 	InteractionFaceSnapshot.Reset();
 	InteractionBodySnapshot.Reset();
 
@@ -1361,104 +1827,121 @@ void UMetaHumanSkeletalMeshEditTool::Shutdown()
 
 void UMetaHumanSkeletalMeshEditTool::ReconcileAfterUndo()
 {
+	ReconcileToCommittedState();
+}
+
+void UMetaHumanSkeletalMeshEditTool::ReconcileToCommittedState()
+{
 	if (!IdentityModels.IsValid())
 	{
+		// Post-Shutdown no-op: undo transactions outlive the editing session.
 		return;
 	}
 
-	TSharedPtr<FFaceState> HydratedFace;
-	TSharedPtr<FBodyState> HydratedBody;
-	if (!UE::MetaHuman::StateOps::HydrateStates(CommittedEditState, *IdentityModels, HydratedFace, HydratedBody))
+	// Body first: restoring the face's derived body context requires the committed body state.
+	if (IsBodyModelValid())
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ReconcileAfterUndo: the committed state failed to hydrate; the live state is unchanged.");
+		if (!ensure(CommittedEditState.BodyStateData.GetSize() > 0))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"ReconcileToCommittedState: the committed body state is empty; reconciliation stopped before face restoration.");
+			return;
+		}
+		if (!BodyState->Deserialize(CommittedEditState.BodyStateData))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"ReconcileToCommittedState: the committed body state failed to deserialize; reconciliation stopped before face restoration.");
+			return;
+		}
+	}
+
+	// Restore the face state
+	if (CommittedEditState.FaceStateData.GetSize() > 0)
+	{
+		// Use the same restore order as MaterializeStatesFromEditState.
+		FMetaHumanCharacterIdentity::FSettings FaceSettings = FaceState->GetSettings();
+		FaceSettings.SetGlobalVertexDeltaScale(CommittedEditState.FaceEvaluationSettings.GlobalDelta);
+		FaceSettings.SetGlobalHighFrequencyScale(CommittedEditState.FaceEvaluationSettings.HighFrequencyDelta);
+		FaceState->SetSettings(FaceSettings);
+		if (!FaceState->Deserialize(CommittedEditState.FaceStateData))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"ReconcileToCommittedState: the committed face state failed to deserialize; reconciliation stopped before context restoration and reproduction.");
+			return;
+		}
+		FaceState->SetHighFrequencyVariant(CommittedEditState.FaceTextureIndex);
+		FaceState->SetFaceScale(CommittedEditState.FaceEvaluationSettings.HeadScale);
+	}
+
+	// Serialized face parameters omit derived body context; restore it without fitting the neck again.
+	if (!RestoreFaceBodyContext(*FaceState, *BodyState, CommittedEditState))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning,
+			"ReconcileToCommittedState: failed to restore the committed face's body context; reconciliation stopped before reproduction.");
 		return;
 	}
 
-	FaceState = HydratedFace.ToSharedRef();
-	BodyState = HydratedBody.ToSharedRef();
+	// Restore evaluation settings
 	FaceEvaluationSettings = CommittedEditState.FaceEvaluationSettings;
 
-	if (CommittedEditState.bFixedBodyType && Config)
-	{
-		// Fixed-body selection is serialized as BodyMeshName, but the selected mesh target is runtime state, so a
-		// transaction that moved the selection has to re-resolve the preview mesh. Gated on the name because
-		// duplicating the catalog mesh is the expensive half and is pure waste when the selection did not move.
-		bool bCanRebuildFixedBodyFace = true;
-		if (ActiveFixedBodyMeshName != CommittedEditState.BodyMeshName)
-		{
-			const FMetaHumanIdentityBodyMesh* BodyDefinition = Config->FindBodyMesh(CommittedEditState.BodyMeshName);
-			USkeletalMesh* CatalogBodyMesh = BodyDefinition ? BodyDefinition->Mesh.LoadSynchronous() : nullptr;
-			USkeletalMesh* RestoredCombinedMesh = BodyDefinition ? BodyDefinition->CombinedMesh.LoadSynchronous() : nullptr;
-			USkeletalMesh* RestoredBodyMesh = CatalogBodyMesh && OuterForGeneratedAssets
-				? UE::MetaHuman::DuplicatePrebuiltBodyMesh(CatalogBodyMesh, OuterForGeneratedAssets)
-				: nullptr;
-			if (BodyDefinition && RestoredBodyMesh && RestoredCombinedMesh)
-			{
-				const TSharedPtr<FDNAToSkelMeshMap> RestoredBodyDnaMap =
-					MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(RestoredBodyMesh));
-				if (!RestoredBodyDnaMap.IsValid())
-				{
-					bCanRebuildFixedBodyFace = false;
-					UE_LOGF(LogMetaHumanTechEditTools, Error,
-						"ReconcileAfterUndo: could not create a DNA map for restored body '%ls'.",
-						*CommittedEditState.BodyMeshName.ToString());
-				}
-				else
-				{
-					AttachBodyMeshTarget(RestoredBodyMesh, RestoredBodyDnaMap);
-					FixedBodyCombinedMesh = RestoredCombinedMesh;
-				ActiveFixedBodyMeshName = CommittedEditState.BodyMeshName;
-					OnMeshTargetsChanged.Broadcast();
-				}
-			}
-			else
-			{
-				// The restore failed, so the previously attached body is still the only one this tool can render.
-				// Self-heal the committed name to what is actually attached, as Initialize() does for a stale
-				// authored selection: leaving the unreachable name in place would make GetSelectedBodyMesh() and
-				// the selection UI report a body that is not loaded, adapt the face against the wrong combined
-				// mesh, and retry the same failing load on every later undo.
-				UE_LOGF(LogMetaHumanTechEditTools, Warning,
-					"ReconcileAfterUndo: failed to restore fixed body mesh '%ls'; keeping '%ls' attached.",
-					*CommittedEditState.BodyMeshName.ToString(), *ActiveFixedBodyMeshName.ToString());
-
-				// No OnMeshTargetsChanged here: nothing was replaced, and that delegate means "the targets are new"
-				// - subscribers respond by recreating material instances and reattaching preview meshes. The heal
-				// also puts the selection back to the body the UI is already showing, so there is nothing to refresh.
-				CommittedEditState.BodyMeshName = ActiveFixedBodyMeshName;
-
-				const FMetaHumanIdentityBodyMesh* ActiveBodyDefinition = Config->FindBodyMesh(ActiveFixedBodyMeshName);
-				FixedBodyCombinedMesh = ActiveBodyDefinition ? ActiveBodyDefinition->CombinedMesh.LoadSynchronous() : nullptr;
-				if (!FixedBodyCombinedMesh)
-				{
-					bCanRebuildFixedBodyFace = false;
-					UE_LOGF(LogMetaHumanTechEditTools, Error,
-						"ReconcileAfterUndo: could not resolve combined mesh for the attached fixed body '%ls'; skipping face re-adaptation.",
-						*ActiveFixedBodyMeshName.ToString());
-				}
-			}
-		}
-
-		// The re-adapt is NOT gated on the name. A face buffer records no trace of which body it was adapted to,
-		// and SetFixedBodyMesh does not serialize one, so undoing a later face commit can restore a buffer that was
-		// captured under a previous body while the name still matches the attached one. Re-adapting every time is
-		// what Setup() already does on load, which is why a reload self-heals a mismatch that undo otherwise keeps.
-		if (bCanRebuildFixedBodyFace)
-		{
-			RebuildFaceForFixedBody();
-		}
-	}
+	// Reset internal editing flags
 	bFaceDirtySinceCommit = false;
 	bBodyDirtySinceCommit = false;
 	InteractionFaceSnapshot.Reset();
 	InteractionBodySnapshot.Reset();
 
-	// As in CancelInteraction: the body half is solver-backed only.
-	if (bHasBodyModel)
+	// Update the target meshes as needed
+	if (CommittedEditState.bFixedBodyType)
+	{
+		const FMetaHumanIdentityBodyMesh* BodyDefinition = Config ? Config->FindBodyMesh(CommittedEditState.BodyMeshName) : nullptr;
+		USkeletalMesh* NewCombinedMesh = BodyDefinition ? BodyDefinition->CombinedMesh.LoadSynchronous() : nullptr;
+		// Different catalog bodies can share a combined mesh, so compare the selection name too.
+		const bool bFixedBodyContextChanged = LastMaterializedFixedBodyName != CommittedEditState.BodyMeshName
+			|| FixedBodyCombinedMesh != NewCombinedMesh;
+		FixedBodyCombinedMesh = NewCombinedMesh;
+		if (!FixedBodyCombinedMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"ReconcileToCommittedState: committed fixed body '%ls' could not be resolved from identity config '%ls'; "
+				"the body target is marked out of sync; the committed selection is retained.",
+				*CommittedEditState.BodyMeshName.ToString(), Config ? *Config->GetName() : TEXT("<null>"));
+		}
+		if (bFixedBodyContextChanged || !FixedBodyCombinedMesh)
+		{
+			BodyTarget.bSyncedToActiveState = false;
+		}
+		if (FixedBodyCombinedMesh)
+		{
+			LastMaterializedFixedBodyName = CommittedEditState.BodyMeshName;
+		}
+	}
+
+	// Restored DNA always needs host replacement, including A to B; retained unsynced flags also cover DNA to state.
+	// Decide both targets before reproduction callbacks can request a rebuild.
+	const bool bReplaceFace = CommittedEditState.bHasFaceDNA || !FaceTarget.bSyncedToActiveState
+		|| !FaceTarget.Mesh.IsValid() || !FaceTarget.DnaMap.IsValid();
+	const bool bReplaceBody = CommittedEditState.bHasBodyDNA || !BodyTarget.bSyncedToActiveState
+		|| !BodyTarget.Mesh.IsValid() || !BodyTarget.DnaMap.IsValid();
+	FaceTarget.bSyncedToActiveState = !bReplaceFace;
+	BodyTarget.bSyncedToActiveState = !bReplaceBody;
+
+	// The face uses restored body state or catalog context, not the attached body target.
+	if (!bReplaceBody && IsBodyModelValid())
 	{
 		ReproduceBody(BodyState->GetVerticesAndVertexNormals(), ELodUpdateOption::All, /*bInUpdateDnaState*/ false);
 	}
-	ReproduceFace(FaceState->Evaluate(), ELodUpdateOption::All);
+	if (!bReplaceFace && ReproduceAdaptedFaceIntoTarget(*FaceState))
+	{
+		OnFaceMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);
+	}
+
+	// Notify once if replacement is needed; generation/attachment does not invalidate again.
+	// DNA attachments stay unsynced, so do not loop until flags clear.
+	if (bReplaceFace || bReplaceBody)
+	{
+		OnTargetsInvalidated.Broadcast();
+	}
+
 	OnBodyStateChanged.Broadcast();
 	OnFaceStateChanged.Broadcast();
 }
@@ -1532,7 +2015,7 @@ bool UMetaHumanSkeletalMeshEditTool::FitToFaceDna(TSharedRef<IDNAReader> InFaceD
 bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh, TSharedPtr<FBodyState>& OutBodyStateToCommit)
 {
 	// This drives the solver directly on a state that is a check()-on-evaluate placeholder when there is none.
-	if (!ensureMsgf(bHasBodyModel, TEXT("ConformBody requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("ConformBody requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1544,7 +2027,7 @@ bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVert
 		return false;
 	}
 
-	// previous implementation end-state parity: the applied live copy is unposed, and previous implementation's out-state aliased it.
+	// Return an unposed state and apply it only when the body mesh is state-driven.
 	Conformed->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*Conformed, EBodyMeshUpdateMode::Full);
 	OutBodyStateToCommit = Conformed;
@@ -1553,7 +2036,7 @@ bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVert
 
 bool UMetaHumanSkeletalMeshEditTool::SetBodyJoints(const TArray<FVector3f>& InTranslations, const TArray<FVector3f>& InRotations, bool bInImportHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetBodyJoints requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyJoints requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1573,7 +2056,7 @@ bool UMetaHumanSkeletalMeshEditTool::SetBodyJoints(const TArray<FVector3f>& InTr
 
 bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVertices, bool bInRepositionHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetBodyMesh requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyMesh requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1593,7 +2076,7 @@ bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVert
 
 bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& InEditState, const FIdentityModels& InIdentityModels, TSharedPtr<FBodyState>& OutBodyStateToCommit)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("ParametricFitToDnaBody requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("ParametricFitToDnaBody requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1640,7 +2123,7 @@ bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& In
 	TSharedPtr<FBodyState> WithJoints = UE::MetaHuman::StateOps::SetBodyJointsState(*Conformed, JointTranslations, JointRotations, /*bInImportHelperJoints*/ true);
 	TSharedPtr<FBodyState> Result = WithJoints ? WithJoints : Conformed;
 
-	Result->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	Result->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);   
 	Result->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*Result, EBodyMeshUpdateMode::Full);
 	OutBodyStateToCommit = Result;
@@ -1649,7 +2132,7 @@ bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& In
 
 bool UMetaHumanSkeletalMeshEditTool::FitToBodyDna(TSharedRef<IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("FitToBodyDna requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("FitToBodyDna requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1668,7 +2151,7 @@ bool UMetaHumanSkeletalMeshEditTool::FitToBodyDna(TSharedRef<IDNAReader> InBodyD
 
 bool UMetaHumanSkeletalMeshEditTool::SetToTargetPosedState(const FSharedBuffer& InPosedBodyStateBuffer)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetToTargetPosedState requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetToTargetPosedState requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
@@ -1750,91 +2233,6 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 // DNA
 // ============================================================================
 
-TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::ApplyFaceDna(const FEditState& InEditState, const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InFaceDna, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA, bool& bOutFaceMeshWasUpdated, USkeletalMesh*& OutFaceMesh)
-{
-	// Reset outputs before validating the target and merging reader data.
-	bOutFaceMeshWasUpdated = false;
-
-	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
-	if (!FaceMesh)
-	{
-		return nullptr;
-	}
-
-	if (!FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(FaceMesh).Get(), &InFaceDna.Get()))
-	{
-		return nullptr;
-	}
-
-	// Merge face reader data with body data when available; otherwise use the face reader directly.
-	TSharedPtr<IDNAReader> MergedFaceDna;
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	TSharedPtr<IDNAReader> BodyMeshDnaReader = BodyMesh ? USkelMeshDNAUtils::GetDNAReader(BodyMesh) : nullptr;
-	if (BodyMesh && BodyMeshDnaReader)
-	{
-		TSharedPtr<IDNAReader> BodyDnaForMerge;
-		if (InEditState.bFixedBodyType && InEditState.bHasBodyDNA)
-		{
-			TArray<uint8> DNABuffer = InEditState.BodyDNABuffer;
-			BodyDnaForMerge = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-		}
-		else
-		{
-			// Ensure the body DNA is updated from the body state.
-			BodyDnaForMerge = UE::MetaHuman::StateOps::BodyStateToDna(*BodyState, BodyMeshDnaReader);
-		}
-
-		const bool bUpdateDescendentFaceJoints = bInResettingToArchetypeDNA;
-		MergedFaceDna = UE::MetaHuman::StateOps::BuildMergedFaceDna(InIdentityModels, *BodyState, *FaceState, BodyDnaForMerge, InFaceDna.ToSharedPtr(), bUpdateDescendentFaceJoints);
-		if (!MergedFaceDna)
-		{
-			return nullptr;
-		}
-	}
-	else
-	{
-		// No body (or the body carries no DNA user data): the face DNA applies as-is.
-		MergedFaceDna = InFaceDna.ToSharedPtr();
-	}
-
-	const bool bHasBlendShapes = InFaceDna->GetBlendShapeChannelCount() > 0;
-	if (!bHasBlendShapes)
-	{
-		const FMetaHumanRigEvaluatedState VerticesAndNormals = FaceState->Evaluate();
-
-		if (!bInResettingToArchetypeDNA)
-		{
-			const float Tolerance = 0.001f;
-			if (!FMetaHumanSkeletalMeshUtils::CompareDnaToStateVertices(MergedFaceDna, VerticesAndNormals.Vertices, FaceState.ToSharedPtr(), Tolerance))
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Warning, "DNA vertices mismatch with the State");
-			}
-		}
-
-		UE::MetaHuman::MeshOps::ApplyDnaToFaceMeshJointsOnly(FaceMesh, GetFaceDnaMap(), MergedFaceDna.ToSharedRef());
-
-		// Joint-only updates preserve the mesh and map, then reproduce the current face state.
-		ReproduceFace(VerticesAndNormals, InLodUpdateOption);
-		bOutFaceMeshWasUpdated = true;
-		OutFaceMesh = FaceMesh;
-	}
-	else
-	{
-		// Blendshape DNA: the face mesh is recreated wholesale
-		if (USkeletalMesh* CreatedFaceMesh = UE::MetaHuman::Construction::CreateFaceMeshFromDna(FaceSkeleton, GetTransientPackage(), MergedFaceDna))
-		{
-			OutFaceMesh = CreatedFaceMesh;
-			AttachFaceMeshTarget(
-				CreatedFaceMesh,
-				MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedFaceMesh)));
-			OnFaceMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ true);   // The replacement mesh requires component refresh.
-			bOutFaceMeshWasUpdated = true;
-		}
-	}
-
-	return MergedFaceDna;
-}
-
 TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::AlignFaceDnaWithBody(const FIdentityModels& InIdentityModels, TSharedPtr<IDNAReader> InFaceDna, TSharedPtr<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InFaceMeshReferenceDna, bool bInUpdateDescendantFaceJoints) const
 {
 	return UE::MetaHuman::StateOps::AlignFaceDnaWithBody(InIdentityModels, InFaceMeshReferenceDna, *BodyState, *FaceState, InFaceDna, InBodyDna, bInUpdateDescendantFaceJoints);
@@ -1847,7 +2245,7 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetFaceDNAFromState(TShar
 
 TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetBodyDnaFromCurrentState(TSharedPtr<IDNAReader> InBaseDna) const
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("GetBodyDnaFromCurrentState requires a body model; this character has a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("GetBodyDnaFromCurrentState requires a body model; this character has a fixed body mesh")))
 	{
 		return nullptr;
 	}
@@ -1855,16 +2253,217 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetBodyDnaFromCurrentStat
 	return UE::MetaHuman::StateOps::BodyStateToDna(*BodyState, InBaseDna);
 }
 
-bool UMetaHumanSkeletalMeshEditTool::UpdateBodyMeshFromDnaInPlace(TSharedRef<IDNAReader> InBodyDNAReader)
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetFaceDna() const
+{
+	// Parsed on demand: DNA lives only in the committed buffers; the tool holds no live readers.
+	if (!CommittedEditState.bHasFaceDNA)
+	{
+		return nullptr;
+	}
+	TArray<uint8> FaceDnaBuffer = CommittedEditState.FaceDNABuffer;
+	return ReadDNAFromBuffer(&FaceDnaBuffer, EDNADataLayer::All);
+}
+
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetBodyDna() const
+{
+	// Parsed on demand: DNA lives only in the committed buffers; the tool holds no live readers.
+	if (!CommittedEditState.bHasBodyDNA)
+	{
+		return nullptr;
+	}
+	TArray<uint8> BodyDnaBuffer = CommittedEditState.BodyDNABuffer;
+	return ReadDNAFromBuffer(&BodyDnaBuffer, EDNADataLayer::All);
+}
+
+bool UMetaHumanSkeletalMeshEditTool::CommitFaceDna(TSharedRef<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints)
+{
+	if (bSuppressCommit)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitFaceDna callied when commits are suppressed.");
+		return false;
+	}
+
+	// Face DNA alignment requires a valid parametric body model.
+	if (CommittedEditState.bFixedBodyType || !IsBodyModelValid())
+	{
+		return false;
+	}
+
+	// Reject archetype incompatibility here; AlignFaceDnaWithBody returns incompatible input unchanged instead of failing.
+	if (!IdentityModels.IsValid() || !IdentityModels->FaceArchetypeDna.IsValid()
+		|| !FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(IdentityModels->FaceArchetypeDna.Get(), &InFaceDna.Get()))
+	{
+		return false;
+	}
+
+	// Merge against parsed committed body DNA, or live body state over the archetype when no DNA is committed.
+	// Reject unreadable committed DNA rather than use a body that generation would override.
+	TSharedPtr<IDNAReader> BodyDnaForMerge;
+	if (CommittedEditState.bHasBodyDNA)
+	{
+		TArray<uint8> CommittedBodyDnaBuffer = CommittedEditState.BodyDNABuffer;
+		BodyDnaForMerge = ReadDNAFromBuffer(&CommittedBodyDnaBuffer, EDNADataLayer::All);
+	}
+	else if (IdentityModels->BodyArchetypeDna.IsValid())
+	{
+		BodyDnaForMerge = UE::MetaHuman::StateOps::BodyStateToDna(*BodyState, IdentityModels->BodyArchetypeDna);
+	}
+
+	// Align newly committed face DNA here; later body edits do not refresh it, so callers own DNA freshness.
+	// Reject null or unchanged results: unchanged input means incompatible face/reference DNA or invalid body DNA.
+	TSharedPtr<IDNAReader> MergedFaceDna = UE::MetaHuman::StateOps::AlignFaceDnaWithBody(
+		*IdentityModels, IdentityModels->FaceArchetypeDna, *BodyState, *FaceState,
+		InFaceDna.ToSharedPtr(), BodyDnaForMerge, bInUpdateDescendentFaceJoints);
+	if (!MergedFaceDna.IsValid() || MergedFaceDna == InFaceDna.ToSharedPtr())
+	{
+		return false;
+	}
+
+	TArray<uint8> FaceDnaBuffer;
+	SaveDNAToBuffer(MergedFaceDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitFaceDna", "Import MetaHuman Face DNA") : TransactionSessionName;
+	FScopedTransaction Transaction(Label);
+	Modify();
+	CommittedEditState.FaceDNABuffer = MoveTemp(FaceDnaBuffer);
+	CommittedEditState.bHasFaceDNA = true;
+	// Neither a DNA build nor a joints-only patch is synchronized to the solver state.
+	FaceTarget.bSyncedToActiveState = false;
+	NotifyCommitted();
+
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::CommitBodyDna(TSharedRef<IDNAReader> InBodyDna)
+{
+	if (bSuppressCommit)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitFaceDna callied when commits are suppressed.");
+		return false;
+	}
+
+	if (!IsBodyModelValid() || !IdentityModels->BodyArchetypeDna.IsValid()
+		|| !FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(IdentityModels->BodyArchetypeDna.Get(), &InBodyDna.Get()))
+	{
+		return false;
+	}
+
+	TArray<uint8> BodyDnaBuffer;
+	SaveDNAToBuffer(&InBodyDna.Get(), EDNADataLayer::All, BodyDnaBuffer);
+	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitBodyDna", "Import MetaHuman Body DNA") : TransactionSessionName;
+	FScopedTransaction Transaction(Label);
+	Modify();
+	CommittedEditState.BodyDNABuffer = MoveTemp(BodyDnaBuffer);
+	CommittedEditState.bHasBodyDNA = true;
+	BodyTarget.bSyncedToActiveState = false;
+	NotifyCommitted();
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::ApplyFaceDna(TSharedRef<IDNAReader> InFaceDna, ELodUpdateOption InLodUpdateOption, bool bInUpdateDescendentFaceJoints)
+{
+	if (!CommitFaceDna(InFaceDna, bInUpdateDescendentFaceJoints))
+	{
+		return false;
+	}
+
+	// Joints only DNA can update the target, otherwise need to invalidate the face target
+	if (InFaceDna->GetBlendShapeChannelCount() == 0 && GetFaceMeshTarget())
+	{
+		// OnFaceMeshUpdated fires exactly once, from the reproduction inside the target patch.
+		ApplyFaceDnaToTarget(InLodUpdateOption);
+	}
+	else
+	{
+		FaceTarget.bSyncedToActiveState = false;
+		OnTargetsInvalidated.Broadcast();
+	}
+
+	return true;
+}
+
+// Committing new body DNA does not re-align previously committed face DNA; callers own DNA freshness.
+bool UMetaHumanSkeletalMeshEditTool::ApplyBodyDna(TSharedRef<IDNAReader> InBodyDna)
+{
+	if (!CommitBodyDna(InBodyDna))
+	{
+		return false;
+	}
+
+	BodyTarget.bSyncedToActiveState = false;
+	OnTargetsInvalidated.Broadcast();
+	return true;
+}
+
+void UMetaHumanSkeletalMeshEditTool::ApplyFaceDnaToTarget(ELodUpdateOption InLodUpdateOption)
+{
+	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
+	if (!FaceMesh || !CommittedEditState.bHasFaceDNA)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ApplyFaceDnaToTarget skipped: no attached face target or no committed face DNA.");
+		return;
+	}
+
+	const TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap = GetFaceDnaMap();
+	if (!FaceDnaMap.IsValid())
+	{
+		return;
+	}
+
+	// Parsed on demand: DNA lives only in the committed buffer; the tool holds no live readers.
+	TArray<uint8> FaceDnaBuffer = CommittedEditState.FaceDNABuffer;
+	const TSharedPtr<IDNAReader> CommittedFaceDna = ReadDNAFromBuffer(&FaceDnaBuffer, EDNADataLayer::All);
+	if (!CommittedFaceDna.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ApplyFaceDnaToTarget skipped: the committed face DNA buffer failed to parse.");
+		return;
+	}
+
+	if (CommittedFaceDna->GetBlendShapeChannelCount() > 0)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ApplyFaceDnaToTarget skipped: the committed face DNA has contains blend shapes.");
+		return;
+	}
+
+	FaceTarget.bSyncedToActiveState = false;
+	UE::MetaHuman::MeshOps::ApplyDnaToFaceMeshJointsOnly(FaceMesh, FaceDnaMap, CommittedFaceDna.ToSharedRef());
+	// ReproduceFace broadcasts the single OnFaceMeshUpdated for this application.
+	ReproduceFace(FaceState->Evaluate(), InLodUpdateOption);
+}
+
+bool UMetaHumanSkeletalMeshEditTool::ApplyBodyDnaToTarget(TSharedRef<IDNAReader> InBodyDna)
 {
 	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
 	const TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap = GetBodyDnaMap();
 	if (!BodyMesh || !BodyDnaMap.IsValid())
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "Cannot update body mesh from DNA: no solver body map is attached.");
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "Cannot update body mesh from DNA: no body mesh target or DNA map is attached.");
 		return false;
 	}
-	return UE::MetaHuman::MeshOps::UpdateBodyMeshFromDnaInPlace(BodyMesh, BodyDnaMap, InBodyDNAReader);
+
+	// Check compatibility against readable committed body DNA; otherwise use the archetype.
+	TSharedPtr<IDNAReader> CommittedBodyDna;
+	if (CommittedEditState.bHasBodyDNA)
+	{
+		TArray<uint8> CommittedBodyDnaBuffer = CommittedEditState.BodyDNABuffer;
+		CommittedBodyDna = ReadDNAFromBuffer(&CommittedBodyDnaBuffer, EDNADataLayer::All);
+	}
+	IDNAReader* CompatBase = CommittedBodyDna.IsValid()
+		? CommittedBodyDna.Get()
+		: (IdentityModels.IsValid() ? IdentityModels->BodyArchetypeDna.Get() : nullptr);
+	if (!CompatBase || !FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(CompatBase, &InBodyDna.Get()))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ApplyBodyDnaToTarget rejected: incompatible body DNA.");
+		return false;
+	}
+
+	const bool bUpdated = UE::MetaHuman::MeshOps::UpdateBodyMeshFromDnaInPlace(BodyMesh, BodyDnaMap, InBodyDna);
+	if (bUpdated)
+	{
+		BodyTarget.bSyncedToActiveState = false;
+		// Deliberate symmetry with the face patch path: a successful in-place body patch announces itself.
+		OnBodyMeshUpdated.Broadcast(/*bNeedsUpdateComponent*/ false);
+	}
+	return bUpdated;
 }
 
 // ============================================================================
@@ -1873,12 +2472,12 @@ bool UMetaHumanSkeletalMeshEditTool::UpdateBodyMeshFromDnaInPlace(TSharedRef<IDN
 
 void UMetaHumanSkeletalMeshEditTool::SetMetaHumanBodyType(EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode)
 {
-	if (!ensureMsgf(bHasBodyModel, TEXT("SetMetaHumanBodyType requires a body model; use SetMetaHumanBodyTypeWithPrebuiltMesh for a fixed body mesh")))
+	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetMetaHumanBodyType requires a body model; use SetFixedBodyMesh to select a fixed body mesh")))
 	{
 		return;
 	}
 
-	// Internal tool logic preserves the surrounding state or mesh-update invariant.
+	
 	BodyState->SetMetaHumanBodyType(InBodyType);
 	bBodyDirtySinceCommit = true;
 
@@ -1895,74 +2494,43 @@ void UMetaHumanSkeletalMeshEditTool::SetMetaHumanBodyType(EMetaHumanBodyType InB
 	}
 
 	OnBodyStateChanged.Broadcast();
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
-}
-
-void UMetaHumanSkeletalMeshEditTool::SetMetaHumanBodyTypeWithPrebuiltMesh(EMetaHumanBodyType InBodyType, TNotNull<USkeletalMesh*> InPrebuiltBodyMesh, TNotNull<UObject*> InMeshOuter, USkeletalMesh*& OutBodyMesh)
-{
-	// Install the duplicated prebuilt body target, then reproduce the dependent face and broadcast body before face.
-	//
-	// The body-type mutation is solver-backed: FState::SetMetaHumanBodyType looks the type up in the state's
-	// legacy-index map, which only CreateState() populates. A fixed body mesh has no solver, so the mesh swap and
-	// dependent face update below are the whole operation - there is no body state to retype or persist.
-	if (bHasBodyModel)
-	{
-		BodyState->SetMetaHumanBodyType(InBodyType);
-		bBodyDirtySinceCommit = true;
-	}
-
-	OutBodyMesh = UE::MetaHuman::DuplicatePrebuiltBodyMesh(InPrebuiltBodyMesh, InMeshOuter);
-	const TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap =
-		MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(OutBodyMesh));
-	AttachBodyMeshTarget(OutBodyMesh, BodyDnaMap);   // Re-attach the duplicated prebuilt body.
-
-	UpdateFaceFromBody(ELodUpdateOption::All, /*bInUpdateNeutral*/ false);
-	OnBodyStateChanged.Broadcast();
-	OnFaceStateChanged.Broadcast();   // Internal tool logic preserves the surrounding state or mesh-update invariant.
+	OnFaceStateChanged.Broadcast();   
 }
 
 bool UMetaHumanSkeletalMeshEditTool::UpdateMeshesFromConformIteration(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, const TArray<FVector3f>& InJointTranslations, const TArray<FRotator3f>& InJointRotations, TArray<FTransform>& OutDebugBoneTransforms)
 {
 	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
 	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (!FaceMesh || !BodyMesh)
+	const TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap = GetFaceDnaMap();
+	const TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap = GetBodyDnaMap();
+	if (!FaceMesh || !BodyMesh || !FaceDnaMap.IsValid() || !BodyDnaMap.IsValid() || !IdentityModels.IsValid() || !IdentityModels->BodyArchetypeDna.IsValid())
 	{
 		OutDebugBoneTransforms.Reset();
 		return false;
 	}
 	return UE::MetaHuman::MeshOps::UpdateMeshesFromConformIteration(
-		FaceMesh, BodyMesh, GetFaceDnaMap(), GetBodyDnaMap(),
+		FaceMesh, BodyMesh, FaceDnaMap, BodyDnaMap,
 		*FaceState, *BodyState,
-		InBodyVerticesAndNormals, InFaceVerticesAndNormals, InJointTranslations, InJointRotations, OutDebugBoneTransforms);
+		InBodyVerticesAndNormals, InFaceVerticesAndNormals, InJointTranslations, InJointRotations,
+		IdentityModels->BodyArchetypeDna.ToSharedRef(), OutDebugBoneTransforms);
 }
 
 void UMetaHumanSkeletalMeshEditTool::GetDebugBoneTransforms(TArray<FTransform>& OutDebugBoneTransforms) const
 {
 	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
 	const TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap = GetBodyDnaMap();
-	if (!BodyMesh || !bHasBodyModel || !BodyDnaMap.IsValid())
+	if (!BodyMesh || !IsBodyModelValid() || !IdentityModels->BodyArchetypeDna.IsValid() || !BodyDnaMap.IsValid())
 	{
 		OutDebugBoneTransforms.Reset();
 		return;
 	}
-	UE::MetaHuman::MeshOps::GetDebugBoneTransforms(BodyMesh, BodyDnaMap, *BodyState, OutDebugBoneTransforms);
-}
-
-USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateCombinedFaceAndBodyMesh(const FString& InAssetPath) const
-{
-	USkeletalMesh* FaceMesh = GetFaceMeshTarget();
-	USkeletalMesh* BodyMesh = GetBodyMeshTarget();
-	if (!FaceMesh || !BodyMesh)
-	{
-		return nullptr;
-	}
-	return UE::MetaHuman::MeshOps::CreateCombinedFaceAndBodyMesh(FaceMesh, BodyMesh, InAssetPath);
+	UE::MetaHuman::MeshOps::GetDebugBoneTransforms(BodyMesh, BodyDnaMap, *BodyState, IdentityModels->BodyArchetypeDna.ToSharedRef(), OutDebugBoneTransforms);
 }
 
 void UMetaHumanSkeletalMeshEditTool::UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InOutPhysicsAsset) const
 {
 	// A fixed body mesh ships its own physics asset; there is no solved body state to derive one from.
-	if (!bHasBodyModel)
+	if (!IsBodyModelValid())
 	{
 		return;
 	}

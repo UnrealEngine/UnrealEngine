@@ -8,6 +8,7 @@
 #include "MetaHumanMeshMerge.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
+#include "MetaHumanTechEditToolsLog.h"
 
 #include "DNA.h"
 #include "DNAReader.h"
@@ -20,8 +21,10 @@
 #include "SkeletalMeshAttributes.h"
 #include "UObject/Package.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Crc.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 
 namespace UE::MetaHuman::SkelMeshToolTest
@@ -37,9 +40,9 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			IFileManager& FileManager = IFileManager::Get();
 
 			const bool bDirectoriesExist =
-				FileManager.DirectoryExists(*InParams.FaceModelPath) &&
-				FileManager.DirectoryExists(*InParams.BodyModelPath) &&
-				FileManager.DirectoryExists(*InParams.LegacyBodiesPath);
+				FileManager.DirectoryExists(*FPaths::ConvertRelativePathToFull(InParams.FaceModelPath)) &&
+				FileManager.DirectoryExists(*FPaths::ConvertRelativePathToFull(InParams.BodyModelPath)) &&
+				FileManager.DirectoryExists(*FPaths::ConvertRelativePathToFull(InParams.LegacyBodiesPath));
 
 			const bool bFilesExist =
 				FileManager.FileExists(*InParams.CombinedBodyDnaPath) &&
@@ -56,7 +59,13 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	{
 		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetaHumanCharacter")))
 		{
-			return FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+			// The model resource loader requires a relative base path with the plugin content anchor.
+			FString ContentDir = Plugin->GetContentDir();
+			if (!FPaths::IsRelative(ContentDir) && !FPaths::MakePathRelativeTo(ContentDir, FPlatformProcess::BaseDir()))
+			{
+				return FString();
+			}
+			return ContentDir;
 		}
 		return FString();
 	}
@@ -103,9 +112,9 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			{
 				UMetaHumanSkeletalMeshEditTool::FIdentityModels Models = UMetaHumanSkeletalMeshEditTool::CreateIdentityModels(Params);
 
-				// The archetype readers are part of the contract, not an optional extra. The DNA, fit, and
-				// measurement rows all take one as an input. Publishing models without them would turn those
-				// rows into silent no-op passes while the data gate still said the data was present.
+				// Require archetype readers so DNA, fit, and measurement tests cannot pass without their inputs.
+				
+				
 				const bool bModelsUsable =
 					Models.Face.IsValid() &&
 					Models.Body.IsValid() &&
@@ -194,8 +203,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return nullptr;
 		}
 
-		// Assert the premise here so every consumer does not have to. A preset the operation under test
-		// cannot distinguish from the base makes that test vacuous.
+		// Require a preset that differs from the base so tests can detect an edit that does nothing.
+		
 		float PresetDelta = 0.0f;
 		const bool bPresetDiffers = VerticesDiffer(InBaseState.GetVerticesAndVertexNormals().Vertices, Preset->GetVerticesAndVertexNormals().Vertices, 0.0f, PresetDelta);
 		InTest.TestTrue(FString::Printf(TEXT("The preset differs from the base state (max %f cm)"), PresetDelta), bPresetDiffers);
@@ -226,9 +235,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return false;
 		}
 
-		// Hydration re-applies the evaluation settings, the texture index, and the head scale on top of
-		// the deserialized state. Mirroring the archetype's own values is what makes hydrating this
-		// state an identity transform.
+		// Match archetype settings, texture index, and head scale so restoration preserves its shape.
+		
 		const FMetaHumanCharacterIdentity::FSettings Settings = FaceState->GetSettings();
 		State.FaceEvaluationSettings.GlobalDelta = Settings.GlobalVertexDeltaScale();
 		State.FaceEvaluationSettings.HighFrequencyDelta = Settings.GlobalHighFrequencyScale();
@@ -258,10 +266,10 @@ namespace UE::MetaHuman::SkelMeshToolTest
 
 	bool AreBuffersEqual(const FSharedBuffer& InLhs, const FSharedBuffer& InRhs)
 	{
-		// An empty buffer means serialization failed: FMetaHumanCharacterIdentity::FState::Serialize
-		// returns void, so an empty result is the only failure signal there is. Reporting two empty
-		// buffers as equal would make every "unchanged" assertion in the suite pass whenever
-		// serialization stopped working.
+		// Reject empty serialization buffers; Serialize returns no status, and two failed results must not count as
+		// unchanged.
+		
+		
 		if (InLhs.GetSize() == 0 || InRhs.GetSize() == 0)
 		{
 			return false;
@@ -328,8 +336,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	{
 		if (InLhs.Num() != InRhs.Num())
 		{
-			// Reporting zero here would let a caller that tests OutMaxDelta against its own tolerance read
-			// a mis-sized array as a perfect match. That is how a self-fit that lost vertices used to pass.
+			// Report a large delta so mismatched counts cannot pass a caller's tolerance check.
+			
 			OutMaxDelta = TNumericLimits<float>::Max();
 			return false;
 		}
@@ -466,7 +474,6 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		Params.OuterForGeneratedAssets = GetTransientPackage();
 		Params.bCreateMeshFromDNA = true;
 		Params.bBuildArchetypeMeshesFromDna = true;
-		Params.bBodyMeshDrivenByState = true;
 		Params.FaceSkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath()));
 		Params.BodySkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath()));
 		Params.IdentityModels = MakeShared<UMetaHumanSkeletalMeshEditTool::FIdentityModels>(*Models);
@@ -543,21 +550,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return Fixture;
 		}
 
-		// Fixture isolation. This is load-bearing; do not drop it.
-		//
-		// DuplicateObject copies the DNA user data's shared pointer. A duplicated mesh would therefore
-		// share one reader object with the cached pristine mesh, and with the shared FIdentityModels
-		// archetype the pristine mesh was built from. Every row that writes DNA (ReproduceBodyMesh with
-		// bInUpdateDnaState=true, UpdateBodyMeshFromDnaInPlace/ForBuild) would then leak into every
-		// later row. Both caches are process-wide singletons, so the leak would also reach every later
-		// run in the same editor. We observed exactly that: E3.2, which runs before E7, left the
-		// archetype holding its own reshaped DNA. E7.1/E7.4 then saw a mesh whose DNA already matched
-		// the deterministic reshape they were about to apply (a 0.0 cm "difference"), and E3.2 failed
-		// against itself on a second run.
-		//
-		// So each duplicate gets its own reader, read fresh from disk and attached with the Copy policy.
-		// A failed isolation is not survivable. The half is left unpublished rather than handed to a row
-		// on shared DNA, because shared DNA silently reintroduces the contamination this exists to prevent.
+		// Give each duplicate private DNA using the Copy policy to isolate test inputs.
+		// Do not publish the target if the private reader cannot load.
 		UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams DnaPaths;
 		const bool bResolvedDnaPaths = ResolveIdentityModelInitParams(DnaPaths);
 
@@ -578,9 +572,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return true;
 		};
 
-		// Populated into locals and published per half only when the whole half built, so a failed map
-		// build cannot hand a row a mesh without its matching map. The DNA is isolated before the map
-		// is built, so the map is derived from the mesh's own private DNA.
+		// Isolate DNA before building the map; publish the target only after both mesh and map are available.
+		
 		if (bInFace)
 		{
 			if (USkeletalMesh* FaceMesh = DuplicateObject(Pristine->FaceMesh.Get(), GetTransientPackage()))
@@ -621,8 +614,63 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	// before publishing, and rooted for the process lifetime.
 	// ------------------------------------------------------------------------
 
-	// Wraps one loose .dna file in a transient UDNA. Returns null when the file cannot be read; the
-	// caller must root the result (a config's soft pointers do not keep transient objects alive).
+	static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> MakeTestIdentityConfig()
+	{
+		// The plugin mount supplies path context without creating a saved asset.
+		const FString PackageName = TEXT("/MetaHumanCharacter/__SkeletalMeshEditToolTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UPackage* Package = CreatePackage(*PackageName);
+		Package->SetFlags(RF_Transient);
+		return TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig>(NewObject<UMetaHumanSkeletalMeshEditToolConfig>(Package, NAME_None, RF_Transient));
+	}
+
+	static bool ValidateTestConfigDirectory(
+		const UMetaHumanSkeletalMeshEditToolConfig& InConfig,
+		const FDirectoryPath& InDirectory,
+		const FString& InDirectModelPath)
+	{
+		// Require a BaseDir-relative resolved path for the model loader; reject empty or absolute paths.
+		const FString ResolvedPath = InConfig.ResolveDirectory(InDirectory);
+		if (ResolvedPath.IsEmpty() || !FPaths::IsRelative(ResolvedPath))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Test identity config '%ls' is unavailable: directory '%ls' resolved to '%ls'; the model resource loader requires a nonempty relative path.",
+				*InConfig.GetPathName(), *InDirectory.Path, *ResolvedPath);
+			return false;
+		}
+
+		// Normalize only for comparison; the solver must receive the original relative path.
+		FString ResolvedFullPath = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir(), ResolvedPath);
+		FString DirectFullPath = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir(), InDirectModelPath);
+		FPaths::NormalizeDirectoryName(ResolvedFullPath);
+		FPaths::NormalizeDirectoryName(DirectFullPath);
+		if (!FPaths::IsSamePath(ResolvedFullPath, DirectFullPath))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Test identity config '%ls' is unavailable: directory '%ls' resolved to '%ls' instead of the direct model directory '%ls'. Check the MetaHumanCharacter plugin mount.",
+				*InConfig.GetPathName(), *InDirectory.Path, *ResolvedFullPath, *DirectFullPath);
+			return false;
+		}
+		return true;
+	}
+
+	static bool ValidateTestConfigDirectories(
+		const UMetaHumanSkeletalMeshEditToolConfig& InConfig,
+		const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InModelParams)
+	{
+		if (!ValidateTestConfigDirectory(InConfig, InConfig.FaceIdentityModelDir, InModelParams.FaceModelPath))
+		{
+			return false;
+		}
+		if (InConfig.BodyMode == EMetaHumanIdentityBodyMode::ParametricModel)
+		{
+			return ValidateTestConfigDirectory(InConfig, InConfig.BodyIdentityModelDir, InModelParams.BodyModelPath)
+				&& ValidateTestConfigDirectory(InConfig, InConfig.LegacyBodiesDir, InModelParams.LegacyBodiesPath);
+		}
+		return true;
+	}
+
+	// Loads a loose .dna file into transient UDNA or returns null; caller must retain it because config soft pointers do not
+	// prevent GC.
 	static UDNA* MakeTransientDna(const FString& InDnaPath)
 	{
 		UDNA* Dna = NewObject<UDNA>(GetTransientPackage());
@@ -633,8 +681,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		return Dna;
 	}
 
-	// Fills the face-identity fields shared by both test configs. The transient DNA objects come back
-	// through the out-parameters so the caller can root them. Returns false when either DNA fails to build.
+	// Fills shared face-config fields and returns transient DNA through outputs for caller retention; returns false if
+	// either DNA build fails.
 	static bool FillTestConfigFaceFields(
 		TNotNull<UMetaHumanSkeletalMeshEditToolConfig*> InConfig,
 		const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InModelParams,
@@ -649,9 +697,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return false;
 		}
 
-		// The resolved model paths are absolute and ResolveDirectory passes absolute paths through
-		// unchanged, so no plugin-relative resolution happens for a transient config.
-		InConfig->FaceIdentityModelDir.Path = InModelParams.FaceModelPath;
+		// Config directories are relative to their owning plugin's content directory.
+		InConfig->FaceIdentityModelDir.Path = Private::FaceModelSubPath;
 		InConfig->FaceArchetypeDna = OutFaceArchetypeDna;
 		InConfig->CombinedBodyDna = OutCombinedBodyDna;
 		InConfig->HeadOrientation = InModelParams.HeadOrientation == EMetaHumanCharacterOrientation::Z_UP
@@ -668,8 +715,7 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		static bool bBuildAttempted = false;
 		static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> SharedConfig;
 
-		// The config references its DNA and meshes through soft pointers, which do not keep transient
-		// objects alive - so every transient input is rooted here alongside the config.
+		// Hold strong references to config and transient inputs; config soft pointers do not prevent GC.
 		static TStrongObjectPtr<UDNA> FaceArchetypeDna;
 		static TStrongObjectPtr<UDNA> CombinedBodyDna;
 		static TStrongObjectPtr<UDNA> BodyArchetypeDna;
@@ -695,11 +741,11 @@ namespace UE::MetaHuman::SkelMeshToolTest
 				return nullptr;
 			}
 
-			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+			TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config = MakeTestIdentityConfig();
 
 			UDNA* FaceDna = nullptr;
 			UDNA* CombinedDna = nullptr;
-			if (!FillTestConfigFaceFields(Config, ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
+			if (!FillTestConfigFaceFields(Config.Get(), ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
 			{
 				return nullptr;
 			}
@@ -711,13 +757,17 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			}
 
 			Config->BodyMode = EMetaHumanIdentityBodyMode::ParametricModel;
-			Config->BodyIdentityModelDir.Path = ModelParams.BodyModelPath;
-			Config->LegacyBodiesDir.Path = ModelParams.LegacyBodiesPath;
+			Config->BodyIdentityModelDir.Path = Private::BodyModelSubPath;
+			Config->LegacyBodiesDir.Path = Private::LegacyBodiesSubPath;
 			Config->BodyArchetypeDna = BodyDna;
 			Config->BodyArchetypeMesh = Meshes.BodyMesh.Get();
 
 			// Validate before publishing (the shared-fixture policy): prove the config can build its solver
 			// models, so a broken input surfaces here rather than as an opaque Initialize failure in every row.
+			if (!ValidateTestConfigDirectories(*Config, ModelParams))
+			{
+				return nullptr;
+			}
 			const TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> Models = Config->GetOrBuildIdentityModels();
 			if (!Models.IsValid() || !Models->Face.IsValid() || !Models->Body.IsValid())
 			{
@@ -728,7 +778,7 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			CombinedBodyDna.Reset(CombinedDna);
 			BodyArchetypeDna.Reset(BodyDna);
 			ArchetypeMeshes = MoveTemp(Meshes);
-			SharedConfig.Reset(Config);
+			SharedConfig = MoveTemp(Config);
 		}
 
 		return SharedConfig.Get();
@@ -771,11 +821,11 @@ namespace UE::MetaHuman::SkelMeshToolTest
 				return nullptr;
 			}
 
-			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+			TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config = MakeTestIdentityConfig();
 
 			UDNA* FaceDna = nullptr;
 			UDNA* CombinedDna = nullptr;
-			if (!FillTestConfigFaceFields(Config, ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
+			if (!FillTestConfigFaceFields(Config.Get(), ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
 			{
 				return nullptr;
 			}
@@ -792,6 +842,10 @@ namespace UE::MetaHuman::SkelMeshToolTest
 
 			// Validate before publishing. In fixed mode a valid result deliberately carries no Body solver,
 			// so only the face solver is required here.
+			if (!ValidateTestConfigDirectories(*Config, ModelParams))
+			{
+				return nullptr;
+			}
 			const TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> Models = Config->GetOrBuildIdentityModels();
 			if (!Models.IsValid() || !Models->Face.IsValid())
 			{
@@ -802,7 +856,7 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			CombinedBodyDna.Reset(CombinedDna);
 			CombinedBodyMesh.Reset(CombinedMesh);
 			ArchetypeMeshes = MoveTemp(Meshes);
-			SharedConfig.Reset(Config);
+			SharedConfig = MoveTemp(Config);
 		}
 
 		return SharedConfig.Get();
@@ -906,9 +960,8 @@ namespace UE::MetaHuman::SkelMeshToolTest
 
 	void FDelegateRecorder::Observe(TNotNull<UMetaHumanSkeletalMeshEditTool*> InTool)
 	{
-		// Re-observing must not orphan the previous bindings: their lambdas capture this recorder's
-		// address, and an overwritten handle can never be unbound again. A tool that has already been
-		// destroyed took its delegate lists (and these bindings) with it, so only a live one is unbound.
+		// Unbind live tools before replacing handles because callbacks capture this recorder; destroyed tools already
+		// dropped their delegates.	
 		if (UMetaHumanSkeletalMeshEditTool* PreviousTool = ObservedTool.Get())
 		{
 			StopObserving(PreviousTool);

@@ -5,13 +5,10 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Memory/SharedBuffer.h"
-#include "Misc/Optional.h"
 #include "Serialization/Archive.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/StructOpsTypeTraits.h"
-
-#include "MetaHumanBodyType.h"
 
 #include "MetaHumanSkelMeshToolEditState.generated.h"
 
@@ -35,11 +32,7 @@ struct FMetaHumanSkelMeshToolFaceEvaluationSettings
 };
 
 /**
- * Serializable input state.
- *
- * Lives in this runtime module rather than alongside the tool so a runtime asset can persist it
- * directly; the tool is editor-only. Storing the tool's own state type is deliberate - a parallel
- * persisted struct would silently drop any field added here.
+ * Shared state type for runtime assets and the editor-only tool.
  */
 USTRUCT()
 struct FMetaHumanSkelMeshToolEditState
@@ -65,7 +58,7 @@ struct FMetaHumanSkelMeshToolEditState
 	UPROPERTY()
 	TArray<uint8> BodyDNABuffer;
 
-	// Non-reflected raw state buffers (as in the previous implementation struct).
+	// Raw state buffers need custom serialization because they are not reflected.
 	FSharedBuffer FaceStateData;
 	FSharedBuffer BodyStateData;
 
@@ -75,18 +68,14 @@ struct FMetaHumanSkelMeshToolEditState
 	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	int32 FaceTextureIndex = 0;
 
-	// Body type when the stored body state is a BlendableBody but the template requires a fixed type. Unset -> keep the stored body type.
-	// TODO: remove this
-	TOptional<EMetaHumanBodyType> BlendableBodyFallback;
-
-	/** Custom serializer (WithSerializer): covers raw buffers and optional values so undo restores complete state.*/
+	/**
+	 * WithSerializer includes raw buffers so undo restores complete state.
+	 * This internal, unreleased format has no custom version; changes invalidate older data.
+	 */
 	UE_API bool Serialize(FArchive& Ar);
 
 	/**
-	 * Custom comparison (WithIdentical). Required because the default struct comparison only walks
-	 * reflected properties, which would ignore FaceStateData/BodyStateData entirely: a sculpt that
-	 * changed only those buffers would compare equal to the defaults and be dropped by delta
-	 * serialization when this struct is stored as a UPROPERTY.
+	 * WithIdentical compares FaceStateData and BodyStateData so delta serialization retains sculpt edits.
 	 */
 	UE_API bool Identical(const FMetaHumanSkelMeshToolEditState* InOther, uint32 InPortFlags) const;
 };

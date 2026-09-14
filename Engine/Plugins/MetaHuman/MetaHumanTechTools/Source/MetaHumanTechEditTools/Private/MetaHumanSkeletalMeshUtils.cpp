@@ -139,7 +139,6 @@ namespace UE::MetaHuman
 
 					if (InVertexUpdateOption == EVertexPositionsAndNormals::NormalsOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
 					{
-						// Normalize the input normal to ensure it's unit length.
 						FVector3f TangentZVector = InNormal.GetSafeNormal();
 
 						// Store the normal in TangentZ. The W component carries the basis-determinant sign, which is
@@ -238,7 +237,6 @@ namespace UE::MetaHuman
 		{	// Scoping of RefSkelModifier
 			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
 
-			// copy here
 			TArray<FTransform> RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
 
 			// calculate component space ahead of current transform
@@ -324,7 +322,7 @@ namespace UE::MetaHuman
 		}
 
 		InSkelMesh->GetRefBasesInvMatrix().Reset();
-		InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+		InSkelMesh->CalculateInvRefMatrices(); // RefSkelModifier must be destroyed before inverse matrices are updated.
 	}
 
 	static FVector3f GetOrientatedPositionOrNormal(const FVector& InVector, EMetaHumanCharacterOrientation InCharacterOrientation)
@@ -347,7 +345,12 @@ namespace UE::MetaHuman
 		return OutVector;
 	}
 
-	static void UpdateBaseMesh(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap, ELodUpdateOption InUpdateOption, EMetaHumanCharacterOrientation InCharacterOrientation)
+	static void UpdateBaseMesh(
+		USkeletalMesh* InSkelMesh, 
+		IDNAReader* InDNAReader, 
+		FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
+		ELodUpdateOption InUpdateOption, 
+		EMetaHumanCharacterOrientation InCharacterOrientation)
 	{
 		FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
 		int32 LODStart = 0;
@@ -712,7 +715,12 @@ namespace UE::MetaHuman
 
 }
 
-void FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNAReader> InDNAReader, EUpdateFlags InUpdateFlags, TSharedRef<FDNAToSkelMeshMap>& InOutDNAToSkelMeshMap, EMetaHumanCharacterOrientation InCharacterOrientation, TNotNull<USkeletalMesh*> OutSkeletalMesh)
+void FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(
+	TSharedRef<IDNAReader> InDNAReader, 
+	EUpdateFlags InUpdateFlags, 
+	TSharedRef<FDNAToSkelMeshMap>& InOutDNAToSkelMeshMap, 
+	EMetaHumanCharacterOrientation InCharacterOrientation, 
+	TNotNull<USkeletalMesh*> OutSkeletalMesh)
 {
 	// The order of execution in this function is fairly important and is split in 3 steps:
 	// 1. The USkelMeshDNAUtils update the Import Model LOD data of the Skeletal Mesh since this is the reference for the DNA vertex map
@@ -740,20 +748,25 @@ void FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNAReader> I
 
 	if (EnumHasAnyFlags(InUpdateFlags, EUpdateFlags::DNA))
 	{
-		// Set the Reader of DNA in skeletal mesh AssetUserData
-		USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
 		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutSkeletalMesh);
-		if (DNAAsset)
+		UDNAAsset* LegacyDNAAsset = DNAAsset ? nullptr : USkelMeshDNAUtils::GetMeshDNA(OutSkeletalMesh);
+		if (DNAAsset || LegacyDNAAsset)
 		{
-			DNAAsset->RestoreLegacyUEMHCCompatibility();
-		}
-		else
-		{
-			UDNAAsset* LegacyDNAAsset = USkelMeshDNAUtils::GetMeshDNA(OutSkeletalMesh);
-			if (LegacyDNAAsset)
+			// Set the Reader of DNA in skeletal mesh AssetUserData
+			USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
+			if (DNAAsset)
+			{
+				DNAAsset->RestoreLegacyUEMHCCompatibility();
+			}
+			else
 			{
 				LegacyDNAAsset->RestoreLegacyUEMHCCompatibility();
 			}
+		}
+		else
+		{
+			// SetDNAReader only writes through existing UDNA/UDNAAsset user data, so on a mesh without DNA user data it would silently no-op
+			UE_LOGF(LogMetaHumanTechEditTools, Warning, "UpdateSkelMeshFromDNA: '%ls' carries no DNA user data; the DNA channel update is skipped.", *GetNameSafe(OutSkeletalMesh));
 		}
 	}
 
@@ -767,8 +780,18 @@ void FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNAReader> I
 
 	OutSkeletalMesh->PostEditChange();
 
-	// Update the DNA vertex map since building the Skeletal Mesh can result in re-ordering of the render vertices
-	InOutDNAToSkelMeshMap = TSharedRef<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(OutSkeletalMesh));
+	// Rebuild the DNA map after vertex reordering; retain the old map if the new mapping is empty.
+	
+	TUniquePtr<FDNAToSkelMeshMap> UpdatedDNAToSkelMeshMap{ USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(OutSkeletalMesh) };
+	if (UpdatedDNAToSkelMeshMap.IsValid() && !UpdatedDNAToSkelMeshMap->ImportDNAVtxToUEVtxIndex.IsEmpty())
+	{
+		InOutDNAToSkelMeshMap = TSharedRef<FDNAToSkelMeshMap>(UpdatedDNAToSkelMeshMap.Release());
+	}
+	else
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, 
+			"UpdateSkelMeshFromDNA: '%ls' has no DNA user data to rebuild the skel-mesh map from; the caller's map is left unchanged.", *GetNameSafe(OutSkeletalMesh));
+	}
 }
 
 void FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(TNotNull<USkeletalMesh*> InSkeletalMesh)
@@ -1126,14 +1149,39 @@ TArray<FTransform> FMetaHumanSkeletalMeshUtils::GetUECoordinateComponentTransfor
 			MappedJointCount, DNAJointCount);
 		InDNAToSkelMeshMap->MapJoints(InArchetypeDNAReader.Get());
 	}
-	
+
+	// Delegate to the index-mapped overload with the map's joint-to-bone association.
+	TArray<int32> JointToBoneIndices;
+	JointToBoneIndices.Reserve(DNAJointCount);
+	for (int32 JointIndex = 0; JointIndex < DNAJointCount; ++JointIndex)
+	{
+		JointToBoneIndices.Add(InDNAToSkelMeshMap->GetUEBoneIndex(JointIndex));
+	}
+
+	return GetUECoordinateComponentTransforms(InSkelMesh, InArchetypeDNAReader, InJointPositions, InJointRotations, JointToBoneIndices, InCharacterOrientation);
+}
+
+TArray<FTransform> FMetaHumanSkeletalMeshUtils::GetUECoordinateComponentTransforms(TNotNull<USkeletalMesh*> InSkelMesh,
+	const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+	const TArray<FVector3f>& InJointPositions,
+	const TArray<FRotator3f>& InJointRotations,
+	TConstArrayView<int32> InJointToBoneIndices,
+	EMetaHumanCharacterOrientation InCharacterOrientation)
+{
+	if (InJointPositions.Num() != InJointRotations.Num() ||
+		InJointPositions.Num() != InArchetypeDNAReader->GetJointCount() ||
+		InJointPositions.Num() != InJointToBoneIndices.Num())
+	{
+		return {};
+	}
+
 	TArray<FTransform> ComponentTransforms;
 	FAnimationRuntime::FillUpComponentSpaceTransforms(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetRefSkeleton().GetRawRefBonePose(), ComponentTransforms);
 	
 	const TArray<FMeshBoneInfo>& RawBoneInfo = InSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
 	for (uint16 JointIndex = 0; JointIndex < InJointPositions.Num(); JointIndex++)
 	{
-		int32 BoneIndex = InDNAToSkelMeshMap->GetUEBoneIndex(JointIndex);
+		const int32 BoneIndex = InJointToBoneIndices[JointIndex];
 		if (BoneIndex < 0 || BoneIndex >= ComponentTransforms.Num())
 		{
 			continue;
@@ -1183,7 +1231,7 @@ TArray<FTransform> FMetaHumanSkeletalMeshUtils::GetUECoordinateComponentTransfor
 	return ComponentTransforms;
 }
 
-TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh, TNotNull<USkeletalMesh*> InTargetSkelMesh)
+TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh, TNotNull<USkeletalMesh*> InTargetSkelMesh, const TSet<FName>* InBoneNameFilter)
 {
 	TMap<FName, FTransform> UpdatedBoneTransforms;
 
@@ -1198,6 +1246,10 @@ TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(TN
 		for (int32 SourceBoneIndex = 0; SourceBoneIndex < SourceBoneInfo.Num(); SourceBoneIndex++)
 		{
 			FName SourceBoneName = SourceBoneInfo[SourceBoneIndex].Name;
+			if (InBoneNameFilter && !InBoneNameFilter->Contains(SourceBoneName))
+			{
+				continue;
+			}
 
 			const int32 TargetBoneIndex = InTargetSkelMesh->GetRefSkeleton().FindBoneIndex(SourceBoneName);
 			if (TargetBoneIndex == INDEX_NONE)
@@ -1215,14 +1267,85 @@ TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(TN
 		}
 	}
 	InTargetSkelMesh->GetRefBasesInvMatrix().Reset();
-	InTargetSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+	InTargetSkelMesh->CalculateInvRefMatrices(); // RefSkelModifier must be destroyed before inverse matrices are updated.
+
+	return UpdatedBoneTransforms;
+}
+
+TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromJointTransforms(
+	const TArray<FVector3f>& InJointTranslations, 
+	const TArray<FRotator3f>& InJointRotations, 
+	TSharedRef<IDNAReader> InArchetypeDna, 
+	TNotNull<USkeletalMesh*> InTargetSkelMesh)
+{
+	TMap<FName, FTransform> UpdatedBoneTransforms;
+
+	const int32 JointCount = InArchetypeDna->GetJointCount();
+	if (InJointTranslations.Num() != InJointRotations.Num() || InJointTranslations.Num() != JointCount)
+	{
+		UE_LOGFMT(LogMetaHumanTechEditTools, Error,
+			"UpdateBindPoseFromJointTransforms: joint transform counts ({NumTranslations} translations, {NumRotations} rotations) "
+			"do not match the archetype DNA joint count ({JointCount}) for '{SkelMeshName}'.",
+			InJointTranslations.Num(), InJointRotations.Num(), JointCount, InTargetSkelMesh->GetName());
+		return UpdatedBoneTransforms;
+	}
+
+	// Match GetJointName(i) to target bones using case-insensitive FName comparison, as UpdateBindPoseFromSource does.
+	TArray<int32> JointToBoneIndices;
+	JointToBoneIndices.Reserve(JointCount);
+	for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+	{
+		JointToBoneIndices.Add(InTargetSkelMesh->GetRefSkeleton().FindBoneIndex(FName(*InArchetypeDna->GetJointName(JointIndex))));
+	}
+
+	// Convert DNA transforms to UE component space, including Y_UP-to-Z_UP rotation for the DNA root joint.
+	
+	const TArray<FTransform> ComponentTransforms = GetUECoordinateComponentTransforms(
+		InTargetSkelMesh, InArchetypeDna, InJointTranslations, InJointRotations, JointToBoneIndices, EMetaHumanCharacterOrientation::Y_UP);
+	if (ComponentTransforms.IsEmpty())
+	{
+		return UpdatedBoneTransforms;
+	}
+
+	// Scoping of RefSkelModifier
+	{
+		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetSkeleton());
+
+		const TArray<FMeshBoneInfo>& RawBoneInfo = InTargetSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+		for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+		{
+			const int32 BoneIndex = JointToBoneIndices[JointIndex];
+			if (BoneIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			// Convert matched bones from component space to local transforms; leave unmatched bones' local transforms
+			// unchanged.
+			FTransform LocalTransform;
+			if (RawBoneInfo[BoneIndex].ParentIndex == INDEX_NONE)
+			{
+				LocalTransform = ComponentTransforms[BoneIndex];
+			}
+			else
+			{
+				LocalTransform = ComponentTransforms[BoneIndex].GetRelativeTransform(ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex]);
+			}
+			LocalTransform.NormalizeRotation();
+
+			RefSkelModifier.UpdateRefPoseTransform(BoneIndex, LocalTransform);
+			UpdatedBoneTransforms.Add(RawBoneInfo[BoneIndex].Name, LocalTransform);
+		}
+	}
+	InTargetSkelMesh->GetRefBasesInvMatrix().Reset();
+	InTargetSkelMesh->CalculateInvRefMatrices(); // RefSkelModifier must be destroyed before inverse matrices are updated.
 
 	return UpdatedBoneTransforms;
 }
 
 void FMetaHumanSkeletalMeshUtils::EnableRecomputeTangents(TNotNull<USkeletalMesh*> InSkelMesh)
 {
-	// Code extracted from PersonaMeshDetails for Recompute Tangents update
+	// Use the PersonaMeshDetails tangent-recompute settings.
 	auto SetSkelMeshSourceSectionUserData = [](FSkeletalMeshLODModel& LODModel, const int32 SectionIndex, const int32 OriginalSectionIndex)
 	{
 		FSkelMeshSourceSectionUserData& SourceSectionUserData = LODModel.UserSectionsData.FindOrAdd(OriginalSectionIndex);

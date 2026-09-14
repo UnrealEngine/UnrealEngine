@@ -56,7 +56,14 @@ namespace UE::MetaHuman::MeshOps
 	// ------------------------------------------------------------------------
 	// Mesh reproduction
 	// ------------------------------------------------------------------------
-	void ReproduceFaceMesh(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InFaceState, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping)
+	void ReproduceFaceMesh(
+		USkeletalMesh* InFaceMesh, 
+		TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, 
+		const FFaceState& InFaceState, 
+		const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
+		ELodUpdateOption InUpdateOption, 
+		USkeletalMesh* InPreviewMergedHeadAndBody, 
+		const FMergedMeshMapping* InPreviewMergedMeshMapping)
 	{
 		FMetaHumanSkeletalMeshUtils::UpdateLODModelVertexPositions(
 			InFaceMesh,
@@ -72,24 +79,17 @@ namespace UE::MetaHuman::MeshOps
 		const bool bRebuildTangents = true;
 		USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InFaceMesh, bRebuildTangents);
 
-		// The UCLASS broadcasts after reproduction completes so MeshOps cannot expose a partially updated face mesh.
+		// The tool broadcasts after the mesh update completes.
 	}
 
 	// Update body ref-pose joints from state values so groom physics can track them, then restore the body.
 	// Only the head keeps the joint update needed for grooms. The mapping uses IDNAReader.
 	// State values update groom physics, then the body is restored. The head needs the temporary joint update.
-	void UpdateBodyMeshNeutralJointsFromState(USkeletalMesh* InBodyMesh, const FBodyState& InBodyState)
+	void UpdateBodyMeshNeutralJointsFromState(USkeletalMesh* InBodyMesh, const FBodyState& InBodyState, TSharedRef<IDNAReader> InArchetypeBodyDna)
 	{
-		TSharedPtr<IDNAReader> BodyDNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh);
-		if (!BodyDNAReader)
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data.");
-			return;
-		}
-
 		USkeletalMesh* InSkelMesh = InBodyMesh;
 		TArray<int32> RLJointToUEBoneIndices;
-		MapJoints(InSkelMesh, BodyDNAReader.Get(), RLJointToUEBoneIndices);
+		MapJoints(InSkelMesh, &InArchetypeBodyDna.Get(), RLJointToUEBoneIndices);
 
 		TArray<FTransform> RawBonePose;
 		const EMetaHumanCharacterOrientation InCharacterOrientation = EMetaHumanCharacterOrientation::Y_UP;
@@ -131,7 +131,7 @@ namespace UE::MetaHuman::MeshOps
 				const FVector Translation(FloatTranslation.X, -FloatTranslation.Y, FloatTranslation.Z);
 				const FRotator Rotation(-FloatRotation.Yaw, -FloatRotation.Roll, FloatRotation.Pitch);
 
-				if (BodyDNAReader->GetJointParentIndex(DnaJointIndex) == DnaJointIndex) // highest joint of the DNA
+				if (InArchetypeBodyDna->GetJointParentIndex(DnaJointIndex) == DnaJointIndex) // highest joint of the DNA
 				{
 					if (InCharacterOrientation == EMetaHumanCharacterOrientation::Y_UP)
 					{
@@ -197,7 +197,16 @@ namespace UE::MetaHuman::MeshOps
 	}
 
 	// Reproduce the body mesh and optionally update its DNA state. When the flag is false, the neutral/reference-pose joint data is written temporarily and restored before return; this mutation window is not thread-safe.
-	void ReproduceBodyMesh(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateDnaState, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping)
+	void ReproduceBodyMesh(
+		USkeletalMesh* InBodyMesh, 
+		TSharedRef<FDNAToSkelMeshMap> InBodyDnaMap, 
+		const FBodyState& InBodyState, 
+		const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
+		ELodUpdateOption InUpdateOption, 
+		bool bInUpdateDnaState, 
+		USkeletalMesh* InPreviewMergedHeadAndBody, 
+		const FMergedMeshMapping* InPreviewMergedMeshMapping,
+		TSharedRef<IDNAReader> InArchetypeBodyDna)
 	{
 		FMetaHumanSkeletalMeshUtils::UpdateLODModelVertexPositions(
 			InBodyMesh,
@@ -215,17 +224,17 @@ namespace UE::MetaHuman::MeshOps
 
 		if (bInUpdateDnaState)
 		{
-			// Build DNA from state and update the skeletal mesh.
-			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh))
+			// StateToDna copies archetype data into a new reader without modifying the shared archetype.
+			// Alias attaches the new state DNA to the mesh, not the archetype reader.
 			{
-				TSharedRef<IDNAReader> StateDnaReader = InBodyState.StateToDna(DNAReader->Unwrap());
+				TSharedRef<IDNAReader> StateDnaReader = InBodyState.StateToDna(InArchetypeBodyDna->Unwrap());
 
 				const FMetaHumanSkeletalMeshUtils::EUpdateFlags UpdateFlags =
 					FMetaHumanSkeletalMeshUtils::EUpdateFlags::Joints |
 					FMetaHumanSkeletalMeshUtils::EUpdateFlags::SkinWeights |
 					FMetaHumanSkeletalMeshUtils::EUpdateFlags::DNA;
 
-				TSharedRef<FDNAToSkelMeshMap> BodyDnaMapRef = InBodyDnaMap.ToSharedRef();
+				TSharedRef<FDNAToSkelMeshMap> BodyDnaMapRef = InBodyDnaMap;
 				FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(
 					StateDnaReader,
 					UpdateFlags,
@@ -235,31 +244,64 @@ namespace UE::MetaHuman::MeshOps
 				// UpdateSkelMeshFromDNA can replace map internals during mesh mutation; preserve that rebuilt mapping for subsequent updates.
 				*InBodyDnaMap = *BodyDnaMapRef;
 			}
-			else
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Warning, "Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data.");
-			}
 		}
 		else
 		{
-			UpdateBodyMeshNeutralJointsFromState(InBodyMesh, InBodyState);
+			UpdateBodyMeshNeutralJointsFromState(InBodyMesh, InBodyState, InArchetypeBodyDna);
 		}
 	}
 
-	void UpdateBindPose(USkeletalMesh* InSourceBodyMesh, USkeletalMesh* InTargetFaceMesh)
+	void UpdateBindPose(const FFaceBindPoseSource& InSource, USkeletalMesh* InTargetFaceMesh)
 	{
-		FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(InSourceBodyMesh, InTargetFaceMesh);
+		if (InSource.bUseJointTransforms)
+		{
+			if (InSource.JointTranslations.Num() > 0 && InSource.ArchetypeBodyDna.IsValid())
+			{
+				FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromJointTransforms(
+					InSource.JointTranslations, InSource.JointRotations, InSource.ArchetypeBodyDna.ToSharedRef(), InTargetFaceMesh);
+			}
+		}
+		else if (InSource.CombinedOrBodyMesh)
+		{
+			if (InSource.ArchetypeBodyDna.IsValid())
+			{
+				// Copy only joints named by the filter DNA; leave other head/facial bones to face updates.
+				
+				TSet<FName> BodyJointNames;
+				const int32 JointCount = InSource.ArchetypeBodyDna->GetJointCount();
+				BodyJointNames.Reserve(JointCount);
+				for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+				{
+					BodyJointNames.Add(FName(*InSource.ArchetypeBodyDna->GetJointName(JointIndex)));
+				}
+				FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(InSource.CombinedOrBodyMesh, InTargetFaceMesh, &BodyJointNames);
+			}
+			else
+			{
+				// Without filter DNA, copy all matching bones; a source with facial bones can overwrite the face's pose.
+				FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(InSource.CombinedOrBodyMesh, InTargetFaceMesh);
+			}
+		}
+		// else: empty source (no body model and no fixed body) - the uniform no-op.
 	}
 
-	// The state must already be installed by the UCLASS; this function only reproduces mesh data and optional neutral data. Preview mutation requires both preview mesh and mapping to be valid; a missing mapping prevents a valid preview update. This function never broadcasts.
-	// FaceFromBodyCore result into LiveState and evaluates before calling this.
-	void ReproduceFaceAfterBody(USkeletalMesh* InFaceMesh, USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InInstalledFaceState, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateNeutral, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping)
+	// Updates the mesh from installed face state without broadcasting; preview updates need a mesh and valid mapping.
+	void ReproduceFaceAfterBody(
+		USkeletalMesh* InFaceMesh, 
+		const FFaceBindPoseSource& InBindPoseSource, 
+		TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, 
+		const FFaceState& InInstalledFaceState, 
+		const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, 
+		ELodUpdateOption InUpdateOption, 
+		bool bInUpdateNeutral, 
+		USkeletalMesh* InPreviewMergedHeadAndBody, 
+		const FMergedMeshMapping* InPreviewMergedMeshMapping)
 	{
 		ReproduceFaceMesh(InFaceMesh, InFaceDnaMap, InInstalledFaceState, InFaceVerticesAndNormals, InUpdateOption, InPreviewMergedHeadAndBody, InPreviewMergedMeshMapping);
 
 		if (bInUpdateNeutral)
 		{
-			UpdateBindPose(InBodyMesh, InFaceMesh);
+			UpdateBindPose(InBindPoseSource, InFaceMesh);
 		}
 	}
 
@@ -272,8 +314,8 @@ namespace UE::MetaHuman::MeshOps
 
 		check(InCombinedHeadBodyMesh);
 
-		// A transient merge can produce a mesh without a LOD0 mesh description; the snapshot reads it, so
-		// bail with EMPTY inputs (callers premise-check them) instead of dereferencing null further down.
+		// A merged mesh may lack a LOD0 description. Return empty inputs instead of reading null.
+		
 		FMeshDescription* MeshDescription = InCombinedHeadBodyMesh->GetMeshDescription(0);
 		if (!MeshDescription)
 		{
@@ -283,7 +325,7 @@ namespace UE::MetaHuman::MeshOps
 
 		TArray<FTransform> RawBonePose = InCombinedHeadBodyMesh->GetRefSkeleton().GetRawRefBonePose();
 
-		// NOTE: TSharedRef<T>::Get() returns T& (unlike TSharedPtr::Get(), which returns T*) — take its address.
+		// TSharedRef::Get returns a reference; the mapping APIs need its address.
 		FDNAToSkelMeshMap CombinedBodyDNAMapping;
 		CombinedBodyDNAMapping.InitBaseMesh(&InCombinedArchetypeDna.Get(), InCombinedHeadBodyMesh);
 		CombinedBodyDNAMapping.MapJoints(&InCombinedArchetypeDna.Get());
@@ -338,7 +380,7 @@ namespace UE::MetaHuman::MeshOps
 
 	TSharedRef<FFaceState> AdaptNeckState(const FFaceState& InFaceState, const FNeckAdaptInputs& InInputs)
 	{
-		// Snapshotting keeps mesh reads separate from this pure state transform; callers receive a new face state.
+		// Use copied mesh inputs so adaptation changes only the new face state.
 		TSharedRef<FFaceState> AdaptNeckStateRef = MakeShared<FFaceState>(InFaceState);
 
 		FMetaHumanCharacterIdentity::FSettings AdaptNeckSettings = AdaptNeckStateRef->GetSettings();
@@ -369,9 +411,59 @@ namespace UE::MetaHuman::MeshOps
 
 	bool UpdateBodyMeshFromDnaInPlace(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, TSharedRef<IDNAReader> InBodyDNAReader)
 	{
-		if (!FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(InBodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
+		// Check every joint of a compatible body DNA resolves by name in the target body SKM
 		{
-			return false;
+			const FReferenceSkeleton& RefSkeleton = InBodyMesh->GetRefSkeleton();
+			const uint16 JointCount = InBodyDNAReader->GetJointCount();
+			uint16 ResolvedJointCount = 0;
+			for (uint16 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+			{
+				if (RefSkeleton.FindBoneIndex(FName(*InBodyDNAReader->GetJointName(JointIndex))) != INDEX_NONE)
+				{
+					++ResolvedJointCount;
+				}
+			}
+			if (ResolvedJointCount != JointCount)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"Joint count mismatch: %d DNA joints but only %d resolve in '%ls'; rejecting the in-place body update.",
+					JointCount, ResolvedJointCount, *InBodyMesh->GetName());
+				return false;
+			}
+		}
+
+		// Check the DNA map size is in range of the DNA reader  
+		{
+			const int32 MappedLodCount = InBodyDnaMap->ImportDNAVtxToUEVtxIndex.Num();
+			if (InBodyDNAReader->GetLODCount() != MappedLodCount)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"DNA LOD count mismatch: %d vs mapped %d; rejecting the in-place body update.",
+					InBodyDNAReader->GetLODCount(), MappedLodCount);
+				return false;
+			}
+			for (int32 LodIndex = 0; LodIndex < MappedLodCount; ++LodIndex)
+			{
+				const TArray<TArray<int32>>& MappedMeshes = InBodyDnaMap->ImportDNAVtxToUEVtxIndex[LodIndex];
+				if (InBodyDNAReader->GetMeshCount() != MappedMeshes.Num())
+				{
+					UE_LOGF(LogMetaHumanTechEditTools, Warning,
+						"DNA mesh count mismatch: %d vs mapped %d; rejecting the in-place body update.",
+						InBodyDNAReader->GetMeshCount(), MappedMeshes.Num());
+					return false;
+				}
+				for (int32 MeshIndex = 0; MeshIndex < MappedMeshes.Num(); ++MeshIndex)
+				{
+					if (!MappedMeshes[MeshIndex].IsEmpty()
+						&& static_cast<int32>(InBodyDNAReader->GetVertexPositionCount(static_cast<uint16>(MeshIndex))) != MappedMeshes[MeshIndex].Num())
+					{
+						UE_LOGF(LogMetaHumanTechEditTools, Warning,
+							"DNA vertex count mismatch on mesh %d: %u vs mapped %d; rejecting the in-place body update.",
+							MeshIndex, InBodyDNAReader->GetVertexPositionCount(static_cast<uint16>(MeshIndex)), MappedMeshes[MeshIndex].Num());
+						return false;
+					}
+				}
+			}
 		}
 
 		constexpr FMetaHumanSkeletalMeshUtils::EUpdateFlags UpdateFlags =
@@ -409,21 +501,26 @@ namespace UE::MetaHuman::MeshOps
 	// ------------------------------------------------------------------------
 	// Conform iteration writes and debug bones
 	// ------------------------------------------------------------------------
-	bool UpdateMeshesFromConformIteration(USkeletalMesh* InFaceMesh, USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FFaceState& InFaceState, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, const TArray<FVector3f>& InJointPositions, const TArray<FRotator3f>& InJointRotations, TArray<FTransform>& OutDebugBoneTransforms)
+	bool UpdateMeshesFromConformIteration(
+		USkeletalMesh* InFaceMesh, 
+		USkeletalMesh* InBodyMesh, 
+		TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, 
+		TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, 
+		const FFaceState& InFaceState, 
+		const FBodyState& InBodyState, 
+		const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, 
+		const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, 
+		const TArray<FVector3f>& InJointPositions, 
+		const TArray<FRotator3f>& InJointRotations, 
+		TSharedRef<IDNAReader> InArchetypeBodyDna, 
+		TArray<FTransform>& OutDebugBoneTransforms)
 	{
 		// Reset on entry so a caller reading the out-array after a false return finds it empty. Both body and face reproduction below use LOD0Only regardless of other reproduction options,
 		OutDebugBoneTransforms.Reset();
 
-		TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh);
-		if (!DNAReader)
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Unable to update meshes from conform iteration. Body skeletal mesh does not contain DNA Asset User Data.");
-			return false;
-		}
-
 		TArray<FTransform> JointComponentTransforms = FMetaHumanSkeletalMeshUtils::GetUECoordinateComponentTransforms(
 			InBodyMesh,
-			DNAReader,
+			InArchetypeBodyDna,
 			InJointPositions,
 			InJointRotations,
 			InBodyDnaMap.Get(),
@@ -455,30 +552,25 @@ namespace UE::MetaHuman::MeshOps
 		return true;
 	}
 
-	void GetDebugBoneTransforms(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, TArray<FTransform>& OutDebugBoneTransforms)
+	void GetDebugBoneTransforms(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, TSharedRef<IDNAReader> InArchetypeBodyDna, TArray<FTransform>& OutDebugBoneTransforms)
 	{
 		// Reset on entry so the skip path below does not hand back stale caller data.
 		OutDebugBoneTransforms.Reset();
 
-		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh))
 		{
 			// Refresh the joint mapping explicitly because the shared map is mutable here.
-			InBodyDnaMap->MapJoints(DNAReader.Get());
+			InBodyDnaMap->MapJoints(&InArchetypeBodyDna.Get());
 
 			TArray<FVector3f> JointTranslations;
 			TArray<FRotator3f> JointRotations;
 			InBodyState.GetNeutralJointTransforms(InBodyState.CopyComponentPose(), JointTranslations, JointRotations);
 			OutDebugBoneTransforms = FMetaHumanSkeletalMeshUtils::GetUECoordinateComponentTransforms(
 				InBodyMesh,
-				DNAReader,
+				InArchetypeBodyDna,
 				JointTranslations,
 				JointRotations,
 				InBodyDnaMap.Get(),
 				EMetaHumanCharacterOrientation::Y_UP);
-		}
-		else
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Unable to compute debug bone transforms. Body skeletal mesh does not contain DNA Asset User Data.");
 		}
 	}
 
@@ -492,8 +584,7 @@ namespace UE::MetaHuman::MeshOps
 			TArray<PhysicsBodyVolume> PhysicsBodyVolumes = InBodyState.GetPhysicsBodyVolumes(BodySetup->BoneName);
 			if (!PhysicsBodyVolumes.IsEmpty())
 			{
-				// Element edits participate in the same transaction as the constraint snaps below (the
-				// constraint loop always called Modify; the body setups used to be left out of it).
+				// Include body-volume edits in the same transaction as constraint updates.
 				BodySetup->Modify();
 			}
 
@@ -525,21 +616,16 @@ namespace UE::MetaHuman::MeshOps
 						SphylElem.Length = FMath::Max(FMath::Abs(BoxExtentsVector[0]) - (2 * SphylElem.Radius), 0);
 					}
 				}
-				// Volumes fill the sphyl elements first and then CONTINUE into the box elements: the box
-				// index is offset by the sphyl count so the leading boxes are reachable (the global volume
-				// index used to leave BoxElems[0..SphylCount-1] unwritable whenever a sphyl existed).
+				// Volumes fill sphyls before boxes. Subtract the sphyl count to start at the first box.
 				else if (const int32 BoxIndex = PhysicsBodyIndex - BodySetup->AggGeom.SphylElems.Num(); BoxIndex < BodySetup->AggGeom.BoxElems.Num())
 				{
 					FKBoxElem& BoxElem = BodySetup->AggGeom.BoxElems[BoxIndex];
-					// Preserve the authored element transform and move only the translation, the same way
-					// the sphyl branch does (a fresh FTransform used to discard the authored rotation).
+					// Change only position so the authored rotation is preserved.
 					FTransform BodyTransform = BoxElem.GetTransform();
 					BodyTransform.SetTranslation(PhysicsBodyVolumes[PhysicsBodyIndex].Center);
 					BoxElem.SetTransform(BodyTransform);
 
-					// Titan reports Extent as a FULL size (boxMax - boxMin) and FKBoxElem stores full
-					// sizes, so the assignment is verbatim; the sphyl radius above halves it for the same
-					// reason.
+					// Titan Extent and FKBoxElem both use full sizes, not half-extents.
 					BoxElem.X = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.X;
 					BoxElem.Y = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.Y;
 					BoxElem.Z = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.Z;
@@ -577,9 +663,7 @@ namespace UE::MetaHuman::MeshOps
 	// ------------------------------------------------------------------------
 	EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
 	{
-		// Emptied on entry and repopulated only on success, so every non-Success return leaves the out-map
-		// EMPTY (the GeneralError path used to keep caller-seeded contents, and the static-mesh failure
-		// paths used to keep already-extracted parts).
+		// Publish results only on success so failures leave the output empty.
 		OutVertices.Empty();
 
 		UObject* InTemplateMesh = InTemplateMeshes.TemplateMesh;
@@ -623,8 +707,8 @@ namespace UE::MetaHuman::MeshOps
 
 		if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 		{
-			// Owned locally: CreateMapForUpdatingNeutralMesh heap-allocates and the map is only needed for
-			// this extraction (it used to leak on every call).
+			// Own the allocated map locally; it is needed only during extraction.
+			
 			if (const TUniquePtr<FDNAToSkelMeshMap> DNAToSkelMeshMap{ USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh) })
 			{
 				for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
@@ -694,8 +778,8 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else if (InTemplateLeftEyeMesh)
 			{
-				// A provided template that is not a static mesh used to be skipped silently, returning
-				// Success with the part missing from the output.
+				// Reject wrong template types instead of returning success with a missing part.
+				
 				UE_LOGF(LogMetaHumanTechEditTools, Error, "Left eye template mesh must be a static mesh when the head template is a static mesh");
 				return EImportErrorCode::InvalidLeftEyeMesh;
 			}
@@ -775,13 +859,8 @@ namespace UE::MetaHuman::MeshOps
 		const int32 NumBodyMeshVertices = BodyDnaReader->GetVertexPositionCount(0);
 		const int32 NumCombinedBodyMeshVertices = CombinedDnaReader->GetVertexPositionCount(0);
 
-		// Scatters the body vertices (already in OutVertices) through the body-to-combined mapping into a
-		// combined-sized array whose head-count prefix is InHeadVertices. The tail the mapping does not
-		// cover is ZEROED, not left uninitialized (an uncovered index then yields a deterministic,
-		// debuggable origin vertex -- same reasoning as the StateOps DNA sibling), and every index is
-		// range-checked: an out-of-range mapping entry was a heap overwrite, and a combined-sized body
-		// template paired with a head template used to scatter silently-wrong geometry (the mapping is
-		// body-count sized).
+		// Keep head vertices first and map OutVertices into the combined array; zero new entries for defined unmapped positions.
+		// Check mapping size and indices before reading or writing.
 		auto ScatterBodyIntoCombined = [&InIdentityModels, &OutVertices](TArray<FVector3f>&& InHeadVertices) -> bool
 		{
 			const TArray<int32> Mapping = StateOps::GetBodyToCombinedMapping(InIdentityModels);
@@ -792,9 +871,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 
 			TArray<FVector3f> CombinedVertices = MoveTemp(InHeadVertices);
-			// Resize against the body model's own combined LOD0 count (the same source the mapping is built
-			// against, and the DNA-based sibling GetMeshForBodyConformingFromDna uses) -- the combined
-			// archetype DNA reader's raw vertex count is NOT guaranteed to agree with it.
+			// Size from the body model to match its mapping; combined-archetype DNA may have a different count.
 			CombinedVertices.SetNumZeroed(StateOps::GetNumBodyLOD0MeshVertices(InIdentityModels, /*bInCombined*/ true));
 			for (int32 VertexIndex = 0; VertexIndex < Mapping.Num(); ++VertexIndex)
 			{
@@ -811,8 +888,8 @@ namespace UE::MetaHuman::MeshOps
 
 		if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InBodyTemplateMesh))
 		{
-			// Owned locally: CreateMapForUpdatingNeutralMesh heap-allocates and the map is only needed for
-			// this extraction (it used to leak on every call).
+			// Own the allocated map locally; it is needed only during extraction.
+			
 			if (const TUniquePtr<FDNAToSkelMeshMap> DNAToSkelMeshMap{ USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyDnaReader.Get(), TemplateSkeletalMesh) })
 			{
 				if (bInMatchVerticesByUVs)
@@ -972,8 +1049,7 @@ namespace UE::MetaHuman::MeshOps
 		const TArray<FTransform>& RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
 
 		const int32 NumJoints = ArchetypeDnaReader->GetJointCount();
-		// Both output arrays are sized by the joint count. Sizing rotations by the bone count would hand the
-		// caller a tail of uninitialized entries past the joint count).
+		// Size both outputs by DNA joints, not skeleton bones, to avoid unwritten entries.
 		OutJointRotations.SetNumUninitialized(NumJoints);
 		OutJointWorldTranslations.SetNumUninitialized(NumJoints);
 		for (int32 JointIndex = 0; JointIndex < NumJoints; JointIndex++)

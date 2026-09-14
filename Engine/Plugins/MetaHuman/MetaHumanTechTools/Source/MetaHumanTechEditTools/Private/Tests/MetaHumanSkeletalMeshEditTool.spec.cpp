@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "MetaHumanSkeletalMeshEditTool.h"
+#include "MetaHumanSkeletalMeshEditToolConfig.h"
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 #include "SkeletalMeshEditToolTestUtils.h"
 
@@ -41,40 +42,42 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	static constexpr float ChangedTolerance = 1.0e-3f;
 	static constexpr float RestoredTolerance = 1.0e-4f;
 
-	/** Creates a shared target set for a working mesh fixture. */
-	static TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> MakeTargetSet(const UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture& InMeshes)
+	/** Creates target references. The fixture's strong pointers keep meshes alive during garbage collection. */
+	static FMetaHumanSkelMeshToolMeshTargets MakeTargetSet(const UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture& InMeshes)
 	{
-		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet(NewObject<UMetaHumanSkelMeshTargetSet>(GetTransientPackage()));
-		TargetSet->FaceMesh = InMeshes.FaceMesh.Get();
-		TargetSet->BodyMesh = InMeshes.BodyMesh.Get();
-		TargetSet->FaceDnaMap = InMeshes.FaceDnaMap;
-		TargetSet->BodyDnaMap = InMeshes.BodyDnaMap;
+		FMetaHumanSkelMeshToolMeshTargets TargetSet;
+		TargetSet.FaceMesh = InMeshes.FaceMesh.Get();
+		TargetSet.BodyMesh = InMeshes.BodyMesh.Get();
+		TargetSet.FaceDnaMap = InMeshes.FaceDnaMap;
+		TargetSet.BodyDnaMap = InMeshes.BodyDnaMap;
 		return TargetSet;
 	}
 
 	/**
-	 * A tool with working mesh targets attached, both live states set, and a clean committed
-	 * baseline. Destruction (or Release()) lets GC take everything.
+	 * Initialized tool with attached targets and clean committed state; fixture strong pointers retain meshes until
+	 * Release/destruction.
 	 */
 	struct FToolFixture
 	{
 		TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool;
-		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet;
+		FMetaHumanSkelMeshToolMeshTargets TargetSet;
 		UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture Meshes;
 
-		bool IsUsable() const { return Tool.IsValid() && TargetSet.IsValid() && Meshes.HasFace() && Meshes.HasBody(); }
+		bool IsUsable() const { return Tool.IsValid() && Meshes.HasFace() && Meshes.HasBody(); }
 
 		void ClearTargets()
 		{
-			TargetSet->FaceMesh = nullptr;
-			TargetSet->BodyMesh = nullptr;
-			TargetSet->FaceDnaMap.Reset();
-			TargetSet->BodyDnaMap.Reset();
+			TargetSet.FaceMesh = nullptr;
+			TargetSet.BodyMesh = nullptr;
+			TargetSet.FaceDnaMap.Reset();
+			TargetSet.BodyDnaMap.Reset();
+			// Attach the empty set to detach targets; clearing the host container alone leaves the tool's weak references unchanged.
+			Tool->SetMeshTargets(TargetSet);
 		}
 
 		void Release()
 		{
-			TargetSet.Reset();
+			TargetSet = FMetaHumanSkelMeshToolMeshTargets();
 			Meshes.Release();
 			Tool.Reset();
 		}
@@ -104,19 +107,32 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 
 		Fixture.Tool = TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool>(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
 
-		// This fixture never runs Initialize: the solver-backed rows rely on the class defaults
-		// bHasBodyModel / bBodyMeshDrivenByState == true. Assert the reachable premise here so a
-		// default flip fails in ONE place instead of as a dozen unrelated ensure failures
-		// (bBodyMeshDrivenByState has no public getter; this comment carries that half).
-		if (!Fixture.Tool->HasBodyModel())
+		const UMetaHumanSkeletalMeshEditToolConfig* Config = SkelMeshToolTest::GetSharedTestIdentityConfig();
+		UMetaHumanSkeletalMeshEditTool::FEditState Seed;
+		if (!Config || !SkelMeshToolTest::MakeArchetypeEditState(Seed))
 		{
-			AddError(TEXT("PREMISE: a NewObject tool no longer defaults to having a body model; the target-set fixture rows need updating"));
+			AddError(TEXT("Failed to build the real identity-model fixture initialization state"));
+			Fixture.Release();
+			return Fixture;
+		}
+		UMetaHumanSkeletalMeshEditTool::FInitParams InitParams{ .Config = Config, .InitialState = Seed };
+		if (!Fixture.Tool->Initialize(InitParams))
+		{
+			AddError(TEXT("Failed to initialize the fixture tool with real identity models"));
+			Fixture.Release();
+			return Fixture;
+		}
+
+		// The tool is initialized for real identity models; this fixture supplies its own working meshes as write targets.
+		if (!Fixture.Tool->IsBodyModelValid())
+		{
+			AddError(TEXT("PREMISE: real identity-model initialization did not provide a body model"));
 			Fixture.Release();
 			return Fixture;
 		}
 
 		Fixture.TargetSet = MakeTargetSet(Fixture.Meshes);
-		Fixture.Tool->SetTargetSet(Fixture.TargetSet.Get());
+		Fixture.Tool->SetMeshTargets(Fixture.TargetSet);
 
 		// Apply the face state before the body state: the body apply currently runs face-from-body,
 		// which needs a valid face state in place.
@@ -138,16 +154,16 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	struct FInitializedToolFixture
 	{
 		TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool;
-		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet;
+		FMetaHumanSkelMeshToolMeshTargets TargetSet;
 		TStrongObjectPtr<USkeletalMesh> FaceMesh;
 		TStrongObjectPtr<USkeletalMesh> BodyMesh;
 		UMetaHumanSkeletalMeshEditTool::FEditState Seed;
 
-		bool IsUsable() const { return Tool.IsValid() && TargetSet.IsValid() && FaceMesh.IsValid() && BodyMesh.IsValid(); }
+		bool IsUsable() const { return Tool.IsValid() && FaceMesh.IsValid() && BodyMesh.IsValid(); }
 
 		void Release()
 		{
-			TargetSet.Reset();
+			TargetSet = FMetaHumanSkelMeshToolMeshTargets();
 			FaceMesh.Reset();
 			BodyMesh.Reset();
 			Tool.Reset();
@@ -182,25 +198,61 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 
 		Fixture.Tool = TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool>(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
 
-		Fixture.TargetSet = TStrongObjectPtr<UMetaHumanSkelMeshTargetSet>(NewObject<UMetaHumanSkelMeshTargetSet>(GetTransientPackage()));
 		UMetaHumanSkeletalMeshEditTool::FInitParams InitParams{
 			.Config = Config,
-			.TargetSet = Fixture.TargetSet.Get(),
 		};
 		InitParams.InitialState = Fixture.Seed;
 
-		const bool bInitialized = Fixture.Tool->Initialize(InitParams);
-		UMetaHumanSkelMeshTargetSet* CreatedMeshes = Fixture.Tool->GetMeshTargets();
-		if (!bInitialized || !CreatedMeshes || !CreatedMeshes->FaceMesh || !CreatedMeshes->BodyMesh)
+		// Rebuilding on an uninitialized tool only adds the tool's own guard errors on top of this one.
+		if (!Fixture.Tool->Initialize(InitParams))
+		{
+			AddError(TEXT("Initialize failed"));
+			Fixture.Release();
+			return Fixture;
+		}
+
+		const FMetaHumanSkelMeshToolMeshTargets GeneratedTargets = Fixture.Tool->RebuildTargetsAndAttach();
+		Fixture.TargetSet = GeneratedTargets;
+		const FMetaHumanSkelMeshToolMeshTargets CreatedMeshes = Fixture.Tool->GetAttachedTargets();
+		if (!CreatedMeshes.FaceMesh || !CreatedMeshes.BodyMesh)
 		{
 			AddError(TEXT("Initialize failed to create the working meshes"));
 			Fixture.Release();
 			return Fixture;
 		}
 
-		Fixture.FaceMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes->FaceMesh);
-		Fixture.BodyMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes->BodyMesh);
+		Fixture.FaceMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes.FaceMesh);
+		Fixture.BodyMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes.BodyMesh);
 		return Fixture;
+	}
+
+	/** Copy authored inputs, not the shared fixture's lazy solver cache, for failure injection. */
+	static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> MakeIsolatedIdentityConfig(const UMetaHumanSkeletalMeshEditToolConfig& InSource)
+	{
+		// Preserve the owning mount and raw paths so the plugin content prefix is applied only once.
+		TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config(NewObject<UMetaHumanSkeletalMeshEditToolConfig>(InSource.GetOutermost(), NAME_None, RF_Transient));
+		Config->FaceIdentityModelDir = InSource.FaceIdentityModelDir;
+		Config->FaceArchetypeDna = InSource.FaceArchetypeDna;
+		Config->CombinedBodyDna = InSource.CombinedBodyDna;
+		Config->HeadOrientation = InSource.HeadOrientation;
+		Config->FaceArchetypeMesh = InSource.FaceArchetypeMesh;
+		Config->BodyMode = InSource.BodyMode;
+		Config->BodyIdentityModelDir = InSource.BodyIdentityModelDir;
+		Config->LegacyBodiesDir = InSource.LegacyBodiesDir;
+		Config->BodyArchetypeDna = InSource.BodyArchetypeDna;
+		Config->BodyArchetypeMesh = InSource.BodyArchetypeMesh;
+		Config->BodyMeshSet = InSource.BodyMeshSet;
+		Config->DefaultBodyMesh = InSource.DefaultBodyMesh;
+		return Config;
+	}
+
+	/** Compare all committed fields, including the deliberately empty fixed-body placeholder. */
+	static TArray<uint8> SerializeEditState(UMetaHumanSkeletalMeshEditTool::FEditState InState)
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		InState.Serialize(Writer);
+		return Bytes;
 	}
 
 	// Shared edits.
@@ -283,13 +335,12 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 	// Function-scope using directive
 	using namespace UE::MetaHuman;
 
-	// Content-independent rows: pure-struct and never-hydrated behavior that must hold always
+	// Tests of plain structs and uninitialized tools; no content required.
 	Describe("Smoke tests without content", [this]()
 	{
 		It("Default construction", [this]()
 		{
-			// State queries are not safe on a never-hydrated tool, so only the delegates, the committed
-			// slots and the settings are checked.
+			// State queries need initialization. Check only delegates, committed state, and settings here.
 			UMetaHumanSkeletalMeshEditTool* Tool = NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage());
 			TestNotNull(TEXT("NewObject creates a tool"), Tool);
 			if (!Tool)
@@ -330,7 +381,6 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			Original.FaceEvaluationSettings.HighFrequencyDelta = 0.5f;
 			Original.FaceEvaluationSettings.HeadScale = 2.0f;
 			Original.FaceTextureIndex = 7;
-			Original.BlendableBodyFallback = EMetaHumanBodyType::f_med_nrw;
 
 			TArray<uint8> Archive;
 			FMemoryWriter Writer(Archive);
@@ -353,24 +403,6 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			TestEqual(TEXT("HighFrequencyDelta"), Loaded.FaceEvaluationSettings.HighFrequencyDelta, 0.5f);
 			TestEqual(TEXT("HeadScale"), Loaded.FaceEvaluationSettings.HeadScale, 2.0f);
 			TestEqual(TEXT("FaceTextureIndex"), Loaded.FaceTextureIndex, 7);
-			TestTrue(TEXT("The set fallback survives"), Loaded.BlendableBodyFallback.IsSet());
-			if (Loaded.BlendableBodyFallback.IsSet())
-			{
-				TestEqual(TEXT("The fallback value survives"),
-					static_cast<int32>(Loaded.BlendableBodyFallback.GetValue()), static_cast<int32>(EMetaHumanBodyType::f_med_nrw));
-			}
-
-			// The unset-optional case, into a pre-populated destination: loading must clear it.
-			UMetaHumanSkeletalMeshEditTool::FEditState NoFallback;
-			TArray<uint8> Archive2;
-			FMemoryWriter Writer2(Archive2);
-			NoFallback.Serialize(Writer2);
-
-			UMetaHumanSkeletalMeshEditTool::FEditState Loaded2;
-			Loaded2.BlendableBodyFallback = EMetaHumanBodyType::m_med_nrw;
-			FMemoryReader Reader2(Archive2);
-			Loaded2.Serialize(Reader2);
-			TestFalse(TEXT("An unset fallback loads as unset (overwriting the destination)"), Loaded2.BlendableBodyFallback.IsSet());
 		});
 
 		It("Revert and undo uninitialized tool", [this]()
@@ -421,6 +453,299 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			PristineMeshes = nullptr;
 		});
 
+		Describe("Committed restoration regressions", [this]()
+		{
+			It("Default solver body reverts before the first commit", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				const UMetaHumanSkeletalMeshEditToolConfig* Config = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				if (!TestNotNull(TEXT("Identity config"), Config))
+				{
+					return;
+				}
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+				UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config };
+				if (!TestTrue(TEXT("Empty initialization"), Tool->Initialize(Params)))
+				{
+					return;
+				}
+				const TArray<uint8> Baseline = SerializeEditState(Tool->GetCommittedState());
+				const FMetaHumanRigEvaluatedState BodyBaseline = Tool->GetBodyState()->GetVerticesAndVertexNormals();
+				const FMetaHumanRigEvaluatedState FaceBaseline = Tool->GetFaceState()->Evaluate();
+				if (!DriveBodyConstraintEdit(Tool.Get()))
+				{
+					return;
+				}
+				TestTrue(TEXT("Constraint actually changed body geometry"), SkelMeshToolTest::VerticesDiffer(BodyBaseline.Vertices, Tool->GetBodyState()->GetVerticesAndVertexNormals().Vertices, ChangedTolerance));
+				FRecorder Recorder;
+				Recorder.Observe(Tool.Get());
+				Tool->RevertToCommitted();
+				TestEventSequence(TEXT("State-only revert does not commit"), Recorder, { EEvent::BodyStateChanged, EEvent::FaceStateChanged });
+				TestTrue(TEXT("Body bytes restored"), SkelMeshToolTest::AreBuffersEqual(Tool->GetCommittedState().BodyStateData, SkelMeshToolTest::SerializeBodyState(*Tool->GetBodyState())));
+				TestTrue(TEXT("Body geometry restored"), SkelMeshToolTest::CompareVertices(BodyBaseline.Vertices, Tool->GetBodyState()->GetVerticesAndVertexNormals().Vertices, RestoredTolerance));
+				const FMetaHumanRigEvaluatedState RestoredFace = Tool->GetFaceState()->Evaluate();
+				TestTrue(TEXT("Face body context restored"), SkelMeshToolTest::CompareVertices(FaceBaseline.Vertices, RestoredFace.Vertices, RestoredTolerance));
+				TestTrue(TEXT("Face normals restored"), SkelMeshToolTest::CompareVertices(FaceBaseline.VertexNormals, RestoredFace.VertexNormals, RestoredTolerance));
+				Recorder.Reset();
+				Tool->Commit();
+				Tool->CommitBodyStateAndAdaptFaceState();
+				TestEventSequence(TEXT("Restored clean commits are silent"), Recorder, {});
+				TestEqual(TEXT("Committed baseline unchanged"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+			});
+
+			for (const bool bFixedBody : { false, true })
+			{
+				It(bFixedBody ? "Fixed face context survives repeated load and revert" : "Parametric face context survives repeated load and revert", [this, bFixedBody]()
+				{
+					if (!SharedModels || !PristineMeshes)
+					{
+						return;
+					}
+					const UMetaHumanSkeletalMeshEditToolConfig* Config = bFixedBody ? SkelMeshToolTest::GetSharedFixedBodyTestIdentityConfig() : SkelMeshToolTest::GetSharedTestIdentityConfig();
+					if (!TestNotNull(TEXT("Identity config"), Config))
+					{
+						return;
+					}
+					TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Source(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+					UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config };
+					if (!TestTrue(TEXT("Initialize source"), Source->Initialize(Params)))
+					{
+						return;
+					}
+					if (!bFixedBody)
+					{
+						const TArray<FVector3f> Before = Source->GetBodyState()->GetVerticesAndVertexNormals().Vertices;
+						if (!DriveBodyConstraintEdit(Source.Get()))
+						{
+							return;
+						}
+						TestTrue(TEXT("Nontrivial body edit"), SkelMeshToolTest::VerticesDiffer(Before, Source->GetBodyState()->GetVerticesAndVertexNormals().Vertices, ChangedTolerance));
+					}
+					if (!DriveFaceGizmoEdit(Source.Get()))
+					{
+						return;
+					}
+					Source->Commit();
+					const UMetaHumanSkeletalMeshEditTool::FEditState Baseline = Source->GetCommittedState();
+					const FMetaHumanRigEvaluatedState FaceBaseline = Source->GetFaceState()->Evaluate();
+					const FMetaHumanSkelMeshToolMeshTargets BaselineTargets = Source->RebuildTargets(EMetaHumanSkelMeshRebuildScope::Face);
+					TStrongObjectPtr<USkeletalMesh> BaselineMesh(BaselineTargets.FaceMesh);
+					if (!TestNotNull(TEXT("Baseline face generated"), BaselineMesh.Get()))
+					{
+						return;
+					}
+					const TArray<FVector3f> BaselineVertices = SkelMeshToolTest::ReadLodModelVertices(BaselineMesh.Get(), 0);
+					for (int32 Pass = 0; Pass < 3; ++Pass)
+					{
+						TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Loaded(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+						Params.InitialState = Source->GetCommittedState();
+						if (!TestTrue(TEXT("Load committed state"), Loaded->Initialize(Params)))
+						{
+							return;
+						}
+						const FMetaHumanRigEvaluatedState LoadedFace = Loaded->GetFaceState()->Evaluate();
+						TestTrue(TEXT("Loaded face positions match"), SkelMeshToolTest::CompareVertices(FaceBaseline.Vertices, LoadedFace.Vertices, RestoredTolerance));
+						TestTrue(TEXT("Loaded face normals match"), SkelMeshToolTest::CompareVertices(FaceBaseline.VertexNormals, LoadedFace.VertexNormals, RestoredTolerance));
+						TestTrue(TEXT("Loaded authored bytes are not refitted"), SkelMeshToolTest::AreBuffersEqual(Baseline.FaceStateData, SkelMeshToolTest::SerializeFaceState(*Loaded->GetFaceState())));
+						if (!DriveFaceGizmoEdit(Loaded.Get()))
+						{
+							return;
+						}
+						const FMetaHumanSkelMeshToolMeshTargets Rebuilt = Loaded->RebuildTargets(EMetaHumanSkelMeshRebuildScope::Face);
+						TStrongObjectPtr<USkeletalMesh> RebuiltMesh(Rebuilt.FaceMesh);
+						TestTrue(TEXT("Generation ignores live face edits"), SkelMeshToolTest::CompareVertices(BaselineVertices, SkelMeshToolTest::ReadLodModelVertices(RebuiltMesh.Get(), 0), RestoredTolerance));
+						Loaded->RevertToCommitted();
+						const FMetaHumanRigEvaluatedState Reverted = Loaded->GetFaceState()->Evaluate();
+						TestTrue(TEXT("Revert positions match"), SkelMeshToolTest::CompareVertices(FaceBaseline.Vertices, Reverted.Vertices, RestoredTolerance));
+						TestTrue(TEXT("Revert normals match"), SkelMeshToolTest::CompareVertices(FaceBaseline.VertexNormals, Reverted.VertexNormals, RestoredTolerance));
+						TestEqual(TEXT("Committed state unchanged"), SerializeEditState(Loaded->GetCommittedState()), SerializeEditState(Baseline));
+						Source = MoveTemp(Loaded);
+					}
+				});
+			}
+		});
+
+		Describe("Generation failure regressions", [this]()
+		{
+			It("Materialization failure returns null only in scope and never attaches old outputs as synced", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				const UMetaHumanSkeletalMeshEditToolConfig* SharedConfig = SkelMeshToolTest::GetSharedFixedBodyTestIdentityConfig();
+				if (!TestNotNull(TEXT("Fixed identity config"), SharedConfig))
+				{
+					return;
+				}
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config = MakeIsolatedIdentityConfig(*SharedConfig);
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+				UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config.Get() };
+				if (!TestTrue(TEXT("Fixed initialization"), Tool->Initialize(Params)))
+				{
+					return;
+				}
+				SkelMeshToolTest::FWorkingMeshFixture Meshes = SkelMeshToolTest::MakeWorkingMeshes(true, true);
+				if (!TestTrue(TEXT("Working targets"), Meshes.HasFace() && Meshes.HasBody()))
+				{
+					return;
+				}
+				const FMetaHumanSkelMeshToolMeshTargets Original = MakeTargetSet(Meshes);
+				const TArray<uint8> Baseline = SerializeEditState(Tool->GetCommittedState());
+				FMetaHumanIdentityBodyMesh* Selected = Config->BodyMeshSet.FindByPredicate([&Tool](const FMetaHumanIdentityBodyMesh& Entry)
+				{
+					return Entry.Name == Tool->GetSelectedBodyMesh();
+				});
+				if (!TestNotNull(TEXT("Selected catalog entry"), Selected))
+				{
+					return;
+				}
+				const TSoftObjectPtr<USkeletalMesh> CombinedMesh = Selected->CombinedMesh;
+				Selected->CombinedMesh.Reset();
+				for (const EMetaHumanSkelMeshRebuildScope Scope : { EMetaHumanSkelMeshRebuildScope::All, EMetaHumanSkelMeshRebuildScope::Face, EMetaHumanSkelMeshRebuildScope::Body })
+				{
+					Tool->SetMeshTargets(Original);
+					const bool bFaceInScope = Scope != EMetaHumanSkelMeshRebuildScope::Body;
+					const bool bBodyInScope = Scope != EMetaHumanSkelMeshRebuildScope::Face;
+					const auto TestFailedTargets = [this, &Original, bFaceInScope, bBodyInScope](const FMetaHumanSkelMeshToolMeshTargets& Targets)
+					{
+						TestEqual(TEXT("Face mesh respects failure scope"), Targets.FaceMesh.Get(), bFaceInScope ? nullptr : Original.FaceMesh.Get());
+						TestEqual(TEXT("Body mesh respects failure scope"), Targets.BodyMesh.Get(), bBodyInScope ? nullptr : Original.BodyMesh.Get());
+						TestTrue(TEXT("Face map respects failure scope"), Targets.FaceDnaMap == (bFaceInScope ? nullptr : Original.FaceDnaMap));
+						TestTrue(TEXT("Body map respects failure scope"), Targets.BodyDnaMap == (bBodyInScope ? nullptr : Original.BodyDnaMap));
+					};
+					AddExpectedError(TEXT("failed to materialize the committed states"), EAutomationExpectedErrorFlags::Contains, 3);
+					TestFailedTargets(Tool->RebuildTargets(Scope));
+					const FMetaHumanSkelMeshToolMeshTargets StillAttached = Tool->GetAttachedTargets();
+					TestEqual(TEXT("Pure generation keeps attached face"), StillAttached.FaceMesh.Get(), Original.FaceMesh.Get());
+					TestEqual(TEXT("Pure generation keeps attached body"), StillAttached.BodyMesh.Get(), Original.BodyMesh.Get());
+					TestTrue(TEXT("Pure generation keeps attached maps"), StillAttached.FaceDnaMap == Original.FaceDnaMap && StillAttached.BodyDnaMap == Original.BodyDnaMap);
+					TestEqual(TEXT("Pure generation preserves all committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+					TestFailedTargets(Tool->RebuildTargetsAndAttach(Scope));
+					TestFailedTargets(Tool->GetAttachedTargets());
+					// Targets that fail to attach must remain invalidated so generation can be retried.
+					TestFailedTargets(Tool->RebuildTargets(EMetaHumanSkelMeshRebuildScope::Invalidated));
+					TestEqual(TEXT("Attachment failure preserves all committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+				}
+				Selected->CombinedMesh = CombinedMesh;
+				const FMetaHumanSkelMeshToolMeshTargets Retried = Tool->RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope::All);
+				TStrongObjectPtr<USkeletalMesh> RetriedFace(Retried.FaceMesh);
+				TStrongObjectPtr<USkeletalMesh> RetriedBody(Retried.BodyMesh);
+				TestNotNull(TEXT("Face retries without reinitialization"), RetriedFace.Get());
+				TestNotNull(TEXT("Body retries without reinitialization"), RetriedBody.Get());
+				TestEqual(TEXT("Retry preserves committed selection and bytes"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+			});
+
+			It("Fixed body construction failure preserves selection and can retry", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				const UMetaHumanSkeletalMeshEditToolConfig* SharedConfig = SkelMeshToolTest::GetSharedFixedBodyTestIdentityConfig();
+				if (!TestNotNull(TEXT("Fixed identity config"), SharedConfig))
+				{
+					return;
+				}
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config = MakeIsolatedIdentityConfig(*SharedConfig);
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+				UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config.Get() };
+				if (!TestTrue(TEXT("Initialize"), Tool->Initialize(Params)))
+				{
+					return;
+				}
+				TestFalse(TEXT("Fixed mode has no solver"), Tool->IsBodyModelValid());
+				TestEqual(TEXT("Fixed placeholder remains empty"), Tool->GetCommittedState().BodyStateData.GetSize(), uint64(0));
+				const TArray<uint8> Baseline = SerializeEditState(Tool->GetCommittedState());
+				FMetaHumanIdentityBodyMesh* Selected = Config->BodyMeshSet.FindByPredicate([&Tool](const FMetaHumanIdentityBodyMesh& Entry)
+				{
+					return Entry.Name == Tool->GetSelectedBodyMesh();
+				});
+				if (!TestNotNull(TEXT("Selected catalog entry"), Selected))
+				{
+					return;
+				}
+				const TSoftObjectPtr<USkeletalMesh> BodyMesh = Selected->Mesh;
+				Selected->Mesh.Reset();
+				AddExpectedError(TEXT("failed to resolve selected fixed body"), EAutomationExpectedErrorFlags::Contains, 1);
+				const FMetaHumanSkelMeshToolMeshTargets Failed = Tool->RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope::Body);
+				TestNull(TEXT("Failed body is null"), Failed.BodyMesh.Get());
+				TestFalse(TEXT("Failed body map is null"), Failed.BodyDnaMap.IsValid());
+				TestEqual(TEXT("Failure preserves all committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+				Selected->Mesh = BodyMesh;
+				const FMetaHumanSkelMeshToolMeshTargets Retried = Tool->RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope::All);
+				TStrongObjectPtr<USkeletalMesh> RetriedFace(Retried.FaceMesh);
+				TStrongObjectPtr<USkeletalMesh> RetriedBody(Retried.BodyMesh);
+				TestNotNull(TEXT("Face context survives body failure"), RetriedFace.Get());
+				TestNotNull(TEXT("Selected body retries"), RetriedBody.Get());
+				TestEqual(TEXT("Retry preserves all committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+			});
+
+			It("Missing body archetype DNA permits state editing and face generation but rejects solver body output", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				const UMetaHumanSkeletalMeshEditToolConfig* SharedConfig = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				if (!TestNotNull(TEXT("Identity config"), SharedConfig))
+				{
+					return;
+				}
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> Config = MakeIsolatedIdentityConfig(*SharedConfig);
+				Config->BodyArchetypeDna.Reset();
+				const TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> Models = Config->GetOrBuildIdentityModels();
+				if (!TestTrue(TEXT("Isolated config builds solver models"), Models.IsValid() && Models->Body.IsValid()))
+				{
+					return;
+				}
+				TestFalse(TEXT("Cache really has no body reader"), Models->BodyArchetypeDna.IsValid());
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+				UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config.Get() };
+				// State-only mode is reported once at initialization instead of on every reproduction.
+				AddExpectedMessage(TEXT("has no BodyArchetypeDna"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				if (!TestTrue(TEXT("State-only initialization succeeds"), Tool->Initialize(Params)))
+				{
+					return;
+				}
+				const FSharedBuffer InitialBody = Tool->GetCommittedState().BodyStateData;
+				if (!DriveBodyConstraintEdit(Tool.Get()))
+				{
+					return;
+				}
+				FRecorder Recorder;
+				Recorder.Observe(Tool.Get());
+				Tool->Commit();
+				TestEventSequence(TEXT("State-only edit commits"), Recorder, { EEvent::Committed });
+				TestTrue(TEXT("Body edit was persisted"), SkelMeshToolTest::BuffersDiffer(InitialBody, Tool->GetCommittedState().BodyStateData));
+				const TArray<uint8> Baseline = SerializeEditState(Tool->GetCommittedState());
+				SkelMeshToolTest::FWorkingMeshFixture Meshes = SkelMeshToolTest::MakeWorkingMeshes(true, true);
+				if (!TestTrue(TEXT("Working targets"), Meshes.HasFace() && Meshes.HasBody()))
+				{
+					return;
+				}
+				const FMetaHumanSkelMeshToolMeshTargets Original = MakeTargetSet(Meshes);
+				Tool->SetMeshTargets(Original);
+				AddExpectedError(TEXT("requires body archetype DNA to generate a state-driven body mesh"), EAutomationExpectedErrorFlags::Contains, 1);
+				const FMetaHumanSkelMeshToolMeshTargets Failed = Tool->RebuildTargets(EMetaHumanSkelMeshRebuildScope::Body);
+				TestNull(TEXT("Solver body output fails gracefully"), Failed.BodyMesh.Get());
+				TestFalse(TEXT("Solver body map is null"), Failed.BodyDnaMap.IsValid());
+				TestEqual(TEXT("Face carries over exactly"), Failed.FaceMesh.Get(), Original.FaceMesh.Get());
+				TestTrue(TEXT("Face map carries over exactly"), Failed.FaceDnaMap == Original.FaceDnaMap);
+				const FMetaHumanSkelMeshToolMeshTargets Attached = Tool->GetAttachedTargets();
+				TestEqual(TEXT("Pure failure keeps attached body"), Attached.BodyMesh.Get(), Original.BodyMesh.Get());
+				TestTrue(TEXT("Pure failure keeps attached body map"), Attached.BodyDnaMap == Original.BodyDnaMap);
+				TestEqual(TEXT("Failure preserves committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+				const FMetaHumanSkelMeshToolMeshTargets FaceTargets = Tool->RebuildTargets(EMetaHumanSkelMeshRebuildScope::Face);
+				TStrongObjectPtr<USkeletalMesh> FaceMesh(FaceTargets.FaceMesh);
+				TestNotNull(TEXT("Face-only generation does not need body reader"), FaceMesh.Get());
+				TestEqual(TEXT("Face generation preserves committed fields"), SerializeEditState(Tool->GetCommittedState()), Baseline);
+			});
+		});
+
 		Describe("Smoke tests", [this]()
 		{
 			It("Initialize", [this]()
@@ -446,13 +771,16 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 						*SkelMeshToolTest::DescribeBuffer(Committed.BodyStateData), *SkelMeshToolTest::DescribeBuffer(Fixture.Seed.BodyStateData)),
 					SkelMeshToolTest::AreBuffersEqual(Committed.BodyStateData, Fixture.Seed.BodyStateData));
 
-				// The BODY hydrates as an identity transform, so it serializes back to the seed bytes. The FACE
-				// does not: Initialize runs the setup pass after hydration (face-from-body, then any requested
-				// variants), which rewrites the live face state -- the live face is the seed REWORKED, and only
-				// the committed slot keeps the verbatim seed (asserted above).
-				TestTrue(TEXT("The setup pass reworked the live face state away from the seed bytes"),
-					SkelMeshToolTest::BuffersDiffer(SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState()), Fixture.Seed.FaceStateData));
-				TestTrue(TEXT("Live body state hydrates byte-for-byte from the seed"),
+				// Compare the loaded seed with restored body context; the raw archetype lacks coupled body normals.
+				const TSharedPtr<FFaceState> SeedFace = SkelMeshToolTest::RequireArchetypeFaceState(*this);
+				if (!SeedFace.IsValid() || !TestTrue(TEXT("Deserialize seed face"), SeedFace->Deserialize(Fixture.Seed.FaceStateData)))
+				{
+					return;
+				}
+				const TSharedRef<FFaceState> ExpectedFace = StateOps::FaceFromBodyCore(*SeedFace, *Fixture.Tool->GetBodyState());
+				TestTrue(TEXT("Loaded face matches the seed with restored body context"),
+					SkelMeshToolTest::AreBuffersEqual(SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState()), SkelMeshToolTest::SerializeFaceState(*ExpectedFace)));
+				TestTrue(TEXT("Live body state deserializes byte-for-byte from the seed"),
 					SkelMeshToolTest::AreBuffersEqual(SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState()), Fixture.Seed.BodyStateData));
 
 				// Dirty flags start clean: a commit straight after Initialize must be a silent no-op.
@@ -474,6 +802,55 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					TestTrue(TEXT("The drag wrote the auto-attached face mesh"),
 						SkelMeshToolTest::VerticesDiffer(BaselineLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0), ChangedTolerance));
 				}
+			});
+
+			It("Initialize seeds solver states without committing", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				const UMetaHumanSkeletalMeshEditToolConfig* Config = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				if (!Config)
+				{
+					AddError(TEXT("Failed to build the shared test identity config"));
+					return;
+				}
+
+				TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
+				FRecorder Recorder;
+				Recorder.Observe(Tool.Get());
+				UMetaHumanSkeletalMeshEditTool::FInitParams Params{ .Config = Config };
+				if (!TestTrue(TEXT("Empty-state initialization succeeds"), Tool->Initialize(Params)))
+				{
+					return;
+				}
+				TestEventSequence(TEXT("Initialization emits no recorded edit events"), Recorder, {});
+				if (!TestTrue(TEXT("Fixture has a body solver"), Tool->IsBodyModelValid()))
+				{
+					return;
+				}
+
+				const FSharedBuffer FaceBaseline = Tool->GetCommittedState().FaceStateData;
+				const FSharedBuffer BodyBaseline = Tool->GetCommittedState().BodyStateData;
+				TestTrue(TEXT("Face baseline is populated"), FaceBaseline.GetSize() > 0);
+				TestTrue(TEXT("Body baseline is populated"), BodyBaseline.GetSize() > 0);
+				TestTrue(TEXT("Face baseline matches live state"), SkelMeshToolTest::AreBuffersEqual(FaceBaseline, SkelMeshToolTest::SerializeFaceState(*Tool->GetFaceState())));
+				TestTrue(TEXT("Body baseline matches live state"), SkelMeshToolTest::AreBuffersEqual(BodyBaseline, SkelMeshToolTest::SerializeBodyState(*Tool->GetBodyState())));
+
+				const FMetaHumanSkelMeshToolMeshTargets Attached = Tool->GetAttachedTargets();
+				TestNull(TEXT("No face target was generated"), Attached.FaceMesh.Get());
+				TestNull(TEXT("No body target was generated"), Attached.BodyMesh.Get());
+
+				Recorder.Reset();
+				Tool->Commit();
+				TestEventSequence(TEXT("Initially clean commit is silent"), Recorder, {});
+				Recorder.Reset();
+				Tool->CommitBodyStateAndAdaptFaceState();
+				TestEventSequence(TEXT("Initially clean combined commit is silent"), Recorder, {});
+				TestTrue(TEXT("Clean commits preserve face baseline"), SkelMeshToolTest::AreBuffersEqual(FaceBaseline, Tool->GetCommittedState().FaceStateData));
+				TestTrue(TEXT("Clean commits preserve body baseline"), SkelMeshToolTest::AreBuffersEqual(BodyBaseline, Tool->GetCommittedState().BodyStateData));
 			});
 
 			It("Initialize -> drag -> mesh moved -> Commit", [this]()
@@ -603,7 +980,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					SkelMeshToolTest::BuffersDiffer(FaceBefore, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 				TestEventSequence(TEXT("Detached face edit: StateChanged only"), Recorder, { EEvent::FaceStateChanged });
 
-				// Body edit: same, and the face slot is still rewritten so both state events fire.
+				// Body edits also update face state, so both state events must fire.
 				Recorder.Reset();
 				if (!DriveBodyConstraintEdit(Fixture.Tool.Get()))
 				{
@@ -633,11 +1010,10 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				// Drop the face mesh only. The target set holds it strongly, so clear that reference too or
-				// nothing is collectable. The DNA map stays attached, leaving the mismatched pair this row covers.
+				// Clear the untracked host mesh pointer before GC, but keep the DNA map attached to test a mismatched pair.
 				TWeakObjectPtr<USkeletalMesh> WeakFaceMesh = Fixture.Meshes.FaceMesh.Get();
 				Fixture.Meshes.FaceMesh.Reset();
-				Fixture.TargetSet->FaceMesh = nullptr;
+				Fixture.TargetSet.FaceMesh = nullptr;
 				CollectGarbage(RF_NoFlags);
 				if (WeakFaceMesh.IsValid())
 				{
@@ -688,7 +1064,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				}
 
 				Fixture.TargetSet = MakeTargetSet(Fixture.Meshes);
-		Fixture.Tool->SetTargetSet(Fixture.TargetSet.Get());
+				Fixture.Tool->SetMeshTargets(Fixture.TargetSet);
 
 				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
 				{
@@ -716,9 +1092,6 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				TestNull(TEXT("CreateCombinedFaceAndBodyMesh yields null while detached"),
-					Fixture.Tool->CreateCombinedFaceAndBodyMesh(TEXT("/Engine/Transient/SkelMeshToolDetachedCombined")));
-
 				// Pre-seed the out arrays so a guard that fails to reset them is caught.
 				const FMetaHumanRigEvaluatedState BodyEval = Fixture.Tool->GetBodyState()->GetVerticesAndVertexNormals();
 				const FMetaHumanRigEvaluatedState FaceEval = Fixture.Tool->CopyFaceState()->Evaluate();
@@ -732,68 +1105,20 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				Fixture.Tool->GetDebugBoneTransforms(OutBones);
 				TestEqual(TEXT("The debug-bones out array was reset"), OutBones.Num(), 0);
 
-				TestFalse(TEXT("UpdateBodyMeshFromDnaInPlace reports failure while detached"),
-					Fixture.Tool->UpdateBodyMeshFromDnaInPlace(SharedModels->BodyArchetypeDna.ToSharedRef()));
-
-				TestNull(TEXT("ImportBodyDna yields null while detached"),
-					Fixture.Tool->ImportBodyDna(SharedModels->BodyArchetypeDna.ToSharedRef()));
+				// Require one guard diagnostic to prove detachment, not a later failure, rejected the call.
+				AddExpectedMessage(TEXT("Cannot update body mesh from DNA"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				TestFalse(TEXT("ApplyBodyDnaToTarget reports failure while detached"),
+					Fixture.Tool->ApplyBodyDnaToTarget(SharedModels->BodyArchetypeDna.ToSharedRef()));
 
 				TestEventSequence(TEXT("Every detached guard is silent"), Recorder, {});
+
+				// Detached ApplyBodyDna still commits and broadcasts OnCommitted; only target-update guards stay silent.
+				TestTrue(TEXT("ApplyBodyDna commits while detached"),
+					Fixture.Tool->ApplyBodyDna(SharedModels->BodyArchetypeDna.ToSharedRef()));
+
+				TestEventSequence(TEXT("The detached ApplyBodyDna still commits"), Recorder, { EEvent::Committed });
 			});
 
-			It("SetMetaHumanBodyTypeWithPrebuiltMesh duplicates, re-attaches, and skips OnBodyMeshUpdated", [this]()
-			{
-				if (!SharedModels || !PristineMeshes)
-				{
-					return;
-				}
-
-				FToolFixture Fixture = PrepareToolFixture();
-				if (!Fixture.IsUsable())
-				{
-					return;
-				}
-
-				// The prebuilt is another working duplicate. Same topology only: the tool keeps its old DNA
-				// map, so a different-topology prebuilt is a hazard this row does not cover.
-				UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture Prebuilt = SkelMeshToolTest::MakeWorkingMeshes(/*bInFace*/ false, /*bInBody*/ true);
-				if (!Prebuilt.HasBody())
-				{
-					AddError(TEXT("Failed to build the prebuilt body mesh"));
-					return;
-				}
-
-				const TArray<FVector3f> OriginalTargetLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.Meshes.BodyMesh.Get(), 0);
-
-				FRecorder Recorder;
-				Recorder.Observe(Fixture.Tool.Get());
-
-				// BlendableBody keeps the body parametric so the constraint edit below still works.
-				USkeletalMesh* OutBodyMesh = nullptr;
-				Fixture.Tool->SetMetaHumanBodyTypeWithPrebuiltMesh(EMetaHumanBodyType::BlendableBody, Prebuilt.BodyMesh.Get(), GetTransientPackage(), OutBodyMesh);
-
-				if (!TestNotNull(TEXT("A duplicate came back"), OutBodyMesh))
-				{
-					return;
-				}
-				TStrongObjectPtr<USkeletalMesh> KeepDuplicate(OutBodyMesh);
-				TestTrue(TEXT("The duplicate is a new object (not the prebuilt itself)"), OutBodyMesh != Prebuilt.BodyMesh.Get());
-				TestTrue(TEXT("The duplicate lives in the requested outer"), OutBodyMesh->GetOuter() == GetTransientPackage());
-
-				// Known issue, pinned: the body target was replaced but no OnBodyMeshUpdated fires.
-				TestEventSequence(TEXT("Face update and state pair, no BodyMeshUpdated"), Recorder,
-					{ EEvent::FaceMeshUpdated, EEvent::BodyStateChanged, EEvent::FaceStateChanged });
-
-				// A body edit now writes the duplicate. The original target is no longer written.
-				const TArray<FVector3f> DuplicateLod0 = SkelMeshToolTest::ReadLodModelVertices(OutBodyMesh, 0);
-				if (DriveBodyConstraintEdit(Fixture.Tool.Get()))
-				{
-					TestTrue(TEXT("The body edit wrote the re-attached duplicate"),
-						SkelMeshToolTest::VerticesDiffer(DuplicateLod0, SkelMeshToolTest::ReadLodModelVertices(OutBodyMesh, 0), ChangedTolerance));
-					TestTrue(TEXT("The original target is no longer written"),
-						SkelMeshToolTest::CompareVertices(OriginalTargetLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.Meshes.BodyMesh.Get(), 0), UntouchedTolerance));
-				}
-			});
 		});
 
 		Describe("Delegates", [this]()
@@ -1223,8 +1548,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				Fixture.Tool->CommitFaceState();
-				Fixture.Tool->CommitBodyState();
+				Fixture.Tool->CommitBodyStateAndAdaptFaceState();
 				Fixture.Tool->Commit();
 
 				TestEventSequence(TEXT("No OnCommitted on a clean tool"), Recorder, {});
@@ -1234,7 +1558,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					SkelMeshToolTest::AreBuffersEqual(CommittedBody, Fixture.Tool->GetCommittedState().BodyStateData));
 			});
 
-			It("CommitFaceState persists the face half and the evaluation settings, then goes clean", [this]()
+			It("Commit on a face-only edit persists the face and the evaluation settings", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -1258,7 +1582,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				Fixture.Tool->CommitFaceState();
+				Fixture.Tool->Commit();
 
 				const UMetaHumanSkeletalMeshEditTool::FEditState& Committed = Fixture.Tool->GetCommittedState();
 				TestTrue(TEXT("The committed face bytes changed"), SkelMeshToolTest::BuffersDiffer(BaselineFace, Committed.FaceStateData));
@@ -1270,65 +1594,8 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 
 				// The dirty flag cleared: a second commit is silent.
 				Recorder.Reset();
-				Fixture.Tool->CommitFaceState();
-				TestEventSequence(TEXT("A second CommitFaceState is a no-op"), Recorder, {});
-			});
-
-			It("Face-only edit does not commit through CommitBodyState", [this]()
-			{
-				if (!SharedModels || !PristineMeshes)
-				{
-					return;
-				}
-
-				FToolFixture Fixture = PrepareToolFixture();
-				if (!Fixture.IsUsable())
-				{
-					return;
-				}
-
-				const FSharedBuffer BaselineFace = Fixture.Tool->GetCommittedState().FaceStateData;
-				const FSharedBuffer BaselineBody = Fixture.Tool->GetCommittedState().BodyStateData;
-
-				// Face-only edit: the body flag must stay clean.
-				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
-				{
-					return;
-				}
-
-				FRecorder Recorder;
-				Recorder.Observe(Fixture.Tool.Get());
-
-				Fixture.Tool->CommitBodyState();
-				TestEventSequence(TEXT("CommitBodyState on a face-only edit is a no-op"), Recorder, {});
-				TestTrue(TEXT("The committed body bytes are untouched"),
-					SkelMeshToolTest::AreBuffersEqual(BaselineBody, Fixture.Tool->GetCommittedState().BodyStateData));
-				TestTrue(TEXT("The committed face bytes are untouched too (nothing committed)"),
-					SkelMeshToolTest::AreBuffersEqual(BaselineFace, Fixture.Tool->GetCommittedState().FaceStateData));
-
-				// A body edit. CommitBodyState persists only the body half even though the edit also
-				// rewrote and dirtied the face slot.
-				if (!DriveBodyConstraintEdit(Fixture.Tool.Get()))
-				{
-					return;
-				}
-				Recorder.Reset();
-				Fixture.Tool->CommitBodyState();
-
-				const UMetaHumanSkeletalMeshEditTool::FEditState& Committed = Fixture.Tool->GetCommittedState();
-				TestTrue(TEXT("The committed body bytes changed"), SkelMeshToolTest::BuffersDiffer(BaselineBody, Committed.BodyStateData));
-				TestTrue(TEXT("The committed body equals the live body"),
-					SkelMeshToolTest::AreBuffersEqual(Committed.BodyStateData, SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
-				TestTrue(TEXT("The face half is still the baseline"),
-					SkelMeshToolTest::AreBuffersEqual(BaselineFace, Committed.FaceStateData));
-				TestEventSequence(TEXT("Exactly one OnCommitted"), Recorder, { EEvent::Committed });
-
-				// The face slot is still dirty: CommitFaceState now persists it.
-				Recorder.Reset();
-				Fixture.Tool->CommitFaceState();
-				TestTrue(TEXT("The face half commits afterwards"),
-					SkelMeshToolTest::AreBuffersEqual(Fixture.Tool->GetCommittedState().FaceStateData, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
-				TestEventSequence(TEXT("Exactly one OnCommitted for the face half"), Recorder, { EEvent::Committed });
+				Fixture.Tool->Commit();
+				TestEventSequence(TEXT("A second Commit is a no-op"), Recorder, {});
 			});
 
 			It("Commit triggers a single OnCommitted", [this]()
@@ -1448,8 +1715,8 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				TestTrue(TEXT("The live face is byte-identical to the pre-Begin snapshot"),
 					SkelMeshToolTest::AreBuffersEqual(PreBeginFace, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 
-				// Compute-then-format: the delta is worth reporting on a restored-tolerance judgment, and
-				// formatting it as a sibling argument of the comparison would print it before it is written.
+				// Compute the delta before formatting it; function argument evaluation order is not guaranteed.
+				
 				float RestoreDelta = 0.0f;
 				const bool bMeshRestored = SkelMeshToolTest::CompareVertices(BaselineFaceLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.Meshes.FaceMesh.Get(), 0), RestoredTolerance, RestoreDelta);
 				TestTrue(FString::Printf(TEXT("The face mesh was reproduced back to the baseline (max delta %f)"), RestoreDelta), bMeshRestored);
@@ -1677,10 +1944,11 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				// A freshly imported mesh and a state reproduce do not agree bit-for-bit, so run one revert
-				// first and baseline against the reproduced form.
+				// Revert before capturing baselines so meshes use their reproduced form.
+				// Face restoration deserializes committed data and restores body context without another neck adaptation.
 				Fixture.Tool->RevertToCommitted();
 				const TArray<FVector3f> BaselineFaceLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
+				const FSharedBuffer BaselineFaceState = SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState());
 
 				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
 				{
@@ -1702,11 +1970,10 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				// excludes RevertToCommitted.
 				TestEventSequence(TEXT("Revert reproduces both meshes then fires the state pair"), Recorder,
 					{ EEvent::BodyMeshUpdated, EEvent::FaceMeshUpdated, EEvent::BodyStateChanged, EEvent::FaceStateChanged });
-				TestTrue(TEXT("The live face re-hydrated to the committed seed"),
-					SkelMeshToolTest::AreBuffersEqual(Fixture.Seed.FaceStateData, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
+				TestTrue(TEXT("The live face deserialized back to the committed form"),
+					SkelMeshToolTest::AreBuffersEqual(BaselineFaceState, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 
-				// Compute-then-format: the delta is worth reporting on a restored-tolerance judgment, and
-				// formatting it as a sibling argument of the comparison would print it before it is written.
+				// Compute the delta before formatting it; function argument evaluation order is not guaranteed.
 				float RestoreDelta = 0.0f;
 				const bool bMeshRestored = SkelMeshToolTest::CompareVertices(BaselineFaceLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0), RestoredTolerance, RestoreDelta);
 				TestTrue(FString::Printf(TEXT("The face mesh was reproduced back to the baseline (max delta %f)"), RestoreDelta), bMeshRestored);
@@ -1756,6 +2023,8 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 
 				TestEventSequence(TEXT("PostEditUndo reconciles then fires OnCommitted last"), Recorder,
 					{ EEvent::BodyMeshUpdated, EEvent::FaceMeshUpdated, EEvent::BodyStateChanged, EEvent::FaceStateChanged, EEvent::Committed });
+				// Compare restored serialized bytes exactly; reconciliation restores body context without repeating neck
+				// adaptation.
 				TestTrue(TEXT("The live face equals the committed content"),
 					SkelMeshToolTest::AreBuffersEqual(CommittedFace, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 
@@ -2002,6 +2271,126 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			});
 		});
 
+		Describe("DNA synchronization regressions", [this]()
+		{
+			for (const bool bFixedBody : { false, true })
+			{
+				It(bFixedBody ? "Fixed targets reconcile DNA and pending replacements" : "Parametric targets reconcile DNA and pending replacements", [this, bFixedBody]()
+				{
+					if (!SharedModels || !PristineMeshes)
+					{
+						return;
+					}
+					FInitializedToolFixture Fixture = PrepareInitializedTool(!bFixedBody);
+					if (!Fixture.IsUsable())
+					{
+						return;
+					}
+					UMetaHumanSkeletalMeshEditTool& Tool = *Fixture.Tool;
+					const auto StateOnly = Tool.GetCommittedState();
+					TestTrue(TEXT("Ordinary face attachment is solver-synced"), Tool.FaceTarget.bSyncedToActiveState);
+					TestTrue(TEXT("Ordinary body attachment is solver-synced"), Tool.BodyTarget.bSyncedToActiveState);
+
+					int32 Invalidations = 0;
+					const FDelegateHandle Handle = Tool.OnTargetsInvalidated.AddLambda([&]() { ++Invalidations; });
+					Tool.RevertToCommitted();
+					TestEqual(TEXT("State-only restoration stays in place"), Invalidations, 0);
+					TestTrue(TEXT("Same face attachment"), Tool.GetAttachedTargets().FaceMesh == Fixture.FaceMesh.Get());
+
+					// Simulate transaction-restored state with a stale true sync flag; cover state to DNA without executing
+					// editor undo.
+					Tool.CommittedEditState.bHasFaceDNA = true;
+					Tool.CommittedEditState.FaceDNABuffer = { 1 };
+					bool bFacePendingDuringBodyUpdate = false;
+					const FDelegateHandle BodyHandle = Tool.OnBodyMeshUpdated.AddLambda([&](bool)
+					{
+						bFacePendingDuringBodyUpdate = !Tool.FaceTarget.bSyncedToActiveState;
+					});
+					Tool.PostEditUndo();
+					TestEqual(TEXT("State to DNA notifies in either mode"), Invalidations, 1);
+					TestFalse(TEXT("Restored DNA forces face unsynced"), Tool.FaceTarget.bSyncedToActiveState);
+					TestTrue(TEXT("Unchanged body remains synced"), Tool.BodyTarget.bSyncedToActiveState);
+					if (!bFixedBody)
+					{
+						TestTrue(TEXT("Pending flag precedes body reproduction callbacks"), bFacePendingDuringBodyUpdate);
+					}
+					Tool.OnBodyMeshUpdated.Remove(BodyHandle);
+
+					Tool.SetMeshTargets(Fixture.TargetSet);
+					TestFalse(TEXT("DNA attachment remains unsynced"), Tool.FaceTarget.bSyncedToActiveState);
+					TestEqual(TEXT("Attachment does not recursively invalidate"), Invalidations, 1);
+					Tool.CommittedEditState.FaceDNABuffer = { 2 };
+					Tool.FaceTarget.bSyncedToActiveState = true;
+					Tool.PostEditUndo();
+					TestEqual(TEXT("DNA A to B invalidates even with a stale true flag"), Invalidations, 2);
+					TestFalse(TEXT("DNA A to B marks face pending"), Tool.FaceTarget.bSyncedToActiveState);
+
+					Tool.CommittedEditState = StateOnly;
+					Tool.PostEditUndo();
+					TestEqual(TEXT("DNA to state retains replacement requirement"), Invalidations, 3);
+					TestFalse(TEXT("No host leaves face pending"), Tool.FaceTarget.bSyncedToActiveState);
+					const auto Rebuilt = Tool.RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope::Invalidated);
+					TStrongObjectPtr<USkeletalMesh> RebuiltFace(Rebuilt.FaceMesh);
+					TestNotNull(TEXT("State face replacement succeeds"), Rebuilt.FaceMesh.Get());
+					TestTrue(TEXT("State replacement restores solver sync"), Tool.FaceTarget.bSyncedToActiveState);
+					TestTrue(TEXT("Body outside replacement scope is retained"), Rebuilt.BodyMesh == Fixture.BodyMesh.Get());
+					TestEqual(TEXT("Rebuild does not invalidate recursively"), Invalidations, 3);
+
+					// Failure after invalidation detaches the requested half and retains its pending flag.
+					Tool.FaceTarget.bSyncedToActiveState = false;
+					Tool.OuterForGeneratedAssets = nullptr;
+					AddExpectedError(TEXT("has no valid outer for generated assets"), EAutomationExpectedErrorFlags::Contains, 1);
+					const auto Failed = Tool.RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope::Invalidated);
+					TestNull(TEXT("Failed face detached"), Failed.FaceMesh.Get());
+					TestFalse(TEXT("Failed face stays pending"), Tool.FaceTarget.bSyncedToActiveState);
+					TestTrue(TEXT("Failure preserves body sync"), Tool.BodyTarget.bSyncedToActiveState);
+					Tool.OnTargetsInvalidated.Remove(Handle);
+					Tool.RevertToCommitted();
+					TestFalse(TEXT("No-listener reconcile retains pending face"), Tool.FaceTarget.bSyncedToActiveState);
+
+					Tool.SetMeshTargets(Fixture.TargetSet);
+					Tool.BodyTarget.bSyncedToActiveState = false;
+					Tool.RevertToCommitted();
+					TestTrue(TEXT("Body-only invalidation does not invalidate state face"), Tool.FaceTarget.bSyncedToActiveState);
+					TestFalse(TEXT("Body-only pending flag retained"), Tool.BodyTarget.bSyncedToActiveState);
+				});
+			}
+
+			It("Live face operations mutate state and preserve committed DNA", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+				UMetaHumanSkeletalMeshEditTool& Tool = *Fixture.Tool;
+				Fixture.ClearTargets();
+				DriveFaceGizmoEdit(&Tool);
+				TestTrue(TEXT("Commit face DNA"), Tool.CommitFaceDna(SharedModels->FaceArchetypeDna.ToSharedRef(), true));
+				const TArray<uint8> Dna = Tool.GetCommittedState().FaceDNABuffer;
+				const FSharedBuffer Before = SkelMeshToolTest::SerializeFaceState(*Tool.GetFaceState());
+				DriveFaceGizmoEdit(&Tool);
+				DriveFaceGizmoEdit(&Tool);
+				TestTrue(TEXT("DNA does not reject state edits"), SkelMeshToolTest::BuffersDiffer(Before, SkelMeshToolTest::SerializeFaceState(*Tool.GetFaceState())));
+				Tool.AddFaceLandmark(0);
+				Tool.RemoveFaceLandmark(Tool.GetFaceLandmarks().Num() - 1);
+				Tool.ApplyFaceEvaluationSettings(Tool.GetFaceEvaluationSettings());
+				Tool.ApplyEyelashesAndTeethProperties(0, {}, true, false, ELodUpdateOption::LOD0Only);
+				Tool.SetBodyGlobalDeltaScale(Tool.GetBodyGlobalDeltaScale());
+				Tool.ResetFaceNeckRegion();
+				Tool.BeginInteraction();
+				Tool.CancelInteraction();
+				Tool.SetEyelashesVariant(Tool.CopyFaceState(), 0); // Candidate-only mutation.
+				Tool.Commit();
+				TestEqual(TEXT("State commit preserves DNA bytes"), Tool.GetCommittedState().FaceDNABuffer, Dna);
+				Tool.RevertToCommitted();
+			});
+		});
+
 		Describe("DNA", [this]()
 		{
 			It("ApplyFaceDna fires one mesh update and never a state change", [this]()
@@ -2022,25 +2411,19 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				// bInResettingToArchetypeDNA=true: the input is the archetype DNA, so the DNA-vs-state
-				// comparison is skipped.
-				bool bUpdatedFaceMesh = false;
-				USkeletalMesh* InOutFaceMesh = nullptr;
-				const TSharedPtr<IDNAReader> Applied = Fixture.Tool->ApplyFaceDna(
-					UMetaHumanSkeletalMeshEditTool::FEditState(), *SharedModels, SharedModels->FaceArchetypeDna.ToSharedRef(),
-					ELodUpdateOption::LOD0Only, /*bInResettingToArchetypeDNA*/ true, bUpdatedFaceMesh, InOutFaceMesh);
+				// Use archetype DNA with bInUpdateDescendentFaceJoints=true to model a reset-to-archetype application.
+				const bool bApplied = Fixture.Tool->ApplyFaceDna(
+					SharedModels->FaceArchetypeDna.ToSharedRef(), ELodUpdateOption::LOD0Only, /*bInUpdateDescendentFaceJoints*/ true);
 
-				TestTrue(TEXT("A DNA reader came back"), Applied.IsValid());
-				TestTrue(TEXT("The face mesh was updated"), bUpdatedFaceMesh);
-				TestNotNull(TEXT("The in-out mesh was set"), InOutFaceMesh);
+				TestTrue(TEXT("The face DNA was applied"), bApplied);
 
-				// Applying DNA is not a state change.
-				TestEventSequence(TEXT("One FaceMeshUpdated, nothing else"), Recorder, { EEvent::FaceMeshUpdated });
+				// Applying DNA commits and patches the target without changing solver FaceState or emitting FaceStateChanged.
+				TestEventSequence(TEXT("One Committed, one FaceMeshUpdated, nothing else"), Recorder, { EEvent::Committed, EEvent::FaceMeshUpdated });
 				TestTrue(TEXT("The live face state is byte-identical"),
 					SkelMeshToolTest::AreBuffersEqual(FaceStateBefore, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 			});
 
-			It("ApplyFaceDna while detached returns null and stays silent", [this]()
+			It("ApplyFaceDna while detached commits and invalidates instead of touching meshes", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -2058,57 +2441,50 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				bool bUpdatedFaceMesh = true;   // pre-set so an untouched out-param cannot pass
-				USkeletalMesh* InOutFaceMesh = nullptr;
-				const TSharedPtr<IDNAReader> Applied = Fixture.Tool->ApplyFaceDna(
-					UMetaHumanSkeletalMeshEditTool::FEditState(), *SharedModels, SharedModels->FaceArchetypeDna.ToSharedRef(),
-					ELodUpdateOption::LOD0Only, /*bInResettingToArchetypeDNA*/ true, bUpdatedFaceMesh, InOutFaceMesh);
+				int32 InvalidationCount = 0;
+				const FDelegateHandle InvalidatedHandle =
+					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
 
-				TestFalse(TEXT("No DNA comes back while detached"), Applied.IsValid());
-				TestFalse(TEXT("The out flag reports no mesh update"), bUpdatedFaceMesh);
-				TestEventSequence(TEXT("The detached path is silent"), Recorder, {});
+				const bool bApplied = Fixture.Tool->ApplyFaceDna(
+					SharedModels->FaceArchetypeDna.ToSharedRef(), ELodUpdateOption::LOD0Only, /*bInUpdateDescendentFaceJoints*/ true);
+
+				// Detached ApplyFaceDna commits DNA and invalidates the face target for host replacement without touching meshes.
+				TestTrue(TEXT("The detached apply still commits"), bApplied);
+				TestEqual(TEXT("The face target was invalidated once"), InvalidationCount, 1);
+				TestEventSequence(TEXT("One Committed and no mesh updates"), Recorder, { EEvent::Committed });
+
+				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
 			});
 
-			It("ImportBodyDna creates a new transient mesh and does not re-attach it", [this]()
+			It("ApplyBodyDna commits compatible DNA", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
 					return;
 				}
 
-				// ImportBodyDna builds against the body skeleton, which only Initialize seeds.
+				// Body DNA is committed without creating a mesh; mesh-creation assertions do not apply.
 				FInitializedToolFixture Fixture = PrepareInitializedTool();
 				if (!Fixture.IsUsable())
 				{
 					return;
 				}
 
-				// Compatible DNA: a fresh transient mesh, distinct from the attached target.
-				USkeletalMesh* Imported = Fixture.Tool->ImportBodyDna(SharedModels->BodyArchetypeDna.ToSharedRef());
-				if (!TestNotNull(TEXT("Compatible body DNA imports a mesh"), Imported))
-				{
-					return;
-				}
-				TStrongObjectPtr<USkeletalMesh> KeepImported(Imported);
-				TestTrue(TEXT("The imported mesh is a new object"), Imported != Fixture.BodyMesh.Get());
+				TestTrue(TEXT("Compatible body DNA commits"), Fixture.Tool->ApplyBodyDna(SharedModels->BodyArchetypeDna.ToSharedRef()));
 
-				// Not re-attached: a body edit still writes the original target and leaves the imported mesh
-				// untouched.
-				const TArray<FVector3f> ImportedLod0 = SkelMeshToolTest::ReadLodModelVertices(Imported, 0);
+				// The commit leaves the attached body target editable: a later body edit still writes it.
 				const TArray<FVector3f> AttachedLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0);
 				if (DriveBodyConstraintEdit(Fixture.Tool.Get()))
 				{
-					TestTrue(TEXT("The body edit wrote the original attached target"),
+					TestTrue(TEXT("The body edit wrote the attached target"),
 						SkelMeshToolTest::VerticesDiffer(AttachedLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), ChangedTolerance));
-					TestTrue(TEXT("The imported mesh is byte-untouched"),
-						SkelMeshToolTest::CompareVertices(ImportedLod0, SkelMeshToolTest::ReadLodModelVertices(Imported, 0), UntouchedTolerance));
 				}
 
 				// Incompatible face DNA is rejected. Occurrences=0 (at-least-once, count unpinned): the
 				// compatibility guard logs from MetaHumanSkeletalMeshUtils, a lower layer, and pinning its
 				// exact log cadence would couple this row to that layer's internals.
 				AddExpectedMessage(TEXT("Joint count mismatch"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-				TestNull(TEXT("Incompatible face DNA is rejected"), Fixture.Tool->ImportBodyDna(SharedModels->FaceArchetypeDna.ToSharedRef()));
+				TestFalse(TEXT("Incompatible body DNA is rejected"), Fixture.Tool->ApplyBodyDna(SharedModels->FaceArchetypeDna.ToSharedRef()));
 			});
 		});
 	});

@@ -16,7 +16,7 @@
 namespace UE::MetaHuman::Construction
 {
 	// ------------------------------------------------------------------------
-	// Identity models. Archetype DNA readers travel with the result so later operations use the same readers.
+	// Identity models retain archetype DNA readers for later operations.
 	// ------------------------------------------------------------------------
 	FIdentityModels CreateIdentityModels(const FIdentityModelInitParams& InParams)
 	{
@@ -60,10 +60,9 @@ namespace UE::MetaHuman::Construction
 	}
 
 	// ------------------------------------------------------------------------
-	// Static mesh-from-DNA creation. These functions do not broadcast mesh updates; the UCLASS wrappers
-	// call them without broadcasting mesh-update delegates.
+	// Mesh creation from DNA. Neither these functions nor their tool wrappers broadcast mesh updates.
 	// ------------------------------------------------------------------------
-	USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, UObject* InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+	USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 	{
 		const FName FaceMeshName = MakeUniqueObjectName(InOuter, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 		const FString FullPackagePath = InOuter->GetPackage()->GetName();
@@ -83,7 +82,7 @@ namespace UE::MetaHuman::Construction
 		return CreatedFaceMesh;
 	}
 
-	USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, UObject* InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+	USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 	{
 		const FName BodyMeshName = MakeUniqueObjectName(InOuter, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
 		const FString FullPackagePath = InOuter->GetPackage()->GetName();
@@ -106,51 +105,27 @@ namespace UE::MetaHuman::Construction
 	// ------------------------------------------------------------------------
 	// Working-mesh construction.
 	// ------------------------------------------------------------------------
-	void GetFaceAndBodySkeletalMeshes(const FEditState& InState, const FCreationParams& InParams, USkeletalMesh*& OutFaceMesh, USkeletalMesh*& OutBodyMesh)
+	USkeletalMesh* GenerateFaceSKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams)
 	{
 		const FName FaceMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
-		const FName BodyMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
+		USkeletalMesh* FaceMesh = nullptr;
 		bool bFaceMeshCreatedFromDNA = false;
-		bool bBodyMeshCreatedFromDNA = false;
-
-		// Re-create the face mesh from DNA if blendshapes are present.
 		if (InState.bHasFaceDNA)
 		{
 			TArray<uint8> FaceDNABuffer = InState.FaceDNABuffer;
 			TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
-
 			if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() > 0)
 			{
-				FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
-				OutFaceMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.FaceSkeleton));
-				if (OutFaceMesh)
+				const FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
+				FaceMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.FaceSkeleton));
+				if (FaceMesh)
 				{
-					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(OutFaceMesh, FaceDNAReader, true /*bIsFaceMesh*/);
+					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(FaceMesh, FaceDNAReader, true /*bIsFaceMesh*/);
 					bFaceMeshCreatedFromDNA = true;
 				}
 				else
 				{
 					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details.");
-				}
-			}
-		}
-
-		// Re-create the body mesh from DNA if it's a fixed body type.
-		if (InState.bFixedBodyType && InState.bHasBodyDNA)
-		{
-			TArray<uint8> BodyDNABuffer = InState.BodyDNABuffer;
-			if (TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer); BodyDNAReader.IsValid())
-			{
-				FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
-				OutBodyMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.BodySkeleton));
-				if (OutBodyMesh)
-				{
-					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(OutBodyMesh, BodyDNAReader, false /*bIsFaceMesh*/);
-					bBodyMeshCreatedFromDNA = true;
-				}
-				else
-				{
-					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Body Skeletal Mesh from DNA");
 				}
 			}
 		}
@@ -164,7 +139,7 @@ namespace UE::MetaHuman::Construction
 				if (ArchetypeMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(ArchetypeMesh, ArchetypeDnaReader, true /*bIsFaceMesh*/);
-					OutFaceMesh = DuplicateObject(ArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
+					FaceMesh = DuplicateObject(ArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
 				}
 				else
 				{
@@ -173,7 +148,38 @@ namespace UE::MetaHuman::Construction
 			}
 			else
 			{
-				OutFaceMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.FaceArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, FaceMeshName);
+				FaceMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.FaceArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, FaceMeshName);
+			}
+		}
+
+		if (!FaceMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Face Skeletal Mesh");
+		}
+		return FaceMesh;
+	}
+
+	USkeletalMesh* GenerateBodySKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams)
+	{
+		const FName BodyMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
+		USkeletalMesh* BodyMesh = nullptr;
+		bool bBodyMeshCreatedFromDNA = false;
+		if (InState.bHasBodyDNA)
+		{
+			TArray<uint8> BodyDNABuffer = InState.BodyDNABuffer;
+			if (TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer); BodyDNAReader.IsValid())
+			{
+				const FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
+				BodyMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.BodySkeleton));
+				if (BodyMesh)
+				{
+					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(BodyMesh, BodyDNAReader, false /*bIsFaceMesh*/);
+					bBodyMeshCreatedFromDNA = true;
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Body Skeletal Mesh from DNA");
+				}
 			}
 		}
 
@@ -186,7 +192,7 @@ namespace UE::MetaHuman::Construction
 				if (ArchetypeMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(ArchetypeMesh, ArchetypeDnaReader, false /*bIsFaceMesh*/);
-					OutBodyMesh = DuplicateObject(ArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
+					BodyMesh = DuplicateObject(ArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
 				}
 				else
 				{
@@ -195,11 +201,16 @@ namespace UE::MetaHuman::Construction
 			}
 			else
 			{
-				OutBodyMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.BodyArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, BodyMeshName);
+				BodyMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.BodyArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, BodyMeshName);
 			}
 		}
 
-		check(OutFaceMesh && OutBodyMesh);
+		if (!BodyMesh)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Body Skeletal Mesh");
+		}
+
+		return BodyMesh;
 	}
 
 	// ------------------------------------------------------------------------

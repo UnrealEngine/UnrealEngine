@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/NotNull.h"
 #include "Templates/Function.h"
@@ -50,12 +52,8 @@ struct FMetaHumanSkeletalMeshUtils
 	FRIEND_ENUM_CLASS_FLAGS(EUpdateFlags);
 
 	/**
-	 * Updates the input Skeletal Mesh with the DNA data passed by the reader.
-	 * The update flags specify which DNA information needs to be updated; the rest is ignored.
-	 * 
-	 * Note that the Skeletal Mesh will be rebuilt, and InOutDNAToSkelMeshMap is reassigned to a freshly created map via USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh() at the end of this function. It is not updated in place.
-	 *
-	 * InOutDNAToSkelMeshMap should be a valid map for the current input DNA reader and skel mesh, see USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh()
+	 * Updates only requested DNA channels and rebuilds the mesh; InOutDNAToSkelMeshMap must match the reader/mesh.
+	 * Adopts only a valid, nonempty CreateMapForUpdatingNeutralMesh result; otherwise warns and retains the old map.
 	 */
 	UE_API static void UpdateSkelMeshFromDNA(
 		TSharedRef<IDNAReader> InDNAReader, 
@@ -136,16 +134,40 @@ struct FMetaHumanSkeletalMeshUtils
 		FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
 		EMetaHumanCharacterOrientation InCharacterOrientation);
 	
-	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source ref pose */
+	/**
+	 * Uses an explicit DNA-joint-to-bone mapping instead of FDNAToSkelMeshMap; skips INDEX_NONE entries.
+	 * Returns empty when input counts disagree with each other, the reader, or the mapping.
+	 */
+	UE_API static TArray<FTransform> GetUECoordinateComponentTransforms(TNotNull<USkeletalMesh*> InSkelMesh,
+		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+		const TArray<FVector3f>& InJointPositions,
+		const TArray<FRotator3f>& InJointRotations,
+		TConstArrayView<int32> InJointToBoneIndices,
+		EMetaHumanCharacterOrientation InCharacterOrientation);
+
+	/**
+	 * Copies name-matched reference poses using FName; null InBoneNameFilter copies all matches.
+	 */
 	UE_API static TMap<FName, FTransform> UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,
-																   TNotNull<USkeletalMesh*> InTargetSkelMesh);
+																   TNotNull<USkeletalMesh*> InTargetSkelMesh,
+																   const TSet<FName>* InBoneNameFilter = nullptr);
+
+	/**
+	 * Writes neutral joint transforms to case-insensitive GetJointName(i) matches using
+	 * GetUECoordinateComponentTransforms(Y_UP), including root Y_UP to Z_UP conversion; unmatched bones keep local poses.
+	 * Returns updated local transforms by target name, or empty for mismatched counts.
+	 */
+	UE_API static TMap<FName, FTransform> UpdateBindPoseFromJointTransforms(const TArray<FVector3f>& InJointTranslations,
+																			const TArray<FRotator3f>& InJointRotations,
+																			TSharedRef<IDNAReader> InArchetypeDna,
+																			TNotNull<USkeletalMesh*> InTargetSkelMesh);
 
 	// Optional caller-supplied material policy applied to a face mesh's materials during PopulateSkelMeshData.
 	// Use the overload without FMaterialPolicy to leave the imported materials untouched.
 	using FMaterialPolicy = TFunctionRef<void(TArray<FSkeletalMaterial>&)>;
 
 	// Attach DNA + finalize (face: optional material policy + recompute tangents; body: PostEditChange).
-	// Raw completion only (no dependency wiring). Callers apply dependency wiring separately.
+	// Callers connect dependencies separately.
 	UE_API static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh);
 	UE_API static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh, FMaterialPolicy InFaceMaterialPolicy);
 

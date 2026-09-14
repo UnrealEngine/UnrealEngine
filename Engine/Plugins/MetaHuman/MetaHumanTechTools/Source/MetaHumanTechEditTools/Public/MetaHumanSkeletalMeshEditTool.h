@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Memory/SharedBuffer.h"
 
@@ -35,14 +36,59 @@ class UMetaHumanSkeletalMeshEditToolConfig;
 struct FMetaHumanIdentityBodyMesh;
 struct FMetaHumanRigEvaluatedState;
 
+namespace UE::MetaHuman::MeshOps
+{
+	// Face bind-pose source: fixed catalog combined mesh, parametric state joint transforms, or empty; see SkeletalMeshToolInternal.h.
+	struct FFaceBindPoseSource;
+}
+
 // Delegates
 DECLARE_MULTICAST_DELEGATE(FMetaHumanSkelMeshToolStateChanged);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMetaHumanSkelMeshToolMeshUpdated, bool /*bNeedsUpdateComponent*/);
-DECLARE_MULTICAST_DELEGATE(FMetaHumanSkelMeshToolMeshTargetsChanged);
+/**
+ * Requests one host RebuildTargetsAndAttach call to replace invalidated targets.
+ * Attachment does not broadcast this event; DNA targets remain solver-unsynced.
+ */
+DECLARE_MULTICAST_DELEGATE(FMetaHumanSkelMeshToolTargetsInvalidated);
+
+/** How much of the target set RebuildTargets(AndAttach) regenerates from committed state. */
+enum class EMetaHumanSkelMeshRebuildScope : uint8
+{
+	/** Regenerate both targets from committed state. This is the default scope. */
+	All,
+	/** Regenerate only the face target. */
+	Face,
+	/** Regenerate only the body target. */
+	Body,
+	/** Regenerate only targets whose synced-to-active-state flag is false. */
+	Invalidated,
+};
 
 /**
- * How face-from-body updates adapt the neck against a combined head+body source.
- * Presence of this data on the tool selects the neck-adapt algorithm; absence selects the state-driven algorithm.
+ * Host retains meshes/maps and attaches weak views through SetMeshTargets or RebuildTargetsAndAttach; retain meshes through
+ * reachable reflected references, AddReferencedObjects, or TStrongObjectPtr.
+ * Mark transactional containing properties NonTransactional: undo does not restore unreflected maps.
+ */
+USTRUCT()
+struct FMetaHumanSkelMeshToolMeshTargets
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> FaceMesh;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> BodyMesh;
+
+	/** DNA map for face mesh updates. Not reflected. */
+	TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap;
+
+	/** DNA map for body mesh updates. Not reflected; the host retains it with the mesh. */
+	TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap;
+};
+
+/**
+ * Uses the combined head/body source for neck adaptation when set; otherwise uses state-driven face-from-body updates.
  */
 struct FMetaHumanSkelMeshToolNeckAdaptParams
 {
@@ -54,44 +100,8 @@ struct FMetaHumanSkelMeshToolNeckAdaptParams
 };
 
 /**
- * The working face and body meshes, plus the DNA maps used to reproduce them. One per character.
- *
- * The host's per-character data owns this object; the edit tool references the same instance. Everyone shares
- * one object instead of copying the values, because copies went stale whenever a mesh was swapped.
- *
- * The meshes are reflected, so any holder keeps them alive. The DNA maps are not UObjects, so they ride along
- * unreflected. NonTransactional: undo must not rewind the meshes without the maps beside them.
- */
-UCLASS(MinimalAPI, Transient)
-class UMetaHumanSkelMeshTargetSet : public UObject
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(NonTransactional)
-	TObjectPtr<USkeletalMesh> FaceMesh;
-
-	UPROPERTY(NonTransactional)
-	TObjectPtr<USkeletalMesh> BodyMesh;
-
-	/** DNA map for face reproduction. Not reflected. */
-	TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap;
-
-	/** DNA map for solver-driven body meshes. Null after a fixed-body swap. Not reflected. */
-	TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap;
-};
-
-/**
- * Coordinates identity models, state operations, mesh reproduction, imports, and transactions.
- *   - Identity model management (face + body states)
- *   - State and mesh changes are centralized so this class controls delegate ordering.
- *   - Face/body sculpting (gizmos, landmarks, blending, constraints)
- *   - Import / fit / conform / DNA
- *   - Physics asset generation
- *
- * The inherited OnCommitted fires after a commit or PostEditUndo, but NOT for RevertToCommitted or
- * CancelInteraction: neither writes the committed slot, so the host's mirror is still accurate.
+ * Coordinates models, sculpting, meshes, imports, physics assets, transactions, and delegate order.
+ * OnCommitted follows commits and PostEditUndo, not revert/cancel, which leave committed state and the host's saved copy unchanged.
  */
 UCLASS(MinimalAPI, Transient)
 class UMetaHumanSkeletalMeshEditTool : public UCharacterEditToolBase
@@ -209,14 +219,11 @@ public:
 		FSoftObjectPath FaceSkeleton;
 		FSoftObjectPath BodySkeleton;
 
-		/** Identity models retained for state hydration and undo reconciliation. */
+		/** Identity models used to restore states from saved data and after undo. */
 		TSharedPtr<FIdentityModels> IdentityModels;
 
 		/** Neck-adapt data; unset -> state-driven face-from-body. */
 		TOptional<FMetaHumanSkelMeshToolNeckAdaptParams> NeckAdaptParams;
-
-		/** False when the body mesh is a prebuilt asset rather than deformed from BodyState. */
-		bool bBodyMeshDrivenByState = true;
 	};
 
 	/** Shallow snapshot (shared refs) of both live states. */
@@ -228,43 +235,22 @@ public:
 
 public:
 
-	/** 
-	 * Constructs empty live-state containers; UObject ownership controls the tool lifetime. 
-	 * Creates an empty editing tool. Use Initialize before operations that require identity models or mesh targets. 
-	 * The object is owned by the UObject system and must be used on the editor/game thread. 
+	/**
+	 * Creates empty live states; call Initialize before using identity models.
+	 * Use on the editor/game thread and retain through UObject references.
 	 */
 	UMetaHumanSkeletalMeshEditTool();
-
-	/**
-	 * True when this tool has a parametric (sculptable) body model. False for a fixed body-mesh character: the
-	 * body is a prebuilt asset and the config builds no body solver, so parametric body editing is unavailable.
-	 *
-	 * These self-guard on this and no-op entirely when it is false: BlendBodyRegion, SetBodyConstraints,
-	 * SetBodyGlobalDeltaScale, ResetParametricBody, ParametricFitToCompatibilityBody, ApplyBodyState,
-	 * SetMetaHumanBodyType, ReproduceBody, CommitBodyState, UpdatePhysicsAssetFromBodyState and
-	 * GetDebugBoneTransforms.
-	 *
-	 * Commit is a partial guard, not a no-op: it drops only the body half and still commits the face, clears the
-	 * face dirty flag and broadcasts NotifyCommitted. A fixed-body character therefore persists its face edits
-	 * normally, leaving CommittedEditState::BodyStateData empty - which is what HydrateStates expects to find.
-	 *
-	 * The conform and DNA-fit entry points (ConformBody, SetBodyJoints, SetBodyMesh, ParametricFitToDnaBody,
-	 * FitToBodyDna, SetToTargetPosedState, GetBodyDnaFromCurrentState) do NOT self-guard - they drive the solver
-	 * directly and the solver-less body state check()s on evaluation and serialization. Callers MUST test this
-	 * before invoking those, and before offering any body UI.
-	 */
-	UE_API bool HasBodyModel() const;
 
 	/** Broadcast after the live face state changes. Broadcasts occur on the editor/game thread. */
 	FMetaHumanSkelMeshToolStateChanged OnFaceStateChanged;
 	/** Broadcast after the live body state changes. Face-coupled operations may broadcast the face delegate afterward. */
 	FMetaHumanSkelMeshToolStateChanged OnBodyStateChanged;
-	/** Broadcast after the face mesh is reproduced. The boolean requests component refresh when true. */
+	/** Broadcast after the face mesh is updated. The boolean requests component refresh when true. */
 	FMetaHumanSkelMeshToolMeshUpdated OnFaceMeshUpdated;
-	/** Broadcast after the body mesh is reproduced. The boolean requests component refresh when true. */
+	/** Broadcast after the body mesh is updated. The boolean requests component refresh when true. */
 	FMetaHumanSkelMeshToolMeshUpdated OnBodyMeshUpdated;
-	/** Broadcast after a fixed-body selection replaces the current mesh targets. */
-	FMetaHumanSkelMeshToolMeshTargetsChanged OnMeshTargetsChanged;
+	/** Broadcast when target identity changes or a target becomes out of sync with active state. */
+	FMetaHumanSkelMeshToolTargetsInvalidated OnTargetsInvalidated;
 
 	// =========================================================================
 	// Internal tool logic preserves state, mesh, and delegate invariants.
@@ -273,11 +259,7 @@ public:
 	static FIdentityModels CreateIdentityModels(const FIdentityModelInitParams& InParams);
 
 	/**
-	 * Optional extensions layered onto the archetype model after the base face/body build.
-	 *
-	 * Each entry is independent, and unset means "leave that part of the archetype alone" - which is not the same
-	 * as applying an empty or none variant over it. New things that extend the model belong here rather than as
-	 * further loose fields on FInitParams.
+	 * Optional, independent face variants; unset settings preserve existing variants rather than clear them.
 	 */
 	struct FInitExtensionParams
 	{
@@ -312,34 +294,36 @@ public:
 		/** Outer package for the generated skeletal-mesh assets. */
 		TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
 
-		/**
-		 * The host-owned target set this tool populates and then works through. Required: the host outlives the
-		 * tool and keeps the generated meshes alive through it, so the tool never owns them outright.
-		 */
-		TNotNull<UMetaHumanSkelMeshTargetSet*> TargetSet;
+		// Host-owned targets are attached after Initialize through RebuildTargetsAndAttach.
 
 		/** Optional additions layered onto the archetype; all unset builds the archetype as authored. */
 		FInitExtensionParams Extensions;
 	};
 
 	/**
-	 * Brings the tool up for one character: derives the creation and setup parameters from InParams.Config,
-	 * builds and attaches the working face/body meshes, hydrates the live states from InParams.InitialState,
-	 * and runs the reproduction pass (body, face-from-body, then any requested variants).
-	 *
-	 * Returns false when the config cannot produce the meshes - a config whose identity models fail to build, or
-	 * whose fixed body catalog does not resolve to a usable mesh pair. Failures are logged; the tool is left
-	 * uninitialized and must not be used. On success InParams.TargetSet holds the created meshes.
-	 *
-	 * Call once. Editor/game thread only.
+	 * Call once on the editor/game thread to initialize live and committed state from InParams; no targets are generated.
+	 * Logs failures and returns false; do not use the tool after failure.
 	 */
 	UE_API bool Initialize(const FInitParams& InParams);
 
-	/** The shared target set, or null once the tool has been shut down. */
-	UE_API UMetaHumanSkelMeshTargetSet* GetMeshTargets() const;
+	/** Returns the currently attached targets. */
+	UE_API FMetaHumanSkelMeshToolMeshTargets GetAttachedTargets() const;
 
-	/** Supplies the shared target set used by direct tool fixtures and host initialization. */
-	UE_API void SetTargetSet(UMetaHumanSkelMeshTargetSet* InTargetSet);
+	/**
+	 * Builds scoped targets from committed state without attaching; keeps other targets, including live edits, and returns
+	 * null mesh/map pairs for failures.
+	 * Committed state stays unchanged; host retains meshes/maps, protects meshes from GC, and manages live-preview consistency.
+	 */
+	[[nodiscard]] UE_API FMetaHumanSkelMeshToolMeshTargets RebuildTargets(EMetaHumanSkelMeshRebuildScope InScope) const;
+
+	/**
+	 * Rebuilds and weakly attaches scoped targets; failures detach, while DNA targets remain solver-unsynced.
+	 * Leaves out-of-scope targets unchanged.
+	 */
+	[[nodiscard]] UE_API FMetaHumanSkelMeshToolMeshTargets RebuildTargetsAndAttach(EMetaHumanSkelMeshRebuildScope InScope = EMetaHumanSkelMeshRebuildScope::All);
+
+	/** Supplies the host-owned targets to the tool's weak views. */
+	UE_API void SetMeshTargets(const FMetaHumanSkelMeshToolMeshTargets& InTargets);
 
 	/** Returns the fixed body catalog from the initialized config. */
 	UE_API TConstArrayView<FMetaHumanIdentityBodyMesh> GetAvailableBodyMeshes() const;
@@ -347,17 +331,19 @@ public:
 	/** Returns the currently selected fixed body name. */
 	UE_API FName GetSelectedBodyMesh() const;
 
-	/** Replaces the selected fixed body and re-adapts the face to its combined mesh. */
+	/**
+	 * Commits the fixed-body selection and, when neck-adapt data exists, its adapted face state in one transaction.
+	 * Invalidates the body target for host replacement.
+	 */
 	UE_API bool SetFixedBodyMesh(FName InBodyMeshName);
 
+	/** True when the live BodyState is solver-backed: the identity models exist and carry a body model. */
+	UE_API bool IsBodyModelValid() const;
 
 	/** Creates a face mesh from the supplied reader. Returns null if construction fails; the caller supplies the outer and owns the UObject result. Editor/game thread only. */
 	static USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 	/** Creates a body mesh from the supplied reader. Returns null if construction fails; the caller supplies the outer and owns the UObject result. Editor/game thread only. */
 	static USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
-
-	/** Imports compatible body data into a new body mesh. Returns null when the body target is absent or incompatible. The reader is caller-owned. Editor/game thread only. */
-	USkeletalMesh* ImportBodyDna(TSharedRef<IDNAReader> InBodyDNAReader);
 
 	/** Creates a physics asset from the archetype and body state. Returns the created asset or null on failure; the result follows normal UObject ownership. Editor/game thread only. */
 	UPhysicsAsset* CreatePhysicsAssetForCharacter(UPhysicsAsset* InArchetype, const FString& InCharacterName, TNotNull<UObject*> InOuter, const FBodyState& InBodyState) const;
@@ -417,73 +403,60 @@ public:
 
 	/** Starts an interaction by snapshotting live face and body state. No transaction or delegate broadcast occurs. */
 	UE_API void BeginInteraction();
-	/** Ends an interaction, discards its snapshots, and commits dirty halves through the tool-owned transaction path. */
+	/** Ends an interaction, discards its snapshots, and commits dirty face/body states through the tool-owned transaction path. */
 	UE_API void EndInteraction();
-	/** Restores the interaction snapshots and reproduces attached meshes without a transaction or OnCommitted broadcast. Missing snapshots make this a no-op. */
+	/** Restores the interaction snapshots and updates attached meshes without a transaction or OnCommitted broadcast. Missing snapshots make this a no-op. */
 	UE_API void CancelInteraction();
 
-	/** 
-	 * Sets one face gizmo's position from InState, reproduces the face mesh, marks face state dirty, 
-	 * and broadcasts a face-state change. Returns evaluated gizmo positions; bounds and symmetry follow the flags. 
-	 * Editor/game thread only. 
+	/**
+	 * Sets a gizmo position from InState, updates the target, marks face state dirty, and broadcasts its change.
+	 * Returns evaluated gizmo positions; flags control bounds/symmetry. Editor/game thread only.
 	 */
 	UE_API TArray<FVector3f> SetFaceGizmoPosition(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
 	
-	/** 
-	 * Sets one face gizmo's rotation from InState, reproduces the face mesh, marks face state dirty, 
-	 * and broadcasts a face-state change. Returns evaluated gizmo positions; bounds and symmetry follow the flags. 
-	 * Editor/game thread only. 
+	/**
+	 * Sets a gizmo rotation from InState, updates the target, marks face state dirty, and broadcasts its change.
+	 * Returns evaluated gizmo positions; flags control bounds/symmetry. Editor/game thread only.
 	 */
 	TArray<FVector3f> SetFaceGizmoRotation(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, const FVector3f& InRotation, bool bInSymmetric, bool bInEnforceBounds);
 	
-	/** 
-	 * Sets one face gizmo's scale from InState, reproduces the face mesh, marks face state dirty, 
-	 * and broadcasts a face-state change. Returns evaluated gizmo positions; bounds and symmetry follow the flags. 
-	 * Editor/game thread only. 
+	/**
+	 * Sets a gizmo scale from InState, updates the target, marks face state dirty, and broadcasts its change.
+	 * Returns evaluated gizmo positions; flags control bounds/symmetry. Editor/game thread only.
 	 */
 	TArray<FVector3f> SetFaceGizmoScale(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds);
 
-	/** 
-	 * Translates one face landmark from InState, reproduces the face mesh, marks face state dirty, and broadcasts 
-	 * a face-state change. Returns evaluated landmark positions; symmetry follows the flag. Editor/game thread only. 
+	/**
+	 * Translates one landmark from InState, updates the target, marks face state dirty, and broadcasts its change.
+	 * Returns evaluated landmark positions; the flag controls symmetry. Editor/game thread only.
 	 */
 	UE_API TArray<FVector3f> TranslateFaceLandmark(TSharedRef<const FFaceState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
 
 	/**
-	 * Translates each indexed face landmark by its corresponding delta, reproduces the face mesh, marks face state dirty, 
-	 * and broadcasts one face-state change. The arrays are consumed during the call and must correspond by index. 
-	 * Editor/game thread only. 
+	 * Translates indexed landmarks, updates the target, marks face state dirty, and broadcasts one face-state change.
+	 * Reads matching index/delta arrays during the call. Editor/game thread only.
 	 */
 	void TranslateFaceLandmarks(const TArray<int32>& InLandmarkIndices, const TArray<FVector3f>& InDeltas);
 
 	/**
-	 * Adds a landmark referring to InMeshVertexIndex to the live face state, marks face state dirty, and
-	 * broadcasts a face-state change. Landmarks do not change geometry, so no mesh reproduction or MeshUpdated
-	 * broadcast occurs.
-	 *
-	 * Returns the positions of ALL landmarks on the live face state after the add - not just the new one -
-	 * evaluated against the current face vertices. One entry per landmark, ordered by landmark index: the same
-	 * indices RemoveFaceLandmark and TranslateFaceLandmark take, so the returned array can be used directly to
-	 * redraw the landmark set without a follow-up query. Callers that only want the mutation may discard it.
+	 * Adds a landmark for InMeshVertexIndex, marks face state dirty, and broadcasts its change without geometry updates or
+	 * MeshUpdated.
+	 * Returns all evaluated positions in index order for redraw and RemoveFaceLandmark/TranslateFaceLandmark.
 	 */
 	UE_API TArray<FVector3f> AddFaceLandmark(int32 InMeshVertexIndex);
 	/**
-	 * Removes the landmark at InLandmarkIndex (in the range 0 - NumLandmarks-1) from the live face state, marks
-	 * face state dirty, and broadcasts a face-state change. Landmarks do not change geometry, so no mesh
-	 * reproduction or MeshUpdated broadcast occurs.
-	 *
-	 * Returns the positions of the REMAINING landmarks, evaluated against the current face vertices, in the same
-	 * landmark-index order as AddFaceLandmark. Note the removal re-indexes every landmark after InLandmarkIndex,
-	 * so previously held indices must be refreshed from this result.
+	 * Removes InLandmarkIndex (0 through NumLandmarks-1), marks face state dirty, and broadcasts its change without geometry
+	 * updates or MeshUpdated.
+	 * Returns remaining evaluated positions in index order; refresh stored indices because later indices shift.
 	 */
 	UE_API TArray<FVector3f> RemoveFaceLandmark(int32 InLandmarkIndex);
 
-	/** Replaces face model coefficients, reproduces the face mesh, marks face state dirty, and broadcasts a face state change. The input is read during the call. */
+	/** Replaces face model coefficients, updates the face mesh, marks face state dirty, and broadcasts a face state change. The input is read during the call. */
 	void SetFaceModelCoefficients(const TArray<float>& InCoefficients);
 
-	/** 
-	 * Blends a face region from the supplied start and preset states. On success, installs the result, reproduces the face mesh, marks it dirty, and broadcasts. 
-	 * If blending returns no result, the live state is unchanged and current gizmo positions are returned. Editor/game thread only. 
+	/**
+	 * Blends supplied face states; success installs the result, updates the target, marks state dirty, and broadcasts.
+	 * Failure keeps live state and returns current gizmo positions. Editor/game thread only.
 	 */
 	TArray<FVector3f> BlendFaceRegion(
 		int32 InRegionIndex, 
@@ -492,9 +465,9 @@ public:
 		TConstArrayView<float> InPresetWeights, 
 		EBlendOptions InBlendOptions, 
 		bool bInBlendSymmetrically);
-	/** 
-	 * Blends a body region from the supplied start and preset states. On success, reproduces the body and dependent face, marks body state dirty, 
-	 * and broadcasts body then face changes; returns current body gizmos. Editor/game thread only. 
+	/**
+	 * Blends supplied body states; success updates body/face, marks body state dirty, and broadcasts body then face changes.
+	 * Returns current body gizmos. Editor/game thread only.
 	 */
 	TArray<FVector3f> BlendBodyRegion(
 		int32 InRegionIndex, 
@@ -503,31 +476,33 @@ public:
 		const TArray<TSharedPtr<const FBodyState>>& InPresetStates, 
 		TConstArrayView<float> InPresetWeights);
 
-	/** Replaces body constraints with InConstraints, reproduces body and dependent face meshes, marks body state dirty, 
-	 * and broadcasts body then face changes. The input is read during the call. Editor/game thread only. 
+	/**
+	 * Reads InConstraints to replace body constraints, update body/face, mark body state dirty, and broadcast body then face
+	 * changes.
+	 * Editor/game thread only.
 	 */
 	void SetBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& InConstraints);
-	/** Sets the body's global delta scale, reproduces body and dependent face meshes, marks body state dirty, 
-	 * and broadcasts body then face changes. Editor/game thread only. 
+	/**
+	 * Sets body global delta scale, updates body/face, marks body state dirty, and broadcasts body then face changes.
+	 * Editor/game thread only.
 	 */
 	void SetBodyGlobalDeltaScale(float InDelta);
 
-	/** Applies face evaluation settings, reproduces the face mesh, marks face state dirty, and broadcasts a face state change. The input is not retained. */
+	/** Applies face evaluation settings, updates the face mesh, marks face state dirty, and broadcasts a face state change. The input is not retained. */
 	void ApplyFaceEvaluationSettings(const FMetaHumanSkelMeshToolFaceEvaluationSettings& InFaceEvaluationSettings);
-	/** Applies requested eyelash and teeth variants, reproduces the face mesh, marks face state dirty, and broadcasts a face state change. */
+	/** Applies requested eyelash and teeth variants, updates the face mesh, marks face state dirty, and broadcasts a face state change. */
 	void ApplyEyelashesAndTeethProperties(int32 InEyelashesVariantIndex, const FTeethVariantParams& InTeethParams, bool bInApplyEyelashes, bool bInApplyTeeth, ELodUpdateOption InLodUpdateOption);
 
-	/** Resets the live face state, reproduces the face mesh, marks face state dirty, and broadcasts a face-state change. Editor/game thread only. */
+	/** Resets the live face state, updates the face mesh, marks face state dirty, and broadcasts a face-state change. Editor/game thread only. */
 	void ResetFace();
 	/**
-	 * Reverts the live face state's neck region and re-aligns it to the body (face-from-body pass with a
-	 * neutral update). Reproduces the face mesh, marks face state dirty, and broadcasts face-state changes.
-	 * Editor/game thread only.
+	 * Resets the live neck region and adapts it to the body with a neutral-pose update.
+	 * Updates the face target, and broadcasts face changes. Editor/game thread only.
 	 */
 	void ResetFaceNeckRegion();
-	/** Resets the live body state, reproduces body and dependent face meshes, marks body state dirty, and broadcasts body then face changes. Editor/game thread only. */
+	/** Resets the live body state, updates body and dependent face meshes, marks body state dirty, and broadcasts body then face changes. Editor/game thread only. */
 	void ResetParametricBody();
-	/** Fits a non-blendable body to the compatibility body and reproduces dependent meshes. Returns true when applied and false when already blendable. */
+	/** Fits a non-blendable body to the compatibility body and updates dependent meshes. Returns true when applied and false when already blendable. */
 	bool ParametricFitToCompatibilityBody();
 
 	// =========================================================================
@@ -545,11 +520,12 @@ public:
 	// State application, reproduces meshes, and broadcasts; commits persist into CommittedEditState.
 	// =========================================================================
 
-	/** Installs a copy of InState, reproduces the face mesh, marks face state dirty, and broadcasts a face state change. */
+	/** Installs a copy of InState, updates the face mesh, and broadcasts a face state change. */
 	void ApplyFaceState(TSharedRef<const FFaceState> InState);
-	/** 
-	 * Installs a copy of InState, optionally evaluates its pose, reproduces dependent meshes using InUpdateMode, 
-	 * and writes debug transforms when requested. The input is not mutated. Marks body state dirty and broadcasts body then face changes. 
+	/**
+	 * Copies InState, optionally evaluates its pose and returns debug transforms, and updates dependent meshes with
+	 * InUpdateMode.
+	 * Leaves input unchanged, marks body state dirty, and broadcasts body then face changes.
 	 */
 	void ApplyBodyState(const FBodyState& InState, EBodyMeshUpdateMode InUpdateMode, bool bInEvaluateBodyPose, TArray<FTransform>& OutDebugBoneTransforms);
 	/** Applies InState only when the body mesh is state-driven. Otherwise it performs no mesh or state update. The input is not mutated. */
@@ -565,38 +541,28 @@ public:
 	/** Sets the label used by commit transactions. An empty label selects the default per-commit labels. */
 	void SetTransactionLabel(const FText& InLabel);
 
-	/** 
-	 * Serializes the live face half into CommittedEditState under a transaction. No-op when clean. 
-	 * Commits the face half in an internal transaction. Clean state is a no-op; successful commit broadcasts OnCommitted. Editor/game thread only. 
+	/**
+	 * Commits body and adapted face, clears both dirty flags, and broadcasts OnCommitted once; target sync flags stay
+	 * unchanged.
 	 */
-	void CommitFaceState();
+	void CommitBodyStateAndAdaptFaceState();
 
-	/** 
-	 * Serializes the live body half into CommittedEditState under a transaction. No-op when clean.
-	 * Commits the body half in an internal transaction. Clean state is a no-op; 
-	 * serialization failure leaves committed state unchanged and does not broadcast. 
+	/**
+	 * Commits dirty face/body state in one transaction and broadcasts OnCommitted; clean state is a no-op.
+	 * Body serialization failure can leave only the face committed.
 	 */
-	void CommitBodyState();
-
-	/** 
-	 * Full commit: both halves + evaluation settings/texture index, one transaction. No-op when clean. 
-	 * Commits dirty face and body halves in one internal transaction. Clean state is a no-op; 
-	 * body serialization failure can commit only the face half. Successful commit broadcasts OnCommitted. */
 	void Commit();
 
-	/** 
-	 * Discards live divergence entirely: re-hydrates live from CommittedEditState, reproduces the
-	 * attached meshes, broadcasts state-changed only (no OnCommitted, no transaction).
-	 * Re-hydrates live state from committed state, reconciles attached meshes, and broadcasts state-changed delegates. 
-	 * It does not broadcast OnCommitted or open a transaction.
+	/**
+	 * Restores committed state and updates solver-synced targets in place.
+	 * Requests host replacement for DNA or unsynced targets in either body mode.
 	 */
 	void RevertToCommitted();
 
 	//~Begin UCharacterEditToolBase interface
 	/**
-	 * Detaches the working meshes and drops the identity models. Undo transactions outlive the editing
-	 * session, so releasing the models here is what makes a post-teardown ReconcileAfterUndo a no-op
-	 * (it early-returns on invalid models) instead of reproducing into released resources.
+	 * Detaches targets and releases identity models so later undo cannot update released meshes.
+	 * ReconcileAfterUndo calls ReconcileToCommittedState, which returns when models are absent.
 	 */
 	virtual void Shutdown() override;
 	//~End UCharacterEditToolBase interface
@@ -670,25 +636,6 @@ public:
 	// =========================================================================
 
 	/** 
-	 * Applies InFaceDna and returns the merged reader used for the face, or nullptr when 
-	 * no compatible face target exists, the Dna is incompatible, or face Dna merging fails. 
-	 * It writes bOutFaceMeshWasUpdated and OutFaceMesh when a face mesh is updated. 
-	 * When InFaceDna has blendshapes, it creates a new face skeletal mesh, replaces 
-	 * the stored face mesh target, creates a fresh face Dna map, and returns that mesh through OutFaceMesh. 
-	 * Joint-only Dna updates the existing face mesh in place and returns that mesh through OutFaceMesh. 
-	 * The returned raw mesh pointer is not owned by this function; normal UObject ownership applies. 
-	 * This is UObject/editor/game-thread work and is not thread-safe. 
-	 */
-	TSharedPtr<IDNAReader> ApplyFaceDna(
-		const FEditState& InEditState, 
-		const FIdentityModels& InIdentityModels, 
-		TSharedRef<IDNAReader> InFaceDna, 
-		ELodUpdateOption InLodUpdateOption, 
-		bool bInResettingToArchetypeDNA, 
-		bool& bOutFaceMeshWasUpdated, 
-		USkeletalMesh*& OutFaceMesh);
-	
-	/** 
 	 * Aligns face and body reader data using the current live face/body states and optional reference data. 
 	 * Returns the delegated reader or an unset pointer when the underlying alignment cannot produce one; 
 	 * inputs are shared, not retained, and the call is const but not thread-safe. 
@@ -714,28 +661,39 @@ public:
 	 */
 	TSharedPtr<IDNAReader> GetBodyDnaFromCurrentState(TSharedPtr<IDNAReader> InBaseDna) const;
 	
-	/** Updates the attached body mesh from compatible reader data in place. Returns false when no body target exists or the update fails. */
-	bool UpdateBodyMeshFromDnaInPlace(TSharedRef<IDNAReader> InBodyDNAReader);
+	/** The committed face DNA. Null when the character has none or the buffer fails to parse. */
+	TSharedPtr<IDNAReader> GetFaceDna() const;
 
-	// =========================================================================
-	// Reconfiguration / outputs
-	// =========================================================================
+	/** The committed body DNA. Null when the character has none or the buffer fails to parse. */
+	TSharedPtr<IDNAReader> GetBodyDna() const;
 
-	/** Sets the live body type, reproduces dependent meshes using InUpdateMode, marks body state dirty, and broadcasts body then face state changes. */
-	void SetMetaHumanBodyType(EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode);
-	
-	/** 
-	 * Sets the body type, duplicates and reattaches InPrebuiltBodyMesh, and updates the face. 
-	 * Writes the duplicate to OutBodyMesh. It does not rebuild a reader map; callers own the duplicate through UObject ownership.
-	 * Re-attaches the body target internally.
+	/**
+	 * Transactionally commits compatible face DNA; without a valid parametric body model, returns false without changing state.
 	 */
-	void SetMetaHumanBodyTypeWithPrebuiltMesh(EMetaHumanBodyType InBodyType, TNotNull<USkeletalMesh*> InPrebuiltBodyMesh, TNotNull<UObject*> InMeshOuter, USkeletalMesh*& OutBodyMesh);
+	bool CommitFaceDna(TSharedRef<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints);
+
+	/** Commits compatible body DNA into the tracked edit state and persists it transactionally. */
+	bool CommitBodyDna(TSharedRef<IDNAReader> InBodyDna);
+
+	/**
+	 * Commits face DNA, then patches an attached joints-only target or requests replacement.
+	 * Without a valid parametric body model, returns false without changing state or targets.
+	 */
+	bool ApplyFaceDna(TSharedRef<IDNAReader> InFaceDna, ELodUpdateOption InLodUpdateOption, bool bInUpdateDescendentFaceJoints);
+
+	/** Commits body DNA and invalidates the body target SKM. */
+	bool ApplyBodyDna(TSharedRef<IDNAReader> InBodyDna);
+
+	/**
+	 * In-place update of the attached body target from a reader compatible with the committed body
+	 */
+	bool ApplyBodyDnaToTarget(TSharedRef<IDNAReader> InBodyDna);
+
+	/** Sets the live body type, updates dependent meshes using InUpdateMode, marks body state dirty, and broadcasts body then face state changes. */
+	void SetMetaHumanBodyType(EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode);
 	
 	/** Writes current debug bone transforms to OutDebugBoneTransforms, or clears it when no body target is available. */
 	void GetDebugBoneTransforms(TArray<FTransform>& OutDebugBoneTransforms) const;
-
-	/** Creates a combined face and body mesh at InAssetPath. Returns null when either target is unavailable or creation fails. */
-	USkeletalMesh* CreateCombinedFaceAndBodyMesh(const FString& InAssetPath) const;
 
 	/** Updates InOutPhysicsAsset from the live body state. The asset is caller-owned and mutated in place. */
 	void UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InOutPhysicsAsset) const;
@@ -751,122 +709,150 @@ public:
 protected:
 	//~Begin UCharacterEditToolBase interface
 	/**
-	 * Re-hydrates live from the undo-restored CommittedEditState, reproduces the attached meshes,
-	 * and broadcasts — the base runs this under bSuppressCommit (no nested transaction, no persist).
+	 * PostEditUndo calls ReconcileToCommittedState under bSuppressCommit.
+	 * The base then fires OnCommitted, after reconciliation's sync flags and broadcasts.
 	 */
 	virtual void ReconcileAfterUndo() override;
 	//~End UCharacterEditToolBase interface
 
 private:
-	/**
-	 * Controls the post-initialize body, face-from-body, and variant reproduction pass. Derived from the config
-	 * and the init params by Initialize; not part of the tool's public surface.
-	 */
-	struct FSetupParams
+
+	struct FGeneratedTarget
 	{
-		/** Model extensions to apply after face-from-body; carried through from FInitParams. */
-		FInitExtensionParams Extensions;
-
-		/** Evaluate the face state into the face mesh before running face-from-body. */
-		bool bEvaluateFaceStateBeforeFaceFromBody = false;
-
-		/** Update the face neutral only when face DNA is present; otherwise always update. */
-		bool bUpdateNeutralOnlyWithFaceDna = false;
+		TStrongObjectPtr<USkeletalMesh> Mesh;
+		TSharedPtr<FDNAToSkelMeshMap> DnaMap;
 	};
 
 	/**
-	 * Builds the working face/body meshes and their DNA maps from InParams, hydrates the live states from
-	 * InEditState (seeding CommittedEditState), and attaches the meshes as targets. Returns an empty result when
-	 * mesh construction or state hydration fails, leaving the tool uninitialized.
+	 * Builds a body target from committed state/config; logs detected construction failures and returns a null mesh.
 	 */
-	bool BuildMeshesAndHydrateStates(const FEditState& InEditState, const FCreationParams& InParams);
+	FGeneratedTarget GenerateBodyTarget(const TSharedPtr<const FBodyState>& InCommittedBody) const;
 
 	/**
-	 * Reproduces attached meshes, adapts face state from body state, and applies any requested variants.
-	 * It does not dirty committed state or broadcast delegates.
-	 * Missing targets cause an early no-op. Editor/game thread only.
+	 * Builds a face target from committed state/config; logs failure and returns a null mesh.
 	 */
-	void Setup(const FEditState& InEditState, const FSetupParams& InParams);
+	FGeneratedTarget GenerateFaceTarget(const TSharedPtr<const FFaceState>& InCommittedFace, const TSharedPtr<const FBodyState>& InCommittedBody) const;
 
-	/** Attaches a face mesh and its DNA map to the shared target set. */
-	void AttachFaceMeshTarget(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap);
+	/**
+	 * Fixed mode uses the selected combined mesh filtered by combined-archetype joints; parametric mode uses BodyState
+	 * neutral transforms keyed by body-archetype DNA.
+	 * Otherwise returns an empty source, so UpdateBindPose does nothing.
+	 */
+	UE::MetaHuman::MeshOps::FFaceBindPoseSource MakeFaceBindPoseSource(const FBodyState& InBodyState) const;
 
-	/** Attaches a body mesh and its DNA map to the shared target set. */
-	void AttachBodyMeshTarget(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap);
+	/**
+	 * Uses AdaptNeckState with the fixed combined mesh when neck-adapt data exists; otherwise uses FaceFromBodyCore with a
+	 * valid body model.
+	 * Returns the input unchanged when neither applies.
+	 */
+	TSharedRef<FFaceState> AdaptFaceStateToBody(const TSharedRef<FFaceState>& InFaceState, const FBodyState& InBodyState) const;
 
-	/** Re-adapts the face after a fixed body mesh replacement and returns whether the face state was rebuilt. */
-	bool RebuildFaceForFixedBody();
+	/** Restores derived body evaluation inputs without fitting or baking the authored neck deltas again. */
+	bool RestoreFaceBodyContext(FFaceState& InOutFace, const FBodyState& InBody, const FEditState& InEditState) const;
 
-	/** Reproduces the face mesh and broadcasts MeshUpdated when a target is attached. */
+	/** Sets the weak face target view; marks it synchronized only when no DNA is committed and both mesh and map are supplied. DNA attachments remain solver-unsynced. */
+	void SetFaceMeshTarget(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap);
+
+	/** Sets the weak body target view; marks it synchronized only when no DNA is committed and both mesh and map are supplied. DNA attachments remain solver-unsynced. */
+	void SetBodyMeshTarget(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap);
+
+	/**
+	 * Writes an already-adapted face state to its target, with bind-pose sync when requested; does not adapt or broadcast.
+	 * Returns false without a mesh or map.
+	 */
+	bool ReproduceAdaptedFaceIntoTarget(const FFaceState& InAdaptedFaceState);
+
+	/** Updates the face mesh and broadcasts MeshUpdated when a target is attached. */
 	void ReproduceFace(const FMetaHumanRigEvaluatedState& InFaceEval, ELodUpdateOption InLodUpdateOption);
 
-	/** Reproduces the body mesh and broadcasts MeshUpdated when a target is attached. */
+	/** Updates the body mesh and broadcasts MeshUpdated when a target is attached. */
 	void ReproduceBody(const FMetaHumanRigEvaluatedState& InBodyEval, ELodUpdateOption InLodUpdateOption, bool bInUpdateDnaState);
 
 	/**
-	 * Derives a new face state from the current body state (via neck-adapt when NeckAdaptParams is set, or
-	 * FaceFromBodyCore otherwise) and reproduces the dependent face mesh.
-	 * Internal operation: preserves the tool's state and mesh-update contract.
-	 * ReproduceFaceAfterBody -> OnFaceMeshUpdated(false). Callers fire the state-changed pair.
+	 * Parses committed face DNA to patch joints, skin weights, and DNA, then updates from live face state and broadcasts
+	 * OnFaceMeshUpdated once.
+	 * Skips absent targets/maps, absent or unreadable DNA, and DNA with blend shapes.
+	 */
+	void ApplyFaceDnaToTarget(ELodUpdateOption InLodUpdateOption);
+
+	/**
+	 * Derives face state through neck adaptation when NeckAdaptParams is set, otherwise through FaceFromBodyCore, then
+	 * updates its target.
+	 * ReproduceFaceAfterBody precedes OnFaceMeshUpdated(false); callers send applicable state events.
 	 */
 	void UpdateFaceFromBody(ELodUpdateOption InLodUpdateOption, bool bInUpdateNeutral);
 
 	/**
-	 * Resolves the combined head+body mesh the neck-adapt algorithm runs against, or null when the caller-supplied
-	 * catalog lookup cannot produce one. Requires NeckAdaptParams to be set. Logs the failure, so callers only need
-	 * to skip their neck-adapt work; every neck-adapt path routes through here so they all fail identically.
+	 * Requires NeckAdaptParams; resolves its combined head/body mesh or logs and returns null. Callers must skip adaptation
+	 * on failure.
 	 */
 	USkeletalMesh* ResolveNeckAdaptCombinedMesh() const;
 
+	/**
+	 * Undo/revert restores state and fixed-body context, then updates synced targets; changed selections, DNA (including A
+	 * to B), or unsynced targets (including DNA to state) need host replacement.
+	 * Marks both targets before callbacks and invalidates once only when needed.
+	 */
+	void ReconcileToCommittedState();
+
+	/** Config-derived environment: everything except the identity states and DNA. */
+	bool InitFromConfig(const FInitParams& InParams, FEditState& InOutEditState);
+
+	/**
+	 * Initializes live states and writes default or upgraded identity-state buffers back to InOutEditState when needed.
+	 */
+	bool InitIdentityStates(FEditState& InOutEditState, const FInitExtensionParams& InExtensions);
+
+	/**
+	 * Creates states from saved data or empty-buffer defaults without installing them.
+	 * Callers migrate v1 states and adapt default faces.
+	 */
+	bool MaterializeStatesFromEditState(
+		const FEditState& InEditState,
+		const FInitExtensionParams& InExtensions,
+		TSharedPtr<FFaceState>& OutFaceState,
+		TSharedPtr<FBodyState>& OutBodyState) const;
+
+	/** Reads the attached weak target references. */
+	USkeletalMesh* GetFaceMeshTarget() const;
+	USkeletalMesh* GetBodyMeshTarget() const;
+	TSharedPtr<FDNAToSkelMeshMap> GetFaceDnaMap() const;
+	TSharedPtr<FDNAToSkelMeshMap> GetBodyDnaMap() const;
+
+	/**
+	 * Requests bind-pose sync in parametric mode; missing body-archetype DNA makes the write a no-op and Initialize warns
+	 * once.
+	 * Fixed mode requests sync only with committed face DNA; otherwise the face is already neck-adapted to the catalog body.
+	 */
+	bool ShouldUpdateNeutralOnReproduce() const;
 
 private:
 
-	// Identity models for this editing context (seeded by Initialize from FCreationParams). Stored so
-	// RevertToCommitted/ReconcileAfterUndo can re-hydrate the live states with no caller on the stack.
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FMetaHumanSkeletalMeshEditToolSpec;
+#endif
+
 	TSharedPtr<FIdentityModels> IdentityModels;
 
 	/** Identity configuration used to resolve fixed body selections. */
 	UPROPERTY()
 	TObjectPtr<const UMetaHumanSkeletalMeshEditToolConfig> Config;
 
-	/**
-	 * Combined mesh corresponding to the current fixed body selection. Reflected for GC keep-alive but
-	 * NonTransactional, for the same reason TargetSet is: it is runtime state re-derived from the selected body,
-	 * and its two companions - the attached body target and ActiveFixedBodyMeshName below - are not restored by
-	 * undo either. Letting the transaction buffer rewind this one alone would neck-adapt the face against a
-	 * different body than the one actually attached. ReconcileAfterUndo re-resolves it alongside them.
-	 */
-	UPROPERTY(NonTransactional)
-	TObjectPtr<USkeletalMesh> FixedBodyCombinedMesh;
-
-	/** Runtime name of the body represented by the currently attached fixed-body mesh target and combined mesh. */
-	FName ActiveFixedBodyMeshName;
-
-	/**
-	 * Outer for the meshes this tool generates, from Initialize. A fixed-body swap duplicates the catalog mesh
-	 * into it rather than attaching the catalog asset directly: the preview-material tool writes its dynamic
-	 * instances into the attached mesh's slots, which would otherwise dirty shared content.
-	 */
+	// Outer for the meshes this tool generates, from Initialize.
 	UPROPERTY()
 	TObjectPtr<UObject> OuterForGeneratedAssets;
 
-	/**
-	 * The host-owned targets, supplied by Initialize. NonTransactional so undo cannot swap the tool onto a
-	 * different set. Null before Initialize and after Shutdown, which makes a post-teardown reconcile a no-op.
-	 */
-	UPROPERTY(NonTransactional)
-	TObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet;
-
-	// Serialized state
+	// Last committed state
 	UPROPERTY()
 	FMetaHumanSkelMeshToolEditState CommittedEditState;
 	
 	// Live state
 	TSharedRef<FFaceState> FaceState;
 	TSharedRef<FBodyState> BodyState;
-	TSharedPtr<IDNAReader> FaceDna;     // hydrated from CommittedEditState.FaceDNABuffer
-	TSharedPtr<IDNAReader> BodyDna;     // hydrated from CommittedEditState.BodyDNABuffer
 	FMetaHumanSkelMeshToolFaceEvaluationSettings FaceEvaluationSettings;
+
+	/** Extensions retained for creating states during target generation. */
+	FInitExtensionParams Extensions;
 
 	// Interaction helpers
 	TSharedPtr<FFaceState> InteractionFaceSnapshot;   // live snapshot at BeginInteraction (drag baseline)
@@ -874,43 +860,34 @@ private:
 	bool bFaceDirtySinceCommit = false;               // cheap no-op-commit gate (no byte compare per drag)
 	bool bBodyDirtySinceCommit = false;
 
-	// Read through the shared set above, so there is no second copy to fall out of step.
-	USkeletalMesh* GetFaceMeshTarget() const;
-	USkeletalMesh* GetBodyMeshTarget() const;
-	TSharedPtr<FDNAToSkelMeshMap> GetFaceDnaMap() const;
-	TSharedPtr<FDNAToSkelMeshMap> GetBodyDnaMap() const;
+	/** Weak view of one attached target. The host-owned target set keeps the UObject alive. */
+	struct FMetaHumanSkelMeshEditTarget
+	{
+		TWeakObjectPtr<USkeletalMesh> Mesh;
+		TWeakPtr<FDNAToSkelMeshMap> DnaMap;
+		// Eligible for solver reproduction, not an assertion that a DNA build is incomplete.
+		bool bSyncedToActiveState = false;
+	};
 
-	// Merged head+body mesh used for fast outfit resizing while editing (LOD0 only). GC via reflection;
-	// Internal tool logic preserves state, mesh, and delegate invariants.
+	FMetaHumanSkelMeshEditTarget FaceTarget;
+	FMetaHumanSkelMeshEditTarget BodyTarget;
+
+	// Merged head+body mesh used for fast outfit resizing while editing (LOD0 only).
 	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<USkeletalMesh> PreviewMergedHeadAndBodyMesh;
 
-	// Non-reflected plain data.
+	// Non-reflected companion mapping for PreviewMergedHeadAndBodyMesh; the same live-edit invariant applies.
 	UE::MetaHuman::FMergedMeshMapping PreviewMergedMeshMapping;
+
+	// Combined mesh corresponding to the current fixed body selection.
+	UPROPERTY(NonTransactional)
+	TObjectPtr<USkeletalMesh> FixedBodyCombinedMesh;
+
+	// Nontransactional observation for reconciliation; CommittedEditState owns the selection.
+	FName LastMaterializedFixedBodyName = NAME_None;
 
 	// Set -> face-from-body runs the neck-adapt algorithm; unset -> state-driven.
 	TOptional<FMetaHumanSkelMeshToolNeckAdaptParams> NeckAdaptParams;
-
-	// False when the body mesh is a prebuilt asset rather than deformed from BodyState.
-	bool bBodyMeshDrivenByState = true;
-
-	/** Whether fixed-body face adaptation should update the neutral face mesh. */
-	bool bUpdateNeutralOnlyWithFaceDna = false;
-
-	// False when there is no body solver (fixed body-mesh mode), making BodyState an inert placeholder that must
-	// not be evaluated or serialized - FState::Serialize/Deserialize/GetVerticesAndVertexNormals all check() a
-	// solver state. Derived from FIdentityModels::Body at Initialize.
-	bool bHasBodyModel = true;
-
-	// Skeletons the DNA-driven mesh construction paths assign to meshes they create.
-	//
-	// KNOWN GAP: Initialize() does not populate FCreationParams::FaceSkeleton/BodySkeleton (the identity config
-	// has no skeleton properties), so on any tool created through it both stay empty. They are only consumed by
-	// ApplyFaceDna's blendshape branch (CreateFaceMeshFromDna) and ImportBodyDna (CreateBodyMeshFromDna), which
-	// therefore build meshes with no skeleton assigned. Either the config must author them or they should be
-	// derived from the built archetype meshes - unresolved, see the original TODO.
-	FSoftObjectPath FaceSkeleton;
-	FSoftObjectPath BodySkeleton;
 };
 
 #undef UE_API

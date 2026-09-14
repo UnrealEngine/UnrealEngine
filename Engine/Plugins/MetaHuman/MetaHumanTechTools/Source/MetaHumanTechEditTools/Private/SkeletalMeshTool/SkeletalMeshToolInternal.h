@@ -14,7 +14,7 @@ class UPhysicsAsset;
 namespace UE::MetaHuman
 {
 	// ------------------------------------------------------------------------
-	// StateOps. Pure transforms on FState, DNA, and identity-model values.
+	// StateOps. Operations on FState, DNA, and identity models; no mesh updates.
 	// ------------------------------------------------------------------------
 	namespace StateOps
 	{
@@ -25,24 +25,30 @@ namespace UE::MetaHuman
 		using FTeethVariantParams = UMetaHumanSkeletalMeshEditTool::FTeethVariantParams;
 		using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
 
-		// -- Hydration --
-		// Transactional: on false, NEITHER out-param is modified -- the caller's states are left exactly as
-		// they were, whichever input (face data, body data, or both) was invalid. Hydration works on internal
-		// states and publishes them only after every step (deserialize, fallback, migration) has succeeded.
-		// An EMPTY payload is NOT a failure: it is the first-run case and hydrates the archetype state.
-		bool HydrateStates(const FEditState& InState, const FIdentityModels& InIdentityModels, TSharedPtr<FFaceState>& OutFaceState, TSharedPtr<FBodyState>& OutBodyState);
-
-		// Converts version-one states in place by re-deriving the face from the body slice and writing the
-		// converted head vertices back into the body mesh, so both states are mutated. Failure can occur at different
-		// points with partial mutation; callers must discard both states after a false return.
+		// -- Migration --
+		// Migrates v1 states in place: derives the face from the body and writes converted head vertices back.
+		// Failure can partly change both states; discard both on false.
 		bool MigrateLegacyV1States(const FIdentityModels& InIdentityModels, FFaceState& InOutFaceState, FBodyState& InOutBodyState);
 
 		// -- DNA --
-		// BuildMergedFaceDna returns nullptr when either reader is invalid.
-		// Returns a merged reader, or nullptr when either input reader is invalid.
-		TSharedPtr<IDNAReader> BuildMergedFaceDna(const FIdentityModels& InIdentityModels, const FBodyState& InBodyState, const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints);
+		// Returns merged DNA, or nullptr for invalid readers or merge failure.
+		
+		TSharedPtr<IDNAReader> BuildMergedFaceDna(
+			const FIdentityModels& InIdentityModels, 
+			const FBodyState& InBodyState, 
+			const FFaceState& InFaceState, 
+			TSharedPtr<IDNAReader> InBodyDna, 
+			TSharedPtr<IDNAReader> InFaceDna, 
+			bool bInUpdateDescendentFaceJoints);
 		// Returns nullptr when the face Dna is invalid; returns the input face Dna unchanged when the reference/face Dna is incompatible or the body Dna is invalid; otherwise returns an aligned reader when alignment is needed.
-		TSharedPtr<IDNAReader> AlignFaceDnaWithBody(const FIdentityModels& InIdentityModels, TSharedPtr<IDNAReader> InFaceMeshReferenceDna, const FBodyState& InBodyState, const FFaceState& InFaceState, TSharedPtr<IDNAReader> InFaceDna, TSharedPtr<IDNAReader> InBodyDna, bool bInUpdateDescendentFaceJoints);
+		TSharedPtr<IDNAReader> AlignFaceDnaWithBody(
+			const FIdentityModels& InIdentityModels, 
+			TSharedPtr<IDNAReader> InFaceMeshReferenceDna, 
+			const FBodyState& InBodyState, 
+			const FFaceState& InFaceState, 
+			TSharedPtr<IDNAReader> InFaceDna, 
+			TSharedPtr<IDNAReader> InBodyDna, 
+			bool bInUpdateDescendentFaceJoints);
 		// Serializes the face state against a caller-supplied base reader. Returns nullptr when the base Dna
 		// is absent or face serialization returns no reader.
 		TSharedPtr<IDNAReader> FaceStateToDna(const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBaseDna);
@@ -112,9 +118,9 @@ namespace UE::MetaHuman
 		void SetHighFrequencyVariantFromTextureIndex(FFaceState& InOutFaceState, int32 InFaceTextureIndex);
 
 		// -- Fit / conform solver cores --
-		// Returns a fitted face state on success, or nullptr on failure. Remaps EHeadFitToTargetMeshes keys.
-		// Every supplied part is validated against the model's LOD0 vertex count before solving.
-		// Returns a fitted copy or nullptr when required input is missing, counts mismatch, or fitting fails.
+		// Remaps EHeadFitToTargetMeshes keys and checks LOD0 counts before fitting a copy.
+		// Returns nullptr for missing input, wrong counts, or fit failure.
+		
 		TSharedPtr<FFaceState> FitFaceToTargetVertices(const FFaceState& InState, const FIdentityModels& InIdentityModels, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InOptions);
 		// Returns a fitted copy or nullptr when fitting fails; optionally resets its neck region.
 		TSharedPtr<FFaceState> FitFaceToDna(const FFaceState& InState, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InOptions, bool bInResetNeckRegion);
@@ -128,8 +134,8 @@ namespace UE::MetaHuman
 		TSharedPtr<FBodyState> FitBodyToDna(const FBodyState& InState, TSharedRef<IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InOptions);
 		// Returns a copy with pose evaluation forced on, regardless of the base state's prior flag; returns nullptr when deserialization fails.
 		TSharedPtr<FBodyState> DeserializePosedBodyState(const FBodyState& InBaseState, const FSharedBuffer& InPosedBodyStateBuffer);
-		// nullptr when the body vertices are empty or the solve fails.
 		// Returns a fitted copy or nullptr when body vertices are empty or fitting fails.
+		
 		TSharedPtr<FFaceState> FitFaceFromBodyVertices(const FFaceState& InFaceState, const TArray<FVector3f>& InBodyVertices);
 
 		// -- Face-from-body cores. Return a new face state; UCLASS installs it, then MeshOps reproduces the mesh --
@@ -143,6 +149,7 @@ namespace UE::MetaHuman
 		// Clears both outputs on failure, including mismatched result counts; writes matching joint translations and rotations on success.
 		EImportErrorCode GetJointsForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	}
+
 
 	// ------------------------------------------------------------------------
 	// MeshOps. Mesh reproduction from StateOps values + meshes/maps + explicit environment inputs.
@@ -161,16 +168,42 @@ namespace UE::MetaHuman
 		// preview mesh = no merged-preview update.
 		// Mutates the caller-owned face mesh and optional merged preview; a null preview skips preview mutation. The shared map is synchronized if mesh update rebuilds it, and no delegate is broadcast.
 		void ReproduceFaceMesh(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InFaceState, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping);
-		// Mutates the caller-owned body mesh and optional merged preview; a null preview skips preview mutation. Updates the shared map when Dna state is written. When bInUpdateDnaState is false, temporarily writes neutral/reference-pose joint data into the body mesh and restores it before returning; this mutation window is not thread-safe. No delegate is broadcast.
-		void ReproduceBodyMesh(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateDnaState, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping);
-		// Temporarily mutates the body reference pose from state and restores it afterward; missing Dna logs a warning and leaves the mesh unchanged.
-		void UpdateBodyMeshNeutralJointsFromState(USkeletalMesh* InBodyMesh, const FBodyState& InBodyState);
-		// Copies the source bind pose into the caller-owned target face mesh; this mutates the target and does not broadcast.
-		void UpdateBindPose(USkeletalMesh* InSourceBodyMesh, USkeletalMesh* InTargetFaceMesh);
+		// Mutates the caller-owned body mesh and optional merged preview; a null preview skips preview mutation. Requires a valid, non-null body DNA map and updates it when Dna state is written. When bInUpdateDnaState is false, temporarily writes neutral/reference-pose joint data into the body mesh and restores it before returning; this mutation window is not thread-safe. No delegate is broadcast.
+		void ReproduceBodyMesh(USkeletalMesh* InBodyMesh, TSharedRef<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateDnaState, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping, TSharedRef<IDNAReader> InArchetypeBodyDna);
+		
+		// Temporarily mutates the body reference pose from state and restores it afterward.
+		void UpdateBodyMeshNeutralJointsFromState(USkeletalMesh* InBodyMesh, const FBodyState& InBodyState, TSharedRef<IDNAReader> InArchetypeBodyDna);
+		
+		/**
+		 * bUseJointTransforms selects solved BodyState neutral transforms or the fixed catalog's combined mesh.
+		 * Solved transforms may differ from the archetype; an empty source makes UpdateBindPose a no-op.
+		 */
+		struct FFaceBindPoseSource
+		{
+			// Fixed mode uses the selected catalog's combined mesh, not an attached body target.
+			// The archetype body joint filter excludes bones excludes bones absent from the reader.
+			
+			USkeletalMesh* CombinedOrBodyMesh = nullptr;
+
+			// Follow archetype body DNA joint order; initialization does not validate it.
+			TArray<FVector3f> JointTranslations;
+			TArray<FRotator3f> JointRotations;
+			bool bUseJointTransforms = false;
+
+			// Joint names map transform indices and filter mesh-sourced sync.
+			// Uses body-archetype DNA in parametric mode and combined-archetype DNA in fixed mode.
+			TSharedPtr<IDNAReader> ArchetypeBodyDna;
+		};
+
+		// Writes face bind pose from joint transforms or name-matched source-mesh bones, filtered when archetype DNA is supplied.
+		// Empty sources do nothing; no delegate is broadcast.
+		void UpdateBindPose(const FFaceBindPoseSource& InSource, USkeletalMesh* InTargetFaceMesh);
 
 		// -- Face-from-body reproduction. UCLASS installs the StateOps face-state result before calling this --
-		// Reproduces the installed face state after face-from-body evaluation, then optionally updates the face bind pose from the body. Caller-owned meshes and map are mutated. Preview mutation requires both InPreviewMergedHeadAndBody and InPreviewMergedMeshMapping to be valid; a missing mapping prevents a valid preview update. No delegate is broadcast.
-		void ReproduceFaceAfterBody(USkeletalMesh* InFaceMesh, USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InInstalledFaceState, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateNeutral, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping);
+		// Updates caller-owned face mesh/map from installed, evaluated state, then optionally syncs bind pose from
+		// state/config, not the body target.
+		// Preview updates need both mesh and mapping; no delegate is broadcast.
+		void ReproduceFaceAfterBody(USkeletalMesh* InFaceMesh, const FFaceBindPoseSource& InBindPoseSource, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InInstalledFaceState, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateNeutral, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping);
 
 		// -- Neck adaptation. SnapshotNeckAdaptInputs reads the combined mesh; AdaptNeckState is a StateOps transform --
 		struct FNeckAdaptInputs
@@ -186,18 +219,17 @@ namespace UE::MetaHuman
 		// -- DNA apply to mesh --
 		// Mutates the caller-owned face mesh with joint, skin-weight, and Dna data, then syncs the rebuilt shared map; no delegate is broadcast.
 		void ApplyDnaToFaceMeshJointsOnly(USkeletalMesh* InFaceMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, TSharedRef<IDNAReader> InMergedDna);
-		// Returns false on reader incompatibility without applying the update; on success mutates the body mesh in place and synchronizes the rebuilt shared map.
+		// Validates the body DNA joint, LOD, mesh, and vertex counts against the target mesh and map before applying the update. On incompatibility, leaves the body mesh and shared map unchanged and returns false; on success, mutates the body mesh in place and synchronizes the rebuilt shared map.
 		bool UpdateBodyMeshFromDnaInPlace(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, TSharedRef<IDNAReader> InBodyDNAReader);
 		// Mutates the body mesh for a build, synchronizes the rebuilt shared map, and refreshes state-derived normals and mesh-description data. This function is void and does not report failures from delegated updates; if a delegated operation fails, partial mesh or map mutation may remain.
 		void UpdateBodyMeshFromDnaForBuild(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, TSharedRef<IDNAReader> InBodyDNAReader, const FBodyState& InBodyState);
 
 		// -- Conform iteration writes and debug bones --
-		//    OutDebugBoneTransforms is RESET on entry, so the failure/skip paths hand back an empty array,
-		//    never stale caller data --
-		// Resets OutDebugBoneTransforms on entry; missing body reader returns false with empty output. On success mutates both caller-owned meshes in place and returns true; both face and body reproduction use LOD0Only regardless of other reproduction options. It never broadcasts.
-		bool UpdateMeshesFromConformIteration(USkeletalMesh* InFaceMesh, USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FFaceState& InFaceState, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, const TArray<FVector3f>& InJointPositions, const TArray<FRotator3f>& InJointRotations, TArray<FTransform>& OutDebugBoneTransforms);
-		// Resets the output, then fills debug transforms when a body reader exists; a missing reader logs a warning and leaves the output empty.
-		void GetDebugBoneTransforms(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, TArray<FTransform>& OutDebugBoneTransforms);
+		// Resets OutDebugBoneTransforms, fills it from joint transforms, and updates both caller-owned meshes at LOD0Only.
+		// Returns true without broadcasting.
+		bool UpdateMeshesFromConformIteration(USkeletalMesh* InFaceMesh, USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FFaceState& InFaceState, const FBodyState& InBodyState, const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, const TArray<FVector3f>& InJointPositions, const TArray<FRotator3f>& InJointRotations, TSharedRef<IDNAReader> InArchetypeBodyDna, TArray<FTransform>& OutDebugBoneTransforms);
+		// Resets the output, then fills debug transforms from the archetype body reader.
+		void GetDebugBoneTransforms(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap, const FBodyState& InBodyState, TSharedRef<IDNAReader> InArchetypeBodyDna, TArray<FTransform>& OutDebugBoneTransforms);
 
 		// -- Physics and combined mesh --
 		// Mutates the caller-owned physics asset's body volumes and non-user constraints; user constraints are preserved, and there is no return status or delegate broadcast.
@@ -214,7 +246,6 @@ namespace UE::MetaHuman
 		// Clears both outputs on entry and on every failure, including an unmapped bone; successful outputs are sized to the reader's joint count. In non-editor builds, editor-only extraction is not performed; both outputs remain empty and the function returns Success.
 		EImportErrorCode GetJointsForBodyConformingFromMesh(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	}
-
 	// ------------------------------------------------------------------------
 	// Construction. Builds editing state, meshes, and identity models.
 	// ------------------------------------------------------------------------
@@ -226,45 +257,33 @@ namespace UE::MetaHuman
 		using FEditState = UMetaHumanSkeletalMeshEditTool::FEditState;
 		using FCreationParams = UMetaHumanSkeletalMeshEditTool::FCreationParams;
 
+		/** Loads the face mesh from face DNA or the configured archetype. Returns nullptr on failure after logging an error. */
+		USkeletalMesh* GenerateFaceSKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams);
+
+		/** Loads the body mesh from body DNA or the configured archetype. Returns nullptr on failure after logging an error. */
+		USkeletalMesh* GenerateBodySKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams);
+
 		/**
-		 * Checks the face archetype asset, then uses it to initialize the face model. Failure to load the face archetype
-		 * asset or initialize either identity model triggers a check. Optional body and combined-body archetype DNA paths
-		 * are loaded when non-empty; their readers remain unset if the optional loads fail. The returned shared pointers
-		 * refer to the initialized models.
+		 * Creates models; missing face archetype data or model-init failure triggers a check.
+		 * Loads optional body/combined DNA paths when set; failed loads leave readers null.
 		 */
 		FIdentityModels CreateIdentityModels(const FIdentityModelInitParams& InParams);
 
 		/**
-		 * Creates and populates a face skeletal mesh from InDNAReader using InSkeleton and InOuter for the generated
-		 * object name and package path. InOuter supplies the package in which the mesh is created. Returns nullptr when
-		 * mesh generation fails after logging an error; a valid result is populated with face mesh data. The function
-		 * does not broadcast a mesh update.
+		 * Creates a face mesh from InDNAReader/InSkeleton in InOuter's package without broadcasting.
+		 * Logs failure and returns nullptr.
 		 */
-		USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, UObject* InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+		USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 
 		/**
-		 * Creates and populates a body skeletal mesh from InDNAReader using InSkeleton and InOuter for the generated
-		 * object name and package path. InOuter supplies the package in which the mesh is created. Returns nullptr when
-		 * mesh generation fails after logging an error; a valid result is populated with body mesh data. The function
-		 * does not broadcast a mesh update.
+		 * Creates a body mesh from InDNAReader/InSkeleton in InOuter's package without broadcasting.
+		 * Logs failure and returns nullptr.
 		 */
-		USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, UObject* InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+		USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 
 		/**
-		 * Builds the face and body working meshes for an editing context. Face DNA with blend shapes takes precedence
-		 * for the face mesh, and fixed-body DNA takes precedence for the body mesh. Otherwise, when both
-		 * bCreateMeshFromDNA and bBuildArchetypeMeshesFromDna are true, the code attempts to create an
-		 * archetype mesh and duplicates it when creation returns one. Otherwise each mesh is duplicated from the caller-supplied archetype mesh. The generated
-		 * meshes use InParams.OuterForGeneratedAssets as their outer. The output references are required to be valid on
-		 * return; failure to produce either mesh triggers a check.
-		 */
-		void GetFaceAndBodySkeletalMeshes(const FEditState& InState, const FCreationParams& InParams, USkeletalMesh*& OutFaceMesh, USkeletalMesh*& OutBodyMesh);
-
-		/**
-		 * Duplicates InArchetype into InOuter with a unique name based on InCharacterName, then updates its body volumes
-		 * and non-user constraints from InBodyState. The returned physics asset is the duplicated UObject; ownership and
-		 * persistence follow InOuter. The archetype and outer are required by the operations used here, and the function
-		 * returns the duplicated asset after applying the body state, or nullptr when duplication fails.
+		 * Copies InArchetype into InOuter with a unique InCharacterName-based name; copy failure returns nullptr.
+		 * Applies InBodyState volumes/non-user constraints; the caller keeps the asset alive.
 		 */
 		UPhysicsAsset* CreatePhysicsAssetForCharacter(TNotNull<UPhysicsAsset*> InArchetype, const FString& InCharacterName, TNotNull<UObject*> InOuter, const FBodyState& InBodyState);
 	}

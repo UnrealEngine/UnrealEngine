@@ -45,6 +45,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolMeshOpsSpec,
 	// Rows early-return on null.
 	const UMetaHumanSkeletalMeshEditTool::FIdentityModels* SharedModels = nullptr;
 	const UE::MetaHuman::SkelMeshToolTest::FPristineMeshes* PristineMeshes = nullptr;
+	TSharedPtr<IDNAReader> PrivateBodyDna;
 
 	// Comparison tolerances. 
 	// "Untouched" means the op must not have written the channel at all, so the bytes are literally the same and zero tolerance is correct. 
@@ -115,10 +116,14 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolMeshOpsSpec,
 		{
 			return false;
 		}
+		if (!PrivateBodyDna.IsValid())
+		{
+			return false;
+		}
 
 		UE::MetaHuman::MeshOps::ReproduceBodyMesh(
-			OutFixture.BodyMesh.Get(), OutFixture.BodyDnaMap, *OutState, OutState->GetVerticesAndVertexNormals(),
-			ELodUpdateOption::All, /*bInUpdateDnaState*/ false, nullptr, nullptr);
+			OutFixture.BodyMesh.Get(), OutFixture.BodyDnaMap.ToSharedRef(), *OutState, OutState->GetVerticesAndVertexNormals(),
+			ELodUpdateOption::All, /*bInUpdateDnaState*/ false, nullptr, nullptr, PrivateBodyDna.ToSharedRef());
 
 		OutBaselineLod0 = SkelMeshToolTest::ReadLodModelVertices(OutFixture.BodyMesh.Get(), 0);
 		if (OutBaselineLod0.IsEmpty())
@@ -130,19 +135,8 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolMeshOpsSpec,
 	}
 
 	/**
-	 * A private face or body archetype DNA reader, read fresh from disk. Two ops make the shared
-	 * readers unsafe to hand out:
-	 * - BodyStateToDna writes through its base reader (FState::StateToDna is handed the base's
-	 *   unwrapped DNA). Passing the shared Models->BodyArchetypeDna therefore silently corrupts it
-	 *   for every later row, and for every later run in the same editor process. We observed rows
-	 *   failing on a second run while passing on the first.
-	 * - UpdateSkelMeshFromDNA installs the passed reader onto the mesh with EDNACopyPolicy::Alias, so
-	 *   an apply leaves the working mesh holding a live handle onto whatever reader it was given. Any
-	 *   later write through that mesh's DNA would reach the shared fixture.
-	 * Any row that feeds a DNA reader into a mutating op must therefore own its reader.
-	 *
-	 * The reader owns its own data (no UObject, so no keep-alive or GC concern). This is deliberately
-	 * not the UDNA-backed route Construction uses; a plain reader is all a base needs to be.
+	 * Private readers isolate meshes that use EDNACopyPolicy::Alias; shared ownership retains their data without UObject GC.
+	 * StateToDna/BodyStateToDna only read the base and return independent readers, so those calls can share an archetype.
 	 */
 	TSharedPtr<IDNAReader> MakePrivateArchetypeDna(bool bInFace)
 	{
@@ -249,9 +243,8 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolMeshOpsSpec,
 	/** The minimal physics asset the physics rows drive, built around a bone the state reports volumes for. */
 	struct FPhysicsFixture
 	{
-		// Rooted: the asset lives in the transient package and nothing else keeps it alive across a GC.
-		// The subobject pointers below are safe raw: they are outered to the asset and referenced
-		// through its UPROPERTY arrays.
+		// The strong pointer retains the asset; its UPROPERTY arrays retain subobjects used through raw pointers.
+		
 		TStrongObjectPtr<UPhysicsAsset> PhysicsAsset;
 		USkeletalBodySetup* BodySetup = nullptr;
 		UPhysicsConstraintTemplate* UserConstraint = nullptr;
@@ -405,6 +398,11 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 			{
 				AddError(TEXT("The archetype skeletal-mesh fixture could not be built (skeleton assets or DNA interchange unavailable). The mesh-driven rows cannot run."));
 			}
+			else
+			{
+				// Only after the content gate: a missing workspace is reported once above, not once more per row.
+				PrivateBodyDna = MakePrivateArchetypeDna(/*bInFace*/ false);
+			}
 		});
 
 		AfterEach([this]()
@@ -440,7 +438,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 				TArray<FTransform> DebugBones;
-				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, DebugBones);
+				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, SharedModels->BodyArchetypeDna.ToSharedRef(), DebugBones);
 				TestTrue(TEXT("GetDebugBoneTransforms produced transforms for a valid body"), DebugBones.Num() > 0);
 
 				// The DNA maps must be exclusively ours: a second holder inside the tier would be a stale
@@ -720,6 +718,10 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				{
 					return;
 				}
+				if (!PrivateBodyDna.IsValid())
+				{
+					return;
+				}
 				const FMetaHumanRigEvaluatedState ReshapedEval = Reshaped->GetVerticesAndVertexNormals();
 
 				const TArray<FVector3f> DnaBefore = SkelMeshToolTest::ReadMeshDnaVertices(Fixture.BodyMesh.Get());
@@ -727,8 +729,8 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				const int32 LastLod = Fixture.BodyMesh->GetLODNum() - 1;
 				const TArray<FVector3f> BaselineLastLod = (LastLod >= 1) ? SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), LastLod) : TArray<FVector3f>();
 
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *Reshaped, ReshapedEval,
-					ELodUpdateOption::LOD0Only, /*bInUpdateDnaState*/ false, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *Reshaped, ReshapedEval,
+					ELodUpdateOption::LOD0Only, /*bInUpdateDnaState*/ false, nullptr, nullptr, SharedModels->BodyArchetypeDna.ToSharedRef());
 
 				TestTrue(TEXT("LOD0 vertices moved"),
 					SkelMeshToolTest::VerticesDiffer(BaselineLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), ChangedTolerance));
@@ -769,12 +771,16 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				{
 					return;
 				}
+				if (!PrivateBodyDna.IsValid())
+				{
+					return;
+				}
 				const FMetaHumanRigEvaluatedState ReshapedEval = Reshaped->GetVerticesAndVertexNormals();
 
 				const TArray<FVector3f> DnaBefore = SkelMeshToolTest::ReadMeshDnaVertices(Fixture.BodyMesh.Get());
 
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *Reshaped, ReshapedEval,
-					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *Reshaped, ReshapedEval,
+					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr, PrivateBodyDna.ToSharedRef());
 
 				TestTrue(TEXT("LOD0 vertices moved"),
 					SkelMeshToolTest::VerticesDiffer(BaselineLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), ChangedTolerance));
@@ -807,7 +813,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				const TArray<FVector3f> DnaBefore = SkelMeshToolTest::ReadMeshDnaVertices(Fixture.BodyMesh.Get());
 
 				// Limitation: update-then-revert and never-ran are indistinguishable on these channels, so an empty implementation also passes this row. 
-				MeshOps::UpdateBodyMeshNeutralJointsFromState(Fixture.BodyMesh.Get(), *Reshaped);
+				MeshOps::UpdateBodyMeshNeutralJointsFromState(Fixture.BodyMesh.Get(), *Reshaped, SharedModels->BodyArchetypeDna.ToSharedRef());
 
 				TestTrue(TEXT("Ref pose restored after the standalone neutral-joint update/revert"),
 					SkelMeshToolTest::RefPosesMatch(RefPoseBefore, SkelMeshToolTest::SnapshotRefPose(Fixture.BodyMesh.Get()), RefPoseTolerance));
@@ -817,7 +823,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					SkelMeshToolTest::CompareVertices(DnaBefore, SkelMeshToolTest::ReadMeshDnaVertices(Fixture.BodyMesh.Get()), UntouchedTolerance));
 			});
 
-			It("Body mesh without DNA user data degrades to a warning, not a crash", [this]()
+			It("Body mesh without DNA user data still writes geometry; the DNA write is skipped with a warning", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -837,6 +843,10 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				{
 					return;
 				}
+				if (!PrivateBodyDna.IsValid())
+				{
+					return;
+				}
 				const FMetaHumanRigEvaluatedState ReshapedEval = Reshaped->GetVerticesAndVertexNormals();
 
 				if (!StripDnaUserData(Fixture.BodyMesh.Get()))
@@ -844,32 +854,43 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				// Expecting exactly one occurrence also proves the guard path (not some other fallback) ran.
-				AddExpectedMessage(TEXT("Unable to update body DNA"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				// Reproduction uses supplied DNA; missing mesh DNA instead warns when UpdateSkelMeshFromDNA skips its DNA write.
+				// Map initialization and rejection of the empty replacement map each warn too.
+				AddExpectedMessage(TEXT("carries no DNA user data; the DNA channel update is skipped"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				AddExpectedMessage(TEXT("Could not find DNAAsset user data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				AddExpectedMessage(TEXT("has no DNA user data to rebuild the skel-mesh map from"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *Reshaped, ReshapedEval,
-					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *Reshaped, ReshapedEval,
+					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr, PrivateBodyDna.ToSharedRef());
 
-				// The vertex update runs before the DNA branch, so the geometry still lands.
+				// The vertex update precedes the DNA branch, so the geometry still lands.
 				TestTrue(TEXT("LOD0 vertices still moved despite the missing DNA"),
 					SkelMeshToolTest::VerticesDiffer(BaselineLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), ChangedTolerance));
+
+				TestFalse(TEXT("No DNA user data was (re)created by the skipped DNA write"),
+					USkelMeshDNAUtils::GetDNAReader(Fixture.BodyMesh.Get()).IsValid());
+
+				TestTrue(TEXT("The caller's shared DNA map was not clobbered by the failed resync"),
+					!Fixture.BodyDnaMap->ImportDNAVtxToUEVtxIndex.IsEmpty());
 			});
 
-			It("Neutral-joint update degrades to a warning when no DNA is attached to the mesh", [this]()
+			It("Neutral-joint update runs from the caller-supplied archetype reader when the mesh has no DNA", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
 					return;
 				}
 
-				FFixture Fixture = SkelMeshToolTest::MakeWorkingMeshes(false, true);
-				if (!Fixture.HasBody())
+				FFixture Fixture;
+				TSharedPtr<FBodyState> BaseState;
+				TArray<FVector3f> BaselineLod0;
+				if (!PrepareBodyFixture(Fixture, BaseState, BaselineLod0))
 				{
-					AddError(TEXT("Failed to build the working body fixture"));
 					return;
 				}
-				TSharedPtr<FBodyState> BodyState = SkelMeshToolTest::RequireArchetypeBodyState(*this);
-				if (!BodyState.IsValid())
+
+				TSharedPtr<FBodyState> Reshaped = SkelMeshToolTest::RequireDistinctPreset(*this, *BaseState);
+				if (!Reshaped.IsValid())
 				{
 					return;
 				}
@@ -879,12 +900,17 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				AddExpectedMessage(TEXT("Unable to update body DNA"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-
+				// Joints come from the supplied archetype, so missing mesh DNA does not skip update/revert.
+				// These checks cannot distinguish update/revert from no work; this row adds the DNA-less case.
 				const TArray<FTransform> RefPoseBefore = SkelMeshToolTest::SnapshotRefPose(Fixture.BodyMesh.Get());
-				MeshOps::UpdateBodyMeshNeutralJointsFromState(Fixture.BodyMesh.Get(), *BodyState);
-				TestTrue(TEXT("Ref pose untouched after the guarded skip"),
+				MeshOps::UpdateBodyMeshNeutralJointsFromState(Fixture.BodyMesh.Get(), *Reshaped, SharedModels->BodyArchetypeDna.ToSharedRef());
+
+				TestTrue(TEXT("Ref pose has net-zero change after the update/revert on a DNA-less mesh"),
 					SkelMeshToolTest::RefPosesMatch(RefPoseBefore, SkelMeshToolTest::SnapshotRefPose(Fixture.BodyMesh.Get()), RefPoseTolerance));
+				TestTrue(TEXT("LOD0 vertices untouched"),
+					SkelMeshToolTest::CompareVertices(BaselineLod0, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), UntouchedTolerance));
+				TestFalse(TEXT("The op did not install DNA user data on the mesh"),
+					USkelMeshDNAUtils::GetDNAReader(Fixture.BodyMesh.Get()).IsValid());
 			});
 		});
 
@@ -970,7 +996,11 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 
 				const TArray<FTransform> FaceRefPoseBefore = SkelMeshToolTest::SnapshotRefPose(Fixture.FaceMesh.Get());
 
-				MeshOps::ReproduceFaceAfterBody(Fixture.FaceMesh.Get(), Fixture.BodyMesh.Get(), Fixture.FaceDnaMap,
+				// Supply a bind-pose source even though bInUpdateNeutral=false leaves it unused.
+				MeshOps::FFaceBindPoseSource BindPoseSource;
+				BindPoseSource.CombinedOrBodyMesh = Fixture.BodyMesh.Get();
+				BindPoseSource.ArchetypeBodyDna = SharedModels->BodyArchetypeDna;
+				MeshOps::ReproduceFaceAfterBody(Fixture.FaceMesh.Get(), BindPoseSource, Fixture.FaceDnaMap,
 					*NewFace, NewFaceEval, ELodUpdateOption::All, /*bInUpdateNeutral*/ false, nullptr, nullptr);
 
 				TestTrue(TEXT("The face followed the reshaped body"),
@@ -999,11 +1029,16 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
+				if (!PrivateBodyDna.IsValid())
+				{
+					return;
+				}
+
 				// Rebuild the body Full first (the commit order: body then face-from-body), so the body
 				// ref pose differs and the bind-pose pull has something to copy.
 				const TArray<FTransform> BodyRefPoseBefore = SkelMeshToolTest::SnapshotRefPose(Fixture.BodyMesh.Get());
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *Reshaped, Reshaped->GetVerticesAndVertexNormals(),
-					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *Reshaped, Reshaped->GetVerticesAndVertexNormals(),
+					ELodUpdateOption::All, /*bInUpdateDnaState*/ true, nullptr, nullptr, PrivateBodyDna.ToSharedRef());
 				if (!TestFalse(TEXT("the Full body rebuild changed the body ref pose"),
 					SkelMeshToolTest::RefPosesMatch(BodyRefPoseBefore, SkelMeshToolTest::SnapshotRefPose(Fixture.BodyMesh.Get()), RefPoseTolerance)))
 				{
@@ -1013,13 +1048,16 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				const TSharedRef<FFaceState> NewFace = StateOps::FaceFromBodyCore(*FaceState, *Reshaped);
 				const TArray<FTransform> FaceRefPoseBefore = SkelMeshToolTest::SnapshotRefPose(Fixture.FaceMesh.Get());
 
-				MeshOps::ReproduceFaceAfterBody(Fixture.FaceMesh.Get(), Fixture.BodyMesh.Get(), Fixture.FaceDnaMap,
+				// Test mesh-sourced sync using the rebuilt body and archetype joint-name filter; this fixture expects all
+				// shared bones to match.
+				MeshOps::FFaceBindPoseSource BindPoseSource;
+				BindPoseSource.CombinedOrBodyMesh = Fixture.BodyMesh.Get();
+				BindPoseSource.ArchetypeBodyDna = SharedModels->BodyArchetypeDna;
+				MeshOps::ReproduceFaceAfterBody(Fixture.FaceMesh.Get(), BindPoseSource, Fixture.FaceDnaMap,
 					*NewFace, NewFace->Evaluate(), ELodUpdateOption::All, /*bInUpdateNeutral*/ true, nullptr, nullptr);
 
-				// UpdateBindPoseFromSource copies the body's raw local bone transforms into the face by bone
-				// name, so the test is direct: after the pull, every shared face bone must equal the rebuilt
-				// body's transform for that bone. A silently no-op'ing UpdateBindPose fails this whenever the
-				// body rebuild moved any shared bone away from the face's prior pose.
+				// Check shared face bones against the rebuilt body's local poses by name.
+				// A no-op sync fails this check when a shared bone differs from the prior face pose.
 				const FReferenceSkeleton& FaceRefSkeleton = Fixture.FaceMesh->GetRefSkeleton();
 				const FReferenceSkeleton& BodyRefSkeleton = Fixture.BodyMesh->GetRefSkeleton();
 				const TArray<FTransform>& BodyRawPose = BodyRefSkeleton.GetRawRefBonePose();
@@ -1085,8 +1123,13 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				TestTrue(TEXT("The body mesh is byte-untouched by a face reproduce"),
 					SkelMeshToolTest::CompareVertices(BodyBefore, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), UntouchedTolerance));
 
+				if (!PrivateBodyDna.IsValid())
+				{
+					return;
+				}
+
 				const TArray<FVector3f> FaceAfterOwnEdit = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *Reshaped, Reshaped->GetVerticesAndVertexNormals(), ELodUpdateOption::LOD0Only, false, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *Reshaped, Reshaped->GetVerticesAndVertexNormals(), ELodUpdateOption::LOD0Only, false, nullptr, nullptr, PrivateBodyDna.ToSharedRef());
 				TestTrue(TEXT("The face mesh is byte-untouched by a body reproduce"),
 					SkelMeshToolTest::CompareVertices(FaceAfterOwnEdit, SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0), UntouchedTolerance));
 
@@ -1183,6 +1226,89 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					AddInfo(TEXT("AdaptNeckState returned a byte-identical state for the archetype-shaped inputs (identity adapt)."));
 				}
 			});
+
+			It("AdaptNeckState's result survives a Serialize/Deserialize round trip: a body-matched target evaluates identically", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+				if (!SharedModels->CombinedArchetypeDna.IsValid())
+				{
+					AddError(TEXT("The shared models carry no combined archetype DNA"));
+					return;
+				}
+				FFixture Fixture = SkelMeshToolTest::MakeWorkingMeshes(true, true);
+				if (!Fixture.HasFace() || !Fixture.HasBody())
+				{
+					AddError(TEXT("Failed to build the working mesh fixture"));
+					return;
+				}
+				USkeletalMesh* Combined = FMetaHumanCharacterMeshMerge::MergeHeadAndBody_CreateTransient(
+					Fixture.FaceMesh.Get(), Fixture.BodyMesh.Get(), GetTransientPackage(), ELodUpdateOption::LOD0Only);
+				if (!Combined)
+				{
+					AddWarning(TEXT("SKIPPED: MergeHeadAndBody_CreateTransient failed (LOD pairing or geometry-script asset creation unavailable)."));
+					return;
+				}
+				TStrongObjectPtr<USkeletalMesh> CombinedOwner(Combined);
+				const FSkeletalMeshModel* CombinedModel = Combined->GetImportedModel();
+				if (!CombinedModel || CombinedModel->LODModels.IsEmpty() || !Combined->HasMeshDescription(0))
+				{
+					AddWarning(TEXT("SKIPPED: the transient merged mesh lacks an imported model or LOD0 mesh description, so SnapshotNeckAdaptInputs cannot be fed safely."));
+					return;
+				}
+				const MeshOps::FNeckAdaptInputs Inputs = MeshOps::SnapshotNeckAdaptInputs(Combined, SharedModels->CombinedArchetypeDna.ToSharedRef());
+
+				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
+				if (!FaceState.IsValid())
+				{
+					return;
+				}
+
+				const TSharedRef<FFaceState> Adapted = MeshOps::AdaptNeckState(*FaceState, Inputs);
+
+				// Serialization retains neck-adapted per-patch scale, translation, rotation, PCA, and deltas.
+				// Fitted body state, joints, scale, and compatibility settings come from the restore target, not the
+				// archive.
+				const FSharedBuffer Archive = SkelMeshToolTest::SerializeFaceState(*Adapted);
+				if (!TestTrue(TEXT("The adapted face state serialized"), Archive.GetSize() > 0))
+				{
+					return;
+				}
+
+				// Before setting body joints/vertices, enable compatibility evaluation so the first combine uses per-patch
+				// arithmetic, not blend-mask baking.
+				// These calls restore unserialized body state/joints/scale/deltas without repeating AdaptNeck;
+				// LockBodyFaceState already defaults to false.
+				TSharedRef<FFaceState> Target = MakeShared<FFaceState>(*FaceState);
+				FMetaHumanCharacterIdentity::FSettings TargetSettings = Target->GetSettings();
+				TargetSettings.SetCompatibilityEvaluation(true);
+				Target->SetSettings(TargetSettings);
+				Target->SetBodyJointsAndBodyFaceVertices(Inputs.BodyJoints, Inputs.CombinedVertices);
+
+				if (!TestTrue(TEXT("The archive deserialized into the body-matched target"), Target->Deserialize(Archive)))
+				{
+					return;
+				}
+
+				TestTrue(TEXT("Re-serializing the round-tripped state reproduces the archive bytes"),
+					SkelMeshToolTest::AreBuffersEqual(Archive, SkelMeshToolTest::SerializeFaceState(*Target)));
+
+				// With matching body context, the restored face should produce identical evaluated vertices and normals.
+				const FMetaHumanRigEvaluatedState EvaluatedBefore = Adapted->Evaluate();
+				const FMetaHumanRigEvaluatedState EvaluatedAfter = Target->Evaluate();
+				TestTrue(TEXT("Evaluate vertices are identical after the round trip"),
+					SkelMeshToolTest::CompareVertices(EvaluatedBefore.Vertices, EvaluatedAfter.Vertices, UntouchedTolerance));
+				TestTrue(TEXT("Evaluate vertex normals are identical after the round trip"),
+					SkelMeshToolTest::CompareVertices(EvaluatedBefore.VertexNormals, EvaluatedAfter.VertexNormals, UntouchedTolerance));
+
+				// Report byte-identical adaptation so a passing round trip is not mistaken for a nontrivial adaptation test.
+				if (!SkelMeshToolTest::BuffersDiffer(SkelMeshToolTest::SerializeFaceState(*FaceState), Archive))
+				{
+					AddInfo(TEXT("The adapt was byte-identity for the archetype-shaped inputs; the round trip is exercised but the adapt payload is trivial."));
+				}
+			});
 		});
 
 		Describe("DNA apply", [this]()
@@ -1208,9 +1334,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				// A different but compatible body DNA, produced the way the body-commit path produces one
-				// (BodyState -> DNA over the archetype base). The base is private to this row:
-				// BodyStateToDna writes through it, and the shared archetype must not be corrupted.
+				// Builds edited body DNA over a private archetype for fixture consistency; StateToDna itself does not need a private base.
 				TSharedPtr<IDNAReader> PrivateBaseDna = MakePrivateArchetypeDna(/*bInFace*/ false);
 				if (!PrivateBaseDna.IsValid())
 				{
@@ -1291,8 +1415,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				// LIMITATION: there is no face-state-to-DNA transform (BodyStateToDna has no face sibling),
-				// so the only in-tier DNA compatible with the face mesh is its own archetype.
+				// This smoke test uses archetype face DNA; it does not test DNA from an edited face state.
 				TSharedPtr<IDNAReader> PrivateFaceDna = MakePrivateArchetypeDna(/*bInFace*/ true);
 				if (!PrivateFaceDna.IsValid())
 				{
@@ -1329,7 +1452,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				// A private base, for the same reason as above: BodyStateToDna writes through it.
+				// StateToDna only reads the base reader; the private copy is kept for consistency with the mesh rows.
 				TSharedPtr<IDNAReader> PrivateBaseDna = MakePrivateArchetypeDna(/*bInFace*/ false);
 				if (!PrivateBaseDna.IsValid())
 				{
@@ -1382,7 +1505,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				// Normalize both meshes, then build a different iteration payload: a moved face and
 				// a reshaped body, exactly what an autorig iteration hands back.
 				MeshOps::ReproduceFaceMesh(Fixture.FaceMesh.Get(), Fixture.FaceDnaMap, *FaceState, FaceState->Evaluate(), ELodUpdateOption::All, nullptr, nullptr);
-				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, BodyState->GetVerticesAndVertexNormals(), ELodUpdateOption::All, false, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *BodyState, BodyState->GetVerticesAndVertexNormals(), ELodUpdateOption::All, false, nullptr, nullptr, SharedModels->BodyArchetypeDna.ToSharedRef());
 				const TArray<FVector3f> FaceBaseline = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
 				const TArray<FVector3f> BodyBaseline = SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0);
 				const int32 FaceLastLod = Fixture.FaceMesh->GetLODNum() - 1;
@@ -1414,7 +1537,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					Fixture.FaceMesh.Get(), Fixture.BodyMesh.Get(), Fixture.FaceDnaMap, Fixture.BodyDnaMap,
 					*MovedFace, *Reshaped,
 					Reshaped->GetVerticesAndVertexNormals(), MovedFace->Evaluate(),
-					JointTranslations, JointRotations, DebugBones);
+					JointTranslations, JointRotations, SharedModels->BodyArchetypeDna.ToSharedRef(), DebugBones);
 
 				TestTrue(TEXT("The iteration reported success"), bResult);
 				TestTrue(TEXT("Debug bone transforms were produced"), DebugBones.Num() > 0);
@@ -1438,7 +1561,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				}
 			});
 
-			It("Body with no DNA fails the iteration before any write", [this]()
+			It("Body with no DNA iterates successfully from the archetype reader", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -1453,39 +1576,59 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
+				// Normalize both meshes first so the movement below is attributable to the iteration payload.
+				MeshOps::ReproduceFaceMesh(Fixture.FaceMesh.Get(), Fixture.FaceDnaMap, *FaceState, FaceState->Evaluate(), ELodUpdateOption::All, nullptr, nullptr);
+				MeshOps::ReproduceBodyMesh(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap.ToSharedRef(), *BodyState, BodyState->GetVerticesAndVertexNormals(), ELodUpdateOption::All, false, nullptr, nullptr, SharedModels->BodyArchetypeDna.ToSharedRef());
+
+				// Strip mesh DNA after normalization and before iteration to prove the supplied archetype reader is sufficient.
 				if (!StripDnaUserData(Fixture.BodyMesh.Get()))
 				{
 					return;
 				}
 
-				const TArray<FVector3f> FaceBefore = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
-				const TArray<FVector3f> BodyBefore = SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0);
+				const TArray<FVector3f> FaceBaseline = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
+				const TArray<FVector3f> BodyBaseline = SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0);
+
+				TSharedPtr<FFaceState> MovedFace = MakeMovedFaceState(*FaceState);
+				if (!MovedFace.IsValid())
+				{
+					return;
+				}
+				TSharedPtr<FBodyState> Reshaped = SkelMeshToolTest::RequireDistinctPreset(*this, *BodyState);
+				if (!Reshaped.IsValid())
+				{
+					return;
+				}
 
 				TArray<FVector3f> JointTranslations;
 				TArray<FRotator3f> JointRotations;
-				BodyState->GetNeutralJointTransforms(BodyState->CopyComponentPose(), JointTranslations, JointRotations);
+				Reshaped->GetNeutralJointTransforms(Reshaped->CopyComponentPose(), JointTranslations, JointRotations);
+				if (!TestTrue(TEXT("the body state yields joint transforms"), JointTranslations.Num() > 0 && JointTranslations.Num() == JointRotations.Num()))
+				{
+					return;
+				}
 
-				// The guard logs its refusal (the companion of the reset-on-entry out-param contract below).
-				AddExpectedMessage(TEXT("Unable to update meshes from conform iteration"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-
-				// Pre-seed the out-array: the contract is reset-on-entry, so the failed iteration must hand back an empty array
+				// Pre-seed the out-array: success must replace it wholesale (reset-on-entry), not append.
 				TArray<FTransform> DebugBones;
 				DebugBones.Add(FTransform::Identity);
 
 				const bool bResult = MeshOps::UpdateMeshesFromConformIteration(
 					Fixture.FaceMesh.Get(), Fixture.BodyMesh.Get(), Fixture.FaceDnaMap, Fixture.BodyDnaMap,
-					*FaceState, *BodyState,
-					BodyState->GetVerticesAndVertexNormals(), FaceState->Evaluate(),
-					JointTranslations, JointRotations, DebugBones);
+					*MovedFace, *Reshaped,
+					Reshaped->GetVerticesAndVertexNormals(), MovedFace->Evaluate(),
+					JointTranslations, JointRotations, SharedModels->BodyArchetypeDna.ToSharedRef(), DebugBones);
 
-				TestFalse(TEXT("The iteration reported failure for a DNA-less body"), bResult);
+				// The iteration consults only the archetype reader: a DNA-less body is not a failure input.
+				TestTrue(TEXT("The iteration reported success for a DNA-less body"), bResult);
 
-				TestTrue(TEXT("The face mesh is byte-untouched (the guard runs before any write)"),
-					SkelMeshToolTest::CompareVertices(FaceBefore, SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0), UntouchedTolerance));
-				TestTrue(TEXT("The body mesh is byte-untouched"),
-					SkelMeshToolTest::CompareVertices(BodyBefore, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), UntouchedTolerance));
+				// Debug transforms use the reference skeleton and archetype joint table; the result must replace the seeded entry.
+				const int32 JointCount = SharedModels->BodyArchetypeDna->GetJointCount();
+				TestEqual(TEXT("Debug bones were produced and the pre-seed was replaced (mesh DNA was not consulted)"), DebugBones.Num(), JointCount);
 
-				TestTrue(TEXT("The out-array is empty after the failed iteration (reset-on-entry contract)"), DebugBones.IsEmpty());
+				TestTrue(TEXT("Body LOD0 moved without mesh DNA"),
+					SkelMeshToolTest::VerticesDiffer(BodyBaseline, SkelMeshToolTest::ReadLodModelVertices(Fixture.BodyMesh.Get(), 0), ChangedTolerance));
+				TestTrue(TEXT("Face LOD0 moved without mesh DNA"),
+					SkelMeshToolTest::VerticesDiffer(FaceBaseline, SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0), ChangedTolerance));
 			});
 
 			It("GetDebugBoneTransforms produces transforms and preserves the shared map object", [this]()
@@ -1512,12 +1655,12 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				// pointer identity vacuous, so prove the refreshed map is still fully usable instead: a
 				// second call through it must produce identical transforms.
 				TArray<FTransform> DebugBones;
-				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, DebugBones);
+				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, SharedModels->BodyArchetypeDna.ToSharedRef(), DebugBones);
 
 				TestTrue(TEXT("Debug bone transforms were produced"), DebugBones.Num() > 0);
 
 				TArray<FTransform> DebugBonesSecond;
-				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, DebugBonesSecond);
+				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, SharedModels->BodyArchetypeDna.ToSharedRef(), DebugBonesSecond);
 				if (TestEqual(TEXT("A second call through the refreshed map produces the same transform count"), DebugBonesSecond.Num(), DebugBones.Num()))
 				{
 					bool bSameTransforms = true;
@@ -1529,7 +1672,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				}
 			});
 
-			It("GetDebugBoneTransforms: body with no DNA emits a warning and an empty debug-bone array", [this]()
+			It("GetDebugBoneTransforms sources joints from the caller-supplied archetype reader regardless of mesh DNA user data", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -1548,18 +1691,34 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
+				// Baseline while the mesh still carries its DNA user data.
+				TArray<FTransform> WithDna;
+				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, SharedModels->BodyArchetypeDna.ToSharedRef(), WithDna);
+				if (!TestTrue(TEXT("Debug bone transforms were produced with mesh DNA attached"), WithDna.Num() > 0))
+				{
+					return;
+				}
+
 				if (!StripDnaUserData(Fixture.BodyMesh.Get()))
 				{
 					return;
 				}
 
-				AddExpectedMessage(TEXT("Unable to compute debug bone transforms"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				// Seed the output to verify successful population replaces it; count equality catches an appended result.
+				TArray<FTransform> WithoutDna;
+				WithoutDna.Add(FTransform::Identity);
+				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, SharedModels->BodyArchetypeDna.ToSharedRef(), WithoutDna);
 
-				// Pre-seed: the out-array must be reset on entry, not merely left unwritten.
-				TArray<FTransform> DebugBones;
-				DebugBones.Add(FTransform::Identity);
-				MeshOps::GetDebugBoneTransforms(Fixture.BodyMesh.Get(), Fixture.BodyDnaMap, *BodyState, DebugBones);
-				TestTrue(TEXT("The out-array is empty after the guarded skip"), DebugBones.IsEmpty());
+				// The joint source is the caller-supplied archetype reader; mesh-embedded DNA is never read.
+				if (TestEqual(TEXT("A DNA-less body produces the same transform count as the with-DNA baseline"), WithoutDna.Num(), WithDna.Num()))
+				{
+					bool bSameTransforms = true;
+					for (int32 BoneIndex = 0; BoneIndex < WithDna.Num(); ++BoneIndex)
+					{
+						bSameTransforms &= WithDna[BoneIndex].Equals(WithoutDna[BoneIndex], 1.0e-6);
+					}
+					TestTrue(TEXT("A DNA-less body produces identical transforms to the with-DNA baseline"), bSameTransforms);
+				}
 			});
 		});
 
@@ -1908,8 +2067,7 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				const int32 JointCount = SharedModels->BodyArchetypeDna->GetJointCount();
 				TestEqual(TEXT("Translation count matches the body archetype DNA joint count"), Translations.Num(), JointCount);
 
-				// Both arrays are joint-count sized: sizing the rotations by bone count would hand the
-				// caller an uninitialized tail past the joint count.
+				// Size outputs by DNA joints, not skeleton bones, so no entries remain unwritten.
 				TestEqual(TEXT("Rotation count matches the translation count (joint-count sizing)"), Rotations.Num(), Translations.Num());
 			});
 

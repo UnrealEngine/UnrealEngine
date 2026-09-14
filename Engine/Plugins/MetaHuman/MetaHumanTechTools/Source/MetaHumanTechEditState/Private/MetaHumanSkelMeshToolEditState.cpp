@@ -43,8 +43,8 @@ namespace UE::MetaHuman
 	}
 }
 
-// Serialize every member, reflected and non-reflected alike, so undo restores the complete committed state.
-// Field order IS the format here, so new members must be appended and mirrored into Identical() below.
+// Serialize every member for undo; append fields in order and include them in Identical().
+// This internal, unreleased format has no versioning or backward compatibility; changes invalidate older data.
 bool FMetaHumanSkelMeshToolEditState::Serialize(FArchive& Ar)
 {
 	Ar << bFixedBodyType;
@@ -60,24 +60,10 @@ bool FMetaHumanSkelMeshToolEditState::Serialize(FArchive& Ar)
 	Ar << FaceEvaluationSettings.HeadScale;
 	Ar << FaceTextureIndex;
 
-	bool bHasFallback = BlendableBodyFallback.IsSet();
-	Ar << bHasFallback;
-	// Read the optional's value only when SAVING: after the operator above, a LOADING archive has
-	// overwritten bHasFallback with the ARCHIVE's flag, and GetValue() on a destination whose optional
-	// is still unset asserts — any load that ADDS the fallback (e.g. a redo across an unset->set
-	// transition) crashed here.
-	uint8 FallbackValue = (!Ar.IsLoading() && bHasFallback) ? static_cast<uint8>(BlendableBodyFallback.GetValue()) : 0;
-	Ar << FallbackValue;
-	if (Ar.IsLoading())
-	{
-		BlendableBodyFallback = bHasFallback ? TOptional<EMetaHumanBodyType>(static_cast<EMetaHumanBodyType>(FallbackValue)) : TOptional<EMetaHumanBodyType>();
-	}
-
 	return true;
 }
 
-// Compares every member, including the unreflected buffers and optional the default property-walking
-// comparison would skip. See the header for why that default is unsafe for this struct.
+// Include raw buffers so delta serialization does not discard sculpt edits.
 bool FMetaHumanSkelMeshToolEditState::Identical(const FMetaHumanSkelMeshToolEditState* InOther, uint32 InPortFlags) const
 {
 	if (!InOther)
@@ -96,6 +82,5 @@ bool FMetaHumanSkelMeshToolEditState::Identical(const FMetaHumanSkelMeshToolEdit
 		&& FaceEvaluationSettings.GlobalDelta == InOther->FaceEvaluationSettings.GlobalDelta
 		&& FaceEvaluationSettings.HighFrequencyDelta == InOther->FaceEvaluationSettings.HighFrequencyDelta
 		&& FaceEvaluationSettings.HeadScale == InOther->FaceEvaluationSettings.HeadScale
-		&& FaceTextureIndex == InOther->FaceTextureIndex
-		&& BlendableBodyFallback == InOther->BlendableBodyFallback;
+		&& FaceTextureIndex == InOther->FaceTextureIndex;
 }
