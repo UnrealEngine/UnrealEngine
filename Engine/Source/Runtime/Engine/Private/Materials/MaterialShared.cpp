@@ -1100,8 +1100,8 @@ bool FMaterial::HasValidGameThreadShaderMap() const
 	return true;
 }
 
-const FMaterialShaderMap* FMaterial::GetShaderMapToUse() const 
-{ 
+const FMaterialShaderMap* FMaterial::GetShaderMapForCurrentThread() const
+{
 	const FMaterialShaderMap* ShaderMapToUse = NULL;
 
 	if (!IsInAnyRenderingThread())
@@ -1129,7 +1129,7 @@ const FMaterialShaderMap* FMaterial::GetShaderMapToUse() const
 
 const FUniformExpressionSet& FMaterial::GetUniformExpressions() const
 { 
-	const FMaterialShaderMap* ShaderMapToUse = GetShaderMapToUse();
+	const FMaterialShaderMap* ShaderMapToUse = GetShaderMapForCurrentThread();
 	if (ShaderMapToUse)
 	{
 		return ShaderMapToUse->GetUniformExpressionSet();

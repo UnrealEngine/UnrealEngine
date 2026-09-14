@@ -2894,6 +2894,14 @@ public:
 
 	ENGINE_API class FMaterialShaderMap* GetRenderingThreadShaderMap() const;
 
+	/**
+	 * Returns the shader map the calling thread is allowed to read. Threads carrying a rendering or
+	 * RHI task tag get the rendering thread map, every other thread gets the game thread map.
+	 * Use this instead of a _GameThread() accessor whenever the caller can run on either.
+	 * @return can be null
+	 */
+	ENGINE_API const FMaterialShaderMap* GetShaderMapForCurrentThread() const;
+
 	inline bool IsGameThreadShaderMapComplete() const
 	{
 		checkSlow(IsInGameThread() || IsInParallelGameThread());
@@ -3073,9 +3081,8 @@ public:
 	static void GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloatPrecisionMode FloatPrecisionMode, bool& bFullFloatPrecision, bool& bFullPrecisionInMaterial);
 
 protected:
-	// shared code needed for GetUniformScalarParameterExpressions, GetUniformVectorParameterExpressions, GetUniformCubeTextureExpressions..
-	// @return can be 0
-	const FMaterialShaderMap* GetShaderMapToUse() const;
+	UE_DEPRECATED(6.0, "Renamed to GetShaderMapForCurrentThread, which is now public.")
+	const FMaterialShaderMap* GetShaderMapToUse() const { return GetShaderMapForCurrentThread(); }
 
 #if WITH_EDITOR
 	/**

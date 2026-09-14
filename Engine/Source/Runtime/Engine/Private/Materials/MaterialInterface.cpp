@@ -598,7 +598,8 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform I
 		}
 		if (MaterialResource)
 		{
-			return MaterialResource->MaterialUsesWorldPositionOffset_GameThread();
+			const FMaterialShaderMap* ShaderMap = MaterialResource->GetShaderMapForCurrentThread();
+			return ShaderMap && ShaderMap->UsesWorldPositionOffset();
 		}
 	}
 	return false;
@@ -621,7 +622,8 @@ bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatfo
 		}
 		if (MaterialResource)
 		{
-			return MaterialResource->MaterialUsesMotionVectorWorldOffset_GameThread();
+			const FMaterialShaderMap* ShaderMap = MaterialResource->GetShaderMapForCurrentThread();
+			return ShaderMap && ShaderMap->UsesMotionVectorWorldOffset();
 		}
 	}
 	return false;
@@ -644,7 +646,8 @@ bool UMaterialInterface::IsUsingTemporalResponsiveness_Concurrent(EShaderPlatfor
 		}
 		if (MaterialResource)
 		{
-			return MaterialResource->MaterialUsesTemporalResponsiveness_GameThread();
+			const FMaterialShaderMap* ShaderMap = MaterialResource->GetShaderMapForCurrentThread();
+			return ShaderMap && ShaderMap->UsesTemporalResponsiveness();
 		}
 	}
 	return false;
@@ -682,11 +685,12 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	const bool bUsesSingleLayerWaterMaterial = MaterialResource->GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
 	const bool bIsSinglePassWaterTranslucent = bIsMobile && bUsesSingleLayerWaterMaterial && IsUsingSingleLayerWaterFallback(InShaderPlatform);
 
-	// Note that even though XX_GameThread() api is called, this function can be called on non game thread via 
-	// GetRelevance_Concurrent()
+	// This runs on the game thread and on parallel rendering thread tasks, so take the shader map that
+	// belongs to the caller and read every shader map derived field below from that one snapshot.
+	const FMaterialShaderMap* ShaderMap = MaterialResource->GetShaderMapForCurrentThread();
+
 	static const TArray<EMaterialShadingModel> AnisoShadingModels = { MSM_DefaultLit, MSM_ClearCoat };
-	bool bUsesAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel(AnisoShadingModels) && 
-		MaterialResource->MaterialUsesAnisotropy_GameThread();
+	const bool bMayUseAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel(AnisoShadingModels);
 
 	const EBlendMode BlendMode = (EBlendMode)GetBlendMode();
 	const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode) || bIsSinglePassWaterTranslucent; // We want meshes with water materials to be scheduled for translucent pass on mobile.
@@ -699,7 +703,6 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 
 	MaterialRelevance.ShadingModelMask = GetShadingModels().GetShadingModelField();
 
-	MaterialRelevance.CustomDepthStencilUsageMask = MaterialResource->GetCustomDepthStencilUsageMask_GameThread();
 	MaterialRelevance.bDecal = bDecal;
 
 	// Check whether the material can be drawn in the separate translucency pass as per FMaterialResource::IsTranslucencyAfterDOFEnabled and IsMobileSeparateTranslucencyEnabled
@@ -724,10 +727,11 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	// The modulation buffer can also be used for regular modulation shaders after DoF.
 	const bool bMaterialSeparateModulation = MaterialResource->IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode);
 
-	// Encode Substrate BSDF into a mask where each bit correspond to a number of BSDF (1-8)
-	const uint8 SubstrateBSDFCount = FMath::Max(MaterialResource->MaterialGetSubstrateClosureCount_GameThread(), uint8(1u));
+	// Encode Substrate BSDF into a mask where each bit correspond to a number of BSDF (1-8).
+	// Both of these floor at 1 with or without a shader map, so they stay outside the block below.
+	const uint8 SubstrateBSDFCount = FMath::Max(ShaderMap ? ShaderMap->GetSubstrateClosureCount() : uint8(0u), uint8(1u));
 	const uint8 SubstrateBSDFCountMask = 1u << uint8(FMath::Min(SubstrateBSDFCount - 1, 8));
-	const uint8 SubstrateUintPerPixel = FMath::Max(MaterialResource->MaterialGetSubstrateUintPerPixel_GameThread(), uint8(1u));
+	const uint8 SubstrateUintPerPixel = FMath::Max(ShaderMap ? ShaderMap->GetSubstrateUintPerPixel() : uint8(0u), uint8(1u));
 
 	MaterialRelevance.bOpaque = !bIsTranslucent;
 	MaterialRelevance.bMasked = IsMasked();
@@ -739,29 +743,42 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bPostMotionBlurTranslucency = (TranslucencyPass == MTP_AfterMotionBlur);
 	MaterialRelevance.bNormalTranslucency = bIsTranslucent && (TranslucencyPass == MTP_BeforeDOF);
 	MaterialRelevance.bDisableDepthTest = bIsTranslucent && Material->bDisableDepthTest;
-	MaterialRelevance.bUsesSceneColorCopy = bIsTranslucent && MaterialResource->RequiresSceneColorCopy_GameThread();
 	MaterialRelevance.bOutputsTranslucentVelocity = MaterialResource->IsTranslucencyWritingVelocity();
-	MaterialRelevance.bUsesGlobalDistanceField = MaterialResource->UsesGlobalDistanceField_GameThread();
-	MaterialRelevance.bUsesWorldPositionOffset = MaterialResource->MaterialUsesWorldPositionOffset_GameThread();
-	MaterialRelevance.bUsesDisplacement = MaterialResource->MaterialUsesDisplacement_GameThread();
-	MaterialRelevance.bUsesPixelDepthOffset = MaterialResource->MaterialUsesPixelDepthOffset_GameThread();
 	ETranslucencyLightingMode TranslucencyLightingMode = MaterialResource->GetTranslucencyLightingMode();
 	MaterialRelevance.bTranslucentSurfaceLighting = bIsTranslucent && (TranslucencyLightingMode == TLM_SurfacePerPixelLighting || TranslucencyLightingMode == TLM_Surface);
-	MaterialRelevance.bUsesSceneDepth = MaterialResource->MaterialUsesSceneDepthLookup_GameThread();
 	MaterialRelevance.bHasVolumeMaterialDomain = MaterialResource->IsVolumetricPrimitive();
-	MaterialRelevance.bUsesDistanceCullFade = MaterialResource->MaterialUsesDistanceCullFade_GameThread();
 	MaterialRelevance.bUsesSkyMaterial = Material->bIsSky;
 	MaterialRelevance.bUsesSingleLayerWaterMaterial = (bUsesSingleLayerWaterMaterial && !bIsSinglePassWaterTranslucent);
-	MaterialRelevance.bUsesAnisotropy = bUsesAnisotropy;
 	MaterialRelevance.bUsesCustomizedUVs = MaterialResource->GetNumCustomizedUVs() > 0;
-	MaterialRelevance.bUsesVertexInterpolator = MaterialResource->MaterialUsesVertexInterpolator_GameThread();
 	MaterialRelevance.SubstrateClosureCountMask = SubstrateBSDFCountMask;
 	MaterialRelevance.SubstrateUintPerPixel = SubstrateUintPerPixel;
-	MaterialRelevance.SubstrateTileTypeMask = GetSubstrateTileTypeAsUint8(MaterialResource->MaterialGetSubstrateTileType_GameThread());
-	MaterialRelevance.bIsLightFunctionAtlasCompatible = MaterialResource->MaterialIsLightFunctionAtlasCompatible_GameThread();
 	MaterialRelevance.bSamplesMaterialCache = MaterialResource->SamplesMaterialCache();
 	MaterialRelevance.bHasMaterialCacheOutput = MaterialResource->HasMaterialCacheOutput();
 	MaterialRelevance.bUsesFirstPersonInterpolation = MaterialResource->HasFirstPersonOutput();
+
+	// Everything below comes from the shader map. FMaterialRelevance zeroes itself on construction, so
+	// each field keeps its default when this thread has no shader map yet.
+	if (ShaderMap)
+	{
+		MaterialRelevance.bUsesSceneColorCopy = bIsTranslucent && ShaderMap->RequiresSceneColorCopy();
+		MaterialRelevance.bUsesGlobalDistanceField = ShaderMap->UsesGlobalDistanceField();
+		MaterialRelevance.bUsesWorldPositionOffset = ShaderMap->UsesWorldPositionOffset();
+		MaterialRelevance.bUsesDisplacement = ShaderMap->UsesDisplacement();
+		MaterialRelevance.bUsesPixelDepthOffset = ShaderMap->UsesPixelDepthOffset();
+		MaterialRelevance.bUsesSceneDepth = ShaderMap->UsesSceneDepthLookup();
+		MaterialRelevance.bUsesDistanceCullFade = ShaderMap->UsesDistanceCullFade();
+		MaterialRelevance.bUsesVertexInterpolator = ShaderMap->UsesVertexInterpolator();
+		MaterialRelevance.bIsLightFunctionAtlasCompatible = ShaderMap->IsLightFunctionAtlasCompatible();
+
+		MaterialRelevance.bUsesAnisotropy = bMayUseAnisotropy &&
+			(ShaderMap->UsesAnisotropy() || EnumHasAnyFlags(ShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Anisotropy));
+
+		MaterialRelevance.CustomDepthStencilUsageMask =
+			  (ShaderMap->UsesSceneTexture(PPI_CustomDepth) ? 1 << 0 : 0)
+			| (ShaderMap->UsesSceneTexture(PPI_CustomStencil) ? 1 << 1 : 0);
+
+		MaterialRelevance.SubstrateTileTypeMask = GetSubstrateTileTypeAsUint8(ShaderMap->GetSubstrateTileType());
+	}
 
 	return MaterialRelevance;
 }
