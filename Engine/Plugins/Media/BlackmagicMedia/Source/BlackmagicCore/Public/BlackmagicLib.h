@@ -23,7 +23,8 @@ namespace BlackmagicDesign
 	enum class EPixelFormat
 	{
 		pf_8Bits,
-		pf_10Bits
+		pf_10Bits,
+		pf_10BitsRGB
 	};
 
 	enum class EFullPixelFormat

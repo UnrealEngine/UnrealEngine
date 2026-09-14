@@ -18,6 +18,7 @@ enum class EBlackmagicMediaSourceColorFormat : uint8
 {
 	YUV8 UMETA(DisplayName = "8bit YUV"),
 	YUV10 UMETA(DisplayName = "10bit YUV"),
+	RGB10_444 UMETA(DisplayName = "10bit RGB 4:4:4"),
 };
 
 /**

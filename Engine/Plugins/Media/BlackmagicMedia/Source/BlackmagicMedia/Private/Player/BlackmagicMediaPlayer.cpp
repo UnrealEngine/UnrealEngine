@@ -312,6 +312,11 @@ namespace BlackmagicMediaPlayerHelpers
 						EncodePixelFormat = EMediaIOCoreEncodePixelFormat::YUVv210;
 						OutputFilename = FString::Printf(TEXT("Blackmagic_Output_10_YUV_ch%d"), ChannelInfo.DeviceIndex);
 						break;
+					case BlackmagicDesign::EPixelFormat::pf_10BitsRGB:
+						SampleFormat = EMediaTextureSampleFormat::RGB10_BE;
+						EncodePixelFormat = EMediaIOCoreEncodePixelFormat::R210;
+						OutputFilename = FString::Printf(TEXT("Blackmagic_Output_10_RGB_ch%d"), ChannelInfo.DeviceIndex);
+						break;
 					}
 
 					if (bBlackmagicWriteOutputRawDataCmdEnable)
@@ -624,7 +629,19 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 	ChannelOptions.FormatInfo.DisplayMode = Options->GetMediaOption(BlackmagicMediaOption::BlackmagicVideoFormat, (int64)BlackmagicMediaOption::DefaultVideoFormat);
 	BlackmagicColorFormat = (EBlackmagicMediaSourceColorFormat)(Options->GetMediaOption(BlackmagicMediaOption::ColorFormat, (int64)EBlackmagicMediaSourceColorFormat::YUV8));
 
-	ChannelOptions.PixelFormat = BlackmagicColorFormat == EBlackmagicMediaSourceColorFormat::YUV8 ? BlackmagicDesign::EPixelFormat::pf_8Bits : BlackmagicDesign::EPixelFormat::pf_10Bits;
+	switch (BlackmagicColorFormat)
+	{
+	case EBlackmagicMediaSourceColorFormat::YUV8:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_8Bits;
+		break;
+	case EBlackmagicMediaSourceColorFormat::RGB10_444:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_10BitsRGB;
+		break;
+	case EBlackmagicMediaSourceColorFormat::YUV10:
+	default:
+		ChannelOptions.PixelFormat = BlackmagicDesign::EPixelFormat::pf_10Bits;
+		break;
+	}
 	
 	switch (TimecodeFormat)
 	{

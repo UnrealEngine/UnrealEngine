@@ -124,7 +124,13 @@ protected:
 	}
 	virtual EMediaIOCoreColorFormat GetColorFormat() const override
 	{
-		return BlackmagicColorFormat == EBlackmagicMediaSourceColorFormat::YUV8 ? EMediaIOCoreColorFormat::YUV8 : EMediaIOCoreColorFormat::YUV10;
+		switch (BlackmagicColorFormat)
+		{
+		case EBlackmagicMediaSourceColorFormat::YUV8:			return EMediaIOCoreColorFormat::YUV8;
+		case EBlackmagicMediaSourceColorFormat::RGB10_444:		return EMediaIOCoreColorFormat::RGB10_444;
+		case EBlackmagicMediaSourceColorFormat::YUV10:
+		default:												return EMediaIOCoreColorFormat::YUV10;
+		}
 	}
 	virtual void AddVideoSampleAfterGPUTransfer_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& InSample) override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override

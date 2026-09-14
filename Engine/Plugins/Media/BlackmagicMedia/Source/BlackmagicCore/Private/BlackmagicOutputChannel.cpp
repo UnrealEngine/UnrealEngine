@@ -131,6 +131,12 @@ namespace BlackmagicDesign
 				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
 				break;
 			}
+			case bmdFormat10BitRGB:
+			{
+				FMediaIOCoreEncodeTime EncodeTime(EMediaIOCoreEncodePixelFormat::R210, Buffer, Width * 4, Width, Height, XOffset, YOffset);
+				EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
+				break;
+			}
 			default:
 				break;
 			}
@@ -396,6 +402,16 @@ namespace BlackmagicDesign
 				return false;
 			}
 
+			const bool bOutputRGB = Helpers::IsRGB(ChannelOptions.PixelFormat);
+			Result = DeckLinkConfiguration->SetFlag(bmdDeckLinkConfig444SDIVideoOutput, bOutputRGB);
+
+			// Only a hard failure when 4:4:4 was actually asked for; devices may not implement the flag.
+			if (Result != S_OK && bOutputRGB)
+			{
+				UE_LOGF(LogBlackmagicCore, Error,"Could not enable 4:4:4 SDI output on device '%d'. It is not supported by the device.", ChannelInfo.DeviceIndex);
+				return false;
+			}
+
 			if (Configuration == bmdLinkConfigurationQuadLink)
 			{
 				BOOL bCurrentValue = ChannelOptions.LinkConfiguration == ELinkConfiguration::QuadLinkSqr;
@@ -407,7 +423,7 @@ namespace BlackmagicDesign
 					UE_LOGF(LogBlackmagicCore, Error,"Could not change device '%d' Quad-link output. It is not supported by the device.", ChannelInfo.DeviceIndex);
 					return false;
 				}
-				else if (Result == E_FAIL && Result == E_INVALIDARG)
+				else if (Result == E_FAIL || Result == E_INVALIDARG)
 				{
 					UE_LOGF(LogBlackmagicCore, Error,"Could not change device %d Quad-link output to Square Division Quad Split mode.", ChannelInfo.DeviceIndex);
 					return false;
@@ -444,8 +460,17 @@ namespace BlackmagicDesign
 						InputPixelFormat = bmdFormat8BitYUV;
 					}
 				}
+				else if (Helpers::IsRGB(ChannelOptions.PixelFormat))
+				{
+					// r210 stores one pixel per 32-bit word and requires 256-byte aligned rows.
+					constexpr int32_t R210BytesPerPixel = sizeof(uint32_t);
+					constexpr int32_t R210RowAlignmentBytes = 256;
+					constexpr int32_t R210PixelsPerAlignedBlock = R210RowAlignmentBytes / R210BytesPerPixel;
+					VideoStride = ((VideoWidth + R210PixelsPerAlignedBlock - 1) / R210PixelsPerAlignedBlock) * R210RowAlignmentBytes;
+					InputPixelFormat = bmdFormat10BitRGB;
+				}
 				else
-				{	
+				{
 					// Padding aligned on 48 (16 and 6 at the same time)
 					VideoStride = (((VideoWidth + 47) / 48) * 48) * 16 / 6;
 					InputPixelFormat = bmdFormat10BitYUV;
@@ -637,7 +662,7 @@ namespace BlackmagicDesign
 
 			const int32_t VideoHeight = ChannelOptions.FormatInfo.Height;
 			const uint32_t Stride = InFrame->BlackmagicFrame->GetRowBytes();
-			const uint32_t VideoWidth = ChannelOptions.PixelFormat == EPixelFormat::pf_8Bits ? Stride / 4 : Stride / 16;
+			const uint32_t VideoWidth = Stride / Helpers::GetStrideToWidthDivisor(ChannelOptions.PixelFormat);
 			
 			if (ChannelOptions.FormatInfo.FieldDominance == EFieldDominance::Progressive)
 			{
@@ -1223,6 +1248,7 @@ namespace BlackmagicDesign
 
 			if (DeckLinkConfiguration)
 			{
+				DeckLinkConfiguration->SetFlag(bmdDeckLinkConfig444SDIVideoOutput, false);
 				DeckLinkConfiguration->Release();
 			}
 
@@ -1398,7 +1424,7 @@ namespace BlackmagicDesign
 
 			const int32_t VideoHeight = ChannelOptions.FormatInfo.Height;
 			const uint32_t Stride = AvailableWritingFrame->BlackmagicFrame->GetRowBytes();
-			const uint32_t VideoWidth = ChannelOptions.PixelFormat == EPixelFormat::pf_8Bits ? Stride / 4 : Stride / 16;
+			const uint32_t VideoWidth = Stride / Helpers::GetStrideToWidthDivisor(ChannelOptions.PixelFormat);
 
 			void* DestinationBuffer;
 			AvailableWritingFrame->BlackmagicFrame->GetBytes(&DestinationBuffer);
@@ -1418,7 +1444,11 @@ namespace BlackmagicDesign
 						Args.Width = VideoWidth;
 						Args.Stride = Stride;
 						Args.Buffer = Buffer;
-						Args.PixelFormat = ChannelOptions.PixelFormat == EPixelFormat::pf_8Bits ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
+						Args.PixelFormat = Helpers::Is8Bits(ChannelOptions.PixelFormat) ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
+						if (Helpers::IsRGB(ChannelOptions.PixelFormat))
+						{
+							Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_R32_UINT;
+						}
 						TextureTransfer->RegisterBuffer(Args);
 					}
 				}
