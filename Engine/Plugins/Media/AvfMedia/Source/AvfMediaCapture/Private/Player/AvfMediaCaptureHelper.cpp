@@ -369,4 +369,9 @@
 	return NO;
 }
 
+- (AVCaptureDevicePosition)getCaptureDevicePosition
+{
+	return self.captureDevice != nil ? self.captureDevice.position : AVCaptureDevicePositionUnspecified;
+}
+
 @end

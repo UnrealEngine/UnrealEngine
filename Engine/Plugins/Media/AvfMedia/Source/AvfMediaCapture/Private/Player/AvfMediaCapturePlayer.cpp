@@ -8,9 +8,13 @@
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
+#include "GenericPlatform/GenericPlatformMisc.h"
+
 #if PLATFORM_MAC && WITH_EDITOR
 #include "Editor/EditorPerformanceSettings.h"
 #endif
+
+#include "AvfMediaCapturePrivate.h"
 
 inline FString FStringFromAppleFourCharWordCode(uint32 Word)
 {
@@ -39,6 +43,42 @@ void InterleaveCopy(void* DestPtr, void* SrcPtr, size_t NumChannels, size_t NumF
 
 		DestPtrType[DestFrameIdx] = SrcPtrType[SrcFrameIdx];
 	}
+}
+
+/**
+ * Determines the orientation metadata for the unrotated AVFoundation image buffer.
+ * The returned value describes the buffer's orientation relative to an upright
+ * image. It is not itself a pixel rotation operation. Consumers must apply the
+ * appropriate corrective rotation for their coordinate convention.
+ *
+ * Back camera:  Portrait=CW270, PortraitUpsideDown=CW90, LandscapeLeft=CW180, LandscapeRight=Original.
+ * Front camera: Portrait=CW270, PortraitUpsideDown=CW90, LandscapeLeft=Original, LandscapeRight=CW180.
+ *
+ * Unknown, transient, or unsupported orientations return Original.
+ */
+static EMediaOrientation DeviceDerivedMediaOrientation(AVCaptureDevicePosition InCaptureDevicePosition)
+{
+#if PLATFORM_MAC
+	return EMediaOrientation::Original;
+#else
+	if(InCaptureDevicePosition == AVCaptureDevicePositionUnspecified)
+	{
+		return EMediaOrientation::Original;
+	}
+	switch(FPlatformMisc::GetDeviceOrientation())
+	{
+		case EDeviceScreenOrientation::Portrait:
+			return EMediaOrientation::CW270;
+		case EDeviceScreenOrientation::PortraitUpsideDown:
+			return EMediaOrientation::CW90;
+		case EDeviceScreenOrientation::LandscapeLeft:
+			return InCaptureDevicePosition == AVCaptureDevicePositionFront ? EMediaOrientation::Original : EMediaOrientation::CW180;
+		case EDeviceScreenOrientation::LandscapeRight:
+			return InCaptureDevicePosition == AVCaptureDevicePositionFront ? EMediaOrientation::CW180 : EMediaOrientation::Original;
+		default:
+			return EMediaOrientation::Original;
+	}
+#endif
 }
 
 FAvfMediaCapturePlayer::FAvfMediaCapturePlayer(IMediaEventSink& InEventSink)
@@ -132,6 +172,7 @@ void FAvfMediaCapturePlayer::Close()
 	CurrentRate = 0.f;
 	CurrentTime = FTimespan::MinValue();
 	URL = FString();
+	CaptureDevicePosition = AVCaptureDevicePositionUnspecified;
 	
 #if PLATFORM_MAC && WITH_EDITOR
 	ThrottleDuration = 0.0;
@@ -213,6 +254,7 @@ void FAvfMediaCapturePlayer::CreateCaptureSession(NSString* DeviceIDString, AVMe
 		
 		if(bResult)
 		{
+			CaptureDevicePosition = [MediaCaptureHelper getCaptureDevicePosition];
 			EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpened);
 			EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
 		}
@@ -673,7 +715,8 @@ void FAvfMediaCapturePlayer::NewSampleBufferAvailable(CMSampleBufferRef SampleBu
 		}
 		else if (MediaType == kCMMediaType_Video)
 		{
-			ProcessSampleBufferVideo(SampleBuffer);
+			const EMediaOrientation Orientation = DeviceDerivedMediaOrientation(CaptureDevicePosition);
+			ProcessSampleBufferVideo(SampleBuffer, Orientation);
 		}
 	}
 }
@@ -707,7 +750,7 @@ FTimespan FAvfMediaCapturePlayer::UpdateInternalTime(CMSampleBufferRef SampleBuf
 	return SampleDuration;
 }
 
-void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBuffer)
+void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBuffer, EMediaOrientation Orientation)
 {
 	check(SampleBuffer);
 	
@@ -753,7 +796,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 		CFRetain(PixelBuffer);
 
 		ENQUEUE_RENDER_COMMAND(FAvfMediaCapturePlayer_ProcessSampleBufferVideo_CreateTexture)(
-            [WeakPlayer = this->AsWeak(), Dim, SampleDuration, TextureRef, PixelBuffer](FRHICommandListImmediate& RHICmdList)
+            [WeakPlayer = this->AsWeak(), Dim, SampleDuration, TextureRef, PixelBuffer, Orientation](FRHICommandListImmediate& RHICmdList)
             {
             	if (const TSharedPtr<FAvfMediaCapturePlayer> Player = WeakPlayer.Pin())
             	{
@@ -763,7 +806,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 					CFRelease(TextureRef);
 					
 					TSharedRef<FAvfMediaTextureSample, ESPMode::ThreadSafe> VideoSample = Player->VideoSamplePool.AcquireShared();
-					VideoSample->Initialize(ShaderResource, Dim, Dim, Player->CurrentTime, SampleDuration, PixelBuffer);
+					VideoSample->Initialize(ShaderResource, Dim, Dim, Player->CurrentTime, SampleDuration, Orientation, PixelBuffer);
 					CFRelease(PixelBuffer);
             
 					Player->MediaSamples->AddVideo(VideoSample);

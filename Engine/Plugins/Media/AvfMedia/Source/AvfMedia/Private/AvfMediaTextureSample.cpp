@@ -16,6 +16,7 @@ bool FAvfMediaTextureSample::Initialize(
 	const FIntPoint& InOutputDim,
 	FTimespan InTime,
 	FTimespan InDuration,
+	EMediaOrientation InOrientation,
 	CVPixelBufferRef InPixelBuffer)
 {
 	if (!InTexture.IsValid())
@@ -28,6 +29,7 @@ bool FAvfMediaTextureSample::Initialize(
 	OutputDim = InOutputDim;
 	Texture = InTexture;
 	Time = InTime;
+	Orientation = InOrientation;
 
 	UnlockAndReleasePixelBuffer();
 
@@ -51,7 +53,8 @@ bool FAvfMediaTextureSample::Initialize(
 	const FIntPoint& InOutputDim,
 	uint32 InStride,
 	FTimespan InTime,
-	FTimespan InDuration)
+	FTimespan InDuration,
+	EMediaOrientation InOrientation)
 {
 	if (InBuffer == nullptr)
 	{
@@ -73,6 +76,7 @@ bool FAvfMediaTextureSample::Initialize(
 	OutputDim = InOutputDim;
 	Stride = InStride;
 	Time = InTime;
+	Orientation = InOrientation;
 
 	return true;
 }
@@ -98,6 +102,11 @@ FTimespan FAvfMediaTextureSample::GetDuration() const
 EMediaTextureSampleFormat FAvfMediaTextureSample::GetFormat() const
 {
 	return EMediaTextureSampleFormat::CharBGRA;
+}
+
+EMediaOrientation FAvfMediaTextureSample::GetOrientation() const
+{
+	return Orientation;
 }
 
 FIntPoint FAvfMediaTextureSample::GetOutputDim() const
@@ -145,6 +154,7 @@ void FAvfMediaTextureSample::Reset()
 {
 	UnlockAndReleasePixelBuffer();
 	Texture = nullptr;
+	Orientation = EMediaOrientation::Original;
 }
 
 void FAvfMediaTextureSample::UnlockAndReleasePixelBuffer()

@@ -52,6 +52,7 @@ public:
 	 * @param InOutputDim The sample's output width and height (in pixels).
 	 * @param InTime The sample time (in the player's local clock).
 	 * @param InDuration The duration for which the sample is valid.
+	 * @param InOrientation The orientation of the image data.
 	 * @param InPixelBuffer Optional CVPixelBuffer to retain for CPU access via GetBuffer().
 	 * @return true on success, false otherwise.
 	 */
@@ -61,6 +62,7 @@ public:
 		const FIntPoint& InOutputDim,
 		FTimespan InTime,
 		FTimespan InDuration,
+		EMediaOrientation InOrientation,
 		CVPixelBufferRef InPixelBuffer = nullptr);
 
 #else
@@ -74,6 +76,7 @@ public:
 	 * @param InStride Number of bytes per pixel row.
 	 * @param InTime The sample time (in the player's local clock).
 	 * @param InDuration The duration for which the sample is valid.
+	 * @param InOrientation The orientation of the image data.
 	 * @return true on success, false otherwise.
 	 */
 	bool Initialize(
@@ -82,7 +85,8 @@ public:
 		const FIntPoint& InOutputDim,
 		uint32 InStride,
 		FTimespan InTime,
-		FTimespan InDuration);
+		FTimespan InDuration,
+		EMediaOrientation InOrientation);
 
 #endif
 
@@ -94,6 +98,7 @@ public:
 	virtual FIntPoint GetDim() const override;
 	virtual FTimespan GetDuration() const override;
 	virtual EMediaTextureSampleFormat GetFormat() const override;
+	virtual EMediaOrientation GetOrientation() const override;
 	virtual FIntPoint GetOutputDim() const override;
 	virtual uint32 GetStride() const override;
 	virtual FRHITexture* GetTexture() const override;
@@ -115,6 +120,9 @@ private:
 
 	/** Duration for which the sample is valid. */
 	FTimespan Duration;
+
+	/** Orientation of the texture sample relative to the stored pixel data. */
+	EMediaOrientation Orientation = EMediaOrientation::Original;
 
 	/** Width and height of the output. */
 	FIntPoint OutputDim;

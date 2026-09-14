@@ -53,4 +53,6 @@ enum class EAvfMediaCaptureAuthStatus : uint32
 - (NSInteger)getCaptureDeviceActiveFormatIndex;
 - (BOOL)setCaptureDeviceActiveFormatIndex:(NSInteger)formatIdx;
 
+- (AVCaptureDevicePosition)getCaptureDevicePosition;
+
 @end

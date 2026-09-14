@@ -87,7 +87,7 @@ private:
 	FTimespan UpdateInternalTime(CMSampleBufferRef SampleBuffer, FTimespan const& ComputedBufferDuration);
 	
 	void NewSampleBufferAvailable(CMSampleBufferRef SampleBuffer);
-	void ProcessSampleBufferVideo(CMSampleBufferRef SampleBuffer);
+	void ProcessSampleBufferVideo(CMSampleBufferRef SampleBuffer, EMediaOrientation Orientation);
 	void ProcessSampleBufferAudio(CMSampleBufferRef SampleBuffer);
 
 private:
@@ -119,4 +119,6 @@ private:
 #endif
 
 	mutable FCriticalSection CriticalSection;
+	
+	AVCaptureDevicePosition CaptureDevicePosition = AVCaptureDevicePositionUnspecified;
 };
