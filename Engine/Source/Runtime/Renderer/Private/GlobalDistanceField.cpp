@@ -247,6 +247,14 @@ FAutoConsoleVariableRef CVarAOGlobalDistanceFieldRecacheClipmapsWithPendingStrea
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+float GAOGlobalDistanceFieldRecacheClipmapsWithPendingStreamingMinRadiusInVoxels = 4.0f;
+FAutoConsoleVariableRef CVarAOGlobalDistanceFieldRecacheClipmapsWithPendingStreamingMinRadiusInVoxels(
+	TEXT("r.AOGlobalDistanceField.RecacheClipmapsWithPendingStreaming.MinRadiusInVoxels"),
+	GAOGlobalDistanceFieldRecacheClipmapsWithPendingStreamingMinRadiusInVoxels,
+	TEXT("Mesh SDFs with a bounding sphere radius below this many clipmap voxels don't trigger a clipmap recache when they finish streaming as more detailed mip level won't drastically change Global Distance Field."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GAOGlobalDistanceFieldForceRecacheForStreaming = 0;
 FAutoConsoleVariableRef CVarAOGlobalDistanceFieldForceRecacheForStreaming(
 	TEXT("r.AOGlobalDistanceField.ForceRecacheForStreaming"),
@@ -1125,13 +1133,17 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 					if (LatestReadbackBufferPtr[ClipmapIndex] != 0)
 					{
 						// Add a new deferred update for when the streaming is finished
-						GlobalDistanceFieldData.DeferredUpdatesForMeshSDFStreaming[CacheType].AddUnique(ClipmapIndex);
+						GlobalDistanceFieldData.ClipmapState[ClipmapIndex].Cache[CacheType].bDeferredUpdatesForMeshSDFStreaming = true;
 					}
 				}
 
 				LatestReadbackBuffer->Unlock();
 			}
 		}
+
+
+		// Limit streaming recaptures to a single clipmap per frame
+		int32 StreamingRecaptureClipmapIndex = INDEX_NONE;
 
 		for (int32 ClipmapIndex = 0; ClipmapIndex < NumClipmaps; ClipmapIndex++)
 		{
@@ -1265,37 +1277,39 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 					}
 
 					// Check if the clipmap intersects with a pending update region
-					bool bHasPendingStreaming = false;
+					bool bHasPendingHeightfieldStreaming = false;
 					for (const FBox& HeightfieldBox : PendingStreamingHeightfieldBoxes)
 					{
 						if (ClipmapBounds.Intersect(HeightfieldBox))
 						{
-							bHasPendingStreaming = true;
+							bHasPendingHeightfieldStreaming = true;
 							break;
 						}
 					}
 
-					// If some of the height fields has pending streaming regions, postpone a full update.
-					if (bHasPendingStreaming && GAOGlobalDistanceFieldForceRecacheForStreaming == 0)
+					if (bHasPendingHeightfieldStreaming)
 					{
 						// Mark a pending update for this height field. It will get processed when all pending texture streaming affecting it will be completed.
-						GlobalDistanceFieldData.DeferredUpdates[CacheType].AddUnique(ClipmapIndex);
-					}
-					else if (GlobalDistanceFieldData.DeferredUpdates[CacheType].Remove(ClipmapIndex) > 0 || GAOGlobalDistanceFieldForceRecacheForStreaming != 0)
-					{
-						// Push full update
-						Clipmap.UpdateBounds.Reset();
-						Clipmap.UpdateBounds.Add(FClipmapUpdateBounds(ClipmapBounds.GetCenter(), ClipmapBounds.GetExtent(), false));
-						Clipmap.FullRecaptureReason = EGlobalSDFFullRecaptureReason::HeightfieldStreaming;
+						ClipmapViewState.Cache[CacheType].bDeferredUpdates = true;
 					}
 
-					// Push full update when mesh SDF streaming is done
-					if (!Scene->DistanceFieldSceneData.HasPendingStreaming() && GlobalDistanceFieldData.DeferredUpdatesForMeshSDFStreaming[CacheType].Remove(ClipmapIndex))
+					const bool bHasPendingMeshSDFStreaming = Scene->DistanceFieldSceneData.HasPendingStreaming();
+					const bool bHasDeferredUpdates = ClipmapViewState.Cache[CacheType].bDeferredUpdates || ClipmapViewState.Cache[CacheType].bDeferredUpdatesForMeshSDFStreaming;
+					const bool bCanRecaptureThisFrame = StreamingRecaptureClipmapIndex == INDEX_NONE || StreamingRecaptureClipmapIndex == ClipmapIndex;
+
+					// Push a single full update once neither heightfield nor mesh SDF streaming is pending, so that it captures fully streamed data
+					if ((bHasDeferredUpdates && bCanRecaptureThisFrame && !bHasPendingHeightfieldStreaming && !bHasPendingMeshSDFStreaming) || GAOGlobalDistanceFieldForceRecacheForStreaming != 0)
 					{
-						// Push full update
+						StreamingRecaptureClipmapIndex = ClipmapIndex;
+
 						Clipmap.UpdateBounds.Reset();
 						Clipmap.UpdateBounds.Add(FClipmapUpdateBounds(ClipmapBounds.GetCenter(), ClipmapBounds.GetExtent(), false));
-						Clipmap.FullRecaptureReason = EGlobalSDFFullRecaptureReason::MeshSDFStreaming;
+						Clipmap.FullRecaptureReason = ClipmapViewState.Cache[CacheType].bDeferredUpdatesForMeshSDFStreaming
+							? EGlobalSDFFullRecaptureReason::MeshSDFStreaming
+							: EGlobalSDFFullRecaptureReason::HeightfieldStreaming;
+
+						ClipmapViewState.Cache[CacheType].bDeferredUpdates = false;
+						ClipmapViewState.Cache[CacheType].bDeferredUpdatesForMeshSDFStreaming = false;
 					}
 
 					ClipmapViewState.Cache[CacheType].PrimitiveModifiedBounds.Empty(DistanceField::MinPrimitiveModifiedBoundsAllocation);
@@ -2442,8 +2456,8 @@ void UpdateGlobalDistanceFieldCache(
 
 				uint32 ClipmapIndex;
 				uint32 Flags;
+				float RecacheForStreamingMinRadius;
 				uint32 Padding0;
-				uint32 Padding1;
 			};
 
 			TArray<FPackedClipmapData> UploadData;
@@ -2470,8 +2484,8 @@ void UpdateGlobalDistanceFieldCache(
 
 				ClipmapData.ClipmapIndex = PackedClipmap.Index;
 				ClipmapData.Flags = PackedClipmap.bRecacheClipmapsWithPendingStreaming ? 1u : 0u;
+				ClipmapData.RecacheForStreamingMinRadius = GAOGlobalDistanceFieldRecacheClipmapsWithPendingStreamingMinRadiusInVoxels * PackedClipmap.VoxelSize.X;
 				ClipmapData.Padding0 = 0;
-				ClipmapData.Padding1 = 0;
 			}
 
 			PackedClipmapBuffer =
