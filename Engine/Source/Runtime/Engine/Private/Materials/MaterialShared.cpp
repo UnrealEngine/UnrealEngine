@@ -28,6 +28,7 @@
 #include "MeshMaterialShader.h"
 #include "MeshMaterialShaderType.h"
 #include "RendererInterface.h"
+#include "RenderingThread.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "EngineModule.h"
@@ -5997,19 +5998,36 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 	// executes. Iterate over all materials in the proxy map and bump their parent fences so that their IsReadyForFinishDestroy() will return false
 	// until the fence executes, which is after the RT task above completes.
 	// This guarantees that the parents of all materials in GetMaterialRenderProxyMap are safe from deletion while the RT task executes.
-	FScopeLock Locker(&FMaterialRenderProxy::GetMaterialRenderProxyMapLock());
-	for (FMaterialRenderProxy* Proxy : FMaterialRenderProxy::GetMaterialRenderProxyMap())
+	// Each parent is fenced at most once. Every fence below targets the single render command enqueued above and BeginFence overwrites the
+	// fence's completion task, so fencing a parent that another proxy already reached leaves identical state for a lot more work: unfiltered,
+	// the walk costs one fence per (proxy, ancestor) pair, which in a loaded editor world is tens of thousands of fences per call. Parents are
+	// shared by many proxies, so the unique set is orders of magnitude smaller than the map itself.
+	// Bundling keeps the cost flat regardless of how large that unique set turns out to be: with a bundle open each BeginFence just adopts the
+	// shared event instead of allocating a task and enqueuing its own render command. The bundle is flushed after the command enqueued above,
+	// so the ordering the fences rely on is unchanged.
+	StartRenderCommandFenceBundler();
 	{
-		UMaterialInstance* MI = Cast<UMaterialInstance>(Proxy->GetMaterialInterface());
-		while (MI)
+		FScopeLock Locker(&FMaterialRenderProxy::GetMaterialRenderProxyMapLock());
+		TSet<UMaterialInterface*> FencedParents;
+		for (FMaterialRenderProxy* Proxy : FMaterialRenderProxy::GetMaterialRenderProxyMap())
 		{
-			if (MI->Parent)
+			UMaterialInstance* MI = Cast<UMaterialInstance>(Proxy->GetMaterialInterface());
+			while (MI && MI->Parent)
 			{
+				bool bAlreadyFenced = false;
+				FencedParents.Add(MI->Parent, &bAlreadyFenced);
+				if (bAlreadyFenced)
+				{
+					// Whoever fenced this parent also walked the rest of the chain above it.
+					break;
+				}
+
 				MI->Parent->ParentRefFence.BeginFence();
+				MI = Cast<UMaterialInstance>(MI->Parent);
 			}
-			MI = Cast<UMaterialInstance>(MI->Parent);
 		}
 	}
+	StopRenderCommandFenceBundler();
 }
 
 #endif // WITH_EDITOR
