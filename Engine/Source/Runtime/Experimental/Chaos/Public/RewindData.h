@@ -2327,6 +2327,10 @@ private:
 	bool bNeedsSave;	//Indicates that some data is pointing at head and requires saving before a rewind
 	bool bRewindDataOptimization;
 	int32 ResimFrame = INDEX_NONE;
+
+	// Frame on which RequestResimulation last accepted a request
+	int32 LastResimAcceptedOnFrame = INDEX_NONE;
+
 	int32 ResimCooldownUntilFrame = INDEX_NONE;
 	int32 ResimClampedFrames = INDEX_NONE;
 	int32 LatestTargetFrame;

@@ -1036,6 +1036,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	SetResimFrame(RewindFrame);
 	ResimCooldownUntilFrame = LatestFrame + FMath::Max(ResimCooldownFrames, 0);
 
+	LastResimAcceptedOnFrame = INDEX_NONE;
 	CurFrame = RewindFrame;
 	bNeedsSave = false;
 
@@ -3067,6 +3068,9 @@ int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHan
 	return INDEX_NONE;
 }
 
+bool bAcceptRequestEachFrame = true;
+FAutoConsoleVariableRef CVarResimAcceptRequestEachFrame(TEXT("p.Resim.AcceptRequestEachFrame"), bAcceptRequestEachFrame, TEXT("True (default) = the first resimulation request on each frame may move the pending resim frame forward, so a request held off by the cooldown or the performance guard is not forced to getting deeper while it waits. Later requests on the same frame still take the oldest frame, which out-of-order server data requires. False = legacy, the pending frame can only ever get older."));
+
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
 {
 	if (IsResim())
@@ -3074,8 +3078,23 @@ void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandl
 		return;
 	}
 
-	// Update ResimFrame but don't allow to set a newer frame than already set
-	SetResimFrame((ResimFrame == INDEX_NONE) ? Frame : FMath::Min(ResimFrame, Frame));
+	// The first request on a given frame is allowed to move ResimFrame forward, later ones on that same frame can only move it back.
+	const bool bFirstRequestThisFrame = (LastResimAcceptedOnFrame != CurrentFrame());
+
+	if (ResimFrame == INDEX_NONE)
+	{
+		SetResimFrame(Frame);
+	}
+	else if (bFirstRequestThisFrame && bAcceptRequestEachFrame)
+	{
+		SetResimFrame(FMath::Max(ResimFrame, Frame));
+	}
+	else
+	{
+		SetResimFrame(FMath::Min(ResimFrame, Frame));
+	}
+
+	LastResimAcceptedOnFrame = CurrentFrame();
 
 	if (Particle && ensure(Solver))
 	{
