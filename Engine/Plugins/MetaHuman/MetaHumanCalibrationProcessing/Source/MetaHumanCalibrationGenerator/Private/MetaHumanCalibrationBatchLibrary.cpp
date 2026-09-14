@@ -4,6 +4,8 @@
 #include "MetaHumanCalibrationGenerator.h"
 #include "MetaHumanCalibrationAutoFrameSelector.h"
 
+#include "CameraCalibration.h"
+
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 

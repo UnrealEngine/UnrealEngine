@@ -316,7 +316,11 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 			}
 
 			// Record how many calibrations exist before Process so we can detect the newly created one.
-			const UCameraCalibration* Last = !Capture->CameraCalibrations.IsEmpty() ? Capture->CameraCalibrations.Last() : nullptr;
+			const UCameraCalibration* Last = nullptr;
+			if (!Capture->CameraCalibrations.IsEmpty())
+			{
+				Last = Capture->CameraCalibrations.Last();
+			}
 
 			const bool bProcessOk = Generator->Process(Capture, RawOptions);
 			if (!bProcessOk)
@@ -358,7 +362,11 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 
 			const double RMSError = Generator->GetLastRMSError();
 
-			const UCameraCalibration* Created = !Capture->CameraCalibrations.IsEmpty() ? Capture->CameraCalibrations.Last() : nullptr;
+			const UCameraCalibration* Created = nullptr;
+			if (!Capture->CameraCalibrations.IsEmpty())
+			{
+				Created = Capture->CameraCalibrations.Last();
+			}
 
 			if (Last != Created)
 			{

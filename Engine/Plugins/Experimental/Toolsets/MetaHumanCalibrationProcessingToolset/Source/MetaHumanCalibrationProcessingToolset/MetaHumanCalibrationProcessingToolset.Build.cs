@@ -8,6 +8,8 @@ public class MetaHumanCalibrationProcessingToolset : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		ShortName = "MHCalibToolset";
+
 		PublicDependencyModuleNames.Add("Core");
 
 		PrivateDependencyModuleNames.AddRange(new string[]
