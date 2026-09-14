@@ -1500,6 +1500,19 @@ APlayerController* UChaosVehicleMovementComponent::GetPlayerController() const
 	return nullptr;
 }
 
+bool UChaosVehicleMovementComponent::IsLocallyControlled() const
+{
+	// With network physics prediction the network physics component is the source of truth. It covers both the
+	// possessing controller and the SetIsRelayingLocalInputs override used by vehicles without a controller.
+	if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent && NetworkPhysicsComponent->IsLocallyControlled())
+	{
+		return true;
+	}
+
+	// Fall back to our own controller, which unlike the network physics component also honours SetOverrideController.
+	const AController* Controller = GetController();
+	return Controller && Controller->IsLocalController();
+}
 
 FBodyInstance* UChaosVehicleMovementComponent::GetBodyInstance()
 {
@@ -1884,6 +1897,8 @@ void UChaosVehicleMovementComponent::Update(float DeltaTime)
 			{
 				CurAsyncInput->Proxy = Handle;	// vehicles are never static
 				FChaosVehicleAsyncInput* AsyncInput = static_cast<FChaosVehicleAsyncInput*>(CurAsyncInput);
+
+				AsyncInput->bIsLocallyControlled = IsLocallyControlled();
 
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.ThrottleInput = ThrottleInputRate.CalcControlFunction(ThrottleInput);
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.BrakeInput = BrakeInputRate.CalcControlFunction(BrakeInput);

@@ -946,6 +946,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ChaosVehicleMovement")
 	void SetRequiresControllerForInputs(bool bRequiresController);
 
+	/** Whether this machine produces the control inputs for the vehicle, rather than receiving them over the
+	* network. True for a locally controlled player, for an AI controlled vehicle on the server, and for a
+	* vehicle without a controller that opts in via UNetworkPhysicsComponent::SetIsRelayingLocalInputs. */
+	UFUNCTION(BlueprintPure, Category = "Game|Components|ChaosVehicleMovement")
+	bool IsLocallyControlled() const;
+
 	/** Get current gear */
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ChaosVehicleMovement")
 	int32 GetCurrentGear() const;

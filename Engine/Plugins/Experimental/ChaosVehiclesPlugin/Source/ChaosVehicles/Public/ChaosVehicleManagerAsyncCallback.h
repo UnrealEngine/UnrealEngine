@@ -405,6 +405,11 @@ struct CHAOSVEHICLES_API FChaosVehicleAsyncInput
 	UChaosVehicleMovementComponent* Vehicle;
 	Chaos::FSingleParticlePhysicsProxy* Proxy;
 
+	/** Whether this machine produces the control inputs for the vehicle, rather than receiving them over the
+	* network. Marshaled from the game thread by UChaosVehicleMovementComponent::Update because the controller
+	* and network role state it is derived from cannot be read safely from the physics thread. */
+	bool bIsLocallyControlled = false;
+
 	FPhysicsVehicleInputs PhysicsInputs;
 
 	/** 

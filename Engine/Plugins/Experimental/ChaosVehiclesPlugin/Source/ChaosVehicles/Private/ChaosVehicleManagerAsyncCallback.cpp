@@ -56,8 +56,10 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 			}
 		}
 
-		APlayerController* PlayerController = VehicleInput->Vehicle->GetPlayerController();
-		if(PlayerController && PlayerController->IsLocalController() && !bIsResimming)
+		// bIsLocallyControlled is marshaled from the game thread by UChaosVehicleMovementComponent::Update. It is
+		// true for locally controlled players, for AI controlled vehicles on the server, and for vehicles without
+		// a controller that opt in via UNetworkPhysicsComponent::SetIsRelayingLocalInputs.
+		if (VehicleInput->bIsLocallyControlled && !bIsResimming)
 		{
 			VehicleSim->VehicleInputs = VehicleInput->PhysicsInputs.NetworkInputs.VehicleInputs;
 
