@@ -668,6 +668,12 @@ public:
 	*/
 	UE_API bool CanFlattenOrStraightenSelection() const;
 
+	/** Mirrors the selected keys (and their user tangents) across the midpoint of the selection's values, flipping it vertically. */
+	UE_API void FlipSelectedKeysVertical();
+
+	/** Moves the selected keys to the value of the last selected key and flattens the user tangents on the keys that were moved. */
+	UE_API void FlattenKeys();
+
 	/** Snaps the selected keys to their nearest whole frames and positions them on the frame intersection with the frame. */
 	UE_API void SmartSnapSelection();
 	/** @return Whether there is any key selection. */

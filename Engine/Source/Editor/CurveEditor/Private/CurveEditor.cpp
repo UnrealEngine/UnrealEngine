@@ -59,6 +59,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
+#include "Misc/Mirror/MirrorUtils.h"
+#include "Misc/Mirror/MultiCurveMirrorUtils.h"
 #include "Misc/SmartSnap.h"
 #include "Modification/Resolution/CurveModelIdCache.h"
 #include "Modification/Resolution/CurveModelLookUpInfo.h"
@@ -521,6 +523,12 @@ void FCurveEditor::BindCommands()
 	{
 		CommandList->MapAction(FCurveEditorCommands::Get().FlattenTangents, FExecuteAction::CreateSP(this, &FCurveEditor::FlattenSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
 		CommandList->MapAction(FCurveEditorCommands::Get().StraightenTangents, FExecuteAction::CreateSP(this, &FCurveEditor::StraightenSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
+	}
+
+	// Flip and Flatten Keys
+	{
+		CommandList->MapAction(FCurveEditorCommands::Get().FlipSelectedKeysVertical, FExecuteAction::CreateSP(this, &FCurveEditor::FlipSelectedKeysVertical), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
+		CommandList->MapAction(FCurveEditorCommands::Get().FlattenKeys, FExecuteAction::CreateSP(this, &FCurveEditor::FlattenKeys), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
 	}
 
 	CommandList->MapAction(FCurveEditorCommands::Get().SmartSnapKeys, FExecuteAction::CreateSP(this, &FCurveEditor::SmartSnapSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanSmartSnapSelection));
@@ -2202,6 +2210,108 @@ void FCurveEditor::StraightenSelection()
 bool FCurveEditor::CanFlattenOrStraightenSelection() const
 {
 	return Selection.Count() > 0;
+}
+
+void FCurveEditor::FlipSelectedKeysVertical()
+{
+	using namespace UE::CurveEditor;
+	const FScopedCurveChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes).TrackSelectedKeys(),
+		LOCTEXT("FlipSelectedKeysVertical", "Flip Selected Keys Vertically")
+		);
+
+	TArray<FKeyHandle> KeyHandles;
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+	{
+		FCurveModel* Curve = FindCurve(Pair.Key);
+		if (!Curve || Pair.Value.Num() == 0)
+		{
+			continue;
+		}
+
+		KeyHandles.Reset(Pair.Value.Num());
+		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
+
+		// Same reflection as FCurveEditorLatticeTool::MirrorGrid: flip every key and its user tangents across the midline of the selection's values.
+		const FCurveBounds HeightBounds = FindMinMaxHeight(KeyHandles, *Curve);
+		if (FMath::IsNearlyZero(HeightBounds.Delta()))
+		{
+			// Nothing to mirror, and a zero-height selection would make the mirror solver divide by zero.
+			continue;
+		}
+		const double Midpoint = HeightBounds.Min + HeightBounds.Delta() * 0.5;
+		MirrorTangents(KeyHandles, Pair.Key, HeightBounds.Min, HeightBounds.Max, Midpoint, *this);
+		MirrorKeyPositions(KeyHandles, Pair.Key, HeightBounds.Min, HeightBounds.Max, Midpoint, *this);
+	}
+}
+
+void FCurveEditor::FlattenKeys()
+{
+	using namespace UE::CurveEditor;
+	const FScopedCurveChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes).TrackSelectedKeys(),
+		LOCTEXT("FlattenKeys", "Flatten Keys")
+		);
+
+	TArray<FKeyHandle> KeyHandles;
+	TArray<FKeyPosition> KeyPositions;
+	TArray<FKeyHandle> MovedKeys;
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+	{
+		FCurveModel* Curve = FindCurve(Pair.Key);
+		if (!Curve || Pair.Value.Num() == 0)
+		{
+			continue;
+		}
+
+		KeyHandles.Reset(Pair.Value.Num());
+		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
+
+		KeyPositions.SetNum(KeyHandles.Num());
+		Curve->GetKeyPositions(KeyHandles, KeyPositions);
+
+		// The last key is the selected key furthest along in time; everything else collapses onto its value.
+		int32 LastKeyIndex = 0;
+		for (int32 Index = 1; Index < KeyPositions.Num(); ++Index)
+		{
+			if (KeyPositions[Index].InputValue > KeyPositions[LastKeyIndex].InputValue)
+			{
+				LastKeyIndex = Index;
+			}
+		}
+
+		const double TargetValue = KeyPositions[LastKeyIndex].OutputValue;
+
+		MovedKeys.Reset(KeyHandles.Num());
+		for (int32 Index = 0; Index < KeyPositions.Num(); ++Index)
+		{
+			if (Index != LastKeyIndex)
+			{
+				KeyPositions[Index].OutputValue = TargetValue;
+				MovedKeys.Add(KeyHandles[Index]);
+			}
+		}
+
+		Curve->SetKeyPositions(KeyHandles, KeyPositions, EPropertyChangeType::ValueSet);
+
+		// Like FCurveEditorLatticeTool::MoveEdgeToOpposite, flatten only user-specified tangents; auto tangents recompute against the now-flat neighbours.
+		FMirrorableTangentInfo TangentInfo = FilterMirrorableTangents(*this, Pair.Key, MovedKeys);
+		if (TangentInfo)
+		{
+			for (FKeyAttributes& Attributes : TangentInfo.InitialAttributes)
+			{
+				if (Attributes.HasArriveTangent())
+				{
+					Attributes.SetArriveTangent(0.f);
+				}
+				if (Attributes.HasLeaveTangent())
+				{
+					Attributes.SetLeaveTangent(0.f);
+				}
+			}
+			Curve->SetKeyAttributes(TangentInfo.MirrorableKeys, TangentInfo.InitialAttributes, EPropertyChangeType::ValueSet);
+		}
+	}
 }
 
 void FCurveEditor::SmartSnapSelection()
