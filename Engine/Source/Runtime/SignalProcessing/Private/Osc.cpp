@@ -185,11 +185,6 @@ namespace Audio
 		Phase = 0.0f;
 	}
 
-	void IOscBase::SetSlaveOsc(IOscBase* InSlaveOsc)
-	{
-		FollowerOsc = InSlaveOsc;
-	}
-
 	void IOscBase::SetFollowerOsc(IOscBase* InFollowerOsc)
 	{
 		FollowerOsc = InFollowerOsc;

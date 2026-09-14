@@ -800,14 +800,6 @@ public:
 	ENGINE_API void NotifyActiveSoundOcclusionTraceDone(FActiveSound* ActiveSound, bool bIsOccluded);
 
 	/**
-	* Finds the active sound for the specified audio component ID.
-	* This call cannot be called from the GameThread & AudioComponents can now execute 
-	* multiple ActiveSound instances at once.  Use 'SendCommandToActiveSounds' instead.
-	*/
-	UE_DEPRECATED(5.0, "This call cannot be called from the GameThread & AudioComponents can now execute multiple ActiveSound instances at once.  Use 'SendCommandToActiveSounds' instead.")
-	ENGINE_API FActiveSound* FindActiveSound(uint64 AudioComponentID);
-
-	/**
 	 * Whether a given Audio Component ID should be allowed to have multiple
 	 * associated Active Sounds
 	 */
@@ -1448,12 +1440,6 @@ public:
 		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
-	UE_DEPRECATED(5.1, "UpdateSubmixModulationSettings taking single modulators is deprecated.  Use the overload that allows for modulator sets")
-	virtual void UpdateSubmixModulationSettings(USoundSubmix* InSoundSubmix, USoundModulatorBase* InOutputModulation, USoundModulatorBase* InWetLevelModulation, USoundModulatorBase* InDryLevelModulation)
-	{
-		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer & 'UpdateSubmixModulationSettings' function taking single modulators no longer supported.");
-	}
-
 	virtual void UpdateSubmixModulationSettings(USoundSubmix* InSoundSubmix, const TSet<TObjectPtr<USoundModulatorBase>>& InOutputModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InWetLevelModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InDryLevelModulation)
 	{
 		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
@@ -1908,15 +1894,6 @@ public:
 
 	bool AreStartupSoundsPreCached() const { return bStartupSoundsPreCached; }
 
-	UE_DEPRECATED(5.1, "GetTransientMasterVolume has been deprecated. Please use GetTransientPrimaryVolume instead.")
-	float GetTransientMasterVolume() const { check(IsInAudioThread()); return TransientPrimaryVolume; }
-
-	UE_DEPRECATED(5.1, "SetTransientMasterVolume has been deprecated. Please use SetTransientPrimaryVolume instead.")
-	ENGINE_API void SetTransientMasterVolume(float TransientPrimaryVolume);
-
-	UE_DEPRECATED(5.1, "GetMasterVolume has been deprecated. Please use GetPrimaryVolume instead.")
-	float GetMasterVolume() const { return PrimaryVolume; }
-
 	float GetTransientPrimaryVolume() const { check(IsInAudioThread()); return TransientPrimaryVolume; }
 	ENGINE_API void SetTransientPrimaryVolume(float TransientPrimaryVolume);
 
@@ -2041,9 +2018,6 @@ public:
 		uint8 bIsInitialized:1;
 		uint8 bReturnsToSubmixGraph:1;
 	};
-
-	UE_DEPRECATED(5.1, "Do not access this member directly, it is not used. Call GetSpatializationPluginInterface() instead.")
-	TAudioSpatializationPtr SpatializationPluginInterface = nullptr;
 
 protected:
 	/** 3rd party audio spatialization interface. */
@@ -2201,17 +2175,6 @@ public:
 	/** Whether or not various audio plugin interfaces are external sends. */
 	uint8 bOcclusionIsExternalSend:1;
 	uint8 bReverbIsExternalSend:1;
-
-// deprecate these as they have been moved to the info struct.
-
-	UE_DEPRECATED(5.1, "This member is no longer  in use. Use the return value of GetCurrentSpatializationPluginInterfaceInfo()")
-	uint8 bSpatializationIsExternalSend:1;
-
-	/** Max amount of channels a source can be to be spatialized by our active spatialization plugin. */
-	UE_DEPRECATED(5.1, "This member is no longer  in use. Use the return value of GetCurrentSpatializationPluginInterfaceInfo()")
-	int32 MaxChannelsSupportedBySpatializationPlugin;
-
-
 
 private:
 	/** True once the startup sounds have been precached */

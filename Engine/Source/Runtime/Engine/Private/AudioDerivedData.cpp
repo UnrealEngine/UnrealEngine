@@ -1561,11 +1561,6 @@ bool FStreamedAudioPlatformData::AreDerivedChunksAvailable(FStringView InContext
 	return bAllCachedDataProbablyExists;
 }
 
-bool FStreamedAudioPlatformData::AreDerivedChunksAvailable() const
-{
-	return AreDerivedChunksAvailable(TEXTVIEW("DerivedAudioChunks"));
-}
-
 #endif // #if WITH_EDITORONLY_DATA
 
 void FStreamedAudioPlatformData::Serialize(FArchive& Ar, USoundWave* Owner)

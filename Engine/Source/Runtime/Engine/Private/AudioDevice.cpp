@@ -6123,22 +6123,6 @@ void FAudioDevice::NotifyActiveSoundOcclusionTraceDone(FActiveSound* InActiveSou
 	}
 }
 
-FActiveSound* FAudioDevice::FindActiveSound(const uint64 AudioComponentID)
-{
-	ensure(IsInAudioThread());
-
-	if (TArray<FActiveSound*>* ActiveSoundsInComponent = AudioComponentIDToActiveSoundMap.Find(AudioComponentID))
-	{
-		// return the first active sound corresponding to this audio component, if it exists, or a nullptr if not
-		if (!ActiveSoundsInComponent->IsEmpty())
-		{
-			return (*ActiveSoundsInComponent)[0];
-		}
-	}
-
-	return nullptr;
-}
-
 void FAudioDevice::SendCommandToActiveSounds(uint64 InAudioComponentID, TUniqueFunction<void(FActiveSound&)> InFunc, const TStatId InStatId)
 {
 	if (!IsInAudioThread())

@@ -139,7 +139,7 @@ namespace Metasound
 		return nullptr;
 	}
 
-	/** FSendAddress is used as a addressing system for MetaSound Send nodes, Recieve
+	/** FSendAddress is used as a addressing system for MetaSound Send nodes, Receive
 	 * nodes and MetaSound script communication
 	 */
 	class FSendAddress : public FTransmissionAddress
@@ -1050,9 +1050,6 @@ namespace Metasound
 			return Sender;
 		}
 
-		UE_DEPRECATED(5.1, "Pushing literals from the Metasound::FAddressRouter will no longer be supported in future released.")
-		UE_API bool PushLiteral(const FName& InDataTypeName, const FName& InChannelName, const FLiteral& InParam);
-
 		UE_API bool UnregisterDataChannel(const FTransmissionAddress& InAddress);
 		UE_API bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
 
@@ -1144,11 +1141,6 @@ namespace Metasound
 
 		// Unregister a data channel if there are no senders or receivers
 		UE_API bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
-
-		// Pushes a literal parameter to a specific data channel in the global router.
-		// returns false if the literal type isn't supported.
-		UE_DEPRECATED(5.1, "Pushing literals from the Metasound::FDataTransmissionCenter will no longer be supported in future released.")
-		UE_API bool PushLiteral(FName DataTypeName, FName GlobalChannelName, const FLiteral& InParam);
 
 	private:
 		// Single map of FNames to IDataChannels

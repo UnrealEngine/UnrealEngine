@@ -252,11 +252,6 @@ namespace Audio
 		return !FMath::IsNearlyEqual(LastTarget, ValueTarget);
 	}
 
-	void FModulationDestination::UpdateModulator(const USoundModulatorBase* InModulator)
-	{
-		SetModulators({ InModulator });
-	}
-
 	void FModulationDestination::UpdateModulators(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators)
 	{
 		SetModulators(InModulators);

@@ -192,9 +192,6 @@ namespace Audio
 			ENGINE_API bool ProcessControl(float InValueUnitBase, int32 InNumSamples = 0);
 
 
-			UE_DEPRECATED(5.1, "Deprecated in favor of supporting multiple modulators per destination. Use 'SetModulators' instead.")
-			ENGINE_API void UpdateModulator(const USoundModulatorBase* InModulator);
-
 			UE_DEPRECATED(5.8, "This function has been renamed SetModulators.")
 			ENGINE_API void UpdateModulators(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators);
 

@@ -675,10 +675,6 @@ namespace Audio
 		 *  If the thread is still running, returns false. */
 		AUDIOMIXERCORE_API bool TryFinishStopGeneratingAudio();
 
-		// Deprecated - use ApplyPrimaryAttenuation
-		UE_DEPRECATED(5.1, "ApplyMasterAttenuation is deprecated, please use ApplyPrimaryAttenuation instead.")
-		AUDIOMIXERCORE_API void ApplyMasterAttenuation(TArrayView<const uint8>& InOutPoppedAudio);
-
 		/** Performs buffer fades for shutdown/startup of audio mixer. */
 		AUDIOMIXERCORE_API void ApplyPrimaryAttenuation(TArrayView<const uint8>& InOutPoppedAudio);
 

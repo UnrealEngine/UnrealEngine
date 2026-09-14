@@ -197,9 +197,6 @@ struct FStreamedAudioPlatformData
 	ENGINE_API bool IsCompiling() const;
 	ENGINE_API bool TryInlineChunkData();
 
-	UE_DEPRECATED(5.0, "Use AreDerivedChunksAvailable with the context instead.")
-	ENGINE_API bool AreDerivedChunksAvailable() const;
-	
 	ENGINE_API bool AreDerivedChunksAvailable(FStringView Context) const;
 #endif // WITH_EDITORONLY_DATA
 

@@ -118,13 +118,6 @@ namespace Metasound
 		return GlobalRouter.UnregisterDataChannelIfUnconnected(InAddress);
 	}
 
-	bool FDataTransmissionCenter::PushLiteral(FName DataType, FName GlobalChannelName, const FLiteral& InParam)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GlobalRouter.PushLiteral(DataType, GlobalChannelName, InParam);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	FAddressRouter::FAddressRouter(const FAddressRouter& Other)
 		: DataChannelMap(Other.DataChannelMap)
 	{
@@ -178,21 +171,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else
 		{
 			return TUniquePtr<ISender>(nullptr);
-		}
-	}
-
-	bool FAddressRouter::PushLiteral(const FName& InDataTypeName, const FName& InChannelName, const FLiteral& InParam)
-	{
-		FSendAddress Address{ InChannelName, InDataTypeName };
-
-		TSharedPtr<IDataChannel, ESPMode::ThreadSafe> Channel = FindDataChannel(Address);
-		if (Channel.IsValid())
-		{
-			return Channel->PushLiteral(InParam);
-		}
-		else
-		{
-			return false;
 		}
 	}
 
