@@ -7,17 +7,13 @@
 namespace UE::NiagaraInsights
 {
 
-/** Tab IDs for the Niagara Insights minor tabs inside the Timing Profiler. */
+/** Tab IDs owned by the Niagara Insights plugin. */
 struct FNiagaraInsightsTabs
 {
-	static const FName RangeStatsViewID;
+	static const FName NiagaraInsightsTabId;
 };
 
-/**
- * IInsightsComponent that adds the Niagara Range Stats minor tab into the Timing Profiler.
- * The tab shows top-5 offenders by instance count, GT cost, GT cost/instance, RT cost,
- * RT cost/instance, and GPU cost for the currently selected time range.
- */
+/** Adds the Niagara Insights major tab to the Insights Tools menu group. */
 class FNiagaraInsightsComponent : public IInsightsComponent
 {
 public:
@@ -29,11 +25,7 @@ public:
 	//~ End IInsightsComponent interface
 
 private:
-	void OnRegisterTimingProfilerTabExtensions(FInsightsMajorTabExtender& Extender);
-
-	TSharedRef<SDockTab> SpawnTab_RangeStatsView(const FSpawnTabArgs& Args);
-
-	FDelegateHandle ExtensionDelegateHandle;
+	TSharedRef<SDockTab> SpawnTab_NiagaraInsights(const FSpawnTabArgs& Args);
 };
 
 } // namespace UE::NiagaraInsights

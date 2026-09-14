@@ -6,14 +6,11 @@
 
 namespace UE::NiagaraInsights
 {
-namespace Private
-{
 static FName ModuleName("TraceModule_Niagara");
-}
 
 void FNiagaraTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
 {
-	OutModuleInfo.Name = Private::ModuleName;
+	OutModuleInfo.Name = ModuleName;
 	OutModuleInfo.DisplayName = TEXT("Niagara");
 }
 

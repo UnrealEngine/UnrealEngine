@@ -6,23 +6,20 @@
 
 namespace UE::NiagaraInsights
 {
-namespace Private
+static thread_local TraceServices::FProviderLock::FThreadLocalState GProviderLockState;
+static FName ProviderName("NiagaraProvider");
+
+static void ParseComponentName(FLifetimeEvent& Event, FStringView ComponentName)
 {
-	thread_local TraceServices::FProviderLock::FThreadLocalState GProviderLockState;
-	static FName ProviderName("NiagaraProvider");
-
-	void ParseComponentName(FLifetimeEvent& Event, FStringView ComponentName)
+	const int32 Length = ComponentName.Len();
+	int32 FoundIndex = INDEX_NONE;
+	if (ComponentName.FindChar(',', FoundIndex) == false)
 	{
-		const int32 Length = ComponentName.Len();
-		int32 FoundIndex = INDEX_NONE;
-		if (ComponentName.FindChar(',', FoundIndex) == false)
-		{
-			FoundIndex = Length;
-		}
-
-		Event.ComponentName = ComponentName.Mid(0, FoundIndex);
-		Event.SystemName = ComponentName.Mid(FoundIndex + 1, FMath::Max(0, Length - FoundIndex - 1));
+		FoundIndex = Length;
 	}
+
+	Event.ComponentName = ComponentName.Mid(0, FoundIndex);
+	Event.SystemName = ComponentName.Mid(FoundIndex + 1, FMath::Max(0, Length - FoundIndex - 1));
 }
 
 FNiagaraProvider::FNiagaraProvider(TraceServices::IAnalysisSession& InSession)
@@ -32,37 +29,37 @@ FNiagaraProvider::FNiagaraProvider(TraceServices::IAnalysisSession& InSession)
 
 void FNiagaraProvider::BeginRead() const
 {
-	ProviderLock.BeginRead(Private::GProviderLockState);
+	ProviderLock.BeginRead(GProviderLockState);
 }
 
 void FNiagaraProvider::EndRead() const
 {
-	ProviderLock.EndRead(Private::GProviderLockState);
+	ProviderLock.EndRead(GProviderLockState);
 }
 
 void FNiagaraProvider::ReadAccessCheck() const
 {
-	ProviderLock.ReadAccessCheck(Private::GProviderLockState);
+	ProviderLock.ReadAccessCheck(GProviderLockState);
 }
 
 void FNiagaraProvider::BeginEdit() const 
 {
-	ProviderLock.BeginWrite(Private::GProviderLockState);
+	ProviderLock.BeginWrite(GProviderLockState);
 }
 
 void FNiagaraProvider::EndEdit() const
 {
-	ProviderLock.EndWrite(Private::GProviderLockState);
+	ProviderLock.EndWrite(GProviderLockState);
 }
 
 void FNiagaraProvider::EditAccessCheck() const
 {
-	ProviderLock.WriteAccessCheck(Private::GProviderLockState);
+	ProviderLock.WriteAccessCheck(GProviderLockState);
 }
 
 FName FNiagaraProvider::GetProviderName()
 {
-	return Private::ProviderName;
+	return ProviderName;
 }
 
 bool FNiagaraProvider::HasAnyData() const
@@ -186,7 +183,7 @@ void FNiagaraProvider::AddComponentActivate(double EventTime, FStringView Compon
 
 	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
 	Event.Time = EventTime;
-	Private::ParseComponentName(Event, ComponentName);
+	ParseComponentName(Event, ComponentName);
 	Event.Payload.Emplace<FLifetimeEvent::FActivate>(FLifetimeEvent::FSoloState{ENiagaraSoloReason(SoloReasons), bSolo}, bReset, bIsScalabilityCull, bAwaitingActivationDueToNotReady);
 }
 
@@ -196,7 +193,7 @@ void FNiagaraProvider::AddComponentDeactivate(double EventTime, FStringView Comp
 
 	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
 	Event.Time = EventTime;
-	Private::ParseComponentName(Event, ComponentName);
+	ParseComponentName(Event, ComponentName);
 	Event.Payload.Emplace<FLifetimeEvent::FDeactivate>(bImmediate, bIsScalabilityCull);
 }
 
@@ -206,7 +203,7 @@ void FNiagaraProvider::AddComponentComplete(double EventTime, FStringView Compon
 
 	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
 	Event.Time = EventTime;
-	Private::ParseComponentName(Event, ComponentName);
+	ParseComponentName(Event, ComponentName);
 	Event.Payload.Emplace<FLifetimeEvent::FComplete>(bExternalCompletion);
 }
 
@@ -216,7 +213,7 @@ void FNiagaraProvider::AddSoloModeChanged(double EventTime, FStringView Componen
 
 	FLifetimeEvent& Event = LifetimeEvents.AddDefaulted_GetRef();
 	Event.Time = EventTime;
-	Private::ParseComponentName(Event, ComponentName);
+	ParseComponentName(Event, ComponentName);
 	Event.Payload.Emplace<FLifetimeEvent::FSoloModeChanged>(FLifetimeEvent::FSoloState{ENiagaraSoloReason(SoloReasons), bSolo});
 }
 
@@ -272,6 +269,16 @@ void FNiagaraProvider::EnumerateDataChannelEvent(double StartTime, double EndTim
 	}
 }
 
+const TCHAR* const GSoloReasonNames[NumSoloReasonBits] =
+{
+	TEXT("ForceSolo"),
+	TEXT("SimCache"),
+	TEXT("CustomTimeDilation"),
+	TEXT("FixedTickDelta"),
+	TEXT("ParameterCollectionOverrides"),
+	TEXT("AwaitingActivation"),
+};
+
 } //namespace UE::NiagaraInsights
 
 FString LexToString(UE::NiagaraInsights::ENiagaraSoloReason Reasons)
@@ -283,29 +290,20 @@ FString LexToString(UE::NiagaraInsights::ENiagaraSoloReason Reasons)
 		return TEXT("None");
 	}
 
-	static const TPair<ENiagaraSoloReason, const TCHAR*> ReasonNames[] =
-	{
-		{ ENiagaraSoloReason::ForceSolo,					TEXT("ForceSolo") },
-		{ ENiagaraSoloReason::SimCache,						TEXT("SimCache") },
-		{ ENiagaraSoloReason::CustomTimeDilation,			TEXT("CustomTimeDilation") },
-		{ ENiagaraSoloReason::FixedTickDelta,				TEXT("FixedTickDelta") },
-		{ ENiagaraSoloReason::ParameterCollectionOverrides,	TEXT("ParameterCollectionOverrides") },
-		{ ENiagaraSoloReason::AwaitingActivation,			TEXT("AwaitingActivation") },
-	};
-
 	ENiagaraSoloReason UnknownReasons = Reasons;
 
 	TStringBuilder<256> StringBuilder;
-	for (const TPair<ENiagaraSoloReason, const TCHAR*>& ReasonName : ReasonNames)
+	for (int32 BitIndex = 0; BitIndex < NumSoloReasonBits; ++BitIndex)
 	{
-		if (EnumHasAnyFlags(Reasons, ReasonName.Key))
+		const ENiagaraSoloReason Bit = ENiagaraSoloReason(1 << BitIndex);
+		if (EnumHasAnyFlags(Reasons, Bit))
 		{
 			if (StringBuilder.Len() > 0)
 			{
 				StringBuilder.Append(TEXT("|"));
 			}
-			StringBuilder.Append(ReasonName.Value);
-			EnumRemoveFlags(UnknownReasons, ReasonName.Key);
+			StringBuilder.Append(GSoloReasonNames[BitIndex]);
+			EnumRemoveFlags(UnknownReasons, Bit);
 		}
 	}
 

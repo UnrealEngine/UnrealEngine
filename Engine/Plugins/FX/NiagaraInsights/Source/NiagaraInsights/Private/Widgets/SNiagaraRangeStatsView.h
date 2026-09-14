@@ -2,39 +2,82 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Internationalization/Text.h"
+#include "Math/Color.h"
+#include "NiagaraRangeStats.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
+
+class SHeaderRow;
+class STextBlock;
 
 namespace UE::NiagaraInsights
 {
 
 class FNiagaraTimingViewSession;
 
-/** One row in a top-5 table. */
+using FNiagaraSystemStatsPtr = TSharedPtr<FNiagaraSystemStats>;
+
+/** One row of a table: a system's stats plus its rank under that table's sort metric. */
 struct FNiagaraStatsRow
 {
-	int32   Rank           = 0;
-	FString SystemName;
-	float   PrimaryValue   = 0.f;   // The metric used for ranking (ms, count, …)
-	FString PrimaryUnit;            // e.g. "ms", "instances", "ms/inst"
-	float   SecondaryValue = 0.f;   // Supplementary context (instances, total ms, …)
-	FString SecondaryUnit;
+	FNiagaraSystemStatsPtr Stats;
+	int32 Rank = 0;
 };
 
 using FNiagaraStatsRowPtr = TSharedPtr<FNiagaraStatsRow>;
 
+/** One column of a table, bound to the metric whose value it shows. */
+struct FNiagaraStatsColumnDesc
+{
+	FName Id;
+	FText Label;
+	FText Tooltip;
+	ENiagaraStatMetric Metric = ENiagaraStatMetric::Count;
+	ENiagaraStatUnit Unit = ENiagaraStatUnit::Count;
+	/** Breakdown columns, hidden until the user asks for detailed costs. */
+	bool bIsDetail = false;
+};
+
+/** One table: what it ranks by, and what it shows alongside. */
+struct FNiagaraStatsTableDesc
+{
+	FText Title;
+	FLinearColor HeaderColor = FLinearColor::White;
+	ENiagaraStatMetric SortMetric = ENiagaraStatMetric::Count;
+	TArray<FNiagaraStatsColumnDesc> Columns;
+};
+
+/** A single ranked table. The aggregation mode and detail toggle are owned by the parent view and pushed in. */
+class SNiagaraStatsTable : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SNiagaraStatsTable) {}
+		SLATE_ARGUMENT(const FNiagaraStatsTableDesc*, Desc)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	void Refresh(const TArray<FNiagaraSystemStatsPtr>& Systems, ENiagaraStatMode Mode, bool bShowDetail, int32 MaxRows);
+
+private:
+	TSharedRef<ITableRow> OnGenerateRow(FNiagaraStatsRowPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void RebuildColumns(ENiagaraStatMode Mode, bool bShowDetail);
+
+	const FNiagaraStatsTableDesc* Desc = nullptr;
+	TArray<FNiagaraStatsRowPtr> Rows;
+	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView;
+	TSharedPtr<SHeaderRow> HeaderRow;
+	ENiagaraStatMode CurrentMode = ENiagaraStatMode::Total;
+	bool bDetailColumnsVisible = false;
+};
+
 /**
- * Displays top-5 Niagara systems across six metric categories for the
- * time range selected in the Timing Profiler.
- *
- * Categories:
- *   1. Instance Count           — avg active instances (GT)
- *   2. Game Thread Cost         — total GT cost (ms)
- *   3. GT Cost / Instance       — avg GT ms per live instance
- *   4. Render Thread Cost       — total RT cost (ms)
- *   5. RT Cost / Instance       — avg RT ms per live instance
- *   6. GPU Cost                 — total GPU cost (ms)
+ * Ranks Niagara system assets over the time range selected in the Timing view, across tables for instances, game
+ * thread, render thread, GPU and memory.
  */
 class SNiagaraRangeStatsView : public SCompoundWidget
 {
@@ -46,98 +89,45 @@ public:
 	virtual ~SNiagaraRangeStatsView();
 
 private:
-	// ---- Data ----------------------------------------------------------------
-
-	/** Aggregated per-system data accumulated while scanning a range. */
-	struct FAggregated
-	{
-		FString SystemName;
-
-		// Game thread
-		uint64  GTSamples        = 0;
-		double  GTTotalInstances = 0.0;   // sum of NumInstances across GT frames
-		double  GTTotalMs        = 0.0;   // total GT wall-clock ms
-
-		// Render thread
-		uint64  RTSamples        = 0;
-		double  RTTotalInstances = 0.0;
-		double  RTTotalMs        = 0.0;
-
-		// GPU
-		double  GpuTotalMs       = 0.0;
-		double  GpuTotalInst     = 0.0;
-
-		// Derived
-		double AvgGTInstances()   const { return GTSamples  > 0 ? GTTotalInstances / GTSamples  : 0.0; }
-		double GTCostPerInst()    const { return GTTotalInstances > 0 ? GTTotalMs / GTTotalInstances : 0.0; }
-		double RTCostPerInst()    const { return RTTotalInstances > 0 ? RTTotalMs / RTTotalInstances : 0.0; }
-		double GpuCostPerInst()   const { return GpuTotalInst     > 0 ? GpuTotalMs / GpuTotalInst  : 0.0; }
-	};
+	TSharedRef<SWidget> MakeRangeHeaderBar();
+	TSharedRef<SWidget> MakeOptionsBar();
+	TSharedRef<SWidget> MakeStatsSection(const FNiagaraStatsTableDesc& TableDesc, int32 TableIndex);
 
 	void RebuildStats(double StartTime, double EndTime);
+	void ClearStats();
+	void RefreshTables();
 
-	static TArray<FNiagaraStatsRowPtr> BuildTop5(
-		const TArray<FAggregated>& Data,
-		TFunctionRef<float(const FAggregated&)> PrimaryGetter,
-		const FString& PrimaryUnit,
-		TFunctionRef<float(const FAggregated&)> SecondaryGetter,
-		const FString& SecondaryUnit);
+	ENiagaraStatMode GetMode() const { return Mode; }
+	void SetMode(ENiagaraStatMode InMode);
 
-	// ---- UI helpers ----------------------------------------------------------
+	int32 GetMaxRows() const { return MaxRows; }
+	void SetMaxRows(int32 InMaxRows);
 
-	TSharedRef<SWidget> MakeRangeHeaderBar();
-
-	/** Build one collapsible top-5 section. */
-	TSharedRef<SWidget> MakeStatsSection(
-		const FText&                       SectionTitle,
-		const FLinearColor&                HeaderColor,
-		const FText&                       PrimaryColumnLabel,
-		const FText&                       SecondaryColumnLabel,
-		TArray<FNiagaraStatsRowPtr>&       Rows);
-
-	TSharedRef<ITableRow> OnGenerateRow(
-		FNiagaraStatsRowPtr Item,
-		const TSharedRef<STableViewBase>& OwnerTable,
-		const FText& PrimaryColumnLabel,
-		const FText& SecondaryColumnLabel);
-
-	// ---- Session binding -------------------------------------------------------
+	ECheckBoxState GetShowDetailState() const;
+	void OnShowDetailChanged(ECheckBoxState NewState);
 
 	void TryBindToActiveSession();
+	void RefreshFromSession(const FNiagaraTimingViewSession& Session);
 	void OnNiagaraTimingSessionBegun(FNiagaraTimingViewSession& Session);
 	void OnNiagaraTimingSessionEnded(FNiagaraTimingViewSession& Session);
 	void OnTimingRangeChanged(double StartTime, double EndTime);
 	void UnbindCurrentSession();
 
 	FNiagaraTimingViewSession* BoundSession = nullptr;
-	FDelegateHandle            RangeChangedHandle;
+	FDelegateHandle RangeChangedHandle;
 
-	// ---- State ---------------------------------------------------------------
+	/** Shared by every table; each holds its own ranking of these same entries. */
+	TArray<FNiagaraSystemStatsPtr> Systems;
+	int32 NumFramesGT = 0;
+	int32 NumFramesRT = 0;
 
-	FText    RangeText;
-	FText    FrameCountText;
-	double   CurrentStartTime = 0.0;
-	double   CurrentEndTime   = 0.0;
-
-	// Six top-5 row arrays — rebuilt whenever the range changes.
-	TArray<FNiagaraStatsRowPtr> Rows_InstanceCount;
-	TArray<FNiagaraStatsRowPtr> Rows_GTCostTotal;
-	TArray<FNiagaraStatsRowPtr> Rows_GTCostPerInst;
-	TArray<FNiagaraStatsRowPtr> Rows_RTCostTotal;
-	TArray<FNiagaraStatsRowPtr> Rows_RTCostPerInst;
-	TArray<FNiagaraStatsRowPtr> Rows_GpuCostTotal;
-
-	// List-view widgets so we can call RequestListRefresh().
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_InstanceCount;
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_GTCostTotal;
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_GTCostPerInst;
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_RTCostTotal;
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_RTCostPerInst;
-	TSharedPtr<SListView<FNiagaraStatsRowPtr>> ListView_GpuCostTotal;
-
-	// Range header text widgets so we can update them in-place.
+	TArray<TSharedPtr<SNiagaraStatsTable>> Tables;
 	TSharedPtr<STextBlock> RangeTextWidget;
 	TSharedPtr<STextBlock> FrameCountWidget;
+
+	ENiagaraStatMode Mode = ENiagaraStatMode::Total;
+	int32 MaxRows = 5;
+	bool bShowDetail = false;
 };
 
 } // namespace UE::NiagaraInsights

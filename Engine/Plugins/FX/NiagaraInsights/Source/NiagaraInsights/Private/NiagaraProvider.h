@@ -61,6 +61,12 @@ enum class ENiagaraSoloReason : uint16
 };
 ENUM_CLASS_FLAGS(ENiagaraSoloReason)
 
+/** Number of ENiagaraSoloReason bits this build knows about; a trace written by a newer build may carry more. */
+static constexpr int32 NumSoloReasonBits = 6;
+
+/** Name of each ENiagaraSoloReason bit, indexed by bit position. */
+extern const TCHAR* const GSoloReasonNames[NumSoloReasonBits];
+
 struct FLifetimeEvent
 {
 	struct FSoloState
