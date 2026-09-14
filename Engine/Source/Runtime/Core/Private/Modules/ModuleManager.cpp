@@ -1984,13 +1984,11 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
 				{
 					FName ModuleName(*Pair.Key);
-#if PLATFORM_PRIORITIZES_MODULES_BASE_DIR
 					const FString* ExistingPath = OutModulePaths.Find(ModuleName);
 					if (ExistingPath && SearchDirectoryName != FPlatformProcess::GetModulesDirectory() && FPaths::GetPath(*ExistingPath) == FPlatformProcess::GetModulesDirectory())
 					{
 						continue;
 					}
-#endif // PLATFORM_PRIORITIZES_MODULES_BASE_DIR
 					OutModulePaths.Add(ModuleName, *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
 				}
 			}
