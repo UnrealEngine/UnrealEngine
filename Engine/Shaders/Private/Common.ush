@@ -100,9 +100,10 @@ FloatDeriv4 ConstructFloatDeriv4(float4 InValue, float4 InDdx, float4 InDdy)
 }
 
 
-#define FLOAT_MAX         (asfloat(0x7F7FFFFF)) // Largest representable finite float (~3.4028235e38)
-#define POSITIVE_INFINITY (asfloat(0x7F800000))
-#define NEGATIVE_INFINITY (asfloat(0xFF800000))
+#define FLOAT_MAX			(asfloat(0x7F7FFFFF)) // Largest representable finite float (~3.4028235e38)
+#define POSITIVE_INFINITY	(asfloat(0x7F800000))
+#define NEGATIVE_INFINITY	(asfloat(0xFF800000))
+#define FLOAT_ONE_MINUS_EPS	(asfloat(0x3F7FFFFF)) // The largest 32-bit float strictly less than 1.0
 
 #define METER_TO_CENTIMETER		100.0f
 #define CENTIMETER_TO_METER		(1.0f / METER_TO_CENTIMETER)
