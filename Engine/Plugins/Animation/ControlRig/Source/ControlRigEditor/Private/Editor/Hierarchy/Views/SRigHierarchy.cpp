@@ -1366,57 +1366,55 @@ void SRigHierarchy::CreateDragDropMenu()
 		return;
 	}
 
-	if (UToolMenu* Menu = ToolMenus->ExtendMenu(MenuName))
+	UToolMenu* Menu = ToolMenus->ExtendMenu(MenuName);
+	if (!Menu)
 	{
-		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				UToolMenus* ToolMenus = UToolMenus::Get();
-				UControlRigContextMenuContext* MainContext = InMenu->FindContext<UControlRigContextMenuContext>();
-				
-				if (SRigHierarchy* RigHierarchyPanel = MainContext->GetRigHierarchyPanel())
-				{
-					FToolMenuEntry ParentEntry = FToolMenuEntry::InitMenuEntry(
-                        TEXT("Parent"),
-                        LOCTEXT("DragDropMenu_Parent", "Parent"),
-                        LOCTEXT("DragDropMenu_Parent_ToolTip", "Parent Selected Items to the Target Item"),
-                        FSlateIcon(),
-                        FToolMenuExecuteAction::CreateSP(RigHierarchyPanel, &SRigHierarchy::HandleParent)
-                    );
-		
-                    ParentEntry.InsertPosition.Position = EToolMenuInsertType::First;
-                    InMenu->AddMenuEntry(NAME_None, ParentEntry);
-		
-                    UToolMenu* AlignMenu = InMenu->AddSubMenu(
-                        ToolMenus->CurrentOwner(),
-                        NAME_None,
-                        TEXT("Align"),
-                        LOCTEXT("DragDropMenu_Align", "Align"),
-                        LOCTEXT("DragDropMenu_Align_ToolTip", "Align Selected Items' Transforms to Target Item's Transform")
-                    );
-		
-                    if (FToolMenuSection* DefaultSection = InMenu->FindSection(NAME_None))
-                    {
-                        if (FToolMenuEntry* AlignMenuEntry = DefaultSection->FindEntry(TEXT("Align")))
-                        {
-                            AlignMenuEntry->InsertPosition.Name = ParentEntry.Name;
-                            AlignMenuEntry->InsertPosition.Position = EToolMenuInsertType::After;
-                        }
-                    }
-		
-                    FToolMenuEntry AlignAllEntry = FToolMenuEntry::InitMenuEntry(
-                        TEXT("All"),
-                        LOCTEXT("DragDropMenu_Align_All", "All"),
-                        LOCTEXT("DragDropMenu_Align_All_ToolTip", "Align Selected Items' Transforms to Target Item's Transform"),
-                        FSlateIcon(),
-                        FToolMenuExecuteAction::CreateSP(RigHierarchyPanel, &SRigHierarchy::HandleAlign)
-                    );
-                    AlignAllEntry.InsertPosition.Position = EToolMenuInsertType::First;
-		
-                    AlignMenu->AddMenuEntry(NAME_None, AlignAllEntry);	
-				}
-			})
-		);
+		return;
 	}
+
+	FToolMenuEntry ParentEntry = FToolMenuEntry::InitMenuEntry(
+		TEXT("Parent"),
+		LOCTEXT("DragDropMenu_Parent", "Parent"),
+		LOCTEXT("DragDropMenu_Parent_ToolTip", "Parent Selected Items to the Target Item"),
+		FSlateIcon(),
+		FToolMenuExecuteAction::CreateStatic(&SRigHierarchy::HandleParent)
+	);
+
+	ParentEntry.InsertPosition.Position = EToolMenuInsertType::First;
+	Menu->AddMenuEntry(NAME_None, ParentEntry);
+
+	UToolMenu* AlignMenu = Menu->AddSubMenu(
+		ToolMenus->CurrentOwner(),
+		NAME_None,
+		TEXT("Align"),
+		LOCTEXT("DragDropMenu_Align", "Align"),
+		LOCTEXT("DragDropMenu_Align_ToolTip", "Align Selected Items' Transforms to Target Item's Transform")
+	);
+
+	if (FToolMenuSection* DefaultSection = Menu->FindSection(NAME_None))
+	{
+		if (FToolMenuEntry* AlignMenuEntry = DefaultSection->FindEntry(TEXT("Align")))
+		{
+			AlignMenuEntry->InsertPosition.Name = ParentEntry.Name;
+			AlignMenuEntry->InsertPosition.Position = EToolMenuInsertType::After;
+		}
+	}
+
+	if (!ensure(AlignMenu))
+	{
+		return;
+	}
+
+	FToolMenuEntry AlignAllEntry = FToolMenuEntry::InitMenuEntry(
+		TEXT("All"),
+		LOCTEXT("DragDropMenu_Align_All", "All"),
+		LOCTEXT("DragDropMenu_Align_All_ToolTip", "Align Selected Items' Transforms to Target Item's Transform"),
+		FSlateIcon(),
+		FToolMenuExecuteAction::CreateStatic(&SRigHierarchy::HandleAlign)
+	);
+	AlignAllEntry.InsertPosition.Position = EToolMenuInsertType::First;
+
+	AlignMenu->AddMenuEntry(NAME_None, AlignAllEntry);
 }
 
 UToolMenu* SRigHierarchy::GetDragDropMenu(const TArray<FRigHierarchyKey>& DraggedKeys, FRigElementKey TargetKey)
@@ -2987,19 +2985,26 @@ FName SRigHierarchy::CreateUniqueName(const FName& InBaseName, ERigElementType I
 	return GetHierarchy()->GetSafeNewName(FRigName(InBaseName), InElementType);
 }
 
-void SRigHierarchy::PostRedo(bool bSuccess) 
+void SRigHierarchy::PostRedo(bool bSuccess)
 {
-	if (bSuccess)
-	{
-		RefreshTreeView();
-	}
+	PostUndo(bSuccess);
 }
 
-void SRigHierarchy::PostUndo(bool bSuccess) 
+void SRigHierarchy::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{
 		RefreshTreeView();
+
+		// the gizmo for a bone or a null is a transient control, and OnHierarchyModified only creates one
+		// while !GIsTransacting - so a transaction restores the selection without its gizmo, and nothing
+		// re-adds it afterwards because the selection never changes again. Do it here, where the transaction
+		// has already been applied and mutating the hierarchy is safe.
+		if (ControlRigEditor.IsValid() && ControlRigEditor.Pin()->GetEventQueueComboValue() == 1)
+		{
+			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
+			HandleControlBoneOrSpaceTransform();
+		}
 	}
 }
 
@@ -4243,8 +4248,11 @@ void SRigHierarchy::HandleParent(const FToolMenuContext& Context)
 {
 	if (UControlRigContextMenuContext* MenuContext = Cast<UControlRigContextMenuContext>(Context.FindByClass(UControlRigContextMenuContext::StaticClass())))
 	{
-		const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
-		ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, true);
+		if (SRigHierarchy* RigHierarchyPanel = MenuContext->GetRigHierarchyPanel())
+		{
+			const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
+			RigHierarchyPanel->ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, true);
+		}
 	}
 }
 
@@ -4252,8 +4260,11 @@ void SRigHierarchy::HandleAlign(const FToolMenuContext& Context)
 {
 	if (UControlRigContextMenuContext* MenuContext = Cast<UControlRigContextMenuContext>(Context.FindByClass(UControlRigContextMenuContext::StaticClass())))
 	{
-		const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
-		ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, false);
+		if (SRigHierarchy* RigHierarchyPanel = MenuContext->GetRigHierarchyPanel())
+		{
+			const FControlRigRigHierarchyDragAndDropContext DragAndDropContext = MenuContext->GetRigHierarchyDragAndDropContext();
+			RigHierarchyPanel->ReparentOrMatchTransform(DragAndDropContext.DraggedHierarchyKeys, DragAndDropContext.TargetHierarchyKey, false);
+		}
 	}
 }
 

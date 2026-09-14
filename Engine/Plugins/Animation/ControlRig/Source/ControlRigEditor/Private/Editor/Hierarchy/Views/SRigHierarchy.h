@@ -217,8 +217,8 @@ private:
 	bool FindClosestBone(const FVector& Point, FName& OutRigElementName, FTransform& OutGlobalTransform) const;
 	void HandleTestSpaceSwitching();
 
-	void HandleParent(const FToolMenuContext& Context);
-	void HandleAlign(const FToolMenuContext& Context);
+	static void HandleParent(const FToolMenuContext& Context);
+	static void HandleAlign(const FToolMenuContext& Context);
 	FReply ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& DraggedKeys, FRigHierarchyKey TargetKey, bool bReparentItems, int32 LocalIndex = INDEX_NONE);
 	FReply ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey);
 	FReply ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys);
