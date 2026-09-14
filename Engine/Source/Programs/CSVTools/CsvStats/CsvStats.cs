@@ -625,6 +625,22 @@ namespace CSVStats
 		}
 
 		enum BuiltinFunctionType { addstats, meta, eventcount, framedelta, cumulative, COUNT };
+
+		// Returns a safe identifier used to reference a stat within an expression, registering it in statsOut on first use. Identifiers are generated 
+		// rather than taken from the stat name, since stat names can contain characters the expression parser treats as syntax.
+		// e.g: "Audio/AudioMixerRenderThread(GT)/RenderAudio" would otherwise read as a function call
+		static string AddStatWithSafeName(Dictionary<string, StatSamples> statsOut, StatSamples stat)
+		{
+			StringBuilder safeName = new StringBuilder("__STAT__");
+			foreach (char c in stat.Name.ToLowerInvariant())
+			{
+				// Escaping every non-alphanumeric char, '_' included, keeps the encoding collision free
+				safeName.Append(Char.IsAsciiLetterOrDigit(c) ? c.ToString() : $"_{(int)c:X4}");
+			}
+			statsOut[safeName.ToString()] = stat;
+			return safeName.ToString();
+		}
+
 		string ReadNextToken(string expression, ref int index, Dictionary<string, StatSamples> statsOut, int tokenIndex)
 		{
 			// Skip leading whitespace
@@ -705,13 +721,10 @@ namespace CSVStats
 							// Fail gracefully if the stats weren't found. The sum of no stats is zero
 							return "0";
 						}
-						// Sanitize the stat names and add the stats to statsOut
 						List<string> safeStatNames = new List<string>();
 						foreach (StatSamples stat in foundStats)
 						{
-							string safeName = stat.Name.Replace("/", "__SLASH__");
-							safeStatNames.Add(safeName);
-							statsOut[safeName] = stat;
+							safeStatNames.Add(AddStatWithSafeName(statsOut, stat));
 						}
 						// Return the stats added together
 						return "("+String.Join("+", safeStatNames)+")";
@@ -781,9 +794,7 @@ namespace CSVStats
 				{
 					throw new DerivedStatMissingSourceException("Stat not found: " + statName);
 				}
-				string safeName = stat.Name.Replace("/", "__SLASH__");
-				statsOut[safeName] = stat;
-				return safeName;
+				return AddStatWithSafeName(statsOut, stat);
 			}
 			// Read up to the next delimiter as the stat name
 			int endIdx = remaining.Length;
@@ -802,8 +813,7 @@ namespace CSVStats
 			StatSamples foundStat = GetStat(nextToken.Trim());
 			if ( foundStat != null )
 			{
-				statsOut[foundStat.Name] = foundStat;
-				return foundStat.Name;
+				return AddStatWithSafeName(statsOut, foundStat);
 			}
 			return expression[oldIndex..index];
 		}
