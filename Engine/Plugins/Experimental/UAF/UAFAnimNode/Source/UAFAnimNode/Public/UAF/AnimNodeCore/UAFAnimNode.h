@@ -40,14 +40,18 @@ namespace UE::UAF
 	};
 #endif
 
-	// Controls how to search when querying for an interface
+	// Controls where a search through the anim node hierarchy stops
+	// A modifier wraps a pose without owning it, so a search can walk past modifiers to reach the node that
+	// holds the real content, or the node that drives it
 	enum class EUAFAnimNodeSearchMode : uint8
 	{
-		// Search traverses all children it finds
+		// A downward search traverses all children it finds
+		// An upward search returns the immediate parent
 		TraverseAll,
 
-		// Search stops after the first non-modifier anim node is encountered
-		TraverseModifiers,
+		// The search walks past modifiers and stops at the first anim node that isn't one
+		// A downward search queries that node before it stops, an upward search returns it
+		StopAtNonModifier,
 	};
 
 	// An Anim Node visitor stack using the MemStack as a backing allocator and a small inline amount
@@ -77,8 +81,11 @@ namespace UE::UAF
 		// Returns the first child
 		[[nodiscard]] const FUAFAnimNodePtr& GetFirstChild() const;
 
-		// Returns the node's parent
-		[[nodiscard]] FUAFAnimNode* GetParent() const;
+		// Returns the node's parent, or nullptr when there is none
+		// Pass StopAtNonModifier to reach the node that drives this one. Walking to the raw parent instead
+		// lands on a wrapper, and because a modifier reports its child for every interface query, an upward
+		// interface search that starts on a modifier walks straight back down into this node.
+		[[nodiscard]] FUAFAnimNode* GetParent(EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll) const;
 
 		// Returns the number of children held by this node
 		[[nodiscard]] int32 GetNumChildren() const;
@@ -446,9 +453,20 @@ namespace UE::UAF
 		return Children[0];
 	}
 	
-	inline FUAFAnimNode* FUAFAnimNode::GetParent() const
+	inline FUAFAnimNode* FUAFAnimNode::GetParent(EUAFAnimNodeSearchMode SearchMode) const
 	{
-		return Parent;
+		FUAFAnimNode* AncestorNode = Parent;
+
+		// The mode is a constant at every call site, so the default collapses back down to reading our parent
+		if (SearchMode == EUAFAnimNodeSearchMode::StopAtNonModifier)
+		{
+			while (AncestorNode != nullptr && AncestorNode->bIsModifier)
+			{
+				AncestorNode = AncestorNode->Parent;
+			}
+		}
+
+		return AncestorNode;
 	}
 
 	inline int32 FUAFAnimNode::GetNumChildren() const

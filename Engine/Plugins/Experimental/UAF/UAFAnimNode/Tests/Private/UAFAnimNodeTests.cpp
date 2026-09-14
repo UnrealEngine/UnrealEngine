@@ -19,7 +19,7 @@
 // protected, so all coverage is funnelled through a local subclass that exposes the
 // protected mutators via Test* thunks. The node also optionally implements a
 // small test interface (via GetInterface override) and optionally tags itself
-// as a modifier so we can validate EUAFAnimNodeSearchMode::TraverseModifiers.
+// as a modifier so we can validate EUAFAnimNodeSearchMode::StopAtNonModifier.
 // ---------------------------------------------------------------------------
 
 namespace UE::UAF::AnimNodeTests
@@ -651,6 +651,62 @@ TEST_CASE("FUAFAnimNode.ReplaceChildren.NullEntries", "[UAF][UAFAnimNode][unit][
 // FindInterface
 // ---------------------------------------------------------------------------
 
+// A node that walks up to reach the node driving it has to skip modifiers, because a modifier wraps a
+// pose without owning it. These cases pin both modes, including a run of several modifiers.
+TEST_CASE("FUAFAnimNode.GetParent.SearchMode", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr OuterModifier;
+	FUAFAnimNodePtr InnerModifier;
+	FUAFAnimNodePtr Leaf;
+
+	// Build: Root [ OuterModifier [ InnerModifier [ Leaf ] ] ]
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FTestNode>(Context, /*Tag=*/0, /*bInImplementsInterface=*/false, /*bInIsModifier=*/false);
+		OuterModifier = MakeAnimNode<FTestNode>(Context, 0, false, /*bInIsModifier=*/true);
+		InnerModifier = MakeAnimNode<FTestNode>(Context, 0, false, /*bInIsModifier=*/true);
+		Leaf = MakeAnimNode<FTestNode>(Context, 0, false, /*bInIsModifier=*/false);
+
+		static_cast<FTestNode*>(InnerModifier.GetReference())->TestAddChild(Leaf);
+		static_cast<FTestNode*>(OuterModifier.GetReference())->TestAddChild(InnerModifier);
+		static_cast<FTestNode*>(Root.GetReference())->TestAddChild(OuterModifier);
+
+		// TraverseAll stops on the wrapper, and matches the default
+		CHECK_EQUAL(Leaf->GetParent(), InnerModifier.GetReference());
+		CHECK_EQUAL(Leaf->GetParent(EUAFAnimNodeSearchMode::TraverseAll), InnerModifier.GetReference());
+
+		// StopAtNonModifier collapses a whole run of modifiers down to the node above them
+		CHECK_EQUAL(Leaf->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier), Root.GetReference());
+		CHECK_EQUAL(InnerModifier->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier), Root.GetReference());
+
+		// A modifier directly under a non-modifier resolves to it under either mode
+		CHECK_EQUAL(OuterModifier->GetParent(), Root.GetReference());
+		CHECK_EQUAL(OuterModifier->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier), Root.GetReference());
+
+		// The root has no parent at all, under either mode
+		CHECK_EQUAL(Root->GetParent(EUAFAnimNodeSearchMode::TraverseAll), static_cast<FUAFAnimNode*>(nullptr));
+		CHECK_EQUAL(Root->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier), static_cast<FUAFAnimNode*>(nullptr));
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Leaf = nullptr;
+		InnerModifier = nullptr;
+		OuterModifier = nullptr;
+		Root = nullptr;
+	}
+}
+
 TEST_CASE("FUAFAnimNode.FindInterface.TraverseAll", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
@@ -702,7 +758,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseAll", "[UAF][UAFAnimNode][unit][Mu
 	}
 }
 
-TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFAnimNode.FindInterface.StopAtNonModifier", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::AnimNodeTests;
@@ -713,7 +769,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 
 	// Case A: Root(modifier) -> Modifier child(no interface) -> ImplementerLeaf
 	//   TraverseAll: finds the leaf.
-	//   TraverseModifiers: traverses through both modifier nodes and finds the leaf.
+	//   StopAtNonModifier: traverses through both modifier nodes and finds the leaf.
 	{
 		FUAFAnimNodePtr Root;
 		FUAFAnimNodePtr Mid;
@@ -733,7 +789,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 			REQUIRE(FoundAll != nullptr);
 			CHECK_EQUAL(FoundAll->GetTag(), 7);
 
-			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::TraverseModifiers);
+			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::StopAtNonModifier);
 			REQUIRE(FoundModifiers != nullptr);
 			CHECK_EQUAL(FoundModifiers->GetTag(), 7);
 		}
@@ -749,7 +805,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 
 	// Case B: Root(modifier) -> NonModifier child(no interface) -> ImplementerLeaf
 	//   TraverseAll: finds the leaf.
-	//   TraverseModifiers: stops after the non-modifier mid-node and returns null.
+	//   StopAtNonModifier: stops after the non-modifier mid-node and returns null.
 	{
 		FUAFAnimNodePtr Root;
 		FUAFAnimNodePtr Mid;
@@ -769,7 +825,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 			REQUIRE(FoundAll != nullptr);
 			CHECK_EQUAL(FoundAll->GetTag(), 13);
 
-			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::TraverseModifiers);
+			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::StopAtNonModifier);
 			CHECK_EQUAL(FoundModifiers, static_cast<ITestNodeInterface*>(nullptr));
 		}
 
@@ -782,7 +838,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 		}
 	}
 
-	// Case C: Self implements the interface — TraverseModifiers returns immediately even from
+	// Case C: Self implements the interface — StopAtNonModifier returns immediately even from
 	// a non-modifier root, because the root is queried before the modifier check fires.
 	{
 		FUAFAnimNodePtr Root;
@@ -796,7 +852,7 @@ TEST_CASE("FUAFAnimNode.FindInterface.TraverseModifiers", "[UAF][UAFAnimNode][un
 			REQUIRE(FoundAll != nullptr);
 			CHECK_EQUAL(FoundAll->GetTag(), 99);
 
-			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::TraverseModifiers);
+			ITestNodeInterface* FoundModifiers = Root->FindInterface<ITestNodeInterface>(EUAFAnimNodeSearchMode::StopAtNonModifier);
 			REQUIRE(FoundModifiers != nullptr);
 			CHECK_EQUAL(FoundModifiers->GetTag(), 99);
 		}
