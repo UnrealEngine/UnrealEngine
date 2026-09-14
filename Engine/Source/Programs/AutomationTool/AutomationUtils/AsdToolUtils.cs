@@ -206,6 +206,7 @@ namespace AutomationTool
 		/// <param name="pluginDirOverride">IHV compiler plugin directory, when not the default one.</param>
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
+		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
