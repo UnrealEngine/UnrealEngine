@@ -59,62 +59,62 @@ public:
 	[[nodiscard]] UE_API static TCompositeExecutionPhase* Create(FName Name) requires (HeadType::bStandAlone);
 
 	//~ Begin IExecutionRegistrar Interface
-	[[nodiscard]] virtual FUpdateConnector RegisterSyncNode(FName InName, bool Signalable, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterSyncNode(FName InName, bool Signalable, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override
 	{
 		return MainPhase->RegisterSyncNode(InName, Signalable, InDependencies);
 	}
 
 	using IExecutionRegistrar::RegisterFunction;
-	[[nodiscard]] virtual FUpdateConnector RegisterFunction(FName InName, TExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f) override
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterFunction(FName InName, TExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f) override
 	{
 		return MainPhase->RegisterFunction(InName, MoveTemp(Function), InDependencies, Interval);
 	}
 
-	[[nodiscard]] virtual FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) override
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& InDependencies = FUpdateDependencies(), float Interval = 0.0f, uint8 MaxThreadWidth = 1) override
 	{
 		return MainPhase->RegisterObjectFunction(Object, Function, InDependencies, Interval, MaxThreadWidth);
 	}
 
-	[[nodiscard]] virtual FUpdateConnector RegisterGraphLink(FName InName, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override
+	[[nodiscard]] UE_API virtual FUpdateConnector RegisterGraphLink(FName InName, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& InDependencies = FUpdateDependencies()) override
 	{
 		return MainPhase->RegisterGraphLink(InName, LinkedContinuation, InDependencies);
 	}
 	//~ End IExecutionRegistrar Interface
 
 	//~ Begin IExecutionPhase Interface
-	virtual FUpdateConnectorWeak GetBegin() override
+	UE_API virtual FUpdateConnectorWeak GetBegin() override
 	{
 		return PrePhase->GetBegin();
 	}
 
-	virtual FUpdateConnectorWeak GetEnd() override
+	UE_API virtual FUpdateConnectorWeak GetEnd() override
 	{
 		return PostPhase->GetEnd();
 	}
 
-	virtual bool IsStandAlone() const override
+	UE_API virtual bool IsStandAlone() const override
 	{
 		return HeadType::bStandAlone;
 	}
 
-	virtual FName GetName() const override
+	UE_API virtual FName GetName() const override
 	{
 		return Name;
 	}
 	//~ End IExecutionPhase Interface
 
 	//~ Begin ICompositeExecutionPhase Interface
-	virtual TExecutionPhase<HeadType>& GetPrePhase() override
+	UE_API virtual TExecutionPhase<HeadType>& GetPrePhase() override
 	{
 		return *PrePhase;
 	}
 
-	virtual FExecutionPhase& GetMainPhase() override
+	UE_API virtual FExecutionPhase& GetMainPhase() override
 	{
 		return *MainPhase;
 	}
 
-	virtual FExecutionPhase& GetPostPhase() override
+	UE_API virtual FExecutionPhase& GetPostPhase() override
 	{
 		return *PostPhase;
 	}
@@ -128,7 +128,7 @@ private:
 
 	// Chains Main and Post after the Pre that Create built with the head kind. All three exist up front: dependents
 	// resolve GetEnd() to Post's End at wiring time, and the distinct boundary nodes keep a gap between sub phases
-	void InitializeSubPhases(TExecutionPhase<HeadType>* InPrePhase, FName InName, const FExecutionPhaseDependencies& Dependencies)
+	UE_API void InitializeSubPhases(TExecutionPhase<HeadType>* InPrePhase, FName InName, const FExecutionPhaseDependencies& Dependencies)
 	{
 		Name = InName;
 		PrePhase = InPrePhase;
@@ -145,7 +145,7 @@ private:
 	}
 
 	// Dependents first: Post and Main chain after Pre
-	virtual void UnregisterNodes(FExecutionManager& Manager) override
+	UE_API virtual void UnregisterNodes(FExecutionManager& Manager) override
 	{
 		IExecutionPhase::Destroy(PostPhase, &Manager);
 		IExecutionPhase::Destroy(MainPhase, &Manager);
@@ -162,7 +162,7 @@ using FCompositeExecutionPhase				= TCompositeExecutionPhase<FRegularPhaseHead>;
 using FContinuableCompositeExecutionPhase	= TCompositeExecutionPhase<FContinuablePhaseHead>;
 using FStandAloneCompositeExecutionPhase	= TCompositeExecutionPhase<FStandAlonePhaseHead>;
 
-// Defined and instantiated for the three head kinds in CompositeExecutionPhase.cpp, exported through Create's UE_API
+// Defined and instantiated for the three head kinds in CompositeExecutionPhase.cpp; every member carries UE_API (see ExecutionPhase.h)
 extern template class TCompositeExecutionPhase<FRegularPhaseHead>;
 extern template class TCompositeExecutionPhase<FContinuablePhaseHead>;
 extern template class TCompositeExecutionPhase<FStandAlonePhaseHead>;

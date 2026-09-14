@@ -111,10 +111,16 @@ public:
 	//~ End IExecutionRegistrar Interface
 
 	//~ Begin IExecutionPhase Interface
-	virtual FUpdateConnectorWeak GetBegin() override { return BeginConnector; }
-	virtual FUpdateConnectorWeak GetEnd() override { return EndConnector; }
+	UE_API virtual FUpdateConnectorWeak GetBegin() override 
+	{ 
+		return BeginConnector; 
+	}
+	UE_API virtual FUpdateConnectorWeak GetEnd() override 
+	{ 
+		return EndConnector; 
+	}
 	UE_API virtual bool IsStandAlone() const override;
-	virtual FName GetName() const override
+	UE_API virtual FName GetName() const override
 	{
 		return Name;
 	}
@@ -211,7 +217,8 @@ using FExecutionPhase = TExecutionPhase<FRegularPhaseHead>;
 using FContinuableExecutionPhase = TExecutionPhase<FContinuablePhaseHead>;
 using FStandAloneExecutionPhase = TExecutionPhase<FStandAlonePhaseHead>;
 
-// Defined and instantiated for the three head kinds in ExecutionPhase.cpp, exported through the members' UE_API
+// Defined and instantiated for the three head kinds in ExecutionPhase.cpp; every member carries UE_API because extern template
+// also suppresses the inline ones in importing modules, which clang then cannot find in the hidden-visibility dylib
 extern template class TExecutionPhase<FRegularPhaseHead>;
 extern template class TExecutionPhase<FContinuablePhaseHead>;
 extern template class TExecutionPhase<FStandAlonePhaseHead>;

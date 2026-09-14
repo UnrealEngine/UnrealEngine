@@ -117,7 +117,7 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		EndFrameDelegateHandle = FWorldDelegates::OnWorldTickEnd.AddWeakLambda(this, [this](UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 		{
-			if (InWorld == GetWorld() && EndFrame)
+			if (InWorld == GetWorld())
 			{
 				EndFrame->Continue(InDeltaSeconds);
 			}
@@ -127,7 +127,7 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		EndFrameDelegateHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddWeakLambda(this, [this](UWorld* InWorld)
 		{
-			if (InWorld == GetWorld() && EndFrame)
+			if (InWorld == GetWorld())
 			{
 				EndFrame->Continue(InWorld->GetDeltaSeconds());
 			}
