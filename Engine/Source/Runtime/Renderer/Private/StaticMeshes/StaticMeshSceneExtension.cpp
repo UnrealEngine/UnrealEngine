@@ -7,6 +7,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "LogRenderer.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "ODSC/ODSCManager.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrimitiveSceneProxy.h"
@@ -466,12 +467,14 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 	}
 
 	{
-		ParallelForTemplate(ScenePrimitiveIds.Num(), [&ScenePrimitiveIds, &Entries, &SceneInfos](int32 Index)
+		ParallelForTemplate(ScenePrimitiveIds.Num(), [this, &ScenePrimitiveIds, &Entries, &SceneInfos](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveIds[Index]];
 			FStaticMeshes& Entry = *Entries[Index];
+			// Lets baked material proxies register this primitive for a rebuild when an elided instance materializes.
+			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(&Scene, SceneInfo);
 			// Cache the primitive's static mesh elements.
 			FBatchingSPDI BatchingSPDI(SceneInfo, Entry);
 			BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxy);
@@ -487,6 +490,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
 
 		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
+		FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 		for (int32 Index = 0; Index < ScenePrimitiveIds.Num(); ++Index)
 		{
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveIds[Index]];
@@ -499,6 +503,11 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 			{
 				FStaticMeshBatchRelevance& MeshRelevance = Entry.Relevances[MeshIndex];
 				FStaticMeshBatch& Mesh = Entry.Meshes[MeshIndex];
+
+				// Cached draw commands bind the material uniform buffer directly and never evaluate it lazily, so a proxy published since the
+				// deferred cache update ran this frame (a material instance materialized off the game thread) would bind a null buffer.
+				// This is serial and runs before any dynamic collector, so it cannot race the other evaluators.
+				Mesh.MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(RHICmdList, FeatureLevel);
 
 				// Add the static mesh to the scene's static mesh list.
 				const int32 StaticMeshId = AllocateStaticMeshId();

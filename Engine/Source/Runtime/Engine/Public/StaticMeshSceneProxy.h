@@ -301,6 +301,11 @@ protected:
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
+	virtual void InvalidateCachedRayTracingMaterials() override
+	{
+		CachedRayTracingMaterialsLODIndex = INDEX_NONE;
+	}
+
 	bool bSupportRayTracing : 1;
 	bool bHasRayTracingRepresentation : 1;
 	bool bDynamicRayTracingInstances : 1;

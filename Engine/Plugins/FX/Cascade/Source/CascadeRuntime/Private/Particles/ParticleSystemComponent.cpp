@@ -19,6 +19,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Logging/MessageLog.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "Misc/MapErrors.h"
@@ -1275,6 +1276,9 @@ FParticleDynamicData* UParticleSystemComponent::CreateDynamicData(ERHIFeatureLev
 		}
 	}
 
+	// The emitter dynamic data keeps only the raw material proxy pointer and drops the material interface, so it can never re-resolve: a proxy-less
+	// instance has to materialize here or the emitter keeps drawing its parent's material after a later parameter set.
+	UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
 
 	FParticleDynamicData* ParticleDynamicData = new FParticleDynamicData();
 	INC_DWORD_STAT(STAT_DynamicPSysCompCount);

@@ -9,13 +9,158 @@
 #include "Materials/Material.h"
 #include "UObject/Package.h"
 #include "Materials/MaterialInstanceSupport.h"
+#include "Async/Async.h"
+#include "ComponentRecreateRenderStateContext.h"
+#include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Misc/RuntimeErrors.h"
+#include "UObject/UObjectIterator.h"
 #include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
+
+static int32 GMIDRenderProxyCreationMode = static_cast<int32>(UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant);
+
+namespace UE::MaterialInstance
+{
+	EMIDRenderProxyCreationMode GetMIDRenderProxyCreationMode()
+	{
+		return static_cast<EMIDRenderProxyCreationMode>(FMath::Clamp(GMIDRenderProxyCreationMode,
+			static_cast<int32>(EMIDRenderProxyCreationMode::Eager),
+			static_cast<int32>(EMIDRenderProxyCreationMode::ElideWhileRedundant)));
+	}
+}
+
+static void OnMIDRenderProxyCreationModeChanged(IConsoleVariable*)
+{
+	// Hotfix delivery can invoke the sink off the game thread; the sweep mutates render state and the statics
+	// below are game-thread-owned, so bounce before touching either. LastAppliedMode is deliberately not updated
+	// until the sweep runs, so the re-invocation (which re-reads the CVar) still observes the lowering. A rejected
+	// or dropped invocation therefore never disarms the kill switch.
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [] { OnMIDRenderProxyCreationModeChanged(nullptr); });
+		return;
+	}
+
+	// Lowering the mode must materialize every still proxy-less instance or existing MIDs would keep rendering their parents' values; raising only affects future MIDs.
+	static int32 LastAppliedMode = static_cast<int32>(UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant);
+	int32 NewMode = static_cast<int32>(UE::MaterialInstance::GetMIDRenderProxyCreationMode());
+
+	if (NewMode >= LastAppliedMode)
+	{
+		LastAppliedMode = NewMode;
+		return;
+	}
+	if (!FApp::CanEverRenderOrProduceRenderData())
+	{
+		// Nothing renders in this process, so elided MIDs have no visual state to repair.
+		LastAppliedMode = NewMode;
+		return;
+	}
+
+	// The recreate context can pump pending work (FlushRenderingCommands drains the game-thread queue without a render thread), so a nested
+	// mode change can re-enter here. A nested raise updates LastAppliedMode above; a nested lowering is rejected untouched and picked up by the
+	// re-read at the bottom of the loop, so the kill switch is never left partially disarmed.
+	static bool bSweepInProgress = false;
+	if (bSweepInProgress)
+	{
+		return;
+	}
+	TGuardValue<bool> SweepGuard(bSweepInProgress, true);
+
+	do
+	{
+		LastAppliedMode = NewMode;
+
+		int32 NumMaterialized = 0;
+		for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It)
+		{
+			UMaterialInstanceDynamic* Instance = *It;
+			// A MarkAsGarbage'd parent can be mid-destruction while still referenced; InitResources would read its
+			// cached expression data. Skipping is safe: GC nulls the parent reference before the instance renders again.
+			if (!Instance->HasAnyFlags(RF_ClassDefaultObject | RF_BeginDestroyed)
+				&& Instance->Parent && !Instance->Parent->HasAnyFlags(RF_BeginDestroyed)
+				&& !Instance->GetInstanceRenderProxy())
+			{
+				Instance->InitializeRenderProxy(UMaterialInstance::ERenderProxyInitMode::Immediate);
+				++NumMaterialized;
+			}
+		}
+
+		if (NumMaterialized > 0)
+		{
+			UE_LOGF(LogMaterial, Log, "r.Material.MIDRenderProxyCreationMode lowered to %d: materialized %d proxy-less material instances, recreating render state.", NewMode, NumMaterialized);
+			// Rebuilds cached draws the per-instance flush cannot reach; guarded for pre-engine-init CVar application.
+			if (GEngine)
+			{
+				FGlobalComponentRecreateRenderStateContext RecreateContext;
+			}
+		}
+
+		NewMode = static_cast<int32>(UE::MaterialInstance::GetMIDRenderProxyCreationMode());
+	}
+	while (NewMode < LastAppliedMode);
+}
+
+static FAutoConsoleVariableRef CVarMIDRenderProxyCreationMode(
+	TEXT("r.Material.MIDRenderProxyCreationMode"),
+	GMIDRenderProxyCreationMode,
+	TEXT("When a MaterialInstanceDynamic allocates its FMaterialInstanceRenderProxy:\n")
+	TEXT(" 0: eagerly in PostInitProperties (legacy behavior)\n")
+	TEXT(" 1: on the first parameter set\n")
+	TEXT(" 2: on the first parameter set whose values are not all equal to the parent's; until then the MID renders ")
+	TEXT("through the parent's proxy so draws can merge (default; the elision applies to cooked/runtime only)\n")
+	TEXT("Runtime-settable kill switch: lowering the mode materializes all still proxy-less instances and recreates render state; raising it only affects MIDs created afterwards."),
+	FConsoleVariableDelegate::CreateStatic(&OnMIDRenderProxyCreationModeChanged),
+	ECVF_Default
+);
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommand CmdDumpMIDRenderProxyStats(
+	TEXT("r.Material.DumpMIDRenderProxyStats"),
+	TEXT("Prints how many MaterialInstanceDynamic render proxies the elision is currently saving."),
+	FConsoleCommandDelegate::CreateLambda([]
+	{
+		int32 NumTotal = 0;
+		int32 NumMaterialized = 0;
+		int32 NumElided = 0;
+		int32 NumParentless = 0;
+		for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It)
+		{
+			const UMaterialInstanceDynamic* Instance = *It;
+			if (Instance->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				continue;
+			}
+			++NumTotal;
+			if (Instance->GetInstanceRenderProxy())
+			{
+				++NumMaterialized;
+			}
+			else if (Instance->Parent)
+			{
+				++NumElided;
+			}
+			else
+			{
+				++NumParentless;
+			}
+		}
+		const float ElidedPercent = NumTotal > 0 ? 100.0f * NumElided / NumTotal : 0.0f;
+		UE_LOGF(LogMaterial, Display,
+			"MID render proxy stats (mode %d): %d MIDs alive, %d materialized, %d elided (%.1f%% saved), %d parentless; ~%.1f KB of FMaterialInstanceRenderProxy avoided (sizeof=%d).",
+			static_cast<int32>(UE::MaterialInstance::GetMIDRenderProxyCreationMode()),
+			NumTotal, NumMaterialized, NumElided, ElidedPercent, NumParentless,
+			NumElided * sizeof(FMaterialInstanceRenderProxy) / 1024.0f,
+			static_cast<int32>(sizeof(FMaterialInstanceRenderProxy)));
+	})
+);
+#endif // !UE_BUILD_SHIPPING
 
 UMaterialInstanceDynamic::UMaterialInstanceDynamic(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -47,9 +192,9 @@ void UMaterialInstanceDynamic::UpdateCachedLayerData()
 	}
 	CachedData->InitializeForDynamic(bParentHasLayers ? &ParentLayers : nullptr);
 
-	if (RenderProxy)
+	if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
 	{
-		RenderProxy->GameThread_UpdateCachedData(*CachedData);
+		LocalRenderProxy->GameThread_UpdateCachedData(*CachedData);
 	}
 }
 
@@ -69,6 +214,16 @@ void UMaterialInstanceDynamic::UpdateCachedData()
 	UpdateCachedDataDynamic();
 }
 #endif // WITH_EDITOR
+
+void UMaterialInstanceDynamic::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::Eager)
+	{
+		InitializeRenderProxy();
+	}
+}
 
 void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMaterial)
 {
@@ -560,7 +715,7 @@ void UMaterialInstanceDynamic::CopyParameterOverrides(UMaterialInstance* Materia
 	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
 #endif
 
-	InitResources();
+	InitResourcesAfterOverrideCopy();
 }
 
 float UMaterialInstanceDynamic::GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const

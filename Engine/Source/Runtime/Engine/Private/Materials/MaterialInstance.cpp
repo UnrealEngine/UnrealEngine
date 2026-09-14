@@ -42,9 +42,18 @@
 #include "Engine/SpecularProfile.h"
 #include "Engine/ToonProfile.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ObjectCacheEventSink.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/ComponentInterfaces.h"
+#include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Containers/Ticker.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/LazySingleton.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
 #include "Curves/CurveLinearColor.h"
@@ -80,6 +89,9 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
+
+// Per-frame counters for the proxy elision, meant to be read against r.Material.MIDRenderProxyCreationMode A/B captures.
+CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, MaterialInstance, true);
 
 #if WITH_EDITOR
 static bool GCleanupTextureOverrides = true;
@@ -480,7 +492,7 @@ int32 FMaterialInstanceRenderProxy::GetBlendablePriority(const FMaterial* Base) 
 
 void UMaterialInstance::PropagateDataToMaterialProxy()
 {
-	if (RenderProxy)
+	if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
 	{
 		MaterialInstanceToonProfiles.Empty();
 		if (Parent)
@@ -510,7 +522,7 @@ void UMaterialInstance::PropagateDataToMaterialProxy()
 			}
 		}
 
-		UpdateMaterialRenderProxy(*RenderProxy);
+		UpdateMaterialRenderProxy(*LocalRenderProxy);
 	}
 }
 
@@ -641,25 +653,122 @@ bool UMaterialParameterCollection::IsInstanceOf(const FGuid& CollectionStateId) 
 	return false;
 }
 
+// Cheap pre-check before the full AreParameterOverridesValueRedundant() scan: the parameter just set is the one most likely to differ.
+static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FScalarParameterValue& Param)
+{
+	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+	{
+		return false;
+	}
+	float ParentValue = 0.0f;
+	return Parent->GetScalarParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
+}
+
+static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FVectorParameterValue& Param)
+{
+	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+	{
+		return false;
+	}
+	FLinearColor ParentValue(ForceInit);
+	return Parent->GetVectorParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
+}
+
+static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FTextureParameterValue& Param)
+{
+	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+	{
+		return false;
+	}
+	UTexture* ParentValue = nullptr;
+	return Parent->GetTextureParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
+}
+
+static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FFontParameterValue& Param)
+{
+	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+	{
+		return false;
+	}
+	UFont* ParentFont = nullptr;
+	int32 ParentPage = 0;
+	return Parent->GetFontParameterValue(Param.ParameterInfo, ParentFont, ParentPage)
+		&& ParentFont == Param.FontValue
+		&& ParentPage == Param.FontPage;
+}
+
+template <typename ParameterType>
+static bool IsSingleOverrideRedundant(const UMaterialInterface* /*Parent*/, const ParameterType& /*Param*/)
+{
+	// Types the redundancy scan doesn't compare are treated as non-redundant, so setting one creates the proxy.
+	return false;
+}
+
 /**
 * Updates a parameter on the material instance from the game thread.
 */
 template <typename ParameterType>
-void GameThread_UpdateMIParameter(const UMaterialInstance* Instance, const ParameterType& Parameter)
+void GameThread_UpdateMIParameter(UMaterialInstance* Instance, const ParameterType& Parameter)
 {
-	if (FApp::CanEverRender())
+	if (!FApp::CanEverRender())
 	{
-		const UMaterial* Material = Instance->GetMaterial_Concurrent();
-		if (Material != nullptr)
+		return;
+	}
+
+	const UMaterial* Material = Instance->GetMaterial_Concurrent();
+	if (Material != nullptr)
+	{
+		EMaterialDomain Domain = Material->MaterialDomain;
+		// check if this material has any relevance to path tracing
+		if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
 		{
-			EMaterialDomain Domain = Material->MaterialDomain;
-			// check if this material has any relevance to path tracing
-			if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
+			GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
+		}
+	}
+
+	FMaterialInstanceRenderProxy* RenderProxy = Instance->GetInstanceRenderProxy();
+	if (!RenderProxy)
+	{
+		if (!Instance->Parent)
+		{
+			// No parent: keep using the default material proxy.
+			return;
+		}
+
+		// Elide only with an immutable parent (!GIsEditor, never a MID) and on the game thread (parent expression data lookup).
+		const bool bEligibleForElision =
+			UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant
+			&& !GIsEditor && IsInGameThread() && !Instance->Parent->IsA<UMaterialInstanceDynamic>();
+		if (bEligibleForElision)
+		{
+			// Check the just-set parameter first; the remaining overrides are re-verified by AreRemainingOverridesValueRedundant.
+			const bool bRedundant = IsSingleOverrideRedundant(Instance->Parent, Parameter) && Instance->AreRemainingOverridesValueRedundant();
+			if (bRedundant)
 			{
-				GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
+				CSV_CUSTOM_STAT(MaterialInstance, ElidedParameterSets, 1, ECsvCustomStatOp::Accumulate);
+				// No proxy created: callers must not assume GetInstanceRenderProxy() is valid after a parameter set.
+				return;
 			}
 		}
-		FMaterialInstanceRenderProxy* RenderProxy = Instance->GetInstanceRenderProxy();
+
+		const bool bPublished = Instance->InitializeRenderProxy(UMaterialInstance::ERenderProxyInitMode::Immediate);
+		if (Instance->HasAnyFlags(RF_BeginDestroyed))
+		{
+			// A push landing after the BeginDestroy release command would recache uniform expressions on a proxy already marked for collection, which FMaterialRenderProxy::CacheUniformExpressions treats as fatal.
+			return;
+		}
+		if (bPublished && IsInGameThread())
+		{
+			// Immediate mode ran InitResources here, which pushed the full parameter set including this one.
+			return;
+		}
+		// Off the game thread the frame-start drain pushes the full set, and a lost CAS means another creator is wiring the proxy; push this value now either way so it is not a frame late.
+		RenderProxy = Instance->GetInstanceRenderProxy();
+	}
+
+	//Only refresh/update material render data if we have the resources that require it.
+	if (RenderProxy)
+	{
 		const FMaterialParameterInfo& ParameterInfo = Parameter.ParameterInfo;
 		typename ParameterType::ValueType Value = ParameterType::GetValue(Parameter);
 		ENQUEUE_RENDER_COMMAND(SetMIParameterValue)(
@@ -669,6 +778,115 @@ void GameThread_UpdateMIParameter(const UMaterialInstance* Instance, const Param
 				RenderProxy->CacheUniformExpressions(RHICmdList, false);
 			});
 	}
+}
+
+bool UMaterialInstance::AreParameterOverridesValueRedundant() const
+{
+	// Conservative by design: uncompared parameter types and non-global (layer/blend) associations return false, and comparisons use exact equality on purpose.
+	if (!Parent)
+	{
+		return false;
+	}
+
+	// Uncompared parameter types always veto; keep this list in sync with the array checks in HasAnyParameterOverride().
+	if (DoubleVectorParameterValues.Num() > 0
+		|| TextureCollectionParameterValues.Num() > 0
+		|| ParameterCollectionParameterValues.Num() > 0
+		|| RuntimeVirtualTextureParameterValues.Num() > 0
+		|| SparseVolumeTextureParameterValues.Num() > 0
+		|| ToonProfileParameterValues.Num() > 0
+		|| UserSceneTextureOverrides.Num() > 0)
+	{
+		return false;
+	}
+
+	bool bHasAnyOverride = false;
+
+	for (const FScalarParameterValue& Param : ScalarParameterValues)
+	{
+		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+		{
+			return false;
+		}
+		bHasAnyOverride = true;
+		float ParentValue = 0.0f;
+		if (!Parent->GetScalarParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
+		{
+			return false;
+		}
+	}
+
+	for (const FVectorParameterValue& Param : VectorParameterValues)
+	{
+		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+		{
+			return false;
+		}
+		bHasAnyOverride = true;
+		FLinearColor ParentValue(ForceInit);
+		if (!Parent->GetVectorParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
+		{
+			return false;
+		}
+	}
+
+	for (const FTextureParameterValue& Param : TextureParameterValues)
+	{
+		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+		{
+			return false;
+		}
+		bHasAnyOverride = true;
+		UTexture* ParentValue = nullptr;
+		if (!Parent->GetTextureParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
+		{
+			return false;
+		}
+	}
+
+	for (const FFontParameterValue& Param : FontParameterValues)
+	{
+		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
+		{
+			return false;
+		}
+		bHasAnyOverride = true;
+		UFont* ParentFont = nullptr;
+		int32 ParentPage = 0;
+		if (!Parent->GetFontParameterValue(Param.ParameterInfo, ParentFont, ParentPage)
+			|| ParentFont != Param.FontValue
+			|| ParentPage != Param.FontPage)
+		{
+			return false;
+		}
+	}
+
+	// An instance with no comparable overrides at all is not "redundant" here.
+	return bHasAnyOverride;
+}
+
+bool UMaterialInstance::AreRemainingOverridesValueRedundant()
+{
+	// Render-relevant non-parameter overrides (blendable location/priority, profiles, base properties, Nanite) are publicly mutable without a setter, so they are re-verified on every set.
+	if (!AreRenderRelevantNonParameterOverridesRedundant())
+	{
+		return false;
+	}
+
+	// The parameter arrays only change through setters (each verified on its own set) or through materializing bulk copies, so their scan runs once per arming.
+	if (!bPendingFullRedundancyCheck.load(std::memory_order_relaxed))
+	{
+		return true;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_ElideRedundantProxyCheck);
+	const bool bRedundant = AreParameterOverridesValueRedundant();
+	if (bRedundant)
+	{
+		// Nothing re-arms the flag on failure, so a failed scan stays pending: materialization is expected to follow but is not guaranteed by this call.
+		bPendingFullRedundancyCheck.store(false, std::memory_order_relaxed);
+	}
+	return bRedundant;
 }
 
 #if WITH_EDITOR
@@ -935,7 +1153,7 @@ UMaterialInstance::UMaterialInstance(const FObjectInitializer& ObjectInitializer
 	ReentrantFlag[1] = false;
 #endif
 	ShadingModels = MSM_Unlit;
-
+	RenderProxy = nullptr;
 	PhysMaterial = nullptr;
 	for (TObjectPtr<UPhysicalMaterial>& PhysMat : PhysicalMaterialMap)
 	{
@@ -947,12 +1165,399 @@ void UMaterialInstance::PostInitProperties()
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
 	Super::PostInitProperties();
+}
 
-	if(!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRenderOrProduceRenderData())
+// The render proxy must never be wired to a circularly-dependent or MID parent, substitute the default material.
+static UMaterialInterface* GetSafeRenderProxyParent(UMaterialInstance* Instance)
+{
+	UMaterialInterface* SafeParent = Instance->Parent;
+	if (SafeParent && (SafeParent->IsDependent_Concurrent(Instance) || SafeParent->IsA<UMaterialInstanceDynamic>()))
 	{
-		RenderProxy = new FMaterialInstanceRenderProxy(this);
-		bResourceCreated = true;
+		SafeParent = nullptr;
 	}
+	return SafeParent ? SafeParent : UMaterial::GetDefaultMaterial(MD_Surface);
+}
+
+// Tracks the two places a fallback proxy pointer outlives the fetch: scene-proxy construction (per component) and the static-mesh
+// DrawStaticElements bake (per FPrimitiveSceneInfo, component-agnostic, so FastGeo/Mass/StateStream are covered). Untrackable bakes
+// (non-UPrimitiveComponent proxies, owner-constructed proxies, light functions) force-materialize instead.
+// Not tracked (re-resolve every frame, or assumed to never use runtime-elided MIDs): Slate/UMG, RVT pages, Lumen captures,
+// and the proxy-owned ray-tracing material caches of niche dynamic primitives (Cable, TextRender, LidarPointCloud); field remedy is the mode CVar.
+static thread_local UE::MaterialInstance::FRenderProxyDependencyContext GRenderProxyDependencyContext;
+
+#if UE_TEST_MATERIAL_PROXY_ELISION
+static thread_local uint32 GUntrackedFallbackRenderProxyFetchCount = 0;
+#endif
+
+namespace UE::MaterialInstance
+{
+	FScopedRenderProxyDependent::FScopedRenderProxyDependent(const IPrimitiveComponent* InConstructingComponent)
+		: PreviousContext(GRenderProxyDependencyContext)
+	{
+		GRenderProxyDependencyContext = FRenderProxyDependencyContext{ .ConstructingComponent = InConstructingComponent };
+	}
+
+	FScopedRenderProxyDependent::FScopedRenderProxyDependent(FSceneInterface* InBakingScene, FPrimitiveSceneInfo* InBakingPrimitive)
+		: PreviousContext(GRenderProxyDependencyContext)
+	{
+		GRenderProxyDependencyContext = FRenderProxyDependencyContext{ .BakingScene = InBakingScene, .BakingPrimitive = InBakingPrimitive };
+	}
+
+	FScopedRenderProxyDependent::FScopedRenderProxyDependent(EForceMaterializeRenderProxies)
+		: PreviousContext(GRenderProxyDependencyContext)
+	{
+		GRenderProxyDependencyContext = FRenderProxyDependencyContext{ .bForceMaterialize = true };
+	}
+
+	FScopedRenderProxyDependent::~FScopedRenderProxyDependent()
+	{
+		GRenderProxyDependencyContext = PreviousContext;
+	}
+
+	const FRenderProxyDependencyContext& GetRenderProxyDependencyContext()
+	{
+		return GRenderProxyDependencyContext;
+	}
+
+#if UE_TEST_MATERIAL_PROXY_ELISION
+	uint32 GetUntrackedFallbackRenderProxyFetchCount()
+	{
+		return GUntrackedFallbackRenderProxyFetchCount;
+	}
+#endif
+}
+
+// Components that baked a fallback proxy while a used instance was still proxy-less; consumed to dirty exactly them when that instance materializes.
+struct FFallbackProxyDependents
+{
+	struct FDependentSet
+	{
+		TSet<TWeakObjectPtr<UPrimitiveComponent>> Components;
+		int32 AddsSinceCompaction = 0;
+	};
+
+	/** Adds between compaction sweeps of a dependent set's stale weak pointers. */
+	static constexpr int32 DependentCompactionInterval = 64;
+
+	FCriticalSection Lock;
+	TMap<TWeakObjectPtr<const UMaterialInstance>, FDependentSet> Map;
+};
+
+// Materializations and dependent marks that arrived while marking render state dirty was illegal; drained at the next frame start.
+struct FPendingRenderProxyWork
+{
+	FCriticalSection Lock;
+	TArray<TWeakObjectPtr<UMaterialInstance>> PendingInitResources;
+	TArray<TWeakObjectPtr<UMaterialInstance>> PendingDependentFlushes;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PendingDirtyDependents;
+	std::atomic<bool> bHasWork{false};
+};
+
+static void DrainPendingRenderProxyWork()
+{
+	FPendingRenderProxyWork& Work = TLazySingleton<FPendingRenderProxyWork>::Get();
+	if (!Work.bHasWork.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	TArray<TWeakObjectPtr<UMaterialInstance>> PendingInitResources;
+	TArray<TWeakObjectPtr<UMaterialInstance>> PendingDependentFlushes;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PendingDirtyDependents;
+	{
+		FScopeLock Lock(&Work.Lock);
+		PendingInitResources = MoveTemp(Work.PendingInitResources);
+		PendingDependentFlushes = MoveTemp(Work.PendingDependentFlushes);
+		PendingDirtyDependents = MoveTemp(Work.PendingDirtyDependents);
+		Work.bHasWork.store(false, std::memory_order_relaxed);
+	}
+
+	for (const TWeakObjectPtr<UMaterialInstance>& WeakInstance : PendingInitResources)
+	{
+		if (UMaterialInstance* Instance = WeakInstance.Get())
+		{
+			Instance->FinishDeferredRenderProxyInitialization();
+		}
+	}
+
+	for (const TWeakObjectPtr<UMaterialInstance>& WeakInstance : PendingDependentFlushes)
+	{
+		if (UMaterialInstance* Instance = WeakInstance.Get())
+		{
+			Instance->FlushFallbackProxyDependents();
+		}
+	}
+
+	// Frame start: SendAllEndOfFrameUpdates is not running, so marking is always legal.
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComponent : PendingDirtyDependents)
+	{
+		if (UPrimitiveComponent* Component = WeakComponent.Get())
+		{
+			CSV_CUSTOM_STAT(MaterialInstance, DependentsDirtied, 1, ECsvCustomStatOp::Accumulate);
+			Component->MarkRenderStateDirty();
+		}
+	}
+}
+
+static FDelayedAutoRegisterHelper GPendingRenderProxyWorkDrainRegistration(EDelayedRegisterRunPhase::EndOfEngineInit, []
+{
+	FCoreDelegates::OnBeginFrame.AddStatic(&DrainPendingRenderProxyWork);
+	// Commandlets never broadcast OnBeginFrame but do pump the core ticker; draining twice a frame is free because it early-outs on bHasWork.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+	{
+		DrainPendingRenderProxyWork();
+		return true;
+	}));
+});
+
+// Queues the game-thread completion (InitResources plus the dependent flush) of a proxy created off the game thread for the frame-start drain.
+static void QueueDeferredRenderProxyInitialization(UMaterialInstance* Instance)
+{
+	FPendingRenderProxyWork& Work = TLazySingleton<FPendingRenderProxyWork>::Get();
+	FScopeLock Lock(&Work.Lock);
+	Work.PendingInitResources.Add(Instance);
+	Work.bHasWork.store(true, std::memory_order_relaxed);
+}
+
+// Queues only the dependent flush for an instance whose proxy was already wired off the game thread.
+static void QueueDeferredFallbackDependentFlush(UMaterialInstance* Instance)
+{
+	FPendingRenderProxyWork& Work = TLazySingleton<FPendingRenderProxyWork>::Get();
+	FScopeLock Lock(&Work.Lock);
+	Work.PendingDependentFlushes.Add(Instance);
+	Work.bHasWork.store(true, std::memory_order_relaxed);
+}
+
+// Registers the current baking context as a dependent of a proxy-less link handed out by a fallback fetch.
+static void RegisterFallbackProxyDependent(const UE::MaterialInstance::FRenderProxyDependencyContext& Context, UPrimitiveComponent* DependentComponent, const UMaterialInstance* Instance)
+{
+	// Orders the caller's fallback flag stores before the reads below (RF_BeginDestroyed here, the proxy re-read under the lock).
+	// See the threading contract in MaterialRenderProxyDependencies.h.
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	if (DependentComponent)
+	{
+		FFallbackProxyDependents& Dependents = TLazySingleton<FFallbackProxyDependents>::Get();
+		{
+			FScopeLock Lock(&Dependents.Lock);
+			// A destroyed instance never materializes, so an entry inserted after its purge would never be consumed.
+			if (Instance->HasAnyFlags(RF_BeginDestroyed))
+			{
+				return;
+			}
+			// The caller fetched a null proxy before this lock was taken. Materialization publishes the proxy
+			// before the flush takes this lock, so a null re-read here guarantees the flush will still consume
+			// this entry; a non-null re-read means the flush may already have run, and registering would strand
+			// the component on the baked parent proxy forever. Dirty it through the frame-start drain instead.
+			if (!Instance->GetInstanceRenderProxy())
+			{
+				FFallbackProxyDependents::FDependentSet& DependentSet = Dependents.Map.FindOrAdd(Instance);
+				// Amortized compaction so instances that never materialize do not accumulate dead component entries.
+				if (++DependentSet.AddsSinceCompaction >= FFallbackProxyDependents::DependentCompactionInterval)
+				{
+					DependentSet.AddsSinceCompaction = 0;
+					for (auto It = DependentSet.Components.CreateIterator(); It; ++It)
+					{
+						if (!It->IsValid())
+						{
+							It.RemoveCurrent();
+						}
+					}
+				}
+				DependentSet.Components.Add(DependentComponent);
+				CSV_CUSTOM_STAT(MaterialInstance, FallbackRegistrations, 1, ECsvCustomStatOp::Accumulate);
+				return;
+			}
+		}
+
+		FPendingRenderProxyWork& Work = TLazySingleton<FPendingRenderProxyWork>::Get();
+		FScopeLock Lock(&Work.Lock);
+		Work.PendingDirtyDependents.Add(DependentComponent);
+		Work.bHasWork.store(true, std::memory_order_relaxed);
+	}
+	else
+	{
+		CSV_CUSTOM_STAT(MaterialInstance, FallbackRegistrations, 1, ECsvCustomStatOp::Accumulate);
+		Context.BakingScene->AddMaterialFallbackProxyDependency(Instance, Context.BakingPrimitive);
+	}
+}
+
+void UMaterialInstance::FinishDeferredRenderProxyInitialization()
+{
+	// A BeginDestroy that ran between the off-thread publication and this drain has already enqueued the proxy's clearing command; wiring after it
+	// would recache uniform expressions on a proxy marked for collection, which FMaterialRenderProxy::CacheUniformExpressions treats as fatal.
+	if (HasAnyFlags(RF_BeginDestroyed))
+	{
+		return;
+	}
+
+	InitResources();
+	FlushFallbackProxyDependents();
+}
+
+void UMaterialInstance::FlushFallbackProxyDependents()
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_FlushFallbackProxyDependents);
+
+	FFallbackProxyDependents& Dependents = TLazySingleton<FFallbackProxyDependents>::Get();
+	FFallbackProxyDependents::FDependentSet DependentSet;
+	{
+		FScopeLock Lock(&Dependents.Lock);
+		Dependents.Map.RemoveAndCopyValue(this, DependentSet);
+	}
+
+	TArray<TWeakObjectPtr<UPrimitiveComponent>, TInlineAllocator<8>> DeferredComponents;
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComponent : DependentSet.Components)
+	{
+		if (UPrimitiveComponent* Component = WeakComponent.Get())
+		{
+			// Marking is illegal during the world's SendAllEndOfFrameUpdates and, with async render thread
+			// updates, while the component's early update task is still in flight (bPostTickComponentUpdate
+			// is already false then but marking would trip the race-condition Fatal); defer those to the
+			// frame-start drain.
+			UWorld* World = Component->GetWorld();
+			if ((!World || !World->bPostTickComponentUpdate) && !Component->IsRenderStateUpdating())
+			{
+				CSV_CUSTOM_STAT(MaterialInstance, DependentsDirtied, 1, ECsvCustomStatOp::Accumulate);
+				Component->MarkRenderStateDirty();
+			}
+			else
+			{
+				DeferredComponents.Add(Component);
+			}
+		}
+	}
+	if (DeferredComponents.Num() > 0)
+	{
+		FPendingRenderProxyWork& Work = TLazySingleton<FPendingRenderProxyWork>::Get();
+		FScopeLock Lock(&Work.Lock);
+		Work.PendingDirtyDependents.Append(DeferredComponents);
+		Work.bHasWork.store(true, std::memory_order_relaxed);
+	}
+
+	// Static-mesh bakes are tracked per primitive on the scenes; move their entries to the rebuild lists there. This load runs after the proxy
+	// publication and the bake's store runs before its proxy re-read, so a bake that registered against the pre-publish null proxy is never missed.
+	if (bRegisteredSceneFallbackDependency.load(std::memory_order_seq_cst))
+	{
+		const UMaterialInterface* Instances[] = { this };
+		GetRendererModule().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ true);
+	}
+}
+
+void UMaterialInstance::InitResourcesAfterOverrideCopy()
+{
+	// Bulk copies bypass the lazily-creating setters: allocate first so InitResources wires the proxy once, then refresh whatever baked the fallback.
+	// IsRenderRedundant reads game-thread profile state, so off the game thread materialize conservatively.
+	bool bMaterialized = false;
+	if (!GetInstanceRenderProxy() && Parent && (!IsInGameThread() || !IsRenderRedundant()))
+	{
+		bMaterialized = InitializeRenderProxy(ERenderProxyInitMode::Deferred);
+	}
+
+	// A BeginDestroy that raced the materialization has already enqueued the proxy's clearing command; wiring after it would recache
+	// uniform expressions on a proxy marked for collection, which FMaterialRenderProxy::CacheUniformExpressions treats as fatal.
+	if (HasAnyFlags(RF_BeginDestroyed))
+	{
+		return;
+	}
+
+	InitResources();
+
+	if (bMaterialized)
+	{
+		if (IsInGameThread())
+		{
+			FlushFallbackProxyDependents();
+		}
+		else
+		{
+			QueueDeferredFallbackDependentFlush(this);
+		}
+	}
+}
+
+bool UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
+{
+	LLM_SCOPE(ELLMTag::MaterialInstance);
+	TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_InitializeRenderProxy);
+
+	// Post-BeginDestroy, setting bResourceCreated would wedge IsReadyForFinishDestroy (no clearing render command left to run).
+	if (!RenderProxy.load()
+		&& !HasAnyFlags(RF_ClassDefaultObject | RF_BeginDestroyed)
+		&& FApp::CanEverRenderOrProduceRenderData())
+	{
+		FMaterialInstanceRenderProxy* NewProxy = new FMaterialInstanceRenderProxy(this);
+
+		// Wire the parent before publication so a render-thread fetch never sees a half-wired proxy. Skipped without a parent: the proxy
+		// already degrades to the default material on its own, and MIC construction must not pull in UMaterial::GetDefaultMaterial.
+		if (Parent)
+		{
+			NewProxy->InitParentBeforePublish(GetSafeRenderProxyParent(this));
+		}
+
+		// Creation can race off the game thread (ParallelFor CreateSceneProxy font path): CAS-publish and plain-delete the losing proxy, which never escaped this scope.
+		FMaterialInstanceRenderProxy* Expected = nullptr;
+		if (!RenderProxy.compare_exchange_strong(Expected, NewProxy))
+		{
+			delete NewProxy;
+			return false;
+		}
+
+		// Only the winning CAS owns the flag: a loser setting it could re-set it after BeginDestroy's clearing command
+		// already cleared it and wedge IsReadyForFinishDestroy forever. The fence orders this store before the
+		// RF_BeginDestroyed re-check below, mirroring BeginDestroy's flag-set, fence, proxy-load order, so a BeginDestroy
+		// racing this publication is either observed here (and this call enqueues its own clearing command) or observed
+		// the published proxy and enqueues one itself.
+		bResourceCreated = true;
+		std::atomic_thread_fence(std::memory_order_seq_cst);
+		CSV_CUSTOM_STAT(MaterialInstance, ProxyMaterializations, 1, ECsvCustomStatOp::Accumulate);
+
+		// BeginDestroy can run between the guard above and the CAS (off-game-thread creation racing garbage
+		// collection): it saw a null proxy and enqueued no clearing command, so nothing would ever reset
+		// bResourceCreated and IsReadyForFinishDestroy would wedge. Enqueue the clearing here; a duplicate
+		// against BeginDestroy's own command is benign (MarkForGarbageCollection and ReleaseResource are
+		// idempotent) and FinishDestroy still frees the published proxy.
+		if (HasAnyFlags(RF_BeginDestroyed))
+		{
+			ENQUEUE_RENDER_COMMAND(ClearRenderProxyAfterBeginDestroy)(
+			[this](FRHICommandListImmediate& RHICmdList)
+			{
+				if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
+				{
+					LocalRenderProxy->MarkForGarbageCollection();
+					LocalRenderProxy->ReleaseResource();
+					if (bCachingUniformExpressions)
+					{
+						LocalRenderProxy->CancelCacheUniformExpressions();
+						bCachingUniformExpressions = false;
+					}
+				}
+				bResourceCreated = false;
+			});
+			return true;
+		}
+
+		// Immediate mode (lazy creation from a parameter set) gets no later InitResources, so run the full canonical wiring now.
+		// Also without a parent: InitResources substitutes the default material, and a proxy that never reaches it has no uniform buffer to bind.
+		if (InitMode == ERenderProxyInitMode::Immediate)
+		{
+			if (!IsInGameThread())
+			{
+				// InitResources is game-thread-only: push the cached data inline and defer the rest to the frame-start drain.
+				NewProxy->GameThread_UpdateCachedData(GetCachedInstanceData());
+				QueueDeferredRenderProxyInitialization(this);
+				return true;
+			}
+
+			InitResources();
+
+			// Unconditional: a pre-publish fetch can set the fallback flag concurrently, and the flush only touches registered dependents.
+			FlushFallbackProxyDependents();
+		}
+		return true;
+	}
+	return false;
 }
 
 /**
@@ -966,6 +1571,11 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 	}
 
 	FMaterialInstanceRenderProxy* RenderProxy = Instance.GetInstanceRenderProxy();
+	if (!RenderProxy)
+	{
+		return;
+	}
+
 	FMaterialInstanceParameterSet ParameterSet;
 
 	// Scalar parameters
@@ -1081,46 +1691,29 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 }
 
 void UMaterialInstance::InitResources()
-{	
-	// Find the instance's parent.
-	UMaterialInterface* SafeParent = NULL;
-	if (Parent)
-	{
-		SafeParent = Parent;
-	}
-
-	// Don't use the instance's parent if it has a circular dependency on the instance.
-	if (SafeParent && SafeParent->IsDependent_Concurrent(this))
-	{
-		SafeParent = NULL;
-	}
-
-	// Don't allow MIDs as parents for material instances.
-	if (SafeParent && SafeParent->IsA(UMaterialInstanceDynamic::StaticClass()))
-	{
-		SafeParent = NULL;
-	}
-
-	// If the instance doesn't have a valid parent, use the default material as the parent.
-	if (!SafeParent)
-	{
-		SafeParent = UMaterial::GetDefaultMaterial(MD_Surface);
-	}
-
-	checkf(SafeParent, TEXT("Invalid parent on %s"), *GetFullName());
-
+{
 	// TODO - should merge all of render commands sent to initialize resource into a single command
 	// Set the material instance's parent on its resources.
-	if (RenderProxy != nullptr)
+	if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
 	{
-		RenderProxy->GameThread_SetParent(SafeParent);
-		RenderProxy->GameThread_UpdateCachedData(GetCachedInstanceData());
+		UMaterialInterface* SafeParent = GetSafeRenderProxyParent(this);
+		LocalRenderProxy->GameThread_SetParent(SafeParent);
+		LocalRenderProxy->GameThread_UpdateCachedData(GetCachedInstanceData());
 	}
 
 	GameThread_InitMIParameters(*this);
 	PropagateDataToMaterialProxy();
 
 	CacheMaterialInstanceUniformExpressions(this);
+
+	// Queued after the cache request so a render-side fetch that sees the flag also finds an evaluated uniform-expression cache.
+	if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
+	{
+		ENQUEUE_RENDER_COMMAND(MarkMaterialInstanceProxyReady)([LocalRenderProxy](FRHICommandListImmediate&)
+		{
+			LocalRenderProxy->bReadyForRenderThreadFetch = true;
+		});
+	}
 }
 
 UMaterialInstance::~UMaterialInstance()
@@ -2015,8 +2608,7 @@ void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInte
 			AddParameterValueInternal(FMaterialParameterInfo(Parameter.ParameterInfo), ParameterValue);
 		}
 
-		// now, init the resources
-		InitResources();
+		InitResourcesAfterOverrideCopy();
 	}
 }
 
@@ -2152,8 +2744,7 @@ void UMaterialInstance::CopyMaterialInstanceParameters(UMaterialInterface* Sourc
 			}
 		}
 		
-		// Now, init the resources
-		InitResources();
+		InitResourcesAfterOverrideCopy();
 
 #if WITH_EDITOR
 		FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(this);
@@ -2208,7 +2799,104 @@ const FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform 
 
 FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 {
-	return GetInstanceRenderProxy();
+	const UE::MaterialInstance::FRenderProxyDependencyContext& DependencyContext = UE::MaterialInstance::GetRenderProxyDependencyContext();
+	if (FMaterialInstanceRenderProxy* Proxy = GetInstanceRenderProxy())
+	{
+		// Untracked render-side fetches (skeletal meshes, ray tracing) bind the proxy without evaluating its uniform expressions, so they stay on the
+		// fallback until InitResources' commands have run. Game-side and scoped fetches reach the render thread behind those commands already.
+		const bool bScoped = DependencyContext.ConstructingComponent || DependencyContext.BakingScene || DependencyContext.bForceMaterialize;
+		if (bScoped || IsInGameThread() || IsInParallelGameThread() || IsInAsyncLoadingThread() || Proxy->bReadyForRenderThreadFetch)
+		{
+			return Proxy;
+		}
+	}
+
+	// A baking scope means the returned pointer will be cached: register each proxy-less link so materialization can refresh exactly the affected state.
+	UPrimitiveComponent* DependentComponent = nullptr;
+	bool bForceMaterialize = DependencyContext.bForceMaterialize;
+	if (DependencyContext.ConstructingComponent)
+	{
+		// Registration needs the mutable component for the later MarkRenderStateDirty.
+		DependentComponent = const_cast<UPrimitiveComponent*>(DependencyContext.ConstructingComponent->GetUObject<UPrimitiveComponent>());
+		if (!DependentComponent)
+		{
+			// Untrackable non-UObject primitive (FastGeo): materialize instead of handing out a fallback that could go stale.
+			bForceMaterialize = true;
+		}
+	}
+	if (bForceMaterialize)
+	{
+		const_cast<UMaterialInstance*>(this)->InitializeRenderProxy(ERenderProxyInitMode::Immediate);
+		if (FMaterialRenderProxy* Proxy = GetInstanceRenderProxy())
+		{
+			return Proxy;
+		}
+		// CDO or a never-rendering process: fall through to the untracked fallback walk.
+	}
+	const bool bTrackDependents = DependentComponent || DependencyContext.BakingScene;
+
+#if UE_TEST_MATERIAL_PROXY_ELISION
+	if (!bTrackDependents)
+	{
+		// Lets FScene::AddPrimitive flag an owner-constructed scene proxy that baked this fallback during its construction.
+		++GUntrackedFallbackRenderProxyFetchCount;
+	}
+#endif
+
+	// The scene flag is stored before the bake re-reads the proxy under the scene lock; see FlushFallbackProxyDependents for the pairing load.
+	auto RegisterDependent = [&DependencyContext, DependentComponent](const UMaterialInstance* ProxylessInstance)
+	{
+		if (DependencyContext.BakingScene)
+		{
+			ProxylessInstance->bRegisteredSceneFallbackDependency.store(true, std::memory_order_seq_cst);
+		}
+		RegisterFallbackProxyDependent(DependencyContext, DependentComponent, ProxylessInstance);
+	};
+
+	// Only tracked hand-outs raise the flag, so an instance that only ever served per-frame dynamic fetches skips the BeginDestroy purge and the
+	// reparent flush entirely. Check-then-set: unconditional stores from parallel mesh passes ping-pong the cache line. The single store is seq_cst.
+	// See the threading contract in MaterialRenderProxyDependencies.h.
+	if (bTrackDependents)
+	{
+		if (!bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+		{
+			bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
+		}
+		RegisterDependent(this);
+	}
+
+	// A MID parent is never wired as a proxy parent (GetSafeRenderProxyParent substitutes the default material), so render the default material
+	// here too or materialization would visibly flip the surface. Registered above like any other fallback so a later reparent refreshes the bakes.
+	if (Parent && Parent->IsA<UMaterialInstanceDynamic>())
+	{
+		return UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
+	}
+
+	// Iterative, depth-capped: reachable from the render thread, so a cyclic parent chain must degrade to the default material, not overflow.
+	const UMaterialInterface* Ancestor = Parent;
+	for (int32 Depth = 0; Ancestor && Depth < UE::MaterialInstance::MaxParentChainDepth; ++Depth)
+	{
+		const UMaterialInstance* AncestorInstance = Cast<const UMaterialInstance>(Ancestor);
+		if (!AncestorInstance)
+		{
+			return Ancestor->GetRenderProxy();
+		}
+		if (FMaterialRenderProxy* AncestorProxy = AncestorInstance->GetInstanceRenderProxy())
+		{
+			return AncestorProxy;
+		}
+		if (bTrackDependents)
+		{
+			if (!AncestorInstance->bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+			{
+				AncestorInstance->bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
+			}
+			RegisterDependent(AncestorInstance);
+		}
+		Ancestor = AncestorInstance->Parent;
+	}
+
+	return UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 }
 
 UPhysicalMaterial* UMaterialInstance::GetPhysicalMaterial() const
@@ -3812,6 +4500,17 @@ void UMaterialInstance::PostLoad()
 	UpdateCachedData();
 #endif
 
+	// Serialized/duplicated instances bypass the lazily-creating setters: materialize here or the overrides never reach the render thread.
+	// InitStaticPermutation below reaches the wiring InitResources via CacheResourceShadersForRendering when this process can render.
+	if (!GetInstanceRenderProxy() && Parent && !IsRenderRedundant())
+	{
+		if (InitializeRenderProxy(ERenderProxyInitMode::Deferred))
+		{
+			// Anything that already baked this instance's fallback must re-resolve, as at every other materialization site.
+			FlushFallbackProxyDependents();
+		}
+	}
+
 	// called before we cache the uniform expression as a call to SubsurfaceProfileRT/SpecularProfileRT affects the data in there
 	PropagateDataToMaterialProxy();
 
@@ -3981,6 +4680,24 @@ void UMaterialInstance::BeginDestroy()
 	FODSCManager::UnregisterMaterialInstance(this);
 #endif
 
+	// RF_BeginDestroyed was set with a plain store by ConditionalBeginDestroy; the fence orders it before every load below.
+	// See the threading contract in MaterialRenderProxyDependencies.h.
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	// Purge fallback bookkeeping so never-materialized instances do not leak dependent entries; the flags gate the cost so instances
+	// that only ever served per-frame dynamic fetches pay nothing here.
+	if (bProvidedFallbackRenderProxy.load(std::memory_order_seq_cst))
+	{
+		FFallbackProxyDependents& Dependents = TLazySingleton<FFallbackProxyDependents>::Get();
+		FScopeLock Lock(&Dependents.Lock);
+		Dependents.Map.Remove(this);
+	}
+	if (bRegisteredSceneFallbackDependency.load(std::memory_order_seq_cst) && !IsEngineExitRequested())
+	{
+		const UMaterialInterface* Instances[] = { this };
+		GetRendererModule().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ false);
+	}
+
 	TArray<TRefCountPtr<FMaterialResource>> ResourcesToDestroy;
 	for (FMaterialResource* CurrentResource : StaticPermutationMaterialResources)
 	{
@@ -3993,15 +4710,16 @@ void UMaterialInstance::BeginDestroy()
 
 	Super::BeginDestroy();
 
-	if (RenderProxy || ResourcesToDestroy.Num() > 0)
+	if (RenderProxy.load() || ResourcesToDestroy.Num() > 0)
 	{
 		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)(
 		[ResourcesToDestroy = MoveTemp(ResourcesToDestroy), this](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			if (RenderProxy)
+			FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy;
+			if (LocalRenderProxy)
 			{
-				RenderProxy->MarkForGarbageCollection();
-				RenderProxy->ReleaseResource();
+				LocalRenderProxy->MarkForGarbageCollection();
+				LocalRenderProxy->ReleaseResource();
 			}
 
 			for (FMaterialResource* CurrentResource : ResourcesToDestroy)
@@ -4015,7 +4733,10 @@ void UMaterialInstance::BeginDestroy()
 			// And remove from deferred uniform expression cache queue if it's in that
 			if (bCachingUniformExpressions)
 			{
-				RenderProxy->CancelCacheUniformExpressions();
+				if (LocalRenderProxy)
+				{
+					LocalRenderProxy->CancelCacheUniformExpressions();
+				}
 				bCachingUniformExpressions = false;
 			}
 
@@ -4036,9 +4757,9 @@ void UMaterialInstance::FinishDestroy()
 {
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (RenderProxy)
+		if (FMaterialInstanceRenderProxy* LocalRenderProxy = RenderProxy)
 		{
-			RenderProxy->GameThread_Destroy();
+			LocalRenderProxy->GameThread_Destroy();
 			RenderProxy = nullptr;
 		}
 	}
@@ -4116,6 +4837,24 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 			}
 		}
 
+		// A parent change invalidates the redundancy the elision was decided on: materialize before the wiring below so InitResources runs once with the proxy in place.
+		// IsRenderRedundant reads game-thread profile state, so off the game thread materialize conservatively.
+		bool bMaterializedForNewParent = false;
+		if (bSetParent && !RenderProxy.load() && Parent && (!IsInGameThread() || !IsRenderRedundant()))
+		{
+			bMaterializedForNewParent = InitializeRenderProxy(ERenderProxyInitMode::Deferred);
+			if (bMaterializedForNewParent && !IsInGameThread())
+			{
+				// The wiring below is game-thread work: the frame-start drain repeats it with the proxy in place and flushes the dependents.
+				QueueDeferredRenderProxyInitialization(this);
+			}
+		}
+		if (bSetParent)
+		{
+			// The parameter arrays were last verified against the previous parent.
+			bPendingFullRedundancyCheck.store(true, std::memory_order_relaxed);
+		}
+
 		if (bSetParent && RecacheShaders)
 		{
 			// delete all the existing resources that may have previous parent as the owner
@@ -4131,6 +4870,30 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 		else
 		{
 			InitResources();
+		}
+
+		if (bSetParent)
+		{
+			if (bMaterializedForNewParent)
+			{
+				// Off the game thread the queued initialization flushes.
+				if (IsInGameThread())
+				{
+					FlushFallbackProxyDependents();
+				}
+			}
+			// A still proxy-less reparent leaves primitives holding the old parent chain's proxy: refresh the cached fallback draws.
+			else if (!RenderProxy.load() && bProvidedFallbackRenderProxy.load(std::memory_order_seq_cst))
+			{
+				if (IsInGameThread())
+				{
+					FlushFallbackProxyDependents();
+				}
+				else
+				{
+					QueueDeferredFallbackDependentFlush(this);
+				}
+			}
 		}
 	}
 
@@ -4753,7 +5516,7 @@ void UMaterialInstance::ClearParameterValuesInternal(EMaterialInstanceClearParam
 	}
 
 
-	if (RenderProxy && bUpdateResource)
+	if (RenderProxy.load() && bUpdateResource)
 	{
 		FMaterialInstanceRenderProxy* InRenderProxy = RenderProxy;
 		ENQUEUE_RENDER_COMMAND(FClearMIParametersCommand)(
@@ -5238,7 +6001,7 @@ void UMaterialInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 		}
 	}
 
-	if (RenderProxy)
+	if (RenderProxy.load())
 	{
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMaterialInstanceRenderProxy));
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ScalarParameterValues.Num() * sizeof(THashedMaterialParameterMap<float>::TNamedParameter));
@@ -5885,13 +6648,99 @@ bool UMaterialInstance::Equivalent(const UMaterialInstance* CompareTo) const
 	return true;
 }
 
+bool UMaterialInstance::HasAnyParameterOverride() const
+{
+	// Keep this array list in sync with AreParameterOverridesValueRedundant() - a type missing here reads as "no override" and the elision gate silently drops its updates.
+	return
+		!TextureParameterValues.IsEmpty()
+		|| !ScalarParameterValues.IsEmpty()
+		|| !VectorParameterValues.IsEmpty()
+		|| !DoubleVectorParameterValues.IsEmpty()
+		|| !RuntimeVirtualTextureParameterValues.IsEmpty()
+		|| !SparseVolumeTextureParameterValues.IsEmpty()
+		|| !TextureCollectionParameterValues.IsEmpty()
+		|| !UserSceneTextureOverrides.IsEmpty()
+		|| !FontParameterValues.IsEmpty()
+		|| !ParameterCollectionParameterValues.IsEmpty()
+		|| !ToonProfileParameterValues.IsEmpty();
+}
+
 bool UMaterialInstance::IsRedundant() const
 {
 	if (!Parent)
 	{
 		return false;
 	}
-		 
+
+	if (HasAnyParameterOverride())
+	{
+		return false;
+	}
+
+	if (!AreNonParameterOverridesRedundant())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool UMaterialInstance::IsRenderRedundant() const
+{
+	if (!Parent)
+	{
+		return false;
+	}
+
+	if (HasAnyParameterOverride())
+	{
+		return false;
+	}
+
+	if (!AreRenderRelevantNonParameterOverridesRedundant())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool UMaterialInstance::AreNonParameterOverridesRedundant() const
+{
+	if (!AreRenderRelevantNonParameterOverridesRedundant())
+	{
+		return false;
+	}
+
+	// Physical materials never reach the renderer; they only matter to the descriptor and cook consumers of IsRedundant().
+	if (GetPhysicalMaterial() != Parent->GetPhysicalMaterial())
+	{
+		return false;
+	}
+	for (int32 i = 0; i < EPhysicalMaterialMaskColor::MAX; ++i)
+	{
+		if (GetPhysicalMaterialFromMap(i) != Parent->GetPhysicalMaterialFromMap(i))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UMaterialInstance::AreRenderRelevantNonParameterOverridesRedundant() const
+{
+	if (!Parent)
+	{
+		return false;
+	}
+
+	// Post-process blendable overrides reach the renderer only through the instance proxy (InitMIParameters).
+	if (bOverrideBlendableLocation || bOverrideBlendablePriority)
+	{
+		return false;
+	}
+
 	if (NaniteOverrideMaterial.bEnableOverride)
 	{
 		// Check if we resolve to a different material to our parent 
@@ -5908,67 +6757,56 @@ bool UMaterialInstance::IsRedundant() const
 	{
 		return false;
 	}
-	if (GetPhysicalMaterial() != Parent->GetPhysicalMaterial())
-	{
-		return false;
-	}
-	for (int32 i = 0; i < EPhysicalMaterialMaskColor::MAX; ++i)
-	{
-		if (GetPhysicalMaterialFromMap(i) != Parent->GetPhysicalMaterialFromMap(i))
-		{
-			return false;
-		}
-	}
 	if (GetSubsurfaceProfile_Internal() != Parent->GetSubsurfaceProfile_Internal())
 	{
 		return false;
 	}
-	if (Substrate::IsSubstrateEnabled() && NumSpecularProfile_Internal() > 0 && GetSpecularProfile_Internal(0) != Parent->GetSpecularProfile_Internal(0))
+	// GetSpecularProfile_Internal only reports the root material's profiles; the instance override lives in GetSpecularProfileOverride_Internal, which is what the proxy reads.
+	if (Substrate::IsSubstrateEnabled() && NumSpecularProfile_Internal() > 0 && GetSpecularProfileOverride_Internal() != Parent->GetSpecularProfileOverride_Internal())
 	{
 		return false;
 	}
-	if (Substrate::IsSubstrateEnabled() && NumToonProfile_Internal() > 0)
+	if (Substrate::IsSubstrateEnabled())
 	{
-		if (NumToonProfile_Internal() == Parent->NumToonProfile_Internal())
+		const uint32 NumToonProfiles = NumToonProfile_Internal();
+		if (NumToonProfiles > 0)
 		{
-			for (uint32 i = 0; i < NumToonProfile_Internal(); ++i)
+			if (NumToonProfiles == Parent->NumToonProfile_Internal())
 			{
-				if (GetToonProfileEntry_Internal(i)->ToonProfile != Parent->GetToonProfileEntry_Internal(i)->ToonProfile)
+				for (uint32 i = 0; i < NumToonProfiles; ++i)
 				{
-					return false;
+					if (GetToonProfileEntry_Internal(i)->ToonProfile != Parent->GetToonProfileEntry_Internal(i)->ToonProfile)
+					{
+						return false;
+					}
 				}
 			}
-		}
-		else
-		{
-			return false;
+			else
+			{
+				return false;
+			}
 		}
 	}
 	// Assume that if any properties are overridden they are different to their parent
+	// Keep this list in sync with the bOverride_ flags of FMaterialInstanceBasePropertyOverrides - a flag missing here reads as "no override" and the elision gate silently drops it.
 	if (
-	   BasePropertyOverrides.bOverride_OpacityMaskClipValue 
+	   BasePropertyOverrides.bOverride_OpacityMaskClipValue
 	|| BasePropertyOverrides.bOverride_BlendMode
 	|| BasePropertyOverrides.bOverride_ShadingModel
 	|| BasePropertyOverrides.bOverride_TranslucencyLightingMode
 	|| BasePropertyOverrides.bOverride_DitheredLODTransition
 	|| BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked
-	|| BasePropertyOverrides.bOverride_TwoSided 
+	|| BasePropertyOverrides.bOverride_TwoSided
+	|| BasePropertyOverrides.bOverride_bIsThinSurface
+	|| BasePropertyOverrides.bOverride_OutputTranslucentVelocity
+	|| BasePropertyOverrides.bOverride_bHasPixelAnimation
+	|| BasePropertyOverrides.bOverride_bEnableTessellation
+	|| BasePropertyOverrides.bOverride_DisplacementScaling
+	|| BasePropertyOverrides.bOverride_bEnableDisplacementFade
+	|| BasePropertyOverrides.bOverride_DisplacementFadeRange
+	|| BasePropertyOverrides.bOverride_MaxWorldPositionOffsetDisplacement
 	|| BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing
-	|| BasePropertyOverrides.bOutputTranslucentVelocity
-	|| BasePropertyOverrides.bHasPixelAnimation
 	|| BasePropertyOverrides.bOverride_UsageFlags)
-	{
-		return false;
-	}
-	if (
-		!TextureParameterValues.IsEmpty()
-		|| !ScalarParameterValues.IsEmpty()
-		|| !VectorParameterValues.IsEmpty()
-		|| !DoubleVectorParameterValues.IsEmpty()
-		|| !RuntimeVirtualTextureParameterValues.IsEmpty()
-		|| !FontParameterValues.IsEmpty()
-		|| !ParameterCollectionParameterValues.IsEmpty()
-		|| !ToonProfileParameterValues.IsEmpty())
 	{
 		return false;
 	}
@@ -6274,7 +7112,7 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 			}
 		}
 
-		InitResources();
+		InitResourcesAfterOverrideCopy();
 	}
 
 #if WITH_EDITOR

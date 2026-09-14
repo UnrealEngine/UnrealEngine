@@ -31,6 +31,7 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	FString Description;
 #endif
 
+	virtual ENGINE_API void PostInitProperties() override;
 	virtual ENGINE_API void PostLoad() override;
 	virtual ENGINE_API void FinishDestroy() override;
 

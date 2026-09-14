@@ -2,6 +2,7 @@
 
 #include "ParticleSystemStateStreamImpl.h"
 #include "Engine/World.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "ParticleHelper.h"
 #include "ParticleSystemSceneProxy.h"
 #include "Particles/ParticleEmitter.h"
@@ -193,6 +194,10 @@ void FParticleSystemObjectCascade::Update()
 
 FParticleDynamicData* FParticleSystemObjectCascade::CreateDynamicData(ERHIFeatureLevel::Type InFeatureLevel)
 {
+	// The emitter dynamic data keeps only the raw material proxy pointer and drops the material interface, and this owner has no component to dirty
+	// later, so a proxy-less instance has to materialize here or the emitter keeps drawing its parent's material.
+	UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
+
 	FParticleDynamicData* ParticleDynamicData = new FParticleDynamicData();
 
 	if (Template)

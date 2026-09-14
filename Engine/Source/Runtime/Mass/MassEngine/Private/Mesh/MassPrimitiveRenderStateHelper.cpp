@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "PrimitiveComponentHelper.h"
@@ -228,7 +229,13 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 	check(Scene);
 
 	EMassSceneProxyCreationError Error = EMassSceneProxyCreationError::None;
-	if (CreateSceneProxy(&Error))
+	FPrimitiveSceneProxy* SceneProxy;
+	{
+		// No UPrimitiveComponent to dirty later, so a proxy-less material instance materializes instead of going untracked.
+		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
+		SceneProxy = CreateSceneProxy(&Error);
+	}
+	if (SceneProxy)
 	{
 		//SceneProxy->SetPrimitiveColor(GetDebugColor());
 		check(GetSceneProxy());

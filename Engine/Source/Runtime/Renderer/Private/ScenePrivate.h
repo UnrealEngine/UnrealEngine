@@ -477,6 +477,18 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
+	/** Primitives whose cached static meshes baked a fallback material render proxy for a still proxy-less material instance (see AddMaterialFallbackProxyDependency). */
+	struct FMaterialFallbackDependents
+	{
+		/** Guards both containers: written by the parallel static-mesh bake and by game-thread materialization/destruction, consumed by the render-thread Update. */
+		FCriticalSection Lock;
+		/** Keys are identities only, never dereferenced; purged on materialization/destruction. Stale or recycled indices are tolerated at drain. */
+		TMap<const UMaterialInterface*, TSet<FPersistentPrimitiveIndex>> DependentsByInstance;
+		/** Primitives to rebuild in the next Update because a fallback proxy they baked has materialized. */
+		TArray<FPersistentPrimitiveIndex> PendingRebuilds;
+	};
+	FMaterialFallbackDependents MaterialFallbackDependents;
+
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.
 	 */
@@ -1053,6 +1065,8 @@ public:
 
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy) override;
+
+	virtual void AddMaterialFallbackProxyDependency(const class UMaterialInstance* MaterialInstance, FPrimitiveSceneInfo* Primitive) override;
 
 	/** Updates the FEditorSceneDataExtension selection state for this PrimitiveSceneInfo */
 	virtual void UpdatePrimitiveSelectedState_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsSelected) override;
