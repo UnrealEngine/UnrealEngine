@@ -182,12 +182,14 @@ namespace AutomationScripts.Oplog
 				ConfigHierarchyType.Engine,
 				ProjectFile.Directory,
 				TargetPlatform,
-				CustomArgs: CustomConfigArgs);
+				CustomArgs: CustomConfigArgs,
+				IncludePluginsForTargetType: Receipt?.TargetType);
 			ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(
 				ConfigHierarchyType.Game,
 				ProjectFile.Directory,
 				TargetPlatform,
-				CustomArgs: CustomConfigArgs);
+				CustomArgs: CustomConfigArgs,
+				IncludePluginsForTargetType: Receipt?.TargetType);
 
 			// ---- Create the chunk assigner ----
 			ChunkAssigner assigner;

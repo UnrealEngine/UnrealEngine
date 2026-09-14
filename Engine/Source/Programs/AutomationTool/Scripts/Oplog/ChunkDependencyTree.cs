@@ -99,6 +99,10 @@ namespace AutomationScripts.Oplog
 				Log.Logger.LogWarning("ChunkDependencyTree: no DependencyArray entries found in " +
 					"[/Script/CoreUObject.ChunkDependencyInfo]. All chunks will resolve to chunk 0.");
 			}
+			else
+			{
+				Log.Logger.LogInformation("ChunkDependencyTree: parsed {Count} DependencyArray entries.", deps.Count);
+			}
 
 			return Build(deps);
 		}
