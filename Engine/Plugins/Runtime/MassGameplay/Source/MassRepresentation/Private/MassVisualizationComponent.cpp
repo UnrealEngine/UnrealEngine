@@ -44,12 +44,14 @@ static int32 ApplyAnimationBatchData(
 	TConstArrayView<FMassManualLayerData> ManualLayers,
 	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState>& ResolvedAnimStates)
 {
+	// The track stores play rates as FFloat16, so an exact comparison against the authored float never settles.
+	constexpr float PlayRateEpsilon = 0.01f;
+
 	bool bAlreadyPresent = false;
 	Experimental::FHashElementId TrackElementId = TrackMap.FindOrAddId(EntityHandle, 0, bAlreadyPresent);
 	int32 TrackId = INDEX_NONE;
 	if (bAlreadyPresent)
 	{
-		constexpr float PlayRateEpsilon = 0.01f;
 		TrackId = TrackMap.GetByElementId(TrackElementId).Value;
 		if (ASTPDI.GetSequenceIndex(TrackId, 0) != AutoPlayData.SequenceIndex)
 		{
@@ -67,70 +69,94 @@ static int32 ApplyAnimationBatchData(
 		ASTPDI.SetAutoPlayData(TrackId, 0, AutoPlayData);
 	}
 
-	// Build a bitmask of layer indices currently provided by this entity. LayerIndex is uint8 so 32 bits covers all practical values.
+	// Build a bitmask of layer indices currently provided by this entity. The provider caps its layer
+	// count at ASTP_MAX_ANIM_SEQUENCE_LAYERS, well inside the uint32 mask.
 	uint32 ProvidedLayerMask = 0;
-
-#if !UE_BUILD_SHIPPING
-	TArray<uint8> UsedLayers;
-#endif
+	const int32 NumLayers = ASTPDI.GetNumLayers();
 
 	// BlendSpace layers
 	for (const FMassBlendSpaceLayerData& LayerEntry : BlendSpaceLayers)
 	{
-		checkf(LayerEntry.LayerIndex < 32, TEXT("BlendSpace LayerIndex %u exceeds 32-bit mask limit"), LayerEntry.LayerIndex);
-		checkf(LayerEntry.LayerIndex > 0, TEXT("BlendSpace LayerIndex %u Must be non-zero positive integer (Layer 0 Reserved for AutoPlayData)"), LayerEntry.LayerIndex);
-
-#if !UE_BUILD_SHIPPING
-		checkf(!UsedLayers.Contains(LayerEntry.LayerIndex), TEXT("BlendSpace LayerIndex %u Collision, Validate ISKM Layering Setup"), LayerEntry.LayerIndex);
-		UsedLayers.Add(LayerEntry.LayerIndex);
-#endif
-
-		ProvidedLayerMask |= (1u << LayerEntry.LayerIndex);
-
 		const int32 LayerIndex = LayerEntry.LayerIndex;
-		if (!bAlreadyPresent || ASTPDI.GetBlendSpaceIndex(TrackId, LayerIndex) != LayerEntry.Data.BlendSpaceIndex)
+		if (!ensureMsgf(LayerIndex > 0 && LayerIndex < NumLayers,
+			TEXT("BlendSpace LayerIndex %d is outside the %d layers this provider has (layer 0 is reserved for AutoPlayData), entry ignored"),
+			LayerIndex, NumLayers))
 		{
-			ASTPDI.SetBlendSpaceData(TrackId, LayerIndex, LayerEntry.Data);
+			continue;
+		}
+
+		checkf((ProvidedLayerMask & (1u << LayerIndex)) == 0, TEXT("BlendSpace LayerIndex %d Collision, Validate ISKM Layering Setup"), LayerIndex);
+		ProvidedLayerMask |= (1u << LayerIndex);
+
+		// A new blend space or loop mode needs the full write. Position and play rate go through the
+		// cheap path below, and the track owns them once written.
+		bool bDataWritten;
+		if (!bAlreadyPresent
+			|| ASTPDI.GetBlendSpaceIndex(TrackId, LayerIndex) != LayerEntry.Data.BlendSpaceIndex
+			|| ASTPDI.GetLoopMode(TrackId, LayerIndex) != LayerEntry.Data.LoopMode)
+		{
+			bDataWritten = ASTPDI.SetBlendSpaceData(TrackId, LayerIndex, LayerEntry.Data);
 		}
 		else
 		{
-			EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
-			if (ensureMsgf((TrackMode == EAnimSequenceTrackMode::BlendSpace), TEXT("Invalid Blendspace Track Data for LayerIndex %u "), LayerEntry.LayerIndex))
+			const EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
+			bDataWritten = ensureMsgf((TrackMode == EAnimSequenceTrackMode::BlendSpace), TEXT("Invalid Blendspace Track Data for LayerIndex %d "), LayerIndex);
+			if (bDataWritten)
 			{
 				ASTPDI.SetBlendSpacePosition(TrackId, LayerIndex, LayerEntry.Data.BlendPosition);
+
+				if (!FMath::IsNearlyEqual(ASTPDI.GetPlayRate(TrackId, LayerIndex), LayerEntry.Data.PlayRate, PlayRateEpsilon))
+				{
+					ASTPDI.SetPlayRate(TrackId, LayerIndex, LayerEntry.Data.PlayRate);
+				}
 			}
 		}
+
+		// A failed write leaves whatever the track held before, so hold the layer silent instead of giving
+		// a stale animation the requested weight.
+		ASTPDI.SetLayerWeight(TrackId, LayerIndex, bDataWritten ? LayerEntry.GetWeight() : 0.0f);
 	}
 
 	// Manual layers
 	for (const FMassManualLayerData& LayerEntry : ManualLayers)
 	{
-		checkf(LayerEntry.LayerIndex < 32, TEXT("Manual LayerIndex %u exceeds 32-bit mask limit"), LayerEntry.LayerIndex);
-		checkf(LayerEntry.LayerIndex > 0, TEXT("BlendSpace LayerIndex %u Must be non-zero positive integer (Layer 0 Reserved for AutoPlayData)"), LayerEntry.LayerIndex);
-
-#if !UE_BUILD_SHIPPING
-		checkf(!UsedLayers.Contains(LayerEntry.LayerIndex), TEXT("Manual LayerIndex %u Collision, Validate ISKM Layering Setup"), LayerEntry.LayerIndex);
-		UsedLayers.Add(LayerEntry.LayerIndex);
-#endif
-		ProvidedLayerMask |= (1u << LayerEntry.LayerIndex);
-
 		const int32 LayerIndex = LayerEntry.LayerIndex;
-		if (!bAlreadyPresent || ASTPDI.GetSequenceIndex(TrackId, LayerIndex) != LayerEntry.Data.SequenceIndex)
+		if (!ensureMsgf(LayerIndex > 0 && LayerIndex < NumLayers,
+			TEXT("Manual LayerIndex %d is outside the %d layers this provider has (layer 0 is reserved for AutoPlayData), entry ignored"),
+			LayerIndex, NumLayers))
 		{
-			ASTPDI.SetManualData(TrackId, LayerIndex, LayerEntry.Data);
+			continue;
+		}
+
+		checkf((ProvidedLayerMask & (1u << LayerIndex)) == 0, TEXT("Manual LayerIndex %d Collision, Validate ISKM Layering Setup"), LayerIndex);
+		ProvidedLayerMask |= (1u << LayerIndex);
+
+		// A new sequence or loop mode needs the full write. SetManualPosition below wraps against the
+		// mode the track already holds.
+		bool bDataWritten;
+		if (!bAlreadyPresent
+			|| ASTPDI.GetSequenceIndex(TrackId, LayerIndex) != LayerEntry.Data.SequenceIndex
+			|| ASTPDI.GetLoopMode(TrackId, LayerIndex) != LayerEntry.Data.LoopMode)
+		{
+			bDataWritten = ASTPDI.SetManualData(TrackId, LayerIndex, LayerEntry.Data);
 		}
 		else
 		{
-			EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
-			if (ensureMsgf((TrackMode == EAnimSequenceTrackMode::Manual), TEXT("Invalid Manual Track Data for LayerIndex %u "), LayerEntry.LayerIndex))
+			const EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
+			bDataWritten = ensureMsgf((TrackMode == EAnimSequenceTrackMode::Manual), TEXT("Invalid Manual Track Data for LayerIndex %d "), LayerIndex);
+			if (bDataWritten)
 			{
 				ASTPDI.SetManualPosition(TrackId, LayerIndex, LayerEntry.Data.Position);
 			}
 		}
+
+		// A failed write leaves whatever the track held before, so hold the layer silent instead of giving
+		// a stale animation the requested weight.
+		ASTPDI.SetLayerWeight(TrackId, LayerIndex, bDataWritten ? LayerEntry.GetWeight() : 0.0f);
 	}
 
-	// Zero weight on any non-AutoPlay layer that this entity no longer provides.
-	const int32 NumLayers = FMath::Min(ASTPDI.GetNumLayers(), 32);
+	// Zero weight on any non-AutoPlay layer that this entity no longer provides. A freshly allocated track
+	// seeds every layer at full weight, so this has to run on the allocating frame too.
 	for (int32 LayerIndex = 1; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		if (ProvidedLayerMask & (1u << LayerIndex))
@@ -138,7 +164,10 @@ static int32 ApplyAnimationBatchData(
 			continue;
 		}
 
-		if (bAlreadyPresent && ASTPDI.GetTrackMode(TrackId, LayerIndex) != EAnimSequenceTrackMode::AutoPlay)
+		// SetLayerWeight dirties the track whether or not the value changed, and nothing else here touches
+		// an unprovided layer. Skipping the already-zeroed ones keeps them out of the render thread patch.
+		if (ASTPDI.GetTrackMode(TrackId, LayerIndex) != EAnimSequenceTrackMode::AutoPlay
+			&& ASTPDI.GetLayerWeight(TrackId, LayerIndex) != 0.0f)
 		{
 			ASTPDI.SetLayerWeight(TrackId, LayerIndex, 0.0f);
 		}

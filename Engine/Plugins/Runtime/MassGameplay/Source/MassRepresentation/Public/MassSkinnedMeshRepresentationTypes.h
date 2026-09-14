@@ -12,6 +12,7 @@
 #include "MassLODTypes.h"
 #include "MassRepresentationTypes.h"
 #include "Math/MathFwd.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/MTAccessDetector.h"
 #include "UObject/ObjectKey.h"
 
@@ -25,18 +26,54 @@ class UMassVisualizationComponent;
 class USkinnedAsset;
 class UTransformProviderData;
 
+namespace UE::Mass::Representation
+{
+	/** Layer weights are authored and consumed as 0-1 floats but stored quantized over 0-255. */
+	inline uint8 QuantizeLayerWeight(const float InWeight)
+	{
+		// Clamp would take NaN to full weight, so silence it instead.
+		if (FMath::IsNaN(InWeight))
+		{
+			return 0;
+		}
+
+		return static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(InWeight, 0.0f, 1.0f) * 255.0f));
+	}
+
+	inline float DequantizeLayerWeight(const uint8 InWeight)
+	{
+		return InWeight * (1.0f / 255.0f);
+	}
+}
+
 /** Wrapper that pairs a BlendSpace layer payload with the ISKM layer it targets. */
 USTRUCT(BlueprintType)
 struct FMassBlendSpaceLayerData
 {
 	GENERATED_BODY()
 
-	/** Which ISKM layer this data drives. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "31"))
+	/** Which ISKM layer this data drives. Layer 0 is the AutoPlay track, and ClampMax has to be a literal,
+	 *  so keep it at ASTP_MAX_ANIM_SEQUENCE_LAYERS - 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "3"))
 	uint8 LayerIndex = 1;
-	
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	FAnimSequenceTrackBlendSpaceData Data;
+
+	/** Weight this layer renders at, quantized over 0-255. Full weight by default, which is what a freshly
+	 *  allocated track seeds its layers with. Prefer GetWeight/SetWeight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	uint8 LayerWeight = 255;
+
+	float GetWeight() const
+	{
+		return UE::Mass::Representation::DequantizeLayerWeight(LayerWeight);
+	}
+
+	void SetWeight(const float InWeight)
+	{
+		LayerWeight = UE::Mass::Representation::QuantizeLayerWeight(InWeight);
+	}
 };
 
 /** Wrapper that pairs a Manual layer payload with the ISKM layer it targets. */
@@ -45,12 +82,28 @@ struct FMassManualLayerData
 {
 	GENERATED_BODY()
 
-	/** Which ISKM layer this data drives. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "31"))
+	/** Which ISKM layer this data drives. Layer 0 is the AutoPlay track, and ClampMax has to be a literal,
+	 *  so keep it at ASTP_MAX_ANIM_SEQUENCE_LAYERS - 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "3"))
 	uint8 LayerIndex = 1;
-	
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	FAnimSequenceTrackManualData Data;
+
+	/** Weight this layer renders at, quantized over 0-255. Full weight by default, which is what a freshly
+	 *  allocated track seeds its layers with. Prefer GetWeight/SetWeight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	uint8 LayerWeight = 255;
+
+	float GetWeight() const
+	{
+		return UE::Mass::Representation::DequantizeLayerWeight(LayerWeight);
+	}
+
+	void SetWeight(const float InWeight)
+	{
+		LayerWeight = UE::Mass::Representation::QuantizeLayerWeight(InWeight);
+	}
 };
 
 /**
