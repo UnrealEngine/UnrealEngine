@@ -97,6 +97,12 @@ namespace UE::Mass
 
 		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const = 0;
 
+		/**
+		 * Builds an up-to-date handle for the entity at the given index.
+		 * @return a handle naming the entity when the index is valid and the entity is in the Created state, an unset handle otherwise.
+		 */
+		virtual FMassEntityHandle GetActiveEntityHandle(int32 Index) const = 0;
+
 		virtual SIZE_T GetAllocatedSize() const = 0;
 
 		/** Checks if entity at Index is built */
@@ -165,6 +171,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
 		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
+		virtual FMassEntityHandle GetActiveEntityHandle(int32 Index) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
@@ -187,6 +194,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			void Reset();
 			bool IsValid() const;
 		};
+
+		static EEntityState GetEntityStateInternal(const FEntityData& EntityData);
 
 		std::atomic<int32> NextSerialNumber = 0;
 
@@ -229,6 +238,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
 		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
+		virtual FMassEntityHandle GetActiveEntityHandle(int32 Index) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;

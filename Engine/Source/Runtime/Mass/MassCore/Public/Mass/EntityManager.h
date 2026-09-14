@@ -11,6 +11,7 @@
 #include "Containers/MpscQueue.h"
 #include "Templates/FunctionFwd.h"
 #include "Mass/EntityManagerStorage.h"
+#include "Mass/EntityManagerConstants.h"
 #include "Mass/ArchetypeGroup.h"
 #include "Mass/RelationManager.h"
 #include "Mass/EntityRelations.h"
@@ -778,16 +779,16 @@ public:
 	 * @return whether the given handle represents a valid and built entity
 	 *	 (i.e., the handle is valid and the entity represent has been constructed already)
 	 */
-	UE_API bool IsEntityActive(FMassEntityHandle EntityHandle) const;
+	bool IsEntityActive(FMassEntityHandle EntityHandle) const;
 
 	/**
 	 * @return whether the given entity handle is valid, i.e. it points
 	 *	 to a valid spot in the entity storage and the handle's serial number is up to date
 	 */
-	UE_API bool IsEntityValid(FMassEntityHandle EntityHandle) const;
+	bool IsEntityValid(FMassEntityHandle EntityHandle) const;
 
 	/** whether the entity handle represents an entity that has been fully built (expecting a valid EntityHandle) */
-	UE_API bool IsEntityBuilt(FMassEntityHandle EntityHandle) const;
+	bool IsEntityBuilt(FMassEntityHandle EntityHandle) const;
 
 	/**
 	 * @return whether the given EntityHandle is valid and the entity it represents is in `Reserved` state
@@ -1915,6 +1916,25 @@ inline TSharedRef<FMassObserverManager::FObserverLock> FMassEntityManager::GetOr
 inline UE::Mass::FRelationManager& FMassEntityManager::GetRelationManager()
 {
 	return RelationManager;
+}
+
+inline bool FMassEntityManager::IsEntityValid(FMassEntityHandle EntityHandle) const
+{
+	// the storage treats the sentinel at index 0 as an ordinary entry; rejecting handles that name it is the manager's job
+	return (EntityHandle.Index != UE::Mass::Private::InvalidEntityIndex)
+		&& GetEntityStorageInterface().IsValidHandle(EntityHandle);
+}
+
+inline bool FMassEntityManager::IsEntityActive(FMassEntityHandle EntityHandle) const
+{
+	return (EntityHandle.Index != UE::Mass::Private::InvalidEntityIndex)
+		&& GetEntityStorageInterface().IsEntityActive(EntityHandle);
+}
+
+inline bool FMassEntityManager::IsEntityBuilt(FMassEntityHandle EntityHandle) const
+{
+	CheckIfEntityIsValid(EntityHandle);
+	return GetEntityStorageInterface().GetEntityState(EntityHandle.Index) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
 }
 
 template<UE::Mass::CRelation T>

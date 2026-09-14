@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mass/EntityManagerStorage.h"
-#include "EntityManagerConstants.h"
+#include "Mass/EntityManagerConstants.h"
 #include "Mass/EntityHandle.h"
 #include "Mass/ArchetypeTypes.h"
 #include "Mass/TestableEnsures.h"
@@ -89,18 +89,21 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Entities[Index].CurrentArchetype = Archetype;
 	}
 
-	IEntityStorageInterface::EEntityState FSingleThreadedEntityStorage::GetEntityState(int32 Index) const
+	IEntityStorageInterface::EEntityState FSingleThreadedEntityStorage::GetEntityStateInternal(const FEntityData& EntityData)
 	{
-		const uint32 CurrentSerialNumber = Entities[Index].SerialNumber;
-
-		if (CurrentSerialNumber != 0)
+		if (EntityData.SerialNumber != 0)
 		{
-			return Entities[Index].CurrentArchetype.Get()
+			return EntityData.CurrentArchetype.Get()
 				? EEntityState::Created
 				: EEntityState::Reserved;
 		}
 
 		return EEntityState::Free;
+	}
+
+	IEntityStorageInterface::EEntityState FSingleThreadedEntityStorage::GetEntityState(int32 Index) const
+	{
+		return GetEntityStateInternal(Entities[Index]);
 	}
 
 	int32 FSingleThreadedEntityStorage::GetSerialNumber(int32 Index) const
@@ -124,6 +127,19 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return IsValidIndex(EntityHandle.Index)
 			&& GetSerialNumber(EntityHandle.Index) == EntityHandle.SerialNumber
 			&& GetEntityState(EntityHandle.Index) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+	}
+
+	FMassEntityHandle FSingleThreadedEntityStorage::GetActiveEntityHandle(int32 Index) const
+	{
+		if (Entities.IsValidIndex(Index))
+		{
+			const FEntityData& EntityData = Entities[Index];
+			if (GetEntityStateInternal(EntityData) == EEntityState::Created)
+			{
+				return FMassEntityHandle(Index, EntityData.SerialNumber);
+			}
+		}
+		return FMassEntityHandle();
 	}
 
 	SIZE_T FSingleThreadedEntityStorage::GetAllocatedSize() const
@@ -389,6 +405,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return EntityData != nullptr
 			&& EntityData->GetSerialNumber() == EntityHandle.SerialNumber
 			&& GetEntityStateInternal(*EntityData) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+	}
+
+	FMassEntityHandle FConcurrentEntityStorage::GetActiveEntityHandle(int32 Index) const
+	{
+		const FEntityData* EntityData = TryLookupEntity(Index);
+		return (EntityData != nullptr && GetEntityStateInternal(*EntityData) == EEntityState::Created)
+			? FMassEntityHandle(Index, EntityData->GetSerialNumber())
+			: FMassEntityHandle();
 	}
 
 	SIZE_T FConcurrentEntityStorage::GetAllocatedSize() const

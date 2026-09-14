@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mass/EntityManager.h"
-#include "EntityManagerConstants.h"
+#include "Mass/EntityManagerConstants.h"
 #include "MassArchetypeData.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManagerStorage.h"
@@ -2477,30 +2477,6 @@ const FSharedStruct* FMassEntityManager::InternalGetSharedFragmentPtr(FMassEntit
 	return SharedFragment;
 }
 
-bool FMassEntityManager::IsEntityActive(FMassEntityHandle Entity) const
-{
-	if (Entity.Index != UE::Mass::Private::InvalidEntityIndex)
-	{
-		const UE::Mass::FStorageType& EntityStorageInterface = GetEntityStorageInterface();
-		return EntityStorageInterface.IsEntityActive(Entity);
-	}
-	return false;
-}
-
-bool FMassEntityManager::IsEntityValid(FMassEntityHandle Entity) const
-{
-	return (Entity.Index != UE::Mass::Private::InvalidEntityIndex)
-		&& GetEntityStorageInterface().IsValidIndex(Entity.Index)
-		&& (GetEntityStorageInterface().GetSerialNumber(Entity.Index) == Entity.SerialNumber);
-}
-
-bool FMassEntityManager::IsEntityBuilt(FMassEntityHandle Entity) const
-{
-	CheckIfEntityIsValid(Entity);
-	const UE::Mass::IEntityStorageInterface::EEntityState CurrentState = GetEntityStorageInterface().GetEntityState(Entity.Index);
-	return CurrentState == UE::Mass::IEntityStorageInterface::EEntityState::Created;
-}
-
 bool FMassEntityManager::IsEntityReserved(FMassEntityHandle EntityHandle) const
 {
 	CheckIfEntityIsValid(EntityHandle);
@@ -2509,10 +2485,7 @@ bool FMassEntityManager::IsEntityReserved(FMassEntityHandle EntityHandle) const
 
 FMassEntityHandle FMassEntityManager::CreateEntityIndexHandle(const int32 EntityIndex) const
 {
-	return (GetEntityStorageInterface().IsValidIndex(EntityIndex)
-		&& GetEntityStorageInterface().GetEntityState(EntityIndex) == UE::Mass::IEntityStorageInterface::EEntityState::Created)
-		? FMassEntityHandle(EntityIndex, GetEntityStorageInterface().GetSerialNumber(EntityIndex))
-		: FMassEntityHandle();
+	return GetEntityStorageInterface().GetActiveEntityHandle(EntityIndex);
 }
 
 void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes, const uint32 FromArchetypeDataVersion) const
