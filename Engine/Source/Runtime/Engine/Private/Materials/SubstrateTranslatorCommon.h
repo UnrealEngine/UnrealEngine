@@ -245,7 +245,6 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	bool bSubstrateLegacyIrisTangent = false;
 	bool bSubstrateRoughnessTracking = false;
 	bool bDistortionAccountForCoverage = false;
-	ESubstrateBsdfFeature SubstrateMaterialBsdfFeatures = ESubstrateBsdfFeature::None;
 
 	/** Substrate material compilation and simplification configuration. */
 	FSubstrateCompilationConfig SubstrateCompilationConfig;

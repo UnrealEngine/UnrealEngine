@@ -2430,7 +2430,6 @@ void FSubstrateTranslatorData::GenerateMaterialCompilationOutputAndDefines(
 
 		bSubstrateLegacyIrisNormal = EyeIrisNormalPluggedIn;
 		bSubstrateLegacyIrisTangent = EyeIrisTangentPluggedIn;
-		SubstrateMaterialBsdfFeatures = MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures;
 	}
 
 	// Setup the remaining defines
