@@ -105,6 +105,8 @@ void transform_component::OnInitializedInternal()
 
 void transform_component::OnUninitializingInternal()
 {
+	UE::SceneGraphAPI::Mass::RemoveElements<FTransformFragment>(GetEntityChecked());
+
 	UninitializeTransformDependency();
 
 	UnregisterTransformChangedConnector();
