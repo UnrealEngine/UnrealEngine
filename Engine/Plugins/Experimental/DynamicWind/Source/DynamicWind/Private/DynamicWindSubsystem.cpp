@@ -172,11 +172,11 @@ void UDynamicWindSubsystem::Tick(float DeltaTime)
 	GridSimulation->Tick();
 }
 
-void UDynamicWindSubsystem::InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Radius)
+void UDynamicWindSubsystem::InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Divergence, float Radius)
 {
 	if (UDynamicWindGridSimulation* Grid = GetActiveGridSimulation())
 	{
-		Grid->InjectSingleFrameVelocity(Position, Velocity, Radius);
+		Grid->InjectSingleFrameVelocity(Position, Velocity, Divergence, Radius);
 	}
 }
 

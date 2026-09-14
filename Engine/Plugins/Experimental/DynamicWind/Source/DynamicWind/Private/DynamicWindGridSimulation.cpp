@@ -51,6 +51,7 @@ namespace
 	// Velocity data channel variables.
 	const FName NamePosition				= FName("Position");
 	const FName NameVelocity				= FName("Velocity");
+	const FName NameDivergence				= FName("Divergence");
 	const FName NameRadius					= FName("Radius");
 }
 
@@ -544,7 +545,7 @@ bool UDynamicWindGridSimulation::TryGetTrackedLocation(FVector& OutLocation) con
 //
 
 void UDynamicWindGridSimulation::InjectSingleFrameVelocity(
-	const FVector& Position, const FVector& Velocity, float Radius)
+	const FVector& Position, const FVector& Velocity, float Divergence, float Radius)
 {
 	// Tested against the setting, not the loaded asset, which is null until the async load
 	// finishes, so guarding on it would drop everything arriving in the startup window the queue exists
@@ -571,25 +572,26 @@ void UDynamicWindGridSimulation::InjectSingleFrameVelocity(
 		FPendingVelocity& Pending = PendingVelocities.AddDefaulted_GetRef();
 		Pending.Position = Position;
 		Pending.Velocity = Velocity;
+		Pending.Divergence = Divergence;
 		Pending.Radius = Radius;
 		return;
 	}
 
-	WriteVelocityToNDC(Position, Velocity, Radius);
+	WriteVelocityToNDC(Position, Velocity, Divergence, Radius);
 }
 
 void UDynamicWindGridSimulation::FlushPendingVelocities()
 {
 	for (const FPendingVelocity& Pending : PendingVelocities)
 	{
-		WriteVelocityToNDC(Pending.Position, Pending.Velocity, Pending.Radius);
+		WriteVelocityToNDC(Pending.Position, Pending.Velocity, Pending.Divergence, Pending.Radius);
 	}
 
 	PendingVelocities.Reset();
 }
 
 void UDynamicWindGridSimulation::WriteVelocityToNDC(
-	const FVector& Position, const FVector& Velocity, float Radius) const
+	const FVector& Position, const FVector& Velocity, float Divergence, float Radius) const
 {
 	if (WindInjectionNDC == nullptr || NiagaraWindGridSimulation == nullptr)
 	{
@@ -611,6 +613,7 @@ void UDynamicWindGridSimulation::WriteVelocityToNDC(
 	constexpr int32 Index = 0;
 	Writer->WritePosition(NamePosition, Index, Position);
 	Writer->WriteVector(NameVelocity, Index, Velocity);
+	Writer->WriteFloat(NameDivergence, Index, Divergence);
 	Writer->WriteFloat(NameRadius, Index, Radius);
 }
 

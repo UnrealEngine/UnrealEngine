@@ -43,7 +43,7 @@ public:
 	void Tick();
 
 	/** See UDynamicWindSubsystem::InjectSingleFrameWindVelocity. */
-	void InjectSingleFrameVelocity(const FVector& Position, const FVector& Velocity, float Radius);
+	void InjectSingleFrameVelocity(const FVector& Position, const FVector& Velocity, float Divergence, float Radius);
 
 	/** Inflow condition for the field. Retained if the simulation does not exist yet. */
 	void SetGlobalWind(const FDynamicWindParameters& Parameters);
@@ -84,7 +84,7 @@ private:
 	/** Falls back to the camera so the grid keeps simulating while spectating or in a replay. */
 	bool TryGetTrackedLocation(FVector& OutLocation) const;
 
-	void WriteVelocityToNDC(const FVector& Position, const FVector& Velocity, float Radius) const;
+	void WriteVelocityToNDC(const FVector& Position, const FVector& Velocity, float Divergence, float Radius) const;
 	void FlushPendingVelocities();
 
 	/** Starts tracking a local player, whether it existed at Setup or arrived afterwards. */
@@ -152,9 +152,10 @@ private:
 
 	struct FPendingVelocity
 	{
-		FVector Position = FVector::ZeroVector;
-		FVector Velocity = FVector::ZeroVector;
-		float   Radius   = 0.0f;
+		FVector Position	= FVector::ZeroVector;
+		FVector Velocity	= FVector::ZeroVector;
+		float   Divergence	= 0.0f;
+		float   Radius		= 0.0f;
 	};
 
 	TArray<FPendingVelocity> PendingVelocities;

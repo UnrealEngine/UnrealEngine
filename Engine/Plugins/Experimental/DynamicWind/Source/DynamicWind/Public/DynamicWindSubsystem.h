@@ -107,7 +107,7 @@ public:
 	 * @param Radius    Falloff radius, cm.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Grid")
-	DYNAMICWIND_API void InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Radius);
+	DYNAMICWIND_API void InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Divergence, float Radius);
 
 	/**
 	 * Tears the grid down and drops this subsystem's reference to it. Ignores the enable setting, since a
