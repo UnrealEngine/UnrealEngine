@@ -540,8 +540,8 @@ private:
 	/** Retrieves the prioritizer to set for the given class. If bRequireForceEnabled the config needs to have bForceEnableOnAllInstances set in order for this method to return the configured prioritizer. Returns an invalid handle if no prioritizer should be set. */
 	UE::Net::FNetObjectPrioritizerHandle GetPrioritizer(const UClass* Class, bool bRequireForceEnabled);
 
-	/** Assign the proper dynamic filter to a new object */
-	void AssignDynamicFilter(UObject* Instance, const FRootObjectReplicationParams& Params, FNetRefHandle RefHandle);
+	/** Assign the proper dynamic filter to a new object. Returns the filter that was requested, whether or not it was applied. */
+	UE::Net::FNetObjectFilterHandle AssignDynamicFilter(UObject* Instance, const FRootObjectReplicationParams& Params, FNetRefHandle RefHandle);
 
 	/** Returns true if instances of this class should be delta compressed */
 	bool ShouldClassBeDeltaCompressed(const UClass* Class);
@@ -549,8 +549,11 @@ private:
 	/** Set the initial dormancy status of a subobject */
 	void SetSubObjectDormancyStatus(FNetRefHandle SubObjectRefHandle, FNetRefHandle OwnerRefHandle);
 
-	/** Marks a spatially filtered object as requiring or not requiring frequent world location updates independent of it having dirty replicated properties */
-	void OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate);
+	/**
+	 * Marks a spatially filtered object as requiring or not requiring frequent world location updates independent of it having dirty replicated properties.
+	 * RequestedFilterHandle is the filter the caller asked for. It lets objects that requested a spatial filter while spatial filtering is disabled be treated as spatially filtered.
+	 */
+	void OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate, UE::Net::FNetObjectFilterHandle RequestedFilterHandle);
 
 	struct FUpdateWorldInfoContext
 	{

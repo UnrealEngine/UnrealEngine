@@ -201,6 +201,8 @@ void FReplicationFiltering::Init(FReplicationFilteringInitParams& Params)
 
 	MaxInternalNetRefIndex = Params.MaxInternalNetRefIndex;
 
+	bDisableSpatialFilters = Params.bDisableSpatialFilters;
+
 	// Connection specifics
 	ConnectionInfos.SetNum(Params.Connections->GetMaxConnectionCount() + 1U);
 	ValidConnections.Init(ConnectionInfos.Num());
@@ -261,7 +263,7 @@ void FReplicationFiltering::SetNetObjectListsSize(FInternalNetRefIndex MaxIntern
 		ScopeDeltaNewlyOutObjects.SetNumBits(MaxInternalIndex);
 
 		DynamicFilterEnabledObjects.SetNumBits(MaxInternalIndex);
-		
+
 		ObjectsRequiringDynamicFilterUpdate.SetNumBits(MaxInternalIndex);
 	}
 
@@ -550,6 +552,16 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 		return false;
 	}
 
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+
+	// When spatial filters are disabled, objects meant for a spatial filter are left unfiltered and become always relevant.
+	if (bDisableSpatialFilters && ObjectData.IsRootObject() && IsSpatialFilter(Filter))
+	{
+		UE_LOGF(LogIrisFiltering, VeryVerbose, "Spatial filters are disabled. %ls will be always relevant instead of using filter %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), *GetFilterName(Filter).ToString());
+
+		Filter = InvalidNetObjectFilterHandle;
+	}
+
 	UE_LOGF(LogIrisFiltering, Verbose, "Setting filter %ls to %ls (profile %ls)", *GetFilterName(Filter).ToString(), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), *FilterConfigProfile.ToString());
 
 	const bool bWantsToUseDynamicFilter = FNetObjectFilterHandleUtil::IsDynamicFilter(Filter);
@@ -569,7 +581,6 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 		return false;
 	}
 
-	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 	const TNetChunkedArray<uint8*>& ReplicatedObjectsStateBuffers = NetRefHandleManager->GetReplicatedObjectStateBuffers();
 	// Let subobjects be filtered like their owners.
 	if (bWantsToUseDynamicFilter && (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex))
@@ -662,6 +673,47 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 
 	// Unknown filter
 	return false;
+}
+
+void FReplicationFiltering::DisableSpatialFiltering()
+{
+	if (bDisableSpatialFilters)
+	{
+		// Already disabled
+		return;
+	}
+
+	bDisableSpatialFilters = true;
+
+	// Evict every object currently in a filter with the Spatial trait so that nothing remains spatially filtered.
+	for (const FFilterInfo& FilterInfo : DynamicFilterInfos)
+	{
+		if (!FilterInfo.IsValid() || !FilterInfo.Filter->HasFilterTrait(ENetFilterTraits::Spatial))
+		{
+			continue;
+		}
+
+		UE_LOGF(LogIrisFiltering, Log, "Spatial filters are now disabled. Evicting %u objects from filter %ls, they become always relevant", FilterInfo.ObjectCount, *FilterInfo.Name.ToString());
+
+		// Local copy to avoid modifying the bitset while iterating it
+		FNetBitArray AssignedObjects;
+		AssignedObjects.InitAndCopy(FilterInfo.Filter->GetFilteredObjects());
+		AssignedObjects.ForAllSetBits([this](uint32 ObjectIndex)
+		{
+			SetFilter(ObjectIndex, InvalidNetObjectFilterHandle, NAME_None);
+		});
+	}
+}
+
+bool FReplicationFiltering::IsSpatialFilter(FNetObjectFilterHandle Filter) const
+{
+	if (!FNetObjectFilterHandleUtil::IsDynamicFilter(Filter))
+	{
+		return false;
+	}
+
+	const uint32 DynamicFilterIndex = FNetObjectFilterHandleUtil::GetDynamicFilterIndex(Filter);
+	return IsValidDynamicFilter(DynamicFilterIndex) && DynamicFilterInfos[DynamicFilterIndex].Filter->HasFilterTrait(ENetFilterTraits::Spatial);
 }
 
 bool FReplicationFiltering::IsUsingSpatialFilter(FInternalNetRefIndex ObjectIndex) const

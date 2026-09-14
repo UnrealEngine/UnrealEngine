@@ -920,12 +920,12 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObj
 	}
 
 	// Set dynamic filter
-	AssignDynamicFilter(Instance, Params, RefHandle);
+	const FNetObjectFilterHandle RequestedFilterHandle = AssignDynamicFilter(Instance, Params, RefHandle);
 
 	// Spatially filtered non-dormant objects requires frequent world location updates. Expecting a better solution that instead of us polling will inform us when locations change, UE-193004.
 	if (Params.bNeedsWorldLocationUpdate && !Params.bIsDormant)
 	{
-		OptionallySetObjectRequiresFrequentWorldLocationUpdate(RefHandle, true);
+		OptionallySetObjectRequiresFrequentWorldLocationUpdate(RefHandle, true, RequestedFilterHandle);
 	}
 
 	return RefHandle;
@@ -959,13 +959,13 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	}
 }
 
-void UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRootObjectReplicationParams& Params, FNetRefHandle RefHandle)
+UE::Net::FNetObjectFilterHandle UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRootObjectReplicationParams& Params, FNetRefHandle RefHandle)
 {
 	using namespace UE::Net;
 
 	if (!bEnableFilterMappings)
 	{
-		return;
+		return InvalidNetObjectFilterHandle;
 	}
 
 	FNetObjectFilterHandle FilterHandle = InvalidNetObjectFilterHandle;
@@ -992,6 +992,8 @@ void UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRoo
 		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, "StartReplicatingRootObject Filter: %ls will be used for %ls. (FilterProfile: %ls)", *(ReplicationSystem->GetFilterName(FilterHandle).ToString()), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *FilterConfigProfile.ToString());
 		ReplicationSystem->SetFilter(RefHandle, FilterHandle, FilterConfigProfile);
 	}
+
+	return FilterHandle;
 }
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObject* Instance, const FSubObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)
@@ -2552,7 +2554,15 @@ void UObjectReplicationBridge::SetObjectWantsToBeDormant(FNetRefHandle Handle, b
 	}
 
 	// Request frequent world location updates for non-dormant spatially filtered objects.
-	OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant);
+	// The class configured filter stands in for the one the object requested, which is only known at BeginReplication.
+	FNetObjectFilterHandle ConfiguredFilterHandle = InvalidNetObjectFilterHandle;
+	if (const UObject* Instance = LocalNetRefHandleManager.GetReplicatedObjectInstance(InternalObjectIndex))
+	{
+		constexpr bool bRequireForceEnabled = false;
+		FName UnusedFilterProfile;
+		ConfiguredFilterHandle = GetDynamicFilter(Instance->GetClass(), bRequireForceEnabled, UnusedFilterProfile);
+	}
+	OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant, ConfiguredFilterHandle);
 }
 
 void UObjectReplicationBridge::NetFlushDormantObject(FNetRefHandle Handle)
@@ -2839,7 +2849,7 @@ void UObjectReplicationBridge::SetMaxTickRate(float InMaxTickRate)
 	PollFrequencyLimiter->SetUpdateFrequency(InMaxTickRate);
 }
 
-void UObjectReplicationBridge::OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate)
+void UObjectReplicationBridge::OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate, UE::Net::FNetObjectFilterHandle RequestedFilterHandle)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -2852,7 +2862,9 @@ void UObjectReplicationBridge::OptionallySetObjectRequiresFrequentWorldLocationU
 	if (WorldLocations.HasInfoForObject(InternalObjectIndex))
 	{
 		const FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		const bool bRequireFrequentWorldLocationUpdates = bDesiresFrequentWorldLocationUpdate && Filtering.IsUsingSpatialFilter(InternalObjectIndex);
+		// An object requesting a spatial filter while spatial filtering is disabled is left unfiltered but treated as spatially filtered here.
+		const bool bIsSpatiallyFiltered = Filtering.IsUsingSpatialFilter(InternalObjectIndex) || (Filtering.IsSpatialFilteringDisabled() && Filtering.IsSpatialFilter(RequestedFilterHandle));
+		const bool bRequireFrequentWorldLocationUpdates = bDesiresFrequentWorldLocationUpdate && bIsSpatiallyFiltered;
 		WorldLocations.SetObjectRequiresFrequentWorldLocationUpdate(InternalObjectIndex, bRequireFrequentWorldLocationUpdates);
 	}
 }

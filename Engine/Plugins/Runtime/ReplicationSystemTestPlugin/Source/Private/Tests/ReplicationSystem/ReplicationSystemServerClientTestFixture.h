@@ -102,6 +102,7 @@ public:
 		uint32 NetObjectListGrowCount = 0;
 		bool bUseRemoteObjectReferences = false;
 		bool bAllowParallelTasks = false;
+		bool bDisableSpatialFilters = false;
 		TOptional<bool> bAllowMinimalUpdateIfNoConnections;
 		uint32 InitialNetRefHandleIndex = 1;
 		UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;

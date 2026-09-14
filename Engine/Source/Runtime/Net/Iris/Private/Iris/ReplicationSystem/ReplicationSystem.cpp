@@ -272,6 +272,7 @@ public:
 			InitParams.Groups = &ReplicationSystemInternal.GetGroups();
 			InitParams.MaxInternalNetRefIndex = CurrentMaxInternalNetRefIndex;
 			InitParams.MaxGroupCount = Params.MaxNetObjectGroupCount;
+			InitParams.bDisableSpatialFilters = Params.bDisableSpatialFilters;
 			ReplicationFiltering.Init(InitParams);
 		}
 
@@ -949,6 +950,7 @@ UReplicationSystem::UReplicationSystem()
 , bDoCollectGarbage(0)
 , bReplicateTransactionally(0)
 , bCollectConnectionBlockageMetrics(0)
+, bDisableSpatialFilters(0)
 {
 }
 
@@ -961,6 +963,7 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 	bAllowExecuteRepNotify = Params.bAllowExecuteRepNotifies;
 	bAlwaysSwapRolesOnReplication = Params.bAlwaysSwapRolesOnReplication;
 	bReplicateTransactionally = Params.bReplicateTransactionally;
+	bDisableSpatialFilters = Params.bDisableSpatialFilters;
 	ProxyType = Params.ProxyType;
 
 	ReplicationBridge = Params.ReplicationBridge;
@@ -1812,7 +1815,7 @@ bool UReplicationSystem::SetFilter(FNetRefHandle Handle, UE::Net::FNetObjectFilt
 		// If the new filter is spatial, the object might now require world location updates.
 		UObjectReplicationBridge* Bridge = Impl->ReplicationSystemInternal.GetReplicationBridge();
 		const bool bWantsToBeDormant = Bridge->GetObjectWantsToBeDormant(Handle);
-		Bridge->OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant);
+		Bridge->OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant, Filter);
 	}
 
 	return SetFilterResult;
@@ -2320,6 +2323,18 @@ void UReplicationSystem::AddReferencedObjects(UObject* InThis, FReferenceCollect
 const UE::Net::FWorldLocations& UReplicationSystem::GetWorldLocations() const
 {
 	return Impl->ReplicationSystemInternal.GetWorldLocations();
+}
+
+void UReplicationSystem::DisableSpatialFiltering()
+{
+	if (Impl->ReplicationSystemInternal.AreFilterChangesBlocked())
+	{
+		ensureMsgf(false, TEXT("DisableSpatialFiltering is not supported during this operation."));
+		return;
+	}
+
+	bDisableSpatialFilters = true;
+	Impl->ReplicationSystemInternal.GetFiltering().DisableSpatialFiltering();
 }
 
 void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float CullDistance)

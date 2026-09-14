@@ -55,6 +55,8 @@ struct FReplicationFilteringInitParams
 	FReplicationConnections* Connections = nullptr;
 	FInternalNetRefIndex MaxInternalNetRefIndex = 0;
 	uint32 MaxGroupCount = 0;
+	/** When true, objects configured to use a filter with the Spatial trait don't get assigned a filter and become always relevant. */
+	bool bDisableSpatialFilters = false;
 };
 
 class FReplicationFiltering
@@ -101,11 +103,20 @@ public:
 	 */
 	bool SetFilter(FInternalNetRefIndex ObjectIndex, FNetObjectFilterHandle Filter, FName FilterConfigProfile);
 
-	/** 
-	 * Returns true if the object is part of a filter with the ENetFilterTraits::Spatial trait. 
+	/**
+	 * Returns true if the object is part of a filter with the ENetFilterTraits::Spatial trait.
 	 * Indicates that the object is location filtered.
 	 */
 	bool IsUsingSpatialFilter(FInternalNetRefIndex ObjectIndex) const;
+
+	/** Returns true if the handle refers to a valid dynamic filter with the ENetFilterTraits::Spatial trait. */
+	bool IsSpatialFilter(FNetObjectFilterHandle Filter) const;
+
+	/** Returns true if objects set to use a spatial filter are left unfiltered instead. */
+	bool IsSpatialFilteringDisabled() const { return bDisableSpatialFilters != 0; }
+
+	/** Disable spatial filters at runtime. Every object currently in a filter with the Spatial trait, will become filter-less and always relevant. */
+	void DisableSpatialFiltering();
 
 	FNetObjectFilterHandle GetFilterHandle(const FName FilterName) const;
 	UNetObjectFilter* GetFilter(const FName FilterName) const;
@@ -471,6 +482,8 @@ private:
 	uint32 bHasDirtyInclusionFilterGroup : 1;
 	// Is true if any initialized DynamicFilter has the NeedsUpdate trait
 	uint32 bHasDynamicFiltersWithUpdateTrait : 1;
+	// When true objects that would have been assigned a spatial filter will instead be filter-less and become always relevant
+	uint32 bDisableSpatialFilters : 1 = 0U;
 
 	uint32 LoggedCyclicDependencyCount = 0U;
 };

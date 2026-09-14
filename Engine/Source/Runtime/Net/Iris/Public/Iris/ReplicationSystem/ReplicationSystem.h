@@ -171,6 +171,9 @@ public:
 		/** If true, swap local and remote roles before replicating ENetRole properties to clients. */
 		bool bAlwaysSwapRolesOnReplication = false;
 
+		/** When true, objects that would normally be added to a spatial filter are instead considered always relevant. Intended for game modes with small worlds that do not need spatial net-culling. */
+		bool bDisableSpatialFilters = false;
+
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 
@@ -228,6 +231,15 @@ public:
 
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() const { return bAllowObjectReplication; }
+
+	/** @return Whether objects that would use a spatial filter are considered always relevant instead. World location, prioritization and cull distance are unaffected. */
+	bool IsSpatialFilteringDisabled() const { return bDisableSpatialFilters; }
+
+	/**
+	 * Disables spatial filters after Init, intended for safe points such as match transitions.
+	 * This will remove the filter of every object currently in a filter with the Spatial trait, leaving them always relevant.
+	 */
+	IRISCORE_API void DisableSpatialFiltering();
 
 	/** @return Is this system configured to receive replicated objects and properties. */
 	bool AllowIncomingObjectReplication() const
@@ -938,6 +950,7 @@ private:
 	uint32 bDoCollectGarbage : 1;
 	uint32 bReplicateTransactionally : 1;
 	uint32 bCollectConnectionBlockageMetrics : 1;
+	uint32 bDisableSpatialFilters : 1;
 
 	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 
