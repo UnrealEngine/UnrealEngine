@@ -5757,6 +5757,24 @@ void UMaterial::RebuildShadingModelField()
 			}
 			else if (SubstrateMaterialInfo.CountShadingModels() > 1 && MaterialDomain == MD_Surface)
 			{
+				// Some BSDF such as Eye relies on the subsurface post process to recover its diffuse albedo (see AdjustBaseColorAndSpecularColorForSubsurfaceProfileLighting).
+				// That post process is only scheduled when a subsurface shading model is present in the view (see GetUseSubsurfaceProfileShadingModelMask), so we must keep MSM_Eye in the shading model field for the pass to be triggered.
+				// This happens for instance when a Substrate Select node can output either a Toon or an Eye BSDF per pixel, we keep the shading model that matters.
+				auto AppendScreenSpaceSubsurfaceScatteringModels = [this, &SubstrateMaterialInfo]()
+				{
+					if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked) // SSSSS only is applied in this case.
+					{
+						if (SubstrateMaterialInfo.HasShadingModel(SSM_SubsurfaceProfile))
+						{
+							ShadingModels.AddShadingModel(MSM_SubsurfaceProfile);
+						}
+						if (SubstrateMaterialInfo.HasShadingModel(SSM_Eye))
+						{
+							ShadingModels.AddShadingModel(MSM_Eye);
+						}
+					}
+				};
+
 				if (SubstrateMaterialInfo.HasShadingModel(SSM_Toon))
 				{
 					// Using default lit here would be fine but on mobile we need to know if a specific substrate material is used together in order to know when Toon shading pixels can be present and needs to be rendered.
@@ -5766,9 +5784,13 @@ void UMaterial::RebuildShadingModelField()
 					ShadingModels.AddShadingModel(MSM_Strata);
 					ShadingModels.AddShadingModel(MSM_DefaultLit);
 					// Do not sanitize, we want to keep what is in the info such as all the profiles.
+
+					AppendScreenSpaceSubsurfaceScatteringModels();
 				}
 				else if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
 				{
+					AppendScreenSpaceSubsurfaceScatteringModels();
+
 					// Case with SSS Profile or SSS MFP are already been handled by above cases. Simply fallback onto DefaultLit
 					SubstrateMaterialInfo.SetSingleShadingModel(SSM_DefaultLit);
 				}
