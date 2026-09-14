@@ -64,9 +64,20 @@ void UBlendSpace::PostLoad()
 {
 	Super::PostLoad();
 
-#if WITH_EDITOR	
-	// Only do this during editor time (could alter the blendspace data during runtime otherwise) 
+#if WITH_EDITOR
+	// Only do this during editor time (could alter the blendspace data during runtime otherwise)
 	ValidateSampleData();
+
+	// Some assets were saved with runtime data that outlived the samples it indexes, because editing
+	// the sample list outside the blend space editor never rebuilt it. Repair those here, or the
+	// first tick drops the samples the stale indices name. ResampleData needs the sample generators,
+	// which are editor only, and a cook loads the asset through this path, so a cooked build
+	// inherits the repair. GetSamplesFromBlendInput skips a stale index either way.
+	if (!IsRuntimeDataValidForSampleCount())
+	{
+		UE_LOGF(LogAnimation, Warning, "%ls: the blend space data does not match the samples. Rebuilding it. Resave the asset to keep the repair.", *GetFullName());
+		ResampleData();
+	}
 #endif // WITH_EDITOR
 
 	InitializePerBoneBlend();
@@ -178,6 +189,16 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 		InitializePerBoneBlend();
 	}
 
+	// A details panel can add and remove sample rows, which shifts the indices the runtime data
+	// holds. Rebuild it here, or the asset gets saved with indices that address no sample. An
+	// interactive change drags one sample value without changing the count, and the event that
+	// closes the drag rebuilds the data.
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, SampleData) &&
+		PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		ResampleData();
+	}
+
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, BlendParameters))
 	{
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FBlendParameter, GridNum))
@@ -215,6 +236,21 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 		}
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UBlendSpace::PostEditUndo()
+{
+	// An undo restores the state the transaction recorded, and a record that covers the sample list
+	// without the runtime data that indexes it leaves the two out of step. A custom change records
+	// one such delta. Repair that before the notification below, or a listener reads indices that
+	// address no sample. The blend space editor repairs this on its own after an undo, so this
+	// covers an undo made while that editor is closed.
+	if (!IsRuntimeDataValidForSampleCount())
+	{
+		ResampleData();
+	}
+
+	Super::PostEditUndo();
 }
 
 #endif // WITH_EDITOR
@@ -1412,20 +1448,22 @@ bool UBlendSpace::GetSamplesFromBlendInput(
 		FVector NormalizedBlendInput = GetNormalizedBlendInput(BlendInput);
 		BlendSpaceData.GetSamples(WeightedBlendSamples, DimensionIndices, NormalizedBlendInput, InOutCachedTriangulationIndex);
 
-		float TotalWeight = 0.0f;
 		for (const FWeightedBlendSample& WeightedBlendSample : WeightedBlendSamples)
 		{
-			float SampleWeight = WeightedBlendSample.SampleWeight;
-			if (SampleWeight > ZERO_ANIMWEIGHT_THRESH)
+			const float SampleWeight = WeightedBlendSample.SampleWeight;
+			const int32 SampleIndex = WeightedBlendSample.SampleIndex;
+
+			// BlendSpaceData indexes SampleData, and an asset can hold the two out of step. Skip an
+			// index that addresses no sample, the way the grid branch below does. The weights that
+			// remain are normalized at the end of this function.
+			if (SampleWeight > ZERO_ANIMWEIGHT_THRESH && SampleData.IsValidIndex(SampleIndex))
 			{
-				int32 SampleIndex = WeightedBlendSample.SampleIndex;
 				FBlendSampleData BlendSampleData;
 				BlendSampleData.SampleDataIndex = SampleIndex;
 				BlendSampleData.TotalWeight = SampleWeight;
 				BlendSampleData.Animation = SampleData[SampleIndex].Animation;
 				BlendSampleData.SamplePlayRate = SampleData[SampleIndex].RateScale;
 				OutSampleDataList.Push(BlendSampleData);
-				TotalWeight += SampleWeight;
 			}
 		}
 	}
@@ -1570,6 +1608,40 @@ void UBlendSpace::UpdateFilterParams(FBlendFilter* Filter) const
 
 #if WITH_EDITOR
 void UBlendSpace::ValidateSampleData()
+{
+	if (ValidateSampleData_Internal())
+	{
+		// Removing a sample shifts every index above it, and BlendSpaceData holds those indices.
+		// Rebuild it so the two agree, or the tick path reads past the end of SampleData. The
+		// internal form runs again inside ResampleData, and finds nothing left to remove.
+		ResampleData();
+	}
+}
+
+bool UBlendSpace::IsRuntimeDataValidForSampleCount() const
+{
+	if (!BlendSpaceData.IsValidForSampleCount(SampleData.Num()))
+	{
+		return false;
+	}
+
+	// A grid element parks an unused vertex at INDEX_NONE with a zero weight, so only an index past
+	// the end of the sample list makes the element stale.
+	for (const FEditorElement& GridSample : GridSamples)
+	{
+		for (int32 SampleIndex : GridSample.Indices)
+		{
+			if (SampleIndex >= SampleData.Num())
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+bool UBlendSpace::ValidateSampleData_Internal()
 {
 	// (done here since it won't be triggered in the BlendSpace::PostEditChangeProperty, due to empty property during Undo)
 	SnapSamplesToClosestGridPoint();
@@ -1716,6 +1788,8 @@ void UBlendSpace::ValidateSampleData()
 		GridSamples.Empty();
 		MarkPackageDirty();
 	}
+
+	return bSampleDataChanged;
 }
 
 void UBlendSpace::ExpandRangeForSample(const FVector& SampleValue)
@@ -2786,9 +2860,13 @@ void UBlendSpace::SetBlendSpaceData(const TArray<FBlendSpaceSegment>& Segments)
 
 void UBlendSpace::ResampleData()
 {
+	// Clear both representations up front. A sample list that builds neither one then leaves no
+	// stale indices behind, so IsRuntimeDataValidForSampleCount accepts the result.
 	ClearBlendSpaceData();
+	EmptyGridElements();
 
-	ValidateSampleData();
+	// The internal form, so a sample dropped here does not call back into ResampleData.
+	ValidateSampleData_Internal();
 
 	FBox AABB(ForceInit);
 	for (const FBlendSample& Sample : SampleData)

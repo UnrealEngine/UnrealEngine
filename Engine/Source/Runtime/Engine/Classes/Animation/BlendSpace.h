@@ -349,9 +349,45 @@ public:
 		Triangles.Empty();
 	}
 
-	bool IsEmpty() const 
+	bool IsEmpty() const
 	{
 		return Segments.Num() == 0 && Triangles.Num() == 0;
+	}
+
+	/**
+	 * The stored indices address the blend space samples, and an asset can hold the two out of step.
+	 * Returns true when every index addresses a sample in a list of InNumSamples entries.
+	 */
+	bool IsValidForSampleCount(int32 InNumSamples) const
+	{
+		auto IsSampleIndexValid = [InNumSamples](int32 SampleIndex)
+		{
+			return SampleIndex >= 0 && SampleIndex < InNumSamples;
+		};
+
+		for (const FBlendSpaceSegment& Segment : Segments)
+		{
+			for (int32 SampleIndex : Segment.SampleIndices)
+			{
+				if (!IsSampleIndexValid(SampleIndex))
+				{
+					return false;
+				}
+			}
+		}
+
+		for (const FBlendSpaceTriangle& Triangle : Triangles)
+		{
+			for (int32 SampleIndex : Triangle.SampleIndices)
+			{
+				if (!IsSampleIndexValid(SampleIndex))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 public:
 	UPROPERTY()
@@ -485,6 +521,7 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface
@@ -943,6 +980,19 @@ protected:
 
 #if WITH_EDITOR
 private:
+	/**
+	 * The shared body of ValidateSampleData and ResampleData. Returns true when it changed SampleData,
+	 * which means BlendSpaceData indexes samples that have moved or gone.
+	 */
+	bool ValidateSampleData_Internal();
+
+	/**
+	 * Both runtime representations index SampleData: BlendSpaceData when interpolating over the
+	 * triangulation, GridSamples when interpolating over the grid. Returns true when every index
+	 * they hold addresses a sample.
+	 */
+	bool IsRuntimeDataValidForSampleCount() const;
+
 	// Track whether we have updated markers so cached data can be updated
 	int32 MarkerDataUpdateCounter;
 protected:
