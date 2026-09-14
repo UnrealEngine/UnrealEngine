@@ -256,14 +256,14 @@ FText FSequencerMarkedFrameContextMenu::GetMarkRangeDisplayText(const FMovieScen
 }
 
 // Helpers that need no class state live here as file-local statics rather than on FSequencerMarkedFrameContextMenu
-static bool SelectMarkedFrame(const TSharedRef<FSequencer>& InSequencer, const int32 InMarkedFrameIndex);
 static bool FindMarkedFrameAtMousePosition(const FSequencerMarkedFrameContextMenu::FArgs& InArgs, int32* OutMarkedFrameIndex = nullptr, bool* bOutIsRange = nullptr);
 static bool HasMarkedFrameType(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType);
 static bool HasSelectedMarkedFrameType(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType);
 static void DeleteMarkedFrames(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly);
 
 /** @return True when the sequencer is alive and marks can be added and deleted. The marks lock does
- * not block adding or deleting, only moving and editing. */
+ * not block adding or deleting, only moving and editing. This greys entries at sequencer level while
+ * the execute paths gate scene-level. Reconciling that split is a tracked follow-up. */
 static bool CanAddDeleteMarks(const TWeakPtr<FSequencer>& InWeakSequencer)
 {
 	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
@@ -278,6 +278,35 @@ static FCanExecuteAction MakeCanAddDeleteMarksCanExecute(const TWeakPtr<FSequenc
 		{
 			return CanAddDeleteMarks(InWeakSequencer);
 		});
+}
+
+/** Add a menu entry executing the sequencer's own action for the command, greyed when marks cannot
+ * be added and deleted */
+static void AddAddDeleteMarksCommandEntry(FToolMenuSection& InSection, const TSharedRef<FSequencer>& InSequencer
+	, const TSharedPtr<FUICommandInfo>& InCommand, const FText& InLabel, const FText& InTooltip, const FName InEntryName)
+{
+	const TSharedPtr<FUICommandList> SequencerCommandBindings = InSequencer->GetCommandBindings();
+
+	// Binding drift fails loudly and closed: a missing command list or unmapped command adds no entry
+	// at all rather than an enabled-but-inert one resolved against whatever command list the menu
+	// context carries
+	const FUIAction* const SequencerAction = SequencerCommandBindings.IsValid()
+		? SequencerCommandBindings->GetActionForCommand(InCommand) : nullptr;
+	if (ensureMsgf(SequencerAction, TEXT("%s is not mapped in the sequencer's command bindings"), *InCommand->GetCommandName().ToString()))
+	{
+		FUIAction Action = *SequencerAction;
+		// The permission gate combines with, not substitutes for, any CanExecute the binding carries
+		const FCanExecuteAction BindingCanExecute = Action.CanExecuteAction;
+		const FCanExecuteAction PermissionCanExecute = MakeCanAddDeleteMarksCanExecute(InSequencer);
+		Action.CanExecuteAction = FCanExecuteAction::CreateLambda([BindingCanExecute, PermissionCanExecute]
+			{
+				return PermissionCanExecute.Execute() && (!BindingCanExecute.IsBound() || BindingCanExecute.Execute());
+			});
+
+		const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+		CommandList->MapAction(InCommand, Action);
+		InSection.AddMenuEntryWithCommandList(InCommand, CommandList, InLabel, InTooltip, FSlateIcon(), NAME_None, InEntryName);
+	}
 }
 
 static void AddOverlappingMarkRangesSection(UToolMenu& InMenu
@@ -322,7 +351,7 @@ static void AddOverlappingMarkRangesSection(UToolMenu& InMenu
 					{
 						if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 						{
-							SelectMarkedFrame(Sequencer.ToSharedRef(), Index);
+							FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, Index);
 						}
 					}),
 				FCanExecuteAction(),
@@ -660,9 +689,12 @@ static void AddEditMarkedFrameEntry(FToolMenuSection& InSection, const FName InE
 					const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
 					if (Sequencer.IsValid() && InMarkedFrameIndex != INDEX_NONE)
 					{
-						// Open before selecting, so an already open dialog closes instead of retargeting to the selection
-						SMarkedFrameEdit::OpenDialog(Sequencer.ToSharedRef(), InMarkedFrameIndex);
-						SelectMarkedFrame(Sequencer.ToSharedRef(), InMarkedFrameIndex);
+						const TSharedRef<FSequencer> SequencerRef = Sequencer.ToSharedRef();
+
+						// Open before selecting, so an already open dialog closes instead of retargeting to the selection.
+						// FSequencer::SelectAndEditMarkedFrame deliberately uses the opposite order to retarget.
+						SMarkedFrameEdit::OpenDialog(SequencerRef, InMarkedFrameIndex);
+						FSequencerMarkedFrameHelper::SelectMarkedFrame(*SequencerRef, InMarkedFrameIndex);
 					}
 				}),
 			FCanExecuteAction::CreateLambda([InWeakSequencer]
@@ -710,7 +742,12 @@ static void AddMarkedFrameContextSectionInternal(UToolMenu* const InMenu
 		return;
 	}
 
-	SelectMarkedFrame(InSequencer.ToSharedRef(), InHitMarkedFrameIndex);
+	const TSharedRef<FSequencer> SequencerRef = InSequencer.ToSharedRef();
+
+	// Right-clicking a mark makes it the selection. The entries below capture the hit mark directly,
+	// but the menu's Delete Selected entries, the selected-mark-range commands and their key bindings,
+	// and the sidebar all read the selection and should target the mark under the mouse.
+	FSequencerMarkedFrameHelper::SelectMarkedFrame(*SequencerRef, InHitMarkedFrameIndex);
 
 	const FMovieSceneMarkedFrame HitMarkedFrame = MarkedFrames[InHitMarkedFrameIndex];
 	const bool bIsRange = HitMarkedFrame.IsRange();
@@ -766,7 +803,7 @@ static void AddMarkedFrameContextSectionInternal(UToolMenu* const InMenu
 
 	if (bIsRange)
 	{
-		AddOverlappingMarkRangesSection(*InMenu, InSequencer.ToSharedRef(), *MovieScene, InMouseFrameNumber, MarkedFrameDisplayMode);
+		AddOverlappingMarkRangesSection(*InMenu, SequencerRef, *MovieScene, InMouseFrameNumber, MarkedFrameDisplayMode);
 	}
 
 	const FText SectionHeaderText = bIsRange
@@ -939,9 +976,10 @@ void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* co
 		return;
 	}
 
-	UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
-	UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-	if (!MovieScene)
+	// With no focused movie scene there is nothing for the section's entries to act on, so the whole
+	// section is suppressed rather than shown with disabled entries
+	const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || !FocusedSequence->GetMovieScene())
 	{
 		return;
 	}
@@ -964,35 +1002,9 @@ void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* co
 			WeakSequencer, HitMarkRangeIndex);
 	}
 
-	// Match ToggleMarkRangeAtPlayPosition, which deletes the mark range containing the play position
-	// and adds a new range otherwise
-	const FFrameNumber PlayheadFrame = Sequencer->GetLocalTime().Time.FloorToFrame();
-	const bool bMarkRangeAtPlayhead = MovieScene->FindMarkedFrameRangeContainingFrame(PlayheadFrame) != INDEX_NONE;
-
-	const TSharedRef<FUICommandList> AddMarkRangeAtPlayheadCommandList = MakeShared<FUICommandList>();
-	AddMarkRangeAtPlayheadCommandList->MapAction(
-		SequencerCommands.ToggleMarkRangeAtPlayPosition,
-		FExecuteAction::CreateLambda([WeakSequencer]
-			{
-				if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
-				{
-					Sequencer->GetCommandBindings()->TryExecuteAction(FSequencerCommands::Get().ToggleMarkRangeAtPlayPosition.ToSharedRef());
-				}
-			}),
-		MakeCanAddDeleteMarksCanExecute(WeakSequencer));
-	const FText ToggleMarkRangeLabel = bMarkRangeAtPlayhead
-		? LOCTEXT("DeleteMarkRangeAtPlayhead", "Delete Mark Range at Playhead")
-		: LOCTEXT("AddMarkRangeAtPlayhead", "Add Mark Range at Playhead");
-	const FText ToggleMarkRangeTooltip = bMarkRangeAtPlayhead
-		? LOCTEXT("DeleteMarkRangeAtPlayheadTooltip", "Delete the mark range containing the current playhead position")
-		: LOCTEXT("AddMarkRangeAtPlayheadTooltip", "Create a new mark range starting at the current playhead position");
-	Section.AddMenuEntryWithCommandList(
-		SequencerCommands.ToggleMarkRangeAtPlayPosition,
-		AddMarkRangeAtPlayheadCommandList,
-		ToggleMarkRangeLabel,
-		ToggleMarkRangeTooltip,
-		FSlateIcon(),
-		NAME_None,
+	AddAddDeleteMarksCommandEntry(Section, Sequencer.ToSharedRef(), SequencerCommands.AddMarkRangeAtPlayPosition,
+		LOCTEXT("AddMarkRangeAtPlayhead", "Add Mark Range at Playhead"),
+		LOCTEXT("AddMarkRangeAtPlayheadTooltip", "Create a new mark range starting at the current playhead position, or edit the one already starting there"),
 		FName(TEXT("AddMarkRangeAtPlayhead")));
 
 	if (InArgs.GetToolRange)
@@ -1170,64 +1182,22 @@ void FSequencerMarkedFrameContextMenu::AddLockAllMarkedFramesEntry(FToolMenuSect
 }
 
 void FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(FToolMenuSection& InSection
-	, const TWeakPtr<FSequencer>& InWeakSequencer, const TWeakPtr<FSequencerTimeSliderController>& InWeakTimeSliderController)
+	, const TWeakPtr<FSequencer>& InWeakSequencer)
 {
-	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-
-	// Match ToggleMarkAtPlayPosition, which deletes the mark or mark range whose start frame sits on
-	// the play position and adds a mark otherwise
-	bool bMarkAtPlayhead = false;
-	bool bMarkAtPlayheadIsRange = false;
 	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
-	if (Sequencer.IsValid())
+	if (!Sequencer.IsValid())
 	{
-		const UMovieSceneSequence* const FocusedMovieSequence = Sequencer->GetFocusedMovieSceneSequence();
-		const UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
-		if (FocusedMovieScene)
-		{
-			const FFrameNumber PlayheadFrame = Sequencer->GetLocalTime().Time.FloorToFrame();
-			const int32 MarkedFrameIndex = FocusedMovieScene->FindMarkedFrameByFrameNumber(PlayheadFrame);
-			if (MarkedFrameIndex != INDEX_NONE)
-			{
-				bMarkAtPlayhead = true;
-				bMarkAtPlayheadIsRange = FocusedMovieScene->GetMarkedFrames()[MarkedFrameIndex].IsRange();
-			}
-		}
+		return;
 	}
 
-	const TSharedRef<FUICommandList> AddMarkAtPlayheadCommandList = MakeShared<FUICommandList>();
-	AddMarkAtPlayheadCommandList->MapAction(
-		SequencerCommands.ToggleMarkAtPlayPosition,
-		FExecuteAction::CreateLambda([InWeakSequencer]
-			{
-				if (const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin())
-				{
-					Sequencer->GetCommandBindings()->TryExecuteAction(FSequencerCommands::Get().ToggleMarkAtPlayPosition.ToSharedRef());
-				}
-			}),
-		MakeCanAddDeleteMarksCanExecute(InWeakSequencer));
-	const FText ToggleMarkLabel = !bMarkAtPlayhead
-		? LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead")
-		: bMarkAtPlayheadIsRange
-			? LOCTEXT("DeleteMarkRangeAtPlayheadStart", "Delete Mark Range at Playhead")
-			: LOCTEXT("DeleteMarkAtPlayhead", "Delete Mark at Playhead");
-	const FText ToggleMarkTooltip = !bMarkAtPlayhead
-		? LOCTEXT("AddMarkAtPlayheadTooltip", "Create a mark at the current playhead position")
-		: bMarkAtPlayheadIsRange
-			? LOCTEXT("DeleteMarkRangeAtPlayheadStartTooltip", "Delete the mark range starting at the current playhead position")
-			: LOCTEXT("DeleteMarkAtPlayheadTooltip", "Delete the mark at the current playhead position");
-	InSection.AddMenuEntryWithCommandList(
-		SequencerCommands.ToggleMarkAtPlayPosition,
-		AddMarkAtPlayheadCommandList,
-		ToggleMarkLabel,
-		ToggleMarkTooltip,
-		FSlateIcon(),
-		NAME_None,
+	AddAddDeleteMarksCommandEntry(InSection, Sequencer.ToSharedRef(), FSequencerCommands::Get().AddMarkAtPlayPosition,
+		LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead"),
+		LOCTEXT("AddMarkAtPlayheadTooltip", "Create a mark at the current playhead position, or edit the one already sitting there"),
 		FName(TEXT("AddMark")));
 }
 
 void FSequencerMarkedFrameContextMenu::AddDeleteMarkEntries(FToolMenuSection& InSection
-	, const TWeakPtr<FSequencer>& InWeakSequencer, const TWeakPtr<FSequencerTimeSliderController>& InWeakTimeSliderController)
+	, const TWeakPtr<FSequencer>& InWeakSequencer)
 {
 	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
 
@@ -1301,7 +1271,7 @@ void FSequencerMarkedFrameContextMenu::AddTimelineMarkedFramesSections(UToolMenu
 
 	if (MarkedIndex != INDEX_NONE)
 	{
-		SelectMarkedFrame(Sequencer.ToSharedRef(), MarkedIndex);
+		FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, MarkedIndex);
 
 		MarksSection.AddSubMenu(TEXT("MarkProperties"),
 			LOCTEXT("MarkPropertiesLabel", "Properties"),
@@ -1319,8 +1289,8 @@ void FSequencerMarkedFrameContextMenu::AddTimelineMarkedFramesSections(UToolMenu
 				}));
 	}
 
-	AddAddMarkAtPlayheadEntry(MarksSection, InArgs.WeakSequencer, InArgs.WeakTimeSliderController);
-	AddDeleteMarkEntries(MarksSection, InArgs.WeakSequencer, InArgs.WeakTimeSliderController);
+	AddAddMarkAtPlayheadEntry(MarksSection, InArgs.WeakSequencer);
+	AddDeleteMarkEntries(MarksSection, InArgs.WeakSequencer);
 
 	AddMarkedFrameRangesSection(InMenu, InArgs);
 
@@ -1426,26 +1396,6 @@ TSharedPtr<SWidget> FSequencerMarkedFrameContextMenu::GenerateMarkedFrameContext
 	MenuContext.AddObject(TimeSliderContext);
 	MenuContext.AddObject(SequencerContext);
 	return ToolMenus->GenerateWidget(MenuName, MenuContext);
-}
-
-static bool SelectMarkedFrame(const TSharedRef<FSequencer>& InSequencer, const int32 InMarkedFrameIndex)
-{
-	UMovieSceneSequence* const FocusedSequence = InSequencer->GetFocusedMovieSceneSequence();
-	const UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-	if (!MovieScene || !MovieScene->GetMarkedFrames().IsValidIndex(InMarkedFrameIndex))
-	{
-		return false;
-	}
-
-	FSequencerSelection& SequencerSelection = InSequencer->GetSelection();
-
-	if (!SequencerSelection.MarkedFrames.IsSelected(InMarkedFrameIndex))
-	{
-		SequencerSelection.MarkedFrames.Empty();
-		SequencerSelection.MarkedFrames.Select(InMarkedFrameIndex);
-	}
-
-	return true;
 }
 
 /** Returns the marked frame index hit by the mouse (range edges first, then single mark lines and label
@@ -1561,7 +1511,7 @@ bool FSequencerMarkedFrameContextMenu::SelectMarkedFrameAtMousePosition(const FA
 	}
 
 	const TSharedPtr<FSequencer> Sequencer = InArgs.WeakSequencer.Pin();
-	return Sequencer.IsValid() && SelectMarkedFrame(Sequencer.ToSharedRef(), HitMarkIndex);
+	return Sequencer.IsValid() && FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, HitMarkIndex);
 }
 
 bool FSequencerMarkedFrameContextMenu::SelectMarkedFrameRangeAtMousePosition(const FArgs& InArgs, int32* OutMarkedFrameIndex)
@@ -1589,7 +1539,7 @@ bool FSequencerMarkedFrameContextMenu::SelectMarkedFrameRangeAtMousePosition(con
 		*OutMarkedFrameIndex = HitMarkRangeIndex;
 	}
 
-	return SelectMarkedFrame(Sequencer.ToSharedRef(), HitMarkRangeIndex);
+	return FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, HitMarkRangeIndex);
 }
 
 static bool HasMarkedFrameType(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType)

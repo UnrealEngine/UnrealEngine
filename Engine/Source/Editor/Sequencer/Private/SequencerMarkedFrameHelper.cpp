@@ -54,6 +54,23 @@ static UMovieScene* GetFocusedMovieScene(const ISequencer& InSequencer)
 	return FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 }
 
+/** The shared sequencer-level read-only gate of the ISequencer permission overloads. The error is surfaced
+ * here because a read-only sequencer subsumes a read-only movie scene, which would otherwise silently swallow it. */
+static bool IsSequencerWritable(const ISequencer& InSequencer, const bool bInShowError)
+{
+	if (InSequencer.IsReadOnly())
+	{
+		if (bInShowError)
+		{
+			FSequencerUtilities::ShowReadOnlyError();
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
 /** Recursively gathers marked frames from a sequence and its sub-sequences into root-time entries */
 static void FindGlobalMarkedFrames(const ISequencer& InSequencer
 	, const FMovieSceneSequenceHierarchy* const InSequenceHierarchy
@@ -199,7 +216,8 @@ bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const UMovieScene* const I
 
 bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const ISequencer& InSequencer, const bool bInShowError)
 {
-	return !InSequencer.IsReadOnly() && CanEditMarkedFrames(SequencerPrivate::GetFocusedMovieScene(InSequencer), bInShowError);
+	return SequencerPrivate::IsSequencerWritable(InSequencer, bInShowError)
+		&& CanEditMarkedFrames(SequencerPrivate::GetFocusedMovieScene(InSequencer), bInShowError);
 }
 
 bool FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError)
@@ -223,7 +241,7 @@ bool FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(const UMovieScene* co
 
 bool FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(const ISequencer& InSequencer, const bool bInShowError)
 {
-	return !InSequencer.IsReadOnly()
+	return SequencerPrivate::IsSequencerWritable(InSequencer, bInShowError)
 		&& CanAddDeleteMarkedFrames(SequencerPrivate::GetFocusedMovieScene(InSequencer), bInShowError);
 }
 
@@ -403,6 +421,12 @@ int32 FSequencerMarkedFrameHelper::SortMarkedFramesAndRemapSelection(ISequencer&
 	return EditedIndexPosition != INDEX_NONE ? Indices[EditedIndexPosition] : INDEX_NONE;
 }
 
+TSharedPtr<FSequencerSelection> FSequencerMarkedFrameHelper::GetViewModelSelection(ISequencer& InSequencer)
+{
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	return ViewModel.IsValid() ? ViewModel->GetSelection() : nullptr;
+}
+
 TSharedPtr<FSequencerSelection> FSequencerMarkedFrameHelper::GetSequencerSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene)
 {
 	// The mark selection indexes the focused scene's marks, so it only applies to that scene
@@ -411,8 +435,7 @@ TSharedPtr<FSequencerSelection> FSequencerMarkedFrameHelper::GetSequencerSelecti
 		return nullptr;
 	}
 
-	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
-	return ViewModel.IsValid() ? ViewModel->GetSelection() : nullptr;
+	return GetViewModelSelection(InSequencer);
 }
 
 int32 FSequencerMarkedFrameHelper::AddMarkedFrame(ISequencer& InSequencer
@@ -435,6 +458,30 @@ int32 FSequencerMarkedFrameHelper::AddMarkedFrame(ISequencer& InSequencer
 
 	InSequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 	return NewMarkedFrameIndex;
+}
+
+bool FSequencerMarkedFrameHelper::SelectMarkedFrame(ISequencer& InSequencer, const int32 InMarkedFrameIndex)
+{
+	const UMovieScene* const FocusedMovieScene = SequencerPrivate::GetFocusedMovieScene(InSequencer);
+	if (!FocusedMovieScene || !FocusedMovieScene->GetMarkedFrames().IsValidIndex(InMarkedFrameIndex))
+	{
+		return false;
+	}
+
+	const TSharedPtr<FSequencerSelection> SequencerSelection = GetViewModelSelection(InSequencer);
+	if (!SequencerSelection)
+	{
+		return false;
+	}
+
+	FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
+	if (!MarkedFrameSelection.IsSelected(InMarkedFrameIndex))
+	{
+		MarkedFrameSelection.Empty();
+		MarkedFrameSelection.Select(InMarkedFrameIndex);
+	}
+
+	return true;
 }
 
 void FSequencerMarkedFrameHelper::EmptyMarkedFrameSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene)

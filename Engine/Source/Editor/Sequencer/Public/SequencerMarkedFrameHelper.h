@@ -67,7 +67,7 @@ public:
 	static UE_API bool CanEditMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError = true);
 
 	/** As above, resolving the marked frames of the sequencer's focused sequence. Also false for a
-	 * read-only sequencer. */
+	 * read-only sequencer, with bInShowError surfacing that error. */
 	static bool CanEditMarkedFrames(const ISequencer& InSequencer, const bool bInShowError = true);
 
 	/**
@@ -83,7 +83,7 @@ public:
 	static UE_API bool CanAddDeleteMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError = true);
 
 	/** As above, resolving the marked frames of the sequencer's focused sequence. Also false for a
-	 * read-only sequencer. */
+	 * read-only sequencer, with bInShowError surfacing that error. */
 	static bool CanAddDeleteMarkedFrames(const ISequencer& InSequencer, const bool bInShowError = true);
 
 #if WITH_EDITORONLY_DATA
@@ -120,6 +120,11 @@ public:
 	 * and notifies the Sequencer. Returns the new mark's sorted index. */
 	static UE_API int32 AddMarkedFrame(ISequencer& InSequencer
 		, UMovieScene& InMovieScene, const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText);
+
+	/** Make the marked frame the only selected one. False when the index is not a valid marked frame
+	 * of the sequencer's focused movie scene or the selection is unavailable. An already-selected
+	 * mark keeps the existing selection, including a multi-selection, so no selection events fire. */
+	static bool SelectMarkedFrame(ISequencer& InSequencer, const int32 InMarkedFrameIndex);
 
 	/** Empties the Sequencer's index-based mark selection when the edited movie scene is its focused one.
 	 * Call after deleting a marked frame. The delete shifts every index after it, so the selection
@@ -191,6 +196,10 @@ private:
 	/** The Sequencer's selection, when the edited movie scene is its focused one. The mark selection
 	 * indexes the focused scene's marks, so it only applies to that scene. */
 	static TSharedPtr<FSequencerSelection> GetSequencerSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene);
+
+	/** The sequencer's view model selection, or null when the view model is unavailable. Performs no
+	 * focused-scene scoping. Callers applying mark indices check the scene themselves. */
+	static TSharedPtr<FSequencerSelection> GetViewModelSelection(ISequencer& InSequencer);
 };
 
 } // namespace UE::Sequencer

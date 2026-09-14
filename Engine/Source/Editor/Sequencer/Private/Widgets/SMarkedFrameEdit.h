@@ -26,6 +26,10 @@ class SMarkedFrameDetails;
 class SMarkedFrameEdit : public SCompoundWidget
 {
 public:
+	/** @return True when the dialog can open: an interactive Slate session only. The Open functions no-op
+	 * when this is false. Callers branching on the dialog's availability check it themselves. */
+	static bool CanOpenDialog();
+
 	static void OpenDialog(const TSharedRef<FSequencer>& InSequencer, const int32 InMarkedFrameIndex);
 	static void OpenDialogForNew(const TSharedRef<FSequencer>& InSequencer, const FMovieSceneMarkedFrame& InMarkedFrame);
 
@@ -77,6 +81,10 @@ private:
 
 	EActiveTimerReturnType HandleDeferredFocusForClose(const double InCurrentTime, const float InDeltaTime);
 
+	/** Restores keyboard focus when the closing dialog window owns it, so the Sequencer's key bindings (e.g. Add Mark on M)
+	 * keep working without clicking back into it */
+	void HandleWindowClosed(const TSharedRef<SWindow>& InClosedWindow);
+
 	/** Closes the window when the focused sequence changes, because the panel edits the previously focused scene's marks */
 	void HandleActivateSequence(FMovieSceneSequenceIDRef InSequenceID);
 
@@ -104,6 +112,10 @@ private:
 	TWeakPtr<FSequencer> WeakSequencer;
 	TWeakPtr<FSequencerSelection> WeakSequencerSelection;
 	TWeakPtr<SWindow> WeakWindow;
+
+	/** The widget focused before the dialog opened, restored by HandleWindowClosed when the closing
+	 * window owns the focus */
+	TWeakPtr<SWidget> WeakPreviouslyFocusedWidget;
 
 	/** Handle for the sequence-activated subscription driving HandleActivateSequence, removed on destruction */
 	FDelegateHandle ActivateSequenceHandle;

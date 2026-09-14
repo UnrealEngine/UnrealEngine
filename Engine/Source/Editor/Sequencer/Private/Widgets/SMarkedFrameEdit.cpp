@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SMarkedFrameEdit.h"
+#include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MVVM/Selection/Selection.h"
@@ -121,6 +123,11 @@ void SMarkedFrameEdit::OpenDialog(const TSharedRef<FSequencer>& InSequencer, con
 
 void SMarkedFrameEdit::OpenDialogForNew(const TSharedRef<FSequencer>& InSequencer, const FMovieSceneMarkedFrame& InMarkedFrame)
 {
+	if (!CanOpenDialog())
+	{
+		return;
+	}
+
 	const UMovieSceneSequence* const FocusedSequence = InSequencer->GetFocusedMovieSceneSequence();
 	UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!MovieScene || !FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(MovieScene, /*bInShowError=*/false))
@@ -144,8 +151,21 @@ void SMarkedFrameEdit::OpenDialogForNew(const TSharedRef<FSequencer>& InSequence
 	}
 }
 
+bool SMarkedFrameEdit::CanOpenDialog()
+{
+	return !GIsRunningUnattendedScript
+		&& !IsRunningCommandlet()
+		&& FSlateApplication::IsInitialized()
+		&& !FApp::IsUnattended(); // Returns true for GIsAutomationTesting
+}
+
 void SMarkedFrameEdit::OpenDialogInternal(const TSharedRef<FSequencer>& InSequencer, const int32 InMarkedFrameIndex, const bool bInAdding)
 {
+	if (!CanOpenDialog())
+	{
+		return;
+	}
+
 	// Re-invoking edit on the mark already being edited focuses the existing dialog instead of recreating it
 	const TSharedPtr<SMarkedFrameEdit> ExistingDialog = FindValidOpenDialog(InSequencer);
 	if (ExistingDialog.IsValid() && ExistingDialog->DetailsWidget->GetMarkedFrameIndex() == InMarkedFrameIndex)
@@ -160,9 +180,15 @@ void SMarkedFrameEdit::OpenDialogInternal(const TSharedRef<FSequencer>& InSequen
 	// One dialog per Sequencer. Retargeting an open dialog is done by closing it and opening the new one.
 	CloseOpenDialog(InSequencer);
 
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+
 	const TSharedRef<SMarkedFrameEdit> EditWidget = SNew(SMarkedFrameEdit, InSequencer)
 		.MarkedFrameIndex(InMarkedFrameIndex)
 		.IsAdding(bInAdding);
+
+	// Captured before the dialog takes keyboard focus, and restored by HandleWindowClosed so the
+	// Sequencer's key bindings (e.g. Add Mark on M) keep working without clicking back into it
+	EditWidget->WeakPreviouslyFocusedWidget = SlateApplication.GetUserFocusedWidget(0);
 
 	const TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(MakeAttributeSP(EditWidget, &SMarkedFrameEdit::GetWindowTitle))
@@ -175,11 +201,11 @@ void SMarkedFrameEdit::OpenDialogInternal(const TSharedRef<FSequencer>& InSequen
 	// is nothing focusable to hand SetWidgetToFocusOnActivate here. The details view builds its rows a tick later.
 	DialogWindow->SetContent(EditWidget);
 
+	DialogWindow->GetOnWindowClosedEvent().AddSP(EditWidget, &SMarkedFrameEdit::HandleWindowClosed);
+
 	// Non-modal. Parenting to the Sequencer's window keeps the dialog above it and closes it with it.
-	FSlateApplication& SlateApplication = FSlateApplication::Get();
 	const TSharedRef<SWidget> SequencerWidget = InSequencer->GetUnderlyingSequencerWidget();
-	const TSharedPtr<SWindow> SequencerWindow = SlateApplication.FindWidgetWindow(SequencerWidget);
-	if (SequencerWindow.IsValid())
+	if (const TSharedPtr<SWindow> SequencerWindow = SlateApplication.FindWidgetWindow(SequencerWidget))
 	{
 		SlateApplication.AddWindowAsNativeChild(DialogWindow, SequencerWindow.ToSharedRef());
 	}
@@ -327,6 +353,44 @@ EActiveTimerReturnType SMarkedFrameEdit::HandleDeferredFocusForClose(const doubl
 		FocusSelfForClose();
 	}
 	return EActiveTimerReturnType::Stop;
+}
+
+void SMarkedFrameEdit::HandleWindowClosed(const TSharedRef<SWindow>& InClosedWindow)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	// Focus is only restored when the closing dialog owns it. A user focused elsewhere (e.g. another
+	// panel they clicked into while the dialog was open) keeps their focus. The window and its content
+	// are intact during this broadcast, so the descendant query is reliable.
+	if (!InClosedWindow->HasFocusedDescendants())
+	{
+		return;
+	}
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+	// The user's previous focus when it can take focus again, or the Sequencer itself when it cannot
+	// (e.g. its panel was hidden or dismissed while the dialog was open). SetAllUserFocus fails
+	// silently on unreachable widgets, so the restore is verified rather than predicted.
+	if (const TSharedPtr<SWidget> PreviouslyFocusedWidget = WeakPreviouslyFocusedWidget.Pin())
+	{
+		SlateApplication.SetAllUserFocus(PreviouslyFocusedWidget, EFocusCause::Navigation);
+
+		// Containment rather than equality, because a restored widget may forward its focus to a
+		// descendant (e.g. a spin box entering text mode)
+		if (PreviouslyFocusedWidget->HasAnyUserFocusOrFocusedDescendants())
+		{
+			return;
+		}
+	}
+
+	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	{
+		SlateApplication.SetAllUserFocus(Sequencer->GetUnderlyingSequencerWidget(), EFocusCause::Navigation);
+	}
 }
 
 void SMarkedFrameEdit::HandleActivateSequence(FMovieSceneSequenceIDRef InSequenceID)
