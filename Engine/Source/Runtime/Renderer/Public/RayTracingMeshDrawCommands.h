@@ -27,7 +27,6 @@ struct FRayTracingCachedMeshCommandFlags
 		bTwoSided = false;
 		bIsSky = false;
 		bAllSegmentsTranslucent = true;
-		bAllSegmentsReverseCulling = true;
 	}
 
 	bool operator==(const FRayTracingCachedMeshCommandFlags& Other) const
@@ -60,6 +59,7 @@ struct FRayTracingCachedMeshCommandFlags
 			bool bTwoSided : 1;
 			bool bIsSky : 1;
 			bool bAllSegmentsTranslucent : 1;
+			UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 			bool bAllSegmentsReverseCulling : 1;
 		};
 		uint32 Data;
@@ -83,6 +83,7 @@ public:
 	bool bIsSky : 1 = false;
 	bool bIsTranslucent : 1 = false;
 	bool bTwoSided : 1 = false;
+	UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 	bool bReverseCulling : 1 = false;
 	bool bNaniteRayTracing : 1 = false;
 	bool bCanBeCached : 1 = false;
@@ -111,6 +112,14 @@ public:
 			SceneUniformBufferParameter.IsBound() ||
 			NaniteUniformBufferParameter.IsBound();
 	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingMeshCommand() = default;
+	FRayTracingMeshCommand(const FRayTracingMeshCommand&) = default;
+	FRayTracingMeshCommand& operator=(const FRayTracingMeshCommand&) = default;
+	FRayTracingMeshCommand(FRayTracingMeshCommand&&) = default;
+	FRayTracingMeshCommand& operator=(FRayTracingMeshCommand&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	FShaderUniformBufferParameter ViewUniformBufferParameter;

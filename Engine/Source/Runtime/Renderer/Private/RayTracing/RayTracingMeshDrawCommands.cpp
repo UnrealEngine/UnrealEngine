@@ -102,7 +102,6 @@ void FRayTracingMeshCommand::UpdateFlags(FRayTracingCachedMeshCommandFlags& Flag
 	Flags.bTwoSided |= bTwoSided;
 	Flags.bIsSky |= bIsSky;
 	Flags.bAllSegmentsTranslucent &= bIsTranslucent;
-	Flags.bAllSegmentsReverseCulling &= bReverseCulling;
 }
 
 void FRayTracingShaderCommand::SetRayTracingShaderBindings(

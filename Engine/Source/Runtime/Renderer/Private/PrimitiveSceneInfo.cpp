@@ -742,7 +742,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
 	}
 
-	if (InstanceMaskAndFlags.bReverseCulling)
+	if (SceneProxy->IsCullingReversedByComponent())
 	{
 		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 	}
