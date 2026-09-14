@@ -1028,7 +1028,9 @@ namespace FEntityTest
 			? EntityView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>()
 			: nullptr;
 		const UStaticMesh* Mesh = MeshFragment ? MeshFragment->Mesh.Get() : nullptr;
-		if (!TestNotNull(TEXT("Sphere entity should carry a static mesh"), Mesh) || !TestNotNull(TEXT("Sphere entity should carry collision settings"), CollisionSettings))
+		TestNotNull(TEXT("Sphere entity should carry a static mesh"), Mesh);
+		TestNotNull(TEXT("Sphere entity should carry collision settings"), CollisionSettings);
+		if (Mesh == nullptr || CollisionSettings == nullptr)
 		{
 			return false;
 		}
