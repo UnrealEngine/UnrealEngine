@@ -58,7 +58,7 @@ FAutoConsoleVariableRef CVarEnableVerseEntityPrefabAccessSpecifierReflection(
 	     "Specifiers fall back to legacy implementation when either or both are Unspecified.")
 );
 
-bool bEnableVerseEntityPrefabSuperClassReflection = true;
+bool bEnableVerseEntityPrefabSuperClassReflection = false;
 FAutoConsoleVariableRef CVarEnableVerseEntityPrefabSuperClassReflection(
 	TEXT("Entity.EnableVerseEntityPrefabSuperClassReflection"),
 	bEnableVerseEntityPrefabSuperClassReflection,
