@@ -27,7 +27,12 @@ namespace UE::Mass::Tweakables
 {
 	bool bFullyParallel = MASS_DO_PARALLEL;
 	bool bUseProcessingQueue = true;
-	bool bIncrementalGraphInvalidation = false;
+	bool bIncrementalGraphInvalidation = true;
+
+	// Bumped on every mass.IncrementalGraphInvalidation change.
+	// RebuildPhaseGraphIfNeeded forces one full re-solve per phase the first time it sees an unconsumed value.
+	// Written by the CVar sink and read by phase coordination, both game-thread only.
+	uint32 GraphInvalidationModeSerial = 0;
 
 	namespace
 	{
@@ -37,7 +42,13 @@ namespace UE::Mass::Tweakables
 		{TEXT("mass.IncrementalGraphInvalidation"), bIncrementalGraphInvalidation,
 			TEXT("When enabled, new archetypes trigger processing graph rebuilds only when they can affect the graph's shape ")
 			TEXT("(a pruned processor getting revived, or an archetype overlap appearing between processors with conflicting ")
-			TEXT("element access). When disabled, any new archetype invalidates the graphs.")},
+			TEXT("element access). When disabled, any new archetype invalidates the graphs. Changing this at runtime forces ")
+			TEXT("one full dependency re-solve per phase, so switching it off repairs a graph the incremental check kept."),
+			FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+				{
+					check(IsInGameThread());
+					++GraphInvalidationModeSerial;
+				})},
 	};
 	} // anonymous namespace
 } // namespace UE::Mass::Tweakables
@@ -1241,6 +1252,14 @@ void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int3
 {
 	// heap-held, so this reference survives a RegisterPhase append made from inside Configure below
 	FPhaseGraphBuildState& GraphBuildState = *GraphBuildStates[PhaseIndex];
+
+	// consumed before the early-out: a mode change has to reach phases that have nothing else pending
+	const uint32 CurrentInvalidationModeSerial = UE::Mass::Tweakables::GraphInvalidationModeSerial;
+	if (GraphBuildState.GraphInvalidationModeSerial != CurrentInvalidationModeSerial)
+	{
+		GraphBuildState.GraphInvalidationModeSerial = CurrentInvalidationModeSerial;
+		GraphBuildState.bProcessorsNeedRebuild = true;
+	}
 
 	if (Owner.IsValid() == false
 		|| (GraphBuildState.bNewArchetypes == false && GraphBuildState.bProcessorsNeedRebuild == false))

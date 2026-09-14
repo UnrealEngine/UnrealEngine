@@ -452,6 +452,12 @@ public:
 	struct FPhaseGraphBuildState
 	{
 		FMassProcessorDependencySolver::FResult LastResult;
+		/**
+		 * Last mass.IncrementalGraphInvalidation change serial this phase has acted on.
+		 * A mismatch forces a full re-solve before LastResult is trusted again,
+		 * since the incremental check can advance LastResult.ArchetypeDataVersion without rebuilding.
+		 */
+		uint32 GraphInvalidationModeSerial = 0;
 		bool bNewArchetypes = true;
 		bool bProcessorsNeedRebuild = true;
 		bool bInitialized = false;
