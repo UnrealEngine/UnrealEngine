@@ -1063,6 +1063,11 @@ void UPrimitiveComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransfor
 {
 	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
 
+	if (Teleport == ETeleportType::TeleportPhysics)
+	{
+		GetSceneData().bRenderTransformTeleported = true;
+	}
+
 	// Always send new transform to physics
 	if(bPhysicsStateCreated && !(UpdateTransformFlags & EUpdateTransformFlags::SkipPhysicsUpdate))
 	{

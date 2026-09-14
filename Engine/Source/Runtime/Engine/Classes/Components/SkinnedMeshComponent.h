@@ -446,6 +446,11 @@ public:
 	ENGINE_API void ForceMotionVector();
 
 private:
+	/** Latches a teleport until the pose-history provider can send current bones as previous bones. */
+	void MarkBoneTransformTeleported();
+	void ApplyPendingBoneTransformTeleport();
+	USkinnedMeshComponent* GetBoneTransformHistoryProvider();
+
 	ENGINE_API void UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex);
 	ENGINE_API void UpdateBoneTransformRevisionNumber();
 	ENGINE_API EPreviousBoneTransformUpdateMode GetPreviousBoneTransformUpdateMode();
@@ -498,6 +503,9 @@ protected:
 
 	/** Stores GFrameCounter when CurrentBoneTransformRevisionNumber was updated, to make sure it's updated once per frame */
 	uint32 CurrentBoneTransformFrame;
+
+	/** Frame on which a teleport must override subsequent bone revision updates. */
+	uint32 BoneTransformTeleportFrame;
 
 	/** Incremented every time the leader bone map changes. Used to keep in sync with any duplicate data needed by other threads */
 	int32 LeaderBoneMapCacheCount;
@@ -996,6 +1004,9 @@ private:
 	UPROPERTY(transient)
 	uint8 bForceMeshObjectUpdate:1;
 
+	/** Whether a bone motion-vector reset is pending its final render upload. */
+	uint8 bBoneTransformTeleported : 1;
+
 protected:
 	/** Whether we are externally controlling tick rate */
 	uint8 bExternalTickRateControlled:1;
@@ -1374,6 +1385,7 @@ public:
 	ENGINE_API virtual bool GetMaterialPropertyPath(int32 ElementIndex, UObject*& OutOwner, FString& OutPropertyPath, FProperty*& OutProperty) override;
 #endif // WITH_EDITOR
 	ENGINE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	ENGINE_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 	ENGINE_API virtual void UpdateBounds() override;
 	ENGINE_API virtual FTransform GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace = RTS_World) const override;
 	ENGINE_API virtual bool DoesSocketExist(FName InSocketName) const override;

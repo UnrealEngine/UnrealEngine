@@ -740,11 +740,16 @@ int32 FScene::GetMaxPersistentPrimitiveIndex() const
 	return PrimitiveData.GetMaxId(); 
 }
 
-void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform)
+void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported)
 {
 	// Must always be a novel primitive that is added
 	check(!PrimitiveSceneInfo->GetPersistentIndex().IsValid());
 	PrimitiveUpdates.EnqueueAdd(PrimitiveSceneInfo);
+
+	if (bRenderTransformTeleported)
+	{
+		GetExtension<FVelocitySceneExtension>().RecordPrimitiveTeleport(PrimitiveSceneInfo->PrimitiveComponentId);
+	}
 
 	if (PreviousTransform.IsSet())
 	{
@@ -1134,7 +1139,8 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 			FMatrix InRenderMatrix,
 			FBoxSphereBounds InWorldBounds,
 			FVector InAttachmentRootPosition,
-			FBoxSphereBounds InLocalBounds)
+			FBoxSphereBounds InLocalBounds,
+			bool bInRenderTransformTeleported)
 			: PrimitiveSceneInfo(InPrimitiveSceneInfo)
 			, PrimitiveSceneProxy(InPrimitiveSceneProxy)
 			, PreviousTransform(InPreviousTransform)
@@ -1142,7 +1148,9 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 			, WorldBounds(InWorldBounds)
 			, AttachmentRootPosition(InAttachmentRootPosition)
 			, LocalBounds(InLocalBounds)
-		{}
+			, bRenderTransformTeleported(bInRenderTransformTeleported)
+		{
+		}
 
 		FPrimitiveSceneInfo* PrimitiveSceneInfo;
 		FPrimitiveSceneProxy* PrimitiveSceneProxy;
@@ -1151,6 +1159,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 		FBoxSphereBounds WorldBounds;
 		FVector AttachmentRootPosition;
 		FBoxSphereBounds LocalBounds;
+		bool bRenderTransformTeleported;
 	};
 
 	TArray<FCreateCommand, SceneRenderingAllocator> CreateCommands;
@@ -1200,15 +1209,19 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 
 		CheckAndSanitizePrimitiveBounds(WorldBounds, Primitive);
 
+		TOptional<FTransform> PreviousTransform = FMotionVectorSimulation::Get().GetPreviousTransform(ToUObject(Primitive));
+		const bool bRenderTransformTeleported = SceneData.bRenderTransformTeleported;
+		SceneData.bRenderTransformTeleported = false;
+
 		CreateCommands.Emplace(
 			PrimitiveSceneInfo,
 			PrimitiveSceneProxy,
-			// If this primitive has a simulated previous transform, ensure that the velocity data for the scene representation is correct.
-			FMotionVectorSimulation::Get().GetPreviousTransform(ToUObject(Primitive)),
+			MoveTemp(PreviousTransform),
 			RenderMatrix,
 			WorldBounds,
 			AttachmentRootPosition,
-			Primitive->GetLocalBounds()
+			Primitive->GetLocalBounds(),
+			bRenderTransformTeleported
 		);
 
 
@@ -1235,7 +1248,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 				Command.PrimitiveSceneProxy->SetTransform(RHICmdList, Command.RenderMatrix, Command.WorldBounds, Command.LocalBounds, Command.AttachmentRootPosition);
 				Command.PrimitiveSceneProxy->CreateRenderThreadResources(RHICmdList);
 
-				AddPrimitiveSceneInfo_RenderThread(Command.PrimitiveSceneInfo, Command.PreviousTransform);
+				AddPrimitiveSceneInfo_RenderThread(Command.PrimitiveSceneInfo, Command.PreviousTransform, Command.bRenderTransformTeleported);
 			}
 		});
 	}
@@ -1269,9 +1282,14 @@ static FAutoConsoleVariableRef CVarSkipRedundantTransformUpdate(
 	ECVF_Default
 );
 
-void FScene::UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& AttachmentRootPosition, const TOptional<FTransform>& PreviousTransform)
+void FScene::UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& AttachmentRootPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+	if (bRenderTransformTeleported)
+	{
+		GetExtension<FVelocitySceneExtension>().RecordPrimitiveTeleport(PrimitiveSceneInfo->PrimitiveComponentId);
+	}
+
 	PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, FUpdateTransformCommand { .WorldBounds = WorldBounds, .LocalBounds = LocalBounds, .LocalToWorld = LocalToWorld, .AttachmentRootPosition = AttachmentRootPosition });
 
 	if (PreviousTransform.IsSet())
@@ -1371,6 +1389,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (bPerformUpdate)
 			{
+				UpdateParams.bRenderTransformTeleported = SceneData.bRenderTransformTeleported;
+				SceneData.bRenderTransformTeleported = false;
+
 				bool bNeedsTransformCommand = true;
 
 				// Accumulate all transform updates and enqueue them as once
@@ -1396,7 +1417,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								UpdateParams.LocalBounds,
 								UpdateParams.LocalToWorld,
 								UpdateParams.AttachmentRootPosition,
-								UpdateParams.PreviousTransform
+								UpdateParams.PreviousTransform,
+								UpdateParams.bRenderTransformTeleported
 							);
 
 							FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);
@@ -1445,7 +1467,8 @@ void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 					UpdateParams.LocalBounds,
 					UpdateParams.LocalToWorld,
 					UpdateParams.AttachmentRootPosition,
-					UpdateParams.PreviousTransform
+					UpdateParams.PreviousTransform,
+					UpdateParams.bRenderTransformTeleported
 				);
 
 				FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);

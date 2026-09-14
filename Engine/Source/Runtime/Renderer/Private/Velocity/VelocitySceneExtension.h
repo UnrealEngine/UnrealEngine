@@ -20,11 +20,25 @@ public:
 
 	/** Invalid while the entry lingers for trailing velocity after unregister/removal. */
 	FPersistentPrimitiveIndex ScenePrimitiveId;
-	FMatrix LocalToWorld;
-	FMatrix PreviousLocalToWorld;
-	mutable uint64 LastFrameUsed;
-	uint64 LastFrameUpdated;
+	FMatrix LocalToWorld = FMatrix::Identity;
+	FMatrix PreviousLocalToWorld = FMatrix::Identity;
+	mutable uint64 LastFrameUsed = 0;
+	uint64 LastFrameUpdated = 0;
 	bool bPreviousLocalToWorldValid = false;
+	bool bRenderTransformTeleported = false;
+
+	bool ResetPreviousTransformIfTeleported()
+	{
+		if (!bRenderTransformTeleported || !ScenePrimitiveId.IsValid())
+		{
+			return false;
+		}
+
+		PreviousLocalToWorld = LocalToWorld;
+		bPreviousLocalToWorldValid = true;
+		bRenderTransformTeleported = false;
+		return true;
+	}
 };
 
 /**
@@ -49,6 +63,9 @@ public:
 	 * Must be called once per frame, even when there are multiple EndDrawingViewports.
 	 */
 	void StartFrame();
+
+	/** Records a teleport by component identity so proxy replacement cannot discard it. Render thread only. */
+	void RecordPrimitiveTeleport(FPrimitiveComponentId PrimitiveComponentId);
 
 	/**
 	 * Registers (bIsBeingMoved) or unregisters a primitive's velocity tracking. Forwarded from
@@ -135,6 +152,7 @@ private:
 
 	uint64 InternalFrameIndex = 0;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
+	TSet<FPrimitiveComponentId> PendingTeleportIds;
 	/** True while the primitive has velocity tracking registered & the primitive is live in the scene. */
 	FScenePrimitiveData::TDataArrayDirect<bool> RegisteredPrimitives;
 };

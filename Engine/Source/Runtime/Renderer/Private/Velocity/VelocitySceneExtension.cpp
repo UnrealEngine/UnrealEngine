@@ -36,6 +36,14 @@ bool FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(const FPrimitiveScen
 	return bPlatformSupportsVelocityRendering && bShouldPrimitiveOutputVelocity;
 }
 
+void FVelocitySceneExtension::RecordPrimitiveTeleport(FPrimitiveComponentId PrimitiveComponentId)
+{
+	FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
+	VelocityData.bRenderTransformTeleported = true;
+	VelocityData.LastFrameUsed = InternalFrameIndex;
+	PendingTeleportIds.Add(PrimitiveComponentId);
+}
+
 void FVelocitySceneExtension::StartFrame()
 {
 	InternalFrameIndex++;
@@ -112,14 +120,25 @@ void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* 
 		// Keyed by component id: move-end/reset can race a recreate, arriving with the new scene info before
 		// its id is allocated while the tracked entry still holds the old primitive's id. Dropping the entry
 		// ends the recreate-spanning velocity inheritance for this component.
-		if (const FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveSceneInfo->PrimitiveComponentId))
+		if (FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveSceneInfo->PrimitiveComponentId))
 		{
 			if (VelocityData->ScenePrimitiveId.IsValid())
 			{
 				FRegisteredWriteView RegisteredRW = RegisteredPrimitives.GetWriteView();
 				RegisteredRW[VelocityData->ScenePrimitiveId] = false;
 			}
-			ComponentData.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
+
+			if (VelocityData->bRenderTransformTeleported)
+			{
+				// Move-end may arrive after the teleport command but before its transform is applied.
+				// Drop the old history without discarding the pending teleport.
+				VelocityData->ScenePrimitiveId = FPersistentPrimitiveIndex{};
+				VelocityData->bPreviousLocalToWorldValid = false;
+			}
+			else
+			{
+				ComponentData.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
+			}
 		}
 	}
 }
@@ -204,5 +223,25 @@ void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, 
 	for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateOverridePreviousTransformData>())
 	{
 		Extension->OverridePreviousTransform(Item.SceneInfo->PrimitiveComponentId, Item.Payload.Value);
+	}
+
+	// Resolve against the surviving primitive and final transform, after ordinary overrides. Unlike
+	// scene-info payloads, this intent survives deletion of the proxy that originally received it.
+	auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
+	auto UniformBufferDirtyRW = PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
+	for (auto It = Extension->PendingTeleportIds.CreateIterator(); It; ++It)
+	{
+		FComponentVelocityData* VelocityData = Extension->ComponentData.Find(*It);
+		if (!VelocityData || !VelocityData->bRenderTransformTeleported)
+		{
+			It.RemoveCurrent();
+		}
+		else if (VelocityData->ResetPreviousTransformIfTeleported())
+		{
+			VelocityData->LastFrameUpdated = Extension->InternalFrameIndex;
+			GPUSceneDirtyRW.MarkDirty(VelocityData->ScenePrimitiveId);
+			UniformBufferDirtyRW.MarkDirty(VelocityData->ScenePrimitiveId);
+			It.RemoveCurrent();
+		}
 	}
 }
