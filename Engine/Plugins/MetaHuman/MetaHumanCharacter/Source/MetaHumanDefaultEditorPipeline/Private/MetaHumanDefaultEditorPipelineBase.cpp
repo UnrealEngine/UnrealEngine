@@ -674,84 +674,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 					}
 				}
 
-				auto TryRemoveHiddenGeometry = [&OnComplete = OnComplete](
-					USkeletalMesh* Mesh,
-					const TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture>& HiddenFaceMaps,
-					TConstArrayView<FName> MaterialSlotsToProcess)
-				{
-					using namespace UE::MetaHuman::GeometryRemoval;
-
-					if (!Mesh || HiddenFaceMaps.Num() == 0)
-					{
-						return true;
-					}
-
-					TArray<FHiddenFaceMapImage> Images;
-					FText FailureReason;
-					if (!TryConvertHiddenFaceMapTexturesToImages(HiddenFaceMaps, Images, FailureReason))
-					{
-						TArray<FString> HiddenFaceMapNames;
-						Algo::Transform(HiddenFaceMaps, HiddenFaceMapNames, 
-							[](const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& Map)
-							{
-								return Map.Texture->GetPathName();
-							});
-
-						UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to convert hidden face map textures to images: {HiddenFaceMapNames}: {Reason}",
-							FString::Join(HiddenFaceMapNames, TEXT(", ")), FailureReason.ToString());
-
-						return false;
-					}
-
-					FHiddenFaceMapImage* ImageToUse = nullptr;
-					FHiddenFaceMapImage CombinedImage;
-					if (Images.Num() == 1)
-					{
-						ImageToUse = &Images[0];
-					}
-					else
-					{
-						if (!TryCombineHiddenFaceMaps(Images, CombinedImage, FailureReason))
-						{
-							TArray<FString> HiddenFaceMapNames;
-							Algo::Transform(HiddenFaceMaps, HiddenFaceMapNames, 
-								[](const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& Map)
-								{
-									return Map.Texture->GetPathName();
-								});
-
-							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to combine hidden face maps: {HiddenFaceMapNames}: {Reason}",
-								FString::Join(HiddenFaceMapNames, TEXT(", ")), FailureReason.ToString());
-							
-							return false;
-						}
-
-						ImageToUse = &CombinedImage;
-					}
-
-					// The image should be valid if this code is reached
-					check(ImageToUse != nullptr && ImageToUse->Image.GetNumPixels() > 0);
-
-					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-					const int32 NumLODs = Mesh->GetLODNum();
-
-					for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
-					{
-						if (!RemoveAndShrinkGeometry(
-							Mesh,
-							LODIndex,
-							*ImageToUse,
-							MaterialSlotsToProcess))
-						{
-							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to remove hidden geometry from {Mesh}", Mesh->GetPathName());
-							
-							return false;
-						}
-					}
-
-					return true;
-				};
-
 				TArray<FName> SkinMaterialSlots;
 				SkinMaterialSlots.Reserve(static_cast<int32>(EMetaHumanCharacterSkinMaterialSlot::Count));
 				for (EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
@@ -759,9 +681,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 					SkinMaterialSlots.Add(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot));
 				}
 
-				if (!TryRemoveHiddenGeometry(GeneratedAssets.FaceMesh, PipelineData.HeadHiddenFaceMaps, SkinMaterialSlots)
-					|| !TryRemoveHiddenGeometry(GeneratedAssets.BodyMesh, PipelineData.BodyHiddenFaceMaps, TConstArrayView<FName>()))
+				FText GeometryRemovalFailureReason;
+				if ((GeneratedAssets.FaceMesh && !UE::MetaHuman::GeometryRemoval::TryRemoveHiddenGeometry(GeneratedAssets.FaceMesh, PipelineData.HeadHiddenFaceMaps, GeometryRemovalFailureReason, SkinMaterialSlots))
+					|| (GeneratedAssets.BodyMesh && !UE::MetaHuman::GeometryRemoval::TryRemoveHiddenGeometry(GeneratedAssets.BodyMesh, PipelineData.BodyHiddenFaceMaps, GeometryRemovalFailureReason)))
 				{
+					UE_LOGF(LogMetaHumanDefaultEditorPipeline, Error, "Failed to remove hidden geometry: %ls", *GeometryRemovalFailureReason.ToString());
 					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 					return;
 				}
