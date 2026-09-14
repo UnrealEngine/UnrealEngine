@@ -1124,7 +1124,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		// Enforce that Private content can only be directly referenced by something within the same Mount Point
 		// This only applies to direct imports. Transitive imports (A -> PackageB.B, B -> B.Class -> PackageC) are
 		// allowed even for private content.
-		if ((ImportPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private) && DirectImports.Contains(Import))
+		if (!SaveContext.IsCooking() && (ImportPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private) && DirectImports.Contains(Import))
 		{
 			FName MountPointName = FPackageName::GetPackageMountPoint(PackageName);
 
