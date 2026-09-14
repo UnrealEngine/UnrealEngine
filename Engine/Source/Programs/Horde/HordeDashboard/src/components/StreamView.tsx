@@ -409,14 +409,17 @@ const StreamViewInner: React.FC = observer(() => {
 
    const aliasQueryParam = aliasParam ? `&alias=${encodeURIComponent(aliasParam)}` : "";
 
+   // Fill the Pivot button's content area, which otherwise sizes the anchor to the label text and nothing more
+   const pivotLinkStyle: React.CSSProperties = { color: modeColors.text, display: 'block', flex: '0 1 100%' };
+
    const pivotItems = filteredTabs.map(tab => {
       return <PivotItem headerText={tab.title} itemKey={tab.title} key={tab.title} onRenderItemLink={() => {
          if ((tab as GetJobsTabResponse).title === "Incremental") {
-            return <HoverCard cardOpenDelay={250} type={HoverCardType.plain} plainCardProps={{ onRenderPlainCard: onRenderPlainCard, renderData: tab }}>
-               <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={{ color: modeColors.text }}>{tab.title}</Link>
+            return <HoverCard cardOpenDelay={250} type={HoverCardType.plain} styles={{ host: { flex: '0 1 100%' } }} plainCardProps={{ onRenderPlainCard: onRenderPlainCard, renderData: tab }}>
+               <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={pivotLinkStyle}>{tab.title}</Link>
             </HoverCard>
          }
-         return <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={{ color: modeColors.text }}>{tab.title}</Link>
+         return <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={pivotLinkStyle}>{tab.title}</Link>
       }
       } />;
    });
@@ -441,8 +444,8 @@ const StreamViewInner: React.FC = observer(() => {
          } />
       )
    } else {
-      pivotItems.unshift(<PivotItem headerText="All" itemKey="all" key="pivot_item_all" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=all${aliasQueryParam}`} style={{ color: modeColors.text }}>All</Link>} />)
-      pivotItems.unshift(<PivotItem headerText="Summary" itemKey="summary" key="pivot_item_summary" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=summary${aliasQueryParam}`} style={{ color: modeColors.text }}>Summary</Link>} />)
+      pivotItems.unshift(<PivotItem headerText="All" itemKey="all" key="pivot_item_all" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=all${aliasQueryParam}`} style={pivotLinkStyle}>All</Link>} />)
+      pivotItems.unshift(<PivotItem headerText="Summary" itemKey="summary" key="pivot_item_summary" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=summary${aliasQueryParam}`} style={pivotLinkStyle}>Summary</Link>} />)
    }
 
    let findJobsItems: IContextualMenuProps = { items: [] };
@@ -543,11 +546,22 @@ const StreamViewInner: React.FC = observer(() => {
                            linkSize="normal"
                            linkFormat="links"
                            onLinkClick={(item, ev) => {
-                              if (item!.props.itemKey !== queryTab && !ev?.defaultPrevented) {
-                                 // Rendered links handle their own navigation. Handle other Pivot
-                                 // interactions here, such as selecting a tab from the overflow menu.
-                                 navigate(`/stream/${streamId}?tab=${encodeURIComponent(item!.props.itemKey!)}`);
+                              const itemKey = item?.props.itemKey;
+                              // The alias indicator is a hover only affordance rather than a real tab
+                              if (!itemKey || itemKey === queryTab || itemKey === "alias_indicator") {
+                                 return;
                               }
+                              // The rendered links navigate themselves, and the Pivot always preventDefaults so test the target instead
+                              const target = ev?.target;
+                              if (target instanceof Element && target.closest("a")) {
+                                 return;
+                              }
+                              // Match the rendered links, which leave a modified click alone rather than navigating
+                              if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) {
+                                 return;
+                              }
+                              // Handle other Pivot interactions, such as clicking an overflow menu row outside of its link
+                              navigate(`/stream/${streamId}?tab=${encodeURIComponent(itemKey)}${aliasQueryParam}`);
                            }}>
                            {pivotItems}
                         </Pivot>
