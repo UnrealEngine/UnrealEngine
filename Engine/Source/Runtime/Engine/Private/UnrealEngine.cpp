@@ -1076,9 +1076,9 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 		return;
 	}
 
-	static float GHDRMinLuminnanceLog10 = CVarHDRMinLuminanceLog10->GetValueOnAnyThread();
-	static float GHDRMidLuminnance = CVarHDRMidLuminance->GetValueOnAnyThread();
-	static int32 GHDRMaxLuminnance = CVarHDRMaxLuminance->GetValueOnAnyThread();
+	static float GHDRMinLuminanceLog10 = CVarHDRMinLuminanceLog10->GetValueOnAnyThread();
+	static float GHDRMidLuminance = CVarHDRMidLuminance->GetValueOnAnyThread();
+	static int32 GHDRMaxLuminance = CVarHDRMaxLuminance->GetValueOnAnyThread();
 	static float GHDRSceneColorMultiplier = CVarHDRSceneColorMultiplier->GetValueOnAnyThread();
 	static float GHDRGamutCompression = CVarHDRGamutCompression->GetValueOnAnyThread();
 	static int32 GDisplayNitLevel = 1000;
@@ -1111,9 +1111,9 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 		}
 	}
 
-	if(bIsHDREnabled != GRHIIsHDREnabled || !FMath::IsNearlyEqual(GHDRMinLuminnanceLog10, CVarHDRMinLuminanceLog10->GetValueOnAnyThread())
-		|| !FMath::IsNearlyEqual(GHDRMidLuminnance, CVarHDRMidLuminance->GetValueOnAnyThread())
-		|| (GHDRMaxLuminnance != CVarHDRMaxLuminance->GetValueOnAnyThread()) || (DisplayNitLevel != GDisplayNitLevel)
+	if(bIsHDREnabled != GRHIIsHDREnabled || !FMath::IsNearlyEqual(GHDRMinLuminanceLog10, CVarHDRMinLuminanceLog10->GetValueOnAnyThread())
+		|| !FMath::IsNearlyEqual(GHDRMidLuminance, CVarHDRMidLuminance->GetValueOnAnyThread())
+		|| (GHDRMaxLuminance != CVarHDRMaxLuminance->GetValueOnAnyThread()) || (DisplayNitLevel != GDisplayNitLevel)
 		|| !FMath::IsNearlyEqual(GHDRSceneColorMultiplier, CVarHDRSceneColorMultiplier->GetValueOnAnyThread())
 		|| !FMath::IsNearlyEqual(GHDRGamutCompression, CVarHDRGamutCompression->GetValueOnAnyThread())
 		)
@@ -1122,9 +1122,9 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 
 		// Now set the HDR setting.
 		GRHIIsHDREnabled = bIsHDREnabled;
-		GHDRMinLuminnanceLog10 = CVarHDRMinLuminanceLog10->GetValueOnAnyThread();
-		GHDRMidLuminnance = CVarHDRMidLuminance->GetValueOnAnyThread();
-		GHDRMaxLuminnance = CVarHDRMaxLuminance->GetValueOnAnyThread();
+		GHDRMinLuminanceLog10 = CVarHDRMinLuminanceLog10->GetValueOnAnyThread();
+		GHDRMidLuminance = CVarHDRMidLuminance->GetValueOnAnyThread();
+		GHDRMaxLuminance = CVarHDRMaxLuminance->GetValueOnAnyThread();
 		GHDRSceneColorMultiplier = CVarHDRSceneColorMultiplier->GetValueOnAnyThread();
 		GHDRGamutCompression = CVarHDRGamutCompression->GetValueOnAnyThread();
 		GDisplayNitLevel = DisplayNitLevel;
