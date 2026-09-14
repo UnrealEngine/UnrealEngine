@@ -230,6 +230,7 @@ namespace verse
 		ValidProxies.Reset();
 		BodiesWithPriorContacts.Reset();
 		ProxyToBody.Reset();
+		LastProcessedCollisionTime = -1.0;
 	}
 
 	FPhysScene* FVersePhysicsScene::GetFPhysScene()
@@ -337,6 +338,26 @@ namespace verse
 	void FVersePhysicsScene::OnCollision(const Chaos::FCollisionEventData& CollisionEventData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePhysicsScene::OnCollision);
+
+		// FVersePhysicsScene::OnCollision called per GT tick. 
+		// 
+		// If GT ticks more than PT: Only the first call after a PT tick has data. Further calls have 
+		// FCollisionEventData with data emptied out. LastProcessedCollisionTime skips those so we 
+		// don't see "no data" and incorrectly conclude "collisions have stopped -> fire collision exit events!" 
+		// 
+		// If PT ticks more than GT: FCollisionEventData has every PT step's data since the last call, merged. 
+		// A PT contact that starts and stops within a GT tick collapses to one enter. Acceptable since GT normally 
+		// ticks more than PT and this'll be fixed when StateStream is implemented; GT and PT then run fixed tick. 
+		// 
+		// Note: If you observe CollisionTime alternating between a rising value and a constant one, Chaos
+		// rotates two update objects and only one is still being written (FDoubleBuffer); Gets filtered out by 
+		// LastProcessedCollisionTime. You can observe this via static_cast<const void*>(&CollisionEventData)
+		const Chaos::FReal CollisionTime = CollisionEventData.CollisionData.TimeCreated;
+		if (CollisionTime <= LastProcessedCollisionTime)
+		{
+			return;
+		}
+		LastProcessedCollisionTime = CollisionTime;
 
 		// Bodies involved in this frame's collisions, derived from Chaos's existing
 		// proxy-to-indices map. This is O(num colliding proxies), not O(num scene bodies).

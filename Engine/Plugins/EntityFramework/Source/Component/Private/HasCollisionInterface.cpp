@@ -598,8 +598,9 @@ namespace verse
 		subscribable_event_intrnl& CollisionExitedEventSubscribable = *Cast<subscribable_event_intrnl>(CollisionExitedEventImpl.Get().GetObject().Get());
 
 		// Skip the per-frame collision rebuild and signal pass when no Verse code is
-		// listening. Drop prior state so a future subscriber sees fresh "enter" events
-		// rather than stale "exit" events - matches the FindOverlaps early-out behaviour.
+		// listening. Drop prior state, and have the next callback that does have listeners prime
+		// itself from whatever is touching then, so a new subscriber does not get an "enter" for a
+		// contact that already existed - see bPrimeCollisionStateOnNextCallback.
 		if (!CollisionEnteredEventSubscribable.HasListeners() &&
 			!CollisionEventSubscribable.HasListeners() &&
 			!CollisionExitedEventSubscribable.HasListeners())
@@ -609,11 +610,40 @@ namespace verse
 			// AddReferencedObjects - until some later frame that has listeners again.
 			PrevCollisions.Reset();
 			CurrCollisions.Reset();
+			bPrimeCollisionStateOnNextCallback = true;
 			return;
 		}
 
 		// Get lists of currently touching components and parts
 		UpdateCurrCollisions(CollisionEventData);
+
+		// If we just subscribed, PrevCollisions is empty. To avoid "PrevCollisions = empty, CurrCollisions = not empty -> We
+		// just entered!", we have to defer a frame, as we don't have a way to ask "go back in time, were we colliding with
+		// anything?" to fill PrevCollisions. Fill PrevCollisions with what information we know (CurrCollisions) and wait until next frame.
+		if (bPrimeCollisionStateOnNextCallback)
+		{
+			bPrimeCollisionStateOnNextCallback = false;
+			Swap(PrevCollisions, CurrCollisions);
+
+			// Nobody signalled these hits, and AddReferencedObjects does not report them, so they must
+			// not outlive the frame that built them - same reason as the loop after the signalling
+			// passes below. Only the target identity is needed next frame.
+			for (TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
+			{
+				for (TPair<TObjectPtr<mesh_part>, FPartCollision>& PrevPartHits : PrevCollision.Value.MeshPartHits)
+				{
+					PrevPartHits.Value.Hits.Reset();
+				}
+			}
+
+			// If we still have anything to track, ask the scene to re-dispatch us next frame
+			// so we can fire exit events even if no collisions involve us next frame.
+			if (PrevCollisions.Num() > 0 && RigidBody != nullptr)
+			{
+				RigidBody->NotifyHadContactThisFrame();
+			}
+			return;
+		}
 
 		// Signalling from here on. The loops below hold an iterator into CurrCollisions and a raw
 		// FCollision* into PrevCollisions across their Signal calls, so a listener reaching
@@ -853,6 +883,7 @@ namespace verse
 		}
 
 		bResetTrackedContactsPending = false;
+		bPrimeCollisionStateOnNextCallback = false;
 
 		// Called when overlap or collision processing stops. Only the per-frame updates retire these
 		// entries, so without this they would stay tracked - and rooted by AddReferencedObjects - for

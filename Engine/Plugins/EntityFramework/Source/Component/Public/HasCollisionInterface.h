@@ -123,6 +123,9 @@ namespace verse
 		TMap<TObjectPtr<component>, FCollision> CurrCollisions;
 		TMap<TObjectPtr<component>, FCollision> PrevCollisions;
 
+		// Stores if we just began having subscribers to collision events
+		bool bPrimeCollisionStateOnNextCallback = false;
+
 		// Set while FindOverlaps or OnCollisionCallback is signalling Verse. Signal invokes subscribers
 		// inline, so "disable my collision when I get hit" reaches ResetTrackedContacts while those
 		// passes still hold iterators and raw pointers into the containers above. It defers to this flag

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/Real.h"
 #include "Engine/World.h"
 #include "Collision/CollisionVolume.h"
 #include "RigidPhysicsCoreFwd.h"
@@ -130,6 +131,10 @@ namespace verse
 		// state. They must be re-dispatched even if absent from this frame's collision data
 		// so they can emit exit events. Populated via NotifyBodyHadContactThisFrame.
 		TSet<FVerseRigidBody*> BodiesWithPriorContacts;
+
+		// CollisionData.TimeCreated of the last collision-event buffer OnCollision processed
+		// Used to skip GT ticks where PT didn't advance
+		Chaos::FReal LastProcessedCollisionTime = -1.0;
 
 		// HACK: until we have verse volumes for every collision shape in a rigid body
 		collision_volume_internal* GetDummyVolume(int Index);

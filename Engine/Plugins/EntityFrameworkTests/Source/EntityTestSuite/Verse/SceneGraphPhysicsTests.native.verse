@@ -63,6 +63,7 @@ TestPhysicsHook<epic_internal> := module:
         Test_CanAffectNavigationIsIndependentOfCollidable
         Test_SetDynamicDoesntDropTransform_Instantiation
         Test_SetDynamicDoesntDropTransform_Teleportation
+        Test_CollisionEventsFreeFall
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -98,6 +99,7 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_CanAffectNavigationIsIndependentOfCollidable => "Test_CanAffectNavigationIsIndependentOfCollidable"
             physics_test.Test_SetDynamicDoesntDropTransform_Instantiation => "Test_SetDynamicDoesntDropTransform_Instantiation"
             physics_test.Test_SetDynamicDoesntDropTransform_Teleportation => "Test_SetDynamicDoesntDropTransform_Teleportation"
+            physics_test.Test_CollisionEventsFreeFall => "Test_CollisionEventsFreeFall"
         if:
             String := Mapping[In]
         then:
@@ -413,6 +415,8 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SetDynamicDoesntDropTransform_Instantiation()
                 physics_test.Test_SetDynamicDoesntDropTransform_Teleportation =>
                     set Result = Test_SetDynamicDoesntDropTransform_Teleportation()
+                physics_test.Test_CollisionEventsFreeFall =>
+                    set Result = Test_CollisionEventsFreeFall()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -724,10 +728,11 @@ TestPhysicsHook<epic_internal> := module:
         # has_collision
         # ----------------------------------------------------------------------
 
+        # Enters and exits only, shared by the Test_SourceMeshPart_*/Test_TargetMeshPart_* testcases.
+        # Test_CollisionEvents keeps its own Test_CollisionEvents_HitsHistory, which records continuing
+        # collisions too.
         @experimental
         var HitsHistoryEnteredExited<private>:[]hit_history_entry = array{}
-        @experimental
-        var HitsHistoryCollision<private>:[]hit_history_entry = array{}
 
         @experimental
         GeneratorToHitsEntries<private>(Hits:generator(collision_hit), Type:hit_history_type):[]hit_history_entry = 
@@ -736,10 +741,6 @@ TestPhysicsHook<epic_internal> := module:
         @experimental
         Test_CollisionEvents_CollisionEntered<private>(Hits:generator(collision_hit)):void = 
             set HitsHistoryEnteredExited += GeneratorToHitsEntries(Hits, hit_history_type.CollisionEntered)
-
-        @experimental
-        Test_CollisionEvents_CollisionEvent<private>(Hits:generator(collision_hit)):void = 
-            set HitsHistoryCollision += GeneratorToHitsEntries(Hits, hit_history_type.Collision)
 
         @experimental
         Test_CollisionEvents_CollisionExited<private>(Hits:generator(collision_hit)):void =
@@ -760,23 +761,73 @@ TestPhysicsHook<epic_internal> := module:
         Test_Overlap_Exited<private>(Hits:generator(overlap_hit)):void =
             set OverlapHistory += GeneratorToOverlapEntries(Hits, overlap_history_type.OverlapExited)
 
-        @experimental 
-        Test_CollisionEvents<epic_internal>()<suspends>:test_physics_result = 
-            # Temp disabled: Known (UE-368790)
-            # Passes when run on its own in the editor, but fails headless and is flaky in CI, so it
-            # is the environment rather than the product. The first check to fail is the continuous
-            # CollisionEvent reporting nothing; enter and exit events do fire headless, as
-            # CollisionEventMeshPartFiltering and TargetMeshPart_CollisionExitIsPerPart show.
-            return Succeed(?AdditionalInfo := "Test_CollisionEvents is disabled skipping...")
-            <#
+        @experimental
+        GatherTest_CollisionEvents_HitsHistoryDebugInfo<epic_internal>():string =
+            var Ret:string = "\n"
+            CollisionEnteredCount:int = (for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.CollisionEntered) do Hit).Length
+            CollisionExitedCount:int = (for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.CollisionExited) do Hit).Length
+            CollisionCount:int = (for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.Collision) do Hit).Length
+            set Ret += "CollisionEnteredCount: {CollisionEnteredCount}\n"
+            set Ret += "CollisionExitedCount: {CollisionExitedCount}\n"
+            set Ret += "CollisionCount: {CollisionCount}\n"
+
+            var PrevEntry:string = "";
+            var DuplicateCounter:int = 0
+
+            for:
+                I := 0..Test_CollisionEvents_HitsHistory.Length-1
+                Hit := Test_CollisionEvents_HitsHistory[I]
+            do:
+                Type:string = case (Hit.Type):
+                    hit_history_type.CollisionEntered => "CollisionEntered"
+                    hit_history_type.Collision => "Collision"
+                    hit_history_type.CollisionExited => "CollisionExited"
+                    _ => "Unknown"
+                # Read through SourceMeshHit/TargetMeshHit
+                SourceComponent:string = if (C := Hit.Hit.SourceMeshHit.GetMeshComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
+                SourceMeshPart:string = if (C := Hit.Hit.SourceMeshHit.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
+                TargetComponent:string = if (C := Hit.Hit.TargetMeshHit.GetMeshComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
+                TargetMeshPart:string = if (C := Hit.Hit.TargetMeshHit.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
+                var NewEntry:string = ""
+                set NewEntry += "Type: {Type}:\n"
+                set NewEntry += "Source component: {SourceComponent}\n"
+                set NewEntry += "Source mesh_part: {SourceMeshPart}\n"
+                set NewEntry += "Target component: {TargetComponent}\n"
+                set NewEntry += "Target mesh_part: {TargetMeshPart}\n"
+                if(NewEntry <> PrevEntry):
+                    if(DuplicateCounter > 1):
+                        set Ret += "x{DuplicateCounter}\n"
+                    set PrevEntry = NewEntry
+                    set Ret += NewEntry
+                    set DuplicateCounter = 0
+                else:
+                    set DuplicateCounter += 1
+            if(DuplicateCounter > 1):
+                set Ret += "x{DuplicateCounter}\n"
+            return Ret
+
+        # All collision events: Entered, exited, continuing.
+        @experimental
+        var Test_CollisionEvents_HitsHistory<private>:[]hit_history_entry = array{}
+        @experimental
+        Test_CollisionEvents_Gather_CollisionEvents_CollisionEntered<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_HitsHistory += GeneratorToHitsEntries(Hits, hit_history_type.CollisionEntered)
+        @experimental
+        Test_CollisionEvents_Gather_CollisionEvents_CollisionEvent<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_HitsHistory += GeneratorToHitsEntries(Hits, hit_history_type.Collision)
+        @experimental
+        Test_CollisionEvents_Gather_CollisionEvents_CollisionExited<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_HitsHistory += GeneratorToHitsEntries(Hits, hit_history_type.CollisionExited)
+        @experimental
+        CollisionEventsTestImpl<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
                 # Init
-                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0} + LocationOffset)
                 LeftRightGroundEntity:entity = entity{}
                 Transform:transform = transform:
-                    Translation := vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                    Translation := LocationOffset
                     Scale := vector3{Left:=100.0,Up:=1.0,Forward:=100.0}
                 LeftRightGroundEntity.SetLocalTransform(Transform)
                 LeftRightCubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := LeftRightGroundEntity}
@@ -787,39 +838,141 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 SphereMesh.Body.SetDynamic(true)
                 # Only subscribe once the system has come to rest
-                Sleep(1.0)
-                set TestEventListeners += array{ SphereMesh.Body.GetBeginCollideEvent().Subscribe(Test_CollisionEvents_CollisionEntered) }
-                set TestEventListeners += array{ SphereMesh.Body.GetCollisionEvent().Subscribe(Test_CollisionEvents_CollisionEvent) }
-                set TestEventListeners += array{ SphereMesh.Body.GetEndCollideEvent().Subscribe(Test_CollisionEvents_CollisionExited) }
+                block:
+                    if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        Cond := cond_rest_timeout:
+                            Dyn := SphereMeshDyn
+                            Timeout := 5.0
+                        CondSuccess:logic = Cond.Await()
+                        if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
+                    else:
+                        return Fail("SphereMesh.Body not has_dynamics.")
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginCollisionEvent().Subscribe(Test_CollisionEvents_Gather_CollisionEvents_CollisionEntered) }
+                set TestEventListeners += array{ SphereMesh.Body.GetCollisionEvent().Subscribe(Test_CollisionEvents_Gather_CollisionEvents_CollisionEvent) }
+                set TestEventListeners += array{ SphereMesh.Body.GetEndCollisionEvent().Subscribe(Test_CollisionEvents_Gather_CollisionEvents_CollisionExited) }
                 # Starting from the left, roll to the right
-                SphereMesh.Body.SetAngularVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=20.0})
-                Sleep(2.0)
-                # CollisionEvent
-                if (HitsHistoryCollision.Length = 0) then return Fail("CollisionEvent isn't triggering")
-                if (HitsHistoryCollision.Length < 5) then return Fail("Fewer CollisionEvent's than expected") # Dependent on tick rate, but it should be quite a few. 
-                # Target and source components
-                for:
-                    Entry : HitsHistoryEnteredExited
-                do:
-                    CollisionVolumes := Entry.Hit.CollisionVolumes
-                    if (CollisionVolumes.SourceComponent <> SphereMesh) then return Fail("Expected all SourceComponent to be SphereMesh. SourceComponent = {ToDiagnostic(CollisionVolumes.SourceComponent).String}. SphereMesh = {ToDiagnostic(SphereMesh).String}")
-                    if (CollisionVolumes.TargetComponent <> LeftRightCubeMesh) then return Fail("Expected all TargetComponent to be LeftRightCubeMesh. TargetComponent = {ToDiagnostic(CollisionVolumes.TargetComponent).String}. LeftRightCubeMesh = {ToDiagnostic(LeftRightCubeMesh).String}")
-
-                # Entered/Exited
+                SphereMesh.Body.SetAngularVelocity(vector3{Forward:=20.0})
+                # Wait until we roll from LeftRightCubeMesh.Left into LeftRightCubeMesh.Right
+                block:
+                    Cond := cond_comparison_timeout(entity, float):
+                        Timeout := 5.0
+                        Data := SphereMesh.Entity
+                        GetA := EntityGetTransformLeftAxis
+                        ABComparison := ABComparisonLtFloat
+                        B := -100.0 + LocationOffset.Left
+                    CondSuccess:logic = Cond.Await()
+                    if(not CondSuccess?) then return Fail("cond_comparison_timeout EntityGetTransformLeftAxis timeout.")
+                # Filtered arrays
+                var Test_CollisionEvents_HitsHistoryEntered:[]hit_history_entry = for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.CollisionEntered) do Hit
+                var Test_CollisionEvents_HitsHistoryExited:[]hit_history_entry = for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.CollisionExited) do Hit
+                var Test_CollisionEvents_HitsHistoryCollision:[]hit_history_entry = for(Hit : Test_CollisionEvents_HitsHistory, Hit.Type = hit_history_type.Collision) do Hit
+                if (Test_CollisionEvents_HitsHistoryEntered.Length = 0) then return Fail("CollisionEnteredEvent isn't triggering.")
+                if (Test_CollisionEvents_HitsHistoryExited.Length = 0) then return Fail("CollisionExitedEvent isn't triggering.")
+                if (Test_CollisionEvents_HitsHistoryCollision.Length = 0) then return Fail("CollisionEvent isn't triggering.")
+                # We were at rest when we subscribed. Hence, we missed the LeftRightCubeMesh.Left "entered" event and should only
+                # see an "entering LeftRightCubeMesh.Right" and "exiting LeftRightCubeMesh.Left", the order of which is undefined and so does not matter.
                 if:
-                    First := HitsHistoryEnteredExited[0]
-                    Second := HitsHistoryEnteredExited[1]
-                    Third := HitsHistoryEnteredExited[2]
+                    Test_CollisionEvents_HitsHistoryEntered.Length = 1
+                    Test_CollisionEvents_HitsHistoryExited.Length = 1
+                    EnteredHit := Test_CollisionEvents_HitsHistoryEntered[0]
+                    ExitedHit := Test_CollisionEvents_HitsHistoryExited[0]
                 then:
-                    # I don't think we guarantee anything about the entered/exited ordering here, since it's a rolling sphere so the entered/exited occurs at the same time. 
-                    if (First.Type = Second.Type) then return Fail("1st/2nd entries are both {Second.Type}. One should be entered, the other exited.")
-                    # TODO: Check CollisionVolumes.SourceVolume's once implemented
-                else: 
-                    return Fail("Too few/many entered/exited. There should be 2 (got {HitsHistoryEnteredExited.Length}): 1 entered + 1 exited as we roll from Left mesh_part to Right mesh_part. Got: {Concatenate(for (Entry : HitsHistoryEnteredExited) do ToString(Entry.Type) + " ")}")
+                    if (Test_CollisionEvents_HitsHistoryCollision.Length < 5) then return Fail("Fewer CollisionEvent's than expected.") # Dependent on tick rate, but it should be quite a few.
+                    # Check mesh_hit data is filled
+                    for:
+                        I := 0..Test_CollisionEvents_HitsHistory.Length-1
+                        Entry := Test_CollisionEvents_HitsHistory[I]
+                    do:
+                        # mesh_component's filled
+                        if(SourceComponent := Entry.Hit.SourceMeshHit.GetMeshComponent[]):
+                            if(SourceComponent <> SphereMesh) then return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshComponent[] wasn't SphereMesh. SourceComponent = {ToDiagnostic(SourceComponent).String}. SphereMesh = {ToDiagnostic(SphereMesh).String}")
+                        else return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshComponent[] failed")
+                        if(TargetComponent := Entry.Hit.TargetMeshHit.GetMeshComponent[]):
+                            if(TargetComponent <> LeftRightCubeMesh) then return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshComponent[] wasn't LeftRightCubeMesh. TargetComponent = {ToDiagnostic(TargetComponent).String}. LeftRightCubeMesh = {ToDiagnostic(LeftRightCubeMesh).String}")
+                        else return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshComponent[] failed")
+                        # mesh_part's filled
+                        if(SourceMeshPart := Entry.Hit.SourceMeshHit.GetMeshPart[]):
+                            if(SourceMeshPart <> SphereMesh.Body) then return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshPart[] wasn't SphereMesh.Body. SourceMeshPart = {ToDiagnostic(SourceMeshPart).String}. SphereMesh.Body = {ToDiagnostic(SphereMesh.Body).String}")
+                        else return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshPart[] failed")
+                        if(TargetMeshPart := Entry.Hit.TargetMeshHit.GetMeshPart[]):
+                            if(TargetMeshPart <> LeftRightCubeMesh.Left and TargetMeshPart <> LeftRightCubeMesh.Right) then return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshPart[] wasn't LeftRightCubeMesh.Left or LeftRightCubeMesh.Right. TargetMeshPart = {ToDiagnostic(TargetMeshPart).String}. LeftRightCubeMesh.Left = {ToDiagnostic(LeftRightCubeMesh.Left).String}. LeftRightCubeMesh.Right = {ToDiagnostic(LeftRightCubeMesh.Right).String}")
+                        else return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshPart[] failed")
+                else:
+                    return Fail("Too many entered/exited. There should be one enter, one exit. Got: {Test_CollisionEvents_HitsHistoryEntered.Length} entered, {Test_CollisionEvents_HitsHistoryExited.Length} exit")
                 return Succeed()
-
             return Fail("Failed to find simulation entity")
-            #>
+        @experimental
+        Test_CollisionEvents<epic_internal>()<suspends>:test_physics_result =
+            Ret:test_physics_result = CollisionEventsTestImpl()
+            if(not Ret.Success?):
+                set Ret.What += GatherTest_CollisionEvents_HitsHistoryDebugInfo()
+            set Test_CollisionEvents_HitsHistory = array{}
+            return Ret
+
+        # Like Test_CollisionEvents, but testing that optimizations haven't broken the free fall case (subscribing while in motion)
+        var Test_CollisionEvents_FreeFall_CollisionEnteredTriggered:logic = false
+        @experimental
+        Test_CollisionEvents_FreeFall_CollisionEntered<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_FreeFall_CollisionEnteredTriggered = true
+        var Test_CollisionEvents_FreeFall_CollisionTriggered:logic = false
+        @experimental
+        Test_CollisionEvents_FreeFall_Collision<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_FreeFall_CollisionTriggered = true
+        var Test_CollisionEvents_FreeFall_CollisionExitedTriggered:logic = false
+        @experimental
+        Test_CollisionEvents_FreeFall_CollisionExited<private>(Hits:generator(collision_hit)):void =
+            set Test_CollisionEvents_FreeFall_CollisionExitedTriggered = true
+        @experimental
+        Test_CollisionEventsFreeFall<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereStartingPosition:vector3 := vector3{Left:=100.0,Up:=500.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, SphereStartingPosition)
+                LeftRightGroundEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := LocationOffset
+                    Scale := vector3{Left:=100.0,Up:=1.0,Forward:=100.0}
+                LeftRightGroundEntity.SetLocalTransform(Transform)
+                LeftRightCubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := LeftRightGroundEntity}
+                LeftRightGroundEntity.AddComponents(array{LeftRightCubeMesh})
+                Sim.AddEntities(array{LeftRightGroundEntity})
+                # Add the created LeftRightGroundEntity to be cleaned up after test execution.
+                set TestEntities += array{LeftRightGroundEntity}
+                # Run
+                SphereMesh.Body.SetDynamic(true)
+                set TestEventListeners += array{ SphereMesh.Body.GetBeginCollisionEvent().Subscribe(Test_CollisionEvents_FreeFall_CollisionEntered) }
+                set TestEventListeners += array{ SphereMesh.Body.GetCollisionEvent().Subscribe(Test_CollisionEvents_FreeFall_Collision) }
+                set TestEventListeners += array{ SphereMesh.Body.GetEndCollisionEvent().Subscribe(Test_CollisionEvents_FreeFall_CollisionExited) }
+                # Wait until physics has ticked a bit
+                block:
+                    Cond := cond_comparison_timeout(entity, float):
+                        Timeout := 5.0
+                        Data := SphereMesh.Entity
+                        GetA := EntityGetTransformUpAxis
+                        ABComparison := ABComparisonLtFloat
+                        B := SphereStartingPosition.Up - 10.0
+                    CondSuccess:logic = Cond.Await()
+                    if(not CondSuccess?) then return Fail("cond_comparison_timeout EntityGetTransformLeftAxis timeout.")
+                if(Test_CollisionEvents_FreeFall_CollisionEnteredTriggered?) then return Fail("Collision entered event triggered too early")
+                if(Test_CollisionEvents_FreeFall_CollisionTriggered?) then return Fail("Collision event triggered too early")
+                if(Test_CollisionEvents_FreeFall_CollisionExitedTriggered?) then return Fail("Collision exited event triggered too early")
+                # Wait for the system to come to rest
+                block:
+                    if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        Cond := cond_rest_timeout:
+                            Dyn := SphereMeshDyn
+                            Timeout := 5.0
+                        CondSuccess:logic = Cond.Await()
+                        if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
+                    else:
+                        return Fail("SphereMesh.Body not has_dynamics.")
+                if(not Test_CollisionEvents_FreeFall_CollisionEnteredTriggered?) then return Fail("Collision entered event never triggered")
+                if(not Test_CollisionEvents_FreeFall_CollisionTriggered?) then return Fail("Collision event never triggered")
+                if(not Test_CollisionEvents_FreeFall_CollisionExitedTriggered?) then return Fail("Collision exited event never triggered")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
 
         # Test collision events filtering to their relevant parts. Eg: If left_right_cube_mesh_component.Left collides, left_right_cube_mesh_component.Right doesn't fire its collision events.
         var CollisionEventMeshPartFiltering_WasLeftHit:logic = false
@@ -838,10 +991,10 @@ TestPhysicsHook<epic_internal> := module:
                 Sim := Entity.GetSimulationEntity[]
             then:
                 # Init
-                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=100.0,Up:=150.0} + LocationOffset)
                 LeftRightGroundEntity:entity = entity{}
                 Transform:transform = transform:
-                    Translation := vector3{Left:=0.0,Up:=0.0,Forward:=0.0} + LocationOffset
+                    Translation := LocationOffset
                     Scale := vector3{Left:=100.0,Up:=1.0,Forward:=100.0}
                 LeftRightGroundEntity.SetLocalTransform(Transform)
                 LeftRightCubeMesh:left_right_cube_mesh_component = left_right_cube_mesh_component{Entity := LeftRightGroundEntity}
