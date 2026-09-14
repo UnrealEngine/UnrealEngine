@@ -48,12 +48,12 @@ namespace UE::Cook
 
 // Controls for parallel incremental-cook key computation in FGraphSearch::TickExploration.
 // See FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel.
-static bool GCookIncrementalKeyParallel = false;
+static bool GCookIncrementalKeyParallel = true;
 static FAutoConsoleVariableRef CVarCookIncrementalKeyParallel(
 	TEXT("cook.IncrementalKeyParallel"),
 	GCookIncrementalKeyParallel,
 	TEXT("If true, incremental-cook dependency keys for each wave of ready vertices are ")
-	TEXT("computed in parallel before the serial exploration loop consumes them. If false (default), they are ")
+	TEXT("computed in parallel before the serial exploration loop consumes them. If false, they are ")
 	TEXT("computed lazily on the scheduler thread."),
 	ECVF_Default);
 
