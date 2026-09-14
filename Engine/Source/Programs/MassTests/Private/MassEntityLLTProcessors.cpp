@@ -272,7 +272,10 @@ ESubsequentsMode::Type FMassLLTPhaseTickTask::GetSubsequentsMode()
 void FMassLLTPhaseTickTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMassLLTPhaseTickTask);
-	PhaseManager->TriggerPhase(Phase, DeltaTime, MyCompletionGraphEvent);
+	// CurrentThread is what teaches FPhaseCoordinator the queue this driver runs phases on; dropping it leaves
+	// DriverQueue at its Initialize default, so deferred requests that name no queue resolve to the main
+	// game-thread queue rather than the one the driver pumps.
+	PhaseManager->TriggerPhase(Phase, DeltaTime, MyCompletionGraphEvent, CurrentThread);
 }
 
 //----------------------------------------------------------------------//
