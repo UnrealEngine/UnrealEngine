@@ -2,6 +2,7 @@
 
 #include "MassCharacterUtils.h"
 
+#include "Algo/Transform.h"
 #include "BoneIndices.h"
 #include "MassCharacterTypes.h"
 #include "ReferenceSkeleton.h"
@@ -9,6 +10,8 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "RenderingThread.h"
+#include "SkeletalMeshTypes.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::MassCharacters
 {
@@ -105,8 +108,21 @@ namespace UE::MassCharacters
 			}
 		}
 
-		// Flush rendering commands if we released any SkinWeight buffers just before modifying and re-uploading them
-		if (bAnyResourcesReleased)
+		// Tear down render state for any component actively using any of these meshes
+		TOptional<FSkinnedMeshComponentRecreateRenderStateContext> RecreateRenderStateContext;
+		if (MeshDatas.Num() > 0)
+		{
+			//TODO store conversion data in SoA to avoid copy?
+			TArray<USkinnedAsset*> ModifiedMeshes;
+			ModifiedMeshes.Reserve(MeshDatas.Num());
+			Algo::Transform(MeshDatas, ModifiedMeshes, &FUnifiedBoneMapConversionData::Mesh);
+
+			RecreateRenderStateContext.Emplace(MakeArrayView(ModifiedMeshes));
+		}
+
+		// Flush rendering commands if we released any SkinWeight buffers just before modifying and re-uploading them.
+		// NOTE: FSkinnedMeshComponentRecreateRenderStateContext will call FlushRenderingCommands internally if any components are found. Skip this one if that happened
+		if (bAnyResourcesReleased && (!RecreateRenderStateContext.IsSet() || (RecreateRenderStateContext->NumComponents() == 0)))
 		{
 			FlushRenderingCommands();
 		}
@@ -177,23 +193,9 @@ namespace UE::MassCharacters
 				*MeshData.RenderData->OwnerName.ToString(), MeshData.RenderData->GetUnifiedBoneMap().Num(), MeshData.NumMeshBones);
 		}
 
+		// Recreate render state for all components using these meshes
+		RecreateRenderStateContext.Reset();
+
 		UE_LOGF(LogMassCharacters, Verbose, "Converted %d/%d SkeletalMesh assets to unified bone maps", MeshDatas.Num(), Meshes.Num());
-
-		// All existing components with any of the converted meshes needs to have render state recreated, otherwise
-		// FSkeletalMeshObjectLOD::UnifiedBoneBuffer will be out of sync with FSkeletalMeshRenderData::HasUnifiedBoneMap
-		for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
-		{
-			TObjectPtr<USkeletalMesh> SkeletalMeshAsset = Cast<USkeletalMesh>(It->GetSkinnedAsset());
-			bool bMatchMesh = MeshDatas.ContainsByPredicate(
-				[SkeletalMeshAsset](const FUnifiedBoneMapConversionData& MeshData)
-				{
-					return MeshData.Mesh == SkeletalMeshAsset;
-				});
-
-			if (bMatchMesh)
-			{
-				It->MarkRenderStateDirty();
-			}
-		}
 	}
 }
