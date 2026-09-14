@@ -21,6 +21,11 @@ extern "C" NTSTATUS NTAPI NtQueryFullAttributesFile(const OBJECT_ATTRIBUTES *att
 #include <execinfo.h>
 #include <sys/time.h>
 #endif
+#if PLATFORM_LINUX
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#include <linux/fs.h>
+#endif
 
 #if PLATFORM_MAC
 #include <mach-o/dyld.h>
@@ -894,9 +899,106 @@ namespace uba
 		}
 		UBA_ASSERTF(false, TC("CopyFileW failed on %s - Error handling not implemented (%s)"), existingFileName, strerror(errno));
 		return false;
-#else
+#elif PLATFORM_LINUX
+		int sourceFd = open(existingFileName, O_RDONLY | O_CLOEXEC);
+		if (sourceFd < 0) return false;
+		auto closeSource = MakeGuard([&]() { close(sourceFd); });
+		struct stat info;
+		if (fstat(sourceFd, &info) != 0) return false;
+		int targetFd = open(newFileName, O_WRONLY | O_CREAT | O_CLOEXEC |
+			(bFailIfExists ? O_EXCL : 0), info.st_mode & 0777);
+		if (targetFd < 0) return false;
+		struct stat targetInfo;
+		if (fstat(targetFd, &targetInfo) != 0 ||
+			(info.st_dev == targetInfo.st_dev && info.st_ino == targetInfo.st_ino))
+		{
+			close(targetFd);
+			errno = EINVAL;
+			return false;
+		}
+		bool success = false;
+		auto closeTarget = MakeGuard([&]() {
+			int error = errno;
+			close(targetFd);
+			if (!success && bFailIfExists) unlink(newFileName);
+			errno = error;
+		});
 
-		UBA_ASSERTF(false, TC("CopyFileW not implemented (From %s to %s)"), existingFileName, newFileName);
+		// Optional fast path; correctness never depends on reflink support.
+		#ifndef FICLONE
+		#define FICLONE _IOW(0x94, 9, int)
+		#endif
+		if (ftruncate(targetFd, 0) != 0) return false;
+		if (ioctl(targetFd, FICLONE, sourceFd) != 0)
+		{
+			if (ftruncate(targetFd, info.st_size) != 0) return false;
+			std::unique_ptr<u8[]> ownedBuffer;
+			bool sparse = true, kernelCopy = true;
+			off_t position = 0;
+			while (position < info.st_size)
+			{
+				off_t data = position, end = info.st_size;
+				if (sparse)
+				{
+					data = lseek(sourceFd, position, 3 /* SEEK_DATA */);
+					if (data == -1)
+					{
+						if (errno == ENXIO) break;
+						if (errno != EINVAL && errno != EOPNOTSUPP) return false;
+						sparse = false;
+						data = position;
+					}
+					else
+					{
+						end = lseek(sourceFd, data, 4 /* SEEK_HOLE */);
+						if (end == -1) return false;
+						end = Min(end, info.st_size);
+						if (end <= data) { errno = EIO; return false; }
+					}
+				}
+				position = data;
+				while (position < end)
+				{
+					#if defined(SYS_copy_file_range)
+					if (kernelCopy)
+					{
+						off_t sourceOffset = position, targetOffset = position;
+						ssize_t copied = syscall(SYS_copy_file_range, sourceFd, &sourceOffset, targetFd, &targetOffset, size_t(end - position), 0);
+						if (copied > 0) { position += copied; continue; }
+						if (copied < 0 && errno == EINTR) continue;
+						if (copied < 0 && errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP && errno != EXDEV) return false;
+						kernelCopy = false;
+					}
+					#else
+					(void)kernelCopy;
+					#endif
+					if (!scratch || !scratchSize)
+					{
+						ownedBuffer.reset(new u8[64 * 1024]);
+						scratch = ownedBuffer.get();
+						scratchSize = 64 * 1024;
+					}
+					ssize_t count = pread(sourceFd, scratch, Min(u64(end - position), scratchSize), position);
+					if (count < 0 && errno == EINTR) continue;
+					if (count <= 0) { if (!count) errno = EIO; return false; }
+					ssize_t written = 0;
+					while (written < count)
+					{
+						ssize_t n = pwrite(targetFd, scratch + written, count - written, position + written);
+						if (n < 0 && errno == EINTR) continue;
+						if (n <= 0) { if (!n) errno = EIO; return false; }
+						written += n;
+					}
+					position += count;
+				}
+			}
+		}
+		if (fchmod(targetFd, info.st_mode & 0777) != 0) return false;
+		struct timespec times[2] = {info.st_atim, info.st_mtim};
+		if (futimens(targetFd, times) != 0) return false;
+		success = true;
+		return true;
+#else
 		return false;
 #endif
 	}
