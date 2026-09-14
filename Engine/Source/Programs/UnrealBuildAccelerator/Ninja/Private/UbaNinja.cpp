@@ -904,7 +904,7 @@ namespace uba
 				logger.Info(TC(""));
 				logger.Info(TC("Dry-run mode: Would build %u processes"), queued);
 			}
-			return true;
+			return parserSuccess && !g_shouldExit;
 		}
 
 		u32 lastFinished = 0;
@@ -954,7 +954,7 @@ namespace uba
 
 		UBA_ASSERT(pendingRecords.load(std::memory_order_acquire) == 0);
 
-		if (!dryRun && !cleanOnly)
+		if (!dryRun && !cleanOnly && parserSuccess)
 			depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
 
 		if (!timingsDumpFile.empty() && !timingEntries.empty())
@@ -1007,11 +1007,11 @@ namespace uba
 				logger.Error(TC("Failed to create timings dump: %s"), timingsDumpFile.c_str());
 		}
 
-		u32 failed = failedProcessCount;
+		u32 failed = failedProcessCount + (parserSuccess ? 0u : 1u);
 		logger.Info(TC(""));
 		if (g_ctrlBreakPressed)
 			logger.Info(TC("Build cancelled! (Total processed: %u)"), finished);
-		else if (failed == 0)
+		else if (failed == 0 && !g_shouldExit)
 			logger.Info(TC("Build successful! (Total processed: %u in %s)"), finished, TimeToText(GetTime() - startTime, true).str);
 		else
 			logger.Info(TC("Build failed! (%u failed)"), failed);
@@ -1020,7 +1020,7 @@ namespace uba
 		cacheServer.RunMaintenance(false, true, []() { return false; });
 #endif
 
-		return failed == 0;
+		return failed == 0 && !g_shouldExit;
 	}
 }
 
