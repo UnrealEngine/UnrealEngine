@@ -113,7 +113,10 @@ namespace UE::UAF
 		}
 
 		const FMontageBlendData* BlendDataPtr = nullptr;
-		if (FUAFAnimNode* ParentNode = GetParent())
+
+		// Skip modifiers. A modifier reports its child for every interface query, so an upward search
+		// that starts on one walks straight back down into us and never terminates.
+		if (FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier))
 		{
 			if (IUAFMontageSlotContainerNode* ParentContainer = ParentNode->FindInterface<IUAFMontageSlotContainerNode>())
 			{
@@ -178,7 +181,8 @@ namespace UE::UAF
 
 	void FUAFMontageTransitionNodeBase::NotifyParentComplete() const
 	{
-		if (FUAFAnimNode* ParentNode = GetParent())
+		// Skip modifiers, otherwise the search walks back down into us and we notify ourself
+		if (FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier))
 		{
 			if (IUAFTransitionContainerNode* ParentContainer = ParentNode->FindInterface<IUAFTransitionContainerNode>())
 			{
@@ -201,8 +205,9 @@ namespace UE::UAF
 		
 		if (Id == IUAFMontageSlotContainerNode::InterfaceId)
 		{
-			// Adding the parent to allow the interface call to progress up the hierarchy
-			VisitorStack.Add(GetParent());
+			// Adding the parent to allow the interface call to progress up the hierarchy.
+			// Skip modifiers: a modifier reports its child, which would send the search back down into us.
+			VisitorStack.Add(GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier));
 			return nullptr;
 		}
 

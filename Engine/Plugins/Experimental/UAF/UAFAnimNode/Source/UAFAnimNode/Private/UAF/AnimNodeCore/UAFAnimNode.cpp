@@ -494,7 +494,7 @@ namespace UE::UAF
 				return Result;
 			}
 
-			if (SearchMode == EUAFAnimNodeSearchMode::TraverseModifiers && !AnimNode->bIsModifier)
+			if (SearchMode == EUAFAnimNodeSearchMode::StopAtNonModifier && !AnimNode->bIsModifier)
 			{
 				// We've encountered a node that isn't a modifier, stop searching
 				break;
@@ -544,7 +544,7 @@ namespace UE::UAF
 				break;
 			}
 
-			if (SearchMode == EUAFAnimNodeSearchMode::TraverseModifiers && !AnimNode->IsModifier())
+			if (SearchMode == EUAFAnimNodeSearchMode::StopAtNonModifier && !AnimNode->IsModifier())
 			{
 				// We've encountered a node that isn't a modifier, stop searching
 				break;

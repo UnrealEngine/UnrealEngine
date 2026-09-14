@@ -131,7 +131,8 @@ namespace UE::UAF
 				SetChildAt(SourceChildIndex, nullptr);
 				SetPostAnimOp(nullptr);
 
-				if (FUAFAnimNode* ParentNode = GetParent())
+				// Skip modifiers, otherwise the search walks back down into us and we notify ourself
+				if (FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier))
 				{
 					// if our parent implements IUAFTransitionContainerNode notify it that we can be pruned
 					if (IUAFTransitionContainerNode* ParentContainer = ParentNode->FindInterface<IUAFTransitionContainerNode>())
@@ -184,7 +185,8 @@ namespace UE::UAF
 			// verify that the post anim op was cleared when we became complete
 			ensure(GetPostAnimOp() == nullptr);
 			
-			if (FUAFAnimNode* ParentNode = GetParent())
+			// Skip modifiers, otherwise the search walks back down into us and we notify ourself
+			if (FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier))
 			{
 				// if we are here, we've already notified our parent that we can be pruned, but have not been pruned.
 				// notify again, as this can happen if this node was re-parented before it's parent had a chance to prune it.

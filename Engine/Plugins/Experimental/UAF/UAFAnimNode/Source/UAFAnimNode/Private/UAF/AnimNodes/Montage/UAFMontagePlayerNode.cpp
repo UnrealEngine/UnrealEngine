@@ -29,8 +29,10 @@ namespace UE::UAF
 		bool bValidAnimSetup = false;
 		if (!CachedMontageSlotContainer)
 		{
-			// The slot container should never change during the lifetime of this node, so try and cache it
-			CachedMontageSlotContainer = GetParent() ? GetParent()->FindInterface<IUAFMontageSlotContainerNode>() : nullptr;
+			// The slot container should never change during the lifetime of this node, so try and cache it.
+			// Skip modifiers, an upward search that starts on one walks back down into their child.
+			FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier);
+			CachedMontageSlotContainer = ParentNode ? ParentNode->FindInterface<IUAFMontageSlotContainerNode>() : nullptr;
 		}
 		
 		if (CachedMontageSlotContainer)
