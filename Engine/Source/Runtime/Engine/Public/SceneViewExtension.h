@@ -251,14 +251,6 @@ public:
 	 */
 	virtual ESceneViewExtensionFlags GetFlags() const { return ESceneViewExtensionFlags::None; }
 
-	///////////////////////////////////////////////////////////////////////////////////////
-	//! Deprecated APIs - These are no longer called and must be converted to restore functionality.
-
-	UE_DEPRECATED(5.5, "SubscribeToPostProcessingPass now takes a SceneView")
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}
-
-	///////////////////////////////////////////////////////////////////////////////////////
-
 protected:
 	/**
 	 * Called if no IsActive functors returned a definitive answer to whether this extension should be active this frame.

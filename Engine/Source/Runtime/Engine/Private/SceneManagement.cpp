@@ -289,11 +289,6 @@ void FSimpleElementCollector::DrawPoint(
 		);
 }
 
-void FDynamicPrimitiveResource::InitPrimitiveResource()
-{
-	InitPrimitiveResource(FRHICommandListImmediate::Get());
-}
-
 void FSimpleElementCollector::RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource)
 {
 	// Add the dynamic resource to the list of resources to cleanup on destruction.
@@ -394,11 +389,6 @@ void FRayTracingInstanceCollector::SetVisibilityMap(uint32 InVisibilityMap)
 	VisibilityMap = InVisibilityMap;
 }
 
-void FRayTracingInstanceCollector::AddRayTracingInstance(FRayTracingInstance Instance)
-{
-	AddRayTracingInstance(0, MoveTemp(Instance));
-}
-
 void FRayTracingInstanceCollector::AddRayTracingInstance(int32 ViewIndex, FRayTracingInstance Instance)
 {
 	FRayTracingInstanceAndViewIndex Tmp;
@@ -430,11 +420,6 @@ void FRayTracingInstanceCollector::AddReferencedGeometryGroupForDynamicUpdate(Ra
 	{
 		ReferencedGeometryGroupsForDynamicUpdate.Add(GeometryGroup);
 	}
-}
-
-void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params)
-{
-	AddRayTracingGeometryUpdate(0, MoveTemp(Params));
 }
 
 void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(int32 ViewIndex, FRayTracingDynamicGeometryUpdateParams Params)
@@ -756,60 +741,6 @@ void FDynamicPrimitiveUniformBuffer::Set(
 	bool bOutputVelocity)
 {
 	Set(RHICmdList, LocalToWorld, PreviousLocalToWorld, WorldBounds, LocalBounds, LocalBounds, bReceivesDecals, bHasPrecomputedVolumetricLightmap, bOutputVelocity, nullptr);
-}
-
-void FDynamicPrimitiveUniformBuffer::Set(
-	const FMatrix& LocalToWorld,
-	const FMatrix& PreviousLocalToWorld,
-	const FVector& ActorPositionWS,
-	const FBoxSphereBounds& WorldBounds,
-	const FBoxSphereBounds& LocalBounds,
-	const FBoxSphereBounds& PreSkinnedLocalBounds,
-	bool bReceivesDecals,
-	bool bHasPrecomputedVolumetricLightmap,
-	bool bOutputVelocity,
-	const FCustomPrimitiveData* CustomPrimitiveData)
-{
-	Set(FRHICommandListImmediate::Get(), LocalToWorld, PreviousLocalToWorld, ActorPositionWS, WorldBounds, LocalBounds, PreSkinnedLocalBounds, bReceivesDecals, bHasPrecomputedVolumetricLightmap, bOutputVelocity, CustomPrimitiveData);
-}
-
-void FDynamicPrimitiveUniformBuffer::Set(
-	const FMatrix& LocalToWorld,
-	const FMatrix& PreviousLocalToWorld,
-	const FBoxSphereBounds& WorldBounds,
-	const FBoxSphereBounds& LocalBounds,
-	const FBoxSphereBounds& PreSkinnedLocalBounds,
-	bool bReceivesDecals,
-	bool bHasPrecomputedVolumetricLightmap,
-	bool bOutputVelocity,
-	const FCustomPrimitiveData* CustomPrimitiveData)
-{
-	Set(FRHICommandListImmediate::Get(), LocalToWorld, PreviousLocalToWorld, WorldBounds.Origin, WorldBounds, LocalBounds, PreSkinnedLocalBounds, bReceivesDecals, bHasPrecomputedVolumetricLightmap, bOutputVelocity, CustomPrimitiveData);
-}
-
-void FDynamicPrimitiveUniformBuffer::Set(
-	const FMatrix& LocalToWorld,
-	const FMatrix& PreviousLocalToWorld,
-	const FBoxSphereBounds& WorldBounds,
-	const FBoxSphereBounds& LocalBounds,
-	const FBoxSphereBounds& PreSkinnedLocalBounds,
-	bool bReceivesDecals,
-	bool bHasPrecomputedVolumetricLightmap,
-	bool bOutputVelocity)
-{
-	Set(FRHICommandListImmediate::Get(), LocalToWorld, PreviousLocalToWorld, WorldBounds, LocalBounds, PreSkinnedLocalBounds, bReceivesDecals, bHasPrecomputedVolumetricLightmap, bOutputVelocity, nullptr);
-}
-
-void FDynamicPrimitiveUniformBuffer::Set(
-	const FMatrix& LocalToWorld,
-	const FMatrix& PreviousLocalToWorld,
-	const FBoxSphereBounds& WorldBounds,
-	const FBoxSphereBounds& LocalBounds,
-	bool bReceivesDecals,
-	bool bHasPrecomputedVolumetricLightmap,
-	bool bOutputVelocity)
-{
-	Set(FRHICommandListImmediate::Get(), LocalToWorld, PreviousLocalToWorld, WorldBounds, LocalBounds, LocalBounds, bReceivesDecals, bHasPrecomputedVolumetricLightmap, bOutputVelocity, nullptr);
 }
 
 FLightMapInteraction FLightMapInteraction::Texture(

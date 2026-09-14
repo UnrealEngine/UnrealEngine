@@ -400,9 +400,6 @@ public:
 	/** Sets the precomputed volume distance field for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVolumeDistanceField(const class FPrecomputedVolumeDistanceField* PrecomputedVolumeDistanceField) {}
 
-	UE_DEPRECATED(5.8, "No longer implemented. For similar use-cases refer to IRendererModule::UpdateStaticDrawListsForMaterials.")
-	virtual void UpdateStaticDrawLists() {}
-
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(class FPrimitiveSceneProxy* SceneProxy) {}
 
@@ -648,9 +645,6 @@ public:
 	UE_EXPERIMENTAL(5.6, "Experimental API, scene writing delegate may be internalized in the future.")
 	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) = 0;
 
-	UE_DEPRECATED(5.8, "Use UpdatePrimitivesIsDrawn_RenderThread instead.")
-	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bDrawnInGame) final {}
-
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) = 0;
 
 	/**
@@ -671,13 +665,7 @@ public:
 	 * @param	Primitive				Primitive to retrieve interacting lights for
 	 */
 	virtual int32 GetRelevantLightCount(UPrimitiveComponent* Primitive) const = 0;
-	/**
-	 * Indicates if hit proxies should be processed by this scene
-	 *
-	 * @return true if hit proxies should be rendered in this scene.
-	 */
-	UE_DEPRECATED(5.8, "No longer exposed, only used internally.")
-	virtual bool RequiresHitProxies() const = 0;
+
 	/**
 	 * Get the optional UWorld that is associated with this scene
 	 * 

@@ -1095,7 +1095,7 @@ public:
 	/**
 	 * @return		true if hit proxies should be rendered in this scene.
 	 */
-	virtual bool RequiresHitProxies() const override;
+	bool RequiresHitProxies() const;
 
 	SIZE_T GetSizeBytes() const;
 

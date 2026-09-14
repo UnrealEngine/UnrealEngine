@@ -190,14 +190,6 @@ public:
 		return 0;
 	}
 
-	/**
-	 * @return		true if hit proxies should be rendered in this scene.
-	 */
-	virtual bool RequiresHitProxies() const override
-	{
-		return false;
-	}
-
 	// Accessors.
 	virtual class UWorld* GetWorld() const override
 	{
