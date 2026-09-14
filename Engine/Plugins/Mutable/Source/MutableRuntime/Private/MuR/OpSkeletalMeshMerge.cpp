@@ -20,6 +20,7 @@
 #include "Rendering/MorphTargetVertexCodec.h"
 
 #include "Algo/Count.h"
+#include "Templates/TypeHash.h"
 
 #include "MuR/MutableTrace.h"
 #include "MuR/MutableRuntimeModule.h"
@@ -80,17 +81,17 @@ namespace UE::Mutable::Private
 		// Merge Materials
 		for (int32 Index = 0; Index < AddedMesh.MaterialSlotIds.Num(); ++Index)
 		{
-			const int32 OldId = AddedMesh.MaterialSlotIds[Index];
+			const uint32 OldId = AddedMesh.MaterialSlotIds[Index];
 
 			uint32 NewId;
 			if (Result.MaterialSlotIds.Contains(OldId))
 			{
-				do 
+				NewId = HashCombine(OldId, static_cast<uint32>(Index)); // Must be deterministic. Initial generation and streaming must match.
+				while (NewId == 0 || Result.MaterialSlotIds.Contains(NewId) || AddedMesh.MaterialSlotIds.Contains(NewId))
 				{
-					NewId = FMath::Rand32();
-				} 
-				while (Result.MaterialSlotIds.Contains(NewId) || AddedMesh.MaterialSlotIds.Contains(NewId));
-				
+					++NewId;
+				}
+
 				AddedMeshIdMap.Add(OldId, NewId);
 			}
 			else

@@ -2540,7 +2540,7 @@ namespace SkeletalMeshConversionUtils
 
 
 	bool InitSkeletalMeshLODRenderData(USkeletalMesh& OutSkeletalMesh, const FSkeletalMesh& InSkeletalMesh, const int32 LODIndex,
-		bool bIsStreaming, bool& bOutMarkRenderStateDirty, TOptional<TConstArrayView<int32>> RenderToMutableMeshIndexMap)
+		bool bIsStreaming, bool& bOutMarkRenderStateDirty, const TConstArrayView<int32>& RenderToMutableMeshIndexMap)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitLODRenderData);
 
@@ -2639,11 +2639,28 @@ namespace SkeletalMeshConversionUtils
 			}
 
 			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->SetMetaData(SkeletalMeshConversionInfo.NumIndices);
+			
+			auto HasUsableMesh = [&LOD](int32 MeshIndex) -> bool
+			{
+				return LOD->Meshes.IsValidIndex(MeshIndex) &&
+					LOD->Meshes[MeshIndex] &&
+					LOD->Meshes[MeshIndex]->GetVertexCount() &&
+					LOD->Meshes[MeshIndex]->GetIndexCount();
+			};
 
 			if (!SkeletalMeshConversionInfo.bIsDescriptor || bIsStreaming)
 			{
 				// UE-363228: Add a collapsed triangle whenever instead of disabling missing sections
-				const bool bAddCollapsedTriangle = LODResource.RenderSections.Num() != SkeletalMeshConversionInfo.NumSurfaces;
+				bool bAddCollapsedTriangle = false;
+				for (int32 SectionIndex = 0; SectionIndex < LODResource.RenderSections.Num(); ++SectionIndex)
+				{
+					const int32 MeshIndex = RenderToMutableMeshIndexMap[SectionIndex];
+					if (!HasUsableMesh(MeshIndex))
+					{
+						bAddCollapsedTriangle = true;
+						break;
+					}
+				}
 
 				// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
 				const int32 NumIndices = SkeletalMeshConversionInfo.NumIndices + 3 * (int32)bAddCollapsedTriangle;
@@ -2660,15 +2677,9 @@ namespace SkeletalMeshConversionUtils
 			{
 				FSkelMeshRenderSection& Section = LODResource.RenderSections[SectionIndex];
 
-				int32 MeshIndex = SectionIndex;
-				if (RenderToMutableMeshIndexMap)
-				{
-					MeshIndex = (*RenderToMutableMeshIndexMap)[SectionIndex];
-				}
+				const int32 MeshIndex = RenderToMutableMeshIndexMap[SectionIndex];
 
-				if (LOD->Meshes.IsValidIndex(MeshIndex) && LOD->Meshes[MeshIndex]
-					&& LOD->Meshes[MeshIndex]->GetVertexCount()
-					&& LOD->Meshes[MeshIndex]->GetIndexCount())
+				if (HasUsableMesh(MeshIndex))
 				{
 					TManagedPtr<const FMesh> Mesh = LOD->Meshes[MeshIndex];
 
@@ -3251,13 +3262,10 @@ namespace SkeletalMeshConversionUtils
 					MorphLODModel.SectionIndices = ResultMorph.SurfacesInUsePerMorph[MorphIndexToConvert];
 
 					// Remap sections
-					if (RenderToMutableMeshIndexMap)
+					for (int32& SectionIndex : MorphLODModel.SectionIndices)
 					{
-						for (int32& SectionIndex : MorphLODModel.SectionIndices)
-						{
-							SectionIndex = (*RenderToMutableMeshIndexMap).Find(SectionIndex);
-							check(SectionIndex != INDEX_NONE);
-						}
+						SectionIndex = RenderToMutableMeshIndexMap.Find(SectionIndex);
+						check(SectionIndex != INDEX_NONE);
 					}
 
 					if (!SkeletalMeshConversionInfo.bIsDescriptor)
@@ -3467,12 +3475,9 @@ namespace SkeletalMeshConversionUtils
 				uint32 VertexOffset = 0;
 				for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
 				{
-					int32 MeshIndex = SectionIndex;
-					if (RenderToMutableMeshIndexMap)
-					{
-						MeshIndex = (*RenderToMutableMeshIndexMap)[SectionIndex];
-					}
-
+					int32 MeshIndex = RenderToMutableMeshIndexMap[SectionIndex];
+					
+					bool bSectionHasClothData = false;
 					if (LOD->Meshes.IsValidIndex(MeshIndex) && LOD->Meshes[MeshIndex]
 						&& LOD->Meshes[MeshIndex]->ClothSections.IsValidIndex(0))
 					{
@@ -3498,7 +3503,15 @@ namespace SkeletalMeshConversionUtils
 							RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
 							FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
 
+							bSectionHasClothData = true;
 						}
+					}
+
+					// The initial generation leaves placeholder data in ClothMappingDataLODs sized to an upper
+					// bound, so a section that resolves to no cloth here must stop advertising clothing data.
+					if (!bSectionHasClothData)
+					{
+						LODResource.RenderSections[SectionIndex].ClothMappingDataLODs.Reset();
 					}
 				}
 

@@ -155,7 +155,7 @@ namespace SkeletalMeshConversionUtils
 		const int32 LODIndex,
 		bool bIsStreaming,
 		bool& bOutMarkRenderStateDirty,
-		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
+		const TConstArrayView<int32>& RenderToMutableSectionIndexMap);
 
 	// SkinWeightProfiles
 	UE_API void InitSkinWeightProfiles(

@@ -318,14 +318,11 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		}
 
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
-
-		TOptional<TConstArrayView<int32>> RenderToMutableMeshIndexMap;
-
-		TArray<int32, TInlineAllocator<16>> RenderToMutableMeshIndexMapStorage;
-		if (LODResource.RenderSections.Num() != NumValidMeshSections)
+		
+		TArray<int32, TInlineAllocator<16>> RenderToMutableMeshIndexMap;
 		{
 			const int32 NumRenderSections = LODResource.RenderSections.Num();
-			RenderToMutableMeshIndexMapStorage.Init(INDEX_NONE, NumRenderSections);
+			RenderToMutableMeshIndexMap.Init(INDEX_NONE, NumRenderSections);
 			
 			TArray<uint32>& SurfaceIDs = UpdateContext->MeshContext->SurfaceIDs[LODIndexAbsolute];
 			check(SurfaceIDs.Num() == NumRenderSections);
@@ -334,14 +331,12 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 			{
 				const int32 SurfaceID = SurfaceIDs[SectionIndex];
 				
-				RenderToMutableMeshIndexMapStorage[SectionIndex] = LOD->Meshes.IndexOfByPredicate(
+				RenderToMutableMeshIndexMap[SectionIndex] = LOD->Meshes.IndexOfByPredicate(
 				[SurfaceID](const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh)
 				{
 					return MutableMesh && MutableMesh->GetSurfaceCount() == 1 && MutableMesh->GetSurfaceId(0) == SurfaceID;
 				});
 			}
-
-			RenderToMutableMeshIndexMap.Emplace(RenderToMutableMeshIndexMapStorage);
 		}
 
 		// TODO bIsStreaming
