@@ -926,7 +926,7 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 			{
 				DeferredMediaEvents.Enqueue(EMediaEvent::MediaOpenFailed);
 			}
-			else if (PlayerState.State == EMediaState::Playing)
+			else if (PlayerState.State == EMediaState::Stopped || PlayerState.State == EMediaState::Playing)
 			{
 				DeferredMediaEvents.Enqueue(EMediaEvent::MediaClosed);
 			}
