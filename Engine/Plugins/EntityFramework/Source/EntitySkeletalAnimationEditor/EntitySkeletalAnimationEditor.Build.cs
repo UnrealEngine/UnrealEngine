@@ -13,6 +13,7 @@ public class EntitySkeletalAnimationEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"EntityEditor",
 				"EntitySkeletalAnimation",
 				"PropertyEditor",
 				"Persona",

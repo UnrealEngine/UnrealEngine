@@ -1,0 +1,131 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VersePickerContextUtil.h"
+
+#include "DataStorage/Features.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "SceneGraphEditorUtil.h"
+#include "TedsQueryNode.h"
+#include "TedsRowArrayNode.h"
+#include "TedsRowFilterNode.h"
+#include "TedsRowQueryResultsNode.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "VersePickerContextUtil"
+
+namespace UE::Editor::DataStorage::Picker
+{
+	void SVerseObjectReferenceContextView::Construct(const FArguments& InArgs)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		
+		if (!ensureMsgf(Storage, TEXT("Cannot initialize SVerseObjectReferenceContextView without TEDS enabled")))
+		{
+			return;
+		}
+		
+		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
+		
+		// SObjectReferenceContextView has no per-row filter argument, so the access check has to be appended to the
+		// query stack. That means resolving Query into a node here, the same way SObjectReferenceContextView would
+		// have, and handing the wrapped node over as QueryStack instead.
+		TSharedPtr<QueryStack::IRowNode> BaseNode = InArgs._QueryStack;
+		if (!BaseNode.IsValid())
+		{
+			TSharedRef<QueryStack::FQueryNode> ReferenceQueryNode =
+				MakeShared<QueryStack::FQueryNode>(*Storage, InArgs._Query);
+
+			if (ReferenceQueryNode->GetQuery() != InvalidQueryHandle)
+			{
+				BaseNode = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, ReferenceQueryNode,
+					QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
+			}
+			else
+			{
+				BaseNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
+			}
+		}
+
+		// Filter the rows by any access specifiers applicable for the scope. 
+		// This resolves the VerseFieldValueOf relation on the value row to reach its declaration row, which is where the access specifier is stored.
+		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
+		
+		TSharedPtr<QueryStack::FRowFilterNode> AccessSpecifierFilterNode =
+			MakeShared<QueryStack::FRowFilterNode>(Storage, BaseNode,
+				[Storage, ScopeVerseRow, MinAccessLevel](TConstQueryContext<CurrentRowInfo> Context)
+				{
+					return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
+						*Storage, ScopeVerseRow, Context.GetCurrentRow(), MinAccessLevel);
+				});
+
+		ChildSlot
+			[
+				SNew(SObjectReferenceContextView)
+					.QueryStack(AccessSpecifierFilterNode)
+					.OnSelectionChanged(InArgs._OnSelectionChanged)
+					.HierarchyHandle(InArgs._HierarchyHandle)
+					.SearchingEnabled(InArgs._SearchingEnabled)
+					.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened)
+					.Columns(InArgs._Columns)
+					.CellWidgetPurpose(InArgs._CellWidgetPurpose)
+					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
+					.ColumnMetaData(InArgs._ColumnMetaData)
+					.ShowViewportPicker(InArgs._ShowViewportPicker)
+					.PickerModeTools(InArgs._PickerModeTools)
+			];
+	}
+
+	void SVerseTypeListContextView::Construct(const FArguments& InArgs)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		
+		if (!ensureMsgf(Storage, TEXT("Cannot initialize SVerseTypeListContextView without TEDS enabled")))
+		{
+			return;
+		}
+		
+		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
+
+		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
+
+		ChildSlot
+			[
+				SNew(STypeListContextView)
+					.RowFilter(BuildConstQueryFunction<bool>(
+						[Storage, ScopeVerseRow, MinAccessLevel](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
+						{
+							// Also apply a filter to not show classes that are hidden or cannot be instantiated
+							const UClass* Class = ClassTypeInfoColumn.TypeInfo.Get();
+							if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated | CLASS_Abstract))
+							{
+								return false;
+							}
+
+							return UE::SceneGraphEditorUtil::CanConstructClassFromScope(
+								*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), MinAccessLevel);
+						}))
+					.Query(InArgs._Query)
+					.QueryStack(InArgs._QueryStack)
+					.BaseType(InArgs._BaseType)
+					.ShowBaseType(InArgs._ShowBaseType)
+					.OnSelectionChanged(InArgs._OnSelectionChanged)
+					.SearchingEnabled(InArgs._SearchingEnabled)
+					.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened)
+					.Columns(InArgs._Columns)
+					.CellWidgetPurpose(InArgs._CellWidgetPurpose)
+					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
+					.ColumnMetaData(InArgs._ColumnMetaData)
+			];
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

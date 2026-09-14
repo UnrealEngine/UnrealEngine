@@ -9,6 +9,7 @@
 #include "Context/TedsPickerContextUtil.h" // SObjectReferenceContextView
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Editor.h" // GEditor
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
@@ -33,6 +34,7 @@
 #include "TransformEntityComponent.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "Algo/AllOf.h"
+#include "VersePickerContextUtil.h"
 #include "Algo/AnyOf.h"
 #include "ScopedTransaction.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -680,7 +682,8 @@ void UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(
 				+ SEverythingPicker::Context()
 				.Label(LOCTEXT("AttachToTabLabel", "Entities"))
 				[
-					SNew(SObjectReferenceContextView)
+					SNew(SVerseObjectReferenceContextView)
+					.ScopeRow(Scope::GetCurrentScope())
 					.QueryStack(FilterNode)
 					.HierarchyHandle(Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 					.SearchingEnabled(true)

@@ -12,12 +12,15 @@
 #include "LevelEntity.h"
 #include "SceneGraphEditorUtil.h"
 #include "SimulationEntity.h"
+#include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
 
 #include "Context/TedsPickerContextUtil.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "SAssetDropTarget.h"
@@ -144,13 +147,16 @@ TSharedRef<SWidget> FEntityReferenceCustomization::OnGetMenuContent()
 		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (ensureMsgf(DataStorage, TEXT("Cannot use the TEDS Picker without TEDS initialized")))
 		{
+			const RowHandle ScopeRow = Scope::GetCurrentScope();
+
 			return SNew(SEverythingPicker)
 			.WidthOverride(350.0f)
 			.HeightOverride(300.0f)
 			+ SEverythingPicker::Context()
 			.Label(LOCTEXT("EntityReferenceContext", "Reference"))
 			[
-				SNew(SObjectReferenceContextView)
+				SNew(SVerseObjectReferenceContextView)
+				.ScopeRow(ScopeRow)
 				.Query(Select().Where().All<FEntityTag>().Compile())
 				.HierarchyHandle(DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 				.OnSelectionChanged(FOnSelectionChanged::CreateLambda([this](const RowHandle Row, ESelectInfo::Type SelectInfo) -> void
@@ -162,7 +168,8 @@ TSharedRef<SWidget> FEntityReferenceCustomization::OnGetMenuContent()
 			+ SEverythingPicker::Context()
 			.Label(LOCTEXT("EntityReferenceContextInstance", "Instance"))
 			[
-				SNew(STypeListContextView)
+				SNew(SVerseTypeListContextView)
+					.ScopeRow(ScopeRow)
 					.Query(Select().Where().All<FClassTypeInfoTag>().Compile())
 					.BaseType(verse::entity::StaticClass())
 					.OnSelectionChanged(FOnSelectionChanged::CreateLambda([this](const RowHandle Row, ESelectInfo::Type SelectInfo) -> void

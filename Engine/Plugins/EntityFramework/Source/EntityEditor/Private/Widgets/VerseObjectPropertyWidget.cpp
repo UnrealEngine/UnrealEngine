@@ -9,6 +9,7 @@
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "DataStorage/Features.h" 
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "DetailLayoutBuilder.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -18,7 +19,6 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h" 
 #include "Entity.h"
 #include "Factories/TedsEditorHierarchyFactory.h" 
-#include "IVerseAccessSpecifierProvider.h"
 #include "LevelEditor.h"
 #include "PropertyHandle.h"
 #include "SAssetDropTarget.h"
@@ -26,6 +26,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/SBoxPanel.h"
@@ -61,8 +62,11 @@ namespace UE::Editor::DataStorage::Private
 		// The picker contents shown when the combo button is opened. Implemented per-variant.
 		virtual TSharedRef<SWidget> OnGetMenuContent() = 0;
 		
-		// Get the editing verse scope row, virtual so a variant can override how the scope is resolved.
-		virtual RowHandle GetEditingVerseScopeRow() const;
+		// The row the Verse picker contexts resolve the editing scope against, so that editing an entity in place lands
+		// on the scope the entity actually belongs to rather than on the last pushed scope. 
+		// In the case of multi select we simply use the first owning entity, since you aren't allowed to select entities across different scopes in
+		// the same context. This may need adjustment in the future.
+		RowHandle GetScopeQueryRow() const;
 
 		// The rows of the entities that (transitively) owns the property being edited. 
 		// Needed to resolve the editing scope while editing an entity in place and to prevent self-referencing.
@@ -183,19 +187,12 @@ namespace UE::Editor::DataStorage::Private
 
 	TSharedRef<SWidget> SVerseObjectPropertyWidgetBase::MakeInstanceContextView()
 	{
-		using namespace UE::Editor::DataStorage::Queries;
 		using namespace UE::Editor::DataStorage::Picker;
 
-		RowHandle EditingVerseScopeRow = GetEditingVerseScopeRow();
-		// Enumerate the BaseType (VerseClass + subclasses) hierarchy inside STypeListContextView, then apply the
-		// access-specifier check as a per-row filter over just those subclass rows.
-		return SNew(STypeListContextView)
+		return SNew(SVerseTypeListContextView)
+			.ScopeRow(GetConstructionScope())
+			.ScopeQueryRow(GetScopeQueryRow())
 			.BaseType(GetVerseClass())
-			.RowFilter(BuildConstQueryFunction<bool>(
-				[this, EditingVerseScopeRow](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
-				{
-					return SceneGraphEditorUtil::CanConstructClassFromScope(*DataStorage, EditingVerseScopeRow, ClassTypeInfoColumn.TypeInfo.Get(), EAccessResult::Full);
-				}))
 			.SearchingEnabled(true)
 			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseObjectPropertyWidgetBase::OnInstanceSelected));
 	}
@@ -208,20 +205,10 @@ namespace UE::Editor::DataStorage::Private
 		}
 	}
 	
-	RowHandle SVerseObjectPropertyWidgetBase::GetEditingVerseScopeRow() const
+	RowHandle SVerseObjectPropertyWidgetBase::GetScopeQueryRow() const
 	{
 		FRowHandleArray OwningObjectRows = GetOwningObjectRows();
-		
-		if (!OwningObjectRows.IsEmpty())
-		{
-			// Resolve scope against the owning entity, so that editing an entity in place lands on the scope the entity
-			// actually belongs to rather than on the last pushed scope.
-			
-			// In the case of multi select, we simply use the first owning entity right now since you aren't allowed to select entities across
-			// different scopes in the same context. This may need adjustment in the future.
-			return SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetConstructionScope(), OwningObjectRows.GetRows()[0]);
-		}
-		return GetConstructionScope();
+		return OwningObjectRows.IsEmpty() ? InvalidRowHandle : OwningObjectRows.GetRows()[0];
 	}
 
 	FRowHandleArray SVerseObjectPropertyWidgetBase::GetOwningObjectRows() const
@@ -526,18 +513,11 @@ namespace UE::Editor::DataStorage::Private
 					return false;
 				});
 		
-		RowHandle EditingVerseScopeRow = GetEditingVerseScopeRow();
-		
-		// Finally, filter the query results by any access specifiers applicable for the current scope.
-		TSharedPtr<QueryStack::FRowFilterNode> AccessSpecifierFilterNode =
-			MakeShared<QueryStack::FRowFilterNode>(DataStorage, ObjectFilterNode,
-				[this, EditingVerseScopeRow](TConstQueryContext<CurrentRowInfo> Context)
-				{
-					return SceneGraphEditorUtil::CanReadValueFieldFromScope(*DataStorage, EditingVerseScopeRow, Context.GetCurrentRow(), EAccessResult::Full);
-				});
-
-		return SNew(SObjectReferenceContextView)
-			.QueryStack(AccessSpecifierFilterNode)
+		// SVerseObjectReferenceContextView appends the access-specifier filter for the current scope on top of the stack.
+		return SNew(SVerseObjectReferenceContextView)
+			.ScopeRow(ScopeRow)
+			.ScopeQueryRow(QueryRow)
+			.QueryStack(ObjectFilterNode)
 			.HierarchyHandle(ObjectHierarchy)
 			.SearchingEnabled(true)
 			.ShowViewportPicker(true)
@@ -617,7 +597,6 @@ namespace UE::Editor::DataStorage::Private
 		using namespace UE::Editor::DataStorage::Picker;
 
 		UVerseClass* VerseClass = GetVerseClass();
-		const RowHandle EditingVerseScopeRow = GetEditingVerseScopeRow();
 
 		TSharedRef<QueryStack::FQueryNode> InstanceQueryNode =
 			MakeShared<QueryStack::FQueryNode>(*DataStorage,
@@ -647,17 +626,10 @@ namespace UE::Editor::DataStorage::Private
 					return Outer == nullptr || !Outer->GetClass()->HasAnyClassFlags(CLASS_HideDropDown);
 				});
 
-		// Finally, filter the query results by any access specifiers applicable for the current scope. This resolves the
-		// VerseFieldValueOf relation on the value row to reach its declaration row which is where the access specifier is stored
-		TSharedPtr<QueryStack::FRowFilterNode> AccessSpecifierFilterNode =
-			MakeShared<QueryStack::FRowFilterNode>(DataStorage, InstanceFilterNode,
-				[this, EditingVerseScopeRow](TConstQueryContext<CurrentRowInfo> Context)
-				{
-					return SceneGraphEditorUtil::CanReadValueFieldFromScope(*DataStorage, EditingVerseScopeRow, Context.GetCurrentRow(), EAccessResult::Full);
-				});
-
-		return SNew(SObjectReferenceContextView)
-			.QueryStack(AccessSpecifierFilterNode)
+		return SNew(SVerseObjectReferenceContextView)
+			.ScopeRow(GetConstructionScope())
+			.ScopeQueryRow(GetScopeQueryRow())
+			.QueryStack(InstanceFilterNode)
 			.HierarchyHandle(DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 			.SearchingEnabled(true)
 			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this,

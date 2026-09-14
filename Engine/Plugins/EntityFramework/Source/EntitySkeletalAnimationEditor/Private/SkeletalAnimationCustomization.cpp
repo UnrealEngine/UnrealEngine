@@ -21,10 +21,13 @@
 #include "Assets/AssetTypes.h"
 #include "Context/TedsPickerContextUtil.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "UObject/OverridableManager.h"
+#include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/SEverythingPicker.h"
 
@@ -107,7 +110,7 @@ TSharedRef<SWidget> FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker
 			+ Picker::SEverythingPicker::Context()
 			.Label(LOCTEXT("SkelContext", "Skeletal Animations"))
 			[
-				SNew(UE::Editor::DataStorage::Picker::STypeListContextView)
+				SNew(UE::Editor::DataStorage::Picker::SVerseTypeListContextView)
 					.Query(Queries::Select().Where().All<FVerseTypeInfoTag>().Compile())
 					.BaseType(verse::skeletal_animation::StaticClass())
 					.ShowBaseType(false) // We don't want verse::skeletal_animation to show up in the picker

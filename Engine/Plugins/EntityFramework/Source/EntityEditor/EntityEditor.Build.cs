@@ -35,7 +35,9 @@ namespace UnrealBuildTool.Rules
 				"WidgetRegistration",
 				"TedsOutliner",
 				"PropertyEditor",
-				"EditorSubsystem"
+				"EditorSubsystem",
+				"TedsEverythingPicker",
+				"TedsVersePathRegistry"
 			}
 			);
 
@@ -89,7 +91,6 @@ namespace UnrealBuildTool.Rules
 				"SourceControl",
 				"TedsCore",
 				"TedsTableViewer",
-				"TedsEverythingPicker",
 				"TedsQueryStack",
 				"TedsTypeInfo",
 				"SubobjectDataInterface",
@@ -99,7 +100,6 @@ namespace UnrealBuildTool.Rules
 				"TedsEditorCompatibility",
 				"uLangCore",
 				"TedsVerseEntityFields",
-				"TedsVersePathRegistry",
 				"VerseEditor"
 			}
 			);
