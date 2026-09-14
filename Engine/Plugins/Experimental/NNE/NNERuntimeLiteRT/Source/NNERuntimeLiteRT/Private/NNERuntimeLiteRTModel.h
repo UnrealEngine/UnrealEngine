@@ -4,62 +4,44 @@
 
 #if WITH_NNE_RUNTIME_LITERT
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
 #include "NNERuntimeCPU.h"
+#include "NNERuntimeNPU.h"
 #include "NNETypes.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
-THIRD_PARTY_INCLUDES_START
-// MSVC C4722 suppression for litert::LogBeforeAbort destructor (v2.1.5 inlined
-// in litert_macros.h; body never returns but upstream doesn't mark [[noreturn]]).
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable: 4722)
-#endif
-#include "litert/cc/litert_ranked_tensor_type.h"
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-THIRD_PARTY_INCLUDES_END
-
 namespace UE::NNE { class FSharedModelData; }
-namespace litert  { class CompiledModel; }
+namespace litert { class CompiledModel; class TensorBuffer; }
 
 namespace UE::NNERuntimeLiteRT::Private
 {
-	struct FLiteRTEnv;
+	struct FLiteRTEnvironment;
 
-	// Per-binding host-buffer contract from LiteRT's buffer requirements. BufferSize can exceed the tensor's
-	// logical byte size: vectorized delegate kernels (e.g. XNNPACK) access memory in SIMD-width chunks and may
-	// touch bytes past the final element, so the buffer's tail is padded to keep those reads/writes in-bounds.
-	// Alignment is LiteRT's host-memory minimum (LITERT_HOST_MEMORY_BUFFER_ALIGNMENT, >= 64).
-	struct FCpuHostBindingRequirement
+	// Per-tensor binding info cached at Init and consumed in RunSync.
+	struct FTensorBinding
 	{
-		FCpuHostBindingRequirement() = delete;
-		FCpuHostBindingRequirement(uint64 InBufferSize, uint32 InAlignment)
-			: BufferSize(InBufferSize)
-			, Alignment(InAlignment)
-		{
-		}
+		// Exact packed tensor size, what RunSync stages from and to the caller's buffer.
+		uint64 LogicalSize = 0;
 
-		uint64 BufferSize;
-		uint32 Alignment;
+		// LiteRT-managed buffer allocated from the compiled model's requirements; reused across RunSync calls.
+		TUniquePtr<litert::TensorBuffer> ManagedBuffer;
 	};
 
-	// Per-tensor binding info cached at Init and consumed together when wrapping host buffers in RunSync.
-	struct FCpuTensorBinding
-	{
-		litert::RankedTensorType TensorType;
-		FCpuHostBindingRequirement Requirement;
-	};
-
-	class FModelInstanceCpu : public UE::NNE::IModelInstanceCPU
+	// Shared model-instance core for every LiteRT backend.
+	// Instances are stateful and caller-synchronized; concurrent inference takes one instance per thread.
+	template <typename InstanceInterface>
+	class TModelInstanceLiteRT : public InstanceInterface
 	{
 	public:
-		/** Construct + Init in one step. Returns null + logs on any Init failure. */
-		static TSharedPtr<FModelInstanceCpu> Make(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+		static TSharedPtr<TModelInstanceLiteRT> Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
 
-		virtual ~FModelInstanceCpu() override;
+		using ESetInputTensorShapesStatus = typename InstanceInterface::ESetInputTensorShapesStatus;
+		using ERunSyncStatus = typename InstanceInterface::ERunSyncStatus;
+
+		virtual ~TModelInstanceLiteRT() override;
 
 		virtual TConstArrayView<UE::NNE::FTensorDesc> GetInputTensorDescs() const override;
 		virtual TConstArrayView<UE::NNE::FTensorDesc> GetOutputTensorDescs() const override;
@@ -71,11 +53,11 @@ namespace UE::NNERuntimeLiteRT::Private
 		virtual ERunSyncStatus RunSync(TConstArrayView<UE::NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<UE::NNE::FTensorBindingCPU> InOutputBindings) override;
 
 	private:
-		FModelInstanceCpu(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+		TModelInstanceLiteRT(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
 
 		bool Init();
 
-		TSharedRef<FLiteRTEnv> Environment;
+		TSharedRef<FLiteRTEnvironment> Environment;
 		TSharedRef<UE::NNE::FSharedModelData> SharedModelData;
 		TUniquePtr<litert::CompiledModel> CompiledModel;
 
@@ -86,28 +68,44 @@ namespace UE::NNERuntimeLiteRT::Private
 		TArray<UE::NNE::FTensorShape> OutputConcreteShapes;
 		bool bShapesSet = false;
 
-		TArray<FCpuTensorBinding> InputBindings;
-		TArray<FCpuTensorBinding> OutputBindings;
+		TArray<FTensorBinding> InputBindings;
+		TArray<FTensorBinding> OutputBindings;
 	};
 
-	/**
-	 * CPU-side model for NNERuntimeLiteRT.
-	 */
+	using FModelInstanceCpu = TModelInstanceLiteRT<UE::NNE::IModelInstanceCPU>;
+	using FModelInstanceNpu = TModelInstanceLiteRT<UE::NNE::IModelInstanceNPU>;
+
 	class FModelCpu : public UE::NNE::IModelCPU
 	{
 	public:
-		static TSharedPtr<FModelCpu> Make(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+		static TSharedPtr<FModelCpu> Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
 
 		virtual ~FModelCpu() override = default;
 
 		virtual TSharedPtr<UE::NNE::IModelInstanceCPU> CreateModelInstanceCPU() override;
 
 	private:
-		FModelCpu(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+		FModelCpu(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
 
-		TSharedRef<FLiteRTEnv> Environment;
+		TSharedRef<FLiteRTEnvironment> Environment;
 		TSharedRef<UE::NNE::FSharedModelData> SharedModelData;
 	};
-}
+
+	class FModelNpu : public UE::NNE::IModelNPU
+	{
+	public:
+		static TSharedPtr<FModelNpu> Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+
+		virtual ~FModelNpu() override = default;
+
+		virtual TSharedPtr<UE::NNE::IModelInstanceNPU> CreateModelInstanceNPU() override;
+
+	private:
+		FModelNpu(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData);
+
+		TSharedRef<FLiteRTEnvironment> Environment;
+		TSharedRef<UE::NNE::FSharedModelData> SharedModelData;
+	};
+} // namespace UE::NNERuntimeLiteRT::Private
 
 #endif // WITH_NNE_RUNTIME_LITERT

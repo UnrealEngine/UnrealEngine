@@ -75,7 +75,7 @@ needed for the Win64/Android prebuilt path.)_
 | Option | Effect |
 |---|---|
 | `-platform <list>` | `Win64` (default) · `Android` · `AotHost` · `AotHostQualcomm` · `Auto` (Win64 + consoles) · `All` (+ Android) · explicit target names — the `AotHost*` tokens are never part of `Auto`/`All` (`AotHostQualcomm` needs the QAIRT SDK, exactly as Android needs the NDK) |
-| `-aot-stage-dir <path>` | flat single-dir dev stage for the `AotHost*` tokens (no P4; default = split in-tree staging into the plugin's `Binaries\ThirdParty` homes; point a cook machine's `LITERT_AOT_DIR` at the flat dir) |
+| `-aot-stage-dir <path>` | flat single-dir dev stage for the `AotHost*` tokens (no P4; default = split in-tree staging into the plugin's `Binaries\ThirdParty` homes; a dev/inspection artifact — the UE consumer resolves only the in-tree homes) |
 | `-build` / `-install` | run only that phase (default: both) |
 | `-stage-only` / `-no-p4` | write artifacts into the tree, skip Perforce |
 | `-require-p4` | fail (not warn) if no reachable P4 workspace |
@@ -125,8 +125,8 @@ LiteRT source alone; only `AotHostQualcomm` requires `QAIRT_SDK_ROOT`:
 | `AotHostQualcomm` | `Binaries/ThirdParty/NNELiteRTNpuQualcomm/Win64` | `LiteRtCompilerPlugin_Qualcomm.dll` + `QnnHtp.dll`, `HtpPrepare.dll`, `QnnSystem.dll` | LiteRT source + QAIRT SDK |
 
 The UE editor's cook-time AOT path (`NNERuntimeLiteRTAotCompiler.cpp`, landing with
-the UE-side NPU work) resolves both homes from the plugin base dir (or one flat dir
-via the `LITERT_AOT_DIR` env override, matching a `-aot-stage-dir` dev stage).
+the UE-side NPU work) resolves both homes from the plugin base dir; it has no env
+override (a `-aot-stage-dir` flat stage is a dev artifact UE does not consume).
 
 - Wrapper sources are versioned at `AotCApi\` and copied into the clone's
   `litert\tools\aot_c_api\` at build; the `Patch\Aot\` set (see `Patch\README.md`)

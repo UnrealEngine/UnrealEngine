@@ -12,7 +12,7 @@ class UNNERuntimeLiteRT;
 
 namespace UE::NNERuntimeLiteRT::Private
 {
-	struct FLiteRTEnv;
+	struct FLiteRTEnvironment;
 }
 
 #endif // WITH_NNE_RUNTIME_LITERT
@@ -25,7 +25,7 @@ public:
 
 private:
 #if WITH_NNE_RUNTIME_LITERT
-	TSharedPtr<UE::NNERuntimeLiteRT::Private::FLiteRTEnv> Environment;
+	TSharedPtr<UE::NNERuntimeLiteRT::Private::FLiteRTEnvironment> Environment;
 	TStrongObjectPtr<UNNERuntimeLiteRT> Runtime;
 #endif // WITH_NNE_RUNTIME_LITERT
 };

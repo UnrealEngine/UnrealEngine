@@ -145,6 +145,22 @@ typedef enum LiteRtAotStatus {
   kLiteRtAotException = 9,         // C++ exception caught at the ABI boundary
 } LiteRtAotStatus;
 
+// Process-wide log threshold for the in-process compile stack (LiteRT's own
+// logger and the vendor SDK loggers). Messages below the threshold are
+// suppressed on subsequent LiteRtAot_* calls; errors always pass. Optional —
+// never calling LiteRtAot_SetMinLogSeverity leaves the stack at its upstream
+// default (INFO).
+typedef enum LiteRtAotLogSeverity {
+  kLiteRtAotLogInfo = 0,     // upstream parity: full toolchain and vendor chatter
+  kLiteRtAotLogWarning = 1,  // warnings and errors
+  kLiteRtAotLogError = 2,    // errors only (values above are treated as this)
+} LiteRtAotLogSeverity;
+
+// Contract bound on manifest soc_model_count: the DLL never emits a manifest
+// reporting more SoC models than this (enforced at manifest construction);
+// consumers may reject a larger count as corrupt.
+#define LITERT_AOT_MAX_MANIFEST_SOC_MODELS 4096
+
 // Identity of the wrapper and the vendor compiler plugin it resolved. For
 // LiteRtAot_Compile the manifest describes the exact loaded plugin instance
 // that performs the compile (resolved once from the plugin directory; exactly
@@ -183,6 +199,10 @@ typedef struct LiteRtAotCompileRequest {
 
 // ABI handshake. Resolve and check this FIRST; see the contract above.
 LITERT_AOT_API uint32_t LITERT_AOT_CALL LiteRtAot_GetAbiVersion(void) LITERT_AOT_NOEXCEPT;
+
+// Set the process-wide log threshold (a LiteRtAotLogSeverity value) for
+// subsequent calls. Thread-safe; a no-op when called from a vendor callback.
+LITERT_AOT_API void LITERT_AOT_CALL LiteRtAot_SetMinLogSeverity(uint32_t min_severity) LITERT_AOT_NOEXCEPT;
 
 // AOT-compile request->tflite for request->soc_model_utf8.
 //

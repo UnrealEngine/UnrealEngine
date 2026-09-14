@@ -15,7 +15,8 @@
 #include "Misc/Paths.h"
 #include "NNE.h"
 #include "NNERuntimeLiteRT.h"
-#include "NNERuntimeLiteRTEnv.h"
+#include "NNERuntimeLiteRTEnvironment.h"
+#include "NNERuntimeLiteRTNpuSupport.h"
 #endif // WITH_NNE_RUNTIME_LITERT
 
 DEFINE_LOG_CATEGORY(LogNNERuntimeLiteRT);
@@ -26,7 +27,7 @@ void FNNERuntimeLiteRTModule::StartupModule()
 	using namespace UE::NNERuntimeLiteRT::Private;
 
 #if defined(LITERT_SHAREDLIB_FILENAME_ONLY)
-	const FString LiteRtSharedLibPath = FPaths::GetCleanFilename(TEXT(UE_STRINGIZE(LITERT_SHAREDLIB_PATH)));
+	const FString LiteRTSharedLibPath = FPaths::GetCleanFilename(TEXT(UE_STRINGIZE(LITERT_SHAREDLIB_PATH)));
 #else
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("NNERuntimeLiteRT");
 	if (!Plugin.IsValid())
@@ -35,18 +36,30 @@ void FNNERuntimeLiteRTModule::StartupModule()
 		return;
 	}
 	const FString PluginDir = Plugin->GetBaseDir();
-	const FString LiteRtSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(LITERT_SHAREDLIB_PATH)));
+	const FString LiteRTSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(LITERT_SHAREDLIB_PATH)));
 #endif
 
-	Environment = FLiteRTEnv::Make(LiteRtSharedLibPath);
-	if (!Environment)
-	{
-		return;
-	}
+	const TOptional<FNpuDispatchSetup> NpuSetup = PrepareNpuDispatchDirectory();
 
-	Runtime.Reset(NewObject<UNNERuntimeLiteRT>());
-	Runtime->Init(Environment.ToSharedRef());
-	UE::NNE::RegisterRuntime(Runtime.Get());
+	Environment = FLiteRTEnvironment::Make(LiteRTSharedLibPath, NpuSetup);
+	if (Environment.IsValid())
+	{
+		UNNERuntimeLiteRTCpu* NewRuntime = NpuSetup.IsSet() ? NewObject<UNNERuntimeLiteRTCpuNpu>() : NewObject<UNNERuntimeLiteRTCpu>();
+		NewRuntime->Init(Environment.ToSharedRef());
+		
+		Runtime.Reset(NewRuntime);
+	}
+#if WITH_EDITOR
+	else
+	{
+		Runtime.Reset(NewObject<UNNERuntimeLiteRT>());
+	}
+#endif
+
+	if (Runtime.IsValid())
+	{
+		UE::NNE::RegisterRuntime(Runtime.Get());
+	}
 #endif // WITH_NNE_RUNTIME_LITERT
 }
 

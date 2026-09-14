@@ -77,6 +77,7 @@ ABI_EXPORTS = [
     "LiteRtAot_GetAbiVersion", "LiteRtAot_GetVersion", "LiteRtAot_Compile",
     "LiteRtAot_GetPluginManifest", "LiteRtAot_FreeBuffer",
     "LiteRtAot_FreeManifest", "LiteRtAot_FreeString",
+    "LiteRtAot_SetMinLogSeverity",
 ]
 
 IMAGE_FILE_MACHINE_AMD64 = 0x8664

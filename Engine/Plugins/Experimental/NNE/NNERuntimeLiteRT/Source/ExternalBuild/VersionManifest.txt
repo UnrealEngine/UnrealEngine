@@ -78,8 +78,8 @@ Abseil.InlineNamespace=lts_litert_2_1_4
 # invocation -- a combined AotHost,AotHostQualcomm run configures with QAIRT
 # headers and is not the golden configure.
 # ---------------------------------------------------------------------------
-AotHost.LiteRtAotDll.Sha256=3b77090b86bf0f2e2f1261cf96ec4a8f5e40091107e4c61d898190f0b9d4d7b2
-AotHost.LiteRtDll.Sha256=9898fb24e4dd0dcd6638eb7c2243aa44a17868d4aaa28494c6f601e2b12a3dd5
+AotHost.LiteRtAotDll.Sha256=e9faaaca35226871388f8a10362b271b649979688e010819edacb3a568ad124e
+AotHost.LiteRtDll.Sha256=945d4b4dca898f34e20881e860dea0b161cd5926a4897777ed13c58ddf61e477
 
 # ---------------------------------------------------------------------------
 # Qualcomm AI Runtime (QAIRT) SDK -- the Qualcomm half of the host NPU AOT

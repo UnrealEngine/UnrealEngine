@@ -4,10 +4,14 @@
 
 #if WITH_NNE_RUNTIME_LITERT
 
+#include "HAL/UnrealMemory.h"
 #include "NNEModelData.h"
-#include "NNERuntimeLiteRTEnv.h"
+#include "NNERuntimeLiteRTEnvironment.h"
 #include "NNERuntimeLiteRTLog.h"
 #include "NNERuntimeLiteRTModelData.h"
+#include "NNERuntimeLiteRTNpuResolve.h"
+#include "NNERuntimeLiteRTNpuSupport.h"
+#include "NNERuntimeLiteRTNpuVendor.h"
 
 THIRD_PARTY_INCLUDES_START
 // MSVC suppression: C4715 (LiteRT C++ wrappers contain branches that always return
@@ -24,9 +28,9 @@ THIRD_PARTY_INCLUDES_START
 #include "litert/cc/litert_compiled_model.h"
 #include "litert/cc/litert_element_type.h"
 #include "litert/cc/litert_layout.h"
+#include "litert/cc/litert_options.h"
+#include "litert/cc/litert_ranked_tensor_type.h"
 #include "litert/cc/litert_tensor_buffer.h"
-#include "litert/cc/litert_tensor_buffer_requirements.h"
-#include "litert/cc/litert_tensor_buffer_types.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -34,7 +38,7 @@ THIRD_PARTY_INCLUDES_END
 
 namespace UE::NNERuntimeLiteRT::Private
 {
-	namespace ModelInstanceCpuHelpers
+	namespace ModelInstanceHelpers
 	{
 		// Formats a tensor shape as "[d0,d1,...]" for error messages; symbolic dynamic dims (< 0) render as "?".
 		FString ToString(const UE::NNE::FSymbolicTensorShape& Shape)
@@ -69,6 +73,18 @@ namespace UE::NNERuntimeLiteRT::Private
 			}
 		}
 
+		// Fresh Options per call: CompiledModel::Create takes Options& and Build hands its opaque handles to the C object.
+		litert::Expected<litert::CompiledModel> MakeCompiledModel(litert::Environment& LiteRTEnvironment, int AcceleratorMask, TConstArrayView64<uint8> Payload)
+		{
+			litert::Expected<litert::Options> OptionsOr = litert::Options::Create();
+			if (!OptionsOr)
+			{
+				return litert::Unexpected(MoveTemp(OptionsOr.Error()));
+			}
+			OptionsOr->SetHardwareAccelerators(litert::HwAcceleratorSet(AcceleratorMask));
+			return litert::CompiledModel::Create(LiteRTEnvironment, litert::BufferRef<uint8_t>(Payload.GetData(), static_cast<size_t>(Payload.Num())), *OptionsOr);
+		}
+
 		bool EnumerateTensors(const litert::CompiledModel& InCompiledModel, bool bIsInput, TArray<UE::NNE::FTensorDesc>& OutDescs)
 		{
 			litert::Expected<std::vector<absl::string_view>> NamesOr = bIsInput
@@ -96,8 +112,7 @@ namespace UE::NNERuntimeLiteRT::Private
 				}
 
 				// absl::string_view is not null-terminated; convert with the explicit length.
-				const FUTF8ToTCHAR NameConverter(reinterpret_cast<const UTF8CHAR*>(Names[i].data()), static_cast<int32>(Names[i].size()));
-				const FString Name = FString::ConstructFromPtrSize(NameConverter.Get(), NameConverter.Length());
+				const FString Name = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(Names[i].data()), static_cast<int32>(Names[i].size()));
 
 				const TOptional<ENNETensorDataType> DataType = MapLiteRTElementTypeToNNE(TypeOr->ElementType());
 				if (!DataType.IsSet())
@@ -117,57 +132,116 @@ namespace UE::NNERuntimeLiteRT::Private
 			return true;
 		}
 
-		litert::Expected<litert::TensorBuffer> MakeBoundTensorBuffer(
-			const FLiteRTEnv& InEnvironment,
-			const FCpuTensorBinding& InContract,
-			const UE::NNE::FTensorBindingCPU& InBinding,
-			bool bIsInput,
-			int32 InIndex)
+		// Validates the caller's binding and returns a ref-counted duplicate of the binding's managed buffer.
+		litert::Expected<litert::TensorBuffer> AcquireBoundBuffer(const FTensorBinding& InBinding, const UE::NNE::FTensorBindingCPU& InCaller, int32 InIndex, const ANSICHAR* InDirection)
 		{
-			if (!InBinding.Data)
+			if (!InCaller.Data)
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: %hs %d binding has null Data but requires %" UINT64_FMT " bytes",
-					bIsInput ? "input" : "output", InIndex, InContract.Requirement.BufferSize);
+					InDirection, InIndex, InBinding.LogicalSize);
 				return litert::Unexpected(kLiteRtStatusErrorInvalidArgument);
 			}
 
-			if (reinterpret_cast<uintptr_t>(InBinding.Data) % InContract.Requirement.Alignment != 0)
+			if (InCaller.SizeInBytes < InBinding.LogicalSize)
 			{
-				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: %hs %d binding pointer is not aligned to %u bytes (LiteRT CPU/XNNPACK requirement)",
-					bIsInput ? "input" : "output", InIndex, InContract.Requirement.Alignment);
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: %hs %d binding size %" UINT64_FMT " is smaller than the tensor's %" UINT64_FMT " logical bytes",
+					InDirection, InIndex, InCaller.SizeInBytes, InBinding.LogicalSize);
 				return litert::Unexpected(kLiteRtStatusErrorInvalidArgument);
 			}
 
-			if (InBinding.SizeInBytes < InContract.Requirement.BufferSize)
+			litert::Expected<litert::TensorBuffer> DuplicateOr = InBinding.ManagedBuffer->Duplicate();
+			if (!DuplicateOr)
 			{
-				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: %hs %d binding size %" UINT64_FMT " is smaller than the required %" UINT64_FMT " bytes (includes XNNPACK tail padding)",
-					bIsInput ? "input" : "output", InIndex, InBinding.SizeInBytes, InContract.Requirement.BufferSize);
-				return litert::Unexpected(kLiteRtStatusErrorInvalidArgument);
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to duplicate managed buffer for %hs %d: %hs",
+					InDirection, InIndex, DuplicateOr.Error().Message().c_str());
 			}
-
-			litert::Expected<litert::TensorBuffer> Buffer = litert::TensorBuffer::CreateFromHostMemory(
-				InEnvironment.LiteRtEnv.GetValue(),
-				InContract.TensorType,
-				InBinding.Data,
-				InContract.Requirement.BufferSize);
-			if (!Buffer)
-			{
-				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: CreateFromHostMemory failed for %hs %d: %hs",
-					bIsInput ? "input" : "output", InIndex, Buffer.Error().Message().c_str());
-			}
-			// Clang SA false positive: Expected's move-ctor placement-news into its own union storage; the value moves out, nothing dangles.
-			UE_CLANG_SUPPRESS
-			return Buffer;
+			return DuplicateOr;
 		}
 
-		// Requirements are stable for static shapes, so query them once here at Init.
-		bool QueryHostBindingContract(
-			const litert::CompiledModel& InCompiledModel,
-			bool bIsInput,
-			int32 NumTensors,
-			TArray<FCpuTensorBinding>& OutBindings)
+		// Bounds the staging memcpy; queried before Lock() so nothing fallible sits between Lock() and Unlock().
+		bool FitsPackedSize(const litert::TensorBuffer& InBuffer, uint64 InNumBytes, int32 InIndex, const ANSICHAR* InDirection)
+		{
+			litert::Expected<size_t> PackedSizeOr = InBuffer.PackedSize();
+			if (!PackedSizeOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to query %hs %d packed size: %hs", InDirection, InIndex, PackedSizeOr.Error().Message().c_str());
+				return false;
+			}
+			if (*PackedSizeOr < InNumBytes)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: %hs %d stages %" UINT64_FMT " bytes but its managed buffer holds only %" SIZE_T_FMT, InDirection, InIndex, InNumBytes, *PackedSizeOr);
+				return false;
+			}
+			return true;
+		}
+
+		// LiteRT's Write()/Read() convenience helpers discard Unlock()'s status, but for device-backed buffers
+		// the unlock performs the actual transfer — so lock/copy/unlock explicitly and propagate the result.
+		bool WriteToBuffer(litert::TensorBuffer& InBuffer, const void* InData, uint64 InNumBytes, int32 InIndex)
+		{
+			if (!FitsPackedSize(InBuffer, InNumBytes, InIndex, "input"))
+			{
+				return false;
+			}
+			litert::Expected<void*> MappedOr = InBuffer.Lock(litert::TensorBuffer::LockMode::kWrite);
+			if (!MappedOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to lock input %d for writing: %hs", InIndex, MappedOr.Error().Message().c_str());
+				return false;
+			}
+			FMemory::Memcpy(*MappedOr, InData, InNumBytes);
+			if (litert::Expected<void> UnlockOr = InBuffer.Unlock(); !UnlockOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to unlock input %d after writing: %hs", InIndex, UnlockOr.Error().Message().c_str());
+				return false;
+			}
+			return true;
+		}
+
+		bool ReadFromBuffer(litert::TensorBuffer& InBuffer, void* OutData, uint64 InNumBytes, int32 InIndex)
+		{
+			if (!FitsPackedSize(InBuffer, InNumBytes, InIndex, "output"))
+			{
+				return false;
+			}
+			litert::Expected<void*> MappedOr = InBuffer.Lock(litert::TensorBuffer::LockMode::kRead);
+			if (!MappedOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to lock output %d for reading: %hs", InIndex, MappedOr.Error().Message().c_str());
+				return false;
+			}
+			FMemory::Memcpy(OutData, *MappedOr, InNumBytes);
+			if (litert::Expected<void> UnlockOr = InBuffer.Unlock(); !UnlockOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to unlock output %d after reading: %hs", InIndex, UnlockOr.Error().Message().c_str());
+				return false;
+			}
+			return true;
+		}
+
+		bool AllocateTensorBindings(const litert::CompiledModel& InCompiledModel, bool bIsInput, int32 NumTensors, TArray<FTensorBinding>& OutBindings)
 		{
 			OutBindings.Reset(NumTensors);
+
+			// CreateInput/OutputBuffers folds the tensor type, the backend's reported requirements, and the
+			// runtime layout into the managed allocations (host ones carry XNNPACK's zeroed overread tail, which
+			// caller memory can't be assumed to provide — that is why RunSync copies rather than wrapping zero-copy).
+			litert::Expected<std::vector<litert::TensorBuffer>> BuffersOr = bIsInput
+				? InCompiledModel.CreateInputBuffers(/*signature_index=*/0)
+				: InCompiledModel.CreateOutputBuffers(/*signature_index=*/0);
+			if (!BuffersOr)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to create managed %hs buffers: %hs",
+					bIsInput ? "input" : "output", BuffersOr.Error().Message().c_str());
+				return false;
+			}
+
+			if (static_cast<int32>(BuffersOr->size()) != NumTensors)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "Created %" SIZE_T_FMT " managed %hs buffers but the model reports %d tensors",
+					BuffersOr->size(), bIsInput ? "input" : "output", NumTensors);
+				return false;
+			}
 
 			for (int32 i = 0; i < NumTensors; ++i)
 			{
@@ -176,47 +250,103 @@ namespace UE::NNERuntimeLiteRT::Private
 					: InCompiledModel.GetOutputTensorType(/*signature_index=*/0, i);
 				if (!TypeOr)
 				{
-					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query %hs tensor type [%d] for binding contract: %hs",
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query %hs tensor type [%d] for binding allocation: %hs",
 						bIsInput ? "input" : "output", i, TypeOr.Error().Message().c_str());
 					return false;
 				}
 
-				litert::Expected<litert::TensorBufferRequirements> RequirementsOr = bIsInput
-					? InCompiledModel.GetInputBufferRequirements(/*signature_index=*/0, static_cast<size_t>(i))
-					: InCompiledModel.GetOutputBufferRequirements(/*signature_index=*/0, static_cast<size_t>(i));
-				if (!RequirementsOr)
+				litert::Expected<size_t> LogicalSizeOr = TypeOr->Bytes();
+				if (!LogicalSizeOr)
 				{
-					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query %hs buffer requirements [%d]: %hs",
-						bIsInput ? "input" : "output", i, RequirementsOr.Error().Message().c_str());
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to compute %hs tensor [%d] logical byte size: %hs",
+						bIsInput ? "input" : "output", i, LogicalSizeOr.Error().Message().c_str());
 					return false;
 				}
 
-				litert::Expected<size_t> SizeOr = RequirementsOr->BufferSize();
-				litert::Expected<size_t> AlignmentOr = RequirementsOr->Alignment();
-				if (!SizeOr || !AlignmentOr)
+				// RunSync stages with flat packed copies; enforce the packed-contiguous assumption on the
+				// buffer's effective type (requirement/runtime strides and layout substitutions land there,
+				// not on the declared type).
+				litert::TensorBuffer& Buffer = (*BuffersOr)[i];
+				litert::Expected<litert::RankedTensorType> EffectiveTypeOr = Buffer.TensorType();
+				if (!EffectiveTypeOr)
 				{
-					UE_LOGF(LogNNERuntimeLiteRT, Error, "%hs buffer requirements [%d] missing BufferSize/Alignment",
-						bIsInput ? "Input" : "Output", i);
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query managed %hs buffer [%d] effective type: %hs", bIsInput ? "input" : "output", i, EffectiveTypeOr.Error().Message().c_str());
+					return false;
+				}
+				litert::Expected<size_t> PackedSizeOr = Buffer.PackedSize();
+				if (!PackedSizeOr)
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query managed %hs buffer [%d] packed size: %hs", bIsInput ? "input" : "output", i, PackedSizeOr.Error().Message().c_str());
+					return false;
+				}
+				litert::Expected<size_t> BufferSizeOr = Buffer.Size();
+				if (!BufferSizeOr)
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to query managed %hs buffer [%d] size: %hs", bIsInput ? "input" : "output", i, BufferSizeOr.Error().Message().c_str());
+					return false;
+				}
+				if (EffectiveTypeOr->Layout().HasStrides())
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "%hs tensor [%d] uses an explicitly strided layout, which is currently not supported", bIsInput ? "Input" : "Output", i);
+					return false;
+				}
+				if (EffectiveTypeOr->ElementType() != TypeOr->ElementType() || EffectiveTypeOr->Layout().Dimensions() != TypeOr->Layout().Dimensions())
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "%hs tensor [%d] effective runtime type does not match the model's declared type", bIsInput ? "Input" : "Output", i);
+					return false;
+				}
+				if (*PackedSizeOr != *LogicalSizeOr || *BufferSizeOr < *PackedSizeOr)
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "%hs tensor [%d] managed-buffer sizes are inconsistent (buffer %" SIZE_T_FMT ", packed %" SIZE_T_FMT ", logical %" SIZE_T_FMT ")",
+						bIsInput ? "Input" : "Output", i, *BufferSizeOr, *PackedSizeOr, *LogicalSizeOr);
 					return false;
 				}
 
-				OutBindings.Add(FCpuTensorBinding{ *TypeOr, FCpuHostBindingRequirement(static_cast<uint64>(*SizeOr), static_cast<uint32>(*AlignmentOr)) });
+				FTensorBinding Binding;
+				Binding.LogicalSize = static_cast<uint64>(*LogicalSizeOr);
+				Binding.ManagedBuffer = MakeUnique<litert::TensorBuffer>(MoveTemp(Buffer));
+				OutBindings.Add(MoveTemp(Binding));
 			}
 
 			return true;
 		}
 	}
 
-	FModelInstanceCpu::FModelInstanceCpu(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+	static const FNpuVendorIdentity* GetActiveNpuVendorForResolve()
+	{
+		const TConstArrayView<FNpuVendorIdentity> Registry = GetNpuVendorRegistry();
+		ensureMsgf(Registry.Num() <= 1, TEXT("NPU vendor registry has %d entries; multi-vendor selection is not implemented, resolving vendor-less (NPU unavailable)"), Registry.Num());
+		return Registry.Num() == 1 ? &Registry[0] : nullptr;
+	}
+
+	// Compile-time backend selection for TModelInstanceLiteRT.
+	template <typename InstanceInterface> struct TLiteRTBackendTraits;
+
+	template <> struct TLiteRTBackendTraits<UE::NNE::IModelInstanceCPU>
+	{
+		static constexpr int Accelerators = static_cast<int>(litert::HwAccelerators::kCpu);
+		static constexpr const TCHAR* Label = TEXT("CPU");
+		static constexpr bool bPrefersAotVariant = false;
+	};
+
+	template <> struct TLiteRTBackendTraits<UE::NNE::IModelInstanceNPU>
+	{
+		static constexpr int Accelerators = static_cast<int>(litert::HwAccelerators::kNpu);
+		static constexpr const TCHAR* Label = TEXT("NPU");
+		static constexpr bool bPrefersAotVariant = true;
+	};
+
+	template <typename InstanceInterface>
+	TModelInstanceLiteRT<InstanceInterface>::TModelInstanceLiteRT(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
 		: Environment(InEnvironment)
 		, SharedModelData(InSharedModelData)
 	{
-
 	}
 
-	TSharedPtr<FModelInstanceCpu> FModelInstanceCpu::Make(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+	template <typename InstanceInterface>
+	TSharedPtr<TModelInstanceLiteRT<InstanceInterface>> TModelInstanceLiteRT<InstanceInterface>::Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
 	{
-		TSharedPtr<FModelInstanceCpu> Instance = MakeShareable(new FModelInstanceCpu(InEnvironment, InSharedModelData));
+		TSharedPtr<TModelInstanceLiteRT> Instance = MakeShareable(new TModelInstanceLiteRT(InEnvironment, InSharedModelData));
 		if (!Instance->Init())
 		{
 			return {};
@@ -224,9 +354,11 @@ namespace UE::NNERuntimeLiteRT::Private
 		return Instance;
 	}
 
-	FModelInstanceCpu::~FModelInstanceCpu() = default;
+	template <typename InstanceInterface>
+	TModelInstanceLiteRT<InstanceInterface>::~TModelInstanceLiteRT() = default;
 
-	bool FModelInstanceCpu::Init()
+	template <typename InstanceInterface>
+	bool TModelInstanceLiteRT<InstanceInterface>::Init()
 	{
 		FModelData ModelData;
 		if (!ModelData.Load(SharedModelData->GetView()))
@@ -235,10 +367,91 @@ namespace UE::NNERuntimeLiteRT::Private
 			return false;
 		}
 
-		litert::Expected<litert::CompiledModel> CompiledOr = litert::CompiledModel::Create(
-			Environment->LiteRtEnv.GetValue(),
-			litert::BufferRef<uint8_t>(ModelData.FileData.GetData(), static_cast<size_t>(ModelData.FileData.Num())),
-			litert::HwAccelerators::kCpu);
+		constexpr bool bPreferAot = TLiteRTBackendTraits<InstanceInterface>::bPrefersAotVariant;
+		TConstArrayView64<uint8> Payload = ModelData.FileData;
+		bool bUsingAot = false;
+		bool bJitPermitted = true; // CPU: always true
+
+		if constexpr (bPreferAot)
+		{
+			if (!ensureMsgf(PLATFORM_ANDROID && PLATFORM_ANDROID_ARM64, TEXT("NPU payload resolve executed outside Android arm64-v8a")))
+			{
+				return false;
+			}
+
+			const FNpuVendorIdentity* Vendor = GetActiveNpuVendorForResolve();
+
+			FNpuResolveInputs ResolveInputs;
+			ResolveInputs.DeviceSocModel = GetDeviceSocModel();
+			ResolveInputs.VendorTag = Vendor ? FString(Vendor->VendorTag) : FString();
+			ResolveInputs.VendorManufacturer = Vendor ? FString(Vendor->ManufacturerTag) : FString();
+			ResolveInputs.TargetPlatform = TEXT("Android");
+			ResolveInputs.TargetAbi = TEXT("arm64-v8a");
+			ResolveInputs.RuntimeVersion = LiteRTRuntimeCompatibilityVersion;
+			ResolveInputs.bVendorSupportsJit = Vendor && Vendor->bSupportsJit;
+			ResolveInputs.bJitLibsPresent = Environment->NpuDispatchSetup.IsSet() && Environment->NpuDispatchSetup->bJitCompilerPresent;
+
+			const FNpuResolveResult Resolved = ResolveNpuPayload(ModelData, ResolveInputs);
+			bJitPermitted = !ModelData.bRequireAot && ResolveInputs.bVendorSupportsJit && ResolveInputs.bJitLibsPresent;
+
+			if (Resolved.Action == ENpuResolveAction::UseAotVariant && !ModelData.AotVariants.IsValidIndex(Resolved.VariantIndex))
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "NPU resolve returned invalid AOT variant index %d (%d variants)", Resolved.VariantIndex, ModelData.AotVariants.Num());
+				return false;
+			}
+
+			FString VariantDetail;
+			if (Resolved.Action == ENpuResolveAction::UseAotVariant)
+			{
+				const FAotVariantManifest& Manifest = ModelData.AotVariants[Resolved.VariantIndex].Manifest;
+				VariantDetail = FString::Printf(TEXT(" payload_sha=%ls compiler='%ls'"),
+					*Manifest.PayloadHash.ToString(), *Manifest.CompilerVersion);
+			}
+
+			UE_LOGF(LogNNERuntimeLiteRT, Verbose,
+				"NPU resolve: vendor='%ls' device_soc='%ls' require_aot=%d jit_libs=%d -> %ls (%ls)%ls",
+				*ResolveInputs.VendorTag, *ResolveInputs.DeviceSocModel, ModelData.bRequireAot ? 1 : 0,
+				ResolveInputs.bJitLibsPresent ? 1 : 0, ToString(Resolved.Action), *Resolved.Reason, *VariantDetail);
+
+			switch (Resolved.Action)
+			{
+			case ENpuResolveAction::UseAotVariant:
+				Payload = ModelData.AotVariants[Resolved.VariantIndex].Bytes;
+				bUsingAot = true;
+				break;
+			case ENpuResolveAction::UseJitPlain:
+				if (!bJitPermitted)
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Error, "NPU resolve selected UseJitPlain although local policy forbids JIT");
+					return false;
+				}
+				break;
+			case ENpuResolveAction::Unavailable:
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "NPU model unavailable: %ls", *Resolved.Reason);
+				return false;
+			default:
+				UE_LOGF(LogNNERuntimeLiteRT, Error, "NPU resolve returned unknown action %d", static_cast<int32>(Resolved.Action));
+				return false;
+			}
+		}
+
+		// LiteRT reads the model straight from this buffer (no copy) for the CompiledModel's whole lifetime;
+		// safe because every FModelData payload is a view into SharedModelData, which this instance retains.
+		litert::Expected<litert::CompiledModel> CompiledOr = ModelInstanceHelpers::MakeCompiledModel(Environment->LiteRTEnvironment.GetValue(), TLiteRTBackendTraits<InstanceInterface>::Accelerators, Payload);
+
+		if (!CompiledOr && bUsingAot && bJitPermitted)
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "AOT variant failed to load: %hs; falling back to the plain model (JIT)", CompiledOr.Error().Message().c_str());
+			Payload = ModelData.FileData;
+			bUsingAot = false;
+
+			CompiledOr = ModelInstanceHelpers::MakeCompiledModel(Environment->LiteRTEnvironment.GetValue(), TLiteRTBackendTraits<InstanceInterface>::Accelerators, Payload);
+		}
+		else if (!CompiledOr && bUsingAot)
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Error, "AOT variant failed to load and JIT fallback is not permitted: %hs", CompiledOr.Error().Message().c_str());
+			return false;
+		}
 		if (!CompiledOr)
 		{
 			UE_LOGF(LogNNERuntimeLiteRT, Error, "litert::CompiledModel::Create failed: %hs", CompiledOr.Error().Message().c_str());
@@ -247,7 +460,7 @@ namespace UE::NNERuntimeLiteRT::Private
 
 		CompiledModel = MakeUnique<litert::CompiledModel>(MoveTemp(*CompiledOr));
 
-		UE_LOGF(LogNNERuntimeLiteRT, Display, "litert::CompiledModel created (CPU, %" INT64_FMT " bytes .tflite payload)", ModelData.FileData.Num());
+		UE_LOGF(LogNNERuntimeLiteRT, Verbose, "litert::CompiledModel created (%ls, %ls, %" INT64_FMT " bytes .tflite payload)", TLiteRTBackendTraits<InstanceInterface>::Label, bUsingAot ? TEXT("AOT") : TEXT("plain/JIT"), Payload.Num());
 
 		if (const size_t NumSigs = CompiledModel->GetNumSignatures(); NumSigs != 1)
 		{
@@ -255,43 +468,44 @@ namespace UE::NNERuntimeLiteRT::Private
 			return false;
 		}
 
-		if (!ModelInstanceCpuHelpers::EnumerateTensors(*CompiledModel, /*bIsInput=*/true,  InputSymbolicDescs))  { return false; }
-		if (!ModelInstanceCpuHelpers::EnumerateTensors(*CompiledModel, /*bIsInput=*/false, OutputSymbolicDescs)) { return false; }
+		if (!ModelInstanceHelpers::EnumerateTensors(*CompiledModel, /*bIsInput=*/true,  InputSymbolicDescs))  { return false; }
+		if (!ModelInstanceHelpers::EnumerateTensors(*CompiledModel, /*bIsInput=*/false, OutputSymbolicDescs)) { return false; }
 
-		if (!ModelInstanceCpuHelpers::QueryHostBindingContract(*CompiledModel, /*bIsInput=*/true,  InputSymbolicDescs.Num(),  InputBindings))  { return false; }
-		if (!ModelInstanceCpuHelpers::QueryHostBindingContract(*CompiledModel, /*bIsInput=*/false, OutputSymbolicDescs.Num(), OutputBindings)) { return false; }
+		if (!ModelInstanceHelpers::AllocateTensorBindings(*CompiledModel, /*bIsInput=*/true, InputSymbolicDescs.Num(), InputBindings)) { return false; }
+		if (!ModelInstanceHelpers::AllocateTensorBindings(*CompiledModel, /*bIsInput=*/false, OutputSymbolicDescs.Num(), OutputBindings)) { return false; }
 
-		UE_LOGF(LogNNERuntimeLiteRT, Display, "LiteRT CPU instance ready: %d inputs, %d outputs", InputSymbolicDescs.Num(), OutputSymbolicDescs.Num());
+		UE_LOGF(LogNNERuntimeLiteRT, Verbose, "LiteRT %ls instance ready: %d inputs, %d outputs", TLiteRTBackendTraits<InstanceInterface>::Label, InputSymbolicDescs.Num(), OutputSymbolicDescs.Num());
 
 		return true;
 	}
 
-	TConstArrayView<UE::NNE::FTensorDesc> FModelInstanceCpu::GetInputTensorDescs() const
+	template <typename InstanceInterface>
+	TConstArrayView<UE::NNE::FTensorDesc> TModelInstanceLiteRT<InstanceInterface>::GetInputTensorDescs() const
 	{
 		return InputSymbolicDescs;
 	}
 
-	TConstArrayView<UE::NNE::FTensorDesc> FModelInstanceCpu::GetOutputTensorDescs() const
+	template <typename InstanceInterface>
+	TConstArrayView<UE::NNE::FTensorDesc> TModelInstanceLiteRT<InstanceInterface>::GetOutputTensorDescs() const
 	{
 		return OutputSymbolicDescs;
 	}
 
-	TConstArrayView<UE::NNE::FTensorShape> FModelInstanceCpu::GetInputTensorShapes() const
+	template <typename InstanceInterface>
+	TConstArrayView<UE::NNE::FTensorShape> TModelInstanceLiteRT<InstanceInterface>::GetInputTensorShapes() const
 	{
 		return InputConcreteShapes;
 	}
 
-	TConstArrayView<UE::NNE::FTensorShape> FModelInstanceCpu::GetOutputTensorShapes() const
+	template <typename InstanceInterface>
+	TConstArrayView<UE::NNE::FTensorShape> TModelInstanceLiteRT<InstanceInterface>::GetOutputTensorShapes() const
 	{
 		return OutputConcreteShapes;
 	}
 
-	FModelInstanceCpu::ESetInputTensorShapesStatus FModelInstanceCpu::SetInputTensorShapes(TConstArrayView<UE::NNE::FTensorShape> InInputShapes)
+	template <typename InstanceInterface>
+	typename TModelInstanceLiteRT<InstanceInterface>::ESetInputTensorShapesStatus TModelInstanceLiteRT<InstanceInterface>::SetInputTensorShapes(TConstArrayView<UE::NNE::FTensorShape> InInputShapes)
 	{
-		bShapesSet = false;
-		InputConcreteShapes.Reset();
-		OutputConcreteShapes.Reset();
-
 		if (InInputShapes.Num() != InputSymbolicDescs.Num())
 		{
 			UE_LOGF(LogNNERuntimeLiteRT, Error, "SetInputTensorShapes: expected %d inputs, got %d", InputSymbolicDescs.Num(), InInputShapes.Num());
@@ -312,7 +526,7 @@ namespace UE::NNERuntimeLiteRT::Private
 			if (!Shape.IsCompatibleWith(Desc.GetShape()))
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "SetInputTensorShapes: input %d ('%ls') shape %ls is not compatible with the model's symbolic shape %ls",
-					i, *Desc.GetName(), *ModelInstanceCpuHelpers::ToString(Shape), *ModelInstanceCpuHelpers::ToString(Desc.GetShape()));
+					i, *Desc.GetName(), *ModelInstanceHelpers::ToString(Shape), *ModelInstanceHelpers::ToString(Desc.GetShape()));
 				return ESetInputTensorShapesStatus::Fail;
 			}
 
@@ -323,26 +537,28 @@ namespace UE::NNERuntimeLiteRT::Private
 			}
 		}
 
-		InputConcreteShapes = InInputShapes;
-
-		// Outputs are static, so concretize each now for GetOutputTensorShapes to return.
+		// Outputs are static, so concretize each now for GetOutputTensorShapes to return. Build into a
+		// temporary so a failed call leaves any previously set shapes intact.
+		TArray<UE::NNE::FTensorShape> NewOutputShapes;
+		NewOutputShapes.Reserve(OutputSymbolicDescs.Num());
 		for (const UE::NNE::FTensorDesc& Desc : OutputSymbolicDescs)
 		{
 			if (!Desc.GetShape().IsConcrete())
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "SetInputTensorShapes: output ('%ls') has a dynamic shape, which is currently not supported", *Desc.GetName());
-				InputConcreteShapes.Reset();
-				OutputConcreteShapes.Reset();
 				return ESetInputTensorShapesStatus::Fail;
 			}
-			OutputConcreteShapes.Add(UE::NNE::FTensorShape::MakeFromSymbolic(Desc.GetShape()));
+			NewOutputShapes.Add(UE::NNE::FTensorShape::MakeFromSymbolic(Desc.GetShape()));
 		}
 
+		InputConcreteShapes = InInputShapes;
+		OutputConcreteShapes = MoveTemp(NewOutputShapes);
 		bShapesSet = true;
 		return ESetInputTensorShapesStatus::Ok;
 	}
 
-	FModelInstanceCpu::ERunSyncStatus FModelInstanceCpu::RunSync(TConstArrayView<UE::NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<UE::NNE::FTensorBindingCPU> InOutputBindings)
+	template <typename InstanceInterface>
+	typename TModelInstanceLiteRT<InstanceInterface>::ERunSyncStatus TModelInstanceLiteRT<InstanceInterface>::RunSync(TConstArrayView<UE::NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<UE::NNE::FTensorBindingCPU> InOutputBindings)
 	{
 		if (!bShapesSet)
 		{
@@ -362,16 +578,22 @@ namespace UE::NNERuntimeLiteRT::Private
 			return ERunSyncStatus::Fail;
 		}
 
-		// Zero-copy: these TensorBuffers wrap the caller's pointers, so they must outlive the Run call below.
 		TArray<litert::TensorBuffer> InputTensorBuffers;
 		InputTensorBuffers.Reserve(InInputBindings.Num());
 		for (int32 i = 0; i < InInputBindings.Num(); ++i)
 		{
-			litert::Expected<litert::TensorBuffer> BufferOr = ModelInstanceCpuHelpers::MakeBoundTensorBuffer(*Environment, InputBindings[i], InInputBindings[i], /*bIsInput=*/true, i);
+			litert::Expected<litert::TensorBuffer> BufferOr = ModelInstanceHelpers::AcquireBoundBuffer(InputBindings[i], InInputBindings[i], i, "input");
 			if (!BufferOr)
 			{
 				return ERunSyncStatus::Fail;
 			}
+
+			// Stage the caller's input into the managed buffer the duplicate above aliases.
+			if (!ModelInstanceHelpers::WriteToBuffer(*InputBindings[i].ManagedBuffer, InInputBindings[i].Data, InputBindings[i].LogicalSize, i))
+			{
+				return ERunSyncStatus::Fail;
+			}
+
 			InputTensorBuffers.Emplace(MoveTemp(*BufferOr));
 		}
 
@@ -379,7 +601,7 @@ namespace UE::NNERuntimeLiteRT::Private
 		OutputTensorBuffers.Reserve(InOutputBindings.Num());
 		for (int32 i = 0; i < InOutputBindings.Num(); ++i)
 		{
-			litert::Expected<litert::TensorBuffer> BufferOr = ModelInstanceCpuHelpers::MakeBoundTensorBuffer(*Environment, OutputBindings[i], InOutputBindings[i], /*bIsInput=*/false, i);
+			litert::Expected<litert::TensorBuffer> BufferOr = ModelInstanceHelpers::AcquireBoundBuffer(OutputBindings[i], InOutputBindings[i], i, "output");
 			if (!BufferOr)
 			{
 				return ERunSyncStatus::Fail;
@@ -397,16 +619,28 @@ namespace UE::NNERuntimeLiteRT::Private
 			return ERunSyncStatus::Fail;
 		}
 
+		// Copy results back into the caller's output buffers.
+		for (int32 i = 0; i < InOutputBindings.Num(); ++i)
+		{
+			if (!ModelInstanceHelpers::ReadFromBuffer(*OutputBindings[i].ManagedBuffer, InOutputBindings[i].Data, OutputBindings[i].LogicalSize, i))
+			{
+				return ERunSyncStatus::Fail;
+			}
+		}
+
 		return ERunSyncStatus::Ok;
 	}
 
-	FModelCpu::FModelCpu(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+	template class TModelInstanceLiteRT<UE::NNE::IModelInstanceCPU>;
+	template class TModelInstanceLiteRT<UE::NNE::IModelInstanceNPU>;
+
+	FModelCpu::FModelCpu(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
 		: Environment(InEnvironment)
 		, SharedModelData(InSharedModelData)
 	{
 	}
 
-	TSharedPtr<FModelCpu> FModelCpu::Make(TSharedRef<FLiteRTEnv> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+	TSharedPtr<FModelCpu> FModelCpu::Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
 	{
 		return MakeShareable(new FModelCpu(InEnvironment, InSharedModelData));
 	}
@@ -417,6 +651,28 @@ namespace UE::NNERuntimeLiteRT::Private
 		if (!Instance.IsValid())
 		{
 			UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to create LiteRT CPU model instance.");
+			return {};
+		}
+		return Instance;
+	}
+
+	FModelNpu::FModelNpu(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+		: Environment(InEnvironment)
+		, SharedModelData(InSharedModelData)
+	{
+	}
+
+	TSharedPtr<FModelNpu> FModelNpu::Make(TSharedRef<FLiteRTEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InSharedModelData)
+	{
+		return MakeShareable(new FModelNpu(InEnvironment, InSharedModelData));
+	}
+
+	TSharedPtr<UE::NNE::IModelInstanceNPU> FModelNpu::CreateModelInstanceNPU()
+	{
+		TSharedPtr<FModelInstanceNpu> Instance = FModelInstanceNpu::Make(Environment, SharedModelData);
+		if (!Instance.IsValid())
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to create LiteRT NPU model instance.");
 			return {};
 		}
 		return Instance;

@@ -43,10 +43,12 @@
 #endif
 
 #include "absl/strings/string_view.h"
+#include "litert/c/internal/litert_logging.h"
 #include "litert/c/litert_common.h"
 #include "litert/c/litert_environment.h"
 #include "litert/cc/litert_buffer_ref.h"
 #include "litert/cc/litert_environment.h"
+#include "litert/cc/litert_environment_options.h"
 #include "litert/cc/litert_model.h"
 #include "litert/cc/litert_options.h"
 #include "litert/compiler/plugin/compiler_plugin.h"
@@ -60,8 +62,9 @@ constexpr char kWrapperVersion[] =
 constexpr char kLiteRtVersion[] = "2.1.5";
 
 // Sanity caps on plugin-reported metadata: a defective plugin should fail
-// cleanly, not drive an implausible allocation. Not a security boundary.
-constexpr size_t kMaxManifestSocModels = 4096;
+// cleanly, not drive an implausible allocation. Not a security boundary. The
+// SoC cap is the header's contract bound (consumers check it too).
+constexpr size_t kMaxManifestSocModels = LITERT_AOT_MAX_MANIFEST_SOC_MODELS;
 constexpr size_t kMaxManifestStringBytes = size_t{1} << 20;
 constexpr size_t kMaxErrorDetailBytes = 4096;
 
@@ -80,6 +83,32 @@ class ScopedCallGuard {
   ScopedCallGuard(const ScopedCallGuard&) = delete;
   ScopedCallGuard& operator=(const ScopedCallGuard&) = delete;
 };
+
+// Log threshold for the LiteRT and vendor SDK loggers; guarded by g_aot_mutex.
+uint32_t g_min_log_severity = kLiteRtAotLogInfo;
+
+LiteRtLogSeverity MapLiteRtLogSeverity(uint32_t min_severity) {
+  switch (min_severity) {
+    case kLiteRtAotLogInfo:
+      return kLiteRtLogSeverityInfo;
+    case kLiteRtAotLogWarning:
+      return kLiteRtLogSeverityWarning;
+    default:
+      return kLiteRtLogSeverityError;
+  }
+}
+
+litert::qualcomm::QualcommOptions::LogLevel MapQualcommLogLevel(
+    uint32_t min_severity) {
+  switch (min_severity) {
+    case kLiteRtAotLogInfo:
+      return litert::qualcomm::QualcommOptions::LogLevel::kInfo;
+    case kLiteRtAotLogWarning:
+      return litert::qualcomm::QualcommOptions::LogLevel::kWarn;
+    default:
+      return litert::qualcomm::QualcommOptions::LogLevel::kError;
+  }
+}
 
 // Heap-copies msg into *out_error (caller frees via LiteRtAot_FreeString).
 // Frees a previously set error before overwriting.
@@ -366,7 +395,11 @@ ManifestPtr AllocManifest(const std::string& soc_manufacturer,
 // ScopedDllDir. fn: int(std::vector<CompilerPlugin>&).
 template <typename Fn>
 int WithLoadedPlugins(const char* plugin_dir, std::string& error, Fn&& fn) {
-  auto environment = litert::Environment::Create({});
+  const std::vector<litert::EnvironmentOptions::Option> environment_option_list{
+      {litert::EnvironmentOptions::Tag::kMinLoggerSeverity,
+       static_cast<int64_t>(MapLiteRtLogSeverity(g_min_log_severity))}};
+  auto environment = litert::Environment::Create(
+      litert::EnvironmentOptions(environment_option_list));
   if (!environment) {
     error = "LiteRtAot: Environment::Create failed: " +
             environment.Error().Message();
@@ -376,6 +409,10 @@ int WithLoadedPlugins(const char* plugin_dir, std::string& error, Fn&& fn) {
   if (!options) {
     error = "LiteRtAot: Options::Create failed";
     return kLiteRtAotSetupError;
+  }
+  auto qualcomm_options = options->GetQualcommOptions();
+  if (qualcomm_options) {
+    qualcomm_options->SetLogLevel(MapQualcommLogLevel(g_min_log_severity));
   }
   auto options_ptr = litert::internal::LiteRtOptionsPtrBuilder::Build(
       *options, environment->GetHolder());
@@ -434,6 +471,20 @@ int SelectPlugin(std::vector<litert::internal::CompilerPlugin>& plugins,
   return kLiteRtAotOk;
 }
 
+// The plugin's SocModels() mirrors its SoC table verbatim, including the
+// sentinel row backing runtime SoC detection ("UNKNOWN_SDM", DspArch::NONE
+// in soc_table.cc, pinned at index 0 by the plugin's own tests) — never a
+// compilable target. Every supported-set view this ABI exposes excludes it;
+// if a future table drops the row, the filter is a harmless no-op.
+std::vector<std::string> SupportedSocModels(
+    const litert::internal::CompilerPlugin& plugin) {
+  std::vector<std::string> soc_models = plugin.SocModels();
+  soc_models.erase(
+      std::remove(soc_models.begin(), soc_models.end(), "UNKNOWN_SDM"),
+      soc_models.end());
+  return soc_models;
+}
+
 // Builds the manifest from a live plugin instance. Version-query failures are
 // FATAL, never empty manifest fields — a manifest that merely looks
 // unversioned would defeat its provenance purpose.
@@ -466,7 +517,7 @@ int BuildManifestFromPlugin(litert::internal::CompilerPlugin& plugin,
 
   ManifestPtr manifest = AllocManifest(std::string(plugin.SocManufacturer()),
                                        api_text, *sdk_version,
-                                       plugin.SocModels());
+                                       SupportedSocModels(plugin));
   if (!manifest) {
     error = "LiteRtAot: manifest allocation failed (out of memory or "
             "implausible plugin metadata)";
@@ -610,7 +661,8 @@ int CompileImpl(const LiteRtAotCompileRequest* request, uint8_t** out_buf,
           //    capability list (cached at load, no backend init) before any
           //    target-sensitive operation — a plugin that ignores an unknown
           //    target would otherwise compile for its default.
-          const std::vector<std::string>& soc_models = plugin->SocModels();
+          const std::vector<std::string> soc_models =
+              SupportedSocModels(*plugin);
           if (std::find(soc_models.begin(), soc_models.end(),
                         request->soc_model_utf8) == soc_models.end()) {
             error = std::string("LiteRtAot_Compile: SoC '") +
@@ -760,6 +812,14 @@ LITERT_AOT_API uint32_t LITERT_AOT_CALL LiteRtAot_GetAbiVersion(void) LITERT_AOT
 
 LITERT_AOT_API const char* LITERT_AOT_CALL LiteRtAot_GetVersion(void) LITERT_AOT_NOEXCEPT {
   return kWrapperVersion;
+}
+
+LITERT_AOT_API void LITERT_AOT_CALL LiteRtAot_SetMinLogSeverity(uint32_t min_severity) LITERT_AOT_NOEXCEPT {
+  if (t_in_call) {
+    return;  // reentrant vendor callback; taking g_aot_mutex would self-deadlock
+  }
+  std::lock_guard<std::mutex> lock(g_aot_mutex);
+  g_min_log_severity = min_severity;
 }
 
 LITERT_AOT_API void LITERT_AOT_CALL LiteRtAot_FreeBuffer(uint8_t* buf) LITERT_AOT_NOEXCEPT {

@@ -39,7 +39,8 @@ REM AotHost deliverable homes. Default = the plugin's in-tree Binaries homes:
 REM LiteRT-origin cook DLLs in their own NNELiteRTAotHost home (kept apart
 REM from the GCS-prebuilt runtime libLiteRt.dll under NNELiteRT), the Qualcomm
 REM host set beside its Android siblings. -aot-stage-dir <dir> switches to a
-REM flat single-dir dev stage (pair with the consumer's LITERT_AOT_DIR).
+REM flat single-dir dev stage -- inspection/standalone tooling only; the UE
+REM consumer resolves the in-tree homes exclusively, no env override.
 REM Submission of the staged binaries is TPS-gated (user/Legal-owned).
 SET "AOT_HOME_LITERT=%PLUGIN_ROOT%\Binaries\ThirdParty\NNELiteRTAotHost\Win64"
 SET "AOT_HOME_VENDOR=%PLUGIN_ROOT%\Binaries\ThirdParty\NNELiteRTNpuQualcomm\Win64"
@@ -338,9 +339,9 @@ REM
 REM Both halves share one NPU-on CMake configure into an ISOLATED build dir
 REM (%WORKING_DIR%\aot-host): its _deps checkout must never touch the console
 REM builds' (same reason the consoles isolate per-platform).
-REM The UE consumer (NNERuntimeLiteRTAotCompiler.cpp) resolves the same homes:
-REM the two in-tree Binaries dirs (AOT_HOME_LITERT/_VENDOR) by default, or one
-REM flat directory under the LITERT_AOT_DIR override (pairs with -aot-stage-dir).
+REM The UE consumer (NNERuntimeLiteRTAotCompiler.cpp) resolves exactly these
+REM homes: the two in-tree Binaries dirs (AOT_HOME_LITERT/_VENDOR). It has no
+REM env override -- a flat -aot-stage-dir stage is not consumed by UE.
 REM ===========================================================================
 :aot_host
 REM LiteRT half: LiteRtAot.dll + LiteRt.dll (the vendor plugin's cook-time
@@ -352,7 +353,7 @@ ECHO   [3/3] stage the LiteRT cook DLLs
 SET "AOT_BUILD=%WORKING_DIR%\aot-host"
 IF DEFINED AOT_STAGE_DIR (
 	REM Flat dev stage (-aot-stage-dir): both halves share one dir, nothing
-	REM recorded for P4 -- pair with the consumer's LITERT_AOT_DIR override.
+	REM recorded for P4; not consumed by UE (the consumer reads the in-tree homes).
 	CALL :aot_stage_one "%AOT_BUILD%\tools\LiteRtAot.dll" "%AOT_STAGE_DIR%" || EXIT /B 1
 	CALL :aot_stage_one "%AOT_BUILD%\c\LiteRt.dll" "%AOT_STAGE_DIR%" || EXIT /B 1
 	CALL :manifest_begin AotHost
@@ -360,7 +361,7 @@ IF DEFINED AOT_STAGE_DIR (
 	REM parse-time expansion, and ( ) & in the unquoted stage path must not become
 	REM live block syntax (delayed expansion happens after parsing).
 	>>"!CURMANIFEST!" ECHO # StageDir=!AOT_STAGE_DIR! -- flat dev stage, not reconciled
-	ECHO   [ok] AotHost staged flat. Cook machines: set LITERT_AOT_DIR=!AOT_STAGE_DIR!
+	ECHO   [ok] AotHost staged flat -- dev artifact only; the UE consumer reads the in-tree homes.
 	EXIT /B 0
 )
 REM In-tree: the manifest records EXACT FILES (ReconcileFile= -- add/edit only):
@@ -396,7 +397,7 @@ IF DEFINED AOT_STAGE_DIR (
 	REM parse-time expansion, and ( ) & in the unquoted stage path must not become
 	REM live block syntax (delayed expansion happens after parsing).
 	>>"!CURMANIFEST!" ECHO # StageDir=!AOT_STAGE_DIR! -- flat dev stage, not reconciled
-	ECHO   [ok] AotHostQualcomm staged flat. Cook machines: set LITERT_AOT_DIR=!AOT_STAGE_DIR!
+	ECHO   [ok] AotHostQualcomm staged flat -- dev artifact only; the UE consumer reads the in-tree homes.
 	EXIT /B 0
 )
 REM In-tree: the vendor dlopen set beside its Android siblings; exact files only

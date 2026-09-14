@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--NNERuntimeLiteRT plugin additions-->
 <root xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- init section is always evaluated once per architecture -->
   <init>
     <log text="NNERuntimeLiteRT UPL init"/>
     <setBool result="bSupported" value="false"/>
@@ -24,4 +22,21 @@
       </true>
     </if>
   </resourceCopies>
+
+  <!-- UE exposes no native accessor for these app paths, but the NPU path needs both:
+         nativeLibraryDir - read-only dir the staged vendor .so files extract to (the curation source).
+         codeCacheDir     - internal exec-capable dir (external storage is noexec, so the dispatch shim could not be dlopen'd from it). -->
+  <gameActivityClassAdditions>
+    <insert>
+	public String AndroidThunkJava_GetNativeLibraryDir()
+	{
+		return getApplicationInfo().nativeLibraryDir;
+	}
+
+	public String AndroidThunkJava_GetCodeCacheDir()
+	{
+		return getCodeCacheDir().getAbsolutePath();
+	}
+    </insert>
+  </gameActivityClassAdditions>
 </root>

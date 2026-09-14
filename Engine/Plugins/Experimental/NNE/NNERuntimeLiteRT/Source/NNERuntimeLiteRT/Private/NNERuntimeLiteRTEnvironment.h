@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Optional.h"
+#include "NNERuntimeLiteRTNpuSupport.h"
 #include "Templates/SharedPointer.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -45,7 +46,7 @@ namespace UE::NNERuntimeLiteRT::Private
 
 	// litert::Environment teardown calls into the LiteRT runtime (lives in the DLLs), so Environment
 	// must be destroyed before these handles are freed. Enforced below via declaration order — keep
-	// FLiteRTEnv::LiteRtEnv last.
+	// FLiteRTEnvironment::LiteRTEnvironment last.
 	struct FLiteRTRuntime
 	{
 		FOwnedDllHandles DllHandles;
@@ -53,14 +54,16 @@ namespace UE::NNERuntimeLiteRT::Private
 	};
 
 	// TSharedPtr so this survives GC-deferred destruction past module shutdown.
-	struct FLiteRTEnv
+	struct FLiteRTEnvironment
 	{
 		// Loads SharedLibPath, resolves the LiteRT C-API table, and creates the litert::Environment.
-		// Returns null (logging the specific failure) if any step fails. Caller resolves SharedLibPath.
-		static TSharedPtr<FLiteRTEnv> Make(const FString& SharedLibPath);
+		// Optionally wires the NPU vendor library directory and JIT compiler presence into the environment
+		static TSharedPtr<FLiteRTEnvironment> Make(const FString& SharedLibPath, const TOptional<FNpuDispatchSetup>& NpuSetup);
 
 		FLiteRTRuntime Runtime;
-		TOptional<litert::Environment> LiteRtEnv;   // Must be last: destroyed first, before Runtime's DLLs unload.
+
+		TOptional<FNpuDispatchSetup> NpuDispatchSetup; // Curated NPU dispatch directory and JIT compiler presence; unset when NPU is unavailable.
+		TOptional<litert::Environment> LiteRTEnvironment; // Must be last: destroyed first, before Runtime's DLLs unload.
 	};
 }
 
