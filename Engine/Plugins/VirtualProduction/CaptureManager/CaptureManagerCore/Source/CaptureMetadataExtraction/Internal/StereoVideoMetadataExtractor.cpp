@@ -59,7 +59,7 @@ static TValueOrError<EVideoInputType, EStereoVideoExtractionError> ResolveVideoI
 } // namespace Private
 
 TValueOrError<FTakeMetadata, EStereoVideoExtractionError>
-ExtractStereoVideoMetadata(FStereoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig)
+ExtractStereoVideoMetadata(FStereoVideoDescriptor InDescriptor, const FExtractionConfig& InConfig, const FStopToken* InStopToken)
 {
 	// Resolve absolute paths
 
@@ -182,7 +182,13 @@ ExtractStereoVideoMetadata(FStereoVideoDescriptor InDescriptor, const FExtractio
 			Video.Path = VideoPath;
 			Video.PathType = FTakeMetadata::FVideo::EPathType::File;
 
-			FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(VideoPath, ProbeCommand);
+			FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(VideoPath, ProbeCommand, InStopToken);
+
+			if (ExtractResult.HasError() && ExtractResult.GetError() == ECaptureExtractInfoError::Canceled)
+			{
+				return MakeError(EStereoVideoExtractionError::Canceled);
+			}
+
 			if (ExtractResult.IsValid())
 			{
 				FCaptureExtractVideoInfo VideoInfo = ExtractResult.StealValue();

@@ -17,7 +17,7 @@ enum class EProcessRunnerError : int32
 	PipeCreationFailed,
 	LaunchFailed,
 	Timeout,
-	Cancelled,
+	Canceled,
 	FailedToGetReturnCode,
 	ExitedWithError
 };

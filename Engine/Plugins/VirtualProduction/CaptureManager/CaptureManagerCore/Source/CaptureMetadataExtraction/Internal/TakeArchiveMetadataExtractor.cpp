@@ -27,7 +27,7 @@ static FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin)
 	}
 }
 
-TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> ExtractTakeArchiveMetadata(const FString& InMetadataFilePath, const FExtractionConfig& InConfig)
+TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> ExtractTakeArchiveMetadata(const FString& InMetadataFilePath, const FExtractionConfig& InConfig, const FStopToken* InStopToken)
 {
 	using namespace Private;
 
@@ -113,7 +113,12 @@ TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> ExtractTakeArchiveMeta
 		// Check if this is a file (and not an image sequence directory)
 		if (FPaths::FileExists(Video.Path) && !Video.TimecodeStart.IsSet())
 		{
-			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path, ProbeCommandBuilder);
+			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path, ProbeCommandBuilder, InStopToken);
+
+			if (ExtractorOpt.HasError() && ExtractorOpt.GetError() == ECaptureExtractInfoError::Canceled)
+			{
+				return MakeError(ETakeArchiveExtractionError::Canceled);
+			}
 
 			if (ExtractorOpt.IsValid())
 			{

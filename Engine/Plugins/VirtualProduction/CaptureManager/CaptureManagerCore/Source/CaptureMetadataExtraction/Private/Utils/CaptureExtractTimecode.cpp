@@ -9,19 +9,20 @@
 #include "MediaPlaylist.h"
 #include "Sound/SoundWaveTimecodeInfo.h"
 #include "UObject/Package.h"
-//#include "Settings/CaptureManagerSettings.h"
 #include "Logging/LogMacros.h"
 #include "IElectraPlayerPluginModule.h"
 #include "IMediaPlayer.h"
 #include "IMediaOptions.h"
 #include "IMediaEventSink.h"
 #include "IMediaTracks.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
 
 #include "Utils/FFProbeFrameRateResolution.h"
 #include "Utils/ParseTakeUtils.h"
 #include "SmpteTimecodeUtils.h"
 
+#include "Async/StopToken.h"
 #include "ProcessRunner/ProcessRunner.h"
 
 #define LOCTEXT_NAMESPACE "CaptureExtractTimecode"
@@ -35,6 +36,11 @@ static bool IsEncoderFFmpeg(const FString& InEncoderPath)
 	// Get base filename without extension
 	const FString EncoderFileName = FPaths::GetBaseFilename(InEncoderPath);
 	return EncoderFileName.Equals(TEXT("ffmpeg"), ESearchCase::IgnoreCase);
+}
+
+static bool IsStopRequested(const FStopToken* InStopToken)
+{
+	return InStopToken != nullptr && InStopToken->IsStopRequested();
 }
 
 static FString GetFFprobePath(const FString& InEncoderPath)
@@ -54,13 +60,13 @@ static FString GetFFprobePath(const FString& InEncoderPath)
 
 } // namespace UE::CaptureManager::Private
 
-FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand)
+FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand, const UE::CaptureManager::FStopToken* InStopToken)
 {
 	using namespace UE::CaptureManager;
 
 	FCaptureExtractVideoInfo VideoInfoExtractor;
 
-	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath, InProbeCommand);
+	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath, InProbeCommand, InStopToken);
 
 	if (Result.HasError())
 	{
@@ -107,7 +113,7 @@ FCaptureExtractVideoInfo::FCaptureExtractVideoInfo()
 {
 }
 
-FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand)
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand, const UE::CaptureManager::FStopToken* InStopToken)
 {
 	using namespace UE::CaptureManager;
 	using namespace UE::CaptureManager::Private;
@@ -121,7 +127,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 
 	if (InProbeCommand)
 	{
-		return ExtractInfoUsingFFProbe(InFilePath, *InProbeCommand);
+		return ExtractInfoUsingFFProbe(InFilePath, *InProbeCommand, InStopToken);
 	}
 	else
 	{
@@ -135,11 +141,11 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 		}
 
 		// Frame rate, and timecode data is read from the electra player
-		return ExtractInfoUsingElectraPlayer(InFilePath);
+		return ExtractInfoUsingElectraPlayer(InFilePath, InStopToken);
 	}
 }
 
-FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingElectraPlayer(const FString& InFilePath)
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingElectraPlayer(const FString& InFilePath, const UE::CaptureManager::FStopToken* InStopToken)
 {
 	using namespace UE::CaptureManager;
 
@@ -190,11 +196,16 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> MediaPlayer = ElectraModule.CreatePlayer(MediaEventSink);
 	if (!MediaPlayer)
 	{
-		// Broken promises are considered errors
 		FExtractResult Error = MakeError(ECaptureExtractInfoError::InternalError);
 		EventSinkPromise.SetValue(Error);
 		return Error;
 	}
+
+	ON_SCOPE_EXIT
+	{
+		MediaEventSink.Release();
+		MediaPlayer->Close();
+	};
 
 	UDesiredPlayerMediaSource* MediaSource = NewObject<UDesiredPlayerMediaSource>();
 	MediaSource->SetFilePath(InFilePath);
@@ -214,21 +225,39 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 
 	TFuture<FEventSinkResult> EventSinkFuture = EventSinkPromise.GetFuture();
 
-	bool bIsTimeout = true;
+	bool bMediaOpened = false;
+	bool bStopRequested = false;
 
-	while ((FDateTime::Now() - EventWaitStart).GetSeconds() < TimeoutPeriod)
+	while ((FDateTime::Now() - EventWaitStart).GetTotalSeconds() < TimeoutPeriod)
 	{
+		if (Private::IsStopRequested(InStopToken))
+		{
+			bStopRequested = true;
+			break;
+		}
+
 		MediaPlayer->TickInput(0, 0);
 
-		if (EventSinkFuture.WaitFor(FTimespan::FromMilliseconds(100.0f))) // Wait 100 milliseconds before invoking TickInput again
+		if (EventSinkFuture.WaitFor(FTimespan::FromMilliseconds(100.0f)))
 		{
 			FEventSinkResult Result = EventSinkFuture.Get();
 			if (Result.HasError())
 			{
+				if (Private::IsStopRequested(InStopToken))
+				{
+					return MakeError(ECaptureExtractInfoError::Canceled);
+				}
+
 				return Result;
 			}
 
-			bIsTimeout = false;
+			if (Private::IsStopRequested(InStopToken))
+			{
+				bStopRequested = true;
+				break;
+			}
+
+			bMediaOpened = true;
 
 			const FVariant Timecode = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
 			if (!Timecode.IsEmpty())
@@ -269,21 +298,37 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		}
 	}
 
-	// Making sure that no additional events will arrive
-	MediaEventSink.Release();
-	MediaPlayer->Close();
+	// Check once more after the wait to catch cancellation concurrent with timeout expiry.
+	bStopRequested = bStopRequested || Private::IsStopRequested(InStopToken);
 
-	if (bIsTimeout)
+	if (!bMediaOpened)
 	{
-		FExtractResult Error = MakeError(ECaptureExtractInfoError::InternalError);
+		if (bStopRequested)
+		{
+			UE_LOGF(LogCaptureExtractTimecode, Log,
+				"Cancellation was requested while waiting for '%ls' to open; stopped before the %d second media metadata extraction timeout elapsed.",
+				*FPaths::GetCleanFilename(InFilePath), TimeoutPeriod);
+		}
+		else
+		{
+			UE_LOGF(LogCaptureExtractTimecode, Warning,
+				"Timed out after %d seconds waiting for '%ls' to open. Timecode, frame rate, orientation, and embedded audio detection are unavailable for this file.",
+				TimeoutPeriod, *FPaths::GetCleanFilename(InFilePath));
+		}
+
+		FExtractResult Error = MakeError(bStopRequested ? ECaptureExtractInfoError::Canceled : ECaptureExtractInfoError::InternalError);
 
 		if (!EventSinkFuture.IsReady())
 		{
-			// Broken promises are considered errors
 			EventSinkPromise.SetValue(Error);
 		}
 
 		return Error;
+	}
+
+	if (Private::IsStopRequested(InStopToken))
+	{
+		return MakeError(ECaptureExtractInfoError::Canceled);
 	}
 
 	if (!TimecodeString.IsEmpty())
@@ -317,18 +362,37 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		TimecodeInfo.TimecodeRate = FrameRate;
 	}
 
+	if (Private::IsStopRequested(InStopToken))
+	{
+		return MakeError(ECaptureExtractInfoError::Canceled);
+	}
+
 	return MakeValue();
 }
 
-FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand)
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand, const UE::CaptureManager::FStopToken* InStopToken)
 {
 	using namespace UE::CaptureManager;
 	using namespace UE::CaptureManager::Private;
 
-	FProcessRunnerResult RunnerResult = InProbeCommand.Execute(InFilePath, TimeoutPeriod);
+	if (IsStopRequested(InStopToken))
+	{
+		UE_LOGF(LogCaptureExtractTimecode, Log,
+			"Cancellation was requested before probing '%ls' with ffprobe; skipping the probe.",
+			*FPaths::GetCleanFilename(InFilePath));
+
+		return MakeError(ECaptureExtractInfoError::Canceled);
+	}
+
+	FProcessRunnerResult RunnerResult = InProbeCommand.Execute(InFilePath, TimeoutPeriod, InStopToken);
 
 	if (!RunnerResult.HasValue())
 	{
+		if (RunnerResult.GetError() == EProcessRunnerError::Canceled)
+		{
+			return MakeError(ECaptureExtractInfoError::Canceled);
+		}
+
 		return MakeError(ECaptureExtractInfoError::InternalError);
 	}
 

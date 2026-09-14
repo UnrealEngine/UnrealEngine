@@ -13,7 +13,7 @@ namespace UE::CaptureManager
 {
 
 TValueOrError<FTakeMetadata, ELiveLinkFaceExtractionError>
-ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig)
+ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig, const FStopToken* InStopToken)
 {
 	if (InTakeDirectoryPath.IsEmpty())
 	{
@@ -47,12 +47,18 @@ ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractio
 	{
 		TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> Result = ExtractTakeArchiveMetadata(
 			FPaths::Combine(TakeDirectoryPath, TakeFiles[0]),
-			InConfig
+			InConfig,
+			InStopToken
 		);
 
 		if (Result.HasValue())
 		{
 			return MakeValue(Result.StealValue());
+		}
+
+		if (Result.GetError() == ETakeArchiveExtractionError::Canceled)
+		{
+			return MakeError(ELiveLinkFaceExtractionError::Canceled);
 		}
 
 		return MakeError(ELiveLinkFaceExtractionError::MetadataFormatNotRecognized);
