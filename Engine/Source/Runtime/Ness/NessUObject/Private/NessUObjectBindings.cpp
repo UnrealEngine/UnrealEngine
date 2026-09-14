@@ -276,6 +276,16 @@ static bool ShouldBindStructSchema(const UStruct* Struct)
 	// Unlike classes, they may be referenced, saved and used in numerous ways like in
 	// typed containers or in custom bound dynamic struct members, see e.g. FInstancedStructBinding
 	check(Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct));
+
+	// todo: find out if we need to support > 16 alignment (currently struct defaults are aligned to 16)
+	// see /Script/TedsQueryStack.ScratchArrayTestOverAligned
+	const UScriptStruct::ICppStructOps* Ops = static_cast<const UScriptStruct*>(Struct)->GetCppStructOps();
+	if (Ops && Ops->GetAlignment() > 16)
+	{
+		UE_LOGFMT(LogNessUObject, Warning, " {Struct} not bound (alignment {Align} > {MaxAlign})", Struct->GetPathName(), Ops->GetAlignment(), 16);
+		return false;
+	}
+
 	return true;
 }
 
