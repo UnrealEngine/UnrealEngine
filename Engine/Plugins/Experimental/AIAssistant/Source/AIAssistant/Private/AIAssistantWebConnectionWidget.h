@@ -6,13 +6,6 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "Containers/Ticker.h"
-#include "HAL/CriticalSection.h"
-
-
-#define LOCTEXT_NAMESPACE "SAIAssistantWebConnectionWidget"
-
-
-class SButton;
 
 
 class SAIAssistantWebConnectionWidget :
@@ -38,11 +31,9 @@ public:
 	
 	
 	SLATE_BEGIN_ARGS(SAIAssistantWebConnectionWidget) :
-		_WhenDisconnectedMessage(LOCTEXT("AIAssistantWebConnection_NoInternetConnection", "No Internet Connection")),
 		_bUseReconnectingTicker(true)
 		{
 		}
-		SLATE_ARGUMENT(FText, WhenDisconnectedMessage)
 		SLATE_ARGUMENT(bool, bUseReconnectingTicker)
 		SLATE_ARGUMENT(FOnRequestConnectionState, OnRequestConnectionState)
 		SLATE_EVENT(FOnConnected, OnConnected)
@@ -97,4 +88,3 @@ private:
 };
 
 
-#undef LOCTEXT_NAMESPACE

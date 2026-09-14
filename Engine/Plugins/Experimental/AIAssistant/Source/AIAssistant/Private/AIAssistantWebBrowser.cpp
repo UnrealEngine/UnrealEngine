@@ -86,8 +86,6 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	
 	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
-		.WhenDisconnectedMessage(
-			LOCTEXT("SAIAssistantWebBrowser_NotConnected", "AI Assistant is Not Connected"))
 		.OnRequestConnectionState([this]() -> SAIAssistantWebConnectionWidget::EConnectionState
 			{
 				switch (GetConnectionState())
