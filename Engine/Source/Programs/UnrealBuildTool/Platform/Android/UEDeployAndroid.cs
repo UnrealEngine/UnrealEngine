@@ -28,8 +28,8 @@ namespace UnrealBuildTool
 		// default NDK version if not set
 		private const string DEFAULT_NDK_VERSION = "27.2.12479018";
 
-		// name of the only vulkan validation layer we're interested in 
-		private const string ANDROID_VULKAN_VALIDATION_LAYER = "libVkLayer_khronos_validation.so";
+		// vulkan layers packaged into non-Shipping builds from Engine/Binaries/ThirdParty/Vulkan/Android/<abi>
+		private static readonly string[] ANDROID_VULKAN_LAYERS = { "libVkLayer_khronos_validation.so", "libVkLayer_api_dump.so" };
 
 		// list of supported aliased namespaces in manifest. First namespace in the list is the default one
 		private static readonly List<AliasedXMLNamespace> ManifestXMLNamespaces = new() {
@@ -1394,7 +1394,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("bSupportsVulkan: {SupportsVulkan}", (bSupportsVulkan ? "true" : "false"));
 		}
 
-		void CopyVulkanValidationLayers(string UnrealBuildPath, string NDKArch, string Configuration)
+		void CopyVulkanLayers(string UnrealBuildPath, string NDKArch, string Configuration)
 		{
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSupportsVulkan", out bool bSupportsVulkan);
@@ -1406,20 +1406,29 @@ namespace UnrealBuildTool
 				string VulkanLayersDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Binaries", "ThirdParty", "Vulkan", "Android", NDKArch);
 				if (Directory.Exists(VulkanLayersDir))
 				{
-					Logger.LogInformation("Copying {ANDROID_VULKAN_VALIDATION_LAYER} vulkan layer from {VulkanLayersDir}", ANDROID_VULKAN_VALIDATION_LAYER, VulkanLayersDir);
 					string DestDir = Path.Combine(UnrealBuildPath, "libs", NDKArch);
 					Directory.CreateDirectory(DestDir);
-					string SourceFilename = Path.Combine(VulkanLayersDir, ANDROID_VULKAN_VALIDATION_LAYER);
-					string DestFilename = Path.Combine(DestDir, ANDROID_VULKAN_VALIDATION_LAYER);
-					SafeDeleteFile(DestFilename);
-					File.Copy(SourceFilename, DestFilename);
-					FileInfo DestFileInfo = new FileInfo(DestFilename);
-					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-					File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(SourceFilename));
+					foreach (string LayerFilename in ANDROID_VULKAN_LAYERS)
+					{
+						string SourceFilename = Path.Combine(VulkanLayersDir, LayerFilename);
+						if (!File.Exists(SourceFilename))
+						{
+							Logger.LogWarning("{LayerFilename} vulkan layer not found at {VulkanLayersDir}, skipping", LayerFilename, VulkanLayersDir);
+							continue;
+						}
+
+						Logger.LogInformation("Copying {LayerFilename} vulkan layer from {VulkanLayersDir}", LayerFilename, VulkanLayersDir);
+						string DestFilename = Path.Combine(DestDir, LayerFilename);
+						SafeDeleteFile(DestFilename);
+						File.Copy(SourceFilename, DestFilename);
+						FileInfo DestFileInfo = new FileInfo(DestFilename);
+						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
+						File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(SourceFilename));
+					}
 				}
 				else
 				{
-					Logger.LogWarning("{ANDROID_VULKAN_VALIDATION_LAYER} vulkan layer not found at {VulkanLayersDir}, skipping", ANDROID_VULKAN_VALIDATION_LAYER, VulkanLayersDir);
+					Logger.LogWarning("Vulkan layers directory not found at {VulkanLayersDir}, skipping", VulkanLayersDir);
 				}
 
 				AndroidPlatformSDK.GetPath(Ini, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "DebugVulkanLayerDirectory", out string DebugVulkanLayerDirectory);
@@ -5548,7 +5557,7 @@ popd
 				}
 				CopySwappy(UnrealBuildPath, NDKArch, Configuration);
 				CopyPSOService(UnrealBuildPath, UnrealPreBuiltFilesPath, NDKArch);
-				CopyVulkanValidationLayers(UnrealBuildPath, NDKArch, Configuration.ToString());
+				CopyVulkanLayers(UnrealBuildPath, NDKArch, Configuration.ToString());
 
 				if (Sanitizer != AndroidToolChain.ClangSanitizer.None)
 				{

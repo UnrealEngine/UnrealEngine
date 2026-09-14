@@ -411,8 +411,10 @@ void FVulkanIntanceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions
 					.pValues = &VulkanBoolTrue
 				});
 
-				static const FUtf8String ApiDumpFileNameString(FString::Printf(TEXT("%s/vk_apidump.%s.txt"), *FPaths::ProjectLogDir(), *FDateTime::Now().ToString()));
-				static const ANSICHAR* ApiDumpFileName[] = { (const ANSICHAR*) *ApiDumpFileNameString };
+				const FString ApiDumpFileNameRelativePath = FPaths::ProjectLogDir() / FString::Printf(TEXT("vk_apidump.%s.txt"), *FDateTime::Now().ToString());
+				// Static because a pointer to the string is used in the layer settings that don't get used until device creation (debug functionality anyhow)
+				static const FUtf8String ApiDumpFileNameAbsolutePath(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ApiDumpFileNameRelativePath));
+				static const ANSICHAR* ApiDumpFileName[] = { (const ANSICHAR*) *ApiDumpFileNameAbsolutePath };
 				LayerSettings.Add({
 					.pLayerName = VkApiDumpName,
 					.pSettingName = "log_filename",
