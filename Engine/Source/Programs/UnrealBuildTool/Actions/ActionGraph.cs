@@ -894,7 +894,7 @@ namespace UnrealBuildTool
 			{
 				foreach (LinkedAction PrerequisiteAction in RootAction.PrerequisiteActions)
 				{
-					if (PrerequisiteAction.bProducesImportLibrary && PrerequisiteAction.ProducedItems.FirstOrDefault(PrerequisiteItem) != null)
+					if (PrerequisiteAction.bProducesImportLibrary && PrerequisiteAction.ProducedItems.Contains(PrerequisiteItem))
 					{
 						return true;
 					}
