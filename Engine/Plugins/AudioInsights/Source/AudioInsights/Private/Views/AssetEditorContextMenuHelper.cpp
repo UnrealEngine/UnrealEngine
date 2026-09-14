@@ -35,6 +35,11 @@ namespace UE::Audio::Insights
 		{
 			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
+
+			if (OnExtendContextMenu.IsSet())
+			{
+				OnExtendContextMenu(MenuBuilder);
+			}
 		}
 
 		MenuBuilder.EndSection();
@@ -58,6 +63,11 @@ namespace UE::Audio::Insights
 	void FAssetEditorContextMenuHelper::ResetAssetEntry()
 	{
 		Entry.Reset();
+	}
+
+	void FAssetEditorContextMenuHelper::SetOnExtendContextMenu(TFunction<void(FMenuBuilder&)> InOnExtendContextMenu)
+	{
+		OnExtendContextMenu = MoveTemp(InOnExtendContextMenu);
 	}
 
 	void FAssetEditorContextMenuHelper::BindCommands()

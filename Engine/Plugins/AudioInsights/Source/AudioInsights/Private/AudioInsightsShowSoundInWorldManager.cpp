@@ -18,6 +18,11 @@ namespace UE::Audio::Insights
 		OnClearAllShowSoundInWorldRequested.Broadcast();
 	}
 
+	void FAudioInsightsShowSoundInWorldManager::RequestShowAndFocusInWorld(const uint32 InWaveInstancePlayOrder)
+	{
+		OnShowAndFocusInWorldRequested.Broadcast(InWaveInstancePlayOrder);
+	}
+
 	void FAudioInsightsShowSoundInWorldManager::ResetShowSoundInWorldByText()
 	{
 		OnResetShowSoundInWorldByText.Broadcast();

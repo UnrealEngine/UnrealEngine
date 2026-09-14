@@ -2,19 +2,20 @@
 
 #include "Views/SSignalFlowGraph.h"
 
+#include "AudioInsightsModule.h"
+#include "AudioInsightsShowSoundInWorldManager.h"
+#include "AudioInsightsStyle.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/MenuStack.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Layout/WidgetPath.h"
 #include "Messages/SignalFlowTraceMessages.h"
 #include "Settings/SignalFlowSettings.h"
 #include "Views/SignalFlowNodes.h"
 #include "Views/SSignalFlowGraphStyle.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
-
-#if WITH_EDITOR
-#include "Framework/Application/IMenu.h"
-#include "Framework/Application/MenuStack.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Layout/WidgetPath.h"
-#endif // WITH_EDITOR
 
 #if MUTE_SOLO_ENABLED
 #include "Audio/AudioDebug.h"
@@ -23,6 +24,31 @@
 
 namespace UE::Audio::Insights
 {
+	namespace SSignalFlowGraphPrivate
+	{
+		void AddShowAndFocusInWorldMenuEntry(FMenuBuilder& OutMenuBuilder, const uint32 InWaveInstancePlayOrder)
+		{
+			// When the sound is already shown in world the action only focuses, so drop the "Show and" from the label.
+			const bool bIsShownInWorld = FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().IsShowSoundInWorldActive(InWaveInstancePlayOrder);
+			const FText FocusEntryLabel = bIsShownInWorld ? NSLOCTEXT("AudioInsights", "SignalFlowGraph_FocusInWorldText", "Focus in World") : NSLOCTEXT("AudioInsights", "SignalFlowGraph_ShowAndFocusInWorldText", "Show and Focus in World");
+
+#if WITH_EDITOR
+			const FText FocusEntryToolTip = bIsShownInWorld ? NSLOCTEXT("AudioInsights", "SignalFlowGraph_FocusInWorldTooltip", "Focuses the active level viewport on the sound. In PIE, eject from the player camera first (F8) to see the focused view.") : NSLOCTEXT("AudioInsights", "SignalFlowGraph_ShowAndFocusInWorldTooltip", "Shows the sound in the world and focuses the active level viewport on it. In PIE, eject from the player camera first (F8) to see the focused view.");
+#else
+			const FText FocusEntryToolTip = bIsShownInWorld ? NSLOCTEXT("AudioInsights", "SignalFlowGraph_FocusInWorldTooltip_Standalone", "Moves the game's debug camera to frame the sound. Requires the debug camera: enable ToggleDebugCamera in the game command console first.") : NSLOCTEXT("AudioInsights", "SignalFlowGraph_ShowAndFocusInWorldTooltip_Standalone", "Shows the sound in the world and moves the game's debug camera to frame it. Requires the debug camera: enable ToggleDebugCamera in the game command console first.");
+#endif // WITH_EDITOR
+
+			OutMenuBuilder.AddMenuEntry(
+				FocusEntryLabel,
+				FocusEntryToolTip,
+				FSlateStyle::Get().CreateIcon("AudioInsights.Icon.ShowSoundInWorld"),
+				FUIAction(FExecuteAction::CreateLambda([InWaveInstancePlayOrder]()
+				{
+					FAudioInsightsModule::GetChecked().GetShowSoundInWorldManager().RequestShowAndFocusInWorld(InWaveInstancePlayOrder);
+				})));
+		}
+	} // namespace SSignalFlowGraphPrivate
+
 	void SSignalFlowGraph::Construct(const SSignalFlowGraph::FArguments& InArgs)
 	{
 		ListSource = InArgs._ListSource;
@@ -1267,13 +1293,11 @@ namespace UE::Audio::Insights
 				return AudioDeviceManager->GetDebugger().IsSubmixExplicitlySoloed((*NodeWidget)->GetAssetFName());
 			})
 #endif // MUTE_SOLO_ENABLED
-#if WITH_EDITOR
 			.OnOpenContextMenu(this, &SSignalFlowGraph::OnRequestedContextMenu)
 			.GraphIsDraggingToMove_Lambda([this]()
 			{
 				return bIsDraggingToMove;
 			})
-#endif // WITH_EDITOR
 			.ZoomScaleFactor_Lambda([this]()
 			{
 				return ZoomScaleFactor;
@@ -1369,17 +1393,53 @@ namespace UE::Audio::Insights
 		return FMath::IsNearlyEqual(TargetAlongOrientation, ScrollOffset, ScrollAnimInRangeThreshold) ? EAnimationResult::Complete : EAnimationResult::InProgress;
 	}
 
-#if WITH_EDITOR
 	void SSignalFlowGraph::OnRequestedContextMenu(const FPointerEvent& MouseEvent, const TSharedPtr<FSignalFlowDashboardEntry> Entry)
 	{
+		using namespace SSignalFlowGraphPrivate;
+
 		if (!Entry.IsValid())
 		{
 			return;
 		}
 
+		// Sound source nodes get the Show and Focus in World action, fulfilled by the Sounds dashboard via the show in world manager.
+		// Hidden while inspecting the paused cache; listed positions no longer match the live game.
+		bool bAddShowAndFocusInWorldEntry = Entry->EntryType == ESignalFlowEntryType::SoundSource && FAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+#if !WITH_EDITOR
+		// Standalone: the action drives the traced game's debug camera, only meaningful while the session is live.
+		bAddShowAndFocusInWorldEntry = bAddShowAndFocusInWorldEntry && IAudioInsightsModule::IsLiveSession();
+#endif // !WITH_EDITOR
+		const uint32 WaveInstancePlayOrder = Entry->SignalFlowNodeID;
+
+#if WITH_EDITOR
 		AssetContextMenuHelper.SetAssetEntry(Entry);
 
+		if (bAddShowAndFocusInWorldEntry)
+		{
+			AssetContextMenuHelper.SetOnExtendContextMenu([WaveInstancePlayOrder](FMenuBuilder& OutMenuBuilder)
+			{
+				AddShowAndFocusInWorldMenuEntry(OutMenuBuilder, WaveInstancePlayOrder);
+			});
+		}
+		else
+		{
+			AssetContextMenuHelper.SetOnExtendContextMenu(nullptr);
+		}
+
 		const TSharedPtr<SWidget> MenuContent = AssetContextMenuHelper.ContructContextMenuOptions();
+#else
+		// Standalone has no asset actions; the menu holds only the Show and Focus in World entry.
+		TSharedPtr<SWidget> MenuContent;
+		if (bAddShowAndFocusInWorldEntry)
+		{
+			constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+
+			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr /*InCommandList*/);
+			AddShowAndFocusInWorldMenuEntry(MenuBuilder, WaveInstancePlayOrder);
+			MenuContent = MenuBuilder.MakeWidget();
+		}
+#endif // WITH_EDITOR
+
 		if (MenuContent.IsValid())
 		{
 			const FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
@@ -1392,17 +1452,14 @@ namespace UE::Audio::Insights
 				{
 					GraphContextMenu.Reset();
 				});
-			}
-			else
-			{
-				AssetContextMenuHelper.ResetAssetEntry();
+
+				return;
 			}
 		}
-		else
-		{
-			AssetContextMenuHelper.ResetAssetEntry();
-		}
-	}
+
+#if WITH_EDITOR
+		AssetContextMenuHelper.ResetAssetEntry();
 #endif // WITH_EDITOR
+	}
 
 } // namespace UE::Audio::Insights

@@ -16,9 +16,7 @@
 
 struct FSignalFlowNodeDetailFilterSettings;
 
-#if WITH_EDITOR
 class IMenu;
-#endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -209,9 +207,7 @@ namespace UE::Audio::Insights
 
 		EAnimationResult AnimateScrollTo(const TSharedRef<SScrollBox>& ScrollBox, const FVector2D& ScrollToPos, const float DeltaTime);
 
-#if WITH_EDITOR
 		void OnRequestedContextMenu(const FPointerEvent& MouseEvent, const TSharedPtr<FSignalFlowDashboardEntry> Entry);
-#endif // WITH_EDITOR
 
 		TSharedPtr<SCanvas> Canvas;
 
@@ -245,8 +241,8 @@ namespace UE::Audio::Insights
 		FIsEntryFilteredOutByText IsEntryFilteredOutByText;
 		FIsInHighlightedPath IsInHighlightedPath;
 
-#if WITH_EDITOR
 		TSharedPtr<IMenu> GraphContextMenu;
+#if WITH_EDITOR
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;
 #endif // WITH_EDITOR
 

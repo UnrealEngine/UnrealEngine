@@ -3,10 +3,15 @@
 
 #include "AudioDevice.h"
 #include "AudioEffect.h"
+#include "Camera/PlayerCameraManager.h"
 #include "CanvasTypes.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/DebugCameraController.h"
+#include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/SpectatorPawn.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundCue.h"
@@ -757,6 +762,22 @@ namespace Audio
 		}
 	}
 
+	// Parses a console argument as an FActiveSound play order, unset (with a log warning) on malformed input.
+	TOptional<uint32> ParseActiveSoundPlayOrderArg(const FString& InArg, const TCHAR* InCommandName)
+	{
+		TCHAR* ArgEnd = nullptr;
+		const uint32 ActiveSoundPlayOrder = static_cast<uint32>(FCString::Strtoui64(*InArg, &ArgEnd, 10));
+
+		if (ArgEnd == *InArg || *ArgEnd != TEXT('\0'))
+		{
+			UE_LOGF(LogAudio, Warning, "%ls: [%ls] is not a valid ActiveSoundPlayOrder.", InCommandName, *InArg);
+
+			return TOptional<uint32>();
+		}
+
+		return ActiveSoundPlayOrder;
+	}
+
 	void HandleShowSoundInWorld(const TArray<FString>& InArgs)
 	{
 		if (InArgs.Num() < 2)
@@ -766,13 +787,9 @@ namespace Audio
 
 		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
 		{
-			TCHAR* PlayOrderEnd = nullptr;
-			const uint32 ActiveSoundPlayOrder = static_cast<uint32>(FCString::Strtoui64(*InArgs[0], &PlayOrderEnd, 10));
-
-			if (PlayOrderEnd == *InArgs[0] || *PlayOrderEnd != TEXT('\0'))
+			const TOptional<uint32> ActiveSoundPlayOrder = ParseActiveSoundPlayOrderArg(InArgs[0], TEXT("au.Debug.ShowSoundInWorld"));
+			if (!ActiveSoundPlayOrder.IsSet())
 			{
-				UE_LOGF(LogAudio, Warning, "au.Debug.ShowSoundInWorld: [%ls] is not a valid ActiveSoundPlayOrder.", *InArgs[0]);
-
 				return;
 			}
 
@@ -780,11 +797,11 @@ namespace Audio
 			{
 				const FColor DrawColor = InArgs.Num() >= 3 ? FColor::FromHex(InArgs[2]) : FColor::Yellow;
 
-				DeviceManager->GetDebugger().AddSoundShownInWorld(ActiveSoundPlayOrder, DrawColor);
+				DeviceManager->GetDebugger().AddSoundShownInWorld(ActiveSoundPlayOrder.GetValue(), DrawColor);
 			}
 			else
 			{
-				DeviceManager->GetDebugger().RemoveSoundShownInWorld(ActiveSoundPlayOrder);
+				DeviceManager->GetDebugger().RemoveSoundShownInWorld(ActiveSoundPlayOrder.GetValue());
 			}
 		}
 	}
@@ -794,6 +811,89 @@ namespace Audio
 		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
 		{
 			DeviceManager->GetDebugger().ClearSoundsShownInWorld();
+		}
+	}
+
+	// The debug camera possesses the local player while active, so it is found among the game world's player controllers.
+	ADebugCameraController* FindActiveDebugCameraController()
+	{
+		if (GEngine == nullptr)
+		{
+			return nullptr;
+		}
+
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			const UWorld* const World = WorldContext.World();
+			if (World == nullptr || (WorldContext.WorldType != EWorldType::Game && WorldContext.WorldType != EWorldType::PIE))
+			{
+				continue;
+			}
+
+			for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+			{
+				ADebugCameraController* const DebugCameraController = Cast<ADebugCameraController>(It->Get());
+				if (DebugCameraController && DebugCameraController->IsLocalController())
+				{
+					return DebugCameraController;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+	// Mirrors the editor viewport focus: keep the camera rotation and pull the spectator pawn back so a 200-unit box around the sound fits the view.
+	void FocusDebugCameraOnSoundTransform(ADebugCameraController* const InDebugCameraController, const FTransform& InSoundTransform)
+	{
+		if (InDebugCameraController == nullptr)
+		{
+			return;
+		}
+
+		ASpectatorPawn* const SpectatorPawn = InDebugCameraController->GetSpectatorPawn();
+		if (SpectatorPawn == nullptr)
+		{
+			return;
+		}
+
+		constexpr double FocusBoxExtent = 200.0;
+
+		const double BoundingRadius = FVector(FocusBoxExtent).Size();
+		const float FOVAngleDegrees = InDebugCameraController->PlayerCameraManager ? InDebugCameraController->PlayerCameraManager->GetFOVAngle() : 90.0f;
+		const double FocusDistance  = BoundingRadius / FMath::Tan(FMath::DegreesToRadians(FOVAngleDegrees * 0.5f));
+		const FVector ViewDirection = InDebugCameraController->GetControlRotation().Vector();
+
+		SpectatorPawn->SetActorLocation(InSoundTransform.GetLocation() - ViewDirection * FocusDistance, false /*bSweep*/, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	void HandleFocusSoundInWorld(const TArray<FString>& InArgs)
+	{
+		if (InArgs.IsEmpty())
+		{
+			return;
+		}
+
+		const TOptional<uint32> ActiveSoundPlayOrder = ParseActiveSoundPlayOrderArg(InArgs[0], TEXT("au.Debug.FocusSoundInWorld"));
+		if (!ActiveSoundPlayOrder.IsSet())
+		{
+			return;
+		}
+
+		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+		{
+			// Never detach the player camera automatically; the user enables the debug camera themselves.
+			if (!DeviceManager->GetDebugger().FocusDebugCameraOnSound(ActiveSoundPlayOrder.GetValue()))
+			{
+				if (GEngine)
+				{
+					const uint64 MessageKey = GetTypeHash(FName("AudioDebugFocusSoundInWorld"));
+
+					GEngine->AddOnScreenDebugMessage(MessageKey, 5.0f, FColor::Yellow, TEXT("Focus in World requires the debug camera: enable ToggleDebugCamera first."));
+				}
+
+				UE_LOGF(LogAudio, Warning, "au.Debug.FocusSoundInWorld: no debug camera is active. Enable ToggleDebugCamera first.");
+			}
 		}
 	}
 
@@ -894,6 +994,15 @@ static FAutoConsoleCommand GAudioDebugClearSoundsShownInWorld
 	TEXT("au.Debug.ShowSoundInWorld.Clear"),
 	TEXT("Stops drawing all sounds shown in world."),
 	FConsoleCommandDelegate::CreateStatic(&Audio::HandleClearSoundsShownInWorld),
+	ECVF_Cheat
+);
+
+static FAutoConsoleCommand GAudioDebugFocusSoundInWorld
+(
+	TEXT("au.Debug.FocusSoundInWorld"),
+	TEXT("Moves the debug camera to frame the given active sound. Requires an active debug camera (ToggleDebugCamera).\n")
+	TEXT("<ActiveSoundPlayOrder>"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&Audio::HandleFocusSoundInWorld),
 	ECVF_Cheat
 );
 
@@ -1060,6 +1169,56 @@ namespace Audio
 		ExecuteCmdOnAudioThread([this]
 		{
 			SoundsShownInWorld.Reset();
+		});
+	}
+
+	bool FAudioDebugger::FocusDebugCameraOnSound(uint32 InActiveSoundPlayOrder)
+	{
+		ADebugCameraController* const DebugCameraController = FindActiveDebugCameraController();
+		if (DebugCameraController == nullptr)
+		{
+			return false;
+		}
+
+		QuerySoundTransform(InActiveSoundPlayOrder, [WeakDebugCameraController = MakeWeakObjectPtr(DebugCameraController)](const TOptional<FTransform>& InSoundTransform)
+		{
+			if (InSoundTransform.IsSet())
+			{
+				FocusDebugCameraOnSoundTransform(WeakDebugCameraController.Get(), InSoundTransform.GetValue());
+			}
+		});
+
+		return true;
+	}
+
+	void FAudioDebugger::QuerySoundTransform(uint32 InActiveSoundPlayOrder, const TFunction<void(const TOptional<FTransform>&)>& InCallback)
+	{
+		ExecuteCmdOnAudioThread([InActiveSoundPlayOrder, InCallback]
+		{
+			TOptional<FTransform> SoundTransform;
+
+			if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+			{
+				DeviceManager->IterateOverAllDevices([InActiveSoundPlayOrder, &SoundTransform](FDeviceId, FAudioDevice* InAudioDevice)
+				{
+					if (!SoundTransform.IsSet())
+					{
+						for (const FActiveSound* const ActiveSound : InAudioDevice->GetActiveSounds())
+						{
+							if (ActiveSound && ActiveSound->GetPlayOrder() == InActiveSoundPlayOrder)
+							{
+								SoundTransform = ActiveSound->Transform;
+								break;
+							}
+						}
+					}
+				});
+			}
+
+			FAudioThread::RunCommandOnGameThread([InCallback, SoundTransform]
+			{
+				InCallback(SoundTransform);
+			});
 		});
 	}
 

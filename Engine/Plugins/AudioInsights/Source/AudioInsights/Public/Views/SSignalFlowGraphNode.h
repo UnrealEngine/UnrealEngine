@@ -22,9 +22,7 @@ namespace UE::Audio::Insights
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
 
-#if WITH_EDITOR
 	DECLARE_DELEGATE_TwoParams(FOnSignalFlowNodeContextMenuOpened, const FPointerEvent&, const TSharedPtr<FSignalFlowDashboardEntry>);
-#endif // WITH_EDITOR
 
 	class SSignalFlowGraphNode : public SCompoundWidget
 	{
@@ -41,9 +39,7 @@ namespace UE::Audio::Insights
 			_ShowNodeDetails(false),
 			_IsFilteredOutByText(false),
 			_DisplayAmpPeakInDb(true),
-#if WITH_EDITOR
 			_GraphIsDraggingToMove(false),
-#endif // WITH_EDITOR
 			_GraphOrientation(EOrientation::Orient_Vertical)
 		{
 		}
@@ -60,11 +56,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, IsFilteredOutByText)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
-
-#if WITH_EDITOR
 		SLATE_ATTRIBUTE(bool, GraphIsDraggingToMove)
-#endif // WITH_EDITOR
-
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
@@ -72,9 +64,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, IsDirectlySoloed)
 #endif // MUTE_SOLO_ENABLED
 
-#if WITH_EDITOR
 		SLATE_EVENT(FOnSignalFlowNodeContextMenuOpened, OnOpenContextMenu)
-#endif // WITH_EDITOR
 
 		SLATE_END_ARGS()
 
@@ -82,9 +72,7 @@ namespace UE::Audio::Insights
 
 		UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-#if WITH_EDITOR
 		UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-#endif // WITH_EDITOR
 
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 
@@ -159,10 +147,8 @@ namespace UE::Audio::Insights
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 
-#if WITH_EDITOR
 		FOnSignalFlowNodeContextMenuOpened OnOpenContextMenu;
 		TAttribute<bool> GraphIsDraggingToMove;
-#endif // WITH_EDITOR
 
 #if MUTE_SOLO_ENABLED
 		FName AssetFName;

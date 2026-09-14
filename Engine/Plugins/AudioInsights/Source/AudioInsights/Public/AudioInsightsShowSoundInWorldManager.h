@@ -23,6 +23,9 @@ namespace UE::Audio::Insights
 		UE_API void RequestClearAllShowSoundInWorld();
 		UE_API void ResetShowSoundInWorldByText();
 
+		// Requests showing the sound in world and focusing the camera on it: the level viewport in editor, the traced game's debug camera in standalone.
+		UE_API void RequestShowAndFocusInWorld(const uint32 InWaveInstancePlayOrder);
+
 		// Published by the Sounds dashboard after every show in world change so other views (e.g. Signal Flow node buttons)
 		// can reflect the current show in world state and tint themselves with each sound source's entry color.
 		UE_API void SetActiveShowSoundInWorld(TMap<uint32, FLinearColor>&& InActiveShowSoundInWorldColors);
@@ -37,6 +40,9 @@ namespace UE::Audio::Insights
 
 		DECLARE_MULTICAST_DELEGATE(FOnClearAllShowSoundInWorldRequested);
 		FOnClearAllShowSoundInWorldRequested OnClearAllShowSoundInWorldRequested;
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnShowAndFocusInWorldRequested, const uint32 /*WaveInstancePlayOrder*/);
+		FOnShowAndFocusInWorldRequested OnShowAndFocusInWorldRequested;
 
 		DECLARE_MULTICAST_DELEGATE(FOnResetShowSoundInWorldByText);
 		FOnResetShowSoundInWorldByText OnResetShowSoundInWorldByText;

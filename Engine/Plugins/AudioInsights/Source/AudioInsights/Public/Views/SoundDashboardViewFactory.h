@@ -249,6 +249,9 @@ namespace UE::Audio::Insights
 		void HandleResetShowSoundInWorldByText();
 		void PublishActiveShowSoundInWorld();
 
+		void HandleShowAndFocusInWorldRequest(const uint32 InWaveInstancePlayOrder);
+		void ShowAndFocusSoundInWorld(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry);
+
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;
 		UE_API void ClearSelection();

@@ -20,6 +20,9 @@
 #include "Audio/AudioDebug.h"
 #include "AudioDeviceManager.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
+#include "LevelEditorViewport.h"
+#include "PlayInEditorDataTypes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #else
 #include "IAudioInsightsTraceModule.h"
@@ -623,6 +626,119 @@ namespace UE::Audio::Insights
 		}
 #endif // !WITH_EDITOR
 
+		// ActiveSound play order of the selection, only set when a single non-category entry with a live sound instance is selected.
+		TOptional<uint32> GetSelectedActiveSoundPlayOrder(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InSelectedEntries)
+		{
+			if (InSelectedEntries.Num() != 1 || !InSelectedEntries[0].IsValid())
+			{
+				return TOptional<uint32>();
+			}
+
+			const FSoundDashboardEntry& SoundEntry = CastEntry(*InSelectedEntries[0]);
+			if (SoundEntry.bIsCategory || SoundEntry.ActiveSoundPlayOrder == static_cast<uint32>(INDEX_NONE) || !IsSoundInstanceAlive(SoundEntry))
+			{
+				return TOptional<uint32>();
+			}
+
+			return SoundEntry.ActiveSoundPlayOrder;
+		}
+
+		// Hidden while inspecting the paused cache; listed positions no longer match the live game.
+		EVisibility GetShowAndFocusInWorldVisibility()
+		{
+#if !WITH_EDITOR
+			if (!IAudioInsightsModule::IsLiveSession())
+			{
+				return EVisibility::Collapsed;
+			}
+#endif // !WITH_EDITOR
+
+			return IsProcessingLiveMessages() ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+
+#if WITH_EDITOR
+		// True when the PIE session runs inside a level editor viewport (as opposed to a new window), i.e. when F8 eject applies.
+		bool IsPIEInLevelViewport()
+		{
+			if (GEngine == nullptr || GEditor == nullptr)
+			{
+				return false;
+			}
+
+			for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+			{
+				if (WorldContext.WorldType == EWorldType::PIE && !WorldContext.RunAsDedicated)
+				{
+					const FSlatePlayInEditorInfo* const SlateInfo = GEditor->SlatePlayInEditorMap.Find(WorldContext.ContextHandle);
+
+					return SlateInfo != nullptr && SlateInfo->DestinationSlateViewport.IsValid();
+				}
+			}
+
+			return false;
+		}
+
+		// While PIE possesses the player camera this focuses the ejected/Simulate viewport.
+		void FocusViewportOnSoundTransform(const FTransform& InSoundTransform)
+		{
+			FLevelEditorViewportClient* const ViewportClient = GCurrentLevelEditingViewportClient;
+			if (ViewportClient == nullptr)
+			{
+				return;
+			}
+
+			constexpr double FocusBoxExtent = 200.0;
+			ViewportClient->FocusViewportOnBox(FBox::BuildAABB(InSoundTransform.GetLocation(), FVector(FocusBoxExtent)));
+
+			// The focused view stays hidden while PIE possesses the player camera; prompt on the game screen with the way out:
+			// eject (F8) when PIE is embedded in a level viewport, the debug camera when PIE runs in its own window (F8 does not apply there).
+			// Checks the bIsSimulatingInEditor member (flipped by F8 eject/possess), not IsSimulatingInEditor(), which only reflects how the session was started.
+			if (GEditor && GEditor->PlayWorld && !GEditor->bIsSimulatingInEditor && GEngine)
+			{
+				// Fixed key so repeated clicks replace the prompt instead of stacking copies of it.
+				const uint64 EjectMessageKey = GetTypeHash(FName("AudioInsightsShowAndFocusInWorld"));
+				const TCHAR* const PromptText = IsPIEInLevelViewport()
+					? TEXT("Show and Focus in World: eject from the player camera (F8) to see the focused view.")
+					: TEXT("Show and Focus in World: enable ToggleDebugCamera in the game command console to see the focused view.");
+
+				GEngine->AddOnScreenDebugMessage(EjectMessageKey, 5.0f, FColor::Yellow, PromptText);
+			}
+		}
+#endif // WITH_EDITOR
+
+		// Focuses the camera on the sound's current position: the level viewport in editor (queried from the audio thread, no-op if
+		// the sound is no longer playing), the traced game's debug camera in standalone.
+		void FocusOnActiveSound(const uint32 InActiveSoundPlayOrder)
+		{
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+			if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				::Audio::FAudioDebugger& AudioDebugger = AudioDeviceManager->GetDebugger();
+
+				// An active debug camera takes priority: it is the view the user detached to look around with.
+				if (AudioDebugger.FocusDebugCameraOnSound(InActiveSoundPlayOrder))
+				{
+					return;
+				}
+
+				AudioDebugger.QuerySoundTransform(InActiveSoundPlayOrder, [](const TOptional<FTransform>& InSoundTransform)
+				{
+					if (InSoundTransform.IsSet())
+					{
+						FocusViewportOnSoundTransform(InSoundTransform.GetValue());
+					}
+				});
+			}
+#endif // ENABLE_AUDIO_DEBUG
+#else
+			if (FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr())
+			{
+				AudioInsightsModule->GetTraceModule().ExecuteConsoleCommand(FString::Printf(TEXT("au.Debug.FocusSoundInWorld %u"), InActiveSoundPlayOrder));
+			}
+#endif // WITH_EDITOR
+		}
+
 		const FText FiltersName = LOCTEXT("SoundDashboard_Filter_CategoryText", "Filters");
 		const FText FiltersTooltip = LOCTEXT("CurveFiltersToolTip", "Filters what kind of sounds types can be displayed.");
 
@@ -916,6 +1032,7 @@ namespace UE::Audio::Insights
 		ShowSoundInWorldManager.OnSetFilteredShowSoundInWorldRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleSetFilteredShowSoundInWorldRequest);
 		ShowSoundInWorldManager.OnClearAllShowSoundInWorldRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleClearAllShowSoundInWorldRequest);
 		ShowSoundInWorldManager.OnResetShowSoundInWorldByText.AddRaw(this, &FSoundDashboardViewFactory::HandleResetShowSoundInWorldByText);
+		ShowSoundInWorldManager.OnShowAndFocusInWorldRequested.AddRaw(this, &FSoundDashboardViewFactory::HandleShowAndFocusInWorldRequest);
 
 #if WITH_EDITOR
 		FSoundDashboardSettings::OnReadSettings.AddRaw(this, &FSoundDashboardViewFactory::OnReadEditorSettings);
@@ -945,6 +1062,7 @@ namespace UE::Audio::Insights
 			ShowSoundInWorldManager.OnSetFilteredShowSoundInWorldRequested.RemoveAll(this);
 			ShowSoundInWorldManager.OnClearAllShowSoundInWorldRequested.RemoveAll(this);
 			ShowSoundInWorldManager.OnResetShowSoundInWorldByText.RemoveAll(this);
+			ShowSoundInWorldManager.OnShowAndFocusInWorldRequested.RemoveAll(this);
 		}
 
 		FSoundDashboardCommands::Unregister();
@@ -977,6 +1095,8 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::BindCommands()
 	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
 		CommandList = MakeShared<FUICommandList>();
 
 		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
@@ -987,6 +1107,26 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::BrowseSoundAsset), FCanExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset));
 		CommandList->MapAction(Commands.GetEditCommand(),   FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::OpenSoundAsset), FCanExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset));
 #endif // WITH_EDITOR
+
+		CommandList->MapAction(
+			Commands.GetShowAndFocusInWorldCommand(),
+			FExecuteAction::CreateLambda([this]()
+			{
+				if (!FilteredEntriesListView.IsValid())
+				{
+					return;
+				}
+
+				const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+				if (GetSelectedActiveSoundPlayOrder(SelectedItems).IsSet())
+				{
+					ShowAndFocusSoundInWorld(SelectedItems[0]);
+				}
+			}),
+			FCanExecuteAction::CreateLambda([this]()
+			{
+				return GetShowAndFocusInWorldVisibility() == EVisibility::Visible && FilteredEntriesListView.IsValid() && GetSelectedActiveSoundPlayOrder(FilteredEntriesListView->GetSelectedItems()).IsSet();
+			}));
 
 		CommandList->MapAction(
 			Commands.GetViewFullTreeCommand(),
@@ -1921,6 +2061,31 @@ namespace UE::Audio::Insights
 			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(),   NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
 #endif // WITH_EDITOR
+
+			// When the selected sound is already shown in world the action only focuses, so drop the "Show and" from the label.
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView.IsValid() ? FilteredEntriesListView->GetSelectedItems() : TArray<TSharedPtr<IDashboardDataTreeViewEntry>>();
+			const bool bSelectedSoundShownInWorld = SelectedItems.Num() == 1 && SelectedItems[0].IsValid() && CastEntry(*SelectedItems[0]).bIsShownInWorld;
+
+			TAttribute<FText> FocusLabelOverride;
+			TAttribute<FText> FocusToolTipOverride;
+			if (bSelectedSoundShownInWorld)
+			{
+				FocusLabelOverride   = LOCTEXT("SoundDashboard_FocusInWorldText", "Focus in World");
+#if WITH_EDITOR
+				FocusToolTipOverride = LOCTEXT("SoundDashboard_FocusInWorldToolTip", "Focuses the active level viewport on the selected sound. In PIE, eject from the player camera first (F8) to see the focused view.");
+#else
+				FocusToolTipOverride = LOCTEXT("SoundDashboard_FocusInWorldToolTip_Standalone", "Moves the game's debug camera to frame the selected sound. Requires the debug camera: enable ToggleDebugCamera in the game command console first.");
+#endif // WITH_EDITOR
+			}
+
+			MenuBuilder.AddMenuEntry(
+				Commands.GetShowAndFocusInWorldCommand(),
+				NAME_None,
+				FocusLabelOverride,
+				FocusToolTipOverride,
+				FSlateStyle::Get().CreateIcon("AudioInsights.Icon.ShowSoundInWorld"),
+				NAME_None,
+				TAttribute<EVisibility>::CreateLambda([]() { return GetShowAndFocusInWorldVisibility(); }));
 		}
 
 		MenuBuilder.EndSection();
@@ -3865,6 +4030,38 @@ namespace UE::Audio::Insights
 	{
 		ClearShowSoundInWorldFlags();
 		PublishActiveShowSoundInWorld();
+	}
+
+	void FSoundDashboardViewFactory::HandleShowAndFocusInWorldRequest(const uint32 InWaveInstancePlayOrder)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!IsProcessingLiveMessages())
+		{
+			return;
+		}
+
+		const TSharedPtr<IDashboardDataTreeViewEntry> Entry = FindEntryByWaveInstancePlayOrder(DataViewEntries, InWaveInstancePlayOrder);
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		if (SoundEntry.ActiveSoundPlayOrder != static_cast<uint32>(INDEX_NONE) && IsSoundInstanceAlive(SoundEntry))
+		{
+			ShowAndFocusSoundInWorld(Entry);
+		}
+	}
+
+	void FSoundDashboardViewFactory::ShowAndFocusSoundInWorld(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		SetShowSoundInWorld(InEntry, true);
+		PublishActiveShowSoundInWorld();
+
+		FocusOnActiveSound(CastEntry(*InEntry).ActiveSoundPlayOrder);
 	}
 
 	void FSoundDashboardViewFactory::HandleSetShowSoundInWorldEnabledRequest(const uint32 InWaveInstancePlayOrder, const bool bInEnabled)

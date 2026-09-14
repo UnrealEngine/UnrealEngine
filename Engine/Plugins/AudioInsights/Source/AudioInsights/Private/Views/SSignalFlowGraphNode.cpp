@@ -47,10 +47,8 @@ namespace UE::Audio::Insights
 		GraphOrientation = InArgs._GraphOrientation;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
-#if WITH_EDITOR
 		OnOpenContextMenu = InArgs._OnOpenContextMenu;
 		GraphIsDraggingToMove = InArgs._GraphIsDraggingToMove;
-#endif // WITH_EDITOR
 
 		if (!Entry.IsValid())
 		{
@@ -204,25 +202,31 @@ namespace UE::Audio::Insights
 		}
 	}
 
-#if WITH_EDITOR
 	FReply SSignalFlowGraphNode::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
-			if (Entry.IsValid() && !GraphIsDraggingToMove.Get())
+			bool bCanOpenContextMenu = Entry.IsValid() && !GraphIsDraggingToMove.Get();
+
+#if WITH_EDITOR
+			// The editor menu is built around asset actions: asset-backed nodes only.
+			if (bCanOpenContextMenu)
 			{
 				const TObjectPtr<UObject> ObjectPtr = Entry->GetObject();
-				if (ObjectPtr && ObjectPtr->IsAsset())
-				{
-					OnOpenContextMenu.ExecuteIfBound(MouseEvent, Entry);
-					return FReply::Handled();
-				}
+				bCanOpenContextMenu = ObjectPtr && ObjectPtr->IsAsset();
+			}
+#endif // WITH_EDITOR
+
+			if (bCanOpenContextMenu)
+			{
+				OnOpenContextMenu.ExecuteIfBound(MouseEvent, Entry);
+
+				return FReply::Handled();
 			}
 		}
 
 		return SCompoundWidget::OnMouseButtonUp(MyGeometry, MouseEvent);
 	}
-#endif // WITH_EDITOR
 
 	FVector2D SSignalFlowGraphNode::ComputeDesiredSize(float InLayoutScaleMultiplier) const
 	{

@@ -134,6 +134,11 @@ namespace Audio
 		ENGINE_API void RemoveSoundShownInWorld(uint32 InActiveSoundPlayOrder);
 		ENGINE_API void ClearSoundsShownInWorld();
 
+		// Async query of an active sound's current transform, unset if the sound is not playing. The callback runs on the game thread. (any thread).
+		ENGINE_API void QuerySoundTransform(uint32 InActiveSoundPlayOrder, const TFunction<void(const TOptional<FTransform>&)>& InCallback);
+
+		// Moves the active debug camera to frame the active sound; returns false when no debug camera is running. (game thread).
+		ENGINE_API bool FocusDebugCameraOnSound(uint32 InActiveSoundPlayOrder);
 
 #if WITH_EDITOR
 		static ENGINE_API void OnBeginPIE();

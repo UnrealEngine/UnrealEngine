@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 
@@ -8,6 +9,7 @@
 
 #if WITH_EDITOR
 struct FKeyEvent;
+class FMenuBuilder;
 class FUICommandList;
 class SWidget;
 class UObject;
@@ -28,6 +30,9 @@ namespace UE::Audio::Insights
 		UE_API void SetAssetEntry(const TSharedPtr<IObjectDashboardEntry>& InEntry);
 		UE_API void ResetAssetEntry();
 
+		// Optional hook to append view-specific entries after the asset options. Set to nullptr to remove.
+		UE_API void SetOnExtendContextMenu(TFunction<void(FMenuBuilder&)> InOnExtendContextMenu);
+
 	private:
 		void BindCommands();
 
@@ -38,6 +43,7 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FUICommandList> CommandList;
 		TWeakPtr<IObjectDashboardEntry> Entry;
+		TFunction<void(FMenuBuilder&)> OnExtendContextMenu;
 	};
 } // namespace UE::Audio::Insights
 
