@@ -587,25 +587,42 @@ FString USkinnedAsset::GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex)
 }
 
 FSkinnedMeshComponentRecreateRenderStateContext::FSkinnedMeshComponentRecreateRenderStateContext(USkinnedAsset* InSkinnedAsset, bool InRefreshBounds /*= false*/)
+	: FSkinnedMeshComponentRecreateRenderStateContext((InSkinnedAsset != nullptr) ? MakeArrayView(&InSkinnedAsset, 1) : TArrayView<USkinnedAsset*>(), InRefreshBounds)
+{
+}
+
+FSkinnedMeshComponentRecreateRenderStateContext::FSkinnedMeshComponentRecreateRenderStateContext(TArrayView<USkinnedAsset*> InSkinnedAssets, bool InRefreshBounds /*= false*/)
 	: bRefreshBounds(InRefreshBounds)
 {
 	TSet<FSceneInterface*> Scenes;
 
-	FObjectCacheContextScope ObjectCacheScope;
-	TObjectCacheIterator<ISkinnedMeshComponent> SkinnedMeshComponentsIter = InSkinnedAsset
-		? ObjectCacheScope.GetContext().GetSkinnedMeshComponents(InSkinnedAsset)
-		: ObjectCacheScope.GetContext().GetSkinnedMeshComponents();
-
-	for (ISkinnedMeshComponent* Component : SkinnedMeshComponentsIter)
-	{
-		IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
-
-		if (PrimitiveComponent->IsRenderStateCreated())
+	auto AddComponentsFromIterator =
+		[this, &Scenes](const TObjectCacheIterator<ISkinnedMeshComponent>& SkinnedMeshComponentsIter)
 		{
-			check(PrimitiveComponent->IsRegistered());
-			PrimitiveComponent->DestroyRenderState();
-			SkinnedMeshComponents.Add({PrimitiveComponent->GetUObject(), Component});
-			Scenes.Add(PrimitiveComponent->GetScene());
+			for (ISkinnedMeshComponent* Component : SkinnedMeshComponentsIter)
+			{
+				IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+
+				if (PrimitiveComponent->IsRenderStateCreated())
+				{
+					check(PrimitiveComponent->IsRegistered());
+					PrimitiveComponent->DestroyRenderState();
+					SkinnedMeshComponents.Add({ PrimitiveComponent->GetUObject(), Component });
+					Scenes.Add(PrimitiveComponent->GetScene());
+				}
+			}
+		};
+
+	FObjectCacheContextScope ObjectCacheScope;
+	if (InSkinnedAssets.IsEmpty())
+	{
+		AddComponentsFromIterator(ObjectCacheScope.GetContext().GetSkinnedMeshComponents());
+	}
+	else
+	{
+		for (USkinnedAsset* SkinnedAsset : InSkinnedAssets)
+		{
+			AddComponentsFromIterator(ObjectCacheScope.GetContext().GetSkinnedMeshComponents(SkinnedAsset));
 		}
 	}
 

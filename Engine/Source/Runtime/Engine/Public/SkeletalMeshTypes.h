@@ -241,9 +241,15 @@ public:
 	/** Initialization constructor. */
 	ENGINE_API FSkinnedMeshComponentRecreateRenderStateContext(USkinnedAsset* InSkinnedAsset, bool InRefreshBounds = false);
 
+	/** Constructor for a batch of skinned assets. */
+	ENGINE_API FSkinnedMeshComponentRecreateRenderStateContext(TArrayView<USkinnedAsset*> InSkinnedAssets, bool InRefreshBounds = false);
+
 	/** Destructor: recreates render state for all components that had their render states destroyed in the constructor. */
 	ENGINE_API ~FSkinnedMeshComponentRecreateRenderStateContext();
 	
+	/** Gets the number of components gathered from the constructor. */
+	int32 NumComponents() const { return SkinnedMeshComponents.Num(); }
+
 private:
 
 	/** List of components to reset */
