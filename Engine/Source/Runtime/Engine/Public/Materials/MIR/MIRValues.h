@@ -146,6 +146,9 @@ struct FValueAnalysisData
 	// Precision related flags.
 	EPrecisionFlags PrecisionFlags;
 
+	// Graph properties this value declares for itself.
+	EGraphProperties GraphProperties;
+
 	// Offset where this value will be written in the Preshader buffer plus one, with zero
 	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
 	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
@@ -196,16 +199,20 @@ struct FValue : FValueAnalysisData
 	// Disables the specified flags without affecting others.
 	void ClearFlags(EValueFlags InFlags);
 
-	// Returns the union of graph properties recorded for this value in the given entry point.
-	// Non-instructions have no per-entry-point storage and always return EGraphProperties::None.
-	EGraphProperties GetGraphProperties(int32 EntryPointIndex) const;
+	// Returns the graph properties this value declares for itself.
+	EGraphProperties GetGraphProperties() const;
 
-	// Returns whether all the requested properties are recorded for this value in the given entry point.
-	bool HasGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const;
+	// Returns whether this value declares all the requested properties for itself.
+	bool HasGraphProperties(EGraphProperties Properties) const;
 
-	// OR-merges the given properties into this value's record for every entry point. Used to declare intrinsic properties
-	// of the value that hold regardless of which entry point reaches it (e.g. "this extern reads the pixel normal").
-	// No-op for non-instructions.
+	// Returns what this value and all of its dependencies declared in the given entry point.
+	EGraphProperties GetAccumulatedGraphProperties(int32 EntryPointIndex) const;
+
+	// Returns whether this value or any of its dependencies declares all the requested properties.
+	bool HasAccumulatedGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const;
+
+	// OR-merges the given properties into the set this value declares for itself. Used to declare properties that hold
+	// regardless of which entry point reaches the value (e.g. "this extern reads the pixel normal").
 	void SetGraphProperties(EGraphProperties Properties);
 
 	// Returns the size in bytes of this value instance.
@@ -645,7 +652,8 @@ struct FInstructionLinkage
 	FComponentMask LiveComponentMask;
 
 	// Graph properties accumulated for this instruction in this entry point.
-	// Propagated upward as the analysis pass visits each consumer; queried via FValue::GetGraphProperties / HasGraphProperties.
+	// Propagated upward as the analysis pass visits each consumer. Holds only what came from dependencies.
+	// Not to be confused with FValueAnalysisData::GraphProperties, which is what the instruction declares for itself.
 	EGraphProperties GraphProperties;
 };
 

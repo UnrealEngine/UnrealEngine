@@ -230,13 +230,29 @@ static FString BuildGraphProperties(const FValue* Value, const MIR::FModule& Mod
 			}
 			PerEntryPoint.Append(Name);
 		};
-		if (Value->HasGraphProperties(EGraphProperties::PixelStageOnly, EntryPointIndex))
+
+		if (Value->HasAccumulatedGraphProperties(EGraphProperties::PixelStageOnly, EntryPointIndex))
 		{
-			Add(TEXT("PixelStageOnly"));
+			if (Value->HasGraphProperties(EGraphProperties::PixelStageOnly))
+			{
+				Add(TEXT("PixelStageOnly[source]"));
+			}
+			else
+			{
+				Add(TEXT("PixelStageOnly"));
+			}
 		}
-		if (Value->HasGraphProperties(EGraphProperties::ReadsPixelNormal, EntryPointIndex))
+
+		if (Value->HasAccumulatedGraphProperties(EGraphProperties::ReadsPixelNormal, EntryPointIndex))
 		{
-			Add(TEXT("ReadsPixelNormal"));
+			if (Value->HasGraphProperties(EGraphProperties::ReadsPixelNormal))
+			{
+				Add(TEXT("ReadsPixelNormal[source]"));
+			}
+			else
+			{
+				Add(TEXT("ReadsPixelNormal"));
+			}
 		}
 
 		if (PerEntryPoint.IsEmpty())

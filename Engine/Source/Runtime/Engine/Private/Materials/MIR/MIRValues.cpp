@@ -96,33 +96,33 @@ void FValue::ClearFlags(EValueFlags InFlags)
 	Flags &= ~InFlags;
 }
 
-EGraphProperties FValue::GetGraphProperties(int32 EntryPointIndex) const
+EGraphProperties FValue::GetGraphProperties() const
 {
-	const FInstruction* Instr = MIR::AsInstruction(this);
-	return Instr && !Instr->Linkage.IsEmpty()
-		? Instr->Linkage[EntryPointIndex].GraphProperties
-		: EGraphProperties::None; // values don't support graph properties
+	return GraphProperties;
 }
 
-bool FValue::HasGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const
+bool FValue::HasGraphProperties(EGraphProperties Properties) const
 {
-	return (GetGraphProperties(EntryPointIndex) & Properties) == Properties;
+	return (GetGraphProperties() & Properties) == Properties;
+}
+
+EGraphProperties FValue::GetAccumulatedGraphProperties(int32 EntryPointIndex) const
+{
+	const FInstruction* Instr = MIR::AsInstruction(this);
+	const EGraphProperties Propagated = Instr && !Instr->Linkage.IsEmpty()
+		? Instr->Linkage[EntryPointIndex].GraphProperties
+		: EGraphProperties::None;
+	return GraphProperties | Propagated;
+}
+
+bool FValue::HasAccumulatedGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const
+{
+	return (GetAccumulatedGraphProperties(EntryPointIndex) & Properties) == Properties;
 }
 
 void FValue::SetGraphProperties(EGraphProperties Properties)
 {
-	FInstruction* Instr = MIR::AsInstruction(this);
-	if (!Instr)
-	{
-		return;
-	}
-	// Caller must wait until per-entry-point linkage has been allocated (i.e. the analysis pass has reached this
-	// instruction). Setting properties before that would silently no-op and lose information.
-	checkf(!Instr->Linkage.IsEmpty(), TEXT("FValue::SetGraphProperties called before per-entry-point linkage was allocated"));
-	for (FInstructionLinkage& Entry : Instr->Linkage)
-	{
-		Entry.GraphProperties |= Properties;
-	}
+	GraphProperties |= Properties;
 }
 
 uint32 FValue::GetSizeInBytes() const

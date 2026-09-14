@@ -666,6 +666,60 @@ static bool BackwardPass_VotesOnOperands(const MIR::FValue* Value)
 	}
 }
 
+// Returns whether any of GraphProperties is declared by RootValue or its dependencies, while honoring per-component masking.
+static bool HasAccumulatedGraphProperties(MIR::EGraphProperties GraphProperties, MIR::FValue const* RootValue, int32 EntryPointIndex, MIR::EStage Stage)
+{
+	// FValue's propagated record is per (value, entry point) rather than per component, so it over-reports.
+	// We use it here only as a cheap reject, then confirm by walking the dependencies with GetMaskReadFromUse().
+	if (!RootValue || (RootValue->GetAccumulatedGraphProperties(EntryPointIndex) & GraphProperties) == MIR::EGraphProperties::None)
+	{
+		return false;
+	}
+
+	TMap<MIR::FValue const*, MIR::FComponentMask> Visited;
+	TArray<TPair<MIR::FValue const*, MIR::FComponentMask>> Stack;
+	Stack.Push({ RootValue, MIR::AllComponentsMask });
+
+	while (!Stack.IsEmpty())
+	{
+		TPair<MIR::FValue const*, MIR::FComponentMask> const Top = Stack.Pop();
+		MIR::FValue const* Value = Top.Key;
+
+		// Only descend for component bits this value has not already been visited with.
+		MIR::FComponentMask& Seen = Visited.FindOrAdd(Value, 0);
+		const MIR::FComponentMask NewMask = Top.Value & ~Seen;
+		if (NewMask == 0)
+		{
+			continue;
+		}
+		Seen |= NewMask;
+
+		if ((Value->GetGraphProperties() & GraphProperties) != MIR::EGraphProperties::None)
+		{
+			return true;
+		}
+
+		// Stage filtered, so a StageSwitch only contributes the arm belonging to Stage.
+		TConstArrayView<MIR::FValue*> const Uses = Value->GetUsesInStage(Stage);
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			MIR::FValue const* UseValue = Uses[UseIndex];
+			if (!UseValue)
+			{
+				continue;
+			}
+
+			const MIR::FComponentMask UseMask = Value->GetMaskReadFromUse(UseIndex, NewMask);
+			if (UseMask != 0)
+			{
+				Stack.Push({ UseValue, UseMask });
+			}
+		}
+	}
+
+	return false;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////
 // Virtual texture stack bookkeeping
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -1296,18 +1350,22 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void SetMaterialOutput_Analyze(MIR::FSetMaterialOutput* SetMaterialOutput)
 	{
+		const MIR::EStage Stage = Module->GetEntryPoint(CurrentEntryPointIndex).Stage;
+
 		// If this output is evaluated in the vertex stage, ensure its input is also valid there.
-		// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
-		if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex && SetMaterialOutput->Arg->HasGraphProperties(MIR::EGraphProperties::PixelStageOnly, CurrentEntryPointIndex))
+		// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code.
+		if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex &&
+			HasAccumulatedGraphProperties(MIR::EGraphProperties::PixelStageOnly, SetMaterialOutput->Arg, CurrentEntryPointIndex, Stage))
 		{
 			ReportError(SetMaterialOutput->Arg, FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
 			return;
 		}
 
-		// Normal output cannot read the pixel normal
-		if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasGraphProperties(MIR::EGraphProperties::ReadsPixelNormal, CurrentEntryPointIndex))
+		// Normal output cannot read the pixel normal.
+		if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal &&
+			HasAccumulatedGraphProperties(MIR::EGraphProperties::ReadsPixelNormal, SetMaterialOutput->Arg, CurrentEntryPointIndex, Stage))
 		{
-			ReportError(SetMaterialOutput->Arg, TEXT("Cannot set material attribute %s to a value that depends on reading the pixel normal, as that would create a circular dependency."));
+			ReportError(SetMaterialOutput->Arg, TEXT("Setting Normal to a value that depends on the PixelNormal creates a circular dependency."));
 			return;
 		}
 
@@ -1770,7 +1828,7 @@ struct MIR::Internal::FModuleAnalyzer
 				}
 
 				// Propagate the graph properties from the use.
-				Properties |= UseValue->GetGraphProperties(EntryPointIndex);
+				Properties |= UseValue->GetAccumulatedGraphProperties(EntryPointIndex);
 
 				// Update the number of users the use has, if it's an instruction.
 				if (!bTopIsNop)
