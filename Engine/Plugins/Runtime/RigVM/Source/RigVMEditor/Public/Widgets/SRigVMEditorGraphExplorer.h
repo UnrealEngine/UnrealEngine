@@ -114,6 +114,8 @@ public:
 
 	void ClearSelection();
 
+	void SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey);
+
 	/** Returns a registry for Ed Graph Nodes that hold RigVMFunctionReferenceNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeFunctionRegistry() const { return EdGraphNodeFunctionRegistry; }
 
