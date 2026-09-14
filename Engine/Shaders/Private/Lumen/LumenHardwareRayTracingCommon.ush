@@ -1026,6 +1026,9 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
 			}
 
+			// Bookmark is used only to optionally retrace the first inline hit
+			Context.bUseBookmark = false;
+
 			#if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_RETRACE
 			if (ReflectionBounceIndex == 0 
 				&& RefractionIndex == 0 
