@@ -1593,6 +1593,12 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			Instance->BodySetup = nullptr;
 			SetBodyInstanceExternalCollisionProfileBodySetup(Instance, nullptr);
 
+			// Shape creation failed and the actor handle has been released, so drop this instance from the arrays.
+			// InitBodies() treats Bodies[] as the list of successfully created bodies.
+			constexpr uint32 Count = 1;
+			Bodies.RemoveAt(BodyIdx, Count, EAllowShrinking::No);
+			Transforms.RemoveAt(BodyIdx, Count, EAllowShrinking::No);
+
 			continue;
 		}
 
@@ -1692,18 +1698,23 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 
 			// set solver async delta time if any bodies are overriding the sim delta time
 			for (FBodyInstance* BI : Bodies)
-			{				
-				UpdateBodyInstanceSolverAsyncDeltaTime(BI);
+			{
+				if (FPhysicsInterface::IsValid(BI->GetPhysicsActor()))
+				{
+					UpdateBodyInstanceSolverAsyncDeltaTime(BI);
+				}
 			}
 
 			// Set up dynamic instance data
 			if (!IsStatic())
 			{
 				SCOPE_CYCLE_COUNTER(STAT_InitBodyPostAdd);
-				for (int32 BodyIdx = 0, NumBodies = Bodies.Num(); BodyIdx < NumBodies; ++BodyIdx)
+				for (FBodyInstance* BI : Bodies)
 				{
-					FBodyInstance* Instance = Bodies[BodyIdx];
-					Instance->InitDynamicProperties_AssumesLocked();
+					if (FPhysicsInterface::IsValid(BI->GetPhysicsActor()))
+					{
+						BI->InitDynamicProperties_AssumesLocked();
+					}
 				}
 			}
 		});
