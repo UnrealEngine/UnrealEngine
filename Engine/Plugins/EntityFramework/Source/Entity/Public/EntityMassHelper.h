@@ -69,6 +69,9 @@ namespace UE::SceneGraphAPI::Mass
 	/**
 	 * Adds a struct instance to the composition used to create the entity when it gets added to the scene.
 	 * This is only meaningful before the Mass entity gets created.
+	 * Staging the same fragment type twice with different values raises an ensure:
+	 * two contributors claiming one fragment is an ownership conflict.
+	 * A setter that must rewrite a staged value uses AddFragmentInstance instead.
 	 * @param Fragment The initial values to use when adding the fragment type when creating the entity
 	 */
 	UE_API void AddInitializationFragment(TNotNull<verse::entity*> Entity, FConstStructView Fragment);
@@ -77,9 +80,17 @@ namespace UE::SceneGraphAPI::Mass
 	UE_API void AddInitializationSignal(TNotNull<verse::entity*> Entity, FName SignalName);
 
 	/**
-	 * Adds a fragment instance directly to the Mass entity if already created, or adds it to the pending composition when the entity is not yet created.
+	 * Writes a fragment instance to the Mass entity if already created, adding the fragment when absent,
+	 * or to the pending composition when the entity is not yet created.
+	 * In both states the latest write wins, unlike AddInitializationFragment which reports a conflicting second staging.
 	 */
 	UE_API void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragment);
+
+	/**
+	 * Writes several fragment instances at once, in a single archetype change when the entity is live.
+	 * Prefer it to repeated AddFragmentInstance calls when a component publishes more than one fragment.
+	 */
+	UE_API void AddFragmentInstances(TNotNull<verse::entity*> Entity, TConstArrayView<FConstStructView> Fragments);
 
 	/**
 	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the instance into the pending composition when the entity is not yet created.
@@ -193,6 +204,13 @@ namespace UE::SceneGraphAPI::Mass
 	void RemoveElements(TNotNull<verse::entity*> Entity)
 	{
 		RemoveElements(Entity, { TBaseStructure<TTypes>::Get()... });
+	}
+
+	/** Templated convenience for AddFragmentInstances taking the fragment values directly. */
+	template <UE::Mass::CFragment... TFragments>
+	void AddFragmentInstances(TNotNull<verse::entity*> Entity, const TFragments&... Fragments)
+	{
+		AddFragmentInstances(Entity, { FConstStructView::Make(Fragments)... });
 	}
 
 	//~ Lifecycle hooks, invoked by verse::entity ------------------------------------------------

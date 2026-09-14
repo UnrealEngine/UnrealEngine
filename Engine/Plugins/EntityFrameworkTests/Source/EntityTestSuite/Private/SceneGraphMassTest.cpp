@@ -485,6 +485,58 @@ bool FSceneGraphMassAccumulatingSignalTest::RunTest(const FString& Parameters)
 }
 
 //-----------------------------------------------------------------------------
+// Pending-composition write policy: AddFragmentInstance is a setter, so the latest write wins as on a live entity.
+// AddInitializationFragment is an ownership claim,
+// so a second staging of the same type with a different value is reported and the first value kept.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassPendingWritePolicyTest, TEST_NAME_ROOT ".ComponentInitialization.PendingWritePolicy", WorldTestFlags)
+bool FSceneGraphMassPendingWritePolicyTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	FTransformFragment UpdatedFragment;
+	UpdatedFragment.SetTransform(Fixture.UpdatedTransform);
+
+	verse::entity* SetterChild = Fixture.CreateContributingChild(*this);
+	if (!SetterChild)
+	{
+		return false;
+	}
+	UE::SceneGraphAPI::Mass::AddFragmentInstance(SetterChild, FConstStructView::Make(UpdatedFragment));
+
+	verse::entity* ClaimChild = Fixture.CreateContributingChild(*this);
+	if (!ClaimChild)
+	{
+		return false;
+	}
+	// Exactly one report: the conflicting value below is reported, the identical restaging after it is not.
+	AddExpectedErrorPlain(TEXT("staged twice with different values"), EAutomationExpectedErrorFlags::Contains, 1);
+	UE::SceneGraphAPI::Mass::AddInitializationFragment(ClaimChild, FConstStructView::Make(UpdatedFragment));
+	Fixture.AddTransformContribution(ClaimChild);
+
+	UTEST_TRUE(TEXT("Adding the setter child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ SetterChild }));
+	UTEST_TRUE(TEXT("Adding the claim child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ ClaimChild }));
+
+	const FMassEntityView SetterView = UE::SceneGraphAPI::Mass::GetEntityView(SetterChild);
+	UTEST_TRUE(TEXT("The setter child's Mass entity is built"), SetterView.IsValid());
+	const FTransformFragment* SetterFragment = SetterView.GetFragmentDataPtr<FTransformFragment>();
+	UTEST_NOT_NULL(TEXT("The setter child carries a transform fragment"), SetterFragment);
+	UTEST_TRUE(TEXT("The setter write replaced the staged transform"), SetterFragment->GetTransform().Equals(Fixture.UpdatedTransform));
+
+	const FMassEntityView ClaimView = UE::SceneGraphAPI::Mass::GetEntityView(ClaimChild);
+	UTEST_TRUE(TEXT("The claim child's Mass entity is built"), ClaimView.IsValid());
+	const FTransformFragment* ClaimFragment = ClaimView.GetFragmentDataPtr<FTransformFragment>();
+	UTEST_NOT_NULL(TEXT("The claim child carries a transform fragment"), ClaimFragment);
+	UTEST_TRUE(TEXT("The first staged transform survives a conflicting second staging"), ClaimFragment->GetTransform().Equals(Fixture.InitialTransform));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Legacy live-mutation repro: with the deferral rolled back, mutating a live entity during Mass processing calls the synchronous AddTagToEntity and trips the sync-API check.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLiveMutationDuringProcessingReproTest, TEST_NAME_ROOT ".LiveMutationDuringProcessing.ReproLegacyAssert", WorldTestFlags)

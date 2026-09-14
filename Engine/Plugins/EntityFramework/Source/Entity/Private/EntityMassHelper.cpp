@@ -13,6 +13,7 @@
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
+#include "Mass/TestableEnsures.h"
 #include "ObjectTrace.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -363,12 +364,16 @@ static void AddInitializationFragmentToState(FEntityMassState& State, const vers
 
 	UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added initialization fragment '%ls' to '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
 
-	if (!State.Composition.Contains(FragmentType))
+	State.Composition.Add(FragmentType);
+	if (const FInstancedStruct* PendingValue = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FragmentType)))
 	{
-		State.Composition.Add(FragmentType);
-		State.InitialFragmentValues.Emplace(Fragment);
+		// Two contributors staging the same fragment type is an ownership conflict:
+		// the surviving value would depend on component initialization order.
+		// A setter that legitimately rewrites a staged value goes through AddFragmentInstance(s) instead.
+		testableEnsureMsgf(FragmentType->CompareScriptStruct(PendingValue->GetMemory(), Fragment.GetMemory(), PPF_None)
+			, "Initialization fragment '%ls' staged twice with different values on '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
 	}
-	else if (!State.InitialFragmentValues.ContainsByPredicate(FStructTypeEqualOperator(FragmentType)))
+	else
 	{
 		State.InitialFragmentValues.Emplace(Fragment);
 	}
@@ -633,9 +638,14 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	}
 }
 
-void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragment)
+void AddFragmentInstances(TNotNull<verse::entity*> Entity, TConstArrayView<FConstStructView> Fragments)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::AddFragmentInstance);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::AddFragmentInstances);
+
+	if (Fragments.IsEmpty())
+	{
+		return;
+	}
 
 	FEntityMassState* StatePtr = GetOrCreateState(Entity);
 	if (StatePtr == nullptr)
@@ -649,22 +659,55 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
-			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
-				, [FragmentInstance = FInstancedStruct{Fragment}](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+			UE_SUPPRESS(LogSceneGraphMass, Verbose,
 				{
-					Manager.AddFragmentInstanceListToEntity(EntityHandle, { FragmentInstance });
-				});
+					for (const FConstStructView& Fragment : Fragments)
+					{
+						UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added fragment instance '%ls' to '%ls' [%ls]"
+							, *GetNameSafe(Fragment.GetScriptStruct())
+							, *GetPathNameSafe(Entity)
+							, *LexToString(State.EntityHandle));
+					}
+				})
 
-			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added fragment instance '%ls' to '%ls' [%ls]"
-				, *GetNameSafe(Fragment.GetScriptStruct())
-				, *GetPathNameSafe(Entity)
-				, *LexToString(State.EntityHandle));
+			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+			{
+				// The command runs at the next flush, past the lifetime of the caller's fragments, so the payload owns its values.
+				TArray<FInstancedStruct> FragmentInstances;
+				FragmentInstances.Reserve(Fragments.Num());
+				for (const FConstStructView& Fragment : Fragments)
+				{
+					FragmentInstances.Emplace(Fragment);
+				}
+
+				PushLiveMutationCommand(EntityManager, State.EntityHandle
+					, [FragmentInstances = MoveTemp(FragmentInstances)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						Manager.AddFragmentInstanceListToEntity(EntityHandle, FragmentInstances);
+					});
+			}
+			else
+			{
+				EntityManager.AddFragmentInstanceListToEntity(State.EntityHandle, Fragments);
+			}
 		}
 	}
-	// Entity not created yet so we add the fragment to the composition
+	// Entity not created yet so we add the fragments to the composition
 	else if (State.IsAccumulating())
 	{
-		AddInitializationFragmentToState(State, Entity, Fragment);
+		// Setter semantics: a later write replaces the staged value, as it does on a live entity.
+		for (const FConstStructView& Fragment : Fragments)
+		{
+			if (FInstancedStruct* PendingValue = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(Fragment.GetScriptStruct())))
+			{
+				PendingValue->InitializeAs(Fragment.GetScriptStruct(), Fragment.GetMemory());
+			}
+			else
+			{
+				AddInitializationFragmentToState(State, Entity, Fragment);
+			}
+		}
 	}
 	else
 	{
@@ -672,6 +715,11 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
+}
+
+void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragment)
+{
+	AddFragmentInstances(Entity, MakeArrayView(&Fragment, 1));
 }
 
 void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
@@ -1170,8 +1218,8 @@ void MarkTransformDirty(TNotNull<const verse::entity*> Entity, const FTransform&
 	FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr || !StatePtr->IsLive())
 	{
-		// Redirect the update into the composition the pending build applies, rather than dropping it: AddInitializationFragment is add-if-absent,
-		// so the transform captured when the entity initialized is otherwise the one published, however far the entity moved before the build ran.
+		// Redirect the update into the composition the pending build applies,
+		// so the build publishes the latest transform rather than the one captured at initialization.
 		if (StatePtr != nullptr && StatePtr->IsAccumulating())
 		{
 			if (FInstancedStruct* InitialTransform = StatePtr->InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FTransformFragment::StaticStruct())))
@@ -1923,7 +1971,8 @@ static void EnsureMassEntityCreatedInternal(TNotNull<verse::entity*> Entity, con
 	}
 
 	// Seed the back-pointer fragment so each Mass entity carries a reference to its owning verse::entity.
-	AddInitializationFragmentToState(State, Entity, FInstancedStruct::Make(FVerseEntityFragment(Entity)));
+	const FVerseEntityFragment VerseEntityFragment(Entity);
+	AddInitializationFragmentToState(State, Entity, FConstStructView::Make(VerseEntityFragment));
 
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
