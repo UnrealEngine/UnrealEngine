@@ -114,8 +114,9 @@ bool FPrimitiveTeleportLifecycleTest::RunTest(const FString& Parameters)
 	};
 
 	FScene* Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
-	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
+	if (Scene == nullptr)
 	{
+		TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene);
 		return false;
 	}
 	if (!PlatformSupportsVelocityRendering(Scene->GetShaderPlatform()))
