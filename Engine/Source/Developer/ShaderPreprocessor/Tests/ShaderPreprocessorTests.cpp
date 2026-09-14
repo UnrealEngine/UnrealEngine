@@ -207,7 +207,9 @@ struct FCustomMacroScope
 	}
 };
 
-FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source, macro_definition** PredefinedMacros = nullptr, int NumPredefinedMacros = 0)
+// The view variant exists so a test can control the bytes past the view's end: FShaderSource always
+// zero-fills its padding, and a test for end-of-file handling needs sentinel data there instead.
+FPreprocessTestResult ExecutePreprocessTest(FShaderSource::FViewType SourceView, macro_definition** PredefinedMacros = nullptr, int NumPredefinedMacros = 0)
 {
 	FPreprocessTestResult Result;
 	static bool bInitialized = false;
@@ -217,9 +219,13 @@ FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source, macro_d
 		init_preprocessor(&TestLoadFile, &TestFreeFile, nullptr, &TestCustomMacroBegin, &TestCustomMacroEnd);
 		bInitialized = true;
 	}
-	FShaderSource::FViewType SourceView = Source.GetView();
 	Result.Source = preprocess_file("preprocessor_test", &SourceView, PredefinedMacros, NumPredefinedMacros, &Result.Diagnostics, &Result.NumDiagnostics, nullptr, 0u);
 	return Result;
+}
+
+FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source, macro_definition** PredefinedMacros = nullptr, int NumPredefinedMacros = 0)
+{
+	return ExecutePreprocessTest(Source.GetView(), PredefinedMacros, NumPredefinedMacros);
 }
 
 bool ResultContains(const FPreprocessTestResult& Result, const char* Substring)
@@ -227,6 +233,23 @@ bool ResultContains(const FPreprocessTestResult& Result, const char* Substring)
 	if (Result.Source != nullptr)
 	{
 		return strstr(Result.Source, Substring) != nullptr;
+	}
+	return false;
+}
+
+// As ResultContains, but searching the whole reported size rather than stopping at a NUL. A scan that
+// runs past the end of the source copies the source's NUL terminator into the output ahead of any
+// out-of-bounds bytes, which hides those bytes from a C-string search.
+bool ResultBufferContains(const FPreprocessTestResult& Result, const char* Substring)
+{
+	const int Size = preprocessor_file_size(Result.Source);
+	const int SubstringLen = static_cast<int>(strlen(Substring));
+	for (int Offset = 0; Offset + SubstringLen <= Size; ++Offset)
+	{
+		if (memcmp(Result.Source + Offset, Substring, SubstringLen) == 0)
+		{
+			return true;
+		}
 	}
 	return false;
 }
@@ -964,6 +987,42 @@ TEST_CASE("Shaders::ShaderPreprocessor::UnterminatedTokenInMacroArgument", "[Edi
 			"ONEARG(x // unterminated"));
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics >= 1);
+	}
+}
+
+// A literal still open when the file ends leaves the scanner in the string or char literal state, whose
+// only exits are the matching quote and a backslash; end of file must exit them too, stopping the scan
+// at the terminator and reporting the unclosed literal. Each source below plants a sentinel past its
+// terminator, opening with the quote that lets a scan which reached it resume ordinary copying, so any
+// bytes read past the end of the file land in the output where the checks can see them. The trailing
+// zeroes keep the 15 readable bytes the loadfile contract requires past whichever NUL the scan stops at.
+TEST_CASE("Shaders::ShaderPreprocessor::UnterminatedLiteralAtEndOfFile", "[EditorContext][EngineFilter]")
+{
+	{
+		static const ANSICHAR SourceWithSentinel[] =
+			"int before = 1;\n"
+			"float bad = \"never closed\n"
+			"int after = 2;\n"
+			"\0" "\"~^~^~^" "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+		// the view ends at the first NUL, ahead of the sentinel
+		FShaderSource::FViewType SourceView(SourceWithSentinel, static_cast<int32>(strlen(SourceWithSentinel)));
+		FPreprocessTestResult Result = ExecutePreprocessTest(SourceView);
+		CHECK_FALSE(ResultBufferContains(Result, "~^~^~^"));
+		CHECK(Result.NumDiagnostics >= 1);
+		CHECK(HasDiagnosticContaining(Result, "Unclosed string literal"));
+	}
+
+	{
+		static const ANSICHAR SourceWithSentinel[] =
+			"int before = 1;\n"
+			"int stray = 1; ' \n"
+			"int after = 2;\n"
+			"\0" "'~^~^~^" "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+		FShaderSource::FViewType SourceView(SourceWithSentinel, static_cast<int32>(strlen(SourceWithSentinel)));
+		FPreprocessTestResult Result = ExecutePreprocessTest(SourceView);
+		CHECK_FALSE(ResultBufferContains(Result, "~^~^~^"));
+		CHECK(Result.NumDiagnostics >= 1);
+		CHECK(HasDiagnosticContaining(Result, "Unclosed character literal"));
 	}
 }
 
