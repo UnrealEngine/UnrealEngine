@@ -131,6 +131,21 @@ static TAutoConsoleVariable<int> CVarGPUCsvStatsEnabled(
 	0,
 	TEXT("Enables or disables GPU stat recording to CSVs"));
 
+enum class ECsvStatsAccumulationMode
+{
+	GraphicsBusyAndWait,
+	AllQueuesBusyConserved,
+};
+
+static TAutoConsoleVariable<int> CVarGPUCsvStatsAccumulationMode(
+	TEXT("r.GPUCsvStats.AccumulationMode"),
+	int(ECsvStatsAccumulationMode::GraphicsBusyAndWait),
+	TEXT("Which queues contribute to GPU stat CSV values.\n")
+	TEXT("0: graphics only, busy + wait (default)\n")
+	TEXT("1: divide each section of busy time equally between concurrently active stats on all queues, conserving the total GPU time while preserving all stats"));
+
+#define WITH_CONSERVED_GPU_TIME (HAS_GPU_STATS && CSV_PROFILER_STATS)
+
 CSV_DEFINE_CATEGORY(RHI, true);
 
 #if UE_BUILD_SHIPPING
@@ -811,6 +826,17 @@ namespace UE::RHI::GPUProfiler
 	static FGPUStat GPUStat_Total(TEXT("Unaccounted"), TEXT("Queue Total"), nullptr);
 #endif
 
+#if WITH_CONSERVED_GPU_TIME
+	struct FStatInterval
+	{
+		uint64 Start = 0;
+		uint64 End = 0;
+		FGPUStat* Stat = nullptr;
+	};
+
+	using FConservedTimeByQueueStat = TMap<TTuple<FQueue, FGPUStat*>, double>;
+#endif // WITH_CONSERVED_GPU_TIME
+
 #if STATS
 	TCHAR const* FGPUStat::GetTypeString(EType Type)
 	{
@@ -1073,6 +1099,7 @@ namespace UE::RHI::GPUProfiler
 			#endif
 			#if CSV_PROFILER_STATS
 				, FCsvProfiler* CsvProfiler
+				, FConservedTimeByQueueStat const* ConservedTime
 			#endif
 			) const
 			{
@@ -1086,7 +1113,7 @@ namespace UE::RHI::GPUProfiler
 			#endif
 
 			#if CSV_PROFILER_STATS
-				if (GPUStat.bEmitToEngineStats && CsvProfiler && Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
+				if (GPUStat.bEmitToEngineStats && CsvProfiler && (ConservedTime || (Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)))
 				{
 					if (!GPUStat.CsvStat.IsSet())
 					{
@@ -1107,8 +1134,12 @@ namespace UE::RHI::GPUProfiler
 						GPUStat.CsvStat.Emplace(GPUStat.StatName, Category->Index);
 					}
 
-					uint64 TotalCycles = Exclusive.BusyCycles + Exclusive.WaitCycles;
-					CsvProfiler->RecordEndOfPipeCustomStat(GPUStat.CsvStat->Name, GPUStat.CsvStat->CategoryIndex, FPlatformTime::ToMilliseconds64(TotalCycles), ECsvCustomStatOp::Set);
+					const double TotalMs = ConservedTime
+						? ConservedTime->FindRef(MakeTuple(Queue, &GPUStat))
+						: FPlatformTime::ToMilliseconds64(Exclusive.BusyCycles + Exclusive.WaitCycles);
+
+					const ECsvCustomStatOp Op = ConservedTime ? ECsvCustomStatOp::Accumulate : ECsvCustomStatOp::Set;
+					CsvProfiler->RecordEndOfPipeCustomStat(GPUStat.CsvStat->Name, GPUStat.CsvStat->CategoryIndex, TotalMs, Op);
 				}
 			#endif
 
@@ -1183,6 +1214,10 @@ namespace UE::RHI::GPUProfiler
 
 			FQueueDrawStats DrawStats;
 
+		#if WITH_CONSERVED_GPU_TIME
+			TArray<FStatInterval> BusyIntervals;
+		#endif // WITH_CONSERVED_GPU_TIME
+
 		#if WITH_RHI_BREADCRUMBS
 			TMap<UE::RHI::GPUProfiler::FGPUStat*, FStatState> Stats;
 		#endif
@@ -1205,7 +1240,100 @@ namespace UE::RHI::GPUProfiler
 		#if STATS
 			TOptional<int64> StatsFrame;
 		#endif
+
+		#if WITH_CONSERVED_GPU_TIME
+			bool bBusyIntervalsCaptured = true;
+		#endif
 		};
+
+	#if WITH_CONSERVED_GPU_TIME
+		struct FQueueTimeline
+		{
+			FQueue Queue;
+			TConstArrayView<FStatInterval> Intervals;
+			bool bBusy = false;
+			double IntervalShareMs = 0.0;
+		};
+
+		FConservedTimeByQueueStat ComputeConservedTime(FFrameState const& FrameState)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::FGPUProfiler::ComputeConservedTime);
+
+			FConservedTimeByQueueStat ConservedTime;
+
+			TArray<FQueueTimeline> Timelines;
+			for (auto const& [Queue, QueueFrameState] : FrameState)
+			{
+				Timelines.Add(FQueueTimeline{ Queue, QueueFrameState.BusyIntervals });
+			}
+
+			int32 NumBusyQueues = 0;
+			uint64 PreviousTimestamp = 0;
+
+			// One iteration per interval boundary (start or end), in timestamp order across all queues
+			for (;;)
+			{
+				FQueueTimeline* NextTimeline = nullptr;
+				uint64 NextTimestamp = 0;
+
+				// Find the earliest boundary across all queues: current open interval end, or the next interval start
+				for (FQueueTimeline& Timeline : Timelines)
+				{
+					if (!Timeline.Intervals.IsEmpty())
+					{
+						const uint64 Timestamp = Timeline.bBusy ? Timeline.Intervals[0].End : Timeline.Intervals[0].Start;
+
+						if (!NextTimeline || Timestamp < NextTimestamp)
+						{
+							NextTimeline = &Timeline;
+							NextTimestamp = Timestamp;
+						}
+					}
+				}
+
+				if (!NextTimeline)
+				{
+					// All intervals have been consumed
+					break;
+				}
+
+				if (NumBusyQueues > 0 && NextTimestamp > PreviousTimestamp)
+				{
+					const double ShareMs = FPlatformTime::ToMilliseconds64(NextTimestamp - PreviousTimestamp) / NumBusyQueues;
+
+					// Accumulate conserved busy time share to all busy queue timelines
+					for (FQueueTimeline& Timeline : Timelines)
+					{
+						if (Timeline.bBusy)
+						{
+							Timeline.IntervalShareMs += ShareMs;
+						}
+					}
+				}
+				PreviousTimestamp = NextTimestamp;
+
+				if (NextTimeline->bBusy)
+				{
+					// Interval end: charge its accrued share to its stat and close it
+					ConservedTime.FindOrAdd(MakeTuple(NextTimeline->Queue, NextTimeline->Intervals[0].Stat)) += NextTimeline->IntervalShareMs;
+					NextTimeline->Intervals = NextTimeline->Intervals.RightChop(1);
+					NextTimeline->bBusy = false;
+					NumBusyQueues--;
+				}
+				else
+				{
+					// Interval start: open it with nothing accrued yet
+					NextTimeline->IntervalShareMs = 0.0;
+					NextTimeline->bBusy = true;
+					NumBusyQueues++;
+				}
+			}
+
+			check(NumBusyQueues == 0);
+
+			return ConservedTime;
+		}
+	#endif // WITH_CONSERVED_GPU_TIME
 
 		struct FQueueState
 		{
@@ -1226,6 +1354,10 @@ namespace UE::RHI::GPUProfiler
 
 			bool bBusy = false;
 			bool bWasTraced = false;
+
+		#if WITH_CONSERVED_GPU_TIME
+			bool bCaptureBusyIntervals = false;
+		#endif
 
 		#if WITH_RHI_BREADCRUMBS
 			TMap<UE::RHI::GPUProfiler::FGPUStat*, int32> ActiveStats;
@@ -1664,6 +1796,21 @@ namespace UE::RHI::GPUProfiler
 
 			void AccumulateTime(uint64 Busy, uint64 Wait, uint64 Idle)
 			{
+			#if WITH_CONSERVED_GPU_TIME
+				if (bCaptureBusyIntervals && Busy > 0)
+				{
+					FGPUStat* Stat = &GPUStat_Total;
+				#if WITH_RHI_BREADCRUMBS
+					if (ActiveStatsStack.Num() > 0 && ActiveStatsStack.Last()->bEmitToEngineStats)
+					{
+						Stat = ActiveStatsStack.Last();
+					}
+				#endif // WITH_RHI_BREADCRUMBS
+
+					QueueFrameState.BusyIntervals.Add(FStatInterval{ LastGPUCycles, LastGPUCycles + Busy, Stat });
+				}
+			#endif // WITH_CONSERVED_GPU_TIME
+
 			#if WITH_RHI_BREADCRUMBS
 				// Apply the timings to all active stats
 				for (auto const& [Stat, RefCount] : ActiveStats)
@@ -1902,6 +2049,14 @@ namespace UE::RHI::GPUProfiler
 			#endif
 
 				FrameState.Emplace(Queue, MoveTemp(QueueFrameState));
+
+			#if WITH_CONSERVED_GPU_TIME
+				FrameState.bBusyIntervalsCaptured &= bCaptureBusyIntervals;
+
+				bCaptureBusyIntervals = GSupportsEfficientAsyncCompute
+					&& CVarGPUCsvStatsEnabled.GetValueOnAnyThread() != 0
+					&& ECsvStatsAccumulationMode(CVarGPUCsvStatsAccumulationMode.GetValueOnAnyThread()) == ECsvStatsAccumulationMode::AllQueuesBusyConserved;
+			#endif
 
 			#if WITH_RHI_BREADCRUMBS
 				// Reinsert timestamp streams for the current active stats on 
@@ -2157,6 +2312,15 @@ namespace UE::RHI::GPUProfiler
 			CsvProfiler->BeginFrameEOP();
 		#endif
 
+		#if WITH_CONSERVED_GPU_TIME
+			TOptional<FConservedTimeByQueueStat> ConservedTime;
+
+			if (bCsvStatsEnabled && FrameState.bBusyIntervalsCaptured)
+			{
+				ConservedTime = ComputeConservedTime(FrameState);
+			}
+		#endif // WITH_CONSERVED_GPU_TIME
+
 		#if HAS_GPU_STATS
 			FRHIDrawStatsCategory::FManager::FDrawCounts DrawCounts;
 		#endif
@@ -2186,6 +2350,7 @@ namespace UE::RHI::GPUProfiler
 					#endif
 					#if CSV_PROFILER_STATS
 						, bCsvStatsEnabled ? CsvProfiler : nullptr
+						, ConservedTime.GetPtrOrNull()
 					#endif
 					);
 				}
@@ -2199,6 +2364,7 @@ namespace UE::RHI::GPUProfiler
 				#endif
 				#if CSV_PROFILER_STATS
 					, bCsvStatsEnabled ? CsvProfiler : nullptr
+					, ConservedTime.GetPtrOrNull()
 				#endif
 				);
 			#endif
