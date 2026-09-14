@@ -797,7 +797,9 @@
 				<Property Name="BuildSizeLimit" Value=""/>
 				<Regex Pattern="(?&lt;!\w)$(TargetPlatform):([0-9]+)" Capture="BuildSizeLimit" Input="$(CheckBuildSizePlatforms)"/>
 
-				<!-- Mac packaging re-signs the executable inside the .app bundle in place which modifies files recorded in the compile step's manifest -->
+				<!-- Mac packaging re-signs the executable inside the .app bundle in place which modifies files recorded in the compile step's manifest.
+				     Requiring a node by name inherits that node's own inputs as well as its outputs, so every node downstream of the package step
+				     revalidates the compile step's manifest too and needs the same exemption. -->
 				<Property Name="PackageIgnoreModifiedFiles" Value=""/>
 				<Property Name="PackageIgnoreModifiedFiles" Value="$(RootDir)/$(ProjectPath)/Binaries/$(TargetPlatform)/*.app/...;$(RootDir)/Engine/Binaries/$(TargetPlatform)/*.app/..." If="$(IsTargetPlatformMac)"/>
 
@@ -1054,7 +1056,7 @@
 						</ForEach>
 					</Node>
 					
-					<Node Name="$(PlatformPackageNodeName) Server" Requires="$(PlatformPublishStageDependencyName)">
+					<Node Name="$(PlatformPackageNodeName) Server" Requires="$(PlatformPublishStageDependencyName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 						<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 							<Property Name="ServerArchiveDirectory" Value="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)$(VariationTitle)/$(PackageConfiguration)" />
 							<Property Name="ServerArchiveDirectory" Value="$(ProjectOutputDirectory)/Packages/$(ServerFolder)$(VariationTitle)/$(PackageConfiguration)" If="$(ServerPackagedSeparately)" />
@@ -1064,7 +1066,7 @@
 					</Node>
 					
 					<!-- Publish (Packages) -->
-					<Node Name="$(PlatformPublishPackagedNodeName)" Requires="$(PlatformPackageNodeName)">
+					<Node Name="$(PlatformPublishPackagedNodeName)" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 						<Log Message="Network upload is disabled, skipping upload." If="!$(PublishToNetworkOutputDirectory)"/>
 						<Do If="$(PublishToNetworkOutputDirectory)">
 							<Error Message="NetworkOutputDirectory is not set" If="'$(NetworkOutputDirectory)' == ''"/>
@@ -1075,7 +1077,7 @@
 						</Do>
 					</Node>
 					
-					<Node Name="$(PlatformPublishPackagedNodeName) Server" Requires="$(PlatformPackageNodeName)">
+					<Node Name="$(PlatformPublishPackagedNodeName) Server" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 						<Log Message="Network upload is disabled, skipping upload." If="!$(PublishToNetworkOutputDirectory)"/>
 						<Do If="$(PublishToNetworkOutputDirectory)">
 							<Error Message="NetworkOutputDirectory is not set" If="'$(NetworkOutputDirectory)' == ''"/>
@@ -1090,7 +1092,7 @@
 
 					<!-- Publish (Packages) (Cloud) -->
 					<Do  If="$(PublishCloudArtifacts)">
-						<Node Name="$(CloudArtifactPlatformPackagedNodeName)" Requires="$(PlatformPackageNodeName)">
+						<Node Name="$(CloudArtifactPlatformPackagedNodeName)" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 							<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 								<Property Name="TargetDirectory" Value="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)/$(PackageConfiguration)"/>						
 								<Expand Name="WriteArtifactMetadataFile" Type="packaged-build" Platform="$(StagedPlatformFolder)$(VariationTitle)" Configuration="$(PackageConfiguration)" ArtifactDir="$(TargetDirectory)" />
@@ -1115,7 +1117,7 @@
 						<Property Name="HordePackageSkipBCRArguments" Value="-stage -package"/>
 						<Property Name="HordePackageSkipBCRArguments" Value="-skipstage -skippackage" If="'$(TargetPlatform)' == 'Mac'"/>
 
-						<Node Name="$(HordeArtifactPlatformPackagedNodeName)" Requires="$(PlatformPackageNodeName)">
+						<Node Name="$(HordeArtifactPlatformPackagedNodeName)" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 							<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 								<Property Name="ArchivePath" Value="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)$(VariationTitle)/$(PackageConfiguration)" />
 								<Command Name="BuildCookRun" Arguments="$(BCRArgs) -configuration=$(PackageConfiguration) $(StageAndPackageArguments) -skipbuild -skipcook -skippak $(HordePackageSkipBCRArguments) -archive -archivedirectory=&quot;$(ArchivePath)&quot;" />
@@ -1125,7 +1127,7 @@
 							</ForEach>
 						</Node>
 					
-						<Node Name="$(HordeArtifactPlatformPackagedNodeName) Server" Requires="$(PlatformPackageNodeName)">
+						<Node Name="$(HordeArtifactPlatformPackagedNodeName) Server" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 							<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 								<Property Name="ServerArchivePath" Value="$(ProjectOutputDirectory)/Packages/$(ServerFolder)$(VariationTitle)/$(PackageConfiguration)"/>
 								<Property Name="BCRArgsServer" Value="$(BCRArgs) -server" />
@@ -1137,7 +1139,7 @@
 					</Do>
 
 					<!-- Check Build Size -->
-					<Node Name="$(PlatformCheckBuildSizeNodeName)" Requires="$(PlatformPackageNodeName)">
+					<Node Name="$(PlatformCheckBuildSizeNodeName)" Requires="$(PlatformPackageNodeName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 						<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 							<Command Name="CheckBuildSize" Arguments="-project=$(TargetName) -platform=$(TargetPlatform) -packagesize=$(BuildSizeLimit) -build=&quot;$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)/$(PackageConfiguration)&quot; -configuration=$(PackageConfiguration)" />
 						</ForEach>
