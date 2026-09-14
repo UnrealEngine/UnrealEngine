@@ -2,6 +2,8 @@
 
 #include "MassCharacterActorAnimSyncProcessor.h"
 
+#include "Animation/MassCharacterAnimLayerUtils.h"
+
 #include "GameFramework/Character.h"
 #include "MassCharacterAnimSyncInterface.h"
 #include "MassCharacterAnimSyncFragments.h"
@@ -408,14 +410,18 @@ void UMassCharacterActorAnimSyncProcessor::Execute(FMassEntityManager& EntityMan
 					{
 						TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>>& DstLayers = BlendSpaceLayersList[EntityIt].BlendSpaceLayers;
 
-						DstLayers.Reset(ActorLayers.Num());
+						// Each reported layer is addressed by index, so layers the actor does not report keep
+						// whatever their owners wrote.
 						for (const FMassCharacterBlendSpaceSyncDesc& Entry : ActorLayers)
 						{
 							const int32 BSIndex = FindBlendSpaceIndex(Entry.BlendSpace);
 							if (BSIndex != INDEX_NONE)
 							{
-								FMassBlendSpaceLayerData& Layer = DstLayers.AddDefaulted_GetRef();
-								Layer.LayerIndex = Entry.LayerIndex;
+								FMassBlendSpaceLayerData& Layer =
+									UE::MassCharacters::Layers::FindOrAddLayer(DstLayers, Entry.LayerIndex);
+								// The sync desc carries no weight, so a layer the actor reports is one it wants
+								// rendered. Layer weight defaults to zero, so this has to be explicit.
+								Layer.SetWeight(1.0f);
 								Layer.Data.BlendSpaceIndex = BSIndex;
 								Layer.Data.BlendPosition = Entry.BlendPosition;
 								Layer.Data.Position = Entry.Position;
@@ -433,14 +439,18 @@ void UMassCharacterActorAnimSyncProcessor::Execute(FMassEntityManager& EntityMan
 					if (!ActorLayers.IsEmpty())
 					{
 						FMassRepresentationAnimationManualLayersFragment& AnimationManualLayers = ManualLayersList[EntityIt];
-						AnimationManualLayers.ManualLayers.Reset(ActorLayers.Num());
+
+						// Addressed by index for the same reason as the blend space path above.
 						for (const FMassCharacterManualSyncDesc& Entry : ActorLayers)
 						{
 							const int32 SeqIdx = FindSequenceIndex(Entry.AnimSequence);
 							if (SeqIdx != INDEX_NONE)
 							{
-								FMassManualLayerData& Layer = AnimationManualLayers.ManualLayers.AddDefaulted_GetRef();
-								Layer.LayerIndex = Entry.LayerIndex;
+								FMassManualLayerData& Layer = UE::MassCharacters::Layers::FindOrAddLayer(
+									AnimationManualLayers.ManualLayers, Entry.LayerIndex);
+								// The sync desc carries no weight, so a layer the actor reports is one it wants
+								// rendered. Layer weight defaults to zero, so this has to be explicit.
+								Layer.SetWeight(1.0f);
 								Layer.Data.SequenceIndex = SeqIdx;
 								Layer.Data.Position = Entry.Position;
 								Layer.Data.BlendTime = 0.0f;
