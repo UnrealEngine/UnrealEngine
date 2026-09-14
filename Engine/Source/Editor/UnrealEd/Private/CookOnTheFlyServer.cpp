@@ -11603,6 +11603,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 	{
 		UE_LOGF(LogCook, Display, "---- Pre Content Initialisation: End ----");
 		WritePreContentInitEndSignal();
+		UE::Cook::FDelegates::CookPreContentInitEnd.Broadcast(*this);
 		ConditionalWaitOnCommandFile(TEXTVIEW("Cook"),
 			[this, &CookByTheBookStartupOptions, &ModifiedStartupOptions, &EffectiveStartupOptions, &bOutAbortCook] (FStringView CommandContents)
 		{
