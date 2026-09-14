@@ -1349,6 +1349,9 @@ namespace UnrealBuildTool
 
 			if (OperatingSystem.IsWindows())
 			{
+				// CompilerVersion is replaced with the concrete value below, so record whether a version was requested
+				string? RequestedCompilerVersion = Target.WindowsPlatform.CompilerVersion;
+
 				// Initialize the VC environment for the target, and set all the version numbers to the concrete values we chose
 				Target.WindowsPlatform.Environment = CreateVCEnvironment(Target);
 
@@ -1359,7 +1362,7 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.ToolchainVersion = Target.WindowsPlatform.Environment.ToolChainVersion.ToString();
 				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform.Environment.WindowsSdkVersion.ToString();
 
-				ValidateToolchainVersion(Target);
+				ValidateToolchainVersion(Target, RequestedCompilerVersion);
 
 				VersionNumber headerUnitsVersion = new(14, 51, 36246);
 				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Compiler.IsClang())
@@ -1454,7 +1457,7 @@ namespace UnrealBuildTool
 		}
 
 		static bool _toolchainWarningLogged = false;
-		void ValidateToolchainVersion(TargetRules Target)
+		void ValidateToolchainVersion(TargetRules Target, string? RequestedCompilerVersion)
 		{
 			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
 			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
@@ -1490,6 +1493,11 @@ namespace UnrealBuildTool
 				{
 					_toolchainWarningLogged = true;
 					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(Target.WindowsPlatform.Compiler);
+					if (!String.IsNullOrEmpty(RequestedCompilerVersion))
+					{
+						// Name the request so the installation dump below reads as context rather than as a failed selection
+						Logger.LogWarning("{Compiler} compiler version {Version} was requested explicitly (WindowsPlatform.CompilerVersion={Requested}) and is not a preferred version. The latest preferred version is {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, RequestedCompilerVersion, preferred);
+					}
 					MicrosoftPlatformSDK.DumpAllToolChainInstallations(Target.WindowsPlatform.Compiler, Target.Architecture, Logger);
 					if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
 					{
