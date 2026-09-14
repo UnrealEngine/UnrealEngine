@@ -27,7 +27,7 @@ static bool bAllowP4NonTicketBasedLogins = false;
 FAutoConsoleVariableRef CVarAllowP4NonTicketBasedLogins(
 	TEXT("SourceControl.P4.AllowNonTicketLogins"),
 	bAllowP4NonTicketBasedLogins,
-	TEXT("Whether or not to allow logging in with a password directly from the perforce dialog. This is off by default because it is not a secure option. Perforce often your password as plain text in their enviroment variables")
+	TEXT("Whether or not to allow logging in with a password directly from the perforce dialog. This is off by default because it is not a secure option. Perforce often your password as plain text in their environment variables")
 );
 
 void SPerforceSourceControlSettings::Construct(const FArguments& InArgs, FPerforceSourceControlProvider* InSCCProvider)
@@ -60,7 +60,7 @@ void SPerforceSourceControlSettings::Construct(const FArguments& InArgs, FPerfor
 	[
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
-		.FillWidth(1.0f)
+		.FillWidth(2.0f)
 		.Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
 		[
 			SNew(SVerticalBox)
@@ -131,7 +131,7 @@ void SPerforceSourceControlSettings::Construct(const FArguments& InArgs, FPerfor
 			]
 		]
 		+SHorizontalBox::Slot()
-		.FillWidth(2.0f)
+		.FillWidth(3.0f)
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()

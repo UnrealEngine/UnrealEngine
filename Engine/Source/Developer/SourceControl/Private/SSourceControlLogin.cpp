@@ -80,7 +80,6 @@ void SSourceControlLogin::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Visibility(this, &SSourceControlLogin::GetDisabledTextVisibility)
-						.WrapTextAt(450.0f)
 						.Text(LOCTEXT("SourceControlDisabledText", "Revision control is currently disabled.\n\nTo enable, select a provider from the drop-down box above and enter your credentials."))
 					]
 				]
@@ -107,6 +106,7 @@ void SSourceControlLogin::Construct(const FArguments& InArgs)
 						.Padding(0)
 						[
 							SNew(SBox)
+							.WidthOverride(984.0f)
 							.HeightOverride(250.0f)
 							[
 								MessageLogModule.CreateLogListingWidget(MessageLogListing)

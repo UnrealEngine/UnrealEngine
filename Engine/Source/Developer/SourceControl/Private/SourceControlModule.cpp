@@ -170,11 +170,13 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 
 		// Create the window
 		SourceControlLoginWindowPtr = SNew(SWindow)
-			.Title( LOCTEXT("SourceControlLoginTitle", "Revision Control Login") )
+			.Title(LOCTEXT("SourceControlLoginTitle", "Revision Control Login"))
 			.HasCloseButton(false)
-			.SupportsMaximize(false) 
+			.SupportsMaximize(false)
 			.SupportsMinimize(false)
-			.SizingRule( ESizingRule::Autosized );
+			.SizingRule(ESizingRule::Autosized)
+			.MinWidth(1000.f)
+			.ClientSize(FVector2D(1000.f, 0.f));
 
 		// Set the closed callback
 		SourceControlLoginWindowPtr->SetOnWindowClosed(FOnWindowClosed::CreateRaw(this, &FSourceControlModule::OnSourceControlDialogClosed));
