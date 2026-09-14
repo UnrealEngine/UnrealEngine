@@ -318,9 +318,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		{
 			UWorld* SourceWorld = WorldPartition->GetWorld();
 
-			FString FolderPath, PackagePrefix;
-			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
-			FString LODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODLevel);
+			FString LODLevelPackageName = UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODLevelPackageName(SourceWorld->GetPackage()->GetName(), HLODLevel);
 
 			UPackage* LODPackage = nullptr;
 			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
@@ -517,9 +515,8 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 					
 					if (WorldPartition->ShouldExternalizeHLODAssets())
 					{
-						FString FolderPath, PackagePrefix;
-						UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
-						HLODCreationParams.HLODResourcesFolder = FName(FString::Printf(TEXT("%s/Resources/%s%d/"), *FolderPath, *PackagePrefix, HLODLevel));
+						const FString ResourcesFolder = UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODResourcesFolder(SourceWorld->GetPackage()->GetName(), HLODLevel);
+						HLODCreationParams.HLODResourcesFolder = FName(ResourcesFolder);
 					}
 				}
 

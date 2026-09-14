@@ -49,6 +49,9 @@ public:
 	ENGINE_API void ForEachStandaloneHLODActorFiltered(FGuid InGuid, TFunctionRef<void(AWorldPartitionStandaloneHLOD*)> Func) const;
 
 	static ENGINE_API bool GetStandaloneHLODFolderPathAndPackagePrefix(const FString& InWorldPackageName, FString& OutFolderPath, FString& OutPackagePrefix);
+	static ENGINE_API FString GetStandaloneHLODLevelPackageName(const FString& InWorldPackageName, int32 InHLODLevel);
+	static ENGINE_API FString GetStandaloneHLODResourcesFolder(const FString& InWorldPackageName, int32 InHLODLevel);
+	static ENGINE_API bool IsStandaloneHLODPackage(const FString& InPackageName, const FString& InWorldPackageName);
 
 	ENGINE_API bool GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const;
 

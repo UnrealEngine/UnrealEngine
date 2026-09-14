@@ -280,12 +280,17 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 
 		for (const FString& Package : Packages)
 		{
-			if (!Package.Contains(LevelPackagePrefix))
+			FString PackageName;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(Package, PackageName))
 			{
 				continue;
 			}
 
-			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
+			if (!IsStandaloneHLODPackage(PackageName, InStandaloneHLODActorParams.WorldPackageName))
+			{
+				continue;
+			}
+
 			if (!(GetEditorSaveProvider() ? GetEditorSaveProvider()->IsMapPackageAsset(PackageName) : false))
 			{
 				continue;
@@ -440,6 +445,63 @@ bool UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPacka
 	OutPackagePrefix = FString::Printf(TEXT("%s_HLOD"), *SourceShortPackageName);
 
 	return true;
+}
+
+FString UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODLevelPackageName(const FString& InWorldPackageName, int32 InHLODLevel)
+{
+	FString FolderPath, PackagePrefix;
+	GetStandaloneHLODFolderPathAndPackagePrefix(InWorldPackageName, FolderPath, PackagePrefix);
+
+	return FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, InHLODLevel);
+}
+
+FString UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODResourcesFolder(const FString& InWorldPackageName, int32 InHLODLevel)
+{
+	FString FolderPath, PackagePrefix;
+	GetStandaloneHLODFolderPathAndPackagePrefix(InWorldPackageName, FolderPath, PackagePrefix);
+
+	return FString::Printf(TEXT("%s/Resources/%s%d/"), *FolderPath, *PackagePrefix, InHLODLevel);
+}
+
+bool UWorldPartitionStandaloneHLODSubsystem::IsStandaloneHLODPackage(const FString& InPackageName, const FString& InWorldPackageName)
+{
+	FString FolderPath, PackagePrefix;
+	GetStandaloneHLODFolderPathAndPackagePrefix(InWorldPackageName, FolderPath, PackagePrefix);
+
+	const FString LevelPrefix = FolderPath / PackagePrefix;
+	const FString ResourcePrefix = FolderPath / TEXT("Resources") / PackagePrefix;
+
+	// A level package ends at its HLOD level; a resource package continues into that level's folder.
+	bool bIsResource = false;
+	int32 LevelStart = INDEX_NONE;
+
+	if (InPackageName.StartsWith(LevelPrefix, ESearchCase::IgnoreCase))
+	{
+		LevelStart = LevelPrefix.Len();
+	}
+	else if (InPackageName.StartsWith(ResourcePrefix, ESearchCase::IgnoreCase))
+	{
+		LevelStart = ResourcePrefix.Len();
+		bIsResource = true;
+	}
+	else
+	{
+		return false;
+	}
+
+	int32 LevelEnd = LevelStart;
+	while (LevelEnd < InPackageName.Len() && FChar::IsDigit(InPackageName[LevelEnd]))
+	{
+		++LevelEnd;
+	}
+
+	// Without a level the name belongs to a world whose name just happens to start with ours.
+	if (LevelEnd == LevelStart)
+	{
+		return false;
+	}
+
+	return bIsResource ? ((LevelEnd < InPackageName.Len()) && (InPackageName[LevelEnd] == TEXT('/'))) : (LevelEnd == InPackageName.Len());
 }
 
 bool UWorldPartitionStandaloneHLODSubsystem::GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const

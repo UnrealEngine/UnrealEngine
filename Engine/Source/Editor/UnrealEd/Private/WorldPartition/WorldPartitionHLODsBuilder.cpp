@@ -371,15 +371,11 @@ bool UWorldPartitionHLODsBuilder::ShouldProcessAdditionalWorlds(UWorld* InWorld,
 	UWorldPartition* WP = InWorld->GetWorldPartition();
 	if (WP && WP->HasStandaloneHLOD() && WP->RuntimeHash)
 	{
-		FString FolderPath, PackagePrefix;
-		UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
-
 		int32 HLODDepth = WP->RuntimeHash->ComputeHLODHierarchyDepth();
 
 		for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
 		{
-			const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
-			OutPackageNames.Add(HLODLevelPackageName);
+			OutPackageNames.Add(UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODLevelPackageName(InWorld->GetPackage()->GetName(), HLODSetupIndex));
 		}
 
 		return true;
@@ -984,12 +980,17 @@ bool UWorldPartitionHLODsBuilder::DeleteHLODActors()
 
 		for (const FString& Package : Packages)
 		{
-			if (!Package.Contains(PackagePrefix))
+			FString PackageName;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(Package, PackageName))
 			{
 				continue;
 			}
 
-			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
+			if (!UWorldPartitionStandaloneHLODSubsystem::IsStandaloneHLODPackage(PackageName, SourceWorld->GetPackage()->GetName()))
+			{
+				continue;
+			}
+
 			PackagesToDelete.Add(PackageName);
 
 			const TArray<FString> ExternalObjectsPaths = ULevel::GetExternalObjectsPaths(PackageName);
