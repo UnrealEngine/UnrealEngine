@@ -13,6 +13,7 @@ enum class EMediaIOCoreEncodePixelFormat
 	CharBGRA,
 	CharUYVY,
 	YUVv210,
+	R210,
 };
 
 class FMediaIOCoreEncodeTime

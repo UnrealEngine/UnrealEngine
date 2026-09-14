@@ -78,15 +78,16 @@ namespace UE::GPUTextureTransfer::Private
 			return DVP_STATUS_ERROR;
 		}
 
-		HANDLE Handle;
-		VERIFYVULKANRESULT_EXTERNAL(GetMemoryWin32HandleKHR(VulkanDevice, &MemoryGetHandleInfoKHR, &Handle));//&OutTextureInfo->External.Handle));
+		HANDLE Handle = nullptr;
+		VERIFYVULKANRESULT_EXTERNAL(GetMemoryWin32HandleKHR(VulkanDevice, &MemoryGetHandleInfoKHR, &Handle));
+		OutTextureInfo->External.Handle = Handle;
 
-		DVPGpuExternalResourceDesc Desc;
+		DVPGpuExternalResourceDesc Desc = {};
 		Desc.width = InArgs.Width;
 		Desc.height = InArgs.Height;
 		Desc.size = InArgs.Stride * Desc.height;
-		Desc.format = InArgs.PixelFormat == EPixelFormat::PF_8Bit ? DVP_BGRA : DVP_RGBA_INTEGER;
-		Desc.type = InArgs.PixelFormat == EPixelFormat::PF_8Bit ? DVP_UNSIGNED_BYTE : DVP_INT;
+		Desc.format = GetDVPBufferFormat(InArgs.PixelFormat);
+		Desc.type = GetDVPBufferType(InArgs.PixelFormat);
 		Desc.handleType = DVP_OPAQUE_WIN32;
 		Desc.external.handle = OutTextureInfo->External.Handle;
 

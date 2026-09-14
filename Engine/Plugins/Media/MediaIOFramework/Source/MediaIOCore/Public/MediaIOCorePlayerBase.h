@@ -42,7 +42,8 @@ enum class EMediaTextureSampleFormat;
 enum class EMediaIOCoreColorFormat : uint8
 {
 	YUV8,
-	YUV10
+	YUV10,
+	RGB10_444
 };
 
 struct FMediaIOCoreMediaOption

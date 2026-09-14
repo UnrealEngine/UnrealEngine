@@ -669,43 +669,37 @@ void FMediaIOCorePlayerBase::OnSampleDestroyed(TRefCountPtr<FRHITexture> InTextu
 
 void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample)
 {
+	// Validate before tracking a pending registration.
+	if (!InSample->GetMutableBuffer() || !InSample->GetTexture())
+	{
+		return;
+	}
+
+	const EPixelFormat Format = InSample->GetTexture()->GetFormat();
+	UE::GPUTextureTransfer::EPixelFormat TransferFormat;
+	if (!UE::GPUTextureTransfer::TryGetTransferPixelFormat(Format, TransferFormat))
+	{
+		UE_CALL_ONCE([&]() { UE_LOGF(LogMediaIOCore, Error, "Unsupported RHI pixel format %d for GPU buffer registration.", static_cast<int32>(Format)); });
+		return;
+	}
+
 	if (!RegisteredBuffers.Contains(InSample->GetMutableBuffer()))
 	{
-		RegisteredBuffers.Add(InSample->GetMutableBuffer());
+		UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
+		Args.Buffer = InSample->GetMutableBuffer();
+		Args.Width = InSample->GetTexture()->GetDesc().Extent.X;
+		Args.Height = InSample->GetTexture()->GetDesc().Extent.Y;
+		Args.Stride = InSample->GetStride();
+		Args.PixelFormat = TransferFormat;
 
-		// Enqueue buffer registration on the render  thread to ensure it happens before the call to TransferTexture
-		ENQUEUE_RENDER_COMMAND(RegisterSampleBuffers)([this, InSample](FRHICommandListImmediate&)
+		// Track validated pending registrations to avoid queueing the same buffer twice.
+		RegisteredBuffers.Add(Args.Buffer);
+
+		// Retain the sample while its buffer registration is queued ahead of the transfer.
+		ENQUEUE_RENDER_COMMAND(RegisterSampleBuffers)([TextureTransfer = GPUTextureTransfer, InSample, Args](FRHICommandListImmediate&)
 		{
-			if (!InSample->GetMutableBuffer())
-			{
-				UE_LOGF(LogMediaIOCore, Error, "A buffer was not available while performing a gpu texture transfer.");
-				return;
-			}
-
-			if (!InSample->GetTexture())
-			{
-				UE_LOGF(LogMediaIOCore, Error, "A texture was not available while performing a gpu texture transfer.");
-				return;
-			}
-
-			const uint32 TextureWidth = InSample->GetTexture()->GetDesc().Extent.X;
-			const uint32 TextureHeight = InSample->GetTexture()->GetDesc().Extent.Y;
-			uint32 TextureStride = TextureWidth * 4;
-
-			EPixelFormat Format = InSample->GetTexture()->GetFormat();
-			if (Format == PF_R32G32B32A32_UINT)
-			{
-				TextureStride *= 4;
-			}
-
-			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
-			UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
-			Args.Buffer = InSample->GetMutableBuffer();
-			Args.Width = TextureWidth;
-			Args.Height = TextureHeight;
-			Args.Stride = TextureStride;
-			Args.PixelFormat = Format == PF_B8G8R8A8 ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
-			GPUTextureTransfer->RegisterBuffer(Args);
+			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(Args.Buffer));
+			TextureTransfer->RegisterBuffer(Args);
 		});
 	}
 	else
@@ -764,34 +758,43 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 			RegisteredTextures.Reserve(TexturesAmount);
 			Textures.Reserve(TexturesAmount);
 
+			uint32 TextureWidth = VideoTrackFormat.Dim.X;
+			const uint32 TextureHeight = VideoTrackFormat.Dim.Y;
+			uint32 Stride = TextureWidth;
+			EPixelFormat InputFormat = EPixelFormat::PF_Unknown;
+
+			EMediaIOCoreColorFormat ColorFormat = GetColorFormat();
+
+			if (ColorFormat == EMediaIOCoreColorFormat::YUV8)
+			{
+				InputFormat = EPixelFormat::PF_B8G8R8A8;
+				TextureWidth /= 2;
+				Stride = TextureWidth * 4;
+			}
+			else if (ColorFormat == EMediaIOCoreColorFormat::YUV10)
+			{
+				InputFormat = EPixelFormat::PF_A2B10G10R10;
+				TextureWidth = 4 * (TextureWidth / 6);
+				Stride = TextureWidth * 4;
+			}
+			else if (ColorFormat == EMediaIOCoreColorFormat::RGB10_444)
+			{
+				// r210 is one raw 32-bit word per pixel; the shader byte-swaps before unpacking.
+				InputFormat = EPixelFormat::PF_R32_UINT;
+				Stride = TextureWidth * 4;
+			}
+
+			UE::GPUTextureTransfer::EPixelFormat TransferFormat;
+			if (!UE::GPUTextureTransfer::TryGetTransferPixelFormat(InputFormat, TransferFormat))
+			{
+				UE_CALL_ONCE([&]() { UE_LOGF(LogMediaIOCore, Error, "Unsupported GPU transfer configuration (color format %d, RHI pixel format %d).", static_cast<int32>(ColorFormat), static_cast<int32>(InputFormat)); });
+				return;
+			}
+
 			for (uint8 Index = 0; Index < TexturesAmount; Index++)
 			{
 				TRefCountPtr<FRHITexture> RHITexture;
 				const FString TextureName = FString::Printf(TEXT("FMediaIOCorePlayerTexture %d"), Index);
-
-				uint32 TextureWidth = VideoTrackFormat.Dim.X;
-				const uint32 TextureHeight = VideoTrackFormat.Dim.Y;
-				uint32 Stride = TextureWidth;
-				EPixelFormat InputFormat = EPixelFormat::PF_Unknown;
-
-				EMediaIOCoreColorFormat ColorFormat = GetColorFormat();
-
-				if (ColorFormat == EMediaIOCoreColorFormat::YUV8)
-				{
-					InputFormat = EPixelFormat::PF_B8G8R8A8;
-					TextureWidth /= 2;
-					Stride = TextureWidth * 4;
-				}
-				else if (ColorFormat == EMediaIOCoreColorFormat::YUV10)
-				{
-					InputFormat = EPixelFormat::PF_A2B10G10R10;
-					TextureWidth = 4 * (TextureWidth / 6);
-					Stride = TextureWidth * 4;
-				}
-				else
-				{
-					checkf(false, TEXT("Format not supported"));
-				}
 
 				ETextureCreateFlags CreateFlags = ETextureCreateFlags::Shared;
 				if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
@@ -816,7 +819,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 				Args.Width = TextureWidth;
 				Args.Height = TextureHeight;
 				Args.RHIResourceMemory = nullptr;
-				Args.PixelFormat = ColorFormat == EMediaIOCoreColorFormat::YUV8 ? UE::GPUTextureTransfer::EPixelFormat::PF_8Bit : UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
+				Args.PixelFormat = TransferFormat;
 
 				GPUTextureTransfer->RegisterTexture(Args);
 				RegisteredTextures.Add(RHITexture);

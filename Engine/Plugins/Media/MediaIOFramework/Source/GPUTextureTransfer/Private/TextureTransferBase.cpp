@@ -273,16 +273,14 @@ namespace UE::GPUTextureTransfer::Private
 			BufferInfo.SystemMemorySync = MakeUnique<DVPSync>(SemaphoreAllocSize, SemaphoreAddressAlignment);
 			BufferInfo.GPUMemorySync = MakeUnique<DVPSync>(SemaphoreAllocSize, SemaphoreAddressAlignment);
 
-			// todo jroy: Add conversion method from unreal pixel format to dvp pixel format to support more format/type combinations.
-
 			// Register system memory buffers with DVP
 			DVPSysmemBufferDesc SystemMemoryBuffersDesc;
 			SystemMemoryBuffersDesc.width = Args.Width;
 			SystemMemoryBuffersDesc.height = Args.Height;
 			SystemMemoryBuffersDesc.stride = Args.Stride;
 			SystemMemoryBuffersDesc.size = 0; // Only needed with DVP_BUFFER
-			SystemMemoryBuffersDesc.format = Args.PixelFormat == EPixelFormat::PF_8Bit ? DVP_BGRA : DVP_RGBA_INTEGER;
-			SystemMemoryBuffersDesc.type = Args.PixelFormat == EPixelFormat::PF_8Bit ? DVP_UNSIGNED_BYTE : DVP_INT;
+			SystemMemoryBuffersDesc.format = GetDVPBufferFormat(Args.PixelFormat);
+			SystemMemoryBuffersDesc.type = GetDVPBufferType(Args.PixelFormat);
 			SystemMemoryBuffersDesc.bufAddr = Args.Buffer;
 
 			DVP_CALL(dvpCreateBuffer(&SystemMemoryBuffersDesc, &BufferInfo.DVPHandle));

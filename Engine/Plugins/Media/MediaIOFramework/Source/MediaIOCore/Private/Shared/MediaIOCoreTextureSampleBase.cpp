@@ -355,6 +355,7 @@ EPixelFormat FMediaIOCoreTextureSampleBase::GetPixelFormat()
 	case EMediaTextureSampleFormat::FloatRGBA:
 		return PF_FloatRGBA;
 	case EMediaTextureSampleFormat::CharBGR10A2:
+	case EMediaTextureSampleFormat::RGB10_BE:
 	{
 		if (GetEncodingType() != UE::Color::EEncoding::Linear)
 		{
