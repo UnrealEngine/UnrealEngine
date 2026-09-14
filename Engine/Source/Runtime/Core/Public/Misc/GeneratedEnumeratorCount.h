@@ -78,7 +78,7 @@ namespace UE::Private::EnumeratorCount
 			const bool bIsValueChar = (Ch >= '0' && Ch <= '9') || (Ch >= 'a' && Ch <= 'f') || (Ch >= 'A' && Ch <= 'F') || Ch == 'x' || Ch == 'X' || Ch == '-';
 			if (!bIsValueChar)
 			{
-				return Ch != ')';
+				return Ch != ')'; //-V547 - workaround for PVS false positive: "Expression 'Ch != ')'' is always true."
 			}
 
 			--Index;
