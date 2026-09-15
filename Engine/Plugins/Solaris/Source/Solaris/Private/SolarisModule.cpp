@@ -2234,9 +2234,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				FString MountedAssetPath = Plugin->GetMountedAssetPath();
 				MountedAssetPath.RemoveFromEnd(TEXT("/"), ESearchCase::CaseSensitive);
 
-				// Avoid scanning when we know the AssetRegistry hasn't finished its initial scan.
-				// For HasVerseFiles scanning is not mandatory during IsLoadingAssets()
-				if (bShouldAssetRegistryScanPaths && !AssetRegistry.IsLoadingAssets())
+				if (bShouldAssetRegistryScanPaths)
 				{
 					// Ensure we have scanned the directory before relying on the registry results
 					AssetRegistry.ScanPathsSynchronous({ MountedAssetPath });
@@ -2760,9 +2758,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		{
 			FString MaybeAssetPath = FString::Format(TEXT("/{0}"), { *PackageDesc._Name });
 
-			// Avoid scanning when we know the AssetRegistry hasn't finished its initial scan.
-			// For GetVerseFilesPaths scanning is not mandatory during IsLoadingAssets()
-			if (bShouldAssetRegistryScanPaths && !AssetRegistry.IsLoadingAssets())
+			if (bShouldAssetRegistryScanPaths)
 			{
 				// Make sure the assets for this plugin have been completely scanned before we proceed
 				// ScanPathsSynchronous will return early if the directory has already been scanned
@@ -3020,7 +3016,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					{
 						FString MaybeAssetPath = FString::Format(TEXT("/{0}"), { *PackageName });
 						// In case we've not called ScanPathsSynchronous do it now
-						if (bShouldAssetRegistryScanPaths)
+						if (bShouldAssetRegistryScanPaths && !bUseAssetRegistryToFindVerseSnippets)
 						{
 							// In case an asynchronous asset search is currently going on, make sure the assets for this plugin have been completely scanned before we proceeed
 							// ScanPathsSynchronous will return early if the directory has already been scanned

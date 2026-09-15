@@ -4186,114 +4186,16 @@ void PrioritizeAssetInstall(const FAssetData& AssetData)
 #endif
 }
 
-class FVerseDirectoryVisitor : public IPlatformFile::FDirectoryVisitor
-{
-public:
-	FVerseDirectoryVisitor(bool bInFindAny)
-		: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
-		, bFindAny(bInFindAny)
-	{
-	}
-
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
-	{
-		bool bContinueSearching = true;
-		if (!bIsDirectory)
-		{
-			FStringView Path;
-			FStringView Filename;
-			FStringView Extension;
-			FPathViews::Split(FilenameOrDirectory, Path, Filename, Extension);
-
-			if (FPackageName::IsVerseExtension(Extension.GetData()))
-			{
-				bContinueSearching = !bFindAny;
-
-				// GetVerseFilesByPath is expected to return pseudo-LongPackagePaths by appending the extension
-				TStringBuilder<256> Builder;
-				if (FPackageName::TryConvertFilenameToLongPackageName(FilenameOrDirectory, Builder, nullptr, FPackageName::EConvertFlags::AllowDots))
-				{
-					Builder.AppendChar(TEXT('.'));
-					Builder.Append(Extension);
-
-					UE::TUniqueLock Lock(Mutex);
-					VerseFilePaths.Emplace(Builder.ToString());
-				}
-			}
-		}
-		return bContinueSearching; // continue searching
-	}
-
-	bool HasVerseFilePaths() const
-	{
-		return !VerseFilePaths.IsEmpty();
-	}
-
-	TArray<FName>&& ConsumeVerseFilePaths()
-	{
-		return MoveTemp(VerseFilePaths);
-	}
-
-private:
-	TArray<FName> VerseFilePaths;
-	UE::FMutex Mutex;
-	bool bFindAny = false;
-};
-
 }
 
 bool UAssetRegistryImpl::HasVerseFiles(FName PackagePath, bool bRecursive /*= false*/) const
 {
-	// Acceleration path for when we know we likely haven't gathered the directories yet
-	// TODO: Read this information from gatherer's FAssetDataDiscovery instead
-	if (IsLoadingAssets())
-	{
-		using namespace UE::AssetRegistry::Utils;
-		FString PackageFilePath;
-		FPackageName::TryConvertLongPackageNameToFilename(PackagePath.ToString(), PackageFilePath);
-		PackageFilePath = FPaths::ConvertRelativePathToFull(MoveTemp(PackageFilePath));
-
-		FVerseDirectoryVisitor Visitor(true/*FindAny*/);
-		if (bRecursive)
-		{
-			IFileManager::Get().IterateDirectoryRecursively(*PackageFilePath, Visitor);
-		}
-		else
-		{
-			IFileManager::Get().IterateDirectory(*PackageFilePath, Visitor);
-		}
-		return Visitor.HasVerseFilePaths();
-	}
-
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	return GuardedData.GetVerseFilesByPath(PackagePath, nullptr/*OutFilePaths=*/, bRecursive);
+	return GuardedData.GetVerseFilesByPath(PackagePath, /*OutFilePaths=*/nullptr, bRecursive);
 }
 
 bool UAssetRegistryImpl::GetVerseFilesByPath(FName PackagePath, TArray<FName>& OutFilePaths, bool bRecursive /*= false*/) const
 {
-	// Acceleration path for when we know we likely haven't gathered the directories yet
-	// TODO: Read this information from gatherer's FAssetDataDiscovery instead
-	if (IsLoadingAssets())
-	{
-		FString PackageFilePath;
-		FPackageName::TryConvertLongPackageNameToFilename(PackagePath.ToString(), PackageFilePath);
-		PackageFilePath = FPaths::ConvertRelativePathToFull(MoveTemp(PackageFilePath));
-
-		using namespace UE::AssetRegistry::Utils;
-		FVerseDirectoryVisitor Visitor(false/*FindAny*/);
-		if (bRecursive)
-		{
-			IFileManager::Get().IterateDirectoryRecursively(*PackageFilePath, Visitor);
-		}
-		else
-		{
-			IFileManager::Get().IterateDirectory(*PackageFilePath, Visitor);
-		}
-		const bool bFoundVersePaths = Visitor.HasVerseFilePaths();
-		OutFilePaths.Append(Visitor.ConsumeVerseFilePaths());
-		return bFoundVersePaths;
-	}
-
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 	return GuardedData.GetVerseFilesByPath(PackagePath, &OutFilePaths, bRecursive);
 }
