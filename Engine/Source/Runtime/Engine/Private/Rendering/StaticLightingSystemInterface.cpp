@@ -61,7 +61,7 @@ const FLightComponentMapBuildData* FStaticLightingSystemInterface::GetLightCompo
 
 const FPrecomputedVolumetricLightmap* FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(UWorld* World)
 {
-	if (Get()->GetPreferredImplementation())
+	if (Interface != nullptr && Get()->GetPreferredImplementation())
 	{
 		if (Get()->GetPreferredImplementation()->GetStaticLightingSystemForWorld(World))
 		{
