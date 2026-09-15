@@ -260,9 +260,9 @@ void FVerseMessageCustomization::OnSelectNewMessage(verse::message* InNewMessage
 
 	VerseMessagePropertyHandle->NotifyPreChange();
 
-	// This will fail if the property is marked EditInline
-	VerseMessagePropertyHandle->SetValue(InNewMessage);
-
+	// Set by path so the write also lands on EditInlineNew nodes
+	VerseMessagePropertyHandle->SetValueFromFormattedString(InNewMessage ? InNewMessage->GetPathName() : TEXT("None"));
+	
 	VerseMessagePropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	VerseMessagePropertyHandle->NotifyFinishedChangingProperties();
 
@@ -563,7 +563,8 @@ void FVerseMessageCustomization::OnTextCommitted(const FText& NewMsgText, ETextC
 
 		VerseMessagePropertyHandle->NotifyPreChange();
 
-		VerseMessagePropertyHandle->SetValue(NewMessage);
+		// Set by path so the write also lands on EditInlineNew nodes
+		VerseMessagePropertyHandle->SetValueFromFormattedString(NewMessage->GetPathName());
 
 		VerseMessagePropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		VerseMessagePropertyHandle->NotifyFinishedChangingProperties();
