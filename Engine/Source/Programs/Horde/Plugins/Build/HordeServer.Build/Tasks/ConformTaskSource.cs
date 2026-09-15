@@ -210,6 +210,8 @@ namespace HordeServer.Tasks
 		{
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 
+			int firstNewWorkspace = workspaces.Count;
+
 			HashSet<AgentWorkspaceInfo> conformWorkspaces = await _poolService.GetWorkspacesAsync(agent, DateTime.UtcNow, buildConfig, cancellationToken);
 			foreach (AgentWorkspaceInfo conformWorkspace in conformWorkspaces)
 			{
@@ -218,11 +220,21 @@ namespace HordeServer.Tasks
 				{
 					return false;
 				}
+			}
 
-				// Let plugins overlay VCS-specific credentials; conform has no job, so the job-time
-				// enricher path never runs for these workspaces. Enrichers may only set fields the
-				// AgentWorkspaceInfo reconstruction ignores (see IWorkspaceMessageEnricher).
-				RpcAgentWorkspace workspaceMessage = workspaces[^1];
+			// Let plugins overlay VCS-specific credentials; conform has no job, so the job-time
+			// enricher path never runs for these workspaces. Enrichers may only set fields the
+			// AgentWorkspaceInfo reconstruction ignores (see IWorkspaceMessageEnricher).
+			//
+			// This must happen only after every message has been added. TryAddWorkspaceMessageAsync
+			// reuses the first same-cluster message's ServerAndPort to keep an agent on one server, so
+			// enriching inside the loop above lets a Lore workspace's rewritten address become the
+			// "previously selected server" for every later workspace in the cluster - including the
+			// Perforce-backed AutoSDK workspace, which then tries to log in against the Lore endpoint.
+			// JobTaskSource enriches after both adds for the same reason.
+			for (int idx = firstNewWorkspace; idx < workspaces.Count; idx++)
+			{
+				RpcAgentWorkspace workspaceMessage = workspaces[idx];
 				foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
 				{
 					try
@@ -296,6 +308,10 @@ namespace HordeServer.Tasks
 				// Non-Perforce workspaces (e.g. Lore) still count against the Perforce cluster's
 				// conform budget here: enrichment rewrites ServerAndPort but BaseServerAndPort keeps
 				// pointing at the cluster server the load balancer picked. Conservative, accepted.
+				// One entry is booked per distinct ServerAndPort, so a Lore agent that also needs AutoSDK
+				// books two - one under the Lore endpoint, one under the Perforce server its AutoSDK sync
+				// really hits. Both are capped by that Perforce server's MaxConformCount, since both
+				// resolve `server` through the same BaseServerAndPort.
 				HashSet<string> servers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 				foreach (RpcAgentWorkspace workspace in workspaces)
 				{

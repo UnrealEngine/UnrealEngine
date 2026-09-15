@@ -33,6 +33,11 @@ namespace HordeServer.Jobs
 		/// ignores (e.g. ServerAndPort, Ticket, RevisionHash) - the conform loop converges by
 		/// set-comparing reconstructed workspaces against the configured ones, and mutating a
 		/// compared field (such as Method) makes the conform retry forever.
+		/// IMPORTANT: callers must enrich only after every message for the agent has been added.
+		/// ServerAndPort is ignored by the reconstruction but not by
+		/// TryAddWorkspaceMessageAsync, which reuses the first same-cluster message's ServerAndPort
+		/// to keep an agent on one server; a rewritten address on an already-added message therefore
+		/// leaks into every workspace added after it in that cluster.
 		/// </summary>
 		/// <param name="workspace">The workspace message to enrich</param>
 		/// <param name="agent">The agent that will receive this workspace</param>
