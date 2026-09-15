@@ -22,7 +22,6 @@ public:
 	FPersistentPrimitiveIndex ScenePrimitiveId;
 	FMatrix LocalToWorld = FMatrix::Identity;
 	FMatrix PreviousLocalToWorld = FMatrix::Identity;
-	mutable uint64 LastFrameUsed = 0;
 	uint64 LastFrameUpdated = 0;
 	bool bPreviousLocalToWorldValid = false;
 	bool bRenderTransformTeleported = false;
@@ -83,7 +82,6 @@ public:
 		if (VelocityData && VelocityData->ScenePrimitiveId.IsValid())
 		{
 			check(VelocityData->bPreviousLocalToWorldValid);
-			VelocityData->LastFrameUsed = InternalFrameIndex;
 			OutPreviousLocalToWorld = VelocityData->PreviousLocalToWorld;
 			return true;
 		}
@@ -102,7 +100,6 @@ public:
 		if (VelocityData && VelocityData->ScenePrimitiveId.IsValid())
 		{
 			check(VelocityData->bPreviousLocalToWorldValid);
-			VelocityData->LastFrameUsed = InternalFrameIndex;
 			return &VelocityData->PreviousLocalToWorld;
 		}
 
@@ -119,6 +116,7 @@ public:
 		{
 			VelocityData->PreviousLocalToWorld = PreviousLocalToWorld;
 			VelocityData->bPreviousLocalToWorldValid = true;
+			VelocityData->LastFrameUpdated = InternalFrameIndex;
 		}
 	}
 

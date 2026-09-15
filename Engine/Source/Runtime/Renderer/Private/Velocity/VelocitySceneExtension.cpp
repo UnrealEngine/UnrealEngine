@@ -40,7 +40,7 @@ void FVelocitySceneExtension::RecordPrimitiveTeleport(FPrimitiveComponentId Prim
 {
 	FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
 	VelocityData.bRenderTransformTeleported = true;
-	VelocityData.LastFrameUsed = InternalFrameIndex;
+	VelocityData.LastFrameUpdated = InternalFrameIndex;
 	PendingTeleportIds.Add(PrimitiveComponentId);
 }
 
@@ -66,7 +66,7 @@ void FVelocitySceneExtension::StartFrame()
 			GPUSceneDirtyRW.MarkDirty(VelocityData.ScenePrimitiveId);
 		}
 
-		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
+		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUpdated) > 10)
 		{
 			if (VelocityData.ScenePrimitiveId.IsValid())
 			{
@@ -86,7 +86,6 @@ void FVelocitySceneExtension::UpdateTransform(FRegisteredWriteView& RegisteredRW
 
 	FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
 	VelocityData.LocalToWorld = LocalToWorld;
-	VelocityData.LastFrameUsed = InternalFrameIndex;
 	VelocityData.LastFrameUpdated = InternalFrameIndex;
 	VelocityData.ScenePrimitiveId = ScenePrimitiveId;
 
