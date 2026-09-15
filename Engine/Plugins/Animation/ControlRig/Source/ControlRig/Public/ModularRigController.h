@@ -118,7 +118,12 @@ class UModularRigController : public UObject
 	UE_API TArray<FName> GetSelectedModules() const;
 
 	UE_API void RefreshModuleVariables(bool bSetupUndo = true);
-	UE_API void RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
+	/**
+	 * Re-binds InModule's overrides and bindings to the source it currently references. Returns false
+	 * if that source is unavailable: leaving the module and its overrides on different sources writes
+	 * them against a class nothing loads, and they are dropped on the next load.
+	 */
+	UE_API bool RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
 	
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
 	UE_API FString ExportModuleSettingsToString(TArray<FName> InModuleNames) const;
