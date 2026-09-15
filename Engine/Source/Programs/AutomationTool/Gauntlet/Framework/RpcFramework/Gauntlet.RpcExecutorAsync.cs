@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Polly;
 
 namespace Gauntlet;
 
@@ -60,7 +61,292 @@ public partial class RpcExecutor
 
 		var MethodToUse = new HttpMethod(RpcEntry.Verb);
 
-		var RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
+		HttpRequestMessage RpcRequest = BuildRpcRequest(RpcUrl, InRpcName, MethodToUse, InArgs);
+
+		Log.VeryVerbose($"calling RPC {InRpcName} on target {InTarget.TargetName} at {RpcUrl}");
+
+		return ExecutorClient.SendAsync(RpcRequest, InCancellationToken);
+	}
+
+	/// <summary>
+	/// Asynchronously send an RPC to the target, retrying according to <paramref name="InRetryOptions"/>.
+	/// </summary>
+	/// <remarks>
+	/// Null <paramref name="InRetryOptions"/> delegates to the single-attempt overload. No cap on total
+	/// elapsed time - bound it with a <see cref="CancellationToken"/>.
+	/// </remarks>
+	/// <param name="InTarget">The <see cref="RpcTarget"/> to send the RPC to.</param>
+	/// <param name="InRpcName">The name of the RPC to send.</param>
+	/// <param name="InArgs">A map of parameters.</param>
+	/// <param name="InRetryOptions">Retry behavior, or null for a single attempt.</param>
+	/// <param name="InCancellationToken">The <see cref="CancellationToken"/> to monitor for a cancellation request.</param>
+	/// <returns>A <see cref="Task{TResult}"/> representing the target's response.</returns>
+	/// <exception cref="ArgumentException">
+	/// The <paramref name="InTarget"/>, <paramref name="InRpcName"/>, or <paramref name="InArgs"/> parameters are invalid.
+	/// </exception>
+	public static async Task<HttpResponseMessage> CallRpcAsync(
+		RpcTarget InTarget,
+		string InRpcName,
+		IReadOnlyDictionary<string, object> InArgs,
+		RpcRetryOptions? InRetryOptions,
+		CancellationToken InCancellationToken = default)
+	{
+		if (InRetryOptions is null)
+		{
+			return await CallRpcAsync(InTarget, InRpcName, InArgs, InCancellationToken);
+		}
+
+		ArgumentNullException.ThrowIfNull(InTarget);
+		ArgumentException.ThrowIfNullOrEmpty(InRpcName);
+		ArgumentNullException.ThrowIfNull(InArgs);
+
+		if (!TryGetRpcDefinition(InTarget, InRpcName, out var RpcEntry))
+		{
+			throw new ArgumentException(@"Failed to find RPC definition.", nameof(InRpcName));
+		}
+
+		if (!TryGetRpcUrl(InTarget, InRpcName, out var RpcUrl))
+		{
+			// There is no reason this would ever hit as the prior exception would have hit
+			throw new ArgumentException(@"Failed to create RPC url.", nameof(InRpcName));
+		}
+
+		ValidateRpcArguments(RpcEntry, InArgs);
+
+		var MethodToUse = new HttpMethod(RpcEntry.Verb);
+
+		// Accumulates across every attempt so a recovered failure is still reported afterwards.
+		RpcRetryEvent RetryEvent = new RpcRetryEvent
+		{
+			RpcName = InRpcName,
+			TargetName = InTarget.TargetName,
+			MaxRetryAttempts = InRetryOptions.MaxRetryAttempts,
+		};
+
+		IAsyncPolicy RetryPolicy = RpcRetryPolicyBuilder.BuildPolicy(InRetryOptions, InTarget, InRpcName, RetryEvent);
+
+		// Counts the initial attempt too, so the delegate can spot the final permitted one.
+		int AttemptsMade = 0;
+
+		// Not recoverable from the status code: a predicate may reject a 2xx, which is still a failure.
+		bool bFinalAttemptStillMatched = false;
+
+		try
+		{
+			HttpResponseMessage Response = await RetryPolicy.ExecuteAsync(
+				async (CancellationToken Token) =>
+				{
+					++AttemptsMade;
+
+					// Counted here, not when scheduled, so an interrupted wait contributes only real time.
+					RetryEvent.CommitPendingDelay();
+
+					// HttpRequestMessage cannot be reused once sent, so build a fresh one per attempt.
+					HttpRequestMessage RpcRequest = BuildRpcRequest(RpcUrl, InRpcName, MethodToUse, InArgs);
+
+					Log.VeryVerbose($"calling RPC {InRpcName} on target {InTarget.TargetName} at {RpcUrl}");
+
+					HttpResponseMessage AttemptResponse = await ExecutorClient.SendAsync(RpcRequest, Token);
+
+					// No-op today (SendAsync defaults to ResponseContentRead). Kept as a guard: under
+					// ResponseHeadersRead the accessors predicates rely on stop being repeatable.
+					if (AttemptResponse.Content is not null)
+					{
+						await AttemptResponse.Content.LoadIntoBufferAsync();
+					}
+
+					bool bPredicateWantsRetry;
+					try
+					{
+						bPredicateWantsRetry = InRetryOptions.ShouldRetryResponse is not null
+							&& await InRetryOptions.ShouldRetryResponse(AttemptResponse);
+					}
+					catch (Exception PredicateEx)
+					{
+						// A throwing predicate would leave this neither returned nor disposed.
+						AttemptResponse.Dispose();
+
+						// Wrapped so the policy's Handle chain cannot catch a caller bug and retry it
+						// as a transport failure. The wrapper is not in that chain, so it propagates.
+						throw new RpcRetryPredicateException(
+							$"RPC '{InRpcName}' retry predicate threw: {PredicateEx.Message}",
+							PredicateEx);
+					}
+
+					if (bPredicateWantsRetry)
+					{
+						// 1 initial attempt + MaxRetryAttempts retries.
+						bool bRetriesRemain = AttemptsMade <= InRetryOptions.MaxRetryAttempts;
+
+						if (!bRetriesRemain)
+						{
+							// Out of retries: return this, it is the caller's best evidence. Flag that
+							// the predicate still rejected it, or exhaustion reads as recovery.
+							bFinalAttemptStillMatched = true;
+
+							return AttemptResponse;
+						}
+
+						// Snapshot before disposing; an abandoned response must free its connection.
+						RpcRetryResponseInfo ResponseInfo = new RpcRetryResponseInfo
+						{
+							StatusCode = (int)AttemptResponse.StatusCode,
+							ReasonPhrase = AttemptResponse.ReasonPhrase,
+							MatchedRuleName = InRetryOptions.ConditionName ?? nameof(RpcRetryOptions.ShouldRetryResponse),
+							RetryAfterElapsedTime = GetRetryAfterDelay(AttemptResponse),
+						};
+
+						AttemptResponse.Dispose();
+
+						throw new RpcRetryableResponseException(
+							$"RPC '{InRpcName}' response matched retry condition (HTTP {ResponseInfo.StatusCode})",
+							ResponseInfo);
+					}
+
+					return AttemptResponse;
+				},
+				InCancellationToken);
+
+			// Classify from what the caller actually received, not from which path got us here.
+			RetryEvent.RecordFinalResponse((int)Response.StatusCode);
+
+			bool bRetriesSpent = AttemptsMade > InRetryOptions.MaxRetryAttempts;
+
+			// Success means the predicate accepted it, not merely that the status was 2xx.
+			bool bAccepted = !bFinalAttemptStillMatched && Response.IsSuccessStatusCode;
+
+			RpcRetryOutcome Outcome = bAccepted
+				? RpcRetryOutcome.Recovered
+				: bRetriesSpent
+					? RpcRetryOutcome.Exhausted
+					: RpcRetryOutcome.Failed;
+
+			FinalizeRetryEvent(RetryEvent, Outcome);
+
+			return Response;
+		}
+		catch (Exception Ex)
+		{
+			// Count the partial backoff that actually elapsed, never the planned figure.
+			RetryEvent.CommitPendingDelay();
+
+			// Only a signalled token is cancellation. An HTTP timeout raises the same type but is a
+			// failure, so catching on type alone would file every timeout as a caller decision.
+			bool bCallerCancelled = Ex is OperationCanceledException
+				&& InCancellationToken.IsCancellationRequested;
+
+			bool bRetriesSpent = AttemptsMade > InRetryOptions.MaxRetryAttempts;
+
+			RpcRetryOutcome Outcome = bCallerCancelled
+				? RpcRetryOutcome.Cancelled
+				: bRetriesSpent
+					? RpcRetryOutcome.Exhausted
+					: RpcRetryOutcome.Failed;
+
+			FinalizeRetryEvent(RetryEvent, Outcome);
+
+			throw;
+		}
+	}
+
+	/// <summary>
+	/// Records a retry event once its final outcome is known. Does nothing when no retry occurred,
+	/// so successful first attempts add no telemetry noise.
+	/// </summary>
+	private static void FinalizeRetryEvent(RpcRetryEvent InEvent, RpcRetryOutcome InOutcome)
+	{
+		if (InEvent.RetryCount == 0)
+		{
+			return;
+		}
+
+		// Guard against double-reporting: a throw after classification would run the catch block and
+		// finalize again under a different outcome. First classification wins.
+		if (!InEvent.TryMarkFinalized())
+		{
+			return;
+		}
+
+		InEvent.Outcome = InOutcome;
+
+		// State only what was observed: RetryCount is what happened, MaxRetryAttempts only what was
+		// permitted.
+		string Retries = $"{InEvent.RetryCount} retr{(InEvent.RetryCount == 1 ? "y" : "ies")}";
+		string Where = $"on target '{InEvent.TargetName}'";
+		string FinalStatus = InEvent.FinalStatusCode.HasValue
+			? $" Final status was HTTP {InEvent.FinalStatusCode.Value}."
+			: string.Empty;
+
+		switch (InOutcome)
+		{
+			case RpcRetryOutcome.Exhausted:
+				Log.Warning($"RPC '{InEvent.RpcName}' spent its full retry budget "
+					+ $"({InEvent.RetryCount}/{InEvent.MaxRetryAttempts}) {Where} and still did not succeed, "
+					+ $"after {InEvent.TotalDelay.TotalSeconds:F1}s of backoff.{FinalStatus} "
+					+ "Retry did not help here - this is more likely a defect than transient flake.");
+				break;
+
+			case RpcRetryOutcome.Failed:
+				Log.Warning($"RPC '{InEvent.RpcName}' failed after {Retries} {Where} with "
+					+ $"{InEvent.MaxRetryAttempts - InEvent.RetryCount} still available - the retry "
+					+ $"condition stopped matching, or a non-retryable error was raised.{FinalStatus}");
+				break;
+
+			case RpcRetryOutcome.Cancelled:
+				Log.Info($"RPC '{InEvent.RpcName}' was cancelled by the caller after {Retries} {Where}. "
+					+ "Retries did not run to completion, so this is not a retry failure.");
+				break;
+
+			case RpcRetryOutcome.Recovered:
+				Log.Info($"RPC '{InEvent.RpcName}' recovered after {Retries} {Where}.{FinalStatus}");
+				break;
+
+			default:
+				Log.Warning($"RPC '{InEvent.RpcName}' finished {Where} with an unclassified retry "
+					+ $"outcome '{InOutcome}' after {Retries}. This is a bug in the retry executor.");
+				break;
+		}
+
+		RpcRetryTelemetry.Record(InEvent);
+	}
+
+	/// <summary>
+	/// Reads a server-directed retry delay from the response's Retry-After header, if present.
+	/// Telemetry only - the backoff schedule does NOT honor it, since it is precomputed.
+	/// </summary>
+	private static TimeSpan? GetRetryAfterDelay(HttpResponseMessage InResponse)
+	{
+		System.Net.Http.Headers.RetryConditionHeaderValue? RetryAfter = InResponse.Headers.RetryAfter;
+		if (RetryAfter is null)
+		{
+			return null;
+		}
+
+		if (RetryAfter.Delta.HasValue)
+		{
+			return RetryAfter.Delta.Value;
+		}
+
+		if (RetryAfter.Date.HasValue)
+		{
+			TimeSpan Delta = RetryAfter.Date.Value - DateTimeOffset.UtcNow;
+			return Delta > TimeSpan.Zero ? Delta : TimeSpan.Zero;
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// Builds a fresh <see cref="HttpRequestMessage"/> for an RPC call. Must be called per attempt -
+	/// a request cannot be reused once sent. Assumes arguments are already validated.
+	/// </summary>
+	private static HttpRequestMessage BuildRpcRequest(
+		string InRpcUrl,
+		string InRpcName,
+		HttpMethod InVerb,
+		IReadOnlyDictionary<string, object> InArgs)
+	{
+		var RpcRequest = new HttpRequestMessage(InVerb, InRpcUrl);
 		RpcRequest.Headers.Connection.Add("keep-alive");
 		RpcRequest.Headers.Add("Keep-Alive", "600");
 		RpcRequest.Headers.Add("rpcname", InRpcName);
@@ -72,9 +358,7 @@ public partial class RpcExecutor
 			RpcRequest.Content = new StringContent(JsonBody);
 		}
 
-		Log.VeryVerbose($"calling RPC {InRpcName} on target {InTarget.TargetName} at {RpcUrl}");
-
-		return ExecutorClient.SendAsync(RpcRequest, InCancellationToken);
+		return RpcRequest;
 	}
 
 	private static void ValidateRpcArguments(RpcDefinition InRpcDefinition, IReadOnlyDictionary<string, object> InArgs)
@@ -143,3 +427,6 @@ public partial class RpcExecutor
 		return !string.IsNullOrEmpty(OutUrl);
 	}
 }
+
+// RpcRetryableResponseException lives in Framework/Gauntlet.Exception.cs alongside the other
+// Gauntlet exception types.
