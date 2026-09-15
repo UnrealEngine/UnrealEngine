@@ -3970,6 +3970,8 @@ void FOnDemandInstallCache::PinCachedChunks(
 		Handle->EagerDefragCandidateChunks[CasType].Reset();
 	}
 
+	TConstArrayView<FSharedInstallCache> AllCachesForRead = IoStore.GetInstallCachesForRead();
+
 	TStaticArray<int32, EOnDemandInstallCasType::Count> DefragContainerChunksIndex(EInPlace::InPlace, INDEX_NONE);
 
 	for (FOnDemandChunkInfoIndex& Idx : Chunks)
@@ -3977,49 +3979,60 @@ void FOnDemandInstallCache::PinCachedChunks(
 		const int32 EntryIndex = Idx.ChunkIndex();
 		const FOnDemandChunkHash& Hash = Chunks.Hash(EntryIndex);
 
-		const FCacheState* FoundCacheState = nullptr;
-		for (const FCacheState& CacheState : CacheStates)
+		bool bCached = false;
+		for (const FSharedInstallCache& InstallCache : AllCachesForRead)
 		{
-			// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
-			// is pending we don't want to make another request for it regardless of the CAS its in.
+			FOnDemandInstallCache* ReadCache = static_cast<FOnDemandInstallCache*>(InstallCache.Get());
+			const bool bAllowWrite = (ReadCache == this);
 
-			TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
-			if (CacheState.PendingChunks.ContainsChunk(Hash))
+			const FCacheState* FoundCacheState = nullptr;
+			for (const FCacheState& CacheState : ReadCache->CacheStates)
 			{
-				FoundCacheState = &CacheState;
-				break;
-			}
+				// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
+				// is pending we don't want to make another request for it regardless of the CAS its in.
 
-			// TODO: this list could be smaller if we filtered out the locs we don't care about here
-			// instead of waiting for EagerDefragInternal to do it.
-			const FCasLocation Loc = CacheState.Cas.FindChunk(Hash);
-			if (Loc.IsValid())
-			{
-				FoundCacheState = &CacheState;
-
-				if (CacheState.EagerDefragBlockCount > 0)
+				TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
+				if (CacheState.PendingChunks.ContainsChunk(Hash))
 				{
-					const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
-					int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
-					if (DefragContainerIndex == INDEX_NONE)
-					{
-						DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
-					}
-					Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Add(EntryIndex);
+					FoundCacheState = &CacheState;
+					break;
 				}
-				
+
+				// TODO: this list could be smaller if we filtered out the locs we don't care about here
+				// instead of waiting for EagerDefragInternal to do it.
+				const FCasLocation Loc = CacheState.Cas.FindChunk(Hash);
+				if (Loc.IsValid())
+				{
+					FoundCacheState = &CacheState;
+
+					if (bAllowWrite && CacheState.EagerDefragBlockCount > 0)
+					{
+						const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
+						int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
+						if (DefragContainerIndex == INDEX_NONE)
+						{
+							DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
+						}
+						Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Add(EntryIndex);
+					}
+
+					break;
+				}
+			}
+
+			if (FoundCacheState)
+			{
+				if (bAllowWrite)
+				{
+					const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
+					Handle->bUsed[CasType] = true;
+				}
+				Chunks.AddRef(Idx);
+				bCached = true;
 				break;
 			}
 		}
 
-		if (FoundCacheState)
-		{
-			const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
-			Handle->bUsed[CasType] = true;
-			Chunks.AddRef(Idx);
-		}
-
-		const bool bCached = !!FoundCacheState;
 		OnChunkFound(EntryIndex, bCached);
 	}
 }
@@ -5112,6 +5125,8 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 {
 	OutTotalReferencedBytes = 0;
 
+	TConstArrayView<FSharedInstallCache> AllCachesForRead = IoStore.GetInstallCachesForRead();
+
 	// Because the same hash can appear in multiple chunk entries with 
 	// independent referenced / unreferenced status across containers,
 	// we need to avoid double counting or undercounting.
@@ -5219,6 +5234,35 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 						break;
 					}
 
+				}
+
+				if (!bFound)
+				{
+					// A forked child pins chunks that are resident only in the parent cache, so a
+					// reference can legitimately resolve against a read-only cache instead of this one.
+					for (const FSharedInstallCache& InstallCache : AllCachesForRead)
+					{
+						const FOnDemandInstallCache* ReadCache = static_cast<const FOnDemandInstallCache*>(InstallCache.Get());
+						if (ReadCache == nullptr || ReadCache == this)
+						{
+							continue;
+						}
+
+						for (const FCacheState& CacheState : ReadCache->CacheStates)
+						{
+							bFound = VisitChunk(CacheState, Entry.Hash, bSearchPendingTrue);
+
+							if (bFound)
+							{
+								break;
+							}
+						}
+
+						if (bFound)
+						{
+							break;
+						}
+					}
 				}
 
 				UE_CLOGF(!bFound, LogIoStoreOnDemand, Error, "Failed to find CAS location or pending chunk for chunk reference, CAS=%ls, ChunkId='%ls', Container='%ls'",

@@ -361,39 +361,45 @@ FIoStatus FOnDemandIoStore::Initialize()
 
 	FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
 		InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
-	if (InstallCacheStatus.IsOk())
+	if (!InstallCacheStatus.IsOk())
+	{
+		if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
+		}
+	}
+	else
 	{
 		Installer = MakeUnique<FOnDemandContentInstaller>(*this);
 	}
-	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
+	
+
+	if (InstallCacheStatus.IsOk() && FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of install cache until post server fork")
+		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of child process install cache until post server fork")
 		OnServerPostForkHandle = FCoreDelegates::OnChildEndFramePostFork.AddLambda(
 			[this, InstallCacheConfig = MoveTemp(InstallCacheConfig)]() mutable
 			{
+				// Make a new install cache for the child process
 				FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
 					InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
-				if (InstallCacheStatus.IsOk())
-				{
-					Installer = MakeUnique<FOnDemandContentInstaller>(*this);
-				}
-				else
+				if (!InstallCacheStatus.IsOk())
 				{
 					if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 					{
-						UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+						UE_LOGF(LogIoStoreOnDemand, Log, "Child process Install cache disabled");
 					}
 					else
 					{
-						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
+						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize child process install cache, reason '%ls'", *InstallCacheStatus.ToString());
 					}
 				}
-			});
-		InstallCacheStatus = FIoStatus::Ok;
-	}
-	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
-	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+			}
+		);
 	}
 
 	{
@@ -1105,17 +1111,13 @@ TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
 }
 #endif
 
-FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig)
+FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig)
 {
-	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
-	{
-		return FIoStatusBuilder(EIoErrorCode::PendingFork) << TEXT("Install cache waiting for fork");
-	}
-
 	FString RootDirectory = Config::GetInstallCacheDirectory(FCommandLine::Get());
 
 	// Check if we use ICS for IAD and update the RootDirectory accordingly
 	int32 SelectedCacheIndex = 0;
+#if !UE_SERVER
 	if (OnDemandInstallCacheConfig.IndexedCacheStorageName.IsEmpty() == false)
 	{
 		// OnDemandInstallCacheConfig.DiskQuota is the quota to store the data, but we also need some room for metadata, see GetJournalFilename/GetSnapshotFilename
@@ -1161,8 +1163,21 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 			}
 		}
 	}
+#endif // #if UE_SERVER
 
+#if UE_SERVER
+	const bool bIsForked = (FForkProcessHelper::IsForkRequested() && FForkProcessHelper::IsForkedChildProcess());
+	const int32 InstallCacheIndex = bIsForked ? 1 : 0;
+	if (!bIsForked || InstallCaches[0]) // If forked, only create the child cache if the parent cache was successfully created
+	{
+		check(InstallCaches[InstallCacheIndex] == nullptr);
+		InstallCaches[InstallCacheIndex] = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, MoveTemp(RootDirectory), *DiskCacheGovernor);
+	}
+	const FSharedInstallCache& InstallCache = InstallCaches[InstallCacheIndex];
+#else
 	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, MoveTemp(RootDirectory), *DiskCacheGovernor);
+#endif // UE_SERVER
+	
 	if (InstallCache.IsValid())
 	{
 		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
@@ -1174,8 +1189,12 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 		}
 #endif
 		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
-		PackageStoreBackend = MakeOnDemandPackageStoreBackend(AsShared().ToWeakPtr());
-		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), BackendPriority);
+
+		if (!PackageStoreBackend)
+		{
+			PackageStoreBackend = MakeOnDemandPackageStoreBackend(AsShared().ToWeakPtr());
+			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), BackendPriority);
+		}
 	}
 	else
 	{
@@ -1735,6 +1754,38 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	return FIoStatus(EIoErrorCode::PendingHostGroup); 
 }
 
+const FSharedInstallCache& FOnDemandIoStore::GetInstallCacheForWrite() const
+{
+#if UE_SERVER
+	// If we forked, InstallCaches[1] should exist
+	if (InstallCaches[1])
+	{
+		return InstallCaches[1];
+	}
+	
+	if (FForkProcessHelper::IsForkRequested() && FForkProcessHelper::IsForkedChildProcess())
+	{
+		ensureMsgf(InstallCaches[1] != nullptr, TEXT("Forked child cache was not created before it was needed! This will likely crash."));
+		UE_LOGF(LogIoStoreOnDemand, Error, "Forked child cache was not created before it was needed! This will likely crash.");
+		return InstallCaches[1];
+	}
+
+	return InstallCaches[0];
+#else
+	return InstallCache;
+#endif
+}
+
+TConstArrayView<FSharedInstallCache> FOnDemandIoStore::GetInstallCachesForRead() const
+{
+#if UE_SERVER
+	// If we forked, InstallCaches[1] should exist
+	return InstallCaches[1] ? MakeArrayView(InstallCaches) : MakeArrayView(&InstallCaches[0], 1);
+#else
+	return MakeArrayView(&InstallCache, 1);
+#endif
+}
+
 TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDemandContainerFlags ContainerFlags) const
 {
 	TArray<FSharedOnDemandContainer> Out;
@@ -1980,9 +2031,9 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 {
 	FOnDemandCacheUsage CacheUsage;
 
-	if (InstallCache.IsValid())
+	if (FSharedInstallCache Cache = GetInstallCacheForWrite())
 	{
-		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
+		CacheUsage.InstallCache = Cache->GetCacheUsage();
 
 		// InstallCache can be valid while Installer is still null -- gate on Installer
 		if (Installer.IsValid() && EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))

@@ -750,8 +750,12 @@ public:
 	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt; }
 	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
 
+	TConstArrayView<FSharedInstallCache> GetInstallCachesForRead() const;
+
 private:
 	friend class FOnDemandContentInstaller;
+
+	const FSharedInstallCache&			GetInstallCacheForWrite() const;
 
 	FIoStatus							GetContainersForInstall(
 											FStringView MountId, 
@@ -763,7 +767,7 @@ private:
 											const TArray<FPackageId>& ExcludedPackageIds,
 											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 											TSet<FPackageId>& OutPackageIdsToInstall) const;
-	FIoStatus							InitializeInstallCache(FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig);
+	FIoStatus							InitializeInstallCache(const FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig);
 	void								TryEnterTickLoop();
 	void								TickLoop();
 	bool								Tick();
@@ -783,7 +787,13 @@ private:
 #endif // !UE_BUILD_SHIPPING
 
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
+	
+#if UE_SERVER
+	FSharedInstallCache						InstallCaches[2];
+#else
 	FSharedInstallCache						InstallCache;
+#endif
+	
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
 	TUniquePtr<IDiskCacheGovernor>			DiskCacheGovernor;

@@ -274,6 +274,7 @@ private:
 	void							CompleteDefragRequest(FRequest& Request);
 	void							CompleteVerifyRequest(FRequest& Request);
 	void							Shutdown();
+	void							OnParentPreFork();
 	void							UpdateInstallerPressure();
 	bool							ShouldReject(FRequest& Request);
 

@@ -314,13 +314,14 @@ FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 		{
 			DirName = TEXT("InstallCacheServer");
 		}
-		else
+		else if (!FForkProcessHelper::IsForkedChildProcess())
 		{
-			if (!FForkProcessHelper::IsForkedChildProcess())
-			{
-				UE_LOGF(LogIoStoreOnDemand, Fatal, "Attempting to create install cache before forking!");
-			}
-
+			// Parent Process
+			DirName = TEXT("InstallCacheServerParent");
+		}
+		else 
+		{
+			// Forked Child Process
 			FString CommandLineDir;
 			bool bUsePathFromCommandLine = FParse::Value(CommandLine, TEXT("ServerIOInstallCacheDir="), CommandLineDir);
 			if (bUsePathFromCommandLine)

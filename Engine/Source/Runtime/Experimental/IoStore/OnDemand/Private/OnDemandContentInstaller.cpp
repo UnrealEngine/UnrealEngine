@@ -26,6 +26,7 @@
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h" // USE_MMAPPED_SHADERARCHIVE
 #include "Misc/CoreDelegatesInternal.h"
+#include "Misc/SingleThreadRunnable.h"
 #include "Misc/Timespan.h"
 #include "OnDemandContentInstallReplay.h"
 #include "OnDemandInstallCache.h"
@@ -119,6 +120,13 @@ namespace UE::IoStore
 			InstallerThreadPriorityIndex,
 			TEXT("Thread priority of the IoStore installer thread, as an EThreadPriority int value. Switchable at runtime.")
 			);
+
+		static float InstallerThreadPreforkTimeSliceMs = 0.0f;
+		static FAutoConsoleVariableRef CVar_InstallerThreadPreforkTimeSliceMs(
+			TEXT("iostore.InstallerThreadPreforkTimeSliceMs"),
+			InstallerThreadPreforkTimeSliceMs,
+			TEXT("Maximum time in milliseconds spent processing installer work per tick while the installer thread is a fake thread before server fork. Set to zero for unlimited. Switchable at runtime.")
+		);
 
 		static int32 InstallerPressureElevatedThresholdSeconds = 120;
 		static FAutoConsoleVariableRef CVar_InstallerPressureElevatedThresholdSeconds(
@@ -573,11 +581,13 @@ void FOnDemandContentTracker::GetCacheUsageByHandle(TArray<FOnDemandInstallHandl
 #endif // UE_ONDEMAND_CONTENT_TRACKING_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
-class FInstallerThread : public FRunnable
+class FInstallerThread : public FRunnable, public FSingleThreadRunnable
 {
 public:
 	FInstallerThread()
 	{
+		FCoreDelegates::OnParentPreFork.AddRaw(this, &FInstallerThread::OnParentPreFork);
+
 		CurrentThreadPriority = EThreadPriority(CVars::InstallerThreadPriorityIndex);
 		Thread.Reset(FForkProcessHelper::CreateForkableThread(this, TEXT("IoService.Installer"), 64 * 1024, CurrentThreadPriority));
 		ensureMsgf(Thread, TEXT("Failed to create IoService.Installer thread!"));
@@ -586,6 +596,8 @@ public:
 	~FInstallerThread()
 	{
 		Thread.Reset();
+
+		FCoreDelegates::OnParentPreFork.RemoveAll(this);
 	}
 
 	void SubmitWork(const TCHAR* DebugName, TFunction<void()> Work)
@@ -618,27 +630,56 @@ private:
 		{
 			UpdateThreadPriorityIfNeeded();
 			
-			FWork Item;
-			while (WorkQueue.Dequeue(Item))
-			{
-				Item.Work();
-			}
+			TickInternal();
 			WakeEvent->Wait();
 		}
+
+		TickInternal();
+
+		return 0;
+	}
+
+	// Single threaded operation, server prefork
+	virtual void Tick() override
+	{
+		TickInternal(double(CVars::InstallerThreadPreforkTimeSliceMs) / 1000.0);
+	}
+
+	void TickInternal(double TimeSliceSeconds = 0.0)
+	{
+		const bool bUseTimeSlice = TimeSliceSeconds > 0.0;
+		const double EndTime = bUseTimeSlice ? FPlatformTime::Seconds() + TimeSliceSeconds : 0.0;
 
 		FWork Item;
 		while (WorkQueue.Dequeue(Item))
 		{
 			Item.Work();
-		}
 
-		return 0;
+			// Checked after the work is done so that a tick always makes progress, however small the time slice
+			if (bUseTimeSlice && FPlatformTime::Seconds() >= EndTime)
+			{
+				break;
+			}
+		}
 	}
 
 	virtual void Stop() override
 	{
 		bStop.store(true, std::memory_order_relaxed);
 		WakeEvent->Trigger();
+	}
+
+	virtual FSingleThreadRunnable* GetSingleThreadInterface() override
+	{
+		return this;
+	}
+
+	void OnParentPreFork()
+	{
+		// Ensure all requests are flushed before forking. We don't want an install request to straddle the fork and end up mutating the parent CAS
+		ensureMsgf(WorkQueue.IsEmpty(), TEXT("IoService.Installer thread should not have any work when forking!"));
+
+		TickInternal();
 	}
 
 	void UpdateThreadPriorityIfNeeded()
@@ -694,11 +735,27 @@ FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore
 	: IoStore(InIoStore)
 	, InstallerThread(MakeUnique<FInstallerThread>())
 {
+	FCoreDelegates::OnParentPreFork.AddRaw(this, &FOnDemandContentInstaller::OnParentPreFork);
 }
 
 FOnDemandContentInstaller::~FOnDemandContentInstaller()
 {
 	Shutdown();
+
+	FCoreDelegates::OnParentPreFork.RemoveAll(this);
+}
+
+void FOnDemandContentInstaller::OnParentPreFork()
+{
+	TUniqueLock Lock(Mutex);
+
+	ensureMsgf(RequestQueue.IsEmpty(), TEXT("Content installer should not have any queued requests when forking! Num=%d"), RequestQueue.Num());
+	ensureMsgf(RunningRequests.IsEmpty(), TEXT("Content installer should not have any running requests when forking! Num=%d"), RunningRequests.Num());
+	ensureMsgf(
+		PendingChunkDownloads.IsEmpty(),
+		TEXT("Content installer should not have any pending chunk downloads when forking! Num=%d Bytes=%llu"),
+		PendingChunkDownloads.Num(),
+		PendingDownloadBytes);
 }
 
 FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
@@ -715,7 +772,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 	FRequest::FInstall& InstallData = Request->AsInstall();
 	InstallData.Request->IoStore = IoStore.AsWeak();
-	InstallData.CacheHandle = IoStore.InstallCache->BeginInstall();
+	InstallData.CacheHandle = IoStore.GetInstallCacheForWrite()->BeginInstall();
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
 
@@ -1032,9 +1089,12 @@ void FOnDemandContentInstaller::PinCachedChunks(
 {
 	const TSharedPtr<FOnDemandInternalContentHandle>& ContentHandle = InstallRequest.Args.ContentHandle.Handle;
 
+	const FSharedInstallCache& InstallCacheForWrite = IoStore.GetInstallCacheForWrite();
+
 	for (int32 ContainerIndex = 0; FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
 	{
-		IoStore.InstallCache->PinCachedChunks(*InstallRequest.CacheHandle, ResolvedChunks,
+		InstallCacheForWrite->PinCachedChunks(
+			*InstallRequest.CacheHandle, ResolvedChunks,
 			[OnChunkFound, ContainerIndex](int32 EntryIndex, bool bCached)
 			{
 				OnChunkFound(ContainerIndex, EntryIndex, bCached);
@@ -1304,7 +1364,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (TotalInstallSize == 0)
 	{
-		if (!IoStore.InstallCache->IsEagerDefragRequired(*InstallRequest.CacheHandle))
+		if (!IoStore.GetInstallCacheForWrite()->IsEagerDefragRequired(*InstallRequest.CacheHandle))
 		{
 			return CompleteInstallRequest(Request);
 		}
@@ -1381,7 +1441,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	if (InstallRequest.HttpRequestHandles.IsEmpty())
 	{
-		IoStore.InstallCache->EagerDefrag(*InstallRequest.CacheHandle);
+		IoStore.GetInstallCacheForWrite()->EagerDefrag(*InstallRequest.CacheHandle);
 		return CompleteInstallRequest(Request);
 	}
 
@@ -1471,7 +1531,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	InstallRequest.bHttpRequestsIssued = true;
 
-	IoStore.InstallCache->EagerDefrag(*InstallRequest.CacheHandle);
+	IoStore.GetInstallCacheForWrite()->EagerDefrag(*InstallRequest.CacheHandle);
 }
 
 void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
@@ -1489,7 +1549,7 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 
 	if (Request.IsCancelled() == false)
 	{
-		Request.Result = IoStore.InstallCache->PurgeAllUnreferenced(CasType, bDefrag, BytesToPurge);
+		Request.Result = IoStore.GetInstallCacheForWrite()->PurgeAllUnreferenced(CasType, bDefrag, BytesToPurge);
 	}
 
 	CompletePurgeRequest(Request);
@@ -1509,7 +1569,7 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 
 	if (Request.IsCancelled() == false)
 	{
-		Request.Result = IoStore.InstallCache->DefragAll(CasType, BytesToFree);
+		Request.Result = IoStore.GetInstallCacheForWrite()->DefragAll(CasType, BytesToFree);
 	}
 
 	CompleteDefragRequest(Request);
@@ -1524,7 +1584,7 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 
 	if (Request.IsCancelled() == false)
 	{
-		Request.Result = IoStore.InstallCache->Verify();
+		Request.Result = IoStore.GetInstallCacheForWrite()->Verify();
 	}
 
 	CompleteVerifyRequest(Request); 
@@ -1603,14 +1663,14 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 			using namespace UE::IoStore::OnDemand;
 
-			FResult PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
+			FResult PutResult = IoStore.GetInstallCacheForWrite()->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
 			if (PutResult.HasError() && PutResult.GetError() != InstallerCacheFullError)
 			{
 				Result = MoveTemp(PutResult);
 			}
 			else if (PutResult.HasError() && PutResult.GetError() == InstallerCacheFullError)
 			{
-				FInstallCachePurgeHandle PurgeHandle = IoStore.InstallCache->BeginPurge(ChunkType);
+				FInstallCachePurgeHandle PurgeHandle = IoStore.GetInstallCacheForWrite()->BeginPurge(ChunkType);
 				for (const TPair<FOnDemandChunkHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
 				{
 					const FChunkDownloadRequest& PendingChunkRequest = Kv.Value;
@@ -1631,13 +1691,13 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 					const FRequest::FInstall& InstallRequest = Request.AsInstall();
 					const FOnDemandChunkInfoList& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex];
 					const FIoChunkId& ChunkId = Container.Id(ChunkHttpRequestHandle->EntryIndex);
-					IoStore.InstallCache->AddToPurge(PurgeHandle, ChunkId.GetChunkType(), Container.DiskSize(ChunkHttpRequestHandle->EntryIndex));
+					IoStore.GetInstallCacheForWrite()->AddToPurge(PurgeHandle, ChunkId.GetChunkType(), Container.DiskSize(ChunkHttpRequestHandle->EntryIndex));
 				}
 
-				Result = IoStore.InstallCache->Purge(PurgeHandle);
+				Result = IoStore.GetInstallCacheForWrite()->Purge(PurgeHandle);
 				if (Result.HasValue())
 				{
-					PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
+					PutResult = IoStore.GetInstallCacheForWrite()->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
 					if (PutResult.HasError())
 					{
 						if (PutResult.GetError() == InstallerCacheFullError)
@@ -1765,7 +1825,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			TEXT("OK"));
 	}
 
-	IoStore.InstallCache->PostPutChunk(*InstallRequest.CacheHandle, ChunkId.GetChunkType());
+	IoStore.GetInstallCacheForWrite()->PostPutChunk(*InstallRequest.CacheHandle, ChunkId.GetChunkType());
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
@@ -1898,7 +1958,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	// in the pending buffer.
 	if (Request.IsOk())
 	{
-		Request.Result = IoStore.InstallCache->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
+		Request.Result = IoStore.GetInstallCacheForWrite()->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
 	}
 
 	const uint64 ResolvedChunkCount = InstallRequest.ResolvedChunks.ChunkCount();

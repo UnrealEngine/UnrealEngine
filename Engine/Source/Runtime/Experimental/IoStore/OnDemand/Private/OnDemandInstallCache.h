@@ -25,6 +25,8 @@ struct TOnDemandChunkInfoList;
 using FOnDemandChunkInfoList = TOnDemandChunkInfoList<FDefaultAllocator>;
 using FEagerDefragChunkList = TOnDemandChunkInfoList<TInlineAllocator<64>>;
 
+using FSharedInstallCache = TSharedPtr<class IOnDemandInstallCache>;
+
 struct FOnDemandInstallCacheStorageUsage
 {
 	uint64 MaxSize = 0;
@@ -53,7 +55,10 @@ class IOnDemandInstallCache
 public:
 	virtual										~IOnDemandInstallCache() = default;
 	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() = 0;
-	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
+	virtual void								PinCachedChunks(
+		FInstallCacheHandle& Handle,
+		FOnDemandChunkInfoList& Chunks,
+		TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
 	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
 	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) = 0;
 	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) = 0;
