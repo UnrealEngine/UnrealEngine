@@ -1,29 +1,62 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectionTriangleVisibility.ush"
 
 float4x4 LocalToClip;
-float2 UnscaledPixelSpaceSize;
-float MaxPointSizePixels;
-float UnselectedPointSizePixels;
-float SelectedPointSizePixels;
+float2 UnscaledViewSize;
 float FeatherPixels;
 
 float4 UnselectedColor;
 float4 SelectedColor;
 float4 HoverOverSelectedColor;
 float4 HoverOverUnselectedColor;
+
 uint NumSelectableWords;
+uint DebugMode;
+
+int2 ViewRectMin;
+float2 ViewSize;
+float2 SceneDepthJitterPixels;
+
+float SceneDeviceDepthRelativeTolerance;
+float OcclusionSlopeWeight;
 
 Buffer<uint> SelectablePerRenderable;
 StructuredBuffer<uint> SelectionMask;
 StructuredBuffer<uint> HoverMask;
 
+Texture2D<uint> VisibilityTriangleIndex;
+Texture2D<float> VisibilityDepth;
+Texture2D<float> SceneDepth;
+
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
+float MaxPointSizePixels;
+float UnselectedPointSizePixels;
+float SelectedPointSizePixels;
+
+StructuredBuffer<uint> VisibleSelectableMask;
+#endif
+
+struct FSelectableOverlayVertexShaderInput
+{
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT || RENDERABLE_TYPE == RENDERABLE_TYPE_LINE
+	uint InstancedQuadVertexIndex : SV_VertexID;
+#endif
+	uint RenderableIndex : SV_InstanceID;
+
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
+	float3 PointPosition : ATTRIBUTE0;
+#endif
+};
+
 struct FSelectableOverlayInterpolants
 {
-	nointerpolation uint RenderableIndex : TEXCOORD0;
-	float2 ShapeCoord : TEXCOORD1;
 	float4 Position : SV_POSITION;
+	nointerpolation uint RenderableIndex : TEXCOORD0;
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT || RENDERABLE_TYPE == RENDERABLE_TYPE_LINE
+	float2 InstancedQuadLocalPosition : TEXCOORD1;
+#endif
 };
 
 bool IsBitSet(StructuredBuffer<uint> Mask, uint Index)
@@ -33,29 +66,103 @@ bool IsBitSet(StructuredBuffer<uint> Mask, uint Index)
 	{
 		return false;
 	}
+
 	return (Mask[WordIndex] & (1u << (Index & 31u))) != 0u;
 }
 
+float4 GetSelectableColor(bool bSelected, bool bHovered)
+{
+	if (bHovered)
+	{
+		return bSelected ? HoverOverSelectedColor : HoverOverUnselectedColor;
+	}
+
+	return bSelected ? SelectedColor : UnselectedColor;
+}
+
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
+float GetPointFragmentBaseAlpha(float2 InstancedQuadLocalPosition, float PointSizePixels)
+{
+	const float InstancedQuadHalfSizePixels = MaxPointSizePixels * 0.5f + FeatherPixels;
+	const float PointRadiusPixels = PointSizePixels * 0.5f;
+	const float DistanceFromPointCenterPixels = length(InstancedQuadLocalPosition) * InstancedQuadHalfSizePixels;
+
+	return saturate(
+		(PointRadiusPixels + FeatherPixels - DistanceFromPointCenterPixels)
+		/ max(fwidth(DistanceFromPointCenterPixels), (PointRadiusPixels + FeatherPixels) * 1e-5f)
+		- FeatherPixels + 0.5f);
+}
+#endif
+
+float GetSceneTestDeviceDepth(float2 ViewPixelPosition, float PointCenterDeviceDepth, out bool bOnTargetSurface)
+{
+	const float2 VisibilityPixelPosition = ViewPixelPosition - SceneDepthJitterPixels;
+	bOnTargetSurface = false;
+
+	if (all(VisibilityPixelPosition >= 0.0f) && all(VisibilityPixelPosition < ViewSize))
+	{
+		const int2 SamplePosition = int2(VisibilityPixelPosition);
+		const uint TriangleIndex = UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0)));
+		if (TriangleIndex != NoTriangle)
+		{
+			bOnTargetSurface = true;
+			return VisibilityDepth.Load(int3(SamplePosition, 0));
+		}
+	}
+
+	return PointCenterDeviceDepth;
+}
+
+float LoadSceneDeviceDepth(int2 ViewPixelPosition)
+{
+	const int2 TexturePixelPosition = ViewRectMin + clamp(ViewPixelPosition, int2(0, 0), int2(ViewSize) - 1);
+	return SceneDepth.Load(int3(TexturePixelPosition, 0));
+}
+
+bool IsOccludedByScene(float SceneTestDeviceDepth, int2 ViewPixelPosition)
+{
+	const float SceneDeviceDepth = LoadSceneDeviceDepth(ViewPixelPosition);
+	if (SceneDeviceDepth <= 0.0f)
+	{
+		return false;
+	}
+
+	const int HorizontalOffset = ViewPixelPosition.x + 1 < int(ViewSize.x) ? 1 : -1;
+	const int VerticalOffset = ViewPixelPosition.y + 1 < int(ViewSize.y) ? 1 : -1;
+
+	const float SceneDeviceDepthHorizontal = LoadSceneDeviceDepth(ViewPixelPosition + int2(HorizontalOffset, 0));
+	const float SceneDeviceDepthVertical = LoadSceneDeviceDepth(ViewPixelPosition + int2(0, VerticalOffset));
+
+	const float SceneDeviceDepthSlope = abs(SceneDeviceDepthHorizontal - SceneDeviceDepth) + abs(SceneDeviceDepthVertical - SceneDeviceDepth);
+	const float DeviceDepthTolerance = max(1.0e-7f, max(SceneTestDeviceDepth, SceneDeviceDepth) * SceneDeviceDepthRelativeTolerance)
+		+ SceneDeviceDepthSlope * OcclusionSlopeWeight;
+
+	return SceneDeviceDepth > SceneTestDeviceDepth + DeviceDepthTolerance;
+}
+
 void SelectableOverlayVS(
-	in float3 InRenderablePosition : ATTRIBUTE0,
-	in uint InVertexID : SV_VertexID,
-	in uint InInstanceID : SV_InstanceID,
+	FSelectableOverlayVertexShaderInput In,
 	out FSelectableOverlayInterpolants Out)
 {
-	const bool bMinusX = (InVertexID & 2u) != 0u;
-	const bool bPlusY = (InVertexID & 1u) != 0u;
+	Out.RenderableIndex = In.RenderableIndex;
 
-	const float4 AnchorClip = mul(float4(InRenderablePosition, 1.0f), LocalToClip);
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
+	const bool bMinusX = (In.InstancedQuadVertexIndex & 2u) != 0u;
+	const bool bPlusY = (In.InstancedQuadVertexIndex & 1u) != 0u;
 
-	const float2 HalfSizeNDC = (MaxPointSizePixels * 0.5f + FeatherPixels)
-		/ max(UnscaledPixelSpaceSize, float2(1.0f, 1.0f)) * 2.0f;
+	const float4 PointCenterClipPosition = mul(float4(In.PointPosition, 1.0f), LocalToClip);
 
-	const float2 CornerSign = float2(bMinusX ? -1.0f : 1.0f, bPlusY ? -1.0f : 1.0f);
+	const float InstancedQuadHalfSizePixels = MaxPointSizePixels * 0.5f + FeatherPixels;
+	const float2 InstancedQuadLocalPosition = float2(bMinusX ? -1.0f : 1.0f, bPlusY ? -1.0f : 1.0f);
 
-	Out.RenderableIndex = InInstanceID;
-	Out.ShapeCoord = CornerSign;
+	Out.InstancedQuadLocalPosition = InstancedQuadLocalPosition;
 	Out.Position = float4(
-		AnchorClip.xy + CornerSign * HalfSizeNDC * AnchorClip.w, AnchorClip.z, AnchorClip.w);
+		PointCenterClipPosition.xy + InstancedQuadLocalPosition
+			* (InstancedQuadHalfSizePixels / max(UnscaledViewSize, float2(1.0f, 1.0f)) * 2.0f) * PointCenterClipPosition.w,
+		PointCenterClipPosition.z, PointCenterClipPosition.w);
+#else
+#error Unsupported selectable overlay renderable type
+#endif
 }
 
 void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor : SV_Target0)
@@ -64,27 +171,51 @@ void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor 
 	const bool bSelected = IsBitSet(SelectionMask, SelectableIndex);
 	const bool bHovered = IsBitSet(HoverMask, SelectableIndex);
 
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
 	const float PointSizePixels = (bSelected || bHovered) ? SelectedPointSizePixels : UnselectedPointSizePixels;
-	const float QuadHalfSizePixels = MaxPointSizePixels * 0.5f + FeatherPixels;
-	const float RadiusPixels = length(In.ShapeCoord) * QuadHalfSizePixels;
-	const float Coverage =
-		1.0f - saturate((RadiusPixels - PointSizePixels * 0.5f) / max(FeatherPixels, 1e-4f));
+	const float FragmentBaseAlpha = GetPointFragmentBaseAlpha(In.InstancedQuadLocalPosition, PointSizePixels);
 
-	if (Coverage <= 0.0f)
+	const bool bSelectableVisible = IsBitSet(VisibleSelectableMask, SelectableIndex);
+	if (DebugMode == 0u && (FragmentBaseAlpha <= 0.0f || !bSelectableVisible))
+	{
+		discard;
+	}
+#else
+#error Unsupported selectable overlay renderable type
+#endif
+
+	bool bOnTargetSurface;
+	const float SceneTestDeviceDepth = GetSceneTestDeviceDepth(In.Position.xy, In.Position.z, bOnTargetSurface);
+	const bool bSceneOccluded = IsOccludedByScene(SceneTestDeviceDepth, int2(In.Position.xy));
+
+	if (DebugMode != 0u)
+	{
+		float3 DebugColor = float3(FragmentBaseAlpha, FragmentBaseAlpha, FragmentBaseAlpha);
+
+		if (DebugMode == 1u)
+		{
+			DebugColor = bSelectableVisible ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+		}
+		else if (DebugMode == 3u)
+		{
+			DebugColor = bSceneOccluded ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f);
+		}
+		else if (DebugMode == 4u)
+		{
+			DebugColor = bOnTargetSurface ? float3(0.0f, 1.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f);
+		}
+
+		OutColor = float4(DebugColor, 1.0f);
+		return;
+	}
+
+	if (bSceneOccluded)
 	{
 		discard;
 	}
 
-	float4 Color;
-	if (bHovered)
-	{
-		Color = bSelected ? HoverOverSelectedColor : HoverOverUnselectedColor;
-	}
-	else
-	{
-		Color = bSelected ? SelectedColor : UnselectedColor;
-	}
+	const float4 Color = GetSelectableColor(bSelected, bHovered);
+	const float FragmentAlpha = Color.a * FragmentBaseAlpha;
 
-	const float Alpha = Color.a * Coverage;
-	OutColor = float4(Color.rgb * Alpha, Alpha);
+	OutColor = float4(Color.rgb * FragmentAlpha, FragmentAlpha);
 }

@@ -10,16 +10,16 @@ Texture2D<float4> OverlayColorTexture;
 
 void SelectableOverlayComposePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	const float2 RenderViewportMin = float2(View.ViewRectMinAndSize.xy);
-	const float2 RenderViewportSize = float2(View.ViewRectMinAndSize.zw);
+	const float2 ViewRectMin = float2(View.ViewRectMinAndSize.xy);
+	const float2 ViewSize = float2(View.ViewRectMinAndSize.zw);
 
-	const float2 RenderPixelPos = SvPosition.xy - RenderViewportMin;
-	if (any(RenderPixelPos < 0.0f) || any(RenderPixelPos >= RenderViewportSize))
+	const float2 ViewPixelPosition = SvPosition.xy - ViewRectMin;
+	if (any(ViewPixelPosition < 0.0f) || any(ViewPixelPosition >= ViewSize))
 	{
 		discard;
 	}
 
-	float4 Overlay = OverlayColorTexture.Load(int3((int2)RenderPixelPos, 0));
+	float4 Overlay = OverlayColorTexture.Load(int3((int2)ViewPixelPosition, 0));
 	if (Overlay.a <= 0.0f)
 	{
 		discard;

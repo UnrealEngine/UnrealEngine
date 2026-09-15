@@ -1013,14 +1013,21 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FDynamicMeshSelectables& FBaseDynamicMeshSelector::GetSelectables()
 {
 	checkf(TargetMesh.IsValid(), TEXT("FBaseDynamicMeshSelector used before Initialize / after Shutdown or Sleep"));
+
 	if (Selectables.IsValid() == false)
 	{
-		Selectables = MakePimpl<FDynamicMeshSelectables>([WeakMesh = TargetMesh]() -> const FDynamicMesh3*
-		{
-			UDynamicMesh* Mesh = WeakMesh.Get();
-			return Mesh != nullptr ? Mesh->GetMeshPtr() : nullptr;
-		});
+		Selectables = MakePimpl<FDynamicMeshSelectables>(
+			[WeakMesh = TargetMesh]() -> const FDynamicMesh3*
+			{
+				UDynamicMesh* Mesh = WeakMesh.Get();
+				return Mesh != nullptr ? Mesh->GetMeshPtr() : nullptr;
+			},
+			[this]() -> const FGroupTopology*
+			{
+				return GetGroupTopology();
+			});
 	}
+
 	return *Selectables;
 }
 

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectionTriangleVisibility.ush"
+
+float4x4 LocalToClip;
+float2 ViewSize;
+float2 ViewToUnscaledViewScale;
+
+int2 RegionMin;
+int2 RegionSize;
+
+uint NumSelectables;
+uint bHitBackFaces;
+float VoteRadiusSquared;
+
+Buffer<float> MeshPositions;
+Buffer<uint> TriangleVertices;
+Buffer<uint> SelectablePerTriangleCorner;
+
+Texture2D<uint> VisibilityTriangleIndex;
+
+RWStructuredBuffer<uint> OutVisibleSelectableMask;
+
+float2 GetTriangleCornerViewPixelPosition(uint TriangleCorner)
+{
+	const uint PositionOffset = TriangleVertices[TriangleCorner] * 3u;
+	const float3 Position = float3(
+		MeshPositions[PositionOffset], MeshPositions[PositionOffset + 1u], MeshPositions[PositionOffset + 2u]);
+
+	const float4 Clip = mul(float4(Position, 1.0f), LocalToClip);
+	return Clip.w > 1e-6f ? ClipToViewPixelPosition(Clip, ViewSize) : float2(-1e6f, -1e6f);
+}
+
+[numthreads(THREAD_GROUP_SIZE, THREAD_GROUP_SIZE, 1)]
+void SelectableVisibilityCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= (uint2)RegionSize))
+	{
+		return;
+	}
+
+	const int2 ViewPixelPosition = RegionMin + (int2)DispatchThreadId.xy;
+	const uint Packed = VisibilityTriangleIndex.Load(int3(ViewPixelPosition, 0));
+	const uint TriangleIndex = UnpackTriangleIndex(Packed);
+	if (TriangleIndex == NoTriangle || (bHitBackFaces == 0u && IsTriangleBackFacing(Packed)))
+	{
+		return;
+	}
+
+	const float2 PixelCenter = float2(ViewPixelPosition) + 0.5f;
+
+	for (uint CornerIndex = 0u; CornerIndex < 3u; ++CornerIndex)
+	{
+		const uint TriangleCorner = TriangleIndex * 3u + CornerIndex;
+		const uint SelectableIndex = SelectablePerTriangleCorner[TriangleCorner];
+
+		const float2 ToCorner = (PixelCenter - GetTriangleCornerViewPixelPosition(TriangleCorner)) * ViewToUnscaledViewScale;
+		if (SelectableIndex < NumSelectables && dot(ToCorner, ToCorner) <= VoteRadiusSquared)
+		{
+			InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
+		}
+	}
+}

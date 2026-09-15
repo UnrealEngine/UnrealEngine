@@ -9,12 +9,12 @@ namespace UE::Geometry
 
 struct FDynamicMeshSelectionPixelSpace
 {
-	FIntRect RenderViewRect;
+	FIntRect ViewRect;
 	FIntRect UnscaledViewRect;
 
 	bool IsValid() const
 	{
-		return RenderViewRect.Area() > 0 && UnscaledViewRect.Area() > 0;
+		return ViewRect.Area() > 0 && UnscaledViewRect.Area() > 0;
 	}
 };
 

@@ -1,0 +1,20 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+static const uint TriangleIndexMask = 0x7FFFFFFFu;
+static const uint BackFaceFlag = 0x80000000u;
+static const uint NoTriangle = TriangleIndexMask;
+
+uint UnpackTriangleIndex(uint Packed)
+{
+	return Packed & TriangleIndexMask;
+}
+
+bool IsTriangleBackFacing(uint Packed)
+{
+	return (Packed & BackFaceFlag) != 0u;
+}
+
+float2 ClipToViewPixelPosition(float4 ClipPosition, float2 ViewSize)
+{
+	return (ClipPosition.xy / ClipPosition.w * float2(0.5f, -0.5f) + 0.5f) * ViewSize;
+}

@@ -44,7 +44,9 @@ void UDynamicMeshSelectionVisualizerV2::SetEnabled(bool bEnabledIn)
 	{
 		return;
 	}
+
 	bEnabled = bEnabledIn;
+
 	if (ViewExtension.IsValid())
 	{
 		ViewExtension->SetVisible(IsPresented());
@@ -57,7 +59,9 @@ void UDynamicMeshSelectionVisualizerV2::SetInActiveTransformation(bool bInActive
 	{
 		return;
 	}
+
 	bInActiveTransformation = bInActiveTransformationIn;
+
 	if (ViewExtension.IsValid())
 	{
 		ViewExtension->SetVisible(IsPresented());
@@ -77,6 +81,7 @@ void UDynamicMeshSelectionVisualizerV2::SetStyle(const FGeometrySelectionVisuali
 	Style.HoverOverSelected.A = 1.0f;
 	Style.HoverOverUnselected.A = 1.0f;
 	Style.SoftSelected.A = 1.0f;
+
 	if (ViewExtension.IsValid())
 	{
 		ViewExtension->SetStyle(Style);
@@ -88,7 +93,6 @@ void UDynamicMeshSelectionVisualizerV2::HandleSelectablesChanged(
 {
 	if (IsDeformationOnlyChange(ChangeInfo))
 	{
-		Selectables.UploadPositions();
 		return;
 	}
 
@@ -137,6 +141,7 @@ void UDynamicMeshSelectionVisualizerV2::SetSelection(
 		{
 			SelectionMask = Selectables.MakeMask(Selection);
 		}
+
 		ViewExtension->SetSelection(MoveTemp(SelectionMask));
 	}
 
@@ -166,6 +171,7 @@ void UDynamicMeshSelectionVisualizerV2::SetHover(
 				HoverMask = Selectables.MakeMask(EmptyHover);
 			}
 		}
+
 		ViewExtension->SetHover(MoveTemp(HoverMask));
 	}
 
@@ -180,10 +186,11 @@ void UDynamicMeshSelectionVisualizerV2::SetSelectable(
 		return;
 	}
 
-	FDynamicMeshSelectableModeRenderDataPtr ModeRenderData;
+	FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 	if (FDynamicMeshSelectables::IsModeSupported(Mode))
 	{
-		ModeRenderData = Selectables.GetModeRenderData(Mode);
+		ModeRenderData = Selectables.GetModeData(Mode).RenderData;
 	}
+
 	ViewExtension->SetSelectable(MoveTemp(ModeRenderData));
 }

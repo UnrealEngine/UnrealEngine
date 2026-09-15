@@ -61,6 +61,7 @@ private:
 
 	UE::Geometry::EGeometrySelectionVisualizerDirtyFlags DirtyFlags =
 		UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::None;
+
 	bool bEnabled = false;
 	bool bInActiveTransformation = false;
 };

@@ -6,7 +6,6 @@
 #include "RenderGraphFwd.h"
 #include "SceneViewExtension.h"
 #include "Selection/DynamicMeshSelectables.h"
-#include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/GeometrySelectionVisualizer.h"
 
 namespace UE::Geometry
@@ -20,7 +19,7 @@ public:
 	void SetVisible(bool bVisible);
 	void SetStyle(const FGeometrySelectionVisualizerStyle& Style);
 	void SetLocalToWorld(const FTransform& LocalToWorld);
-	void SetSelectable(FDynamicMeshSelectableModeRenderDataPtr ModeRenderData);
+	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData);
 	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask);
 	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr Mask);
 
@@ -38,24 +37,27 @@ private:
 		bool bVisible = false;
 		FGeometrySelectionVisualizerStyle Style;
 		FTransform LocalToWorld = FTransform::Identity;
-		FDynamicMeshSelectableModeRenderDataPtr ModeRenderData;
+
+		FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
 
-		bool CanDraw() const
+		bool CanRenderOverlay_RenderThread() const
 		{
-			return bVisible && ModeRenderData.IsValid() && ModeRenderData->IsValid()
-				&& SelectionMask.IsValid() && HoverMask.IsValid();
+			return bVisible && ModeRenderData.IsValid() && ModeRenderData->AddOverlayPassesFunc
+				&& ModeRenderData->TrianglePositions.IsValid();
 		}
 	};
 
-	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor);
-	void DrawRenderables_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FDynamicMeshSelectionPixelSpace& PixelSpace,
-		FRDGTextureRef OverlayColor);
+	void RenderOverlay_RenderThread(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& View,
+		FRDGTextureRef SceneColor,
+		FRDGTextureRef SceneDepth);
 
 	FDisplayState DisplayState;
 	bool bDisplayDirty = false;
+
 	FDisplayState DisplayState_RenderThread;
 };
 
