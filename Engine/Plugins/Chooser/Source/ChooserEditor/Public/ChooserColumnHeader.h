@@ -2,13 +2,40 @@
 #pragma once
 
 #include "ObjectChooserWidgetFactories.h"
+#include "Templates/Function.h"
 #include "Widgets/SWidget.h"
 
+class IHasContextClass;
 class UChooserTable;
 struct FChooserColumnBase;
+struct FInstancedStruct;
 
 
 namespace UE::ChooserEditor
 {
+	// Identifies one chooser parameter slot to MakeParameterBindingWidget.
+	struct FParameterBindingWidgetArgs
+	{
+		// Transacted on when the menu writes a new binding.
+		UObject* TransactionObject = nullptr;
+
+		// Parameter base struct whose registered implementations the menu will offer.
+		const UStruct* ParameterBaseType = nullptr;
+
+		// The slot the chosen implementation is written into.
+		FInstancedStruct* Parameter = nullptr;
+
+		// Resolved when the menu is opened rather than up front, for callers whose context
+		// owner depends on another value the user can still change.
+		TFunction<const IHasContextClass*()> GetContextOwner;
+
+		// Called after the menu has written a new binding.
+		TFunction<void()> BindingChanged;
+	};
+
+	// Combo button which shows the implementation currently bound to a chooser parameter and
+	// offers the registered alternatives for its base type.
+	CHOOSEREDITOR_API TSharedRef<SWidget> MakeParameterBindingWidget(const FParameterBindingWidgetArgs& InArgs);
+
 	CHOOSEREDITOR_API TSharedRef<SWidget> MakeColumnHeaderWidget(UChooserTable* Chooser, FChooserColumnBase* Column, const FText& ColumnName,const FText& ColumnTooltip, const FSlateBrush* ColumnIcon, TSharedPtr<SWidget> DebugWidget, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged());
 }
