@@ -318,42 +318,53 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 			const bool bProcessOk = Generator->Process(Capture, RawOptions);
 			if (!bProcessOk)
 			{
-				// Map the lower-layer string to a classification label (C4 destructive read once).
-				const FString LastError = Generator->GetLastError();
-				// "Frame Resolver is NOT valid." is a capture-data / environment fault (the resolver could
-				// not be built from the CaptureData at all), NOT a "too few good frames" problem. Classify
-				// it distinctly and point recovery at the capture asset, not at re-shooting or loosening
-				// edge-blur threshold. Completed inline so this specific guidance is not overwritten by the
-				// shared raw-forwarding Fail() below.
-				if (LastError.Contains(TEXT("Frame Resolver")))
+				const TCHAR* Label = ErrorLabel::SolverError;
+				FMetaHumanCalibrationGeneratorError GeneratorError = Generator->GetLastErrorStruct();
+
+				FString Message = TEXT("Calibration failed.");
+				if (!GeneratorError.Message.IsEmpty())
 				{
-					Fail(ErrorLabel::FrameResolutionFailed,
-						TEXT("The frame resolver could not be built from this capture data - the capture asset itself is unusable, not the footage content. Re-ingest or repair the UFootageCaptureData asset (this is not fixed by adding frames or loosening the edge-blur percentage)."));
-					return;
+					Message = GeneratorError.Message;
 				}
 
-				const TCHAR* Label = ErrorLabel::SolverError;
-				if (LastError.Contains(TEXT("Not enough valid frames")))
+				switch (GeneratorError.Code)
 				{
-					Label = ErrorLabel::ChessboardNotFound;
-				}
-				else if (LastError.Contains(TEXT("No matching frames")))
-				{
-					Label = ErrorLabel::InsufficientFrames;
-				}
-				else if (LastError.Contains(TEXT("Invalid options")))
-				{
-					Label = ErrorLabel::InvalidOptions;
-				}
-				else if (LastError.Contains(TEXT("Invalid config")))
-				{
+				case EMetaHumanCalibrationGeneratorErrorCode::InvalidConfig:
 					Label = ErrorLabel::InvalidBoardConfig;
-				}
-				else if (LastError.Contains(TEXT("Failed to create")))
-				{
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::InvalidCaptureData:
+					Label = ErrorLabel::InvalidCaptureData;
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::InvalidOptions:
+					Label = ErrorLabel::InvalidOptions;
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::FrameResolutionFailed:
+					Label = ErrorLabel::FrameResolutionFailed;
+					Message = TEXT("The frame resolver could not be built from this capture data - the capture asset itself is unusable, not the footage content. Re-ingest or repair the UFootageCaptureData asset (this is not fixed by adding frames or loosening the edge-blur percentage).");
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::NoMatchingFrames:
+					Label = ErrorLabel::InsufficientFrames;
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::InsufficientFrames:
+					Label = ErrorLabel::ChessboardNotFound;
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::AssetCreationFailed:
 					Label = ErrorLabel::AssetResolutionFailed;
+					break;
+
+				case EMetaHumanCalibrationGeneratorErrorCode::CalibrationFailed:
+				case EMetaHumanCalibrationGeneratorErrorCode::None:
+				case EMetaHumanCalibrationGeneratorErrorCode::Unknown:
+					break;
 				}
-				Fail(Label, LastError.IsEmpty() ? TEXT("Failed to calibrate the footage.") : LastError);
+
+				Fail(Label, Message);
 				return;
 			}
 

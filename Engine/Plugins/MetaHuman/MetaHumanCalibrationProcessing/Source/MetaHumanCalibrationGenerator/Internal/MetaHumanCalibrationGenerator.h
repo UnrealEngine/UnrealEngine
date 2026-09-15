@@ -18,6 +18,35 @@ namespace UE::Wrappers
 class FMetaHumanStereoCalibrator;
 }
 
+UENUM(BlueprintType)
+enum class EMetaHumanCalibrationGeneratorErrorCode : uint8
+{
+	None,
+	InvalidConfig,
+	InvalidCaptureData,
+	InvalidOptions,
+	FrameResolutionFailed,
+	NoMatchingFrames,
+	InsufficientFrames,
+	CalibrationFailed,
+	AssetCreationFailed,
+	Unknown
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCalibrationGeneratorError
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman | Calibration Generator")
+	EMetaHumanCalibrationGeneratorErrorCode Code = EMetaHumanCalibrationGeneratorErrorCode::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman | Calibration Generator")
+	FString Message;
+
+	void Reset();
+};
+
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationGenerator : public UObject
 {
@@ -42,6 +71,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
 	UE_API FString GetLastError();
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	UE_API FMetaHumanCalibrationGeneratorError GetLastErrorStruct();
+
 	UE_API bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
@@ -51,7 +83,7 @@ private:
 
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
 	double LastRMSError = 0.0f;
-	FString ErrorMessage;
+	FMetaHumanCalibrationGeneratorError ErrorStruct;
 
 	bool bInitialized = false;
 	bool bCamerasConfigured = false;
