@@ -613,6 +613,77 @@ export type AuditLogEntry = {
 	properties?: Record<string, string | number | Record<string, string | number>>;
 }
 
+/** State of a collection whose declared indexes have not been fully applied yet */
+export type GetDatabasePendingUpdateResponse = {
+	collectionName: string;
+	missingIndexes: string[];
+	failedAttempts: number;
+	lastError?: string;
+	nextAttemptTime?: string;
+}
+
+/** An index build currently running on the database server */
+export type GetDatabaseActiveBuildResponse = {
+	collectionName: string;
+	indexNames: string[];
+	progressPercent?: number;
+	description?: string;
+}
+
+/** Database statistics, from dbStats */
+export type GetDatabaseStatsResponse = {
+	numCollections: number;
+	numDocuments: number;
+	dataSize: number;
+	storageSize: number;
+	numIndexes: number;
+	indexSize: number;
+}
+
+/** Cumulative operation counters since the database server started */
+export type GetDatabaseOpCountersResponse = {
+	insert: number;
+	query: number;
+	update: number;
+	delete: number;
+	getMore: number;
+	command: number;
+}
+
+/** Database performance counters, from serverStatus */
+export type GetDatabasePerfResponse = {
+	connectionsCurrent: number;
+	connectionsAvailable: number;
+	uptimeSeconds: number;
+	opCounters: GetDatabaseOpCountersResponse;
+}
+
+/** A completed database operation retained because it was among the slowest in the tracking window */
+export type GetDatabaseSlowOperationResponse = {
+	time: string;
+	durationMs: number;
+	command: string;
+	collection: string;
+	attribution?: string;
+	user: string;
+	method: string;
+	route: string;
+	traceId: string;
+}
+
+/** State of background index creation and any in-progress index builds */
+export type GetDatabaseStateResponse = {
+	numCollections: number;
+	indexBuildEnabled: boolean;
+	autoResolveDuplicates: boolean;
+	pendingUpdates: GetDatabasePendingUpdateResponse[];
+	activeBuilds: GetDatabaseActiveBuildResponse[];
+	activeBuildsAvailable: boolean;
+	stats?: GetDatabaseStatsResponse;
+	perf?: GetDatabasePerfResponse;
+	slowOperations: GetDatabaseSlowOperationResponse[];
+}
+
 
 /**Parameters to create a pool */
 export type CreatePoolRequest = {

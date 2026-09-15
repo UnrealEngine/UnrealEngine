@@ -134,6 +134,61 @@ namespace HordeServer
 		public bool MongoMigrationsAutoUpgrade { get; set; } = false;
 
 		/// <summary>
+		/// Whether to create collection indexes in the background after startup. Intended as an emergency
+		/// switch; disabling leaves missing indexes missing (queries still work, but may scan) until re-enabled.
+		/// </summary>
+		public bool MongoIndexBuildEnabled { get; set; } = true;
+
+		/// <summary>
+		/// Maximum time an operation on a collection with unique indexes waits for those indexes to be
+		/// confirmed before proceeding anyway. Bounds the window in which duplicate documents could be
+		/// inserted while a unique index is still being created. Index creation is otherwise fully
+		/// asynchronous and never blocks collection operations.
+		/// </summary>
+		public TimeSpan MongoUniqueIndexWaitTime { get; set; } = TimeSpan.FromSeconds(30.0);
+
+		/// <summary>
+		/// Whether a unique index build which fails on duplicate documents automatically moves all but the
+		/// newest duplicate of each key to a sibling .DuplicateQuarantine collection and retries the build.
+		/// When disabled, the failure is reported through the server status service and the duplicates must
+		/// be removed manually.
+		/// </summary>
+		public bool MongoIndexAutoResolveDuplicates { get; set; } = true;
+
+		/// <summary>
+		/// Interval between database diagnostics passes: statistics, performance and activity entries in the
+		/// server log, and telemetry emission when <see cref="MongoTelemetryEnabled"/> is set. One instance
+		/// cluster-wide emits per interval. Zero disables the cadence; the database status endpoint still
+		/// reports live statistics on demand.
+		/// </summary>
+		public TimeSpan MongoDiagnosticsInterval { get; set; } = TimeSpan.FromHours(1.0);
+
+		/// <summary>
+		/// Database operations running longer than this are reported to the database audit log as warnings.
+		/// Detection samples $currentOp once a minute, from one instance cluster-wide. Zero disables the
+		/// check.
+		/// </summary>
+		public TimeSpan MongoSlowOperationTime { get; set; } = TimeSpan.FromSeconds(30.0);
+
+		/// <summary>
+		/// Whether database operations issued while serving a request are stamped with a comment naming the
+		/// authenticated user or service account, the route, and the trace id, making them attributable in
+		/// currentOp and the slow-operation warnings. Stamping only activates after a startup probe confirms
+		/// the database accepts operation comments.
+		/// </summary>
+		public bool MongoOperationComments { get; set; } = true;
+
+		/// <summary>
+		/// Whether database diagnostics (statistics, per-collection statistics, per-caller operation
+		/// aggregates, slow operations) are emitted as telemetry events through the analytics pipeline.
+		/// Off by default because the analytics pipeline forwards events to every enabled sink and these
+		/// events attribute database load to individual users; enable it in environments where a sink
+		/// (e.g. ClickHouse) is meant to receive them. Audit logging and the database status endpoint are
+		/// unaffected by this setting.
+		/// </summary>
+		public bool MongoTelemetryEnabled { get; set; } = false;
+
+		/// <summary>
 		/// Shutdown the current server process if memory usage reaches this threshold (specified in MB)
 		///
 		/// Usually set to 80-90% of available memory to avoid CLR heap using all of it.

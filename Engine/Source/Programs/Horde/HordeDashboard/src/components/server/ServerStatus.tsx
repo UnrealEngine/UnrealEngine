@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { DetailsList, DetailsListLayoutMode, FontIcon, IColumn, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
+import { getHordePlugins } from "hordePlugins";
 import { observer } from "mobx-react-lite";
 import React, { useEffect } from "react";
 import backend from "../../backend";
-import { ServerStatusResponse, ServerStatusResult, ServerStatusSubsystem } from "../../backend/Api";
+import { AuthMethod, ServerStatusResponse, ServerStatusResult, ServerStatusSubsystem } from "../../backend/Api";
 import { PollBase } from "../../backend/PollBase";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getShortNiceTime } from "../../base/utilities/timeUtils";
@@ -69,6 +70,28 @@ const ServerPanel: React.FC = observer(() => {
 
    const statusColors = dashboard.getStatusColors();
    const perforceServerUrl = "/perforce/servers"
+   const databaseAuditUrl = "/audit/database"
+
+   // The MongoIndexes subsystem is folded into the MongoDB row rather than shown separately; the row
+   // reflects the worse of the two states and links to the database audit log
+   const severity = (result?: ServerStatusResult) => {
+      switch (result) {
+         case ServerStatusResult.Unhealthy: return 3;
+         case ServerStatusResult.Degraded: return 2;
+         case ServerStatusResult.Healthy: return 1;
+         default: return 0;
+      }
+   };
+   const mongoIndexes = handler.status.statuses.find(s => s.name === "MongoIndexes");
+   const mongoIndexesUpdate = mongoIndexes?.updates.length ? mongoIndexes.updates[0] : undefined;
+
+   const effectiveUpdate = (status: ServerStatusSubsystem) => {
+      const update = status.updates.length > 0 ? status.updates[0] : undefined;
+      if (status.name === "MongoDB" && severity(mongoIndexesUpdate?.result) > severity(update?.result)) {
+         return mongoIndexesUpdate;
+      }
+      return update;
+   };
 
    const columns = [
       {
@@ -76,7 +99,7 @@ const ServerPanel: React.FC = observer(() => {
 
             let color = statusColors.get(StatusColor.Skipped)!;
 
-            const update = status.updates.length > 0 ? status.updates[0] : undefined;
+            const update = effectiveUpdate(status);
             if (update) {
                if (update.result === ServerStatusResult.Healthy) {
                   color = statusColors.get(StatusColor.Success)!;
@@ -89,9 +112,17 @@ const ServerPanel: React.FC = observer(() => {
                }
             }
 
+            let name = <Text variant="small">{status.name}</Text>;
+            if (status.name === "Perforce") {
+               name = <Link to={perforceServerUrl}>{name}</Link>;
+            }
+            else if (status.name === "MongoDB") {
+               name = <Link to={databaseAuditUrl}>{name}</Link>;
+            }
+
             return <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }} verticalFill>
                <FontIcon style={{ color: color, fontSize: 13 }} iconName="Square" />
-               {status.name === "Perforce" ? <Link to={perforceServerUrl}><Text variant="small">{status.name}</Text></Link> : <Text variant="small">{status.name}</Text>}
+               {name}
             </Stack>
 
          }
@@ -99,7 +130,7 @@ const ServerPanel: React.FC = observer(() => {
       {
          key: 'column_status', name: 'Status', minWidth: 180, maxWidth: 180, isResizable: false, onRender: (status: ServerStatusSubsystem) => {
 
-            const update = status.updates.length > 0 ? status.updates[0] : undefined;
+            const update = effectiveUpdate(status);
             if (!update) {
                return <Stack horizontalAlign="start" verticalAlign="center" verticalFill>
                   <Text>No Status</Text>
@@ -112,7 +143,7 @@ const ServerPanel: React.FC = observer(() => {
       },
       {
          key: 'column_time', name: 'Time', minWidth: 240, maxWidth: 240, isResizable: false, onRender: (status: ServerStatusSubsystem) => {
-            const update = status.updates.length > 0 ? status.updates[0] : undefined;
+            const update = effectiveUpdate(status);
             if (!update) {
                return null;
             }
@@ -123,7 +154,7 @@ const ServerPanel: React.FC = observer(() => {
          }
       }, {
          key: 'column_message', name: 'Message', minWidth: 120, isResizable: false, isMultline: true, onRender: (status: ServerStatusSubsystem) => {
-            const update = status.updates.length > 0 ? status.updates[0] : undefined;
+            const update = effectiveUpdate(status);
             if (!update) {
                return null;
             }
@@ -132,14 +163,24 @@ const ServerPanel: React.FC = observer(() => {
                return null;
             }
 
+            let message = <Text>{update.message ?? ""}</Text>;
+            if (status.name === "Perforce") {
+               message = <Text>{update.message.replace(/\.$/, ",") ?? ""} see <Link to={perforceServerUrl}>server status</Link>.</Text>;
+            }
+            else if (status.name === "MongoDB") {
+               // Insights endpoints are admin-only, so the link only shows for admins
+               const insightsEnabled = (dashboard.hordeGenericAdmin || dashboard.authMethod === AuthMethod.Anonymous) && getHordePlugins().find(p => p.id === "structuredanalytics")?.enabled;
+               message = <Text>{update.message.replace(/\.$/, ",") ?? ""} see <Link to={databaseAuditUrl}>audit log</Link>{!!insightsEnabled && <span> or <Link to="/structuredanalytics/database">database insights</Link></span>}.</Text>;
+            }
+
             return <TooltipHost content={update.message} styles={{ root: { display: 'inline-block' } }} ><Stack horizontalAlign="start" verticalAlign="center" verticalFill>
-               {status.name === "Perforce" ? <Text>{update.message.replace(/\.$/, ",") ?? ""} see <Link to={perforceServerUrl}>server status</Link>.</Text> : <Text>{update.message ?? ""}</Text>}
+               {message}
             </Stack></TooltipHost>;
          }
       }
    ];
 
-   let status = handler.status?.statuses;
+   let status = handler.status?.statuses.filter(s => s.name !== "MongoIndexes");
 
    status = status.sort((a, b) => {
       return a.name.localeCompare(b.name)

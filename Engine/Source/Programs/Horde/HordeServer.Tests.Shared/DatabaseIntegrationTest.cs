@@ -374,17 +374,16 @@ namespace HordeServer.Tests
 			{
 				if (s_globalMongoService == null)
 				{
-					IRedisService redisService = GetRedisServiceSingleton();
 					_mongoInstance = new MongoInstance();
-					
+
 					ServerSettings ss = new()
 					{
 						MongoDatabaseName = _mongoInstance.DatabaseName,
 						MongoConnectionString = _mongoInstance.ConnectionString
 					};
-					
+
 					MongoCommandTracer mongoTracer = new(OpenTelemetryTracers.MongoDb, _loggerFactory.CreateLogger<MongoCommandTracer>());
-					s_globalMongoService = new MongoService(Options.Create(ss), redisService, mongoTracer, OpenTelemetryTracers.Horde, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
+					s_globalMongoService = new MongoService(Options.Create(ss), mongoTracer, OpenTelemetryTracers.Horde, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
 				}
 
 				if (_mongoService == null)
@@ -393,6 +392,18 @@ namespace HordeServer.Tests
 				}
 			}
 			return _mongoService;
+		}
+
+		/// <summary>
+		/// Gets the process-wide real <see cref="MongoService"/> backing the per-test scoped services. Needed by
+		/// tests exercising index registration and gating, which <see cref="TestScopedMongoService"/> bypasses;
+		/// everything else should use <see cref="GetMongoServiceSingleton"/>. Collections obtained from this
+		/// service live in the shared database and are NOT cleaned up between tests - use unique names.
+		/// </summary>
+		public MongoService GetRealMongoService()
+		{
+			GetMongoServiceSingleton();
+			return s_globalMongoService!;
 		}
 
 		public IRedisService GetRedisServiceSingleton()

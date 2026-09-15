@@ -24,6 +24,7 @@ namespace HordeServer.Jobs.TestData
 		readonly IOptionsMonitor<BuildServerConfig> _settings;
 		readonly ITicker _ticker;
 		readonly ILogger<TestDataService> _logger;
+		bool _upgradedTestData;
 
 		/// <summary>
 		/// TestData service constructor
@@ -41,15 +42,6 @@ namespace HordeServer.Jobs.TestData
 		public async Task StartAsync(CancellationToken cancellationToken)
 		{
 			await _ticker.StartAsync();
-
-			try
-			{
-				await _testData.UpgradeAsync(cancellationToken);
-			}
-			catch (Exception ex)
-			{
-				_logger.LogError(ex, "Exception while upgrading test data collection: {Message}", ex.Message);
-			}
 		}
 
 		/// <inheritdoc/>
@@ -71,6 +63,21 @@ namespace HordeServer.Jobs.TestData
 		{
 			if (!stoppingToken.IsCancellationRequested)
 			{
+				// Upgrade on the first tick this process runs rather than in StartAsync; hosted services complete
+				// startup before the server binds its ports, and scanning for unversioned documents can be slow on
+				// a large collection, so it must not hold up boot.
+				if (!_upgradedTestData)
+				{
+					_upgradedTestData = true;
+					try
+					{
+						await _testData.UpgradeAsync(stoppingToken);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Exception while upgrading test data collection: {Message}", ex.Message);
+					}
+				}
 				try
 				{
 					await _testData.UpdateAsync(_settings.CurrentValue.TestDataRetainMonths, stoppingToken);

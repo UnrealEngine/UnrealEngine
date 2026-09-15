@@ -38,6 +38,7 @@ import { ArtifactRedirector } from './components/artifacts/ArtifactsRedirector';
 import { DocView } from './components/docs/DocView';
 import { JobDetailViewV2 } from './components/jobDetailsV2/JobDetailViewV2';
 import { PreflightConfigRedirector } from './components/preflights/PreflightConfigCheckRedirector';
+import { DatabaseAuditView } from './components/server/DatabaseView';
 import { ServerStatusView } from './components/server/ServerStatus';
 import { StorageView } from './components/storage/StorageView';
 import { HordeSetupView } from './components/setup/HordeSetupView';
@@ -168,6 +169,7 @@ const Main: React.FC = () => {
                { path: "storage", element: <StorageView /> },
                { path: "devices", element: <DeviceView /> },
                { path: "audit/agent/:agentId", element: <AuditLogView /> },
+               { path: "audit/database", element: <DatabaseAuditView /> },
                { path: "audit/issue/:issueId", element: <AuditLogView /> },
                { path: "audit/device/:deviceId", element: <AuditLogView /> },
                { path: "audit/job/:jobId", element: <AuditLogView /> },

@@ -287,3 +287,85 @@ export async function previewMigration(request: CreateTelemetrySchemaRequest): P
 }
 
 // #endregion -- Telemetry Schema Request APIs --
+
+// #region -- Database Insights Types --
+
+/**
+ * Aggregated database load for one user or service account over a query window.
+ * Mirrors the server's `DatabaseConsumerSummary`.
+ */
+export type DatabaseConsumerSummary = {
+    user: string;
+    opCount: number;
+    totalDurationMs: number;
+    maxDurationMs: number;
+    numRoutes: number;
+    numCollections: number;
+};
+
+/**
+ * Aggregated database load for one (user, REST route, collection, command) pairing —
+ * the mapping from an API surface to the database work it drives. Mirrors the
+ * server's `DatabaseQuerySummary`.
+ */
+export type DatabaseQuerySummary = {
+    user: string;
+    method: string;
+    route: string;
+    collection: string;
+    command: string;
+    opCount: number;
+    totalDurationMs: number;
+    maxDurationMs: number;
+};
+
+/**
+ * One recorded slow database operation. Mirrors the server's
+ * `DatabaseSlowOperationTelemetry` record.
+ */
+export type DatabaseSlowOperation = {
+    completedAt: string;
+    durationMs: number;
+    command: string;
+    collection: string;
+    user: string;
+    method: string;
+    route: string;
+    traceId: string;
+};
+
+// #endregion -- Database Insights Types --
+
+// #region -- Database Insights Request APIs --
+
+const DATABASE_ROOT = `/api/v1/structuredanalytics/database`;
+
+/**
+ * Gets the top database consumers — users and service accounts ranked by total
+ * operation time. Admin-only; the server returns 403 otherwise.
+ */
+export async function getDatabaseConsumers(minDate?: string, maxDate?: string, count?: number): Promise<DatabaseConsumerSummary[]> {
+    const response = await backend.fetch.get(`${DATABASE_ROOT}/consumers`, { params: { minDate, maxDate, count } });
+    return response.data as DatabaseConsumerSummary[];
+}
+
+/**
+ * Gets the most expensive (user, REST route, collection, command) pairings by
+ * total operation time. Pass `user` to drill into one caller. Admin-only; the
+ * server returns 403 otherwise.
+ */
+export async function getDatabaseQueries(minDate?: string, maxDate?: string, user?: string, count?: number): Promise<DatabaseQuerySummary[]> {
+    const response = await backend.fetch.get(`${DATABASE_ROOT}/queries`, { params: { minDate, maxDate, user, count } });
+    return response.data as DatabaseQuerySummary[];
+}
+
+/**
+ * Gets the slowest recorded database operations, filtered on completion time.
+ * Admin-only; the server returns 403 otherwise.
+ */
+export async function getDatabaseSlowOps(minDate?: string, maxDate?: string, count?: number): Promise<DatabaseSlowOperation[]> {
+    const response = await backend.fetch.get(`${DATABASE_ROOT}/slowops`, { params: { minDate, maxDate, count } });
+    return response.data as DatabaseSlowOperation[];
+}
+
+// #endregion -- Database Insights Request APIs --

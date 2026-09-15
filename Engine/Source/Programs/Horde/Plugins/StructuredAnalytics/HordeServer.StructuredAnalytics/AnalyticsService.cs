@@ -9,6 +9,7 @@ using HordeServer.Agents;
 using HordeServer.Agents.Leases;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Telemetry;
 using HordeServer.VersionControl.Perforce;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,7 @@ namespace HordeServer.Analytics
 			ColumnHandlers.RegisterDapperColumnMapping<IssueSpanTelemetry>();
 			ColumnHandlers.RegisterDapperColumnMapping<LeaseCompleteTelemetry>();
 			ColumnHandlers.RegisterDapperColumnMapping<AgentTelemetry>();
+			ColumnHandlers.RegisterDapperColumnMapping<DatabaseSlowOperationTelemetry>();
 		}
 
 		#region -- Public API --
@@ -592,6 +594,190 @@ namespace HordeServer.Analytics
 					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
 					{
 						results = reader.Parse<AgentTelemetry>().AsList();
+						await reader.CloseAsync();
+					}
+				}
+			}
+
+			return results;
+		}
+
+		/// <summary>
+		/// Obtains the top database consumers — users and service accounts ranked by total operation time —
+		/// by grouping the per-interval operation aggregates over the requested window. Admin-facing; rows
+		/// carry usernames.
+		/// </summary>
+		/// <param name="minDate">Earliest record timestamp to include, or null for no lower bound.</param>
+		/// <param name="maxDate">Latest record timestamp to include, or null for no upper bound.</param>
+		/// <param name="count">Maximum number of consumers to return.</param>
+		/// <param name="cancellationToken">The cancellation token.</param>
+		/// <returns>Consumers ordered by total operation time, descending.</returns>
+		public async Task<List<DatabaseConsumerSummary>> GetDatabaseConsumersAsync(DateTime? minDate, DateTime? maxDate, int count, CancellationToken cancellationToken)
+		{
+			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+
+			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
+				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, ">=", DbType.DateTime)
+				.AndIfNotNull(maxDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, "<=", DbType.DateTime)
+				.Build();
+
+			List<DatabaseConsumerSummary> results = [];
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			{
+				using (DbCommand cmd = dbConnection.CreateCommand())
+				{
+					whereClause.ApplyTo(cmd);
+
+					// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
+					// reader returns Int64 regardless of the backend's unsigned count types.
+					string sql = $@"
+						SELECT
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+							CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
+							sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
+							max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs,
+							CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route}) AS BIGINT) AS NumRoutes,
+							CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection}) AS BIGINT) AS NumCollections
+						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
+						{whereClause.Clause}
+						GROUP BY {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User}
+						ORDER BY TotalDurationMs DESC
+						LIMIT {recordCount}";
+
+#pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandText = sql;
+#pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandType = CommandType.Text;
+
+					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+					{
+						results = reader.Parse<DatabaseConsumerSummary>().AsList();
+						await reader.CloseAsync();
+					}
+				}
+			}
+
+			return results;
+		}
+
+		/// <summary>
+		/// Obtains the most expensive (user, REST route, collection, command) pairings by total operation
+		/// time over the requested window — the mapping from an API surface to the database work it drives.
+		/// Pass <paramref name="user"/> to drill into one caller. Admin-facing; rows carry usernames.
+		/// </summary>
+		/// <param name="minDate">Earliest record timestamp to include, or null for no lower bound.</param>
+		/// <param name="maxDate">Latest record timestamp to include, or null for no upper bound.</param>
+		/// <param name="user">Restricts results to one user or service account when set.</param>
+		/// <param name="count">Maximum number of pairings to return.</param>
+		/// <param name="cancellationToken">The cancellation token.</param>
+		/// <returns>Pairings ordered by total operation time, descending.</returns>
+		public async Task<List<DatabaseQuerySummary>> GetDatabaseQueriesAsync(DateTime? minDate, DateTime? maxDate, string? user, int count, CancellationToken cancellationToken)
+		{
+			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+
+			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
+				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, ">=", DbType.DateTime)
+				.AndIfNotNull(maxDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, "<=", DbType.DateTime)
+				.AndIfNotEmpty(user, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User)
+				.Build();
+
+			List<DatabaseQuerySummary> results = [];
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			{
+				using (DbCommand cmd = dbConnection.CreateCommand())
+				{
+					whereClause.ApplyTo(cmd);
+
+					// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
+					// reader returns Int64 regardless of the backend's unsigned count types.
+					string sql = $@"
+						SELECT
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command},
+							CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
+							sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
+							max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs
+						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
+						{whereClause.Clause}
+						GROUP BY
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
+							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command}
+						ORDER BY TotalDurationMs DESC
+						LIMIT {recordCount}";
+
+#pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandText = sql;
+#pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandType = CommandType.Text;
+
+					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+					{
+						results = reader.Parse<DatabaseQuerySummary>().AsList();
+						await reader.CloseAsync();
+					}
+				}
+			}
+
+			return results;
+		}
+
+		/// <summary>
+		/// Obtains the slowest recorded database operations over the requested window, filtered on the
+		/// operation's completion time rather than the batched emission timestamp. Admin-facing; rows
+		/// carry usernames.
+		/// </summary>
+		/// <param name="minDate">Earliest completion time to include, or null for no lower bound.</param>
+		/// <param name="maxDate">Latest completion time to include, or null for no upper bound.</param>
+		/// <param name="count">Maximum number of operations to return.</param>
+		/// <param name="cancellationToken">The cancellation token.</param>
+		/// <returns>Operations ordered by duration, descending.</returns>
+		public async Task<List<DatabaseSlowOperationTelemetry>> GetDatabaseSlowOpsAsync(DateTime? minDate, DateTime? maxDate, int count, CancellationToken cancellationToken)
+		{
+			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+
+			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
+				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt, ">=", DbType.DateTime)
+				.AndIfNotNull(maxDate, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt, "<=", DbType.DateTime)
+				.Build();
+
+			List<DatabaseSlowOperationTelemetry> results = [];
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			{
+				using (DbCommand cmd = dbConnection.CreateCommand())
+				{
+					whereClause.ApplyTo(cmd);
+
+					string sql = $@"
+						SELECT
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.EventName},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaVersion},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Command},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Collection},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.User},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Method},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Route},
+							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TraceId}
+						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TableName)}
+						{whereClause.Clause}
+						ORDER BY {HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs} DESC
+						LIMIT {recordCount}";
+
+#pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandText = sql;
+#pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
+					cmd.CommandType = CommandType.Text;
+
+					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+					{
+						results = reader.Parse<DatabaseSlowOperationTelemetry>().AsList();
 						await reader.CloseAsync();
 					}
 				}

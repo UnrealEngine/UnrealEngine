@@ -15,9 +15,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Redis.Utility;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
@@ -28,14 +28,43 @@ using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
 using MongoDB.Driver.Linq;
 using OpenTelemetry.Trace;
-using StackExchange.Redis;
 
 namespace HordeServer.Server
 {
 	/// <summary>
-	/// Task used to update indexes
+	/// Indexes declared for a collection, queued for creation by <see cref="MongoMaintenanceService"/>. Collection
+	/// operations are not blocked on index creation; collections declaring unique indexes receive a shared
+	/// task which waits (with a bounded cap) until those indexes are confirmed to exist.
 	/// </summary>
-	record class MongoUpgradeTask(Func<CancellationToken, Task> UpgradeAsync, TaskCompletionSource CompletionSource);
+	sealed class MongoIndexRegistration
+	{
+		/// <summary>
+		/// Name of the collection
+		/// </summary>
+		public string CollectionName { get; }
+
+		/// <summary>
+		/// Indexes declared for the collection
+		/// </summary>
+		public IReadOnlyList<MongoIndex> Indexes { get; }
+
+		/// <summary>
+		/// Completed once every unique index in <see cref="Indexes"/> is known to exist in the database
+		/// </summary>
+		public TaskCompletionSource UniqueIndexesReady { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		/// <summary>
+		/// Task gating operations on the collection. Completed for collections without unique indexes;
+		/// otherwise a shared bounded wait on <see cref="UniqueIndexesReady"/> which never faults.
+		/// </summary>
+		public Task ReadyTask { get; set; } = Task.CompletedTask;
+
+		public MongoIndexRegistration(string collectionName, IReadOnlyList<MongoIndex> indexes)
+		{
+			CollectionName = collectionName;
+			Indexes = indexes;
+		}
+	}
 
 	/// <summary>
 	/// Singleton for accessing the database
@@ -60,7 +89,32 @@ namespace HordeServer.Server
 		/// <summary>
 		/// Settings for the application
 		/// </summary>
-		ServerSettings Settings { get; }
+		internal ServerSettings Settings { get; }
+
+		/// <summary>
+		/// Reader for index registrations queued by <see cref="GetCollection{T}(String, IEnumerable{MongoIndex{T}})"/>,
+		/// drained by <see cref="MongoMaintenanceService"/>
+		/// </summary>
+		internal ChannelReader<MongoIndexRegistration> IndexRegistrations => _indexRegistrations.Reader;
+
+		/// <summary>
+		/// Task which completes with true if this server version is allowed to update the database schema
+		/// </summary>
+		internal Task<bool> SchemaVersionTask => _setSchemaVersionTask;
+
+		/// <summary>
+		/// Number of collections which have registered indexes
+		/// </summary>
+		internal int RegisteredCollectionCount
+		{
+			get
+			{
+				lock (_registeredCollections)
+				{
+					return _registeredCollections.Count;
+				}
+			}
+		}
 
 		/// <summary>
 		/// Logger for this instance
@@ -102,15 +156,9 @@ namespace HordeServer.Server
 		/// </summary>
 		const int DefaultMongoPort = 27017;
 
-		static readonly RedisKey s_schemaLockKey = new RedisKey("server/schema-upgrade/lock");
-
 		readonly MongoClient _client;
-		readonly IRedisService _redisService;
-#pragma warning disable CA2213 // Disposable fields should be disposed
-		readonly SemaphoreSlim _upgradeSema = new SemaphoreSlim(1);
-#pragma warning restore CA2213 // Disposable fields should be disposed
-		CancellationTokenSource _upgradeCancellationSource = new CancellationTokenSource();
-		readonly Dictionary<string, Task> _collectionUpgradeTasks = new Dictionary<string, Task>(StringComparer.Ordinal);
+		readonly Channel<MongoIndexRegistration> _indexRegistrations = Channel.CreateUnbounded<MongoIndexRegistration>();
+		readonly Dictionary<string, MongoIndexRegistration> _registeredCollections = new Dictionary<string, MongoIndexRegistration>(StringComparer.Ordinal);
 		readonly Task<bool> _setSchemaVersionTask;
 
 		static string? s_existingInstance;
@@ -118,7 +166,7 @@ namespace HordeServer.Server
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public MongoService(IOptions<ServerSettings> settingsSnapshot, IRedisService redisService, MongoCommandTracer mongoTracer, Tracer tracer, ILogger<MongoService> logger, ILoggerFactory loggerFactory)
+		public MongoService(IOptions<ServerSettings> settingsSnapshot, MongoCommandTracer mongoTracer, Tracer tracer, ILogger<MongoService> logger, ILoggerFactory loggerFactory)
 		{
 			if (s_existingInstance != null)
 			{
@@ -128,7 +176,6 @@ namespace HordeServer.Server
 			s_existingInstance = Environment.StackTrace;
 
 			Settings = settingsSnapshot.Value;
-			_redisService = redisService;
 			_tracer = tracer;
 			_logger = logger;
 			_loggerFactory = loggerFactory;
@@ -186,6 +233,8 @@ namespace HordeServer.Server
 					{
 						mongoTracer.Register(clusterBuilder);
 					}
+
+					MongoOperationTracker.Instance.Register(clusterBuilder);
 				};
 
 				mongoSettings.SslSettings = new SslSettings();
@@ -225,26 +274,7 @@ namespace HordeServer.Server
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
-			if (_upgradeCancellationSource != null)
-			{
-				await _upgradeCancellationSource.CancelAsync();
-
-				if (_collectionUpgradeTasks.Count > 0)
-				{
-					_logger.LogInformation("Waiting for upgrade tasks to cancel...");
-					try
-					{
-						await Task.WhenAll(_collectionUpgradeTasks.Values);
-					}
-					catch (Exception ex)
-					{
-						_logger.LogInformation(ex, "Discarded upgrade task exception: {Message}", ex.Message);
-					}
-				}
-
-				_upgradeCancellationSource.Dispose();
-				_upgradeCancellationSource = null!;
-			}
+			_indexRegistrations.Writer.TryComplete();
 
 			if (_mongoProcess != null)
 			{
@@ -288,7 +318,6 @@ namespace HordeServer.Server
 				_mongoProcessGroup = null;
 			}
 
-			//_upgradeSema.Dispose();
 			s_existingInstance = null;
 		}
 
@@ -577,147 +606,55 @@ namespace HordeServer.Server
 		/// <inheritdoc/>
 		public IMongoCollection<T> GetCollection<T>(string name, IEnumerable<MongoIndex<T>> indexes)
 		{
-			IMongoCollection<T> collection = Database.GetCollection<T>(name);
+			Task readyTask = Task.CompletedTask;
 
-			Task? upgradeTask = Task.CompletedTask;
-			if (indexes.Any())
+			MongoIndex<T>[] indexesCopy = indexes.ToArray();
+			if (indexesCopy.Length > 0)
 			{
-				lock (_collectionUpgradeTasks)
+				MongoIndexRegistration? registration;
+				lock (_registeredCollections)
 				{
-					if (!_collectionUpgradeTasks.TryGetValue(name, out upgradeTask))
+					if (!_registeredCollections.TryGetValue(name, out registration))
 					{
-						_logger.LogDebug("Queuing update for collection {Name}", name);
+						_logger.LogDebug("Queuing index update for collection {Name}", name);
 
-						MongoIndex<T>[] indexesCopy = indexes.ToArray();
-						upgradeTask = Task.Run(() => UpdateIndexesAsync(name, collection, indexesCopy, CancellationToken.None));
+						registration = new MongoIndexRegistration(name, indexesCopy);
+						if (indexesCopy.Any(x => x.Unique))
+						{
+							registration.ReadyTask = WaitForUniqueIndexesAsync(registration);
+						}
 
-						_collectionUpgradeTasks.Add(name, upgradeTask);
+						_registeredCollections.Add(name, registration);
+						_indexRegistrations.Writer.TryWrite(registration);
 					}
 				}
+				readyTask = registration.ReadyTask;
 			}
 
-			return new MongoTracingCollection<T>(Database.GetCollection<T>(name), upgradeTask, _tracer);
+			return new MongoTracingCollection<T>(Database.GetCollection<T>(name), readyTask, _tracer);
 		}
 
-		private async Task UpdateIndexesAsync<T>(string collectionName, IMongoCollection<T> collection, MongoIndex<T>[] newIndexes, CancellationToken cancellationToken)
+		/// <summary>
+		/// Waits until a collection's unique indexes are confirmed to exist, bounded by
+		/// <see cref="ServerSettings.MongoUniqueIndexWaitTime"/>. Shared by every operation on the collection;
+		/// never faults, so a timeout degrades to un-gated operation rather than failing every call.
+		/// </summary>
+		async Task WaitForUniqueIndexesAsync(MongoIndexRegistration registration)
 		{
-			// Check we're allowed to upgrade the DB
-			if (!await _setSchemaVersionTask)
+			try
 			{
-				return;
+				await registration.UniqueIndexesReady.Task.WaitAsync(Settings.MongoUniqueIndexWaitTime);
 			}
-
-			int attemptIdx = 1;
-			for (; ; )
+			catch (TimeoutException)
 			{
-				try
-				{
-					await UpdateIndexesInternalAsync<T>(collectionName, collection, newIndexes, cancellationToken);
-					break;
-				}
-				catch (Exception ex) when (attemptIdx < 3)
-				{
-					_logger.LogError(ex, "Error updating indexes ({Message}) - retrying (attempt {Attempt})", ex.Message, attemptIdx);
-					attemptIdx++;
-				}
+				string indexNames = String.Join(", ", registration.Indexes.Where(x => x.Unique).Select(x => x.Name));
+				_logger.LogWarning("Timed out after {WaitTime} waiting for unique indexes on collection {CollectionName} ({IndexNames}); allowing operations to proceed.", Settings.MongoUniqueIndexWaitTime, registration.CollectionName, indexNames);
 			}
-		}
-
-		private async Task UpdateIndexesInternalAsync<T>(string collectionName, IMongoCollection<T> collection, MongoIndex<T>[] newIndexes, CancellationToken cancellationToken)
-		{
-			// Find all the current indexes, excluding the default
-			Dictionary<string, MongoIndex> nameToExistingIndex = new Dictionary<string, MongoIndex>(StringComparer.Ordinal);
-			using (IAsyncCursor<BsonDocument> cursor = await collection.Indexes.ListAsync(cancellationToken))
+			catch (Exception ex)
 			{
-				while (await cursor.MoveNextAsync(cancellationToken))
-				{
-					foreach (BsonDocument document in cursor.Current)
-					{
-						MongoIndex indexDocument = BsonSerializer.Deserialize<MongoIndex>(document);
-						if (!indexDocument.Name.Equals("_id_", StringComparison.Ordinal))
-						{
-							nameToExistingIndex.Add(indexDocument.Name, indexDocument);
-						}
-					}
-				}
-			}
-
-			// Figure out which indexes to drop
-			List<MongoIndex<T>> createIndexes = new List<MongoIndex<T>>();
-			HashSet<string> removeIndexNames = new HashSet<string>(nameToExistingIndex.Keys, StringComparer.Ordinal);
-			foreach (MongoIndex<T> newIndex in newIndexes)
-			{
-				MongoIndex? existingIndex;
-				if (nameToExistingIndex.TryGetValue(newIndex.Name, out existingIndex))
-				{
-					if (existingIndex.Equals(newIndex))
-					{
-						removeIndexNames.Remove(newIndex.Name);
-						continue;
-					}
-				}
-				createIndexes.Add(newIndex);
-			}
-
-			if (removeIndexNames.Count > 0 || createIndexes.Count > 0)
-			{
-				await _upgradeSema.WaitAsync(cancellationToken);
-				try
-				{
-					// Aquire a lock for updating the DB
-					await using RedisLock schemaLock = new(_redisService.GetDatabase(), s_schemaLockKey);
-					while (!await schemaLock.AcquireAsync(TimeSpan.FromMinutes(5.0)))
-					{
-						_logger.LogDebug("Unable to acquire lock for upgrade task; pausing for 1s");
-						await Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
-					}
-
-					_logger.LogDebug("Updating indexes for collection {CollectionName}", collectionName);
-
-					// Drop any indexes that are no longer needed
-					foreach (string removeIndexName in removeIndexNames)
-					{
-						_logger.LogWarning("Collection {CollectionName} index {IndexName} is no longer required and should be removed. This may adversely affect performance.", collectionName, removeIndexName);
-					}
-
-					// Create all the new indexes
-					foreach (MongoIndex<T> createIndex in createIndexes)
-					{
-						if (ReadOnlyMode)
-						{
-							_logger.LogWarning("Would create index {CollectionName}.{IndexName} - skipping due to read-only setting.", collectionName, createIndex.Name);
-						}
-						else
-						{
-							_logger.LogInformation("Creating index {IndexName} in {CollectionName}", createIndex.Name, collectionName);
-
-							CreateIndexOptions<T> options = new CreateIndexOptions<T>();
-							options.Name = createIndex.Name;
-							options.Unique = createIndex.Unique;
-							options.Sparse = createIndex.Sparse;
-							options.Background = true;
-
-							CreateIndexModel<T> model = new CreateIndexModel<T>(createIndex.Keys, options);
-
-							try
-							{
-								string result = await collection.Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
-								_logger.LogInformation("Created index {IndexName}", result);
-							}
-							catch (Exception ex)
-							{
-								_logger.LogError(ex, "Unable to create index {IndexName}: {Message}", createIndex.Name, ex.Message);
-								throw;
-							}
-						}
-					}
-				}
-				finally
-				{
-					_upgradeSema.Release();
-				}
-
-				_logger.LogInformation("Finished updating indexes for collection {CollectionName}", collectionName);
+				// This task gates every operation on the collection; a fault here (eg. a misconfigured wait
+				// time) would otherwise fail all of them.
+				_logger.LogError(ex, "Error waiting for unique indexes on collection {CollectionName}; allowing operations to proceed: {Message}", registration.CollectionName, ex.Message);
 			}
 		}
 

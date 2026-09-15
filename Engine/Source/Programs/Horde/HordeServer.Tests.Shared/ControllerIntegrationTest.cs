@@ -101,6 +101,15 @@ public class FakeHordeWebApp : IAsyncDisposable
 			configureServices?.Invoke(services);
 			services.AddSingleton<IMongoService>(_dbIntegrationTest.GetMongoServiceSingleton());
 			services.AddSingleton<IRedisService>(_dbIntegrationTest.GetRedisServiceSingleton());
+
+			// Remove the background index service; it requires the concrete MongoService, which cannot be
+			// constructed twice in one process, and TestScopedMongoService creates indexes synchronously.
+			// Keyed descriptors are excluded because reading ImplementationType on one throws.
+			ServiceDescriptor? mongoIndexService = services.FirstOrDefault(x => !x.IsKeyedService && x.ImplementationType == typeof(MongoMaintenanceService));
+			if (mongoIndexService != null)
+			{
+				services.Remove(mongoIndexService);
+			}
 		}
 		
 		Factory = new TestWebApplicationFactory<Startup>(MongoInstance, RedisInstance, ConfigureServices, settings);

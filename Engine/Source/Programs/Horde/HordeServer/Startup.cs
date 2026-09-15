@@ -278,6 +278,18 @@ namespace HordeServer
 			IPluginCollection pluginCollection = ServerApp.Plugins;
 			services.AddSingleton<IPluginCollection>(pluginCollection);
 
+			// Register the index service ahead of every other hosted service (plugin hosted services start
+			// before Startup's own, and all of them start before the server binds its ports), so operations
+			// gated on unique index readiness can be released while later services are still starting.
+			// Registered with an explicit implementation type so FakeHordeWebApp can locate and remove it.
+			// MongoMaintenanceState and the database audit log are consumed by DatabaseController as well.
+			// The HttpContext accessor lets database operations issued during a request be stamped with
+			// their caller for currentOp attribution.
+			services.AddHttpContextAccessor();
+			services.AddSingleton<MongoMaintenanceState>();
+			services.AddSingleton<IAuditLog<string>>(sp => sp.GetRequiredService<IAuditLogFactory<string>>().Create("Database.Log", "DatabaseName"));
+			services.AddHostedService<MongoMaintenanceService>();
+
 			// Register all the plugin services
 			IConfigurationSection pluginsConfig = Configuration.GetSection("Horde").GetSection("Plugins");
 			foreach (ILoadedPlugin plugin in pluginCollection.LoadedPlugins)

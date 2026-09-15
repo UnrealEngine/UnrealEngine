@@ -6,6 +6,7 @@ using HordeServer.Agents.Leases;
 using HordeServer.Issues;
 using HordeServer.Jobs;
 using HordeServer.Streams;
+using HordeServer.Telemetry;
 using HordeServer.Utilities;
 using HordeServer.VersionControl.Perforce;
 using Microsoft.AspNetCore.Authorization;
@@ -447,6 +448,97 @@ namespace HordeServer.Analytics
 		}
 
 		#endregion -- Agent Telemetry Endpoints --
+
+		#region -- Database Endpoints --
+
+		/// <summary>
+		/// Gets the top database consumers — users and service accounts ranked by total operation time.
+		/// </summary>
+		/// <param name="count">The maximum number of consumers to retrieve.</param>
+		/// <param name="minDate">The minimum date to filter by.</param>
+		/// <param name="maxDate">The maximum date to filter by.</param>
+		/// <param name="cancellationToken">Cancellation token.</param>
+		/// <returns>Consumers ordered by total operation time, descending.</returns>
+		/// <remarks>Strictly admin-only — rows attribute database load to individual users, so AllowNonAdminQueryAccess does not apply.</remarks>
+		[HttpGet]
+		[Route("/api/v1/structuredanalytics/database/consumers")]
+		[ProducesResponseType(typeof(List<DatabaseConsumerSummary>), StatusCodes.Status200OK)]
+		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		public async Task<IActionResult> GetDatabaseConsumersAsync(
+			[FromQuery] int count = 20,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
+			CancellationToken cancellationToken = default)
+		{
+			if (!User.HasAdminClaim())
+			{
+				return Forbid("Access to database insights requires admin privileges.");
+			}
+
+			List<DatabaseConsumerSummary> results = await _analyticsService.GetDatabaseConsumersAsync(minDate, maxDate, count, cancellationToken);
+			return Ok(results);
+		}
+
+		/// <summary>
+		/// Gets the most expensive (user, REST route, collection, command) pairings by total operation time —
+		/// the mapping from an API surface to the database work it drives.
+		/// </summary>
+		/// <param name="count">The maximum number of pairings to retrieve.</param>
+		/// <param name="minDate">The minimum date to filter by.</param>
+		/// <param name="maxDate">The maximum date to filter by.</param>
+		/// <param name="user">Restricts results to one user or service account when set.</param>
+		/// <param name="cancellationToken">Cancellation token.</param>
+		/// <returns>Pairings ordered by total operation time, descending.</returns>
+		/// <remarks>Strictly admin-only — rows attribute database load to individual users, so AllowNonAdminQueryAccess does not apply.</remarks>
+		[HttpGet]
+		[Route("/api/v1/structuredanalytics/database/queries")]
+		[ProducesResponseType(typeof(List<DatabaseQuerySummary>), StatusCodes.Status200OK)]
+		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		public async Task<IActionResult> GetDatabaseQueriesAsync(
+			[FromQuery] int count = 20,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
+			[FromQuery] string? user = null,
+			CancellationToken cancellationToken = default)
+		{
+			if (!User.HasAdminClaim())
+			{
+				return Forbid("Access to database insights requires admin privileges.");
+			}
+
+			List<DatabaseQuerySummary> results = await _analyticsService.GetDatabaseQueriesAsync(minDate, maxDate, user, count, cancellationToken);
+			return Ok(results);
+		}
+
+		/// <summary>
+		/// Gets the slowest recorded database operations, filtered on the operation's completion time.
+		/// </summary>
+		/// <param name="count">The maximum number of operations to retrieve.</param>
+		/// <param name="minDate">The minimum completion time to filter by.</param>
+		/// <param name="maxDate">The maximum completion time to filter by.</param>
+		/// <param name="cancellationToken">Cancellation token.</param>
+		/// <returns>Operations ordered by duration, descending.</returns>
+		/// <remarks>Strictly admin-only — rows attribute database load to individual users, so AllowNonAdminQueryAccess does not apply.</remarks>
+		[HttpGet]
+		[Route("/api/v1/structuredanalytics/database/slowops")]
+		[ProducesResponseType(typeof(List<DatabaseSlowOperationTelemetry>), StatusCodes.Status200OK)]
+		[ProducesResponseType(StatusCodes.Status403Forbidden)]
+		public async Task<IActionResult> GetDatabaseSlowOpsAsync(
+			[FromQuery] int count = 20,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
+			CancellationToken cancellationToken = default)
+		{
+			if (!User.HasAdminClaim())
+			{
+				return Forbid("Access to database insights requires admin privileges.");
+			}
+
+			List<DatabaseSlowOperationTelemetry> results = await _analyticsService.GetDatabaseSlowOpsAsync(minDate, maxDate, count, cancellationToken);
+			return Ok(results);
+		}
+
+		#endregion -- Database Endpoints --
 
 		#region -- Private Helpers --
 

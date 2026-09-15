@@ -9,7 +9,7 @@ import { useParams } from "react-router";
 import { Link } from "react-router-dom";
 import backend from "../backend";
 import { AuditLogEntry } from "../backend/Api";
-import dashboard from "../backend/Dashboard";
+import dashboard, { StatusColor } from "../backend/Dashboard";
 import { useWindowSize } from "../base/utilities/hooks";
 import { displayTimeZone } from "../base/utilities/timeUtils";
 import { BreadcrumbItem, Breadcrumbs } from "./Breadcrumbs";
@@ -707,11 +707,23 @@ export const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobI
 
       let timestamp = `[${tm.format(format)}]`;
 
+      // Mark warning and error entries with the user's status colors; the marker carries the state so the
+      // entry text itself keeps the normal ink color
+      const level = entry.level?.toString();
+      let markerColor: string | undefined;
+      if (level === "Warning") {
+         markerColor = dashboard.getStatusColors().get(StatusColor.Warnings);
+      }
+      else if (level === "Error" || level === "Critical") {
+         markerColor = dashboard.getStatusColors().get(StatusColor.Failure);
+      }
+
       return (
          <Stack className={auditStyleNormal.logLine} key={`key_log_line_${item?.entry.time}`} style={{ width: "100%" }}>
             <div style={{ position: "relative" }}>
                <Stack tokens={{ childrenGap: 8 }} horizontal disableShrink={true}>
                   <Stack horizontal disableShrink={true} >
+                     <div style={{ width: 5, minWidth: 5, borderRadius: 2.5, backgroundColor: markerColor ?? "transparent", alignSelf: "stretch", margin: "1px 10px 1px 0px" }} />
                      <Stack styles={{ root: { width: 140, whiteSpace: "nowrap", fontSize: logMetricNormal.fontSize, userSelect: "none" } }}> {timestamp}</Stack>
                      <Stack styles={{ root: { color: "#8a8a8a", width: 92, paddingRight: 8, whiteSpace: "nowrap", textAlign: "right", fontSize: logMetricNormal.fontSize, userSelect: "none" } }}> [{item!.type}]</Stack>
                      <div className={auditStyleNormal.logLineOuter}> <Stack styles={{ root: { paddingLeft: 8, paddingRight: 8 } }}> {renderAuditEntry(entry, search, itemAudit?.lineFactory)}</Stack></div>
