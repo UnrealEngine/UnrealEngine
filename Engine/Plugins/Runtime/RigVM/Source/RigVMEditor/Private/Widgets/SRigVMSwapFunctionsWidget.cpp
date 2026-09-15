@@ -482,6 +482,32 @@ bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
 	URigVMController* Controller = RigVMClientHost->GetOrCreateController(Graph);
 	check(Controller);
 
+	// A function runs with the execute context of the asset hosting it, and this graph would hand its
+	// nodes a different one to reinterpret as their own. The picker lists every function the build data
+	// knows about, across all asset types, so an AnimNext function is offered as a target for a Control
+	// Rig reference just like any other - and swapping it in used to be accepted here, only to assert
+	// once the rig evaluated. The function's own execute pin cannot tell the two apart: a function is
+	// created with the generic FRigVMExecuteContext whatever asset hosts it, so ask the graph it lives in.
+	if(const UScriptStruct* GraphExecuteContextStruct = Graph->GetExecuteContextStruct())
+	{
+		const URigVMLibraryNode* TargetLibraryNode = Identifier.ResolveLibraryNode<URigVMLibraryNode>(true);
+		const URigVMGraph* TargetGraph = TargetLibraryNode ? TargetLibraryNode->GetContainedGraph() : nullptr;
+		const UScriptStruct* TargetExecuteContextStruct = TargetGraph ? TargetGraph->GetExecuteContextStruct() : nullptr;
+
+		// Compatible means this graph's context is the function's or derives from it, matching the rule the
+		// compiler applies to every other node. An unresolvable target is left to the controller to reject.
+		if(TargetExecuteContextStruct && !GraphExecuteContextStruct->IsChildOf(TargetExecuteContextStruct))
+		{
+			InPhase->GetContext()->LogError(FString::Printf(
+				TEXT("Cannot swap '%s' to '%s' - incompatible execute context: '%s' vs '%s'."),
+				*ReferenceNode->GetName(),
+				*Identifier.GetFunctionName(),
+				*TargetExecuteContextStruct->GetStructCPPName(),
+				*GraphExecuteContextStruct->GetStructCPPName()));
+			return false;
+		}
+	}
+
 	const TSharedRef<FUObjectToken> ReferenceNodeToken = FUObjectToken::Create(ReferenceNode);
 
 	TWeakObjectPtr<URigVMFunctionReferenceNode> WeakRefNode(ReferenceNode);
