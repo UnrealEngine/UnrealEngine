@@ -174,7 +174,10 @@ namespace atomic_queue {
 			}
 			else {
 				for (;;) {
-					T element = q_element.exchange(NILVALUE, std::memory_order_release); // (2) The store to wait for.
+					// UE change: acq_rel rather than release. A release-only RMW gives the popper no acquire, so it does
+					// not synchronize with the releasing store in do_push_atomic and the element's payload can be read
+					// stale on weakly-ordered targets.
+					T element = q_element.exchange(NILVALUE, std::memory_order_acq_rel); // (2) The store to wait for.
 					if (LIKELY(element != NILVALUE))
 						return element;
 					// Do speculative loads while busy-waiting to avoid broadcasting RFO messages.
@@ -194,7 +197,9 @@ namespace atomic_queue {
 				q_element.store(element, std::memory_order_release);
 			}
 			else {
-				for (T expected = NILVALUE; UNLIKELY(!q_element.compare_exchange_strong(expected, element, std::memory_order_release, std::memory_order_relaxed)); expected = NILVALUE) {
+				// UE change: acq_rel rather than release on success, so that the pusher also acquires the releasing
+				// store made by do_pop_atomic when it emptied this element.
+				for (T expected = NILVALUE; UNLIKELY(!q_element.compare_exchange_strong(expected, element, std::memory_order_acq_rel, std::memory_order_relaxed)); expected = NILVALUE) {
 					do
 						spin_loop_pause(); // (1) Wait for store (2) to complete.
 					while (Derived::maximize_throughput_ && q_element.load(std::memory_order_relaxed) != NILVALUE);
