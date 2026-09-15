@@ -11361,7 +11361,7 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	// This is a CVar but for consistency, we allow setting it with the other streaming settings
 	if (GConfig->GetBool(SectionName, TEXT("s.AllowMultithreadedLoading"), bConfigValue, GEngineIni))
 	{
-		GAllowMultithreadedLoading = bConfigValue;
+		CVarGAllowMultithreadedLoading->Set(bConfigValue, ECVF_SetByProjectSetting);
 	}
 
 	// Support blanket removal of async loading and multithreaded loading for commandlet if desired.
@@ -11374,7 +11374,7 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 
 		if (GConfig->GetBool(SectionName, TEXT("s.NoCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
 		{
-			GAllowMultithreadedLoading = false;
+			CVarGAllowMultithreadedLoading->Set(false, ECVF_SetByProjectSetting);
 		}
 	}
 
@@ -11388,7 +11388,7 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 
 		if (GConfig->GetBool(SectionName, TEXT("s.NoCookCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
 		{
-			GAllowMultithreadedLoading = false;
+			CVarGAllowMultithreadedLoading->Set(false, ECVF_SetByProjectSetting);
 		}
 	}
 
