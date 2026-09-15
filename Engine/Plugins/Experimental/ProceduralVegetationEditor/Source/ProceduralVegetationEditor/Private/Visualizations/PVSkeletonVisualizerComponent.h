@@ -50,7 +50,8 @@ public:
 
 	TArray<FLinearColor> GetVisualizationColors() const;
 
-	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnDrawPoint, const int32, FVector&);
+	/** Lets a tool offset and rescale a point before it is drawn. Returning false skips the point and the rest of its branch. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnDrawPoint, const int32, FVector&, float&);
 	FOnDrawPoint OnDrawPoint;
 	
 protected:
