@@ -1540,17 +1540,25 @@ static bool SaveBranch(FConfigBranch& Branch)
 		bBuiltString = true;
 	}
 		
+	bool bSaved = false;
 	if (bBuiltString && Output.Len() > 0)
 	{
 		Output = FString(TEXT(";METADATA=(Diff=true, UseCommands=true)" LINE_TERMINATOR_ANSI)) + Output;
-		return SaveConfigFileWrapper(*Branch.IniPath, Output);
+		bSaved = SaveConfigFileWrapper(*Branch.IniPath, Output);
+	}
+	else
+	{
+		// delete any old crusty saved ini files from before we disabled most sections' from writing
+		IFileManager::Get().Delete(*Branch.IniPath);
+
+		// count as saved, even if we didn't need to write out anything
+		bSaved = true;
 	}
 
-	// delete any old crusty saved ini files from before we disabled most sections' from writing
-	IFileManager::Get().Delete(*Branch.IniPath);
+	// Nothing left to write once saved, so later flushes skip the whole-file rewrite. Left dirty on failure to retry.
+	Branch.InMemoryFile.Dirty = !bSaved;
 
-	// return true that we saved, even if we didn't need to write out anything
-	return true;
+	return bSaved;
 }
 
 
@@ -4379,7 +4387,14 @@ bool FConfigBranch::RemoveSection(const TCHAR* Section)
 	NumRemoved += CommandLineOverrides.Remove(SectionName);
 	NumRemoved += FinalCombinedLayers.Remove(SectionName);
 
-	return NumRemoved > 0;
+	// Remove() marks nothing dirty, so SaveBranch would skip this and the section would return on next launch.
+	const bool bRemovedSomething = NumRemoved > 0;
+	if (bRemovedSomething)
+	{
+		InMemoryFile.Dirty = true;
+	}
+
+	return bRemovedSomething;
 }
 
 bool FConfigBranch::Delete()

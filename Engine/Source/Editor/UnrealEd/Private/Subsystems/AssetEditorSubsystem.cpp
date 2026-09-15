@@ -106,6 +106,7 @@ void UAssetEditorSubsystem::Deinitialize()
 		}
 	}
 
+	// No flush here: engine shutdown writes every dirty config branch.
 	SaveRecentAssets();
 	RecentAssetsList.Reset();
 }
@@ -178,7 +179,8 @@ void UAssetEditorSubsystem::SaveRecentAssets(const bool bOnShutdown)
 		
 	}
 
-	RecentAssetsList->WriteToINI();
+	// No flush here: the MRU list and the array below must land in the same flush to stay index-aligned. Callers flush.
+	RecentAssetsList->WriteSectionsToConfig();
 	GConfig->SetArray(TEXT("AssetEditorSubsystem"), TEXT("RecentAssetEditors"), RecentAssetEditorsToSave, GEditorPerProjectIni);
 }
 
@@ -222,6 +224,7 @@ void UAssetEditorSubsystem::OnAssetRemoved(const FAssetData& AssetData)
 	RecentAssetToAssetEditorMap.Remove(PathName);
 
 	SaveRecentAssets();
+	GConfig->Flush(false, GEditorPerProjectIni);
 }
 
 void UAssetEditorSubsystem::OnAssetRenamed(const FAssetData& AssetData, const FString& AssetOldName)
@@ -253,6 +256,7 @@ void UAssetEditorSubsystem::OnAssetRenamed(const FAssetData& AssetData, const FS
 	}
 
 	SaveRecentAssets();
+	GConfig->Flush(false, GEditorPerProjectIni);
 }
 
 void UAssetEditorSubsystem::OnEditorClose()

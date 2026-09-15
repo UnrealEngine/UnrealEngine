@@ -23,6 +23,12 @@ public:
 
 	UNREALED_API virtual void ReadFromINI();
 	UNREALED_API virtual void WriteToINI() const;
+
+	/**
+	 * Writes the list into the in-memory config without flushing to disk. Each flush rewrites the whole ini, so
+	 * callers making further config changes should use this and let one flush cover them all.
+	 */
+	UNREALED_API virtual void WriteSectionsToConfig() const;
 	
 	/**
 	 * Returns the number of MRU items

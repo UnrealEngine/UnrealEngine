@@ -53,6 +53,14 @@ void FMRUList::ReadFromINI()
 
 void FMRUList::WriteToINI() const
 {
+	WriteSectionsToConfig();
+
+	GConfig->Flush(false, GEditorPerProjectIni);
+}
+
+
+void FMRUList::WriteSectionsToConfig() const
+{
 	InternalWriteINI( Items, INISection, TEXT("MRUItem") );
 }
 
@@ -172,6 +180,9 @@ void FMRUList::InternalReadINI( TArray<FString>& OutItems, const FString& INISec
 	if (bConvertedToNewFormat)
 	{
 		InternalWriteINI(OutItems, INISection, INIKeyBase);
+
+		// One-off repair of legacy data; no later write to piggyback a flush on.
+		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 }
 
@@ -182,12 +193,14 @@ void FMRUList::InternalWriteINI( const TArray<FString>& InItems, const FString& 
 	{
 		ConfigFile->Remove(*INISection);
 
+		// Remove() is a raw erase that does not mark the file dirty, so emptying a section would never be flushed.
+		// It also bypasses the save-tracking layer, so a shrink is only picked up while ini.UseNewSaveTracking is 0.
+		ConfigFile->Dirty = true;
+
 		for (int32 ItemIdx = 0; ItemIdx < InItems.Num(); ++ItemIdx)
 		{
 			ConfigFile->SetString(*INISection, *FString::Printf(TEXT("%s%d"), *INIKeyBase, ItemIdx), *InItems[ItemIdx]);
 		}
-
-		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 }
 

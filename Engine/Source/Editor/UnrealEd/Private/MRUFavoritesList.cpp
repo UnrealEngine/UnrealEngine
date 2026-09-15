@@ -47,10 +47,10 @@ void FMainMRUFavoritesList::ReadFromINI()
 	InternalReadINI( FavoriteItems, INIFavoritesSection, TEXT("FavoritesItem"), MaxItems );
 }
 
-/** Save off the state of the MRU and favorites lists to the relevant INI file */
-void FMainMRUFavoritesList::WriteToINI() const
+/** Write both the MRU and favorites sections into the in-memory config */
+void FMainMRUFavoritesList::WriteSectionsToConfig() const
 {
-	InternalWriteINI( Items, INISection, TEXT("MRUItem") );
+	FMRUList::WriteSectionsToConfig();
 	InternalWriteINI( FavoriteItems, INIFavoritesSection, TEXT("FavoritesItem") );
 }
 
