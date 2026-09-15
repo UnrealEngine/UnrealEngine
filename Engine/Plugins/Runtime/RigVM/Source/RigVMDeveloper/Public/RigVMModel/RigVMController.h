@@ -1533,6 +1533,16 @@ private:
 	// not on the action stack on its own, so FRigVMChangePinTypeAction::Undo/Redo replays it.
 	UE_API void PropagateExposedPinTypeChangeToReferencesAndInterface(const URigVMLibraryNode* InFunctionDefinition, bool bSetupOrphanPins);
 
+	// The input variable pin a public function exposes for an asset variable of this name, or nullptr.
+	// Only meaningful on a function's contained graph - PatchExternalVariablesToArguments adds one such
+	// pin per external variable the function reads, and every reference remaps the variable through it.
+	UE_API URigVMPin* FindInputVariablePinOnFunction(const FName& InVariableName) const;
+
+	// The name a variable node in this graph spells for a given asset variable. The asset already carries
+	// the new name by the time OnExternalVariableRenamed / OnExternalVariableRemoved run, so the graph is
+	// the only place the pre-edit spelling survives.
+	UE_API FName FindVariableNameInGraphByGuid(const FGuid& InVarGuid) const;
+
 public:
 	
 	UE_API FRigVMExternalVariable GetVariableByProperty(const FProperty* InExternalVariableProperty) const;

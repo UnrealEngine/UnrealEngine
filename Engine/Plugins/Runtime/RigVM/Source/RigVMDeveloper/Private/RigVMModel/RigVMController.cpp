@@ -2269,6 +2269,49 @@ void URigVMController::RefreshVariableNode(const FName& InNodeName, const FGuid&
 	}
 }
 
+URigVMPin* URigVMController::FindInputVariablePinOnFunction(const FName& InVariableName) const
+{
+	const URigVMGraph* Graph = GetGraph();
+	if (Graph == nullptr || InVariableName.IsNone())
+	{
+		return nullptr;
+	}
+
+	const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
+	if (LibraryNode == nullptr || !LibraryNode->GetGraph()->IsA<URigVMFunctionLibrary>())
+	{
+		return nullptr;
+	}
+
+	URigVMPin* Pin = LibraryNode->FindPin(InVariableName.ToString());
+	if (Pin == nullptr || !Pin->IsDefinedAsInputVariable())
+	{
+		return nullptr;
+	}
+	return Pin;
+}
+
+FName URigVMController::FindVariableNameInGraphByGuid(const FGuid& InVarGuid) const
+{
+	const URigVMGraph* Graph = GetGraph();
+	if (Graph == nullptr || !InVarGuid.IsValid())
+	{
+		return NAME_None;
+	}
+
+	for (const URigVMNode* Node : Graph->GetNodes())
+	{
+		if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+		{
+			if (VariableNode->GetVariableGuid() == InVarGuid)
+			{
+				return VariableNode->GetVariableName();
+			}
+		}
+	}
+	return NAME_None;
+}
+
 void URigVMController::OnExternalVariableRemoved(const FGuid& InVarGuid, bool bSetupUndoRedo)
 {
 	if (!IsValidGraph())
@@ -2309,6 +2352,8 @@ void URigVMController::OnExternalVariableRemoved(const FGuid& InVarGuid, bool bS
 		OpenUndoBracket(TEXT("Remove Variable Nodes"));
 	}
 
+	const FName RemovedVariableName = FindVariableNameInGraphByGuid(InVarGuid);
+
 	TArray<URigVMNode*> Nodes = Graph->GetNodes();
 	for (URigVMNode* Node : Nodes)
 	{
@@ -2330,7 +2375,13 @@ void URigVMController::OnExternalVariableRemoved(const FGuid& InVarGuid, bool bS
 				// call this function for the contained graph recursively 
 				CollapseController->OnExternalVariableRemoved(InVarGuid, bSetupUndoRedo);
 			}
-		}			
+		}
+	}
+
+	if (FindInputVariablePinOnFunction(RemovedVariableName))
+	{
+		TGuardValue<FRigVMController_RequestBulkEditDialogDelegate> SuppressBulkEditDialog(RequestBulkEditDialogDelegate, FRigVMController_RequestBulkEditDialogDelegate());
+		RemoveExposedPin(RemovedVariableName, bSetupUndoRedo);
 	}
 
 	if (bSetupUndoRedo)
@@ -2373,6 +2424,8 @@ bool URigVMController::OnExternalVariableRenamed(const FGuid& InVarGuid, const F
 		OpenUndoBracket(TEXT("Rename Variable Nodes"));
 	}
 
+	const FName OldVariableName = FindVariableNameInGraphByGuid(InVarGuid);
+
 	TArray<URigVMNode*> Nodes = Graph->GetNodes();
 	for (URigVMNode* Node : Nodes)
 	{
@@ -2393,6 +2446,11 @@ bool URigVMController::OnExternalVariableRenamed(const FGuid& InVarGuid, const F
 				CollapseController->OnExternalVariableRenamed(InVarGuid, InNewVarName, bSetupUndoRedo);
 			}
 		}
+	}
+
+	if (FindInputVariablePinOnFunction(OldVariableName))
+	{
+		RenameExposedPin(OldVariableName, InNewVarName, bSetupUndoRedo);
 	}
 
 	if (bSetupUndoRedo)
@@ -2442,6 +2500,12 @@ void URigVMController::OnExternalVariableTypeChanged(const FGuid& InVarGuid, con
 
 	const FRigVMExternalVariable Variable = GetVariableByGuid(InVarGuid);
 
+	FName VariableName = Variable.GetName();
+	if (VariableName.IsNone())
+	{
+		VariableName = FindVariableNameInGraphByGuid(InVarGuid);
+	}
+
 	FRigVMControllerCompileBracketScope CompileScope(this);
 	if (bSetupUndoRedo)
 	{
@@ -2453,10 +2517,10 @@ void URigVMController::OnExternalVariableTypeChanged(const FGuid& InVarGuid, con
 	{
 		if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
 		{
-			const bool bMatches = InVarGuid.IsValid() && VariableNode->GetVariableGuid().IsValid() ? VariableNode->GetVariableGuid() == InVarGuid : VariableNode->GetVariableName() == Variable.GetName();
-			if (bMatches) 
+			const bool bMatches = InVarGuid.IsValid() && VariableNode->GetVariableGuid().IsValid() ? VariableNode->GetVariableGuid() == InVarGuid : VariableNode->GetVariableName() == VariableName;
+			if (bMatches)
 			{
-				RefreshVariableNode(Node->GetFName(), InVarGuid, Variable.GetName(), InCPPType, InCPPTypeObject, bSetupUndoRedo, true);
+				RefreshVariableNode(Node->GetFName(), InVarGuid, VariableName, InCPPType, InCPPTypeObject, bSetupUndoRedo, true);
 				continue;
 			}
 		}
@@ -2473,7 +2537,7 @@ void URigVMController::OnExternalVariableTypeChanged(const FGuid& InVarGuid, con
 		TArray<URigVMPin*> AllPins = Node->GetAllPinsRecursively();
 		for (URigVMPin* Pin : AllPins)
 		{
-			if (Pin->GetBoundVariableName() == Variable.GetName().ToString())
+			if (Pin->IsBoundToVariable() && Pin->GetBoundVariableName() == VariableName.ToString())
 			{
 				FString BoundVariablePath = Pin->GetBoundVariablePath();
 				UnbindPinFromVariable(Pin, bSetupUndoRedo);
@@ -2481,6 +2545,17 @@ void URigVMController::OnExternalVariableTypeChanged(const FGuid& InVarGuid, con
 				BindPinToVariable(Pin, BoundVariablePath, bSetupUndoRedo);
 			}
 		}
+	}
+
+	if (FindInputVariablePinOnFunction(VariableName))
+	{
+		FString CPPTypeObjectPath;
+		if (InCPPTypeObject)
+		{
+			CPPTypeObjectPath = InCPPTypeObject->GetPathName();
+		}
+		bool bSetupUndoRedoForTypeChange = bSetupUndoRedo;
+		ChangeExposedPinType(VariableName, InCPPType, *CPPTypeObjectPath, bSetupUndoRedoForTypeChange, /*bSetupOrphanPins=*/true);
 	}
 
 	if (bSetupUndoRedo)
@@ -12315,7 +12390,7 @@ bool URigVMController::RemovePin(URigVMPin* InPinToRemove, bool bSetupUndoRedo, 
 	check(!(InPinToRemove->IsRootPin() && InPinToRemove->IsTraitPin()));
 
 	FRigVMControllerCompileBracketScope CompileScope(this);
-	if (InPinToRemove->IsDefinedAsInputVariable())
+	if (InPinToRemove->IsDefinedAsInputVariable() && InPinToRemove->IsBoundToVariable())
 	{
 		UnbindPinFromVariable(InPinToRemove, bSetupUndoRedo);
 	}
