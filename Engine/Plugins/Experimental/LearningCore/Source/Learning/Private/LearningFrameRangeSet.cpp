@@ -2,7 +2,9 @@
 
 #include "LearningFrameRangeSet.h"
 #include "LearningFrameSet.h"
+#include "LearningRandom.h"
 
+#include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
 
 #if UE_LEARNING_ISPC
@@ -3825,6 +3827,68 @@ namespace UE::Learning
 			}
 
 			check(FrameOffset == TotalFrameNum);
+		}
+
+		void MakeFrameSetFromRandomFrames(
+			FFrameSet& OutFrameSet,
+			const FFrameRangeSet& FrameRangeSet,
+			const int32 FrameNum,
+			uint32& State)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::MakeFrameSetFromRandomFrames);
+
+			OutFrameSet.Empty();
+
+			const int32 TotalFrameNum = FrameRangeSet.GetTotalFrameNum();
+			const int32 SampleNum = FMath::Min(FrameNum, TotalFrameNum);
+
+			if (SampleNum <= 0) { return; }
+
+			// Rather than sampling sequences, ranges, and frames individually, we sample the flat frame offsets we want
+			// to take from the frame range set. This gives every frame in the set an equal chance of being sampled no
+			// matter how the ranges it is part of are distributed. We sort those offsets since the offsets of a frame
+			// range set are ordered by entry, range, and frame, which means that once sorted we can find the frames the
+			// offsets correspond to with a single walk over the ranges, and get them in the order the output frame set
+			// needs them added.
+
+			TLearningArray<1, int32, TInlineAllocator<64>> SampledOffsets;
+			SampledOffsets.SetNumUninitialized({ SampleNum });
+			Random::SampleIntArrayInRangeWithoutReplacement(SampledOffsets, State, 0, TotalFrameNum - 1);
+			Algo::Sort(MakeArrayView(SampledOffsets.GetData(), SampleNum));
+
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			TArray<int32, TInlineAllocator<64>> FramesAdded;
+
+			int32 SampleIdx = 0;
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				FramesAdded.Reset();
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+					const int32 RangeOffset = FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+
+					while (SampleIdx < SampleNum && SampledOffsets[SampleIdx] < RangeOffset + RangeLength)
+					{
+						check(SampledOffsets[SampleIdx] >= RangeOffset);
+						FramesAdded.Add(RangeStart + (SampledOffsets[SampleIdx] - RangeOffset));
+						SampleIdx++;
+					}
+				}
+
+				if (!FramesAdded.IsEmpty())
+				{
+					OutFrameSet.AddEntry(FrameRangeSet.GetEntrySequence(EntryIdx), FramesAdded);
+				}
+			}
+
+			check(SampleIdx == SampleNum);
+
+			OutFrameSet.Check();
 		}
 
 		void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet)

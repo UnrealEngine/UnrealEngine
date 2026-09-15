@@ -269,6 +269,17 @@ namespace UE::Learning
 		/** Create a frame set from a given frame range set, sampling frames at a regular interval */
 		UE_API void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames = 10);
 
+		/**
+		 * Create a frame set from a given frame range set by sampling the given number of frames uniformly at random
+		 * from all of the frames covered by the ranges. The number of frames sampled is clamped to the total number
+		 * of frames in the frame range set.
+		 */
+		UE_API void MakeFrameSetFromRandomFrames(
+			FFrameSet& OutFrameSet,
+			const FFrameRangeSet& FrameRangeSet,
+			const int32 FrameNum,
+			uint32& State);
+
 		/** Trim a frame range set to just the period of time before the first occurrence of a frame from a given frame set */
 		UE_API void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
 
