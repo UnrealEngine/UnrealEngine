@@ -2091,6 +2091,10 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 	USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Arguments.ImportedObject);
 	if(ensure(SkeletalMesh))
 	{
+		//We re-set the Materials so that the Cache is properly populated, this is needed for Verse mostly (as the verse reflection happens on the cache.)
+		const TArray<FSkeletalMaterial> ImportedMaterialSlots = SkeletalMesh->GetMaterials();
+		SkeletalMesh->SetMaterials(ImportedMaterialSlots);
+
 		//TODO make sure this work at runtime
 #if WITH_EDITORONLY_DATA
 		if (ensure(Arguments.SourceData))

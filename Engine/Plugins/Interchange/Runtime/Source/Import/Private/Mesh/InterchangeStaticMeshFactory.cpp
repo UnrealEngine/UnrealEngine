@@ -1058,6 +1058,13 @@ void UInterchangeStaticMeshFactory::SetupObject_GameThread(const FSetupObjectPar
 	check(IsInGameThread());
 	Super::SetupObject_GameThread(Arguments);
 
+	//We re-set the Materials so that the Cache is properly populated, this is needed for Verse mostly (as the verse reflection happens on the cache.)
+	if (UStaticMesh* StaticMeshToRefresh = Cast<UStaticMesh>(Arguments.ImportedObject))
+	{
+		const TArray<FStaticMaterial> ImportedMaterialSlots = StaticMeshToRefresh->GetStaticMaterials();
+		StaticMeshToRefresh->SetStaticMaterials(ImportedMaterialSlots);
+	}
+
 	// TODO: make sure this works at runtime
 #if WITH_EDITORONLY_DATA
 	if (ensure(Arguments.ImportedObject && Arguments.SourceData))
