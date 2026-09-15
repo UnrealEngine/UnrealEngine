@@ -33,19 +33,27 @@ namespace EntityPrefabThumbnailRendererLocals
 			&& Bounds.SphereRadius <= HALF_WORLD_MAX;
 	}
 
-	// Resolves the compiled entity class backing Object: UEntityPrefab::GeneratedClass for a live (uncooked)
-	// prefab, or Object itself when it already is the generated class (a cooked prefab)
+	// Finds the entity class behind Object, and the live UEntityPrefab that owns it, if any
 	UClass* ResolvePrefabGeneratedClass(UObject* Object, UEntityPrefab** OutPrefab = nullptr)
 	{
-		if (UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object))
+		// Cooked prefab asset
+		if (UClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(Object))
 		{
+			return GeneratedClass;
+		}
+
+		// Live Prefab asset. Prefab Thumbnails register on the generic verse::entity rather than UEntityPrefab directly
+		if (verse::entity* Entity = Cast<verse::entity>(Object))
+		{
+			UClass* GeneratedClass = Entity->GetClass();
 			if (OutPrefab)
 			{
-				*OutPrefab = Prefab;
+				*OutPrefab = Cast<UEntityPrefab>(GeneratedClass->ClassGeneratedBy);
 			}
-			return Prefab->GeneratedClass;
+			return GeneratedClass;
 		}
-		return Cast<UBlueprintGeneratedClass>(Object);
+
+		return nullptr;
 	}
 }
 
