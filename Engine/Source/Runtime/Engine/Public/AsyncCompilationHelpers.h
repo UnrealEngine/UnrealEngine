@@ -30,7 +30,7 @@ class FQueuedThreadPoolWrapper;
 
 namespace AsyncCompilationHelpers
 {
-	class ICompilable
+	class AUTORTFM_OVERRIDE_MAY_DISABLE ICompilable
 	{
 	public:
 		inline virtual ~ICompilable() = default;
@@ -50,7 +50,7 @@ namespace AsyncCompilationHelpers
 	};
 
 	template <typename AsyncTaskType>
-	class TCompilableAsyncTask : public ICompilable
+	class AUTORTFM_OVERRIDE_MAY_DISABLE TCompilableAsyncTask : public ICompilable
 	{
 		virtual AsyncTaskType* GetAsyncTask() = 0;
 

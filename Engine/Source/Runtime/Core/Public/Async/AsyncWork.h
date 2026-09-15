@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Compression.h"
@@ -205,7 +206,7 @@ public:
 	}
 **/
 
-class FAsyncTaskBase
+class AUTORTFM_OVERRIDE_MAY_DISABLE FAsyncTaskBase
 	: private UE::FInheritedContextBase
 	, private IQueuedWork
 {

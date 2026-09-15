@@ -15,10 +15,10 @@ class FQueuedThreadPool;
 struct FAssetCompileContext;
 enum class EQueuedWorkPriority : uint8;
 
-class FStaticMeshCompilingManager : IAssetCompilingManager
+class AUTORTFM_DISABLE FStaticMeshCompilingManager : IAssetCompilingManager
 {
 public:
-	struct FFinishCompilationOptions
+	struct AUTORTFM_ENABLE FFinishCompilationOptions
 	{
 		/**
 		 * In addition to waiting for the specified static meshes and their dependencies to finish compiling, also wait for
@@ -31,12 +31,12 @@ public:
 		FFinishCompilationOptions() : bIncludeDependentMeshes(false) {}
 	};	
 
-	ENGINE_API static FStaticMeshCompilingManager& Get();
+	AUTORTFM_ENABLE ENGINE_API static FStaticMeshCompilingManager& Get();
 
 	/**
 	 * Returns true if the feature is currently activated.
 	 */
-	ENGINE_API bool IsAsyncStaticMeshCompilationEnabled() const;
+	AUTORTFM_ENABLE ENGINE_API bool IsAsyncStaticMeshCompilationEnabled() const;
 	
 	/**
 	 * Returns true if the cancelation feature is currently activated.
@@ -46,7 +46,7 @@ public:
 	/** 
 	 * Returns the number of outstanding texture compilations.
 	 */
-	ENGINE_API int32 GetNumRemainingMeshes() const;
+	AUTORTFM_ENABLE ENGINE_API int32 GetNumRemainingMeshes() const;
 
 	/** 
 	 * Adds static meshes compiled asynchronously so they are monitored.
@@ -61,17 +61,17 @@ public:
 	/** 
 	 * Blocks until completion of the requested static meshes.
 	 */
-	ENGINE_API void FinishCompilation(TArrayView<UStaticMesh* const> InStaticMeshes, const FFinishCompilationOptions& Options = FFinishCompilationOptions());
+	AUTORTFM_ENABLE ENGINE_API void FinishCompilation(TArrayView<UStaticMesh* const> InStaticMeshes, const FFinishCompilationOptions& Options = FFinishCompilationOptions());
 
 	/** 
 	 * Blocks until completion of all async static mesh compilation.
 	 */
-	ENGINE_API void FinishAllCompilation() override;
+	AUTORTFM_ENABLE ENGINE_API void FinishAllCompilation() override;
 
 	/**
 	 * Returns if asynchronous compilation is allowed for this static mesh.
 	 */
-	ENGINE_API bool IsAsyncCompilationAllowed(UStaticMesh* InStaticMesh) const;
+	AUTORTFM_ENABLE ENGINE_API bool IsAsyncCompilationAllowed(UStaticMesh* InStaticMesh) const;
 
 	/**
 	 * Returns the priority at which the given static mesh should be scheduled.

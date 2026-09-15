@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/ArrayView.h"
 
@@ -21,7 +22,7 @@ namespace AssetCompilation
 	};
 }
 
-struct IAssetCompilingManager
+struct AUTORTFM_OVERRIDE_MAY_DISABLE IAssetCompilingManager
 {
 	/**
 	 * A unique name among all asset compiling manager to identify the type of asset this manager handles.

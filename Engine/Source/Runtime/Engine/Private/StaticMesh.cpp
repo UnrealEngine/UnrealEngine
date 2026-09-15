@@ -5206,6 +5206,7 @@ UStaticMesh::UStaticMesh(const FObjectInitializer& ObjectInitializer)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UStaticMesh::~UStaticMesh()
 {
+	AutoRTFM::UnreachableIfClosed("Can't destruct a `UStaticMesh` within a transaction");
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -6565,6 +6566,12 @@ void UStaticMesh::SetHiResSourceModel(FStaticMeshSourceModel&& InSourceModel)
 
 bool UStaticMesh::TryCancelAsyncTasks()
 {
+	// We can't cancel async tasks from within a transaction.
+	if (AutoRTFM::IsClosed())
+	{
+		return false;
+	}
+
 	if (AsyncTask)
 	{
 		if (AsyncTask->IsIdle() || AsyncTask->IsDone() || AsyncTask->Cancel())
@@ -8240,6 +8247,7 @@ void UStaticMesh::PostLoad()
 	#if WITH_EDITOR
 		if (FStaticMeshCompilingManager::Get().IsAsyncCompilationAllowed(this))
 		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-10005 - Can't start async compilation within a transaction");
 			FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
  
 			// Load the mesh builder module in order to cache data for the running platform.

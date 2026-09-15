@@ -32,7 +32,7 @@ static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncStaticMe
 	TEXT("StaticMesh"),
 	TEXT("static meshes"),
 	FConsoleCommandDelegate::CreateLambda(
-		[]()
+		[] AUTORTFM_DISABLE
 		{
 			FStaticMeshCompilingManager::Get().FinishAllCompilation();
 		}
@@ -275,6 +275,12 @@ void FStaticMeshCompilingManager::Shutdown()
 
 bool FStaticMeshCompilingManager::IsAsyncStaticMeshCompilationEnabled() const
 {
+	// Within a transaction we cannot support async compilation.
+	if (AutoRTFM::IsClosed())
+	{
+		return false;
+	}
+
 	if (bHasShutdown || !FPlatformProcess::SupportsMultithreading())
 	{
 		return false;
@@ -552,14 +558,81 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshCompilingManager::FinishCompilation);
 
+	const bool bNoStaticMeshIsCompiling = Algo::NoneOf(InStaticMeshes, &UStaticMesh::IsCompiling);
+
 	// Allow calls from any thread if the meshes are already finished compiling.
-	if (!Options.bIncludeDependentMeshes && Algo::NoneOf(InStaticMeshes, &UStaticMesh::IsCompiling))
+	if (!Options.bIncludeDependentMeshes && bNoStaticMeshIsCompiling)
 	{
 		return;
 	}
 
 	check(IsInGameThread());
 
+	if (AutoRTFM::IsClosed())
+	{
+		// If we have to include dependent meshes and none of the static meshes in `InStaticMeshes` are compiling,
+		// also check whether dependent meshes are compiling. Otherwise we can early exit rather than
+		// transactionally loop forever in the retry logic.
+		if (Options.bIncludeDependentMeshes && bNoStaticMeshIsCompiling)
+		{
+			bool bNeedRetryForDependentMeshes = false;
+
+			for (UStaticMesh* const StaticMesh : InStaticMeshes)
+			{
+				if (TSet<TWeakObjectPtr<UStaticMesh>>* ReverseLookup = ReverseDependencyLookup.Find(StaticMesh))
+				{
+					for (TWeakObjectPtr<UStaticMesh>& ReverseDependency : *ReverseLookup)
+					{
+						if (ReverseDependency.IsValid())
+						{
+							bNeedRetryForDependentMeshes = ReverseDependency->IsCompiling();
+							
+							if (bNeedRetryForDependentMeshes)
+							{
+								break;
+							}
+						}
+					}
+
+					if (bNeedRetryForDependentMeshes)
+					{
+						break;
+					}
+				}
+			}
+
+			if (!bNeedRetryForDependentMeshes)
+			{
+				return;
+			}
+		}
+
+		// If we are running within a transaction, we cannot block the transaction nest to wait for the static meshes
+		// to be finished compiling. Instead, we abort-and-retry the transaction, and during the retry we will finish
+		// any pending compilation for the static meshes.
+
+		TArray<UStaticMesh* const> StaticMeshesClone(InStaticMeshes);
+		const FFinishCompilationOptions OptionsClone(Options);
+
+		AutoRTFM::OnRetry([this, StaticMeshes = MoveTemp(StaticMeshesClone), Options = OptionsClone]
+		{
+			UE_LOGF(LogStaticMesh, Display, "A call to `FStaticMeshCompilingManager::FinishCompilation` is causing Verse to abort and retry.");
+
+			// We have to check that none of the static meshes that we were waiting to be finished compiling were created within the transaction
+			// that we just aborted. If so? We are completely cooked.
+			for (UStaticMesh* const StaticMesh : StaticMeshes)
+			{
+				checkf(!StaticMesh->HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted), TEXT("A call to `FStaticMeshCompilingManager::FinishCompilation` tried to finish compilation on a `UStaticMesh` that is created within the same transaction nest!"));
+			}
+
+			this->FinishCompilation(StaticMeshes, Options);
+			UE_LOGF(LogStreaming, Display, "`FStaticMeshCompilingManager::FinishCompilation` has completed after Verse aborted, and we are now retrying.");
+		});
+
+		AutoRTFM::CascadingRetryTransaction();
+		return;
+	}
+	
 	TArray<UStaticMesh*> PendingStaticMeshes, NextPendingStaticMeshes;
 	PendingStaticMeshes.Reserve(InStaticMeshes.Num());
 
@@ -625,7 +698,7 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 	FilterIntoPendingLists(InStaticMeshes);
 	while (PendingStaticMeshes.Num())
 	{
-		class FCompilableStaticMesh : public AsyncCompilationHelpers::TCompilableAsyncTask<FStaticMeshAsyncBuildTask>
+		class AUTORTFM_DISABLE FCompilableStaticMesh : public AsyncCompilationHelpers::TCompilableAsyncTask<FStaticMeshAsyncBuildTask>
 		{
 		public:
 			FCompilableStaticMesh(UStaticMesh* InStaticMesh)
@@ -645,11 +718,11 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 		TArray<FCompilableStaticMesh> CompilableStaticMeshes(PendingStaticMeshes);
 		FObjectCacheContextScope ObjectCacheScope;
 		AsyncCompilationHelpers::FinishCompilation(
-			[&CompilableStaticMeshes](int32 Index)	-> AsyncCompilationHelpers::ICompilable& { return CompilableStaticMeshes[Index]; },
+			[&CompilableStaticMeshes] AUTORTFM_DISABLE (int32 Index) -> AsyncCompilationHelpers::ICompilable& { return CompilableStaticMeshes[Index]; },
 			CompilableStaticMeshes.Num(),
 			LOCTEXT("StaticMeshes", "Static Meshes"),
 			LogStaticMesh,
-			[this](AsyncCompilationHelpers::ICompilable* Object)
+			[this] AUTORTFM_DISABLE (AsyncCompilationHelpers::ICompilable* Object)
 			{
 				UStaticMesh* StaticMesh = static_cast<FCompilableStaticMesh*>(Object)->StaticMesh;
 				PostCompilation(StaticMesh);

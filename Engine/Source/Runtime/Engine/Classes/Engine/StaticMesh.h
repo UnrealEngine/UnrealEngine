@@ -161,7 +161,7 @@ private:
 /**
  * Worker used to perform async static mesh compilation.
  */
-class FStaticMeshAsyncBuildWorker : public FNonAbandonableTask
+class AUTORTFM_DISABLE FStaticMeshAsyncBuildWorker : public FNonAbandonableTask
 {
 public:
 	UStaticMesh* StaticMesh;
@@ -198,7 +198,7 @@ public:
 	void DoWork();
 };
 
-struct FStaticMeshAsyncBuildTask : public FAsyncTask<FStaticMeshAsyncBuildWorker>
+struct AUTORTFM_DISABLE FStaticMeshAsyncBuildTask : public FAsyncTask<FStaticMeshAsyncBuildWorker>
 {
 	FStaticMeshAsyncBuildTask(
 		UStaticMesh* InStaticMesh,
