@@ -56,6 +56,7 @@ float ScreenTraceMaxIterations;
 float ScreenTraceRelativeDepthThickness;
 float ScreenTraceMaxTraceDistance;
 float ScreenTracePullbackBias;
+float ScreenTracePullbackTMin;
 
 // [Akenine-Moller 2021, "Improved Shader and Texture Level of Detail Using Ray Cones"]
 float EstimateRayFootprint(float RayHitT, float Roughness)
@@ -179,7 +180,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					#endif
 
 					// Advance world space ray based on trace distance
-					Ray.TMin = clamp(ScreenRayT - ScreenTracePullbackBias, Ray.TMin, Ray.TMax);
+					float MaxPullback = max(ScreenRayT - ScreenTracePullbackTMin, 0.0);
+					Ray.TMin = clamp(ScreenRayT - min(ScreenTracePullbackBias, MaxPullback), Ray.TMin, Ray.TMax);
 
 					if (bRayHit)
 					{
