@@ -180,24 +180,29 @@ void URectLightComponent::SetBarnDoorAngle(float NewValue)
 
 float URectLightComponent::ComputeLightBrightness() const
 {
-	float LightBrightness = Super::ComputeLightBrightness();
+	return ConvertIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, SourceWidth, SourceHeight, bLightRequiresBrokenEVMath);
+}
 
-	if (IntensityUnits == ELightUnits::Candelas)
+float URectLightComponent::ConvertIntensityToBrightness(const float InBrightness, const ELightUnits InUnits, const float InSourceWidth, const float InSourceHeight, const bool bInLightRequiresBrokenEVMath)
+{
+	float LightBrightness = InBrightness;
+
+	if (InUnits == ELightUnits::Candelas)
 	{
 		LightBrightness *= (100.f * 100.f); // Conversion from m2 to cm2
 	}
-	else if (IntensityUnits == ELightUnits::Nits)
+	else if (InUnits == ELightUnits::Nits)
 	{
-		const float AreaInCm2 = SourceWidth * SourceHeight;
+		const float AreaInCm2 = InSourceWidth * InSourceHeight;
 		LightBrightness *= AreaInCm2;
 	}
-	else if (IntensityUnits == ELightUnits::Lumens)
+	else if (InUnits == ELightUnits::Lumens)
 	{
 		LightBrightness *= (100.f * 100.f / UE_PI); // Conversion from cm2 to m2 and PI from the cosine distribution
 	}
-	else if (IntensityUnits == ELightUnits::EV)
+	else if (InUnits == ELightUnits::EV)
 	{
-		if (bLightRequiresBrokenEVMath)
+		if (bInLightRequiresBrokenEVMath)
 		{
 			// The code below is a typo, but to preserve legacy content, we need to maintain it so that old scenes
 			// keep working even in cases with blueprint logic, sequencer animations, etc ... which cannot be fixed

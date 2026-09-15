@@ -2961,8 +2961,9 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 template <typename UpdatePayloadType>
 void FScene::UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload)
 {
+	// Null until BatchAddLights assigns it, so a proxy that was never added is ignored rather than dereferenced.
 	FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
-	if (LightSceneInfo->bVisible)
+	if (LightSceneInfo && LightSceneInfo->bVisible)
 	{
 		FScopeCycleCounter Context(LightSceneProxy->GetStatId());
 		SceneLightInfoUpdates->Enqueue(LightSceneInfo, MoveTemp(InUpdatePayload));
@@ -2975,7 +2976,7 @@ void FScene::UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloa
 	if (LightSceneProxy)
 	{
 		FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
-		if (LightSceneInfo->bVisible)
+		if (LightSceneInfo && LightSceneInfo->bVisible)
 		{
 			ENQUEUE_RENDER_COMMAND(UpdateLightInternal)(
 				[this, LightSceneInfo, LightSceneProxy, UpdatePayload = MoveTemp(InUpdatePayload)] (FRHICommandListBase&) mutable
@@ -2998,6 +2999,62 @@ void FScene::UpdateLightColorAndBrightness(ULightComponent* Light)
 		.NewColor = Light->GetColoredLightBrightness(),
 		.NewIndirectLightingScale = Light->IndirectLightingIntensity,
 		.NewVolumetricScatteringIntensity = Light->VolumetricScatteringIntensity});
+}
+
+void FScene::BatchUpdateLightTransforms(TConstArrayView<FLightSceneDesc> InLights)
+{
+	TArray<TPair<FLightSceneProxy*, FUpdateLightTransformParameters>> Updates;
+	Updates.Reserve(InLights.Num());
+	for (const FLightSceneDesc& LightDesc : InLights)
+	{
+		if (LightDesc.SceneProxy)
+		{
+			Updates.Emplace(LightDesc.SceneProxy, FUpdateLightTransformParameters{
+				.LightToWorld = LightDesc.GetTransform().ToMatrixNoScale(),
+				.Position = LightDesc.GetPosition()});
+		}
+	}
+
+	if (!Updates.IsEmpty())
+	{
+		// One render command for the batch: the per-light form costs a command and a lambda allocation per moving light.
+		ENQUEUE_RENDER_COMMAND(BatchUpdateLightTransforms)(
+			[this, Updates = MoveTemp(Updates)](FRHICommandListBase&) mutable
+			{
+				for (TPair<FLightSceneProxy*, FUpdateLightTransformParameters>& Update : Updates)
+				{
+					UpdateLightInternal_RenderThread(Update.Key, MoveTemp(Update.Value));
+				}
+			});
+	}
+}
+
+void FScene::BatchUpdateLightColors(TConstArrayView<FLightSceneColorDesc> InLights)
+{
+	TArray<TPair<FLightSceneProxy*, FUpdateLightColorParameters>> Updates;
+	Updates.Reserve(InLights.Num());
+	for (const FLightSceneColorDesc& LightDesc : InLights)
+	{
+		if (LightDesc.SceneProxy)
+		{
+			Updates.Emplace(LightDesc.SceneProxy, FUpdateLightColorParameters{
+				.NewColor = LightDesc.ColoredBrightness,
+				.NewIndirectLightingScale = LightDesc.IndirectLightingScale,
+				.NewVolumetricScatteringIntensity = LightDesc.VolumetricScatteringIntensity});
+		}
+	}
+
+	if (!Updates.IsEmpty())
+	{
+		ENQUEUE_RENDER_COMMAND(BatchUpdateLightColors)(
+			[this, Updates = MoveTemp(Updates)](FRHICommandListBase&) mutable
+			{
+				for (TPair<FLightSceneProxy*, FUpdateLightColorParameters>& Update : Updates)
+				{
+					UpdateLightInternal_RenderThread(Update.Key, MoveTemp(Update.Value));
+				}
+			});
+	}
 }
 
 void FScene::UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func)
@@ -3173,6 +3230,10 @@ void FScene::BatchRemoveLights(TArrayView<FLightSceneDesc> InLights)
 		if (LightDesc.SceneProxy)
 		{
 			FLightSceneInfo* LightSceneInfo = LightDesc.SceneProxy->GetLightSceneInfo();
+			if (!ensureMsgf(LightSceneInfo, TEXT("BatchRemoveLights: the proxy was never added through BatchAddLights")))
+			{
+				continue;
+			}
 
 			DEC_DWORD_STAT(STAT_SceneLights);
 

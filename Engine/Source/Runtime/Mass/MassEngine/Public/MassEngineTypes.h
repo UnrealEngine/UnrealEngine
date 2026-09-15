@@ -13,6 +13,17 @@ namespace UE::Mass::Signals
 	const FName MeshChanged = FName(TEXT("MeshChanged"));
 	const FName MeshVisualPropertyChanged = FName(TEXT("MeshVisualPropertyChanged"));
 	const FName CollisionSettingsChanged = FName(TEXT("CollisionSettingsChanged"));
+	/**
+	 * A light property changed that its scene proxy only takes at construction, so the proxy is destroyed and rebuilt.
+	 * The light equivalent of ULightComponent::MarkRenderStateDirty; RenderStateDirty above is the primitive sweep.
+	 */
+	const FName LightRenderStateInvalidated = FName(TEXT("LightRenderStateInvalidated"));
+	/**
+	 * A light property changed that the live proxy accepts in place: color, intensity, temperature, indirect lighting scale, volumetric scattering.
+	 * The light equivalent of the dynamic data changes ULightComponent applies through UpdateColorAndBrightness.
+	 * The consumer still rebuilds when the change flips whether the light renders at all or touches the specular or diffuse scale.
+	 */
+	const FName LightDynamicPropertyChanged = FName(TEXT("LightDynamicPropertyChanged"));
 	const FName RenderStateDirty = FName(TEXT("RenderStateDirty"));
 	
 #if WITH_EDITOR

@@ -126,25 +126,30 @@ void UPointLightComponent::SetSourceLength(float NewValue)
 
 float UPointLightComponent::ComputeLightBrightness() const
 {
-	float LightBrightness = Super::ComputeLightBrightness();
+	return ConvertIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, bUseInverseSquaredFalloff, SourceRadius, SourceLength);
+}
 
-	if (bUseInverseSquaredFalloff)
+float UPointLightComponent::ConvertIntensityToBrightness(const float InBrightness, const ELightUnits InUnits, const bool bInUseInverseSquaredFalloff, const float InSourceRadius, const float InSourceLength)
+{
+	float LightBrightness = InBrightness;
+
+	if (bInUseInverseSquaredFalloff)
 	{
-		if (IntensityUnits == ELightUnits::Candelas)
+		if (InUnits == ELightUnits::Candelas)
 		{
 			LightBrightness *= (100.f * 100.f); // Conversion from cm2 to m2
 		}
-		else if (IntensityUnits == ELightUnits::Nits)
+		else if (InUnits == ELightUnits::Nits)
 		{
 			// Capsule area (sphere+cylinder)
-			float AreaInCm2 = (4 * UE_PI) * SourceRadius * (SourceRadius + 0.5f * SourceLength);
+			float AreaInCm2 = (4 * UE_PI) * InSourceRadius * (InSourceRadius + 0.5f * InSourceLength);
 			LightBrightness *= AreaInCm2;
 		}
-		else if (IntensityUnits == ELightUnits::Lumens)
+		else if (InUnits == ELightUnits::Lumens)
 		{
 			LightBrightness *= (100.f * 100.f / 4 / UE_PI); // Conversion from cm2 to m2 and 4PI from the sphere area in the 1/r2 attenuation
 		}
-		else if (IntensityUnits == ELightUnits::EV)
+		else if (InUnits == ELightUnits::EV)
 		{
 			LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
 		}

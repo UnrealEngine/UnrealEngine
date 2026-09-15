@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "Mesh/MassRenderStateTeardown.h"
 
 #include "ComponentRecreateRenderStateContext.h"
@@ -7,7 +8,12 @@
 #include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityUtils.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Light/MassLightRenderStateFragment.h"
+#include "Mass/CommandBuffer.h"
 #include "Mass/ExecutionContext.h"
+#include "MassDestroyRenderStateContext.h"
+#include "MassEngineSceneUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -51,20 +57,22 @@ namespace UE::MassEngine::Mesh
 		});
 		EntityManager.FlushCommands();
 
-		// Then everything still holding render state: the ISM group entities plus any non-gameplay-owned primitive entity.
+		// Then everything still holding render state: the ISM group entities, any non-gameplay-owned primitive entity, and the lights.
 		DestroyMatchingEntities([](FMassEntityQuery& Query)
 		{
-			Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+			Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
+			Query.AddRequirement<FMassLightRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
 		});
 		EntityManager.FlushCommands();
 	}
 
-	void RefreshAllRenderStateEntities(FMassEntityManager& EntityManager)
+	// Gathers every entity carrying the fragment before any mutation.
+	// Marking dirty can move an entity between archetypes underneath a live chunk iterator.
+	template <typename TRenderStateFragment>
+	TArray<FMassEntityHandle> GatherRenderStateEntities(FMassEntityManager& EntityManager)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::RefreshAllRenderStateEntities);
-
 		FMassEntityQuery Query(EntityManager.AsShared());
-		Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<TRenderStateFragment>(EMassFragmentAccess::ReadOnly);
 
 		TArray<FMassEntityHandle> Entities;
 		FMassExecutionContext Context(EntityManager);
@@ -72,15 +80,61 @@ namespace UE::MassEngine::Mesh
 		{
 			Entities.Append(ChunkContext.GetEntities());
 		});
+		return Entities;
+	}
 
-		// Mutated only after the chunk iteration completes: MarkRenderStateDirty can synchronously remove
-		// FMassSceneProxyCreatedTag, moving entities between archetypes underneath a live chunk iterator.
-		for (const FMassEntityHandle& Entity : Entities)
+	void MarkAllPrimitiveRenderStateDirty(FMassEntityManager& EntityManager)
+	{
+		for (const FMassEntityHandle& Entity : GatherRenderStateEntities<FMassRenderStateFragment>(EntityManager))
 		{
-			// Destroys the proxy synchronously: this sweep also runs off a material shader-map recompile, so a
-			// stale proxy must not survive to dispatch against the released uniform buffer.
+			// Destroys the proxy synchronously: this sweep also runs off a material shader-map recompile,
+			// so a stale proxy must not survive to dispatch against the released uniform buffer.
 			EntityManager.GetFragmentDataChecked<FMassRenderStateFragment>(Entity).GetRenderStateHelper().MarkRenderStateDirty();
 		}
+	}
+
+	// Lights destroy into one batch and drop their created tag for the whole set.
+	void MarkAllLightRenderStateDirty(FMassEntityManager& EntityManager)
+	{
+		const TArray<FMassEntityHandle> Entities = GatherRenderStateEntities<FMassLightRenderStateFragment>(EntityManager);
+		if (Entities.IsEmpty())
+		{
+			return;
+		}
+
+		// A world without a scene never created a proxy, so only the tags need clearing.
+		if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
+		{
+			// Flushed as the scope ends, which keeps the synchronous-destroy guarantee of the primitive sweep.
+			FMassDestroyRenderStateContext BatchingContext(Scene);
+			for (const FMassEntityHandle& Entity : Entities)
+			{
+				EntityManager.GetFragmentDataChecked<FMassLightRenderStateFragment>(Entity).ReleaseSceneProxy(BatchingContext);
+			}
+		}
+
+		// Reachable from engine delegates inside a processing window, where only a deferred command may change a composition.
+		if (EntityManager.IsProcessing())
+		{
+			EntityManager.Defer().RemoveTag<FMassLightSceneProxyCreatedTag>(Entities);
+		}
+		else
+		{
+			FMassTagBitSet CreatedTag;
+			CreatedTag.Add<FMassLightSceneProxyCreatedTag>();
+			TArray<FMassArchetypeEntityCollection> Collections;
+			UE::Mass::Utils::CreateEntityCollections(EntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, Collections);
+			EntityManager.BatchChangeTagsForEntities(Collections, FMassTagBitSet(), CreatedTag);
+		}
+	}
+
+	void RefreshAllRenderStateEntities(FMassEntityManager& EntityManager)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::RefreshAllRenderStateEntities);
+
+		MarkAllPrimitiveRenderStateDirty(EntityManager);
+		// Light proxies capture their light function material at construction, so the same recompile invalidates them.
+		MarkAllLightRenderStateDirty(EntityManager);
 	}
 }
 
@@ -97,7 +151,8 @@ bool UMassRenderStateTeardownSubsystem::ShouldCreateSubsystem(UObject* Outer) co
 		return false;
 	}
 
-	// Only the world types that run Mass render state processors need the sweep; preview, RPC and inactive worlds would just register a delegate that never has anything to do.
+	// Only the world types that run Mass render state processors need the sweep.
+	// Preview, RPC and inactive worlds would just register a delegate that never has anything to do.
 	switch (World->WorldType)
 	{
 	case EWorldType::Game:
@@ -115,8 +170,10 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 	Super::Initialize(Collection);
 
 	PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPostWorldCleanup);
-	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
-	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
+	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
+	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
 }
 
 void UMassRenderStateTeardownSubsystem::Deinitialize()
@@ -151,8 +208,8 @@ void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool b
 
 void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded()
 {
-	// Both source delegates are process-wide statics, so every world's subsystem instance gets this callback
-	// regardless of which world's components the sweep that triggered it actually concerned.
+	// Both source delegates are process-wide statics, so every world's subsystem instance gets this callback.
+	// It fires regardless of which world's components the sweep that triggered it actually concerned.
 	UWorld* World = GetWorld();
 	if (!World || World->Scene == nullptr)
 	{

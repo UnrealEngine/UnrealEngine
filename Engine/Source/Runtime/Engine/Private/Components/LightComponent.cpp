@@ -563,18 +563,23 @@ const FStaticShadowDepthMap* ULightComponent::GetStaticShadowDepthMap() const
 
 float ULightComponent::ComputeLightBrightness() const
 {
-	float LightBrightness = Intensity;
-	if (IESTexture)
+	return ApplyIESBrightness(Intensity, GetLightUnits(), IESTexture, bUseIESBrightness, IESBrightnessScale);
+}
+
+float ULightComponent::ApplyIESBrightness(const float InIntensity, const ELightUnits InUnits, const UTextureLightProfile* InIESTexture, const bool bInUseIESBrightness, const float InIESBrightnessScale)
+{
+	float LightBrightness = InIntensity;
+	if (InIESTexture)
 	{
 		// When using EV100 unit, do conversion back and force so that IES brigthness can be computed on linear value
-		const bool bEVUnit = GetLightUnits() == ELightUnits::EV;
-		if (bEVUnit) { LightBrightness = EV100ToLuminance(Intensity); }
+		const bool bEVUnit = InUnits == ELightUnits::EV;
+		if (bEVUnit) { LightBrightness = EV100ToLuminance(InIntensity); }
 		
-		if (bUseIESBrightness)
+		if (bInUseIESBrightness)
 		{
-			LightBrightness = IESTexture->Brightness * IESBrightnessScale;
+			LightBrightness = InIESTexture->Brightness * InIESBrightnessScale;
 		}
-		LightBrightness *= IESTexture->TextureMultiplier;
+		LightBrightness *= InIESTexture->TextureMultiplier;
 
 		if (bEVUnit) { LightBrightness = LuminanceToEV100(LightBrightness); }
 	}
@@ -1644,12 +1649,16 @@ void ULightComponent::InitializeStaticShadowDepthMap()
 
 FLinearColor ULightComponent::GetColoredLightBrightness() const
 {
+	return ComputeColoredLightBrightness(ComputeLightBrightness(), FLinearColor(LightColor), bUseTemperature, Temperature);
+}
+
+FLinearColor ULightComponent::ComputeColoredLightBrightness(const float InBrightness, const FLinearColor& InLightColor, const bool bInUseTemperature, const float InTemperature)
+{
 	// Brightness in Lumens
-	float LightBrightness = ComputeLightBrightness();
-	FLinearColor Energy = FLinearColor(LightColor) * LightBrightness;
-	if (bUseTemperature)
+	FLinearColor Energy = InLightColor * InBrightness;
+	if (bInUseTemperature)
 	{
-		Energy *= GetColorTemperature();
+		Energy *= GetColorTemperature(InTemperature);
 	}
 
 	return Energy;
@@ -1657,7 +1666,12 @@ FLinearColor ULightComponent::GetColoredLightBrightness() const
 
 FLinearColor ULightComponent::GetColorTemperature() const
 {
-	return UE::Color::FColorSpace::GetWorking().MakeFromColorTemperature(Temperature);
+	return GetColorTemperature(Temperature);
+}
+
+FLinearColor ULightComponent::GetColorTemperature(const float InTemperature)
+{
+	return UE::Color::FColorSpace::GetWorking().MakeFromColorTemperature(InTemperature);
 }
 
 UMaterialInterface* ULightComponent::GetMaterial(int32 ElementIndex) const

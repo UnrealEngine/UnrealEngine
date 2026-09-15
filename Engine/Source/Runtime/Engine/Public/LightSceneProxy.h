@@ -358,7 +358,7 @@ protected:
 	FSceneInterface* SceneInterface;
 
 	/** The light's scene info. */
-	class FLightSceneInfo* LightSceneInfo;
+	class FLightSceneInfo* LightSceneInfo = nullptr;
 
 	/** The homogeneous position of the light. */
 	FVector4 Position;

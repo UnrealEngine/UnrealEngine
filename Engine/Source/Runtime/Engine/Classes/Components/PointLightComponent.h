@@ -79,6 +79,12 @@ class UPointLightComponent : public ULocalLightComponent
 public:
 
 	ENGINE_API virtual float ComputeLightBrightness() const override;
+
+	/**
+	 * The unit conversion of ComputeLightBrightness over explicit values, applied to an already IES-adjusted brightness.
+	 * Shared with the light paths that build a scene proxy desc without a component, so both compute the same brightness.
+	 */
+	static ENGINE_API float ConvertIntensityToBrightness(float InBrightness, ELightUnits InUnits, bool bInUseInverseSquaredFalloff, float InSourceRadius, float InSourceLength);
 #if WITH_EDITOR
 	ENGINE_API virtual void SetLightBrightness(float InBrightness) override;
 #endif

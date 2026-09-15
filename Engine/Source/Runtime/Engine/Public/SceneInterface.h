@@ -75,6 +75,7 @@ struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
+struct FLightSceneColorDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
 class FScenePrimitiveDataEngine;
 struct FShadowDepthCaptureView;
@@ -389,6 +390,20 @@ public:
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) = 0;
 
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) = 0;
+
+	/**
+	 * Moves lights added through BatchAddLights, in one render command for the whole batch.
+	 * The desc form of UpdateLightTransform(ULightComponent*), for lights driven without a component.
+	 * Default no-op for non-FScene implementations.
+	 */
+	virtual void BatchUpdateLightTransforms(TConstArrayView<FLightSceneDesc> InLights) {}
+
+	/**
+	 * Recolours lights added through BatchAddLights, in one render command for the whole batch.
+	 * The desc form of UpdateLightColorAndBrightness(ULightComponent*), for lights driven without a component.
+	 * Default no-op for non-FScene implementations.
+	 */
+	virtual void BatchUpdateLightColors(TConstArrayView<FLightSceneColorDesc> InLights) {}
 
 	/** Game-thread entry that enqueues a render command writing the CSM shadow-depth freeze override. Default no-op for non-FScene implementations. */
 	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) {}

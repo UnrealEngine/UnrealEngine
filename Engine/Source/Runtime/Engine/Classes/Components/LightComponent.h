@@ -466,6 +466,12 @@ public:
 
 	/** Compute current light brightness based on whether there is a valid IES profile texture attached, and whether IES brightness is enabled */
 	ENGINE_API virtual float ComputeLightBrightness() const;
+
+	/**
+	 * The IES stage of ComputeLightBrightness over explicit values.
+	 * Shared with the light paths that build a scene proxy desc without a component, so both compute the same brightness.
+	 */
+	static ENGINE_API float ApplyIESBrightness(float InIntensity, ELightUnits InUnits, const UTextureLightProfile* InIESTexture, bool bInUseIESBrightness, float InIESBrightnessScale);
 #if WITH_EDITOR
 	/** Set the Intensity using the brightness. The unit of brightness depends on the light type. */
 	ENGINE_API virtual void SetLightBrightness(float InBrightness);
@@ -570,6 +576,12 @@ public:
 	ENGINE_API void InitializeStaticShadowDepthMap();
 
 	ENGINE_API FLinearColor GetColoredLightBrightness() const;
+
+	/** GetColoredLightBrightness over explicit values, shared with the light paths that build a scene proxy desc without a component. */
+	static ENGINE_API FLinearColor ComputeColoredLightBrightness(float InBrightness, const FLinearColor& InLightColor, bool bInUseTemperature, float InTemperature);
+
+	/** The working colour space conversion of a correlated colour temperature in Kelvin; GetColorTemperature() and ComputeColoredLightBrightness share it. */
+	static ENGINE_API FLinearColor GetColorTemperature(float InTemperature);
 
 	/** Get the color temperature in the working color space. */
 	ENGINE_API FLinearColor GetColorTemperature() const;

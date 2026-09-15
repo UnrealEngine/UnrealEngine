@@ -24,3 +24,16 @@ struct FLightSceneDesc
 	FTransform Transform = FTransform::Identity;
 	FLightSceneProxy* SceneProxy = nullptr;
 };
+
+/**
+ * One light's in-place colour and brightness update, for lights added through FSceneInterface::BatchAddLights.
+ * Carries what ULightComponent::UpdateColorAndBrightness reads from the component.
+ */
+struct FLightSceneColorDesc
+{
+	FLightSceneProxy* SceneProxy = nullptr;
+	/** The component equivalent of ULightComponent::GetColoredLightBrightness. */
+	FLinearColor ColoredBrightness = FLinearColor::White;
+	float IndirectLightingScale = 1.0f;
+	float VolumetricScatteringIntensity = 1.0f;
+};

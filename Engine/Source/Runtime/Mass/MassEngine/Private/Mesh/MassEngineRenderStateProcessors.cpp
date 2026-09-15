@@ -8,7 +8,6 @@
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mass/ExecutionContext.h"
 #include "MassSignalSubsystem.h"
-#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
@@ -16,6 +15,9 @@
 #include "RenderDeferredCleanup.h"
 #include "RenderingThread.h"
 #include "StaticMeshComponentHelper.h"
+#include "MassDestroyRenderStateContext.h"
+#include "MassEngineSceneUtils.h"
+#include "Misc/Optional.h"
 #include "StaticMeshSceneProxyDesc.h"
 #if WITH_EDITOR
 #include "Editor.h"
@@ -272,7 +274,11 @@ void UMassDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEn
 
 void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	FMassDestroyRenderStateContext BatchingContext(nullptr);
+	TOptional<FMassDestroyRenderStateContext> BatchingContext;
+	if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
+	{
+		BatchingContext.Emplace(Scene);
+	}
 
 	// The scene keeps a raw pointer to each helper's PrimitiveSceneData until a later FScene::Update consumes the proxy removal, so the helpers must outlive it:
 	// steal them here and hand them to the deferred-cleanup fence below, which deletes them on the game thread once the render thread has caught up.
@@ -291,11 +297,7 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-				if (!BatchingContext.IsInitialized())
-				{
-					BatchingContext.Initialize(Helper.GetScene());
-				}
-				Helper.DestroyRenderState(&BatchingContext);
+				Helper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 				// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle:
 				// nothing on it may be called after this point; it is kept alive only so the scene's raw FPrimitiveSceneInfoData pointer stays valid until the deferred delete.
 				HelpersPendingRelease.Add(RenderStateFragments[*EntityIt].ReleaseRenderStateHelper());
@@ -306,9 +308,9 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 			}
 		});
 
-	if (BatchingContext.IsInitialized())
+	if (BatchingContext.IsSet())
 	{
-		BatchingContext.Process();
+		BatchingContext->Process();
 	}
 
 	if (!HelpersPendingRelease.IsEmpty())

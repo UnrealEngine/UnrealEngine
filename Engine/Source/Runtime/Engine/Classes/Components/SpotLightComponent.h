@@ -40,12 +40,18 @@ class USpotLightComponent : public UPointLightComponent
 	ENGINE_API virtual void PrecachePSOs() override;
 
 	ENGINE_API virtual float ComputeLightBrightness() const override;
+
+	/**
+	 * The unit conversion of ComputeLightBrightness over explicit values, applied to an already IES-adjusted brightness.
+	 * Shared with the light paths that build a scene proxy desc without a component, so both compute the same brightness.
+	 */
+	static ENGINE_API float ConvertIntensityToBrightness(float InBrightness, ELightUnits InUnits, bool bInUseInverseSquaredFalloff, float InSourceRadius, float InSourceLength, float InCosHalfConeAngle);
 #if WITH_EDITOR
 	ENGINE_API virtual void SetLightBrightness(float InBrightness) override;
 	ENGINE_API virtual FBox GetStreamingBounds() const override;
 #endif
 
-	static FVector2f GetClampedConeAngles(float InInnerConeAngle, float InOuterConeAngle);
+	static ENGINE_API FVector2f GetClampedConeAngles(float InInnerConeAngle, float InOuterConeAngle);
 	ENGINE_API FVector2f GetClampedConeAngles() const;
 	ENGINE_API float GetHalfConeAngle() const;
 	ENGINE_API float GetCosHalfConeAngle() const;

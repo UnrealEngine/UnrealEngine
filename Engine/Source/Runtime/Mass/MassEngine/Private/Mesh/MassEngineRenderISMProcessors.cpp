@@ -7,16 +7,18 @@
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
+#include "MassDestroyRenderStateContext.h"
+#include "MassEngineSceneUtils.h"
 #include "MassSignalSubsystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "Misc/HashBuilder.h"
+#include "Misc/Optional.h"
 #include "StaticMeshComponentHelper.h"
 #include "UObject/ObjectKey.h"
 
@@ -514,7 +516,11 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 
 	// One batching context for the whole pass: slow-path proxy destroys across all chunks collapse into a single BatchRemovePrimitives,
 	// mirroring UMassDestroyRenderStateProcessor.
-	FMassDestroyRenderStateContext BatchingContext(nullptr);
+	TOptional<FMassDestroyRenderStateContext> BatchingContext;
+	if (FSceneInterface* Scene = UE::MassEngine::GetScene(ExecutionContext.GetEntityManagerChecked()))
+	{
+		BatchingContext.Emplace(Scene);
+	}
 
 	// Groups whose recreate has already been scheduled by the slow path this pass; dedupes the deferred RemoveTag per group.
 	TSet<FMassEntityHandle> SlowPathGroups;
@@ -583,11 +589,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 					bGroupInstanceDataChanged = true;
 
 					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-					if (!BatchingContext.IsInitialized())
-					{
-						BatchingContext.Initialize(GroupHelper.GetScene());
-					}
-					GroupHelper.DestroyRenderState(&BatchingContext);
+					GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 					Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(Context.GetEntity(*EntityIt));
 
 					if (bGroupHasNoLiveInstances)
@@ -614,9 +616,9 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 			}
 		});
 
-	if (BatchingContext.IsInitialized())
+	if (BatchingContext.IsSet())
 	{
-		BatchingContext.Process();
+		BatchingContext->Process();
 	}
 
 	// Only groups still carrying a live proxy: the bounds feed UpdateInstances through BuildSceneDesc, so they must be rebuilt on the line before it.
@@ -674,7 +676,11 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 
 	// One batching context for the whole pass: proxy destroys across all affected groups collapse
 	// into a single BatchRemovePrimitives, mirroring UMassDestroyRenderStateProcessor.
-	FMassDestroyRenderStateContext BatchingContext(nullptr);
+	TOptional<FMassDestroyRenderStateContext> BatchingContext;
+	if (FSceneInterface* Scene = UE::MassEngine::GetScene(ExecutionContext.GetEntityManagerChecked()))
+	{
+		BatchingContext.Emplace(Scene);
+	}
 
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
 		[&EntityManager, bEntityDestroyed, &ProcessedGroups, &BatchingContext](FMassExecutionContext& Context)
@@ -729,11 +735,7 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 					// Marked processed so a later chunk, which can only carry already-dead instances of it, does not schedule one either.
 					ProcessedGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle);
 					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-					if (!BatchingContext.IsInitialized())
-					{
-						BatchingContext.Initialize(GroupHelper.GetScene());
-					}
-					GroupHelper.DestroyRenderState(&BatchingContext);
+					GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 					Context.Defer().DestroyEntity(LinkedISMEntityFragment.LinkedEntityHandle);
 				}
 				else
@@ -743,20 +745,16 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 					if (!bAlreadyProcessed)
 					{
 						FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-						if (!BatchingContext.IsInitialized())
-						{
-							BatchingContext.Initialize(GroupHelper.GetScene());
-						}
-						GroupHelper.DestroyRenderState(&BatchingContext);
+						GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 						Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
 					}
 				}
 			}
 		});
 
-	if (BatchingContext.IsInitialized())
+	if (BatchingContext.IsSet())
 	{
-		BatchingContext.Process();
+		BatchingContext->Process();
 	}
 
 	// Bounds are deliberately NOT rebuilt here. This observer fires once per removal batch, so rebuilding per invocation walks the whole group
