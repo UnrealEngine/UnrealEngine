@@ -482,7 +482,74 @@ void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagar
 	}
 }
 
-};
+static constexpr int32 ConstantBufferRowSizeInBytes = 16;
+
+static int32 GetConstantBufferTypeSize(const FNiagaraTypeDefinition& Type);
+
+static int32 AlignConstantBufferOffset(int32 OffsetInBytes, const FNiagaraTypeDefinition& Type)
+{
+	if (!INiagaraHlslTranslator::IsBuiltInHlslType(Type))
+	{
+		return Align(OffsetInBytes, ConstantBufferRowSizeInBytes);
+	}
+
+	if ((OffsetInBytes % ConstantBufferRowSizeInBytes) + GetConstantBufferTypeSize(Type) > ConstantBufferRowSizeInBytes)
+	{
+		return Align(OffsetInBytes, ConstantBufferRowSizeInBytes);
+	}
+
+	return OffsetInBytes;
+}
+
+static int32 GetStructConstantBufferSize(const FNiagaraTypeDefinition& Type, bool& bOutRequiresInternalPadding)
+{
+	int32 SizeInBytes = 0;
+
+	for (TFieldIterator<FProperty> PropertyIt(Type.GetStruct(), EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+	{
+		if (const FStructProperty* StructProperty = CastField<const FStructProperty>(*PropertyIt))
+		{
+			const FNiagaraTypeDefinition MemberType(StructProperty->Struct);
+			const int32 AlignedOffset = AlignConstantBufferOffset(SizeInBytes, MemberType);
+
+			bOutRequiresInternalPadding |= AlignedOffset != SizeInBytes;
+			SizeInBytes = AlignedOffset + GetConstantBufferTypeSize(MemberType);
+		}
+		else
+		{
+			SizeInBytes += 4;
+		}
+	}
+
+	// anything the declaration doesn't account for (compiler padding within the C++ type) will also shift the members
+	bOutRequiresInternalPadding |= SizeInBytes != Type.GetSize();
+
+	return SizeInBytes;
+}
+
+static int32 GetConstantBufferTypeSize(const FNiagaraTypeDefinition& Type)
+{
+	if (INiagaraHlslTranslator::IsBuiltInHlslType(Type))
+	{
+		return Type.GetSize();
+	}
+
+	bool bRequiresInternalPadding = false;
+	return Align(GetStructConstantBufferSize(Type, bRequiresInternalPadding), ConstantBufferRowSizeInBytes);
+}
+
+static const FName& GetStructPaddingParameterName()
+{
+	static const FName StructPaddingName("Internal.StructPadding_int32");
+	return StructPaddingName;
+}
+
+static bool IsStructPaddingParameter(const FNiagaraVariable& Parameter)
+{
+	return Parameter.GetName().GetComparisonIndex() == GetStructPaddingParameterName().GetComparisonIndex();
+}
+
+} //namespace NiagaraHlslTranslatorImpl
 
 ENiagaraScriptCompileStatus FNiagaraTranslateResults::TranslateResultsToSummary(const FNiagaraTranslateResults* TranslateResults)
 {
@@ -2463,6 +2530,7 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		}
 
 		PackRegisteredUniformChunk(CompilationOutput.ScriptData.Parameters);
+		ValidateUniformBufferPacking(CompilationOutput.ScriptData.Parameters);
 
 		// Generate the Parameter Map HLSL definitions. We don't add to the final HLSL output here. We just build up the strings and tables
 		// that are needed later.
@@ -5213,9 +5281,48 @@ void FNiagaraHlslTranslator::PackRegisteredUniformChunk(FNiagaraParameters& Para
 
 	int32 UniquePaddingIndex = 1;
 
+	// Emit structs first, they are 16 byte aligned and will end on 16 byte alignment
 	for (int32 ParameterIt = 0; ParameterIt < InitialParameterCount; ++ParameterIt)
 	{
 		const FNiagaraVariable& Parameter = Parameters.Parameters[ParameterIt];
+		if (IsBuiltInHlslType(Parameter.GetType()))
+		{
+			continue;
+		}
+
+		bool bRequiresInternalPadding = false;
+		const int32 StructSizeInBytes = NiagaraHlslTranslatorImpl::GetStructConstantBufferSize(Parameter.GetType(), bRequiresInternalPadding);
+
+		if (bRequiresInternalPadding)
+		{
+			Error(
+				FText::Format(LOCTEXT("StructRequiresConstantBufferPadding", "Parameter '{0}' of type '{1}' can not be used by a GPU simulation.  Its member layout requires the HLSL compiler to insert padding inside the struct, which the simulation's parameter store can not reproduce.  Reorder the members so that no vector crosses a 16 byte boundary."),
+				FText::FromName(Parameter.GetName()),
+				FText::FromString(Parameter.GetType().GetName()))
+			);
+		}
+
+		OrderedVariableIndices.Add(ParameterIt);
+
+		const int32 PaddingSlotCount = (Align(StructSizeInBytes, NiagaraHlslTranslatorImpl::ConstantBufferRowSizeInBytes) - StructSizeInBytes) / SlotSizeInBytes;
+		for (int32 PaddingIt = 0; PaddingIt < PaddingSlotCount; ++PaddingIt)
+		{
+			FName InstanceName = NiagaraHlslTranslatorImpl::GetStructPaddingParameterName();
+			InstanceName.SetNumber(UniquePaddingIndex++);
+
+			OrderedVariableIndices.Add(Parameters.Parameters.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), InstanceName)));
+		}
+	}
+
+	// Now emit built in types
+	for (int32 ParameterIt = 0; ParameterIt < InitialParameterCount; ++ParameterIt)
+	{
+		const FNiagaraVariable& Parameter = Parameters.Parameters[ParameterIt];
+		if (!IsBuiltInHlslType(Parameter.GetType()))
+		{
+			continue;
+		}
+
 		const int32 ParameterSizeInBytes = Align(Parameter.GetSizeInBytes(), SlotSizeInBytes);
 		const int32 ParameterSizeInSlots = ParameterSizeInBytes / SlotSizeInBytes;
 
@@ -5292,9 +5399,11 @@ void FNiagaraHlslTranslator::PackRegisteredUniformChunk(FNiagaraParameters& Para
 
 	for (int32 SortedParamIt : OrderedVariableIndices)
 	{
-		const int32 ChunkIndex = UniformParametersToPack.FindRef(SortedParamIt);
-		ChunksToSort.Add(ChunkIndex);
-		OutstandingChunkIndices.Remove(ChunkIndex);
+		if (const int32* ChunkIndex = UniformParametersToPack.Find(SortedParamIt))
+		{
+			ChunksToSort.Add(*ChunkIndex);
+			OutstandingChunkIndices.Remove(*ChunkIndex);
+		}
 	}
 
 	// now append in the outstanding chunk indices
@@ -5312,6 +5421,54 @@ void FNiagaraHlslTranslator::PackRegisteredUniformChunk(FNiagaraParameters& Para
 	}
 
 	Parameters.Parameters = MoveTemp(OrderedVariables);
+}
+
+void FNiagaraHlslTranslator::ValidateUniformBufferPacking(const FNiagaraParameters& Parameters)
+{
+	if (CompilationTarget != ENiagaraSimTarget::GPUComputeSim)
+	{
+		return;
+	}
+
+	int32 ParameterStoreOffset = 0;
+	int32 ConstantBufferOffset = 0;
+
+	for (const FNiagaraVariable& Parameter : Parameters.Parameters)
+	{
+		const int32 ParameterSizeInBytes = Parameter.GetSizeInBytes();
+
+		if (NiagaraHlslTranslatorImpl::IsStructPaddingParameter(Parameter))
+		{
+			ParameterStoreOffset += ParameterSizeInBytes;
+			continue;
+		}
+
+		ConstantBufferOffset = NiagaraHlslTranslatorImpl::AlignConstantBufferOffset(ConstantBufferOffset, Parameter.GetType());
+
+		if (ConstantBufferOffset != ParameterStoreOffset)
+		{
+			Error(
+				FText::Format(LOCTEXT("ConstantBufferPackingMismatch", "Failed to pack the GPU constant buffer.  Parameter '{0}' of type '{1}' sits at offset {2} in the parameter store but the shader will read it from offset {3}."),
+				FText::FromName(Parameter.GetName()),
+				FText::FromString(Parameter.GetType().GetName()),
+				FText::AsNumber(ParameterStoreOffset),
+				FText::AsNumber(ConstantBufferOffset))
+			);
+			return;
+		}
+
+		ConstantBufferOffset += NiagaraHlslTranslatorImpl::GetConstantBufferTypeSize(Parameter.GetType());
+		ParameterStoreOffset += ParameterSizeInBytes;
+	}
+
+	if (ConstantBufferOffset != ParameterStoreOffset)
+	{
+		Error(
+			FText::Format(LOCTEXT("ConstantBufferSizeMismatch", "Failed to pack the GPU constant buffer.  The parameter store provides {0} bytes but the shader will declare {1} bytes."),
+			FText::AsNumber(ParameterStoreOffset),
+			FText::AsNumber(ConstantBufferOffset))
+		);
+	}
 }
 
 int32 FNiagaraHlslTranslator::AddSourceChunk(FString SymbolName, const FNiagaraTypeDefinition& Type, bool bSanitize)

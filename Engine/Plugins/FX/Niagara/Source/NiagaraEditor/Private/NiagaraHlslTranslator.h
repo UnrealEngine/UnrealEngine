@@ -336,6 +336,9 @@ protected:
 	int32 RegisterUniformChunkToPack(const FString& SymbolName, const FNiagaraVariable& InVariable, bool AddPadding, FNiagaraParameters& Parameters, TOptional<FNiagaraVariable>& ConflictingVariable);
 	void PackRegisteredUniformChunk(FNiagaraParameters& Parameters);
 
+	/** Errors if the layout the packing produced doesn't match the layout the HLSL compiler will give the external constant buffer.  GPU only. */
+	void ValidateUniformBufferPacking(const FNiagaraParameters& Parameters);
+
 	/* Add a chunk that is written to the body of the shader code. */
 	int32 AddBodyChunk(FStringView SymbolName, FStringView Definition, const FNiagaraTypeDefinition& Type, TArrayView<int32> SourceChunks, bool bDecl = true, bool bIsTerminated = true);
 	int32 AddBodyChunk(FStringView SymbolName, FStringView Definition, const FNiagaraTypeDefinition& Type, int32 SourceChunk, bool bDecl = true, bool bIsTerminated = true);
