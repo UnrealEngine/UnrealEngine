@@ -13,6 +13,7 @@ namespace UnrealToolbox
 		Install,
 		Update,
 		Uninstall,
+		Repair,
 	}
 
 	[JsonConverter(typeof(MsiLifecycleIntentConverter))]
@@ -27,7 +28,11 @@ namespace UnrealToolbox
 		MsiInstallContext? IntendedInstallContext,
 		string? IntendedUserSid,
 		bool HasOperation = true,
-		bool HasDeploymentId = true);
+		bool HasDeploymentId = true,
+		string? InstallHandoff = null,
+		string? ExpectedPackageCode = null,
+		Guid? ToolboxOperationId = null,
+		bool ToolboxRetryAllowed = false);
 
 	internal sealed class MsiLifecycleIntentConverter : JsonConverter<MsiLifecycleIntent>
 	{
@@ -53,7 +58,11 @@ namespace UnrealToolbox
 				GetProperty<MsiInstallContext?>(value, "intendedInstallContext", options),
 				GetProperty<string>(value, "intendedUserSid", options),
 				hasOperation,
-				hasDeploymentId);
+				hasDeploymentId,
+				GetProperty<string>(value, "installHandoff", options),
+				GetProperty<string>(value, "expectedPackageCode", options),
+				GetProperty<Guid?>(value, "toolboxOperationId", options),
+				GetProperty<bool>(value, "toolboxRetryAllowed", options));
 		}
 
 		public override void Write(Utf8JsonWriter writer, MsiLifecycleIntent value, JsonSerializerOptions options)
@@ -85,6 +94,22 @@ namespace UnrealToolbox
 			if (value.IntendedUserSid != null)
 			{
 				WriteProperty(writer, "intendedUserSid", value.IntendedUserSid, options);
+			}
+			if (value.InstallHandoff != null)
+			{
+				WriteProperty(writer, "installHandoff", value.InstallHandoff, options);
+			}
+			if (value.ExpectedPackageCode != null)
+			{
+				WriteProperty(writer, "expectedPackageCode", value.ExpectedPackageCode, options);
+			}
+			if (value.ToolboxOperationId.HasValue)
+			{
+				WriteProperty(writer, "toolboxOperationId", value.ToolboxOperationId, options);
+			}
+			if (value.ToolboxRetryAllowed)
+			{
+				WriteProperty(writer, "toolboxRetryAllowed", true, options);
 			}
 			writer.WriteEndObject();
 		}
@@ -143,6 +168,8 @@ namespace UnrealToolbox
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public bool? CurrentMsiRequiresElevation { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public bool? CurrentMsiRequiresToolbox { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public string? ManagedToolsRoot { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public MsiLifecycleIntent? MsiLifecycleIntent { get; set; }
@@ -181,6 +208,7 @@ namespace UnrealToolbox
 					{
 						CurrentMsiManualInstall = state.CurrentMsiManualInstall;
 						CurrentMsiRequiresElevation = state.CurrentMsiRequiresElevation;
+						CurrentMsiRequiresToolbox = state.CurrentMsiRequiresToolbox ? true : null;
 					}
 				}
 				LatestMarketplace = (state.LatestMarketplace == null) ? null : new JsonDeploymentState(state.LatestMarketplace);

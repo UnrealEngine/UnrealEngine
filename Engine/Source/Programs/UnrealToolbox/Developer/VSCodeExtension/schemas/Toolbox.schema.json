@@ -99,6 +99,45 @@
             ]
           }
         ]
+      },
+      "if": {
+        "properties": {
+          "installer": {
+            "anyOf": [
+              {
+                "required": [
+                  "installHandoff"
+                ]
+              },
+              {
+                "required": [
+                  "requiresToolbox"
+                ],
+                "properties": {
+                  "requiresToolbox": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "manualInstall"
+        ],
+        "properties": {
+          "manualInstall": {
+            "const": true
+          },
+          "requiresElevation": {
+            "const": false
+          },
+          "hidden": {
+            "const": false
+          }
+        }
       }
     }
   },
@@ -167,6 +206,11 @@
           "type": "string",
           "description": "Launch profile name displayed in Toolbox. WorkspaceTool templates expand project-context properties in this field."
         },
+        "launchHelper": {
+          "type": "string",
+          "const": "terminal",
+          "description": "Optional launch participant. terminal supplies a Windows console for a native executable. Omission preserves existing launch behavior."
+        },
         "fileName": {
           "type": "string",
           "minLength": 1,
@@ -218,6 +262,11 @@
           "type": "string",
           "description": "Launch profile name displayed in Toolbox."
         },
+        "launchHelper": {
+          "type": "string",
+          "const": "terminal",
+          "description": "Optional launch participant. terminal supplies a Windows console for a native executable. Omission preserves existing launch behavior."
+        },
         "fileName": {
           "type": "string",
           "minLength": 1,
@@ -263,6 +312,26 @@
           "type": "string",
           "pattern": "^(?!\\{?0{8}-0{4}-0{4}-0{4}-0{12}\\}?(?![\\s\\S]))(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})(?![\\s\\S])",
           "description": "Optional Windows Installer upgrade code in D or braced B GUID format."
+        },
+        "requiresToolbox": {
+          "type": "boolean",
+          "description": "Requires Toolbox-owned per-user MSI execution and application admission. Requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff."
+        },
+        "installHandoff": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.[ .]*(?:/|(?![\\s\\S])))(?=.*\\S).*\\.exe(?![\\s\\S])",
+          "description": "Contained executable implementing the resumable Toolbox MSI install handoff. Requires manualInstall=true, requiresElevation=false and hidden=false."
+        }
+      },
+      "not": {
+        "required": [
+          "installHandoff",
+          "requiresToolbox"
+        ],
+        "properties": {
+          "requiresToolbox": {
+            "const": true
+          }
         }
       }
     },

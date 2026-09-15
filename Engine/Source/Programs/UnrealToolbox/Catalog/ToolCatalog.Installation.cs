@@ -64,6 +64,10 @@ namespace UnrealToolbox
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
 			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
+			if (stateBeforeInstall.MsiLifecycleIntent?.InstallHandoff != null && manifestInstaller == null)
+			{
+				throw new InvalidDataException("The retained installation handoff requires its original MSI manifest.");
+			}
 			if (manifestInstaller != null)
 			{
 				manifestInstaller = manifestInstaller with { Config = toolConfig };
@@ -227,6 +231,7 @@ namespace UnrealToolbox
 				CurrentMsiUserSid = installedLegacyInstance?.UserSid,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
+				CurrentMsiRequiresToolbox = false,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
@@ -242,6 +247,7 @@ namespace UnrealToolbox
 			{
 				["toolId"] = item.Id.ToString(),
 				["deploymentId"] = deploymentInfo.Id.ToString(),
+				["toolVersion"] = deploymentInfo.Version,
 				["sourceKind"] = GetSourceKind(item._state.MarketplaceSource),
 				["installKind"] = result.InstallKind,
 				["success"] = result.Success,
@@ -299,6 +305,7 @@ namespace UnrealToolbox
 				CurrentMsiUserSid = null,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
+				CurrentMsiRequiresToolbox = false,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,

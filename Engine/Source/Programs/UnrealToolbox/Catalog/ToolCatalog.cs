@@ -84,6 +84,8 @@ namespace UnrealToolbox
 		readonly MsiProductRegistrationQuery? _msiProductRegistrationQuery;
 		readonly MsiProductResolver _msiProductResolver;
 		readonly MsiProductVersionReader _msiProductVersionReader;
+		readonly Func<MsiProductInstance, string?> _msiProductPackageCodeReader;
+		readonly string? _ownedMsiStateDirectory;
 		readonly MsiWindowsPredicate _isWindows;
 		readonly MsiExecutablePathResolver _msiExecutablePath;
 		readonly WindowsInstalledVersion.PeFileVersionReader? _peFileVersionReader;
@@ -261,7 +263,7 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -305,6 +307,8 @@ namespace UnrealToolbox
 			_msiProductRegistrationQuery = msiProductRegistrationQuery;
 			_msiProductResolver = msiProductResolver ?? ResolveMsiProduct;
 			_msiProductVersionReader = msiProductVersionReader ?? MsiProductRegistration.ReadVersion;
+			_msiProductPackageCodeReader = msiProductPackageCodeReader ?? MsiProductRegistration.ReadPackageCode;
+			_ownedMsiStateDirectory = ownedMsiStateDirectory;
 			_isWindows = isWindows ?? OperatingSystem.IsWindows;
 			_msiExecutablePath = msiExecutablePath ?? MsiInvocation.GetMsiExecPath;
 			_peFileVersionReader = peFileVersionReader;

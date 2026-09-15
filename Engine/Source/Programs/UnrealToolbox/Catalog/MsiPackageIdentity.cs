@@ -11,7 +11,9 @@ namespace UnrealToolbox
 	internal delegate uint MsiOpenPackageExDelegate(string packagePath, uint flags, out uint packageHandle);
 	internal delegate uint MsiGetPropertyDelegate(uint packageHandle, string propertyName, StringBuilder value, ref uint valueLength);
 	internal delegate uint MsiCloseHandleDelegate(uint packageHandle);
-	internal sealed record MsiPackageIdentityInfo(string ProductCode, string? UpgradeCode, string ProductVersion);
+	internal delegate uint MsiGetSummaryInformationDelegate(uint database, string packagePath, uint updateCount, out uint summaryHandle);
+	internal delegate uint MsiSummaryInfoGetPropertyDelegate(uint summaryHandle, uint property, out uint dataType, out int intValue, out System.Runtime.InteropServices.ComTypes.FILETIME fileTime, StringBuilder value, ref uint valueLength);
+	internal sealed record MsiPackageIdentityInfo(string ProductCode, string? UpgradeCode, string ProductVersion, string? PackageCode = null);
 
 	internal static class MsiPackageIdentity
 	{
@@ -27,6 +29,33 @@ namespace UnrealToolbox
 
 		[DllImport("msi.dll", ExactSpelling = true)]
 		static extern uint MsiCloseHandle(uint packageHandle);
+
+		[DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+		static extern uint MsiGetSummaryInformationW(uint database, string packagePath, uint updateCount, out uint summaryHandle);
+
+		[DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+		static extern uint MsiSummaryInfoGetPropertyW(uint summaryHandle, uint property, out uint dataType, out int intValue, out System.Runtime.InteropServices.ComTypes.FILETIME fileTime, StringBuilder value, ref uint valueLength);
+
+		internal static string? ReadPackageCode(FileReference packageFile, Func<bool> isWindows,
+			MsiGetSummaryInformationDelegate getSummary, MsiSummaryInfoGetPropertyDelegate getProperty, MsiCloseHandleDelegate closeHandle)
+		{
+			if (!isWindows() || getSummary(0, packageFile.FullName, 0, out uint handle) != ErrorSuccess || handle == 0)
+			{
+				return null;
+			}
+			try
+			{
+				// MSI Revision Number is a single PackageCode GUID, including braces.
+				StringBuilder value = new StringBuilder(39);
+				uint length = (uint)value.Capacity;
+				return getProperty(handle, 9, out uint type, out int _, out System.Runtime.InteropServices.ComTypes.FILETIME _, value, ref length) == ErrorSuccess
+					&& type == 30 && MsiProductCode.TryNormalize(value.ToString(), out string packageCode) ? packageCode : null;
+			}
+			finally
+			{
+				closeHandle(handle);
+			}
+		}
 
 		internal static bool TryReadProductCode(FileReference packageFile, out string productCode)
 		{
@@ -56,7 +85,15 @@ namespace UnrealToolbox
 
 		internal static bool TryReadIdentity(FileReference packageFile, out MsiPackageIdentityInfo? identity)
 		{
-			return TryReadIdentity(packageFile, OperatingSystem.IsWindows, MsiOpenPackageExW, MsiGetPropertyW, MsiCloseHandle, out identity);
+			if (!TryReadIdentity(packageFile, OperatingSystem.IsWindows, MsiOpenPackageExW, MsiGetPropertyW, MsiCloseHandle, out identity))
+			{
+				return false;
+			}
+			if (identity != null)
+			{
+				identity = identity with { PackageCode = ReadPackageCode(packageFile, OperatingSystem.IsWindows, MsiGetSummaryInformationW, MsiSummaryInfoGetPropertyW, MsiCloseHandle) };
+			}
+			return true;
 		}
 
 		internal static bool TryReadIdentity(

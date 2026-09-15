@@ -132,7 +132,7 @@ namespace UnrealToolbox
 			bool currentMsiRequiresElevation = false;
 			MsiLifecycleIntent? msiLifecycleIntent = source.Kind == ToolSourceKind.UnrealGameSync ? null : jsonItem.MsiLifecycleIntent;
 			bool hasInvalidMsiLifecycleIntent = msiLifecycleIntent != null && !IsValidMsiLifecycleIntent(msiLifecycleIntent);
-			bool msiLifecycleBlocked = msiLifecycleIntent != null;
+			bool msiLifecycleBlocked = msiLifecycleIntent != null || jsonItem.CurrentMsiRequiresToolbox == true;
 			bool hasPersistedManifestMsiPolicy = jsonItem.CurrentMsiManualInstall.HasValue
 				&& jsonItem.CurrentMsiRequiresElevation.HasValue;
 			bool isLegacyMsi = jsonItem.CurrentMsiIsManifest.HasValue
@@ -380,11 +380,20 @@ namespace UnrealToolbox
 			{
 				lifecycleError ??= "MSI lifecycle intent is invalid.";
 			}
-			else if (msiLifecycleIntent != null)
+			else if (msiLifecycleIntent != null && msiLifecycleIntent.InstallHandoff == null)
 			{
-				lifecycleError ??= "MSI lifecycle recovery is required.";
+				lifecycleError ??= msiLifecycleIntent.ToolboxOperationId.HasValue
+					? RetiredToolboxOwnedMsiMessage
+					: "MSI lifecycle recovery is required.";
 			}
-			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState);
+			if (jsonItem.CurrentMsiRequiresToolbox == true)
+			{
+				lifecycleError ??= RetiredToolboxOwnedMsiMessage;
+			}
+			PendingToolDeploymentInfo? pendingHandoff = !hasInvalidMsiLifecycleIntent && msiLifecycleIntent?.InstallHandoff != null
+				? new PendingToolDeploymentInfo(true, "Installation handoff needs recovery. Retry the same release to resume.", new ToolDeploymentInfo(msiLifecycleIntent.DeploymentId, msiLifecycleIntent.MarketplaceVersion), ShowLogLink: true)
+				: null;
+			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true);
 		}
 
 		async Task SaveStateAsync(CancellationToken cancellationToken)

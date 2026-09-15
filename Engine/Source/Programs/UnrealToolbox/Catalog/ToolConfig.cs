@@ -33,7 +33,7 @@ namespace UnrealToolbox
 		public bool RequiresElevation { get; set; } = false;
 		
 		/// <summary>
-		/// Whether the install/uninstall process window should be hidden
+		/// Whether the install/uninstall process window should be hidden. MSI operations also suppress native UI.
 		/// </summary>
 		public bool Hidden { get; set; } = false;
 
@@ -104,6 +104,15 @@ namespace UnrealToolbox
 		/// Windows Installer upgrade code.
 		/// </summary>
 		public string? UpgradeCode { get; set; }
+
+		/// <summary>
+		/// Optional contained executable that owns resumable installation of this MSI.
+		/// </summary>
+		public string? InstallHandoff { get; set; }
+
+		/// <summary>Requires Toolbox to own the complete per-user native MSI operation and application admission.</summary>
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool RequiresToolbox { get; set; }
 	}
 
 	/// <summary>

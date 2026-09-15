@@ -535,6 +535,7 @@
 													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Repair" Command="{Binding Repair}" IsVisible="{Binding ShowRepair}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
@@ -578,6 +579,7 @@
 									<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+									<MenuItem Header="Repair" Command="{Binding Repair}" IsVisible="{Binding ShowRepair}"/>
 									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 									<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 									<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
@@ -637,6 +639,7 @@
 													<MenuItem Header="Workspace Settings..." Click="OnWorkspaceSettingsClick" IsVisible="{Binding ShowWorkspaceSettings}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Repair" Command="{Binding Repair}" IsVisible="{Binding ShowRepair}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>

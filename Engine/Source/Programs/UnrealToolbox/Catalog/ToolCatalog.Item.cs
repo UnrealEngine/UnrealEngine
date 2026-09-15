@@ -10,7 +10,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false, bool CurrentMsiRequiresToolbox = false);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -35,7 +35,10 @@ namespace UnrealToolbox
 			string IToolCatalogItem.Name => _mainThreadState.Name;
 			string IToolCatalogItem.Description => _mainThreadState.Description;
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
-			bool IToolCatalogItem.IsInstallReady => _mainThreadState.LatestMarketplace?.IsCached == false;
+			bool IToolCatalogItem.IsInstallReady => CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false;
+			bool IsInstallHandoffPending => CanResumeInstallHandoff(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId);
+			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
+			bool IToolCatalogItem.IsOwnedMsiRetryPending => false;
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
 			bool IToolCatalogItem.SupportsManagedRootSelection => _mainThreadState.MarketplaceSource != null
 				&& _mainThreadState.MarketplaceSource.Kind != ToolSourceKind.UnrealGameSync
@@ -72,7 +75,11 @@ namespace UnrealToolbox
 			public void UpdateMainThreadState()
 			{
 				_mainThreadState = _state;
-				if (_state.LatestMarketplace != null)
+				if (CanResumeRetainedMsi(_state, _state.MsiLifecycleIntent?.DeploymentId) && _state.MsiLifecycleIntent is MsiLifecycleIntent intent)
+				{
+					_mainThreadLatest = new ToolDeploymentInfo(intent.DeploymentId, intent.MarketplaceVersion);
+				}
+				else if (_state.LatestMarketplace != null)
 				{
 					_mainThreadLatest = new ToolDeploymentInfo(_state.LatestMarketplace.Id, _state.LatestMarketplace.Version);
 				}
@@ -198,6 +205,10 @@ namespace UnrealToolbox
 					return _recheckTask;
 				}
 			}
+
+			bool IToolCatalogItem.CanRepair => _catalog._isWindows() && CanRepairMsi(_mainThreadState);
+
+			public void Repair() => _catalog.QueueMsiRepair(this);
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);

@@ -159,7 +159,7 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
-				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || !TryBeginMsiLifecycleOperation(item))
+				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || ((isAutomaticUpdate || !CanResumeRetainedMsi(item._state, deployment.Id)) && !TryBeginMsiLifecycleOperation(item)))
 				{
 					return;
 				}
@@ -220,6 +220,7 @@ namespace UnrealToolbox
 			try
 			{
 				ItemState state;
+				MarketplaceToolDeployment? deployment;
 				lock (_workerThreadLockObject)
 				{
 					if (ShouldIgnoreManualDeployment(item))
@@ -228,14 +229,28 @@ namespace UnrealToolbox
 						return;
 					}
 					state = item._state;
-					if (IsMsiLifecycleBlocked(state))
+					deployment = state.LatestMarketplace;
+					if (CanResumeRetainedMsi(state, state.MsiLifecycleIntent?.DeploymentId) && state.MsiLifecycleIntent is MsiLifecycleIntent intent)
+					{
+						deployment = new MarketplaceToolDeployment(intent.DeploymentId, intent.MarketplaceVersion)
+						{
+							ExtractAsync = (_, _) => throw new InvalidOperationException("An interrupted installation must use its retained package."),
+						};
+					}
+					if (CanResumeRetainedMsi(state, state.MsiLifecycleIntent?.DeploymentId) && state.MsiLifecycleIntent != null && request != null
+						&& !ManagedToolStorage.IsSamePath(request.ManagedToolsRoot, state.MsiLifecycleIntent.ManagedStagingRoot))
+					{
+						SetLifecycleError(item, "Resume the install handoff from its original managed tools folder.");
+						queueCompletion?.TrySetResult();
+						return;
+					}
+					if (IsMsiLifecycleBlocked(state) && !CanResumeRetainedMsi(state, deployment?.Id))
 					{
 						SetMsiLifecycleBlocked(item, state.LifecycleError ?? "MSI lifecycle recovery is required.");
 						queueCompletion?.TrySetResult();
 						return;
 					}
 				}
-				MarketplaceToolDeployment? deployment = state.LatestMarketplace;
 				if (deployment == null)
 				{
 					queueCompletion?.TrySetResult();
@@ -630,78 +645,81 @@ namespace UnrealToolbox
 				ThrowIfToolProcessRunning(toolDir);
 
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
-				DirectoryReference toolRootDir = DirectoryReference.Combine(new DirectoryReference(deploymentRoot), item.Id.ToString());
-				DirectoryReference stagingDir = DirectoryReference.Combine(toolRootDir, $".{deploymentInfo.Id}.staging-{Guid.NewGuid():N}");
-				DirectoryReference.CreateDirectory(stagingDir);
-				try
+				if (!CanResumeRetainedMsi(previousState, deploymentInfo.Id))
 				{
-					failureStage = ToolboxTelemetryFailureStage.PayloadAcquisition;
-					using (ToolboxSentry.Operation? stage = _sentry.StartChild("payload.acquire_extract"))
+					DirectoryReference toolRootDir = DirectoryReference.Combine(new DirectoryReference(deploymentRoot), item.Id.ToString());
+					DirectoryReference stagingDir = DirectoryReference.Combine(toolRootDir, $".{deploymentInfo.Id}.staging-{Guid.NewGuid():N}");
+					DirectoryReference.CreateDirectory(stagingDir);
+					try
 					{
-						try
+						failureStage = ToolboxTelemetryFailureStage.PayloadAcquisition;
+						using (ToolboxSentry.Operation? stage = _sentry.StartChild("payload.acquire_extract"))
 						{
-							await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
-							stage?.SetOutcome("success");
-						}
-						catch (Exception ex)
-						{
-							stage?.Fail(ex, capture: false);
-							throw;
-						}
-					}
-					cancellationToken.ThrowIfCancellationRequested();
-					failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
-					using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.promote"))
-					{
-						try
-						{
-							if (DirectoryReference.Exists(toolDir))
+							try
 							{
-								DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
-								string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
-								if (!TryRenameDir(existingDirectory, deadDirectory))
-								{
-									throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
-								}
-								_requestCleanup();
+								await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+								stage?.SetOutcome("success");
 							}
-							promotionDirectory = toolRootDir;
-							for (int retry = 0; ; retry++)
+							catch (Exception ex)
 							{
-								cancellationToken.ThrowIfCancellationRequested();
-								try
+								stage?.Fail(ex, capture: false);
+								throw;
+							}
+						}
+						cancellationToken.ThrowIfCancellationRequested();
+						failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
+						using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.promote"))
+						{
+							try
+							{
+								if (DirectoryReference.Exists(toolDir))
 								{
-									Directory.Move(stagingDir.FullName, toolDir.FullName);
-									break;
-								}
-								catch (Exception ex) when (OperatingSystem.IsWindows()
-									&& ex is IOException or UnauthorizedAccessException
-									&& (ex.HResult & 0xffff) is 5 or 32 or 33
-									&& retry < 4)
-								{
-									if (retry == 0)
+									DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
+									string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
+									if (!TryRenameDir(existingDirectory, deadDirectory))
 									{
-										UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
+										throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
 									}
-									_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
-									await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+									_requestCleanup();
 								}
+								promotionDirectory = toolRootDir;
+								for (int retry = 0; ; retry++)
+								{
+									cancellationToken.ThrowIfCancellationRequested();
+									try
+									{
+										Directory.Move(stagingDir.FullName, toolDir.FullName);
+										break;
+									}
+									catch (Exception ex) when (OperatingSystem.IsWindows()
+										&& ex is IOException or UnauthorizedAccessException
+										&& (ex.HResult & 0xffff) is 5 or 32 or 33
+										&& retry < 4)
+									{
+										if (retry == 0)
+										{
+											UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Retrying file access...", deploymentInfo) });
+										}
+										_logger.LogWarning(ex, "Retrying staging promotion for {ToolId} after a Windows file access error (retry {Retry} of 4)", item.Id, retry + 1);
+										await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+									}
+								}
+								promotionDirectory = null;
+								stage?.SetOutcome("success");
 							}
-							promotionDirectory = null;
-							stage?.SetOutcome("success");
-						}
-						catch (Exception ex)
-						{
-							stage?.Fail(ex, capture: false);
-							throw;
+							catch (Exception ex)
+							{
+								stage?.Fail(ex, capture: false);
+								throw;
+							}
 						}
 					}
-				}
-				finally
-				{
-					if (DirectoryReference.Exists(stagingDir))
+					finally
 					{
-						ForceDeleteDir(stagingDir.ToDirectoryInfo());
+						if (DirectoryReference.Exists(stagingDir))
+						{
+							ForceDeleteDir(stagingDir.ToDirectoryInfo());
+						}
 					}
 				}
 

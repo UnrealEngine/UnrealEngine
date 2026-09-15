@@ -12,6 +12,8 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
+		const string RetiredToolboxOwnedMsiMessage = "This package uses a retired Toolbox-only MSI protocol. Keep its package and logs, and ask the tool maintainer for a compatible package or recovery instructions.";
+
 		bool ReconcileMsiLifecycleIntents(JsonState state, ISet<ToolId> recoveredMsiInstallToolIds)
 		{
 			bool changed = false;
@@ -31,7 +33,8 @@ namespace UnrealToolbox
 				{
 					continue;
 				}
-				if (!IsValidMsiLifecycleIntent(intent))
+				if (!IsValidMsiLifecycleIntent(intent) || intent.InstallHandoff != null
+					|| (intent.ToolboxOperationId.HasValue && !HasOwnedMsiReceipt(jsonItem.Id, intent)))
 				{
 					continue;
 				}
@@ -50,7 +53,14 @@ namespace UnrealToolbox
 				}
 
 				MsiProductInstance instance = resolution.Instance;
-				if ((intent.Operation == MsiLifecycleOperation.Install || intent.Operation == MsiLifecycleOperation.Update)
+				if (intent.ToolboxOperationId.HasValue
+					&& (!MsiProductCode.TryNormalize(intent.ExpectedPackageCode, out string expectedPackageCode)
+						|| _msiProductPackageCodeReader(instance) != expectedPackageCode))
+				{
+					continue;
+				}
+				if ((intent.Operation == MsiLifecycleOperation.Install || intent.Operation == MsiLifecycleOperation.Update
+					|| (intent.Operation == MsiLifecycleOperation.Repair && intent.ToolboxOperationId.HasValue))
 					&& String.Equals(instance.ProductCode, intent.ExpectedProductCode, StringComparison.Ordinal))
 				{
 					bool isLegacyMsiLifecycleIntent = IsLegacyMsiLifecycleIntent(jsonItem, intent);
@@ -59,8 +69,10 @@ namespace UnrealToolbox
 					{
 						jsonItem.CurrentMsiManualInstall = null;
 						jsonItem.CurrentMsiRequiresElevation = null;
+						jsonItem.CurrentMsiRequiresToolbox = null;
 						recoveredMsiInstallToolIds.Add(jsonItem.Id);
 					}
+					jsonItem.CurrentMsiRequiresToolbox = intent.ToolboxOperationId.HasValue ? true : null;
 					changed = true;
 				}
 			}
@@ -77,6 +89,7 @@ namespace UnrealToolbox
 				|| jsonItem.CurrentMsiUserSid != null
 				|| jsonItem.CurrentMsiManualInstall != null
 				|| jsonItem.CurrentMsiRequiresElevation != null
+				|| jsonItem.CurrentMsiRequiresToolbox != null
 				|| jsonItem.MsiLifecycleIntent != null;
 			jsonItem.MsiProductId = null;
 			jsonItem.CurrentMsiProductCode = null;
@@ -86,6 +99,7 @@ namespace UnrealToolbox
 			jsonItem.CurrentMsiUserSid = null;
 			jsonItem.CurrentMsiManualInstall = null;
 			jsonItem.CurrentMsiRequiresElevation = null;
+			jsonItem.CurrentMsiRequiresToolbox = null;
 			jsonItem.MsiLifecycleIntent = null;
 			return changed;
 		}
@@ -118,6 +132,7 @@ namespace UnrealToolbox
 			jsonItem.CurrentMsiUserSid = null;
 			jsonItem.CurrentMsiManualInstall = null;
 			jsonItem.CurrentMsiRequiresElevation = null;
+			jsonItem.CurrentMsiRequiresToolbox = null;
 			jsonItem.MsiLifecycleIntent = null;
 		}
 
@@ -128,7 +143,8 @@ namespace UnrealToolbox
 				|| intent.DeploymentId.Id.Equals(default(BinaryId))
 				|| intent.Operation != MsiLifecycleOperation.Install
 				&& intent.Operation != MsiLifecycleOperation.Update
-				&& intent.Operation != MsiLifecycleOperation.Uninstall)
+				&& intent.Operation != MsiLifecycleOperation.Uninstall
+				&& intent.Operation != MsiLifecycleOperation.Repair)
 			{
 				return false;
 			}
@@ -136,9 +152,35 @@ namespace UnrealToolbox
 				|| !ManagedToolStorage.TryNormalizeRoot(intent.ManagedStagingRoot, out string _, out string? _)
 				|| String.IsNullOrWhiteSpace(intent.MarketplaceVersion)
 				|| !MsiProductCode.TryNormalize(intent.ExpectedProductCode, out string _)
-				|| ((intent.Operation == MsiLifecycleOperation.Update || intent.Operation == MsiLifecycleOperation.Uninstall) && !MsiProductCode.TryNormalize(intent.PreviousProductCode, out string _))
+				|| ((intent.Operation == MsiLifecycleOperation.Update || intent.Operation == MsiLifecycleOperation.Uninstall || intent.Operation == MsiLifecycleOperation.Repair) && !MsiProductCode.TryNormalize(intent.PreviousProductCode, out string _))
 				|| (intent.PreviousProductCode != null && !MsiProductCode.TryNormalize(intent.PreviousProductCode, out string _))
 				|| (intent.DeclaredUpgradeCode != null && !MsiProductCode.TryNormalize(intent.DeclaredUpgradeCode, out string _)))
+			{
+				return false;
+			}
+
+			if (intent.ToolboxRetryAllowed && !intent.ToolboxOperationId.HasValue)
+			{
+				return false;
+			}
+			if (intent.ToolboxOperationId.HasValue && (intent.ToolboxOperationId == Guid.Empty || intent.InstallHandoff != null
+				|| !MsiProductCode.TryNormalize(intent.ExpectedPackageCode, out string _) || intent.IntendedInstallContext != MsiInstallContext.UserUnmanaged
+				|| String.IsNullOrWhiteSpace(intent.IntendedUserSid)))
+			{
+				return false;
+			}
+			if (intent.Operation == MsiLifecycleOperation.Repair
+				&& (intent.ExpectedProductCode != intent.PreviousProductCode || !MsiProductCode.TryNormalize(intent.ExpectedPackageCode, out string _)))
+			{
+				return false;
+			}
+
+			if (intent.InstallHandoff != null && (intent.Operation == MsiLifecycleOperation.Uninstall || intent.Operation == MsiLifecycleOperation.Repair
+				|| String.IsNullOrWhiteSpace(intent.InstallHandoff)
+				|| !intent.InstallHandoff.EndsWith(".exe", StringComparison.Ordinal)
+				|| intent.InstallHandoff.Contains(':', StringComparison.Ordinal) || intent.InstallHandoff.Contains('\\', StringComparison.Ordinal)
+				|| intent.InstallHandoff.StartsWith("/", StringComparison.Ordinal)
+				|| intent.InstallHandoff.Split('/').Any(part => part == "..")))
 			{
 				return false;
 			}
@@ -157,11 +199,23 @@ namespace UnrealToolbox
 			};
 		}
 
+		static bool CanResumeInstallHandoff(ItemState state, ToolDeploymentId? deploymentId)
+			=> state.MsiLifecycleIntent is { InstallHandoff: not null } intent
+				&& IsValidMsiLifecycleIntent(intent) && intent.Operation != MsiLifecycleOperation.Uninstall
+				&& deploymentId == intent.DeploymentId;
+
 		static bool IsMsiLifecycleBlocked(ItemState state)
 			=> state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
-				&& (state.MsiLifecycleBlocked
+				&& (state.CurrentMsiRequiresToolbox
+					|| state.MsiLifecycleBlocked
 					|| state.MsiLifecycleIntent != null
 					|| (state.IsManifestMsi && state.CurrentMsiProductCode != null && !state.HasValidManifestMsiPolicy));
+
+		void RejectRetiredToolboxOwnedMsi(Item item)
+		{
+			SetMsiLifecycleBlocked(item, RetiredToolboxOwnedMsiMessage);
+			throw new InvalidOperationException(RetiredToolboxOwnedMsiMessage);
+		}
 
 		bool TryBeginMsiLifecycleOperation(Item item)
 		{
@@ -201,6 +255,10 @@ namespace UnrealToolbox
 			{
 				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
 			}
+			if (declaration.Config.Installer?.RequiresToolbox == true)
+			{
+				RejectRetiredToolboxOwnedMsi(item);
+			}
 
 			if (!_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
 				|| packageIdentity == null
@@ -215,12 +273,43 @@ namespace UnrealToolbox
 			{
 				throw new InvalidDataException($"MSI package '{declaration.PackageFile.FullName}' ProductVersion does not match marketplace version '{deploymentInfo.Version}'.");
 			}
-			await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode);
+			if (item._state.CurrentMsiRequiresToolbox && declaration.Config.Installer?.RequiresToolbox != true)
+			{
+				throw new InvalidOperationException("A Toolbox-owned MSI cannot be replaced by an unowned package.");
+			}
+			MsiLifecycleIntent? previousIntent = item._state.MsiLifecycleIntent;
+			if (previousIntent != null && (!CanResumeInstallHandoff(item._state, deploymentInfo.Id)
+				|| previousIntent.ExpectedProductCode != declaration.ProductCode
+				|| previousIntent.DeclaredUpgradeCode != declaration.UpgradeCode
+				|| previousIntent.InstallHandoff != declaration.Config.Installer?.InstallHandoff))
+			{
+				throw new InvalidDataException("The retained install handoff does not match this package.");
+			}
+			if (previousIntent == null)
+			{
+				await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode, declaration.Config.Installer?.InstallHandoff);
+			}
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
 			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
+			if (declaration.InstallHandoff != null)
+			{
+				startInfo.FileName = declaration.InstallHandoff.FullName;
+				startInfo.ArgumentList.Clear();
+				startInfo.ArgumentList.Add("--toolbox-install");
+				startInfo.ArgumentList.Add(declaration.PackageFile.FullName);
+				startInfo.ArgumentList.Add("--product-code");
+				startInfo.ArgumentList.Add(declaration.ProductCode);
+			}
 			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
 
+			if (declaration.InstallHandoff != null
+				&& (!result.ProcessStarted || !result.TerminalExitObserved || result.Failure != null || result.Cancelled || result.ExitCode != 0))
+			{
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installation handoff did not complete. Retry to resume the package's recovery flow.", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, false, InstallerProcessStarted: result.ProcessStarted);
+			}
 			if (!result.ProcessStarted)
 			{
 				if (!result.Cancelled)
@@ -261,10 +350,13 @@ namespace UnrealToolbox
 				|| installedProduct.Instance == null
 				|| !String.Equals(installedProduct.Instance.ProductCode, declaration.ProductCode, StringComparison.Ordinal))
 			{
-				ReconcileFailedManifestMsiUpdate(item);
-				if (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
+				if (declaration.InstallHandoff == null)
+				{
+					ReconcileFailedManifestMsiUpdate(item);
+				}
+				if (declaration.InstallHandoff == null && (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
 					|| installedProduct.Status == MsiProductResolutionStatus.Advertised
-					|| installedProduct.Status == MsiProductResolutionStatus.QueryFailed)
+					|| installedProduct.Status == MsiProductResolutionStatus.QueryFailed))
 				{
 					SetMsiLifecycleBlocked(item, "The MSI registration could not be confirmed.");
 				}
@@ -286,6 +378,7 @@ namespace UnrealToolbox
 				CurrentMsiUserSid = installedInstance.UserSid,
 				CurrentMsiManualInstall = declaration.Config.ManualInstall,
 				CurrentMsiRequiresElevation = declaration.Config.RequiresElevation,
+				CurrentMsiRequiresToolbox = declaration.Config.Installer?.RequiresToolbox == true,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
@@ -296,7 +389,7 @@ namespace UnrealToolbox
 			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted, DurableMsiLifecycleIntent: durableMsiLifecycleIntent);
 		}
 
-		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode)
+		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null)
 		{
 			ItemState state = GetItemStateSnapshot(item);
 			MsiLifecycleOperation operation = state.Current == null ? MsiLifecycleOperation.Install : MsiLifecycleOperation.Update;
@@ -318,7 +411,7 @@ namespace UnrealToolbox
 				previousProductCode,
 				upgradeCode,
 				intendedInstallContext,
-				intendedUserSid);
+				intendedUserSid, InstallHandoff: installHandoff);
 			await PersistMsiLifecycleIntentAsync(item, intent);
 		}
 
@@ -388,7 +481,7 @@ namespace UnrealToolbox
 			}
 			ItemState state = GetItemStateSnapshot(item);
 			if (state.Current != null || state.CurrentMsiProductCode != null || state.IsManifestMsi
-				|| state.MsiLifecycleIntent is not { Operation: MsiLifecycleOperation.Install, PreviousProductCode: null } intent
+				|| state.MsiLifecycleIntent is not { Operation: MsiLifecycleOperation.Install, PreviousProductCode: null, InstallHandoff: null, ToolboxOperationId: null } intent
 				|| !IsValidMsiLifecycleIntent(intent))
 			{
 				return;
@@ -450,6 +543,10 @@ namespace UnrealToolbox
 			string? productCode = item._state.CurrentMsiProductCode;
 			if (!_isWindows()
 				|| productCode == null
+				|| item._state.CurrentMsiRequiresToolbox
+				|| item._state.MsiLifecycleIntent?.ToolboxOperationId != null
+				|| item._state.MsiLifecycleIntent?.Operation == MsiLifecycleOperation.Repair
+				|| item._state.MsiLifecycleIntent?.InstallHandoff != null
 				|| Volatile.Read(ref _msiTerminalExitPoisoned) != 0
 				|| (item._deploymentTask != null && !item._deploymentTask.IsCompleted))
 			{
@@ -540,6 +637,7 @@ namespace UnrealToolbox
 						CurrentMsiUserSid = instance.UserSid,
 						CurrentMsiManualInstall = false,
 						CurrentMsiRequiresElevation = false,
+				CurrentMsiRequiresToolbox = false,
 						MsiLifecycleBlocked = msiLifecycleBlocked,
 						LifecycleError = msiLifecycleBlocked ? state.LifecycleError : (state.MsiLifecycleBlocked ? null : state.LifecycleError),
 						IsManifestMsi = false,
@@ -559,6 +657,10 @@ namespace UnrealToolbox
 				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
 			}
 
+			if (item._state.CurrentMsiRequiresToolbox)
+			{
+				RejectRetiredToolboxOwnedMsi(item);
+			}
 			string productCode = item._state.CurrentMsiProductCode ?? throw new InvalidOperationException("Manifest MSI removal requires a persisted ProductCode.");
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
@@ -684,6 +786,7 @@ namespace UnrealToolbox
 				CurrentMsiUserSid = null,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
+				CurrentMsiRequiresToolbox = false,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
@@ -703,6 +806,7 @@ namespace UnrealToolbox
 				CurrentMsiUserSid = null,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
+				CurrentMsiRequiresToolbox = false,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
@@ -727,6 +831,8 @@ namespace UnrealToolbox
 			if (hidden)
 			{
 				startInfo.WindowStyle = ProcessWindowStyle.Hidden;
+				// Hiding msiexec's window alone leaves its confirmation dialogs waiting invisibly.
+				startInfo.ArgumentList.Add("/qn");
 			}
 
 			if (elevateProcess)
@@ -775,7 +881,10 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					operationContext.PrimaryFailure = operationContext.GetFailure(ClassifyErrorKind(ex), ToolboxTelemetryFailureStage.DeploymentApplication);
-					await ClearMsiLifecycleIntentAsync(item);
+					if (item._state.MsiLifecycleIntent?.InstallHandoff == null && item._state.MsiLifecycleIntent?.ToolboxOperationId == null)
+					{
+						await ClearMsiLifecycleIntentAsync(item);
+					}
 					throw;
 				}
 				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, operationContext, cancellationToken);
@@ -783,7 +892,10 @@ namespace UnrealToolbox
 			catch (OperationCanceledException) when (!semaphoreHeld)
 			{
 				operationContext.PrimaryFailure = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, ToolboxTelemetryFailureStage.DeploymentApplication);
-				await ClearMsiLifecycleIntentAsync(item);
+				if (item._state.MsiLifecycleIntent?.InstallHandoff == null && item._state.MsiLifecycleIntent?.ToolboxOperationId == null)
+				{
+					await ClearMsiLifecycleIntentAsync(item);
+				}
 				throw;
 			}
 			finally
@@ -833,7 +945,10 @@ namespace UnrealToolbox
 			if (!result.ProcessStarted)
 			{
 				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, ToolboxTelemetryFailureStage.DeploymentApplication);
-				await ClearMsiLifecycleIntentAsync(item);
+				if (item._state.MsiLifecycleIntent?.InstallHandoff == null && item._state.MsiLifecycleIntent?.ToolboxOperationId == null)
+				{
+					await ClearMsiLifecycleIntentAsync(item);
+				}
 			}
 			else
 			{

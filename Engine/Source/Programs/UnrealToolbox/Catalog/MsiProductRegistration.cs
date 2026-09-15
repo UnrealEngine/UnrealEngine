@@ -165,6 +165,19 @@ namespace UnrealToolbox
 			return ReadVersion(instance, OperatingSystem.IsWindows, MsiGetProductInfoExW);
 		}
 
+		internal static string? ReadPackageCode(MsiProductInstance instance)
+			=> ReadPackageCode(instance, OperatingSystem.IsWindows, MsiGetProductInfoExW);
+
+		internal static string? ReadPackageCode(MsiProductInstance instance, Func<bool> isWindows, MsiGetProductInfoExDelegate getProductInfoEx)
+		{
+			if (!isWindows() || !TryToNativeGuid(instance.ProductCode, out string nativeProductCode) || !IsValidInstance(instance))
+			{
+				return null;
+			}
+			ProductPropertyResult result = TryReadProductProperty(nativeProductCode, instance.UserSid, instance.Context, "PackageCode", getProductInfoEx, out string? packageCode);
+			return result == ProductPropertyResult.Success && MsiProductCode.TryNormalize(packageCode, out string normalized) ? normalized : null;
+		}
+
 		internal static string? ReadVersion(MsiProductInstance instance, Func<bool> isWindows, MsiGetProductInfoExDelegate getProductInfoEx)
 		{
 			if (!isWindows() || !TryToNativeGuid(instance.ProductCode, out string nativeProductCode) || !IsValidInstance(instance))
@@ -411,7 +424,7 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		static string? GetCurrentUserSid()
+		internal static string? GetCurrentUserSid()
 		{
 			if (!OperatingSystem.IsWindows())
 			{

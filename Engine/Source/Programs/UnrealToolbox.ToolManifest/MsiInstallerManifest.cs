@@ -12,7 +12,8 @@ namespace UnrealToolbox
 		ToolConfig Config,
 		FileReference PackageFile,
 		string ProductCode,
-		string? UpgradeCode);
+		string? UpgradeCode,
+		FileReference? InstallHandoff = null);
 
 	/// <summary>
 	/// Reads MSI installer declarations from Toolbox manifests.
@@ -173,7 +174,20 @@ namespace UnrealToolbox
 				throw InvalidField("installer.path", "must be an existing contained relative .msi file");
 			}
 
-			return new MsiInstallerDeclaration(config, packageFile, productCode, upgradeCode);
+			FileReference? installHandoff = null;
+			if (installer.InstallHandoff != null)
+			{
+				installHandoff = ResolvePackageFile(installer.InstallHandoff, packageDir, ".exe");
+				if (installHandoff == null || !config.ManualInstall || config.RequiresElevation || config.Hidden)
+				{
+					throw InvalidField("installer.installHandoff", "requires a contained .exe, manualInstall=true, requiresElevation=false and hidden=false");
+				}
+			}
+			if (installer.RequiresToolbox && (!config.ManualInstall || config.RequiresElevation || config.Hidden || installer.InstallHandoff != null))
+			{
+				throw InvalidField("installer.requiresToolbox", "requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff");
+			}
+			return new MsiInstallerDeclaration(config, packageFile, productCode, upgradeCode, installHandoff);
 		}
 
 		static void ValidateInstallerElement(JsonElement installerElement)
@@ -191,6 +205,8 @@ namespace UnrealToolbox
 			bool hasPath = false;
 			bool hasProductCode = false;
 			bool hasUpgradeCode = false;
+			bool hasInstallHandoff = false;
+			bool hasRequiresToolbox = false;
 			foreach (JsonProperty property in installerElement.EnumerateObject())
 			{
 				if (String.Equals(property.Name, "type", StringComparison.OrdinalIgnoreCase))
@@ -244,6 +260,23 @@ namespace UnrealToolbox
 					}
 					upgradeCodeElement = property.Value;
 					hasUpgradeCode = true;
+				}
+				else if (String.Equals(property.Name, "requiresToolbox", StringComparison.OrdinalIgnoreCase))
+				{
+					if (hasRequiresToolbox || property.Name != "requiresToolbox" || property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+					{
+						throw InvalidField("installer.requiresToolbox", "must occur at most once as a boolean with canonical spelling");
+					}
+					hasRequiresToolbox = true;
+				}
+				else if (String.Equals(property.Name, "installHandoff", StringComparison.OrdinalIgnoreCase))
+				{
+					if (hasInstallHandoff || property.Name != "installHandoff")
+					{
+						throw InvalidField("installer.installHandoff", "must occur at most once with canonical spelling");
+					}
+					RequireString("installer.installHandoff", property.Value);
+					hasInstallHandoff = true;
 				}
 				else
 				{
@@ -375,14 +408,14 @@ namespace UnrealToolbox
 			}
 		}
 
-		static FileReference? ResolvePackageFile(string? path, DirectoryReference packageDir)
+		static FileReference? ResolvePackageFile(string? path, DirectoryReference packageDir, string extension = ".msi")
 		{
 			if (String.IsNullOrWhiteSpace(path)
 				|| path.Contains('\\', StringComparison.Ordinal)
 				|| path.StartsWith("/", StringComparison.Ordinal)
 				|| Path.IsPathRooted(path)
 				|| path.IndexOf(':') >= 0
-				|| !path.EndsWith(".msi", StringComparison.Ordinal))
+				|| !path.EndsWith(extension, StringComparison.Ordinal))
 			{
 				return null;
 			}
@@ -408,6 +441,16 @@ namespace UnrealToolbox
 				return null;
 			}
 
+			if (extension == ".exe")
+			{
+				for (string? current = packageFile.FullName; current != null; current = Path.GetDirectoryName(current))
+				{
+					if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+					{
+						return null;
+					}
+				}
+			}
 			return packageFile;
 		}
 

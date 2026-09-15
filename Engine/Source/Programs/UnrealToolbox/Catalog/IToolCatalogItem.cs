@@ -35,6 +35,12 @@ namespace UnrealToolbox
 		/// </summary>
 		bool IsInstallReady { get; }
 
+		/// <summary>Whether a package-owned installation must complete or recover before other operations.</summary>
+		bool IsInstallHandoffPending => false;
+
+		/// <summary>Whether the owned MSI worker proved native mutation did not start and permits an explicit retained-package retry.</summary>
+		bool IsOwnedMsiRetryPending => false;
+
 		/// <summary>
 		/// The current tool deployment
 		/// </summary>
@@ -149,6 +155,12 @@ namespace UnrealToolbox
 		/// Start uninstalling this tool
 		/// </summary>
 		void Uninstall();
+
+		/// <summary>Whether native Repair can be requested for the current manifest MSI.</summary>
+		bool CanRepair => false;
+
+		/// <summary>Repairs the current retained MSI without updating its deployment.</summary>
+		void Repair() { }
 
 		/// <summary>
 		/// Gets the current deployment when no operation or lifecycle error blocks it and its directory is available and is not a link.

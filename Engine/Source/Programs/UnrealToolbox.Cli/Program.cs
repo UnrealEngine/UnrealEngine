@@ -26,6 +26,7 @@ namespace UnrealToolbox.Cli
 					"run-local" => RunLocal(args.Skip(1).ToArray()),
 					"tool" => await RunToolAsync(args.Skip(1).ToArray()),
 					"terminal-run" => await TerminalRunner.RunAsync(args.Skip(1).ToArray()),
+					"msi-owned" or "msi-admit" => UsageError("Exclusive MSI caller authorization is retired. Use standard Windows MSI servicing or a standard Toolbox package."),
 					_ => UsageError($"Unknown command '{args[0]}'."),
 				};
 			}

@@ -76,7 +76,11 @@ namespace UnrealToolbox
 							&& String.Equals(resolution.Instance.ProductCode, recovery.State.CurrentMsiProductCode, StringComparison.Ordinal)
 							&& resolution.Instance.Context == recovery.State.CurrentMsiInstallContext
 							&& String.Equals(resolution.Instance.UserSid, recovery.State.CurrentMsiUserSid, StringComparison.Ordinal);
-					if (!matches || Volatile.Read(ref _msiTerminalExitPoisoned) != 0)
+					if (intent.Operation == MsiLifecycleOperation.Repair && resolution.Instance != null)
+					{
+						matches &= intent.ExpectedPackageCode != null && _msiProductPackageCodeReader(resolution.Instance) == intent.ExpectedPackageCode;
+					}
+					if ((intent.ToolboxOperationId.HasValue && !HasOwnedMsiReceipt(item.Id, intent)) || !matches || Volatile.Read(ref _msiTerminalExitPoisoned) != 0)
 					{
 						UpdateStateAndNotify(item, current => current with { LifecycleError = "The MSI result cannot be confirmed. Restart Toolbox to reconcile the installation." });
 						return;

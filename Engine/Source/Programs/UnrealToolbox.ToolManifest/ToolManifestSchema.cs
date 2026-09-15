@@ -160,6 +160,42 @@ namespace UnrealToolbox
 			}
 			writer.WriteEndArray();
 			writer.WriteEndObject();
+			writer.WriteStartObject("if");
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("installer");
+			writer.WriteStartArray("anyOf");
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("installHandoff");
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("requiresToolbox");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("requiresToolbox");
+			writer.WriteBoolean("const", true);
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteStartObject("then");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("manualInstall");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			foreach (string flag in new[] { "manualInstall", "requiresElevation", "hidden" })
+			{
+				writer.WriteStartObject(flag);
+				writer.WriteBoolean("const", flag == "manualInstall");
+				writer.WriteEndObject();
+			}
+			writer.WriteEndObject();
+			writer.WriteEndObject();
 			writer.WriteEndObject();
 			writer.WriteEndObject();
 		}
@@ -307,6 +343,26 @@ namespace UnrealToolbox
 			writer.WriteString("type", "string");
 			writer.WriteString("pattern", MsiCodePattern);
 			writer.WriteString("description", "Optional Windows Installer upgrade code in D or braced B GUID format.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("requiresToolbox");
+			writer.WriteString("type", "boolean");
+			writer.WriteString("description", "Requires Toolbox-owned per-user MSI execution and application admission. Requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("installHandoff");
+			writer.WriteString("type", "string");
+			writer.WriteString("pattern", @"^(?!/)(?!.*:)(?!.*\\)(?!.*(?:^|/)\.\.[ .]*(?:/|(?![\s\S])))(?=.*\S).*\.exe(?![\s\S])");
+			writer.WriteString("description", "Contained executable implementing the resumable Toolbox MSI install handoff. Requires manualInstall=true, requiresElevation=false and hidden=false.");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteStartObject("not");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("installHandoff");
+			writer.WriteStringValue("requiresToolbox");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("requiresToolbox");
+			writer.WriteBoolean("const", true);
+			writer.WriteEndObject();
 			writer.WriteEndObject();
 			writer.WriteEndObject();
 			writer.WriteEndObject();

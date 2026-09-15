@@ -226,6 +226,9 @@ namespace UnrealToolbox
 		bool _showRemove;
 
 		[ObservableProperty]
+		bool _showRepair;
+
+		[ObservableProperty]
 		bool _showForgetInstallation;
 
 		[ObservableProperty]
@@ -394,7 +397,7 @@ namespace UnrealToolbox
 			CurrentToolDeploymentInfo? current = _item.Current;
 			string? lifecycleError = _item.LifecycleError;
 			bool isUnrealGameSyncTool = _item.Source?.Kind == ToolSourceKind.UnrealGameSync;
-			bool hasUsableCurrent = current != null && (current.Dir != null || isUnrealGameSyncTool) && String.IsNullOrWhiteSpace(lifecycleError);
+			bool hasUsableCurrent = current != null && !_item.IsInstallHandoffPending && (current.Dir != null || isUnrealGameSyncTool) && String.IsNullOrWhiteSpace(lifecycleError);
 			PendingToolDeploymentInfo? pending = _item.Pending;
 			if (!String.IsNullOrWhiteSpace(lifecycleError))
 			{
@@ -432,7 +435,7 @@ namespace UnrealToolbox
 
 			ShowAdd = _item.Latest != null && current == null;
 			ShowUpdate = hasUsableCurrent && HasMarketplaceUpdate();
-			CanInstall = _item.IsInstallReady && (pending == null || pending.Failed) && String.IsNullOrWhiteSpace(lifecycleError);
+			CanInstall = _item.IsInstallReady && (pending == null || pending.Failed) && (String.IsNullOrWhiteSpace(lifecycleError) || _item.IsInstallHandoffPending || IsOwnedInstallRetry);
 			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
 			InstallActionTooltip = !String.IsNullOrWhiteSpace(lifecycleError)
 				? lifecycleError
@@ -447,12 +450,13 @@ namespace UnrealToolbox
 			}
 			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
 			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
-			ShowRemove = current != null && String.IsNullOrWhiteSpace(lifecycleError);
+			ShowRepair = _item.CanRepair;
+			ShowRemove = current != null && (String.IsNullOrWhiteSpace(lifecycleError) || IsOwnedRemoveRetry);
 			ShowForgetInstallation = _item.CanForgetInstallation;
 			ShowRetrySaving = _item.CanRetrySaving;
 			ShowRecheckLocation = _item.CanRecheckLocation;
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
-			CanRemove = requiredBy.Count == 0;
+			CanRemove = requiredBy.Count == 0 && !_item.IsInstallHandoffPending && (!_item.IsOwnedMsiRetryPending || IsOwnedRemoveRetry);
 			RemoveTooltip = requiredBy.Count > 0
 				? "Required by " + String.Join(", ", requiredBy.Select(n => SplitCamelCase(n)))
 				: "Remove";
@@ -519,9 +523,7 @@ namespace UnrealToolbox
 				? CreateBrush(s_transparentColor)
 				: ComputeAvatarColor(Name);
 
-			bool canRetryPending = pending?.Failed == true
-				&& pending.Deployment != null
-				&& (pending.Deployment is CurrentToolDeploymentInfo ? CanRemove && hasUsableCurrent : CanInstall);
+			bool canRetryPending = CanRetryPendingOperation(pending, hasUsableCurrent);
 			IsStatusBadgeClickable = false;
 			ShowSecondaryBadge = false;
 			SecondaryBadgeText = String.Empty;
@@ -529,7 +531,7 @@ namespace UnrealToolbox
 
 			bool hasUpdate = ShowUpdate;
 
-			if (!String.IsNullOrWhiteSpace(lifecycleError))
+			if (!String.IsNullOrWhiteSpace(lifecycleError) && (!canRetryPending || ShowRetrySaving || ShowRecheckLocation))
 			{
 				StatusText = ShowRetrySaving ? "Retry saving" : ShowRecheckLocation ? "Recheck location" : lifecycleError;
 				IsStatusBadgeClickable = ShowRetrySaving || ShowRecheckLocation;
@@ -1020,7 +1022,7 @@ namespace UnrealToolbox
 				return false;
 			}
 
-			if (!_item.SupportsManagedRootSelection || _showInstallDialog == null)
+			if (_item.IsInstallHandoffPending || _item.IsOwnedMsiRetryPending || !_item.SupportsManagedRootSelection || _showInstallDialog == null)
 			{
 				_item.Install();
 				return true;
@@ -1033,6 +1035,14 @@ namespace UnrealToolbox
 				return true;
 			}
 			return false;
+		}
+
+		public void Repair()
+		{
+			if (_item.CanRepair)
+			{
+				_item.Repair();
+			}
 		}
 
 		public void Remove()
@@ -1058,6 +1068,17 @@ namespace UnrealToolbox
 			}
 		}
 
+		bool IsOwnedInstallRetry => _item.IsOwnedMsiRetryPending && _item.Pending?.Deployment is not (CurrentToolDeploymentInfo or MsiRepairDeploymentInfo);
+		bool IsOwnedRemoveRetry => _item.IsOwnedMsiRetryPending && _item.Pending?.Deployment is CurrentToolDeploymentInfo;
+
+		bool CanRetryPendingOperation(PendingToolDeploymentInfo? pending, bool hasUsableCurrent)
+			=> pending is { Failed: true, Deployment: not null } && (pending.Deployment switch
+			{
+				MsiRepairDeploymentInfo => _item.CanRepair,
+				CurrentToolDeploymentInfo => CanRemove && (hasUsableCurrent || IsOwnedRemoveRetry),
+				_ => CanInstall,
+			});
+
 		public async Task StatusBadgeCommandAsync()
 		{
 			if (ShowRetrySaving)
@@ -1073,7 +1094,11 @@ namespace UnrealToolbox
 			PendingToolDeploymentInfo? pending = _item.Pending;
 			if (String.Equals(StatusText, "Retry", StringComparison.Ordinal) && pending?.Deployment != null)
 			{
-				if (pending.Deployment is CurrentToolDeploymentInfo)
+				if (pending.Deployment is MsiRepairDeploymentInfo)
+				{
+					Repair();
+				}
+				else if (pending.Deployment is CurrentToolDeploymentInfo)
 				{
 					Remove();
 				}
