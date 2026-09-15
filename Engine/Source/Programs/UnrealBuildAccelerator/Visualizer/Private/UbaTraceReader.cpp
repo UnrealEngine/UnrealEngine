@@ -594,6 +594,8 @@ namespace uba
 				oldSession.networkRecv.resize(updateCount);
 				oldSession.ping.resize(updateCount);
 				oldSession.memAvail.resize(updateCount);
+				oldSession.memPhysicalAvail.resize(updateCount);
+				oldSession.memPageFileInUse.resize(updateCount);
 				oldSession.cpuLoad.resize(updateCount);
 				oldSession.connectionCount.resize(updateCount);
 
@@ -682,6 +684,18 @@ namespace uba
 				memTotal = reader.Read7BitEncoded();
 			}
 
+			u64 memPhysicalAvail = 0;
+			u64 memPhysicalTotal = 0;
+			u64 memPageFileInUse = 0;
+			u64 memPageFileTotal = 0;
+			if (out.version >= 56)
+			{
+				memPhysicalAvail = reader.Read7BitEncoded();
+				memPhysicalTotal = reader.Read7BitEncoded();
+				memPageFileInUse = reader.Read7BitEncoded();
+				memPageFileTotal = reader.Read7BitEncoded();
+			}
+
 			float cpuLoad = 0;
 			if (out.version >= 13)
 			{
@@ -696,6 +710,8 @@ namespace uba
 				session.prevSend = 0;
 				session.prevRecv = 0;
 				session.memTotal = 0;
+				session.memPhysicalTotal = 0;
+				session.memPageFileTotal = 0;
 				if (!session.updates.empty())
 				{
 					session.updates.push_back(time);
@@ -703,6 +719,8 @@ namespace uba
 					session.networkRecv.push_back(0);
 					session.ping.push_back(lastPing);
 					session.memAvail.push_back(memAvail);
+					session.memPhysicalAvail.push_back(memPhysicalAvail);
+					session.memPageFileInUse.push_back(memPageFileInUse);
 					session.cpuLoad.push_back(cpuLoad);
 					session.connectionCount.push_back(connectionCount);
 				}
@@ -722,11 +740,16 @@ namespace uba
 			//session.lastPing = lastPing;
 			//session.memAvail = memAvail;
 			session.memTotal = memTotal;
+			// Latched, so one sample whose query failed does not retract the series
+			session.memPhysicalTotal = Max(session.memPhysicalTotal, memPhysicalTotal);
+			session.memPageFileTotal = Max(session.memPageFileTotal, memPageFileTotal);
 			session.updates.push_back(time);
 			session.networkSend.push_back(totalSend);
 			session.networkRecv.push_back(totalRecv);
 			session.ping.push_back(lastPing);
 			session.memAvail.push_back(memAvail);
+			session.memPhysicalAvail.push_back(memPhysicalAvail);
+			session.memPageFileInUse.push_back(memPageFileInUse);
 			session.cpuLoad.push_back(cpuLoad);
 			session.connectionCount.push_back(connectionCount);
 			

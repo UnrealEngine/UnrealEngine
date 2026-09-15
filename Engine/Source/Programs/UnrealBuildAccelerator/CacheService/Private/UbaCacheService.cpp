@@ -640,7 +640,7 @@ namespace uba
 				{
 					while (!traceLoop.IsSet(500))
 					{
-						trace.SessionUpdate(0, networkServer.GetConnectionCount(), networkServer.GetTotalSentBytes(), networkServer.GetTotalRecvBytes(), 0, 0, 0, 0);
+						trace.SessionUpdate(0, networkServer.GetConnectionCount(), networkServer.GetTotalSentBytes(), networkServer.GetTotalRecvBytes(), 0, 0, 0, 0, 0, 0, 0, 0);
 					}
 					return 0;
 				}, TC("UbaCaTrc"));

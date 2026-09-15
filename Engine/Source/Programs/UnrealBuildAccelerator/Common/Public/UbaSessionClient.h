@@ -113,7 +113,7 @@ namespace uba
 		void SendReturnProcess(u32 processId, const tchar* reason, ...);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
-		void SendPing(u64 memAvail, u64 memTotal);
+		void SendPing(u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal);
 		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFilesToServer(ProcessImpl& pi);
@@ -204,6 +204,10 @@ namespace uba
 
 		Atomic<u64> m_memAvail = 0;
 		Atomic<u64> m_memTotal = 0;
+		Atomic<u64> m_memPhysicalAvail = 0;
+		Atomic<u64> m_memPhysicalTotal = 0;
+		Atomic<u64> m_memPageFileInUse = 0;
+		Atomic<u64> m_memPageFileTotal = 0;
 
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;

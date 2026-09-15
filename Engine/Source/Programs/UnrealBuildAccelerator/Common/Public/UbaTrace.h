@@ -67,7 +67,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 55;
+	static constexpr u32 TraceVersion = 56;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -101,7 +101,7 @@ namespace uba
 
 		void SessionAdded(u32 sessionId, u32 clientId, StringView name, StringView machineId);
 		void SessionInfo(u32 sessionId, StringView info);
-		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad);
+		void SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal, float cpuLoad); // memAvail/memTotal are commit, memPhysicalAvail/memPhysicalTotal are physical ram, memPageFile* is the page file alone
 		void SessionNotification(u32 sessionId, const tchar* text);
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);
 		void SessionDisconnect(u32 sessionId);

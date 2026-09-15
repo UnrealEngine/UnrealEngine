@@ -214,6 +214,10 @@ namespace uba
 			u64 lastPing = 0;
 			u64 memAvail = 0;
 			u64 memTotal = 0;
+			u64 memPhysicalAvail = 0;
+			u64 memPhysicalTotal = 0;
+			u64 memPageFileInUse = 0;
+			u64 memPageFileTotal = 0;
 			u64 pingTime = 0;
 			float cpuLoad = 0;
 			bool connected = true;

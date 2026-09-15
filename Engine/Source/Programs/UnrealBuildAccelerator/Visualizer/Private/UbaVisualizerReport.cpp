@@ -291,7 +291,20 @@ namespace uba
 		if (m_stats.sessionIndex < m_traceView.sessions.size()) pair(TCV("Helper"), m_traceView.sessions[m_stats.sessionIndex].name);
 		pair(TCV("Sample time"), ToView(TimeToText(m_stats.sampleTime, true).str));
 		pair(TCV("CPU"), value.Clear().Appendf(TC("%.1f%%"), m_stats.cpuLoad * 100.0f), m_cpuColor);
-		pair(TCV("Memory"), value.Clear().Appendf(TC("%s / %s"), BytesToText(m_stats.memTotal - Min(m_stats.memAvail, m_stats.memTotal)).str, BytesToText(m_stats.memTotal).str), m_memColor);
+		auto memPair = [&](StringView label, u64 avail, u64 total, COLORREF marker)
+			{
+				u64 used = total - Min(avail, total);
+				u32 percent = total ? u32(100ull * used / total) : 0;
+				pair(label, value.Clear().Appendf(TC("%u%% (%s / %s)"), percent, BytesToText(used).str, BytesToText(total).str), marker);
+			};
+		if (m_stats.memPhysicalTotal)
+			memPair(TCV("Physical Mem"), m_stats.memPhysicalAvail, m_stats.memPhysicalTotal, m_memPhysicalColor);
+		memPair(TCV("Commit Mem"), m_stats.memAvail, m_stats.memTotal, m_memColor);
+		if (m_stats.memPageFileTotal && m_stats.memPageFileInUse)
+		{
+			u64 inUse = Min(m_stats.memPageFileInUse, m_stats.memPageFileTotal);
+			pair(TCV("Page file"), value.Clear().Appendf(TC("%u%% (%s / %s)"), u32(100ull * inUse / m_stats.memPageFileTotal), BytesToText(inUse).str, BytesToText(m_stats.memPageFileTotal).str), m_memPageFileColor);
+		}
 		if (m_stats.recvBytes || m_stats.sendBytes)
 		{
 			pair(TCV("Receive"), value.Clear().Appendf(TC("%sit/s"), BytesToText(m_stats.recvBytesPerSecond * 8).str), m_recvColor);

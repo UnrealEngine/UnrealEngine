@@ -1570,7 +1570,7 @@ namespace uba
 
 	void SessionClient::Connect()
 	{
-		StackBinaryWriter<1024> writer;
+		StackBinaryWriter<2048> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Connect, writer);
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
@@ -1609,14 +1609,24 @@ namespace uba
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(m_logger, memAvail, memTotal);
+		MemoryInfo memInfo;
+		GetMemoryInfo2(m_logger, memInfo);
 		float cpuLoad = m_trace.UpdateCpuLoad();
 
 		m_cpuUsage = cpuLoad;
 		m_memAvail = memAvail;
 		m_memTotal = memTotal;
+		m_memPhysicalAvail = memInfo.physicalAvailable;
+		m_memPhysicalTotal = memInfo.physicalTotal;
+		m_memPageFileInUse = memInfo.pageFileInUse;
+		m_memPageFileTotal = memInfo.pageFileTotal;
 
 		writer.WriteU64(memAvail);
 		writer.WriteU64(memTotal);
+		writer.WriteU64(memInfo.physicalAvailable);
+		writer.WriteU64(memInfo.physicalTotal);
+		writer.WriteU64(memInfo.pageFileInUse);
+		writer.WriteU64(memInfo.pageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 
 
@@ -1985,7 +1995,7 @@ namespace uba
 		return UpdateNameToHashTableFromServer(reader);
 	}
 
-	void SessionClient::SendPing(u64 memAvail, u64 memTotal)
+	void SessionClient::SendPing(u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal)
 	{
 		u64 time = GetTime();
 		if (TimeToMs(time - m_lastPingSendTime) < 2000) // Ping every ~2 seconds... this is so server can disconnect a client quickly if no ping is coming
@@ -2000,6 +2010,10 @@ namespace uba
 		writer.WriteU64(m_lastPing);
 		writer.WriteU64(memAvail);
 		writer.WriteU64(memTotal);
+		writer.WriteU64(memPhysicalAvail);
+		writer.WriteU64(memPhysicalTotal);
+		writer.WriteU64(memPageFileInUse);
+		writer.WriteU64(memPageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 		StackBinaryReader<32> reader;
 
@@ -2335,6 +2349,10 @@ namespace uba
 			memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 			m_memAvail = memAvail;
 			m_memTotal = memTotal;
+			m_memPhysicalAvail = memInfo.physicalAvailable;
+			m_memPhysicalTotal = memInfo.physicalTotal;
+			m_memPageFileInUse = memInfo.pageFileInUse;
+			m_memPageFileTotal = memInfo.pageFileTotal;
 
 			if (!hasMemoryHeadroom(m_memKillLoadPercent, m_memKillReserve))
 			{
@@ -2377,6 +2395,10 @@ namespace uba
 					memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 					m_memAvail = memAvail;
 					m_memTotal = memTotal;
+					m_memPhysicalAvail = memInfo.physicalAvailable;
+					m_memPhysicalTotal = memInfo.physicalTotal;
+					m_memPageFileInUse = memInfo.pageFileInUse;
+					m_memPageFileTotal = memInfo.pageFileTotal;
 				}
 				if (!hasMemoryHeadroom(m_memWaitLoadPercent, m_memWaitReserve))
 				{
@@ -3429,7 +3451,7 @@ namespace uba
 	void SessionClient::TraceSessionUpdate()
 	{
 		if (m_loop && m_sendPing)
-			SendPing(m_memAvail, m_memTotal);
+			SendPing(m_memAvail, m_memTotal, m_memPhysicalAvail, m_memPhysicalTotal, m_memPageFileInUse, m_memPageFileTotal);
 
 		// TODO: There should be some sort of log entry if we have a process that has done no progress for 30 minutes
 
@@ -3449,7 +3471,7 @@ namespace uba
 		}
 
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
-		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
+		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_memPhysicalAvail, m_memPhysicalTotal, m_memPageFileInUse, m_memPageFileTotal, m_cpuUsage);
 
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		m_sharedMemory.TraceStats(m_trace, 30);

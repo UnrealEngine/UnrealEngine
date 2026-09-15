@@ -178,21 +178,47 @@ namespace uba
 	}
 
 #if PLATFORM_WINDOWS
+	struct SYSTEM_PAGEFILE_INFORMATION
+	{
+		ULONG NextEntryOffset;
+		ULONG TotalSize;      // in pages
+		ULONG TotalInUse;     // in pages
+		ULONG PeakUsage;      // in pages
+		UNICODE_STRING PageFileName;
+	};
+
+	static constexpr auto systemPageFileInformation = (SYSTEM_INFORMATION_CLASS)0x12;
+
+	// A machine with no page file answers successfully with no entries, so the walk is bounded by the returned size
+	bool GetPageFileInfo(u64& outTotal, u64& outInUse)
+	{
+		outTotal = 0;
+		outInUse = 0;
+
+		u8 queryBuffer[8*1024];
+		ULONG returnedSize = 0;
+		if (NtQuerySystemInformation(systemPageFileInformation, queryBuffer, sizeof(queryBuffer), &returnedSize) != STATUS_SUCCESS)
+			return false;
+
+		u8* entryIt = queryBuffer;
+		u8* entryEnd = queryBuffer + Min(u64(returnedSize), u64(sizeof(queryBuffer)));
+		while (entryIt + sizeof(SYSTEM_PAGEFILE_INFORMATION) <= entryEnd)
+		{
+			auto& info = *reinterpret_cast<SYSTEM_PAGEFILE_INFORMATION*>(entryIt);
+			outTotal += u64(info.TotalSize)*4096;
+			outInUse += u64(info.TotalInUse)*4096;
+			if (info.NextEntryOffset == 0)
+				break;
+			entryIt += info.NextEntryOffset;
+		}
+		return true;
+	}
+
 	// Despite the name the primary path returns the current total size of the page files. Only the registry fallback predicts a maximum
 	u64 GetMaxPageFileSize(Logger& logger, MEMORYSTATUSEX& memStatus)
 	{
-		struct SYSTEM_PAGEFILE_INFORMATION
-		{
-			ULONG NextEntryOffset;
-			ULONG TotalSize;      // in pages
-			ULONG TotalInUse;     // in pages
-			ULONG PeakUsage;      // in pages
-			UNICODE_STRING PageFileName;
-		};
-
 		Vector<u8> queryBuffer(64*1024);
 		ULONG returnedSize;
-		constexpr auto systemPageFileInformation = (SYSTEM_INFORMATION_CLASS)0x12;
 		if (NtQuerySystemInformation(systemPageFileInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize) == STATUS_SUCCESS)
 		{
 			u64 totalSize = 0;
@@ -618,6 +644,7 @@ namespace uba
 		out.commitLimit = memStatus.ullTotalPageFile; // Physical plus the page files as sized right now, which is what the os will commit
 		out.commitAvailable = memStatus.ullAvailPageFile;
 		out.commitCharge = memStatus.ullTotalPageFile - memStatus.ullAvailPageFile;
+		GetPageFileInfo(out.pageFileTotal, out.pageFileInUse);
 #elif PLATFORM_MAC
 		u64 memMb;
 		GetPhysicallyInstalledSystemMemory(memMb);
@@ -636,6 +663,8 @@ namespace uba
 
 		out.commitLimit = out.physicalTotal;
 		out.commitCharge = out.physicalTotal - out.physicalAvailable;
+		out.pageFileTotal = 0;
+		out.pageFileInUse = 0;
 
 		xsw_usage swapUsage;
 		size_t swapUsageSize = sizeof(swapUsage);
@@ -643,16 +672,20 @@ namespace uba
 		{
 			out.commitLimit += swapUsage.xsu_total;
 			out.commitCharge += swapUsage.xsu_used;
+			out.pageFileTotal = swapUsage.xsu_total;
+			out.pageFileInUse = swapUsage.xsu_used;
 		}
 
 		out.commitAvailable = out.commitLimit - Min(out.commitCharge, out.commitLimit);
 #else
 		u64 memMb;
 		GetPhysicallyInstalledSystemMemory(memMb);
-		out.physicalTotal = memMb*1024*1024;
-		out.physicalAvailable = out.physicalTotal;
-		out.commitLimit = out.physicalTotal;
-		out.commitAvailable = out.physicalTotal;
+		u64 installed = memMb*1024*1024;
+		// Neither physical use nor swap is measured here, so both stay zero rather than reading as a machine that is entirely free
+		out.physicalTotal = 0;
+		out.physicalAvailable = 0;
+		out.commitLimit = installed;
+		out.commitAvailable = installed;
 		out.commitCharge = 0;
 #endif
 		return true;

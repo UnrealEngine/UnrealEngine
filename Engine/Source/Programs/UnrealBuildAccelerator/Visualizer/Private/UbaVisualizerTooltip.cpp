@@ -277,7 +277,7 @@ namespace uba
 			int width = Min(availableWidth, Min(Max(180, contentWidth + 2 * padding), widthLimit));
 			int inner = Max(1, width - padding * 2);
 			report.statWidths[0] = Max(1, Min(report.statWidths[0], inner - numericWidth));
-			auto wrap = [&](const TString& text, Vector<TString>& lines, Vector<u32>& offsets, int wrapWidth)
+			auto wrap = [&](const TString& text, Vector<TString>& lines, Vector<u32>& offsets, int wrapWidth, bool preferWordBoundary = false)
 			{
 				u32 end = 0;
 				for (u32 offset = 0; offset < text.size();)
@@ -316,7 +316,7 @@ namespace uba
 						}
 						// Prefer word/directory boundaries without wasting most of a line on
 						// long filenames. Preserve every character, including source indentation.
-						if ((report.diagnosticLayout || report.wrapAtWords) && length < end - offset)
+						if ((report.diagnosticLayout || report.wrapAtWords || preferWordBoundary) && length < end - offset)
 							for (u32 at = length; at > length / 2; --at)
 							{
 								tchar c = text[offset + at - 1];
@@ -344,7 +344,7 @@ namespace uba
 				context.SetFont(row.kind == TooltipReport::Title || row.kind == TooltipReport::Section ? m_tooltipTitleFont : m_tooltipFont);
 				if (row.kind == TooltipReport::Title || row.kind == TooltipReport::Text || row.kind == TooltipReport::Note || row.kind == TooltipReport::Section || row.kind == TooltipReport::SourceLink || row.kind == TooltipReport::Details)
 				{
-					wrap(row.label, layout.label, layout.labelOffsets, row.kind == TooltipReport::Details ? Max(1, inner - 20) : inner);
+					wrap(row.label, layout.label, layout.labelOffsets, row.kind == TooltipReport::Details ? Max(1, inner - 20) : inner, row.kind == TooltipReport::Note);
 					if (row.kind == TooltipReport::SourceLink)
 						for (auto& part : layout.label) layout.linkWidths.push_back(int(context.GetTextSize(part).cx));
 					bool heading = row.kind == TooltipReport::Title || row.kind == TooltipReport::Section;

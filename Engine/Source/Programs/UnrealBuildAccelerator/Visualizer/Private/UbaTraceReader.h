@@ -129,6 +129,8 @@ namespace uba
 			Vector<u64> networkRecv;
 			Vector<u64> ping;
 			Vector<u64> memAvail;
+			Vector<u64> memPhysicalAvail;
+			Vector<u64> memPageFileInUse;
 			Vector<float> cpuLoad;
 			Vector<u16> connectionCount;
 			Vector<u32> reconnectIndices;
@@ -158,6 +160,8 @@ namespace uba
 			u64 prevSend = 0;
 			u64 prevRecv = 0;
 			u64 memTotal = 0;
+			u64 memPhysicalTotal = 0;
+			u64 memPageFileTotal = 0;
 			u32 processActiveCount = 0;
 			u32 processExitedCount = 0;
 			u32 processErrorCount = 0; // Derived from recorded failed processes; not serialized.

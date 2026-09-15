@@ -1348,6 +1348,10 @@ namespace uba
 
 		u64 memAvail = reader.ReadU64();
 		u64 memTotal = reader.ReadU64();
+		u64 memPhysicalAvail = reader.ReadU64();
+		u64 memPhysicalTotal = reader.ReadU64();
+		u64 memPageFileInUse = reader.ReadU64();
+		u64 memPageFileTotal = reader.ReadU64();
 		u32 cpuLoadValue = reader.ReadU32();
 		float cpuLoad = *(float*)&cpuLoadValue;
 
@@ -1366,6 +1370,10 @@ namespace uba
 		session.os = clientOs != OperatingSystem::Any ? clientOs : (isClientLinux ? OperatingSystem::Linux : HostOperatingSystem);
 		session.memAvail = memAvail;
 		session.memTotal = memTotal;
+		session.memPhysicalAvail = memPhysicalAvail;
+		session.memPhysicalTotal = memPhysicalTotal;
+		session.memPageFileInUse = memPageFileInUse;
+		session.memPageFileTotal = memPageFileTotal;
 		session.cpuLoad = cpuLoad;
 		m_availableRemoteSlotCount += processSlotCount;
 		++m_connectionCount;
@@ -1401,7 +1409,7 @@ namespace uba
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, machineId); // Must be inside lock for TraceSessionUpdate() to not include
 		m_trace.SessionInfo(sessionId, info);
-		m_trace.SessionUpdate(sessionId, 1, 0, 0, 0, memAvail, memTotal, cpuLoad);
+		m_trace.SessionUpdate(sessionId, 1, 0, 0, 0, memAvail, memTotal, memPhysicalAvail, memPhysicalTotal, memPageFileInUse, memPageFileTotal, cpuLoad);
 
 		lock.Leave();
 		return true;
@@ -2580,6 +2588,10 @@ namespace uba
 		u64 lastPing = reader.ReadU64();
 		u64 memAvail = reader.ReadU64();
 		u64 memTotal = reader.ReadU64();
+		u64 memPhysicalAvail = reader.ReadU64();
+		u64 memPhysicalTotal = reader.ReadU64();
+		u64 memPageFileInUse = reader.ReadU64();
+		u64 memPageFileTotal = reader.ReadU64();
 		u32 cpuLoadValue = reader.ReadU32();
 
 		u64 pingTime = GetTime();
@@ -2592,6 +2604,10 @@ namespace uba
 		session.lastPing = lastPing;
 		session.memAvail = memAvail;
 		session.memTotal = memTotal;
+		session.memPhysicalAvail = memPhysicalAvail;
+		session.memPhysicalTotal = memPhysicalTotal;
+		session.memPageFileInUse = memPageFileInUse;
+		session.memPageFileTotal = memPageFileTotal;
 		session.cpuLoad = *(float*)&cpuLoadValue;
 		writer.WriteBool(session.abort);
 		writer.WriteBool(session.crashdump);
@@ -3284,7 +3300,7 @@ namespace uba
 			NetworkServer::ClientStats stats;
 			m_server.GetClientStats(stats, s.clientId);
 			if (stats.connectionCount && (stats.send || stats.recv))
-				m_trace.SessionUpdate(sessionIndex, stats.connectionCount, stats.send, stats.recv, s.lastPing, s.memAvail, s.memTotal, s.cpuLoad);
+				m_trace.SessionUpdate(sessionIndex, stats.connectionCount, stats.send, stats.recv, s.lastPing, s.memAvail, s.memTotal, s.memPhysicalAvail, s.memPhysicalTotal, s.memPageFileInUse, s.memPageFileTotal, s.cpuLoad);
 			++sessionIndex;
 		}
 		for (auto& rec : m_providers)
@@ -3303,6 +3319,8 @@ namespace uba
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(m_logger, memAvail, memTotal);
+		MemoryInfo memInfo;
+		GetMemoryInfo2(m_logger, memInfo);
 
 		if (m_traceIOEnabled)
 		{
@@ -3323,7 +3341,7 @@ namespace uba
 			}
 		}
 
-		m_trace.SessionUpdate(0, serverConnectionCount, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);
+		m_trace.SessionUpdate(0, serverConnectionCount, serverSend, serverRecv, 0, memAvail, memTotal, memInfo.physicalAvailable, memInfo.physicalTotal, memInfo.pageFileInUse, memInfo.pageFileTotal, cpuLoad);
 
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		m_sharedMemory.TraceStats(m_trace, 30);

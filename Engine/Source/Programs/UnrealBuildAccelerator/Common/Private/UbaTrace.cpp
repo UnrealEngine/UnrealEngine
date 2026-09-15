@@ -406,7 +406,9 @@ namespace uba
 				u64 memAvail;
 				u64 memTotal;
 				GetMemoryInfo(m_logger, memAvail, memTotal);
-				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, cpuLoad);
+				MemoryInfo memInfo;
+				GetMemoryInfo2(m_logger, memInfo);
+				SessionUpdate(0, 0, 0, 0, 0, memAvail, memTotal, memInfo.physicalAvailable, memInfo.physicalTotal, memInfo.pageFileInUse, memInfo.pageFileTotal, cpuLoad);
 			}
 			u32 threadIntervalMs = m_threadIntervalMs;
 			lock.Leave();
@@ -551,9 +553,9 @@ namespace uba
 		writer.WriteString(info);
 	}
 
-	void Trace::SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, float cpuLoad)
+	void Trace::SessionUpdate(u32 sessionId, u32 connectionCount, u64 send, u64 recv, u64 lastPing, u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal, float cpuLoad)
 	{
-		u64 payload = Get7BitEncodedCount(sessionId) + Get7BitEncodedCount(connectionCount) + Get7BitEncodedCount(send) + Get7BitEncodedCount(recv) + Get7BitEncodedCount(lastPing) + Get7BitEncodedCount(memAvail) + Get7BitEncodedCount(memTotal) + 4;
+		u64 payload = Get7BitEncodedCount(sessionId) + Get7BitEncodedCount(connectionCount) + Get7BitEncodedCount(send) + Get7BitEncodedCount(recv) + Get7BitEncodedCount(lastPing) + Get7BitEncodedCount(memAvail) + Get7BitEncodedCount(memTotal) + Get7BitEncodedCount(memPhysicalAvail) + Get7BitEncodedCount(memPhysicalTotal) + Get7BitEncodedCount(memPageFileInUse) + Get7BitEncodedCount(memPageFileTotal) + 4;
 		BEGIN_TRACE_ENTRY(SessionUpdate, payload);
 		writer.Write7BitEncoded(sessionId);
 		writer.Write7BitEncoded(connectionCount);
@@ -562,6 +564,10 @@ namespace uba
 		writer.Write7BitEncoded(lastPing);
 		writer.Write7BitEncoded(memAvail);
 		writer.Write7BitEncoded(memTotal);
+		writer.Write7BitEncoded(memPhysicalAvail);
+		writer.Write7BitEncoded(memPhysicalTotal);
+		writer.Write7BitEncoded(memPageFileInUse);
+		writer.Write7BitEncoded(memPageFileTotal);
 		writer.WriteU32(*(u32*)&cpuLoad);
 	}
 

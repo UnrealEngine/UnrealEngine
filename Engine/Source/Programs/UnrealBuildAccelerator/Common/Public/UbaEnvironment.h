@@ -35,6 +35,8 @@ namespace uba
 		u64 commitLimit = 0; // Physical plus page file. Equals physicalTotal where there is nothing to query, making commit guards no-ops there
 		u64 commitAvailable = 0;
 		u64 commitCharge = 0;
+		u64 pageFileTotal = 0; // Page file or swap only, excluding physical. Zero where it cannot be queried, which is not the same as a machine with no page file
+		u64 pageFileInUse = 0; // Bytes actually written out, unlike commitCharge minus physical use, which counts committed pages that were never touched
 	};
 
 	enum class MemThresholdMode : u8

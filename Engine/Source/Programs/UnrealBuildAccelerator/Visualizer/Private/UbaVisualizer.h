@@ -222,6 +222,10 @@ namespace uba
 			u64 ping = 0;
 			u64 memAvail = 0;
 			u64 memTotal = 0;
+			u64 memPhysicalAvail = 0;
+			u64 memPhysicalTotal = 0;
+			u64 memPageFileInUse = 0;
+			u64 memPageFileTotal = 0;
 			u64 recvBytes = 0;
 			u64 sendBytes = 0;
 			u64 procActive = 0;
@@ -361,6 +365,8 @@ namespace uba
 		COLORREF m_recvColor = {};
 		COLORREF m_cpuColor = {};
 		COLORREF m_memColor = {};
+		COLORREF m_memPhysicalColor = {};
+		COLORREF m_memPageFileColor = {};
 		COLORREF m_driveColor = {};
 		COLORREF m_activeProcColor = {};
 		BrushHandle m_backgroundBrush = 0;
@@ -375,6 +381,8 @@ namespace uba
 		PenHandle m_recvPen = 0;
 		PenHandle m_cpuPen = 0;
 		PenHandle m_memPen = 0;
+		PenHandle m_memPhysicalPen = 0;
+		PenHandle m_memPageFilePen = 0;
 		PenHandle m_drivePen = 0;
 		PenHandle m_activeProcPen = 0;
 		PenHandle m_processUpdatePen = 0;

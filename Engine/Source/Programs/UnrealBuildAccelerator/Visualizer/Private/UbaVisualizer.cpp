@@ -300,7 +300,9 @@ namespace uba
 			m_sendColor = RGB(189, 137, 237); // Violet: send.
 			m_recvColor = RGB(73, 187, 244); // Cyan-blue: receive.
 			m_cpuColor = RGB(245, 209, 79); // Yellow: CPU (familiar UBA mapping).
-			m_memColor = RGB(130, 217, 86); // Green: memory.
+			m_memColor = RGB(130, 217, 86); // Green: commit.
+			m_memPhysicalColor = RGB(64, 196, 168); // Teal: physical.
+			m_memPageFileColor = RGB(232, 128, 168); // Pink: page file.
 			m_driveColor = RGB(240, 124, 124); // Coral: drive, distinct from memory.
 			m_activeProcColor = RGB(209, 217, 227);
 		}
@@ -364,6 +366,8 @@ namespace uba
 			m_recvColor = RGB(0, 108, 168);
 			m_cpuColor = RGB(145, 102, 0); // Darker yellow for contrast on the light canvas.
 			m_memColor = RGB(37, 112, 44);
+			m_memPhysicalColor = RGB(12, 110, 98);
+			m_memPageFileColor = RGB(158, 40, 90);
 			m_driveColor = RGB(192, 55, 69);
 			m_activeProcColor = RGB(87, 100, 119);
 		}
@@ -376,6 +380,8 @@ namespace uba
 		m_recvPen = m_backend.CreatePen(m_recvColor);
 		m_cpuPen = m_backend.CreatePen(m_cpuColor);
 		m_memPen = m_backend.CreatePen(m_memColor);
+		m_memPhysicalPen = m_backend.CreatePen(m_memPhysicalColor);
+		m_memPageFilePen = m_backend.CreatePen(m_memPageFileColor);
 		m_drivePen = m_backend.CreatePen(m_driveColor);
 		m_activeProcPen = m_backend.CreatePen(m_activeProcColor);
 
@@ -942,6 +948,7 @@ namespace uba
 				{
 					bool loop = true;
 					u32 reconnectIndex = 0;
+					u64 sampleCount = Min(session.updates.size(), Min(Min(session.networkSend.size(), session.networkRecv.size()), Min(Min(session.ping.size(), session.memAvail.size()), Min(Min(session.memPhysicalAvail.size(), session.memPageFileInUse.size()), Min(session.cpuLoad.size(), session.connectionCount.size())))));
 					while (loop)
 					{
 						u64 i = 0;
@@ -951,10 +958,10 @@ namespace uba
 							i = session.reconnectIndices[reconnectIndex - 1];
 
 						if (reconnectIndex < session.reconnectIndices.size())
-							e = session.reconnectIndices[reconnectIndex];
+							e = Min(u64(session.reconnectIndices[reconnectIndex]), sampleCount);
 						else
 						{
-							e = session.updates.size();
+							e = sampleCount;
 							loop = false;
 						}
 
@@ -990,6 +997,10 @@ namespace uba
 								outResult.stats.memAvail = session.memAvail[i];
 								outResult.stats.cpuLoad = session.cpuLoad[i];
 								outResult.stats.memTotal = session.memTotal;
+								outResult.stats.memPhysicalAvail = session.memPhysicalAvail[i];
+								outResult.stats.memPhysicalTotal = session.memPhysicalTotal;
+								outResult.stats.memPageFileInUse = session.memPageFileInUse[i];
+								outResult.stats.memPageFileTotal = session.memPageFileTotal;
 								outResult.stats.connectionCount = session.connectionCount[i];
 								outResult.statsSelected = true;
 								outResult.stats.sampleTime = updateTime;
@@ -1756,6 +1767,11 @@ namespace uba
 					{
 						drawGraph(3, session.cpuLoad, 0.0f, -1.0, m_cpuPen, false);
 						drawGraph(4, session.memAvail, session.memTotal, 1.0, m_memPen, false);
+						if (session.memPhysicalTotal)
+							drawGraph(5, session.memPhysicalAvail, session.memPhysicalTotal, 1.0, m_memPhysicalPen, false, 1);
+						// In-use samples, not available, so the fraction comes from the scale rather than the inverting maxValue path
+						if (session.memPageFileTotal && !session.memPageFileInUse.empty() && session.memPageFileInUse.back())
+							drawGraph(6, session.memPageFileInUse, 0.0f, -1.0 / double(session.memPageFileTotal), m_memPageFilePen, false, 2);
 					}
 
 					if (m_config.showDriveStats)
@@ -2206,7 +2222,11 @@ namespace uba
 			{
 				context.SetFont(m_defaultFont);
 				drawText(TCV("CPU"), m_cpuColor);
-				drawText(TCV("MEM"), m_memColor);
+				drawText(TCV("CMT"), m_memColor);
+				if (std::any_of(m_traceView.sessions.begin(), m_traceView.sessions.end(), [](const TraceView::Session& s) { return s.memPhysicalTotal != 0; }))
+					drawText(TCV("PHY"), m_memPhysicalColor);
+				if (std::any_of(m_traceView.sessions.begin(), m_traceView.sessions.end(), [](const TraceView::Session& s) { return s.memPageFileTotal && !s.memPageFileInUse.empty() && s.memPageFileInUse.back(); }))
+					drawText(TCV("PGF"), m_memPageFileColor);
 			}
 
 			PaintTraceTabs(context);

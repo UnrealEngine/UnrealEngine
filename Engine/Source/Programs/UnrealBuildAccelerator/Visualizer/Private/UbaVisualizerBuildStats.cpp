@@ -137,14 +137,30 @@ namespace uba
 		if (!m_traceView.sessions.empty())
 		{
 			auto& host = m_traceView.sessions[0];
-			u64 used = 0; bool sampled = false;
-			for (u64 available : host.memAvail)
-				if (host.memTotal && available <= host.memTotal) { used = Max(used, host.memTotal - available); sampled = true; }
-			if (sampled)
+			auto peakUsed = [](const Vector<u64>& availableSamples, u64 total, u64& outUsed)
+				{
+					bool sampled = false;
+					for (u64 available : availableSamples)
+						if (total && available <= total) { outUsed = Max(outUsed, total - available); sampled = true; }
+					return sampled;
+				};
+			u64 committedUsed = 0;
+			u64 physicalUsed = 0;
+			bool committedSampled = peakUsed(host.memAvail, host.memTotal, committedUsed);
+			bool physicalSampled = peakUsed(host.memPhysicalAvail, host.memPhysicalTotal, physicalUsed);
+			if (committedSampled)
+				pair(TCV("Peak local machine committed (sampled)"), ToView(BytesToText(committedUsed).str));
+			if (physicalSampled)
+				pair(TCV("Peak local machine physical (sampled)"), ToView(BytesToText(physicalUsed).str));
+			if (host.memPageFileTotal)
 			{
-				pair(TCV("Peak local machine memory (sampled)"), ToView(BytesToText(used).str));
-				report.Add(TooltipReport::Note, TCV("Machine memory includes other applications, not just this build."));
+				u64 pageFileUsed = 0;
+				for (u64 inUse : host.memPageFileInUse)
+					pageFileUsed = Max(pageFileUsed, inUse);
+				pair(TCV("Peak local machine page file (sampled)"), ToView(BytesToText(pageFileUsed).str));
 			}
+			if (committedSampled || physicalSampled || host.memPageFileTotal)
+				report.Add(TooltipReport::Note, TCV("Machine memory includes other applications, not just this build."));
 		}
 	}
 }
