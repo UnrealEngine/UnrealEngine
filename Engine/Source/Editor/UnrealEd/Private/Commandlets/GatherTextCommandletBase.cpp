@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/GatherTextCommandletBase.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
@@ -15,10 +16,24 @@
 #include "AssetRegistry/ARFilter.h"
 #include "PackageHelperFunctions.h"
 #include "ObjectTools.h"
+#include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextCommandletBase)
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandletBase, Log, All);
+
+namespace UE::GatherText::Private
+{
+
+static constexpr int32 LocalizationLogIdentifier = 304;
+
+static bool bUseOrderedPathMatcher = false;
+static FAutoConsoleVariableRef CVarUseOrderedPathMatcher(
+	TEXT("Localization.GatherText.UseOrderedPathMatcher"),
+	bUseOrderedPathMatcher,
+	TEXT("Filter gathered paths with the ordered PathFilters config key under last-match-wins, rather than the legacy IncludePathFilters and ExcludePathFilters arrays."));
+
+}
 
 FGatherTextDelegates::FGetAdditionalGatherPaths FGatherTextDelegates::GetAdditionalGatherPaths;
 FGatherTextDelegates::FGetAdditionalGatherPathsForContext FGatherTextDelegates::GetAdditionalGatherPathsForContext;
@@ -222,6 +237,64 @@ int32 UGatherTextCommandletBase::GetPathArrayFromConfig( const TCHAR* Section, c
 	}
 
 	return count;
+}
+
+bool UGatherTextCommandletBase::GetPathFiltersFromConfig( const TCHAR* Section, const TCHAR* Key, TArray<FOrderedPathMatcher::FPathFilter>& OutPathFilters, const FString& Filename )
+{
+	TArray<FString> Entries;
+	GetStringArrayFromConfig( Section, Key, Entries, Filename );
+
+	TArray<FString> InvalidEntries;
+	FOrderedPathMatcher::FPathFilter::ParsePathFilters( Entries, OutPathFilters, InvalidEntries );
+
+	for (const FString& InvalidEntry : InvalidEntries)
+	{
+		UE_LOGFMT(LogGatherTextCommandletBase, Error, "{key} entry '{entry}' in section {section} must be a pattern prefixed with '+' to include or '-' to exclude.",
+			("key", Key),
+			("entry", InvalidEntry),
+			("section", Section),
+			("id", UE::GatherText::Private::LocalizationLogIdentifier)
+		);
+	}
+
+	for (FOrderedPathMatcher::FPathFilter& PathFilter : OutPathFilters)
+	{
+		ResolveLocalizationPath(PathFilter.Pattern);
+	}
+
+	return InvalidEntries.IsEmpty();
+}
+
+bool UGatherTextCommandletBase::ShouldUseOrderedPathMatcher() const
+{
+	return UE::GatherText::Private::bUseOrderedPathMatcher;
+}
+
+void UGatherTextCommandletBase::AppendAdditionalGatherPathFilters( const FGatherTextContext& InContext, TArray<FOrderedPathMatcher::FPathFilter>& InOutPathFilters ) const
+{
+	// Note: listeners only append, so the scratch arrays come back holding just the injected paths.
+	TArray<FString> InjectedIncludePaths;
+	TArray<FString> InjectedExcludePaths;
+	FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), InContext, InjectedIncludePaths, InjectedExcludePaths);
+
+	TArray<FOrderedPathMatcher::FPathFilter> InjectedIncludeFilters;
+	InjectedIncludeFilters.Reserve(InjectedIncludePaths.Num());
+	for (FString& InjectedIncludePath : InjectedIncludePaths)
+	{
+		if (!InjectedIncludePath.IsEmpty())
+		{
+			InjectedIncludeFilters.Emplace(MoveTemp(InjectedIncludePath), FOrderedPathMatcher::EPathFilterType::Include);
+		}
+	}
+	InOutPathFilters.Insert(MoveTemp(InjectedIncludeFilters), 0);
+
+	for (FString& InjectedExcludePath : InjectedExcludePaths)
+	{
+		if (!InjectedExcludePath.IsEmpty())
+		{
+			InOutPathFilters.Emplace(MoveTemp(InjectedExcludePath), FOrderedPathMatcher::EPathFilterType::Exclude);
+		}
+	}
 }
 
 const FString& UGatherTextCommandletBase::GetProjectBasePath()

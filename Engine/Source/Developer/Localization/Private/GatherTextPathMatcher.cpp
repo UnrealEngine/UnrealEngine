@@ -116,6 +116,46 @@ FOrderedPathMatcher::FPathFilter::FPathFilter(FString InPattern, const EPathFilt
 	checkf(!Pattern.IsEmpty(), TEXT("FOrderedPathMatcher::FPathFilter given an empty pattern"));
 }
 
+void FOrderedPathMatcher::FPathFilter::ParsePathFilters(TConstArrayView<FString> InEntries, TArray<FPathFilter>& OutPathFilters, TArray<FString>& OutInvalidEntries)
+{
+	OutPathFilters.Reset();
+	OutPathFilters.Reserve(InEntries.Num());
+	OutInvalidEntries.Reset();
+
+	for (const FString& Entry : InEntries)
+	{
+		EPathFilterType FilterType;
+		if (Entry.IsEmpty())
+		{
+			OutInvalidEntries.Add(Entry);
+			continue;
+		}
+		else if (Entry[0] == TEXT('+'))
+		{
+			FilterType = EPathFilterType::Include;
+		}
+		else if (Entry[0] == TEXT('-'))
+		{
+			FilterType = EPathFilterType::Exclude;
+		}
+		else
+		{
+			OutInvalidEntries.Add(Entry);
+			continue;
+		}
+
+		// Only the sigil is removed, so a pattern is free to contain a drive letter, a root token or further signs.
+		FString Pattern = Entry.RightChop(1);
+		if (Pattern.IsEmpty())
+		{
+			OutInvalidEntries.Add(Entry);
+			continue;
+		}
+
+		OutPathFilters.Emplace(MoveTemp(Pattern), FilterType);
+	}
+}
+
 FOrderedPathMatcher::FOrderedPathMatcher(TArray<FPathFilter> InPathFilters)
 	: PathFilters(MoveTemp(InPathFilters))
 {

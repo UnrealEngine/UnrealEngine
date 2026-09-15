@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -92,6 +93,59 @@ namespace UE::GatherText::Tests
 					LexToString(ActualMatch),
 					*Expectation.PathToTest),
 				ActualMatch == Expectation.ExpectedMatch);
+		}
+	}
+
+	/** One filter ParsePathFilters is required to produce, in the order it is required to appear. */
+	struct FParsedFilterExpectation
+	{
+		FString ExpectedPattern;
+		FOrderedPathMatcher::EPathFilterType ExpectedFilterType;
+	};
+
+	static const TCHAR* LexToString(const FOrderedPathMatcher::EPathFilterType FilterType)
+	{
+		return FilterType == FOrderedPathMatcher::EPathFilterType::Include ? TEXT("Include") : TEXT("Exclude");
+	}
+
+	static void CheckParsedFilters(
+		const TConstArrayView<FString> Entries,
+		const TConstArrayView<FParsedFilterExpectation> ExpectedFilters,
+		const TConstArrayView<FString> ExpectedInvalidEntries = {})
+	{
+		TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+		TArray<FString> InvalidEntries;
+		FOrderedPathMatcher::FPathFilter::ParsePathFilters(Entries, PathFilters, InvalidEntries);
+
+		REQUIRE(PathFilters.Num() == ExpectedFilters.Num());
+		for (int32 FilterIndex = 0; FilterIndex < ExpectedFilters.Num(); ++FilterIndex)
+		{
+			const FOrderedPathMatcher::FPathFilter& PathFilter = PathFilters[FilterIndex];
+			const FParsedFilterExpectation& ExpectedFilter = ExpectedFilters[FilterIndex];
+
+			CHECK_MESSAGE(
+				FString::Printf(TEXT("Filter %d: expected pattern '%s' but got '%s'"),
+					FilterIndex,
+					*ExpectedFilter.ExpectedPattern,
+					*PathFilter.Pattern),
+				PathFilter.Pattern == ExpectedFilter.ExpectedPattern);
+			CHECK_MESSAGE(
+				FString::Printf(TEXT("Filter %d: expected %s but got %s"),
+					FilterIndex,
+					LexToString(ExpectedFilter.ExpectedFilterType),
+					LexToString(PathFilter.FilterType)),
+				PathFilter.FilterType == ExpectedFilter.ExpectedFilterType);
+		}
+
+		REQUIRE(InvalidEntries.Num() == ExpectedInvalidEntries.Num());
+		for (int32 EntryIndex = 0; EntryIndex < ExpectedInvalidEntries.Num(); ++EntryIndex)
+		{
+			CHECK_MESSAGE(
+				FString::Printf(TEXT("Invalid entry %d: expected '%s' but got '%s'"),
+					EntryIndex,
+					*ExpectedInvalidEntries[EntryIndex],
+					*InvalidEntries[EntryIndex]),
+				InvalidEntries[EntryIndex] == ExpectedInvalidEntries[EntryIndex]);
 		}
 	}
 }
@@ -918,6 +972,173 @@ TEST_CASE_NAMED(FOrderedPathMatcherLastAuthoredEntryWinsTest, "System::Editor::L
 
 		CheckExpectations(Matcher, Expectations);
 	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherParsePathFiltersSigilStrippingTest, "System::Editor::Localization::OrderedPathMatcher::ParsePathFiltersSigilStripping", "[EditorContext][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	SECTION("Only the leading character is consumed, so a drive letter survives")
+	{
+		const TArray<FString> Entries =
+		{
+			TEXT("+C:/Foo/*"),
+			TEXT("-C:/Foo/Bar/*")
+		};
+		const TArray<FParsedFilterExpectation> ExpectedFilters =
+		{
+			{ TEXT("C:/Foo/*"),     FOrderedPathMatcher::EPathFilterType::Include },
+			{ TEXT("C:/Foo/Bar/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+		};
+
+		CheckParsedFilters(Entries, ExpectedFilters);
+	}
+
+	SECTION("A pattern is free to carry a further sigil or an unexpanded path token")
+	{
+		const TArray<FString> Entries =
+		{
+			TEXT("+-Ambiguous/*"),
+			TEXT("-+Ambiguous/*"),
+			TEXT("+%LOCENGINEROOT%Source/*")
+		};
+		const TArray<FParsedFilterExpectation> ExpectedFilters =
+		{
+			{ TEXT("-Ambiguous/*"),             FOrderedPathMatcher::EPathFilterType::Include },
+			{ TEXT("+Ambiguous/*"),             FOrderedPathMatcher::EPathFilterType::Exclude },
+			{ TEXT("%LOCENGINEROOT%Source/*"),  FOrderedPathMatcher::EPathFilterType::Include }
+		};
+
+		CheckParsedFilters(Entries, ExpectedFilters);
+	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherParsePathFiltersMissingSigilTest, "System::Editor::Localization::OrderedPathMatcher::ParsePathFiltersMissingSigil", "[EditorContext][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const TArray<FString> Entries =
+	{
+		TEXT("+Content/*"),
+		TEXT("Content/Developers/*"),
+		TEXT("*/NoRedist/*"),
+		TEXT("-Content/L10N/*")
+	};
+	const TArray<FParsedFilterExpectation> ExpectedFilters =
+	{
+		{ TEXT("Content/*"),      FOrderedPathMatcher::EPathFilterType::Include },
+		{ TEXT("Content/L10N/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+	const TArray<FString> ExpectedInvalidEntries =
+	{
+		TEXT("Content/Developers/*"),
+		TEXT("*/NoRedist/*")
+	};
+
+	CheckParsedFilters(Entries, ExpectedFilters, ExpectedInvalidEntries);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherParsePathFiltersEmptyPatternTest, "System::Editor::Localization::OrderedPathMatcher::ParsePathFiltersEmptyPattern", "[EditorContext][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	// FPathFilter's constructor asserts on an empty pattern, so parsing has to reject these first.
+	SECTION("A bare sigil carries no pattern")
+	{
+		const TArray<FString> Entries = { TEXT("+"), TEXT("-") };
+		const TArray<FString> ExpectedInvalidEntries = { TEXT("+"), TEXT("-") };
+
+		CheckParsedFilters(Entries, {}, ExpectedInvalidEntries);
+	}
+
+	SECTION("An empty entry is rejected before its first character is read")
+	{
+		const TArray<FString> Entries =
+		{
+			TEXT("+Content/*"),
+			TEXT(""),
+			TEXT("-Content/L10N/*")
+		};
+		const TArray<FParsedFilterExpectation> ExpectedFilters =
+		{
+			{ TEXT("Content/*"),      FOrderedPathMatcher::EPathFilterType::Include },
+			{ TEXT("Content/L10N/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+		};
+		const TArray<FString> ExpectedInvalidEntries = { TEXT("") };
+
+		CheckParsedFilters(Entries, ExpectedFilters, ExpectedInvalidEntries);
+	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherParsePathFiltersConfigOrderTest, "System::Editor::Localization::OrderedPathMatcher::ParsePathFiltersConfigOrder", "[EditorContext][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FString> AuthoredEntries =
+	{
+		TEXT("+") + (TestRoot / TEXT("Content/*")),
+		TEXT("-") + (TestRoot / TEXT("Content/Middle/*")),
+		TEXT("+") + (TestRoot / TEXT("Content/Middle/Inner/*"))
+	};
+
+	FConfigFile ConfigFile;
+	ConfigFile.SetArray(TEXT("GatherTextStep0"), TEXT("PathFilters"), AuthoredEntries);
+
+	TArray<FString> ReadEntries;
+	ConfigFile.GetArray(TEXT("GatherTextStep0"), TEXT("PathFilters"), ReadEntries);
+
+	CHECK_MESSAGE(
+		TEXT("A config read has to preserve authored order, because the last matching filter decides the verdict"),
+		ReadEntries == AuthoredEntries);
+
+	const TArray<FParsedFilterExpectation> ExpectedFilters =
+	{
+		{ TestRoot / TEXT("Content/*"),              FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Middle/*"),       FOrderedPathMatcher::EPathFilterType::Exclude },
+		{ TestRoot / TEXT("Content/Middle/Inner/*"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+
+	CheckParsedFilters(ReadEntries, ExpectedFilters);
+
+	TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+	TArray<FString> InvalidEntries;
+	FOrderedPathMatcher::FPathFilter::ParsePathFilters(ReadEntries, PathFilters, InvalidEntries);
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/Outer.uasset"),              FOrderedPathMatcher::EPathMatch::Included, TEXT("Broad include authored first still covers the outer folder") },
+		{ TestRoot / TEXT("Content/Middle/Blocked.uasset"),     FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Exclusion authored second carves out the middle folder") },
+		{ TestRoot / TEXT("Content/Middle/Inner/Kept.uasset"),  FOrderedPathMatcher::EPathMatch::Included, TEXT("Reinclude authored last wins, which only holds if the config read kept the order") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherParsePathFiltersResetsOutputTest, "System::Editor::Localization::OrderedPathMatcher::ParsePathFiltersResetsOutput", "[EditorContext][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+	PathFilters.Emplace(TEXT("Stale/Include/*"), FOrderedPathMatcher::EPathFilterType::Include);
+
+	TArray<FString> InvalidEntries = { TEXT("StaleEntry") };
+
+	const TArray<FString> Entries =
+	{
+		TEXT("+Content/*"),
+		TEXT("Content/NoSigil/*")
+	};
+	FOrderedPathMatcher::FPathFilter::ParsePathFilters(Entries, PathFilters, InvalidEntries);
+
+	REQUIRE(PathFilters.Num() == 1);
+	CHECK(PathFilters[0].Pattern == TEXT("Content/*"));
+
+	REQUIRE(InvalidEntries.Num() == 1);
+	CHECK(InvalidEntries[0] == TEXT("Content/NoSigil/*"));
 }
 
 #endif // WITH_TESTS

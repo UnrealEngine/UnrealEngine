@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/Commandlet.h"
+#include "GatherTextPathMatcher.h"
 #include "LocTextHelper.h"
 #include "LocalizationSourceControlUtil.h"
 #include "LocalizedAssetUtil.h"
@@ -171,6 +172,12 @@ public:
 	UNREALED_API int32 GetStringArrayFromConfig( const TCHAR* Section, const TCHAR* Key, TArray<FString>& OutArr, const FString& Filename );
 	UNREALED_API int32 GetPathArrayFromConfig( const TCHAR* Section, const TCHAR* Key, TArray<FString>& OutArr, const FString& Filename );
 
+	/**
+	 * Read an ordered path filter list, resolving the localization path tokens in each pattern.
+	 * Malformed entries are logged and cause a false return; the valid filters are still returned.
+	 */
+	UNREALED_API bool GetPathFiltersFromConfig( const TCHAR* Section, const TCHAR* Key, TArray<FOrderedPathMatcher::FPathFilter>& OutPathFilters, const FString& Filename );
+
 	// Utilities for split platform detection
 	UNREALED_API bool IsSplitPlatformName(const FName InPlatformName) const;
 	UNREALED_API bool ShouldSplitPlatformForPath(const FString& InPath, FName* OutPlatformName = nullptr) const;
@@ -191,6 +198,16 @@ public:
 
 protected:
 	void ResolveLocalizationPath(FString& InOutPath);
+
+	/** True when gathers should filter paths with the ordered PathFilters config key rather than the legacy include and exclude arrays. */
+	UE_INTERNAL UNREALED_API bool ShouldUseOrderedPathMatcher() const;
+
+	/**
+	 * Broadcast the additional gather paths delegate and fold the injected paths into the given filter list.
+	 * Injected includes prepend and injected excludes append, so an authored exclude still beats an injected
+	 * include, and a plugin owning its own localization target cannot be re-admitted by an authored include.
+	 */
+	UE_INTERNAL UNREALED_API void AppendAdditionalGatherPathFilters( const FGatherTextContext& InContext, TArray<FOrderedPathMatcher::FPathFilter>& InOutPathFilters ) const;
 
 	static FName GetSplitPlatformNameFromPath_Static(const FString& InPath, const TMap<FName, FString>& InSplitPlatforms);
 

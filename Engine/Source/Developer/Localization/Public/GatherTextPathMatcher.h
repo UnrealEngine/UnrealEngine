@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 
@@ -90,6 +91,14 @@ public:
 	struct FPathFilter
 	{
 		UE_API FPathFilter(FString InPattern, const EPathFilterType InFilterType);
+
+		/**
+		 * Parse filters from entries of the form "+Pattern" to include or "-Pattern" to exclude.
+		 * Entries carrying no sigil or no pattern are skipped and returned in OutInvalidEntries.
+		 * Note: patterns come back exactly as authored, so a caller holding path tokens must expand
+		 * them itself. The sigil is stripped first, which a caller resolving beforehand cannot do.
+		 */
+		static UE_API void ParsePathFilters(TConstArrayView<FString> InEntries, TArray<FPathFilter>& OutPathFilters, TArray<FString>& OutInvalidEntries);
 
 		FString Pattern;
 		EPathFilterType FilterType;
