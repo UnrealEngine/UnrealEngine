@@ -198,7 +198,7 @@ ERelativeBodyVolumePairType FRelativeBodyVolumeHelpers::GetRelativeBodyVolumePai
 		TypeIndex2 = static_cast<uint8>(ShapeElem1.ShapeType);
 	}
 	uint8 PairTypeIndex =  TypeIndex2 * (TypeIndex2 + 1) / 2 + TypeIndex1;
-	if (PairTypeIndex < static_cast<uint8>(EBodyIntersectPairType::Unknown))
+	if (PairTypeIndex < static_cast<uint8>(ERelativeBodyVolumePairType::Unknown))
 	{
 		return static_cast<ERelativeBodyVolumePairType>(PairTypeIndex);
 	}
@@ -232,45 +232,18 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(
 	case ERelativeBodyVolumePairType::SphereSphere:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereSphere(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
-			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
-			// For now just return the shared point on A
-			if (DeltaDist > 0.0)
-			{
-				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
-				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
-				const double SmallEps = 1e-4;
-				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
-			}
 			break;
 		}
 
 	case ERelativeBodyVolumePairType::SphereBox:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereBox(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
-			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
-			// For now just return the shared point on A
-			if (DeltaDist > 0.0)
-			{
-				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
-				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
-				const double SmallEps = 1e-4;
-				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
-			}
 			break;
 		}
 		
 	case ERelativeBodyVolumePairType::SphereCapsule:
 		{
 			DeltaDist = GetClosestPointsWithDelta_SphereCapsule(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
-			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
-			// For now just return the shared point on A
-			if (DeltaDist > 0.0)
-			{
-				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
-				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
-				const double SmallEps = 1e-4;
-				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
-			}
 			break;
 		}
 
@@ -283,15 +256,6 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(
 	case ERelativeBodyVolumePairType::CapsuleCapsule:
 		{
 			DeltaDist = GetClosestPointsWithDelta_CapsuleCapsule(OutPointA, OutPointB, OutDeltaDir, InBoneTfmA, InShapeA, InBoneTfmB, InShapeB);
-			// TODO: Replicate center->interior shared edge intersect code (only in box-cap for now)
-			// For now just return the shared point on A
-			if (DeltaDist > 0.0)
-			{
-				// NOTE: We use "ClosestPoint" instead of "OutPoint" so these don't get arbitrarily swapped relative to invert
-				// TODO: Figure out the right protocol for this later (e.g. always the capsule or volA?)
-				const double SmallEps = 1e-4;
-				ClosestPointB = ClosestPointA + OutDeltaDir * SmallEps;
-			}
 			break;
 		}
 
@@ -355,16 +319,20 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereSphere(
 	// OutDeltaDir is push Shape1 away from Shape2
 	OutDeltaDir = (DeltaLen>UE_SMALL_NUMBER) ? -Delta/DeltaLen : FVector::ZeroVector;
 	
-	if (DistToEdge > 0) 
-	{ 
+	const FVector SurfA = WorldCenter1 - OutDeltaDir * FMath::Min(SphereRadius1, DeltaLen);
+	const FVector SurfB = WorldCenter2 + OutDeltaDir * FMath::Min(SphereRadius2, DeltaLen);
+	if (DistToEdge > 0)
+	{
 		// Intersection
-		ClosestPoint1 = WorldCenter1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
-		ClosestPoint2 = WorldCenter2+OutDeltaDir*(SphereRadius2-0.5*DistToEdge);
+		const double SmallEps = 1e-4;
+		const FVector MidPt = 0.5 * (SurfA + SurfB);
+		ClosestPoint1 = MidPt - 0.5 * SmallEps * OutDeltaDir;
+		ClosestPoint2 = MidPt + 0.5 * SmallEps * OutDeltaDir;
 	}
 	else
 	{
-		ClosestPoint1 = WorldCenter1-OutDeltaDir*SphereRadius1;
-		ClosestPoint2 = WorldCenter2+OutDeltaDir*SphereRadius2;
+		ClosestPoint1 = SurfA;
+		ClosestPoint2 = SurfB;
 	}
 	return DistToEdge;
 }
@@ -389,7 +357,11 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereBox(
 	
 	const FVector ClosestLocalPosition(FMath::Clamp<FVector::FReal>(SphereBoxWorldCenter2.X, -HalfBoxXYZ.X, HalfBoxXYZ.X), FMath::Clamp<FVector::FReal>(SphereBoxWorldCenter2.Y, -HalfBoxXYZ.Y, HalfBoxXYZ.Y), FMath::Clamp<double>(SphereBoxWorldCenter2.Z, -HalfBoxXYZ.Z, HalfBoxXYZ.Z));
 	double DistToEdge = UE_BIG_NUMBER;
-	if (ClosestLocalPosition == SphereBoxWorldCenter2)
+	
+	const FVector Delta = SphereBoxWorldCenter2-ClosestLocalPosition;
+	const double DeltaLen = Delta.Size();
+	
+	if (FMath::IsNearlyZero(DeltaLen))
 	{
 		const FVector DistBoxMax = HalfBoxXYZ - SphereBoxWorldCenter2;
 		const FVector DistBoxMin = HalfBoxXYZ + SphereBoxWorldCenter2;
@@ -412,24 +384,26 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereBox(
 	}
 	else
 	{
-		const FVector Delta = SphereBoxWorldCenter2-ClosestLocalPosition;
-		const double DeltaLen = Delta.Size();
 		DistToEdge = SphereRadius1 - DeltaLen;
 		OutDeltaDir = Delta / DeltaLen;
 	}
 	
 	OutDeltaDir = LocalToWorldTM2.TransformVectorNoScale(OutDeltaDir);
 	
+	const FVector SurfA = WorldCenter1 - OutDeltaDir * FMath::Min(SphereRadius1, DeltaLen);
+	const FVector SurfB = LocalToWorldTM2.TransformPositionNoScale(ClosestLocalPosition);
 	if (DistToEdge > 0) 
 	{ 
 		// Intersection
-		ClosestPoint1 = WorldCenter1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
-		ClosestPoint2 = LocalToWorldTM2.TransformPositionNoScale(ClosestLocalPosition)-0.5*DistToEdge*OutDeltaDir;
+		const double SmallEps = 1e-4;
+		const FVector MidPt = 0.5 * (SurfA + SurfB);
+		ClosestPoint1 = MidPt - 0.5 * SmallEps * OutDeltaDir;
+		ClosestPoint2 = MidPt + 0.5 * SmallEps * OutDeltaDir;
 	}
 	else
 	{
-		ClosestPoint1 = WorldCenter1-OutDeltaDir*SphereRadius1;
-		ClosestPoint2 = LocalToWorldTM2.TransformPositionNoScale(ClosestLocalPosition);
+		ClosestPoint1 = SurfA;
+		ClosestPoint2 = SurfB;
 	}
 	
 	return DistToEdge;
@@ -479,16 +453,20 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereCapsule(
 	const double DistToEdge = CapsuleRadius2 + SphereRadius1 - DeltaLen;
 	
 	OutDeltaDir = (DeltaLen > UE_SMALL_NUMBER) ? - Delta / DeltaLen : FVector::ZeroVector;
-	if (DistToEdge > 0) 
-	{ 
+	const FVector SurfA = A1 - OutDeltaDir * FMath::Min(SphereRadius1, DeltaLen);
+	const FVector SurfB = P2 + OutDeltaDir * FMath::Min(CapsuleRadius2, DeltaLen);
+	if (DistToEdge > 0)
+	{
 		// Intersection
-		ClosestPoint1 = A1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
-		ClosestPoint2 = P2+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+		const double SmallEps = 1e-4;
+		const FVector MidPt = 0.5 * (SurfA + SurfB);
+		ClosestPoint1 = MidPt - 0.5 * SmallEps * OutDeltaDir;
+		ClosestPoint2 = MidPt + 0.5 * SmallEps * OutDeltaDir;
 	}
 	else
 	{
-		ClosestPoint1 = A1-OutDeltaDir*SphereRadius1;
-		ClosestPoint2 = P2+OutDeltaDir*CapsuleRadius2;
+		ClosestPoint1 = SurfA;
+		ClosestPoint2 = SurfB;
 	}
 	return DistToEdge;
 }
@@ -655,17 +633,22 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_CapsuleCapsule(
 	const double DistToEdge = CapsuleRadius1 + CapsuleRadius2 - DeltaLen;
 	
 	OutDeltaDir = (DeltaLen > UE_SMALL_NUMBER) ? - Delta / DeltaLen : FVector::ZeroVector;
+	const FVector SurfA = P1 - OutDeltaDir * FMath::Min(CapsuleRadius1, DeltaLen);
+	const FVector SurfB = P2 + OutDeltaDir * FMath::Min(CapsuleRadius2, DeltaLen);
 	if (DistToEdge > 0)
 	{
 		// Intersection
-		ClosestPoint1 = P1-OutDeltaDir*(CapsuleRadius1-0.5*DistToEdge);
-		ClosestPoint2 = P2+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+		const double SmallEps = 1e-4;
+		const FVector MidPt = 0.5 * (SurfA + SurfB);
+		ClosestPoint1 = MidPt - 0.5*SmallEps*OutDeltaDir;
+		ClosestPoint2 = MidPt + 0.5*SmallEps*OutDeltaDir;
 	}
 	else
 	{
-		ClosestPoint1 = P1-OutDeltaDir*CapsuleRadius1;
-		ClosestPoint2 = P2+OutDeltaDir*CapsuleRadius2;
+		ClosestPoint1 = SurfA;
+		ClosestPoint2 = SurfB;
 	}
+	
 	return DistToEdge;
 }
 

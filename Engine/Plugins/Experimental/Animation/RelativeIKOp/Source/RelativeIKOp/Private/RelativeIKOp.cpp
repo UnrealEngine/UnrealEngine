@@ -646,6 +646,26 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			AddRelEdge(NodeIdxB, NodeIdxA);
 		}
 		
+		for (int32 EffectorIdxB=0; EffectorIdxB < NumEffectors; ++EffectorIdxB)
+		{
+			int32 NodeIdxB = EffectorIdxB + EffectorStartIdx;
+			if (NodeIdxA == NodeIdxB)
+			{
+				continue;
+			}
+			
+			// Skip edges for tracking bones we can't find in skel, or if they are on the end effectors chain
+			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
+			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
+			if (TrackingBoneIdx == INDEX_NONE || (ResolvedChain && ResolvedChain->BoneIndices.Contains(TrackingBoneIdx)))
+			{
+				continue;
+			}
+			
+			// Add in "old bake-style ordering"
+			AddRelEdge(NodeIdxA, NodeIdxB);
+		}
+		
 		// Add a floor-edge
 		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
@@ -693,6 +713,8 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			// TODO: May want to remove this, but currently keeps edgenode order same as (relik has now)
 			AddRelEdge(NodeIdxA, NodeIdxB);
 		}
+		
+		// TODO: Possibly add pin-pin edges?
 		
 		// Add a floor-edge
 		AddRelEdge(NodeIdxA, FloorNodeIdx, true);

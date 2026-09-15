@@ -49,7 +49,7 @@ struct FRelativeBodyVolumeHelpers
 		const FTransform& BoneTransformB,
 		const FRelativeBodyVolumeShape& ShapeB);
 	
-	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta(
+	static UE_API double GetClosestPointsWithDelta(
 		FVector& ClosestPointA, 
 		FVector& ClosestPointB, 
 		FVector& OutDeltaDir, 
@@ -121,7 +121,7 @@ private:
 		const FTransform& BoneTransform2,
 		const FRelativeBodyVolumeShape& Capsule2);
 	
-	static UE_API double SegmentDistToAABB(
+	static double SegmentDistToAABB(
 		const FVector& A1, const FVector& A2,
 		const FVector& BoxMin, const FVector& BoxMax,
 		FVector& OutSeg, FVector& OutBox);
