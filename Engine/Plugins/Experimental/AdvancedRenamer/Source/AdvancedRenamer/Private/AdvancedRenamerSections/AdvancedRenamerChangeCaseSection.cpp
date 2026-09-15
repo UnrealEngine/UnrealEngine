@@ -192,9 +192,8 @@ void FAdvancedRenamerChangeCaseSection::ApplySwapFirst(FString& OutOriginalName)
 
 void FAdvancedRenamerChangeCaseSection::ApplySwapAll(FString& OutOriginalName)
 {
-	for (int32 CurrentNameIndex = 0; CurrentNameIndex < OutOriginalName.GetCharArray().Num() - 1; CurrentNameIndex++)
+	for (TCHAR& CurrentChar : OutOriginalName)
 	{
-		TCHAR& CurrentChar = OutOriginalName[CurrentNameIndex];
 		if (FChar::IsUpper(CurrentChar))
 		{
 			CurrentChar = FChar::ToLower(CurrentChar);

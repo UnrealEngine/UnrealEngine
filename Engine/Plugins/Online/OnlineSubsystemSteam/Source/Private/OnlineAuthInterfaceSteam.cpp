@@ -196,9 +196,9 @@ bool FOnlineAuthSteam::AuthenticateUser(const FUniqueNetId& InUserId)
 		}
 
 		// Check to see if the ticket is actually in hex
-		for (int32 i = 0; i < TargetUser->RecvTicket.Len(); ++i)
+		for (const TCHAR Character : TargetUser->RecvTicket)
 		{
-			if (!CheckTCharIsHex(TargetUser->RecvTicket.GetCharArray()[i]))
+			if (!CheckTCharIsHex(Character))
 			{
 				UE_LOG_ONLINE(Warning, TEXT("AUTH: Ticket from user is not stored in hex!"));
 				TargetUser->Status |= ESteamAuthStatus::AuthFail;

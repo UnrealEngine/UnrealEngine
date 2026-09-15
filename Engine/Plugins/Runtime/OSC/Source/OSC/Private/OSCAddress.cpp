@@ -160,17 +160,18 @@ const FString& FOSCAddress::GetMethod() const
 	return Method;
 }
 
-bool FOSCAddress::GetNumericPrefix(int32& OutPreflix) const
+bool FOSCAddress::GetNumericPrefix(int32& OutPrefix) const
 {
-	OutPreflix = 0;
+	OutPrefix = 0;
 	int32 Dec = 1;
-	const TArray<TCHAR>& CharArray = Method.GetCharArray();
-	for (
-		int32 Index = 0;
-		Index < CharArray.Num() && FChar::IsDigit(CharArray[Index]);
-		++Index)
+	for (const TCHAR Character : Method)
 	{
-		OutPreflix = (OutPreflix * Dec) + FChar::ConvertCharDigitToInt(CharArray[Index]);
+		if (!FChar::IsDigit(Character))
+		{
+			break;
+		}
+
+		OutPrefix = (OutPrefix * Dec) + FChar::ConvertCharDigitToInt(Character);
 		Dec *= 10;
 	}
 
@@ -179,15 +180,16 @@ bool FOSCAddress::GetNumericPrefix(int32& OutPreflix) const
 
 bool FOSCAddress::GetNumericSuffix(int32& OutSuffix) const
 {
-	OutSuffix = INDEX_NONE;
+	OutSuffix = 0;
 	int32 Dec = 1;
-	const TArray<TCHAR>& CharArray = Method.GetCharArray();
-	for (
-		int32 Index = CharArray.Num() - 2 /* less term char */;
-		Index >= 0 && FChar::IsDigit(CharArray[Index]);
-		--Index)
+	for (const TCHAR& Character : ReverseIterate(Method))
 	{
-		OutSuffix += FChar::ConvertCharDigitToInt(CharArray[Index]) * Dec;
+		if (!FChar::IsDigit(Character))
+		{
+			break;
+		}
+
+		OutSuffix += Dec * FChar::ConvertCharDigitToInt(Character);
 		Dec *= 10;
 	}
 

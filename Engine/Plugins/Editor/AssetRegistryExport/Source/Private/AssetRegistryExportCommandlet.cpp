@@ -200,12 +200,11 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		FClassInfo& ClassInfo = ClassInfos.FindOrAdd(AssetData.AssetClassPath);
 		ClassInfo.Name = MoveTemp(AssetClassPathString);
 		{
-			auto& CharArray = ClassInfo.Name.GetCharArray();
-			for (int i = 0; i < CharArray.Num() - 1; i++)
+			for (TCHAR& Char : ClassInfo.Name)
 			{
-				if (TChar<TCHAR>::IsAlnum(CharArray[i]) == false)
+				if (TChar<TCHAR>::IsAlnum(Char) == false)
 				{
-					CharArray[i] = TEXT('_');
+					Char = TEXT('_');
 				}
 			}
 		}
@@ -220,13 +219,11 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 				FString& SanitizedTagName = ClassInfo.SanitizedTagNames.FindOrAdd(Pair.Key, Pair.Key.ToString());
 
 				// Only alphanumeric and _ are allowed, just make anything else a "_".
-				// Num() - 1 because FStrings store the null term in the array
-				auto& CharArray = SanitizedTagName.GetCharArray();
-				for (int i = 0; i < CharArray.Num() - 1; i++)
+				for (TCHAR& Char : SanitizedTagName)
 				{
-					if (TChar<TCHAR>::IsAlnum(CharArray[i]) == false)
+					if (TChar<TCHAR>::IsAlnum(Char) == false)
 					{
-						CharArray[i] = TEXT('_');
+						Char = TEXT('_');
 					}
 				}
 			}

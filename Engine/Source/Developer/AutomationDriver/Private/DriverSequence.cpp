@@ -368,15 +368,8 @@ public:
 
 	virtual IAsyncActionSequence& Type(FString Text) override
 	{
-		FString Temp;
-
-		for (TCHAR Char : Text.GetCharArray())
+		for (TCHAR Char : Text)
 		{
-			if (Char == TCHAR())
-			{
-				break;
-			}
-
 			Type(Char);
 		}
 		return *this;
