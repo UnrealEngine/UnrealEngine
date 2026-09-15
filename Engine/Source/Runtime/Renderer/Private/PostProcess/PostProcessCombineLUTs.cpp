@@ -80,7 +80,10 @@ TAutoConsoleVariable<int32> CVarLUTTonemappingMethod(
 	TEXT("-1: Use PostProcessSettings (default)\n")
 	TEXT("0: Filmic\n")
 	TEXT("1: Standard ACES\n")
-	TEXT("Other values fall back to Filmic."),
+	TEXT("Other values fall back to Filmic.\n")
+	TEXT("Standard ACES uses the ACES 2.0 output transform by default.\n")
+	TEXT("Note that Unreal applies an additional scene-color multiplier of 1.5 by default; see r.HDR.Aces.SceneColorMultiplier.\n")
+	TEXT("Standard ACES SDR output defaults to BT.1886 gamma 2.4; see r.LUT.TonemappingSDRInvEOTF."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
@@ -88,9 +91,9 @@ TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
 	TEXT("Set the SDR EOTF for tonemapping to target for the output device.\n")
 	TEXT("The default for ACES is BT.1886 to prioritize compatibility between SDR and Rec. 2100 for HDR.\n")
 	TEXT("The default for Filmic is sRGB to prioritize symmetry with GPU SRGB conversion although HDR should still align.\n")
-	TEXT("-1: Use default\n")
-	TEXT("0: sRGB\n")
-	TEXT("1: BT.1886"),
+	TEXT("-1: Use the tonemapping method's default (default)\n")
+	TEXT("0: sRGB (Filmic default)\n")
+	TEXT("1: BT.1886 gamma 2.4 (Standard ACES default)"),
 	ECVF_RenderThreadSafe);
 
 // Including the neutral one at index 0

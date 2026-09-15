@@ -385,7 +385,8 @@ static TAutoConsoleVariable<bool> CVarHDRDisplayOverrideOSMaxLuminance(
 static TAutoConsoleVariable<float> CVarHDRAcesColorMultiplier(
 	TEXT("r.HDR.Aces.SceneColorMultiplier"),
 	1.5f,
-	TEXT("Multiplier applied to scene color. Helps to"),
+	TEXT("Multiplier applied to scene color before the ACES output transform. Helps to match the brightness of the default Filmic tonemapper.\n")
+	TEXT("1.5 (default) adds approximately 0.585 stops; 1.0 is neutral."),
 	ECVF_RenderThreadSafe
 );
 

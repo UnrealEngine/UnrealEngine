@@ -77,7 +77,12 @@ enum class ETonemappingMethod : uint8
 	Default = 2 UMETA(DisplayName = "Project Default"),
 	/* Uses Unreal Engine's Filmic tone curve. Slope, Toe, Shoulder, Black Clip, and White Clip adjust this curve. */
 	Filmic = 0 UMETA(DisplayName = "Filmic"),
-	/* Uses the standard ACES 2.0 output transform by default. Film Slope, Toe, Shoulder, Black Clip, and White Clip currently do not apply. Set r.HDR.Aces.Version to 1 to use the standard ACES 1.3 output transform. */
+	/**
+	 * Uses the ACES 2.0 output transform by default.
+	 * Note that Unreal applies an additional scene-color multiplier of 1.5 by default; see r.HDR.Aces.SceneColorMultiplier.
+	 * SDR output defaults to BT.1886 gamma 2.4; see r.LUT.TonemappingSDRInvEOTF.
+	 * Film Slope, Toe, Shoulder, Black Clip, and White Clip currently do not apply.
+	 */
 	StandardACES = 1 UMETA(DisplayName = "Standard ACES"),
 	MAX = 3,
 };

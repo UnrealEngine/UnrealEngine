@@ -199,7 +199,10 @@ static TAutoConsoleVariable<int32> CVarDefaultTonemappingMethod(
 	static_cast<int32>(ETonemappingMethod::Filmic),
 	TEXT("Engine default (project setting) for the tone curve used when post-process settings select Project Default\n")
 	TEXT(" 0: Filmic (default)\n")
-	TEXT(" 1: Standard ACES"),
+	TEXT(" 1: Standard ACES\n")
+	TEXT("Standard ACES uses the ACES 2.0 output transform by default.\n")
+	TEXT("Note that Unreal applies an additional scene-color multiplier of 1.5 by default; see r.HDR.Aces.SceneColorMultiplier.\n")
+	TEXT("Standard ACES SDR output defaults to BT.1886 gamma 2.4; see r.LUT.TonemappingSDRInvEOTF."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarDefaultBloom(
