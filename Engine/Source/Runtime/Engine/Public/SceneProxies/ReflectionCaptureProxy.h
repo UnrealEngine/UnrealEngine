@@ -34,6 +34,7 @@ enum class EReflectionCaptureShaderFlags : uint32
 {
 	None				= 0,
 	ContributesDiffuse	= 1u << 2,
+	IsAmbientLightingVolume = 1u << 3,
 };
 ENUM_CLASS_FLAGS(EReflectionCaptureShaderFlags);
 
@@ -90,10 +91,10 @@ public:
 	FVector3f CaptureOffset;
 	int32 SortedCaptureIndex; // Index into ReflectionSceneData.SortedCaptures (and ReflectionCaptures uniform buffer).
 
-	// Box properties
-	FMatrix44f BoxTransform;
-	FVector3f BoxScales;
-	float BoxTransitionDistance = 0.0f;
+	// Properties used by box and sphere
+	FMatrix44f InverseTransform;
+	FVector3f ScaleVector;
+	float SoftTransitionDistance = 0.0f;
 
 public:
 	explicit FReflectionCaptureProxyBase(EReflectionCaptureFillMode InFillMode)

@@ -363,9 +363,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 			Scene.AmbientLightingVolumes.RemoveSingle(VolumeProxy);
 		}
 
-		// Spheres never read BoxTransitionDistance, hence the shape test on the transition distance case.
-		const bool bNeedsReflectionRegistryRefresh = bShapeChanged
-			|| (bTransitionDistanceChanged && VolumeProxy->Shape == EReflectionCaptureShape::Box);
+		const bool bNeedsReflectionRegistryRefresh = bShapeChanged || bTransitionDistanceChanged;
 
 		// A tint-only volume, one disabled by r.AmbientLightingVolume.AllowSceneCapture, or one the budget loop
 		// deactivated has no registry slot, so there is nothing to republish there and the refresh would only cost a

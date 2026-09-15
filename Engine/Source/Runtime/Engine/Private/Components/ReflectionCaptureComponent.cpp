@@ -1155,16 +1155,17 @@ FReflectionCaptureProxy::FReflectionCaptureProxy(UReflectionCaptureComponent* In
 
 	// Initialize shape specific settings
 	Shape = EReflectionCaptureShape::Num;
-	BoxTransitionDistance = 0;
+	SoftTransitionDistance = 0.0f;
 
 	if (SphereComponent)
 	{
 		Shape = EReflectionCaptureShape::Sphere;
+		// Sphere soft transition behavior is hardcoded in GetReflectionCaptureSphereFalloff
 	}
 	else if (BoxComponent)
 	{
 		Shape = EReflectionCaptureShape::Box;
-		BoxTransitionDistance = BoxComponent->BoxTransitionDistance;
+		SoftTransitionDistance = BoxComponent->BoxTransitionDistance;
 	}
 	else if (PlaneComponent)
 	{
@@ -1172,7 +1173,7 @@ FReflectionCaptureProxy::FReflectionCaptureProxy(UReflectionCaptureComponent* In
 	}
 	else
 	{
-		check(0);
+		checkNoEntry();
 	}
 	
 	// Initialize common settings
@@ -1195,7 +1196,7 @@ void FReflectionCaptureProxy::SetTransform(const FMatrix& InTransform)
 	Position = FDFVector3(InTransform.GetOrigin());
 
 	const FMatrix44f LocalToRelativeWorld = FMatrix44f(InTransform.RemoveTranslation());
-	BoxTransform = LocalToRelativeWorld.Inverse();
+	InverseTransform = LocalToRelativeWorld.Inverse();
 
 	FVector3f ForwardVector(1.0f,0.0f,0.0f);
 	FVector3f RightVector(0.0f,-1.0f,0.0f);
@@ -1204,8 +1205,9 @@ void FReflectionCaptureProxy::SetTransform(const FMatrix& InTransform)
 	// Normalize the plane
 	LocalReflectionPlane = FPlane4f(FVector3f::ZeroVector, FVector3f(PlaneNormal).GetSafeNormal());
 	const FVector3f ReflectionXAxis = LocalToRelativeWorld.TransformVector(RightVector);
-	const FVector3f ScaleVector = LocalToRelativeWorld.GetScaleVector();
-	BoxScales = ScaleVector;
+
+	ScaleVector = LocalToRelativeWorld.GetScaleVector();
+
 	// Include the owner's draw scale in the axes
 	ReflectionXAxisAndYScale = FVector4(FVector4f(ReflectionXAxis.GetSafeNormal() * ScaleVector.Y));
 	ReflectionXAxisAndYScale.W = ScaleVector.Y / ScaleVector.Z;

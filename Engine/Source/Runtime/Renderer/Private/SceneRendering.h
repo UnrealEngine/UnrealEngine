@@ -736,9 +736,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FReflectionCaptureShaderData,)
 	// (see PackReflectionCaptureShapeAndFlags), A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMaxNumReflectionCaptures])
-	// Stores the box transform for a box shape, other data is packed for other shapes
-	SHADER_PARAMETER_ARRAY(FMatrix44f,BoxTransform,[GMaxNumReflectionCaptures])
-	SHADER_PARAMETER_ARRAY(FVector4f,BoxScales,[GMaxNumReflectionCaptures])
+	// Stores the transform for a box or sphere shape, other data is packed for planes
+	SHADER_PARAMETER_ARRAY(FMatrix44f,InverseTransform,[GMaxNumReflectionCaptures])
+	SHADER_PARAMETER_ARRAY(FVector4f,CaptureScales,[GMaxNumReflectionCaptures])
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -754,9 +754,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
 	// (see PackReflectionCaptureShapeAndFlags), A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMobileMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMobileMaxNumReflectionCaptures])
-	// Stores the box transform for a box shape, other data is packed for other shapes
-	SHADER_PARAMETER_ARRAY(FMatrix44f,BoxTransform,[GMobileMaxNumReflectionCaptures])
-	SHADER_PARAMETER_ARRAY(FVector4f,BoxScales,[GMobileMaxNumReflectionCaptures])
+	// Stores the transform for a box or sphere shape, other data is packed for planes
+	SHADER_PARAMETER_ARRAY(FMatrix44f,InverseTransform,[GMobileMaxNumReflectionCaptures])
+	SHADER_PARAMETER_ARRAY(FVector4f,CaptureScales,[GMobileMaxNumReflectionCaptures])
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

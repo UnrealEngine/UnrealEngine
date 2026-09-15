@@ -5,6 +5,7 @@
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "Math/ScaleMatrix.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
@@ -398,7 +399,7 @@ void FReflectionEnvironmentSceneExtension::ApplyWorldOffset(const FVector& InOff
 {
 	for (FReflectionCaptureProxyBase* CaptureProxy : ReflectionSceneData.RegisteredReflectionCaptures)
 	{
-		FMatrix NewTransform = FMatrix(CaptureProxy->BoxTransform.Inverse().ConcatTranslation((FVector3f)InOffset));
+		FMatrix NewTransform = FMatrix(CaptureProxy->InverseTransform.Inverse().ConcatTranslation((FVector3f)InOffset));
 		CaptureProxy->SetTransform(NewTransform);
 	}
 }
@@ -417,8 +418,8 @@ static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCapture
 
 		SamplePositionsBuffer.CaptureProperties[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureProperties;
 		SamplePositionsBuffer.CaptureOffsetAndAverageBrightness[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureOffsetAndAverageBrightness;
-		SamplePositionsBuffer.BoxTransform[CaptureIndex] = SortedCaptures[CaptureIndex].BoxTransform;
-		SamplePositionsBuffer.BoxScales[CaptureIndex] = SortedCaptures[CaptureIndex].BoxScales;
+		SamplePositionsBuffer.InverseTransform[CaptureIndex] = SortedCaptures[CaptureIndex].InverseTransform;
+		SamplePositionsBuffer.CaptureScales[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureScales;
 	}
 
 	OutReflectionCaptureUniformBuffer = TUniformBufferRef<T>::CreateUniformBufferImmediate(SamplePositionsBuffer, UniformBuffer_MultiFrame);
@@ -536,12 +537,18 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 		NewSortEntry.Position = CurrentCapture->Position;
 		NewSortEntry.Radius = CurrentCapture->InfluenceRadius;
 
-		// Only ambient lighting volume captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
-		// per-volume checkbox then decides whether an eligible volume actually opts in. Baked captures never qualify.
+		// Ambient lighting volumes support non-uniform scaling for sphere volumes (ellipsoids) and use different soft transition falloff logic to match skylight tint.
 		EReflectionCaptureShaderFlags CaptureFlags = EReflectionCaptureShaderFlags::None;
-		if (CurrentCapture->IsAmbientLightingVolume() && static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bSceneCaptureContributesDiffuse)
+		if (CurrentCapture->IsAmbientLightingVolume())
 		{
-			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesDiffuse);
+			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::IsAmbientLightingVolume);
+
+			// Only ambient lighting volume captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
+			// per-volume checkbox then decides whether an eligible volume actually opts in. Baked captures never qualify.
+			if (static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bSceneCaptureContributesDiffuse)
+			{
+				EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesDiffuse);
+			}
 		}
 
 		const float ShapeAndFlagsValue = PackReflectionCaptureShapeAndFlags(CurrentCapture->Shape, CaptureFlags);
@@ -555,23 +562,38 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 			//planes count as boxes in the compute shader.
 			++ReflectionSceneData.NumBoxCaptures;
-			NewSortEntry.BoxTransform = FMatrix44f(
+			NewSortEntry.InverseTransform = FMatrix44f(
 				FPlane4f(BakedCapture->LocalReflectionPlane),
 				FPlane4f((FVector4f)BakedCapture->ReflectionXAxisAndYScale), // LWC_TODO: precision loss
 				FPlane4f(0, 0, 0, 0),
 				FPlane4f(0, 0, 0, 0));
 
-			NewSortEntry.BoxScales = FVector4f(0);
+			NewSortEntry.CaptureScales = FVector4f(0);
 		}
 		else if (CurrentCapture->Shape == EReflectionCaptureShape::Sphere)
 		{
 			++ReflectionSceneData.NumSphereCaptures;
+
+			// Ambient lighting volumes are ellipsoids and publish their real per-axis scale and inverse transform.
+			if (CurrentCapture->IsAmbientLightingVolume())
+			{
+				NewSortEntry.InverseTransform = CurrentCapture->InverseTransform;
+				NewSortEntry.CaptureScales = FVector4f(CurrentCapture->ScaleVector, CurrentCapture->SoftTransitionDistance);
+			}
+
+			// Baked sphere captures ignore component scale entirely, instead using InfluenceRadius.
+			else
+			{
+				const float SafeRadius = FMath::Max(CurrentCapture->InfluenceRadius, UE_KINDA_SMALL_NUMBER);
+				NewSortEntry.InverseTransform = FScaleMatrix44f(1.0f / SafeRadius);
+				NewSortEntry.CaptureScales = FVector4f(FVector3f(CurrentCapture->InfluenceRadius), CurrentCapture->SoftTransitionDistance);
+			}
 		}
 		else
 		{
 			++ReflectionSceneData.NumBoxCaptures;
-			NewSortEntry.BoxTransform = CurrentCapture->BoxTransform;
-			NewSortEntry.BoxScales = FVector4f(CurrentCapture->BoxScales, CurrentCapture->BoxTransitionDistance);
+			NewSortEntry.InverseTransform = CurrentCapture->InverseTransform;
+			NewSortEntry.CaptureScales = FVector4f(CurrentCapture->ScaleVector, CurrentCapture->SoftTransitionDistance);
 		}
 
 		ReflectionSceneData.SortedCaptures.Add(NewSortEntry);

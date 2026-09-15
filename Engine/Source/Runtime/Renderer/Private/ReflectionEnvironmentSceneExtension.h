@@ -151,10 +151,10 @@ struct FReflectionCaptureSortKey
 struct FReflectionCaptureSortData : FReflectionCaptureSortKey
 {
 	FDFVector3 Position;
-	FMatrix44f BoxTransform;
+	FMatrix44f InverseTransform;
 	int32 CubemapIndex;
 	FVector4f CaptureProperties;
-	FVector4f BoxScales;
+	FVector4f CaptureScales;
 	FVector4f CaptureOffsetAndAverageBrightness;
 	FReflectionCaptureProxyBase* CaptureProxy;
 	float FadeAlpha;

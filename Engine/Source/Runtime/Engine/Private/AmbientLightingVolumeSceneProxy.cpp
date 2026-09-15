@@ -85,15 +85,14 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 	if (VolumeShape == EAmbientLightingVolumeShape::Box)
 	{
 		Shape = EReflectionCaptureShape::Box;
-		BoxTransitionDistance = SoftTransitionDistance;
 	}
 	else if (VolumeShape == EAmbientLightingVolumeShape::Sphere)
 	{
 		Shape = EReflectionCaptureShape::Sphere;
-		BoxTransitionDistance = 0.0f;
 	}
 	else
 	{
+		// EReflectionCaptureShape::Plane is only supported by legacy reflection ReflectionCapture components
 		checkNoEntry();
 	}
 }
@@ -136,17 +135,14 @@ FAmbientLightingVolumeSceneProxy::~FAmbientLightingVolumeSceneProxy()
 void FAmbientLightingVolumeSceneProxy::SetTransform(const FMatrix& InTransform)
 {
 	VolumeTransform.SetFromMatrix(InTransform);
-
 	Position = FDFVector3(InTransform.GetOrigin());
 
 	const FMatrix44f LocalToRelativeWorld = FMatrix44f(InTransform.RemoveTranslation());
-	BoxTransform = LocalToRelativeWorld.Inverse();
-
-	const FVector3f ScaleVector = LocalToRelativeWorld.GetScaleVector();
-	BoxScales = ScaleVector;
+	InverseTransform = LocalToRelativeWorld.Inverse();
+	ScaleVector = LocalToRelativeWorld.GetScaleVector();
 
 	// The ALV has no InfluenceRadius property, so derive a bounding radius from scale, matching the
 	// ambient-lighting-volume cull radius (FAmbientLightingVolumeGPUInstanceData::GetMaximumScale): a
-	// sphere uses its largest axis, a box uses the diagonal over its half-extents. TODO confirm accuracy
+	// sphere uses its largest axis, a box uses the diagonal over its half-extents.
 	InfluenceRadius = (Shape == EReflectionCaptureShape::Sphere) ? ScaleVector.GetMax() : ScaleVector.Size();
 }

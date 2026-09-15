@@ -9,6 +9,10 @@
 #include "LargeWorldCoordinates.ush"
 #include "LightGridCommon.ush"
 
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+#include "AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
+#endif
+
 float3 CompositeReflectionCapturesAndSkylightTWS(
 	float CompositeAlpha, 
 	float3 TranslatedWorldPosition, 
@@ -31,6 +35,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	float4 ImageBasedReflections = float4(0, 0, 0, CompositeAlpha);
 	float2 CompositedAverageBrightness = float2(0.0f, 1.0f);
 
+	// Only ambient lighting volume captures can contribute diffuse, DIFFUSE_FROM_CAPTURE should always be 0 if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME is 0
 #if DIFFUSE_FROM_CAPTURE
 	OutDiffuseIBL = half4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
@@ -75,10 +80,10 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		const bool bCaptureContributesDiffuse = ReflectionCaptureContributesDiffuse(CaptureProperties);
 
 		float NormalAdjust = bCaptureContributesDiffuse ? dot(CaptureVector, NormalVector) / max(CaptureVectorLength, 0.00001) * 50.0 : 0.0;
-		float NormalizedDistanceToCapture = saturate((CaptureVectorLength + NormalAdjust) / CaptureRadius);
+		// Only let the normal bias pull coverage inward. A negative adjust would extend the fade past CaptureRadius.
+		NormalAdjust = max(NormalAdjust, 0.0f);
 #else
 		float NormalAdjust = 0.0;
-		float NormalizedDistanceToCapture = saturate(CaptureVectorLength / CaptureRadius);
 #endif
 
 		BRANCH
@@ -92,41 +97,79 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 
 #if DIFFUSE_FROM_CAPTURE
 			float3 ProjectedNormalVector = NormalVector;
-			float IgnoredDistanceAlpha = 0;
 #endif
-			
-			#define PROJECT_ONTO_SHAPE 1
-			#if PROJECT_ONTO_SHAPE
-				#if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
-					#if REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
-					// Box or Plane
-					BRANCH if (ReflectionCaptureIsBoxOrPlaneShaped(CaptureProperties))
-					#endif
-					{
-						ProjectedCaptureVector = GetLookupVectorForBoxCapture(RayDirection, TranslatedWorldPosition, float4(CaptureTranslatedWorldPosition, CaptureRadius),
-																			 GetReflectionBoxTransform(CaptureIndex), GetReflectionBoxScales(CaptureIndex), CaptureOffsetAndAverageBrightness.xyz, NormalAdjust, DistanceAlpha);
-#if DIFFUSE_FROM_CAPTURE
-						ProjectedNormalVector = GetLookupVectorForBoxCaptureDiffuse(NormalVector, TranslatedWorldPosition, float4(CaptureTranslatedWorldPosition, CaptureRadius),
-																					GetReflectionBoxTransform(CaptureIndex), GetReflectionBoxScales(CaptureIndex), CaptureOffsetAndAverageBrightness.xyz);
-#endif
-					}
-				#endif
 
-				#if REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
-					// Sphere
-					#if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
-					else
-					#endif
-					{
-						ProjectedCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, float4(CaptureTranslatedWorldPosition, CaptureRadius), NormalizedDistanceToCapture, CaptureOffsetAndAverageBrightness.xyz, DistanceAlpha);
-#if DIFFUSE_FROM_CAPTURE
-						ProjectedNormalVector = GetLookupVectorForSphereCapture(NormalVector, TranslatedWorldPosition, float4(CaptureTranslatedWorldPosition, CaptureRadius), NormalizedDistanceToCapture, CaptureOffsetAndAverageBrightness.xyz, IgnoredDistanceAlpha);
-#endif
-					}
+#if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
+			// Box or Plane
+		#if REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
+			BRANCH if (ReflectionCaptureIsBoxOrPlaneShaped(CaptureProperties))
+		#endif
+			{
+				const float4 CaptureScales = GetReflectionCaptureScales(CaptureIndex);
+
+				// Local space where the box is an AABB with mins at -1 and maxs at 1
+				const float3 BoxLocalPosNorm = mul(CaptureVector, (float3x3)GetReflectionInverseTransform(CaptureIndex));
+
+				// Both falloff functions compare against the extents in world units
+				const float3 BoxLocalPos = BoxLocalPosNorm * CaptureScales.xyz;
+
+				ProjectedCaptureVector = GetLookupVectorForBoxCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+
+			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+				BRANCH if (ReflectionCaptureIsAmbientLightingVolume(CaptureProperties))
+				{
+					DistanceAlpha = GetAmbientLightingVolumeBoxFalloff(BoxLocalPos, CaptureScales.xyz, .5f * NormalAdjust, CaptureScales.w);
+
+				#if DIFFUSE_FROM_CAPTURE
+					ProjectedNormalVector = GetLookupVectorForBoxCaptureDiffuse(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
 				#endif
-			#else
-				DistanceAlpha = 1.0;
-			#endif //PROJECT_ONTO_SHAPE
+				}
+				else
+			#endif // PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+				{
+					DistanceAlpha = GetReflectionCaptureBoxFalloff(BoxLocalPos, CaptureScales, NormalAdjust);
+
+					// No need to calculate ProjectedNormalVector since traditional captures cannot contribute diffuse.
+				}
+			}
+#endif // REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
+
+#if REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
+			// Sphere
+		#if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
+			else
+		#endif
+			{
+			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+				// Ambient lighting volume captures support ellipsoid shapes (sphere with non-uniform axis scaling) to match skylight tint behavior.
+				BRANCH if (ReflectionCaptureIsAmbientLightingVolume(CaptureProperties))
+				{
+					const float4 CaptureScales = GetReflectionCaptureScales(CaptureIndex);
+					const float3 InvScales = rcp(max(CaptureScales.xyz, 0.0001f));
+
+					// Normalized local space, so the ellipsoid surface sits at length 1
+					const float3 EllipsoidLocalPosNorm = mul(CaptureVector, (float3x3)GetReflectionInverseTransform(CaptureIndex));
+
+					ProjectedCaptureVector = GetLookupVectorForEllipsoidCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+					DistanceAlpha = GetAmbientLightingVolumeSphereFalloff(EllipsoidLocalPosNorm, CaptureScales.xyz, InvScales, NormalAdjust, CaptureScales.w);
+
+				#if DIFFUSE_FROM_CAPTURE
+					ProjectedNormalVector = GetLookupVectorForEllipsoidCapture(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+				#endif
+				}
+				else
+			#endif // PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+				{
+					// Traditional captures are uniformly scaled, so the original world-space sphere math applies.
+					const float4 CapturePositionAndRadius = float4(CaptureTranslatedWorldPosition, CaptureRadius);
+
+					ProjectedCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, CapturePositionAndRadius, CaptureOffsetAndAverageBrightness.xyz);
+					DistanceAlpha = GetReflectionCaptureSphereFalloff(saturate((CaptureVectorLength + NormalAdjust) / CaptureRadius));
+
+					// No need to calculate ProjectedNormalVector since traditional captures cannot contribute diffuse.
+				}
+			}
+#endif // REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
 
 			// Fade the capture in or out over time.
 			DistanceAlpha *= CaptureFade;
@@ -197,8 +240,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		float CaptureVectorLength = sqrt(dot(CaptureVector, CaptureVector));		
 		float NormalizedDistanceToCapture = saturate(CaptureVectorLength / SingleCaptureRadius);
 
-		float UnusedDistanceAlpha = 0;
-		ProjectedCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, float4(SingleCaptureTranslatedWorldPosition, SingleCaptureRadius), NormalizedDistanceToCapture, SingleCaptureOffsetAndAverageBrightness.xyz, UnusedDistanceAlpha);
+		ProjectedCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, float4(SingleCaptureTranslatedWorldPosition, SingleCaptureRadius), SingleCaptureOffsetAndAverageBrightness.xyz);
 		
 		float x = saturate(NormalizedDistanceToCapture);
 		float DistanceAlpha = 1 - x * x * (3 - 2 * x);

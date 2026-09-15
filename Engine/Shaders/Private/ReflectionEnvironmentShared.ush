@@ -133,18 +133,41 @@ half GetSpecularOcclusion(half NoV, half RoughnessSq, half AO)
 	return saturate( pow( NoV + AO, RoughnessSq ) - 1 + AO );
 }
 
-float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPosition, float4 BoxCapturePositionAndRadius, float4x4 RelativeWorldToBox, float4 BoxScales, float3 LocalCaptureOffset, float NormalAdjust, out float DistanceAlpha)
+// Coverage for a box capture. BoxLocalPos is relative to the capture center in its local axes, in world units.
+// BoxScales.xyz are the half-extents, BoxScales.w the transition distance. NormalAdjust insets the extents on the diffuse path.
+float GetReflectionCaptureBoxFalloff(float3 BoxLocalPos, float4 BoxScales, float NormalAdjust)
 {
-	// Transform the ray into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
-	float3 LocalRayStart		= mul(float4(WorldPosition - BoxCapturePositionAndRadius.xyz, 1), RelativeWorldToBox).xyz;
+	// Compute the distance from the receiving pixel to the box for masking
+	// Shrink the box by the transition distance (BoxScales.w) so that the fade happens inside the box influence area
+	const float3 ShrunkExtents = BoxScales.xyz - .5f * (BoxScales.w + NormalAdjust);
+	const float BoxDistance = ComputeDistanceFromBoxToPoint(-ShrunkExtents, ShrunkExtents, BoxLocalPos);
+
+	// Setup a fade based on receiver distance to the box, hides the box influence shape
+	return 1.0 - smoothstep(0, max(.7f * BoxScales.w, 0.0001f), BoxDistance);
+}
+
+// Legacy coverage for a uniformly-scaled sphere capture. NormalizedDistanceToCapture is the NormalAdjust-biased
+// distance over the influence radius, already saturated.
+float GetReflectionCaptureSphereFalloff(float NormalizedDistanceToCapture)
+{
+	// Note: some compilers don't handle smoothstep min > max (this was 1, .6)
+	//return 1.0 - smoothstep(.6, 1, NormalizedDistanceToCapture);
+
+	const float x = saturate( 2.5 * NormalizedDistanceToCapture - 1.5 );
+	return 1 - x*x*(3 - 2*x);
+}
+
+float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPosition, float3 BoxCapturePosition, float4x4 RelativeWorldToBox, float3 BoxLocalPos, float3 LocalCaptureOffset)
+{
+	// Transform the ray direction into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
 	float3 LocalRayDirection	= mul(float4(ReflectionVector,  0), RelativeWorldToBox).xyz;
 
 	float3 InvRayDir = rcp(LocalRayDirection);
 	
 	//find the ray intersection with each of the 3 planes defined by the minimum extrema.
-	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - LocalRayStart);
+	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - BoxLocalPos);
 	//find the ray intersection with each of the 3 planes defined by the maximum extrema.
-	float3 SecondPlaneIntersections = InvRayDir * (1.0 - LocalRayStart);
+	float3 SecondPlaneIntersections = InvRayDir * (1.0 - BoxLocalPos);
 	//get the furthest of these intersections along the ray
 	float3 FurthestPlaneIntersections = max(FirstPlaneIntersections, SecondPlaneIntersections);
 
@@ -153,33 +176,24 @@ float3 GetLookupVectorForBoxCapture(float3 ReflectionVector, float3 WorldPositio
 
 	// Compute the reprojected vector
 	float3 IntersectPosition = WorldPosition + Intersection * ReflectionVector;
-	float3 ProjectedCaptureVector = IntersectPosition - (BoxCapturePositionAndRadius.xyz + LocalCaptureOffset);
-
-	// Compute the distance from the receiving pixel to the box for masking
-	// Apply local to world scale to take scale into account without transforming back to world space
-	// Shrink the box by the transition distance (BoxScales.w) so that the fade happens inside the box influence area	
-	float BoxDistance = ComputeDistanceFromBoxToPoint(-(BoxScales.xyz - .5f * (BoxScales.w + NormalAdjust)), BoxScales.xyz - .5f * (BoxScales.w + NormalAdjust), LocalRayStart * BoxScales.xyz);
-
-	// Setup a fade based on receiver distance to the box, hides the box influence shape
-	DistanceAlpha = 1.0 - smoothstep(0, .7f * BoxScales.w, BoxDistance);
+	float3 ProjectedCaptureVector = IntersectPosition - (BoxCapturePosition + LocalCaptureOffset);
 
 	return ProjectedCaptureVector;
 }
 
 // Version of function above for diffuse irradiance direction calculation.  Includes an intersection distance clamp to solve artifacts
-// near the box boundary, and leaves out unused DistanceAlpha computation.
-float3 GetLookupVectorForBoxCaptureDiffuse(float3 NormalVector, float3 WorldPosition, float4 BoxCapturePositionAndRadius, float4x4 RelativeWorldToBox, float4 BoxScales, float3 LocalCaptureOffset)
+// near the box boundary.
+float3 GetLookupVectorForBoxCaptureDiffuse(float3 NormalVector, float3 WorldPosition, float3 BoxCapturePosition, float4x4 RelativeWorldToBox, float3 BoxLocalPos, float3 LocalCaptureOffset)
 {
-	// Transform the ray into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
-	float3 LocalRayStart = mul(float4(WorldPosition - BoxCapturePositionAndRadius.xyz, 1), RelativeWorldToBox).xyz;
+	// Transform the ray direction into the local space of the box, where it is an AABB with mins at -1 and maxs at 1
 	float3 LocalRayDirection = mul(float4(NormalVector, 0), RelativeWorldToBox).xyz;
 
 	float3 InvRayDir = rcp(LocalRayDirection);
 	
 	//find the ray intersection with each of the 3 planes defined by the minimum extrema.
-	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - LocalRayStart);
+	float3 FirstPlaneIntersections = InvRayDir * (-1.0 - BoxLocalPos);
 	//find the ray intersection with each of the 3 planes defined by the maximum extrema.
-	float3 SecondPlaneIntersections = InvRayDir * (1.0 - LocalRayStart);
+	float3 SecondPlaneIntersections = InvRayDir * (1.0 - BoxLocalPos);
 	//get the furthest of these intersections along the ray
 	float3 FurthestPlaneIntersections = max(FirstPlaneIntersections, SecondPlaneIntersections);
 
@@ -193,12 +207,13 @@ float3 GetLookupVectorForBoxCaptureDiffuse(float3 NormalVector, float3 WorldPosi
 	
 	// Compute the reprojected vector
 	float3 IntersectPosition = WorldPosition + Intersection * NormalVector;
-	float3 ProjectedCaptureVector = IntersectPosition - (BoxCapturePositionAndRadius.xyz + LocalCaptureOffset);
+	float3 ProjectedCaptureVector = IntersectPosition - (BoxCapturePosition + LocalCaptureOffset);
 
 	return ProjectedCaptureVector;
 }
 
-float3 GetLookupVectorForSphereCapture(float3 ReflectionVector, float3 WorldPosition, float4 SphereCapturePositionAndRadius, float NormalizedDistanceToCapture, float3 LocalCaptureOffset, inout float DistanceAlpha)
+// Parallax correction for a uniformly scaled sphere capture, intersected directly in world space.
+float3 GetLookupVectorForSphereCapture(float3 ReflectionVector, float3 WorldPosition, float4 SphereCapturePositionAndRadius, float3 LocalCaptureOffset)
 {
 	float3 ProjectedCaptureVector = ReflectionVector;
 	float ProjectionSphereRadius = SphereCapturePositionAndRadius.w;
@@ -223,11 +238,33 @@ float3 GetLookupVectorForSphereCapture(float3 ReflectionVector, float3 WorldPosi
 
 		float3 LocalIntersectionPosition = LocalPosition + FarIntersection * ReflectionVector;
 		ProjectedCaptureVector = LocalIntersectionPosition - LocalCaptureOffset;
-		// Note: some compilers don't handle smoothstep min > max (this was 1, .6)
-		//DistanceAlpha = 1.0 - smoothstep(.6, 1, NormalizedDistanceToCapture);
+	}
+	return ProjectedCaptureVector;
+}
 
-		float x = saturate( 2.5 * NormalizedDistanceToCapture - 1.5 );
-		DistanceAlpha = 1 - x*x*(3 - 2*x);
+// Parallax correction for a possibly non-uniformly scaled ellipsoid.
+// Solves the intersection against the unit sphere in normalized local space.
+float3 GetLookupVectorForEllipsoidCapture(float3 ReflectionVector, float3 WorldPosition, float3 CapturePosition,
+								   float4x4 RelativeWorldToLocal, float3 EllipsoidLocalPos, float3 LocalCaptureOffset)
+{
+	float3 ProjectedCaptureVector = ReflectionVector;
+
+	const float3 LocalRayDirection = mul(float4(ReflectionVector, 0), RelativeWorldToLocal).xyz;
+
+	// Find the intersection between the ray along the reflection vector and the unit sphere
+	float3 QuadraticCoef;
+	QuadraticCoef.x = dot(LocalRayDirection, LocalRayDirection);
+	QuadraticCoef.y = dot(EllipsoidLocalPos, LocalRayDirection);
+	QuadraticCoef.z = dot(EllipsoidLocalPos, EllipsoidLocalPos) - 1.0f;
+
+	float Determinant = QuadraticCoef.y * QuadraticCoef.y - QuadraticCoef.x * QuadraticCoef.z;
+
+	// Only continue if the ray intersects the ellipsoid
+	FLATTEN
+	if (Determinant >= 0)
+	{
+		float FarIntersection = (sqrt(Determinant) - QuadraticCoef.y) / QuadraticCoef.x;
+		ProjectedCaptureVector = (WorldPosition + FarIntersection * ReflectionVector) - (CapturePosition + LocalCaptureOffset);
 	}
 	return ProjectedCaptureVector;
 }
@@ -252,22 +289,41 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 #define GetReflectionPositionAndRadius(CaptureIndex) ReflectionCaptureES31.PositionHighAndRadius[CaptureIndex]
 #define GetReflectionCaptureProperties(CaptureIndex) ReflectionCaptureES31.CaptureProperties[CaptureIndex]
 #define GetReflectionCaptureOffsetAndAverageBrightness(CaptureIndex) ReflectionCaptureES31.CaptureOffsetAndAverageBrightness[CaptureIndex]
-#define GetReflectionBoxTransform(CaptureIndex) ReflectionCaptureES31.BoxTransform[CaptureIndex]
-#define GetReflectionBoxScales(CaptureIndex) ReflectionCaptureES31.BoxScales[CaptureIndex]
+#define GetReflectionInverseTransform(CaptureIndex) ReflectionCaptureES31.InverseTransform[CaptureIndex]
+#define GetReflectionCaptureScales(CaptureIndex) ReflectionCaptureES31.CaptureScales[CaptureIndex]
 #define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureES31.PositionLow[CaptureIndex]
 #else
 #define GetReflectionPositionAndRadius(CaptureIndex) ReflectionCaptureSM5.PositionHighAndRadius[CaptureIndex]
 #define GetReflectionCaptureProperties(CaptureIndex) ReflectionCaptureSM5.CaptureProperties[CaptureIndex]
 #define GetReflectionCaptureOffsetAndAverageBrightness(CaptureIndex) ReflectionCaptureSM5.CaptureOffsetAndAverageBrightness[CaptureIndex]
-#define GetReflectionBoxTransform(CaptureIndex) ReflectionCaptureSM5.BoxTransform[CaptureIndex]
-#define GetReflectionBoxScales(CaptureIndex) ReflectionCaptureSM5.BoxScales[CaptureIndex]
+#define GetReflectionInverseTransform(CaptureIndex) ReflectionCaptureSM5.InverseTransform[CaptureIndex]
+#define GetReflectionCaptureScales(CaptureIndex) ReflectionCaptureSM5.CaptureScales[CaptureIndex]
 #define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureSM5.PositionLow[CaptureIndex]
 #endif
 
 // CaptureProperties.b is a uint carrying the capture shape in its low bits with per-capture flags packed above them.
 // Keep these in sync with ReflectionCaptureShapeBits and EReflectionCaptureShaderFlags in ReflectionCaptureProxy.h.
-#define REFLECTION_CAPTURE_SHAPE_MASK			3
-#define REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE	4
+#define REFLECTION_CAPTURE_SHAPE_MASK					3
+#define REFLECTION_CAPTURE_SHAPE_SPHERE					0
+#define REFLECTION_CAPTURE_SHAPE_BOX					1
+#define REFLECTION_CAPTURE_SHAPE_PLANE					2
+#define REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE			4
+#define REFLECTION_CAPTURE_IS_AMBIENT_LIGHTING_VOLUME	8
+
+bool ReflectionCaptureIsSphereShaped(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_SHAPE_MASK) == REFLECTION_CAPTURE_SHAPE_SPHERE;
+}
+
+bool ReflectionCaptureIsBoxShaped(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_SHAPE_MASK) == REFLECTION_CAPTURE_SHAPE_BOX;
+}
+
+bool ReflectionCaptureIsPlaneShaped(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_SHAPE_MASK) == REFLECTION_CAPTURE_SHAPE_PLANE;
+}
 
 bool ReflectionCaptureIsBoxOrPlaneShaped(float4 CaptureProperties)
 {
@@ -277,4 +333,9 @@ bool ReflectionCaptureIsBoxOrPlaneShaped(float4 CaptureProperties)
 bool ReflectionCaptureContributesDiffuse(float4 CaptureProperties)
 {
 	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE) != 0;
+}
+
+bool ReflectionCaptureIsAmbientLightingVolume(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_IS_AMBIENT_LIGHTING_VOLUME) != 0;
 }

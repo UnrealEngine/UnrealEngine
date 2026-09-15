@@ -105,7 +105,47 @@ FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(ui
 	return Data;
 }
 
+// BoxLocalPos is relative to the volume center in its local axes, in world units, so it compares directly
+// against BoxScales. EdgeInset shrinks the box by a world-space distance; pass 0 for no inset.
+float GetAmbientLightingVolumeBoxFalloff(float3 BoxLocalPos, float3 BoxScales, float EdgeInset, float SoftTransitionDistance)
+{
+	float Coverage = 0.0f;
+	const float3 AbsLocalPos = abs(BoxLocalPos);
 
+	if (all(AbsLocalPos < BoxScales))
+	{
+		const float3 DistToEdge = BoxScales - AbsLocalPos - EdgeInset;
+		const float3 DistToEdgeNorm = saturate(DistToEdge / SoftTransitionDistance);
+		Coverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
+	}
+
+	return Coverage;
+}
+
+// SphereLocalPosNorm is relative to the volume center in its local axes, normalized so the ellipsoid surface
+// sits at length 1. EdgeInset pushes coverage inward by a world-space distance along radial direction;
+// pass 0 for no inset. InvScales is passed as well to avoid an extra div when calculating LocalPosNorm.
+float GetAmbientLightingVolumeSphereFalloff(float3 SphereLocalPosNorm, float3 SphereScales, float3 InvScales, float EdgeInset, float SoftTransitionDistance)
+{
+	float Coverage = 0.0f;
+	const float3 AbsLocalPos = abs(SphereLocalPosNorm);
+	const float LenLocalPos = length(AbsLocalPos);
+
+	if (LenLocalPos < 1.0f)
+	{
+		float3 NormLocalPos = AbsLocalPos / max(0.0001f, LenLocalPos);
+		const float3 NormLocalPosSq = NormLocalPos * NormLocalPos;
+
+		// EdgeInset is in world units, so convert it to normalized units along the current direction.
+		const float AdjustedLen = LenLocalPos + EdgeInset * dot(InvScales, NormLocalPosSq);
+
+		const float3 LocalSpaceRatio = (SphereScales - SoftTransitionDistance) * InvScales;
+		const float CoverageTransitionSize = dot(LocalSpaceRatio, NormLocalPosSq);
+		Coverage = saturate(1.0f - (AdjustedLen - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
+	}
+
+	return Coverage;
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // Ambient Lighting Volume Tile Data
@@ -150,34 +190,19 @@ void EvaluateAmbientLightingVolumeInstance(
 {
 	OutDiffuseTint  = ALVData.DiffuseTint;
 	OutSpecularTint = ALVData.SpecularTint;
-	OutCoverage = 0.0f;
+
+	const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
+	const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z));
 
 	if (ALVData.VolumeShape == 0) // Box shape
 	{
-		const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
-		const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z));
-		const float3 AbsLocalPos = abs(LocalPos);
-		if (all(AbsLocalPos < ALVData.Scales))
-		{
-			const float3 DistToEdge = ALVData.Scales - AbsLocalPos;
-			const float3 DistToEdgeNorm = saturate(DistToEdge / ALVData.SoftTransitionDistance);
-			OutCoverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
-		}
+		OutCoverage = GetAmbientLightingVolumeBoxFalloff(LocalPos, ALVData.Scales, 0.0f, ALVData.SoftTransitionDistance);
 	}
 	else // ALVData.VolumeShape == 1, Sphere shape
 	{
-		const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
-		const float3 InvScales = 1.0f / ALVData.Scales;
-		const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z)) * InvScales;
-		const float3 AbsLocalPos = abs(LocalPos);
-		const float  LenLocalPos = length(AbsLocalPos);
-		if (LenLocalPos < 1.0f)
-		{
-			const float3 LocalSpaceRatio = (ALVData.Scales - ALVData.SoftTransitionDistance) * InvScales;
-			float3 NormLocalPos = AbsLocalPos / max(0.0001f, LenLocalPos);
-			const float CoverageTransitionSize = dot(LocalSpaceRatio, NormLocalPos * NormLocalPos);
-			OutCoverage = saturate(1.0f - (LenLocalPos - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
-		}
+		// The sphere falloff works in normalized space, where the ellipsoid surface sits at length 1
+		const float3 InvScales = rcp(max(ALVData.Scales, 0.0001f));
+		OutCoverage = GetAmbientLightingVolumeSphereFalloff(LocalPos * InvScales, ALVData.Scales, InvScales, 0.0f, ALVData.SoftTransitionDistance);
 	}
 }
 

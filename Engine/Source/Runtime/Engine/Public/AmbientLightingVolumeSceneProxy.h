@@ -75,7 +75,8 @@ public:
 	ENGINE_API void SetTransform(const FMatrix& InTransform) override;
 
 	/**
-	 * Applies a render data snapshot, deriving Shape and BoxTransitionDistance from the new volume shape.
+	 * Applies a render data snapshot, deriving the reflection-capture Shape from the new volume shape.
+	 * If the shape changes, SetTransform must run afterwards to rederive InfluenceRadius.
 	 */
 	ENGINE_API void ApplyRenderData(const FAmbientLightingVolumeRenderData& InData);
 
@@ -85,9 +86,9 @@ public:
 	FTransform VolumeTransform;
 
 	EAmbientLightingVolumeShape VolumeShape;
+
 	FLinearColor Tint;
 	FLinearColor SpecularTint;
-	float SoftTransitionDistance;
 
 	uint8 VolumeSortPriority;
 
