@@ -10,23 +10,25 @@ public class MetaHumanAnimatorToolset : ModuleRules
         PrivateDependencyModuleNames.AddRange(new string[]
         {
             "Core",
-			"CoreUObject",
-			"Engine",
-			"UnrealEd",
-			"AssetTools",
-			"AssetRegistry",
-			"ImgMedia",
-			"ToolsetRegistry",
+            "CoreUObject",
+            "Engine",
+            "UnrealEd",
+            "AssetTools",
+            "AssetRegistry",
+            "ImgMedia",
+            "ToolsetRegistry",
             "MetaHumanPerformance",
-			"MetaHumanIdentity",
-			"MetaHumanCaptureData",
-			"CaptureDataCore",
-			"MetaHumanBodyTrackerInterface",
-			"MeshTrackerInterface",
-			"MetaHumanPipelineCore",
-			"MetaHumanCoreTech",
-			"MetaHumanCoreTechLib",
-			"ImageCore"
+            "MetaHumanIdentity",
+            "MetaHumanCaptureData",
+            "CaptureDataCore",
+            "MetaHumanBodyTrackerInterface",
+            "MeshTrackerInterface",
+            "MetaHumanPipelineCore",
+            "MetaHumanCoreTech",
+            "MetaHumanCoreTechLib",
+            "ImageCore",
+            "AnimationData",
+            "IKRig"
         });
     }
 }

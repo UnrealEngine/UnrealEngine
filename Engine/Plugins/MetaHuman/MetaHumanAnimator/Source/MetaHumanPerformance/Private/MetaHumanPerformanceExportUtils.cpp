@@ -963,7 +963,8 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		if (InExportSettings->bExportBody)
 		{
 			USkeletalMesh* SkeletalMesh = nullptr;
-			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton || 
+				InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				if (!InExportSettings->SourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 				{
@@ -977,13 +978,12 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 							break;
 						}
 					}
-
 				}
 
 				if (!InExportSettings->SourceSkeletalMesh)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Error,
-							"Cannot export body animation to the Performer Skeleton: SourceSkeletalMesh is null. "
+							"Cannot export body animation to the Performer Skeleton or to the Existing Skeleton: SourceSkeletalMesh is null. "
 							"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
 							"(the editor toolkit does this automatically from the body tracker actor).");
 					return nullptr;
@@ -1019,7 +1019,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 				SkeletalMesh = InExportSettings->SMPLSourceSkeletalMesh;
 			}
 			
-			if (SkeletalMesh)
+			if (SkeletalMesh && InExportSettings->ExportSkeleton != EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				FString SourceSkelMeshName = InExportSettings->AssetName;
 				SourceSkelMeshName.RemoveFromStart(TEXT("AS_"));

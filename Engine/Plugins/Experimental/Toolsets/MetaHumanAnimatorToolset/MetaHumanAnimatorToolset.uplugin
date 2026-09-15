@@ -28,6 +28,10 @@
 		{
 			"Name": "CaptureData",
 			"Enabled": true
+		},
+		{
+			"Name": "AnimationData",
+			"Enabled": true
 		}
 	]
 }
