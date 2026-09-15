@@ -41,10 +41,10 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
 
-	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		await partition.EnsureRefreshAsync(key, cancellationToken);
+		await partition.EnsureRefreshAsync(key, cancellationToken, onRequestPath);
 	}
 
 	/// <summary>

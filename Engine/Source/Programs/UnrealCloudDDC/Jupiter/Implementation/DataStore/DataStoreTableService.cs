@@ -99,6 +99,7 @@ public class DataStoreTableService : IDataStoreTableService
 
 	private async Task OnRefWrittenAsync(KeyspaceId keyspace, DataStoreRefRecord record)
 	{
+		bool onRequestPath = _provider.GetService<DataStoreRefreshService>()?.IsExecuting != true;
 		NamespaceId ns = keyspace.ToNamespaceId();
 		CbObject cb;
 		if (record.Blob.Length == 0)
@@ -122,7 +123,7 @@ public class DataStoreTableService : IDataStoreTableService
 			await foreach (BlobId blobId in referencedBlobsEnumerable)
 			{
 				// make sure all referenced blobs are updated
-				await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None);
+				await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None, onRequestPath);
 			}
 		}
 		catch (PartialReferenceResolveException)

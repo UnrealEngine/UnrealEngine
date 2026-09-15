@@ -28,10 +28,11 @@ namespace Jupiter
 		private readonly T _state;
 		private readonly bool _startAtRandomTime;
 		private readonly CancellationTokenSource _stopPolling = new CancellationTokenSource();
-		private readonly ManualResetEvent _hasFinishedRunning = new ManualResetEvent(true);
 		private volatile bool _alreadyRunning = false;
 		private Timer? _timer;
 		private bool _disposed = false;
+		private readonly Lock _stopLock = new Lock();
+		private Task? _stopTask;
 
 		protected PollingService(string serviceName, TimeSpan pollFrequency, T state, ILogger logger, bool startAtRandomTime = false)
 		{
@@ -100,7 +101,6 @@ namespace Jupiter
 			try
 			{
 				instance._alreadyRunning = true;
-				instance._hasFinishedRunning.Reset();
 
 				if (stopPollingToken.IsCancellationRequested)
 				{
@@ -141,7 +141,6 @@ namespace Jupiter
 			finally
 			{
 				instance._alreadyRunning = false;
-				instance._hasFinishedRunning.Set();
 			}
 		}
 
@@ -157,21 +156,40 @@ namespace Jupiter
 			return Task.CompletedTask;
 		}
 
-		public async Task StopAsync(CancellationToken cancellationToken)
+		/// <summary>Runs after the poll has joined. The caller deadline may bound optional draining, never the join.</summary>
+		protected virtual Task OnStoppingAsync(T state, CancellationToken cancellationToken) => OnStopping(state);
+
+		public Task StopAsync(CancellationToken cancellationToken)
+		{
+			lock (_stopLock)
+			{
+				return _stopTask ??= StopCoreAsync(cancellationToken);
+			}
+		}
+
+		private async Task StopCoreAsync(CancellationToken cancellationToken)
 		{
 			_logger.LogInformation("{Service} poll service stopping.", _serviceName);
-
-			if (_timer != null)
-			{
-				await _timer.DisposeAsync();
-			}
-
+			Timer? timer = _timer;
 			_timer = null;
-
-			await OnStopping(_state);
-
-			await _stopPolling.CancelAsync();
-			_hasFinishedRunning.WaitOne();
+			try
+			{
+				// Cancel BEFORE joining: OnPollAsync may be waiting on this very token.
+				await _stopPolling.CancelAsync();
+			}
+			finally
+			{
+				try
+				{
+					// OnPollAsync runs synchronously inside the timer callback. Join all writes regardless
+					// of the caller deadline, then always give the final durability hook a chance to run.
+					if (timer != null) { await timer.DisposeAsync(); }
+				}
+				finally
+				{
+					await OnStoppingAsync(_state, cancellationToken);
+				}
+			}
 		}
 
 		public async ValueTask DisposeAsync()
@@ -183,10 +201,25 @@ namespace Jupiter
 
 			_disposed = true;
 
-			await StopAsync(CancellationToken.None);
-
-			_stopPolling.Dispose();
-			_hasFinishedRunning.Dispose();
+			try
+			{
+				await StopAsync(CancellationToken.None);
+			}
+			catch (OperationCanceledException)
+			{
+				// A deadline-bound hook may have cancelled during StopAsync. Do not replay its cached
+				// cancellation out of provider disposal and prevent other services from being disposed.
+			}
+			catch (Exception exception)
+			{
+				// StopAsync reports failures to the host. Replaying a cached failure must not prevent
+				// the provider from disposing the remaining dependencies.
+				_logger.LogError(exception, "{Service} failed while stopping; continuing dependency disposal", _serviceName);
+			}
+			finally
+			{
+				_stopPolling.Dispose();
+			}
 
 			GC.SuppressFinalize(this);
 		}

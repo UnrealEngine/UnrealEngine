@@ -127,6 +127,13 @@ namespace Jupiter
 			services.AddSingleton<BufferedPayloadFactory>();
 			services.AddSingleton<ReplicationLogFactory>();
 
+			services.AddSingleton<DataStoreRefreshService>();
+			services.AddHostedService<DataStoreRefreshService>(p => p.GetRequiredService<DataStoreRefreshService>());
+
+			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
+			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
+			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
+
 			services.AddSingleton<BlobCleanupService>();
 			services.AddHostedService<BlobCleanupService>(p => p.GetService<BlobCleanupService>()!);
 
@@ -134,10 +141,6 @@ namespace Jupiter
 
 			// TODO: Expose all compatible object stores as a IDataStoreObjectStore
 			services.AddSingleton<IDataStoreObjectStore>(provider => provider.GetRequiredService<AmazonS3Store>());
-
-			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
-			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
-			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 
 			services.AddSingleton<DataStoreRebuildService>();
 			services.AddHostedService<DataStoreRebuildService>(p => p.GetService<DataStoreRebuildService>()!);

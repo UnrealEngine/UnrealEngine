@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors />
     <OpenApiGenerateDocuments>false</OpenApiGenerateDocuments>
-    <LangVersion>10</LangVersion>
+    <LangVersion>latest</LangVersion>
 	
     <NoWarn>$(NoWarn);1591</NoWarn>
 	<Configurations>Debug;Release;Analyze</Configurations>

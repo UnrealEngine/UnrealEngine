@@ -16,6 +16,16 @@ public class DataStoreSettings
 {
 	public string RootDir { get; set; } = "";
 	public bool Enabled { get; set; } = false;
+
+	/// <summary>Run read-triggered refreshes in hosted workers. Fixed for a partition's lifetime; change with a restart.</summary>
+	public bool BackgroundReadRefreshEnabled { get; set; } = false;
+
+	/// <summary>Maximum concurrent background refresh chains. The coalesced backlog is unbounded. Clamped to at least one.</summary>
+	public int BackgroundRefreshConcurrency { get; set; } = 8;
+
+	/// <summary>Maximum attempts per admitted refresh. Exhaustion releases the partition; a later read may retry. Clamped to at least one.</summary>
+	public int BackgroundRefreshMaxAttempts { get; set; } = 8;
+
 	/// <summary>
 	/// Lifetime of value cache, needs to be long enough to cover all pending writes thus should be at least the polling frequency of the DataStoreTableLogService
 	/// </summary>

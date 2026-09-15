@@ -454,26 +454,46 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		await tableService.IncrementallyHydratePrefixAsync(type, keyspace, prefix, segmentId, cancellationToken);
 	}
 
-	protected override async Task OnStopping(DataStoreTableLogServicePollingState state)
+	protected override async Task OnStoppingAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)
 	{
 		if (!_settings.CurrentValue.Enabled)
 		{
 			return;
 		}
 
-		foreach (IDataStoreTableLog tableLog in GetAllLogs())
+		// Kestrel can still be serving during this hook. Refresh admission closes during drain, but
+		// rejected maintenance must not fail reads. The poll has already joined before this hook runs.
+		List<Exception>? failures = null;
+		try
 		{
-			/*if (cancellationToken.IsCancellationRequested)
+			DataStoreRefreshService? refreshes = _provider.GetService<DataStoreRefreshService>();
+			if (refreshes != null)
 			{
-				break;
-			}*/
-
-			// flush all writes and set the log into a readonly state
-			await tableLog.FlushAsync();
-				
-			// TODO: Set table into readonly mode
-			//await tableLog.StopAsync(cancellationToken);
+				await refreshes.DrainAsync(cancellationToken);
+			}
 		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			// DrainAsync cancelled queued work and joined executing callbacks. Flush their open segments too.
+		}
+		finally
+		{
+			// Enumerate AFTER drain: accepted callbacks can create logs. Attempt every flush, even if a
+			// different log fails or the deadline expires during an upload.
+			foreach (IDataStoreTableLog tableLog in GetAllLogs())
+			{
+				try
+				{
+					await tableLog.FlushAsync();
+				}
+				catch (Exception exception)
+				{
+					_logger.LogError(exception, "Final DataStore flush failed for {Type} {Keyspace} {Prefix}", tableLog.Type, tableLog.Keyspace, tableLog.Prefix);
+					(failures ??= new()).Add(exception);
+				}
+			}
+		}
+		if (failures != null) { throw new AggregateException("One or more DataStore logs failed their final flush", failures); }
 	}
 
 	public override async Task<bool> OnPollAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)
