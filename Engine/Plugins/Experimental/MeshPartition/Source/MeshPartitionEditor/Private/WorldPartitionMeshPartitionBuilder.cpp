@@ -25,6 +25,7 @@
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "UObject/SavePackage.h"
+#include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "EngineUtils.h"
@@ -575,14 +576,25 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 	const FString LogFileName = TEXT("WPMeshPartitionBuilderLog.txt");
 	const FString LogFileArg = TEXT("-log=") + LogFileName;
 
-	const FString Arguments = FString::Printf(TEXT("\"%s\" -run=WorldPartitionBuilderCommandlet %s %s -ReuseMode=%s %s -SCCProvider=%s%s"),
-		*ProjectPath,
-		*PackageToReloadOnSuccess,
-		TEXT("-AllowCommandletRendering -Builder=WorldPartitionMeshPartitionBuilder"),
-		*ReuseModeString,
-		*LogFileArg,
-		*SCCProvider.GetName().ToString(),
-		CVarMeshPartitionMeshBuildCommandWaitForDebugger->GetBool() ? TEXT(" -waitforattach") : TEXT(""));
+	TArray<FString> CommandletArgsArray;
+	CommandletArgsArray.Add(TEXT("\"") + ProjectPath + TEXT('"'));
+	CommandletArgsArray.Add(TEXT("-run=WorldPartitionBuilderCommandlet"));
+	CommandletArgsArray.Add(PackageToReloadOnSuccess);
+	CommandletArgsArray.Add(TEXT("-AllowCommandletRendering"));
+	CommandletArgsArray.Add(TEXT("-Builder=WorldPartitionMeshPartitionBuilder"));
+	CommandletArgsArray.Add(TEXT("-ReuseMode=") + ReuseModeString);
+	CommandletArgsArray.Add(LogFileArg);
+	CommandletArgsArray.Add(TEXT("-SCCProvider=") + SCCProvider.GetName().ToString());
+
+	if (CVarMeshPartitionMeshBuildCommandWaitForDebugger->GetBool())
+	{
+		CommandletArgsArray.Add(TEXT("-waitforattach"));
+	}
+
+	IWorldPartitionEditorModule& WorldPartitionEditorModule = IWorldPartitionEditorModule::Get();
+	WorldPartitionEditorModule.OnExecuteCommandlet().Broadcast(CommandletArgsArray);
+
+	const FString Arguments = FString::Join(CommandletArgsArray, TEXT(" "));
 
 	FString FullLogPath = FPaths::ProjectLogDir() + LogFileName;
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
