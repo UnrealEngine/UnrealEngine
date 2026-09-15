@@ -50,6 +50,7 @@ FIOSTargetPlatformSettings::FIOSTargetPlatformSettings(bool bInIsTVOS, bool bInI
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // TextureLODSettings are registered by the device profile.
+	StaticMeshLODSettings.Initialize(this);
 #endif // #if WITH_ENGINE
 }
 

@@ -132,6 +132,7 @@ public:
 	{
 		TextureLODSettings = InTextureLODSettings;
 	}
+	ANDROIDTARGETPLATFORMSETTINGS_API virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const override;
 #endif
 	// query for rendering mode support
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsES31() const;
@@ -144,6 +145,9 @@ protected:
 #if WITH_ENGINE
 	// Holds a cache of the target LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
+
+	// Holds the static mesh LOD settings.
+	FStaticMeshLODSettings StaticMeshLODSettings;
 #endif
 private:
 	bool GetIsDistanceField() const;

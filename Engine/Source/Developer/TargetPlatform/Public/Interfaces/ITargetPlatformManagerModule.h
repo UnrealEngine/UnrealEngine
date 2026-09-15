@@ -14,9 +14,6 @@ class ITargetPlatformSettings;
 
 DECLARE_MULTICAST_DELEGATE(FOnTargetPlatformsInvalidated);
 
-/** Fired once per ITargetPlatform as it is created, for state that has to be pushed into each one. */
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnTargetPlatformCreated, ITargetPlatform*);
-
 /**
  * Module for the target platform manager
  */
@@ -107,24 +104,6 @@ public:
 	 * @return The target platform, or nullptr if not found.
 	 */
 	virtual ITargetPlatform* FindTargetPlatformWithSupport(FName SupportType, FName RequiredSupportedValue) = 0;
-
-	/**
-	 * Finds the settings of a target platform that supports a given value for a generic type of support.
-	 *
-	 * Prefer this over FindTargetPlatformWithSupport when only the settings are needed. Support queries
-	 * and per-platform config lookups require no SDK and no devices, so this avoids creating the
-	 * TargetPlatformControls - and therefore the SDK validation and device discovery - of every ini
-	 * platform that has to be examined to answer the question.
-	 *
-	 * Custom platforms declared in [CustomTargetPlatforms] are not covered by that: their modules
-	 * create Settings and Controls together, so answering this can still build theirs. Like any other
-	 * Controls creation, that requires the game thread.
-	 *
-	 * @param SupportType The type of support needed (like "ShaderFormat")
-	 * @param RequiredSupportedValue The value of the supported type that is needed
-	 * @return The target platform's settings, or nullptr if not found.
-	 */
-	virtual ITargetPlatformSettings* FindTargetPlatformSettingsWithSupport(FName SupportType, FName RequiredSupportedValue) = 0;
 
 	/**
 	 * Return the list of platforms which we need to support when cooking (only set when actually cooking)
@@ -232,38 +211,6 @@ public:
 
 	/** A callback that holders of ITargetPlatform* must subscribe to to be notified of when the ITargetPlatform* has been invalidated and should be requeried from e.g. FindTargetPlatform */
 	virtual FOnTargetPlatformsInvalidated& GetOnTargetPlatformsInvalidatedDelegate() = 0;
-
-	/**
-	 * A callback fired for each ITargetPlatform as it is created.
-	 *
-	 * Platforms are created on demand, so anything that needs to push state into every target platform
-	 * has to do it here rather than by iterating GetTargetPlatforms() once - that would both force
-	 * every platform to be created and miss any created later.
-	 *
-	 * Note this fires when a platform's controls are created, not its settings. A platform whose SDK is
-	 * missing, or whose controls module is absent, gets an ITargetPlatformSettings and no callback - so
-	 * this is not a way to see every platform that has settings. It hands out the merged
-	 * ITargetPlatform rather than ITargetPlatformControls deliberately: a [CustomTargetPlatforms]
-	 * module registers merged platforms without registering controls, so the merged list is the only
-	 * complete one.
-	 *
-	 * This only covers platforms created from now on. Pair it with GetCreatedTargetPlatforms to
-	 * catch the ones that already exist.
-	 *
-	 * Only broadcast on the game thread, which is asserted at the broadcast site. That is a constraint
-	 * imposed by the current subscribers rather than something inherent - a subscriber that needs to
-	 * cope with on-demand creation from a worker thread should defer its own work.
-	 */
-	virtual FOnTargetPlatformCreated& GetOnTargetPlatformCreatedDelegate() = 0;
-
-	/**
-	 * The target platforms that have been created so far, without causing any more to be created.
-	 *
-	 * Unlike GetTargetPlatforms this is not the set of platforms that could exist - it is whatever has
-	 * been demanded up to now, so it is only meaningful alongside
-	 * GetOnTargetPlatformCreatedDelegate.
-	 */
-	virtual TArray<ITargetPlatform*> GetCreatedTargetPlatforms() = 0;
 	/**
 	 * After installing an SDK with Turnkey, this will refresh the TargetPlatform, find devices, etc
 	 */

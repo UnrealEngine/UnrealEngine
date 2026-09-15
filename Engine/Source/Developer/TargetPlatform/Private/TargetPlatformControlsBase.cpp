@@ -2,7 +2,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common/TargetPlatformControlsBase.h"
-#include "Common/TargetPlatformSharedSettings.h"
 #include "Interfaces/IProjectBuildMutatorFeature.h"
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
@@ -286,13 +285,21 @@ FTargetPlatformControlsBase::FTargetPlatformControlsBase(const PlatformInfo::FTa
 	checkf(PlatformInfo, TEXT("Null PlatformInfo was passed to FTargetPlatformControlsBase. Check the static IsUsable function before creating this object. See FWindowsTargetPlatformModule::GetTargetPlatform()"));
 
 	PlatformOrdinal = AssignPlatformOrdinal(*this);
+
+#if WITH_ENGINE
+	// Build Audio Format Settings, Using long form equiv of GetConfigSysten to avoid calling a virtual
+	AudioFormatSettings = MakePimpl<Audio::FAudioFormatSettings>(
+		FConfigCacheIni::ForPlatform(InPlatformInfo->IniPlatformName), GEngineIni, InPlatformInfo->IniPlatformName.ToString());
+#endif //WITH_ENGINE
+
 }
 
 #if WITH_ENGINE
 
 const Audio::FAudioFormatSettings& FTargetPlatformControlsBase::GetAudioFormatSettings() const
 {
-	return UE::TargetPlatform::GetSharedAudioFormatSettings(PlatformInfo->IniPlatformName);
+	check(AudioFormatSettings.IsValid())
+		return *AudioFormatSettings;
 }
 
 FName FTargetPlatformControlsBase::GetWaveFormat(const class USoundWave* InWave) const

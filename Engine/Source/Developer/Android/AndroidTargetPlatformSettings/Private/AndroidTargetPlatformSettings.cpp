@@ -12,6 +12,7 @@ FAndroidTargetPlatformSettings::FAndroidTargetPlatformSettings(const TCHAR* Cook
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // These are registered by the device profile system.
+	StaticMeshLODSettings.Initialize(this);
 #endif
 }
 
@@ -182,3 +183,12 @@ void FAndroidTargetPlatformSettings::GetAllTargetedShaderFormats(TArray<FName>& 
 {
 	GetAllPossibleShaderFormats(OutFormats);
 }
+
+
+#if WITH_ENGINE
+const FStaticMeshLODSettings& FAndroidTargetPlatformSettings::GetStaticMeshLODSettings() const
+{
+	return StaticMeshLODSettings;
+}
+
+#endif

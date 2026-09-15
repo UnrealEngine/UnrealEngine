@@ -13,9 +13,9 @@
 FConfigCacheIni* UE::RHIShaderPlatformConfig::GetShaderFormatConfigCacheIni(FName ShaderFormat)
 {
 #if WITH_EDITOR
-	if (ITargetPlatformSettings* TargetPlatformSettings = GetTargetPlatformManager()->FindTargetPlatformSettingsWithSupport(TEXT("ShaderFormat"), ShaderFormat))
+	if (ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderFormat))
 	{
-		return TargetPlatformSettings->GetConfigSystem();
+		return TargetPlatform->GetConfigSystem();
 	}
 #endif
 

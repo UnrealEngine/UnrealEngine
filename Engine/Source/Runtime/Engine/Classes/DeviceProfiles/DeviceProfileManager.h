@@ -420,15 +420,6 @@ public:
 	TArray< TObjectPtr<UDeviceProfile> > Profiles;
 
 private:
-#if WITH_EDITOR
-	/** Pushes a target platform's texture LOD settings from its cooking device profile. */
-	void RegisterTextureLODSettingsForTargetPlatform(class ITargetPlatform* Platform);
-
-	// Subscription that keeps texture LOD settings registered as target platforms are created on
-	// demand, rather than requiring every platform to exist when profiles are loaded.
-	FDelegateHandle OnTargetPlatformCreatedHandle;
-#endif
-
 	// Cached copy of profiles at load
 	UPROPERTY()
 	TArray< TObjectPtr<UDeviceProfile> > BackupProfiles;

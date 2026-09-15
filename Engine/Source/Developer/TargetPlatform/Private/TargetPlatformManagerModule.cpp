@@ -35,8 +35,6 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/FileHelper.h"
 
-#include <atomic>
-
 DEFINE_LOG_CATEGORY_STATIC(LogTargetPlatformManager, Log, All);
 
 // AutoSDKs needs the extra DDPI info
@@ -611,9 +609,6 @@ public:
 
 		TextureFormatManager = FModuleManager::LoadModulePtr<ITextureFormatManagerModule>("TextureFormat");
 
-		// Must stay ahead of the OnModulesChanged registration below - see PreloadTargetPlatformModules.
-		PreloadTargetPlatformModules();
-
 		Invalidate();
 
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FTargetPlatformManagerModule::ModulesChangesCallback);
@@ -634,22 +629,14 @@ public:
 
 	virtual void Invalidate() override
 	{
-		// Drop everything created so far; platforms are rebuilt on demand from here, so this does
-		// not immediately re-create the ones nobody has asked for.
-		ResetCreatedPlatforms();
-
 		bForceCacheUpdate = true;
 		GetActiveTargetPlatforms();
 
 		bForceCacheUpdate = false;
-
+		
 		// If we've had an error due to an invalid target platform, don't do additional work
 		if (!bHasInitErrors)
 		{
-			// These now only load the format modules hinted by the platforms being built for, rather
-			// than by every discovered platform, so warming them here is cheap. It is also the only
-			// place they can be warmed: format lookups arrive on task graph workers, and a module
-			// cannot be loaded from there at all, so anything missed here cannot be recovered later.
 			GetAudioFormats();
 			GetShaderFormats();
 		}
@@ -662,42 +649,32 @@ public:
 		return OnTargetPlatformsInvalidated;
 	}
 
-	virtual FOnTargetPlatformCreated& GetOnTargetPlatformCreatedDelegate() override
-	{
-		return OnTargetPlatformCreated;
-	}
-
-	virtual TArray<ITargetPlatform*> GetCreatedTargetPlatforms() override
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		return Platforms;
-	}
-
-	// Note: this creates every platform - loading three modules and constructing objects for each
-	// one - which is rarely what a caller actually wants. Prefer FindTargetPlatform for a known
-	// platform, or GetActiveTargetPlatforms for the ones being built for.
 	virtual const TArray<ITargetPlatform*>& GetTargetPlatforms() override
 	{
-		CreateAllPlatforms();
+		if (Platforms.Num() == 0 || bForceCacheUpdate)
+		{
+			DiscoverAvailablePlatforms();
+		}
 
 		return Platforms;
 	}
 
 	virtual const TArray<ITargetPlatformControls*>& GetTargetPlatformControls() override
 	{
-		CreateAllPlatforms();
+		if (PlatformControls.Num() == 0 || bForceCacheUpdate)
+		{
+			DiscoverAvailablePlatforms();
+		}
 
 		return PlatformControls;
 	}
 
-	// Settings are the half that needs no SDK and owns no devices, so this deliberately does not
-	// create Controls. RenderUtilsInit calls this during PreInit to build its per-shader-platform
-	// masks, and making that drag in SDK validation and device discovery for every platform on disk
-	// would defeat the point of creating platforms on demand.
 	virtual const TArray<ITargetPlatformSettings*>& GetTargetPlatformSettings() override
 	{
-		CreateAllPlatformSettings();
+		if (PlatformSettings.Num() == 0 || bForceCacheUpdate)
+		{
+			DiscoverAvailablePlatforms();
+		}
 
 		return PlatformSettings;
 	}
@@ -716,65 +693,19 @@ public:
 
 	virtual ITargetPlatform* FindTargetPlatform(FStringView Name) override
 	{
-		return FindTargetPlatform(FName(Name));
-	}
+		GetTargetPlatforms(); // Populates PlatformsByName
 
-	/**
-	 * Which ini platform, if any, would produce a TargetPlatform of this name.
-	 *
-	 * TargetPlatform names are composed as IniPlatformName [+ "_" + CookFlavor] [+ TargetType], so the
-	 * owning ini platform is the longest DataDrivenPlatformInfo name that prefixes the request -
-	 * longest so that "LinuxArm64Server" resolves to LinuxArm64 rather than Linux. This is a guess
-	 * made without loading anything; callers confirm it by looking the name up afterwards.
-	 */
-	FName ResolveIniPlatformForTargetPlatformName(FName Name) const
-	{
-		const FString NameStr = Name.ToString();
-
-		FName BestMatch = NAME_None;
-		int32 BestMatchLen = 0;
-
-		for (const TPair<FName, FDataDrivenPlatformInfo>& Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
-		{
-			const FString IniPlatformStr = Pair.Key.ToString();
-			if (IniPlatformStr.Len() > BestMatchLen && NameStr.StartsWith(IniPlatformStr, ESearchCase::IgnoreCase))
-			{
-				BestMatch = Pair.Key;
-				BestMatchLen = IniPlatformStr.Len();
-			}
-		}
-
-		return BestMatch;
-	}
-
-	virtual ITargetPlatform* FindTargetPlatform(FName Name) override
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (ITargetPlatform** Platform = PlatformsByName.Find(Name))
+		if (ITargetPlatform** Platform = PlatformsByName.Find(FName(Name)))
 		{
 			return *Platform;
 		}
 
-		if (bCreatedAllPlatforms)
-		{
-			return nullptr;
-		}
+		return nullptr;
+	}
 
-		// Create just the ini platform that would own this name.
-		if (FName IniPlatformName = ResolveIniPlatformForTargetPlatformName(Name); !IniPlatformName.IsNone())
-		{
-			CreateIniPlatform(IniPlatformName);
-
-			if (ITargetPlatform** Platform = PlatformsByName.Find(Name))
-			{
-				return *Platform;
-			}
-		}
-
-		// Custom platforms name themselves whatever they like, so there is nothing to resolve against -
-		// they have to be created as a group before we can say the name does not exist.
-		CreateCustomPlatforms();
+	virtual ITargetPlatform* FindTargetPlatform(FName Name) override
+	{
+		GetTargetPlatforms(); // Populates PlatformsByName
 
 		if (ITargetPlatform** Platform = PlatformsByName.Find(Name))
 		{
@@ -787,31 +718,6 @@ public:
 	virtual ITargetPlatform* FindTargetPlatform(const TCHAR* Name) override
 	{
 		return FindTargetPlatform(FName(Name));
-	}
-
-	virtual ITargetPlatformSettings* FindTargetPlatformSettingsWithSupport(FName SupportType, FName RequiredSupportedValue) override
-	{
-		// Same active-platforms-first priority as FindTargetPlatformWithSupport, so that when several
-		// platforms support the value the one being built for wins.
-		for (ITargetPlatform* Platform : GetActiveTargetPlatforms())
-		{
-			if (Platform->SupportsValueForType(SupportType, RequiredSupportedValue))
-			{
-				return Platform->GetTargetPlatformSettings();
-			}
-		}
-
-		// SupportsValueForType is a Settings method and needs no SDK, so this pass costs Settings
-		// objects rather than fully created platforms.
-		for (ITargetPlatformSettings* Settings : GetTargetPlatformSettings())
-		{
-			if (Settings->SupportsValueForType(SupportType, RequiredSupportedValue))
-			{
-				return Settings;
-			}
-		}
-
-		return nullptr;
 	}
 
 	virtual ITargetPlatform* FindTargetPlatformWithSupport(FName SupportType, FName RequiredSupportedValue)
@@ -897,43 +803,22 @@ public:
 			{
 				Result = nullptr;
 
-				// The running platform can only come from the host's own ini platform, so create
-				// just that one rather than every platform on disk.
+				const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatforms();
+
+				for (int32 Index = 0; Index < TargetPlatforms.Num(); Index++)
 				{
-					FScopeLock PlatformsScopeLock(&PlatformsLock);
-					CreateIniPlatform(FName(FPlatformProperties::IniPlatformName()));
-					Result = FindRunningPlatformIn(Platforms);
+					if (TargetPlatforms[Index]->IsRunningPlatform())
+					{
+						// we should not have two running platforms
+						checkf((Result == nullptr),
+							TEXT("Found multiple running platforms.\n\t%s\nand\n\t%s"),
+							Result ? *Result->PlatformName() : TEXT("<null>"),
+							*TargetPlatforms[Index]->PlatformName()
+						);
+						Result = TargetPlatforms[Index];
+						bInitialized = (Result != nullptr);
+					}
 				}
-
-				// A custom platform can also claim to be the running platform (a cooked editor, for
-				// instance), so fall back to the full set if the host's ini platform had no match.
-				if (Result == nullptr)
-				{
-					Result = FindRunningPlatformIn(GetTargetPlatforms());
-				}
-
-				bInitialized = (Result != nullptr);
-			}
-		}
-
-		return Result;
-	}
-
-	static ITargetPlatform* FindRunningPlatformIn(const TArray<ITargetPlatform*>& InPlatforms)
-	{
-		ITargetPlatform* Result = nullptr;
-
-		for (ITargetPlatform* Platform : InPlatforms)
-		{
-			if (Platform->IsRunningPlatform())
-			{
-				// we should not have two running platforms
-				checkf((Result == nullptr),
-					TEXT("Found multiple running platforms.\n\t%s\nand\n\t%s"),
-					Result ? *Result->PlatformName() : TEXT("<null>"),
-					*Platform->PlatformName()
-				);
-				Result = Platform;
 			}
 		}
 
@@ -943,105 +828,31 @@ public:
 	template<typename FormatType, typename FormatModuleType, typename HelperType>
 	const TArray<const FormatType*>& GetFormatsWithHints()
 	{
-		// Each build publishes a fresh array that is never mutated afterwards, and superseded ones are
-		// retained rather than freed. Callers iterate the returned reference with no lock held, while a
-		// widened search can rebuild from another worker at any time - rebuilding in place would pull
-		// the array out from under them. Rebuilds only happen on a widened search or a forced update,
-		// so at most a couple of small pointer arrays are retained.
-		static FRWLock CacheLock;
-		static TArray<TUniquePtr<TArray<const FormatType*>>> Snapshots;
-		static const TArray<const FormatType*>* Current = nullptr;
-		static bool bCurrentBuiltWithAllModules = false;
+		static bool bInitialized = false;
+		static FRWLock InitializedLock;
+		static TArray<const FormatType*> Results;
 
-		// Sample once, so the checks below and the build all agree on which set was scanned. Widening
-		// means loading format modules, and only the game thread can do that - off it LoadModulePtr
-		// quietly returns null for anything not already loaded - so a widened build is only achievable
-		// there, and asking for one anywhere else would produce a snapshot full of holes.
-		const bool bLoadAllModules = bLoadAllFormatModules && IsInGameThread();
-
+		// Check if result is already initialized with lightweight read-only lock
 		{
-			FRWScopeLock CacheLockGuard(CacheLock, FRWScopeLockType::SLT_ReadOnly);
-			if (Current && !bForceCacheUpdate && bCurrentBuiltWithAllModules == bLoadAllModules)
+			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_ReadOnly);
+			if (bInitialized && !bForceCacheUpdate)
 			{
-				return *Current;
-			}
-
-			// A worker that saw a widened flag must not rebuild for it. It would publish a snapshot
-			// missing every module that is not loaded yet, stamped as though the widened set had been
-			// scanned, so every later reader - the game thread included - would keep that incomplete
-			// answer while the one-shot widen had already been spent. Use what is published instead:
-			// Invalidate() warms these on the game thread, and the game thread rebuilds for the widened
-			// set itself.
-			if (Current && !IsInGameThread())
-			{
-				return *Current;
+				return Results;
 			}
 		}
 
+		// Initialize the result now
 		{
-			FRWScopeLock CacheLockGuard(CacheLock, FRWScopeLockType::SLT_Write);
-			// Check if another thread published a matching snapshot before this thread got the write lock
-			if (!Current || bForceCacheUpdate || bCurrentBuiltWithAllModules != bLoadAllModules)
+			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_Write);
+			// Check if another thread initialized the result before this thread received the write lock
+			if (!bInitialized || bForceCacheUpdate)
 			{
-				TUniquePtr<TArray<const FormatType*>> Rebuilt = MakeUnique<TArray<const FormatType*>>();
-				InitializeFormatsWithHints<FormatType, FormatModuleType, HelperType>(*Rebuilt, bLoadAllModules);
-
-				Current = Rebuilt.Get();
-				bCurrentBuiltWithAllModules = bLoadAllModules;
-				Snapshots.Add(MoveTemp(Rebuilt));
+				InitializeFormatsWithHints<FormatType, FormatModuleType, HelperType>(Results);
+				bInitialized = true;
 			}
-
-			return *Current;
-		}
-	}
-
-	/**
-	 * Widens format discovery to every format module on disk, once per process.
-	 *
-	 * Formats are discovered from the hints of the platforms being built for, so a request for a
-	 * format belonging to some other platform will not find it. The first such miss falls back to
-	 * the exhaustive scan, which the format caches notice so they rebuild against the wider set.
-	 *
-	 * Only does anything on the game thread, because only the game thread can load a module that is
-	 * not loaded yet.
-	 *
-	 * Preloading the format modules up front - the trick PreloadTargetPlatformModules uses to make
-	 * platform creation module-load-free - does not lift that restriction, so it is not worth trying:
-	 *   - Format modules do not share the TargetPlatform modules' empty StartupModule. MetalShaderFormat
-	 *     builds its format there, so preloading moves that cost to startup rather than removing it.
-	 *   - The formats that are lazy are lazy without synchronisation ("if (!Singleton) Singleton = new",
-	 *     in ShaderFormatD3D, VulkanShaderFormat and AudioFormatOpus alike), and AudioFormatOGG loads
-	 *     the Vorbis DLLs inside GetAudioFormat(). Creating those off the game thread races regardless
-	 *     of whether the module was already loaded, in code this module does not own.
-	 *
-	 * @return false if the scan cannot run here or has already run, so callers stop retrying.
-	 */
-	bool WidenFormatSearch(const TCHAR* FormatKindDesc, FName MissingFormat)
-	{
-		// FModuleManager refuses to load an unloaded module off the game thread, so the exhaustive scan
-		// would rediscover exactly the set already loaded, still miss, and consume the one-shot flag -
-		// leaving a later game-thread miss unable to heal. Report it instead: reaching here means a
-		// format is being requested that the hints did not cover, which is a bug either way.
-		if (!IsInGameThread())
-		{
-			UE_LOGF(LogTargetPlatformManager, Error, "%ls format %ls was requested off the game thread and no loaded module provides it. Format modules can only be loaded on the game thread, so the search cannot be widened here. Add its module to the platform's %ls format module hints so it is loaded up front.",
-				FormatKindDesc, *MissingFormat.ToString(), FormatKindDesc);
-
-			return false;
 		}
 
-		// Claim the widening exactly once, so repeated misses do not each log and rebuild the caches.
-		// Setting this is also what invalidates them: they record which set they were built against.
-		bool bExpected = false;
-		if (!bLoadAllFormatModules.compare_exchange_strong(bExpected, true))
-		{
-			return false;
-		}
-
-		UE_LOGF(LogTargetPlatformManager, Warning, "%ls format %ls was not provided by the hinted modules of the platforms being built for; loading all %ls format modules to find it. If this format is needed regularly, add its module to the platform's format module hints.",
-			FormatKindDesc, *MissingFormat.ToString(), FormatKindDesc);
-
-		return true;
+		return Results;
 	}
 
 	struct FAudioHintHelper
@@ -1102,8 +913,10 @@ public:
 		return GetFormatsWithHints<IAudioFormat, IAudioFormatModule, FAudioHintHelper>();
 	}
 
-	static const IAudioFormat* FindAudioFormatInSet(FName Name, const TArray<const IAudioFormat*>& AudioFormats)
+	virtual const IAudioFormat* FindAudioFormat(FName Name) override
 	{
+		const TArray<const IAudioFormat*>& AudioFormats = GetAudioFormats();
+
 		for (int32 Index = 0; Index < AudioFormats.Num(); Index++)
 		{
 			TArray<FName> Formats;
@@ -1117,21 +930,6 @@ public:
 					return AudioFormats[Index];
 				}
 			}
-		}
-
-		return nullptr;
-	}
-
-	virtual const IAudioFormat* FindAudioFormat(FName Name) override
-	{
-		if (const IAudioFormat* Format = FindAudioFormatInSet(Name, GetAudioFormats()))
-		{
-			return Format;
-		}
-
-		if (WidenFormatSearch(TEXT("Audio"), Name))
-		{
-			return FindAudioFormatInSet(Name, GetAudioFormats());
 		}
 
 		return nullptr;
@@ -1155,64 +953,21 @@ public:
 
 	virtual const IShaderFormat* FindShaderFormat(FName Name) override
 	{
-		if (const IShaderFormat* Format = ::FindShaderFormat(Name, GetShaderFormats()))
-		{
-			return Format;
-		}
-
-		if (WidenFormatSearch(TEXT("Shader"), Name))
-		{
-			return ::FindShaderFormat(Name, GetShaderFormats());
-		}
-
-		return nullptr;
+		return ::FindShaderFormat(Name, GetShaderFormats());
 	}
 
 	virtual uint32 ShaderFormatVersion(FName Name) override
 	{
-		uint32 Version = 0;
-		if (TryGetShaderFormatVersion(Name, Version))
-		{
-			return Version;
-		}
-
-		if (WidenFormatSearch(TEXT("Shader"), Name) && TryGetShaderFormatVersion(Name, Version))
-		{
-			return Version;
-		}
-
-		// Off the game thread the widen above declined to run, so do not claim the exhaustive scan
-		// happened - it would send whoever reads this looking in the wrong place.
-		UE_CLOGF(IsInGameThread(), LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls, even after loading every shader format module. No loaded module reports supporting it.", *Name.ToString());
-		UE_LOGF(LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls, requested off the game thread where the search cannot be widened. No already-loaded module reports supporting it.", *Name.ToString());
-		return INDEX_NONE;
-	}
-
-	bool TryGetShaderFormatVersion(FName Name, uint32& OutVersion)
-	{
 		static bool bInitialized = false;
-		static bool bBuiltWithAllModules = false;
 		static FRWLock InitializedLock;
 		static TMap<FName, uint32> FormatVersionCache;
-
-		// Sample once, so the checks below and the build all agree on which set was scanned. Sampled the
-		// same way as GetFormatsWithHints, which this is built from: a widened set is only reachable on
-		// the game thread, and the two must agree or they would rebuild against each other forever.
-		const bool bLoadAllModules = bLoadAllFormatModules && IsInGameThread();
 
 		// Check if result is already initialized with lightweight read-only lock
 		{
 			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_ReadOnly);
-			if (bInitialized && !bForceCacheUpdate && bBuiltWithAllModules == bLoadAllModules)
+			if (bInitialized && !bForceCacheUpdate)
 			{
-				return FindShaderFormatVersion(FormatVersionCache, Name, OutVersion);
-			}
-
-			// As in GetFormatsWithHints: a worker rebuilding for a widened flag it cannot satisfy would
-			// stamp a narrow result as widened and strand everyone on it.
-			if (bInitialized && !IsInGameThread())
-			{
-				return FindShaderFormatVersion(FormatVersionCache, Name, OutVersion);
+				return FindShaderFormatVersion(FormatVersionCache, Name);
 			}
 		}
 
@@ -1220,15 +975,14 @@ public:
 		{
 			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_Write);
 			// Check if another thread initialized the result before this thread received the write lock
-			if (!bInitialized || bForceCacheUpdate || bBuiltWithAllModules != bLoadAllModules)
+			if (!bInitialized || bForceCacheUpdate)
 			{
 				InitializeShaderFormatVersions(FormatVersionCache);
-				bBuiltWithAllModules = bLoadAllModules;
 				bInitialized = true;
 			}
-
-			return FindShaderFormatVersion(FormatVersionCache, Name, OutVersion);
 		}
+
+		return FindShaderFormatVersion(FormatVersionCache, Name);
 	}
 
 	virtual const TArray<const IPhysXCooking*>& GetPhysXCooking() override
@@ -1259,81 +1013,17 @@ protected:
 
 	bool InitializeSinglePlatform(FName PlatformName, const FString& AutoSDKPath)
 	{
-		InitializeSinglePlatformSettings(PlatformName);
-		return InitializeSinglePlatformControls(PlatformName, AutoSDKPath);
-	}
-
-	/**
-	 * Creates a platform's ITargetPlatformSettings, and nothing else.
-	 *
-	 * Settings need no SDK and own no devices - they are the cheap half of a target platform - so
-	 * consumers that only read per-platform rendering or texture settings can have every platform's
-	 * Settings without paying for SDK validation, device discovery, or the merged ITargetPlatform.
-	 */
-	bool InitializeSinglePlatformSettings(FName PlatformName)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::InitializeSinglePlatformSettings);
-
-		const FName PlatformSettingsModuleName = *(PlatformName.ToString() + TEXT("TargetPlatformSettings"));
-
-		ITargetPlatformSettingsModule* ModuleSettings = nullptr;
-		if (FModuleManager::Get().ModuleExists(*PlatformSettingsModuleName.ToString()))
-		{
-			ModuleSettings = FModuleManager::LoadModulePtr<ITargetPlatformSettingsModule>(PlatformSettingsModuleName);
-		}
-
-		if (ModuleSettings == nullptr)
-		{
-			return false;
-		}
-
-		// The umbrella module's PlatformSettings array is deliberately left alone here. Every platform
-		// module's GetTargetPlatforms override ignores that argument and reaches Settings through the
-		// Controls back-pointer instead, so populating it would mean loading that module for nothing.
-		bool bIsRunningPlatform = false;
-		for (ITargetPlatformSettings* Platform : ModuleSettings->GetTargetPlatformSettings())
-		{
-			// one running platform
-			if (Platform->IsRunningPlatform())
-			{
-				checkf(!bIsRunningPlatform, TEXT("Cannot have more than one Running Platform"));
-				bIsRunningPlatform = true;
-			}
-			PlatformSettings.Add(Platform);
-		}
-
-		if (bIsRunningPlatform)
-		{
-			checkf(RunningIniPlatform.IsNone() || RunningIniPlatform == PlatformName,
-				TEXT("Ini platform '%s' reports a running TargetPlatform, but '%s' already did. Only one ini platform can be the running one."),
-				*PlatformName.ToString(), *RunningIniPlatform.ToString());
-			RunningIniPlatform = PlatformName;
-		}
-
-		return true;
-	}
-
-	/** Completes a platform: SDK validation, Controls, and the merged ITargetPlatforms. */
-	bool InitializeSinglePlatformControls(FName PlatformName, const FString& AutoSDKPath)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::InitializeSinglePlatformControls);
-
-		// Controls creation is game-thread-only: it broadcasts OnTargetPlatformCreated, whose
-		// subscribers do work that is not safe elsewhere - UDeviceProfileManager looks up a UObject to
-		// push texture LOD settings, for one - and it sets up AutoSDK environment state on the way.
-		// Creating only a platform's Settings has neither problem. Checked on entry so an offending
-		// caller fails before any of that happens rather than half way through. If this fires, the fix
-		// is to make the subscribers defer rather than to relax the check.
-		checkf(IsInGameThread(), TEXT("Target platform '%s' Controls were created off the game thread, which OnTargetPlatformCreated subscribers and AutoSDK setup do not support."), *PlatformName.ToString());
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::InitializeSinglePlatform);
 
 		// try the incoming name as a module name, or as a platform name
 		FName PlatformModuleName = PlatformName;
 		//@todo Custom TargetPlatforms
-		FName PlatformControlsModuleName = *(PlatformName.ToString() + TEXT("TargetPlatformControls"));
-		FName PlatformSettingsModuleName = *(PlatformName.ToString() + TEXT("TargetPlatformSettings"));
+		FName PlatformControlsModuleName = *(PlatformName.ToString() + TEXT("TargetPlatformControls"));;
+		FName PlatformSettingsModuleName = *(PlatformName.ToString() + TEXT("TargetPlatformSettings"));;
 
 		ITargetPlatformModule* Module = nullptr;
 		ITargetPlatformControlsModule* ModuleControls = nullptr;
+		ITargetPlatformSettingsModule* ModuleSettings = nullptr;
 
 		FModuleManager& ModuleManager = FModuleManager::Get();
 
@@ -1347,7 +1037,30 @@ protected:
 			Module = FModuleManager::LoadModulePtr<ITargetPlatformModule>(PlatformModuleName);
 		}
 
-		const bool bIsRunningPlatform = !PlatformName.IsNone() && RunningIniPlatform == PlatformName;
+		if (ModuleManager.ModuleExists(*PlatformSettingsModuleName.ToString()))
+		{
+			ModuleSettings = FModuleManager::LoadModulePtr<ITargetPlatformSettingsModule>(PlatformSettingsModuleName);
+		}
+
+		bool bIsRunningPlatform = false;
+		if(ModuleSettings != nullptr)
+		{
+			TArray<ITargetPlatformSettings*> TargetPlatformSettings = ModuleSettings->GetTargetPlatformSettings();
+			for (ITargetPlatformSettings* Platform : TargetPlatformSettings)
+			{
+				// one running platform
+				if(Platform->IsRunningPlatform())
+				{
+					checkf(!bIsRunningPlatform, TEXT("Cannot have more than one Running Platform"));
+					bIsRunningPlatform = true;
+				}
+				PlatformSettings.Add(Platform);
+				if (Module != nullptr)
+				{
+					Module->PlatformSettings.Add(Platform);
+				}
+			}
+		}
 
 		if (Module == nullptr)
 		{
@@ -1382,6 +1095,10 @@ protected:
 				UE_LOGF(LogTargetPlatformManager, Log, "Platform '%ls' not in DataDrivenPlatformInfoRegistry, skipping SDK validation", *PlatformName.ToString());
 			}
 			FName PlatformSDKNameToCheck = PlatformName;
+			// would like to move this check to GetActiveTargetPlatforms, but too many things cache this result
+			// this setup will become faster after TTP 341897 is complete.
+		RETRY_SETUPANDVALIDATE:
+			// This is done here in case autosdk setup failed because shared files are in use by another child cooker
 			if (IsAutoSDKsEnabled())
 			{
 				bSkipSDKCheck = bSkipSDKCheck || (AutoSDKPath == TEXT(""));
@@ -1417,18 +1134,22 @@ protected:
 					PlatformsByName.Add(FName(Platform->PlatformName()), Platform);
 				}
 
-				// Broadcast after the whole module's platforms are registered, so a subscriber that
-				// looks the platform up by name during the callback finds it.
-				for (ITargetPlatform* Platform : TargetPlatforms)
-				{
-					OnTargetPlatformCreated.Broadcast(Platform);
-				}
-
 				// only success path
 				return true;
 			}
 			else
 			{
+				// this hack is here because if you try and setup and validate autosdk some times it will fail because shared files are in use by another child cooker
+				static bool bIsChildCooker = FParse::Param(FCommandLine::Get(), TEXT("cookchild"));
+				if (bIsChildCooker)
+				{
+					static int Counter = 0;
+					++Counter;
+					if (Counter < 10)
+					{
+						goto RETRY_SETUPANDVALIDATE;
+					}
+				}
 				UE_LOGF(LogTargetPlatformManager, Display, "Failed to SetupSDK for platform '%ls'", *PlatformName.ToString());
 			}
 		}
@@ -1436,14 +1157,10 @@ protected:
 		return false;
 	}
 
-	/**
-	 * Discards every created platform, so the next demand rebuilds from scratch.
-	 *
-	 * Holders of ITargetPlatform* are told to requery via OnTargetPlatformsInvalidated.
-	 */
-	void ResetCreatedPlatforms()
+	/** Discovers the available target platforms. */
+	void DiscoverAvailablePlatforms()
 	{
-		FScopeLock Lock(&PlatformsLock);
+		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTargetPlatformManagerModule::DiscoverAvailablePlatforms"), STAT_FTargetPlatformManagerModule_DiscoverAvailablePlatforms, STATGROUP_TargetPlatform);
 
 		Platforms.Empty(Platforms.Num());
 		PlatformsByName.Empty(PlatformsByName.Num());
@@ -1452,31 +1169,12 @@ protected:
 		PlatformControls.Empty(PlatformControls.Num());
 		PlatformSettings.Empty(PlatformSettings.Num());
 
-		CreatedIniPlatforms.Empty(CreatedIniPlatforms.Num());
-		CreatedSettingsIniPlatforms.Empty(CreatedSettingsIniPlatforms.Num());
-		RunningIniPlatform = NAME_None;
-		bCreatedCustomPlatforms = false;
-		bCreatedAllPlatforms = false;
-		bCreatedAllPlatformSettings = false;
-		// bAddedBinariesDirectories is deliberately not reset. Those directories are registered with
-		// FModuleManager for the life of the process, so re-adding them finds nothing new - it just
-		// repeats the recursive module-directory scan, which the preload has already paid for.
-	}
-
-	void EnsureBinariesDirectoriesAdded()
-	{
-		if (bAddedBinariesDirectories)
-		{
-			return;
-		}
-		bAddedBinariesDirectories = true;
-
 #if !IS_MONOLITHIC
 		// Find all module subdirectories and add them so we can load dependent modules for target platform modules
 		// We may not be able to restrict this to subdirectories found in FPlatformInfo because we could have a subdirectory
 		// that is not one of these platforms. Imagine a "Sega" shared directory for the "Genesis" and "Dreamcast" platforms
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::EnsureBinariesDirectoriesAdded FindFilesRecursive);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::DiscoverAvailablePlatforms FindFilesRecursive);
 
 			TArray<FString> ModuleSubdirs;
 			IFileManager::Get().FindFilesRecursive(ModuleSubdirs, *FPlatformProcess::GetModulesDirectory(), TEXT("*"), false, true);
@@ -1486,246 +1184,67 @@ protected:
 			}
 		}
 #endif
-	}
-
-	/**
-	 * Whether this ini platform could provide a TargetPlatform in this process, answered purely from
-	 * DataDrivenPlatformInfo so it costs nothing and needs no modules loaded.
-	 */
-	bool IsIniPlatformDiscoverable(FName PlatformName, const FDataDrivenPlatformInfo& Info) const
-	{
-		if (!Info.bEnabledForUse)
-		{
-			return false;
-		}
 
 #if WITH_EDITOR
-		// if we have the editor and we are using -game (but not with -platformrhi)
-		// only need to instantiate the current platform if we are not using OverrideSP command
-		// If we are using OverrideSP command that means our SP is a preview SP
-		// Because of that we must also load the TPS of the Platform we are previewing.
+		// Get the platform we are previewing if GMaxRHIShaderPlatform is a preview SP
+		FName PlatformNamePreview = NAME_None;
 		if (IsRunningGame())
 		{
-			static bool bUsingPlatformRHI = FString(FCommandLine::Get()).Contains(TEXT("-platformrhi="));
-			if (!bUsingPlatformRHI && PlatformName != FPlatformProperties::IniPlatformName() &&
-				PlatformName != GetPreviewIniPlatformName())
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(GMaxRHIShaderPlatform))
 			{
-				return false;
+				PlatformNamePreview = FDataDrivenShaderPlatformInfo::GetPlatformName(GMaxRHIShaderPlatform);
 			}
 		}
+		
 #endif
 
-		return true;
-	}
-
-	/**
-	 * Loads every TargetPlatform module up front, without creating any platform.
-	 *
-	 * Modules can only be loaded on the game thread - FModuleManager refuses elsewhere - and a load
-	 * that happens after ModulesChangesCallback is registered is indistinguishable from an external
-	 * reload. Getting them all in before that point leaves on-demand creation with nothing left to
-	 * load, so it can run from any thread, and any callback that does fire is a genuine reload.
-	 *
-	 * This is affordable only because loading a platform module does almost nothing: StartupModule is
-	 * empty or trivial across them, and the platform objects, their config reads, SDK validation and
-	 * device discovery all happen in GetTargetPlatform*(), which stays lazy. Format modules are
-	 * deliberately not preloaded - that is the exhaustive scan this work exists to avoid.
-	 */
-	void PreloadTargetPlatformModules()
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::PreloadTargetPlatformModules);
-		SCOPED_BOOT_TIMING("FTargetPlatformManagerModule::PreloadTargetPlatformModules");
-
-		FModuleManager& ModuleManager = FModuleManager::Get();
-
-		EnsureBinariesDirectoriesAdded();
-
-		auto LoadIfPresent = [&ModuleManager](const FString& ModuleName)
+		// find a set of valid target platform names (the platform DataDrivenPlatformInfo.ini file was found indicates support for the platform 
+		// exists on disk, so the TP is expected to work)
+		FScopedSlowTask SlowTask((float)FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Num());
+		for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
 		{
-			if (ModuleManager.ModuleExists(*ModuleName))
+			FName PlatformName = Pair.Key;
+
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*PlatformName.ToString());
+
+			const FDataDrivenPlatformInfo& Info = Pair.Value;
+
+			SlowTask.EnterProgressFrame(1);
+
+#if WITH_EDITOR
+			// if we have the editor and we are using -game (but not with -platformrhi)
+			// only need to instantiate the current platform if we are not using OverrideSP command
+			// If we are using OverrideSP command that means our SP is a preview SP 
+			// Because of that we must also load the TPS of the Platform we are previewing.
+			if (IsRunningGame())
 			{
-				ModuleManager.LoadModule(*ModuleName);
+				static bool bUsingPlatformRHI = FString(FCommandLine::Get()).Contains(TEXT("-platformrhi="));
+				if (!bUsingPlatformRHI && PlatformName != FPlatformProperties::IniPlatformName() && 
+					(PlatformName != PlatformNamePreview))
+				{
+					continue;
+				}
 			}
-		};
+#endif
 
-		for (const TPair<FName, FDataDrivenPlatformInfo>& Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
-		{
-			if (!IsIniPlatformDiscoverable(Pair.Key, Pair.Value))
+			if (Info.bEnabledForUse)
 			{
-				continue;
+				InitializeSinglePlatform(PlatformName, Info.AutoSDKPath);
 			}
-
-			const FString PlatformName = Pair.Key.ToString();
-
-			LoadIfPresent(PlatformName + TEXT("TargetPlatformSettings"));
-			// The umbrella module is named for the platform when such a module exists, matching the
-			// resolution InitializeSinglePlatformControls does.
-			LoadIfPresent(ModuleManager.ModuleExists(*PlatformName) ? PlatformName : PlatformName + TEXT("TargetPlatform"));
-			// Loaded regardless of the SDK, unlike creation, which gates Controls behind ValidateSDK.
-			// The module on its own is inert; keeping the load unconditional is what makes creation
-			// free of module loading later.
-			LoadIfPresent(PlatformName + TEXT("TargetPlatformControls"));
 		}
 
 		TArray<FString> CustomTargetPlatformModules;
 		GConfig->GetArray(TEXT("CustomTargetPlatforms"), TEXT("ModuleName"), CustomTargetPlatformModules, GEditorIni);
-		for (const FString& ModuleName : CustomTargetPlatformModules)
-		{
-			LoadIfPresent(ModuleName);
-		}
-	}
-
-	/** Creates one ini platform's Settings objects, without its Controls. Idempotent. */
-	void CreateIniPlatformSettings(FName IniPlatformName)
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (CreatedSettingsIniPlatforms.Contains(IniPlatformName))
-		{
-			return;
-		}
-
-		const FDataDrivenPlatformInfo* Info = FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Find(IniPlatformName);
-		if (Info == nullptr || !IsIniPlatformDiscoverable(IniPlatformName, *Info))
-		{
-			return;
-		}
-
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*IniPlatformName.ToString());
-
-		CreatedSettingsIniPlatforms.Add(IniPlatformName);
-		EnsureBinariesDirectoriesAdded();
-
-		InitializeSinglePlatformSettings(IniPlatformName);
-	}
-
-	/**
-	 * Creates every discoverable ini platform's Settings, avoiding their Controls and SDK work.
-	 *
-	 * Custom platforms are the exception: their modules build Settings and Controls together, so if
-	 * [CustomTargetPlatforms] is configured this does create those, with the game-thread requirement
-	 * that comes with them.
-	 */
-	void CreateAllPlatformSettings()
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (bCreatedAllPlatformSettings)
-		{
-			return;
-		}
-
-		for (const TPair<FName, FDataDrivenPlatformInfo>& Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
-		{
-			CreateIniPlatformSettings(Pair.Key);
-		}
-
-		// A custom platform module creates its Settings and Controls together, so there is no cheap
-		// half to take - it has to be created whole.
-		CreateCustomPlatforms();
-
-		bCreatedAllPlatformSettings = true;
-	}
-
-	/** Loads one ini platform's modules and creates its TargetPlatform objects. Idempotent. */
-	void CreateIniPlatform(FName IniPlatformName)
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (CreatedIniPlatforms.Contains(IniPlatformName))
-		{
-			return;
-		}
-
-		const FDataDrivenPlatformInfo* Info = FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Find(IniPlatformName);
-		if (Info == nullptr || !IsIniPlatformDiscoverable(IniPlatformName, *Info))
-		{
-			return;
-		}
-
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*IniPlatformName.ToString());
-
-		// Settings first: the Controls modules look their matching Settings up by module name, and the
-		// SDK gate needs to know whether this is the running platform.
-		CreateIniPlatformSettings(IniPlatformName);
-
-		// Marked before the attempt, not after it: this records "we have tried this platform", so a
-		// platform whose SDK is missing is not re-validated on every later lookup. A failed attempt
-		// therefore sticks until the next Invalidate(), which is the same reach the eager code had when
-		// it built everything once during init.
-		CreatedIniPlatforms.Add(IniPlatformName);
-
-		InitializeSinglePlatformControls(IniPlatformName, Info->AutoSDKPath);
-	}
-
-	/** Loads the [CustomTargetPlatforms] modules. Their TargetPlatform names are not predictable. */
-	void CreateCustomPlatforms()
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (bCreatedCustomPlatforms)
-		{
-			return;
-		}
-		bCreatedCustomPlatforms = true;
-
-		TArray<FString> CustomTargetPlatformModules;
-		GConfig->GetArray(TEXT("CustomTargetPlatforms"), TEXT("ModuleName"), CustomTargetPlatformModules, GEditorIni);
-		if (CustomTargetPlatformModules.Num() == 0)
-		{
-			return;
-		}
-
-		EnsureBinariesDirectoriesAdded();
-
 		for (const FString& ModuleName : CustomTargetPlatformModules)
 		{
 			InitializeSinglePlatform(*ModuleName, TEXT(""));
 		}
-	}
 
-	/** Creates every platform that could exist. The expensive path, kept for GetTargetPlatforms(). */
-	void CreateAllPlatforms()
-	{
-		FScopeLock Lock(&PlatformsLock);
-
-		if (bCreatedAllPlatforms)
-		{
-			return;
-		}
-
-		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTargetPlatformManagerModule::CreateAllPlatforms"), STAT_FTargetPlatformManagerModule_DiscoverAvailablePlatforms, STATGROUP_TargetPlatform);
-
-		// find a set of valid target platform names (the platform DataDrivenPlatformInfo.ini file was found indicates support for the platform
-		// exists on disk, so the TP is expected to work)
-		FScopedSlowTask SlowTask((float)FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Num());
-		for (const TPair<FName, FDataDrivenPlatformInfo>& Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
-		{
-			SlowTask.EnterProgressFrame(1);
-			CreateIniPlatform(Pair.Key);
-		}
-
-		CreateCustomPlatforms();
-
-		bCreatedAllPlatforms = true;
 
 		if (!Platforms.Num())
 		{
 			UE_LOGF(LogTargetPlatformManager, Error, "No target platforms found!");
 		}
-	}
-
-	FName GetPreviewIniPlatformName() const
-	{
-#if WITH_EDITOR
-		// Get the platform we are previewing if GMaxRHIShaderPlatform is a preview SP
-		if (IsRunningGame() && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(GMaxRHIShaderPlatform))
-		{
-			return FDataDrivenShaderPlatformInfo::GetPlatformName(GMaxRHIShaderPlatform);
-		}
-#endif
-
-		return NAME_None;
 	}
 
 	bool SetupEnvironmentFromAutoSDK(const FString& AutoSDKPath)
@@ -1977,17 +1496,11 @@ protected:
 		// if we didn't have a TP before, discover it now, it will do everything we need)
 		if (TargetPlatform == nullptr)
 		{
-			// create the TP(s) that weren't around before due to a bad SDK. The earlier
-			// FindTargetPlatform will have already recorded this ini platform as created even
-			// though the SDK check rejected it, so clear that first or this is a no-op.
+			// create the TP(s) that weren't around before due to a bad SDK
+			if (Info.bEnabledForUse)
 			{
-				FScopeLock Lock(&PlatformsLock);
-				CreatedIniPlatforms.Remove(PlatformName);
-				bCreatedAllPlatforms = false;
+				bTPInitialized = InitializeSinglePlatform(PlatformName, Info.AutoSDKPath);
 			}
-
-			CreateIniPlatform(PlatformName);
-			bTPInitialized = FindTargetPlatform(PlatformName) != nullptr;
 		}
 		else
 		{
@@ -2040,6 +1553,8 @@ private:
 
 		OutResults.Empty(OutResults.Num());
 
+		const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatforms();
+
 		FString PlatformStr;
 
 		if (FParse::Value(FCommandLine::Get(), TEXT("TARGETPLATFORM="), PlatformStr))
@@ -2049,7 +1564,7 @@ private:
 			}
 			else if (PlatformStr == TEXT("All"))
 			{
-				OutResults = GetTargetPlatforms();
+				OutResults = TargetPlatforms;
 			}
 			else
 			{
@@ -2057,21 +1572,18 @@ private:
 
 				PlatformStr.ParseIntoArray(PlatformNames, TEXT("+"), true);
 
-				// Resolve the named platforms directly, so only those get created rather than
-				// every platform on disk just to string-match against it.
-				for (const FString& PlatformName : PlatformNames)
+				for (int32 Index = 0; Index < TargetPlatforms.Num(); Index++)
 				{
-					if (ITargetPlatform* Platform = FindTargetPlatform(FName(*PlatformName)))
+					if (PlatformNames.Contains(TargetPlatforms[Index]->PlatformName()))
 					{
-						OutResults.AddUnique(Platform);
+						OutResults.Add(TargetPlatforms[Index]);
 					}
 				}
 
 				if (OutResults.Num() == 0)
 				{
 					// An invalid platform was specified...
-					// Inform the user. Listing what is available does need the full set.
-					const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatforms();
+					// Inform the user.
 					TStringBuilder<1024> AvailablePlatforms;
 					for (int32 Index = 0; Index < TargetPlatforms.Num(); Index++)
 					{
@@ -2093,9 +1605,12 @@ private:
 			// if there is no argument, use the current platform and only build formats that are actually needed to run.
 			bRestrictFormatsToRuntimeOnly = true;
 
-			if (ITargetPlatform* RunningPlatform = GetRunningTargetPlatform())
+			for (int32 Index = 0; Index < TargetPlatforms.Num(); Index++)
 			{
-				OutResults.Add(RunningPlatform);
+				if (TargetPlatforms[Index]->IsRunningPlatform())
+				{
+					OutResults.Add(TargetPlatforms[Index]);
+				}
 			}
 		}
 
@@ -2115,7 +1630,7 @@ private:
 	}
 
 	template<typename FormatType, typename FormatModuleType, typename HelperType>
-	void InitializeFormatsWithHints(TArray<const FormatType*>& OutResults, bool bLoadAllModules)
+	void InitializeFormatsWithHints(TArray<const FormatType*>& OutResults)
 	{
 		OutResults.Empty(OutResults.Num());
 
@@ -2123,17 +1638,8 @@ private:
 #if WITH_ENGINE 
 		TArray<FName> SupportedFormatsByHints;
 		TSet<FName> RequiredFormats;
-
-		// Only the platforms being built for need their formats. That is one platform in the cases
-		// that matter: a cook names it with -TargetPlatform=, and an editor with no argument selects
-		// the running platform. A format belonging to some other platform can still be requested
-		// later, which WidenFormatSearch handles.
-		TArray<ITargetPlatform*> TargetPlatforms = GetActiveTargetPlatforms();
-		if (ITargetPlatform* RunningPlatform = GetRunningTargetPlatform())
-		{
-			TargetPlatforms.AddUnique(RunningPlatform);
-		}
-
+		// gather the hinted formats, and the needed formats for all the active targetplatforms
+		TArray<ITargetPlatform*> TargetPlatforms = GetTargetPlatforms();
 		for (ITargetPlatform* Platform : TargetPlatforms)
 		{
 			TArray<FName> FormatHints;
@@ -2160,16 +1666,10 @@ private:
 			RequiredFormats.Append(PlatformRequiredFormats);
 		}
 
-		// make sure every required format was found above. A previous lookup that missed forces the
-		// exhaustive pass regardless, since the format it wanted is by definition not hinted here.
-		bool bFoundAllFormats = !bLoadAllModules;
+		// make sure every required format was found above
+		bool bFoundAllFormats = true;
 		for (FName Format : RequiredFormats)
 		{
-			if (!bFoundAllFormats)
-			{
-				break;
-			}
-
 			if (!SupportedFormatsByHints.Contains(Format))
 			{
 				UE_LOGF(LogTargetPlatformManager, Log, "Unable to find %ls format %ls from hinted modules, loading all potential format modules to find it", HelperType::GetFormatDesc(), *Format.ToString());
@@ -2238,15 +1738,15 @@ private:
 		}
 	}
 
-	bool FindShaderFormatVersion(const TMap<FName, uint32>& FormatVersionCache, FName Name, uint32& OutVersion) const
+	uint32 FindShaderFormatVersion(const TMap<FName, uint32>& FormatVersionCache, FName Name) const
 	{
-		if (const uint32* Result = FormatVersionCache.Find(Name))
+		const uint32* Result = FormatVersionCache.Find(Name);
+		if (!Result)
 		{
-			OutVersion = *Result;
-			return true;
+			UE_LOGF(LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls!  Dynamically loaded shader formats require invalidation of FormatVersionCache.", *Name.ToString());
+			return INDEX_NONE;
 		}
-
-		return false;
+		return *Result;
 	}
 
 	static FString SDKStatusMessage;
@@ -2259,9 +1759,6 @@ private:
 
 	// Delegate used to notify users of returned ITargetPlatform* pointers when those pointers are destructed due to a call to Invalidate
 	FOnTargetPlatformsInvalidated OnTargetPlatformsInvalidated;
-
-	// Fired per ITargetPlatform as it is created, for state that has to be pushed into each platform.
-	FOnTargetPlatformCreated OnTargetPlatformCreated;
 
 	// If true we should build formats that are actually required for use by the runtime. 
 	// This happens for an ordinary editor run and more specifically whenever there is no
@@ -2277,35 +1774,12 @@ private:
 	// Flag to indicate that there were errors during initialization
 	bool bHasInitErrors;
 
-	// Set once a format lookup missed and every format module had to be loaded to satisfy it. Keeps
-	// subsequent misses from repeating the exhaustive scan, and doubles as the invalidation signal for
-	// the format and format-version caches, which record which set they were built against. Distinct
-	// from bForceCacheUpdate, which invalidates the platform caches too.
-	//
-	// Atomic because format lookups arrive on task graph workers, so the caches are consulted from any
-	// thread even though only the game thread can set this. See WidenFormatSearch.
-	std::atomic<bool> bLoadAllFormatModules = false;
-
 	// Flag to avoid redundant reloads
 	bool bIgnoreFirstDelegateCall;
 	
 	// Flag to avoid recursive reloads
 	bool bIsInDelegateCall = false;
 	
-	// Guards every container below, and the creation bookkeeping that decides when to populate them.
-	// Platforms are created on demand now, so these are no longer touched only during single-threaded
-	// init: a lookup that hits an already-created platform is safe from any thread, which is what the
-	// off-thread format queries rely on.
-	//
-	// Creation itself is not equally free. Building a platform's Controls broadcasts
-	// OnTargetPlatformCreated and so asserts it is on the game thread (see
-	// InitializeSinglePlatformControls); only creating a single ini platform's Settings avoids that.
-	// A worker must therefore not be the first to ask for a platform that does not exist yet.
-	//
-	// FCriticalSection is re-entrant, which matters because the creation helpers nest:
-	// CreateAllPlatforms -> CreateIniPlatform -> CreateIniPlatformSettings.
-	FCriticalSection PlatformsLock;
-
 	// Holds the list of discovered platforms.
 	TArray<ITargetPlatform*> Platforms;
 	TArray<ITargetPlatformControls*> PlatformControls;
@@ -2313,35 +1787,6 @@ private:
 
 	// Map for fast lookup of platforms by name.
 	TMap<FName, ITargetPlatform*> PlatformsByName;
-
-	// Ini platforms whose modules have been loaded and objects created. Keyed by ini platform name
-	// ("Windows"), not TargetPlatform name ("WindowsServer"), because one module set produces all of
-	// an ini platform's target-type and cook-flavor variants at once.
-	TSet<FName> CreatedIniPlatforms;
-
-	// Ini platforms whose Settings objects exist. A superset of CreatedIniPlatforms, since
-	// Settings can be created for platforms whose SDK is missing or that will never be built for.
-	TSet<FName> CreatedSettingsIniPlatforms;
-
-	// The ini platform that reported a running Settings object, recorded by the Settings phase so the
-	// Controls phase can still skip the SDK check for the host platform. Only the editor variant of a
-	// platform returns true from IsRunningPlatform(), so at most one platform is ever the running one.
-	// NAME_None until it has been created.
-	FName RunningIniPlatform;
-
-	bool bCreatedAllPlatformSettings = false;
-
-	// [CustomTargetPlatforms] modules are created as a group: their TargetPlatform names are not
-	// derivable from DataDrivenPlatformInfo, so there is nothing to resolve a single one by.
-	bool bCreatedCustomPlatforms = false;
-
-	// Set once every discoverable platform has been created, so GetTargetPlatforms() can skip
-	// re-walking the registry.
-	bool bCreatedAllPlatforms = false;
-
-	// The binaries subdirectory scan only needs doing once per discovery pass.
-	bool bAddedBinariesDirectories = false;
-
 
 	// External module that texture format operations are forwarded to
 	ITextureFormatManagerModule* TextureFormatManager;

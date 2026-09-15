@@ -13,8 +13,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 
-#include <atomic>
-
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformSettings"
 #define WIN_SECTION_TEXT TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings")
 
@@ -36,6 +34,26 @@ public:
 
 	#if WITH_ENGINE
 		TextureLODSettings = nullptr; // These are registered by the device profile system.
+		StaticMeshLODSettings.Initialize(this);
+
+
+		// Get the Target RHIs for this platform, we do not always want all those that are supported.
+		TArray<FName> TargetedShaderFormats;
+		TGenericWindowsTargetPlatformSettings::GetAllTargetedShaderFormats(TargetedShaderFormats);
+
+		static FName NAME_PCD3D_SM6(TEXT("PCD3D_SM6"));
+		static FName NAME_PCD3D_SM5(TEXT("PCD3D_SM5"));
+		static FName NAME_VULKAN_SM5(TEXT("SF_VULKAN_SM5"));
+		static FName NAME_VULKAN_SM6(TEXT("SF_VULKAN_SM6"));
+		static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
+		static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
+		static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
+
+		// If we are targeting ES3.1, we also must cook encoded HDR reflection captures
+		bRequiresEncodedHDRReflectionCaptures =	TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
+												|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1)
+												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1);
+
 	#endif
 	}
 
@@ -210,32 +228,7 @@ public:
 #if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
-		// Resolved on first use rather than in the constructor, which would read config before anything
-		// asked for this platform. Cached because callers are per-asset (UTextureCube and
-		// FReflectionCaptureMapBuildData serialization), so the array build and lookups would otherwise
-		// repeat for every object.
-		//
-		// Atomic rather than a TOptional because those callers can run on worker threads. Two threads
-		// racing here read the same config and so store the same answer, which makes a relaxed
-		// tri-state enough - the int8 is the whole payload, so there is nothing else to publish.
-		int8 CachedEncodedHDR = EncodedHDRReflectionCaptures.load(std::memory_order_relaxed);
-		if (CachedEncodedHDR < 0)
-		{
-			static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
-			static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
-			static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
-
-			TArray<FName> TargetedShaderFormats;
-			GetAllTargetedShaderFormats(TargetedShaderFormats);
-
-			// If we are targeting ES3.1, we also must cook encoded HDR reflection captures
-			CachedEncodedHDR = (TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
-				|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1)
-				|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1)) ? 1 : 0;
-			EncodedHDRReflectionCaptures.store(CachedEncodedHDR, std::memory_order_relaxed);
-		}
-
-		if (CachedEncodedHDR > 0)
+		if (bRequiresEncodedHDRReflectionCaptures)
 		{
 			OutFormats.Add(FName(TEXT("EncodedHDR")));
 		}
@@ -249,6 +242,12 @@ public:
 		OutModuleNames.Add(TEXT("ShaderFormatOpenGL"));
 		OutModuleNames.Add(TEXT("VulkanShaderFormat"));
 	}
+
+	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings( ) const override
+	{
+		return StaticMeshLODSettings;
+	}
+
 
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override
 	{
@@ -302,9 +301,11 @@ private:
 	// Holds the texture LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
 
-	// Whether the project requires encoded HDR reflection captures: -1 until resolved, then 0 or 1.
-	// See GetReflectionCaptureFormats for why this is atomic rather than a TOptional.
-	mutable std::atomic<int8> EncodedHDRReflectionCaptures{ -1 };
+	// Holds static mesh LOD settings.
+	FStaticMeshLODSettings StaticMeshLODSettings;
+
+	// True if the project requires encoded HDR reflection captures
+	bool bRequiresEncodedHDRReflectionCaptures;
 
 #endif // WITH_ENGINE
 

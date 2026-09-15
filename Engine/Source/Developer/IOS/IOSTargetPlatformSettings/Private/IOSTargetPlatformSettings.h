@@ -43,6 +43,11 @@ public:
 #if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const override;
 
+	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings( ) const override
+	{
+		return StaticMeshLODSettings;
+	}
+
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override;
 
 	virtual void RegisterTextureLODSettings(const UTextureLODSettings* InTextureLODSettings) override
@@ -67,6 +72,9 @@ private:
 #if WITH_ENGINE
 	// Holds the cache of the target LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
+
+	// Holds the static mesh LOD settings.
+	FStaticMeshLODSettings StaticMeshLODSettings;
 #endif // WITH_ENGINE
 	bool GetIsDistanceField() const;
 	int32 GetMobileShadingPath() const ;
