@@ -25,6 +25,7 @@
 class IDNAReader;
 class UDNA;
 class USkeletalMesh;
+class USkeleton;
 class UTexture2D;
 
 /**
@@ -178,16 +179,16 @@ public:
 	UE_API TSharedPtr<IDNAReader> LoadCombinedBodyDnaReader() const;
 
 	/**
-	 * Loads the face archetype synchronously and returns its skeleton path for DNA builds.
-	 * Warns and returns empty if the mesh cannot load or has no skeleton.
+	 * Loads the face archetype synchronously and returns its skeleton for DNA builds.
+	 * Warns and returns null if the mesh cannot load or has no skeleton.
 	 */
-	FSoftObjectPath GetFaceArchetypeSkeletonPath() const;
+	USkeleton* GetFaceArchetypeSkeleton() const;
 
 	/**
-	 * Loads the body archetype synchronously and returns its skeleton path for DNA builds.
-	 * Warns and returns empty if the mesh cannot load or has no skeleton.
+	 * Loads the body archetype synchronously and returns its skeleton for DNA builds.
+	 * Warns and returns null if the mesh cannot load or has no skeleton.
 	 */
-	FSoftObjectPath GetBodyArchetypeSkeletonPath() const;
+	USkeleton* GetBodyArchetypeSkeleton() const;
 
 	/**
 	 * Shares cached models; reload for config edits and check IsValid for missing data/init failures.

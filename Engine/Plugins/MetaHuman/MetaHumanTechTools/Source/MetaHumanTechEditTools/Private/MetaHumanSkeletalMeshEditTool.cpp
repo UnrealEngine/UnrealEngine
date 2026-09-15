@@ -8,6 +8,7 @@
 #include "MetaHumanSkeletalMeshUtils.h"
 #include "MetaHumanCommonDataUtils.h"
 
+#include "Animation/Skeleton.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
@@ -411,13 +412,13 @@ UMetaHumanSkeletalMeshEditTool::FIdentityModels UMetaHumanSkeletalMeshEditTool::
 	return UE::MetaHuman::Construction::CreateIdentityModels(InParams);
 }
 
-USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateFaceMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 {
 	// InOuter supplies the asset package; the caller must keep the returned mesh alive.
 	return UE::MetaHuman::Construction::CreateFaceMeshFromDna(InSkeleton, InOuter, InDNAReader);
 }
 
-USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+USkeletalMesh* UMetaHumanSkeletalMeshEditTool::CreateBodyMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 {
 	return UE::MetaHuman::Construction::CreateBodyMeshFromDna(InSkeleton, InOuter, InDNAReader);
 }
@@ -501,8 +502,8 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 		// Skip loading the archetype for state-driven builds.
 		if (CommittedEditState.bHasBodyDNA)
 		{
-			CreationParams.BodySkeleton = Config ? Config->GetBodyArchetypeSkeletonPath() : FSoftObjectPath();
-			if (CreationParams.BodySkeleton.IsNull())
+			CreationParams.BodySkeleton = Config ? Config->GetBodyArchetypeSkeleton() : nullptr;
+			if (!CreationParams.BodySkeleton)
 			{
 				UE_LOGF(LogMetaHumanTechEditTools, Error,
 					"GenerateBodyTarget: tool '%ls' cannot build the body from DNA without the body archetype skeleton", *ToolName.ToString());
@@ -620,7 +621,7 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 		// DNA with blend shapes based path
 		
 		FaceMesh = UE::MetaHuman::Construction::CreateFaceMeshFromDna(
-			Config->GetFaceArchetypeSkeletonPath(), OuterForGeneratedAssets, CommittedFaceDna);
+			Config->GetFaceArchetypeSkeleton(), OuterForGeneratedAssets, CommittedFaceDna);
 		if (!FaceMesh)
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,

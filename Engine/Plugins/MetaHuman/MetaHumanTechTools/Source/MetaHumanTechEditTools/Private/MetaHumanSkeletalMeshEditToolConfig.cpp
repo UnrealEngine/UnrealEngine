@@ -40,10 +40,10 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * Loads the archetype's skeleton path, or warns and returns empty for unset/unloadable meshes or missing skeletons.
+	 * Loads the archetype's skeleton, or warns and returns null for unset/unloadable meshes or missing skeletons.
 	 * Warnings identify the face/body InLabel and owning InConfigName.
 	 */
-	static FSoftObjectPath GetArchetypeSkeletonPath(const TSoftObjectPtr<USkeletalMesh>& InArchetype, const TCHAR* InLabel, const FString& InConfigName)
+	static USkeleton* GetArchetypeSkeleton(const TSoftObjectPtr<USkeletalMesh>& InArchetype, const TCHAR* InLabel, const FString& InConfigName)
 	{
 		// Load the archetype mesh to read its skeleton.
 		USkeletalMesh* ArchetypeMesh = InArchetype.LoadSynchronous();
@@ -53,10 +53,10 @@ namespace UE::MetaHuman::Private
 			UE_LOGF(LogMetaHumanTechEditTools, Warning,
 				"Identity config '%ls': cannot derive the %ls archetype skeleton - the %ls archetype mesh %ls",
 				*InConfigName, InLabel, InLabel, ArchetypeMesh ? TEXT("has no skeleton assigned") : TEXT("is unset or failed to load"));
-			return FSoftObjectPath();
+			return nullptr;
 		}
 
-		return FSoftObjectPath(Skeleton);
+		return Skeleton;
 	}
 }
 
@@ -96,14 +96,14 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditToolConfig::LoadCombinedBodyDna
 	return UE::MetaHuman::Private::LoadDnaReader(CombinedBodyDna);
 }
 
-FSoftObjectPath UMetaHumanSkeletalMeshEditToolConfig::GetFaceArchetypeSkeletonPath() const
+USkeleton* UMetaHumanSkeletalMeshEditToolConfig::GetFaceArchetypeSkeleton() const
 {
-	return UE::MetaHuman::Private::GetArchetypeSkeletonPath(FaceArchetypeMesh, TEXT("face"), GetName());
+	return UE::MetaHuman::Private::GetArchetypeSkeleton(FaceArchetypeMesh, TEXT("face"), GetName());
 }
 
-FSoftObjectPath UMetaHumanSkeletalMeshEditToolConfig::GetBodyArchetypeSkeletonPath() const
+USkeleton* UMetaHumanSkeletalMeshEditToolConfig::GetBodyArchetypeSkeleton() const
 {
-	return UE::MetaHuman::Private::GetArchetypeSkeletonPath(BodyArchetypeMesh, TEXT("body"), GetName());
+	return UE::MetaHuman::Private::GetArchetypeSkeleton(BodyArchetypeMesh, TEXT("body"), GetName());
 }
 
 FString UMetaHumanSkeletalMeshEditToolConfig::ResolveDirectory(const FDirectoryPath& InDirectory) const

@@ -341,9 +341,9 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 			UMetaHumanSkeletalMeshEditTool::FCreationParams Params;
 			if (SkelMeshToolTest::ResolveCreationParams(Params))
 			{
-				TestTrue(TEXT("Face skeleton path"), Params.FaceSkeleton.IsValid());
-				TestTrue(TEXT("Body skeleton path"), Params.BodySkeleton.IsValid());
-				TestTrue(TEXT("Identity models"), Params.IdentityModels.IsValid());
+				TestNotNull(TEXT("Resolved face skeleton"), Params.FaceSkeleton);
+				TestNotNull(TEXT("Resolved body skeleton"), Params.BodySkeleton);
+				TestValid(TEXT("Identity models"), Params.IdentityModels);
 			}
 			else
 			{

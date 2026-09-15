@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Memory/SharedBuffer.h"
@@ -28,6 +29,7 @@
 #define UE_API METAHUMANTECHEDITTOOLS_API
 
 class USkeletalMesh;
+class USkeleton;
 class UStaticMesh;
 class UPhysicsAsset;
 class IDNAReader;
@@ -215,9 +217,9 @@ public:
 		FSoftObjectPath FaceArchetypeMeshAsset;
 		FSoftObjectPath BodyArchetypeMeshAsset;
 
-		/** Skeletons the meshes are built against from DNA. */
-		FSoftObjectPath FaceSkeleton;
-		FSoftObjectPath BodySkeleton;
+		/** Resolved skeletons the meshes are built against from DNA. */
+		USkeleton* FaceSkeleton = nullptr;
+		USkeleton* BodySkeleton = nullptr;
 
 		/** Identity models used to restore states from saved data and after undo. */
 		TSharedPtr<FIdentityModels> IdentityModels;
@@ -341,9 +343,9 @@ public:
 	UE_API bool IsBodyModelValid() const;
 
 	/** Creates a face mesh from the supplied reader. Returns null if construction fails; the caller supplies the outer and owns the UObject result. Editor/game thread only. */
-	static USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+	static USkeletalMesh* CreateFaceMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 	/** Creates a body mesh from the supplied reader. Returns null if construction fails; the caller supplies the outer and owns the UObject result. Editor/game thread only. */
-	static USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+	static USkeletalMesh* CreateBodyMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 
 	/** Creates a physics asset from the archetype and body state. Returns the created asset or null on failure; the result follows normal UObject ownership. Editor/game thread only. */
 	UPhysicsAsset* CreatePhysicsAssetForCharacter(UPhysicsAsset* InArchetype, const FString& InCharacterName, TNotNull<UObject*> InOuter, const FBodyState& InBodyState) const;

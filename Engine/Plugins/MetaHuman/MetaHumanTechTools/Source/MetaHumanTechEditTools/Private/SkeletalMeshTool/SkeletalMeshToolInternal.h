@@ -273,13 +273,13 @@ namespace UE::MetaHuman
 		 * Creates a face mesh from InDNAReader/InSkeleton in InOuter's package without broadcasting.
 		 * Logs failure and returns nullptr.
 		 */
-		USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+		USkeletalMesh* CreateFaceMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 
 		/**
 		 * Creates a body mesh from InDNAReader/InSkeleton in InOuter's package without broadcasting.
 		 * Logs failure and returns nullptr.
 		 */
-		USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
+		USkeletalMesh* CreateBodyMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader);
 
 		/**
 		 * Copies InArchetype into InOuter with a unique InCharacterName-based name; copy failure returns nullptr.

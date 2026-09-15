@@ -213,12 +213,12 @@ struct FMetaHumanSkeletalMeshUtils
 
 	/**
 	 * Creates a USkeletalMesh asset at the provided path using the DNA interchange system for the given DNA data and name.
-	 * The Skeletal mesh is imported against the caller-supplied skeleton.
+	 * The skeletal mesh is imported against the caller-supplied resolved skeleton, which may be null.
 	 * If InAssetPath is under Engine/Transient (i.e. contains "Engine/Transient" or "Engine.Transient"), the imported asset's package is flagged RF_Transient after import.
 	 */
-	UE_API static USkeletalMesh* GetSkeletalMeshAssetFromDNA(const TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName, TSoftObjectPtr<USkeleton> InSkeleton);
+	UE_API static USkeletalMesh* GetSkeletalMeshAssetFromDNA(const TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName, USkeleton* InSkeleton);
 
-	UE_API static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader, TSoftObjectPtr<USkeleton> InSkeleton);
+	UE_API static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader, USkeleton* InSkeleton);
 
 	UE_API static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
 };

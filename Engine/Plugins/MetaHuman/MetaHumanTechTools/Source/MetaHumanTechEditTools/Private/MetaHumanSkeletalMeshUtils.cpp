@@ -2,6 +2,7 @@
 
 #include "MetaHumanSkeletalMeshUtils.h"
 
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "SkelMeshDNAUtils.h"
@@ -1623,13 +1624,12 @@ USkeletalMesh* FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(
 	const TSharedPtr<IDNAReader>& InDNAReader, 
 	const FString& InAssetPath, 
 	const FString& InAssetName,
-	TSoftObjectPtr<USkeleton> InSkeleton)
+	USkeleton* InSkeleton)
 {
-	USkeleton* Skeleton = InSkeleton.LoadSynchronous();
 	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
 
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, Skeleton, DNAConfig))
+	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, InSkeleton, DNAConfig))
 	{
 		// Interchange system doesn't make an asset transient when the transient path is supplied
 		bool bIsTransientAsset = false;
@@ -1658,7 +1658,7 @@ USkeletalMesh* FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(
 	return nullptr;
 }
 
-USkeletalMesh* FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader, TSoftObjectPtr<USkeleton> InSkeleton)
+USkeletalMesh* FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader, USkeleton* InSkeleton)
 {
 	USkeletalMesh* SkelMeshAsset = nullptr;
 

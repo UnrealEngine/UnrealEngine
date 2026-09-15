@@ -10,6 +10,7 @@
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
 #include "MetaHumanTechEditToolsLog.h"
 
+#include "Animation/Skeleton.h"
 #include "DNA.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
@@ -474,13 +475,13 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		Params.OuterForGeneratedAssets = GetTransientPackage();
 		Params.bCreateMeshFromDNA = true;
 		Params.bBuildArchetypeMeshesFromDna = true;
-		Params.FaceSkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath()));
-		Params.BodySkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath()));
+		Params.FaceSkeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath()))).LoadSynchronous();
+		Params.BodySkeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath()))).LoadSynchronous();
 		Params.IdentityModels = MakeShared<UMetaHumanSkeletalMeshEditTool::FIdentityModels>(*Models);
 
 		// The interchange import asserts deep inside its pipeline when the skeleton is absent, so the
 		// gate must prove that both skeletons load before any row is allowed to build a mesh.
-		if (!Params.FaceSkeleton.TryLoad() || !Params.BodySkeleton.TryLoad())
+		if (!Params.FaceSkeleton || !Params.BodySkeleton)
 		{
 			return false;
 		}

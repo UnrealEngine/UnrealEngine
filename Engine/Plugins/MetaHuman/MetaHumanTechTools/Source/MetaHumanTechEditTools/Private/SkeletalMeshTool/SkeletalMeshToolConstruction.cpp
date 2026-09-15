@@ -6,6 +6,7 @@
 #include "MetaHumanSkeletalMeshUtils.h"
 #include "MetaHumanCommonDataUtils.h"
 
+#include "Animation/Skeleton.h"
 #include "DNA.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
@@ -62,13 +63,13 @@ namespace UE::MetaHuman::Construction
 	// ------------------------------------------------------------------------
 	// Mesh creation from DNA. Neither these functions nor their tool wrappers broadcast mesh updates.
 	// ------------------------------------------------------------------------
-	USkeletalMesh* CreateFaceMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+	USkeletalMesh* CreateFaceMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 	{
 		const FName FaceMeshName = MakeUniqueObjectName(InOuter, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 		const FString FullPackagePath = InOuter->GetPackage()->GetName();
 
 		USkeletalMesh* CreatedFaceMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(
-			InDNAReader, FullPackagePath, FaceMeshName.ToString(), TSoftObjectPtr<USkeleton>(InSkeleton));
+			InDNAReader, FullPackagePath, FaceMeshName.ToString(), InSkeleton);
 
 		if (CreatedFaceMesh)
 		{
@@ -82,13 +83,13 @@ namespace UE::MetaHuman::Construction
 		return CreatedFaceMesh;
 	}
 
-	USkeletalMesh* CreateBodyMeshFromDna(const FSoftObjectPath& InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
+	USkeletalMesh* CreateBodyMeshFromDna(USkeleton* InSkeleton, TNotNull<UObject*> InOuter, const TSharedPtr<IDNAReader>& InDNAReader)
 	{
 		const FName BodyMeshName = MakeUniqueObjectName(InOuter, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
 		const FString FullPackagePath = InOuter->GetPackage()->GetName();
 
 		USkeletalMesh* CreatedBodyMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(
-			InDNAReader, FullPackagePath, BodyMeshName.ToString(), TSoftObjectPtr<USkeleton>(InSkeleton));
+			InDNAReader, FullPackagePath, BodyMeshName.ToString(), InSkeleton);
 
 		if (CreatedBodyMesh)
 		{
@@ -117,7 +118,7 @@ namespace UE::MetaHuman::Construction
 			if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() > 0)
 			{
 				const FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
-				FaceMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.FaceSkeleton));
+				FaceMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), InParams.FaceSkeleton);
 				if (FaceMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(FaceMesh, FaceDNAReader, true /*bIsFaceMesh*/);
@@ -135,7 +136,7 @@ namespace UE::MetaHuman::Construction
 			if (InParams.bCreateMeshFromDNA && InParams.bBuildArchetypeMeshesFromDna)
 			{
 				TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-				USkeletalMesh* ArchetypeMesh = FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader, TSoftObjectPtr<USkeleton>(InParams.FaceSkeleton));
+				USkeletalMesh* ArchetypeMesh = FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader, InParams.FaceSkeleton);
 				if (ArchetypeMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(ArchetypeMesh, ArchetypeDnaReader, true /*bIsFaceMesh*/);
@@ -170,7 +171,7 @@ namespace UE::MetaHuman::Construction
 			if (TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer); BodyDNAReader.IsValid())
 			{
 				const FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();
-				BodyMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), TSoftObjectPtr<USkeleton>(InParams.BodySkeleton));
+				BodyMesh = FMetaHumanSkeletalMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), InParams.BodySkeleton);
 				if (BodyMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(BodyMesh, BodyDNAReader, false /*bIsFaceMesh*/);
@@ -188,7 +189,7 @@ namespace UE::MetaHuman::Construction
 			if (InParams.bCreateMeshFromDNA && InParams.bBuildArchetypeMeshesFromDna)
 			{
 				TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-				USkeletalMesh* ArchetypeMesh = FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader, TSoftObjectPtr<USkeleton>(InParams.BodySkeleton));
+				USkeletalMesh* ArchetypeMesh = FMetaHumanSkeletalMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader, InParams.BodySkeleton);
 				if (ArchetypeMesh)
 				{
 					FMetaHumanSkeletalMeshUtils::PopulateSkelMeshData(ArchetypeMesh, ArchetypeDnaReader, false /*bIsFaceMesh*/);
