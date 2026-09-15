@@ -359,27 +359,18 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
 	{
 		TArray<UObject*> Result;
 
-		TSharedPtr<IAssetReferenceFilter> ReferenceFilter;
-		if (GEditor != nullptr && Graph != nullptr)
-		{
-			FAssetReferenceFilterContext FilterContext;
-			FilterContext.AddReferencingAsset(FAssetData(Graph->GetOutermostObject()));
-			ReferenceFilter = GEditor->MakeAssetReferenceFilter(FilterContext);
-		}
+		const TSharedPtr<IAssetReferenceFilter> ReferenceFilter = MakeGraphReferenceFilter(Graph);
 
 		for (const FAssetData& AssetData : Assets)
 		{
-			if (ReferenceFilter.IsValid())
+			FText FailureReason;
+			if (!CanReferenceAsset(ReferenceFilter, AssetData, &FailureReason))
 			{
-				FText FailureReason;
-				if (!ReferenceFilter->PassesFilter(AssetData, &FailureReason))
+				if (OutRejectionReason.IsEmpty())
 				{
-					if (OutRejectionReason.IsEmpty())
-					{
-						OutRejectionReason = FailureReason.ToString();
-					}
-					continue;
+					OutRejectionReason = FailureReason.ToString();
 				}
+				continue;
 			}
 
 			// Loads the asset, which a hover message would rather avoid, but deciding whether a node can be built for

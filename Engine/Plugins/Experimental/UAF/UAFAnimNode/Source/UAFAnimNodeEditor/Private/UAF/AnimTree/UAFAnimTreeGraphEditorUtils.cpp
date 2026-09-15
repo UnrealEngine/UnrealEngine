@@ -5,10 +5,13 @@
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AssetRegistry/AssetData.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphUtilities.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
 #include "SGraphNode.h"
@@ -27,8 +30,10 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 {
 	using UncookedOnly::AnimTreeGraph::BuildNodesFromDesc;
 	using UncookedOnly::AnimTreeGraph::BuildNodesFromDescEx;
+	using UncookedOnly::AnimTreeGraph::CanReferenceAsset;
 	using UncookedOnly::AnimTreeGraph::CreateNodeForAsset;
 	using UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
+	using UncookedOnly::AnimTreeGraph::MakeGraphReferenceFilter;
 	using UncookedOnly::AnimTreeGraph::SelectNodes;
 
 	namespace Private
@@ -301,11 +306,16 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 		/**
 		 * Resolves PastedText as asset references. Copying an object property or a content browser entry gives
 		 * Class'/Game/Path.Asset', one per line, which ExportTextPathToObjectPath reduces to a plain object path.
+		 *
+		 * Assets the graph's owning asset may not legally reference are skipped, so pasting an asset reaches exactly
+		 * what dropping one does - see GatherDroppableAssets in the schema, which applies the same filter.
 		 */
-		static void ResolvePastedAssets(const FString& PastedText, TArray<UObject*>& OutAssets)
+		static void ResolvePastedAssets(const UEdGraph& Graph, const FString& PastedText, TArray<UObject*>& OutAssets)
 		{
 			TArray<FString> Lines;
 			PastedText.ParseIntoArrayLines(Lines);
+
+			const TSharedPtr<IAssetReferenceFilter> ReferenceFilter = MakeGraphReferenceFilter(&Graph);
 
 			for (const FString& Line : Lines)
 			{
@@ -324,7 +334,8 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 				// Only load once the path looks plausible: pasting arbitrary text should not hit the asset registry.
 				if (UObject* Asset = FSoftObjectPath(ObjectPath).TryLoad())
 				{
-					if (FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(Asset))
+					if (CanReferenceAsset(ReferenceFilter, FAssetData(Asset))
+						&& FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(Asset))
 					{
 						OutAssets.Add(Asset);
 					}
@@ -415,7 +426,7 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 		}
 
 		TArray<UObject*> Assets;
-		Private::ResolvePastedAssets(PastedText, Assets);
+		Private::ResolvePastedAssets(Graph, PastedText, Assets);
 		return !Assets.IsEmpty();
 	}
 
@@ -476,7 +487,7 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 		else
 		{
 			TArray<UObject*> Assets;
-			Private::ResolvePastedAssets(PastedText, Assets);
+			Private::ResolvePastedAssets(Graph, PastedText, Assets);
 
 			FVector2f AssetLocation = Location;
 			for (UObject* Asset : Assets)

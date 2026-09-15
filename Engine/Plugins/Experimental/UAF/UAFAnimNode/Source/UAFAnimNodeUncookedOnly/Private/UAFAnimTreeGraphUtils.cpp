@@ -6,10 +6,14 @@
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
 #include "AnimNode/UAFAnimTreeGraphTypes.h"
+#include "AssetRegistry/AssetData.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
@@ -392,6 +396,25 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		Node->NodePosY = FMath::RoundToInt(Location.Y);
 
 		return Node;
+	}
+
+	TSharedPtr<IAssetReferenceFilter> MakeGraphReferenceFilter(const UEdGraph* Graph)
+	{
+		if (GEditor == nullptr || Graph == nullptr)
+		{
+			return nullptr;
+		}
+
+		// The referencing asset is the anim tree, not the graph: the graph is a subobject of the asset's editor data.
+		FAssetReferenceFilterContext FilterContext;
+		FilterContext.AddReferencingAsset(FAssetData(Graph->GetOutermostObject()));
+
+		return GEditor->MakeAssetReferenceFilter(FilterContext);
+	}
+
+	bool CanReferenceAsset(const TSharedPtr<IAssetReferenceFilter>& Filter, const FAssetData& AssetData, FText* OutFailureReason)
+	{
+		return !Filter.IsValid() || Filter->PassesFilter(AssetData, OutFailureReason);
 	}
 
 	void RemoveNodePreservingConnections(UUAFAnimTreeEdGraphNode& Node)
