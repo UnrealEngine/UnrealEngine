@@ -283,11 +283,13 @@ struct FMappedMipPropagator
 		{
 			const uint NumLevel0Entries = VSM_LEVEL0_DIM_PAGES_XY * VSM_LEVEL0_DIM_PAGES_XY;
 			uint LoopEndXY = Setup.GetLoopEnd(0);
-			for (uint PageY = Setup.LoopStart.y; PageY < LoopEndXY; PageY += Setup.LoopStride)
+			// Each thread loads and resolves a 2x2 quad of pages, performing one shared coarser page search
+			const uint LoopStrideQuad = Setup.LoopStride * 2;
+			for (uint PageY = Setup.LoopStart.y << 1u; PageY < LoopEndXY; PageY += LoopStrideQuad)
 			{
-				for (uint PageX = Setup.LoopStart.x; PageX < LoopEndXY; PageX += Setup.LoopStride)
+				for (uint PageX = Setup.LoopStart.x << 1u; PageX < LoopEndXY; PageX += LoopStrideQuad)
 				{
-					uint2 Level0Page;
+					uint2 Level0Page;		// top-left corner of the quad
 					Level0Page.x = PageX;
 					Level0Page.y = PageY;
 					// Directional lights propagate pages to their coarser/larger clipmap levels (and only use mip0 pages)
@@ -296,11 +298,21 @@ struct FMappedMipPropagator
 					// but it's still deterministic as long as we only look at pages with "bThisLODValid".
 					// There's some redundant work of course, but this shader is pretty cheap overall
 
-					FVSMPageOffset Page0Offset = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, Level0Page);
-					FShadowPhysicalPage pPage0 = ShadowDecodePageTable(OutPageTable[Page0Offset.GetResourceAddress()]);
+					// Load the 2x2 quad and find which of the four pages are holes (not mapped at this level).
+					FVSMPageOffset QuadOffset[4];
+					bool bNotMapped[4];
+					bool bAnyNotMapped = false;
+					UNROLL
+					for (uint QuadIndex = 0u; QuadIndex < 4u; ++QuadIndex)
+					{
+						const uint2 QuadPage = Level0Page + uint2(QuadIndex & 1u, QuadIndex >> 1u);
+						QuadOffset[QuadIndex] = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, QuadPage);
+						bNotMapped[QuadIndex] = !ShadowDecodePageTable(OutPageTable[QuadOffset[QuadIndex].GetResourceAddress()]).bThisLODValid;
+						bAnyNotMapped = bAnyNotMapped || bNotMapped[QuadIndex];
+					}
 
 					BRANCH
-					if (!pPage0.bThisLODValid)
+					if (bAnyNotMapped)
 					{
 						const int OffsetScale = (VSM_LEVEL0_DIM_PAGES_XY >> 2);
 						int2 BaseOffset = OffsetScale * ProjectionData.ClipmapCornerRelativeOffset;
@@ -321,7 +333,16 @@ struct FMappedMipPropagator
 								FShadowPhysicalPage pPage = ShadowDecodePageTable(OutPageTable[LevelPageOffset.GetResourceAddress()]);
 								if (pPage.bThisLODValid)
 								{
-									OutPageTable[Page0Offset.GetResourceAddress()] = ShadowEncodePageTable(pPage.PhysicalAddress, ClipmapOffset);
+									// All four quad pages collapse to this same coarser page; fill every hole in the quad.
+									const uint EncodedPage = ShadowEncodePageTable(pPage.PhysicalAddress, ClipmapOffset);
+									UNROLL
+									for (uint QuadIndex = 0u; QuadIndex < 4u; ++QuadIndex)
+									{
+										if (bNotMapped[QuadIndex])
+										{
+											OutPageTable[QuadOffset[QuadIndex].GetResourceAddress()] = EncodedPage;
+										}
+									}
 									break;
 								}
 							}
