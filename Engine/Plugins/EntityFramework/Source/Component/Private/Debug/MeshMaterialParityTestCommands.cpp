@@ -495,13 +495,13 @@ static void SpawnMaterialParityGrid(UWorld* World, const int32 EntitiesPerCluste
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunMaterialParityGrid(
-	TEXT("SceneGraph.Mass.Rendering.RunMaterialParityGrid"),
+	TEXT("SceneGraph.Mass.Test.MaterialParityGrid.Run"),
 	TEXT("Spawns clusters of SceneGraph mesh entities per scenario (multi-slot asset materials, overrides, mixed overrides, slots left at the Verse")
 	TEXT(" reflection default, with and without the InstancedStaticMeshes usage flag), each in three render modes")
 	TEXT(" (legacy, Mass per-entity, Mass auto-ISM), for visual material-parity comparison. ")
 	TEXT("Every row of a scenario must show the same colors. ")
 	TEXT("Args: entities per cluster (default 8), screenshot file path (default none), screenshot delay in seconds (default 8). ")
-	TEXT("Clean up with SceneGraph.Mass.Rendering.DestroyMaterialParityGrid."),
+	TEXT("Clean up with SceneGraph.Mass.Test.MaterialParityGrid.Destroy."),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World, FOutputDevice& OutputDevice)
 	{
 		World = ResolveParityGridWorld(World);
@@ -512,7 +512,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunMaterialParityGrid(
 	}));
 
 static FAutoConsoleCommand CmdDestroyMaterialParityGrid(
-	TEXT("SceneGraph.Mass.Rendering.DestroyMaterialParityGrid"),
+	TEXT("SceneGraph.Mass.Test.MaterialParityGrid.Destroy"),
 	TEXT("Despawns the material parity grid entities and restores the SceneGraph rendering console variables."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{

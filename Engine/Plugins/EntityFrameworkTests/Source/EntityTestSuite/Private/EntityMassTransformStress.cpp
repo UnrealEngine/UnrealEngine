@@ -24,7 +24,7 @@
 /**
  * Debug stress harness for the SceneGraph -> Mass transform publication path (UE-388059).
  *
- * SceneGraph.Mass.TransformStress.Start [Count=1000] [RadiusCm=5000] [RadPerSec=1] [ChildrenPerEntity=0]
+ * SceneGraph.Mass.Test.TransformStress.Start [Count=1000] [RadiusCm=5000] [RadPerSec=1] [ChildrenPerEntity=0]
  *   spawns Count entities with a transform_component and a collidable cube mesh_component under the world's
  *   root simulation entity and orbits them every frame (each on its own ring fraction of RadiusCm), driving
  *   transform_component::SetGlobalFTransform -> OnTransformUpdated -> UE::SceneGraphAPI::Mass::MarkTransformDirty.
@@ -34,7 +34,7 @@
  *   only the mover is driven, so each child publishes through the dependent-transform propagation
  *   (parent TransformChanged signal -> child UpdateTransforms node), where the dependent-connector scan the flat
  *   movers never exercise does real work. Count is reduced when Count * (1 + ChildrenPerEntity) would exceed the cap.
- * SceneGraph.Mass.TransformStress.Stop
+ * SceneGraph.Mass.Test.TransformStress.Stop
  *   despawns the entities and stops the movement.
  *
  * For the full consumer coverage, set BEFORE starting (the harness warns when they are off):
@@ -385,14 +385,14 @@ static void StartStress(const TArray<FString>& Args, UWorld* World, FOutputDevic
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdTransformStressStart(
-	TEXT("SceneGraph.Mass.TransformStress.Start"),
+	TEXT("SceneGraph.Mass.Test.TransformStress.Start"),
 	TEXT("Spawns SceneGraph entities with a transform component and a collidable cube mesh, moving them every frame to stress the SceneGraph -> Mass transform publication."
 		"\nChildrenPerEntity parents that many extra entities under every mover, publishing through the dependent-transform propagation instead of a direct move."
-		"\nUsage: SceneGraph.Mass.TransformStress.Start [Count=1000] [RadiusCm=5000] [RadPerSec=1] [ChildrenPerEntity=0]"),
+		"\nUsage: SceneGraph.Mass.Test.TransformStress.Start [Count=1000] [RadiusCm=5000] [RadPerSec=1] [ChildrenPerEntity=0]"),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&StartStress));
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdTransformStressStop(
-	TEXT("SceneGraph.Mass.TransformStress.Stop"),
+	TEXT("SceneGraph.Mass.Test.TransformStress.Stop"),
 	TEXT("Stops the SceneGraph transform stress and despawns its entities."),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
 		[](const TArray<FString>& /*Args*/, UWorld* /*World*/, FOutputDevice& OutputDevice)

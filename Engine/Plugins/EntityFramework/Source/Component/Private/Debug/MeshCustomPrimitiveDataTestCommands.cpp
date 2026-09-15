@@ -4,7 +4,7 @@
 // bound to a custom-primitive-data material, so the CPD bridge can be compared visually in PIE or a cooked client.
 // Cooked builds cannot author the debug material, so they load one from the cook instead (pass a path, or set the TestGridMaterialPath cvar in the project config);
 // color steps only show when that material reads custom primitive data slots 0-3, but the grid still exercises the full spawn/write/flush path.
-// See SceneGraph.Mass.CustomPrimitiveData.RunTestSequence.
+// See SceneGraph.Mass.Test.CustomPrimitiveData.RunSequence.
 
 #include "Misc/Build.h"
 
@@ -401,9 +401,9 @@ static void WriteTestGridColor(const FLinearColor& Color, FOutputDevice& OutputD
 }
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunCustomPrimitiveDataTestSequence(
-	TEXT("SceneGraph.Mass.CustomPrimitiveData.RunTestSequence"),
+	TEXT("SceneGraph.Mass.Test.CustomPrimitiveData.RunSequence"),
 	TEXT("One-shot visual comparison of the custom primitive data bridge: spawns the legacy-vs-Mass test grid")
-	TEXT(" and cycles its color on a timer until SceneGraph.Mass.CustomPrimitiveData.StopTestSequence is called. ")
+	TEXT(" and cycles its color on a timer until SceneGraph.Mass.Test.CustomPrimitiveData.StopSequence is called. ")
 	TEXT("Both rows must always show the same color. ")
 	TEXT("Args: entities per row (default 8), seconds per color step (default 1.5), use ISM path 0/1 (default 0), material asset path ")
 	TEXT("(default: the project-configured SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath cvar, else a transient CPD debug material in editor builds; ")
@@ -456,13 +456,13 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunCustomPrimitiveData
 		}), StepSeconds, /*bLoop*/true, /*FirstDelay*/0.0f);
 
 		OutputDevice.Logf(TEXT("Sequence running: %d entities per row, one color every %.1fs.")
-			TEXT(" Both rows must change together; stop with SceneGraph.Mass.CustomPrimitiveData.StopTestSequence."),
+			TEXT(" Both rows must change together; stop with SceneGraph.Mass.Test.CustomPrimitiveData.StopSequence."),
 			CountPerRow,
 			StepSeconds);
 	}));
 
 static FAutoConsoleCommand CmdStopCustomPrimitiveDataTestSequence(
-	TEXT("SceneGraph.Mass.CustomPrimitiveData.StopTestSequence"),
+	TEXT("SceneGraph.Mass.Test.CustomPrimitiveData.StopSequence"),
 	TEXT("Stops the custom primitive data test sequence: despawns the grid entities and restores the SceneGraph rendering console variables."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
