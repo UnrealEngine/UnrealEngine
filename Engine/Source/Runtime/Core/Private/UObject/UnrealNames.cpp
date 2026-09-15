@@ -1242,7 +1242,7 @@ protected:
 
 	mutable FRWLock Lock;
 	uint32 UsedSlots = 0;
-	uint32 CapacityMask = 0;
+	TSAN_ATOMIC(uint32) CapacityMask = 0;
 	FNameSlot* Slots = nullptr;
 	FNameEntryAllocator* Entries = nullptr;
 	std::atomic<uint32> NumCreatedEntries{0};
