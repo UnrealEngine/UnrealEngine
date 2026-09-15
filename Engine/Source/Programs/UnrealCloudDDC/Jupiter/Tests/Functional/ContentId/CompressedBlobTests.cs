@@ -92,7 +92,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 		}
 	}
 
-	public abstract class CompressedBlobTests
+	public abstract class CompressedBlobTests : FunctionalTestBase
 	{
 		protected CompressedBlobTests(string namespaceSuffix)
 		{
@@ -118,15 +118,15 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			Server = host.GetTestServer();

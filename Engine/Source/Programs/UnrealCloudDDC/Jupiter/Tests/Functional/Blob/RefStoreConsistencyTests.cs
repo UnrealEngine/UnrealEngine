@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using EpicGames.Serialization;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -18,7 +19,7 @@ using Logger = Serilog.Core.Logger;
 
 namespace Jupiter.FunctionalTests.References
 {
-	public abstract class RefStoreConsistencyTests
+	public abstract class RefStoreConsistencyTests : FunctionalTestBase
 	{
 		protected RefStoreConsistencyTests(string namespaceSuffix)
 		{
@@ -69,15 +70,15 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

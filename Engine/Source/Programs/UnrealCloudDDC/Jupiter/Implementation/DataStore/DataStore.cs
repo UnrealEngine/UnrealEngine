@@ -8,6 +8,7 @@ using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using JetBrains.Annotations;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
@@ -143,7 +144,7 @@ public interface IDataStoreObjectStore
 }
 
 /// <summary>
-/// Names and the meter shared by all DataStore telemetry.
+/// Names and the process-lifetime meter used by DataStore telemetry.
 /// </summary>
 public static class DataStoreTelemetry
 {
@@ -159,11 +160,9 @@ public static class DataStoreTelemetry
 	public const string OperationTagName = "datastore.operation";
 
 	/// <summary>
-	/// Every datastore.* instrument is created from this meter, which BaseStartup subscribes unconditionally - so the
-	/// metrics are always exported, unlike the trace source of the same name that OTEL_TRACE_DATASTORE_REQUESTS gates
-	/// because per operation spans are far too expensive to leave on at our volume. Keeping every instrument on the one
-	/// meter is what makes that guarantee checkable in a single place, rather than something each call site can get
-	/// wrong by reaching for the injected Meter instead.
+	/// Shared meter for instruments that do not capture a service instance. Observable callbacks that retain services
+	/// must use an owned meter with the same Name and dispose it with the service. BaseStartup subscribes by name,
+	/// independently of OTEL_TRACE_DATASTORE_REQUESTS, whenever telemetry is enabled.
 	/// </summary>
 	public static Meter Meter { get; } = new Meter(Name);
 
@@ -193,6 +192,7 @@ public static class DataStoreTelemetry
 	/// observe callback, so nothing ever reads this field.
 	/// </summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0052:Remove unread private members", Justification = "Retained for process-lifetime gauge registration; measurements are supplied by the callback")]
 	private static readonly ObservableGauge<double> s_startupDuration = Meter.CreateObservableGauge(
 		"datastore.startup.duration",
 		ObserveSlowestStartupDurations,
@@ -211,7 +211,8 @@ public static class DataStoreTelemetry
 	/// Held only to keep the instrument published for the lifetime of the process; the value is produced by the
 	/// observe callback, so nothing ever reads this field.
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")] [UsedImplicitly]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0052:Remove unread private members", Justification = "Retained for process-lifetime gauge registration; measurements are supplied by the callback")]
 	private static readonly ObservableGauge<long> s_startupCount = Meter.CreateObservableGauge(
 		"datastore.startup.count",
 		ObserveStartupOperationCounts,

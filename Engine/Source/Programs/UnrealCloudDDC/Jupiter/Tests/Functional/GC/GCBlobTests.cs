@@ -9,6 +9,7 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -38,7 +39,7 @@ namespace Jupiter.FunctionalTests.GC
 		}
 	}
 
-	public abstract class GCBlobTestsRefs
+	public abstract class GCBlobTestsRefs : FunctionalTestBase
 	{
 		private TestServer? _server;
 
@@ -73,15 +74,15 @@ namespace Jupiter.FunctionalTests.GC
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

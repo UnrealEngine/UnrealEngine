@@ -19,7 +19,7 @@ using Serilog.Core;
 namespace Jupiter.FunctionalTests.Status
 {
 	[TestClass]
-	public class StatusTests : IDisposable
+	public class StatusTests : FunctionalTestBase, IDisposable
 	{
 		private HttpClient? _httpClient;
 		private TestServer? _server;
@@ -37,13 +37,13 @@ namespace Jupiter.FunctionalTests.Status
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.ConfigureTestServices(collection =>
 						{
 							collection.Configure<ClusterSettings>(settings =>
@@ -64,7 +64,7 @@ namespace Jupiter.FunctionalTests.Status
 							});
 						})
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

@@ -9,6 +9,7 @@ using Jupiter.Common;
 using Jupiter.DataStore;
 using Jupiter.FunctionalTests.Replication;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -29,7 +30,7 @@ namespace Jupiter.FunctionalTests.References
 	/// </summary>
 	[TestClass]
 	[DoNotParallelize]
-	public class DataStoreStartupHydrationTests
+	public class DataStoreStartupHydrationTests : FunctionalTestBase
 	{
 		private const string OptedInNamespaceName = "test-namespace-datastore-speculative-hydration";
 		private const string ControlNamespaceName = "test-namespace-datastore-lazy-hydration";
@@ -40,20 +41,6 @@ namespace Jupiter.FunctionalTests.References
 		private static readonly NamespaceId s_optedInNamespace = new NamespaceId(OptedInNamespaceName);
 		private static readonly NamespaceId s_controlNamespace = new NamespaceId(ControlNamespaceName);
 		private static readonly NamespaceId s_noPolicyNamespace = new NamespaceId(NoPolicyNamespaceName);
-
-		private readonly List<IHost> _hosts = new List<IHost>();
-
-		[TestCleanup]
-		public async Task TeardownAsync()
-		{
-			foreach (IHost host in _hosts)
-			{
-				await host.StopAsync();
-				host.Dispose();
-			}
-
-			_hosts.Clear();
-		}
 
 		[TestMethod]
 		public async Task OptedInNamespaceIsHydratedByTheRemotePassAsync()
@@ -214,19 +201,17 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>()
 						// ConfigureTestServices must be called after UseStartup so this override runs after the startup registrations
 						.ConfigureTestServices(services => services.AddSingleton<IDataStoreObjectStore>(objectStore));
-				}).Build();
-
-			_hosts.Add(host);
+				}).Build());
 
 			// the startup reconcile runs inside here - PollingService.StartAsync awaits OnStartingAsync before returning
 			await host.StartAsync();

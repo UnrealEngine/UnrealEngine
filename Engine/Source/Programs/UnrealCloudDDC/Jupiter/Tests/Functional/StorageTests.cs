@@ -571,7 +571,7 @@ namespace Jupiter.FunctionalTests.Storage
 		}
 	}
 
-	public abstract class StorageTests
+	public abstract class StorageTests : FunctionalTestBase
 	{
 		protected TestServer? Server { get; set; }
 		protected NamespaceId TestNamespaceName { get; } = new NamespaceId("testbucket");
@@ -606,15 +606,15 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			Server = host.GetTestServer();

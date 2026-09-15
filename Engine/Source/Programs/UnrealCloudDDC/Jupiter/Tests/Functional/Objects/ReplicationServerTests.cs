@@ -21,7 +21,7 @@ namespace Jupiter.FunctionalTests.References
 {
 
 	[TestClass]
-	public class ReplicationServerTests
+	public class ReplicationServerTests : FunctionalTestBase
 	{
 		private IHost? _server;
 
@@ -42,19 +42,19 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 			
-			_server = new HostBuilder()
+			_server = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>()
 						.UseKestrel(options =>
 						{
 							options.Listen(IPAddress.Any, 80);
 							options.Listen(IPAddress.Any, 8080);
 						});
-				}).Build();
+				}).Build());
 			await _server.StartAsync();
 		}
 

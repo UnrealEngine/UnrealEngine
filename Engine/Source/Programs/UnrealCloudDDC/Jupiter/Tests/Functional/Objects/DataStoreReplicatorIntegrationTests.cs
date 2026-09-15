@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -33,7 +34,7 @@ namespace Jupiter.FunctionalTests.Replication
 	/// </summary>
 	[TestClass]
 	[DoNotParallelize]
-	public class DataStoreReplicatorIntegrationTests
+	public class DataStoreReplicatorIntegrationTests : FunctionalTestBase
 	{
 		private const string TestNamespace = "test-datastore-replication-integration";
 
@@ -56,15 +57,15 @@ namespace Jupiter.FunctionalTests.Replication
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			_host = new HostBuilder()
+			_host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 
 			await _host.StartAsync();
 			Server = _host.GetTestServer();
@@ -73,11 +74,7 @@ namespace Jupiter.FunctionalTests.Replication
 		[TestCleanup]
 		public async Task TeardownAsync()
 		{
-			if (_host != null)
-			{
-				await _host.StopAsync();
-				_host.Dispose();
-			}
+			await CleanupHostsAsync();
 
 			if (!string.IsNullOrEmpty(_redisConnectionString))
 			{

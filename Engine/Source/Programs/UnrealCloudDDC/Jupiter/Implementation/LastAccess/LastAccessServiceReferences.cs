@@ -91,7 +91,15 @@ namespace Jupiter.Implementation
 					.SetAttribute("operation.name", "lastAccess.update")
 					.SetAttribute("resource.name", $"{record.Namespace}:{record.Bucket}.{record.Key}");
 				_logger.LogDebug("Updating last access time to {LastAccessTime} for {Record}", lastAccessTime, record);
-				await _referencesStore.UpdateLastAccessTimeAsync(record.Namespace, record.Bucket, record.Key, lastAccessTime, cancellationToken);
+				try
+				{
+					await _referencesStore.UpdateLastAccessTimeAsync(record.Namespace, record.Bucket, record.Key, lastAccessTime, cancellationToken);
+				}
+				catch (RefNotFoundException)
+				{
+					// A reference may be deleted between the read and this deferred update, including the shutdown flush.
+					continue;
+				}
 				// delay 10ms between each record to distribute the load more evenly for the db
 				await Task.Delay(10, cancellationToken);
 			}
@@ -185,7 +193,15 @@ namespace Jupiter.Implementation
 					.SetAttribute("operation.name", "lastAccess.update")
 					.SetAttribute("resource.name", $"{record.Namespace}:{record.Bucket}.{record.Key}");
 				_logger.LogDebug("Updating last access time to {LastAccessTime} for {Record}", lastAccessTime, record);
-				await _referencesStore.UpdateLastAccessTimeAsync(record.Namespace, record.Bucket, record.Key, lastAccessTime, cancellationToken);
+				try
+				{
+					await _referencesStore.UpdateLastAccessTimeAsync(record.Namespace, record.Bucket, record.Key, lastAccessTime, cancellationToken);
+				}
+				catch (RefNotFoundException)
+				{
+					// A reference may be deleted between the read and this deferred update, including the shutdown flush.
+					continue;
+				}
 				// delay 10ms between each record to distribute the load more evenly for the db
 				await Task.Delay(10, cancellationToken);
 			}

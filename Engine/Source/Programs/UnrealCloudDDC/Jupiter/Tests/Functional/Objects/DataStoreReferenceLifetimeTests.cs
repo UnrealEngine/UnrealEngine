@@ -27,7 +27,7 @@ namespace Jupiter.FunctionalTests.References
 {
 	[TestClass]
 	[DoNotParallelize]
-	public class DataStoreReferenceLifetimeTests
+	public class DataStoreReferenceLifetimeTests : FunctionalTestBase
 	{
 		[TestMethod]
 		public async Task PutGetReferenceAsync()
@@ -49,15 +49,15 @@ namespace Jupiter.FunctionalTests.References
 				Logger logger = new LoggerConfiguration()
 					.ReadFrom.Configuration(configuration)
 					.CreateLogger();
-				using IHost host = new HostBuilder()
+				IHost host = TrackHost(new HostBuilder()
 					.ConfigureWebHost(webHostBuilder =>
 					{
 						webHostBuilder.UseTestServer()
 							.UseConfiguration(configuration)
 							.UseEnvironment("Testing")
-							.ConfigureServices(collection => collection.AddSerilog(logger))
+							.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 							.UseStartup<JupiterStartup>();
-					}).Build();
+					}).Build());
 
 				await host.StartAsync();
 				using TestServer server = host.GetTestServer();
@@ -66,9 +66,11 @@ namespace Jupiter.FunctionalTests.References
 				await SubmitReferencesAsync(httpClient, key, ObjectContents);
 			}
 
+			await CleanupHostsAsync();
+
 			{
 				Assert.IsNotNull(redisConnectionString);
-				IConnectionMultiplexer? redisConnection = await ConnectionMultiplexer.ConnectAsync(redisConnectionString!);
+				await using IConnectionMultiplexer redisConnection = await ConnectionMultiplexer.ConnectAsync(redisConnectionString!);
 				Assert.IsNotNull(redisConnection);
 
 				// drop all data in the redis db
@@ -88,15 +90,15 @@ namespace Jupiter.FunctionalTests.References
 					.ReadFrom.Configuration(configuration)
 					.CreateLogger();
 
-				using IHost host = new HostBuilder()
+				IHost host = TrackHost(new HostBuilder()
 					.ConfigureWebHost(webHostBuilder =>
 					{
 						webHostBuilder.UseTestServer()
 							.UseConfiguration(configuration)
 							.UseEnvironment("Testing")
-							.ConfigureServices(collection => collection.AddSerilog(logger))
+							.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 							.UseStartup<JupiterStartup>();
-					}).Build();
+					}).Build());
 
 				await host.StartAsync();
 				using TestServer server = host.GetTestServer();

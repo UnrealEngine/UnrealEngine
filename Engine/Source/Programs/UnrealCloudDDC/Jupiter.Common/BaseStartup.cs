@@ -289,126 +289,130 @@ namespace Jupiter
 			services.AddSingleton<IAuthorizationHandler, GlobalAuthorizationHandler>();
 			services.AddSingleton<IAuthorizationHandler, ScopeAuthorizationHandler>();
 
-			string otelServiceName = Configuration["OTEL_SERVICE_NAME"] ?? "unreal-cloud-ddc";
-			string? otelServiceVersion = Configuration["OTEL_SERVICE_VERSION"];
-
-			string? useConsoleExporterString = Configuration["OTEL_USE_CONSOLE_EXPORTER"];
-			_ = bool.TryParse(useConsoleExporterString, out bool useConsoleExporter);
-
-			string? traceScyllaRequestsString = Configuration["OTEL_TRACE_SCYLLA_REQUESTS"];
-			_ = bool.TryParse(traceScyllaRequestsString, out bool traceScyllaRequests);
-
-			string? traceDataStoreRequestsString = Configuration["OTEL_TRACE_DATASTORE_REQUESTS"];
-			_ = bool.TryParse(traceDataStoreRequestsString, out bool traceDataStoreRequests);
-
-			services.AddOpenTelemetry().ConfigureResource(builder =>
+			// Keep production telemetry enabled; functional tests opt out of process-wide instrumentation and exporters.
+			if (Configuration.GetValue("OpenTelemetry:Enabled", true))
 			{
-				builder.AddService("UnrealCloudDDC", serviceNamespace: "Jupiter", serviceVersion: otelServiceVersion)
-				.AddEnvironmentVariableDetector();
-			}).WithTracing(builder =>
-			{
-				builder.AddHttpClientInstrumentation(options =>
+				string otelServiceName = Configuration["OTEL_SERVICE_NAME"] ?? "unreal-cloud-ddc";
+				string? otelServiceVersion = Configuration["OTEL_SERVICE_VERSION"];
+
+				string? useConsoleExporterString = Configuration["OTEL_USE_CONSOLE_EXPORTER"];
+				_ = bool.TryParse(useConsoleExporterString, out bool useConsoleExporter);
+
+				string? traceScyllaRequestsString = Configuration["OTEL_TRACE_SCYLLA_REQUESTS"];
+				_ = bool.TryParse(traceScyllaRequestsString, out bool traceScyllaRequests);
+
+				string? traceDataStoreRequestsString = Configuration["OTEL_TRACE_DATASTORE_REQUESTS"];
+				_ = bool.TryParse(traceDataStoreRequestsString, out bool traceDataStoreRequests);
+
+				services.AddOpenTelemetry().ConfigureResource(builder =>
 				{
-					options.EnrichWithHttpRequestMessage = (activity, message) =>
+					builder.AddService("UnrealCloudDDC", serviceNamespace: "Jupiter", serviceVersion: otelServiceVersion)
+					.AddEnvironmentVariableDetector();
+				}).WithTracing(builder =>
+				{
+					builder.AddHttpClientInstrumentation(options =>
 					{
-						activity.AddTag("service.name", otelServiceName + "-http-client");
-						activity.AddTag("operation.name", "http-request");
+						options.EnrichWithHttpRequestMessage = (activity, message) =>
+						{
+							activity.AddTag("service.name", otelServiceName + "-http-client");
+							activity.AddTag("operation.name", "http-request");
 
-						string url = $"{message.Method} {message.Headers.Host}{message.RequestUri?.LocalPath}";
-						activity.DisplayName = url;
+							string url = $"{message.Method} {message.Headers.Host}{message.RequestUri?.LocalPath}";
+							activity.DisplayName = url;
 
-						activity.AddTag("resource.name", url);
-					};
-				});
-				builder.AddAspNetCoreInstrumentation(options =>
-				{
-					options.EnrichWithHttpRequest = (activity, request) =>
+							activity.AddTag("resource.name", url);
+						};
+					});
+					builder.AddAspNetCoreInstrumentation(options =>
 					{
-						if (request.Headers.TryGetValue("x-ue-session", out StringValues ueSessionValues))
+						options.EnrichWithHttpRequest = (activity, request) =>
 						{
-							if (ueSessionValues.Count != 0)
+							if (request.Headers.TryGetValue("x-ue-session", out StringValues ueSessionValues))
 							{
-								activity.AddTag("ue-session", ueSessionValues.First());
+								if (ueSessionValues.Count != 0)
+								{
+									activity.AddTag("ue-session", ueSessionValues.First());
+								}
 							}
-						}
 
-						if (request.Headers.TryGetValue("ue-session", out StringValues ueSessionValuesOld))
-						{
-							if (ueSessionValuesOld.Count != 0)
+							if (request.Headers.TryGetValue("ue-session", out StringValues ueSessionValuesOld))
 							{
-								activity.AddTag("ue-session", ueSessionValuesOld.First());
+								if (ueSessionValuesOld.Count != 0)
+								{
+									activity.AddTag("ue-session", ueSessionValuesOld.First());
+								}
 							}
-						}
 
-						if (request.Headers.TryGetValue("x-ue-request", out StringValues ueRequestValues))
-						{
-							if (ueRequestValues.Count != 0)
+							if (request.Headers.TryGetValue("x-ue-request", out StringValues ueRequestValues))
 							{
-								activity.AddTag("ue-request", ueRequestValues.First());
+								if (ueRequestValues.Count != 0)
+								{
+									activity.AddTag("ue-request", ueRequestValues.First());
+								}
 							}
-						}
 
-						if (request.Headers.TryGetValue("ue-request", out StringValues ueRequestValuesOld))
-						{
-							if (ueRequestValuesOld.Count != 0)
+							if (request.Headers.TryGetValue("ue-request", out StringValues ueRequestValuesOld))
 							{
-								activity.AddTag("ue-request", ueRequestValuesOld.First());
+								if (ueRequestValuesOld.Count != 0)
+								{
+									activity.AddTag("ue-request", ueRequestValuesOld.First());
+								}
 							}
-						}
 
-						if (request.Headers.TryGetValue("ue-IsBuildMachine", out StringValues ueIsBuildMachine))
-						{
-							if (ueIsBuildMachine.Count != 0)
+							if (request.Headers.TryGetValue("ue-IsBuildMachine", out StringValues ueIsBuildMachine))
 							{
-								activity.AddTag("ue-IsBuildMachine", ueIsBuildMachine.First());
+								if (ueIsBuildMachine.Count != 0)
+								{
+									activity.AddTag("ue-IsBuildMachine", ueIsBuildMachine.First());
+								}
 							}
-						}
-					};
+						};
+					});
+					builder.SetSampler(new AlwaysOnSampler());
+					builder.AddOtlpExporter();
+					if (useConsoleExporter)
+					{
+						builder.AddConsoleExporter();
+					}
+					builder.AddSource("UnrealCloudDDC");
+
+					if (traceDataStoreRequests)
+					{
+						builder.AddSource("DataStore");
+					}
+					if (traceScyllaRequests)
+					{
+						builder.AddSource("ScyllaDB");
+					}
+				}).WithMetrics(builder =>
+				{
+					builder
+						.AddMeter("UnrealCloudDDC")
+						// Always exported. OTEL_TRACE_DATASTORE_REQUESTS gates the per operation spans only, since those are
+						// far too expensive to leave on at our volume - but the store still has to be monitorable without them.
+						.AddMeter("DataStore")
+						.AddOtlpExporter()
+						.AddAspNetCoreInstrumentation()
+						.AddHttpClientInstrumentation()
+						.AddRuntimeInstrumentation();
+
+					if (traceScyllaRequests)
+					{
+						builder.AddMeter("ScyllaDB");
+					}
+					if (useConsoleExporter)
+					{
+						builder.AddConsoleExporter();
+					}
 				});
-				builder.SetSampler(new AlwaysOnSampler());
-				builder.AddOtlpExporter();
-				if (useConsoleExporter)
-				{
-					builder.AddConsoleExporter();
-				}
-				builder.AddSource("UnrealCloudDDC");
 
-				if (traceDataStoreRequests)
+				services.Configure<OpenTelemetryLoggerOptions>(opt =>
 				{
-					builder.AddSource("DataStore");
-				}
-				if (traceScyllaRequests)
-				{
-					builder.AddSource("ScyllaDB");
-				}
-			}).WithMetrics(builder =>
-			{
-				builder
-					.AddMeter("UnrealCloudDDC")
-					// Always exported. OTEL_TRACE_DATASTORE_REQUESTS gates the per operation spans only, since those are
-					// far too expensive to leave on at our volume - but the store still has to be monitorable without them.
-					.AddMeter("DataStore")
-					.AddOtlpExporter()
-					.AddAspNetCoreInstrumentation()
-					.AddHttpClientInstrumentation()
-					.AddRuntimeInstrumentation();
-
-				if (traceScyllaRequests)
-				{
-					builder.AddMeter("ScyllaDB");
-				}
-				if (useConsoleExporter)
-				{
-					builder.AddConsoleExporter();
-				}
-			});
-
-			services.Configure<OpenTelemetryLoggerOptions>(opt =>
-			{
-				opt.IncludeScopes = true;
-				opt.ParseStateValues = true;
-				opt.IncludeFormattedMessage = true;
-			});
+					opt.IncludeScopes = true;
+					opt.ParseStateValues = true;
+					opt.IncludeFormattedMessage = true;
+				});
+			}
 
 			services.Configure<ForwardedHeadersOptions>(options =>
 			{

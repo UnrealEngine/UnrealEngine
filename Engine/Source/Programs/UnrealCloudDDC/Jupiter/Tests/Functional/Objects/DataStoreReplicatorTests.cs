@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +32,7 @@ namespace Jupiter.FunctionalTests.Replication
 	/// </summary>
 	[TestClass]
 	[DoNotParallelize]
-	public class DataStoreReplicatorTests
+	public class DataStoreReplicatorTests : FunctionalTestBase
 	{
 		private IHost? _host;
 		private TestServer? Server { get; set; }
@@ -53,17 +54,17 @@ namespace Jupiter.FunctionalTests.Replication
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			_host = new HostBuilder()
+			_host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>()
 						// ConfigureTestServices must be called after UseStartup so this override runs after the startup registrations
 						.ConfigureTestServices(services => services.AddSingleton<IDataStoreObjectStore>(objectStore));
-				}).Build();
+				}).Build());
 
 			await _host.StartAsync();
 			Server = _host.GetTestServer();
@@ -72,11 +73,7 @@ namespace Jupiter.FunctionalTests.Replication
 		[TestCleanup]
 		public async Task TeardownAsync()
 		{
-			if (_host != null)
-			{
-				await _host.StopAsync();
-				_host.Dispose();
-			}
+			await CleanupHostsAsync();
 		}
 
 		private static IEnumerable<KeyValuePair<string, string?>> GetSettings()

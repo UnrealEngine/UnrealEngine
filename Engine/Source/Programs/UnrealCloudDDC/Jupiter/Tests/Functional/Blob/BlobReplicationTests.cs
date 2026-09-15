@@ -25,7 +25,7 @@ using Logger = Serilog.Core.Logger;
 namespace Jupiter.FunctionalTests.Storage
 {
 	[TestClass]
-	public class BlobReplicationTests
+	public class BlobReplicationTests : FunctionalTestBase
 	{
 		protected NamespaceId TestNamespaceName { get; } = new NamespaceId("test-namespace");
 
@@ -67,13 +67,13 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.ConfigureTestServices(collection =>
 						{
 							collection.Configure<ClusterSettings>(settings =>
@@ -127,7 +127,7 @@ namespace Jupiter.FunctionalTests.Storage
 							collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
 						})
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			TestServer server = host.GetTestServer();
@@ -176,13 +176,13 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.ConfigureTestServices(collection =>
 						{
 							collection.Configure<ClusterSettings>(settings =>
@@ -214,7 +214,7 @@ namespace Jupiter.FunctionalTests.Storage
 							collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
 						})
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			TestServer server = host.GetTestServer();

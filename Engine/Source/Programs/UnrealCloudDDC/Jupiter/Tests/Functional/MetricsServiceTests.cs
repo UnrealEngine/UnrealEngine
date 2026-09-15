@@ -10,6 +10,7 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -47,7 +48,7 @@ namespace Jupiter.FunctionalTests.Metrics
 		}
 	}
 
-	public abstract class MetricsServiceTests : IDisposable
+	public abstract class MetricsServiceTests : FunctionalTestBase, IDisposable
 	{
 		private HttpClient? _httpClient;
 
@@ -93,15 +94,15 @@ namespace Jupiter.FunctionalTests.Metrics
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

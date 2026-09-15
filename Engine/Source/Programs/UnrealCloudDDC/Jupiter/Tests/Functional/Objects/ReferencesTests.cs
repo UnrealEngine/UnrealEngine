@@ -373,7 +373,7 @@ namespace Jupiter.FunctionalTests.References
 		}
 	}
 
-	public abstract class ReferencesTests
+	public abstract class ReferencesTests : FunctionalTestBase
 	{
 		protected ReferencesTests(string namespaceSuffix)
 		{
@@ -406,15 +406,15 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

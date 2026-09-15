@@ -12,6 +12,7 @@ using Cassandra;
 using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
@@ -29,7 +30,7 @@ namespace Jupiter.FunctionalTests.Replication
 
 	[TestClass]
 	[DoNotParallelize]
-	public class BlobsReplicatorTests
+	public class BlobsReplicatorTests : FunctionalTestBase
 	{
 		private NamespaceId TestNamespace { get; } = new NamespaceId("test-namespace");
 		private const string TestRegion = "test-peer";
@@ -53,15 +54,15 @@ namespace Jupiter.FunctionalTests.Replication
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			Server = host.GetTestServer();

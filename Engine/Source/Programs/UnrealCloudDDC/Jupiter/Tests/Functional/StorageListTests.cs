@@ -12,6 +12,7 @@ using Amazon.S3.Model;
 using Azure.Storage.Blobs;
 using Jupiter.Common;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -187,7 +188,7 @@ namespace Jupiter.FunctionalTests.Storage
 		}
 	}
 
-	public abstract class StorageListTests
+	public abstract class StorageListTests : FunctionalTestBase
 	{
 		protected TestServer? Server { get; set; }
 		protected NamespaceId TestListNamespaceName { get; } = new NamespaceId("test-namespace-list");
@@ -216,15 +217,15 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			Server = host.GetTestServer();

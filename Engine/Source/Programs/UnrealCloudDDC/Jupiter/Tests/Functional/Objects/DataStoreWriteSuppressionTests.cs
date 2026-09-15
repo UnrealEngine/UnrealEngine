@@ -34,7 +34,7 @@ namespace Jupiter.FunctionalTests.References
 	/// </summary>
 	[TestClass]
 	[DoNotParallelize]
-	public class DataStoreWriteSuppressionTests
+	public class DataStoreWriteSuppressionTests : FunctionalTestBase
 	{
 		private const string TestNamespaceName = "test-namespace-datastore-write-suppression";
 		private const string TestBucket = "bucket";
@@ -61,15 +61,15 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 
 			await host.StartAsync();
 			_server = host.GetTestServer();

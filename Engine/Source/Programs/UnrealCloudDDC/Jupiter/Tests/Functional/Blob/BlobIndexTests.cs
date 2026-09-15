@@ -28,7 +28,7 @@ using Logger = Serilog.Core.Logger;
 
 namespace Jupiter.FunctionalTests.Storage
 {
-	public abstract class BlobIndexTests
+	public abstract class BlobIndexTests : FunctionalTestBase
 	{
 		protected BlobIndexTests(string namespaceSuffix)
 		{
@@ -54,15 +54,15 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

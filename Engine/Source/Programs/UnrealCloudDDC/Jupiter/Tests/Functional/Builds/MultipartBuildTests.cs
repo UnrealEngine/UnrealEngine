@@ -29,7 +29,7 @@ using PutObjectResponse = Jupiter.Controllers.PutObjectResponse;
 
 namespace Jupiter.FunctionalTests.Builds
 {
-	public abstract class MultipartBuildTests
+	public abstract class MultipartBuildTests : FunctionalTestBase
 	{
 		protected MultipartBuildTests(string namespaceSuffix)
 		{
@@ -63,15 +63,15 @@ namespace Jupiter.FunctionalTests.Builds
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

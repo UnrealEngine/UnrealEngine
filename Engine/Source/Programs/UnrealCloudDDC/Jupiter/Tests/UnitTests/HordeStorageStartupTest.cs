@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -16,6 +17,7 @@ namespace Jupiter.UnitTests
 	[TestClass]
 	public class JupiterStartupTest
 	{
+		private readonly List<IHost> _hosts = new List<IHost>();
 		private readonly string localTestDir;
 
 		public JupiterStartupTest()
@@ -50,6 +52,29 @@ namespace Jupiter.UnitTests
 			Assert.IsTrue(blobStores[1] is MemoryBlobStore);
 		}
 
+		[TestCleanup]
+		public async Task CleanupAsync()
+		{
+			try
+			{
+				await Task.WhenAll(_hosts.Select(async host =>
+				{
+					try
+					{
+						await host.StopAsync();
+					}
+					finally
+					{
+						host.Dispose();
+					}
+				}));
+			}
+			finally
+			{
+				_hosts.Clear();
+			}
+		}
+
 		private BlobService GetBlobServiceForConfig(Dictionary<string, string?> configDict)
 		{
 			IConfigurationRoot configuration = new ConfigurationBuilder()
@@ -66,9 +91,10 @@ namespace Jupiter.UnitTests
 						.UseStartup<JupiterStartup>();
 				}).Build();
 
+			_hosts.Add(host);
 			host.Start();
 			
-			using TestServer server = host.GetTestServer();
+			TestServer server = host.GetTestServer();
 
 			return (BlobService)server.Services.GetService<IBlobService>()!;
 		}

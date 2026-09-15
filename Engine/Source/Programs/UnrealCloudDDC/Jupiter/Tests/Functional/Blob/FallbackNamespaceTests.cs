@@ -21,7 +21,7 @@ namespace Jupiter.FunctionalTests.Storage
 {
 
 	[TestClass]
-	public sealed class FallbackNamespaceTests : IDisposable
+	public sealed class FallbackNamespaceTests : FunctionalTestBase, IDisposable
 	{
 		private TestServer? _server;
 		private HttpClient? _httpClient;
@@ -47,15 +47,15 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

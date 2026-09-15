@@ -27,7 +27,7 @@ using Logger = Serilog.Core.Logger;
 
 namespace Jupiter.FunctionalTests.Symbols
 {
-	public abstract class SymbolTests
+	public abstract class SymbolTests : FunctionalTestBase
 	{
 		protected SymbolTests(string namespaceSuffix)
 		{
@@ -52,15 +52,15 @@ namespace Jupiter.FunctionalTests.Symbols
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

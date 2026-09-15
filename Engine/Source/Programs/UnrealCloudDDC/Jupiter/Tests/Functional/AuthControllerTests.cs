@@ -19,7 +19,7 @@ using Serilog.Core;
 namespace Jupiter.FunctionalTests.Auth
 {
 	[TestClass]
-	public class AuthControllerTests : IDisposable
+	public class AuthControllerTests : FunctionalTestBase, IDisposable
 	{
 		private HttpClient? _httpClient;
 		private TestServer? _server;
@@ -42,15 +42,15 @@ namespace Jupiter.FunctionalTests.Auth
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHostDefaults(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

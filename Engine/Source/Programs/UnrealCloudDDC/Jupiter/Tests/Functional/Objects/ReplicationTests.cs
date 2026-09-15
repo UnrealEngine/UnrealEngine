@@ -125,7 +125,7 @@ namespace Jupiter.FunctionalTests.References
 	}
 
 	[DoNotParallelize]
-	public abstract class ReplicationTests
+	public abstract class ReplicationTests : FunctionalTestBase
 	{
 		private TestServer? _server;
 		private HttpClient? _httpClient;
@@ -151,15 +151,15 @@ namespace Jupiter.FunctionalTests.References
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>();
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			_server = host.GetTestServer();

@@ -31,15 +31,8 @@ public class DataStoreRebuildService : CronService
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly ILogger<DataStoreRebuildService> _logger;
 
-	/// <summary>
-	/// Held only to keep the instruments published for the lifetime of the process; both are driven by their observe
-	/// callbacks, so nothing ever reads these fields. Instance rather than static because this service is a singleton.
-	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauges is the point; they are driven by their callbacks, never read")]
-	private readonly ObservableGauge<long> _pendingSegments;
-
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauges is the point; they are driven by their callbacks, never read")]
-	private readonly ObservableGauge<double> _pendingAge;
+	// Observable callbacks capture this service, so their meter must not outlive it.
+	private readonly Meter _meter = new Meter(DataStoreTelemetry.Name);
 
 	public DataStoreRebuildService(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, ILogger<DataStoreRebuildService> logger) : base("DataStoreRebuildService", jupiterSettings, logger)
 	{
@@ -50,15 +43,21 @@ public class DataStoreRebuildService : CronService
 		// These two replace the count backstop that was considered and left out, so the deferral can be watched before
 		// anything is built to bound it. Gauges rather than counters: the value drops to zero once a day when the pass
 		// runs, and a cumulative counter would have that diffed away before it reached Datadog.
-		_pendingSegments = DataStoreTelemetry.Meter.CreateObservableGauge(
+		_meter.CreateObservableGauge(
 			"datastore.rebuild.pending_segments",
 			ObservePendingSegments,
 			description: "Segments garbage collected out from under a resident partition that have not been dropped from memory yet. Answers whether deferring the rebuild is growing without bound.");
-		_pendingAge = DataStoreTelemetry.Meter.CreateObservableGauge(
+		_meter.CreateObservableGauge(
 			"datastore.rebuild.pending_age",
 			ObservePendingAge,
 			unit: "s",
 			description: "Age of the oldest collection still waiting on a rebuild. Climbing past the schedule interval means the scheduled pass has stopped firing, which is the failure a count backstop would otherwise have caught.");
+	}
+
+	protected override Task OnStoppingAsync()
+	{
+		_meter.Dispose();
+		return base.OnStoppingAsync();
 	}
 
 	protected override string CronExpression => _settings.CurrentValue.RebuildCron;

@@ -26,7 +26,7 @@ using Serilog.Core;
 namespace Jupiter.FunctionalTests.Storage
 {
 	[TestClass]
-	public class PeerBlobTest
+	public class PeerBlobTest : FunctionalTestBase
 	{
 		protected const string S3FileContent = "Foo bar content that goes into s3";
 		protected const string OtherPeerContent = "This content will be faked from another instance";
@@ -56,13 +56,13 @@ namespace Jupiter.FunctionalTests.Storage
 
 			_otherPeerMock = new Mock<HttpMessageHandler>();
 
-			IHost host = new HostBuilder()
+			IHost host = TrackHost(new HostBuilder()
 				.ConfigureWebHost(webHostBuilder =>
 				{
 					webHostBuilder.UseTestServer()
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
-						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>()
 						.ConfigureTestServices(collection =>
 						{
@@ -89,7 +89,7 @@ namespace Jupiter.FunctionalTests.Storage
 
 							collection.AddSingleton<IHttpClientFactory>(mockFactory);
 						});
-				}).Build();
+				}).Build());
 			
 			await host.StartAsync();
 			Server = host.GetTestServer();
