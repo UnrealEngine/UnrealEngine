@@ -3,15 +3,14 @@
 #include "Random.h"
 
 #include "AutoRTFM.h"
+#include "Math/RandomStream.h"
 #include "Math/UnrealMathUtility.h"
 
 #include "IPlatformCrypto.h"
 #include "PlatformCryptoTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMath.h"
-
-#include "Verse.Random.gen.h"
-#include "Verse.Random.gen.ipp"
+#include "VerseVM/VVMRuntimeError.h"
 
 DEFINE_LOG_CATEGORY(LogVerseRandom);
 

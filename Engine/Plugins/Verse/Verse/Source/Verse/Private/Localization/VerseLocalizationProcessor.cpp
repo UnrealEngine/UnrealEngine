@@ -6,9 +6,6 @@
 #include "Localization/VerseLocalizableValue.h"
 #include "Localization/VerseMessage.h"
 
-#include "Verse.localizable_value.gen.h"
-#include "Verse.Verse.gen.h"
-
 namespace verse
 {
 	FLocalizationProcessor::FLocalizationProcessor()

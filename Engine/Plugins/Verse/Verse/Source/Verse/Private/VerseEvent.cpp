@@ -2,10 +2,7 @@
 
 #include "VerseEvent.h"
 #include "VerseStm.h"
-#include "Verse.event.gen.ipp"
-#include "Verse.event_base_intrnl.gen.ipp"
-#include "Verse.event_subscription.gen.ipp"
-#include "Verse.subscribable_event_intrnl.gen.ipp"
+#include "VerseTask.h"
 
 namespace verse{
 
@@ -115,7 +112,7 @@ void event_subscription::Reset()
 	CleanupHandle = FDelegateHandle();
 }
 
-FVerseResult event::Await(TVerseCall<FVerseValue> Call)
+FVerseResult event::AwaitImpl(TVerseCall<FVerseValue> Call)
 {
 	// Note that this mechanism is similar to `task::Await()`
 
@@ -383,6 +380,11 @@ void event::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector
 FVersePredictsID event::GetPredictsContextID() const
 {
 	return VersePredicts().ObjectIdOf(this);
+}
+
+TInterfaceInstance<cancelable> subscribable_event_intrnl::Subscribe(TVerseFunction<void(FVerseValue const&)> Callback)
+{
+	return Super::Subscribe(Callback);
 }
 
 }

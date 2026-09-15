@@ -2,9 +2,24 @@
 
 #pragma once
 
-// IWYU pragma: begin_exports
-
 #include "CoreMinimal.h"
-#include "Verse.showable.gen.h"
+#include "UObject/Interface.h"
+#include "Showable.generated.h"
 
-// IWYU pragma: end_exports
+namespace verse
+{
+UINTERFACE(Verse = (name = "showable", module = "Verse"))
+class Ushowable : public UInterface
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY()
+	UE_VERSE_FIELD(bool, __VerseOnly_Show, {});
+};
+
+class Ishowable : public IInterface
+{
+	GENERATED_BODY()
+};
+} // namespace verse

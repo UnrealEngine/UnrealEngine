@@ -83,6 +83,11 @@ private:
 	VERSENATIVE_API FVerseResult CancelImpl(TVerseCall<void> Call);
 
 public:
+	FVerseResult Await(TVerseCall<FVerseValue> Call)
+	{
+		return AwaitImpl(Call);
+	}
+
 	FVerseResult Cancel(TVerseCall<void> Call)
 	{
 		return CancelImpl(Call);

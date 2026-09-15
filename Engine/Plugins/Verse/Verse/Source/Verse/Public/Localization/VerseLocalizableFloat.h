@@ -4,19 +4,19 @@
 
 #include "Localization/VerseLocalizableValue.h"
 #include "VerseField.h"
-
-#include "Verse.localizable_float.gen.h"
+#include "VerseLocalizableFloat.generated.h"
 
 namespace verse
 {
 
-	class localizable_float : public localizable_value
-	{
-		LOCALIZABLE_FLOAT_BODY()
+UCLASS(MinimalAPI, Verse = (name = "localizable_float", module = "Verse"))
+class localizable_float : public localizable_value
+{
+	GENERATED_BODY()
 
-	public:
-		
-		TVal<double> Value;
-	};
+public:
+	UPROPERTY()
+	TVal<double> Value;
+};
 
 }

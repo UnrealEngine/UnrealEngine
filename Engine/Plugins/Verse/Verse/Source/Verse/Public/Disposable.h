@@ -2,9 +2,24 @@
 
 #pragma once
 
-// IWYU pragma: begin_exports
-
 #include "CoreMinimal.h"
-#include "Verse.disposable.gen.h"
+#include "UObject/Interface.h"
+#include "Disposable.generated.h"
 
-// IWYU pragma: end_exports
+namespace verse
+{
+UINTERFACE(Verse = (name = "disposable", module = "Verse"))
+class Udisposable : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class Idisposable : public IInterface
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(Verse = (verse_callable, no_rollback))
+	virtual void Dispose() = 0;
+};
+} // namespace verse

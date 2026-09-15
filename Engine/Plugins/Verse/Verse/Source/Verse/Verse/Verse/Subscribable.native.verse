@@ -4,6 +4,7 @@ using { /Verse.org/Native }
 
 @doc("A parametric interface implemented by events with a `payload` that can be subscribed to.\n{
      }Matched with `signalable.`")
+@cpp_name("verse::subscribable")
 subscribable<public><native>(t:type) := interface:
     @doc("Registers `Callback` to be invoked on matching calls to `signable.Signal`.\n{
          }Returns an unsubscriber object. Call `cancelable.Cancel` on the unsubscriber to unregister `Callback`.")

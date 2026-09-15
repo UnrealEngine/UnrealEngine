@@ -2,9 +2,11 @@
 
 #pragma once
 
-// IWYU pragma: begin_exports
-
 #include "CoreMinimal.h"
-#include "Verse.accessor.gen.h"
+#include "ClassVarAccessor.generated.h"
 
-// IWYU pragma: end_exports
+UENUM(Verse = (name = "accessor", module = "Verse"))
+enum class Eaccessor : uint8
+{
+	Dummy = 0
+};

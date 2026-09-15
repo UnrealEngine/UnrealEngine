@@ -2,9 +2,16 @@
 
 #pragma once
 
-// IWYU pragma: begin_exports
-
 #include "CoreMinimal.h"
-#include "Verse.Verse.Easing.gen.h"
+#include "VerseVM/VVMNativeFunction.h"
 
-// IWYU pragma: end_exports
+#define UE_API VERSE_API
+
+namespace verse::Easing
+{
+// VerseEasing.cpp
+UE_API double CubicBezierInterpInternal(const double InValue, const double InX0, const double InY0, const double InX1, const double InY1);
+UE_API TVerseFunction<double(double)> CubicBezier(double X1, double Y1, double X2, double Y2);
+}
+
+#undef UE_API

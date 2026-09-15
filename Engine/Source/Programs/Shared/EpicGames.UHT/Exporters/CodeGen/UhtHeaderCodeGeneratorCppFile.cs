@@ -3538,7 +3538,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			/// <summary>
 			/// Returns the UE object flags used to create the field
 			/// </summary>
-			public string ObjectFlags => fieldObj.IsVerseField ? "RF_Public|RF_Transient|RF_MarkAsNative" : "RF_Public|RF_Transient|RF_MarkAsNative";
+			public string ObjectFlags => fieldObj.IsVerseField && fieldObj is UhtEnum ? "RF_Public|RF_MarkAsNative" : "RF_Public|RF_Transient|RF_MarkAsNative";
 		}
 
 #pragma warning disable CA1034 // Nested types should not be visible

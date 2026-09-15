@@ -5,19 +5,19 @@
 #include "Localization/VerseLocalizableValue.h"
 #include "Localization/VerseMessage.h"
 #include "VerseField.h"
-
-#include "Verse.localizable_message.gen.h"
+#include "VerseLocalizableMessage.generated.h"
 
 namespace verse
 {
 
-	class localizable_message : public localizable_value
-	{
-		LOCALIZABLE_MESSAGE_BODY()
+UCLASS(MinimalAPI, Verse = (name = "localizable_message", module = "Verse"))
+class localizable_message : public localizable_value
+{
+	GENERATED_BODY()
 
-	public:
-		
-		TVal<TNonNullPtr<message>> Value{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
-	};
+public:
+	UPROPERTY()
+	TVal<TNonNullPtr<verse::message>> Value{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+};
 
 }
