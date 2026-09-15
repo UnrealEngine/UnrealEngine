@@ -10733,6 +10733,12 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 	}
 
+	const bool bTrimReferencesOfUncooked = !FParse::Param(FCommandLine::Get(), TEXT("SkipTrimReferencesOfUncooked"));
+	if (Arguments.PackageStore.IsValid() && bTrimReferencesOfUncooked)
+	{
+		Arguments.PackageStore->TrimReferencesOfUncooked();
+	}
+
 	// Fold the ChunkAssignment loaded as part of the cooked-package-store oplog parse into
 	// Arguments.Containers.
 	if (Arguments.PackageStore.IsValid() && Arguments.PackageStore->HasChunkAssignment())

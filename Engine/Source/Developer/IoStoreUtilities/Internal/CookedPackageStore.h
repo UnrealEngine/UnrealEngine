@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "IO/IoBuffer.h"
@@ -44,6 +45,7 @@ public:
 	IOSTOREUTILITIES_API FName GetPackageNameFromChunkId(const FIoChunkId& ChunkId) const;
 	IOSTOREUTILITIES_API FName GetPackageNameFromFileName(const FString& Filename) const;
 	IOSTOREUTILITIES_API const FPackageStoreEntryResource* GetPackageStoreEntry(FPackageId PackageId) const;
+	IOSTOREUTILITIES_API void TrimReferencesOfUncooked();
 
 	IOSTOREUTILITIES_API bool HasZenStoreClient() const;
 	IOSTOREUTILITIES_API UE::FZenStoreHttpClient* GetZenStoreClient();
@@ -61,11 +63,13 @@ private:
 	void ParseOplog(FCbObject& OplogObject);
 	FIoStatus LoadChunkHashes();
 	void TryLoadChunkAssignment(const FCbObject& OplogObject);
+	void TryLoadReferencesOfUncooked(const FCbObject& OplogObject);
 
 	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient;
 	FString CookedDir;
 	TMap<FPackageId, FPackageStoreEntryResource> PackageIdToEntry;
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;
+	TMap<FPackageId, TSet<FPackageId>> ReferencesOfUncooked;
 	TOptional<UE::IoStore::Private::FChunkAssignment> ChunkAssignment;
 };

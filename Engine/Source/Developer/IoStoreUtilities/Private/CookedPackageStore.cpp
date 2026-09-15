@@ -5,10 +5,13 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "CookMetadataFiles.h"
 #include "HAL/FileManager.h"
+#include "IO/IoHash.h"
 #include "IO/IoStore.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -69,6 +72,7 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 
 	ParseOplog(OplogObject);
 	TryLoadChunkAssignment(OplogObject);
+	TryLoadReferencesOfUncooked(OplogObject);
 	LoadChunkHashes();
 
 	return FIoStatus::Ok;
@@ -116,6 +120,7 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 
 				ParseOplog(OplogObject);
 				TryLoadChunkAssignment(OplogObject);
+				TryLoadReferencesOfUncooked(OplogObject);
 				LoadChunkHashes();
 
 				return FIoStatus::Ok;
@@ -281,7 +286,7 @@ FIoStatus FCookedPackageStore::LoadChunkHashes()
 		{
 			for (const TPair<FIoChunkId, FIoHash>& HashIter : PackageIter.Value->ChunkHashes)
 			{
-				// For the moment, only bulk data types are added to teh asset registry - gate here so that
+				// For the moment, only bulk data types are added to the asset registry - gate here so that
 				// we remember to verify all the hashes match when they eventually get added during cook.
 				if (HashIter.Key.GetChunkType() == EIoChunkType::BulkData ||
 					HashIter.Key.GetChunkType() == EIoChunkType::OptionalBulkData)
@@ -354,6 +359,24 @@ const FPackageStoreEntryResource* FCookedPackageStore::GetPackageStoreEntry(FPac
 	return PackageIdToEntry.Find(PackageId);
 }
 
+void FCookedPackageStore::TrimReferencesOfUncooked()
+{
+	COOKEDPACKAGESTORE_CPU_SCOPE(TrimReferencesOfUncooked);
+	int32 RemovedCount = 0;
+	for (const TPair<FPackageId, TSet<FPackageId>>& Kv : ReferencesOfUncooked)
+	{
+		if (FPackageStoreEntryResource* Entry = PackageIdToEntry.Find(Kv.Key))
+		{
+			RemovedCount += Entry->SoftPackageReferences.RemoveAll([&Kv](const FPackageId& PackageId)
+			{
+				return Kv.Value.Contains(PackageId);
+			});
+		}
+	}
+
+	UE_LOGF(LogIoStore, Display, "Trimmed %d soft package reference(s) to uncooked packages", RemovedCount);
+}
+
 bool FCookedPackageStore::HasZenStoreClient() const
 {
 	return ZenStoreClient.IsValid();
@@ -403,6 +426,68 @@ void FCookedPackageStore::TryLoadChunkAssignment(const FCbObject& OplogObject)
 	UE_LOGF(LogIoStore, Warning,
 		"ChunkAssignment present in oplog but failed to load: %ls",
 		*Status.ToString());
+}
+
+void FCookedPackageStore::TryLoadReferencesOfUncooked(const FCbObject& OplogObject)
+{
+	if (!ZenStoreClient.IsValid())
+	{
+		return;
+	}
+
+	const FUtf8StringView OpName = UTF8TEXTVIEW("Cook.ReferencesOfUncooked");
+
+	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
+	FIoHash AttachmentHash = FIoHash::Zero;
+	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
+	{
+		FCbObjectView EntryObj = EntryField.AsObjectView();
+		if (EntryObj["key"].AsString() == OpName) 
+		{
+			FCbFieldView ValueField = EntryObj["value"];
+			if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
+			{
+				AttachmentHash = ValueField.AsHash();
+			}
+			break;
+		}
+	}
+
+	if (AttachmentHash.IsZero())
+	{
+		return;
+	}
+
+	FIoBuffer AttachmentBuffer;
+	if (TIoStatusOr<FIoBuffer> Status = ZenStoreClient->ReadChunk(AttachmentHash); Status.IsOk())
+	{
+		AttachmentBuffer = Status.ConsumeValueOrDie();
+	}
+	else
+	{
+		UE_LOGFMT(LogIoStore, Error, "Failed to read attachment '{OpName}', reason: {Reason}",
+			OpName, *Status.Status().ToString());
+		return;
+	}
+
+	FCbObject Op(FSharedBuffer::MakeView(AttachmentBuffer.GetData(), AttachmentBuffer.GetSize()));
+	const int32 Version = Op["Version"].AsInt32();
+	const bool bValid	= Op["IsValid"].AsBool();
+
+	if (bValid == false)
+	{
+		UE_LOGFMT(LogIoStore, Log, "'Skipping {OpName}' since it is marked as invalid", OpName);
+		return;
+	}
+
+	UE_LOGFMT(LogIoStore, Log, "Loading op '{OpName}', Version={Version}", OpName, Version);
+	FCbArrayView Entries = Op["ReferencesOfUncooked"].AsArrayView();
+	for (FCbFieldView Entry : Entries)
+	{
+		const FPackageId Source = FPackageId::FromName(FName(Entry["Source"].AsString()));
+		const FPackageId Target = FPackageId::FromName(FName(Entry["Target"].AsString()));
+		ReferencesOfUncooked.FindOrAdd(Source).Add(Target);
+	}
 }
 
 TIoStatusOr<FIoBuffer> FCookedPackageStore::ReadChunk(const FIoChunkId& ChunkId)
