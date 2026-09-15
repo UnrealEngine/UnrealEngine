@@ -980,8 +980,6 @@ namespace HordeServer.Jobs.TestData
 						}
 					}
 
-					// Restores overall order across (test, metadata) groups - callers like TestHealthService regroup by test id and take history.First() as "latest", which needs this to hold across metadata combinations too.
-					results = results.OrderByDescending(x => x.BuildCommitOrder).ThenByDescending(x => x.Id.Id).ToList();
 					span.SetAttribute("horde.test_data.result_count", results.Count);
 				}
 				else
