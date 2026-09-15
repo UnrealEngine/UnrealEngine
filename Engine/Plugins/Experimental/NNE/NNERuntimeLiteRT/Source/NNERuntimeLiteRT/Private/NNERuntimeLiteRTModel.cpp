@@ -155,6 +155,7 @@ namespace UE::NNERuntimeLiteRT::Private
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: failed to duplicate managed buffer for %hs %d: %hs",
 					InDirection, InIndex, DuplicateOr.Error().Message().c_str());
 			}
+			UE_CLANG_SUPPRESS
 			return DuplicateOr;
 		}
 
