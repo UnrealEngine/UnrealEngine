@@ -79,18 +79,20 @@ FAutoConsoleCommandWithWorld DumpNCPoolInfoCommand(
 
 void FNCPool::Cleanup()
 {
-	for (FNCPoolElement& Elem : FreeElements)
+	// Index based as destroying a component can re-enter the pool and mutate FreeElements.
+	for (int32 ElemIdx = 0; ElemIdx < FreeElements.Num(); ++ElemIdx)
 	{
-		if (Elem.Component)
+		if (UNiagaraComponent* Component = FreeElements[ElemIdx].Component.Get())
 		{
-			Elem.Component->PoolingMethod = ENCPoolMethod::None;//Reset so we don't trigger warnings about destroying pooled NCs.
-			Elem.Component->DestroyComponent();
+			Component->PoolingMethod = ENCPoolMethod::None;//Reset so we don't trigger warnings about destroying pooled NCs.
+			Component->DestroyComponent();
 		}
 		else
 		{
 			UE_LOGF(LogNiagara, Error, "Free element in the NiagaraComponentPool was null. Someone must be keeping a reference to a NC that has been freed to the pool and then are manually destroying it.");
 		}
 	}
+
 	FreeElements.Empty();
 }
 
@@ -256,10 +258,16 @@ void UNiagaraComponentPool::TearDown()
 
 void UNiagaraComponentPool::Cleanup(UWorld* World)
 {
-	for (auto& Pool : WorldParticleSystemPools)
+	// Re-look-up per key as destroying a component can re-enter and add to / remove from WorldParticleSystemPools.
+	TArray<TObjectKey<UNiagaraSystem>> PoolKeys;
+	WorldParticleSystemPools.GenerateKeyArray(PoolKeys);
+	for (const TObjectKey<UNiagaraSystem>& PoolKey : PoolKeys)
 	{
-		FNiagaraCrashReporterScope CRScope(Pool.Key.ResolveObjectPtr());//In practice this may be null by now :(
-		Pool.Value.Cleanup();
+		FNiagaraCrashReporterScope CRScope(PoolKey.ResolveObjectPtr());//In practice this may be null by now :(
+		if (FNCPool* Pool = WorldParticleSystemPools.Find(PoolKey))
+		{
+			Pool->Cleanup();
+		}
 	}
 
 	WorldParticleSystemPools.Empty();

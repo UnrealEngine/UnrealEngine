@@ -34,12 +34,13 @@ static FAutoConsoleVariableRef ParticleSystemPoolingCleanTime(
 
 void FPSCPool::Cleanup()
 {
-	for (FPSCPoolElem& Elem : FreeElements)
+	// Index based as destroying a component can re-enter the pool and mutate FreeElements.
+	for (int32 ElemIdx = 0; ElemIdx < FreeElements.Num(); ++ElemIdx)
 	{
-		if (Elem.PSC)
+		if (UParticleSystemComponent* PSC = FreeElements[ElemIdx].PSC)
 		{
-			Elem.PSC->PoolingMethod = EPSCPoolMethod::None;//Reset so we don't trigger warnings about destroying pooled PSCs.
-			Elem.PSC->DestroyComponent();
+			PSC->PoolingMethod = EPSCPoolMethod::None;//Reset so we don't trigger warnings about destroying pooled PSCs.
+			PSC->DestroyComponent();
 		}
 		else
 		{
@@ -224,9 +225,15 @@ FWorldPSCPool::~FWorldPSCPool()
 
 void FWorldPSCPool::Cleanup(UWorld* World)
 {
-	for (auto& Pool : WorldParticleSystemPools)
+	// Re-look-up per key as destroying a component can re-enter and add to / remove from WorldParticleSystemPools.
+	TArray<TObjectPtr<UParticleSystem>> PoolKeys;
+	WorldParticleSystemPools.GenerateKeyArray(PoolKeys);
+	for (const TObjectPtr<UParticleSystem>& PoolKey : PoolKeys)
 	{
-		Pool.Value.Cleanup();
+		if (FPSCPool* Pool = WorldParticleSystemPools.Find(PoolKey))
+		{
+			Pool->Cleanup();
+		}
 	}
 
 	WorldParticleSystemPools.Empty();
