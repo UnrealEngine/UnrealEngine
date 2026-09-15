@@ -7282,9 +7282,22 @@ void FConfigCacheIni::InitializeConfigSystem()
 	TRACE_BOOKMARK(TEXT("GConfig.IsReadyForUse"));
 
 #if WITH_EDITOR && ALLOW_OTHER_PLATFORM_CONFIG
-	// this needs to be called after setting bIsReadyForUse, because it uses ProjectDir, and bIsReadyForUse can reset the 
-	// ProjectDir array while the async threads are using it and crash
-	AsyncInitializeConfigForPlatforms();
+	// Off by default. This creates and reads a config system for every DataDrivenPlatformInfo platform
+	// up front, which keeps a full ini hierarchy resident for every platform on disk whether or not
+	// anything ever asks for one. It existed so that ForPlatform would never block, and what made that
+	// matter was TargetPlatform construction reading a platform's config simply by being created.
+	// Neither holds now: platforms are created on demand and their settings no longer read config in
+	// their constructors, so ForPlatform reads on demand instead.
+	//
+	// The trade is that those reads are now synchronous and on the critical path, at roughly 30-40ms
+	// each on a warm cache. Pass -PrewarmPlatformConfigs to go back to loading them all in parallel up
+	// front if that shows up as startup cost.
+	if (FParse::Param(FCommandLine::Get(), TEXT("PrewarmPlatformConfigs")))
+	{
+		// this needs to be called after setting bIsReadyForUse, because it uses ProjectDir, and
+		// bIsReadyForUse can reset the ProjectDir array while the async threads are using it and crash
+		AsyncInitializeConfigForPlatforms();
+	}
 #endif
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConfigReadyForUseBroadcast);
@@ -7937,16 +7950,11 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 	}
 
 #if WITH_EDITOR
-	// they are likely already loaded, but just block to make sure
+	// If the platform was prewarmed, block until that read finishes. A platform without a future is
+	// not an error - it just has not been read yet, and is read on demand below.
+	if (TFuture<void>* PlatformCache = GetPlatformConfigFutures().Find(PlatformName))
 	{
-		if (auto* PlatformCache = GetPlatformConfigFutures().Find(PlatformName))
-		{
-			PlatformCache->Get();
-		}
-		else
-		{
-			return GConfig;
-		}
+		PlatformCache->Get();
 	}
 #endif
 
@@ -7958,9 +7966,25 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 
 	PlatformConfig = ConfigForPlatform.FindRef(PlatformName);
 
-	// read any missing platform configs now, on demand (this will happen when WITH_EDITOR is 0)
+	// read any missing platform configs now, on demand
 	if (PlatformConfig == nullptr)
 	{
+		// Only a platform we have a DataDrivenPlatformInfo for can have a config system of its own;
+		// anything else has no ini hierarchy to read, so it uses the host's.
+		if (!FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Contains(PlatformName))
+		{
+			// Guarded by ConfigForPlatformLock, taken above.
+			static TSet<FName> AlreadyLoggedPlatforms;
+			if (!AlreadyLoggedPlatforms.Contains(PlatformName))
+			{
+				AlreadyLoggedPlatforms.Add(PlatformName);
+				// @todo make this a warning once any cases are fixed up
+				UE_LOGF(LogConfig, Log, "FConfigCacheIni::ForPlatform called with '%ls', which has no DataDrivenPlatformInfo. Using the host config system.", *PlatformName.ToString());
+			}
+
+			return GConfig;
+		}
+
 		double Start = FPlatformTime::Seconds();
 
 		PlatformConfig = ConfigForPlatform.Add(PlatformName, new FConfigCacheIni(EConfigCacheType::Temporary, PlatformName, true /* bInGloballyRegistered */));

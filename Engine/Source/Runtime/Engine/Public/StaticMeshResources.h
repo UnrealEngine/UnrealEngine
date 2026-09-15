@@ -155,6 +155,14 @@ public:
 	ENGINE_API void Initialize(const ITargetPlatform* TargetPlatform);
 	ENGINE_API void Initialize(const class ITargetPlatformSettings* TargetPlatform);
 
+	/**
+	 * Initializes LOD settings from a config system directly.
+	 *
+	 * The settings depend on nothing about a TargetPlatform beyond its config system, so this
+	 * overload lets one instance be shared by every TargetPlatform of a given ini platform.
+	 */
+	ENGINE_API void Initialize(class FConfigCacheIni* ConfigSystem);
+
 	/** Retrieve the settings for the specified LOD group. */
 	const FStaticMeshLODGroup& GetLODGroup(FName LODGroup) const
 	{

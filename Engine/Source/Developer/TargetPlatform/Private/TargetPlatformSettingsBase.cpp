@@ -2,6 +2,7 @@
 
 #include "Common/TargetPlatformSettingsBase.h"
 #include "AnalyticsEventAttribute.h"
+#include "Common/TargetPlatformSharedSettings.h"
 #include "HAL/IConsoleManager.h"
 
 int32 GFallbackASTCHDRProfile = 0;
@@ -160,3 +161,12 @@ FString FTargetPlatformSettingsBase::GetHostArchitecture() const
 {
 	return FString();
 }
+
+#if WITH_ENGINE
+
+const FStaticMeshLODSettings& FTargetPlatformSettingsBase::GetStaticMeshLODSettings() const
+{
+	return UE::TargetPlatform::GetSharedStaticMeshLODSettings(FName(*IniPlatformName()));
+}
+
+#endif // WITH_ENGINE

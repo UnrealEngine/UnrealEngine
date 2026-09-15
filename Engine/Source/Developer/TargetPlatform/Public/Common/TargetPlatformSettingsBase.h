@@ -52,6 +52,10 @@ public:
 	{
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}
+
+	// Platforms that still hold their own FStaticMeshLODSettings member override this; they should
+	// be migrated onto the shared instance so an ini platform is only parsed once.
+	TARGETPLATFORM_API virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const override;
 #endif
 
 	virtual bool SupportsValueForType(FName SupportedType, FName RequiredSupportedValue) const override

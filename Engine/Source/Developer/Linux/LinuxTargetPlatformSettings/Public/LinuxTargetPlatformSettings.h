@@ -13,6 +13,8 @@
 #endif // WITH_ENGINE
 #include "Linux/LinuxPlatformProperties.h" // IWYU pragma: export
 
+#include <atomic>
+
 #define LOCTEXT_NAMESPACE "TLinuxTargetPlatformSettings"
 #define LINUX_SECTION_TEXT TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings")
 
@@ -110,17 +112,6 @@ public:
 	{
 #if WITH_ENGINE
 		TextureLODSettings = nullptr;
-		StaticMeshLODSettings.Initialize(this);
-
-		// Get the Target RHIs for this platform, we do not always want all those that are supported.
-		TArray<FName> TargetedShaderFormats;
-		TLinuxTargetPlatformSettings::GetAllTargetedShaderFormats(TargetedShaderFormats);
-
-		// If we are targeting ES 2.0/3.1, we also must cook encoded HDR reflection captures
-		static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
-		static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
-		bRequiresEncodedHDRReflectionCaptures = TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
-			|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1);
 #endif // WITH_ENGINE
 	}
 
@@ -192,17 +183,35 @@ public:
 #if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
-		if (bRequiresEncodedHDRReflectionCaptures)
+		// Resolved on first use rather than in the constructor, which would read config before anything
+		// asked for this platform. Cached because callers are per-asset (UTextureCube and
+		// FReflectionCaptureMapBuildData serialization), so the array build and lookups would otherwise
+		// repeat for every object.
+		//
+		// Atomic rather than a TOptional because those callers can run on worker threads. Two threads
+		// racing here read the same config and so store the same answer, which makes a relaxed
+		// tri-state enough - the int8 is the whole payload, so there is nothing else to publish.
+		int8 CachedEncodedHDR = EncodedHDRReflectionCaptures.load(std::memory_order_relaxed);
+		if (CachedEncodedHDR < 0)
+		{
+			// If we are targeting ES 2.0/3.1, we also must cook encoded HDR reflection captures
+			static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
+			static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
+
+			TArray<FName> TargetedShaderFormats;
+			GetAllTargetedShaderFormats(TargetedShaderFormats);
+
+			CachedEncodedHDR = (TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
+				|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1)) ? 1 : 0;
+			EncodedHDRReflectionCaptures.store(CachedEncodedHDR, std::memory_order_relaxed);
+		}
+
+		if (CachedEncodedHDR > 0)
 		{
 			OutFormats.Add(FName(TEXT("EncodedHDR")));
 		}
 
 		OutFormats.Add(FName(TEXT("FullHDR")));
-	}
-
-	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings( ) const override
-	{
-		return StaticMeshLODSettings;
 	}
 
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override
@@ -249,11 +258,10 @@ protected:
 	// Holds the texture LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
 
-	// Holds static mesh LOD settings.
-	FStaticMeshLODSettings StaticMeshLODSettings;
-
-	// True if the project requires encoded HDR reflection captures
-	bool bRequiresEncodedHDRReflectionCaptures;
+	// True if the project requires encoded HDR reflection captures. Resolved on first use.
+	// Whether the project requires encoded HDR reflection captures: -1 until resolved, then 0 or 1.
+	// See GetReflectionCaptureFormats for why this is atomic rather than a TOptional.
+	mutable std::atomic<int8> EncodedHDRReflectionCaptures{ -1 };
 #endif // WITH_ENGINE
 };
 

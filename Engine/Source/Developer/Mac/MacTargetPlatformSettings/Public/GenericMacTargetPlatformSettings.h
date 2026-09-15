@@ -37,7 +37,6 @@ public:
 	{
 		#if WITH_ENGINE
 			TextureLODSettings = nullptr;
-			StaticMeshLODSettings.Initialize(this);
 		#endif
 	}
 
@@ -128,11 +127,6 @@ public:
 	}
 
 #if WITH_ENGINE
-	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings( ) const override
-	{
-		return StaticMeshLODSettings;
-	}
-
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override
 	{
 		return *TextureLODSettings;
@@ -176,9 +170,6 @@ private:
 #if WITH_ENGINE
 	// Holds the texture LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
-
-	// Holds the static mesh LOD settings.
-	FStaticMeshLODSettings StaticMeshLODSettings;
 
 #endif // WITH_ENGINE
 

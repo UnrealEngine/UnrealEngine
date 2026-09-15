@@ -3239,6 +3239,11 @@ void FStaticMeshRenderData::SyncUVChannelData(const TArray<FStaticMaterial>& Obj
 ------------------------------------------------------------------------------*/
 void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPlatformSettings)
 {
+	Initialize(TargetPlatformSettings->GetConfigSystem());
+}
+
+void FStaticMeshLODSettings::Initialize(FConfigCacheIni* ConfigSystem)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshLODSettings::Initialize);
 
 	check(!Groups.Num());
@@ -3247,7 +3252,7 @@ void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPla
 
 	// Read individual entries from a config file.
 	const TCHAR* IniSection = TEXT("StaticMeshLODSettings");
-	const FConfigSection* Section = TargetPlatformSettings->GetConfigSystem()->GetSection(IniSection, false, GEngineIni);
+	const FConfigSection* Section = ConfigSystem->GetSection(IniSection, false, GEngineIni);
 	if (Section)
 	{
 		for (TMultiMap<FName,FConfigValue>::TConstIterator It(*Section); It; ++It)

@@ -1411,6 +1411,21 @@ void UDeviceProfileManager::GetProfileConfigFiles(OUT TArray<FString>& OutConfig
 	OutConfigFiles = SetOfPaths.Array();
 }
 
+#if WITH_EDITOR
+void UDeviceProfileManager::RegisterTextureLODSettingsForTargetPlatform(ITargetPlatform* Platform)
+{
+	UDeviceProfile* DP = FindProfile(Platform->CookingDeviceProfileName(), false);
+	checkf(DP, TEXT("No Device Profile found for %s"), *Platform->CookingDeviceProfileName());
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// disable redirect if we are using this for cooking.
+	DP->SetPreviewTextureGroupRedirect(nullptr);
+#endif
+
+	Platform->RegisterTextureLODSettings(DP->GetTextureLODSettings());
+}
+#endif // WITH_EDITOR
+
 void UDeviceProfileManager::LoadProfiles()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UDeviceProfileManager::LoadProfiles);
@@ -1468,25 +1483,24 @@ void UDeviceProfileManager::LoadProfiles()
 #if WITH_EDITOR
 		if (!FPlatformProperties::RequiresCookedData())
 		{
-			// Register Texture LOD settings with each Target Platform
+			// Register Texture LOD settings with each Target Platform. Target platforms are created on
+			// demand, so this registers for the ones that exist now and subscribes for any created
+			// later - iterating GetTargetPlatforms() instead would force every platform on disk to be
+			// created, including SDK validation and device discovery for platforms never built for.
 			ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-			const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetTargetPlatforms();
-			for (int32 PlatformIndex = 0; PlatformIndex < TargetPlatforms.Num(); ++PlatformIndex)
+
+			for (ITargetPlatform* Platform : TargetPlatformManager.GetCreatedTargetPlatforms())
 			{
-				ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
+				RegisterTextureLODSettingsForTargetPlatform(Platform);
+			}
 
-				// Set TextureLODSettings
-				UDeviceProfile * DP = FindProfile(Platform->CookingDeviceProfileName(), false);
-				checkf(DP, TEXT("No Device Profile found for %s"), *Platform->CookingDeviceProfileName());
-
-#if ALLOW_OTHER_PLATFORM_CONFIG
-				// disable redirect if we are using this for cooking.
-				DP->SetPreviewTextureGroupRedirect(nullptr);
-#endif
-
-				const UTextureLODSettings* TextureLODSettingsObj = DP->GetTextureLODSettings();
-
-				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
+			if (!OnTargetPlatformCreatedHandle.IsValid())
+			{
+				OnTargetPlatformCreatedHandle = TargetPlatformManager.GetOnTargetPlatformCreatedDelegate().AddLambda(
+					[](ITargetPlatform* Platform)
+					{
+						UDeviceProfileManager::Get().RegisterTextureLODSettingsForTargetPlatform(Platform);
+					});
 			}
 
 			// Make backup copies to allow proper saving from the the interactive profile editor
