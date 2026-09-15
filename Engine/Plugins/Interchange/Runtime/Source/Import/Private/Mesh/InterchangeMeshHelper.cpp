@@ -35,6 +35,7 @@
 #include "InterchangeAssetImportData.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeHelper.h"
+#include "InterchangeManager.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeBoneNode.h"
 #include "InterchangeMaterialFactoryNode.h"
@@ -55,6 +56,22 @@
 
 namespace UE::Interchange::Private::MeshHelper
 {
+	/**
+	 * Add a numeric suffix to CandidateName until it is unique within UsedNames, then register it in UsedNames.
+	 * FName(Name, Suffix) replaces the name's number instead of appending to the string, so retrying cannot compound.
+	 * @return The unique name, equal to CandidateName when there was no collision.
+	 */
+	FName MakeUniqueNameInSet(const FName CandidateName, TSet<FName>& UsedNames)
+	{
+		FName UniqueName = CandidateName;
+		for (int32 Suffix = 1; UsedNames.Contains(UniqueName); Suffix++)
+		{
+			UniqueName = FName(UniqueName, Suffix);
+		}
+		UsedNames.Add(UniqueName);
+		return UniqueName;
+	}
+
 	bool AddConvexGeomFromVertices(
 		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
 		const FMeshDescription& MeshDescription,
@@ -1297,6 +1314,28 @@ namespace UE::Interchange::Private::MeshHelper
 		const int32 ImportedMaterialCount = ImportedSlotMaterialDependencies.Num();
 		const int32 ExistingMaterialCount = ExistMaterialArrayViewer.Num();
 
+		TArray<FName> SanitizedSlotNames;
+		{
+			SanitizedSlotNames.Reserve(ImportedMaterialCount);
+			TSet<FName> UsedSlotNames;
+			UsedSlotNames.Reserve(ImportedMaterialCount);
+			//Off the game thread: the manager must already exist, and OnSanitizeName's bindings reach editor modules that are not thread safe.
+			UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+			for (const TPair<FString, FString>& SlotMaterialDependency : ImportedSlotMaterialDependencies)
+			{
+				FString SanitizedSlotName = SlotMaterialDependency.Key;
+				InterchangeManager.SanitizeNameInline(SanitizedSlotName, ESanitizeNameTypeFlags::ObjectName);
+				const FName CandidateSlotName(UE::Interchange::MakeSanitizedName(SanitizedSlotName));
+				const FName SlotName = MakeUniqueNameInSet(CandidateSlotName, UsedSlotNames);
+
+				if (SlotName != CandidateSlotName)
+				{
+					UE_LOGF(LogInterchangeImport, Warning, "Material slot '%ls' collides with another slot name once sanitized, renamed to '%ls'.", *SlotMaterialDependency.Key, *SlotName.ToString());
+				}
+				SanitizedSlotNames.Add(SlotName);
+			}
+		}
+
 		//Find which imported slot material match with existing slot material
 		{
 			ImportedMaterialMatchExistingMaterialIndex.SetNum(ImportedMaterialCount);
@@ -1311,10 +1350,9 @@ namespace UE::Interchange::Private::MeshHelper
 				ExistingMaterialMatchImportedMaterialIndex[ExistingMaterialIndex] = INDEX_NONE;
 			}
 
-			int32 ImportedMaterialIndex = 0;
-			for (TPair<FString, FString>& SlotMaterialDependency : ImportedSlotMaterialDependencies)
+			for (int32 ImportedMaterialIndex = 0; ImportedMaterialIndex < ImportedMaterialCount; ++ImportedMaterialIndex)
 			{
-				FName MaterialSlotName = *SlotMaterialDependency.Key;
+				const FName MaterialSlotName = SanitizedSlotNames[ImportedMaterialIndex];
 				for (int32 ExistingMaterialIndex = 0; ExistingMaterialIndex < ExistingMaterialCount; ++ExistingMaterialIndex)
 				{
 					if (ExistingMaterialMatchImportedMaterialIndex[ExistingMaterialIndex] != INDEX_NONE)
@@ -1330,7 +1368,6 @@ namespace UE::Interchange::Private::MeshHelper
 						break;
 					}
 				}
-				ImportedMaterialIndex++;
 			}
 		}
 
@@ -1340,7 +1377,7 @@ namespace UE::Interchange::Private::MeshHelper
 			, &ImportedMaterialMatchExistingMaterialIndex
 			, &ExistingMaterialMatchImportedMaterialIndex
 			, &ExistingMaterialCount]
-			(const FName& MaterialSlotName, UMaterialInterface* MaterialInterface, const int32 ImportedMaterialIndex)
+			(const FName& MaterialSlotName, const FName& ImportedMaterialSlotName, UMaterialInterface* MaterialInterface, const int32 ImportedMaterialIndex)
 			{
 				UMaterialInterface* NewMaterial = MaterialInterface ? MaterialInterface : UMaterial::GetDefaultMaterial(MD_Surface);
 
@@ -1366,7 +1403,7 @@ namespace UE::Interchange::Private::MeshHelper
 							bCreateNewMaterialSlot = false;
 							FMeshMaterialViewer<MaterialType>& ExistingSkeletalMaterial = ExistMaterialArrayViewer[ExistingMaterialIndex];
 							ExistingSkeletalMaterial.SetMaterialSlotName(MaterialSlotName);
-							ExistingSkeletalMaterial.SetImportedMaterialSlotName(MaterialSlotName);
+							ExistingSkeletalMaterial.SetImportedMaterialSlotName(ImportedMaterialSlotName);
 							ExistingSkeletalMaterial.SetMaterialInterface(NewMaterial);
 							ExistingMaterialMatchImportedMaterialIndex[ExistingMaterialIndex] = ImportedMaterialIndex;
 							ImportedMaterialMatchExistingMaterialIndex[ImportedMaterialIndex] = ExistingMaterialIndex;
@@ -1375,7 +1412,7 @@ namespace UE::Interchange::Private::MeshHelper
 					}
 					if (bCreateNewMaterialSlot)
 					{
-						ExistMaterialArrayViewer.Emplace(NewMaterial, MaterialSlotName, MaterialSlotName);
+						ExistMaterialArrayViewer.Emplace(NewMaterial, MaterialSlotName, ImportedMaterialSlotName);
 					}
 				}
 			};
@@ -1393,7 +1430,8 @@ namespace UE::Interchange::Private::MeshHelper
 				{
 					++ImportedMaterialIndex;
 				});
-			FName MaterialSlotName = *SlotMaterialDependency.Key;
+			const FName ImportedMaterialSlotName = *SlotMaterialDependency.Key;
+			const FName MaterialSlotName = SanitizedSlotNames[ImportedMaterialIndex];
 
 			const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetNode(SlotMaterialDependency.Value));
 			if (!MaterialFactoryNode)
@@ -1405,12 +1443,12 @@ namespace UE::Interchange::Private::MeshHelper
 				{
 					if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ContentPath.ResolveObject()))
 					{
-						UpdateOrAddMaterial(MaterialSlotName, MaterialInterface, ImportedMaterialIndex);
+						UpdateOrAddMaterial(MaterialSlotName, ImportedMaterialSlotName, MaterialInterface, ImportedMaterialIndex);
 						continue;
 					}
 				}
 
-				UpdateOrAddMaterial(MaterialSlotName, nullptr, ImportedMaterialIndex);
+				UpdateOrAddMaterial(MaterialSlotName, ImportedMaterialSlotName, nullptr, ImportedMaterialIndex);
 				continue;
 			}
 
@@ -1418,12 +1456,12 @@ namespace UE::Interchange::Private::MeshHelper
 			MaterialFactoryNode->GetCustomReferenceObject(MaterialFactoryNodeReferenceObject);
 			if (!MaterialFactoryNodeReferenceObject.IsValid())
 			{
-				UpdateOrAddMaterial(MaterialSlotName, nullptr, ImportedMaterialIndex);
+				UpdateOrAddMaterial(MaterialSlotName, ImportedMaterialSlotName, nullptr, ImportedMaterialIndex);
 				continue;
 			}
 
 			UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(MaterialFactoryNodeReferenceObject.ResolveObject());
-			UpdateOrAddMaterial(MaterialSlotName, MaterialInterface ? MaterialInterface : nullptr, ImportedMaterialIndex);
+			UpdateOrAddMaterial(MaterialSlotName, ImportedMaterialSlotName, MaterialInterface ? MaterialInterface : nullptr, ImportedMaterialIndex);
 		}
 	}
 
@@ -1541,13 +1579,7 @@ namespace UE::Interchange::Private::MeshHelper
 		for (TPair<FString, TArray<FString>>& NamePerUIDs : KeysPerName)
 		{
 			const FString& MorphTargetNameBase = NamePerUIDs.Key;
-			FName MorphTargetName(UE::Interchange::MakeSanitizedName(MorphTargetNameBase));
-
-			for (int32 Suffix = 1; UsedMorphTargetNames.Contains(MorphTargetName); Suffix++)
-			{
-				MorphTargetName = FName(MorphTargetName, Suffix);
-			}
-			UsedMorphTargetNames.Add(MorphTargetName);
+			const FName MorphTargetName = MakeUniqueNameInSet(FName(UE::Interchange::MakeSanitizedName(MorphTargetNameBase)), UsedMorphTargetNames);
 
 			if (MorphTargetName != MorphTargetNameBase)
 			{
