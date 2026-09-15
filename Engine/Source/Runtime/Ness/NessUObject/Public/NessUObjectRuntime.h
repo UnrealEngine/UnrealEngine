@@ -62,6 +62,9 @@ struct FCommonTypenameIds
 	
 	FConcreteTypenameId			Optional;
 	FConcreteTypenameId			Map;
+	// Distinct from Map so a CPF_ExperimentalOverridableLogic map doesn't share a type identity
+	// with a plain map of the same Key/Value types.
+	FConcreteTypenameId			OverridableMap;
 	FConcreteTypenameId			Set;
 	FConcreteTypenameId			Pair;
 	FConcreteTypenameId			LeafArray;

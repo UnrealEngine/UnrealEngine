@@ -4,6 +4,7 @@
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessBind.h"
 #include "NessUObjectRuntime.h"
+#include "NessUObjectBindingsInternal.h"
 #include "Containers/Array.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/Class.h"
@@ -107,7 +108,13 @@ static void RestoreProperty(FProperty* Property,
 
 	// Properties with the ExperimentalOverridableLogic flag have already been restored
 	// during loading via a custom binding.
-	bool bSkipOverride = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+	// Note: some tests (OverridableSerializationTest) use ExperimentalOverridableLogic
+	// on properties that are not currently fully supported (e.g., non-object arrays,
+	// object properties, etc). Do not skip on those test-only cases, since their overrides
+	// were not handled via any custom bindings.
+	bool bSkipOverride = Type.IsStruct()
+						&& Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic)
+						&& (Property->IsA<FArrayProperty>() || Property->IsA<FMapProperty>());
 
 	EOverriddenPropertyOperation Op = EOverriddenPropertyOperation::Replace;
 
@@ -123,7 +130,15 @@ static void RestoreProperty(FProperty* Property,
 
 			if (!bSkipOverride)
 			{
-				Op = DetermineOverrideOperation(SubStructView, Ctx);
+				// Note that non-overridable array properties and non-object overridable array
+				// properties are ranges. We treat every other non-overridable container as
+				// a replace operation.
+				bool bIsContainer = Property->IsA<FMapProperty>() || Property->IsA<FSetProperty>();
+
+				if (!bIsContainer)
+				{
+					Op = DetermineOverrideOperation(SubStructView, Ctx);
+				}
 			}
 		}
 		break;
@@ -139,7 +154,7 @@ static void RestoreProperty(FProperty* Property,
 
 		Overrides.RestoreOverriddenPropertyOperation(Op, &PropertyChain, Property);
 
-		if (Type.GetKind() == EMemberKind::Struct)
+		if (Type.IsStruct())
 		{
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{

@@ -784,7 +784,9 @@ void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView S
 		if (Members.HasMore())
 		{
 			checkSlow(Members.PeekNameUnchecked() == GUE.Members.Insert);
-			InsertSetItems(Binding, Dst, Members.GrabRange());
+			FRangeLoadView InsertRange = Members.GrabRange();
+			InsertSetItems(Binding, Dst, InsertRange);
+			Binding.RestoreOverrides(Dst, InsertRange, Overrides, EOverriddenPropertyOperation::Add);
 		}
 	}
 	else

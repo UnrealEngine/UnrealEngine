@@ -18,6 +18,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 
@@ -67,6 +68,16 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
+	// Placeholder objects have a dynamically synthesized class that has nothing to do with the schema the 
+	// data was saved against. Skip them for now.
+	// Todo: handle placeholders in a better way so that we don't look at unrelated schemas (we might need
+	// to do some impersonation as well).
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
+	{
+		SkippedCount.fetch_add(1, std::memory_order_relaxed);
+		return false;
+	}
+
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
 
@@ -111,6 +122,12 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 
 bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 {
+	// See the matching check in the previous call of IsPropertyBagPlaceholderObject.
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
+	{
+		return false;
+	}
+
 	if (Object == nullptr)
 	{
 		return true;

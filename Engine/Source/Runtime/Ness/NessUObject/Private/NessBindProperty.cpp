@@ -216,8 +216,15 @@ private:
 		FBindId PairId = Pair.InnermostId.Get().AsStructBindId();
 
 		bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
-		return bFreezable	? BindAsRange(Property, GUE.Factories->Maps.BindFreezable(Property, PairId, {Key, Value, Pair}), Pair)
-							: BindAsStruct(Property, GUE.Factories->Maps.BindNormal(Property, PairId, {Key, Value, Pair}));
+		if (bFreezable)
+		{
+			return BindAsRange(Property, GUE.Factories->Maps.BindFreezable(Property, PairId, {Key, Value, Pair}), Pair);
+		}
+
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+		FBindId BoundId = bIsOverridable	? GUE.Factories->OverridableMaps.Bind(Property, PairId, {Key, Value, Pair})
+											: GUE.Factories->Maps.BindNormal(Property, PairId, {Key, Value, Pair});
+		return BindAsStruct(Property, BoundId);
 	}
 	inline FMemberBinding BindSet(FSetProperty* Property)
 	{
@@ -438,7 +445,9 @@ void UnbindPair(FBindId PairId, FMapProperty* Prop)
 void UnbindMap(FStructMemberBinding MemberStruct, FMapProperty* Prop)
 {
 	// Normal / Overridable
-	FBindId PairId = GUE.Factories->Maps.UnbindNormal(MemberStruct.Id);
+	FBindId PairId = Prop->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic)
+		? GUE.Factories->OverridableMaps.Unbind(Prop, MemberStruct.Id)
+		: GUE.Factories->Maps.UnbindNormal(MemberStruct.Id);
 	UnbindPair(PairId, Prop);
 }
 

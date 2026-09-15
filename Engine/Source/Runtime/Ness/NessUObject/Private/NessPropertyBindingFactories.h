@@ -118,6 +118,7 @@ struct FPropertyBindingFactories
 	FOverridableArrayBindings			OverridableArrays;
 	FSetBindings						Sets;
 	FMapBindings						Maps;
+	FOverridableMapBindings				OverridableMaps;
 	FPairBindings						Pairs;
 	FOptionalBindings					Optionals;
 	FInterfaceBindings					Interfaces;

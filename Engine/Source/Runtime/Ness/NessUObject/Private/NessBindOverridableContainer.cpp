@@ -5,10 +5,101 @@
 #include "NessBindContainerHelper.h"
 #include "NessUObjectBindingsInternal.h"
 #include "Logging/StructuredLog.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Ness
 {
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FOverridableMapBindings::~FOverridableMapBindings()
+{
+	for (TPair<FBindId, FRefCountedMap>& Cached : Bindings)
+	{
+		delete Cached.Value.Binding;
+	}
+}
+
+FBindId FOverridableMapBindings::Bind(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+{
+	// Index custom delta binding struct name
+	FBothStructId BothMap;
+	TArray<FInnerStruct, TInlineAllocator<3>> Inners;
+	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
+	{
+		FBothType BothKey = Members.Key.IndexParameterName(GUE.Names);
+		FBothType BothValue = Members.Value.IndexParameterName(GUE.Names);
+		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
+		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
+		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
+		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, BindParams)) };
+		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, DeclParams)) };
+		BothMap = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
+
+		if (BothKey.IsLowered())
+		{
+			FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
+			Inners.Emplace(GUE.Members.Assign, PairId);
+			Inners.Emplace(GUE.Members.Remove, KeyId);
+			Inners.Emplace(GUE.Members.Insert, PairId);
+		}
+		else
+		{
+			Inners.Emplace(GUE.Members.Assign, PairId);
+			Inners.Emplace(GUE.Members.Insert, PairId);
+		}
+
+		Inners.Emplace(GUE.Members.Modify, PairId);
+	}
+	else
+	{
+		checkf(!Members.Key.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
+		checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
+
+		FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
+		TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
+		FType MapParams[2] = { PairParams[0], PairParams[1] };
+		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, MapParams)) };
+		FDualStructId Dual{GUE.Names.IndexStruct(Type)};
+		BothMap = { Dual, Dual };
+	}
+
+	if (FRefCountedMap* Cached = Bindings.Find(BothMap.BindId))
+	{
+		++Cached->Binding->RefCount;
+		return BothMap.BindId;
+	}
+
+	// Todo: clone and leak a factory owned property (the creating class may go out of scope)
+	FMapProperty* Clone = CastFieldChecked<FMapProperty>(FField::Duplicate(Property, GetTransientPackage()));
+	// PostDuplicate copies the layout and inner properties, but not the allocator flags.
+	Clone->MapFlags = Property->MapFlags;
+
+	FRefCountedCustomBinding* Custom = nullptr;
+	MakeMapBinding(Clone, Members, &BothMap, Inners, /* out */ &Custom);
+	Bindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, false});
+	return BothMap.BindId;
+}
+
+FBindId FOverridableMapBindings::Unbind(FMapProperty*, FBindId CustomId)
+{
+	FRefCountedMap& Cached = Bindings.FindChecked(CustomId);
+	FBindId PairId = Cached.PairId;
+	if (--Cached.Binding->RefCount == 0)
+	{
+		// Todo: leak, load plans reference the binding directly and blueprint regeneration
+		// drops mid-load, corrupting live batches. Leak it until load plans are handled
+		//delete Cached.Binding;
+		GUE.Customs.DropStruct(CustomId);
+		if (Cached.bDefaultsBound)
+		{
+			GUE.Defaults.Drop(CustomId);
+		}
+		Bindings.Remove(CustomId);
+	}
+	return PairId;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -94,11 +185,21 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 
 		if (const UObject** Obj = (const UObject**)Elem)
 		{
+			// Mirrors FArrayProperty::SerializeItem's IsEquivalent logic.
+			auto IsEquivalent = [](const UObject* A, const UObject* B)
+			{
+				if (A == B)
+				{
+					return true;
+				}
+				return A && B && A->GetFName() == B->GetFName() && A->GetClass() == B->GetClass();
+			};
+
 			for (int32 Idx = 0; Idx < Num; ++Idx)
 			{
 				UObject** TestObj = (UObject**)Array.GetData(Idx, Layout);
 
-				if (TestObj && *TestObj == *Obj)
+				if (TestObj && IsEquivalent(*TestObj, *Obj))
 				{
 					Result = Idx;
 					break;
@@ -221,20 +322,32 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 				for (FStructLoadView Item : Items.AsStructs())
 				{
 					LoadStruct(Tmp, Item);
-					int32 Idx = FindIndex(Array, Tmp);
 
-					if (Idx != INDEX_NONE && Idx != TmpIdx)
+					UObject** SubObjectPtr = nullptr;
+
+					// The list of removed overrides is comprised of archetype sub-objects
+					// which do not live under an object's own array so we use them directly.
+					if (Operation == EOverriddenPropertyOperation::Remove)
 					{
-						UObject** SubObject = (UObject**)Array.GetData(Idx, Layout);
+						SubObjectPtr = (UObject**)Tmp;
+					}
+					else
+					{
+						int32 Idx = FindIndex(Array, Tmp);
 
-						if (*SubObject)
+						if (Idx != INDEX_NONE && Idx != TmpIdx)
 						{
-							// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
-							if (FOverriddenPropertyNode* ArrayNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Array))
-							{
-								// Rebuild the overridden info
-								Overrides->RestoreSubObjectOperation(Operation, *ArrayNode, *SubObject);
-							}
+							SubObjectPtr = (UObject**)Array.GetData(Idx, Layout);
+						}
+					}
+
+					if (SubObjectPtr && *SubObjectPtr)
+					{
+						// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+						if (FOverriddenPropertyNode* ArrayNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Array))
+						{
+							// Rebuild the overridden info
+							Overrides->RestoreSubObjectOperation(Operation, *ArrayNode, *SubObjectPtr);
 						}
 					}
 				}
@@ -411,7 +524,10 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 	{
 		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
 		// Items are loaded directly into a temporary entry at the end of the array
-		// and then removed if a duplicate existed.
+		// and then removed if a duplicate existed. When FindIndex resolves to an
+		// existing slot (exact match or archetype/name-equivalent match), that slot
+		// is overwritten with the freshly-loaded item (mirrors FArrayProperty::SerializeItem's
+		// SetObjectPropertyValue).
 
 		int32 TmpIdx;
 		void* Tmp = AddItem(Dst, /* out */ TmpIdx);
@@ -423,6 +539,10 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 			if (FoundIdx == TmpIdx)
 			{
 				Tmp = AddItem(Dst, /* out */ TmpIdx);
+			}
+			else
+			{
+				Inner.Property->CopyCompleteValue(Dst.GetData(FoundIdx, Layout), Tmp);
 			}
 		}
 

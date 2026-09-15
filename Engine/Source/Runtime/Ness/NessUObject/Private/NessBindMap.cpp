@@ -21,8 +21,11 @@ FMapBindings::~FMapBindings()
 	}
 }
 
+namespace
+{
+
 template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-FRefCountedItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	if (BothMap == nullptr) // Freezable maps aren't delta serialized
 	{
@@ -51,7 +54,7 @@ FRefCountedItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemb
 }
 
 template<EPropertyKind KeyKind>
-FRefCountedItemRangeBinding* FMapBindings::New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	switch (GetPropertyKind(Members.Value))
 	{
@@ -68,7 +71,9 @@ FRefCountedItemRangeBinding* FMapBindings::New2(FMapProperty* Property, FMapMemb
 	}
 }
 
-FRefCountedItemRangeBinding* FMapBindings::New(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+} // anonymous namespace
+
+FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	switch (GetPropertyKind(Members.Key))
 	{
@@ -87,8 +92,6 @@ FRefCountedItemRangeBinding* FMapBindings::New(FMapProperty* Property, FMapMembe
 
 FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
 {
-	const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
-
 	// Index custom delta binding struct name
 	FBothStructId BothMap;
 	TArray<FInnerStruct, TInlineAllocator<3>> Inners;
@@ -114,11 +117,6 @@ FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMem
 		{
 			Inners.Emplace(GUE.Members.Assign, PairId);
 			Inners.Emplace(GUE.Members.Insert, PairId);
-		}
-
-		if (bIsOverridable)
-		{
-			Inners.Emplace(GUE.Members.Modify, PairId);
 		}
 	}
 	else
@@ -146,8 +144,8 @@ FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMem
 	Clone->MapFlags = Property->MapFlags;
 
 	FRefCountedCustomBinding* Custom = nullptr;
-	New(Clone, Members, &BothMap, Inners, /* out */ &Custom);
-	NormalBindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, !bIsOverridable});
+	MakeMapBinding(Clone, Members, &BothMap, Inners, /* out */ &Custom);
+	NormalBindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, /*bDefaultsBound*/true});
 	return BothMap.BindId;
 }
 
@@ -159,7 +157,7 @@ FRangeBinding FMapBindings::BindFreezable(FMapProperty* Property, FBindId PairId
 		return FRangeBinding(**Cached, DefaultRangeMax);
 	}
 
-	FRefCountedItemRangeBinding* Binding = New(Property, Members, nullptr, {}, nullptr);
+	FRefCountedItemRangeBinding* Binding = MakeMapBinding(Property, Members, nullptr, {}, nullptr);
 	FrozenBindings.Emplace(PairId, Binding);
 	return FRangeBinding(*Binding, DefaultRangeMax);
 }

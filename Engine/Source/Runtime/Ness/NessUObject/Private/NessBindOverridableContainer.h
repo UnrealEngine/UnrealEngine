@@ -27,6 +27,28 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FOverridableMapBindings
+{
+	struct FRefCountedMap
+	{
+		FRefCountedCustomBinding* Binding;
+		FBindId					  PairId;
+		bool					  bDefaultsBound;
+	};
+
+	TMap<FBindId, FRefCountedMap> Bindings;
+
+public:
+	~FOverridableMapBindings();
+
+	FBindId Bind(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+
+	// Returns the pair id the dropped binding referenced so the caller can release it
+	FBindId Unbind(FMapProperty* Property, FBindId CustomId);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 // Todo: Temporary utilities that allow us to access overridable serialization state with just a pointer
 // to property data. These should be replaced by keeping track of the current override node.
 
@@ -205,6 +227,56 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 		}
 	}
 
+	inline void RestoreMapProperty(const FScriptMap& Map, const void* Key, EOverriddenPropertyOperation Operation, FOverriddenPropertySet& Overrides) const
+	{
+		// Note: when this function is called in a loop, we still need to fetch the MapNode 
+		// on every iteration as the previous iteration might have reallocated the node.
+		if (FOverriddenPropertyNode* MapNode = RestoreOverriddenOperation(Overrides, EOverriddenPropertyOperation::Modified, &Map))
+		{
+			FOverriddenPropertyNodeID KeyID = FOverriddenPropertyNodeID::FromMapKey(MapProperty->GetKeyProperty(), Key);
+			Overrides.RestoreSubPropertyOperation(Operation, *MapNode, KeyID);
+		}
+	}
+
+	// The "Remove" member is declared with KeysSpec, i.e. it's a range of bare
+	// keys, not Key/Value pairs - unlike Assign/Insert/Modify, which use PairsSpec.
+	inline void RestoreRemovedKeys(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet& Overrides) const
+	{
+		using LeafType = EquivalentLeafType<KeyKind>;
+		for (LeafType Item : CastAs<LeafType>(Src.AsLeaves()))
+		{
+			RestoreMapProperty(Map, &Item, EOverriddenPropertyOperation::Remove, Overrides);
+		}
+	}
+
+	inline void RestoreRemovedKeys(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet& Overrides) const requires (KeyKind == EPropertyKind::Range)
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(InnerKey.Size);
+		void* Tmp = Buffer.GetData();
+		InnerKey.InitItem(Tmp);
+		for (FRangeLoadView Item : Src.AsRanges())
+		{
+			LoadRange(Tmp, Item, KeyRange.InnerBindings);
+			RestoreMapProperty(Map, Tmp, EOverriddenPropertyOperation::Remove, Overrides);
+		}
+		InnerKey.DestroyItem(Tmp);
+	}
+
+	inline void RestoreRemovedKeys(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet& Overrides) const requires (KeyKind == EPropertyKind::Struct)
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(InnerKey.Size);
+		void* Tmp = Buffer.GetData();
+		InnerKey.InitItem(Tmp);
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			RestoreMapProperty(Map, Tmp, EOverriddenPropertyOperation::Remove, Overrides);
+		}
+		InnerKey.DestroyItem(Tmp);
+	}
+
 	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src,
 								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
 	{
@@ -214,8 +286,14 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 			{
 				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Map);
 			}
+			else if (Operation == EOverriddenPropertyOperation::Remove)
+			{
+				if (!Src.IsEmpty())
+				{
+					RestoreRemovedKeys(Map, Src, *Overrides);
+				}
+			}
 			else if (Operation == EOverriddenPropertyOperation::Add ||
-					 Operation == EOverriddenPropertyOperation::Remove ||
 					 Operation == EOverriddenPropertyOperation::Modified)
 			{
 				TArray<uint8, TInlineAllocator<64>> Buffer;
@@ -233,13 +311,7 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 					for (FStructLoadView Struct : Structs)
 					{
 						LoadStruct(Tmp, Struct);
-
-						// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
-						if (FOverriddenPropertyNode* MapNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Map))
-						{
-							FOverriddenPropertyNodeID KeyID = FOverriddenPropertyNodeID::FromMapKey(MapProperty->GetKeyProperty(), Tmp);
-							Overrides->RestoreSubPropertyOperation(Operation, *MapNode, KeyID);
-						}
+						RestoreMapProperty(Map, Tmp, Operation, *Overrides);
 					}
 				}
 

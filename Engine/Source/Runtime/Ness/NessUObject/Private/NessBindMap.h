@@ -336,6 +336,11 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Constructs the per-key/value-shape range or custom binding for a map property.
+FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FMapBindings
 {
 	struct FRefCountedMap
@@ -348,14 +353,6 @@ class FMapBindings
 	// Cached bindings shared per key/value shape, released when the last bound property unbinds
 	TMap<FBindId, FRefCountedMap>				NormalBindings;
 	TMap<FBindId, FRefCountedItemRangeBinding*>	FrozenBindings;
-
-	template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-	static FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
-
-	template<EPropertyKind KeyKind>
-	FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
-
-	FRefCountedItemRangeBinding* New(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
 
 public:
 	~FMapBindings();

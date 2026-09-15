@@ -39,6 +39,7 @@
 #include "UObject/LinkerSave.h"
 #include "UObject/NameBatchSerialization.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UObjectIterator.h"
@@ -1226,7 +1227,13 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 	}
 
 	FLinkerLoad* Linker = Object->GetLinker();
-	check(Linker != nullptr);
+	if (Linker == nullptr)
+	{
+		// InstanceDataObject objects are transient and have no linker of their own.
+		checkf(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
+			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
+		return false;
+	}
 
 	FLoadingHooks* Hooks = EnsureBegin(Object);
 	if (!Hooks)
@@ -1250,7 +1257,13 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 	}
 
 	FLinkerLoad* Linker = Object->GetLinker();
-	check(Linker != nullptr);
+	if (Linker == nullptr)
+	{
+		// InstanceDataObject objects are transient and have no linker of their own.
+		checkf(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
+			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
+		return false;
+	}
 
 	FLoadingHooks* Hooks = EnsureBegin(Object);
 	const bool bLoaded = Hooks && Hooks->OnSerializeProperties(*Archive, Object);
@@ -2127,6 +2140,7 @@ int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDr
 FLinkerSandbox& GetTestPackageSandbox()
 {
 	static FLinkerSandbox GTestPackageSandbox;
+	checkf(IsNessCommandlineEnabled(), TEXT("Using Ness test packages requires the '-ness' command line argument."));
 	return GTestPackageSandbox;
 }
 #endif
