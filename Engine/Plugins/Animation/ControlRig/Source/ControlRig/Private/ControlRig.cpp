@@ -1419,7 +1419,7 @@ bool UControlRig::Execute(const FName& InEventName)
 
 				if(!bPostConstructionEventInQueue)
 				{
-					Hierarchy->GetController()->SetHierarchySelection(SelectionBeforeInit);
+					RestoreSelectionBeforeInit();
 					ApplyElementOverrides();
 					EmitPostConstructionEventFinished();
 				}
@@ -1448,6 +1448,11 @@ bool UControlRig::Execute(const FName& InEventName)
 
 		// synchronize the selection now with the new hierarchy after running construction
 		SendSelectionBeforeInitNotifications();
+
+		if(!bPostConstructionEventInQueue)
+		{
+			SelectionBeforeInit.Reset();
+		}
 	}
 	else
 	{
@@ -1490,9 +1495,10 @@ bool UControlRig::Execute(const FName& InEventName)
 			TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Execute_Internal_PostConstruction);
 			{
 				TGuardValue<bool> DisableSelectionNotifications(Hierarchy->GetController(true)->bSuspendSelectionNotifications, true);
-				Hierarchy->GetController()->SetHierarchySelection(SelectionBeforeInit);
+				RestoreSelectionBeforeInit();
 			}
 			SendSelectionBeforeInitNotifications();
+			SelectionBeforeInit.Reset();
 			Hierarchy->PostConstruction();
 			ApplyElementOverrides();
 			EmitPostConstructionEventFinished();
@@ -2380,7 +2386,11 @@ FRigControlElement* UControlRig::FindControl(const FName& InControlName) const
 
 bool UControlRig::IsConstructionModeEnabled() const
 {
-	return EventQueueToRun.Num() == 1 && EventQueueToRun.Contains(FRigUnit_PrepareForExecution::EventName);
+	// construction mode is a property of the configured queue rather than of the one in flight.
+	// EventQueueToRun is derived from EventQueue by AdaptEventQueueForEvaluate and by the run once
+	// events, so it carries more than the construction event for a rig implementing post construction,
+	// and it is empty outside of an evaluation, which is where every editor side caller asks.
+	return EventQueue.Num() == 1 && EventQueue.Contains(FRigUnit_PrepareForExecution::EventName);
 }
 
 FTransform UControlRig::SetupControlFromGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform)
@@ -2582,7 +2592,11 @@ bool UControlRig::SetControlGlobalTransform(const FName& InControlName, const FT
 #if WITH_EDITOR
 		if(bRecordSelectionPoseForConstructionMode)
 		{
-			SelectionPoseForConstructionMode.FindOrAdd(FRigElementKey(InControlName, ERigElementType::Control)) = GlobalTransform;
+			FRigControlElement* ControlToRecord = FindControl(InControlName);
+			if(ControlToRecord == nullptr || !DynamicHierarchy->GetControlSettingsTopology(ControlToRecord).bIsTransientControl)
+			{
+				SelectionPoseForConstructionMode.FindOrAdd(FRigElementKey(InControlName, ERigElementType::Control)) = GlobalTransform;
+			}
 		}
 #endif
 		TransformType = ERigTransformType::InitialGlobal;
@@ -2832,10 +2846,30 @@ void UControlRig::EmitPostConstructionEventFinished()
 	}
 }
 
+void UControlRig::RestoreSelectionBeforeInit()
+{
+	if(SelectionBeforeInit.IsEmpty())
+	{
+		return;
+	}
+
+	GetHierarchy()->GetController()->SetHierarchySelection(SelectionBeforeInit);
+}
+
 void UControlRig::SendSelectionBeforeInitNotifications()
 {
+	if(SelectionBeforeInit.IsEmpty())
+	{
+		return;
+	}
+
 	URigHierarchy* Hierarchy = GetHierarchy();
-	const TArray<FRigHierarchyKey>& CurrentSelection = Hierarchy->GetSelectedHierarchyKeys();
+
+	// this has to be a copy rather than a view onto the hierarchy's selection - the notifications below
+	// re-enter the editor, which pushes the tree's selection back through SetHierarchySelection and
+	// mutates that array while we are still iterating it.
+	const TArray<FRigHierarchyKey> CurrentSelection = Hierarchy->GetSelectedHierarchyKeys();
+
 	for(const FRigHierarchyKey& SelectedHierarchyKey : CurrentSelection)
 	{
 		if(!SelectionBeforeInit.Contains(SelectedHierarchyKey))
@@ -2949,6 +2983,7 @@ void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotificati
 		case ERigHierarchyNotification::ElementDeselected:
 		{
 			bool bClearTransientControls = true;
+			bool bIsTransientControl = false;
 			if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
 				const bool bSelected = InNotification == ERigHierarchyNotification::ElementSelected;
@@ -2957,7 +2992,8 @@ void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotificati
 				OnControlSelected_BP.Broadcast(this, *ControlElement, bSelected);
 
 				const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
-				bClearTransientControls = !ControlSettings.bIsTransientControl;
+				bIsTransientControl = ControlSettings.bIsTransientControl;
+				bClearTransientControls = !bIsTransientControl;
 			}
 
 #if WITH_EDITOR
@@ -2965,7 +3001,7 @@ void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotificati
 			{
 				if(InSubject.ElementKey.Type == ERigElementType::Control)
 				{
-					if(InNotification == ERigHierarchyNotification::ElementSelected)
+					if(InNotification == ERigHierarchyNotification::ElementSelected && !bIsTransientControl)
 					{
 						SelectionPoseForConstructionMode.FindOrAdd(InSubject.ElementKey) = InHierarchy->GetGlobalTransform(InSubject.ElementKey);
 					}
@@ -3215,13 +3251,9 @@ FName UControlRig::AddTransientControl(const FRigElementKey& InElement)
 	switch (InElement.Type)
 	{
 		case ERigElementType::Bone:
-		{
-			Parent = DynamicHierarchy->GetFirstParent(InElement);
-			break;
-		}
 		case ERigElementType::Null:
 		{
-			Parent = InElement;
+			Parent = DynamicHierarchy->GetFirstParent(InElement);
 			break;
 		}
 		default:
@@ -3537,6 +3569,12 @@ void UControlRig::ApplySelectionPoseForConstructionMode(const FName& InEventName
 	for(const TPair<FRigElementKey, FTransform>& Pair : SelectionPoseForConstructionMode)
 	{
 		const FName ControlName = Pair.Key.Name;
+
+		if(FindControl(ControlName) == nullptr)
+		{
+			continue;
+		}
+
 		const FRigControlValue Value = GetControlValueFromGlobalTransform(ControlName, Pair.Value, ERigTransformType::InitialGlobal);
 		SetControlValue(ControlName, Value, true, ControlValueContext, false, false, false);
 	}

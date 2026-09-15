@@ -159,6 +159,7 @@ FControlRigBaseEditor::FControlRigBaseEditor()
 	, ModularRigHierarchyTabCount(0)
 	, bIsConstructionEventRunning(false)
 	, LastHierarchyVersion(TNumericLimits<uint32>::Max())
+	, LastDisplayedTopologyHash(TNumericLimits<uint32>::Max())
 	, bRefreshDirectionManipulationTargetsRequired(false)
 {
 	SchematicModel = MakeShared<FControlRigSchematicModel>();
@@ -1259,6 +1260,7 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 		DebuggedControlRig->ControlModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleOnControlModified);
 		
 		LastHierarchyVersion = TNumericLimits<uint32>::Max();
+		LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 
 		if(EditorSkelComp)
 		{
@@ -6875,16 +6877,24 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 			FRigControlValue ControlValue = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Current);
 			const FRigElementKey ElementKey = UControlRig::GetElementKeyFromTransientControl(ControlElement->GetKey());
 
+			// the transaction does not capture hierarchy transforms, only the transform undo stack does,
+			// and the asset hierarchy is the one that has to carry it - the debugged hierarchy is derived
+			// again from it. without this a gizmo drag records nothing and undo has no work to do.
+			static constexpr bool bInitial = false;
+			static constexpr bool bAffectChildren = true;
+			static constexpr bool bSetupUndo = true;
+
 			if (ElementKey.Type == ERigElementType::Bone)
 			{
 				const FTransform CurrentValue = ControlValue.Get<FRigControlValue::FTransform_Float>().ToTransform();
 				const FTransform Transform = CurrentValue * Hierarchy->GetControlOffsetTransform(ControlElement, ERigTransformType::CurrentLocal);
-				Blueprint->GetHierarchy()->SetLocalTransform(ElementKey, Transform);
+
+				Blueprint->GetHierarchy()->SetLocalTransform(ElementKey, Transform, bInitial, bAffectChildren, bSetupUndo);
 				Hierarchy->SetLocalTransform(ElementKey, Transform);
 
 				if (IsConstructionModeEnabled())
 				{
-					Blueprint->GetHierarchy()->SetInitialLocalTransform(ElementKey, Transform);
+					Blueprint->GetHierarchy()->SetInitialLocalTransform(ElementKey, Transform, bAffectChildren, bSetupUndo);
 					Hierarchy->SetInitialLocalTransform(ElementKey, Transform);
 				}
 				else
@@ -6895,11 +6905,12 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 			else if (ElementKey.Type == ERigElementType::Null)
 			{
 				const FTransform GlobalTransform = GetControlRig()->GetControlGlobalTransform(ControlElement->GetFName());
-				Blueprint->GetHierarchy()->SetGlobalTransform(ElementKey, GlobalTransform);
+
+				Blueprint->GetHierarchy()->SetGlobalTransform(ElementKey, GlobalTransform, bInitial, bAffectChildren, bSetupUndo);
 				Hierarchy->SetGlobalTransform(ElementKey, GlobalTransform);
 				if (IsConstructionModeEnabled())
 				{
-					Blueprint->GetHierarchy()->SetInitialGlobalTransform(ElementKey, GlobalTransform);
+					Blueprint->GetHierarchy()->SetInitialGlobalTransform(ElementKey, GlobalTransform, bAffectChildren, bSetupUndo);
 					Hierarchy->SetInitialGlobalTransform(ElementKey, GlobalTransform);
 				}
 			}
@@ -7133,11 +7144,25 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 		}
 	}
 	
-	const uint32 HierarchyVersion = InRig->GetHierarchy()->GetTopologyVersion();
+	// a Bone or Null selection adds a transient control and a deselection removes it again, which bumps
+	// the topology version without changing anything this task cares about. the structural hash that
+	// leaves transient controls out keeps the rebind and the details panel refresh off the pick path.
+	const URigHierarchy* HierarchyForTopology = InRig->GetHierarchy();
+	bool bTopologyChanged = false;
+	const uint32 HierarchyVersion = HierarchyForTopology->GetTopologyVersion();
 	if(LastHierarchyVersion != HierarchyVersion)
 	{
 		LastHierarchyVersion = HierarchyVersion;
-		
+
+		constexpr bool bIncludeTopologyVersion = false;
+		constexpr bool bIncludeTransientControls = false;
+		const uint32 TopologyHash = HierarchyForTopology->GetTopologyHash(bIncludeTopologyVersion, bIncludeTransientControls);
+		bTopologyChanged = LastDisplayedTopologyHash != TopologyHash;
+		LastDisplayedTopologyHash = TopologyHash;
+	}
+
+	if(bTopologyChanged)
+	{
 		auto Task = [this, InRig]()
 		{
 			CacheNameLists();

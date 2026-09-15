@@ -240,6 +240,7 @@ private:
 	bool bIsConstructionEventRunning;
 	bool bRestrictRefreshToMeshBones = false;
 	uint32 LastHierarchyVersion;
+	uint32 LastDisplayedTopologyHash;
 	TArray<FRigHierarchyKey> SelectionBeforeConstruction;
 	TMap<FRigElementKey, FModularRigResolveResult> DragRigResolveResults;
 

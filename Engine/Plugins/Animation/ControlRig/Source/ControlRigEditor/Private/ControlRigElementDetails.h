@@ -382,6 +382,9 @@ protected:
 	FDelegateHandle MetadataHandle;
 	TArray<TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
 
+	/** Interactions on the hierarchies which aren't owned by the rig covered by InteractionScopes. */
+	TArray<TUniquePtr<FRigHierarchyInteractionScope>> HierarchyInteractionScopes;
+
 	struct FSharedComponent
 	{
 		FRigComponentHandle Handle;

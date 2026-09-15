@@ -2826,8 +2826,9 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		const bool bCurrent = CurrentTransformType == ERigTransformElementDetailsTransform::Current; 
 		const bool bInitial = CurrentTransformType == ERigTransformElementDetailsTransform::Initial; 
 
+		UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetAsset()->GetObjectBeingDebugged());
 		bool bConstructionModeEnabled = false;
-		if (UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetAsset()->GetObjectBeingDebugged()))
+		if (DebuggedRig)
 		{
 			bConstructionModeEnabled = DebuggedRig->IsConstructionModeEnabled();
 		}
@@ -2849,9 +2850,15 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 			
 			if(bInitial || CurrentTransformType == ERigTransformElementDetailsTransform::Current)
 			{
+				const bool bAlsoWriteInitial = bConstructionModeEnabled && !bInitial && Key.Type != ERigElementType::Control;
+
 				if(bIsRelative)
 				{
 					HierarchyToUpdate->SetLocalTransform(Key, InTransform.ToFTransform(), bInitial, true, bSetupUndoRedo);
+					if(bAlsoWriteInitial)
+					{
+						HierarchyToUpdate->SetInitialLocalTransform(Key, InTransform.ToFTransform(), true, bSetupUndoRedo);
+					}
 
 					if(FRigControlElement* ControlElement = HierarchyToUpdate->Find<FRigControlElement>(Key))
 					{
@@ -2886,6 +2893,10 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				else
 				{
 					HierarchyToUpdate->SetGlobalTransform(Key, InTransform.ToFTransform(), bInitial, true, bSetupUndoRedo);
+					if(bAlsoWriteInitial)
+					{
+						HierarchyToUpdate->SetInitialGlobalTransform(Key, InTransform.ToFTransform(), true, bSetupUndoRedo);
+					}
 				}
 			}
 			else
@@ -2969,6 +2980,19 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				}
 			}
 		}
+
+		// a Bone or Null gizmo is a transient control, and it only samples the element it drives when it is
+		// created on selection. FTransientControlScope then carries that value across every construction reset,
+		// so without this the gizmo stays behind on the old transform - drawn as a second set of axes, and still
+		// the origin the next drag measures from.
+		if (bConstructionModeEnabled && DebuggedRig && Key.Type != ERigElementType::Control)
+		{
+			const FRigElementKey TransientControlKey(UControlRig::GetNameForTransientControl(Key), ERigElementType::Control);
+			if (DebuggedRig->GetHierarchy()->Contains(TransientControlKey))
+			{
+				DebuggedRig->SetTransientControlValue(Key);
+			}
+		}
 	};
 
 	TransformWidgetArgs.OnGetNumericValue_Lambda([Keys, GetCombinedTransform](
@@ -3005,6 +3029,14 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		return FirstValue;
 	});
 
+	// the transform stack merges the repeated writes of a drag into a single undo step, so a drag can afford to
+	// record every sample - and it has to, since the commit re-applies the value the drag already wrote and
+	// URigHierarchy::SetTransform records nothing when the value doesn't change. the limits are the exception:
+	// they take a full hierarchy snapshot per write, so they stay recorded on commit only.
+	const bool bSetupUndoRedoWhileDragging =
+		CurrentTransformType != ERigTransformElementDetailsTransform::Minimum &&
+		CurrentTransformType != ERigTransformElementDetailsTransform::Maximum;
+
 	TransformWidgetArgs.OnNumericValueChanged_Lambda(
 	[
 		Keys,
@@ -3012,7 +3044,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		IsComponentRelative,
 		GetSingleTransform,
 		SetSingleTransform,
-		HierarchyToChange
+		HierarchyToChange,
+		bSetupUndoRedoWhileDragging
 	](
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
@@ -3041,7 +3074,7 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 					HierarchyToChange->Modify();
 				}
 							
-				SetSingleTransform(Key, Transform, bIsRelative, false);
+				SetSingleTransform(Key, Transform, bIsRelative, bSetupUndoRedoWhileDragging);
 			}
 		}
 	});
@@ -3101,7 +3134,8 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				return;
 			}
 			
-			if (UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetAsset()->GetObjectBeingDebugged()))
+			UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetAsset()->GetObjectBeingDebugged());
+			if (DebuggedRig)
 			{
 				EControlRigInteractionType Type = EControlRigInteractionType::None;
 				switch (Component)
@@ -3119,6 +3153,22 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				}
 				
 				StrongThisPtr->InteractionScopes.Emplace(MakeUnique<FControlRigInteractionScope>(DebuggedRig));
+			}
+
+			// a drag writes the asset's hierarchy as well as the debugged rig's, and the scope above only
+			// covers the rig. without an interaction on the asset hierarchy every mouse sample would land as
+			// its own entry on that hierarchy's transform undo stack.
+			TArray<URigHierarchy*> HierarchiesToInteractWith;
+			HierarchiesToInteractWith.AddUnique(StrongThisPtr->PerElementInfos[0].GetHierarchy());
+			HierarchiesToInteractWith.AddUnique(StrongThisPtr->PerElementInfos[0].GetDefaultHierarchy());
+			if (DebuggedRig)
+			{
+				HierarchiesToInteractWith.Remove(DebuggedRig->GetHierarchy());
+			}
+
+			for (URigHierarchy* HierarchyToInteractWith : HierarchiesToInteractWith)
+			{
+				StrongThisPtr->HierarchyInteractionScopes.Emplace(MakeUnique<FRigHierarchyInteractionScope>(HierarchyToInteractWith));
 			}
 		});
 	TransformWidgetArgs.OnEndSliderMovement_Lambda(
@@ -3142,6 +3192,7 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 				DebuggedRig->ElementsBeingInteracted.Reset();
 			}
 			StrongThisPtr->InteractionScopes.Reset();
+			StrongThisPtr->HierarchyInteractionScopes.Reset();
 		});
 
 	TransformWidgetArgs.OnCopyToClipboard_Lambda([Keys, IsComponentRelative, ConformComponentRelative, GetSingleTransform](
