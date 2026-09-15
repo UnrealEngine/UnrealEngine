@@ -93,6 +93,8 @@
 // Per-frame counters for the proxy elision, meant to be read against r.Material.MIDRenderProxyCreationMode A/B captures.
 CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, MaterialInstance, true);
 
+extern TAutoConsoleVariable<bool> CVarMaterialAutoEnableNaniteAssemblyUsage;
+
 #if WITH_EDITOR
 static bool GCleanupTextureOverrides = true;
 static FAutoConsoleVariableRef CVarCleanupTextureOverrides(
@@ -4290,19 +4292,20 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 	}
 #endif
 
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage && NaniteAssembliesSupported())
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage &&
+		NaniteAssembliesSupported() && CVarMaterialAutoEnableNaniteAssemblyUsage.GetValueOnAnyThread())
 	{
 		const uint32 Nanite           = 1u << MATUSAGE_Nanite;
-	    const uint32 NaniteAssemblies = 1u << MATUSAGE_NaniteAssemblies;
+		const uint32 NaniteAssemblies = 1u << MATUSAGE_NaniteAssemblies;
 
 		// Only enable Nanite Assemblies if Nanite was overriden to enabled
-	    const bool bNaniteOverrideEnabled =
-		    (BasePropertyOverrides.bOverride_UsageFlags & Nanite) != 0 &&
+		const bool bNaniteOverrideEnabled =
+			(BasePropertyOverrides.bOverride_UsageFlags & Nanite) != 0 &&
 			(BasePropertyOverrides.UsageFlags           & Nanite) != 0;
-	    if (bNaniteOverrideEnabled)
+		if (bNaniteOverrideEnabled)
 		{
 			BasePropertyOverrides.bOverride_UsageFlags |= NaniteAssemblies;
-	        BasePropertyOverrides.UsageFlags           |= NaniteAssemblies;
+			BasePropertyOverrides.UsageFlags           |= NaniteAssemblies;
 		}
 	}
 }

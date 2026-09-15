@@ -136,6 +136,14 @@ static TAutoConsoleVariable<bool> CVarMaterialsDuplicateVerbatim(
 	TEXT("Default: false"),
 	ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarMaterialAutoEnableNaniteAssemblyUsage(
+	TEXT("r.Material.AutoEnableNaniteAssemblyUsage"),
+	true,
+	TEXT("When enabled (and Nanite Assemblies are supported by the project), materials and material instances saved before the Nanite Assemblies usage flag existed\n")
+	TEXT("will automatically enable that usage flag on load if their Nanite usage flag is enabled.\n")
+	TEXT("Default: true"),
+	ECVF_ReadOnly);
+
 #if WITH_EDITOR
 static bool GTextureStateInShaderMapHash = true;
 static FAutoConsoleVariableRef CVarTextureStateInShaderMapHash(
@@ -3137,13 +3145,14 @@ void UMaterial::Serialize(FArchive& Ar)
 		}
 	}
 
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage)
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NaniteAssemblyMaterialUsage &&
+		CVarMaterialAutoEnableNaniteAssemblyUsage.GetValueOnAnyThread())
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	    if (bUsedWithNanite && NaniteAssembliesSupported())
+		if (bUsedWithNanite && NaniteAssembliesSupported())
 		{
 			bUsedWithNaniteAssemblies = true;
-	    }
+		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
