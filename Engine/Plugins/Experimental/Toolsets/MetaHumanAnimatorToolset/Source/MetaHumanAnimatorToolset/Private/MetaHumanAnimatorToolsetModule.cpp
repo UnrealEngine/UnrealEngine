@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanAnimatorPerformanceTools.h"
+#include "MetaHumanAnimatorIdentityTools.h"
+
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -10,20 +12,25 @@ class FMetaHumanAnimatorToolsetModule final : public IModuleInterface
 public:
     virtual void StartupModule() override
     {
-        ToolsetClass = UMetaHumanAnimatorPerformanceTools::StaticClass();
-        UToolsetRegistry::RegisterToolsetClass(ToolsetClass);
+		PerformanceToolsetClass = UMetaHumanAnimatorPerformanceTools::StaticClass();
+		IdentityToolsetClass = UMetaHumanAnimatorIdentityTools::StaticClass();
+
+		UToolsetRegistry::RegisterToolsetClass(PerformanceToolsetClass);
+		UToolsetRegistry::RegisterToolsetClass(IdentityToolsetClass);
     }
 
     virtual void ShutdownModule() override
     {
         if (UObjectInitialized())
         {
-            UToolsetRegistry::UnregisterToolsetClass(ToolsetClass);
+			UToolsetRegistry::UnregisterToolsetClass(PerformanceToolsetClass);
+            UToolsetRegistry::UnregisterToolsetClass(IdentityToolsetClass);
         }
     }
 
 private:
-    TObjectPtr<UClass> ToolsetClass = nullptr;
+    TObjectPtr<UClass> PerformanceToolsetClass = nullptr;
+	TObjectPtr<UClass> IdentityToolsetClass = nullptr;
 };
 
 IMPLEMENT_MODULE(FMetaHumanAnimatorToolsetModule, MetaHumanAnimatorToolset)
