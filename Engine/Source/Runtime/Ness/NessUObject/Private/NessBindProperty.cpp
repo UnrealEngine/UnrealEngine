@@ -464,6 +464,41 @@ void UnbindOptional(FRangeMemberBinding MemberRange, FOptionalProperty* Prop)
 	GUE.Factories->Optionals.Unbind(MemberRange, Prop->GetValueProperty());
 }
 
+void UnbindStaticArray(FBindId Id, FProperty* Prop)
+{
+	if (!Prop)
+	{
+		return;
+	}
+	uint32 TotalSize = static_cast<uint32>(Prop->GetSize());
+	uint32 ElementSize = static_cast<uint32>(Prop->GetElementSize());
+	uint32 ArrayDim = TotalSize / ElementSize;
+	check(ArrayDim * ElementSize == TotalSize);
+	check(ArrayDim > 1);
+
+	// look up the static array schema
+	const FSchemaBinding& Schema = GUE.Schemas.GetStruct(Id);
+	FMemberVisitor It(Schema);
+	check(It.PeekType().IsRange() == ArrayDim > FStructDeclaration::MaxMembers);
+	switch (It.PeekKind())
+	{
+		case EMemberKind::Range:
+		{
+			FRangeMemberBinding Range = It.GrabRange();
+			UnbindMember(Range, Prop);
+			break;
+		}
+		case EMemberKind::Struct:
+		{
+			FStructMemberBinding Member = It.GrabStruct();
+			UnbindMember(Member, Prop);
+			break;
+		}
+
+	}
+	GUE.Factories->Arrays.UnbindStaticArray(Id, ArrayDim, ElementSize);
+}
+
 void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 {
 	// Ignore Super type member
@@ -471,6 +506,14 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 	{
 		return;
 	}
+
+	FType PropType = GUE.Names.Resolve(MemberStruct.Id);
+	if (IsStaticArrayType(PropType))
+	{
+		UnbindStaticArray(MemberStruct.Id, Prop);
+		return;
+	}
+
 	// Todo: determine from binding
 	uint64 Flags = Prop ? Prop->GetCastFlags() : 0;
 	if (HasAny<ContainerMask>(Flags))
@@ -503,18 +546,6 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 	}
 	// Todo: Unbind Verse Prop if needed once implemented
 	//else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
-
-	FType PropType = GUE.Names.Resolve(MemberStruct.Id);
-	if (IsStaticArrayType(PropType) && Prop)
-	{
-		uint32 TotalSize = static_cast<uint32>(Prop->GetSize());
-		uint32 ElementSize = static_cast<uint32>(Prop->GetElementSize());
-		uint32 ArrayDim = TotalSize / ElementSize;
-		check(ArrayDim * ElementSize == TotalSize);
-		check(ArrayDim > 1);
-
-		GUE.Factories->Arrays.UnbindBindStaticArray(MemberStruct.Id, ArrayDim, ElementSize);
-	}
 }
 
 void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)

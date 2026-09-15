@@ -275,7 +275,7 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 	}
 }
 
-void FArrayPropertyBindings::UnbindBindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize)
+void FArrayPropertyBindings::UnbindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize)
 {
 	// if the array dim is bigger than the max member declaration
 	// then the static array will be bound as a struct with one range binding

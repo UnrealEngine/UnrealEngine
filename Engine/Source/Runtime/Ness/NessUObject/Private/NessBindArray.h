@@ -100,7 +100,7 @@ public:
 	FDualStructId 					BindStaticArray(FMemberBinding Element, uint32 ArrayDim, uint32 ElementSize);
 
 	void		 					RangeUnbind(FRangeMemberBinding RangeMember, FArrayProperty* Property);
-	void		 					UnbindBindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize);
+	void		 					UnbindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize);
 };
 
 } // namespace UE::Ness
