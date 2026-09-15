@@ -47,6 +47,7 @@
 #include "Scene/InterchangeStaticMeshActorFactory.h"
 #include "SpecularProfile/InterchangeSpecularProfileFactory.h"
 #include "Texture/InterchangeDDSTranslator.h"
+#include "Texture/InterchangeOCIOLUTTranslator.h"
 #include "Texture/InterchangeIESTranslator.h"
 #include "Texture/InterchangeImageWrapperTranslator.h"
 #include "Texture/InterchangeJPGTranslator.h"
@@ -106,11 +107,13 @@ void FInterchangeImportModule::StartupModule()
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 
 		//Register the translators
-		//Scenes
+		// Editor-only translators
 #if WITH_EDITOR
 		UInterchangeFbxTranslator::CleanUpTemporaryFolder();
 		InterchangeManager.RegisterTranslator(UInterchangeFbxTranslator::StaticClass());
+		InterchangeManager.RegisterTranslator(UInterchangeOCIOLUTTranslator::StaticClass());
 #endif
+		//Scenes
 		InterchangeManager.RegisterTranslator(UInterchangeGLTFTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeOBJTranslator::StaticClass());
 
@@ -188,6 +191,3 @@ void FInterchangeImportModule::ShutdownModule()
 	UInterchangeManager::SetInterchangeImportEnabled(false);
 	UInterchangeFbxTranslator::CleanUpTemporaryFolder();
 }
-
-
-

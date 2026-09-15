@@ -93,7 +93,7 @@ protected:
 
 	UE_API UInterchangeTextureFactoryNode* CreateTextureFactoryNode(const UInterchangeTextureNode* TextureNode, const TSubclassOf<UInterchangeTextureFactoryNode>& FactorySubclass);
 
-	UE_API void PostImportTextureAssetImport(UObject* CreatedAsset, bool bIsAReimport);
+	UE_API void PostImportTextureAssetImport(UObject* CreatedAsset, bool bIsAReimport, bool bIsLookupTable = false);
 
 private:
 	UPROPERTY()

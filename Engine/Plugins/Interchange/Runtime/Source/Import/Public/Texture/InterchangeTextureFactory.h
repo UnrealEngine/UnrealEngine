@@ -20,6 +20,7 @@
 #define UE_API INTERCHANGEIMPORT_API
 
 class UInterchangeTextureFactoryNode;
+class UTexture;
 
 namespace UE::Interchange::Private::InterchangeTextureFactory
 {
@@ -81,6 +82,10 @@ private:
 	TOptional<FString> AlternateTexturePath;
 
 #if WITH_EDITORONLY_DATA
+	/** Keeps an existing LUT alive while registration is deferred until payload validation succeeds. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture> PendingLookupTableReimport;
+
 	//  The data for the source files will be stored here during the import
 	TArray<FAssetImportInfo::FSourceFile> SourceFiles;
 #endif // WITH_EDITORONLY_DATA

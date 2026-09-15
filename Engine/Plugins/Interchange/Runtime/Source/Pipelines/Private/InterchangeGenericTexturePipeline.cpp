@@ -6,6 +6,7 @@
 #include "Engine/Texture.h"
 #include "Engine/TextureCube.h"
 #include "Engine/TextureLightProfile.h"
+#include "Engine/VolumeTexture.h"
 #include "ImageUtils.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangeTexture2DArrayFactoryNode.h"
@@ -432,6 +433,36 @@ void UInterchangeGenericTexturePipeline::FilterPropertiesFromTranslatedData(UInt
 			HidePropertiesOfCategory(OuterMostPipeline, this, UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr));
 		}
 	}
+	else
+	{
+		bool bAllTexturesAreLookupTables = true;
+		for (const FString& TextureNodeUid : TmpTextureNodes)
+		{
+			const UInterchangeVolumeTextureNode* VolumeTextureNode = Cast<UInterchangeVolumeTextureNode>(InBaseNodeContainer->GetNode(TextureNodeUid));
+			bool bIsLookupTable = false;
+			if (!VolumeTextureNode
+				|| !VolumeTextureNode->GetIsLookupTable(bIsLookupTable)
+				|| !bIsLookupTable)
+			{
+				bAllTexturesAreLookupTables = false;
+				break;
+			}
+		}
+
+		if (bAllTexturesAreLookupTables)
+		{
+			if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
+			{
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bDetectNormalMapTexture));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bFlipNormalMapGreenChannel));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bImportUDIMs));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bDetectLongLatCubemap));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, FileExtensionsToImportAsLongLatCubemap));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bPreferCompressedSourceData));
+				HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bAllowNonPowerOfTwo));
+			}
+		}
+	}
 }
 
 void UInterchangeGenericTexturePipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
@@ -497,12 +528,74 @@ void UInterchangeGenericTexturePipeline::ExecutePostFactoryPipeline(const UInter
 		return;
 	}
 
-	PostImportTextureAssetImport(CreatedAsset, bIsAReimport);
+	bool bIsLookupTable = false;
+#if WITH_EDITOR
+	TArray<FString> TargetNodeUids;
+	Node->GetTargetNodeUids(TargetNodeUids);
+	for (const FString& TargetNodeUid : TargetNodeUids)
+	{
+		const UInterchangeVolumeTextureNode* VolumeNode = Cast<UInterchangeVolumeTextureNode>(BaseNodeContainer->GetNode(TargetNodeUid));
+		if (!VolumeNode)
+		{
+			continue;
+		}
+
+		if (!VolumeNode->GetIsLookupTable(bIsLookupTable))
+		{
+			continue;
+		}
+
+		if (bIsLookupTable)
+		{
+			UVolumeTexture* Texture = CastChecked<UVolumeTexture>(CreatedAsset);
+			const UInterchangeTextureFactoryNode* TextureNode = CastChecked<UInterchangeTextureFactoryNode>(Node);
+			uint8 CompressionSettings;
+			if (TextureNode->GetCustomCompressionSettings(CompressionSettings))
+			{
+				Texture->CompressionSettings = TextureCompressionSettings(CompressionSettings);
+			}
+			// Apply after the reimport strategy, before the texture build. LUT samples are data.
+			Texture->SRGB = false;
+			Texture->SourceColorSettings = FTextureSourceColorSettings();
+			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->LODGroup = TEXTUREGROUP_ColorLookupTable;
+			Texture->LODBias = 0;
+			Texture->MaxTextureSize = 0;
+			Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			Texture->ResizeDuringBuildX = 0;
+			Texture->ResizeDuringBuildY = 0;
+			Texture->Downscale = FPerPlatformFloat(1.0f);
+			Texture->NeverStream = true;
+			Texture->Filter = TF_Nearest;
+			Texture->AddressMode = TA_Clamp;
+			Texture->AdjustBrightness = 1.0f;
+			Texture->AdjustBrightnessCurve = 1.0f;
+			Texture->AdjustVibrance = 0.0f;
+			Texture->AdjustSaturation = 1.0f;
+			Texture->AdjustRGBCurve = 1.0f;
+			Texture->AdjustHue = 0.0f;
+			Texture->AdjustMinAlpha = 0.0f;
+			Texture->AdjustMaxAlpha = 1.0f;
+			Texture->bChromaKeyTexture = false;
+			Texture->bFlipGreenChannel = false;
+			Texture->bDoScaleMipsForAlphaCoverage = false;
+			Texture->CompositeTextureMode = CTM_Disabled;
+			break;
+		}
+	}
+#endif
+	PostImportTextureAssetImport(CreatedAsset, bIsAReimport, bIsLookupTable);
 }
 
 UInterchangeTextureFactoryNode* UInterchangeGenericTexturePipeline::HandleCreationOfTextureFactoryNode(const UInterchangeTextureNode* TextureNode)
 {
 	UClass* FactoryClass = UE::Interchange::Private::GetDefaultFactoryClassFromTextureNodeClass(TextureNode->GetClass());
+	const UInterchangeVolumeTextureNode* VolumeTextureNode = Cast<UInterchangeVolumeTextureNode>(TextureNode);
+	bool bIsLookupTable = false;
+	if (VolumeTextureNode)
+	{
+		VolumeTextureNode->GetIsLookupTable(bIsLookupTable);
+	}
 
 	// Handle the Texture2D as a TextureCube if we should
 	TOptional<FString> SourceFile = TextureNode->GetPayLoadKey();
@@ -538,6 +631,16 @@ UInterchangeTextureFactoryNode* UInterchangeGenericTexturePipeline::HandleCreati
 #endif
 
 	UInterchangeTextureFactoryNode* InterchangeTextureFactoryNode =  CreateTextureFactoryNode(TextureNode, FactoryClass);
+
+	if (bIsLookupTable && InterchangeTextureFactoryNode)
+	{
+		// Runtime precision is resolved by the factory after payload evaluation, before replacing source data.
+		InterchangeTextureFactoryNode->SetCustomAllowNonPowerOfTwo(true);
+		InterchangeTextureFactoryNode->SetCustomSRGB(false);
+		InterchangeTextureFactoryNode->SetCustomColorSpace(ETextureColorSpace::TCS_None);
+		InterchangeTextureFactoryNode->SetCustomFilter(uint8(TF_Nearest));
+		InterchangeTextureFactoryNode->SetCustomMipGenSettings(uint8(TMGS_NoMipmaps));
+	}
 
 	if (FactoryClass == UInterchangeTexture2DFactoryNode::StaticClass() && InterchangeTextureFactoryNode)
 	{
@@ -671,7 +774,7 @@ UInterchangeTextureFactoryNode* UInterchangeGenericTexturePipeline::CreateTextur
 	return TextureFactoryNode;
 }
 
-void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* CreatedAsset, bool bIsAReimport)
+void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* CreatedAsset, bool bIsAReimport, bool bIsLookupTable)
 {
 #if WITH_EDITOR
 
@@ -694,14 +797,15 @@ void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* C
 		FTextureCompilingManager::Get().FinishCompilation(MakeArrayView(&Texture, 1));
 	}
 
-	if(bFlipNormalMapGreenChannel && Texture->IsNormalMap())
+	// LUTs still need shared post-import work, but their samples must not be treated as normal maps.
+	if (!bIsLookupTable && bFlipNormalMapGreenChannel && Texture->IsNormalMap())
 	{
 		Texture->bFlipGreenChannel = true;
 	}
 
 	FTextureSource& Source = Texture->Source;
 
-	bool bRunNormapMapDetection = !bIsAReimport && bDetectNormalMapTexture && !Texture->IsNormalMap();
+	bool bRunNormapMapDetection = !bIsLookupTable && !bIsAReimport && bDetectNormalMapTexture && !Texture->IsNormalMap();
 
 	 // we probably got the info via Init() - if we didn't it's because it's compressed. Here we can decompress, so do it if needed.
 	bool bRunChannelScan = !Source.HasLayerColorInfo();
@@ -738,5 +842,3 @@ void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* C
 
 #endif //WITH_EDITOR
 }
-
-

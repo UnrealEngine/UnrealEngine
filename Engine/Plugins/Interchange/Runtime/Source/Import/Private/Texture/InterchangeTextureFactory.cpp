@@ -33,6 +33,7 @@
 #include "InterchangeTranslatorBase.h"
 #include "InterchangeVolumeTextureFactoryNode.h"
 #include "InterchangeVolumeTextureNode.h"
+#include "Math/Float16.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreStats.h"
 #include "Misc/Paths.h"
@@ -1990,6 +1991,23 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::BeginImp
 	}
 
 	ImportAssetResult.ImportedObject = Texture;
+#if WITH_EDITOR
+	if (!bCreatedAsset && !bSkipImport)
+	{
+		if (const UInterchangeVolumeTextureNode* const* VolumeNode = TextureNodeVariant.TryGet<const UInterchangeVolumeTextureNode*>())
+		{
+			bool bIsLookupTable = false;
+			if ((*VolumeNode)->GetIsLookupTable(bIsLookupTable) && bIsLookupTable)
+			{
+				// Defer registration until EndImport validates the payload and precision. Otherwise,
+				// completion would still run post-import pipelines on an existing LUT after failure.
+				// Keep the factory running; only this stage's result is excluded from registration.
+				PendingLookupTableReimport = Texture;
+				ImportAssetResult.bIsFactorySkipAsset = true;
+			}
+		}
+	}
+#endif
 	return ImportAssetResult;
 }
 
@@ -2198,6 +2216,53 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::EndImpor
 	if (UTexture* Texture = Cast<UTexture>(ExistingAsset))
 	{
 		ImportAssetResult.ImportedObject = Texture;
+
+#if WITH_EDITOR
+		UInterchangeTextureFactoryNode* TextureFactoryNode = Cast<UInterchangeTextureFactoryNode>(Arguments.AssetNode);
+		FString TranslatedNodeUid;
+		bool bIsLookupTable = false;
+		if (TextureFactoryNode && TextureFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedNodeUid))
+		{
+			if (const UInterchangeVolumeTextureNode* VolumeNode = Cast<UInterchangeVolumeTextureNode>(Arguments.NodeContainer->GetNode(TranslatedNodeUid)))
+			{
+				VolumeNode->GetIsLookupTable(bIsLookupTable);
+			}
+		}
+		auto SkipLookupTableImport = [&]()
+		{
+			Arguments.AssetNode->SetEnabled(false);
+			bSkipImport = true;
+			ImportAssetResult.bIsFactorySkipAsset = true;
+			ImportAssetResult.ImportedObject = nullptr;
+		};
+		if (bIsLookupTable && !bCreatedAsset && !ProcessedPayload.IsValid())
+		{
+			// Payload validation is deferred until after translation. A failed reimport must
+			// neither replace existing source data nor report the existing asset as imported.
+			SkipLookupTableImport();
+			return ImportAssetResult;
+		}
+		if (bIsLookupTable && ProcessedPayload.IsValid())
+		{
+			if (const TOptional<UE::Interchange::FImportSlicedImage>* SlicedImage = ProcessedPayload.SettingsFromPayload.TryGet<TOptional<UE::Interchange::FImportSlicedImage>>(); SlicedImage && SlicedImage->IsSet())
+			{
+				// Inspect existing settings on the game thread, before SetupObject replaces the source.
+				const bool bNeedsFullPrecision = SlicedImage->GetValue().CompressionSettings == TC_HDR_F32;
+				if (!bCreatedAsset && Texture->CompressionSettings == TC_HDR && bNeedsFullPrecision)
+				{
+					UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+					Message->SourceAssetName = Arguments.SourceData->GetFilename();
+					Message->DestinationAssetName = Texture->GetPathName();
+					Message->AssetType = Texture->GetClass();
+					Message->Text = FText::Format(LOCTEXT("LUTHalfOverflow", "The baked LUT exceeds the largest finite half value ({0}). Set Compression Settings to HDR High Precision (RGBA32F) before reimporting."), FFloat16::MaxF16Float);
+					SkipLookupTableImport();
+					return ImportAssetResult;
+				}
+				const bool bPreserveFullPrecision = !bCreatedAsset && Texture->CompressionSettings == TC_HDR_F32;
+				TextureFactoryNode->SetCustomCompressionSettings(uint8(bNeedsFullPrecision || bPreserveFullPrecision ? TC_HDR_F32 : TC_HDR));
+			}
+		}
+#endif
 
 		// We need to be careful to try and discard the asset only if we were the ones that originally created it. We don't want 
 		// to discard an asset we just found

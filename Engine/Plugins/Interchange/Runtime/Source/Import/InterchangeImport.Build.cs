@@ -71,6 +71,7 @@ namespace UnrealBuildTool.Rules
 						"HairStrandsEditor",
 						"InterchangeFbxParser",
 						"MaterialEditor",
+						"OpenColorIOWrapper",
 						"SkeletalMeshUtilitiesCommon",
 						"UnrealEd",
 						"VariantManager",
