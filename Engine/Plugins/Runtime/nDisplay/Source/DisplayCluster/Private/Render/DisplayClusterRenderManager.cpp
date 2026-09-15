@@ -34,6 +34,7 @@
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNone.h"
 #include "Render/Synchronization/IDisplayClusterRenderSyncPolicyFactory.h"
 
+#include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 
 #include "CineCameraComponent.h"

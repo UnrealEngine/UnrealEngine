@@ -28,6 +28,7 @@
 #include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "ReferenceSkeleton.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
 #include "SlateIM.h"
 #include "SlateIMWidgetBase.h"
 #include "Styling/AppStyle.h"

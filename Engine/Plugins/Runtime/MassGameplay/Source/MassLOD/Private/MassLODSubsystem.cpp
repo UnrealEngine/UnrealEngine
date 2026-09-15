@@ -12,6 +12,8 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
+
 #if WITH_EDITOR
 #include "CoreGlobals.h" // GIsEditor
 #include "Editor.h" // GEditor

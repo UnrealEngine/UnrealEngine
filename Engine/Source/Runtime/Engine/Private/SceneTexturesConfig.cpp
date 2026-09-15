@@ -6,6 +6,7 @@
 #include "RenderGraphResources.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "StereoRendering.h"
 #include "StereoRenderTargetManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 

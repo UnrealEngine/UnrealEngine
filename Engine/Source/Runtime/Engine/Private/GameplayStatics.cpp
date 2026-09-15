@@ -50,6 +50,7 @@
 #include "Audio/ActorSoundParameterInterface.h"
 #include "Audio/AudioTraceUtil.h"
 #include "Engine/DamageEvents.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayStatics)
 

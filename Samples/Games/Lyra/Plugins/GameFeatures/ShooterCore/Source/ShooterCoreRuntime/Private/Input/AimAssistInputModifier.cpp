@@ -13,6 +13,7 @@
 #include "Player/LyraPlayerState.h"
 #include "SceneView.h"
 #include "Settings/LyraSettingsShared.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AimAssistInputModifier)
 

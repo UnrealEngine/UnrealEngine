@@ -9,6 +9,7 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "LogVisualizerPublic.h"
 #include "LogVisualizerSettings.h"
+#include "Slate/SceneViewport.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLoggerCameraController.h"
 #include "VisualLoggerDatabase.h"

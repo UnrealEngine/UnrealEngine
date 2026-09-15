@@ -16,6 +16,7 @@
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 #include "RHIUtilities.h"
+#include "Slate/SceneViewport.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 namespace UE::DisplayCluster::MoviePipelineViewportPass

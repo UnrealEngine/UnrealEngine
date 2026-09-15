@@ -12,6 +12,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/SpectatorPawn.h"
+#include "Slate/SceneViewport.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundCue.h"

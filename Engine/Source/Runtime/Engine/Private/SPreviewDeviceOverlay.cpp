@@ -19,6 +19,7 @@
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderTransform.h"
+#include "Slate/SceneViewport.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Framework/Application/IInputProcessor.h"

@@ -20,6 +20,7 @@
 #include "Config/IDisplayClusterConfigManager.h"
 
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
+#include "Slate/SceneViewport.h"
 
 int32 GTextureShareEnableDisplayCluster = 1;
 static FAutoConsoleVariableRef CVarTextureShareEnableDisplayCluster(

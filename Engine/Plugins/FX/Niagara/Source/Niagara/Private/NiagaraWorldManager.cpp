@@ -28,6 +28,7 @@
 #include "GameDelegates.h"
 #include "Engine/LocalPlayer.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
 #include "UObject/UObjectIterator.h"
 #include "Logging/StructuredLog.h"
 #include "NiagaraDataManager.h"

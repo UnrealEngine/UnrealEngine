@@ -20,6 +20,7 @@
 #include "RenderDocPluginSettings.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "Slate/SceneViewport.h"
 
 #if WITH_EDITOR
 #include "Editor.h"

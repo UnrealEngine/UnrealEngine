@@ -19,6 +19,7 @@
 #include "InputReplayRecorder.h"
 #include "InputReplayRecordingMessageHandler.h"
 #include "InputReplaySerialization.h"
+#include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"

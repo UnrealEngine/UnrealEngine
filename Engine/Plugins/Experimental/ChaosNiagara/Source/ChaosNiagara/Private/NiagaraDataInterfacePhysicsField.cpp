@@ -2,6 +2,7 @@
 
 #include "NiagaraDataInterfacePhysicsField.h"
 #include "Engine/World.h"
+#include "Field/FieldSystem.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraShaderParametersBuilder.h"

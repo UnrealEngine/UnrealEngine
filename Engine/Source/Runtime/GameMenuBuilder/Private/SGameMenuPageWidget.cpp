@@ -2,6 +2,7 @@
 
 #include "SGameMenuPageWidget.h"
 #include "Engine/GameViewportClient.h"
+#include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"

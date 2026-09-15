@@ -12,6 +12,7 @@
 #include "RHI.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
+#include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 
 extern TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> GBinkMovieStreamer;

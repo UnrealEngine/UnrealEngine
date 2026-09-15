@@ -8,6 +8,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SViewport.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
 #include "Slate/SGameLayerManager.h"
 
 static int32 GSlateWorldWidgetZOrder = 1;

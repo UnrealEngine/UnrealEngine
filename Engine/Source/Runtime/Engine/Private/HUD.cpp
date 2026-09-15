@@ -25,6 +25,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/MovementComponent.h"
 #include "UObject/UObjectIterator.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HUD)
 

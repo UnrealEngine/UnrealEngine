@@ -57,6 +57,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "TedsAlertColumns.h"
+#include "Slate/SceneViewport.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"

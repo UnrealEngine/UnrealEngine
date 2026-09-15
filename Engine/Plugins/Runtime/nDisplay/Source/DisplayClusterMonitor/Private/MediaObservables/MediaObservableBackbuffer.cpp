@@ -13,6 +13,7 @@
 #include "RenderGraphUtils.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"
+#include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 
 

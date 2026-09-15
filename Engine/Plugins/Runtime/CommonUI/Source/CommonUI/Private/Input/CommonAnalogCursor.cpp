@@ -20,6 +20,7 @@
 #include "Components/ScrollBox.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Slate/SceneViewport.h"
 #include "Slate/SGameLayerManager.h"
 #include "UnrealClient.h"
 

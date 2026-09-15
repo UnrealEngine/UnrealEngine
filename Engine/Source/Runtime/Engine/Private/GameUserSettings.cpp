@@ -19,6 +19,7 @@
 #include "UnrealClient.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "RenderUtils.h"
+#include "Slate/SceneViewport.h"
 
 // For sandboxing migration of UserSettings from AppData\Local to AppData\LocalLow.
 #if PLATFORM_WINDOWS

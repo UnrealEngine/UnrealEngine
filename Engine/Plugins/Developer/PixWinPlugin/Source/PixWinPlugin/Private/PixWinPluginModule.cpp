@@ -10,6 +10,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "Slate/SceneViewport.h"
 
 #if WITH_EDITOR
 #include "Framework/Application/SlateApplication.h"

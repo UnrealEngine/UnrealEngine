@@ -24,6 +24,7 @@
 #include "Algo/Transform.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubsystem)
 

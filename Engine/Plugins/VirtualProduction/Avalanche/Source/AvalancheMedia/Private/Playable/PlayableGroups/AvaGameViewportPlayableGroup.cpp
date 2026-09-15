@@ -8,6 +8,7 @@
 #include "Framework/AvaGameInstance.h"
 #include "Playable/AvaPlayableGroupManager.h"
 #include "Playable/AvaPlayableGroupSubsystem.h"
+#include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"

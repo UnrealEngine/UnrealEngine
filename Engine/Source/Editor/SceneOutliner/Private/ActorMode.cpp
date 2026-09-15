@@ -26,6 +26,7 @@
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelEditor.h"
 #include "SceneOutlinerHelpers.h"
+#include "Slate/SceneViewport.h"
 #include "Logging/MessageLog.h"
 #include "DragAndDrop/ActorDragDropGraphEdOp.h"
 #include "DragAndDrop/FolderDragDropOp.h"

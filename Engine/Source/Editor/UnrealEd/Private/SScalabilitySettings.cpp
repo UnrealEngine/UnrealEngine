@@ -14,6 +14,7 @@
 #include "Settings/EditorSettings.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "SceneUtils.h"
+#include "Slate/SceneViewport.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "Engine/GameViewportClient.h"
 #include "UnrealClient.h"

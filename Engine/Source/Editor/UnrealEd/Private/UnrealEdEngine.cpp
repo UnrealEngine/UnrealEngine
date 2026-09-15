@@ -124,6 +124,7 @@
 #include "ISettingsSection.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealEdEngine)
 

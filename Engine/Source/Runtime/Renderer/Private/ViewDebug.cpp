@@ -18,6 +18,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
+#include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialInterface.h"
 #include "Components/PrimitiveComponent.h"

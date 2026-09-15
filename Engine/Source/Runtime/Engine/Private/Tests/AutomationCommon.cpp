@@ -26,6 +26,7 @@
 #include "Modules/ModuleManager.h"
 #include "Algo/Accumulate.h"
 #include "RenderUtils.h"
+#include "Slate/SceneViewport.h"
 
 #if WITH_AUTOMATION_TESTS
 

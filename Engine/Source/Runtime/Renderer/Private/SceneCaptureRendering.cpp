@@ -26,6 +26,7 @@
 #include "Components/SceneCaptureComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "PostProcess/SceneRenderTargets.h"
@@ -59,6 +60,7 @@
 #include "ReflectionEnvironmentCapture.h"
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
+#include "Slate/SceneViewport.h"
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(

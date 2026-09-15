@@ -7,6 +7,7 @@
 #include "Layout/ArrangedChildren.h"
 #include "LyraIndicatorManagerComponent.h"
 #include "SceneView.h"
+#include "Slate/SceneViewport.h"
 #include "UI/IndicatorSystem/IndicatorDescriptor.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SLeafWidget.h"

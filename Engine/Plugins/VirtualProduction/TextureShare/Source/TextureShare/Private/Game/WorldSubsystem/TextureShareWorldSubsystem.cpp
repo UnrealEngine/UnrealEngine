@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Slate/SceneViewport.h"
 #include "UObject/Package.h"
 
 // This CVar enables/disables the WorldSubsystem TS object type.
