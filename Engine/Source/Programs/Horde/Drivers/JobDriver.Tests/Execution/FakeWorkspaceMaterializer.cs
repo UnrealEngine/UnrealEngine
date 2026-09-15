@@ -78,6 +78,13 @@ class FakeWorkspaceMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <inheritdoc/>
+	public Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	{
+		// FakeWorkspaceMaterializer is not a Perforce workspace, so no files are tracked in SCM
+		return Task.FromResult(0);
+	}
+
+	/// <inheritdoc/>
 	public Task SyncAsync(int changeNum, int preflightChangeNum, SyncOptions options, CancellationToken cancellationToken)
 	{
 		if (changeNum == IWorkspaceMaterializer.LatestChangeNumber)

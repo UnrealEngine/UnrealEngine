@@ -162,6 +162,38 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 		return Task.CompletedTask;
 	}
 
+	/// <inheritdoc/>
+	public Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	{
+		if (_workspace == null || files.Count == 0)
+		{
+			return Task.FromResult(0);
+		}
+
+		// Leverage the cached workspace information from ManagedWorkspace. This uses the repository
+		// cache that ManagedWorkspace maintains, so no Perforce round-trip is needed. ManagedWorkspace
+		// reconciles the have table on the next sync, so no dirty-file marking is required.
+		List<FileReference> trackedFilesList;
+		try
+		{
+			trackedFilesList = _workspace.Repository.FilterTrackedFiles(files);
+		}
+		catch (Exception ex)
+		{
+			// Fail safe: if we can't verify which files are tracked, preserve everything (delete nothing)
+			// rather than risk deleting tracked files.
+			logger.LogError(ex, "Failed to check tracked files; preserving all {Count} candidate files", files.Count);
+			int preservedAll = files.Count;
+			files.Clear();
+			return Task.FromResult(preservedAll);
+		}
+
+		files.ExceptWith(trackedFilesList);
+
+		logger.LogInformation("Preserved {Count} tracked files using workspace cache", trackedFilesList.Count);
+		return Task.FromResult(trackedFilesList.Count);
+	}
+
 	/// <summary>
 	/// Get info for Perforce workspace
 	/// </summary>

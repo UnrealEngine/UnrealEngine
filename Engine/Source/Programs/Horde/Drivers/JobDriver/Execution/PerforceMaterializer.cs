@@ -826,129 +826,281 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			}
 		}
 	}
-	
-		/// <summary>
-		/// Replays the effects of unshelving a changelist
-		/// But clobbering files in the workspace rather than actually unshelving them.
-		/// This to prevent problems with multiple machines locking them.
-		/// </summary>
-		public async Task UnshelveAsync(IPerforceConnection perforce, ClientRecord client, int changeNum, int shelveChangeNum, CancellationToken cancellationToken)
+
+	/// <inheritdoc/>
+	public async Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	{
+		if (files.Count == 0)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(UnshelveAsync)}");
-			
-			// Need to mark those files as dirty - update the workspace with those files 
-			// Delete is fine, but need to flag anything added
-			Stopwatch timer = Stopwatch.StartNew();
-			_logger.LogInformation("Unshelving changelist {Change}...", shelveChangeNum);
-
-			// Query the contents of the shelved changelist
-			List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [shelveChangeNum], cancellationToken);
-			if (records.Count != 1)
-			{
-				_logger.LogWarning("Changelist {Change} is not shelved (describe returned {Count} records); skipping unshelve", shelveChangeNum, records.Count);
-				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
-				return;
-			}
-			DescribeRecord lastRecord = records[0];
-			if (lastRecord.Files.Count == 0)
-			{
-				_logger.LogWarning("Changelist {Change} does not contain any shelved files; skipping unshelve", shelveChangeNum);
-				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
-				return;
-			}
-
-			// Query the location of each file
-			List<PerforceResponse<WhereRecord>> whereResponseList = await perforce.TryWhereAsync(lastRecord.Files.Select(x => x.DepotFile).ToArray(), cancellationToken).ToListAsync(cancellationToken);
-			Dictionary<string, WhereRecord> whereRecords = whereResponseList.Where(x => x.Succeeded).Select(x => x.Data).ToDictionary(x => x.DepotFile, x => x, StringComparer.OrdinalIgnoreCase);
-
-			// Parse out all the list of deleted and modified files
-			List<WhereRecord> deleteFiles = [];
-			List<WhereRecord> writeFiles = [];
-			foreach (DescribeFileRecord fileRecord in lastRecord.Files)
-			{
-				if (!whereRecords.TryGetValue(fileRecord.DepotFile, out WhereRecord? whereRecord))
-				{
-					_logger.LogInformation("Unable to get location of {File} in current workspace; ignoring.", fileRecord.DepotFile);
-					continue;
-				}
-
-				switch (fileRecord.Action)
-				{
-					case FileAction.Delete:
-					case FileAction.MoveDelete:
-						deleteFiles.Add(whereRecord);
-						break;
-					case FileAction.Add:
-					case FileAction.Edit:
-					case FileAction.MoveAdd:
-					case FileAction.Branch:
-					case FileAction.Integrate:
-						writeFiles.Add(whereRecord);
-						break;
-					case FileAction.Unknown:
-						_logger.LogWarning("Ignoring file {File} with unknown action in shelved CL {Change}", fileRecord.DepotFile, shelveChangeNum);
-						break;
-					case FileAction.None:
-					case FileAction.Purge:
-					case FileAction.Archive:
-					case FileAction.Import:
-					default:
-						throw new Exception($"Unknown action '{fileRecord.Action}' for shelved file {fileRecord.DepotFile}");
-				}
-			}
-
-			List<WorkspaceFile> dirtyFiles = writeFiles
-				.Concat(deleteFiles)
-				.Select(x => new WorkspaceFile(x.ClientFile, x.Path))
-				.ToList();
-
-			if (dirtyFiles.Count == 0)
-			{
-				_logger.LogInformation("No actionable files in shelved CL {Change}, skipping unshelve", shelveChangeNum);
-				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
-				return;
-			}
-
-			await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
-
-			// Delete all the files
-			foreach (WhereRecord deleteFile in deleteFiles)
-			{
-				string localPath = deleteFile.Path;
-				if (File.Exists(localPath))
-				{
-					_logger.LogInformation("  Deleting {LocalPath}", localPath);
-					FileUtils.ForceDeleteFile(localPath);
-				}
-			}
-
-			// Use common paths with wild cards speed up the print operation with one call instead of many calls to print.
-			_logger.LogInformation("Writing files from shelved changelist {Change}", shelveChangeNum);
-			PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{SyncDir.FullName}{Path.DirectorySeparatorChar}...", $"//{perforce.Settings.ClientName}/...@={shelveChangeNum}", cancellationToken);
-			if (!printResponse.Succeeded)
-			{
-				_logger.LogWarning("Unable to print shelved changelist {Change}: {Error}. Force-syncing affected files back to CL {BaseCl}.", shelveChangeNum, printResponse, changeNum);
-				List<string> dirtyClientFiles = dirtyFiles
-					.Select(x => $"{x.ClientFile}@{changeNum}")
-					.ToList();
-				await perforce.SyncAsync(EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
-					-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
-				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
-				return;
-			}
-
-			foreach (PerforceResponse<PrintRecord> pr in printResponse.Take(MaxFilesLogged))
-			{
-				_logger.LogInformation("Unshelved {Action} {File}", pr.Data.Action, pr.Data.DepotFile);
-			}
-			if (printResponse.Count > MaxFilesLogged)
-			{
-				_logger.LogInformation(".. with {MoreCount} more files", printResponse.Count - MaxFilesLogged);
-			}
-
-			_logger.LogInformation("Completed in {TimeSeconds}s", $"{timer.Elapsed.TotalSeconds:0.0}");
-			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
+			return 0;
 		}
+
+		if (_perforceWithClient == null)
+		{
+			logger.LogError("Perforce client not initialized; cannot verify tracked status, preserving all {Count} candidate files", files.Count);
+			int preservedAll = files.Count;
+			files.Clear();
+			return preservedAll;
+		}
+
+		List<FileReference> fileList = files.ToList();
+		List<WorkspaceFile> dirtyFiles = new();
+		HashSet<FileReference> trackedFiles = new();
+
+		const int BatchSize = 1024;
+
+		for (int batchIndex = 0; batchIndex < fileList.Count; batchIndex += BatchSize)
+		{
+			int batchCount = Math.Min(BatchSize, fileList.Count - batchIndex);
+			List<FileReference> batch = fileList.GetRange(batchIndex, batchCount);
+
+			try
+			{
+				// Run fstat on the batch to check if files are tracked in the depot.
+				// Use OnlyMapped to filter to files in the client view.
+				// Don't use OnlyHave because modified files may not be in the have table.
+				// Use ClientFileInPerforceSyntax so ClientFile is //clientname/path and Path is the local path.
+				await foreach (FStatRecord record in _perforceWithClient.FStatAsync(FStatOptions.OnlyMapped | FStatOptions.ClientFileInPerforceSyntax, batch.Select(f => f.FullName).ToArray(), cancellationToken))
+				{
+					RecordTrackedFile(record, trackedFiles, dirtyFiles, logger);
+				}
+			}
+			catch (Exception ex)
+			{
+				// A batch can fail on a single poison path, so retry file-by-file to recover what we can.
+				logger.LogError(ex, "Failed to check Perforce status for batch of {Count} files; retrying individually", batchCount);
+
+				HashSet<FileReference> verifiedFiles = new();
+
+				try
+				{
+					foreach (FileReference file in batch)
+					{
+						await foreach (PerforceResponse<FStatRecord> response in _perforceWithClient.TryFStatAsync(FStatOptions.OnlyMapped | FStatOptions.ClientFileInPerforceSyntax, file.FullName, cancellationToken))
+						{
+							if (response.Succeeded)
+							{
+								verifiedFiles.Add(file);
+								RecordTrackedFile(response.Data, trackedFiles, dirtyFiles, logger);
+							}
+						}
+					}
+
+					// Preserve anything we couldn't verify. Verified-untracked files stay in the set to be deleted; verified-tracked files are preserved via trackedFiles below.
+					List<FileReference> unverified = batch.Where(f => !verifiedFiles.Contains(f)).ToList();
+					if (unverified.Count > 0)
+					{
+						logger.LogWarning("Could not verify tracked status of {Count} files; preserving them", unverified.Count);
+						files.ExceptWith(unverified);
+					}
+				}
+				catch (Exception retryEx)
+				{
+					logger.LogError(retryEx, "Per-file Perforce status check failed; preserving batch");
+					files.ExceptWith(batch);
+				}
+			}
+		}
+
+		files.ExceptWith(trackedFiles);
+
+		await AppendDirtyFilesAsync(dirtyFiles, cancellationToken);
+
+		int preserved = fileList.Count - files.Count;
+		logger.LogInformation("PerforceMaterializer: preserved {Preserved} tracked files out of {Total}", preserved, fileList.Count);
+		return preserved;
+	}
+
+	/// <summary>
+	/// If the fstat record is a tracked depot file, adds it to <paramref name="trackedFiles" /> and
+	/// queues it in <paramref name="dirtyFiles" /> for restoration on the next sync.
+	/// </summary>
+	private static void RecordTrackedFile(FStatRecord record, HashSet<FileReference> trackedFiles, List<WorkspaceFile> dirtyFiles, ILogger logger)
+	{
+		if (String.IsNullOrEmpty(record.DepotFile) || String.IsNullOrEmpty(record.ClientFile) || String.IsNullOrEmpty(record.Path))
+		{
+			return;
+		}
+
+		FileReference trackedFile;
+		try
+		{
+			trackedFile = new FileReference(record.Path);
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning(ex, "Skipping tracked file with unparseable path: {Path}", record.Path);
+			return;
+		}
+
+		if (trackedFiles.Add(trackedFile))
+		{
+			dirtyFiles.Add(new WorkspaceFile(record.ClientFile, record.Path));
+		}
+	}
+
+	/// <summary>
+	/// Appends modified source-controlled files to the dirty-file list. These will be force-synced back
+	/// to the depot version on the next sync (see <see cref="RevertInternalAsync" />), without marking
+	/// the whole workspace dirty.
+	/// </summary>
+	/// <param name="dirtyFiles">Files to record as dirty (client-syntax + local path pairs)</param>
+	/// <param name="cancellationToken">Cancellation token</param>
+	private async Task AppendDirtyFilesAsync(List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
+	{
+		if (dirtyFiles.Count == 0 || _perforceSettings == null)
+		{
+			return;
+		}
+
+		// Load current state and append to DirtyFiles
+		State? state = await LoadStateAsync(cancellationToken);
+		if (state == null)
+		{
+			_logger.LogWarning("Cannot mark files as dirty: workspace state not found");
+			return;
+		}
+
+		// Dedupe against any dirty files already recorded (e.g. from an unshelve). By the
+		// time this runs RevertInternalAsync has normally already consumed those, so this is usually empty.
+		List<WorkspaceFile> allDirtyFiles = state.DirtyFiles.ToList();
+		HashSet<string> existingClientFiles = allDirtyFiles.Select(x => x.ClientFile).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+		foreach (WorkspaceFile wf in dirtyFiles)
+		{
+			if (existingClientFiles.Add(wf.ClientFile))
+			{
+				allDirtyFiles.Add(wf);
+			}
+		}
+
+		await SaveStateAsync(state.Status, state.Client, state.Changelist, state.ShelvedChangelist, allDirtyFiles, cancellationToken);
+
+		_logger.LogInformation("Marked {Count} files as dirty (total dirty files: {Total})", dirtyFiles.Count, allDirtyFiles.Count);
+	}
+
+	/// <summary>
+	/// Replays the effects of unshelving a changelist
+	/// But clobbering files in the workspace rather than actually unshelving them.
+	/// This to prevent problems with multiple machines locking them.
+	/// </summary>
+	public async Task UnshelveAsync(IPerforceConnection perforce, ClientRecord client, int changeNum, int shelveChangeNum, CancellationToken cancellationToken)
+	{
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(UnshelveAsync)}");
+			
+		// Need to mark those files as dirty - update the workspace with those files 
+		// Delete is fine, but need to flag anything added
+		Stopwatch timer = Stopwatch.StartNew();
+		_logger.LogInformation("Unshelving changelist {Change}...", shelveChangeNum);
+
+		// Query the contents of the shelved changelist
+		List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [shelveChangeNum], cancellationToken);
+		if (records.Count != 1)
+		{
+			_logger.LogWarning("Changelist {Change} is not shelved (describe returned {Count} records); skipping unshelve", shelveChangeNum, records.Count);
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+			return;
+		}
+		DescribeRecord lastRecord = records[0];
+		if (lastRecord.Files.Count == 0)
+		{
+			_logger.LogWarning("Changelist {Change} does not contain any shelved files; skipping unshelve", shelveChangeNum);
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+			return;
+		}
+
+		// Query the location of each file
+		List<PerforceResponse<WhereRecord>> whereResponseList = await perforce.TryWhereAsync(lastRecord.Files.Select(x => x.DepotFile).ToArray(), cancellationToken).ToListAsync(cancellationToken);
+		Dictionary<string, WhereRecord> whereRecords = whereResponseList.Where(x => x.Succeeded).Select(x => x.Data).ToDictionary(x => x.DepotFile, x => x, StringComparer.OrdinalIgnoreCase);
+
+		// Parse out all the list of deleted and modified files
+		List<WhereRecord> deleteFiles = [];
+		List<WhereRecord> writeFiles = [];
+		foreach (DescribeFileRecord fileRecord in lastRecord.Files)
+		{
+			if (!whereRecords.TryGetValue(fileRecord.DepotFile, out WhereRecord? whereRecord))
+			{
+				_logger.LogInformation("Unable to get location of {File} in current workspace; ignoring.", fileRecord.DepotFile);
+				continue;
+			}
+
+			switch (fileRecord.Action)
+			{
+				case FileAction.Delete:
+				case FileAction.MoveDelete:
+					deleteFiles.Add(whereRecord);
+					break;
+				case FileAction.Add:
+				case FileAction.Edit:
+				case FileAction.MoveAdd:
+				case FileAction.Branch:
+				case FileAction.Integrate:
+					writeFiles.Add(whereRecord);
+					break;
+				case FileAction.Unknown:
+					_logger.LogWarning("Ignoring file {File} with unknown action in shelved CL {Change}", fileRecord.DepotFile, shelveChangeNum);
+					break;
+				case FileAction.None:
+				case FileAction.Purge:
+				case FileAction.Archive:
+				case FileAction.Import:
+				default:
+					throw new Exception($"Unknown action '{fileRecord.Action}' for shelved file {fileRecord.DepotFile}");
+			}
+		}
+
+		List<WorkspaceFile> dirtyFiles = writeFiles
+			.Concat(deleteFiles)
+			.Select(x => new WorkspaceFile(x.ClientFile, x.Path))
+			.ToList();
+
+		if (dirtyFiles.Count == 0)
+		{
+			_logger.LogInformation("No actionable files in shelved CL {Change}, skipping unshelve", shelveChangeNum);
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+			return;
+		}
+
+		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
+
+		// Delete all the files
+		foreach (WhereRecord deleteFile in deleteFiles)
+		{
+			string localPath = deleteFile.Path;
+			if (File.Exists(localPath))
+			{
+				_logger.LogInformation("  Deleting {LocalPath}", localPath);
+				FileUtils.ForceDeleteFile(localPath);
+			}
+		}
+
+		// Use common paths with wild cards speed up the print operation with one call instead of many calls to print.
+		_logger.LogInformation("Writing files from shelved changelist {Change}", shelveChangeNum);
+		PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{SyncDir.FullName}{Path.DirectorySeparatorChar}...", $"//{perforce.Settings.ClientName}/...@={shelveChangeNum}", cancellationToken);
+		if (!printResponse.Succeeded)
+		{
+			_logger.LogWarning("Unable to print shelved changelist {Change}: {Error}. Force-syncing affected files back to CL {BaseCl}.", shelveChangeNum, printResponse, changeNum);
+			List<string> dirtyClientFiles = dirtyFiles
+				.Select(x => $"{x.ClientFile}@{changeNum}")
+				.ToList();
+			await perforce.SyncAsync(EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+				-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+			return;
+		}
+
+		foreach (PerforceResponse<PrintRecord> pr in printResponse.Take(MaxFilesLogged))
+		{
+			_logger.LogInformation("Unshelved {Action} {File}", pr.Data.Action, pr.Data.DepotFile);
+		}
+		if (printResponse.Count > MaxFilesLogged)
+		{
+			_logger.LogInformation(".. with {MoreCount} more files", printResponse.Count - MaxFilesLogged);
+		}
+
+		_logger.LogInformation("Completed in {TimeSeconds}s", $"{timer.Elapsed.TotalSeconds:0.0}");
+		await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
+	}
 	
 	internal static async Task<IPerforceConnection> CreatePerforceWithoutClientAsync(RpcAgentWorkspace agentWorkspace, ILogger logger, CancellationToken cancellationToken)
 	{

@@ -966,7 +966,30 @@ namespace EpicGames.Perforce.Managed
 		}
 
 		/// <summary>
-		/// Switches to the given stream
+		/// Filters the given files to only those that are tracked (synced) in the workspace.
+		/// </summary>
+		/// <param name="filesToCheck">Collection of files to check</param>
+		/// <returns>List of files that are tracked in the workspace</returns>
+		public List<FileReference> FilterTrackedFiles(IEnumerable<FileReference> filesToCheck)
+		{
+			HashSet<FileReference> fileSet = [.. filesToCheck];
+			List<FileReference> trackedFiles = [];
+
+			// Check the workspace cache for synced files
+			foreach (WorkspaceFileInfo workspaceFile in _workspace.GetFiles())
+			{
+				FileReference location = workspaceFile.GetLocation();
+				if (fileSet.Contains(location))
+				{
+					trackedFiles.Add(location);
+				}
+			}
+
+			return trackedFiles;
+		}
+
+		/// <summary>
+		/// Syncs the workspace to the given changelist
 		/// </summary>
 		/// <param name="perforce">The perforce connection</param>
 		/// <param name="streamName">Name of the stream to sync</param>

@@ -269,6 +269,24 @@ namespace JobDriver.Utility
 		}
 
 		/// <summary>
+		/// Parse a text string as a query string to determine if step inputs should be cleaned up
+		/// </summary>
+		/// <param name="method">Method text string from workspace config</param>
+		/// <returns>True if step inputs should be cleaned up after batch execution</returns>
+		public static bool ShouldCleanupStepInputs(string? method)
+		{
+			const string CleanupStepInputsKey = "cleanupStepInputs";
+
+			if (String.IsNullOrEmpty(method))
+			{
+				return false;
+			}
+
+			NameValueCollection nameValues = HttpUtility.ParseQueryString(method);
+			return String.Equals(nameValues[CleanupStepInputsKey], "true", StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
 		/// Create manage workspace options
 		/// </summary>
 		/// <param name="workspace">Agent workspace RPC message</param>

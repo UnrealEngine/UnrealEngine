@@ -1157,6 +1157,13 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <inheritdoc/>
+	public Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	{
+		// TODO: re-evaluate as Lore comes online.
+		return Task.FromResult(0);
+	}
+
+	/// <inheritdoc/>
 	public async Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(ConformAsync)}");

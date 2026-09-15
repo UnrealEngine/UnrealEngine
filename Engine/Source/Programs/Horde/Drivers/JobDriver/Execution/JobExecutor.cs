@@ -364,6 +364,20 @@ namespace JobDriver.Execution
 		string _awsEc2Region = String.Empty;
 
 		/// <summary>
+		/// Set of files extracted from step inputs during the batch execution.
+		/// These will be cleaned up during finalization.
+		/// </summary>
+		internal HashSet<FileReference> _extractedStepInputFiles = new HashSet<FileReference>();
+
+		/// <summary>
+		/// Whether extracted step input files should be tracked in <see cref="_extractedStepInputFiles"/>
+		/// for cleanup during finalization. Defaults to false so executors that operate on a real/local
+		/// workspace (e.g. LocalExecutor) never track (and therefore never delete) extracted inputs.
+		/// Executors that own a managed/incremental workspace override this to honor the opt-in feature flag.
+		/// </summary>
+		protected virtual bool ShouldTrackStepInputs => false;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
@@ -960,12 +974,69 @@ namespace JobDriver.Execution
 		}
 
 		/// <summary>
+		/// Allows subclasses to remove files from the cleanup list that should be preserved
+		/// (e.g., files tracked in source control). Called once before step input cleanup.
+		/// The set only contains files when <see cref="ShouldTrackStepInputs"/> is true, so
+		/// overrides do not need to re-check the feature flag.
+		/// </summary>
+		/// <param name="logger">Logger for diagnostic output</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		protected virtual Task FilterExtractedFilesAsync(ILogger logger, CancellationToken cancellationToken)
+		{
+			return Task.CompletedTask;
+		}
+
+		/// <summary>
 		/// Finalizes the executor after all steps have completed
 		/// </summary>
-		public virtual Task FinalizeAsync(ILogger jobLogger, CancellationToken cancellationToken)
+		public virtual async Task FinalizeAsync(ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(FinalizeAsync)}");
-			return Task.CompletedTask;
+
+			// Allow subclasses to filter files before cleanup (e.g., preserve tracked files)
+			await FilterExtractedFilesAsync(jobLogger, cancellationToken);
+
+			// Clean up step input files that were extracted during batch execution. The flag is
+			// re-checked here as defense-in-depth: the set is only populated when tracking is enabled,
+			// but gating the delete loop too guarantees no executor (e.g. LocalExecutor) can ever delete
+			// files from a real workspace.
+			if (ShouldTrackStepInputs && _extractedStepInputFiles.Count > 0)
+			{
+				const int MaxFilesLogged = 10;
+
+				jobLogger.LogInformation("Cleaning up {Count} step input files extracted during batch execution", _extractedStepInputFiles.Count);
+				foreach (FileReference file in _extractedStepInputFiles.Take(MaxFilesLogged))
+				{
+					jobLogger.LogInformation("  File to cleanup: {File}", file.FullName);
+				}
+				if (_extractedStepInputFiles.Count > MaxFilesLogged)
+				{
+					jobLogger.LogInformation("  ... and {More} more files", _extractedStepInputFiles.Count - MaxFilesLogged);
+				}
+
+				int deletedCount = 0;
+				int failedCount = 0;
+
+				foreach (FileReference fileRef in _extractedStepInputFiles)
+				{
+					try
+					{
+						if (FileReference.Exists(fileRef))
+						{
+							FileUtils.ForceDeleteFile(fileRef);
+							deletedCount++;
+						}
+					}
+					catch (Exception ex)
+					{
+						jobLogger.LogWarning(ex, "Failed to delete step input file: {File}", fileRef.FullName);
+						failedCount++;
+					}
+				}
+
+				jobLogger.LogInformation("Step input cleanup complete: {DeletedCount} deleted, {FailedCount} failed", deletedCount, failedCount);
+				_extractedStepInputFiles.Clear();
+			}
 		}
 
 		static DirectoryReference GetAutomationToolDir(DirectoryReference sharedStorageDir)
@@ -1553,6 +1624,20 @@ namespace JobDriver.Execution
 				{
 					TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, unrealRootDir, manifestDir, logger, cancellationToken);
 					inputManifests[inputStorageBlock] = manifest;
+
+					// Track files for cleanup during finalization. Only accumulate when cleanup is
+					// enabled for this executor, so executors that never clean up (e.g. LocalExecutor,
+					// which runs against the developer's real workspace) don't build a delete list.
+					// Files are extracted under unrealRootDir (see RetrieveBlockAsync above), so the
+					// tracked paths must use the same root - workspaceDir only matches when EnginePath
+					// is the default "Engine".
+					if (ShouldTrackStepInputs)
+					{
+						foreach (TempStorageFile inputFile in manifest.Files)
+						{
+							_extractedStepInputFiles.Add(inputFile.ToFileReference(unrealRootDir));
+						}
+					}
 				}
 				span.SetAttribute(Prefix + "size", inputManifests.Sum(x => x.Value.GetTotalSize()));
 				logger.LogInformation("Download took {Time:n1}s", timer.Elapsed.TotalSeconds);

@@ -123,6 +123,17 @@ public interface IWorkspaceMaterializer : IDisposable
 	/// <param name="cancellationToken">Cancellation token for the call</param>
 	/// <returns>Async task</returns>
 	Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Removes tracked files from the supplied set, and - where the materializer requires it - records
+	/// them for restoration on the next sync. Files left in the set are untracked and safe for the
+	/// caller to delete.
+	/// </summary>
+	/// <param name="files">Candidate files to check; tracked files are removed in-place</param>
+	/// <param name="logger">Logger for diagnostic output</param>
+	/// <param name="cancellationToken">Cancellation token for the call</param>
+	/// <returns>The number of files preserved (removed from <paramref name="files"/>)</returns>
+	Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken);
 }
 
 /// <summary>

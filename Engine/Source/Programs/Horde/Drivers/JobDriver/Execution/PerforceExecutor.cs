@@ -240,6 +240,29 @@ namespace JobDriver.Execution
 			return await ExecuteAsync(step, _workspace.WorkspaceDir, useP4, perforceLogger, cancellationToken);
 		}
 
+		protected override bool ShouldTrackStepInputs => WorkspaceInfo.ShouldCleanupStepInputs(_workspaceInfo.Method);
+
+		protected override Task FilterExtractedFilesAsync(ILogger logger, CancellationToken cancellationToken)
+		{
+			if (_extractedStepInputFiles.Count == 0)
+			{
+				return Task.CompletedTask;
+			}
+
+			// The ManagedWorkspace have-table cache tells us which files are SCM-tracked; preserve them
+			// from cleanup. Unlike the PerforceMaterializer path, the legacy executor reconciles the
+			// have table via CleanAsync in FinalizeAsync, so no dirty-file marking is needed here.
+			List<FileReference> trackedFilesList = _workspace.Repository.FilterTrackedFiles(_extractedStepInputFiles);
+			_extractedStepInputFiles.ExceptWith(trackedFilesList);
+
+			if (trackedFilesList.Count > 0)
+			{
+				logger.LogInformation("Preserved {Count} Perforce-tracked files from step input cleanup", trackedFilesList.Count);
+			}
+
+			return Task.CompletedTask;
+		}
+
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			// Execute batch end command if configured via environment variable

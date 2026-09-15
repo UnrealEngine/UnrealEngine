@@ -21,12 +21,14 @@ namespace JobDriver.Execution
 		private DirectoryReference? _sharedStorageDir;
 		private readonly IWorkspaceMaterializer _workspace;
 		private readonly IWorkspaceMaterializer? _autoSdkWorkspace;
+		private readonly RpcAgentWorkspace _workspaceInfo;
 
-		public WorkspaceExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, IWorkspaceMaterializer? autoSdkWorkspace, Tracer tracer, ILogger logger)
+		public WorkspaceExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, IWorkspaceMaterializer? autoSdkWorkspace, RpcAgentWorkspace workspaceInfo, Tracer tracer, ILogger logger)
 			: base(options, tracer, logger)
 		{
 			_workspace = workspace;
 			_autoSdkWorkspace = autoSdkWorkspace;
+			_workspaceInfo = workspaceInfo;
 		}
 
 		protected override void Dispose(bool disposing)
@@ -115,6 +117,27 @@ namespace JobDriver.Execution
 		}
 
 		/// <inheritdoc/>
+		protected override bool ShouldTrackStepInputs => WorkspaceInfo.ShouldCleanupStepInputs(_workspaceInfo.Method);
+
+		/// <inheritdoc/>
+		protected override async Task FilterExtractedFilesAsync(ILogger logger, CancellationToken cancellationToken)
+		{
+			if (_extractedStepInputFiles.Count == 0)
+			{
+				return;
+			}
+
+			// Let the materializer remove tracked files from the cleanup set (preserving them, and
+			// for Perforce queuing them for restoration on the next sync). Files left behind are deleted
+			// by the base FinalizeAsync.
+			int preserved = await _workspace.PreserveTrackedFilesAsync(_extractedStepInputFiles, logger, cancellationToken);
+			if (preserved > 0)
+			{
+				logger.LogInformation("Preserved {Count} tracked files from step input cleanup, materalizer will reconicle during next batch.", preserved);
+			}
+		}
+
+		/// <inheritdoc/>
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryReference workspaceDir = _workspace.SyncDir;
@@ -131,6 +154,8 @@ namespace JobDriver.Execution
 			}
 
 			await _workspace.FinalizeAsync(cancellationToken);
+
+			await base.FinalizeAsync(logger, cancellationToken);
 		}
 
 		private ILogger GetLogger(ILogger logger)
@@ -166,7 +191,7 @@ namespace JobDriver.Execution
 					autoSdkMaterializer = await CreateMaterializerAsync(options.JobOptions, autoSdkWorkspaceInfo, options.WorkingDir, forAutoSdk: true, cancellationToken);
 				}
 
-				return new WorkspaceExecutor(options, workspaceMaterializer, autoSdkMaterializer, _tracer, _loggerFactory.CreateLogger<WorkspaceExecutor>());
+				return new WorkspaceExecutor(options, workspaceMaterializer, autoSdkMaterializer, workspaceInfo, _tracer, _loggerFactory.CreateLogger<WorkspaceExecutor>());
 			}
 			catch
 			{

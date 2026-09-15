@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,6 +59,46 @@ public class ManagedWorkspaceMaterializerTests : BasePerforceFixtureTest
 		{
 			Assert.Fail("Unable to find JsonLogEvent");
 		}
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_RemovesOnlyTrackedFilesAsync()
+	{
+		using ManagedWorkspaceMaterializer mwm = await CreateMwmAsync(PerforceSnapshot.FooMain);
+		await mwm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+
+		// A file we know is in the workspace, plus a local-only file that isn't tracked
+		FileReference trackedFile = FileReference.Combine(mwm.SyncDir, "main.cpp");
+		FileReference untrackedFile = FileReference.Combine(mwm.SyncDir, "untracked.txt");
+		await File.WriteAllTextAsync(untrackedFile.FullName, "untracked content");
+
+		HashSet<FileReference> candidates = new() { trackedFile, untrackedFile };
+
+		// Act - PreserveTrackedFilesAsync uses ManagedWorkspace's cached have-table (FilterTrackedFiles)
+		TestLogger log = new();
+		int preserved = await mwm.PreserveTrackedFilesAsync(candidates, log, CancellationToken.None);
+
+		// Assert - tracked file is preserved (removed from the delete set), untracked file remains
+		Assert.AreEqual(1, preserved, "Only the tracked file should be preserved");
+		Assert.DoesNotContain(trackedFile, candidates, "Tracked file should be removed from the cleanup set");
+		Assert.Contains(untrackedFile, candidates, "Untracked file should remain in the cleanup set");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_EmptySetReturnsZeroAsync()
+	{
+		using ManagedWorkspaceMaterializer mwm = await CreateMwmAsync(PerforceSnapshot.FooMain);
+		await mwm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+
+		HashSet<FileReference> candidates = new();
+
+		// Act
+		TestLogger log = new();
+		int preserved = await mwm.PreserveTrackedFilesAsync(candidates, log, CancellationToken.None);
+
+		// Assert - nothing to preserve, set stays empty
+		Assert.AreEqual(0, preserved, "Empty candidate set preserves nothing");
+		Assert.AreEqual(0, candidates.Count, "Candidate set should remain empty");
 	}
 
 	private async Task<ManagedWorkspaceMaterializer> CreateMwmAsync(string stream, string? dataDir = null, string? identifier = "mwmTest", string[]? view = null)

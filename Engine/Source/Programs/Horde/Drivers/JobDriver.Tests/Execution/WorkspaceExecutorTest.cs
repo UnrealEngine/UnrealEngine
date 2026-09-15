@@ -16,6 +16,7 @@ using Grpc.Core;
 using Grpc.Net.Client;
 using JobDriver.Execution;
 using Horde.Common.Rpc;
+using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -129,8 +130,6 @@ namespace JobDriver.Tests.Execution
 	[TestClass]
 	public sealed class WorkspaceExecutorTest : IDisposable
 	{
-		
-
 		private readonly StreamId _streamId = new StreamId("foo-main");
 		private readonly JobId _jobId = JobId.Parse("65bd0655591b5d5d7d047b58");
 		private readonly JobStepBatchId _batchId = new JobStepBatchId(0x1234);
@@ -163,7 +162,7 @@ namespace JobDriver.Tests.Execution
 			_workspace.SetFile(1, "foo/bar/baz.h", "baz");
 
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, null, _jobId, _batchId, default, default, default, new RpcJobOptions());
-			_executor = new(executorOptions, _workspace, null, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			_executor = new(executorOptions, _workspace, null, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 		}
 
 		public void Dispose()
@@ -187,7 +186,7 @@ namespace JobDriver.Tests.Execution
 		public async Task RegularAndAutoSdkWorkspaceAsync()
 		{
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), _jobId, _batchId, default, default, default, new RpcJobOptions());
-			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { Change = 1 };
 			await executor.InitializeAsync(batch, _logger, CancellationToken.None);
@@ -201,7 +200,7 @@ namespace JobDriver.Tests.Execution
 		public async Task EnvVarsAsync()
 		{
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), _jobId, _batchId, default, default, default, new RpcJobOptions());
-			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { Change = 1, StreamName = "//UE5/Main" };
 			await executor.InitializeAsync(batch, _logger, CancellationToken.None);
@@ -224,7 +223,7 @@ namespace JobDriver.Tests.Execution
 		public async Task UnrealRootEnvVarAsync(string enginePath, string expectedRootSubDir)
 		{
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), _jobId, _batchId, default, default, default, new RpcJobOptions());
-			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, _autoSdkWorkspace, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { Change = 1, StreamName = "//UE5/Main", EnginePath = enginePath };
 			await executor.InitializeAsync(batch, _logger, CancellationToken.None);
@@ -246,7 +245,7 @@ namespace JobDriver.Tests.Execution
 			_workspace.SetFile(1000, "New/Feature/Foo.cs", "foo");
 
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), preflightJobId, _batchId, default, default, default, new RpcJobOptions());
-			using WorkspaceExecutor executor = new(executorOptions, _workspace, null, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, null, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { Change = 1, PreflightChange = 1000 };
 			await executor.InitializeAsync(batch, _logger, CancellationToken.None);
@@ -264,7 +263,7 @@ namespace JobDriver.Tests.Execution
 			_hordeClient.AddJob(noChangeJobId, _streamId, 0, 0);
 
 			JobExecutorOptions executorOptions = new JobExecutorOptions(_hordeClient, _workingDir, Array.Empty<ProcessToTerminate>(), noChangeJobId, _batchId, default, default, default, new RpcJobOptions());
-			using WorkspaceExecutor executor = new(executorOptions, _workspace, null, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
+			using WorkspaceExecutor executor = new(executorOptions, _workspace, null, new RpcAgentWorkspace(), SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { };
 			await Assert.ThrowsExactlyAsync<WorkspaceMaterializationException>(() => executor.InitializeAsync(batch, _logger, CancellationToken.None));

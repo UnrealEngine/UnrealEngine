@@ -39,6 +39,11 @@ internal class MaterializerStub(string name) : IWorkspaceMaterializer
 	{
 		throw new NotImplementedException();
 	}
+
+	public Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	{
+		return Task.FromResult(0);
+	}
 }
 
 internal class MaterializerFactoryStub(IWorkspaceMaterializer wm) : IWorkspaceMaterializerFactory

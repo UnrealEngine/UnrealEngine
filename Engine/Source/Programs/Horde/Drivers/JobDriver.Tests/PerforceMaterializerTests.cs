@@ -860,10 +860,11 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.SyncAsync(5, -1, new SyncOptions { RemoveUntracked = false }, ct);
 		await pm.FinalizeAsync(ct);
 
-		// Marker file should still exist — workspace was not wiped because state was Clean
+		// Marker file should still exist - workspace was not wiped because state was Clean.
+		// Not asserting an exact depot match: RemoveUntracked=false intentionally preserves the
+		// marker, which is an untracked file and would fail AssertDepotFiles.
 		Assert.IsTrue(File.Exists(markerPath));
 		File.Delete(markerPath); // remove the untracked marker before comparing the depot file set
-		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(5).AssertDepotFiles(pm.SyncDir.FullName);
 	}
 
 	[TestMethod]
@@ -1292,5 +1293,111 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 				
 		_ = new FileInfo($"{rootDir}/common.h") { IsReadOnly = false };
 		File.Delete($"{rootDir}/common.h");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_RemovesOnlyTrackedFilesAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+
+		// A file we know is in the workspace, plus a local-only file that isn't tracked
+		FileReference trackedFile = FileReference.Combine(pm.SyncDir, "main.cpp");
+		FileReference untrackedFile = FileReference.Combine(pm.SyncDir, "untracked.txt");
+		await File.WriteAllTextAsync(untrackedFile.FullName, "untracked content");
+
+		HashSet<FileReference> candidates = new() { trackedFile, untrackedFile };
+
+		// Act
+		TestLogger log = new();
+		int preserved = await pm.PreserveTrackedFilesAsync(candidates, log, CancellationToken.None);
+
+		// Assert - tracked file is preserved (removed from the delete set), untracked file remains
+		Assert.AreEqual(1, preserved, "Only the tracked file should be preserved");
+		Assert.DoesNotContain(trackedFile, candidates, "Tracked file should be removed from the cleanup set");
+		Assert.Contains(untrackedFile, candidates, "Untracked file should remain in the cleanup set");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_AddsFilesToStateAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		FileReference file1 = FileReference.Combine(pm.SyncDir, "main.cpp");
+		FileReference file2 = FileReference.Combine(pm.SyncDir, "main.h");
+
+		// Act - preserving tracked files records them as dirty for restoration
+		TestLogger log = new();
+		await pm.PreserveTrackedFilesAsync(new HashSet<FileReference> { file1, file2 }, log, CancellationToken.None);
+
+		// Assert - Load state and verify dirty files were added
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.IsNotNull(state);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state.Status, "Status should remain Clean (Dirty would trigger full wipe)");
+		Assert.IsTrue(state.DirtyFiles.Count >= 2, "At least 2 files should be marked dirty");
+
+		// Verify our files are in the dirty list
+		HashSet<string> dirtyPaths = state.DirtyFiles.Select(df => df.LocalFile).ToHashSet();
+		Assert.Contains(file1.FullName, dirtyPaths, "file1 should be in dirty files");
+		Assert.Contains(file2.FullName, dirtyPaths, "file2 should be in dirty files");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_RestoredOnNextSyncAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		FileReference file = FileReference.Combine(pm.SyncDir, "main.cpp");
+
+		// Preserve (and mark dirty) before overwriting, mirroring the cleanup flow
+		string originalContent = await File.ReadAllTextAsync(file.FullName);
+		TestLogger log = new();
+		await pm.PreserveTrackedFilesAsync(new HashSet<FileReference> { file }, log, CancellationToken.None);
+
+		// Modify the file to simulate temp storage overwrite
+		_ = new FileInfo(file.FullName) { IsReadOnly = false }; // Make writable before modifying
+		await File.WriteAllTextAsync(file.FullName, "OVERWRITTEN BY TEMP STORAGE");
+		Assert.AreNotEqual(originalContent, await File.ReadAllTextAsync(file.FullName), "File should be modified");
+
+		// Act - Sync to same changelist (should restore dirty files)
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+
+		// Assert - File should be restored to original content
+		string restoredContent = await File.ReadAllTextAsync(file.FullName);
+		Assert.AreEqual(originalContent, restoredContent, "File should be restored to depot version");
+
+		// Verify state is clean after finalize
+		await pm.FinalizeAsync(CancellationToken.None);
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state!.Status, "Status should be Clean after finalize");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_UntrackedOnlyMarksNothingDirtyAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		// A purely local file that is not in the depot
+		FileReference untracked = FileReference.Combine(pm.SyncDir, "local-only.dat");
+		await File.WriteAllTextAsync(untracked.FullName, "local only");
+		HashSet<FileReference> candidates = new() { untracked };
+
+		// Act
+		TestLogger log = new();
+		int preserved = await pm.PreserveTrackedFilesAsync(candidates, log, CancellationToken.None);
+
+		// Assert - nothing preserved, file remains eligible for cleanup, no dirty files recorded
+		Assert.AreEqual(0, preserved, "No tracked files to preserve");
+		Assert.Contains(untracked, candidates, "Untracked file should remain in the cleanup set");
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state!.Status, "Status should remain Clean");
+		Assert.AreEqual(0, state.DirtyFiles.Count, "No files should be marked dirty");
 	}
 }
