@@ -265,6 +265,7 @@ TEST(BP, BroadphaseTests) {
 	ChaosTest::AABBTreeDirtyTreeTest();
 	ChaosTest::AABBTreeDirtyGridTest();
 	ChaosTest::AABBTreeTimesliceTest();
+	ChaosTest::AABBTreeProgressCopyTimesliceTest();
 	ChaosTest::DoForSweepIntersectCellsImpTest();
 	ChaosTest::BoundingVolumeNoBoundsTest();
 	ChaosTest::BroadphaseCollectionTest();
