@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EntityManagerConstants.h"
 #include "EntityHandle.generated.h"
 
 /**
@@ -45,7 +46,7 @@ struct alignas(8) FMassEntityHandle
 	 *  these indicate a valid entity in an EntitySubsystem without asking the system. */
 	bool IsSet() const
 	{
-		return Index != 0 && SerialNumber != 0;
+		return Index != UE::Mass::Private::InvalidEntityIndex && SerialNumber != 0;
 	}
 
 	inline bool IsValid() const
