@@ -39,6 +39,9 @@ protected:
 	/** Draws the replicated progressive-build / hybrid-invoker tile stats. */
 	void DrawAdaptiveBuildStats(FGameplayDebuggerCanvasContext& CanvasContext) const;
 
+	/** Draws the replicated navmesh memory use and tile pool occupancy. */
+	void DrawMemoryStats(FGameplayDebuggerCanvasContext& CanvasContext) const;
+
 	struct FRepData
 	{
 		void Serialize(FArchive& Ar);
@@ -64,6 +67,13 @@ protected:
 		int32 AdaptiveDeferredDirtyCount = 0;
 		int32 AdaptiveInitialScanCursor = 0;
 
+		// Runtime dtNavMesh memory, in bytes, and pool occupancy in layer slots (only valid when bHasMemoryStats is set).
+		uint64 NavMeshPoolBytes = 0;
+		uint64 NavMeshTileDataBytes = 0;
+		int32 NavMeshTileCount = 0;
+		int32 NavMeshMaxTileCount = 0;
+
+		// Serialize packs these into one uint8, so a ninth flag needs that field widened first.
 		bool bCanChangeReference = false;
 		bool bCanCycleNavigationData = false;
 		bool bIsUsingPlayerActor = false;
@@ -74,6 +84,7 @@ protected:
 		bool bHasAdaptiveStats = false;
 		bool bAdaptivePreserveTiles = false;
 		bool bAdaptiveInitialScanComplete = false;
+		bool bHasMemoryStats = false;
 	};
 
 	FNavMeshSceneProxyData NavmeshRenderData;

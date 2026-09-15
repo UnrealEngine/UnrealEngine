@@ -111,7 +111,8 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		((bReferenceTooFarFromNavData	? 1 : 0) << 3) |
 		((bHasAdaptiveStats				? 1 : 0) << 4) |
 		((bAdaptivePreserveTiles		? 1 : 0) << 5) |
-		((bAdaptiveInitialScanComplete	? 1 : 0) << 6);
+		((bAdaptiveInitialScanComplete	? 1 : 0) << 6) |
+		((bHasMemoryStats				? 1 : 0) << 7);
 
 	Ar << Flags;
 
@@ -122,6 +123,7 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 	bHasAdaptiveStats			= (Flags & (1 << 4)) != 0;
 	bAdaptivePreserveTiles		= (Flags & (1 << 5)) != 0;
 	bAdaptiveInitialScanComplete = (Flags & (1 << 6)) != 0;
+	bHasMemoryStats				= (Flags & (1 << 7)) != 0;
 
 	// Stat counts are only meaningful when progressive build is on.
 	if (bHasAdaptiveStats)
@@ -136,6 +138,15 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		Ar << AdaptivePassiveCount;
 		Ar << AdaptiveDeferredDirtyCount;
 		Ar << AdaptiveInitialScanCursor;
+	}
+
+	// Memory numbers are only present when the navmesh has a runtime Detour mesh.
+	if (bHasMemoryStats)
+	{
+		Ar << NavMeshPoolBytes;
+		Ar << NavMeshTileDataBytes;
+		Ar << NavMeshTileCount;
+		Ar << NavMeshMaxTileCount;
 	}
 }
 
@@ -238,6 +249,10 @@ void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, 
 	}
 	DataPack.LockedReferenceLocation = LockedReferenceLocation.Get(FNavigationSystem::InvalidLocation);
 
+	// Cleared before the NavData test so a collect that finds no NavData stops DrawData from redrawing the last snapshot.
+	DataPack.bHasAdaptiveStats = false;
+	DataPack.bHasMemoryStats = false;
+
 	if (NavData)
 	{
 		DataPack.bIsUsingPlayerActor = (ActorReferenceMode != EActorReferenceMode::DebugActor);
@@ -254,11 +269,20 @@ void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, 
 		}
 
 #if WITH_RECAST
-		// Progressive-build / hybrid-invoker stats, gathered on the authority and replicated. Independent of the tile
-		// render gather below, so the panel shows even when the reference is far from any built tile.
-		DataPack.bHasAdaptiveStats = false;
+		// Progressive-build / hybrid-invoker stats and memory use, gathered on the authority and replicated. Independent
+		// of the tile render gather below, so the panel shows even when the reference is far from any built tile.
 		if (const ARecastNavMesh* RecastNavData = Cast<const ARecastNavMesh>(NavData))
 		{
+			FNavMeshMemoryStats MemoryStats;
+			if (RecastNavData->GetMemoryStats(MemoryStats))
+			{
+				DataPack.bHasMemoryStats = true;
+				DataPack.NavMeshPoolBytes = MemoryStats.PoolBytes;
+				DataPack.NavMeshTileDataBytes = MemoryStats.TileDataBytes;
+				DataPack.NavMeshTileCount = MemoryStats.TileCount;
+				DataPack.NavMeshMaxTileCount = MemoryStats.MaxTileCount;
+			}
+
 			FAdaptiveNavMeshBuildStats AdaptiveStats;
 			if (RecastNavData->GetAdaptiveBuildStats(AdaptiveStats))
 			{
@@ -380,9 +404,20 @@ void FGameplayDebuggerCategory_Navmesh::DrawData(APlayerController* OwnerPC, FGa
 		CanvasContext.Printf(TEXT("Navigation Data: {silver}%s%s"), *DataPack.NavDataName, DataPack.bReferenceTooFarFromNavData ? TEXT(" (too far from navmesh)") : TEXT(""));
 	}
 
+	if (DataPack.bHasMemoryStats)
+	{
+		DrawMemoryStats(CanvasContext);
+	}
+
 	if (DataPack.bHasAdaptiveStats)
 	{
 		DrawAdaptiveBuildStats(CanvasContext);
+	}
+
+	// Each stats section opens with its own blank line, so one here separates the last of them from the key hints.
+	if (DataPack.bHasMemoryStats || DataPack.bHasAdaptiveStats)
+	{
+		CanvasContext.Print(TEXT(""));
 	}
 
 	if (DataPack.bCanCycleNavigationData)
@@ -401,13 +436,41 @@ void FGameplayDebuggerCategory_Navmesh::DrawData(APlayerController* OwnerPC, FGa
 
 }
 
+void FGameplayDebuggerCategory_Navmesh::DrawMemoryStats(FGameplayDebuggerCanvasContext& CanvasContext) const
+{
+	constexpr float ToMB = 1.f / (1024.f * 1024.f);
+	const uint64 TotalBytes = DataPack.NavMeshPoolBytes + DataPack.NavMeshTileDataBytes;
+
+	// No dynamic links, tile cache layers or data chunk copy for now.
+	CanvasContext.Printf(TEXT("\n{summersky}Mesh memory MB"));
+
+	// Pool is what the tile array and lookup cost as soon as the navmesh exists; tile data grows as tiles get built.
+	CanvasContext.Printf(TEXT("Pool: {summersky}%.2f{white}   Tile data: {summersky}%.2f{white}   Total: {summersky}%.2f"),
+		static_cast<float>(DataPack.NavMeshPoolBytes) * ToMB,
+		static_cast<float>(DataPack.NavMeshTileDataBytes) * ToMB,
+		static_cast<float>(TotalBytes) * ToMB);
+
+	// Pool slots are per tile layer, so this count is not comparable to the grid tile count the section below prints.
+	if (DataPack.NavMeshMaxTileCount > 0)
+	{
+		const float PoolUsagePercent = 100.f * DataPack.NavMeshTileCount / DataPack.NavMeshMaxTileCount;
+		CanvasContext.Printf(TEXT("Layer slots used: {summersky}%d{white} / %d  (%.1f%% of pool)"),
+			DataPack.NavMeshTileCount, DataPack.NavMeshMaxTileCount, PoolUsagePercent);
+	}
+	else
+	{
+		CanvasContext.Printf(TEXT("Layer slots used: {summersky}%d"), DataPack.NavMeshTileCount);
+	}
+}
+
 void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebuggerCanvasContext& CanvasContext) const
 {
 	const int32 TrackedTiles = DataPack.AdaptiveBuiltCount + DataPack.AdaptiveNotBuiltCount;
 	const float CoveragePercent = TrackedTiles > 0 ? (100.f * DataPack.AdaptiveBuiltCount / TrackedTiles) : 0.f;
 
-	CanvasContext.Printf(TEXT("{green}Progressive build: ON{white}  (grid %d tiles)"), DataPack.AdaptiveGridTileCount);
-	CanvasContext.Printf(TEXT("Built: {green}%d{white}  (%.1f%% coverage)   NotBuilt: %d"), DataPack.AdaptiveBuiltCount, CoveragePercent, DataPack.AdaptiveNotBuiltCount);
+	CanvasContext.Printf(TEXT("\n{green}Progressive build: ON{white}  (grid %d tiles)"), DataPack.AdaptiveGridTileCount);
+	CanvasContext.Printf(TEXT("Built: {green}%d{white}  (%.1f%% coverage)   NotBuilt: %d"), DataPack.AdaptiveBuiltCount, CoveragePercent,
+		DataPack.AdaptiveNotBuiltCount);
 	CanvasContext.Printf(TEXT("Frontier: {yellow}%d{white}   Pending: {orange}%d{white}   Building: {red}%d{white} (submitted tasks)"),
 		DataPack.AdaptiveFrontierCount, DataPack.AdaptivePendingCount, DataPack.AdaptiveBuildingCount);
 

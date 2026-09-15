@@ -650,6 +650,19 @@ struct FAdaptiveNavMeshBuildStats
 	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
 };
 
+#if WITH_RECAST
+/** Filled by ARecastNavMesh::GetMemoryStats. Counts are pool slots, one per tile layer (dtNavMesh::getMaxTiles).
+ *  Covers the dtNavMesh only, so it omits dtMeshTile::dynamicLinks, the compressed tile cache layers, and the
+ *  copy URecastNavMeshDataChunk keeps outside a game world. */
+struct UE_INTERNAL FNavMeshMemoryStats
+{
+	uint64 PoolBytes = 0;		// dtMeshTile structs and the tile hash lookup, allocated for the whole pool at init.
+	uint64 TileDataBytes = 0;	// Data blocks (polys, verts, links, BV tree, detail mesh) of the slots holding a header.
+	int32 TileCount = 0;		// Pool slots holding a tile.
+	int32 MaxTileCount = 0;		// Pool capacity, from dtNavMesh::getMaxTiles.
+};
+#endif // WITH_RECAST
+
 UCLASS(config=Engine, defaultconfig, hidecategories=(Input,Rendering,Tags,Transformation,Actor,Layers,Replication), notplaceable, MinimalAPI)
 class ARecastNavMesh : public ANavigationData
 {
@@ -1427,6 +1440,12 @@ public:
 	 *  Returns false (and leaves OutStats default) when progressive build is off or there is no runtime generator.
 	 *  Game-thread only. */
 	NAVIGATIONSYSTEM_API bool GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats) const;
+
+#if WITH_RECAST
+	/** Returns false (and leaves OutStats default) when there is no runtime dtNavMesh. 
+	 * Game-thread only. */
+	UE_INTERNAL NAVIGATIONSYSTEM_API bool GetMemoryStats(FNavMeshMemoryStats& OutStats) const;
+#endif // WITH_RECAST
 
 	/** Replaces the grid extent; reallocates the grid and back-fills the build state by walking the live dtNavMesh
 	 *  (the source of truth). Game-thread only. */

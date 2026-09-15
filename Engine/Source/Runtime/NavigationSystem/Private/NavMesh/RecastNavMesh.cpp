@@ -42,6 +42,7 @@
 
 #if WITH_RECAST
 #include "Detour/DetourAlloc.h"
+#include "Detour/DetourCommon.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
 #endif // WITH_RECAST
 
@@ -97,6 +98,24 @@ namespace UE::NavMesh::Private
 	}
 
 #if WITH_RECAST
+	/** The two dtAlloc calls in dtNavMesh::init, paid before any tile is built. */
+	struct FTilePoolBytes
+	{
+		uint64 StructBytes = 0;		// The dtMeshTile array, one entry per pool slot.
+		uint64 LookupBytes = 0;		// The tile hash lookup, dtNextPow2(MaxTiles/4) entries, floored at 1.
+
+		uint64 Total() const { return StructBytes + LookupBytes; }
+	};
+
+	FTilePoolBytes CalcTilePoolBytes(const int32 MaxTiles)
+	{
+		FTilePoolBytes Result;
+		Result.StructBytes = static_cast<uint64>(MaxTiles) * sizeof(dtMeshTile);
+		Result.LookupBytes = static_cast<uint64>(FMath::Max(1u, dtNextPow2(static_cast<uint32>(MaxTiles) / 4))) * sizeof(dtMeshTile*);
+
+		return Result;
+	}
+
 	FNavTileRef GetTileRefFromPolyRef(const dtNavMesh& DetourMesh, const NavNodeRef PolyRef)
 	{
 		unsigned int Salt = 0;
@@ -1690,6 +1709,40 @@ bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats)
 	OutStats.InitialScanCursor = MyGenerator->InitialFrontierScanCursor;
 	OutStats.bInitialScanComplete = MyGenerator->bInitialFrontierScanComplete != 0;
 	OutStats.bPreserveTiles = MyGenerator->ShouldPreserveExistingTiles();
+
+	return true;
+}
+
+bool ARecastNavMesh::GetMemoryStats(FNavMeshMemoryStats& OutStats) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ARecastNavMesh::GetMemoryStats);
+
+	check(IsInGameThread());
+
+	OutStats = FNavMeshMemoryStats();
+
+	const dtNavMesh* const DetourMesh = GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		return false;
+	}
+
+	OutStats.MaxTileCount = DetourMesh->getMaxTiles();
+	OutStats.PoolBytes = UE::NavMesh::Private::CalcTilePoolBytes(OutStats.MaxTileCount).Total();
+
+	for (int32 TileIndex = 0; TileIndex < OutStats.MaxTileCount; ++TileIndex)
+	{
+		const dtMeshTile& Tile = *DetourMesh->getTile(TileIndex);
+		if (Tile.header == nullptr)
+		{
+			continue;
+		}
+
+		++OutStats.TileCount;
+
+		// Same accounting as DumpDetailedMemoryStats: the data block a built tile owns, excluding links added at runtime.
+		OutStats.TileDataBytes += FDetourTileLayout(Tile).TileSize;
+	}
 
 	return true;
 }
@@ -4009,9 +4062,7 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	}
 
 	// Tile pool overhead
-	const uint64 TilePoolBytes = (uint64)MaxTiles * sizeof(dtMeshTile);
-	const uint64 LookupTableBytes =
-		(uint64)FMath::Max(1u, dtNextPow2(static_cast<unsigned int>(MaxTiles) / 4)) * sizeof(dtMeshTile*);
+	const UE::NavMesh::Private::FTilePoolBytes PoolBytes = UE::NavMesh::Private::CalcTilePoolBytes(MaxTiles);
 
 	// Log everything
 	constexpr float ToKB = 1.0f / 1024.0f;
@@ -4029,11 +4080,10 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	// Overall memory
 	UE_LOGF(LogNavigation, Display, "--- Overall Memory ---");
 	UE_LOGF(LogNavigation, Display, "  Tile data total:     %10llu bytes  (%.2f MB)", TotalTileDataBytes, (float)TotalTileDataBytes * ToMB);
-	UE_LOGF(LogNavigation, Display, "  Tile pool structs:   %10llu bytes  (%.2f MB)", TilePoolBytes, (float)TilePoolBytes * ToMB);
-	UE_LOGF(LogNavigation, Display, "  Lookup table:        %10llu bytes  (%.2f MB)", LookupTableBytes, (float)LookupTableBytes * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Tile pool structs:   %10llu bytes  (%.2f MB)", PoolBytes.StructBytes, (float)PoolBytes.StructBytes * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Lookup table:        %10llu bytes  (%.2f MB)", PoolBytes.LookupBytes, (float)PoolBytes.LookupBytes * ToMB);
 	UE_LOGF(LogNavigation, Display, "  TOTAL:               %10llu bytes  (%.2f MB)",
-		(TotalTileDataBytes + TilePoolBytes + LookupTableBytes),
-		(float)(TotalTileDataBytes + TilePoolBytes + LookupTableBytes) * ToMB);
+		(TotalTileDataBytes + PoolBytes.Total()), (float)(TotalTileDataBytes + PoolBytes.Total()) * ToMB);
 	UE_LOGF(LogNavigation, Display, "");
 
 	// Per-section breakdown
