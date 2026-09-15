@@ -1090,18 +1090,16 @@ namespace HairInterpolationBuilder
 		}
 	}
 
-	// Complex pairing metric
+	// Complex pairing metric. SimCurvePositions is precomputed once per sim curve by the caller —
+	// rebuilding it inline dominated cost because this runs O(RenCurves * SimCurves) on High quality.
 	static void ComputeAdvandedMetric(FMetrics& Metrics0,
 		const FHairStrandsDatas& RenStrandsData,
 		const FHairStrandsDatas& SimStrandsData,
 		const int32 RenCurveIndex,
 		const int32 SimCurveIndex,
-		const FCurvePositions& RenCurvePositions)
+		const FCurvePositions& RenCurvePositions,
+		const FCurvePositions& SimCurvePositions)
 	{
-		// Sample sim strands at fix rate posisions (similarly is done render strands)
-		FCurvePositions SimCurvePositions;
-		GetCurvePositions(SimStrandsData, SimCurveIndex, SimCurvePositions);
-
 		const float Metric = 1.0 - ComputeCurvesMetric<16>(RenStrandsData, RenCurveIndex, SimStrandsData, SimCurveIndex, RenCurvePositions, SimCurvePositions, 0.0f, 1.0f, 1.0f);
 		if (Metric < Metrics0.KMinMetrics[FMetrics::Count - 1])
 		{
@@ -1298,6 +1296,7 @@ namespace HairInterpolationBuilder
 			const FHairStrandsDatas& RenStrandsData,
 			const FHairStrandsDatas& SimStrandsData,
 			const FCurvePositions& RenCurvePositions,
+			const TArray<FCurvePositions>& SimCurvePositionsCache,
 			FMetrics& Metrics0,
 			FMetrics& Metrics1) const
 		{
@@ -1313,7 +1312,7 @@ namespace HairInterpolationBuilder
 				const FHairRoot& GuideRoot = SimRoots[SimCurveIndex];
 				{
 					ComputeSimpleMetric(Metrics1, RenRoot, GuideRoot, RenCurveIndex, SimCurveIndex);
-					ComputeAdvandedMetric(Metrics0, RenStrandsData, SimStrandsData, RenCurveIndex, SimCurveIndex, RenCurvePositions);
+					ComputeAdvandedMetric(Metrics0, RenStrandsData, SimStrandsData, RenCurveIndex, SimCurveIndex, RenCurvePositions, SimCurvePositionsCache[SimCurveIndex]);
 				}
 			}
 		}
@@ -1325,6 +1324,7 @@ namespace HairInterpolationBuilder
 			const FHairStrandsDatas& RenStrandsData,
 			const FHairStrandsDatas& SimStrandsData,
 			const FCurvePositions& RenCurvePositions,
+			const TArray<FCurvePositions>& SimCurvePositionsCache,
 			const bool bRandomized,
 			const bool bUnique,
 			const FIntVector& RandomIndices) const
@@ -1348,7 +1348,7 @@ namespace HairInterpolationBuilder
 				{
 					bool bIsValid = false;
 					const FIntVector CellCoord = ClampToVolume(PointCoord, bIsValid);
-					if (bIsValid) SearchCell(CellCoord, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
+					if (bIsValid) SearchCell(CellCoord, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
 				}
 
 				// Top & Bottom
@@ -1358,8 +1358,8 @@ namespace HairInterpolationBuilder
 					bool bIsValid0 = false, bIsValid1 = false;
 					const FIntVector CellCoord0 = ClampToVolume(PointCoord + FIntVector(X, Y, Offset), bIsValid0);
 					const FIntVector CellCoord1 = ClampToVolume(PointCoord + FIntVector(X, Y,-Offset), bIsValid1);
-					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
-					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
+					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
+					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
 				}
 
 				const int32 OffsetMinusOne = Offset - 1;
@@ -1370,8 +1370,8 @@ namespace HairInterpolationBuilder
 					bool bIsValid0 = false, bIsValid1 = false;
 					const FIntVector CellCoord0 = ClampToVolume(PointCoord + FIntVector(X, Offset, Z), bIsValid0);
 					const FIntVector CellCoord1 = ClampToVolume(PointCoord + FIntVector(X, -Offset, Z), bIsValid1);
-					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
-					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
+					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
+					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
 				}
 				
 				// Left & Right
@@ -1381,8 +1381,8 @@ namespace HairInterpolationBuilder
 					bool bIsValid0 = false, bIsValid1 = false;
 					const FIntVector CellCoord0 = ClampToVolume(PointCoord + FIntVector( Offset, Y, Z), bIsValid0);
 					const FIntVector CellCoord1 = ClampToVolume(PointCoord + FIntVector(-Offset, Y, Z), bIsValid1);
-					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
-					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Metrics0, Metrics1);
+					if (bIsValid0) SearchCell(CellCoord0, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
+					if (bIsValid1) SearchCell(CellCoord1, RenCurveIndex, RenRoot, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Metrics0, Metrics1);
 				}
 
 				// Early out if we have found all closest guide during a ring/layer step.
@@ -1418,6 +1418,7 @@ namespace HairInterpolationBuilder
 		const FHairStrandsDatas& RenStrandsData,
 		const FHairStrandsDatas& SimStrandsData,
 		const FCurvePositions& RenCurvePositions,
+		const TArray<FCurvePositions>& SimCurvePositionsCache,
 		const bool bRandomized,
 		const bool bUnique,
 		const FIntVector& RandomIndices)
@@ -1432,7 +1433,7 @@ namespace HairInterpolationBuilder
 		const uint32 SimRootsCount = SimRoots.Num();
 		for (uint32 SimCurveIndex =0; SimCurveIndex<SimRootsCount; ++SimCurveIndex)
 		{
-			ComputeAdvandedMetric(Metrics, RenStrandsData, SimStrandsData, RenCurveIndex, SimCurveIndex, RenCurvePositions);
+			ComputeAdvandedMetric(Metrics, RenStrandsData, SimStrandsData, RenCurveIndex, SimCurveIndex, RenCurvePositions, SimCurvePositionsCache[SimCurveIndex]);
 		}
 			
 		FClosestGuides ClosestGuides;
@@ -1577,7 +1578,7 @@ namespace HairInterpolationBuilder
 
 			if (Settings.InterpolationQuality == EHairInterpolationQuality::Low || Settings.InterpolationQuality == EHairInterpolationQuality::Medium)
 			{
-				// Build a conservative bound, to insure all queries will fall 
+				// Build a conservative bound, to insure all queries will fall
 				// into the grid volume.
 				const FVector3f MinBound = RenMinBound.ComponentMin(SimMinBound);
 				const FVector3f MaxBound = RenMaxBound.ComponentMax(SimMaxBound);
@@ -1592,24 +1593,38 @@ namespace HairInterpolationBuilder
 		const uint32 RenCurveCount = RenStrandsData.GetNumCurves();
 		const uint32 SimCurveCount = SimStrandsData.GetNumCurves();
 
+		// Precompute the 16-sample position table for every sim curve. The advanced pairing metricused by Medium/High quality would otherwise rebuild this on every (Ren,Sim) pair 
+		// the dominant cost of BuildInterpolationData on large grooms. Low quality only needs root-to-root distances, so it skips this.
+		TArray<FCurvePositions> SimCurvePositionsCache;
+		if (Settings.InterpolationQuality != EHairInterpolationQuality::Low)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(HairInterpolationBuilder::CacheSimCurvePositions);
+			SimCurvePositionsCache.SetNumUninitialized(SimCurveCount);
+			ParallelFor(SimCurveCount, [&SimStrandsData, &SimCurvePositionsCache](int32 SimCurveIndex)
+			{
+				GetCurvePositions(SimStrandsData, SimCurveIndex, SimCurvePositionsCache[SimCurveIndex]);
+			});
+		}
+
 		TAtomic<uint32> CompletedTasks(0);
 		FScopedSlowTask SlowTask(RenCurveCount, LOCTEXT("BuildInterpolationData", "Building groom simulation data"));
 		SlowTask.MakeDialog();
 
 		const FDateTime StartTime = FDateTime::UtcNow();
-		ParallelFor(RenCurveCount, 
+		ParallelFor(RenCurveCount,
 		[
 			StartTime,
 			Settings,
 			RenCurveCount, &RenRoots, &RenStrandsData,
-			SimCurveCount, &SimRoots, &SimStrandsData, 
+			SimCurveCount, &SimRoots, &SimStrandsData,
 			&RootsGrid,
-			&TotalInvalidInterpolationCount,  
-			&InterpolationData, 
+			&SimCurvePositionsCache,
+			&TotalInvalidInterpolationCount,
+			&InterpolationData,
 			&RandomGuideIndices,
 			&CompletedTasks,
 			&SlowTask
-		] (uint32 RenCurveIndex) 
+		] (uint32 RenCurveIndex)
 		//for (uint32 RenCurveIndex = 0; RenCurveIndex < RenCurveCount; ++RenCurveIndex)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HairInterpolationBuilder::ComputingClosestGuidesAndWeights);
@@ -1637,15 +1652,15 @@ namespace HairInterpolationBuilder
 			}
 			else if (Settings.InterpolationQuality == EHairInterpolationQuality::Medium)
 			{
-				FCurvePositions RenCurvePositions; 
+				FCurvePositions RenCurvePositions;
 				GetCurvePositions(RenStrandsData, RenCurveIndex, RenCurvePositions);
-				ClosestGuides = RootsGrid.FindBestClosestRoots(RenCurveIndex, RenRoots, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Settings.bRandomizeGuide, Settings.bUseUniqueGuide, RandomGuideIndices[RenCurveIndex]);
+				ClosestGuides = RootsGrid.FindBestClosestRoots(RenCurveIndex, RenRoots, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Settings.bRandomizeGuide, Settings.bUseUniqueGuide, RandomGuideIndices[RenCurveIndex]);
 			}
 			else // (Settings.Quality == EHairInterpolationQuality::High)
 			{
-				FCurvePositions RenCurvePositions; 
+				FCurvePositions RenCurvePositions;
 				GetCurvePositions(RenStrandsData, RenCurveIndex, RenCurvePositions);
-				ClosestGuides = FindBestRoots(RenCurveIndex, RenRoots, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, Settings.bRandomizeGuide, Settings.bUseUniqueGuide, RandomGuideIndices[RenCurveIndex]);
+				ClosestGuides = FindBestRoots(RenCurveIndex, RenRoots, SimRoots, RenStrandsData, SimStrandsData, RenCurvePositions, SimCurvePositionsCache, Settings.bRandomizeGuide, Settings.bUseUniqueGuide, RandomGuideIndices[RenCurveIndex]);
 			}
 
 			const uint32 RendPointCount	= RenStrandsData.StrandsCurves.CurvesCount[RenCurveIndex];
