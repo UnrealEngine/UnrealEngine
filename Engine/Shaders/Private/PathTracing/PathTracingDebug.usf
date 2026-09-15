@@ -1128,6 +1128,10 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
     for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
 	{
         uint LightId = GetLightId(Index, LightLoopCount);
+		if ((GetLightingChannelMask(LightId) & PrimitiveLightingChannelMask) == 0)
+		{
+			continue;
+		}
         const bool bCastShadows = CastsShadow(LightId);
         const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
         float IndirectScale = PathState.HasMadeDiffuseOrSpecularScatter() ? GetLightIndirectScale(LightId, PathState.GetPathRoughness()) : 1.0;
