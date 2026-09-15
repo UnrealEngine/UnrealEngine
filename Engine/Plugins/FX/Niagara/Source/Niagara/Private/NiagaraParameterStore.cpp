@@ -1052,7 +1052,15 @@ void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, 
 		}
 		else
 		{
-			UE_LOGF(LogNiagara, Warning, "Ignored attempt to rename a parameter overtop of an existing parameter!  Owner: %ls, Old name: %ls, New name: %ls", *GetPathNameSafe(Owner.Get()), *Param.GetName().ToString(), *NewName.ToString());
+			if (IndexOf(NewParam) != INDEX_NONE)
+			{
+				UE_LOGF(LogNiagara, Log, "Parameter was renamed on top of an existing parameter of the same name & type, removing old parameter!  Owner: %ls, Old name: %ls, New name: %ls", *GetPathNameSafe(Owner.Get()), *Param.GetName().ToString(), *NewName.ToString());
+				RemoveParameter(Param);
+			}
+			else
+			{
+				UE_LOGF(LogNiagara, Warning, "Ignored attempt to rename a parameter overtop of an existing parameter as types differ!  Owner: %ls, Old name: %ls, New name: %ls", *GetPathNameSafe(Owner.Get()), *Param.GetName().ToString(), *NewName.ToString());
+			}
 		}
 	}
 }
