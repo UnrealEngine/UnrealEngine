@@ -35,6 +35,13 @@ namespace HordeServer
 		public bool AutoCreateTables { get; set; } = true;
 
 		/// <summary>
+		/// Upper bound on events buffered in memory while ClickHouse is unreachable or inserts are
+		/// failing. Beyond the bound the oldest events are dropped; drops are counted and reported in
+		/// the server log.
+		/// </summary>
+		public int MaxQueueSize { get; set; } = 100_000;
+
+		/// <summary>
 		/// Database name to use for telemetry tables.
 		/// </summary>
 		public string DefaultDatabaseName { get; set; } = "horde_telemetry";

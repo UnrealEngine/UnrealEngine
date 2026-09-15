@@ -41,14 +41,25 @@ namespace HordeServer.ClickHouseTelemetry
 
 		readonly ConcurrentDictionary<string, bool> _tableExistsCache = new();
 		readonly ConcurrentDictionary<string, bool> _databaseExistsCache = new();
+		readonly ConcurrentDictionary<string, Task> _tableEnsureTasks = new();
 		readonly ConcurrentQueue<QueuedEvent> _eventQueue = new();
 		readonly IDisposable? _configChangeSubscription;
 
 		HashSet<string> _eventAllowList;
 
 		ClickHouseConnection? _connection;
+		string? _connectedConnectionString;
 		HttpClient? _connectionHttpClient;
 		bool _disposed;
+		volatile bool _running;
+		int _queueCount;
+		long _droppedEventCount;
+
+		/// <summary>
+		/// Number of insert attempts before an event is dropped instead of re-queued; with the default
+		/// flush interval a persistently failing batch is abandoned after roughly five minutes
+		/// </summary>
+		const int MaxInsertAttempts = 10;
 
 		/// <inheritdoc/>
 		public bool Enabled => !String.IsNullOrEmpty(_globalConfig.CurrentValue.ConnectionString) && (_serverConfig.CurrentValue.Enabled.HasValue && _serverConfig.CurrentValue.Enabled.Value);
@@ -92,35 +103,59 @@ namespace HordeServer.ClickHouseTelemetry
 				return;
 			}
 
+			_connectionHttpClient = ClickHouseHttpClientFactory.Create(_authProvider);
+			await TryConnectAsync(cancellationToken);
+
+			// The ticker runs regardless of whether the initial connection succeeded: each tick
+			// re-establishes a missing or broken connection and then drains the (bounded) queue, so a
+			// failed start self-recovers instead of leaving enqueued events with nothing draining them.
+			_running = true;
+			await _flushTicker.StartAsync();
+		}
+
+		/// <summary>
+		/// Opens a connection to ClickHouse, publishing it to <see cref="_connection"/> only once it is
+		/// open so a failed attempt never leaves a half-initialized connection visible to the enqueue or
+		/// flush paths. Returns false on failure; the next flush tick retries.
+		/// </summary>
+		async Task<bool> TryConnectAsync(CancellationToken cancellationToken)
+		{
 			try
 			{
 				string connectionString = _globalConfig.CurrentValue.ConnectionString;
+				ClickHouseConnection connection = new ClickHouseConnection(connectionString, _connectionHttpClient);
+				await connection.OpenAsync(cancellationToken);
 
-				_connectionHttpClient = ClickHouseHttpClientFactory.Create(_authProvider);
-				_connection = new ClickHouseConnection(connectionString, _connectionHttpClient);
-
-				await _connection.OpenAsync(cancellationToken);
-
+				_connection = connection;
+				_connectedConnectionString = connectionString;
 				_logger.LogInformation("Connected to ClickHouse at {ConnectionString}", SanitizeConnectionString(connectionString));
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Failed to connect to ClickHouse; events are buffered up to the queue bound and the connection will be retried: {Message}", ex.Message);
+				return false;
+			}
 
-				if (_globalConfig.CurrentValue.AutoCreateTables)
+			if (_globalConfig.CurrentValue.AutoCreateTables)
+			{
+				try
 				{
 					// Ensure the default database exists before creating any table in it.
 					// Per-schema databases are handled lazily inside EnsureTableExistsFromSchemaAsync.
 					await EnsureUnstructuredTableExistsAsync(cancellationToken);
 				}
-
-				await _flushTicker.StartAsync();
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to ensure unstructured telemetry table: {Message}", ex.Message);
+				}
 			}
-			catch (Exception ex)
-			{
-				_logger.LogError(ex, "Failed to connect to ClickHouse");
-			}
+			return true;
 		}
 
 		/// <inheritdoc/>
 		public async Task StopAsync(CancellationToken cancellationToken)
 		{
+			_running = false;
 			await _flushTicker.StopAsync();
 			await FlushAsync(cancellationToken);
 
@@ -139,6 +174,7 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			_disposed = true;
+			_running = false;
 			_configChangeSubscription?.Dispose();
 
 			await _flushTicker.DisposeAsync();
@@ -162,15 +198,35 @@ namespace HordeServer.ClickHouseTelemetry
 
 		async ValueTask FlushInternalAsync(CancellationToken cancellationToken)
 		{
-			if (_connection == null || _connection.State != System.Data.ConnectionState.Open)
+			long dropped = Interlocked.Exchange(ref _droppedEventCount, 0);
+			if (dropped > 0)
 			{
-				return;
+				_logger.LogWarning("Dropped {Count} telemetry event(s): the queue reached its bound ({MaxQueueSize}) or events exceeded {MaxAttempts} insert attempts", dropped, _globalConfig.CurrentValue.MaxQueueSize, MaxInsertAttempts);
+			}
+
+			// Re-establish the connection when it is missing, broken, or was opened with an outdated
+			// connection string - a credential rotation via config reload never breaks an established
+			// HTTP connection by itself, it just makes every request fail. Events keep buffering
+			// (bounded) meanwhile.
+			if (_connection == null || _connection.State != System.Data.ConnectionState.Open
+				|| !String.Equals(_connectedConnectionString, _globalConfig.CurrentValue.ConnectionString, StringComparison.Ordinal))
+			{
+				if (_connection != null)
+				{
+					await _connection.DisposeAsync();
+					_connection = null;
+				}
+				if (_connectionHttpClient == null || !await TryConnectAsync(cancellationToken))
+				{
+					return;
+				}
 			}
 
 			// Drain the queue into batches by table
 			Dictionary<string, List<QueuedEvent>> batches = new();
 			while (_eventQueue.TryDequeue(out QueuedEvent? evt))
 			{
+				Interlocked.Decrement(ref _queueCount);
 				if (!batches.TryGetValue(evt.TableName, out List<QueuedEvent>? batch))
 				{
 					batch = new List<QueuedEvent>();
@@ -191,10 +247,17 @@ namespace HordeServer.ClickHouseTelemetry
 				catch (Exception ex)
 				{
 					_logger.LogError(ex, "Failed to insert batch into table {TableName}", tableName);
-					// Re-queue failed events
+					// Re-queue failed events, up to the attempt cap; beyond it they are dropped and counted
 					foreach (QueuedEvent evt in events)
 					{
-						_eventQueue.Enqueue(evt);
+						if (evt.Attempts + 1 >= MaxInsertAttempts)
+						{
+							Interlocked.Increment(ref _droppedEventCount);
+						}
+						else
+						{
+							EnqueueEvent(evt with { Attempts = evt.Attempts + 1 });
+						}
 					}
 				}
 			}
@@ -203,7 +266,7 @@ namespace HordeServer.ClickHouseTelemetry
 		/// <inheritdoc/>
 		public void SendEvent(TelemetryStoreId telemetryStoreId, TelemetryEvent telemetryEvent)
 		{
-			if (!Enabled || _connection == null)
+			if (!Enabled || !_running)
 			{
 				return;
 			}
@@ -346,7 +409,7 @@ namespace HordeServer.ClickHouseTelemetry
 			// Ensure table exists (async, fire-and-forget)
 			EnsureTableExistsFromSchema(schema);
 
-			_eventQueue.Enqueue(new QueuedEvent(schema.TableName, schema.SchemaName, values));
+			EnqueueEvent(new QueuedEvent(schema.TableName, schema.SchemaName, values));
 		}
 
 		/// <summary>
@@ -406,7 +469,7 @@ namespace HordeServer.ClickHouseTelemetry
 			// Ensure table exists (async, fire-and-forget)
 			EnsureTableExistsFromSchema(schema);
 
-			_eventQueue.Enqueue(new QueuedEvent(schema.TableName, schema.SchemaName, values));
+			EnqueueEvent(new QueuedEvent(schema.TableName, schema.SchemaName, values));
 		}
 
 		/// <summary>
@@ -426,7 +489,7 @@ namespace HordeServer.ClickHouseTelemetry
 				[UnstructuredColumns.Payload] = JsonSerializer.Serialize(payload, _jsonOptions)
 			};
 
-			_eventQueue.Enqueue(new QueuedEvent(UnstructuredTelemetry.TableName, null, values));
+			EnqueueEvent(new QueuedEvent(UnstructuredTelemetry.TableName, null, values));
 		}
 
 		/// <summary>
@@ -446,7 +509,7 @@ namespace HordeServer.ClickHouseTelemetry
 				[UnstructuredColumns.Payload] = jsonElement.GetRawText()
 			};
 
-			_eventQueue.Enqueue(new QueuedEvent(UnstructuredTelemetry.TableName, null, values));
+			EnqueueEvent(new QueuedEvent(UnstructuredTelemetry.TableName, null, values));
 		}
 
 		/// <summary>
@@ -584,7 +647,10 @@ namespace HordeServer.ClickHouseTelemetry
 				return;
 			}
 
-			Task.Run(async () =>
+			// One in-flight creation per table. After a failure the entry lingers briefly before being
+			// removed, so retries are paced instead of issuing one CREATE TABLE per queued event against
+			// a server that is already refusing them.
+			_tableEnsureTasks.GetOrAdd(schema.TableName, key => Task.Run(async () =>
 			{
 				try
 				{
@@ -594,7 +660,33 @@ namespace HordeServer.ClickHouseTelemetry
 				{
 					_logger.LogError(ex, "Failed to create table {TableName}", schema.TableName);
 				}
-			});
+				finally
+				{
+					if (!_tableExistsCache.ContainsKey(schema.TableName))
+					{
+						await Task.Delay(TimeSpan.FromSeconds(30.0));
+					}
+					_tableEnsureTasks.TryRemove(schema.TableName, out _);
+				}
+			}));
+		}
+
+		/// <summary>
+		/// Enqueues an event, dropping the oldest entries once the queue exceeds the configured bound so
+		/// a ClickHouse outage cannot grow the process without limit. Drops are counted and reported by
+		/// the next flush tick.
+		/// </summary>
+		void EnqueueEvent(QueuedEvent evt)
+		{
+			_eventQueue.Enqueue(evt);
+			int count = Interlocked.Increment(ref _queueCount);
+
+			int maxQueueSize = Math.Max(1, _globalConfig.CurrentValue.MaxQueueSize);
+			while (count > maxQueueSize && _eventQueue.TryDequeue(out _))
+			{
+				count = Interlocked.Decrement(ref _queueCount);
+				Interlocked.Increment(ref _droppedEventCount);
+			}
 		}
 
 		async Task EnsureTableExistsFromSchemaAsync(ITelemetrySchema schema, CancellationToken cancellationToken)
@@ -623,7 +715,7 @@ namespace HordeServer.ClickHouseTelemetry
 			await cmd.ExecuteNonQueryAsync(cancellationToken);
 
 			_tableExistsCache[schema.TableName] = true;
-			_logger.LogInformation("Created table {TableName} from schema with {ColumnCount} columns", schema.TableName, schema.Columns.Count);
+			_logger.LogInformation("Ensured table {TableName} exists ({ColumnCount} columns)", schema.TableName, schema.Columns.Count);
 		}
 
 		/// <summary>
@@ -741,6 +833,6 @@ namespace HordeServer.ClickHouseTelemetry
 			return allowList == null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(allowList, StringComparer.OrdinalIgnoreCase);
 		}
 
-		record QueuedEvent(string TableName, string? SchemaName, Dictionary<string, object?> Values);
+		record QueuedEvent(string TableName, string? SchemaName, Dictionary<string, object?> Values, int Attempts = 0);
 	}
 }

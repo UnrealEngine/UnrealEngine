@@ -113,6 +113,13 @@ namespace HordeServer.Server
 		/// </summary>
 		internal const int PersistentFailureAttempts = 3;
 
+		/// <summary>
+		/// Expiry for the cluster-wide gate on recurring audit warnings. The warnings latch once per
+		/// process, but the audit log is shared, so without the gate every instance boot re-audits the
+		/// same facts and a rollout floods the log with identical lines.
+		/// </summary>
+		static readonly TimeSpan s_recurringAuditInterval = TimeSpan.FromDays(1.0);
+
 		readonly MongoService _mongoService;
 		readonly IServerInfo _serverInfo;
 		readonly IRedisService _redisService;
@@ -173,6 +180,23 @@ namespace HordeServer.Server
 		}
 
 		/// <summary>
+		/// Cluster-wide gate for recurring audit warnings: returns true at most once per
+		/// <see cref="s_recurringAuditInterval"/> across all instances. Fails open, so a Redis problem
+		/// cannot suppress a warning.
+		/// </summary>
+		async Task<bool> ShouldAuditRecurringWarningAsync(string key)
+		{
+			try
+			{
+				return await _redisService.GetDatabase().StringSetAsync($"server/database-audit-warned/{key}", RedisValue.EmptyString, s_recurringAuditInterval, When.NotExists);
+			}
+			catch (Exception)
+			{
+				return true;
+			}
+		}
+
+		/// <summary>
 		/// Activates operation comments once the database is confirmed to accept them. Amazon DocumentDB
 		/// support for command comments is not guaranteed, and stamping without this check would fail every
 		/// operation on an incompatible server.
@@ -194,7 +218,10 @@ namespace HordeServer.Server
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Database does not accept operation comments; request attribution in currentOp is disabled: {Message}", ex.Message);
-				_auditLog.LogWarning("Database does not accept operation comments; request attribution in currentOp is disabled: {Message}", ex.Message);
+				if (await ShouldAuditRecurringWarningAsync("operation-comments-unsupported"))
+				{
+					_auditLog.LogWarning("Database does not accept operation comments; request attribution in currentOp is disabled: {Message}", ex.Message);
+				}
 			}
 		}
 
@@ -798,7 +825,10 @@ namespace HordeServer.Server
 				// A warning because indexes the code declares are not being built while it is set.
 				registration.UniqueIndexesReady.TrySetResult();
 				_logger.LogWarning("Index creation is disabled ({Setting}); skipping index update for collection {CollectionName}", nameof(ServerSettings.MongoIndexBuildEnabled), registration.CollectionName);
-				_auditLog.LogWarning("Index creation is disabled ({Setting}); skipping index update for collection {CollectionName}", nameof(ServerSettings.MongoIndexBuildEnabled), registration.CollectionName);
+				if (await ShouldAuditRecurringWarningAsync($"index-build-disabled/{registration.CollectionName}"))
+				{
+					_auditLog.LogWarning("Index creation is disabled ({Setting}); skipping index update for collection {CollectionName}", nameof(ServerSettings.MongoIndexBuildEnabled), registration.CollectionName);
+				}
 				return true;
 			}
 
@@ -831,14 +861,18 @@ namespace HordeServer.Server
 				return true;
 			}
 
-			// Drop nothing automatically; flag indexes that are no longer declared. Logged once per
+			// Drop nothing automatically; flag indexes that are not declared. They may be leftovers from
+			// an older declaration, or added by hand on purpose - only a human can tell. Logged once per
 			// registration - this path repeats on every poll or retry pass.
 			if (!pendingUpdate.LoggedRemoveWarnings)
 			{
 				foreach (string removeIndexName in removeIndexNames)
 				{
-					_logger.LogWarning("Collection {CollectionName} index {IndexName} is no longer required and should be removed. This may adversely affect performance.", registration.CollectionName, removeIndexName);
-					_auditLog.LogWarning("Collection {CollectionName} index {IndexName} is no longer required and should be removed. This may adversely affect performance.", registration.CollectionName, removeIndexName);
+					_logger.LogWarning("Collection {CollectionName} has undeclared index {IndexName}. If it was created by hand on purpose it should be declared in code; otherwise it is likely left over from an older declaration and can be removed.", registration.CollectionName, removeIndexName);
+					if (await ShouldAuditRecurringWarningAsync($"undeclared-index/{registration.CollectionName}/{removeIndexName}"))
+					{
+						_auditLog.LogWarning("Collection {CollectionName} has undeclared index {IndexName}. If it was created by hand on purpose it should be declared in code; otherwise it is likely left over from an older declaration and can be removed.", registration.CollectionName, removeIndexName);
+					}
 				}
 				pendingUpdate.LoggedRemoveWarnings = true;
 			}
