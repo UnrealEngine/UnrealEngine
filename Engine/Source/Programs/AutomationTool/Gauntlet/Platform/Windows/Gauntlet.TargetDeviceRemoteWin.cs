@@ -220,9 +220,15 @@ namespace Gauntlet
 		{
 			if (!HasExited)
 			{
-				RemoteWinSupport.Kill(TargetDevice.Name);
+				// Don't report a failed remote terminate as a successful kill, the app may still be running on the device, and the next install would race it.
+				bool bTerminated = RemoteWinSupport.Kill(TargetDevice.Name);
 				ProcessMonitor.Stop();
-				WasKilled = true;
+				WasKilled = bTerminated;
+
+				if (!bTerminated)
+				{
+					Log.Error("Failed to terminate {0} on {1}. The application may still be running on the device.", CommandLine, TargetDevice.Name);
+				}
 			}
 		}
 

@@ -622,10 +622,26 @@ namespace Gauntlet
 			{
 				if (bGenerateDump)
 				{
-					GenerateDump();
+					// Dump generation must never prevent the kill below, losing a dump is recoverable, leaving the process running is not.
+					try
+					{
+						GenerateDump();
+					}
+					catch (Exception Ex)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet, "Failed to generate dump before killing process: {Message}", Ex.Message);
+					}
 				}
+				// A null handle means the process was released elsewhere (DisposeProcess, or a StopProcess still in flight) and may still be running, so don't record a kill that never happened.
+				Process LocalProcess = ProcessResult.ProcessObject;
+				if (LocalProcess == null)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet, "Unable to kill process: the handle was already released. It may still be running.");
+					return;
+				}
+
 				WasKilled = true;
-				ProcessResult.ProcessObject.Kill(true);
+				LocalProcess.Kill(true);
 			}
 		}
 

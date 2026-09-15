@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using AutomationTool;
 using UnrealBuildTool;
@@ -387,10 +388,18 @@ namespace Gauntlet
 				Directory.CreateDirectory(CrashDumpPath);
 			}
 
-			string DumpName = Path.Combine(CrashDumpPath, Path.GetFileNameWithoutExtension(ProcessResult.ProcessObject.ProcessName) + ".dmp");
+			// ProcessObject is null once StopProcess() has run, so capture it once rather than dereferencing it three times below.
+			Process DumpProcess = ProcessResult.ProcessObject;
+			if (DumpProcess == null)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Unable to write minidump: the process handle is no longer available.");
+				return;
+			}
+
+			string DumpName = Path.Combine(CrashDumpPath, Path.GetFileNameWithoutExtension(DumpProcess.ProcessName) + ".dmp");
 			using (FileStream CrashDumpStream = File.Create(DumpName))
 			{
-				WroteDump = MiniDumpWriteDump(ProcessResult.ProcessObject.SafeHandle, (uint)ProcessResult.ProcessObject.Id,
+				WroteDump = MiniDumpWriteDump(DumpProcess.SafeHandle, (uint)DumpProcess.Id,
 					CrashDumpStream.SafeFileHandle, MINIDUMP_TYPE.MiniDumpNormal, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
 				if (!WroteDump)
 				{
