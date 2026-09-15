@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "Containers/MpscQueue.h"
+#include "GatherTextPathMatcher.h"
 #include "IMessageContext.h"
 #include "Internationalization/GatherableTextData.h"
 #include "Templates/PimplPtr.h"
@@ -194,6 +195,11 @@ private:
 	TArray<FString> CollectionFilters;
 	TArray<FString> WorldCollectionFilters;
 	TArray<FString> ExcludePathFilters;
+	TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+
+	/** Snapshotted once while configuring, so the several places that branch on it cannot disagree mid-gather. */
+	bool bUseOrderedPathMatcher = false;
+
 	TArray<FString> PackageFileNameFilters;
 	TArray<FString> ExcludeClassNames;
 	TArray<FString> ManifestDependenciesList;

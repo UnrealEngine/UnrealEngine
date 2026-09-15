@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/GatherTextCommandletBase.h"
@@ -29,7 +30,7 @@ public:
 	//~ End UGatherTextCommandletBase  Interface
 
 private:
-	void GatherTextFromUObjects(const TArray<FString>& IncludePaths, const TArray<FString>& ExcludePaths);
+	void GatherTextFromUObjects(TFunctionRef<bool(const FString&)> InShouldGatherFromSourceFile);
 
 	TPimplPtr<FGatherTextMetaDataHelper> MetaDataHelper;
 };

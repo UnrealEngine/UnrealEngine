@@ -9,6 +9,7 @@
 #include "Async/ParallelFor.h"
 #include "CollectionManagerModule.h"
 #include "Commandlets/CommandletHelpers.h"
+#include "HAL/IConsoleManager.h"
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 #include "DistanceFieldAtlas.h"
 #include "Editor.h"
@@ -840,7 +841,24 @@ bool UGatherTextFromAssetsCommandlet::BuildPackagePathsFilter(FARFilter& InOutFi
 {
 	TArray<FName> IncludePackagePaths;
 
-	for (const FString& IncludePath : IncludePathFilters)
+	// Only include filters narrow the scan; an exclude here would take a parent directory's re-included children with it.
+	TArray<FString> IncludePaths;
+	if (bUseOrderedPathMatcher)
+	{
+		for (const FOrderedPathMatcher::FPathFilter& PathFilter : PathFilters)
+		{
+			if (PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include)
+			{
+				IncludePaths.Add(PathFilter.Pattern);
+			}
+		}
+	}
+	else
+	{
+		IncludePaths = IncludePathFilters;
+	}
+
+	for (const FString& IncludePath : IncludePaths)
 	{
 		FString AbsoluteIncludePath = FPaths::ConvertRelativePathToFull(IncludePath);
 		if (FFuzzyPathMatcher::CalculatePolicyForPath(AbsoluteIncludePath) != FFuzzyPathMatcher::EPathTestPolicy::StartsWith)
@@ -942,6 +960,7 @@ void UGatherTextFromAssetsCommandlet::FilterAssetsBasedOnIncludeExcludePaths(TAr
 	}
 
 	const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
+	const FOrderedPathMatcher OrderedPathMatcher = FOrderedPathMatcher(PathFilters);
 	TArray<bool> PackagesToFilter;
 	PackagesToFilter.Init( false, InOutAssetDataArray.Num());
 	ParallelFor(InOutAssetDataArray.Num(), [&](int32 Index)
@@ -1002,8 +1021,11 @@ void UGatherTextFromAssetsCommandlet::FilterAssetsBasedOnIncludeExcludePaths(TAr
 				}
 			}
 
-			// Filter out assets whose package file paths do not pass the "fuzzy path" filters.
-			if (FuzzyPathMatcher.TestPath(PackageFilePathWithExtension) != FFuzzyPathMatcher::EPathMatch::Included)
+			// Filter out assets whose package file paths do not pass the path filters.
+			const bool bIsPathIncluded = bUseOrderedPathMatcher
+				? OrderedPathMatcher.TestPath(PackageFilePathWithExtension) == FOrderedPathMatcher::EPathMatch::Included
+				: FuzzyPathMatcher.TestPath(PackageFilePathWithExtension) == FFuzzyPathMatcher::EPathMatch::Included;
+			if (!bIsPathIncluded)
 			{
 				PackagesToFilter[Index] = true;
 				return;
@@ -1294,7 +1316,14 @@ bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCo
 		Context.CommandletClass = GetClass()->GetClassPathName();
 		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Content;
 
-		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		if (bUseOrderedPathMatcher)
+		{
+			AppendAdditionalGatherPathFilters(Context, PathFilters);
+		}
+		else
+		{
+			FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		}
 	}
 
 	// Get destination path
@@ -2236,6 +2265,11 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 	// Modules to Preload
 	GetStringArrayFromConfig(*SectionName, TEXT("ModulesToPreload"), ModulesToPreload, GatherTextConfigPath);
 
+	bUseOrderedPathMatcher = ShouldUseOrderedPathMatcher();
+
+	// PathFilters
+	const bool bArePathFiltersValid = GetPathFiltersFromConfig(*SectionName, TEXT("PathFilters"), PathFilters, GatherTextConfigPath);
+
 	// IncludePathFilters
 	GetPathArrayFromConfig(*SectionName, TEXT("IncludePathFilters"), IncludePathFilters, GatherTextConfigPath);
 
@@ -2253,7 +2287,24 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		}
 	}
 
-	if (IncludePathFilters.Num() == 0)
+	UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Display, "Filtering gathered paths in section {section} with {matcher}.",
+		("section", *SectionName),
+		("matcher", bUseOrderedPathMatcher ? TEXT("FOrderedPathMatcher") : TEXT("FFuzzyPathMatcher")),
+		("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+	);
+
+	if (bUseOrderedPathMatcher)
+	{
+		if (!bArePathFiltersValid || PathFilters.IsEmpty())
+		{
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No valid path filters in section {section}.",
+				("section", *SectionName),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
+			bHasFatalError = true;
+		}
+	}
+	else if (IncludePathFilters.Num() == 0)
 	{
 		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No include path filters in section {section}.",
 			("section", *SectionName),

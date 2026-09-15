@@ -100,8 +100,21 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		FModuleManager::Get().LoadModule(*ModuleName);
 	}
 
-	// IncludePathFilters
+	const bool bUseOrderedPathMatcher = ShouldUseOrderedPathMatcher();
+	UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Display, "Filtering gathered paths in section {section} with {matcher}.",
+		("section", *SectionName),
+		("matcher", bUseOrderedPathMatcher ? TEXT("FOrderedPathMatcher") : TEXT("FFuzzyPathMatcher")),
+		("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+	);
+
 	TArray<FString> IncludePathFilters;
+	TArray<FString> ExcludePathFilters;
+	TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+
+	// PathFilters
+	const bool bArePathFiltersValid = GetPathFiltersFromConfig(*SectionName, TEXT("PathFilters"), PathFilters, GatherTextConfigPath);
+
+	// IncludePathFilters
 	GetPathArrayFromConfig(*SectionName, TEXT("IncludePathFilters"), IncludePathFilters, GatherTextConfigPath);
 
 	// IncludePaths (DEPRECATED)
@@ -118,7 +131,18 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		}
 	}
 
-	if (IncludePathFilters.Num() == 0)
+	if (bUseOrderedPathMatcher)
+	{
+		if (!bArePathFiltersValid || PathFilters.IsEmpty())
+		{
+			UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "No valid path filters in section {section}.",
+				("section", *SectionName),
+				("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+	}
+	else if (IncludePathFilters.Num() == 0)
 	{
 		UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "No include path filters in section {section}.",
 			("section", *SectionName),
@@ -128,7 +152,6 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 	}
 
 	// ExcludePathFilters
-	TArray<FString> ExcludePathFilters;
 	GetPathArrayFromConfig(*SectionName, TEXT("ExcludePathFilters"), ExcludePathFilters, GatherTextConfigPath);
 
 	// ExcludePaths (DEPRECATED)
@@ -150,7 +173,14 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		Context.CommandletClass = GetClass()->GetClassPathName();
 		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
 
-		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		if (bUseOrderedPathMatcher)
+		{
+			AppendAdditionalGatherPathFilters(Context, PathFilters);
+		}
+		else
+		{
+			FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		}
 	}
 
 	MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper);
@@ -213,7 +243,22 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 	}
 
 	// Execute gather.
-	GatherTextFromUObjects(IncludePathFilters, ExcludePathFilters);
+	if (bUseOrderedPathMatcher)
+	{
+		const FOrderedPathMatcher OrderedPathMatcher = FOrderedPathMatcher(MoveTemp(PathFilters));
+		GatherTextFromUObjects([&OrderedPathMatcher](const FString& InSourceFilePath)
+		{
+			return OrderedPathMatcher.TestPath(InSourceFilePath) == FOrderedPathMatcher::EPathMatch::Included;
+		});
+	}
+	else
+	{
+		const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
+		GatherTextFromUObjects([&FuzzyPathMatcher](const FString& InSourceFilePath)
+		{
+			return FuzzyPathMatcher.TestPath(InSourceFilePath) == FFuzzyPathMatcher::EPathMatch::Included;
+		});
+	}
 
 	// Add any manifest dependencies if they were provided
 	TArray<FString> ManifestDependenciesList;
@@ -236,10 +281,8 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 	return 0;
 }
 
-void UGatherTextFromMetaDataCommandlet::GatherTextFromUObjects(const TArray<FString>& IncludePaths, const TArray<FString>& ExcludePaths)
+void UGatherTextFromMetaDataCommandlet::GatherTextFromUObjects(TFunctionRef<bool(const FString&)> InShouldGatherFromSourceFile)
 {
-	const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePaths, ExcludePaths);
-
 	for (TObjectIterator<UField> It; It; ++It)
 	{
 		UField* Field = *It;
@@ -259,8 +302,7 @@ void UGatherTextFromMetaDataCommandlet::GatherTextFromUObjects(const TArray<FStr
 		SourceFilePath = FPaths::ConvertRelativePathToFull(SourceFilePath);
 		check(!SourceFilePath.IsEmpty());
 
-		const FFuzzyPathMatcher::EPathMatch PathMatch = FuzzyPathMatcher.TestPath(SourceFilePath);
-		if (PathMatch != FFuzzyPathMatcher::EPathMatch::Included)
+		if (!InShouldGatherFromSourceFile(SourceFilePath))
 		{
 			continue;
 		}

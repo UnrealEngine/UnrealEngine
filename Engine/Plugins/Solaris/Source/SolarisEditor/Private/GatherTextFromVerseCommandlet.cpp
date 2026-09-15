@@ -62,10 +62,35 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 		GatheredSourceBasePath = UGatherTextCommandletBase::GetProjectBasePath();
 	}
 
-	// IncludePathFilters
+	const bool bUseOrderedPathMatcher = ShouldUseOrderedPathMatcher();
+	UE_LOGFMT(LogGatherTextFromVerseCommandlet, Display, "Filtering gathered paths in section {section} with {matcher}.",
+		("section", *SectionName),
+		("matcher", bUseOrderedPathMatcher ? TEXT("FOrderedPathMatcher") : TEXT("FFuzzyPathMatcher")),
+		("id", GatherTextFromVerseCommandlet::LocalizationLogIdentifier)
+	);
+
 	TArray<FString> IncludePathFilters;
+	TArray<FString> ExcludePathFilters;
+	TArray<FOrderedPathMatcher::FPathFilter> PathFilters;
+
+	// PathFilters
+	const bool bArePathFiltersValid = GetPathFiltersFromConfig(*SectionName, TEXT("PathFilters"), PathFilters, GatherTextConfigPath);
+
+	// IncludePathFilters
 	GetPathArrayFromConfig(*SectionName, TEXT("IncludePathFilters"), IncludePathFilters, GatherTextConfigPath);
-	if (IncludePathFilters.Num() == 0)
+
+	if (bUseOrderedPathMatcher)
+	{
+		if (!bArePathFiltersValid || PathFilters.IsEmpty())
+		{
+			UE_LOGFMT(LogGatherTextFromVerseCommandlet, Error, "No valid path filters in section {section}.",
+				("section", *SectionName),
+				("id", GatherTextFromVerseCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+	}
+	else if (IncludePathFilters.Num() == 0)
 	{
 		UE_LOGFMT(LogGatherTextFromVerseCommandlet, Error, "No include path filters in section {section}.",
 			("section", *SectionName),
@@ -75,7 +100,6 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 	}
 
 	// ExcludePathFilters
-	TArray<FString> ExcludePathFilters;
 	GetPathArrayFromConfig(*SectionName, TEXT("ExcludePathFilters"), ExcludePathFilters, GatherTextConfigPath);
 
 	// CompileVerse
@@ -123,9 +147,23 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 		Context.CommandletClass = GetClass()->GetClassPathName();
 		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
 
-		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		if (bUseOrderedPathMatcher)
+		{
+			AppendAdditionalGatherPathFilters(Context, PathFilters);
+		}
+		else
+		{
+			FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+		}
 	}
 	const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
+	const FOrderedPathMatcher OrderedPathMatcher = FOrderedPathMatcher(MoveTemp(PathFilters));
+	const auto IsPathIncluded = [bUseOrderedPathMatcher, &FuzzyPathMatcher, &OrderedPathMatcher](const FString& InPath)
+	{
+		return bUseOrderedPathMatcher
+			? OrderedPathMatcher.TestPath(InPath) == FOrderedPathMatcher::EPathMatch::Included
+			: FuzzyPathMatcher.TestPath(InPath) == FFuzzyPathMatcher::EPathMatch::Included;
+	};
 
 	// Process each Verse project
 	for (const FString& VerseProject : VerseProjects)
@@ -147,7 +185,7 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 			FString Where(FULangConversionUtils::ULangStrToFString(LocalizationInfo.Where));
 
 			// Note: The localization pie requires a key and doesn't gather empty default values
-			if (!Path.IsEmpty() && FText::ShouldGatherForLocalization(Default) && FuzzyPathMatcher.TestPath(Where) == FFuzzyPathMatcher::EPathMatch::Included)
+			if (!Path.IsEmpty() && FText::ShouldGatherForLocalization(Default) && IsPathIncluded(Where))
 			{
 				FManifestContext SourceContext;
 				SourceContext.Key = Path;
