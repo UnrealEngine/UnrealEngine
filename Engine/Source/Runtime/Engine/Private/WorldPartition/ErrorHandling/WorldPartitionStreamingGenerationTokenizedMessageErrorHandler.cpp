@@ -232,7 +232,7 @@ void ITokenizedMessageErrorHandler::OnLevelInstanceInvalidWorldAsset(const IWorl
 	{
 	case ELevelInstanceInvalidReason::WorldAssetNotFound:
 		MessageSeverity = EMessageSeverity::Error;
-		ReasonText = LOCTEXT("TokenMessage_WorldPartition_HasInvalidWorldAsset", "has an invalid world asset");
+		ReasonText = LOCTEXT("TokenMessage_WorldPartition_HasInvalidWorldAsset", "has a missing world asset");
 		break;
 	case ELevelInstanceInvalidReason::WorldAssetDontContainActorsMetadata:
 		MessageSeverity = EMessageSeverity::Error;

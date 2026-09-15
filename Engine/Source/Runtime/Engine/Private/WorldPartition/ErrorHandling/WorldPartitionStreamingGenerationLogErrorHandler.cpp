@@ -116,7 +116,7 @@ void FStreamingGenerationLogErrorHandler::OnLevelInstanceInvalidWorldAsset(const
 	switch (Reason)
 	{
 	case ELevelInstanceInvalidReason::WorldAssetNotFound:
-		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s has an invalid world asset %s"), *ActorName, *WorldAsset.ToString());
+		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s has a missing world asset %s"), *ActorName, *WorldAsset.ToString());
 		break;
 	case ELevelInstanceInvalidReason::WorldAssetDontContainActorsMetadata:
 		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s world asset %s is not using external actors, resave level to add compatibility."), *ActorName, *WorldAsset.ToString());

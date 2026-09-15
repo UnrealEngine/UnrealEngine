@@ -516,7 +516,7 @@ void UWorldPartitionChangelistValidator::OnLevelInstanceInvalidWorldAsset(const 
 		switch (Reason)
 		{
 		case ELevelInstanceInvalidReason::WorldAssetNotFound:
-			CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.LevelInstanceInvalidWorldAsset", "Level instance {0} has an invalid world asset {1}."),
+			CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.LevelInstanceInvalidWorldAsset", "Level instance {0} has a missing world asset {1}."),
 				FText::FromString(GetFullActorName(ActorDescView)), 
 				FText::FromName(WorldAsset));
 			AssetFails(CurrentAsset, CurrentError);
