@@ -13,6 +13,7 @@
 #include "Channels/MovieSceneChannelHandle.h"
 #include "MVVM/Extensions/IDraggableTrackAreaExtension.h"
 #include "MVVM/Extensions/ISectionDragOwnerExtension.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "MovieSceneTrack.h"
 
@@ -181,6 +182,7 @@ class FMoveKeysAndSections
 public:
 
 	FMoveKeysAndSections(FSequencer& InSequencer, ESequencerMoveOperationType InMoveType);
+	virtual ~FMoveKeysAndSections() override;
 
 	// FEditToolDragOperation interface
 	virtual void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
@@ -250,6 +252,18 @@ protected:
 
 	/** Array of sections and owners that we called Modify on because we're editing keys that belong to these sections, but not actually moving these sections. */
 	TSet<UObject*> ModifiedNonSelectedObjects;
+
+	/** Unique channels to hint and their sections, built once because KeysAsArray is fixed for the drag */
+	TArray<TPair<TWeakPtr<UE::Sequencer::FChannelModel>, UMovieSceneSection*>> UniqueChannelsToHint;
+
+	/** Per-tick pinned channels, a member so the storage is reused across drag ticks */
+	TArray<TSharedPtr<UE::Sequencer::FChannelModel>> ChannelsToHint;
+
+	/** Per-tick hint record, a member so its storage is reused across drag ticks */
+	UE::Sequencer::FInteractiveKeyEditHintRecord KeyEditHintRecord;
+
+	/** Set once the unique channels have been gathered from the drag's fixed key set */
+	bool bUniqueChannelsToHintBuilt = false;
 
 	/** Optional snap field to use when dragging */
 	TOptional<FSequencerSnapField> SnapField;

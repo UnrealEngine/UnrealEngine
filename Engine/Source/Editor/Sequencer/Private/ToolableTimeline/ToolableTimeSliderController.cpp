@@ -2408,6 +2408,11 @@ void FToolableTimeSliderController::InvalidateKeyRendererCache()
 	KeyRendererInvalidationFlags |= EViewDependentCacheFlags::DataChanged;
 }
 
+void FToolableTimeSliderController::InvalidateKeyRendererKeyData()
+{
+	KeyRendererInvalidationFlags |= EViewDependentCacheFlags::KeyDataChanged;
+}
+
 void FToolableTimeSliderController::InvalidateKeyRendererKeyState()
 {
 	KeyRendererInvalidationFlags |= EViewDependentCacheFlags::KeyStateChanged;

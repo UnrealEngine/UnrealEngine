@@ -12,6 +12,7 @@
 #include "SequencerMarkedFrameHelper.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/Extensions/IDraggableTrackAreaExtension.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -749,6 +750,13 @@ FMoveKeysAndSections::FMoveKeysAndSections(FSequencer& InSequencer, ESequencerMo
 	}
 }
 
+FMoveKeysAndSections::~FMoveKeysAndSections()
+{
+	// The destructor runs on every end path, including a drag cancelled by lost capture that
+	// never reaches OnEndDrag, so this drag's published hints are discarded here
+	KeyEditHintRecord.DiscardPublished();
+}
+
 void FMoveKeysAndSections::AddSnapTime(FFrameNumber SnapTime)
 {
 	RelativeSnapOffsets.Add(SnapTime);
@@ -1427,9 +1435,55 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 
 void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
 {
+	using namespace UE::Sequencer;
+
 	if (KeysAsArray.Num() == 0)
 	{
 		return;
+	}
+
+	// Hints are never recorded when sections are dragged alongside the keys, so the pre-edit
+	// signatures are only needed when they are not
+	const bool bMayRecordKeyEditHints = Sections.IsEmpty();
+
+	// A hint names every channel one edit wrote, so a channel whose model has gone would leave
+	// behind a hint that wrongly excludes it. Pin all of them or record none of them.
+	ChannelsToHint.Reset();
+	KeyEditHintRecord.Reset();
+	if (bMayRecordKeyEditHints)
+	{
+		// Keys sharing a channel resolve to the same hint, and KeysAsArray is fixed for the
+		// drag, so the unique channels are gathered once
+		if (!bUniqueChannelsToHintBuilt)
+		{
+			bUniqueChannelsToHintBuilt = true;
+
+			TSet<TWeakPtr<FChannelModel>> SeenChannels;
+			for (const FSequencerSelectedKey& SelectedKey : KeysAsArray)
+			{
+				bool bAlreadyInSet = false;
+				SeenChannels.Add(SelectedKey.WeakChannel, &bAlreadyInSet);
+				if (!bAlreadyInSet)
+				{
+					UniqueChannelsToHint.Emplace(SelectedKey.WeakChannel, SelectedKey.Section);
+				}
+			}
+		}
+
+		// Capture each section's signature before anything is written. A key edit hint is only
+		// honored by a cache that still holds the signature the edit started from.
+		for (const TPair<TWeakPtr<FChannelModel>, UMovieSceneSection*>& ChannelToHint : UniqueChannelsToHint)
+		{
+			TSharedPtr<FChannelModel> Channel = ChannelToHint.Key.Pin();
+			if (!Channel.IsValid())
+			{
+				ChannelsToHint.Reset();
+				break;
+			}
+
+			ChannelsToHint.Add(MoveTemp(Channel));
+			KeyEditHintRecord.CaptureSection(*ChannelToHint.Value);
+		}
 	}
 
 	// Apply the delta to our key times. We need to get our key time so that we can add the delta
@@ -1467,7 +1521,10 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 	// Now set the times back to the keys.
 	SetKeyTimes(KeysAsArray, CurrentKeyTimes);
 
-	// Expand any sections containing those keys to encompass their new location
+	// Expand any sections containing those keys to encompass their new location. SetRange below
+	// skips ExpandToFrame's FixupRelativeKeyframes pairing, so a range changed by this loop
+	// suppresses every hint recorded for the tick.
+	bool bAnySectionRangeChanged = false;
 	for (int32 Index = 0; Index < CurrentKeyTimes.Num(); ++Index)
 	{
 		FSequencerSelectedKey SelectedKey = KeysAsArray[Index];
@@ -1487,28 +1544,17 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 			{
 				TRange<FFrameNumber> NewRange = TRange<FFrameNumber>::Hull(SectionRange, TRange<FFrameNumber>(NewKeyTime));
 				Section->SetRange(NewRange);
+
+				bAnySectionRangeChanged |= Section->GetRange() != SectionRange;
 			}
 		}
 	}
 
 
-	// Snap the play time to the new dragged key time if all the keyframes were dragged to the same time
-	const bool bSnapPlayTimeToDraggedKey = 
-		((Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToDraggedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))) &&
-		CurrentKeyTimes.Num();
-	if (bSnapPlayTimeToDraggedKey)
-	{
-		FFrameNumber FirstFrame = CurrentKeyTimes[0];
-		auto         EqualsFirstFrame = [=](FFrameNumber In)
-		{
-			return In == FirstFrame;
-		};
-
-		if (Algo::AllOf(CurrentKeyTimes, EqualsFirstFrame))
-		{
-			Sequencer.SetLocalTime(FirstFrame);
-		}
-	}
+	// Defer the change broadcasts until the hints are committed. A listener that writes a
+	// companion channel then bumps the signature past the hint's post-edit signature, so its
+	// write can never be folded into the hint's window.
+	const UE::MovieScene::FScopedSignedObjectModifyDefer DeferBroadcasts(/*bInForceFlush*/ true);
 
 	// Explicitly mark everything as changed to ensure that the UI is responsive during a drag
 	for (UObject* OwningObject : ModifiedNonSelectedObjects)
@@ -1516,7 +1562,43 @@ void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TO
 		if (UMovieSceneSignedObject* SignedObject = Cast<UMovieSceneSignedObject>(OwningObject))
 		{
 			SignedObject->MarkAsChanged();
-			SignedObject->BroadcastChanged();
+		}
+	}
+
+	if (bAnySectionRangeChanged || ChannelsToHint.IsEmpty())
+	{
+		KeyEditHintRecord.Abort();
+	}
+	else
+	{
+		for (const TSharedPtr<FChannelModel>& ChannelToHint : ChannelsToHint)
+		{
+			if (!KeyEditHintRecord.AddChannelEdit(*ChannelToHint))
+			{
+				break;
+			}
+		}
+
+		KeyEditHintRecord.Commit();
+	}
+
+	// Snap the play time to the new dragged key time if all the keyframes were dragged to the
+	// same time. Runs after the hint record resolves, so a listener keying during the
+	// evaluation cannot land inside the hint window.
+	const bool bSnapPlayTimeToDraggedKey =
+		((Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToDraggedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))) &&
+		CurrentKeyTimes.Num();
+	if (bSnapPlayTimeToDraggedKey)
+	{
+		const FFrameNumber FirstFrame = CurrentKeyTimes[0];
+		auto EqualsFirstFrame = [FirstFrame](FFrameNumber In)
+		{
+			return In == FirstFrame;
+		};
+
+		if (Algo::AllOf(CurrentKeyTimes, EqualsFirstFrame))
+		{
+			Sequencer.SetLocalTime(FirstFrame);
 		}
 	}
 }

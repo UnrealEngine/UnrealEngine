@@ -191,6 +191,14 @@ TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRang
 	return TRange<FFrameNumber>(LowerBound, UpperBound);
 }
 
+/** @return The section's key exemption trait when it carries one and the channel resolves, otherwise null */
+static const IMovieSceneKeyExemptionsSection* ResolveKeyExemptionsSection(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)
+{
+	// Only sections that carry exempt keys implement the trait. Every other section snaps normally.
+	const IMovieSceneKeyExemptionsSection* const ExemptSection = Cast<IMovieSceneKeyExemptionsSection>(InSection);
+	return ExemptSection && InChannel ? ExemptSection : nullptr;
+}
+
 bool GetKeyExemptionContext(const UMovieSceneSection* const InSection
 	, const TSharedPtr<IKeyArea>& InKeyArea
 	, const IMovieSceneKeyExemptionsSection*& OutExemptSection
@@ -204,17 +212,11 @@ bool GetKeyExemptionContext(const UMovieSceneSection* const InSection
 		return false;
 	}
 
-	// Only sections that carry exempt keys implement the trait. Every other section snaps normally.
-	OutExemptSection = Cast<IMovieSceneKeyExemptionsSection>(InSection);
+	OutChannel = InKeyArea->GetChannel().Get();
+	OutExemptSection = ResolveKeyExemptionsSection(InSection, OutChannel);
 	if (!OutExemptSection)
 	{
-		return false;
-	}
-
-	OutChannel = InKeyArea->GetChannel().Get();
-	if (!OutChannel)
-	{
-		OutExemptSection = nullptr;
+		OutChannel = nullptr;
 		return false;
 	}
 
@@ -419,6 +421,12 @@ FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
 	}
 
 	return Reply;
+}
+
+bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)
+{
+	const IMovieSceneKeyExemptionsSection* const ExemptSection = ResolveKeyExemptionsSection(InSection, InChannel);
+	return ExemptSection && ExemptSection->IsSwitchChannel(InChannel);
 }
 
 } // namespace UE::Sequencer::ToolableTimeline::Utils
