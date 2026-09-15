@@ -45,6 +45,7 @@ enum class ODSCRecompileCommand;
 namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { void CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS); }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
+namespace UE::PackageStoreWriter { struct FCommitEventArgs; }
 struct FBeginCookContext;
 struct FCrashContextExtendedWriter;
 struct FEDLCookChecker;
@@ -212,6 +213,7 @@ namespace UE::Cook
 	class FPackageWriterMPCollector;
 	class FRequestCluster;
 	class FRequestQueue;
+	class FRuntimeDependencyCache;
 	class FSaveCookedPackageContext;
 	class FShaderLibraryCookArtifact;
 	class FSoftGCHistory;
@@ -1575,6 +1577,22 @@ private:
 	/** Clear temporary data that is allocated during GarbageCollect for use by AddReferencedObjects and PostGC evaluation. */
 	void ClearGCData();
 
+	/** Callback from ZenWriter when it has finished the (usually async) commit of a package. */
+	void OnOplogCommitComplete(const UE::PackageStoreWriter::FCommitEventArgs& EventArgs);
+
+	/**
+	 * Queue for discovery/reachability the list of references reported during the cook save of a package, and
+	 * cache them in the RuntimeDependencyCache.
+	 */
+	void ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPackageData& Referencer,
+		const ITargetPlatform* TargetPlatform,
+		TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences);
+	/**
+	 * Apply the commit completions collected since the last tick: Update the RuntimeDependencyCache and replicate
+	 * the completions to CookDirector if on a CookWorker.
+	 */
+	void PumpAsyncCommitCompletes();
+
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
@@ -1725,6 +1743,7 @@ private:
 	TUniquePtr<UE::Cook::ILogHandler> LogHandler;
 	// These structs are TUniquePtr both for implementation hiding and because they are only sometimes needed.
 	TUniquePtr<UE::Cook::FIncrementallyModifiedDiagnostics> IncrementallyModifiedDiagnostics;
+	TUniquePtr<UE::Cook::FRuntimeDependencyCache> RuntimeDependencyCache;
 
 	TArray<UE::Cook::FCookSavePackageContext*> SavePackageContexts;
 	/**
@@ -1781,6 +1800,10 @@ private:
 	TUniquePtr<UE::Cook::FODSCClientData> ODSCClientData;
 
 	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
+
+	/** Lock and storage for asynchronous commit completions; these are used to update the RuntimeDependencyCache. */
+	FCriticalSection AsyncCommitCompleteLock;
+	TArray<TPair<FName, FName>> AsyncCommitCompleteReports;
 
 	friend FAssetRegistryGenerator;
 	friend FEDLCookChecker;

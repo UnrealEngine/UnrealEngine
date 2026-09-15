@@ -20,6 +20,18 @@ namespace UE::Cook
 {
 
 /**
+ * A runtime reference reported by a CookWorker's save of a package, replicated to the CookDirector, similar to
+ * FDiscoveredPackageReplication but it doesn't have to handle setting generated package flags, and we batch
+ * references per platform rather than batching platforms per package.
+ */
+struct FRuntimeReferenceReplication
+{
+	FName PackageName;
+	FName NormalizedFileName;
+	EInstigator Instigator = EInstigator::Unspecified;
+};
+
+/**
  * Helper struct for FPackageResultsMessage.
  * Holds replication information about the result of a Package's save, including per-platform results and
  * system-specific messages from other systems
@@ -43,8 +55,12 @@ public:
 		ECookResult GetCookResults() const;
 		void SetCookResults(ECookResult Value);
 
+		TArray<FRuntimeReferenceReplication> ReleaseRuntimeDependencies();
+		void SetRuntimeDependencies(TArray<FRuntimeReferenceReplication>&& InRuntimeDependencies);
+
 	private:
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage> Messages;
+		TArray<FRuntimeReferenceReplication> RuntimeDependencies;
 		const ITargetPlatform* Platform = nullptr;
 		ECookResult CookResults = ECookResult::NotAttempted;
 		bool bWasCommitted = false;
@@ -205,6 +221,11 @@ inline ECookResult FPackageRemoteResult::FPlatformResult::GetCookResults() const
 inline void FPackageRemoteResult::FPlatformResult::SetCookResults(ECookResult Value)
 {
 	CookResults = Value;
+}
+
+inline void FPackageRemoteResult::FPlatformResult::SetRuntimeDependencies(TArray<FRuntimeReferenceReplication>&& InRuntimeDependencies)
+{
+	RuntimeDependencies = MoveTemp(InRuntimeDependencies);
 }
 
 inline FName FPackageRemoteResult::GetPackageName() const

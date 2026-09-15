@@ -5,6 +5,7 @@
 #include "Async/Fundamental/Scheduler.h"
 #include "CompactBinaryTCP.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookWorkerServer.h"
@@ -153,6 +154,11 @@ FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCoun
 		{
 			// Called from inside CommunicationLock
 			RetractionHandler->HandleRetractionMessage(Context, bReadSuccessful, MoveTemp(Message));
+		}));
+	Register(new TMPCollectorServerMessageCallback<FAsyncCommitCompleteMessage>([this]
+	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FAsyncCommitCompleteMessage&& Message)
+		{
+			HandleAsyncCommitCompleteMessage(Context, bReadSuccessful, MoveTemp(Message));
 		}));
 	Register(new TMPCollectorServerMessageCallback<FHeartbeatMessage>([this]
 	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FHeartbeatMessage&& Message)
@@ -1208,6 +1214,42 @@ void FCookDirector::HandleHeartbeatMessage(FMPCollectorServerMessageContext& Con
 	}
 
 	Context.GetCookWorkerServer()->SetLastReceivedHeartbeatNumberInLock(Message.HeartbeatNumber);
+}
+
+void FCookDirector::HandleAsyncCommitCompleteMessage(FMPCollectorServerMessageContext& Context,
+	bool bReadSuccessful, FAsyncCommitCompleteMessage&& Message)
+{
+	if (!bReadSuccessful)
+	{
+		UE_LOGF(LogCook, Error, "Corrupt AsyncCommitCompleteMessage received from CookWorker %d. It will be ignored.",
+			Context.GetProfileId());
+		return;
+	}
+
+	check(COTFS.RuntimeDependencyCache);
+	for (const TPair<uint8, TArray<FName>>& PlatformPair : Message.PlatformPackages)
+	{
+		const ITargetPlatform* TargetPlatform = Context.IntToPlatform(PlatformPair.Key);
+		if (!TargetPlatform)
+		{
+			UE_LOGF(LogCook, Error,
+				"AsyncCommitCompleteMessage from CookWorker %d has invalid platform index %d.",
+				Context.GetProfileId(), static_cast<int32>(PlatformPair.Key));
+			continue;
+		}
+		for (FName PackageName : PlatformPair.Value)
+		{
+			FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+			if (!PackageData)
+			{
+				UE_LOGF(LogCook, Error,
+					"AsyncCommitCompleteMessage from CookWorker %d reported unknown Package '%ls'.",
+					Context.GetProfileId(), *PackageName.ToString());
+				continue;
+			}
+			COTFS.RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, TargetPlatform);
+		}
+	}
 }
 
 void FCookDirector::HandleFileTransferMessage(FCookWorkerServer& FromWorker, FFileTransferMessage&& Message)
@@ -2546,6 +2588,43 @@ bool FRetractionResultsMessage::TryRead(FCbObjectView Object)
 }
 
 FGuid FRetractionResultsMessage::MessageType(TEXT("CBFB840A4FB94903A757C490514A4B86"));
+
+void FAsyncCommitCompleteMessage::Write(FCbWriter& Writer) const
+{
+	Writer.BeginArray("PlatformPackages");
+	for (const TPair<uint8, TArray<FName>>& Pair : PlatformPackages)
+	{
+		Writer.BeginArray();
+		Writer << Pair.Key;
+		Writer << Pair.Value;
+		Writer.EndArray();
+	}
+	Writer.EndArray();
+}
+
+bool FAsyncCommitCompleteMessage::TryRead(FCbObjectView Object)
+{
+	PlatformPackages.Reset();
+	FCbFieldView PlatformArrayFieldView = Object["PlatformPackages"];
+	bool bOk = !PlatformArrayFieldView.HasError();
+	for (FCbFieldView PlatformFieldView : PlatformArrayFieldView)
+	{
+		FCbFieldViewIterator It = PlatformFieldView.CreateViewIterator();
+		uint8 PlatformIndex = 0;
+		TArray<FName> PackageNames;
+		if (LoadFromCompactBinary(*It++, PlatformIndex) & LoadFromCompactBinary(*It++, PackageNames))
+		{
+			PlatformPackages.Emplace(PlatformIndex, MoveTemp(PackageNames));
+		}
+		else
+		{
+			bOk = false;
+		}
+	}
+	return bOk;
+}
+
+FGuid FAsyncCommitCompleteMessage::MessageType(TEXT("3F1C2A7E5B644D0E9A83C4D1E7F60B25"));
 
 void FDirectorEventMessage::Write(FCbWriter& Writer) const
 {

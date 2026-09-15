@@ -72,6 +72,12 @@ public:
 	/** Queue a message to the server that a package was discovered as needed in the cook. Will be sent during Tick. */
 	void ReportDiscoveredPackage(const FPackageData& PackageData, const FInstigator& Instigator,
 		FDiscoveredPlatformSet&& ReachablePlatforms, FGenerationHelper* ParentGenerationHelper, EUrgency Urgency);
+	/** Store the reported RuntimeReferences for sending along with the upcoming ReportPromoteToSaveComplete. */
+	void ReportCookedRuntimeReferences(FPackageData& PackageData,
+		const ITargetPlatform* TargetPlatform,
+		TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences);
+	/** Store the reported Commit completes for sending during the next TickFromSchedulerThread. */
+	void ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& PackageNames);
 	void ReportLogMessage(const FReplicatedLogData& LogData);
 	void ReportFileTransfer(FStringView TempFileName, FStringView TargetFileName);
 
@@ -117,6 +123,8 @@ private:
 	 * them to the SendBuffer.
 	 */
 	void SendPendingMessages();
+	/** Helper for Tick. Send PendingAsyncCommitCompletes to the Director, if any have accumulated. */
+	void SendPendingAsyncCommitCompletes();
 	/** Helper for Tick, pump the messages that have been added to the buffer to send to the Server. */
 	void PumpSendBuffer();
 	/** Helper for Tick, pump receive messages from the Server. */
@@ -178,6 +186,10 @@ private:
 	TArray<FDiscoveredPackageReplication> PendingDiscoveredPackages;
 	TMap<FGuid, TRefCountPtr<IMPCollector>> Collectors;
 	TArray<FGeneratorEventMessage> PendingGeneratorEvents;
+	/** Runtime references from CookSavePackage for packages that have saved but not yet reported to the director. */
+	TMap<FName, TMap<const ITargetPlatform*, TArray<TPair<FPackageData*, EInstigator>>>> PackageRuntimeDependencies;
+	/** Package commits completed on this worker since the last tick. */
+	TMap<const ITargetPlatform*, TArray<FName>> PendingAsyncCommitCompletes;
 	UE::CompactBinaryTCP::FSendBuffer SendBuffer;
 	UE::CompactBinaryTCP::FReceiveBuffer ReceiveBuffer;
 	FString DirectorURI;

@@ -958,6 +958,21 @@ void FCookWorkerServer::HandleReceivedPackagePlatformMessages(FPackageData& Pack
 	}
 }
 
+void FCookWorkerServer::HandleReceivedPackageRuntimeDependencies(FPackageData& PackageData,
+	const ITargetPlatform* TargetPlatform, TConstArrayView<FRuntimeReferenceReplication> ReplicatedDependencies)
+{
+	TArray<TPair<FPackageData*, EInstigator>> RuntimeDependencies;
+	RuntimeDependencies.Reserve(ReplicatedDependencies.Num());
+	for (const FRuntimeReferenceReplication& Reference : ReplicatedDependencies)
+	{
+		FPackageData& ReferenceData = COTFS.PackageDatas->FindOrAddPackageData(
+			Reference.PackageName, Reference.NormalizedFileName);
+		RuntimeDependencies.Emplace(&ReferenceData, Reference.Instigator);
+	}
+	COTFS.ReportCookedRuntimeReferencesOnDirector(PackageData, TargetPlatform,
+		MoveTemp(RuntimeDependencies));
+}
+
 void FCookWorkerServer::SendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread)
 {
 	SendMessage(MarshalToCompactBinaryTCP(Message), TickThread);
@@ -1151,6 +1166,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 						}
 						HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
 							PlatformResult.ReleaseMessages());
+						HandleReceivedPackageRuntimeDependencies(*PackageData, TargetPlatform,
+							PlatformResult.ReleaseRuntimeDependencies());
 					}
 				}
 			}

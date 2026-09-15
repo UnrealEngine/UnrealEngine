@@ -294,6 +294,13 @@ struct FPackagePlatformData
 	bool IsCommitted() const;
 	void SetCommitted(bool bValue);
 
+	/**
+	 * ZenStore only, Director only. Always false when not using ZenStore or on CookWorkers.
+	 * Set to true when the (usually asynchronous) commit of the package has completed and data is available in oplog.
+	 */
+	bool IsAsyncCommitComplete() const;
+	void SetIsAsyncCommitComplete(bool bValue);
+
 	/** Return if we need to commit for the given reachability - reachable but not yet cooked/committed. */
 	bool NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, EReachability InReachability) const;
 	bool NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, ECookPhase CookPhase) const;
@@ -321,6 +328,7 @@ private:
 	uint32 bRegisteredForCachedObjectsInOuter : 1;
 	uint32 bReportedToDirector : 1;
 	uint32 bCommitted : 1;
+	uint32 bAsyncCommitComplete : 1;
 	uint32 CookResults : (int)ECookResult::NumBits;
 };
 
@@ -1686,7 +1694,23 @@ inline bool FPackagePlatformData::IsCommitted() const
 inline void FPackagePlatformData::SetCommitted(bool bValue)
 {
 	bCommitted = (uint32)bValue;
+	if (!bValue)
+	{
+		// A package that is no longer committed has no completed commit either; leaving the claim behind would let a
+		// re-cook of this platform evict its RuntimeDependencyCache entry against a stale oplog record.
+		bAsyncCommitComplete = 0;
+	}
 	SetReportedToDirector(false);
+}
+
+inline bool FPackagePlatformData::IsAsyncCommitComplete() const
+{
+	return bAsyncCommitComplete != 0;
+}
+
+inline void FPackagePlatformData::SetIsAsyncCommitComplete(bool bValue)
+{
+	bAsyncCommitComplete = (uint32)bValue;
 }
 
 inline bool FPackagePlatformData::NeedsCooking(const ITargetPlatform* PlatformItBelongsTo) const

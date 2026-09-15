@@ -19,6 +19,7 @@
 #include "Cooker/CookPackagePreloader.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookRequestCluster.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/IWorkerRequests.h"
 #include "Cooker/PackageTracker.h"
@@ -65,7 +66,7 @@ FPackagePlatformData::FPackagePlatformData()
 	: Reachability((uint8)EReachability::None), ReachabilityVisitedByCluster((uint8)EReachability::None)
 	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , IncrementallyUnmodified(0)
 	, bIncrementallySkipped(0), WhereCooked((uint8)EWhereCooked::ThisSession), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
-	, CookResults((uint8)ECookResult::NotAttempted)
+	, bAsyncCommitComplete(0), CookResults((uint8)ECookResult::NotAttempted)
 {
 }
 
@@ -484,6 +485,7 @@ void FPackageData::ClearCookResults()
 		Pair.Value.SetCookResults(ECookResult::NotAttempted);
 		Pair.Value.SetCommitted(false);
 		Pair.Value.SetSaveTimedOut(false);
+		Pair.Value.SetIsAsyncCommitComplete(false);
 	}
 	if (bModifiedCookAttempted)
 	{
@@ -507,6 +509,7 @@ void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
 			Pair.Value.SetCookResults(ECookResult::NotAttempted);
 			Pair.Value.SetCommitted(false);
 			Pair.Value.SetSaveTimedOut(false);
+			Pair.Value.SetIsAsyncCommitComplete(false);
 		}
 		else
 		{
@@ -2940,6 +2943,14 @@ void FPackageDatas::GetCommittedPackagesForPlatform(const ITargetPlatform* Platf
 void FPackageDatas::Clear()
 {
 	FWriteScopeLock ExistenceWriteLock(ExistenceLock);
+	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	{
+		CookOnTheFlyServer.RuntimeDependencyCache->Clear();
+	}
+	{
+		FScopeLock ScopeLock(&CookOnTheFlyServer.AsyncCommitCompleteLock);
+		CookOnTheFlyServer.AsyncCommitCompleteReports.Empty();
+	}
 	PendingCookedPlatformDataLists.Empty(); // These destructors will read/write PackageDatas
 	RequestQueue.Empty();
 	SaveQueue.Empty();
@@ -2971,6 +2982,10 @@ void FPackageDatas::ClearCookedPlatforms()
 		PackageData->ResetReachable(EReachability::All);
 		PackageData->ClearCookResults();
 	});
+	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	{
+		CookOnTheFlyServer.RuntimeDependencyCache->Clear();
+	}
 }
 
 void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages, const ITargetPlatform* TargetPlatform,
@@ -2995,6 +3010,14 @@ void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages, c
 				}
 			}
 		});
+	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	{
+		for (FName PackageName : InPackages)
+		{
+			FPackageData* PackageData = FindPackageDataByPackageName(PackageName);
+			CookOnTheFlyServer.RuntimeDependencyCache->RemoveEntry(PackageData, TargetPlatform);
+		}
+	}
 
 	UE_LOGF(LogCook, Display,
 		"Cleared the cook results of %d packages because ClearCookResultsForPackages requested them to be recooked.",
@@ -3008,6 +3031,10 @@ void FPackageDatas::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatfor
 	{
 		PackageData->OnRemoveSessionPlatform(TargetPlatform);
 	});
+	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	{
+		CookOnTheFlyServer.RuntimeDependencyCache->OnRemoveSessionPlatform(TargetPlatform);
+	}
 }
 
 constexpr int32 PendingPlatformDataReservationSize = 128;
@@ -3202,6 +3229,10 @@ void FPackageDatas::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPla
 	{
 		CookedPlatformData.RemapTargetPlatforms(Remap);
 	});
+	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	{
+		CookOnTheFlyServer.RuntimeDependencyCache->RemapTargetPlatforms(Remap);
+	}
 }
 
 void FPackageDatas::DebugInstigator(FPackageData& PackageData)

@@ -104,6 +104,7 @@ void FCookWorkerClient::TickFromSchedulerThread(FTickStackData& StackData)
 		if (ConnectStatus == EConnectStatus::Connected)
 		{
 			SendPendingMessages();
+			SendPendingAsyncCommitCompletes();
 			PumpSendBuffer();
 			TickCollectors(StackData, false /* bFlush */);
 		}
@@ -175,6 +176,9 @@ void FCookWorkerClient::DoneWithInitialSettings()
 
 void FCookWorkerClient::ReportDemotion(const FPackageData& PackageData, ESuppressCookReason Reason)
 {
+	// This worker is no longer saving the package, so remove any reported RuntimeDependencies.
+	// Drop them before the retraction early-out; retraction is a common reason for demotion.
+	PackageRuntimeDependencies.Remove(PackageData.GetPackageName());
 	if (Reason == ESuppressCookReason::RetractedByCookDirector)
 	{
 		return;
@@ -202,6 +206,10 @@ void FCookWorkerClient::ReportPromoteToSaveComplete(FPackageData& PackageData)
 	{
 		Result->SetExternalActorDependencies(GenerationHelper->ReleaseExternalActorDependencies());
 	}
+	// Remove RuntimeDependencies for this package whether or not we end up sending them, rather than leaving them
+	// behind for the rest of the cook.
+	TMap<const ITargetPlatform*, TArray<TPair<FPackageData*, EInstigator>>> RuntimeDependencies;
+	PackageRuntimeDependencies.RemoveAndCopyValue(PackageData.GetPackageName(), RuntimeDependencies);
 
 	int32 NumPlatforms = OrderedSessionPlatforms.Num();
 	for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
@@ -209,6 +217,7 @@ void FCookWorkerClient::ReportPromoteToSaveComplete(FPackageData& PackageData)
 		ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
 		FPackageRemoteResult::FPlatformResult& PlatformResults = Result->GetPlatforms()[PlatformIndex];
 		FPackagePlatformData& PackagePlatformData = PackageData.FindOrAddPlatformData(TargetPlatform);
+		TArray<TPair<FPackageData*, EInstigator>>* PlatformRuntimeDependencies = RuntimeDependencies.Find(TargetPlatform);
 		if (!PackagePlatformData.IsCommitted() || PackagePlatformData.IsReportedToDirector())
 		{
 			// We didn't attempt to commit this platform for this package, or we committed it previously and already
@@ -221,6 +230,17 @@ void FCookWorkerClient::ReportPromoteToSaveComplete(FPackageData& PackageData)
 			PlatformResults.SetWasCommitted(true);
 			PlatformResults.SetCookResults(PackagePlatformData.GetCookResults());
 			PackagePlatformData.SetReportedToDirector(true);
+			if (PlatformRuntimeDependencies)
+			{
+				TArray<FRuntimeReferenceReplication> ReplicatedReferences;
+				ReplicatedReferences.Reserve(PlatformRuntimeDependencies->Num());
+				for (const TPair<FPackageData*, EInstigator>& Reference : *PlatformRuntimeDependencies)
+				{
+					ReplicatedReferences.Add(FRuntimeReferenceReplication
+						{ Reference.Key->GetPackageName(), Reference.Key->GetFileName(), Reference.Value });
+				}
+				PlatformResults.SetRuntimeDependencies(MoveTemp(ReplicatedReferences));
+			}
 		}
 	}
 
@@ -331,6 +351,57 @@ void FCookWorkerClient::ReportDiscoveredPackage(const FPackageData& PackageData,
 		{
 			Discovered.GeneratedPackageHash = Info->PackageHash;
 		}
+	}
+}
+
+void FCookWorkerClient::ReportCookedRuntimeReferences(FPackageData& PackageData,
+	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
+{
+	PackageRuntimeDependencies.FindOrAdd(PackageData.GetPackageName())
+		.Add(TargetPlatform, MoveTemp(RuntimeReferences));
+}
+
+void FCookWorkerClient::ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform,
+	TArray<FName>&& PackageNames)
+{
+	if (PackageNames.IsEmpty())
+	{
+		return;
+	}
+	TArray<FName>& Pending = PendingAsyncCommitCompletes.FindOrAdd(TargetPlatform);
+	if (Pending.IsEmpty())
+	{
+		Pending = MoveTemp(PackageNames);
+	}
+	else
+	{
+		Pending.Append(MoveTemp(PackageNames));
+	}
+}
+
+void FCookWorkerClient::SendPendingAsyncCommitCompletes()
+{
+	if (PendingAsyncCommitCompletes.IsEmpty())
+	{
+		return;
+	}
+
+	FAsyncCommitCompleteMessage Message;
+	Message.PlatformPackages.Reserve(PendingAsyncCommitCompletes.Num());
+	for (TPair<const ITargetPlatform*, TArray<FName>>& Pair : PendingAsyncCommitCompletes)
+	{
+		int32 PlatformIndex = OrderedSessionPlatforms.IndexOfByKey(Pair.Key);
+		if (PlatformIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		Message.PlatformPackages.Emplace(static_cast<uint8>(PlatformIndex), MoveTemp(Pair.Value));
+	}
+	PendingAsyncCommitCompletes.Reset();
+
+	if (!Message.PlatformPackages.IsEmpty())
+	{
+		SendMessage(Message);
 	}
 }
 

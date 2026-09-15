@@ -68,6 +68,12 @@ void FWorkerRequestsRemote::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS
 	CookWorkerClient.ReportGeneratorQueuedGeneratedPackages(GenerationHelper);
 }
 
+void FWorkerRequestsRemote::ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
+{
+	CookWorkerClient.ReportCookedRuntimeReferences(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
+}
+
 void FWorkerRequestsRemote::AddStartCookByTheBookRequest(FFilePlatformRequest&& Request)
 {
 	LogCalledCookByTheBookError(TEXT("AddStartCookByTheBookRequest"));

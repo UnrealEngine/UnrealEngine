@@ -42,6 +42,7 @@
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookRequestCluster.h"
 #include "Cooker/CookRequests.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookSandbox.h"
 #include "Cooker/CookSavePackage.h"
 #include "Cooker/CookTypes.h"
@@ -540,6 +541,9 @@ UCookOnTheFlyServer::~UCookOnTheFlyServer()
 	{
 		ClearHierarchyTimers();
 	}
+
+	// PackageDatas uses *this from its destructor; destruct it before we destruct anything it can depend on.
+	PackageDatas.Reset();
 }
 
 // This tick only happens in the editor.  The cook commandlet directly calls tick on the side.
@@ -1662,6 +1666,7 @@ void UCookOnTheFlyServer::TickCookStatus(UE::Cook::FTickStackData& StackData)
 	UpdateDisplay(StackData, false /* bForceDisplay */);
 	ProcessAsyncLoading(false, false, 0.0f);
 	ProcessUnsolicitedPackages();
+	PumpAsyncCommitCompletes();
 	LogHandler->FlushIncrementalCookLogs();
 	PumpExternalRequests(StackData.Timer);
 }
@@ -6210,12 +6215,9 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		TRefCountPtr<UE::Cook::ICookArtifact> SelectorFileRefCounter(SelectorFileArtifact);
 		RegisterArtifact(SelectorFileArtifact);
 		check(SelectorFileRefCounter.GetRefCount() > 1);
-	}
-	
 
-	if (!IsCookWorkerMode())
-	{
 		WorkerRequests.Reset(new UE::Cook::FWorkerRequestsLocal());
+		RuntimeDependencyCache = MakeUnique<UE::Cook::FRuntimeDependencyCache>();
 	}
 	else
 	{
@@ -8093,6 +8095,103 @@ void UCookOnTheFlyServer::OnRequestClusterCompleted(const UE::Cook::FRequestClus
 {
 }
 
+void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPackageData& Referencer,
+	const ITargetPlatform* TargetPlatform,
+	TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences)
+{
+	using namespace UE::Cook;
+
+	check(!IsCookWorkerMode());
+	if (RuntimeReferences.IsEmpty())
+	{
+		return;
+	}
+
+	if (RequiredReachability == ERequiredReachability::TargetPlatform)
+	{
+		// Record the edges before queuing discovered packages; the cluster created for QueueDiscoveredPackages
+		// might want to use the edges.
+		//
+		// Note in MPCook it is unlikely but possible the FAsyncCommitCompleteMessage arrives before the package does,
+		// and we then never drop the package's references from the RuntimeDependencyCache, a minor memory cost.
+		TArray<FPackageData*> TargetDependencies;
+		TargetDependencies.Reserve(RuntimeReferences.Num());
+		for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
+		{
+			TargetDependencies.Add(Reference.Key);
+		}
+		RuntimeDependencyCache->AddEntry(&Referencer, TargetPlatform, MoveTemp(TargetDependencies));
+	}
+
+	TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
+	for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
+	{
+		QueueDiscoveredPackage(*Reference.Key, FInstigator(Reference.Value, Referencer.GetPackageName()),
+			FDiscoveredPlatformSet(ReachablePlatforms));
+	}
+}
+
+void UCookOnTheFlyServer::OnOplogCommitComplete(const UE::PackageStoreWriter::FCommitEventArgs& EventArgs)
+{
+	// Called from the PackageWriter's asynchronous commit path, on an arbitrary thread.
+	FScopeLock ScopeLock(&AsyncCommitCompleteLock);
+	AsyncCommitCompleteReports.Emplace(EventArgs.PlatformName, EventArgs.PackageName);
+}
+
+void UCookOnTheFlyServer::PumpAsyncCommitCompletes()
+{
+	using namespace UE::Cook;
+
+	TArray<TPair<FName, FName>> Reports;
+	{
+		FScopeLock ScopeLock(&AsyncCommitCompleteLock);
+		if (AsyncCommitCompleteReports.IsEmpty())
+		{
+			return;
+		}
+		Swap(Reports, AsyncCommitCompleteReports);
+	}
+
+	if (CookWorkerClient)
+	{
+		// Group by platform for the worker-to-director message.
+		TMap<FName, TArray<FName>> PerPlatform;
+		for (const TPair<FName, FName>& Report : Reports)
+		{
+			PerPlatform.FindOrAdd(Report.Key).Add(Report.Value);
+		}
+		for (TPair<FName, TArray<FName>>& Pair : PerPlatform)
+		{
+			UE::Cook::FPlatformData* PlatformData = PlatformManager->GetPlatformDataByName(Pair.Key);
+			if (!PlatformData)
+			{
+				continue;
+			}
+			CookWorkerClient->ReportAsyncCommitCompletes(PlatformData->TargetPlatform, MoveTemp(Pair.Value));
+		}
+	}
+	else
+	{
+		check(RuntimeDependencyCache);
+		for (const TPair<FName, FName>& Report : Reports)
+		{
+			const FPlatformData* PlatformData = PlatformManager->GetPlatformDataByName(Report.Key);
+			FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(Report.Value);
+			if (!PackageData || !PlatformData)
+			{
+				UE_CLOGF(!PackageData, LogCook, Error,
+					"OnOplogCommitComplete received an event for unrecognized PackageData '%ls'",
+					*Report.Value.ToString());
+				UE_CLOGF(!PlatformData, LogCook, Error,
+					"OnOplogCommitComplete received an event for unrecognized TargetPlatform '%ls'",
+					*Report.Key.ToString());
+				continue;
+			}
+			RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, PlatformData->TargetPlatform);
+		}
+	}
+}
+
 FAsyncIODelete& UCookOnTheFlyServer::GetAsyncIODelete()
 {
 	if (AsyncIODelete)
@@ -9840,6 +9939,17 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
+	if (RequiredReachability == ERequiredReachability::TargetPlatform)
+	{
+		// Report whether or not the cache was evicted as expected, reducing peak memory use.
+		UE_LOGF(LogCook, Display,
+			"TargetPlatformReachability: RuntimeDependencyCache: %d inserted, %d evicted, %d peak packages, %d remaining%hs.",
+			RuntimeDependencyCache->GetNumInserted(), RuntimeDependencyCache->GetNumEvicted(),
+			RuntimeDependencyCache->GetPeakNum(), RuntimeDependencyCache->Num(),
+			RuntimeDependencyCache->IsKeepingEntries()
+				? " (-Cook.KeepRuntimeDependencyCache: eviction disabled)" : "");
+	}
+
 	// Trigger the ShaderLibrary to prune the ShaderFormats used by each platform, now that we have reported
 	// which assets are still in use by each platform.
 	if (!bLegacyBuildDependencies && bCacheShaderLibraries)
@@ -10651,6 +10761,10 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = Settings.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = Settings.bDependencyTrackingEnabled;
+	if (RuntimeDependencyCache) // Null on CookWorkers
+	{
+		RuntimeDependencyCache->SetKeepEntries(Settings.bKeepRuntimeDependencyCache);
+	}
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
@@ -11054,6 +11168,13 @@ void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& 
 	RequiredReachability = ParsedRequiredReachability;
 
 	UE_LOGF(LogCook, Display, "Cook.RequiredReachability = %ls", LexToString(RequiredReachability));
+
+	bKeepRuntimeDependencyCache = FParse::Param(CommandLine, TEXT("Cook.KeepRuntimeDependencyCache"));
+	FParse::Bool(CommandLine, TEXT("-Cook.KeepRuntimeDependencyCache="), bKeepRuntimeDependencyCache);
+	if (bKeepRuntimeDependencyCache)
+	{
+		UE_LOGF(LogCook, Display, "-Cook.KeepRuntimeDependencyCache is set.");
+	}
 }
 
 } // namespace UE::Cook
@@ -11211,6 +11332,10 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		CookArtifactReader = LayeredReader;
 		FZenStoreWriter* ZenWriter = new FZenStoreWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform, LayeredReader);
 		ZenWriter->SetCooker(this);
+		ZenWriter->OnCommit().AddLambda([this](const UE::PackageStoreWriter::FCommitEventArgs& EventArgs)
+			{
+				OnOplogCommitComplete(EventArgs);
+			});
 		// Reader InitializeConnection must come after writer InitializeConnection, it uses data written by that function.
 		ZenWriter->InitializeConnection();
 		ZenReader->InitializeConnection();

@@ -22,6 +22,13 @@ TArray<UE::CompactBinaryTCP::FMarshalledMessage> FPackageRemoteResult::ReleaseMe
 	return Result;
 }
 
+TArray<FRuntimeReferenceReplication> FPackageRemoteResult::FPlatformResult::ReleaseRuntimeDependencies()
+{
+	TArray<FRuntimeReferenceReplication> Result = MoveTemp(RuntimeDependencies);
+	RuntimeDependencies.Empty();
+	return Result;
+}
+
 void FPackageRemoteResult::AddPackageMessage(const FGuid& MessageType, FCbObject&& Object)
 {
 	Messages.Add(UE::CompactBinaryTCP::FMarshalledMessage{ MessageType, MoveTemp(Object) });
@@ -144,6 +151,18 @@ void FPackageResultsMessage::Write(FCbWriter& Writer) const
 				Writer << "C" << PlatformResult.WasCommitted();
 				Writer << "S" << (uint8) PlatformResult.GetCookResults();
 				WriteMessagesArray(Writer, PlatformResult.Messages);
+				if (!PlatformResult.RuntimeDependencies.IsEmpty())
+				{
+					// Name, NormalizedFileName and EInstigator per reference, flattened into one array
+					Writer.BeginArray("RD");
+					for (const FRuntimeReferenceReplication& Reference : PlatformResult.RuntimeDependencies)
+					{
+						Writer << Reference.PackageName;
+						Writer << Reference.NormalizedFileName;
+						Writer << static_cast<uint8>(Reference.Instigator);
+					}
+					Writer.EndArray();
+				}
 				Writer.EndObject();
 			}
 			Writer.EndArray();
@@ -212,6 +231,30 @@ bool FPackageResultsMessage::TryRead(FCbObjectView Object)
 			if (!TryReadMessagesArray(PlatformObject, PlatformResult.Messages))
 			{
 				return false;
+			}
+
+			FCbFieldView RuntimeDependenciesField = PlatformObject["RD"];
+			if (RuntimeDependenciesField.IsArray())
+			{
+				FCbArrayView RuntimeDependenciesArray = RuntimeDependenciesField.AsArrayView();
+				PlatformResult.RuntimeDependencies.Reset(
+					IntCastChecked<int32>(RuntimeDependenciesArray.Num() / 3));
+				FCbFieldViewIterator It = RuntimeDependenciesArray.CreateViewIterator();
+				while (It)
+				{
+					FRuntimeReferenceReplication& Reference = PlatformResult.RuntimeDependencies.Emplace_GetRef();
+					uint8 InstigatorInt = static_cast<uint8>(EInstigator::Unspecified);
+					if (!LoadFromCompactBinary(*It++, Reference.PackageName)
+						|| !It
+						|| !LoadFromCompactBinary(*It++, Reference.NormalizedFileName)
+						|| !It
+						|| !LoadFromCompactBinary(*It++, InstigatorInt)
+						|| InstigatorInt >= static_cast<uint8>(EInstigator::Count))
+					{
+						return false;
+					}
+					Reference.Instigator = static_cast<EInstigator>(InstigatorInt);
+				}
 			}
 		}
 		FCbFieldView ExternalActorDependenciesField = ResultObject["EAD"];

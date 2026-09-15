@@ -7,6 +7,7 @@
 #include "Cooker/CookArtifactView.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/PackageTracker.h"
 #include "DerivedDataRequest.h"
 #include "Editor.h"
@@ -923,6 +924,7 @@ void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 	bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = COTFS.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = COTFS.bDependencyTrackingEnabled;
+	bKeepRuntimeDependencyCache = COTFS.RuntimeDependencyCache ? COTFS.RuntimeDependencyCache->IsKeepingEntries() : false;
 	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
 	TSet<FName> COTFSNeverCookPackageList;
 	COTFS.PackageTracker->NeverCookPackageList.GetValues(COTFSNeverCookPackageList);
@@ -962,6 +964,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 	Writer << "LegacyBuildDependencies" << Value.bLegacyBuildDependencies;
 	Writer << "LegacyBuildDependenciesDueToNoZenStore" << Value.bLegacyBuildDependenciesDueToNoZenStore;
 	Writer << "DependencyTrackingEnabled" << Value.bDependencyTrackingEnabled;
+	Writer << "KeepRuntimeDependencyCache" << Value.bKeepRuntimeDependencyCache;
 	Writer << "CookIncrementalAllowAllClasses" << Value.bCookIncrementalAllowAllClasses;
 	Writer << "NeverCookPackageList" << Value.NeverCookPackageList;
 	
@@ -997,6 +1000,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 	bOk = LoadFromCompactBinary(Field["LegacyBuildDependencies"], OutValue.bLegacyBuildDependencies) & bOk;
 	bOk = LoadFromCompactBinary(Field["LegacyBuildDependenciesDueToNoZenStore"], OutValue.bLegacyBuildDependenciesDueToNoZenStore) & bOk;
 	bOk = LoadFromCompactBinary(Field["DependencyTrackingEnabled"], OutValue.bDependencyTrackingEnabled) & bOk;
+	bOk = LoadFromCompactBinary(Field["KeepRuntimeDependencyCache"], OutValue.bKeepRuntimeDependencyCache) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookIncrementalAllowAllClasses"], OutValue.bCookIncrementalAllowAllClasses) & bOk;
 	bOk = LoadFromCompactBinary(Field["NeverCookPackageList"], OutValue.NeverCookPackageList) & bOk;
 

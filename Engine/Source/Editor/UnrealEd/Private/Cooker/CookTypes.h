@@ -514,6 +514,7 @@ namespace UE::Cook
 		bool bLegacyBuildDependencies = false;
 		bool bLegacyBuildDependenciesDueToNoZenStore = false;
 		bool bDependencyTrackingEnabled = true;
+		bool bKeepRuntimeDependencyCache = false;
 		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;

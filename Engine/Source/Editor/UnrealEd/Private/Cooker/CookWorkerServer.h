@@ -34,6 +34,7 @@ namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FPackageResultsMessage; }
 namespace UE::Cook { struct FReplicatedLogData; }
+namespace UE::Cook { struct FRuntimeReferenceReplication; }
 namespace UE::Cook { struct FWorkerConnectMessage; }
 
 namespace UE::Cook
@@ -211,6 +212,10 @@ private:
 	/** Helper for PumpReceiveMessages: dispatch the messages received from the socket. */
 	void HandleReceivedPackagePlatformMessages(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& Messages);
+	/** Helper for PumpReceiveMessages: notify COTFS of the dependencies. */
+	void HandleReceivedPackageRuntimeDependencies(FPackageData& PackageData,
+		const ITargetPlatform* TargetPlatform, TConstArrayView<FRuntimeReferenceReplication> ReplicatedDependencies);
+
 	/** Add results from the client to the local CookOnTheFlyServer. */
 	void RecordResults(FPackageResultsMessage& Message);
 	void LogInvalidMessage(const TCHAR* MessageTypeName);

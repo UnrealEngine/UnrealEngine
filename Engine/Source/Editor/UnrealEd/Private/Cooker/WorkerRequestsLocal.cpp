@@ -61,6 +61,12 @@ void FWorkerRequestsLocal::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS,
 	GenerationHelper.EndQueueGeneratedPackagesOnDirector(COTFS, FWorkerId::Local());
 }
 
+void FWorkerRequestsLocal::ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
+{
+	COTFS.ReportCookedRuntimeReferencesOnDirector(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
+}
+
 void FWorkerRequestsLocal::AddStartCookByTheBookRequest(FFilePlatformRequest&& Request)
 {
 	ExternalRequests.EnqueueUnique(MoveTemp(Request));

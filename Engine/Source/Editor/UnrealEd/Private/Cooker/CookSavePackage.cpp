@@ -24,6 +24,7 @@
 #include "Cooker/CookRequestCluster.h"
 #include "Cooker/CookRequests.h"
 #include "Cooker/CookTypes.h"
+#include "Cooker/IWorkerRequests.h"
 #include "Cooker/PackageTracker.h"
 #include "CookerSettings.h"
 #include "CookOnTheSide/CookLog.h"
@@ -877,6 +878,16 @@ void FSaveCookedPackageContext::FinishPlatform()
 		Info.WriteOptions = GetCommitWriteOptions();
 
 		PackageWriter->CommitPackage(MoveTemp(Info));
+		// Report the runtime references this save produced for this platform, both to queue them for
+		// discovery/reachability and to store them in the RuntimeDependencyCache.
+		const bool bGenerationSkippedSave = GenerationHelper && !GenerationHelper->IsSaveGenerator();
+		if (CommitType == EReachability::Runtime
+			&& (bSuccessful || bGenerationSkippedSave)
+			&& !COTFS.CookByTheBookOptions->bSkipSoftReferences)
+		{
+			COTFS.WorkerRequests->ReportCookedRuntimeReferences(COTFS, PackageData, TargetPlatform,
+				PlatformDependencies[PlatformIndex].RuntimeDependencies.Array());
+		}
 		if (CookContext->DeterminismManager)
 		{
 			CookContext->DeterminismManager->EndPackage();
@@ -947,76 +958,20 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 void FSaveCookedPackageContext::FinishPackage()
 {
-	// If any save succeeded, add all dependencies from all platforms to the cook for the platform
-	TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
-	bool bGenerationSkippedSave = GenerationHelper && !GenerationHelper->IsSaveGenerator();
+	// If any save succeeded, add all build dependencies from all platforms to the cook for the platform.
+	// Runtime references were reported in FinishPlatform.
 	bool bAddBuildReferences = CommitType == EReachability::Build || bAnySaveSucceeded;
-	bool bAddRuntimeReferences = CommitType == EReachability::Runtime && (bAnySaveSucceeded || bGenerationSkippedSave)
-		&& !COTFS.CookByTheBookOptions->bSkipSoftReferences;;
-	if (bAddBuildReferences || bAddRuntimeReferences)
+	if (bAddBuildReferences)
 	{
 		FName PackageFName = Package->GetFName();
-		if (PlatformsForPackage.Num() == 1)
+		for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
 		{
-			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
-			if (bAddRuntimeReferences)
+			const ITargetPlatform* CurrentPlatform = PlatformsForPackage[LocalIndex];
+			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&CurrentPlatform, 1);
+			for (FPackageData* BuildDependency : PlatformDependencies[LocalIndex].BuildDependencies)
 			{
-				for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0].RuntimeDependencies)
-				{
-					COTFS.QueueDiscoveredPackage(*DependencyPair.Key,
-						FInstigator(DependencyPair.Value, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
-				}
-			}
-			if (bAddBuildReferences)
-			{
-				for (FPackageData* BuildDependency : PlatformDependencies[0].BuildDependencies)
-				{
-					COTFS.QueueDiscoveredPackage(*BuildDependency,
-						FInstigator(EInstigator::BuildDependency, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
-				}
-			}
-		}
-		else
-		{
-			TMap<FPackageData*, TMap<EInstigator, TArray<const ITargetPlatform*>>> PackagePlatformsForInstigator;
-			for (int32 LocalIndex = 0; LocalIndex < PlatformsForPackage.Num(); ++LocalIndex)
-			{
-				const FPlatformDiscoveryData& DData = PlatformDependencies[LocalIndex];
-				const ITargetPlatform* CurrentPlatform = PlatformsForPackage[LocalIndex];
-
-				if (bAddRuntimeReferences)
-				{
-					// Merge the runtime dependencies for each package into a single QueueDiscoveredPackage call, if possible
-					// It will not be possible if the different platforms have different instigators, so track a list of
-					// platforms for each package for each instigator type.
-					for (const TPair<FPackageData*, EInstigator>& PackagePlatformPair : DData.RuntimeDependencies)
-					{
-						TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
-							PackagePlatformsForInstigator.FindOrAdd(PackagePlatformPair.Key);
-						TargetMap.FindOrAdd(PackagePlatformPair.Value).Add(CurrentPlatform);
-					}
-				}
-
-				if (bAddBuildReferences)
-				{
-					// Merge the build dependencies for each package into a single QueueDiscoveredPackage call.
-					for (FPackageData* BuildDependency : DData.BuildDependencies)
-					{
-						TMap<EInstigator, TArray<const ITargetPlatform*>>& TargetMap =
-							PackagePlatformsForInstigator.FindOrAdd(BuildDependency);
-						TargetMap.FindOrAdd(EInstigator::BuildDependency).Add(CurrentPlatform);
-					}
-				}
-			}
-			for (const TPair<FPackageData*, TMap<EInstigator, TArray<const ITargetPlatform*>>>& PackagePair
-				: PackagePlatformsForInstigator)
-			{
-				for (const TPair<EInstigator, TArray<const ITargetPlatform*>>& InstigatorPair : PackagePair.Value)
-				{
-					COTFS.QueueDiscoveredPackage(*PackagePair.Key,
-						UE::Cook::FInstigator(InstigatorPair.Key, PackageFName),
-						FDiscoveredPlatformSet(InstigatorPair.Value));
-				}
+				COTFS.QueueDiscoveredPackage(*BuildDependency,
+					FInstigator(EInstigator::BuildDependency, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
 			}
 		}
 	}
