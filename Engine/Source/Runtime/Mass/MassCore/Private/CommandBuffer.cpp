@@ -118,12 +118,10 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 	};
 
 	/**
-	 * The following three types of commands are the ones where we cannot guarantee the new behavior
-	 * will be consistent with the pre-change behavior.
-	 * Before the change, every removal-observer gets notified before the data is actually removed,
-	 * which means the observer can access the data-about-to-be-removed. Now, if removal happens while
-	 * an observer lock is active, then the removal-observers will get notified after the fact.
-	 * For now we're going to support the old behavior.
+	 * First command group that removes data.
+	 * A lock in the buffered regime would notify the remove observers after the data is gone, so it is released before this group.
+	 * A lock in the immediate regime (see FMassObserverManager::DeliversRemovalsUnderLock) delivers removals before the data goes.
+	 * It is kept through every group, which also batches the Adds of the later groups.
 	 */
 	constexpr int32 CommandTypeGroupToReleaseObserverLock = FMath::Min3(
 		CommandTypeOrder[static_cast<uint8>(EMassCommandOperationType::Remove)]
@@ -180,6 +178,8 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 	}
 	bool bObserversLock = ObserverLock.IsValid();
 	bool bCreationLock = CreationLock.IsValid();
+	// sampled once: the flush runs on the game thread outside processing, and a lock keeps its regime for its lifetime
+	const bool bKeepObserversLockThroughRemovals = bObserversLock && EntityManager.GetObserverManager().DeliversRemovalsUnderLock();
 
 	for (int32 k = 0; k < CommandsOrder.Num() && CommandsOrder[k].IsValid(); ++k)
 	{
@@ -188,7 +188,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 			bCreationLock = false;
 			CreationLock.Reset();
 		}
-		if (bObserversLock && CommandsOrder[k].GroupOrder >= CommandTypeGroupToReleaseObserverLock)
+		if (bObserversLock && bKeepObserversLockThroughRemovals == false && CommandsOrder[k].GroupOrder >= CommandTypeGroupToReleaseObserverLock)
 		{
 			bObserversLock = false;
 			ObserverLock.Reset();

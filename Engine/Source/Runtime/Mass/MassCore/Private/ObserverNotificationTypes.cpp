@@ -7,6 +7,9 @@
 
 namespace UE::Mass::ObserverManager
 {
+	// mass.observers.DeliverRemovalsUnderLock, defined in ObserverManager.cpp; sampled once per lock
+	extern bool bDeliverRemovalsUnderLock;
+
 	namespace Private
 	{
 		TSharedRef<FObserverLock> GetDummyObserverLock()
@@ -21,10 +24,11 @@ namespace UE::Mass::ObserverManager
 	//-----------------------------------------------------------------------------
 	FObserverLock::FObserverLock(FMassObserverManager& ObserverManager)
 		: OwnerThreadId(FPlatformTLS::GetCurrentThreadId())
-		, WeakEntityManager(ObserverManager.EntityManager.AsWeak())
 	#if WITH_MASSENTITY_DEBUG
 		, LockSerialNumber(ObserverManager.LockedNotificationSerialNumber)
 	#endif // WITH_MASSENTITY_DEBUG
+		, bDeliverRemovals(bDeliverRemovalsUnderLock)
+		, WeakEntityManager(ObserverManager.EntityManager.AsWeak())
 	{
 		++ObserverManager.LocksCount;
 	}
@@ -46,6 +50,104 @@ namespace UE::Mass::ObserverManager
 	void FObserverLock::ForceUpdateCurrentThreadID()
 	{
 		OwnerThreadId = FPlatformTLS::GetCurrentThreadId();
+	}
+
+	void FObserverLock::RebuildCreatedEntityCaches()
+	{
+		checkf(IsInGameThread(), TEXT("%hs: the created-entity sets are read by replays and removal filters, which run on the game thread only."), __FUNCTION__);
+
+		// appends may run on worker threads during off-thread creation
+		UE::TScopeLock ScopeLock(NotificationLock);
+		if (bCreatedEntityCachesValid && CreatedEntityCachesSerial == CreateSerial)
+		{
+			return;
+		}
+		bCreatedEntityCachesValid = true;
+		CreatedEntityCachesSerial = CreateSerial;
+		CreatedEntitiesCache.Reset();
+		PendingCreationCache.Reset();
+
+		for (const FBufferedNotification& Entry : BufferedNotifications)
+		{
+			if (Entry.Type != EMassObservedOperation::CreateEntity)
+			{
+				continue;
+			}
+			const TConstArrayView<FMassEntityHandle> Handles = Entry.AffectedEntities.IsType<FEntityCollection>()
+				? Entry.AffectedEntities.Get<FEntityCollection>().GetEntityHandlesView()
+				: MakeArrayView(&Entry.AffectedEntities.Get<FMassEntityHandle>(), 1);
+			CreatedEntitiesCache.Append(Handles);
+			if (Entry.bReplayed == false)
+			{
+				PendingCreationCache.Append(Handles);
+			}
+		}
+	}
+
+	const TSet<FMassEntityHandle>& FObserverLock::GetCreatedEntities()
+	{
+		RebuildCreatedEntityCaches();
+		return CreatedEntitiesCache;
+	}
+
+	const TSet<FMassEntityHandle>& FObserverLock::GetEntitiesPendingCreation()
+	{
+		RebuildCreatedEntityCaches();
+		return PendingCreationCache;
+	}
+
+	void FObserverLock::MarkReplayed(const int32 EntryIndex)
+	{
+		checkf(IsInGameThread(), TEXT("%hs: replays run on the game thread only."), __FUNCTION__);
+
+		FBufferedNotification& Entry = BufferedNotifications[EntryIndex];
+		if (Entry.bReplayed)
+		{
+			return;
+		}
+		Entry.bReplayed = true;
+		if (Entry.Type == EMassObservedOperation::CreateEntity)
+		{
+			// the entities leave the pending set but stay in the created set
+			++CreateSerial;
+		}
+		while (FirstUnreplayedIndex < BufferedNotifications.Num() && BufferedNotifications[FirstUnreplayedIndex].bReplayed)
+		{
+			++FirstUnreplayedIndex;
+		}
+	}
+
+	void FObserverLock::TransferUnreplayedTo(FObserverLock& Target)
+	{
+		checkf(&Target != this, TEXT("%hs: a lock cannot hand its buffer to itself."), __FUNCTION__);
+		checkf(IsInGameThread(), TEXT("%hs: replays run on the game thread only."), __FUNCTION__);
+
+		Target.BufferedNotifications.Reserve(Target.BufferedNotifications.Num() + BufferedNotifications.Num() - FirstUnreplayedIndex);
+		for (int32 EntryIndex = 0; EntryIndex < BufferedNotifications.Num(); ++EntryIndex)
+		{
+			FBufferedNotification& Entry = BufferedNotifications[EntryIndex];
+			if (Entry.bReplayed)
+			{
+				// a replayed Create still covers its entities' Adds, so Target gets a flagged copy for its dedup
+				if (Entry.Type == EMassObservedOperation::CreateEntity)
+				{
+					FBufferedNotification& Copy = Target.BufferedNotifications.Emplace_GetRef(Entry.Type, FMassElementBitSet()
+						, FBufferedNotification::FEntitiesContainer(Entry.AffectedEntities));
+					Copy.bReplayed = true;
+					++Target.CreateSerial;
+				}
+				continue;
+			}
+			if (Entry.Type == EMassObservedOperation::CreateEntity)
+			{
+				++Target.CreateSerial;
+			}
+			Target.BufferedNotifications.Emplace(MoveTemp(Entry));
+			Entry.bReplayed = true;
+		}
+		++CreateSerial;
+		FirstUnreplayedIndex = BufferedNotifications.Num();
+		DrainCursor = FirstUnreplayedIndex;
 	}
 
 	//-----------------------------------------------------------------------------

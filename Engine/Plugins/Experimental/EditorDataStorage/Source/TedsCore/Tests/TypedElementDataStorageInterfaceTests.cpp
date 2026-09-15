@@ -7,6 +7,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_EDITOR
@@ -225,6 +226,74 @@ namespace UE::Editor::DataStorage::Tests
 
 			TedsInterface->RemoveRow(RowHandleAddedByQuery);
 			TedsInterface->BatchRemoveRows(RowHandlesAddedByQuery);
+			TedsInterface->UnregisterQuery(Query);
+		}
+
+		// Forces mass.observers.DeliverRemovalsUnderLock on or off for the scope; a Mass observer lock samples it once when taken.
+		struct FScopedDeliverRemovalsUnderLock
+		{
+			explicit FScopedDeliverRemovalsUnderLock(const bool bEnable)
+				: CVar(IConsoleManager::Get().FindConsoleVariable(TEXT("mass.observers.DeliverRemovalsUnderLock")))
+			{
+				if (CVar)
+				{
+					bPrevious = CVar->GetBool();
+					CVar->Set(bEnable, ECVF_SetByCode);
+				}
+			}
+
+			~FScopedDeliverRemovalsUnderLock()
+			{
+				if (CVar)
+				{
+					CVar->Set(bPrevious, ECVF_SetByCode);
+				}
+			}
+
+			IConsoleVariable* CVar = nullptr;
+			bool bPrevious = false;
+		};
+
+		// A processor that removes FTestColumnB from the rows it matches, so the removal goes through the deferred command path.
+		// With batch modifications the removal is applied under a Mass creation context.
+		// With mass.observers.DeliverRemovalsUnderLock on the Remove observer runs once per row either way; with it off the batch variant drops every notification.
+		void TestDeferredRemoveNotifiesObserver(bool bIsTestingBatchModifications, bool bDeliverRemovalsUnderLock)
+		{
+			using namespace Queries;
+			FScopedDeliverRemovalsUnderLock DeliverRemovals(bDeliverRemovalsUnderLock);
+			const bool bExpectDelivery = bDeliverRemovalsUnderLock || bIsTestingBatchModifications == false;
+			const int64 PreviousRemoveCallCount = DataColumnB_RemoveObserverCallCount;
+			int32 RowsRemovedFrom = 0;
+			const TCHAR* QueryName = bIsTestingBatchModifications
+				? TEXT("Test deferred RemoveColumns observer notification with batch modifications")
+				: TEXT("Test deferred RemoveColumns observer notification");
+			QueryHandle Query = TedsInterface->RegisterQuery(
+				Select(
+					QueryName,
+					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update))
+						.BatchModifications(bIsTestingBatchModifications),
+					[&RowsRemovedFrom](IQueryContext& Context, const RowHandle* Rows, const FTestColumnB* ColumnB)
+					{
+						TConstArrayView<RowHandle> InRows(Rows, Context.GetRowCount());
+						Context.RemoveColumns<FTestColumnB>(InRows);
+						RowsRemovedFrom += InRows.Num();
+					})
+				.Where(TColumn<FTestTagColumnA>() && TColumn<FTestTagColumnB>())
+				.Compile());
+
+			// Tick Mass
+			FTickableEditorObject::TickObjects(-1.f);
+
+			TestTrue(TEXT("The processor should have removed the column from the created rows"), RowsRemovedFrom >= CreatedRows.Num());
+			for (const RowHandle& Row : CreatedRows)
+			{
+				TestFalse(TEXT("CreatedRows no longer have FTestColumnB"), TedsInterface->HasColumns<FTestColumnB>(Row));
+			}
+			const TCHAR* Expectation = bExpectDelivery
+				? TEXT("The FTestColumnB Remove observer should have run once per row the column was removed from")
+				: TEXT("The FTestColumnB Remove observer is dropped under the creation context when removals are not delivered under a lock");
+			TestEqual(Expectation, DataColumnB_RemoveObserverCallCount, PreviousRemoveCallCount + (bExpectDelivery ? RowsRemovedFrom : 0));
+
 			TedsInterface->UnregisterQuery(Query);
 		}
 
@@ -820,6 +889,21 @@ namespace UE::Editor::DataStorage::Tests
 								{
 									constexpr bool bIsTestingBatchModifications = true;
 									TestDeferredModifications(bIsTestingBatchModifications, NumberOfTestRows);
+								});
+
+							It("Processor deferred RemoveColumns notifies the Remove observer", [this]()
+								{
+									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/false, /*bDeliverRemovalsUnderLock=*/true);
+								});
+
+							It("Processor deferred RemoveColumns with Batch Modifications notifies the Remove observer", [this]()
+								{
+									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/true, /*bDeliverRemovalsUnderLock=*/true);
+								});
+
+							It("Processor deferred RemoveColumns with Batch Modifications drops the Remove observer without DeliverRemovalsUnderLock", [this]()
+								{
+									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/true, /*bDeliverRemovalsUnderLock=*/false);
 								});
 
 							It("should bind a callback taking only a context per batch", [this]()

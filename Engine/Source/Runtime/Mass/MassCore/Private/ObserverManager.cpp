@@ -8,9 +8,11 @@
 #include "Mass/ObserverRegistry.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityCollection.h"
+#include "Mass/EntityUtils.h"
 #include "Mass/ProcessingContext.h"
 #include "Mass/ObserverNotificationTypes.h"
 #include "Mass/ObserverProcessor.h"
+#include "Mass/TestableEnsures.h"
 #include "MassProcessingThreadMark.h"
 #include "Misc/ScopeExit.h"
 #include "MassLogging.h"
@@ -27,13 +29,20 @@ namespace UE::Mass::ObserverManager
 	} // namespace Tweakables
 
 	bool bCoalesceBufferedNotifications = false;
+	bool bDeliverRemovalsUnderLock = true;
 
 	namespace Private
 	{
 		FAutoConsoleVariableRef ConsoleVariables[] =
 		{
 			FAutoConsoleVariableRef(TEXT("mass.observers.CoalesceBufferedNotifications"), bCoalesceBufferedNotifications
-				, TEXT("If enabled, when buffering new notification we'll check if it's the same type as the previously stored one, and if so then merge the two."), ECVF_Default)
+				, TEXT("If enabled, when buffering new notification we'll check if it's the same type as the previously stored one, and if so then merge the two."), ECVF_Default),
+			FAutoConsoleVariableRef(TEXT("mass.observers.DeliverRemovalsUnderLock"), bDeliverRemovalsUnderLock
+				, TEXT("Observer locks buffer only additive notifications: a Remove or Destroy notification raised on the game thread with no processing in flight"
+					" is delivered before the data is removed even while observers are locked, after the lock's buffered Add notifications; entities whose Create"
+					" notification is still buffered are left out. Add notifications raised under a creation context on entities it is not creating are"
+					" buffered instead of dropped. Sampled when a lock is created: a lock keeps its regime for its lifetime."
+					" Set to 0 to restore the buffered and dropped removal notifications."), ECVF_Default)
 		};
 
 		// a helper function to reduce code duplication in FMassObserverManager::Initialize
@@ -375,95 +384,243 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 	// covers the ObservedElements read below through the HandleElementsImpl walk
 	const FNotificationScope NotificationScope(*this);
 
-	if (LocksCount > 0)
+	const int32 OperationIndex = static_cast<int32>(Operation);
+	const bool bIsRemoval = (Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity);
+
+	// Pinned for the whole call.
+	// A drained observer may release the last external holder; the release replay must then wait for the outermost notification, not run under this caller's mutation.
+	const TSharedPtr<FObserverLock> Lock = (LocksCount > 0) ? ActiveObserverLock.Pin() : nullptr;
+	ON_SCOPE_EXIT
 	{
-		if (TSharedPtr<FCreationContext> CreationContext = GetCreationContext())
+		if (Lock.IsValid() && Lock.IsUnique())
+		{
+			ParkedLockReleases.Add(Lock.ToSharedRef());
+		}
+	};
+
+	FMassElementBitSet OverlapBitSet = ObservedElements[OperationIndex].GetOverlap(CompositionDelta);
+	if (OverlapBitSet.IsEmpty())
+	{
+		if (Lock.IsValid())
+		{
+			// a composition mutating operation is taking place, while creation lock is active - this operation invalidates the stored collections
+			if (const TSharedPtr<FCreationContext> CreationContext = GetCreationContext())
+			{
+				CreationContext->MarkDirty();
+			}
+		}
+		return false;
+	}
+
+	auto DescribeOperation = [OperationIndex]()
+		{
+			return LexToString(static_cast<EMassObservedOperationFlags>(1 << OperationIndex));
+		};
+	auto DescribeTypes = [&OverlapBitSet]()
+		{
+#if WITH_STRUCTUTILS_DEBUG
+			return OverlapBitSet.DebugGetStringDesc();
+#else
+			return FString::Printf(TEXT("%d types"), OverlapBitSet.CountStoredTypes());
+#endif // WITH_STRUCTUTILS_DEBUG
+		};
+
+	// set when the pending-creation filter below narrowed the caller's collection
+	TArray<FMassArchetypeEntityCollection> NarrowedCollections;
+	bool bBufferNarrowed = false;
+	TArray<FMassEntityHandle> RemainingHandles;
+	bool bDeliverNow = (Lock.IsValid() == false);
+
+	if (Lock.IsValid())
+	{
+		const bool bImmediateRegime = Lock->DeliversRemovals();
+		const TSharedPtr<FCreationContext> CreationContext = GetCreationContext();
+		if (CreationContext)
 		{
 			// a composition mutating operation is taking place, while creation lock is active - this operation invalidates the stored collections
 			CreationContext->MarkDirty();
-			return false;
 		}
-		UE_MASS_DEBUG_CLOGF(Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity
-			, EntityManager.GetOwner(), LogMass, Log
-			, "%hs: Remove operation while observers are locked - the remove-observer will be executed after the data has already been removed.", __FUNCTION__);
-	}
 
-	const int32 OperationIndex = static_cast<int32>(Operation);
-
-	FMassElementBitSet OverlapBitSet = ObservedElements[OperationIndex].GetOverlap(CompositionDelta);
-
-	if (OverlapBitSet.IsEmpty() == false)
-	{
-		if (LocksCount > 0)
-		{
-			TSharedRef<FObserverLock> ObserverLockRef = ActiveObserverLock.Pin().ToSharedRef();
-
-			// UE::Mass::FEntityCollection(EntityCollection) OR EntityHandle
-			if (UE::Mass::ObserverManager::bCoalesceBufferedNotifications)
+		// Entities whose Create is still buffered have had nothing sent yet, and Create replays only run once the lock is gone.
+		// They are owed no Remove: their Create replay carries the final composition.
+		// Game thread only: Create entries may be appended from worker threads (off-thread creation is legal), the sets built from them are read here.
+		enum class ENarrowing : uint8 { Untouched, Narrowed, NothingLeft, Unnarrowable };
+		auto NarrowToEntitiesNotBeingCreated = [&Lock, &EntityCollection, &RemainingHandles]()
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_Notify_Coalesced);
-
+				const TSet<FMassEntityHandle>& PendingCreation = Lock->GetEntitiesPendingCreation();
+				if (PendingCreation.Num() == 0)
+				{
+					return ENarrowing::Untouched;
+				}
 				if (EntityCollection.EntityHandle.IsSet())
 				{
-					ObserverLockRef->AddNotification(Operation, EntityCollection.EntityHandle, MoveTemp(OverlapBitSet));
+					return PendingCreation.Contains(EntityCollection.EntityHandle) ? ENarrowing::NothingLeft : ENarrowing::Untouched;
 				}
-				else
+				if (EntityCollection.EntityCollection.IsUpToDate() == false || EntityCollection.EntityCollection.ExportEntityHandles(RemainingHandles) == false)
 				{
-					ObserverLockRef->AddNotification(Operation, EntityCollection.EntityCollection, MoveTemp(OverlapBitSet));
+					return ENarrowing::Unnarrowable;
 				}
+				const int32 NumPending = RemainingHandles.RemoveAllSwap([&PendingCreation](const FMassEntityHandle Handle)
+					{
+						return PendingCreation.Contains(Handle);
+					});
+				if (NumPending == 0)
+				{
+					return ENarrowing::Untouched;
+				}
+				return RemainingHandles.IsEmpty() ? ENarrowing::NothingLeft : ENarrowing::Narrowed;
+			};
+
+		if (bIsRemoval == false)
+		{
+			// Adds are buffered in both regimes; under a creation context in the immediate regime the created entities' Adds are deduplicated against their Create at replay.
+			// The buffered regime drops them under a creation context: the created entities are covered by their Create replay, the others get nothing.
+			if (CreationContext && bImmediateRegime == false)
+			{
+				return false;
+			}
+		}
+		else if (bImmediateRegime && IsInGameThread() && EntityManager.IsProcessing() == false)
+		{
+			// Immediate delivery: the removal reaches its observers before the data goes, lock or creation context or not.
+			const ENarrowing Narrowing = NarrowToEntitiesNotBeingCreated();
+			if (Narrowing == ENarrowing::NothingLeft)
+			{
+				return false;
+			}
+			if (Narrowing == ENarrowing::Unnarrowable)
+			{
+				ensureMsgf(false
+					, TEXT("%hs: %ls notification for %ls on a collection that cannot be narrowed to the entities not being created (out of date or reserved) - nothing is delivered")
+					, __FUNCTION__, *DescribeOperation(), *DescribeTypes());
+				return false;
+			}
+
+			// Add(T) before Remove(T) per entity: the buffered additive notifications go out first.
+			// Observers mutate through commands only (CHECK_SYNC_API), so the caller's collection is still current afterwards.
+			DrainAdditiveNotifications(*Lock);
+			if (EntityCollection.EntityHandle.IsSet() == false && EntityCollection.EntityCollection.IsUpToDate() == false)
+			{
+				ensureMsgf(false, TEXT("%hs: the drained additive observers left the caller's entity collection out of date - nothing is delivered"), __FUNCTION__);
+				return false;
+			}
+			if (Narrowing == ENarrowing::Narrowed)
+			{
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, RemainingHandles, FMassArchetypeEntityCollection::FoldDuplicates, NarrowedCollections);
+				if (NarrowedCollections.IsEmpty())
+				{
+					return false;
+				}
+			}
+			bDeliverNow = true;
+		}
+		else if (bImmediateRegime)
+		{
+			// Observers cannot run here: the removal was raised while processing or off the game thread, which the synchronous API rejects.
+			// It is buffered whole and goes out at release, after the data is gone; a drain before that may send later Adds ahead of it.
+			testableEnsureMsgf(false
+				, "%hs: %ls notification for %ls raised %hs - the remove observers will run after the data is gone"
+				, __FUNCTION__, *DescribeOperation(), *DescribeTypes(), IsInGameThread() ? "while processing" : "off the game thread");
+		}
+		else
+		{
+			// Buffered regime, mass.observers.DeliverRemovalsUnderLock off when the lock was taken.
+			// The removal goes out at release, after the data is gone, or is dropped under a creation context.
+			// Entities being created are left out here too; an un-narrowable collection is buffered whole.
+			if (IsInGameThread())
+			{
+				const ENarrowing Narrowing = NarrowToEntitiesNotBeingCreated();
+				if (Narrowing == ENarrowing::NothingLeft)
+				{
+					return false;
+				}
+				bBufferNarrowed = (Narrowing == ENarrowing::Narrowed);
+			}
+			UE_LOGF(LogMass, Log, "%hs: %ls notification for %ls raised while observers are %hs - the remove observers will not see the data being removed"
+				, __FUNCTION__, *DescribeOperation(), *DescribeTypes()
+				, CreationContext ? "held by a creation context (notification dropped)" : "locked (notification deferred until after the removal)");
+			if (CreationContext)
+			{
+				return false;
+			}
+		}
+	}
+
+	if (bDeliverNow == false)
+	{
+		// UE::Mass::FEntityCollection(EntityCollection) OR EntityHandle
+		if (UE::Mass::ObserverManager::bCoalesceBufferedNotifications)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_Notify_Coalesced);
+
+			if (EntityCollection.EntityHandle.IsSet())
+			{
+				Lock->AddNotification(Operation, EntityCollection.EntityHandle, MoveTemp(OverlapBitSet));
+			}
+			else if (bBufferNarrowed)
+			{
+				Lock->AddNotification(Operation, UE::Mass::FEntityCollection(RemainingHandles), MoveTemp(OverlapBitSet));
 			}
 			else
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_Notify_Emplace);
-
-				FBufferedNotification::FEntitiesContainer Entities;
-				if (EntityCollection.EntityHandle.IsSet())
-				{
-					Entities.Emplace<FMassEntityHandle>(EntityCollection.EntityHandle);
-				}
-				else
-				{
-					Entities.Emplace<UE::Mass::FEntityCollection>(EntityCollection.EntityCollection);
-				}
-
-				ObserverLockRef->BufferedNotifications.Emplace(Operation, MoveTemp(OverlapBitSet), MoveTemp(Entities));
+				Lock->AddNotification(Operation, EntityCollection.EntityCollection, MoveTemp(OverlapBitSet));
 			}
 		}
 		else
 		{
-			auto HandleElements = [&](const FMassArchetypeEntityCollection& Collection)
-			{
-				TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> ObservedTypesOverlap;
+			TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_Notify_Emplace);
 
-				alignas(UE::Mass::FProcessingContext) uint8 LocalContextBuffer[sizeof(UE::Mass::FProcessingContext)];
-				UE::Mass::FProcessingContext* LocalProcessingContext = (ProcessingContext == nullptr)
-					? new(&LocalContextBuffer) UE::Mass::FProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false)
-					: ProcessingContext;
-
-				OverlapBitSet.ExportTypes(ObservedTypesOverlap);
-				HandleElementsImpl(*LocalProcessingContext, {Collection}, {Operation, ObservedTypesOverlap}, ElementObservers[OperationIndex]);
-
-				if (ProcessingContext == nullptr)
-				{
-					LocalProcessingContext->~FProcessingContext();
-				}
-			};
-
+			FBufferedNotification::FEntitiesContainer Entities;
 			if (EntityCollection.EntityHandle.IsSet())
 			{
-				const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(EntityCollection.EntityHandle);
-				HandleElements(FMassArchetypeEntityCollection(ArchetypeHandle, EntityCollection.EntityHandle));
+				Entities.Emplace<FMassEntityHandle>(EntityCollection.EntityHandle);
+			}
+			else if (bBufferNarrowed)
+			{
+				Entities.Emplace<UE::Mass::FEntityCollection>(TConstArrayView<FMassEntityHandle>(RemainingHandles));
 			}
 			else
 			{
-				HandleElements(EntityCollection.EntityCollection);
+				Entities.Emplace<UE::Mass::FEntityCollection>(EntityCollection.EntityCollection);
 			}
 
-			return true;
+			UE::TScopeLock ScopeLock(Lock->GetNotificationLock());
+			Lock->BufferedNotifications.Emplace(Operation, MoveTemp(OverlapBitSet), MoveTemp(Entities));
 		}
+		return false;
 	}
 
-	return false;
+	TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> ObservedTypesOverlap;
+	OverlapBitSet.ExportTypes(ObservedTypesOverlap);
+
+	alignas(UE::Mass::FProcessingContext) uint8 LocalContextBuffer[sizeof(UE::Mass::FProcessingContext)];
+	UE::Mass::FProcessingContext* LocalProcessingContext = (ProcessingContext == nullptr)
+		? new(&LocalContextBuffer) UE::Mass::FProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false)
+		: ProcessingContext;
+	ON_SCOPE_EXIT
+	{
+		if (ProcessingContext == nullptr)
+		{
+			LocalProcessingContext->~FProcessingContext();
+		}
+	};
+
+	if (NarrowedCollections.Num() > 0)
+	{
+		HandleElementsImpl(*LocalProcessingContext, NarrowedCollections, {Operation, ObservedTypesOverlap}, ElementObservers[OperationIndex]);
+	}
+	else if (EntityCollection.EntityHandle.IsSet())
+	{
+		const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(EntityCollection.EntityHandle);
+		const FMassArchetypeEntityCollection AsEntityCollection(ArchetypeHandle, EntityCollection.EntityHandle);
+		HandleElementsImpl(*LocalProcessingContext, MakeArrayView(&AsEntityCollection, 1), {Operation, ObservedTypesOverlap}, ElementObservers[OperationIndex]);
+	}
+	else
+	{
+		HandleElementsImpl(*LocalProcessingContext, MakeArrayView(&EntityCollection.EntityCollection, 1), {Operation, ObservedTypesOverlap}, ElementObservers[OperationIndex]);
+	}
+
+	return true;
 }
 
 bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, const TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
@@ -505,7 +662,7 @@ bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext
 }
 
 void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer)
+		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer, const FMassObserversMap* ExcludedHandlers)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleElementsImpl);
 
@@ -540,13 +697,20 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 			continue;
 		}
 
+		const FMassRuntimePipeline* ExcludedPipeline = ExcludedHandlers
+			? (**const_cast<FMassObserversMap*>(ExcludedHandlers)).Find(RuntimeObserverContext.GetCurrentType())
+			: nullptr;
+
 		NewProcessors.Reset();
 		for (UMassProcessor* Proc : Pipeline->GetMutableProcessors())
 		{
 			if (!SeenProcessors.Contains(Proc))
 			{
-				NewProcessors.Add(Proc);
 				SeenProcessors.Add(Proc);
+				if (ExcludedPipeline == nullptr || ExcludedPipeline->GetProcessorsView().Contains(Proc) == false)
+				{
+					NewProcessors.Add(Proc);
+				}
 			}
 		}
 		if (NewProcessors.Num() > 0)
@@ -667,6 +831,12 @@ TSharedRef<FMassObserverManager::FObserverLock> FMassObserverManager::GetOrMakeO
 	}
 }
 
+bool FMassObserverManager::DeliversRemovalsUnderLock() const
+{
+	const TSharedPtr<FObserverLock> Lock = ActiveObserverLock.Pin();
+	return Lock.IsValid() && Lock->DeliversRemovals() && IsInGameThread() && EntityManager.IsProcessing() == false;
+}
+
 TSharedRef<FMassObserverManager::FCreationContext> FMassObserverManager::GetOrMakeCreationContext()
 {
 	if (ActiveCreationContext.IsValid())
@@ -725,13 +895,27 @@ FMassObserverManager::FNotificationScope::FNotificationScope(FMassObserverManage
 FMassObserverManager::FNotificationScope::~FNotificationScope()
 {
 	--Owner.NotificationsInFlightCount;
+	if (Owner.NotificationsInFlightCount == 0 && Owner.ParkedLockReleases.Num() > 0 && Owner.bReleasingParkedLocks == false)
+	{
+		// The release replays run here, with ResumeExecution told not to flush commands under the caller's mutation.
+		// Game-thread state, no lock: the constructor checks the thread and the parking site is OnCompositionChanged on this thread.
+		checkf(IsInGameThread(), TEXT("%hs: parked lock releases are game-thread state."), __FUNCTION__);
+		Owner.bReleasingParkedLocks = true;
+		// a release may park another lock; loop until none is left rather than leave it to an unrelated notification
+		while (Owner.ParkedLockReleases.Num() > 0)
+		{
+			TArray<TSharedRef<FObserverLock>> Parked = MoveTemp(Owner.ParkedLockReleases);
+			Parked.Reset();
+		}
+		Owner.bReleasingParkedLocks = false;
+	}
 	Owner.TryApplyParkedUnloadSweep();
 }
 
 UE::Mass::EModuleUnloadDisposition FMassObserverManager::OnModuleUnloadManifest(const UE::Mass::FModuleUnloadManifest& Manifest)
 {
 	// the eager half: with the observed-type bits cleared, no later notification can select a dying observed
-	// type, and a lock-held replay re-intersects its buffered snapshots against the same bits (ResumeExecution)
+	// type, and a lock-held replay re-intersects its buffered snapshots against the same bits (ReplayBufferedNotifications)
 	ScrubUnloadedObservedState(Manifest);
 
 	// both reads are unsynchronized, relying on sweeps being game-thread-only like the lock and notification
@@ -769,7 +953,7 @@ void FMassObserverManager::OnModuleUnloadDeadline(const UE::Mass::EModuleUnloadD
 {
 	// The hard bound: the pipelines are UPROPERTY state, so a parked prune must not cross a garbage collection,
 	// and retirement forgets who parked. Applying under a still-held observer lock is safe - the buffered
-	// replay re-intersects against the live bits (ResumeExecution).
+	// replay re-intersects against the live bits (ReplayBufferedNotifications).
 	testableEnsureMsgf(NotificationsInFlightCount == 0
 		, "Module-unload deadline reached inside an observer notification; applying the parked observer sweep"
 		" regardless. The in-flight batch holds raw pointers to processors this prune unroots, and the garbage"
@@ -878,68 +1062,26 @@ void FMassObserverManager::SweepUnloadedObservers(const UE::Mass::FModuleUnloadM
 
 void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 {
-	using namespace UE::Mass::ObserverManager;
-	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
-
 	ensureMsgf(LocksCount == 0, TEXT("We only expect this function to be called if all locks are released."));
+	// The replay bumps the lock's CreateSerial without its NotificationLock, which needs no worker append in flight.
+	// Workers append only under the phase lock, and the coordinator keeps that lock alive until the executors have closed the processing window.
+	// Any lock released while processing is a nested one taken through GetOrMakeObserverLock, with no worker appending to it.
 #if WITH_MASSENTITY_DEBUG
 	ensureMsgf(LockBeingReleased.LockSerialNumber == LockedNotificationSerialNumber
 		, TEXT("Lock's and ObserverManager's lock serial numbers are expected to match."));
 	++LockedNotificationSerialNumber;
 #endif // WITH_MASSENTITY_DEBUG
 
-	if (LockBeingReleased.BufferedNotifications.IsEmpty() == false)
+	if (LockBeingReleased.GetFirstUnreplayedIndex() < LockBeingReleased.BufferedNotifications.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_ResumeExecution);
 
 		// creation replays re-enter the gated entry points themselves; this covers the direct HandleElementsImpl calls
 		const FNotificationScope NotificationScope(*this);
 
-		UE::Mass::FProcessingContext ProcessingContext(EntityManager);
-
-		FNotificationContext NotificationContext{*this, ProcessingContext};
-		FBufferedCreationNotificationExecutioner CreationOpExecutioner(NotificationContext);
-		TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> ObservedTypesOverlap;
-
-		for (FBufferedNotification& Op : LockBeingReleased.BufferedNotifications)
-		{
-			if (Op.Type == EMassObservedOperation::CreateEntity)
-			{
-				Visit(CreationOpExecutioner, Op.AffectedEntities);
-			}
-			else
-			{
-				// Re-intersect the stored snapshot against the live bits: a broadcast under this lock cleared
-				// the dying types' bits, and the deadline apply can prune a surviving type's emptied entry with
-				// its bit. HandleElementsImpl requires a non-empty type set; creation replays recompute theirs.
-				const FMassElementBitSet LiveOverlap = ObservedElements[static_cast<uint8>(Op.Type)].GetOverlap(Op.CompositionChange);
-				if (LiveOverlap.IsEmpty())
-				{
-					continue;
-				}
-				ObservedTypesOverlap.Reset();
-				LiveOverlap.ExportTypes(ObservedTypesOverlap);
-
-				if (const UE::Mass::FEntityCollection* Entities = Op.AffectedEntities.TryGet<UE::Mass::FEntityCollection>())
-				{
-					FMassObserverManager::HandleElementsImpl(NotificationContext.ProcessingContext
-						, Entities->GetUpToDatePerArchetypeCollections(NotificationContext.ObserverManager.EntityManager)
-						, {Op.Type, ObservedTypesOverlap}
-						, NotificationContext.ObserverManager.ElementObservers[static_cast<uint8>(Op.Type)]);
-				}
-				else
-				{
-					const FMassEntityHandle EntityHandle = Op.AffectedEntities.Get<FMassEntityHandle>();
-					FMassArchetypeHandle ArchetypeHandle = NotificationContext.ObserverManager.GetEntityManager().GetArchetypeForEntity(EntityHandle);
-					FMassArchetypeEntityCollection AsEntityCollection(MoveTemp(ArchetypeHandle), EntityHandle);
-
-					NotificationContext.ObserverManager.HandleElementsImpl(NotificationContext.ProcessingContext
-						, MakeArrayView(&AsEntityCollection, 1)
-						, {Op.Type, ObservedTypesOverlap}
-						, NotificationContext.ObserverManager.ElementObservers[static_cast<uint8>(Op.Type)]);
-				}
-			}
-		}
+		// a parked release runs under a caller's mutation: its observers' commands wait for the next flush
+		UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/bReleasingParkedLocks == false);
+		ReplayBufferedNotifications(LockBeingReleased, ProcessingContext, /*bAdditiveOnly=*/false);
 #if WITH_MASSENTITY_DEBUG
 		++DebugNonTrivialResumeExecutionCount;
 #endif // WITH_MASSENTITY_DEBUG
@@ -948,6 +1090,171 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 	// a lock released with nothing buffered skips the replay block and its scope-exit apply; this is that
 	// release's quiet point
 	TryApplyParkedUnloadSweep();
+}
+
+void FMassObserverManager::ReplayBufferedNotifications(FObserverLock& Lock, UE::Mass::FProcessingContext& ProcessingContext, const bool bAdditiveOnly)
+{
+	using namespace UE::Mass::ObserverManager;
+
+	FNotificationContext NotificationContext{*this, ProcessingContext};
+	FBufferedCreationNotificationExecutioner CreationOpExecutioner(NotificationContext);
+
+	// index-based: observers run below may append to the buffer, and those entries get replayed by this same loop
+	// a drain starts at its own cursor: a live creation context's Create entry keeps the release cursor at the front
+	for (int32 EntryIndex = bAdditiveOnly ? Lock.DrainCursor : Lock.GetFirstUnreplayedIndex(); EntryIndex < Lock.BufferedNotifications.Num(); ++EntryIndex)
+	{
+		if (Lock.BufferedNotifications[EntryIndex].bReplayed)
+		{
+			continue;
+		}
+
+		if (bAdditiveOnly == false && LocksCount > 0)
+		{
+			// An observer replayed earlier in this loop took a lock.
+			// Create replays cannot run under a lock, and sending the rest now would put it ahead of the Creates it may follow, so the remainder moves to that lock in order.
+			const TSharedRef<FObserverLock> TakenLock = ActiveObserverLock.Pin().ToSharedRef();
+			UE::TScopeLock ScopeLock(TakenLock->GetNotificationLock());
+			Lock.TransferUnreplayedTo(*TakenLock);
+			return;
+		}
+
+		const EMassObservedOperation OpType = Lock.BufferedNotifications[EntryIndex].Type;
+		if (OpType == EMassObservedOperation::CreateEntity)
+		{
+			// Create replays only run once every lock is gone: OnCollectionsCreatedImpl checks LocksCount == 0, and the single-handle path would re-buffer.
+			if (bAdditiveOnly)
+			{
+				continue;
+			}
+			Lock.MarkReplayed(EntryIndex);
+
+			// the executioner re-enters OnCompositionChanged, which may append to the buffer, so the variant is copied out first
+			FBufferedNotification::FEntitiesContainer AffectedEntities = Lock.BufferedNotifications[EntryIndex].AffectedEntities;
+			Visit(CreationOpExecutioner, AffectedEntities);
+			continue;
+		}
+
+		if (bAdditiveOnly && (OpType == EMassObservedOperation::RemoveElement || OpType == EMassObservedOperation::DestroyEntity))
+		{
+			// a removal buffered from the processing or off-thread regime goes out at release, as before; the Adds behind it do not wait for it
+			continue;
+		}
+
+		Lock.MarkReplayed(EntryIndex);
+		DeliverBufferedNotification(Lock, EntryIndex, ProcessingContext);
+	}
+}
+
+void FMassObserverManager::DeliverBufferedNotification(FObserverLock& Lock, const int32 EntryIndex, UE::Mass::FProcessingContext& ProcessingContext)
+{
+	using namespace UE::Mass::ObserverManager;
+	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
+
+	const EMassObservedOperation OpType = Lock.BufferedNotifications[EntryIndex].Type;
+	const int32 OpIndex = static_cast<int32>(OpType);
+
+	// Re-intersect the stored snapshot against the live bits: a broadcast under this lock cleared the dying types' bits,
+	// and the deadline apply can prune a surviving type's emptied entry with its bit.
+	// HandleElementsImpl requires a non-empty type set.
+	const FMassElementBitSet LiveOverlap = ObservedElements[OpIndex].GetOverlap(Lock.BufferedNotifications[EntryIndex].CompositionChange);
+	if (LiveOverlap.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> ObservedTypesOverlap;
+	LiveOverlap.ExportTypes(ObservedTypesOverlap);
+	auto Deliver = [this, OpType, OpIndex, &ProcessingContext, &ObservedTypesOverlap]
+		(const TConstArrayView<FMassArchetypeEntityCollection> Collections, const FMassObserversMap* ExcludedHandlers)
+		{
+			HandleElementsImpl(ProcessingContext, Collections, {OpType, ObservedTypesOverlap}, ElementObservers[OpIndex], ExcludedHandlers);
+		};
+
+	// An AddElement entry for an entity listed by a Create entry duplicates that Create's replay for every observer in the Create pipeline.
+	// Those entities run only the observers registered for AddElement alone.
+	const TSet<FMassEntityHandle>* CreatedEntities = nullptr;
+	const FMassObserversMap* const CreatePipeline = &ElementObservers[static_cast<int32>(EMassObservedOperation::CreateEntity)];
+	if (OpType == EMassObservedOperation::AddElement)
+	{
+		const TSet<FMassEntityHandle>& LockCreatedEntities = Lock.GetCreatedEntities();
+		if (LockCreatedEntities.Num() > 0)
+		{
+			CreatedEntities = &LockCreatedEntities;
+		}
+	}
+
+	if (UE::Mass::FEntityCollection* Entities = Lock.BufferedNotifications[EntryIndex].AffectedEntities.TryGet<UE::Mass::FEntityCollection>())
+	{
+		if (CreatedEntities)
+		{
+			TArray<FMassEntityHandle> RemainingHandles;
+			TArray<FMassEntityHandle> CreatedHandles;
+			for (const FMassEntityHandle Handle : Entities->GetEntityHandlesView())
+			{
+				(CreatedEntities->Contains(Handle) ? CreatedHandles : RemainingHandles).Add(Handle);
+			}
+			if (CreatedHandles.Num() > 0)
+			{
+				TArray<FMassArchetypeEntityCollection> Collections;
+				if (RemainingHandles.Num() > 0)
+				{
+					UE::Mass::Utils::CreateEntityCollections(EntityManager, RemainingHandles, FMassArchetypeEntityCollection::FoldDuplicates, Collections);
+					if (Collections.Num() > 0)
+					{
+						Deliver(Collections, nullptr);
+					}
+				}
+				Collections.Reset();
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, CreatedHandles, FMassArchetypeEntityCollection::FoldDuplicates, Collections);
+				if (Collections.Num() > 0)
+				{
+					Deliver(Collections, CreatePipeline);
+				}
+				return;
+			}
+		}
+
+		// moved out rather than viewed: the replay may append to the buffer and relocate this entry
+		const TArray<FMassArchetypeEntityCollection> Collections = MoveTemp(*Entities).ConsumeArchetypeCollections(EntityManager);
+		Deliver(Collections, nullptr);
+		return;
+	}
+
+	const FMassEntityHandle EntityHandle = Lock.BufferedNotifications[EntryIndex].AffectedEntities.Get<FMassEntityHandle>();
+	const bool bCreated = CreatedEntities && CreatedEntities->Contains(EntityHandle);
+	FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(EntityHandle);
+	const FMassArchetypeEntityCollection AsEntityCollection(MoveTemp(ArchetypeHandle), EntityHandle);
+	Deliver(MakeArrayView(&AsEntityCollection, 1), bCreated ? CreatePipeline : nullptr);
+}
+
+void FMassObserverManager::DrainAdditiveNotifications(FObserverLock& Lock)
+{
+	// Move the drain cursor past everything a drain never sends: replayed entries, Creates, buffered removals.
+	// Nothing to do when it reaches the end.
+	while (Lock.DrainCursor < Lock.BufferedNotifications.Num())
+	{
+		const FBufferedNotification& Entry = Lock.BufferedNotifications[Lock.DrainCursor];
+		if (Entry.bReplayed == false && Entry.Type == EMassObservedOperation::AddElement)
+		{
+			break;
+		}
+		++Lock.DrainCursor;
+	}
+	if (Lock.DrainCursor >= Lock.BufferedNotifications.Num())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_DrainAdditiveNotifications);
+
+	const FNotificationScope NotificationScope(*this);
+
+	// non-flushing: the caller is mid-mutation and holds archetype pointers a flush would restructure
+	UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false);
+	ReplayBufferedNotifications(Lock, ProcessingContext, /*bAdditiveOnly=*/true);
+
+	// every Add up to here went out; observers run under a processing scope, so none was appended meanwhile
+	Lock.DrainCursor = Lock.BufferedNotifications.Num();
 }
 
 void FMassObserverManager::ReleaseCreationHandle(FCreationNotificationHandle InCreationNotificationHandle)

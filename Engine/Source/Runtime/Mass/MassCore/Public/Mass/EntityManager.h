@@ -320,32 +320,31 @@ public:
 	using FEntityCreationContext = UE::Mass::ObserverManager::FCreationContext;
 
 	/**
-	 * The main use-case for this function is to create a blank FEntityCreationContext and hold on to it while creating
-	 * a bunch of entities (with multiple calls to BatchCreate* and/or BatchBuild*) and modifying them (with mutating batched API)
-	 * while not causing multiple Observers to trigger. All the observers will be triggered at one go, once the FEntityCreationContext
-	 * instance gets destroyed.
+	 * Creates a blank FEntityCreationContext, or returns the live one, to hold while creating entities with BatchCreate* and BatchBuild*
+	 * and configuring them through the mutating batched API, so their observers trigger once, when the context is destroyed.
 	 *
-	 * !Important note: the "Creation Context" is a specialized wrapper for an "Observers Lock" (@see GetOrMakeObserversLock).
-	 * As long as the creation context is alive all the operations will be assumed to affect the newly created entities.
-	 * The consequence of that is operations performed on already existing entities won't be tracked, as long
-	 * as the creation context is alive.
-	 * Note that you can hold a FMassObserverManager::FObserverLock instance while the creation lock gets destroyed, the
-	 * observers lock is a lower-level concept than the creation context.
+	 * The creation context is a specialized wrapper for an observers lock (@see GetOrMakeObserversLock).
+	 * While it is alive, operations on the entities it creates fold into their creation notification.
+	 * Other entities: with mass.observers.DeliverRemovalsUnderLock on when the lock was taken, their Adds are buffered and their removals
+	 * delivered as under any lock (see GetOrMakeObserversLock); with it off, their notifications are dropped.
+	 * An FMassObserverManager::FObserverLock can outlive the creation context: the lock is the lower-level concept.
 	 *
 	 * @return the existing (if valid) or a newly created creation context
 	 */
 	UE_API TSharedRef<FEntityCreationContext> GetOrMakeCreationContext();
 
 	/**
-	 * Fetches the observers lock (as hosted by FMassObserverManager). If one is not currently active,
-	 * one will be created. While the lock is active all the observers notifications are suspended, and
-	 * will be sent out when FMassObserverManager::FObserverLock instance gets destroyed.
-	 * Locking observers needs to be used when entities are being configured with multiple operations,
-	 * and we want observers to be triggered only once all the operations are executed.
+	 * Fetches the observers lock hosted by FMassObserverManager, creating one if none is active.
+	 * While the lock is alive, observer notifications are buffered and sent out when its last FMassObserverManager::FObserverLock holder goes away.
+	 * Lock observers when an entity is configured through several operations and its observers should run once, after all of them.
 	 *
-	 * Note that while the observers are locked we're unable to send "Remove" notifications, so once
-	 * the lock is released and the observers get notified, the data being removed won't be available anymore
-	 * (which is a difference in behavior as compared to removal notifications while the observers are not locked).
+	 * Without a lock, Remove observers run before the removal and can read the data about to be removed.
+	 * A buffered removal reaches them after that data is gone.
+	 * With mass.observers.DeliverRemovalsUnderLock on when the lock is taken, a removal raised on the game thread with no processing in flight
+	 * is sent before the data leaves the entity, lock or not, the batch destroy routes included.
+	 * Exception: an entity whose Create notification is still buffered gets no Remove.
+	 * Nothing was sent for it yet and its Create replay carries the final composition, so a Remove observer releasing an external resource has nothing to release for it.
+	 * A removal raised while processing or off the game thread is still buffered and reported through an ensure.
 	 */
 	TSharedRef<UE::Mass::ObserverManager::FObserverLock> GetOrMakeObserversLock();
 

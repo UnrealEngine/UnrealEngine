@@ -974,7 +974,10 @@ void FMassEntityManager::DestroyEntity(FMassEntityHandle Entity)
 void FMassEntityManager::BatchDestroyEntities(TConstArrayView<FMassEntityHandle> InEntities)
 {
 	CHECK_SYNC_API();
-	checkf(ObserverManager.IsLocked() == false, TEXT("%hs: Trying to destroy entities while observers are locked - remove-observers won't get triggered in time to read fragments being removed."), __FUNCTION__);
+	// A locked destroy is fine when the lock delivers removals before the data goes (see FMassObserverManager::OnCompositionChanged).
+	checkf(ObserverManager.IsLocked() == false || ObserverManager.DeliversRemovalsUnderLock()
+		, TEXT("%hs: destroying entities while observers are locked and the lock cannot deliver removals before the data is gone"
+			" (mass.observers.DeliverRemovalsUnderLock was off when the lock was taken, or this runs while processing or off the game thread)."), __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchDestroyEntities);
 
@@ -996,7 +999,10 @@ void FMassEntityManager::BatchDestroyEntityChunks(const FMassArchetypeEntityColl
 void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetypeEntityCollection> Collections)
 {
 	CHECK_SYNC_API();
-	checkf(ObserverManager.IsLocked() == false, TEXT("%hs: Trying to destroy entities while observers are locked - remove-observers won't get triggered in time to read fragments being removed."), __FUNCTION__);
+	// A locked destroy is fine when the lock delivers removals before the data goes (see FMassObserverManager::OnCompositionChanged).
+	checkf(ObserverManager.IsLocked() == false || ObserverManager.DeliversRemovalsUnderLock()
+		, TEXT("%hs: destroying entities while observers are locked and the lock cannot deliver removals before the data is gone"
+			" (mass.observers.DeliverRemovalsUnderLock was off when the lock was taken, or this runs while processing or off the game thread)."), __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchDestroyEntityChunks);
 

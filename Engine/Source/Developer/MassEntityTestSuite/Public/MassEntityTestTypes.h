@@ -10,6 +10,11 @@
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityManager.h"
 #include "AITestsCommon.h"
+#include "HAL/IConsoleManager.h"
+#include "MassLogging.h"
+#include "Mass/TestableEnsures.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Math/RandomStream.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -58,6 +63,75 @@ struct FMassProcessingPhaseManager;
 namespace UE::Mass::Testing
 {
 	struct FMassTestProcessingPhaseManager;
+
+	/**
+	 * Forces mass.observers.DeliverRemovalsUnderLock on (or off) for the scope and restores the previous value.
+	 * Construct it before taking a lock: a lock samples the variable once and keeps that regime for its lifetime.
+	 */
+	struct FScopedDeliverRemovalsUnderLock
+	{
+		explicit FScopedDeliverRemovalsUnderLock(const bool bEnable = true)
+			: CVar(IConsoleManager::Get().FindConsoleVariable(TEXT("mass.observers.DeliverRemovalsUnderLock")))
+		{
+			if (CVar)
+			{
+				bPrevious = CVar->GetBool();
+				CVar->Set(bEnable, ECVF_SetByCode);
+			}
+		}
+
+		~FScopedDeliverRemovalsUnderLock()
+		{
+			if (CVar)
+			{
+				CVar->Set(bPrevious, ECVF_SetByCode);
+			}
+		}
+
+		IConsoleVariable* CVar = nullptr;
+		bool bPrevious = false;
+	};
+
+	/**
+	 * Counts the removal-under-lock diagnostics FMassObserverManager::OnCompositionChanged emits while alive:
+	 * the buffered regime's log line and the illegal regime's testable ensure (a warning under FInProgressTestScope) share the counted wording.
+	 */
+	struct FObserverLockDiagnosticCounter : public FOutputDevice
+	{
+		FObserverLockDiagnosticCounter()
+			: PreviousVerbosity(LogMass.GetVerbosity())
+		{
+			// the buffered regime logs at Log verbosity, below LogMass's default
+			LogMass.SetVerbosity(ELogVerbosity::Log);
+			GLog->AddOutputDevice(this);
+		}
+
+		virtual ~FObserverLockDiagnosticCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+			LogMass.SetVerbosity(PreviousVerbosity);
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if ((Category == LogMass.GetCategoryName() || Category == LogMassTestableEnsures.GetCategoryName())
+				&& FCString::Strstr(Message, TEXT("the remove observers will")) != nullptr)
+			{
+				++Count;
+			}
+		}
+
+		/** GLog buffers game-thread lines until a flush, so the count is only current after one. */
+		int32 GetCount()
+		{
+			GLog->FlushThreadedLogs();
+			return Count;
+		}
+
+	private:
+		int32 Count = 0;
+		ELogVerbosity::Type PreviousVerbosity;
+	};
 }
 
 USTRUCT()

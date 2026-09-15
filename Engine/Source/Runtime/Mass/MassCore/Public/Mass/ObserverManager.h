@@ -170,6 +170,17 @@ protected:
 		FMassEntityHandle EntityHandle;
 		const FMassArchetypeEntityCollection& EntityCollection;
 	};
+	/**
+	 * Delivers or buffers the notification for a composition change, by the active lock's regime.
+	 * No lock: delivered now, removals before the data leaves the entity.
+	 * Lock in the immediate regime (mass.observers.DeliverRemovalsUnderLock sampled on at its creation): Adds are buffered until the release;
+	 * a removal raised on the game thread with no processing in flight drains the buffered Adds and is delivered now, lock or creation context or not,
+	 * except for entities whose Create is still buffered, which are owed nothing yet.
+	 * A removal raised while processing or off the game thread cannot run observers and is buffered, reported through a testable ensure.
+	 * Lock in the buffered regime (variable off): every notification is buffered; under a creation context the ones for entities it is not creating are dropped.
+	 * Removals then reach their observers after the data is gone, logged once per call.
+	 * @return true when observers ran now
+	 */
 	UE_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassElementBitSet& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr);
 
@@ -225,13 +236,20 @@ public:
 	}
 
 	/**
-	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive, meaning observer
-	 *	notifications are being buffered and will only fire once the last lock holder goes out of scope.
+	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive.
+	 *	Additive notifications are then buffered until the last holder goes out of scope; see OnCompositionChanged for removals.
 	 */
 	bool IsLocked() const
 	{
 		return ActiveObserverLock.IsValid();
 	}
+
+	/**
+	 * @return true when a removal raised now is delivered before the data leaves the entity even though observers are locked:
+	 *	the active lock runs the immediate regime, on the game thread, with no processing in flight.
+	 *	False with no lock alive (nothing is locked) and in every other locked situation.
+	 */
+	UE_API bool DeliversRemovalsUnderLock() const;
 
 protected:
 	friend FMassEntityManager;
@@ -243,8 +261,13 @@ protected:
 	friend UE::Mass::ObserverManager::FBufferedNotificationExecutioner;
 	friend UE::Mass::ObserverManager::FBufferedCreationNotificationExecutioner;
 
+	/**
+	 * Runs the observers HandlersContainer registers for the context's types over the collections, each processor once per batch.
+	 * Processors that ExcludedHandlers also registers for the same type are skipped: the created entities' Add replays use it
+	 * to run only the observers their Create replay did not reach.
+	 */
 	static UE_API void HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
-		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer);
+		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer, const FMassObserversMap* ExcludedHandlers = nullptr);
 
 	/** Coalesces all the elements observed in all the collections and executes all the observers at once */
 	UE_API bool OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections);
@@ -293,15 +316,36 @@ protected:
 	friend FObserverLock;
 
 	/**
-	 * Resumes observer triggering. All notifications collected in lock's BufferedNotifications will be processed at this point.
-	 *
-	 * Note that due to all the notifications being sent our are being sent post-factum the "OnPreRemove"
-	 * observers won't be able to access the data being removed, since the remove operation has already been performed.
-	 * All the instances of removal-observers being triggered will be logged.
-	 *
-	 * Intended to be called automatically by ~FObserverLock
+	 * Sends out the notifications LockBeingReleased still owes.
+	 * Buffered removals go out after the fact, with the removed data gone.
+	 * OnCompositionChanged reported each one when it buffered it.
+	 * Called by ~FObserverLock.
 	 */
 	UE_API void ResumeExecution(FObserverLock& LockBeingReleased);
+
+	/**
+	 * Sends out the entries Lock still owes, in buffer order, and marks them replayed.
+	 * With bAdditiveOnly, Lock is the active lock and this is a drain ahead of an immediate removal: Create entries and buffered removals stay for the release.
+	 * Otherwise Lock is the lock being released and everything goes out.
+	 * When an observer run here takes a new lock, the remaining entries are handed to it and the function returns early.
+	 * Index-based on purpose: observers run during the replay may append to the buffer.
+	 */
+	void ReplayBufferedNotifications(FObserverLock& Lock, UE::Mass::FProcessingContext& ProcessingContext, bool bAdditiveOnly);
+
+	/**
+	 * Sends one buffered entry: live re-intersect of its types, then HandleElementsImpl.
+	 * For the entities listed by Lock's Create entries an AddElement entry runs only the observers outside the Create pipeline:
+	 * their Create replay carries the final composition and already reached the others.
+	 */
+	void DeliverBufferedNotification(FObserverLock& Lock, int32 EntryIndex, UE::Mass::FProcessingContext& ProcessingContext);
+
+	/**
+	 * Replays Lock's buffered additive notifications ahead of a removal about to be delivered, so per entity Add(T) precedes Remove(T).
+	 * Runs the observers with a non-flushing processing context: the caller is mid-mutation.
+	 * A removal buffered from the processing or off-thread regime stays for the release.
+	 * The Adds behind it go out now, which is the one ordering exception (see OnCompositionChanged).
+	 */
+	void DrainAdditiveNotifications(FObserverLock& Lock);
 
 	/**
 	 * Never access directly, use GetOrMakeObserverLock or GetOrMakeCreationContext instead.
@@ -310,6 +354,8 @@ protected:
 	 */
 	TWeakPtr<FObserverLock> ActiveObserverLock;
 	int32 LocksCount = 0;
+	/** Set while ~FNotificationScope releases ParkedLockReleases, so ResumeExecution knows not to flush commands. */
+	bool bReleasingParkedLocks = false;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
 
 	/**
@@ -321,8 +367,16 @@ protected:
 	int32 NotificationsInFlightCount = 0;
 
 	/**
-	 * RAII depth guard for NotificationsInFlightCount: increments on construction, decrements and runs the
-	 * quiet-point apply on destruction. Construction ensures the game thread - the counter is unsynchronized.
+	 * Locks whose last holder went away inside an in-flight notification, kept alive until the outermost notification returns.
+	 * They are then released with a non-flushing replay: the caller is still mid-mutation and holds archetype pointers a command flush could move,
+	 * so the commands their observers issue wait for the next flush.
+	 * Game-thread only.
+	 */
+	TArray<TSharedRef<FObserverLock>> ParkedLockReleases;
+
+	/**
+	 * RAII depth guard for NotificationsInFlightCount: increments on construction, decrements and runs the quiet-point apply and the parked lock releases on destruction.
+	 * Construction ensures the game thread - the counter is unsynchronized.
 	 */
 	struct FNotificationScope
 	{

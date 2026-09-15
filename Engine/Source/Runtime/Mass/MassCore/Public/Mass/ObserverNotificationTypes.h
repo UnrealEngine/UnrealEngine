@@ -27,13 +27,11 @@ namespace UE::Mass
 		};
 
 		/**
-		 * The type represents a single "operation", as observed by the registered observers, an operation that has been performed
-		 * while the FObserverLock was active. Instances of FBufferedNotification contain all the information needed
-		 * to send out the necessary notification once the observers lock gets released.
-		 *
-		 * Note that the type contains information necessary to sent our notification. In case of "Remove" notifications the
-		 * operations has already been performed, and the data being removed is no longer available to the observers, and
-		 * instances of FBufferedNotification do not host this information either.
+		 * One operation performed while an FObserverLock was active, as the registered observers see it.
+		 * It carries what the lock needs to send the notification later: the operation, the observed types it touched, and the entities.
+		 * A Remove or Destroy entry exists only when the removal could not be delivered right away.
+		 * That is the buffered regime, or a removal raised while processing or off the game thread.
+		 * By the time it replays the removed data is gone, so it is not stored here either.
 		 */
 		struct FBufferedNotification
 		{
@@ -41,6 +39,13 @@ namespace UE::Mass
 			{
 			};
 			EMassObservedOperation Type;
+			/**
+			 * Set once this lock no longer owes the notification: it was sent ahead of the release
+			 * (see FMassObserverManager::DrainAdditiveNotifications) or handed to the lock an observer took during the release replay.
+			 * Entries stay in place because a live creation context indexes this array.
+			 * The release replay skips flagged entries.
+			 */
+			bool bReplayed = false;
 			FMassElementBitSet CompositionChange;
 			using FEntitiesContainer = TVariant<FEntityCollection, FMassEntityHandle>;
 			FEntitiesContainer AffectedEntities;
@@ -98,6 +103,11 @@ namespace UE::Mass
 			inline void AppendEntities(const FMassEntityHandle EntityHandle)
 			{
 				AddHandle(EntityHandle);
+			}
+
+			void AppendEntities(const FEntityCollection& InEntities)
+			{
+				AppendEntities(InEntities.GetEntityHandlesView());
 			}
 
 			void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntityHandles)
@@ -192,15 +202,11 @@ namespace UE::Mass
 		};
 
 		/**
-		 * Once created with MassObserverManager.GetOrMakeObserverLock will prevent triggering
-		 * observers and instead buffer all the notifications to be sent.
-		 * Once the FObserverLock gets released it will call MassObserverManager.ResumeExecution
-		 * that will send out all the buffered notifications.
-		 *
-		 * @note that due to the buffering, all the "Remove" operation observers will be sent out later
-		 * than usually - without locking those observers get triggered before the removal operation is
-		 * performed, and as such have access to the data "about to be removed". Removal observers sent out
-		 * after lock release won't have access to that information.
+		 * Created through FMassObserverManager::GetOrMakeObserverLock.
+		 * While it is alive, additive observer notifications are buffered and sent at its release through FMassObserverManager::ResumeExecution.
+		 * The delivery regime is sampled from mass.observers.DeliverRemovalsUnderLock when the lock is created and fixed for its lifetime.
+		 * FMassObserverManager::OnCompositionChanged documents what each regime does with removals.
+		 * The buffer bookkeeping lives here: the created-entity sets, the replayed flags and the hand-off to another lock.
 		 *
 		 * There's a special path for freshly created entities, see FCreationContext for more details.
 		 */
@@ -240,6 +246,7 @@ namespace UE::Mass
 			int32 GetOrCreateCreationNotification()
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
 
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
@@ -269,6 +276,7 @@ namespace UE::Mass
 			int32 AddCreatedEntity(FMassEntityHandle CreatedEntity)
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
 
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
@@ -286,6 +294,7 @@ namespace UE::Mass
 			int32 AddCreatedEntities(const TConstArrayView<FMassEntityHandle> InCreatedEntities)
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
 
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
@@ -303,6 +312,7 @@ namespace UE::Mass
 			int32 AddCreatedEntities(const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection)
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
 
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
@@ -322,6 +332,7 @@ namespace UE::Mass
 			int32 AddCreatedEntitiesCollection(T&& InEntityCollection)
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
 
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
@@ -341,7 +352,9 @@ namespace UE::Mass
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
 
+				// a replayed tail entry has already been sent and takes no more entities
 				if (BufferedNotifications.Num()
+					&& BufferedNotifications.Last().bReplayed == false
 					&& BufferedNotifications.Last().Type == OperationType
 					&& FBufferedNotification::AreCompositionsEqual(BufferedNotifications.Last().CompositionChange, OverlapBitSet))
 				{
@@ -363,18 +376,76 @@ namespace UE::Mass
 			 */
 			uint32 OwnerThreadId;
 
+			/** True when this lock sends removals before the data leaves the entity (see FMassObserverManager::OnCompositionChanged). */
+			bool DeliversRemovals() const
+			{
+				return bDeliverRemovals;
+			}
+
+			/**
+			 * Entities listed by the Create entries, replayed ones included: a Create that went out, or moved here from a released lock, still covers its entities' Adds.
+			 * Rebuilt when a Create entry changed; the rebuild walks the buffer under NotificationLock, since appends may come from worker threads during off-thread creation.
+			 * Game thread only, checked: the sets are read by the replays and the removal filter, which never run elsewhere.
+			 */
+			UE_API const TSet<FMassEntityHandle>& GetCreatedEntities();
+
+			/** Entities whose Create entry has not been replayed yet: nothing has been sent for them, so they are owed no Remove. */
+			UE_API const TSet<FMassEntityHandle>& GetEntitiesPendingCreation();
+
+			/** Marks the entry as no longer owed by this lock and advances the replay cursor past the replayed prefix. */
+			UE_API void MarkReplayed(int32 EntryIndex);
+
+			/** Index of the first entry the release replay still owes; everything before it is replayed or handed off. */
+			int32 GetFirstUnreplayedIndex() const
+			{
+				return FirstUnreplayedIndex;
+			}
+
+			/**
+			 * Hands the entries this lock still owes to Target, in order, with copies of the Create entries already replayed so Target's Add replays keep their dedup.
+			 * The moved entries stay here flagged as replayed: a live creation context indexes this array.
+			 * Caller holds Target's NotificationLock; game thread only, checked.
+			 */
+			UE_API void TransferUnreplayedTo(FObserverLock& Target);
+
+			UE_API void RebuildCreatedEntityCaches();
+
 			int32 CreationNotificationIndex = INDEX_NONE;
 
-			TArray<FBufferedNotification> BufferedNotifications;
+			int32 FirstUnreplayedIndex = 0;
 
-			FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates;
+			/**
+			 * Where the next drain starts scanning: every entry before it is replayed or not additive.
+			 * Kept apart from FirstUnreplayedIndex because a live creation context's Create entry stays unreplayed for the lock's lifetime.
+			 */
+			int32 DrainCursor = 0;
 
-			/** Point to outer EntityManager. Used to obtain ObserverManager in type's destructor*/
-			TWeakPtr<FMassEntityManager> WeakEntityManager;
+			/**
+			 * Bumped by every change to a Create entry's entity list, so the caches below are rebuilt when it moved.
+			 * Appends bump it under NotificationLock, they may come from worker threads during off-thread creation.
+			 * The replay-side bumps (MarkReplayed, TransferUnreplayedTo) run on the game thread with no processing in flight, the only regime that replays.
+			 * Workers append only under the phase lock, which the coordinator releases after the executors have closed the processing window.
+			 */
+			uint32 CreateSerial = 0;
+			uint32 CreatedEntityCachesSerial = 0;
 
 	#if WITH_MASSENTITY_DEBUG
 			uint32 LockSerialNumber = 0;
 	#endif // WITH_MASSENTITY_DEBUG
+
+			/** Sampled from mass.observers.DeliverRemovalsUnderLock when the lock is created. */
+			bool bDeliverRemovals = true;
+			bool bCreatedEntityCachesValid = false;
+			FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates;
+
+			TSet<FMassEntityHandle> CreatedEntitiesCache;
+			TSet<FMassEntityHandle> PendingCreationCache;
+
+			TArray<FBufferedNotification> BufferedNotifications;
+
+			/** Point to outer EntityManager. Used to obtain ObserverManager in type's destructor*/
+			TWeakPtr<FMassEntityManager> WeakEntityManager;
+
 			FTransactionallySafeCriticalSection NotificationLock;
 		};
 
