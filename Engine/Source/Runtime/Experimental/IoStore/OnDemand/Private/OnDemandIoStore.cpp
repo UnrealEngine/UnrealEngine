@@ -1200,7 +1200,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 	{
 		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache");
 
-		if (SelectedCacheIndex > 0)
+		CA_CONSTANT_IF(SelectedCacheIndex > 0)
 		{
 			Experimental::FIndexedCacheStorageManager::Get().DestroyCacheStorage(SelectedCacheIndex);
 		}
