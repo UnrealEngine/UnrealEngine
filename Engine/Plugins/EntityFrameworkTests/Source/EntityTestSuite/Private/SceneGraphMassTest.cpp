@@ -30,6 +30,7 @@
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassTestTypes.h"
+#include "SceneGraphTestFixtures.h"
 #include "SceneTypes.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
@@ -55,88 +56,13 @@
 namespace SceneGraphMassTests
 {
 
-// Tests that create a UWorld must not be smoke tests: smoke tests can execute during engine pre-init, before UWorld::CreateWorld is safe to call.
-constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+using SceneGraphTestFixtures::FScopedBoolCVar;
+using SceneGraphTestFixtures::WorldTestFlags;
 
-/** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
-static const TCHAR* MeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
 
-/** Scoped override of a boolean console variable, restored on destruction. */
-struct FScopedBoolCVar
+/** The shared game world plus the transform contributions the bridge scenarios build their entities from. */
+struct FSceneGraphMassTestFixture : public SceneGraphTestFixtures::FSceneGraphGameWorldFixture
 {
-	explicit FScopedBoolCVar(const TCHAR* InName, const bool bValue)
-		: Variable(IConsoleManager::Get().FindConsoleVariable(InName))
-	{
-		// ensureAlways rather than ensure: these fire once per call site per process otherwise,
-		// so after the first failure every later test would silently run against the ambient value instead of the path it means to pin.
-		ensureAlwaysMsgf(Variable != nullptr, TEXT("Console variable '%s' does not exist; the scoped override would silently no-op"), InName);
-		if (Variable)
-		{
-			bSavedValue = Variable->GetBool();
-			Variable->Set(bValue, ECVF_SetByCode);
-
-			// Set is ignored when the variable was last set at a higher priority (command line, ini, device profile).
-			ensureAlwaysMsgf(Variable->GetBool() == bValue
-				, TEXT("Console variable '%s' did not take the override; it is set at a higher priority"), InName);
-		}
-	}
-
-	~FScopedBoolCVar()
-	{
-		if (Variable)
-		{
-			// Deliberately SetByCode, not the original priority:
-			// the override above already raised the variable to SetByCode, so a lower-priority restore is rejected and the test value leaks into every later test.
-			// The cost is that this variable stays at SetByCode for the rest of the process.
-			Variable->Set(bSavedValue, ECVF_SetByCode);
-		}
-	}
-
-	IConsoleVariable* Variable = nullptr;
-	bool bSavedValue = false;
-};
-
-/**
- * Shared fixture: a minimal game world whose SceneGraph simulation entity and Mass entity manager mirror the runtime setup,
- * without loading a map (much lighter than the Verse Scene Graph smoke test map).
- */
-struct FSceneGraphMassTestFixture
-{
-	/** Creates the test world and resolves the root simulation entity and Mass entity manager; returns false (and reports an error) on failure. */
-	bool Initialize(FAutomationTestBase& Test)
-	{
-		if (!WorldWrapper.CreateTestWorld(EWorldType::Game))
-		{
-			Test.AddError(TEXT("Failed to create the test world"));
-			return false;
-		}
-
-		UWorld* World = WorldWrapper.GetTestWorld();
-
-		USimulationEntitySubsystem* SimulationSubsystem = World->GetSubsystem<USimulationEntitySubsystem>();
-		ASimulationEntity* SimulationEntityActor = SimulationSubsystem ? SimulationSubsystem->GetOrCreateSimulationEntityActor() : nullptr;
-		if (!SimulationEntityActor)
-		{
-			Test.AddError(TEXT("The test world has no simulation entity actor"));
-			return false;
-		}
-		RootEntity = ASimulationEntity::GetRootSimulationEntity(World);
-		if (!RootEntity)
-		{
-			Test.AddError(TEXT("The test world has no root simulation entity"));
-			return false;
-		}
-
-		UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
-		if (!EntitySubsystem)
-		{
-			Test.AddError(TEXT("The test world has no Mass entity subsystem"));
-			return false;
-		}
-		EntityManager = &EntitySubsystem->GetMutableEntityManager();
-		return true;
-	}
-
 	/**
 	 * Adds the initial FTransformFragment contribution to a detached entity.
 	 * Needed again after every remove-from-parent: removing uninitializes the detached entity and resets its
@@ -182,55 +108,6 @@ struct FSceneGraphMassTestFixture
 		return Child;
 	}
 
-	/**
-	 * Creates a detached child carrying a transform component and a mesh_component bound to the engine cube.
-	 * A detached entity is uninitialized, so its components only initialize when the caller adds it to the scene:
-	 * everything staged on the component until then is visible to the implementation, which is the window the
-	 * custom primitive data flow depends on.
-	 * Returns nullptr, after reporting, when the child, the component, or the mesh asset could not be set up.
-	 */
-	verse::mesh_component* CreateDetachedMeshChild(FAutomationTestBase& Test, verse::entity*& OutChild)
-	{
-		OutChild = RootEntity->CreateEntityNative<verse::entity>();
-		if (!OutChild || !OutChild->RemoveFromParentNative())
-		{
-			Test.AddError(TEXT("Failed to create a detached child entity"));
-			return nullptr;
-		}
-
-		// The mesh implementation creates a transform component when the entity has none; add it up front, as the runtime flow does.
-		OutChild->GetOrCreateComponentByType<verse::transform_component>();
-
-		verse::mesh_component* MeshComponent = OutChild->GetOrCreateComponentByType<verse::mesh_component>();
-		if (!MeshComponent)
-		{
-			Test.AddError(TEXT("Failed to add a mesh component to the detached child"));
-			return nullptr;
-		}
-
-		verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
-		MeshAsset->SetAssetPath(MeshAssetPath);
-		MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
-
-		// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
-		if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
-		{
-			Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), MeshAssetPath));
-			return nullptr;
-		}
-		return MeshComponent;
-	}
-
-	// Mass representation for SceneGraph entities is target-dependent; force it on for the test duration.
-	FScopedBoolCVar EnableMassEntities{TEXT("SceneGraph.CreateMassEntity"), true};
-
-	// FTestWorldWrapper destroys the world context before the world, so the simulation entity actor teardown would log "UWorld::DestroyActor: World has no context".
-	// Skipping it is safe here: each test world lives in a uniquely named transient package,
-	// so the deterministic actor name cannot clash before the world is garbage collected.
-	FScopedBoolCVar SkipSimulationActorDestroyOnCleanup{TEXT("SceneGraph.DestroySimulationEntityActorOnWorldCleanup"), false};
-	FTestWorldWrapper WorldWrapper;
-	verse::simulation_entity* RootEntity = nullptr;
-	FMassEntityManager* EntityManager = nullptr;
 	const FTransform InitialTransform{FQuat::Identity, FVector(100.0, 200.0, 300.0)};
 	const FTransform UpdatedTransform{FQuat::Identity, FVector(400.0, 500.0, 600.0)};
 };

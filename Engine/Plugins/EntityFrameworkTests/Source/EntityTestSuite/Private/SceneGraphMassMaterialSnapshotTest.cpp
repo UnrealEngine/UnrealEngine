@@ -21,6 +21,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphTestFixtures.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
 #include "Templates/UnrealTemplate.h"
@@ -36,12 +37,8 @@
 namespace SceneGraphMassMaterialSnapshotTests
 {
 
-// Tests that create a UWorld must not be smoke tests: smoke tests can execute during engine pre-init,
-// before UWorld::CreateWorld is safe to call.
-constexpr EAutomationTestFlags MaterialSnapshotTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
-
-/** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
-static const TCHAR* SnapshotMeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+using SceneGraphTestFixtures::FScopedBoolCVar;
+using SceneGraphTestFixtures::WorldTestFlags;
 
 /** Prebuilt engine material the resolved wrappers point at; loaded up front so resolution never sync-loads mid-test. */
 static const TCHAR* SnapshotMaterialAssetPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
@@ -49,118 +46,21 @@ static const TCHAR* SnapshotMaterialAssetPath = TEXT("/Engine/BasicShapes/BasicS
 /** A second prebuilt engine material, so a wrapper can be re-pointed under a snapshot; never resolved, so it needs no preload. */
 static const TCHAR* SecondSnapshotMaterialAssetPath = TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial");
 
-/** Scoped override of a boolean console variable, restored on destruction. */
-struct FScopedBoolCVarForSnapshotTests
+
+/** The shared game world plus a live cube mesh child, the subject of every snapshot scenario. */
+struct FMaterialSnapshotTestFixture : public SceneGraphTestFixtures::FSceneGraphGameWorldFixture
 {
-	explicit FScopedBoolCVarForSnapshotTests(const TCHAR* InName, const bool bValue)
-		: Variable(IConsoleManager::Get().FindConsoleVariable(InName))
-	{
-		// ensureAlways rather than ensure: these fire once per call site per process otherwise,
-		// so after the first failure every later test would silently run against the ambient value instead of the path it means to pin.
-		ensureAlwaysMsgf(Variable != nullptr, TEXT("Console variable '%s' does not exist; the scoped override would silently no-op"), InName);
-		if (Variable)
-		{
-			bSavedValue = Variable->GetBool();
-			Variable->Set(bValue, ECVF_SetByCode);
-
-			// Set is ignored when the variable was last set at a higher priority (command line, ini, device profile).
-			ensureAlwaysMsgf(Variable->GetBool() == bValue
-				, TEXT("Console variable '%s' did not take the override; it is set at a higher priority"), InName);
-		}
-	}
-
-	~FScopedBoolCVarForSnapshotTests()
-	{
-		if (Variable)
-		{
-			// Deliberately SetByCode, not the original priority:
-			// the override above already raised the variable to SetByCode, so a lower-priority restore is rejected and
-			// the test value leaks into every later test.
-			// The cost is that this variable stays at SetByCode for the rest of the process.
-			Variable->Set(bSavedValue, ECVF_SetByCode);
-		}
-	}
-
-	IConsoleVariable* Variable = nullptr;
-	bool bSavedValue = false;
-};
-
-/**
- * Minimal duplicate of the SceneGraphMassTest fixture: a game world whose SceneGraph simulation entity and Mass
- * entity manager mirror the runtime setup. Duplicated rather than shared because the suites live in sibling
- * translation units whose namespaces must not collide under unity builds.
- */
-struct FMaterialSnapshotTestFixture
-{
-	/** Creates the test world and resolves the root simulation entity and Mass entity manager; returns false (and reports an error) on failure. */
-	bool Initialize(FAutomationTestBase& Test)
-	{
-		if (!WorldWrapper.CreateTestWorld(EWorldType::Game))
-		{
-			Test.AddError(TEXT("Failed to create the test world"));
-			return false;
-		}
-
-		UWorld* World = WorldWrapper.GetTestWorld();
-
-		USimulationEntitySubsystem* SimulationSubsystem = World->GetSubsystem<USimulationEntitySubsystem>();
-		ASimulationEntity* SimulationEntityActor = SimulationSubsystem ? SimulationSubsystem->GetOrCreateSimulationEntityActor() : nullptr;
-		if (!SimulationEntityActor)
-		{
-			Test.AddError(TEXT("The test world has no simulation entity actor"));
-			return false;
-		}
-		RootEntity = ASimulationEntity::GetRootSimulationEntity(World);
-		if (!RootEntity)
-		{
-			Test.AddError(TEXT("The test world has no root simulation entity"));
-			return false;
-		}
-
-		if (!World->GetSubsystem<UMassEntitySubsystem>())
-		{
-			Test.AddError(TEXT("The test world has no Mass entity subsystem"));
-			return false;
-		}
-		return true;
-	}
-
 	/**
-	 * Creates a detached child carrying a transform component and a mesh_component bound to the engine cube,
-	 * then adds it to the scene so its Mass entity builds synchronously.
-	 * Returns nullptr, after reporting, when the child, the component, or the mesh asset could not be set up.
+	 * CreateDetachedMeshChild, then adds it to the scene so its Mass entity builds synchronously.
+	 * Returns nullptr, after reporting, when the child could not be set up or built.
 	 */
 	verse::mesh_component* CreateLiveMeshChild(FAutomationTestBase& Test, verse::entity*& OutChild)
 	{
-		OutChild = RootEntity->CreateEntityNative<verse::entity>();
-		if (!OutChild || !OutChild->RemoveFromParentNative())
-		{
-			Test.AddError(TEXT("Failed to create a detached child entity"));
-			return nullptr;
-		}
-
-		// The mesh implementation creates a transform component when the entity has none; add it up front, as the
-		// runtime flow does.
-		OutChild->GetOrCreateComponentByType<verse::transform_component>();
-
-		verse::mesh_component* MeshComponent = OutChild->GetOrCreateComponentByType<verse::mesh_component>();
+		verse::mesh_component* MeshComponent = CreateDetachedMeshChild(Test, OutChild);
 		if (!MeshComponent)
 		{
-			Test.AddError(TEXT("Failed to add a mesh component to the detached child"));
 			return nullptr;
 		}
-
-		verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
-		MeshAsset->SetAssetPath(SnapshotMeshAssetPath);
-		MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
-
-		// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
-		if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
-		{
-			Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), SnapshotMeshAssetPath));
-			return nullptr;
-		}
-
 		if (!RootEntity->AddEntitiesNative({ OutChild }) || !UE::SceneGraphAPI::Mass::GetEntityView(OutChild).IsValid())
 		{
 			Test.AddError(TEXT("Failed to build the Mass entity on the synchronous path"));
@@ -168,17 +68,6 @@ struct FMaterialSnapshotTestFixture
 		}
 		return MeshComponent;
 	}
-
-	// Mass representation for SceneGraph entities is target-dependent; force it on for the test duration.
-	FScopedBoolCVarForSnapshotTests EnableMassEntities{TEXT("SceneGraph.CreateMassEntity"), true};
-
-	// FTestWorldWrapper destroys the world context before the world, so the simulation entity actor teardown would log
-	// "UWorld::DestroyActor: World has no context".
-	// Skipping it is safe here: each test world lives in a uniquely named transient package,
-	// so the deterministic actor name cannot clash before the world is garbage collected.
-	FScopedBoolCVarForSnapshotTests SkipSimulationActorDestroyOnCleanup{TEXT("SceneGraph.DestroySimulationEntityActorOnWorldCleanup"), false};
-	FTestWorldWrapper WorldWrapper;
-	verse::simulation_entity* RootEntity = nullptr;
 };
 
 /** Wrapper with no asset path assigned yet, standing in for a fresh digest instance whose lazy resolution has not run. */
@@ -190,12 +79,12 @@ static verse::material* CreateUnresolvedWrapper()
 // The snapshot never refreshes, so an unresolved wrapper must not leave a stale override behind: unresolved at snapshot
 // time it is an unassigned slot, and the override fragment is suppressed like any untouched Verse field default.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMaterialUnresolvedSnapshotTest,
-	MATERIAL_SNAPSHOT_TEST_ROOT ".UnresolvedWrapperContributesNoOverride", MaterialSnapshotTestFlags)
+	MATERIAL_SNAPSHOT_TEST_ROOT ".UnresolvedWrapperContributesNoOverride", WorldTestFlags)
 bool FSceneGraphMassMaterialUnresolvedSnapshotTest::RunTest(const FString& Parameters)
 {
 	const UE::Mass::Test::FInProgressTestScope TestScope;
-	const FScopedBoolCVarForSnapshotTests EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
-	const FScopedBoolCVarForSnapshotTests EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
 	FMaterialSnapshotTestFixture Fixture;
 	if (!Fixture.Initialize(*this))
 	{
@@ -220,7 +109,7 @@ bool FSceneGraphMassMaterialUnresolvedSnapshotTest::RunTest(const FString& Param
 // A wrapper's asset path is final once a consumer holds its snapshot: a later change is reported, and the snapshot
 // deliberately stays as taken rather than following the new path.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMaterialPathChangeReportedTest,
-	MATERIAL_SNAPSHOT_TEST_ROOT ".PathChangeUnderSnapshotIsReported", MaterialSnapshotTestFlags)
+	MATERIAL_SNAPSHOT_TEST_ROOT ".PathChangeUnderSnapshotIsReported", WorldTestFlags)
 bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Parameters)
 {
 	// UVerseAssetPtr::SetAssetPath reports the one path change below through an ensureAlways
@@ -249,8 +138,8 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 	};
 
 	const UE::Mass::Test::FInProgressTestScope TestScope;
-	const FScopedBoolCVarForSnapshotTests EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
-	const FScopedBoolCVarForSnapshotTests EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
 	FMaterialSnapshotTestFixture Fixture;
 	if (!Fixture.Initialize(*this))
 	{
