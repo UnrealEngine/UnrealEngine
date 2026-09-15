@@ -2822,9 +2822,9 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		return bResult;
 	}
 
-	TArray<TNotNull<entity*>> ValidatedEntities;
+	TSet<TNotNull<entity*>> ValidatedEntities;
 	ValidatedEntities.Reserve(Entities.Num());
-	TArray<TNotNull<entity*>> PendingMoveEntities;
+	TSet<TNotNull<entity*>> PendingMoveEntities;
 
 	bool bShouldMarkPackageDirty = false;
 	UPackage* ThisPackage = GetPackage();
@@ -2893,7 +2893,7 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 			else if (Result == EOperationResult::Queued)
 			{
 				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' pending move '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
-				PendingMoveEntities.Push(Entity);
+				PendingMoveEntities.Emplace(Entity);
 				continue;
 			}
 			else if (entity* OtherParent = Entity->GetParentNative())
@@ -2913,7 +2913,7 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		ensureMsgf(!GetWorld() || GetWorld()->IsGameWorld() || GetSaveOwnedEntitiesAsExternalFiles() == !!Entity->GetExternalPackage() || Entity->HasAllFlags(RF_Transient), TEXT("Adding sub entity %s with inconsistent external packaging to %s"), *Entity->GetFullName(), *GetFullName());
 #endif
 
-		ValidatedEntities.Push(Entity);
+		ValidatedEntities.Emplace(Entity);
 
 		bShouldMarkPackageDirty |= !Entity->HasAllFlags(RF_Transient) && Entity->GetPackage() == ThisPackage;
 	}
