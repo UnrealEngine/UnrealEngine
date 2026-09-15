@@ -91,6 +91,7 @@ public:
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
 	virtual bool ShouldActivateSkeletalAnimEditMode() const override { return false; }
+	virtual int32 GetAssetDropPriority() const override { return 0; }
 	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
 
 	// IMovieSceneAnimMixerItemMenuProvider interface
