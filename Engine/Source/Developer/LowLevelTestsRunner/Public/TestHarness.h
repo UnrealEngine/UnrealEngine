@@ -173,7 +173,7 @@ struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 	WARN(What)
 
 #define ADD_ERROR(What)\
-	FAIL(What)
+	FAIL_CHECK(What)
 
 #define FAIL_ON_MESSAGE(What)
 
