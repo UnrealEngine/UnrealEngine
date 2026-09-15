@@ -221,6 +221,9 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 	if(!RigTreeDelegates.OnRigTreeIsItemVisible.IsBound())
 	{
 		TArray<FRigElementKey> PotentialTargets;
+
+		bool bHasResolvedPotentialTargets = false;
+
 		if(URigHierarchy* Hierarchy = RigTreeDelegates.GetHierarchy())
 		{
 			if(const UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
@@ -229,7 +232,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 				{
 					const UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
 
-					// Only filter by module if this is a modular rig, otherwise 
+					// Only filter by module if this is a modular rig, otherwise
 					// use a nullptr module for it to be ignored when finding matches
 					const FRigModuleInstance* Module = ModularRig ? ModularRig->FindModule(ConnectorElement) : nullptr;
 
@@ -237,19 +240,24 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 					{
 						const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
 						TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ControlRig->GetElementKeyRedirector()).GetMatches();
-						PotentialTargets.Reserve(Matches.Num());
-						for(const FRigElementResolveResult& SingleMatch : Matches)
+
+						if(Hierarchy->Find<FRigConnectorElement>(Connector))
 						{
-							PotentialTargets.Add(SingleMatch.GetKey());
+							PotentialTargets.Reserve(Matches.Num());
+							for(const FRigElementResolveResult& SingleMatch : Matches)
+							{
+								PotentialTargets.Add(SingleMatch.GetKey());
+							}
+							bHasResolvedPotentialTargets = true;
 						}
 					}
 				}
 			}
 		}
 
-		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets](const FRigHierarchyKey& InItem)
+		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets, bHasResolvedPotentialTargets](const FRigHierarchyKey& InItem)
 		{
-			return InItem.IsValid() && InItem.IsElement() && (PotentialTargets.IsEmpty() || PotentialTargets.Contains(InItem.GetElement())); 
+			return InItem.IsValid() && InItem.IsElement() && (!bHasResolvedPotentialTargets || PotentialTargets.Contains(InItem.GetElement()));
 		});
 	}
 
