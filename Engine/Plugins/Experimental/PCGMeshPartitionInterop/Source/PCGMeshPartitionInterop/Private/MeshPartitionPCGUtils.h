@@ -58,7 +58,8 @@ struct FGatherNewVertexDataFromPointDataInputParams
 	TArray<FName> ChannelsIn;
 	TOptional<FString> SourcePositionsAttribute;
 	TOptional<FString> DestPositionsAttribute;
-	FPCGContext* ContextForLogging;
+	TArray<int32> UVChannelIndices;
+	FPCGContext* ContextForLogging = nullptr;
 };
 /**
 * Given pcg data that represents source and destination vertex positions and weights, unpack this data.
@@ -67,7 +68,8 @@ bool GatherNewVertexDataFromPointData(
 	const FGatherNewVertexDataFromPointDataInputParams& InputParams,
 	TArray<FVector3d>& SourcePositionsOut,
 	TArray<FVector3d>* DestinationPositionsOut,
-	TArray<TPair<FName, TArray<float>>>& WeightsOut);
+	TArray<TPair<FName, TArray<float>>>& WeightsOut,
+	TArray<TPair<int32, TArray<FVector2f>>>* UVChannelsOut);
 
 /**
 * Find MegaMesh whose bounds are closest to the execution source's bounds, or the first one

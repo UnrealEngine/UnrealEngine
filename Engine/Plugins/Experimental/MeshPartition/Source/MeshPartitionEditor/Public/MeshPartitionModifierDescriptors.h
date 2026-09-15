@@ -195,6 +195,7 @@ struct FInstanceInfo
 	EMeshViewComponents ReadViewComponents; // #todo: move out of per instance data?
 	EMeshViewComponents WriteViewComponents; // #todo: move out of per instance data?
 	TArray<FName> UsedChannels; // #todo: move out of per instance data?
+	TArray<int32> WrittenUVChannels;
 };
 
 template <typename IndexType>

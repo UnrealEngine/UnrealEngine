@@ -435,7 +435,7 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 	}
 	TArray<TPair<FName, TArray<float>>> Weights;
-	UE::MeshPartition::Utils::GatherNewVertexDataFromPointData(GatherParams, SourcePositions, DestPositionsPtr, Weights);
+	UE::MeshPartition::Utils::GatherNewVertexDataFromPointData(GatherParams, SourcePositions, DestPositionsPtr, Weights, /* #todo: uvs */ nullptr);
 
 	if (SourcePositions.IsEmpty())
 	{

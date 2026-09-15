@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "Math/UnrealMathUtility.h" // UE_DOUBLE_KINDA_SMALL_NUMBER
+#include "MeshPartitionEditorModule.h" // LogMegaMeshEditor
 
 namespace UE::MeshPartition
 {
@@ -28,6 +29,7 @@ namespace MegaMeshWriteModifierLocals
 		TSharedPtr<const TArray<FVector3d>> SourcePositions;
 		TSharedPtr<const TArray<FVector3d>> DestPositions;
 		TSharedPtr<const TArray<TPair<FName, TArray<float>>>> WeightChannelValues;
+		TSharedPtr<const TArray<TPair<int32, TArray<FVector2f>>>> UVChannelValues;
 
 		virtual void ApplyModifications(MeshPartition::FMeshView& InMeshView, const FTransform3d& InTransform,
 			const FInstanceInfo& InInstanceDesc) const override
@@ -62,27 +64,46 @@ namespace MegaMeshWriteModifierLocals
 					InMeshView.SetVertexAttributeWeight((*WeightChannelValues)[ChannelIndex].Key, VertexIndex,
 						(*WeightChannelValues)[ChannelIndex].Value[FoundIndex]);
 				}
+				for (const TPair<int32, TArray<FVector2f>>& Channel : *UVChannelValues)
+				{
+					InMeshView.SetVertexUV(VertexIndex, Channel.Value[FoundIndex], Channel.Key);
+				}
 			});
 		}
 
 		virtual void GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const override
 		{
-			AddDefaultInstanceIfIntersects(GlobalBounds, InBounds, OutInstanceInfos);
+			if (!AddDefaultInstanceIfIntersects(GlobalBounds, InBounds, OutInstanceInfos))
+			{
+				return;
+			}
 
-			// Add the used weight layer names
-			if (!OutInstanceInfos.IsEmpty() && WeightChannelValues)
+			FInstanceInfo& Info = OutInstanceInfos.Last();
+			Info.ReadViewComponents = EMeshViewComponents::VertexPos;
+			Info.WriteViewComponents = DestPositions ? EMeshViewComponents::VertexPos : EMeshViewComponents::None;
+			if (UVChannelValues && !UVChannelValues->IsEmpty())
+			{
+				Info.WriteViewComponents |= EMeshViewComponents::VertexUVs;
+				for (const TPair<int32, TArray<FVector2f>>& Channel : *UVChannelValues)
+				{
+					Info.WrittenUVChannels.Add(Channel.Key);
+				}
+			}
+
+			// Only named weight layers belong in UsedChannels, not source UV indices.
+			if (WeightChannelValues)
 			{
 				for (const TPair<FName, TArray<float>>& Entry : *WeightChannelValues)
 				{
 					if (!Entry.Key.IsNone())
 					{
-						OutInstanceInfos[0].UsedChannels.Emplace(Entry.Key);
+						Info.UsedChannels.Emplace(Entry.Key);
 
-						OutInstanceInfos[0].WriteViewComponents |= EMeshViewComponents::VertexAttributeWeight;
+						Info.WriteViewComponents |= EMeshViewComponents::VertexAttributeWeight;
 
 						// TODO: at the time of writing, the meshview had a bug where reading weights was required to write them, and merge
 						//  concerns with another incoming change made it impractical to fix immediately. This line can be removed once fixed.
-						OutInstanceInfos[0].ReadViewComponents |= EMeshViewComponents::VertexAttributeWeight;
+						Info.ReadViewComponents |= EMeshViewComponents::VertexAttributeWeight;
 					}
 				}
 			}
@@ -91,7 +112,7 @@ namespace MegaMeshWriteModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("f6273b64-4fe0-e3c6-ff05-0584da367349"));
+			static FGuid VersionKey(TEXT("72de4911-82a9-4811-8a7f-19dbcbc8d34e"));
 			return VersionKey;
 		}
 
@@ -115,7 +136,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USimpleWriteModifier::Cre
 {
 	using namespace MegaMeshWriteModifierLocals;
 
-	if (SourcePositions.IsEmpty())
+	if (SourcePositions.IsEmpty() || (!DestPositions.IsSet() && WeightChannelValues.IsEmpty() && UVChannelValues.IsEmpty()))
 	{
 		return nullptr;
 	}
@@ -144,6 +165,14 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USimpleWriteModifier::Cre
 			WeightChannelValuesMutableCopy->Emplace(ChannelValues.Name, ChannelValues.Values);
 		}
 
+		TSharedPtr<TArray<TPair<int32, TArray<FVector2f>>>> UVChannelValuesMutableCopy = MakeShared<TArray<TPair<int32, TArray<FVector2f>>>>();
+		UVChannelValuesMutableCopy->Reserve(UVChannelValues.Num());
+		for (const FSimpleWriteModifier_UVChannelValues& ChannelValues : UVChannelValues)
+		{
+			UVChannelValuesMutableCopy->Emplace(ChannelValues.ChannelIndex, ChannelValues.Values);
+		}
+
+		UVChannelValues_BackgroundOp = UVChannelValuesMutableCopy;
 		WeightChannelValues_BackgroundOp = WeightChannelValuesMutableCopy;
 		HashGrid_BackgroundOp = HashGridMutable;
 	}
@@ -154,6 +183,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USimpleWriteModifier::Cre
 	Op->SourcePositions = SourcePositions_BackgroundOp;
 	Op->DestPositions = DestPositions_BackgroundOp;
 	Op->WeightChannelValues = WeightChannelValues_BackgroundOp;
+	Op->UVChannelValues = UVChannelValues_BackgroundOp;
 
 	return Op;
 }
@@ -174,6 +204,11 @@ void USimpleWriteModifier::GatherDependencies(MeshPartition::IDependencyInterfac
 	{
 		Dependencies += Layer.Name;
 		Dependencies += Layer.Values;
+	}
+	for (const FSimpleWriteModifier_UVChannelValues& Channel : UVChannelValues)
+	{
+		Dependencies += Channel.ChannelIndex;
+		Dependencies += Channel.Values;
 	}
 }
 
@@ -197,15 +232,17 @@ void USimpleWriteModifier::ResetForReuse()
 
 bool USimpleWriteModifier::IsUsed() const
 {
-	return !SourcePositions.IsEmpty();
+	return !SourcePositions.IsEmpty() && (DestPositions.IsSet() || !WeightChannelValues.IsEmpty() || !UVChannelValues.IsEmpty());
 }
 
 void USimpleWriteModifier::ReinitializePoints(
 	const TArray<FVector3d>& SourcePositionsIn,
 	const TArray<FVector3d>* DestPositionsIn,
-	const TArray<TPair<FName, TArray<float>>>& WeightChannelValuesIn)
+	const TArray<TPair<FName, TArray<float>>>& WeightChannelValuesIn,
+	const TArray<TPair<int32, TArray<FVector2f>>>& UVChannelValuesIn)
 {
 	SourcePositions = SourcePositionsIn;
+	DestPositions.Reset();
 	if (DestPositionsIn)
 	{
 		DestPositions = *DestPositionsIn;
@@ -258,7 +295,36 @@ void USimpleWriteModifier::ReinitializePoints(
 			ExistingChannel->Values.SetNumZeroed(SourcePositions.Num());
 		}
 	}
-	
+
+	UVChannelValues.Reset();
+	for (const TPair<int32, TArray<FVector2f>>& Channel : UVChannelValuesIn)
+	{
+		if (Channel.Key < 0 || Channel.Key >= FMeshData::MAX_SOURCE_UV_CHANNELS)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "%ls: Ignoring invalid source UV channel index %d (expected 0 to %d).",
+				*GetPathName(), Channel.Key, FMeshData::MAX_SOURCE_UV_CHANNELS - 1);
+			continue;
+		}
+		if (UVChannelValues.ContainsByPredicate([&Channel](const FSimpleWriteModifier_UVChannelValues& Existing)
+			{ return Existing.ChannelIndex == Channel.Key; }))
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "%ls: Ignoring duplicate source UV channel index %d.", *GetPathName(), Channel.Key);
+			continue;
+		}
+
+		FSimpleWriteModifier_UVChannelValues& StoredChannel = UVChannelValues.Emplace_GetRef();
+		StoredChannel.ChannelIndex = Channel.Key;
+		StoredChannel.Values = Channel.Value;
+
+		// Fixable: truncate or zero-pad to match
+		if (StoredChannel.Values.Num() != SourcePositions.Num())
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "%ls: Source UV channel %d payload length (%d) does not match source positions (%d); resizing with zero UVs.",
+				*GetPathName(), Channel.Key, StoredChannel.Values.Num(), SourcePositions.Num());
+			StoredChannel.Values.SetNumZeroed(SourcePositions.Num());
+		}
+	}
+
 	ResetCachedData();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 }
@@ -268,6 +334,7 @@ void USimpleWriteModifier::ClearPoints()
 	SourcePositions.Reset();
 	DestPositions.Reset();
 	WeightChannelValues.Reset();
+	UVChannelValues.Reset();
 	GlobalBounds = FBox();
 	ExpandedBounds = GlobalBounds;
 
@@ -279,6 +346,7 @@ void USimpleWriteModifier::ResetCachedData()
 	SourcePositions_BackgroundOp.Reset();
 	DestPositions_BackgroundOp.Reset();
 	WeightChannelValues_BackgroundOp.Reset();
+	UVChannelValues_BackgroundOp.Reset();
 	HashGrid_BackgroundOp.Reset();
 }
 

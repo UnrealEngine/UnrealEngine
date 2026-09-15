@@ -28,10 +28,13 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MegaMeshWrite")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTitle", "MeshPartition Write"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTooltip",
-		"Edits vertices in the mesh partition by spawning a modifier that takes vertices at specified positions and moves them. The source "
-		"positions and destination positions are specified either by attributes or positions of the passed-in points. Can also "
-		"optionally write weight channel values to vertices, where the channel name should match a float attribute."); }
+	virtual FText GetNodeTooltipText() const override
+	{
+		return NSLOCTEXT("PCGMegaMeshWrite", "NodeTooltip",
+			"Edits vertices in the mesh partition by spawning a modifier that takes vertices at specified positions and moves them. The source "
+			"positions and destination positions are specified either by attributes or positions of the passed-in points. Can also "
+			"optionally write weight channel values from float attributes and absolute source UVs from FVector2D attributes UV0 through UV6.");
+	}
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Generic; }
 #endif
 
@@ -64,6 +67,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	TArray<FName> Channels;
 
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	TArray<int32> UVChannelIndices;
+
 	//~ Automatically turns into a checkbox next to SourcePositionsAttribute if it's the only thing in its edit condition
 	UPROPERTY()
 	bool bSourcePositionIsAttribute = true;
@@ -75,7 +81,7 @@ public:
 	FString SourcePositionsAttribute = TEXT("SourcePositions");
 
 	/**
-	* When false, destination positions are not written (only channels are)
+	* When false, destination positions are not written (only weight and source UV channels are)
 	*/
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bWritePositions = true;

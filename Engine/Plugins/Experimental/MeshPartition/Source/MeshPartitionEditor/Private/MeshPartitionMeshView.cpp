@@ -456,11 +456,21 @@ void FMeshView::SetVertexUV(int InVertexIndex, FVector2f InNewVertexUV, int InUV
 		return;
 	}
 
-	// Reflect any new vertex positions in the submesh immediately
-	if (EnumHasAnyFlags(ReadComponents, EMeshViewComponents::DynamicSubmesh))
+	if (!ensure(VertexIDs.IsValidIndex(InVertexIndex))
+		|| !ensure(InUVChannelIndex >= 0 && InUVChannelIndex < FMeshData::MAX_SOURCE_UV_CHANNELS))
+	{
+		return;
+	}
+
+	// Reflect UV writes in the submesh immediately
+	if (EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::DynamicSubmesh))
 	{
 		const int32 VertexID = VertexIDs[InVertexIndex];
 		const int SubmeshVID = Submesh.MapVertexToSubmesh(VertexID);
+		if (!ensure(InUVChannelIndex < Submesh.GetSubmesh().Attributes()->NumUVLayers()))
+		{
+			return;
+		}
 		Geometry::FDynamicMeshUVOverlay* UVOverlay = Submesh.GetSubmesh().Attributes()->GetUVLayer(InUVChannelIndex); 
 		if (UVOverlay)
 		{
@@ -471,8 +481,13 @@ void FMeshView::SetVertexUV(int InVertexIndex, FVector2f InNewVertexUV, int InUV
 				UVOverlay->SetElement(ElementID, InNewVertexUV);
 			}
 		}
+		return;
 	}
 
+	if (!ensure(VertexUVs.IsValidIndex(InUVChannelIndex) && VertexUVs[InUVChannelIndex].IsValidIndex(InVertexIndex)))
+	{
+		return;
+	}
 	VertexUVs[InUVChannelIndex][InVertexIndex] = InNewVertexUV;
 }
 
@@ -681,6 +696,12 @@ void FMeshView::Writeback()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshView::WritebackUVs);
 
+		// The task graph preallocates channels declared in FInstanceInfo::WrittenUVChannels.
+		// Never grow shared mesh arrays here: disjoint vertex-only writebacks run concurrently.
+		if (!ensureMsgf(VertexUVs.Num() <= MeshInternal->GetNumSourceUVChannels(), TEXT("UV writes require channels declared before view construction")))
+		{
+			return;
+		}
 		for (int UVChannelIndex = 0; UVChannelIndex < VertexUVs.Num(); ++UVChannelIndex)
 		{
 			const TArray<FVector2f>& UVChannel = VertexUVs[UVChannelIndex];

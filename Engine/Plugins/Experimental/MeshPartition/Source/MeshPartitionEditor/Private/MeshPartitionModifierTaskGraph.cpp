@@ -74,6 +74,25 @@ void PrepareWeightLayers(FMeshData& InOutBaseMesh, const MeshPartition::FModifie
 	}
 }
 
+void PrepareUVChannels(FMeshData& InOutBaseMesh, const MeshPartition::FModifierGroup& InGroup)
+{
+	// Prepare shared UV storage before any view construction or parallel writeback can begin.
+	int32 RequiredUVChannels = InOutBaseMesh.GetNumSourceUVChannels();
+	for (const FInstanceInfo& InstanceInfo : InGroup.Instances())
+	{
+		for (int32 ChannelIndex : InstanceInfo.WrittenUVChannels)
+		{
+			if (ensureMsgf(EnumHasAnyFlags(InstanceInfo.WriteViewComponents, EMeshViewComponents::VertexUVs)
+				&& ChannelIndex >= 0 && ChannelIndex < FMeshData::MAX_SOURCE_UV_CHANNELS,
+				TEXT("Invalid written source UV channel declaration")))
+			{
+				RequiredUVChannels = FMath::Max(RequiredUVChannels, ChannelIndex + 1);
+			}
+		}
+	}
+	InOutBaseMesh.GrowSourceUVChannelsTo(RequiredUVChannels);
+}
+
 FModifierTaskGraph::FModifierTaskGraph()
 	: MeshPipe(TEXT("MegaMesh_TaskGraph_MeshPipe"))
 {
@@ -118,6 +137,8 @@ Tasks::FTask FModifierTaskGraph::Execute(FMeshData&& InBaseMesh, const FGuid& In
 	}
 
 	PrepareWeightLayers(Mesh, Group);
+
+	PrepareUVChannels(Mesh, Group);
 
 	BuildDependencyGraph(InModifierTypePriorities);
 
@@ -372,7 +393,10 @@ void FModifierTaskGraph::BuildDependencyGraph(TConstArrayView<FName> InModifierT
 
 		TArray<FInstanceIndex>& Prerequisites = PrerequisiteMap[InInstanceIndex];
 		FGuid& ViewCacheKey = InstanceViewCacheKeys[InInstanceIndex];
-		ViewCacheKey = FGuid();
+		// TODO: curently required to seed modifier view cache keys with the number of source uv channels when they were first created
+		// This is important in case the uv count is reduced in subsequent builds and we try to reuse the same views that 
+		// were created with higher uv layer count. This can be fixed by making uvs sparse.
+		ViewCacheKey = FGuid(0, 0, 0, Mesh.GetNumSourceUVChannels());
 
 		for (int OtherIndex = 0; OtherIndex < NumInstances; ++OtherIndex)
 		{

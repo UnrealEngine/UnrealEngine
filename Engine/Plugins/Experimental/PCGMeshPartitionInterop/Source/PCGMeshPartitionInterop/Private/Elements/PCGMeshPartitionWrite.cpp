@@ -36,7 +36,8 @@ TArray<FPCGPinProperties> UPCGWriteSettings::InputPinProperties() const
 	FPCGPinProperties& InputPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point,
 		/*bInAllowMultipleConnections=*/ true, /*bAllowMultipleData=*/ true,
 		LOCTEXT("InputPinTooltip", "Points corresponding to vertices. Source and destination world "
-			"positions are set via positions or attributes according to node settings, and channel values are float attributes."));
+			"positions are set via positions or attributes according to node settings. Weight channels use float attributes. "
+			"Source UV channels use FVector2D attributes UV0 through UV6. "));
 	InputPin.SetRequiredPin();
 
 	FPCGPinProperties& BoundsPin = PinProperties.Emplace_GetRef(BoundingShapeLabel, EPCGDataType::Spatial,
@@ -91,7 +92,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 		return true; 
 	}
 
-	if (!Settings->bWritePositions && Settings->Channels.IsEmpty())
+	if (!Settings->bWritePositions && Settings->Channels.IsEmpty() && Settings->UVChannelIndices.IsEmpty())
 	{
 		// Nothing to do
 		return true;
@@ -154,7 +155,7 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	if (!Settings->bWritePositions && Settings->Channels.IsEmpty())
+	if (!Settings->bWritePositions && Settings->Channels.IsEmpty() && Settings->UVChannelIndices.IsEmpty())
 	{
 		// Nothing to do
 		return true;
@@ -172,10 +173,7 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 	MeshPartition::Utils::FGatherNewVertexDataFromPointDataInputParams GatherParams;
 
 	GatherParams.PointInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	if (GatherParams.PointInputs.IsEmpty())
-	{
-		return true;
-	}
+	GatherParams.UVChannelIndices = Settings->UVChannelIndices;
 
 	if (Settings->bSourcePositionIsAttribute)
 	{
@@ -201,9 +199,12 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 	}
 	TArray<TPair<FName, TArray<float>>> Weights;
-	MeshPartition::Utils::GatherNewVertexDataFromPointData(GatherParams, SourcePositions, DestPositionsPtr, Weights);
+	TArray<TPair<int32, TArray<FVector2f>>> UVChannels;
+	MeshPartition::Utils::GatherNewVertexDataFromPointData(GatherParams, SourcePositions, DestPositionsPtr, Weights, &UVChannels);
 	if (SourcePositions.IsEmpty())
 	{
+		// Failed/empty regeneration must reinitialize the modifier to a clear state
+		ModifierComponent->ReinitializePoints({}, nullptr, {}, {});
 		return true;
 	}
 	if (DestPositionsPtr && DestPositionsPtr->Num() != SourcePositions.Num())
@@ -240,6 +241,11 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 					}
 				}
 
+				for (TPair<int32, TArray<FVector2f>>& Channel : UVChannels)
+				{
+					Channel.Value.RemoveAtSwap(Index);
+				}
+
 				--Index;
 			}
 		}
@@ -274,7 +280,14 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 	}
 
-	ModifierComponent->ReinitializePoints(SourcePositions, DestPositionsPtr, Weights);
+	if (SourcePositions.IsEmpty() || (!DestPositionsPtr && Weights.IsEmpty() && UVChannels.IsEmpty()))
+	{
+		ModifierComponent->ReinitializePoints({}, nullptr, {}, {});
+	}
+	else
+	{
+		ModifierComponent->ReinitializePoints(SourcePositions, DestPositionsPtr, Weights, UVChannels);
+	}
 
 	return true;
 

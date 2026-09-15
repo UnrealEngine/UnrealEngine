@@ -39,6 +39,18 @@ public:
 	TArray<float> Values;
 };
 
+USTRUCT()
+struct FSimpleWriteModifier_UVChannelValues
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 ChannelIndex = 0;
+
+	UPROPERTY()
+	TArray<FVector2f> Values;
+};
+
 //~ TODO: This and other pcg modifier types should probably go into a separate editor-only module in
 //~  PCGMegaMeshInterop (which can't be PCGMegaMeshInteropEditor because it would create a cyclical
 //~  dependency with PCGMegaMeshInterop, which needs to use this modifier).
@@ -68,7 +80,8 @@ public:
 	MESHPARTITIONEDITOR_API void ReinitializePoints(
 		const TArray<FVector3d>& SourcePositions,
 		const TArray<FVector3d>* DestPositions,
-		const TArray<TPair<FName, TArray<float>>>& WeightChannelValues);
+		const TArray<TPair<FName, TArray<float>>>& WeightChannelValues,
+		const TArray<TPair<int32, TArray<FVector2f>>>& UVChannelValues);
 
 protected:
 	virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
@@ -85,6 +98,8 @@ private:
 	UPROPERTY()
 	TArray<MeshPartition::FSimpleWriteModifier_ChannelValues> WeightChannelValues;
 	UPROPERTY()
+	TArray<MeshPartition::FSimpleWriteModifier_UVChannelValues> UVChannelValues;
+	UPROPERTY()
 	FBox GlobalBounds;
 	// This is the same as GlobalBounds but expanded by a very small number so that we can make sure 
 	//  to grab any points that were on the edges and might otherwise be missed due to imprecision.
@@ -95,6 +110,7 @@ private:
 	mutable TSharedPtr<const TArray<FVector3d>> SourcePositions_BackgroundOp;
 	mutable TSharedPtr<const TArray<FVector3d>> DestPositions_BackgroundOp;
 	mutable TSharedPtr<const TArray<TPair<FName, TArray<float>>>> WeightChannelValues_BackgroundOp;
+	mutable TSharedPtr<const TArray<TPair<int32, TArray<FVector2f>>>> UVChannelValues_BackgroundOp;
 	mutable TSharedPtr<const Geometry::TPointHashGrid3<int32, double>> HashGrid_BackgroundOp;
 
 	bool bDisabledByCode = false;

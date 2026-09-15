@@ -10,11 +10,13 @@
 #include "PCGSettings.h"
 
 #if WITH_EDITOR
+#include "Containers/StaticArray.h"
 #include "Data/PCGBasePointData.h"
 #include "EngineUtils.h" // TActorIterator
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionMeshData.h"
 #include "Modifiers/CodeReusableMeshPartitionModifierInterface.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGParamData.h"
@@ -279,9 +281,20 @@ bool Utils::GatherNewVertexDataFromPointData(
 	const FGatherNewVertexDataFromPointDataInputParams& InputParams,
 	TArray<FVector3d>& SourcePositionsOut,
 	TArray<FVector3d>* DestinationPositionsOut,
-	TArray<TPair<FName, TArray<float>>>& WeightsOut)
+	TArray<TPair<FName, TArray<float>>>& WeightsOut,
+	TArray<TPair<int32, TArray<FVector2f>>>* UVChannelsOut)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Utils::GatherNewVertexDataFromPointData);
+
+	static const TStaticArray<FName, FMeshData::MAX_SOURCE_UV_CHANNELS> UVAttributeNames = []
+	{
+		TStaticArray<FName, FMeshData::MAX_SOURCE_UV_CHANNELS> Names;
+		for (int32 ChannelIndex = 0; ChannelIndex < FMeshData::MAX_SOURCE_UV_CHANNELS; ++ChannelIndex)
+		{
+			Names[ChannelIndex] = FName(*FString::Printf(TEXT("UV%d"), ChannelIndex));
+		}
+		return Names;
+	}();
 
 	SourcePositionsOut.Reset();
 	if (DestinationPositionsOut)
@@ -289,6 +302,28 @@ bool Utils::GatherNewVertexDataFromPointData(
 		DestinationPositionsOut->Reset();
 	}
 	WeightsOut.Reset();
+	if (UVChannelsOut)
+	{
+		UVChannelsOut->Reset();
+		for (int32 ChannelIndex : InputParams.UVChannelIndices)
+		{
+			if (ChannelIndex < 0 || ChannelIndex >= FMeshData::MAX_SOURCE_UV_CHANNELS)
+			{
+				if (InputParams.ContextForLogging)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidUVChannelIndex", "Source UV channel index {0} is invalid; expected 0 through {1}."),
+						FText::AsNumber(ChannelIndex), FText::AsNumber(FMeshData::MAX_SOURCE_UV_CHANNELS - 1)), InputParams.ContextForLogging);
+				}
+				continue;
+			}
+			if (!UVChannelsOut->ContainsByPredicate([ChannelIndex](const TPair<int32, TArray<FVector2f>>& Channel)
+				{ return Channel.Key == ChannelIndex; }))
+			{
+				UVChannelsOut->Emplace(ChannelIndex, TArray<FVector2f>());
+			}
+		}
+	}
+	TArray<FVector2D> UVValues;
 
 	FPCGAttributePropertyInputSelector SourcePositionsAttributeSelector;
 	FPCGAttributePropertyInputSelector DestPositionsAttributeSelector;
@@ -391,6 +426,52 @@ bool Utils::GatherNewVertexDataFromPointData(
 			}
 		}
 
+		// Only datasets that contributed source positions participate in UV validation.
+		if (UVChannelsOut)
+		{
+			for (int32 ChannelArrayIndex = 0; ChannelArrayIndex < UVChannelsOut->Num(); ++ChannelArrayIndex)
+			{
+				TPair<int32, TArray<FVector2f>>& Channel = (*UVChannelsOut)[ChannelArrayIndex];
+				const FName AttributeName = UVAttributeNames[Channel.Key];
+				FPCGAttributePropertyInputSelector UVSelector;
+				UVSelector.SetAttributeName(AttributeName);
+				TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(PointData, UVSelector, /*bQuiet=*/ true);
+				TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, UVSelector);
+				UVValues.SetNumUninitialized(NumPoints);
+				// only consider FVector2D metadata.
+				bool bValid = Accessor && Keys && Keys->GetNum() == NumPoints
+					&& Accessor->GetRange<FVector2D>(UVValues, 0, *Keys, EPCGAttributeAccessorFlags::StrictType);
+				if (bValid)
+				{
+					for (const FVector2D& UV : UVValues)
+					{
+						if (!FMath::IsFinite(UV.X) || !FMath::IsFinite(UV.Y)
+							|| FMath::Abs(UV.X) > TNumericLimits<float>::Max() || FMath::Abs(UV.Y) > TNumericLimits<float>::Max())
+						{
+							bValid = false;
+							break;
+						}
+					}
+				}
+				if (!bValid)
+				{
+					if (InputParams.ContextForLogging)
+					{
+						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InvalidUVAttribute", "Omitting source UV channel '{0}' for this execution: a participating dataset is missing the FVector2D attribute, has an incompatible type, or contains non-finite values or values outside the float range."),
+							FText::FromName(AttributeName)), InputParams.ContextForLogging);
+					}
+					// Discard all earlier datasets for this channel and never re-add it later in this call.
+					UVChannelsOut->RemoveAt(ChannelArrayIndex--);
+					continue;
+				}
+				Channel.Value.Reserve(NumPointsCumulative);
+				for (const FVector2D& UV : UVValues)
+				{
+					Channel.Value.Emplace(UV);
+				}
+			}
+		}
+
 		// Write destination positions
 		if (DestinationPositionsOut)
 		{
@@ -477,6 +558,10 @@ bool Utils::GatherNewVertexDataFromPointData(
 		}
 	}
 
+	if (UVChannelsOut && SourcePositionsOut.IsEmpty())
+	{
+		UVChannelsOut->Reset();
+	}
 	return !SourcePositionsOut.IsEmpty();
 }
 
