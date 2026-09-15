@@ -282,6 +282,7 @@ private:
 	TMap<FName, FSystemDebugInfo>	PerSystemDebugInfo;
 
 	TArray<TWeakObjectPtr<class UFXSystemComponent>>	InWorldComponents;
+	TArray<TWeakObjectPtr<class UFXSystemComponent>>	InWorldBoundsComponents;
 
 	TMap<TWeakObjectPtr<class UNiagaraComponent>, FValidationErrorInfo> ValidationErrors;
 

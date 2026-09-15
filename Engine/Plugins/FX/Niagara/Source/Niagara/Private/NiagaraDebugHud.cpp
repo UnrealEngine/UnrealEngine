@@ -1032,6 +1032,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 
 	//PerSystemDebugInfo.Reset();
 	InWorldComponents.Reset();
+	InWorldBoundsComponents.Reset();
 
 	UWorld* World = WeakWorld.Get();
 	if (World == nullptr)
@@ -1164,8 +1165,8 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		SystemDebugInfo.bPassesSystemFilter = !(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
 		SystemDebugInfo.bShowInWorld = (Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None) && SystemDebugInfo.bPassesSystemFilter;
 
-		const bool bCanShowInWorld = 
-			SystemDebugInfo.bShowInWorld &&
+		const bool bCanShowInWorld =
+			SystemDebugInfo.bPassesSystemFilter &&
 			((bIsActive || !Settings.bSystemShowActiveOnlyInWorld) || bUsingCullProxy) &&
 			!bIsCullProxy;
 
@@ -1188,7 +1189,14 @@ void FNiagaraDebugHud::GatherSystemInfo()
 
 			if (bIsMatch)
 			{
-				InWorldComponents.Add(FXComponent);
+				if (SystemDebugInfo.bShowInWorld)
+				{
+					InWorldComponents.Add(FXComponent);
+				}
+				if (Settings.bDrawBoundsEnabled)
+				{
+					InWorldBoundsComponents.Add(FXComponent);
+				}
 			}
 		}
 
@@ -2847,6 +2855,32 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 	UFont* SystemFont = GetFont(Settings.SystemTextOptions.Font);
 	UFont* ParticleFont = GetFont(Settings.ParticleTextOptions.Font);
 
+	// Show system bounds
+	for (TWeakObjectPtr<UFXSystemComponent> WeakComponent : InWorldBoundsComponents)
+	{
+		UFXSystemComponent* FXComponent = WeakComponent.Get();
+		if (FXComponent == nullptr)
+		{
+			continue;
+		}
+
+		const FBox BoundsToDraw = FXComponent->CalcBounds(FXComponent->GetComponentTransform()).GetBox();
+		if (BoundsToDraw.IsValid)
+		{
+			FLinearColor BoundsColor = FXComponent->IsActive() ? FLinearColor::Red : FLinearColor::Black;
+			BoundsColor.A = Settings.DrawBoundsAlpha;
+
+			if (Settings.bDrawBoundsWireframe)
+			{
+				DrawWireframeBox(World, BoundsToDraw.GetCenter(), BoundsToDraw.GetExtent(), BoundsColor);
+			}
+			else
+			{
+				DrawBox(World, BoundsToDraw.GetCenter(), BoundsToDraw.GetExtent(), BoundsColor);
+			}
+		}
+	}
+
 	// Draw in world components
 	UEnum* ExecutionStateEnum = StaticEnum<ENiagaraExecutionState>();
 	UEnum* PoolingMethodEnum = StaticEnum<ENCPoolMethod>();
@@ -2862,26 +2896,6 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 		const FVector ComponentLocation = FXComponent->GetComponentLocation();
 		const FRotator ComponentRotation = FXComponent->GetComponentRotation();
 		const bool bIsActive = FXComponent->IsActive();
-
-		// Show system bounds (only active components)
-		if (Settings.bDrawBoundsEnabled)
-		{
-			const FBox BoundsToDraw = FXComponent->CalcBounds(FXComponent->GetComponentTransform()).GetBox();
-			if (BoundsToDraw.IsValid)
-			{
-				FLinearColor BoundsColor = bIsActive ? FLinearColor::Red : FLinearColor::Black;
-				BoundsColor.A = Settings.DrawBoundsAlpha;
-
-				if (Settings.bDrawBoundsWireframe)
-				{
-					DrawWireframeBox(World, BoundsToDraw.GetCenter(), BoundsToDraw.GetExtent(), BoundsColor);
-				}
-				else
-				{
-					DrawBox(World, BoundsToDraw.GetCenter(), BoundsToDraw.GetExtent(), BoundsColor);
-				}
-			}
-		}
 
 		UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(FXComponent);
 		if (NiagaraComponent == nullptr)
