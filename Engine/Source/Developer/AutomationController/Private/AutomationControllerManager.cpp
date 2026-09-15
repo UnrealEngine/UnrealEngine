@@ -1315,9 +1315,11 @@ void FAutomationControllerManager::UpdateTests()
 					TestResults.State = EAutomationState::Fail;
 					TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(ClusterIndex, DeviceIndex).ToString();
 					FString DeviceName = DeviceClusterManager.GetClusterDeviceName(ClusterIndex, DeviceIndex);
-					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, FString::Printf(TEXT("Timeout waiting for device %s"), *DeviceName)));
+					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("Timeout waiting for device")));
+					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Device: %s"), *DeviceName)));
 
-					UE_LOGF(LogAutomationController, Error, "Removing test and marking failure after timeout waiting for device %ls LastPingTime was greater than %.1f", *DeviceName, GameInstanceLostTimerSeconds);
+					UE_LOGF(LogAutomationController, Error, "Marking test as failed after timeout waiting for device; LastPingTime was greater than %.1f", GameInstanceLostTimerSeconds);
+					UE_LOGF(LogAutomationController, Display, "Device: %ls", *DeviceName);
 
 					// Set the results
 					Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
