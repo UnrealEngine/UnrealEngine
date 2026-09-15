@@ -39,6 +39,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/Package.h"
@@ -1866,7 +1867,35 @@ void UPCGComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 		GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
 		GraphInstance->TeardownCallbacks();
 	}
-#endif
+
+	// Ignore cases where the component is destroyed but generated content should not be deleted (e.g. construction scripts, WP unload, etc.).
+	const UWorld* World = GetWorld();
+	const bool bShouldDestroyResources = World
+		&& World->WorldType == EWorldType::Editor
+		&& !World->IsBeingCleanedUp()
+		&& !PCGHelpers::IsRuntimeOrPIE()
+		&& !IsRunningCommandlet()
+		&& !GIsTransacting
+		&& !GIsReconstructingBlueprintInstances
+		&& !bUnregisteredThroughLoading
+		&& !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_BeginDestroyed);
+
+	if (bShouldDestroyResources)
+	{
+		Modify();
+
+		// Releasing resources must stay out of the transaction buffer.
+		TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
+		CancelGeneration();
+
+		FPCGManagedResourceContainerHelper ContainerHelper(this);
+		if (ContainerHelper.AreResourcesAccessible())
+		{
+			ContainerHelper.Cleanup(/*bReleaseManagedResources=*/true);
+		}
+	}
+#endif // WITH_EDITOR
 
 	// Bookkeeping local components that might be deleted by the user.
 	// Making sure that the corresponding partition actor doesn't keep a dangling references
@@ -2588,6 +2617,24 @@ void UPCGComponent::PreEditUndo()
 void UPCGComponent::PostEditUndo()
 {
 	LastGeneratedBounds = LastGeneratedBoundsPriorToUndo;
+
+	// Undo could have restored references to resources that got cleaned up, so drop any dead entries.
+	{
+		FPCGManagedResourceContainerHelper ContainerHelper(this);
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
+		if (ContainerHelper.AreResourcesAccessible())
+		{
+			const TArray<TObjectPtr<UPCGManagedResource>>& ManagedResources = ContainerHelper.GetConstManagedResourcesNoLock();
+			for (int32 ResourceIndex = ManagedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+			{
+				const UPCGManagedResource* Resource = ManagedResources[ResourceIndex];
+				if (!IsValid(Resource) || Resource->GetOuter() != this)
+				{
+					ContainerHelper.RemoveManagedResourceAtNoLock(ResourceIndex);
+				}
+			}
+		}
+	}
 
 	// Handle undo/redo of CurrentEditingMode
 	if (LastEditingModePriorToUndo != CurrentEditingMode)
