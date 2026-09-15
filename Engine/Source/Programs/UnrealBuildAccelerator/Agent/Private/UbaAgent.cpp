@@ -1644,6 +1644,8 @@ namespace uba
 					if (isTerminating)
 					{
 						sessionClient->SetIsTerminating(terminationReason.data, terminationTimeMs);
+						proxyDisabled = true; // Do not leave helpers attached to a proxy whose session is terminating.
+						stopProxy();
 						if (quiet)
 							LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("%s"), terminationReason.data);
 					}
