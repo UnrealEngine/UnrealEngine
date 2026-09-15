@@ -346,7 +346,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly KeyspaceId _keyspaceId;
 	private readonly TableType _type;
 	private readonly string _prefix;
-	private readonly Func<KeyspaceId, TObjectType, Task>? _onObjectWritten;
+	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
 	private readonly bool _compactPartitions;
 	private volatile IPartitionRecordStore _store;
 	private readonly IDataStoreTableLog _tableLog;
@@ -411,11 +411,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private static Histogram<long>? s_partitionLoadEntries;
 	private static Counter<long>? s_partitionSegmentsSkipped;
 	private static Counter<long>? s_partitionHydrationWaits;
+	private static Histogram<double>? s_partitionHydrationWaitDuration;
 #pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
 
-	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, bool compactPartitions, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
+	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, bool compactPartitions, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
 		_tracer = provider.GetRequiredService<Tracer>();
@@ -456,11 +457,16 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			DataStoreTelemetry.Meter.CreateCounter<long>(
 				"datastore.partition.load.segments_skipped",
 				description: "Log segments that could not be read and were skipped while loading a DataStore partition, leaving it missing records."));
-		// The count of reqiests that has needed to wait on hydration.
+		// Counts cold encounters, including multiple operations from one request and near-instant empty loads.
 		LazyInitializer.EnsureInitialized(ref s_partitionHydrationWaits, () =>
 			DataStoreTelemetry.Meter.CreateCounter<long>(
 				"datastore.partition.hydration.waits",
-				description: "Requests that had to wait for a DataStore partition to be hydrated before they could be served."));
+				description: "Request-path operations that encountered an unhydrated DataStore partition."));
+		LazyInitializer.EnsureInitialized(ref s_partitionHydrationWaitDuration, () =>
+			DataStoreTelemetry.Meter.CreateHistogram<double>(
+				"datastore.partition.hydration.wait.duration",
+				unit: "ms",
+				description: "Time a request-path operation waited for hydration, by initiator/joiner and outcome; cancellation ends only that caller's wait."));
 
 		_metricTags = new KeyValuePair<string, object?>[]
 		{
@@ -776,29 +782,60 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			return false;
 		}
 
-		if (onRequestPath && _refreshService?.IsExecuting != true)
+		bool measureRequestWait = onRequestPath && _refreshService?.IsExecuting != true;
+		long startTimestamp = Stopwatch.GetTimestamp();
+		using DataStoreOperation? waitScope = measureRequestWait
+			? _tracer.BeginDataStoreOperation("datastore.hydration_wait")
+				.SetAttribute("type", _type.ToString())
+				.SetAttribute("keyspace", _keyspaceId.ToString())
+				.SetAttribute("prefix", _prefix)
+			: null;
+		if (measureRequestWait)
 		{
 			s_partitionHydrationWaits!.Add(1, _metricTags);
 		}
 
 		Lazy<Task> hydration = _hydration;
-		bool startedHydration = !hydration.IsValueCreated;
-		Task hydrationTask = hydration.Value;
+		bool startedHydration = false;
+		Task? hydrationTask = null;
+		string outcome = "success";
 
 		try
 		{
+			// Lazy serializes the factory, but a separate IsValueCreated check can report several initiators.
+			// Guard the check and task creation together. Include any synchronous factory/lock time in the wait.
+			lock (hydration)
+			{
+				startedHydration = !hydration.IsValueCreated;
+				hydrationTask = hydration.Value;
+			}
 			await hydrationTask.WaitAsync(token);
 		}
-		catch
+		catch (Exception ex)
 		{
+			outcome = ex is OperationCanceledException ? "canceled" : "error";
 			// If the shared hydration itself faulted, drop the cached gate so the next access retries rather than
 			// replaying the same failure forever. A caller-only cancellation (task still pending/succeeded) leaves
 			// the gate in place for the other callers.
-			if (hydrationTask.IsFaulted && ReferenceEquals(_hydration, hydration))
+			if (hydrationTask?.IsFaulted == true && ReferenceEquals(_hydration, hydration))
 			{
 				_hydration = CreateHydrationLazy();
 			}
 			throw;
+		}
+		finally
+		{
+			if (measureRequestWait)
+			{
+				string role = startedHydration ? "initiator" : "joiner";
+				TagList tags = new TagList(_metricTags)
+				{
+					{ "datastore.hydration.role", role },
+					{ "datastore.hydration.outcome", outcome },
+				};
+				s_partitionHydrationWaitDuration!.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
+				waitScope?.SetAttribute("datastore.hydration.role", role).SetAttribute("datastore.hydration.outcome", outcome);
+			}
 		}
 
 		return startedHydration;
@@ -1250,12 +1287,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (writeToLog)
 			{
-				using DataStoreOperation _ = _tracer.BeginDataStoreOperation("datastore.update_log");
-				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
+				await InsertIntoLogAsync(key, payload, cancellationToken);
 
 				if (_onObjectWritten != null)
 				{
-					await _onObjectWritten.Invoke(_keyspaceId, record);
+					await _onObjectWritten.Invoke(_keyspaceId, _prefix, record);
 				}
 			}
 
@@ -1298,20 +1334,53 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 
 		if (pending != null) { pending.AttemptedPayload = payload; }
-		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.update_log");
-		async Task AppendAsync() => await _tableLog.InsertAsync(key, payload, cancellationToken);
+		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
 		async Task NotifyAsync()
 		{
 			if (_onObjectWritten != null)
 			{
 				TObjectType.Deserialize(payload, out TObjectType record);
-				await _onObjectWritten(_keyspaceId, record);
+				await _onObjectWritten(_keyspaceId, _prefix, record);
 			}
 		}
 		// Observe BOTH branches even if one throws synchronously or faults before the other completes.
 		await Task.WhenAll(NotifyAsync(), AppendAsync());
 		// Failed/partial attempts must remain due, otherwise the retry could skip unfinished blob refreshes.
 		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized));
+	}
+
+	/// <summary>Times the log append independently of the required object-written callback.</summary>
+	private async Task InsertIntoLogAsync(DataStorePartitionKey key, byte[] payload, CancellationToken cancellationToken)
+	{
+		DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.update_log")
+			.SetAttribute("type", _type.ToString())
+			.SetAttribute("keyspace", _keyspaceId.ToString())
+			.SetAttribute("prefix", _prefix)
+			.SetAttribute("payload_bytes", payload.Length);
+		long startTimestamp = Stopwatch.GetTimestamp();
+		string outcome = "error";
+		try
+		{
+			await _tableLog.InsertAsync(key, payload, cancellationToken);
+			outcome = "success";
+		}
+		catch (OperationCanceledException)
+		{
+			outcome = "canceled";
+			throw;
+		}
+		finally
+		{
+			scope.SetAttribute("outcome", outcome);
+			scope.Dispose();
+			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+			// Sample 10% of appends taking at least one second. Prefixes/keys never become metric dimensions.
+			if (elapsedMs >= 1000 && Random.Shared.Next(10) == 0)
+			{
+				_logger.LogInformation("Slow DataStore log insert for {TableType} {Keyspace}/{Prefix}: {ElapsedMs} ms, {PayloadBytes} bytes, {Outcome} (sample rate {SampleRate})",
+					_type, _keyspaceId, _prefix, elapsedMs, payload.Length, outcome, 0.1);
+			}
+		}
 	}
 
 	/// <summary>

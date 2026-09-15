@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -11,6 +12,8 @@ using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
 
@@ -80,6 +83,8 @@ public interface IDataStoreTableService
 public class DataStoreTableService : IDataStoreTableService
 {
 	private readonly IServiceProvider _provider;
+	private readonly Tracer _tracer;
+	private readonly ILogger<DataStoreTableService> _logger;
 	private readonly ConcurrentDictionary<TableType, object> _tables = new ConcurrentDictionary<TableType, object>();
 	private readonly ConcurrentDictionary<string, TableType> _typeToName = new ConcurrentDictionary<string, TableType>();
 
@@ -90,6 +95,8 @@ public class DataStoreTableService : IDataStoreTableService
 	public DataStoreTableService(IServiceProvider provider)
 	{
 		_provider = provider;
+		_tracer = provider.GetRequiredService<Tracer>();
+		_logger = provider.GetRequiredService<ILogger<DataStoreTableService>>();
 
 		// define the schema
 		_blobTable = AddTableOfType<DataStoreBlobRecord>(TableType.Blob);
@@ -97,42 +104,73 @@ public class DataStoreTableService : IDataStoreTableService
 		AddTableOfType<DataStoreRefRecord>(TableType.Ref, OnRefWrittenAsync);
 	}
 
-	private async Task OnRefWrittenAsync(KeyspaceId keyspace, DataStoreRefRecord record)
+	private async Task OnRefWrittenAsync(KeyspaceId keyspace, string prefix, DataStoreRefRecord record)
 	{
-		bool onRequestPath = _provider.GetService<DataStoreRefreshService>()?.IsExecuting != true;
-		NamespaceId ns = keyspace.ToNamespaceId();
-		CbObject cb;
-		if (record.Blob.Length == 0)
-		{
-			_blobService ??= _provider.GetRequiredService<IBlobService>();
-			await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash));
-
-			byte[] b = await blobContents.Stream.ReadAllBytesAsync();
-			cb = new CbObject(b);
-		}
-		else
-		{
-			cb = new CbObject(record.Blob);
-		}
-
-		_referenceResolver ??= _provider.GetRequiredService<IReferenceResolver>();
-
+		DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.process_dependencies")
+			.SetAttribute("type", TableType.Ref.ToString())
+			.SetAttribute("keyspace", keyspace.ToString())
+			.SetAttribute("prefix", prefix)
+			.SetAttribute("inline_payload", record.Blob.Length != 0);
+		long startTimestamp = Stopwatch.GetTimestamp();
+		int payloadBytes = record.Blob.Length;
+		long referencedBlobCount = 0;
+		string outcome = "error";
 		try
 		{
-			IAsyncEnumerable<BlobId> referencedBlobsEnumerable = _referenceResolver.GetReferencedBlobsAsync(ns, cb, ignoreMissingBlobs: true);
-			await foreach (BlobId blobId in referencedBlobsEnumerable)
+			bool onRequestPath = _provider.GetService<DataStoreRefreshService>()?.IsExecuting != true;
+			NamespaceId ns = keyspace.ToNamespaceId();
+			CbObject cb;
+			if (record.Blob.Length == 0)
 			{
-				// make sure all referenced blobs are updated
-				await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None, onRequestPath);
+				_blobService ??= _provider.GetRequiredService<IBlobService>();
+				await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash));
+
+				byte[] b = await blobContents.Stream.ReadAllBytesAsync();
+				payloadBytes = b.Length;
+				cb = new CbObject(b);
+			}
+			else
+			{
+				cb = new CbObject(record.Blob);
+			}
+
+			_referenceResolver ??= _provider.GetRequiredService<IReferenceResolver>();
+
+			try
+			{
+				IAsyncEnumerable<BlobId> referencedBlobsEnumerable = _referenceResolver.GetReferencedBlobsAsync(ns, cb, ignoreMissingBlobs: true);
+				await foreach (BlobId blobId in referencedBlobsEnumerable)
+				{
+					referencedBlobCount++;
+					// make sure all referenced blobs are updated
+					await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None, onRequestPath);
+				}
+				outcome = "success";
+			}
+			catch (PartialReferenceResolveException)
+			{
+				outcome = "partial";
+				// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
+			}
+			catch (ReferenceIsMissingBlobsException)
+			{
+				outcome = "partial";
+				// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
 			}
 		}
-		catch (PartialReferenceResolveException)
+		finally
 		{
-			// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
-		}
-		catch (ReferenceIsMissingBlobsException)
-		{
-			// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
+			scope.SetAttribute("payload_bytes", payloadBytes)
+				.SetAttribute("referenced_blob_count", referencedBlobCount)
+				.SetAttribute("outcome", outcome);
+			scope.Dispose();
+			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+			// Work counts describe the complete traversal (including repeats), not distinct dependencies.
+			if (elapsedMs >= 1000 && Random.Shared.Next(10) == 0)
+			{
+				_logger.LogInformation("Slow DataStore dependency processing for {Keyspace}/{Prefix}: {ElapsedMs} ms, {PayloadBytes} payload bytes, {ReferencedBlobCount} referenced blobs, {Outcome} (sample rate {SampleRate})",
+					keyspace, prefix, elapsedMs, payloadBytes, referencedBlobCount, outcome, 0.1);
+			}
 		}
 	}
 
@@ -172,7 +210,7 @@ public class DataStoreTableService : IDataStoreTableService
 		}
 	}
 
-	private DataStoreTable<T> AddTableOfType<T>(TableType key, Func<KeyspaceId, T, Task>? onRecordUpdated = null) where T : struct, IDataStoreTableObject<T>
+	private DataStoreTable<T> AddTableOfType<T>(TableType key, Func<KeyspaceId, string, T, Task>? onRecordUpdated = null) where T : struct, IDataStoreTableObject<T>
 	{
 		DataStoreTable<T> table = new DataStoreTable<T>(_provider, key, onRecordUpdated);
 		string typeName = typeof(T).Name;

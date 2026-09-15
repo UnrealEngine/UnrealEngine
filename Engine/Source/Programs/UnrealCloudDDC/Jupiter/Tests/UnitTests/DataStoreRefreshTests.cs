@@ -3,8 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
-using System.Reflection;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,13 +43,20 @@ namespace Jupiter.Tests.Unit
 		{
 			await using Fixture fixture = new(compact: compact);
 			TaskCompletionSource entered = Signal(), release = Signal();
-			fixture.Log.BeforeAppend = async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); };
+			fixture.Log.BeforeAppend = async token =>
+			{
+				entered.TrySetResult();
+				await release.Task.WaitAsync(token);
+			};
 			await fixture.Refreshes.StartAsync(default);
 			using CancellationTokenSource request = new();
 			Assert.IsNotNull(await fixture.ReadAsync(request.Token).WaitAsync(Timeout));
 			await entered.Task.WaitAsync(Timeout);
 			await request.CancelAsync();
-			for (int i = 0; i < 20; i++) { Assert.IsNotNull(await fixture.ReadAsync().WaitAsync(Timeout)); }
+			for (int i = 0; i < 20; i++)
+			{
+				Assert.IsNotNull(await fixture.ReadAsync().WaitAsync(Timeout));
+			}
 			Assert.AreEqual(1, fixture.Refreshes.PendingCount);
 			Assert.IsFalse(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
 			release.SetResult();
@@ -63,7 +70,11 @@ namespace Jupiter.Tests.Unit
 		{
 			await using Fixture fixture = new(enabled: false);
 			TaskCompletionSource entered = Signal(), release = Signal();
-			fixture.Log.BeforeAppend = async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); };
+			fixture.Log.BeforeAppend = async token =>
+			{
+				entered.TrySetResult();
+				await release.Task.WaitAsync(token);
+			};
 			Task<DataStorePartitionValue?> read = fixture.ReadAsync();
 			await entered.Task.WaitAsync(Timeout);
 			Assert.IsFalse(read.IsCompleted);
@@ -104,7 +115,11 @@ namespace Jupiter.Tests.Unit
 		{
 			await using Fixture fixture = new();
 			TaskCompletionSource entered = Signal(), release = Signal();
-			fixture.Log.BeforeAppend = async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); };
+			fixture.Log.BeforeAppend = async token =>
+			{
+				entered.TrySetResult();
+				await release.Task.WaitAsync(token);
+			};
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await entered.Task.WaitAsync(Timeout);
@@ -188,7 +203,11 @@ namespace Jupiter.Tests.Unit
 			await using Fixture fixture = new(compact: compact, callback: (_, _) => Interlocked.Increment(ref notifications) == 1
 				? Task.FromException(new InvalidOperationException("transient blob refresh failure")) : Task.CompletedTask);
 			TaskCompletionSource retryWaiting = Signal(), retryRelease = Signal();
-			fixture.Refreshes.DelayAsync = async (_, token) => { retryWaiting.TrySetResult(); await retryRelease.Task.WaitAsync(token); };
+			fixture.Refreshes.DelayAsync = async (_, token) =>
+			{
+				retryWaiting.TrySetResult();
+				await retryRelease.Task.WaitAsync(token);
+			};
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await retryWaiting.Task.WaitAsync(Timeout);
@@ -223,8 +242,14 @@ namespace Jupiter.Tests.Unit
 				Assert.IsTrue(fixture.Refreshes.TryEnqueue(new Work(async token =>
 				{
 					int count = Interlocked.Increment(ref active);
-					lock (peakLock) { peak = Math.Max(peak, count); }
-					if (count == 2) { twoRunning.TrySetResult(); }
+					lock (peakLock)
+					{
+						peak = Math.Max(peak, count);
+					}
+					if (count == 2)
+					{
+						twoRunning.TrySetResult();
+					}
 					await release.Task.WaitAsync(token);
 					Interlocked.Decrement(ref active);
 					Interlocked.Increment(ref completed);
@@ -249,7 +274,11 @@ namespace Jupiter.Tests.Unit
 			{
 				entered.SetResult();
 				await release.Task.WaitAsync(token);
-				Assert.IsTrue(fixture.Refreshes.TryEnqueue(new Work(_ => { Interlocked.Increment(ref children); return Task.CompletedTask; })));
+				Assert.IsTrue(fixture.Refreshes.TryEnqueue(new Work(_ =>
+				{
+					Interlocked.Increment(ref children);
+					return Task.CompletedTask;
+				})));
 			})));
 			await fixture.Refreshes.StartAsync(default);
 			await entered.Task.WaitAsync(Timeout);
@@ -275,8 +304,12 @@ namespace Jupiter.Tests.Unit
 			Task<IDisposable> exclusive = mutations.AcquireExclusiveAsync(default);
 			Assert.IsFalse(exclusive.IsCompleted);
 			first.Dispose();
-			using (await exclusive.WaitAsync(Timeout)) { }
-			using (await mutations.AcquireAsync(Key(), default).WaitAsync(Timeout)) { }
+			using (await exclusive.WaitAsync(Timeout))
+			{
+			}
+			using (await mutations.AcquireAsync(Key(), default).WaitAsync(Timeout))
+			{
+			}
 		}
 
 		[TestMethod]
@@ -284,14 +317,20 @@ namespace Jupiter.Tests.Unit
 		{
 			using DataStoreMutationLock mutations = new();
 			using IDisposable fence = await mutations.AcquireFenceAsync(default);
-			using (await mutations.AcquireAsync(Key(1), default)) { }
+			using (await mutations.AcquireAsync(Key(1), default))
+			{
+			}
 			Task<IDisposable> exclusive = mutations.AcquireExclusiveAsync(default);
 			Assert.IsFalse(exclusive.IsCompleted);
-			using (await mutations.AcquireAsync(Key(2), default).WaitAsync(Timeout)) { }
+			using (await mutations.AcquireAsync(Key(2), default).WaitAsync(Timeout))
+			{
+			}
 			Assert.IsFalse(exclusive.IsCompleted);
 
 			fence.Dispose();
-			using (await exclusive.WaitAsync(Timeout)) { }
+			using (await exclusive.WaitAsync(Timeout))
+			{
+			}
 		}
 
 		[TestMethod]
@@ -345,7 +384,10 @@ namespace Jupiter.Tests.Unit
 				await fixture.Partition.RunGarbageCollectionAsync(default);
 				Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
 			}
-			finally { recent.TrySetResult(null); }
+			finally
+			{
+				recent.TrySetResult(null);
+			}
 			Assert.IsNotNull(await read.WaitAsync(Timeout));
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.Refreshes.IdleTask.WaitAsync(Timeout);
@@ -404,8 +446,14 @@ namespace Jupiter.Tests.Unit
 			await fixture.Partition.RunGarbageCollectionAsync(default);
 			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
 			DataStorePartitionValue? current = await fixture.ReadAsync();
-			if (deleted) { Assert.IsNull(current); }
-			else { CollectionAssert.AreEqual(DataStoreBlobRecord.Serialize(Record(2)), current!.Value.GetFirstRow()); }
+			if (deleted)
+			{
+				Assert.IsNull(current);
+			}
+			else
+			{
+				CollectionAssert.AreEqual(DataStoreBlobRecord.Serialize(Record(2)), current!.Value.GetFirstRow());
+			}
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.Refreshes.IdleTask.WaitAsync(Timeout);
 			Assert.AreEqual(0, fixture.Log.Appends.Count);
@@ -416,7 +464,11 @@ namespace Jupiter.Tests.Unit
 		{
 			await using Fixture fixture = new(maxAttempts: 3);
 			int attempts = 0;
-			fixture.Log.BeforeAppend = _ => { attempts++; throw new InvalidOperationException("poison append"); };
+			fixture.Log.BeforeAppend = _ =>
+			{
+				attempts++;
+				throw new InvalidOperationException("poison append");
+			};
 			fixture.Refreshes.RetryDelay = _ => TimeSpan.Zero;
 			using MeterProbe probe = new();
 			await fixture.Refreshes.StartAsync(default);
@@ -447,7 +499,11 @@ namespace Jupiter.Tests.Unit
 				return poison ? Task.FromException(new InvalidOperationException("poison callback")) : Task.CompletedTask;
 			});
 			TaskCompletionSource retryWaiting = Signal(), retryRelease = Signal();
-			fixture.Refreshes.DelayAsync = async (_, token) => { retryWaiting.TrySetResult(); await retryRelease.Task.WaitAsync(token); };
+			fixture.Refreshes.DelayAsync = async (_, token) =>
+			{
+				retryWaiting.TrySetResult();
+				await retryRelease.Task.WaitAsync(token);
+			};
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await retryWaiting.Task.WaitAsync(Timeout);
@@ -467,7 +523,11 @@ namespace Jupiter.Tests.Unit
 		{
 			await using Fixture fixture = new();
 			TaskCompletionSource appendEntered = Signal(), appendRelease = Signal(), lockHeld = Signal();
-			fixture.Log.BeforeAppend = async token => { appendEntered.TrySetResult(); await appendRelease.Task.WaitAsync(token); };
+			fixture.Log.BeforeAppend = async token =>
+			{
+				appendEntered.TrySetResult();
+				await appendRelease.Task.WaitAsync(token);
+			};
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await appendEntered.Task.WaitAsync(Timeout);
@@ -477,8 +537,15 @@ namespace Jupiter.Tests.Unit
 			Task holder = Task.Run(() =>
 			{
 				publication.Enter();
-				try { lockHeld.SetResult(); release.Wait(); }
-				finally { publication.Exit(); }
+				try
+				{
+					lockHeld.SetResult();
+					release.Wait();
+				}
+				finally
+				{
+					publication.Exit();
+				}
 			});
 			await lockHeld.Task.WaitAsync(Timeout);
 			try
@@ -509,6 +576,7 @@ namespace Jupiter.Tests.Unit
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.Refreshes.IdleTask.WaitAsync(Timeout);
 			Assert.AreEqual(0L, probe.HydrationWaits);
+			Assert.AreEqual(0, probe.HydrationWaitDurations);
 			Assert.AreEqual(1, fixture.Log.Appends.Count);
 		}
 
@@ -524,7 +592,11 @@ namespace Jupiter.Tests.Unit
 			TaskCompletionSource clearing = Signal();
 			using ManualResetEventSlim release = new();
 			// No operation is active while the test installs its blocking Clear wrapper.
-			field.SetValue(fixture.Partition, new BlockingClearStore(original, () => { clearing.SetResult(); release.Wait(); }));
+			field.SetValue(fixture.Partition, new BlockingClearStore(original, () =>
+			{
+				clearing.SetResult();
+				release.Wait();
+			}));
 			Task<bool> dehydration = Task.Run(() => fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
 			await clearing.Task.WaitAsync(Timeout);
 			try
@@ -546,14 +618,22 @@ namespace Jupiter.Tests.Unit
 		{
 			private readonly IPartitionRecordStore _inner;
 			private readonly Action _beforeClear;
-			public BlockingClearStore(IPartitionRecordStore inner, Action beforeClear) { _inner = inner; _beforeClear = beforeClear; }
+			public BlockingClearStore(IPartitionRecordStore inner, Action beforeClear)
+			{
+				_inner = inner;
+				_beforeClear = beforeClear;
+			}
 			public bool TryGetValue(DataStorePartitionKey key, out DataStorePartitionValue value) => _inner.TryGetValue(key, out value);
 			public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false) => _inner.Upsert(key, value, deferMerge);
 			public long Remove(DataStorePartitionKey key, bool deferMerge = false) => _inner.Remove(key, deferMerge);
 			public long MergeIfDue() => _inner.MergeIfDue();
 			public bool IsFoldDue() => _inner.IsFoldDue();
 			public Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) => _inner.BulkLoadAsync(entries);
-			public void Clear() { _beforeClear(); _inner.Clear(); }
+			public void Clear()
+			{
+				_beforeClear();
+				_inner.Clear();
+			}
 			public IEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Enumerate() => _inner.Enumerate();
 			public bool IsEmpty => _inner.IsEmpty;
 			public int Count => _inner.Count;
@@ -566,12 +646,14 @@ namespace Jupiter.Tests.Unit
 			private long _rejected;
 			private long _abandoned;
 			private long _hydrationWaits;
+			private int _hydrationWaitDurations;
 			private int _failedAttemptDurations;
 			private int _completionLatencies;
 
 			public long Rejected => Interlocked.Read(ref _rejected);
 			public long Abandoned => Interlocked.Read(ref _abandoned);
 			public long HydrationWaits => Interlocked.Read(ref _hydrationWaits);
+			public int HydrationWaitDurations => Volatile.Read(ref _hydrationWaitDurations);
 			public int FailedAttemptDurations => Volatile.Read(ref _failedAttemptDurations);
 			public int CompletionLatencies => Volatile.Read(ref _completionLatencies);
 
@@ -579,22 +661,44 @@ namespace Jupiter.Tests.Unit
 			{
 				_listener.InstrumentPublished = (instrument, listener) =>
 				{
-					if (instrument.Meter.Name == DataStoreTelemetry.Name) { listener.EnableMeasurementEvents(instrument); }
+					if (instrument.Meter.Name == DataStoreTelemetry.Name)
+					{
+						listener.EnableMeasurementEvents(instrument);
+					}
 				};
 				_listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
 				{
-					if (instrument.Name == "datastore.refresh.rejected") { Interlocked.Add(ref _rejected, value); }
-					if (instrument.Name == "datastore.refresh.abandoned") { Interlocked.Add(ref _abandoned, value); }
-					if (instrument.Name == "datastore.partition.hydration.waits") { Interlocked.Add(ref _hydrationWaits, value); }
+					if (instrument.Name == "datastore.refresh.rejected")
+					{
+						Interlocked.Add(ref _rejected, value);
+					}
+					if (instrument.Name == "datastore.refresh.abandoned")
+					{
+						Interlocked.Add(ref _abandoned, value);
+					}
+					if (instrument.Name == "datastore.partition.hydration.waits")
+					{
+						Interlocked.Add(ref _hydrationWaits, value);
+					}
 				});
 				_listener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
 				{
-					if (instrument.Name == "datastore.refresh.completion_latency") { Interlocked.Increment(ref _completionLatencies); }
+					if (instrument.Name == "datastore.partition.hydration.wait.duration")
+					{
+						Interlocked.Increment(ref _hydrationWaitDurations);
+					}
+					if (instrument.Name == "datastore.refresh.completion_latency")
+					{
+						Interlocked.Increment(ref _completionLatencies);
+					}
 					if (instrument.Name == "datastore.refresh.attempt_duration")
 					{
 						foreach (KeyValuePair<string, object?> tag in tags)
 						{
-							if (tag.Key == "outcome" && Equals(tag.Value, "failure")) { Interlocked.Increment(ref _failedAttemptDurations); }
+							if (tag.Key == "outcome" && Equals(tag.Value, "failure"))
+							{
+								Interlocked.Increment(ref _failedAttemptDurations);
+							}
 						}
 					}
 				});
@@ -635,7 +739,7 @@ namespace Jupiter.Tests.Unit
 				services.AddSingleton(TracerProvider.Default.GetTracer("refresh-tests"));
 				_provider = services.BuildServiceProvider();
 				Log.Entries.Add((new DataStoreSegmentId(0, 1, 1, 1), Key(), DataStoreBlobRecord.Serialize(Record())));
-				Partition = new(_provider, new KeyspaceId("refresh-tests"), TableType.Blob, "00", compactPartitions: compact, callback);
+				Partition = new(_provider, new KeyspaceId("refresh-tests"), TableType.Blob, "00", compactPartitions: compact, callback == null ? null : (keyspace, _, record) => callback(keyspace, record));
 			}
 
 			public DataStoreTable<DataStoreBlobRecord> CreateTable() => new(_provider, TableType.Blob);
@@ -655,8 +759,14 @@ namespace Jupiter.Tests.Unit
 				}
 				try
 				{
-					try { await Refreshes.DisposeAsync(); }
-					finally { Partition.Dispose(); }
+					try
+					{
+						await Refreshes.DisposeAsync();
+					}
+					finally
+					{
+						Partition.Dispose();
+					}
 				}
 				finally
 				{
@@ -681,10 +791,13 @@ namespace Jupiter.Tests.Unit
 
 			public async Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default)
 			{
-				if (BeforeAppend != null) { await BeforeAppend(cancellationToken); }
+				if (BeforeAppend != null)
+				{
+					await BeforeAppend(cancellationToken);
+				}
 				lock (_entriesLock)
 				{
-					var entry = (DataStoreSegmentId.NewId(), key, data);
+					(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload) entry = (DataStoreSegmentId.NewId(), key, data);
 					Appends.Add(entry);
 					Entries.Add(entry);
 				}
@@ -693,18 +806,28 @@ namespace Jupiter.Tests.Unit
 			{
 				await Task.CompletedTask;
 				(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)[] entries;
-				lock (_entriesLock) { entries = Entries.ToArray(); }
-				foreach (var entry in entries)
+				lock (_entriesLock)
+				{
+					entries = Entries.ToArray();
+				}
+				foreach ((DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload) entry in entries)
 				{
 					cancellationToken.ThrowIfCancellationRequested();
-					if (startSegment == null || entry.Segment.CompareTo(startSegment.Value) >= 0) { yield return entry; }
+					if (startSegment == null || entry.Segment.CompareTo(startSegment.Value) >= 0)
+					{
+						yield return entry;
+					}
 				}
 			}
 			public Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key) => ReadRecent?.Invoke() ?? Task.FromResult(RecentValue);
 			public Task FlushAsync() => Task.CompletedTask;
 			public Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken) => Task.CompletedTask;
 			public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default) => Task.CompletedTask;
-			public Task DropPartitionAsync(CancellationToken cancellationToken) { Entries.Clear(); return Task.CompletedTask; }
+			public Task DropPartitionAsync(CancellationToken cancellationToken)
+			{
+				Entries.Clear();
+				return Task.CompletedTask;
+			}
 			public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken) => Task.FromResult(Collected);
 		}
 	}

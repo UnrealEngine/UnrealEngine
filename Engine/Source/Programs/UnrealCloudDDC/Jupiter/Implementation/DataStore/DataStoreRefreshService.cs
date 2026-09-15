@@ -80,11 +80,26 @@ public sealed class DataStoreRefreshService : IHostedService, IAsyncDisposable
 	internal Func<TimeSpan, CancellationToken, Task> DelayAsync { get; set; } = Task.Delay;
 
 	internal bool IsExecuting => _executing.Value;
-	internal Task IdleTask { get { lock (_sync) { return _idle.Task; } } }
+	internal Task IdleTask
+	{
+		get
+		{
+			lock (_sync)
+			{
+				return _idle.Task;
+			}
+		}
+	}
 
 	internal int PendingCount
 	{
-		get { lock (_sync) { return _pending.Count; } }
+		get
+		{
+			lock (_sync)
+			{
+				return _pending.Count;
+			}
+		}
 	}
 
 	private double OldestAgeSeconds()
@@ -123,7 +138,10 @@ public sealed class DataStoreRefreshService : IHostedService, IAsyncDisposable
 			if (!_ready.Writer.TryWrite(pending))
 			{
 				_pending.Remove(pending.Node!);
-				if (_pending.Count == 0) { _idle.TrySetResult(); }
+				if (_pending.Count == 0)
+				{
+					_idle.TrySetResult();
+				}
 				_rejected.Add(1);
 				_logger.LogWarning("DataStore refresh queue closed; returning the read without refreshing {Work}", work);
 				return false;
@@ -241,7 +259,10 @@ public sealed class DataStoreRefreshService : IHostedService, IAsyncDisposable
 		lock (_sync)
 		{
 			_pending.Remove(pending.Node!);
-			if (_pending.Count == 0) { _idle.TrySetResult(); }
+			if (_pending.Count == 0)
+			{
+				_idle.TrySetResult();
+			}
 		}
 	}
 
@@ -304,7 +325,10 @@ public sealed class DataStoreRefreshService : IHostedService, IAsyncDisposable
 
 	public async ValueTask DisposeAsync()
 	{
-		if (Interlocked.Exchange(ref _disposed, 1) != 0) { return; }
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
 		try
 		{
 			await StopAsync(CancellationToken.None);

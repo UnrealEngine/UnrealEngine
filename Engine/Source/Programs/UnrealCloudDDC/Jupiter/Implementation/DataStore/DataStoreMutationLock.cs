@@ -104,7 +104,10 @@ internal sealed class DataStoreMutationLock : IDisposable
 			}
 			catch
 			{
-				if (admissionHeld) { _admission.Release(); }
+				if (admissionHeld)
+				{
+					_admission.Release();
+				}
 				throw;
 			}
 		}

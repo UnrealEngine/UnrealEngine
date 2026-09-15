@@ -15,13 +15,13 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 {
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
-	private readonly Func<KeyspaceId, TObjectType, Task>? _onObjectWritten;
+	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
 	private readonly bool _compactPartitions;
 
 	private readonly ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>> _partitions = new ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>>();
 	private readonly IDataStoreTableLogService _tableLogService;
 
-	public DataStoreTable(IServiceProvider provider, TableType typeName, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
+	public DataStoreTable(IServiceProvider provider, TableType typeName, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
 	{
 		_provider = provider;
 		_typeName = typeName;
