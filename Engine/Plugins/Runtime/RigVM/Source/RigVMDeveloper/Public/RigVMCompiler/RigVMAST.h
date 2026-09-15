@@ -14,8 +14,6 @@
 #define UE_API RIGVMDEVELOPER_API
 
 class FRigVMParserAST;
-class URigVMFunctionReferenceNode;
-struct FRigVMFunctionCompilationData;
 class FRigVMBlockExprAST;
 class FRigVMNodeExprAST;
 class FRigVMEntryExprAST;
@@ -1145,14 +1143,6 @@ struct FRigVMParserASTSettings
 	TSet<FObjectKey> InteractiveNodes;
 
 	FRigVMReportDelegate ReportDelegate;
-
-	/**
-	 * Resolves the compilation data the parse should read for a function reference (its work property defaults). The
-	 * compiler sets this so the parse sees the data the current compile produced for the function rather than the
-	 * defining host's store, which during a cook may hold nothing yet or another rig's compile of the same function.
-	 * Unset, the host's store is read. Session-only, intentionally not serialized.
-	 */
-	TFunction<const FRigVMFunctionCompilationData*(const URigVMFunctionReferenceNode*)> ResolveFunctionCompilationData;
 
 	UPROPERTY(VisibleAnywhere, Category = "AST", transient)
 	TObjectPtr<UScriptStruct> ExecuteContextStruct;

@@ -65,13 +65,7 @@ public:
 	virtual FRigVMDebugInfo& GetDebugInfo() override { return GetDefaultObject<URigVMHost>()->GetDebugInfo(); }
 #endif
 
-	/**
-	 * Serialized explicitly by Serialize, after the VM, under the RigVM custom versions and with its compilation-data
-	 * maps in a deterministic order. The reflected copy that tagged-property serialization would also write is redundant
-	 * (the explicit load overwrites it) and, being written through reflection, orders its maps by hash-table iteration,
-	 * which made the cooked class bytes differ from cook to cook.
-	 */
-	UPROPERTY(SkipSerialization)
+	UPROPERTY()
 	FRigVMGraphFunctionStore GraphFunctionStore;
 
 	UPROPERTY(AssetRegistrySearchable)
