@@ -1,48 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SphereLightEntityComponent.h"
-#include "LightEntityComponent_Internal.h"
+
 #include "Components/PointLightComponent.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Misc/NotNull.h"
 #include "TransformEntityComponent.h"
-#include "Engine/Scene.h"
 
 #include "SceneGraph.sphere_light_component.gen.ipp"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SphereLightEntityComponent)
-
-namespace verse 
+namespace verse
 {
 	SPHERE_LIGHT_COMPONENT_IMPL();
 
-	ALightProxyActor* sphere_light_component::CreateProxyLightActor()
+	void sphere_light_component::PushValuesToLightComponent()
 	{
-		return LightEntityComponentInternal::SpawnDerivedLightProxyActor<ASphereLightProxyActor>(GetWorldChecked());
-	}
-
-	UPointLightComponent* sphere_light_component::GetPointLightComponent_Mutable()
-	{
-		return Cast<UPointLightComponent>(GetProxyLightComponent_Mutable());
-	}
-
-	void sphere_light_component::OnAddedToSceneInternal()
-	{
-		Super::OnAddedToSceneInternal();
-
+		Super::PushValuesToLightComponent();
 		UpdateIntensity();
 		UpdateAttenuationRadius();
 		UpdateSourceRadius();
+		UpdateFalloff();
+	}
 
-		/////////////////////////////////////////////////////////////////////////////////
-		// FN1 Internal Extensions BEGIN
+	void sphere_light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const
+	{
+		Super::FillLightFragments(OutLight, OutRadiance, OutInfluence, OutAssets);
 
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
-		{
-			PointLightComponent->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
-			PointLightComponent->SetLightFalloffExponent(LightFalloffExponent.Get());
-		}
-
-		// FN1 Internal Extensions END
-		/////////////////////////////////////////////////////////////////////////////////
+		OutLight.LightType = EMassLightType::Point;
+		OutLight.SourceRadius = static_cast<float>(_SourceRadius.Get());
+		OutLight.bUseInverseSquaredFalloff = UseInverseSquaredFalloff.Get();
+		OutLight.LightFalloffExponent = static_cast<float>(LightFalloffExponent.Get());
+		OutRadiance.Intensity = static_cast<float>(_Intensity.Get());
+		OutInfluence.AttenuationRadius = static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 	}
 
 	// Intensity
@@ -65,10 +55,10 @@ namespace verse
 
 	void sphere_light_component::UpdateIntensity()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetIntensity(_Intensity.Get());
-		}
+			PointLight->SetIntensity(static_cast<float>(_Intensity.Get()));
+		});
 	}
 
 	// AttenuationRadius
@@ -81,6 +71,7 @@ namespace verse
 	void sphere_light_component::SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius)
 	{
 		_AttenuationRadius.Set(InAttenuationRadius, this);
+		UpdateAttenuationRadius();
 	}
 
 	void sphere_light_component::OnRep__AttenuationRadius()
@@ -90,11 +81,10 @@ namespace verse
 
 	void sphere_light_component::UpdateAttenuationRadius()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			// Renderer doesn't support optional attenuation radius yet. Simply set a large radius when value not set.
-			PointLightComponent->SetAttenuationRadius(_AttenuationRadius.Get().Get(10000.0));
-		}
+			PointLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
+		});
 	}
 
 	// Source Radius
@@ -107,6 +97,7 @@ namespace verse
 	void sphere_light_component::SetSourceRadius(Eaccessor, double InSourceRadius)
 	{
 		_SourceRadius.Set(InSourceRadius, this);
+		UpdateSourceRadius();
 	}
 
 	void sphere_light_component::OnRep__SourceRadius()
@@ -116,10 +107,19 @@ namespace verse
 
 	void sphere_light_component::UpdateSourceRadius()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetSourceRadius(_SourceRadius.Get());
-		}
+			PointLight->SetSourceRadius(static_cast<float>(_SourceRadius.Get()));
+		});
+	}
+
+	void sphere_light_component::UpdateFalloff()
+	{
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
+		{
+			PointLight->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
+			PointLight->SetLightFalloffExponent(static_cast<float>(LightFalloffExponent.Get()));
+		});
 	}
 
 	void sphere_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
@@ -155,35 +155,16 @@ namespace verse
 	void sphere_light_component::SetUseInverseSquaredFalloff(const bool bUseInverseSquaredFalloff)
 	{
 		UseInverseSquaredFalloff.Init(bUseInverseSquaredFalloff, this);
-
-		if (UPointLightComponent* LightComponent = GetPointLightComponent_Mutable())
-		{
-			LightComponent->SetUseInverseSquaredFalloff(bUseInverseSquaredFalloff);
-		}
+		UpdateFalloff();
 	}
 
 	void sphere_light_component::SetLightFalloffExponent(const double InLightFalloffExponent)
 	{
 		LightFalloffExponent.Init(InLightFalloffExponent, this);
-
-		if (UPointLightComponent* LightComponent = GetPointLightComponent_Mutable())
-		{
-			LightComponent->SetLightFalloffExponent(InLightFalloffExponent);
-		}
+		UpdateFalloff();
 	}
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 } // namespace verse
-
-// Proxy actor
-ASphereLightProxyActor::ASphereLightProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass(LightComponentName, UPointLightComponent::StaticClass()))
-{
-	// Set defaults on the proxy components
-	if (UPointLightComponent* LightComp = Cast<UPointLightComponent>(GetLightComponent_Mutable()))
-	{
-		LightComp->SetIntensityUnits(ELightUnits::Candelas);
-	}
-}

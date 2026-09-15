@@ -1,25 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DirectionalLightEntityComponent.h"
-#include "Components/DirectionalLightComponent.h"
-#include "LightEntityComponent_Internal.h"
-#include "SceneGraph.directional_light_component.gen.ipp"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(DirectionalLightEntityComponent)
+#include "Components/DirectionalLightComponent.h"
+#include "Misc/NotNull.h"
+
+#include "SceneGraph.directional_light_component.gen.ipp"
 
 namespace verse
 {
 	DIRECTIONAL_LIGHT_COMPONENT_IMPL();
-
-	ALightProxyActor* directional_light_component::CreateProxyLightActor()
-	{
-		return LightEntityComponentInternal::SpawnDerivedLightProxyActor<ADirectionalLightProxyActor>(GetWorldChecked());
-	}
-
-	UDirectionalLightComponent* directional_light_component::GetDirectionalLightComponent_Mutable()
-	{
-		return Cast<UDirectionalLightComponent>(GetProxyLightComponent_Mutable());
-	}
 
 	void directional_light_component::OnAddedToSceneInternal()
 	{
@@ -27,27 +17,7 @@ namespace verse
 
 		UpdateIlluminance();
 		UpdateSourceAngleDegrees();
-
-		/////////////////////////////////////////////////////////////////////////////////
-		// FN1 Internal Extensions BEGIN
-
-		if (UDirectionalLightComponent* LightComponent = Cast<UDirectionalLightComponent>(GetProxyLightComponent_Mutable()))
-		{
-			LightComponent->SetDynamicShadowDistanceMovableLight(DynamicShadowDistance.Get());
-			LightComponent->SetDynamicShadowDistanceStationaryLight(DynamicShadowDistance.Get());
-			LightComponent->SetDynamicShadowCascades(NumDynamicShadowCascades.Get());
-			LightComponent->SetCascadeDistributionExponent(CascadeDistributionExponent.Get());
-			LightComponent->SetCascadeTransitionFraction(CascadeTransitionFraction.Get());
-			LightComponent->SetShadowDistanceFadeoutFraction(CascadeDistanceFadeoutFraction.Get());
-			LightComponent->FarShadowCascadeCount = FarShadowCascadeCount.Get();
-			LightComponent->FarShadowDistance = FarShadowDistance.Get();
-			LightComponent->SetEnableLightShaftOcclusion(EnableLightShaftOcclusion.Get());
-			LightComponent->SetOcclusionMaskDarkness(OcclusionMaskDarkness.Get());
-			LightComponent->SetOcclusionDepthRange(OcclusionDepthRange.Get());
-		}
-
-		// FN1 Internal Extensions END
-		/////////////////////////////////////////////////////////////////////////////////
+		UpdateShadowAndOcclusionSettings();
 	}
 
 	// Illuminance
@@ -56,7 +26,7 @@ namespace verse
 	{
 		return _Illuminance.Get();
 	}
-	
+
 	void directional_light_component::SetIlluminance(Eaccessor, double InIlluminance)
 	{
 		_Illuminance.Set(InIlluminance, this);
@@ -70,10 +40,10 @@ namespace verse
 
 	void directional_light_component::UpdateIlluminance()
 	{
-		if (UDirectionalLightComponent* LightComponent = Cast<UDirectionalLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetIntensity(_Illuminance.Get());
-		}
+			DirectionalLight->SetIntensity(static_cast<float>(_Illuminance.Get()));
+		});
 	}
 
 	// SourceAngleDegrees
@@ -82,7 +52,7 @@ namespace verse
 	{
 		return _SourceAngleDegrees.Get();
 	}
-	
+
 	void directional_light_component::SetSourceAngleDegrees(Eaccessor, double InSourceAngleDegrees)
 	{
 		_SourceAngleDegrees.Set(InSourceAngleDegrees, this);
@@ -96,10 +66,28 @@ namespace verse
 
 	void directional_light_component::UpdateSourceAngleDegrees()
 	{
-		if (UDirectionalLightComponent* LightComponent = Cast<UDirectionalLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetLightSourceAngle(_SourceAngleDegrees.Get());
-		}
+			DirectionalLight->SetLightSourceAngle(static_cast<float>(_SourceAngleDegrees.Get()));
+		});
+	}
+
+	void directional_light_component::UpdateShadowAndOcclusionSettings()
+	{
+		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		{
+			DirectionalLight->SetDynamicShadowDistanceMovableLight(static_cast<float>(DynamicShadowDistance.Get()));
+			DirectionalLight->SetDynamicShadowDistanceStationaryLight(static_cast<float>(DynamicShadowDistance.Get()));
+			DirectionalLight->SetDynamicShadowCascades(static_cast<int32>(NumDynamicShadowCascades.Get()));
+			DirectionalLight->SetCascadeDistributionExponent(static_cast<float>(CascadeDistributionExponent.Get()));
+			DirectionalLight->SetCascadeTransitionFraction(static_cast<float>(CascadeTransitionFraction.Get()));
+			DirectionalLight->SetShadowDistanceFadeoutFraction(static_cast<float>(CascadeDistanceFadeoutFraction.Get()));
+			DirectionalLight->FarShadowCascadeCount = static_cast<int32>(FarShadowCascadeCount.Get());
+			DirectionalLight->FarShadowDistance = static_cast<float>(FarShadowDistance.Get());
+			DirectionalLight->SetEnableLightShaftOcclusion(EnableLightShaftOcclusion.Get());
+			DirectionalLight->SetOcclusionMaskDarkness(static_cast<float>(OcclusionMaskDarkness.Get()));
+			DirectionalLight->SetOcclusionDepthRange(static_cast<float>(OcclusionDepthRange.Get()));
+		});
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////
@@ -109,112 +97,95 @@ namespace verse
 	void directional_light_component::SetDynamicShadowDistance(const double InDynamicShadowDistance)
 	{
 		DynamicShadowDistance.Init(InDynamicShadowDistance, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InDynamicShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetDynamicShadowDistanceMovableLight(InDynamicShadowDistance);
-			LightComponent->SetDynamicShadowDistanceStationaryLight(InDynamicShadowDistance);
-		}
+			DirectionalLight->SetDynamicShadowDistanceMovableLight(static_cast<float>(InDynamicShadowDistance));
+			DirectionalLight->SetDynamicShadowDistanceStationaryLight(static_cast<float>(InDynamicShadowDistance));
+		});
 	}
 
 	void directional_light_component::SetNumDynamicShadowCascades(const int64 InNumDynamicShadowCascades)
 	{
 		NumDynamicShadowCascades.Init(InNumDynamicShadowCascades, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InNumDynamicShadowCascades](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetDynamicShadowCascades(InNumDynamicShadowCascades);
-		}
+			DirectionalLight->SetDynamicShadowCascades(static_cast<int32>(InNumDynamicShadowCascades));
+		});
 	}
 
 	void directional_light_component::SetCascadeDistributionExponent(const double InCascadeDistributionExponent)
 	{
 		CascadeDistributionExponent.Init(InCascadeDistributionExponent, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InCascadeDistributionExponent](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetCascadeDistributionExponent(InCascadeDistributionExponent);
-		}
+			DirectionalLight->SetCascadeDistributionExponent(static_cast<float>(InCascadeDistributionExponent));
+		});
 	}
 
 	void directional_light_component::SetCascadeTransitionFraction(const double InCascadeTransitionFraction)
 	{
 		CascadeTransitionFraction.Init(InCascadeTransitionFraction, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InCascadeTransitionFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetCascadeTransitionFraction(InCascadeTransitionFraction);
-		}
+			DirectionalLight->SetCascadeTransitionFraction(static_cast<float>(InCascadeTransitionFraction));
+		});
 	}
 
 	void directional_light_component::SetCascadeDistanceFadeoutFraction(const double InCascadeDistanceFadeoutFraction)
 	{
 		CascadeDistanceFadeoutFraction.Init(InCascadeDistanceFadeoutFraction, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InCascadeDistanceFadeoutFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetShadowDistanceFadeoutFraction(InCascadeDistanceFadeoutFraction);
-		}
+			DirectionalLight->SetShadowDistanceFadeoutFraction(static_cast<float>(InCascadeDistanceFadeoutFraction));
+		});
 	}
 
 	void directional_light_component::SetFarShadowCascadeCount(const int64 InFarShadowCascadeCount)
 	{
 		FarShadowCascadeCount.Init(InFarShadowCascadeCount, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InFarShadowCascadeCount](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->FarShadowCascadeCount = InFarShadowCascadeCount;
-		}
+			DirectionalLight->FarShadowCascadeCount = static_cast<int32>(InFarShadowCascadeCount);
+		});
 	}
 
 	void directional_light_component::SetFarShadowDistance(const double InFarShadowDistance)
 	{
 		FarShadowDistance.Init(InFarShadowDistance, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InFarShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->FarShadowDistance = InFarShadowDistance;
-		}
+			DirectionalLight->FarShadowDistance = static_cast<float>(InFarShadowDistance);
+		});
 	}
 
 	void directional_light_component::SetEnableLightShaftOcclusion(const bool bEnableLightShaftOcclusion)
 	{
 		EnableLightShaftOcclusion.Init(bEnableLightShaftOcclusion, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([bEnableLightShaftOcclusion](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetEnableLightShaftOcclusion(bEnableLightShaftOcclusion);
-		}
+			DirectionalLight->SetEnableLightShaftOcclusion(bEnableLightShaftOcclusion);
+		});
 	}
 
 	void directional_light_component::SetOcclusionMaskDarkness(const double InOcclusionMaskDarkness)
 	{
 		OcclusionMaskDarkness.Init(InOcclusionMaskDarkness, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InOcclusionMaskDarkness](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetOcclusionMaskDarkness(InOcclusionMaskDarkness);
-		}
+			DirectionalLight->SetOcclusionMaskDarkness(static_cast<float>(InOcclusionMaskDarkness));
+		});
 	}
 
 	void directional_light_component::SetOcclusionDepthRange(const double InOcclusionDepthRange)
 	{
 		OcclusionDepthRange.Init(InOcclusionDepthRange, this);
-
-		if (UDirectionalLightComponent* LightComponent = GetDirectionalLightComponent_Mutable())
+		PushLightChange<UDirectionalLightComponent>([InOcclusionDepthRange](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
-			LightComponent->SetOcclusionDepthRange(InOcclusionDepthRange);
-		}
+			DirectionalLight->SetOcclusionDepthRange(static_cast<float>(InOcclusionDepthRange));
+		});
 	}
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 } // namespace verse
-
-// Proxy actor
-ADirectionalLightProxyActor::ADirectionalLightProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass(LightComponentName, UDirectionalLightComponent::StaticClass()))
-{
-
-}

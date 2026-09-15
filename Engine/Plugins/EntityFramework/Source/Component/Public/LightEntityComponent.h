@@ -2,67 +2,134 @@
 
 #pragma once
 
-#include "Component.h"
 #include "Colors/VerseColor.h"
-#include "Components/PointLightComponent.h"
-#include "IForwardsSelectionToTypedElement.h"
-#include "GameFramework/Actor.h"
-#include "SpatialMath/Vector3.h"
-#include "UpdateConnector.h"
+#include "Component.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Scene.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
+#include "SpatialMath/Vector3.h"
+#include "Templates/Casts.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UpdateConnector.h"
 
 #include "SceneGraph.light_component.gen.h"
 
-#include "LightEntityComponent.generated.h"
-
 #define UE_API COMPONENT_API
 
+class AActor;
 class ALightProxyActor;
-class UPointLightComponent;
+class ULightComponent;
 class UMaterialInterface;
 class UTextureLightProfile;
+struct FMassLightAssetsFragment;
+struct FMassLightFragment;
+struct FMassLightInfluenceFragment;
+struct FMassLightRadianceFragment;
 
-namespace verse 
+/** The light shapes SceneGraph exposes, one per native light component class. */
+enum class ESceneGraphLightType : uint8
+{
+	Directional,
+	Sphere,
+	Capsule,
+	Spot,
+	Rect,
+	// Iteration sentinel, never a light.
+	Num,
+};
+
+namespace verse
 {
 class entity;
 class transform_component;
 
-/** Base class for light components in the scene graph */
+/**
+ * Base class for light components in the scene graph.
+ * A light presents either through a transient proxy actor carrying a ULightComponent,
+ * or through MassEngine's light fragments on the owning entity when SceneGraph.Mass.Rendering.Lights.Enabled is set.
+ * The path is chosen once, at initialization.
+ */
 class light_component : public component
 {
 	LIGHT_COMPONENT_DEF();
 
 public:
 
-	// component interface
-	COMPONENT_API virtual void OnInitializedInternal() override;
-	COMPONENT_API virtual void OnUninitializingInternal() override;
-	COMPONENT_API virtual void OnAddedToSceneInternal() override;
-	COMPONENT_API virtual void OnRemovingFromSceneInternal() override;
+	UE_API light_component();
+	UE_API virtual ~light_component();
+
+	//~Begin component interface
+	UE_API virtual void OnInitializedInternal() override;
+	UE_API virtual void OnUninitializingInternal() override;
+	UE_API virtual void OnAddedToSceneInternal() override;
+	UE_API virtual void OnRemovingFromSceneInternal() override;
+	//~End component interface
 
 #if WITH_EDITOR
-	COMPONENT_API virtual void SetHiddenInEditor(bool bInHidden) override;
-	COMPONENT_API virtual void SetRenderAsSelected(bool bInSelected) override;
+	UE_API virtual void SetHiddenInEditor(bool bInHidden) override;
+	UE_API virtual void SetRenderAsSelected(bool bInSelected) override;
 #endif
 
-	COMPONENT_API bool GetCastShadows(Eaccessor);
-	COMPONENT_API void SetCastShadows(Eaccessor, bool bInCastShadows);
+	/**
+	 * The light shape this component presents, fixed per native light class.
+	 * Not pure: the Verse class registration default-constructs this base, so it answers with the sentinel instead.
+	 */
+	virtual ESceneGraphLightType GetLightType() const
+	{
+		return ESceneGraphLightType::Num;
+	}
 
-	COMPONENT_API void GetColorFilter(Eaccessor, verse::color&);
-	COMPONENT_API void SetColorFilter(Eaccessor, verse::color const& InColorFilter);
+	/**
+	 * Map the authored state onto MassEngine's light fragments.
+	 * Overrides call Super first, then set the fragment light type and the values their class owns.
+	 * Directional lights never present through Mass, so they leave this alone.
+	 * OutAssets is the const shared fragment carrying the IES profile and light function material, the only per-entity storage the Mass garbage collector reaches.
+	 */
+	virtual void FillLightFragments(FMassLightFragment& OutLight
+		, FMassLightRadianceFragment& OutRadiance
+		, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const;
 
-	COMPONENT_API double GetSpecularScale(Eaccessor);
-	COMPONENT_API void SetSpecularScale(Eaccessor, double InSpecularScale);
+	/**
+	 * Push every authored value this class owns onto the proxy actor's light component.
+	 * Called by OnAddedToSceneInternal on the proxy actor path only, right after the actor is spawned.
+	 * The Mass path published everything at initialization.
+	 */
+	virtual void PushValuesToLightComponent()
+	{
+	}
 
-	COMPONENT_API double GetDiffuseScale(Eaccessor);
-	COMPONENT_API void SetDiffuseScale(Eaccessor, double InDiffuseScale);
+	/** The renderer has no notion of an unbounded local light, so an unset authored attenuation radius presents as this one. */
+	static constexpr float UnsetAttenuationRadius = 10000.0f;
 
-	COMPONENT_API void Enable();
-	COMPONENT_API void Disable();
-	COMPONENT_API TOptional<EVerseTrue> IsEnabled();
+	/** Verse authors local light intensity in candelas; both presentation paths hand the renderer that unit. */
+	static constexpr ELightUnits LocalLightIntensityUnits = ELightUnits::Candelas;
 
-	/** Get const access to the proxy's light component - Temporary for LightEntityComponentVisualizer */
-	COMPONENT_API const ULightComponent* GetProxyLightComponent() const;
+	UE_API bool GetCastShadows(Eaccessor);
+	UE_API void SetCastShadows(Eaccessor, bool bInCastShadows);
+
+	UE_API void GetColorFilter(Eaccessor, verse::color&);
+	UE_API void SetColorFilter(Eaccessor, verse::color const& InColorFilter);
+
+	UE_API double GetSpecularScale(Eaccessor);
+	UE_API void SetSpecularScale(Eaccessor, double InSpecularScale);
+
+	UE_API double GetDiffuseScale(Eaccessor);
+	UE_API void SetDiffuseScale(Eaccessor, double InDiffuseScale);
+
+	UE_API void Enable();
+	UE_API void Disable();
+	UE_API TOptional<EVerseTrue> IsEnabled();
+
+	/**
+	 * The engine light component behind this light, null on the Mass path.
+	 * Temporary for LightEntityComponentVisualizer.
+	 */
+	UE_API const ULightComponent* GetProxyLightComponent() const;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -72,7 +139,7 @@ public:
 	// FN1 Internal Extensions BEGIN
 
 #if WITH_EDITOR
-	COMPONENT_API FLightingChannels GetLightingChannelsNative() const;
+	UE_API FLightingChannels GetLightingChannelsNative() const;
 	bool GetAffectGlobalIllumination() const { return AffectGlobalIllumination.Get(); }
 	double GetIndirectLightingIntensity() const { return IndirectLightingIntensity.Get(); }
 	double GetVolumetricScatteringIntensity() const { return VolumetricScatteringIntensity.Get(); }
@@ -81,34 +148,34 @@ public:
 	double GetBloomScale() const { return BloomScale.Get(); }
 	double GetBloomThreshold() const { return BloomThreshold.Get(); }
 	double GetBloomMaxBrightness() const { return BloomMaxBrightness.Get(); }
-	COMPONENT_API FColor GetBloomTintNative() const;
-	COMPONENT_API UMaterialInterface* GetLightFunctionMaterialNative() const;
-	COMPONENT_API FVector GetLightFunctionScaleNative() const;
+	UE_API FColor GetBloomTintNative() const;
+	UE_API UMaterialInterface* GetLightFunctionMaterialNative() const;
+	UE_API FVector GetLightFunctionScaleNative() const;
 	double GetLightFunctionFadeDistance() const { return LightFunctionFadeDistance.Get(); }
 	double GetLightFunctionDisabledBrightness() const { return LightFunctionDisabledBrightness.Get(); }
-	COMPONENT_API UTextureLightProfile* GetIESProfileTextureNative() const;
+	UE_API UTextureLightProfile* GetIESProfileTextureNative() const;
 	bool GetUseIESIntensity() const { return UseIESIntensity.Get(); }
 	double GetIESIntensityScale() const { return IESIntensityScale.Get(); }
-	COMPONENT_API bool IsEnabledNativeEditor() const;
-	COMPONENT_API void SetEnableLightingChannel0(bool bInEnableLightingChannel0);
-	COMPONENT_API void SetEnableLightingChannel1(bool bInEnableLightingChannel1);
-	COMPONENT_API void SetEnableLightingChannel2(bool bInEnableLightingChannel2);
-	COMPONENT_API void SetAffectGlobalIllumination(bool bInAffectGlobalIllumination);
-	COMPONENT_API void SetIndirectLightingIntensity(double InIndirectLightingIntensity);
-	COMPONENT_API void SetVolumetricScatteringIntensity(double InVolumetricScatteringIntensity);
-	COMPONENT_API void SetCastVolumetricShadow(bool bInCastVolumetricShadow);
-	COMPONENT_API void SetEnableLightShaftBloom(bool bInEnableLightShaftBloom);
-	COMPONENT_API void SetBloomScale(double InBloomScale);
-	COMPONENT_API void SetBloomThreshold(double InBloomThreshold);
-	COMPONENT_API void SetBloomMaxBrightness(double InBloomMaxBrightness);
-	COMPONENT_API void SetBloomTintFromFColor(FColor InBloomTint);
-	COMPONENT_API void SetLightFunctionMaterialFromMaterialInterface(const UMaterialInterface* InLightFunctionMaterial);
-	COMPONENT_API void SetLightFunctionScaleFromFVector(const FVector& InLightFunctionScale);
-	COMPONENT_API void SetLightFunctionFadeDistance(double InLightFunctionFadeDistance);
-	COMPONENT_API void SetLightFunctionDisabledBrightness(double InLightFunctionDisabledBrightness);
-	COMPONENT_API void SetIESProfileTextureFromProfileTexture(const UTextureLightProfile* InIESProfileTexture);
-	COMPONENT_API void SetUseIESIntensity(bool bInUseIESIntensity);
-	COMPONENT_API void SetIESIntensityScale(double InIESIntensityScale);
+	UE_API bool IsEnabledNativeEditor() const;
+	UE_API void SetEnableLightingChannel0(bool bInEnableLightingChannel0);
+	UE_API void SetEnableLightingChannel1(bool bInEnableLightingChannel1);
+	UE_API void SetEnableLightingChannel2(bool bInEnableLightingChannel2);
+	UE_API void SetAffectGlobalIllumination(bool bInAffectGlobalIllumination);
+	UE_API void SetIndirectLightingIntensity(double InIndirectLightingIntensity);
+	UE_API void SetVolumetricScatteringIntensity(double InVolumetricScatteringIntensity);
+	UE_API void SetCastVolumetricShadow(bool bInCastVolumetricShadow);
+	UE_API void SetEnableLightShaftBloom(bool bInEnableLightShaftBloom);
+	UE_API void SetBloomScale(double InBloomScale);
+	UE_API void SetBloomThreshold(double InBloomThreshold);
+	UE_API void SetBloomMaxBrightness(double InBloomMaxBrightness);
+	UE_API void SetBloomTintFromFColor(FColor InBloomTint);
+	UE_API void SetLightFunctionMaterialFromMaterialInterface(const UMaterialInterface* InLightFunctionMaterial);
+	UE_API void SetLightFunctionScaleFromFVector(const FVector& InLightFunctionScale);
+	UE_API void SetLightFunctionFadeDistance(double InLightFunctionFadeDistance);
+	UE_API void SetLightFunctionDisabledBrightness(double InLightFunctionDisabledBrightness);
+	UE_API void SetIESProfileTextureFromProfileTexture(const UTextureLightProfile* InIESProfileTexture);
+	UE_API void SetUseIESIntensity(bool bInUseIESIntensity);
+	UE_API void SetIESIntensityScale(double InIESIntensityScale);
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
@@ -116,33 +183,86 @@ public:
 
 protected:
 
-	inline ALightProxyActor* GetProxy() { return LightProxy; }
-	COMPONENT_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	COMPONENT_API void OnRep__CastShadows();
-	COMPONENT_API void OnRep__ColorFilter();
-	COMPONENT_API void OnRep__SpecularScale();
-	COMPONENT_API void OnRep__DiffuseScale();
+	/** Whether this light publishes Mass light fragments instead of driving a proxy actor, decided at initialization. */
+	bool PresentsThroughMass() const
+	{
+		return bPresentsThroughMass;
+	}
 
-	COMPONENT_API void OnRep_Enabled();
+	/**
+	 * Present a change of the authored state.
+	 * The Mass path republishes the light fragments from the current authored values.
+	 * The actor path hands the proxy's light component, cast to TProxyLightComponent, to ApplyToProxy once the proxy exists.
+	 */
+	template <typename TProxyLightComponent = ULightComponent, typename TApplyToProxy>
+	void PushLightChange(TApplyToProxy&& ApplyToProxy)
+	{
+		if (bPresentsThroughMass)
+		{
+			PublishLightFragments();
+		}
+		else if (ULightComponent* ProxyLightComponent = GetProxyLightComponent_Mutable())
+		{
+			ApplyToProxy(CastChecked<TProxyLightComponent>(ProxyLightComponent));
+		}
+	}
 
-	COMPONENT_API virtual ULightComponent* GetProxyLightComponent_Mutable();
+	/**
+	 * Resolve the light function material and the IES profile once, loading them if needed.
+	 * FillLightFragments and the proxy pushes then read them without a load attempt,
+	 * so a broken reference does not retry a synchronous load on every change.
+	 */
+	UE_API void LoadPresentationAssets() const;
+
+	UE_API ULightComponent* GetProxyLightComponent_Mutable() const;
+
+	UE_API void OnRep__CastShadows();
+	UE_API void OnRep__ColorFilter();
+	UE_API void OnRep__SpecularScale();
+	UE_API void OnRep__DiffuseScale();
+
+	UE_API void OnRep_Enabled();
 
 	/** Cache pointer of this entity transform component */
 	TWeakObjectPtr<transform_component> TransformComponent;
 
 private:
 
-	virtual ALightProxyActor* CreateProxyLightActor() { return nullptr; }
-	
+	struct FPublishedLightFragments;
+
+	/** Whether the light should present through Mass, from the console variable, the light type and the kind of world it initializes in. */
+	bool ShouldPresentThroughMass() const;
+
+	/**
+	 * Republish the fragments when the authored state differs from the last publish, and once the entity is in the scene raise
+	 * LightDynamicPropertyChanged for a radiance-only change or LightRenderStateInvalidated for anything else.
+	 * Only the radiance fragment holds values the proxy takes in place.
+	 * No-op before the initialization publish and after the scene removal.
+	 */
+	void PublishLightFragments();
+
+	/** Spawn the proxy actor for this light type and push every authored value this class owns onto its light component. */
+	void SpawnLightProxy();
+
+	/** The light function material as resolved by LoadPresentationAssets, null when unset or not loaded. */
+	UMaterialInterface* GetLoadedLightFunctionMaterial() const;
+
+	/** The IES profile as resolved by LoadPresentationAssets, null when unset, not loaded or not a light profile. */
+	UTextureLightProfile* GetLoadedIESProfileTexture() const;
+
 	void UpdateTransform(/*const*/ float DeltaTime);
 
-	/** Push property modifications to proxy */
+	/** Push property modifications to the presentation */
 	void UpdateCastShadows();
 	void UpdateColorFilter();
 	void UpdateSpecularScale();
 	void UpdateDiffuseScale();
 	void UpdateEnabled();
+	void UpdateLightingChannels();
+	void UpdateLightFunctionMaterial();
+	void UpdateIESProfileTexture();
 
 	/** Verse properties */
 	verse::TPtr<bool> _CastShadows;
@@ -151,13 +271,21 @@ private:
 	verse::TPtr<double> _DiffuseScale;
 	verse::TPtr<bool> Enabled;
 
+	/** Set at initialization, read by every lifecycle point and setter. */
+	bool bPresentsThroughMass = false;
+
+	/**
+	 * The fragments as last published, allocated by the initialization publish and released at scene removal.
+	 * Setters compare against this rather than the live entity because a deferred write lags the live view.
+	 */
+	TUniquePtr<FPublishedLightFragments> PublishedLightFragments;
+
 	TObjectPtr<ALightProxyActor> LightProxy;
 
 	FUpdateConnector UpdateTransformConnector;
 
 #if WITH_EDITOR
 	TObjectPtr<AActor> SelectedCorrespondingActor;
-	TObjectPtr<ULightComponent> ProxyComponentForEditor;
 #endif // WITH_EDITOR
 
 	/////////////////////////////////////////////////////////////////////////////////
@@ -183,52 +311,10 @@ private:
 	TVal<bool> UseIESIntensity;
 	TVal<double> IESIntensityScale;
 
-	void UpdateLightingChannels();
-	void UpdateLightFunctionMaterial();
-	void UpdateIESProfileTexture();
-
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 };
 
 } // verse
-
-UCLASS(MinimalAPI, Transient)
-class ALightProxyActor : public AActor
-	, public IForwardsSelectionToTypedElement
-{
-	GENERATED_BODY()
-
-	friend verse::light_component;
-public:
-
-	UE_API ALightProxyActor(const FObjectInitializer& ObjectInitializer);
-
-#if WITH_EDITOR
-	virtual bool IsSelectedInEditor() const override;
-
-	// IForwardsSelectionToTypedElement
-	UE_API virtual FTypedElementHandle GetSelectionElement(
-		FTypedElementListConstPtr InCurrentSelection,
-		const ETypedElementSelectionMethod InSelectionMethod) const override;
-#endif // WITH_EDITOR
-
-	UE_API const ULightComponent* GetLightComponent() const;
-	UE_API ULightComponent* GetLightComponent_Mutable() const;
-
-protected:
-
-	static UE_API const FName LightComponentName;
-
-private:
-
-	UPROPERTY(Category = LightActor, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<ULightComponent> LightComponent;
-
-#if WITH_EDITORONLY_DATA
-	TWeakObjectPtr<verse::entity> SelectionEntity;
-	bool bRenderSelected = false;
-#endif // WITH_EDITORONLY_DATA
-};
 
 #undef UE_API

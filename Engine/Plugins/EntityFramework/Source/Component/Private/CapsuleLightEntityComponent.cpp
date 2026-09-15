@@ -1,30 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CapsuleLightEntityComponent.h"
-#include "LightEntityComponent_Internal.h"
+
 #include "Components/PointLightComponent.h"
-#include "Engine/Scene.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Misc/NotNull.h"
+
 #include "SceneGraph.capsule_light_component.gen.ipp"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CapsuleLightEntityComponent)
-
-namespace verse 
+namespace verse
 {
 	CAPSULE_LIGHT_COMPONENT_IMPL();
 
-	ALightProxyActor* capsule_light_component::CreateProxyLightActor()
+	void capsule_light_component::PushValuesToLightComponent()
 	{
-		return LightEntityComponentInternal::SpawnDerivedLightProxyActor<APointLightProxyActor>(GetWorldChecked());
-	}
-
-	void capsule_light_component::OnAddedToSceneInternal()
-	{
-		Super::OnAddedToSceneInternal();
-
+		Super::PushValuesToLightComponent();
 		UpdateIntensity();
 		UpdateAttenuationRadius();
 		UpdateSourceRadius();
 		UpdateSourceLength();
+	}
+
+	void capsule_light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const
+	{
+		Super::FillLightFragments(OutLight, OutRadiance, OutInfluence, OutAssets);
+
+		// A capsule is a point light with a source length.
+		OutLight.LightType = EMassLightType::Point;
+		OutLight.SourceRadius = static_cast<float>(_SourceRadius.Get());
+		OutLight.SourceLength = static_cast<float>(_SourceLength.Get());
+		OutRadiance.Intensity = static_cast<float>(_Intensity.Get());
+		OutInfluence.AttenuationRadius = static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 	}
 
 	// Intensity
@@ -47,10 +54,10 @@ namespace verse
 
 	void capsule_light_component::UpdateIntensity()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetIntensity(_Intensity.Get());
-		}
+			PointLight->SetIntensity(static_cast<float>(_Intensity.Get()));
+		});
 	}
 
 	// AttenuationRadius
@@ -63,6 +70,7 @@ namespace verse
 	void capsule_light_component::SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius)
 	{
 		_AttenuationRadius.Set(InAttenuationRadius, this);
+		UpdateAttenuationRadius();
 	}
 
 	void capsule_light_component::OnRep__AttenuationRadius()
@@ -72,10 +80,10 @@ namespace verse
 
 	void capsule_light_component::UpdateAttenuationRadius()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetAttenuationRadius(_AttenuationRadius.Get().Get(10000.0f));
-		}
+			PointLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
+		});
 	}
 
 	// Source Radius
@@ -88,6 +96,7 @@ namespace verse
 	void capsule_light_component::SetSourceRadius(Eaccessor, double InSourceRadius)
 	{
 		_SourceRadius.Set(InSourceRadius, this);
+		UpdateSourceRadius();
 	}
 
 	void capsule_light_component::OnRep__SourceRadius()
@@ -97,14 +106,14 @@ namespace verse
 
 	void capsule_light_component::UpdateSourceRadius()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetSourceRadius(_SourceRadius.Get());
-		}
+			PointLight->SetSourceRadius(static_cast<float>(_SourceRadius.Get()));
+		});
 	}
 
-	//------------------------------------------------------------------------------------------------
 	// Source Length
+
 	double capsule_light_component::GetSourceLength(Eaccessor)
 	{
 		return _SourceLength.Get();
@@ -113,6 +122,7 @@ namespace verse
 	void capsule_light_component::SetSourceLength(Eaccessor, double InSourceLength)
 	{
 		_SourceLength.Set(InSourceLength, this);
+		UpdateSourceLength();
 	}
 
 	void capsule_light_component::OnRep__SourceLength()
@@ -122,20 +132,9 @@ namespace verse
 
 	void capsule_light_component::UpdateSourceLength()
 	{
-		if (UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
 		{
-			PointLightComponent->SetSourceLength(_SourceLength.Get());
-		}
-	}
-}
-
-// Proxy actor
-APointLightProxyActor::APointLightProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass(LightComponentName, UPointLightComponent::StaticClass()))
-{
-	// Set defaults on the proxy components
-	if (UPointLightComponent* LightComp = Cast<UPointLightComponent>(GetLightComponent_Mutable()))
-	{
-		LightComp->SetIntensityUnits(ELightUnits::Candelas);
+			PointLight->SetSourceLength(static_cast<float>(_SourceLength.Get()));
+		});
 	}
 }

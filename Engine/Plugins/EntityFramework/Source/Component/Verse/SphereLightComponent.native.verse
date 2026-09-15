@@ -9,9 +9,6 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
      }to simulate any kind of light sources that emit in all directions, such as a light bulb.")
 sphere_light_component<native><public> := class<final>(light_component, bounded):
     
-    # component interface
-    OnAddedToSceneInternal<native><override>():void
-
     @doc("Set the visible light intensity emitted in SI unit Candela.\n{
          }Specified before ColorFilter (which multiplies each color component after the intensity calculation and can change the effective intensity of the light).")
     var Intensity<public><getter(GetIntensity)><setter(SetIntensity)>:float = external{}

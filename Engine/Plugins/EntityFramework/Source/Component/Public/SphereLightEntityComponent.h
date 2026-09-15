@@ -2,11 +2,10 @@
 
 #pragma once
 
-#include "LightEntityComponent.h"
 #include "Bounded.h"
+#include "LightEntityComponent.h"
 
 #include "SceneGraph.sphere_light_component.gen.h"
-#include "SphereLightEntityComponent.generated.h"
 
 #define UE_API COMPONENT_API
 
@@ -18,27 +17,37 @@ class sphere_light_component : public light_component
 
 public:
 
-	// component interface
-	COMPONENT_API virtual void OnAddedToSceneInternal() override;
+	//~Begin light_component interface
+	virtual void PushValuesToLightComponent() override;
+	virtual ESceneGraphLightType GetLightType() const override
+	{
+		return ESceneGraphLightType::Sphere;
+	}
+	//~End light_component interface
 
-	COMPONENT_API double GetIntensity(Eaccessor);
-	COMPONENT_API void SetIntensity(Eaccessor, double InIntensity);
-	
-	COMPONENT_API TOptional<double> GetAttenuationRadius(Eaccessor);
-	COMPONENT_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
+	UE_API virtual void FillLightFragments(FMassLightFragment& OutLight,
+		FMassLightRadianceFragment& OutRadiance,
+		FMassLightInfluenceFragment& OutInfluence,
+		FMassLightAssetsFragment& OutAssets) const override;
 
-	COMPONENT_API double GetSourceRadius(Eaccessor);
-	COMPONENT_API void SetSourceRadius(Eaccessor, double InSourceRadius);
+	UE_API double GetIntensity(Eaccessor);
+	UE_API void SetIntensity(Eaccessor, double InIntensity);
 
-	COMPONENT_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
-	COMPONENT_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
+	UE_API TOptional<double> GetAttenuationRadius(Eaccessor);
+	UE_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
+
+	UE_API double GetSourceRadius(Eaccessor);
+	UE_API void SetSourceRadius(Eaccessor, double InSourceRadius);
+
+	UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
+	UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 
 	/////////////////////////////////////////////////////////////////////////////////
 	// FN1 Internal Extensions BEGIN
 
 #if WITH_EDITOR
-	COMPONENT_API void SetUseInverseSquaredFalloff(bool bUseInverseSquaredFalloff);
-	COMPONENT_API void SetLightFalloffExponent(double InLightFalloffExponent);
+	UE_API void SetUseInverseSquaredFalloff(bool bUseInverseSquaredFalloff);
+	UE_API void SetLightFalloffExponent(double InLightFalloffExponent);
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
@@ -46,17 +55,15 @@ public:
 
 private:
 
-	COMPONENT_API virtual ALightProxyActor* CreateProxyLightActor() override;
-	class UPointLightComponent* GetPointLightComponent_Mutable();
-
 	UE_API void OnRep__Intensity();
-	void UpdateIntensity();
-
 	UE_API void OnRep__AttenuationRadius();
-	void UpdateAttenuationRadius();
-
 	UE_API void OnRep__SourceRadius();
+
+	/** Push property modifications to the presentation */
+	void UpdateIntensity();
+	void UpdateAttenuationRadius();
 	void UpdateSourceRadius();
+	void UpdateFalloff();
 
 	verse::TPtr<double> _Intensity;
 	verse::TPtr<TOptional<double>> _AttenuationRadius;
@@ -73,15 +80,5 @@ private:
 };
 
 }
-
-/** Overriden light proxy actor for sphere light */
-UCLASS(MinimalAPI, Transient)
-class ASphereLightProxyActor : public ALightProxyActor
-{
-	GENERATED_BODY()
-
-public:
-	UE_API ASphereLightProxyActor(const FObjectInitializer& ObjectInitializer);
-};
 
 #undef UE_API

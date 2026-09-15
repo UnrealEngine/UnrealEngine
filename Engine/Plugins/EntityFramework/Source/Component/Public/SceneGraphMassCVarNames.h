@@ -10,6 +10,7 @@ namespace UE::SceneGraphConfig
 {
 	inline constexpr const TCHAR* MassRenderingEnabledCVarName = TEXT("SceneGraph.Mass.Rendering.Enabled");
 	inline constexpr const TCHAR* MassAutoISMRenderingEnabledCVarName = TEXT("SceneGraph.Mass.Rendering.AutoISM.Enabled");
+	inline constexpr const TCHAR* MassLightsRenderingEnabledCVarName = TEXT("SceneGraph.Mass.Rendering.Lights.Enabled");
 	inline constexpr const TCHAR* MassBodyInstancesInitializationEnabledCVarName = TEXT("SceneGraph.Mass.BodyInstancesInitialization.Enabled");
 	inline constexpr const TCHAR* MassCustomPrimitiveDataEnabledCVarName = TEXT("SceneGraph.Mass.CustomPrimitiveData.Enabled");
 	inline constexpr const TCHAR* MassTestCustomPrimitiveDataGridMaterialPathCVarName = TEXT("SceneGraph.Mass.Test.CustomPrimitiveData.GridMaterialPath");

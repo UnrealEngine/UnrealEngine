@@ -1,0 +1,235 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CapsuleLightEntityComponent.h"
+#include "Colors/VerseColor.h"
+#include "DirectionalLightEntityComponent.h"
+#include "Engine/Scene.h"
+#include "Light/MassEngineLightFragments.h"
+#include "LightProxyActor.h"
+#include "Math/Color.h"
+#include "Misc/Optional.h"
+#include "RectLightEntityComponent.h"
+#include "SphereLightEntityComponent.h"
+#include "SpotLightEntityComponent.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+
+#define UE_LIGHT_TEST_ROOT "System.Engine.EntityFramework.Component.Light"
+
+/**
+ * World-free coverage of the light components: the fragments each class publishes on the Mass path, built from its authored values,
+ * and the authored-state rules that hold on both paths.
+ * Entity-level flow, fragments on a live entity and the actor fallback, lives in System.Engine.SceneGraph.Mass.Lights.
+ */
+namespace LightEntityComponentTests
+{
+
+constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+
+template <typename TObjectType>
+TObjectType* NewTransientObject()
+{
+	return NewObject<TObjectType>(GetTransientPackage(), NAME_None, RF_Transient);
+}
+
+/** The fragments a light publishes, filled from a component that is in no scene. */
+struct FFilledLightFragments
+{
+	explicit FFilledLightFragments(const verse::light_component& Light)
+	{
+		Light.FillLightFragments(LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
+	}
+
+	FMassLightFragment LightFragment;
+	FMassLightRadianceFragment RadianceFragment;
+	FMassLightInfluenceFragment InfluenceFragment;
+	FMassLightAssetsFragment AssetsFragment;
+};
+
+} // namespace LightEntityComponentTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentFillFragmentsSpotTest, UE_LIGHT_TEST_ROOT ".FillLightFragments.Spot", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentFillFragmentsSpotTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	verse::spot_light_component* Spot = NewTransientObject<verse::spot_light_component>();
+
+	// Outside a scene the setters only record the value.
+	const FColor Orange(255, 128, 0);
+	Spot->SetColorFilter(Eaccessor{}, verse::Colors::ToColor(Orange));
+	Spot->SetCastShadows(Eaccessor{}, false);
+	Spot->SetSpecularScale(Eaccessor{}, 0.25);
+	Spot->Disable();
+	Spot->SetIntensity(Eaccessor{}, 1234.0);
+	Spot->SetAttenuationRadius(Eaccessor{}, TOptional<double>(750.0));
+	Spot->SetSourceRadius(Eaccessor{}, 12.0);
+	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 60.0);
+	Spot->SetInnerConeAngleDegrees(Eaccessor{}, 20.0);
+#if WITH_EDITOR
+	Spot->SetEnableLightingChannel0(false);
+	Spot->SetEnableLightingChannel1(true);
+	Spot->SetEnableLightShaftBloom(true);
+	Spot->SetBloomScale(0.7);
+	Spot->SetUseInverseSquaredFalloff(false);
+	Spot->SetLightFalloffExponent(3.0);
+#endif // WITH_EDITOR
+
+	const FFilledLightFragments Fragments(*Spot);
+
+	TestTrue(TEXT("LightType"), Fragments.LightFragment.LightType == EMassLightType::Spot);
+	TestFalse(TEXT("bAffectsWorld follows Enabled"), Fragments.LightFragment.bAffectsWorld != 0);
+	TestFalse(TEXT("bCastDynamicShadow"), Fragments.LightFragment.bCastDynamicShadow != 0);
+	TestEqual(TEXT("SourceRadius"), Fragments.LightFragment.SourceRadius, 12.0f);
+	TestEqual(TEXT("A spot publishes no source length"), Fragments.LightFragment.SourceLength, 0.0f);
+	TestEqual(TEXT("InnerConeAngle"), Fragments.LightFragment.InnerConeAngle, 20.0f);
+	TestEqual(TEXT("OuterConeAngle"), Fragments.LightFragment.OuterConeAngle, 60.0f);
+#if WITH_EDITOR
+	TestFalse(TEXT("LightingChannel0"), Fragments.LightFragment.LightingChannels.bChannel0 != 0);
+	TestTrue(TEXT("LightingChannel1"), Fragments.LightFragment.LightingChannels.bChannel1 != 0);
+	TestTrue(TEXT("bEnableLightShaftBloom"), Fragments.LightFragment.bEnableLightShaftBloom != 0);
+	TestEqual(TEXT("BloomScale"), Fragments.LightFragment.BloomScale, 0.7f);
+	TestFalse(TEXT("bUseInverseSquaredFalloff"), Fragments.LightFragment.bUseInverseSquaredFalloff != 0);
+	TestEqual(TEXT("LightFalloffExponent"), Fragments.LightFragment.LightFalloffExponent, 3.0f);
+#endif // WITH_EDITOR
+
+	TestEqual(TEXT("Intensity"), Fragments.RadianceFragment.Intensity, 1234.0f);
+	TestTrue(TEXT("Candelas, like the proxy actor light components"), Fragments.RadianceFragment.IntensityUnits == ELightUnits::Candelas);
+	TestEqual(TEXT("LightColor is the linear conversion of the filter"), Fragments.RadianceFragment.LightColor, FLinearColor(Orange));
+	TestEqual(TEXT("SpecularScale"), Fragments.RadianceFragment.SpecularScale, 0.25f);
+
+	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 750.0f);
+
+	Spot->SetAttenuationRadius(Eaccessor{}, TOptional<double>());
+	TestEqual(TEXT("Unset AttenuationRadius"), FFilledLightFragments(*Spot).InfluenceFragment.AttenuationRadius, verse::light_component::UnsetAttenuationRadius);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentFillFragmentsSphereTest, UE_LIGHT_TEST_ROOT ".FillLightFragments.Sphere", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentFillFragmentsSphereTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	verse::sphere_light_component* Sphere = NewTransientObject<verse::sphere_light_component>();
+	Sphere->SetIntensity(Eaccessor{}, 500.0);
+	Sphere->SetAttenuationRadius(Eaccessor{}, TOptional<double>(300.0));
+	Sphere->SetSourceRadius(Eaccessor{}, 8.0);
+#if WITH_EDITOR
+	Sphere->SetUseInverseSquaredFalloff(false);
+	Sphere->SetLightFalloffExponent(2.0);
+#endif // WITH_EDITOR
+
+	const FFilledLightFragments Fragments(*Sphere);
+
+	TestTrue(TEXT("A sphere presents as a point light"), Fragments.LightFragment.LightType == EMassLightType::Point);
+	TestTrue(TEXT("An enabled light affects the world"), Fragments.LightFragment.bAffectsWorld != 0);
+	TestEqual(TEXT("SourceRadius"), Fragments.LightFragment.SourceRadius, 8.0f);
+	TestEqual(TEXT("A sphere publishes no source length"), Fragments.LightFragment.SourceLength, 0.0f);
+#if WITH_EDITOR
+	TestFalse(TEXT("bUseInverseSquaredFalloff"), Fragments.LightFragment.bUseInverseSquaredFalloff != 0);
+	TestEqual(TEXT("LightFalloffExponent"), Fragments.LightFragment.LightFalloffExponent, 2.0f);
+#endif // WITH_EDITOR
+	TestEqual(TEXT("Intensity"), Fragments.RadianceFragment.Intensity, 500.0f);
+	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 300.0f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentFillFragmentsCapsuleTest, UE_LIGHT_TEST_ROOT ".FillLightFragments.Capsule", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentFillFragmentsCapsuleTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	verse::capsule_light_component* Capsule = NewTransientObject<verse::capsule_light_component>();
+	Capsule->SetIntensity(Eaccessor{}, 250.0);
+	Capsule->SetAttenuationRadius(Eaccessor{}, TOptional<double>(400.0));
+	Capsule->SetSourceRadius(Eaccessor{}, 4.0);
+	Capsule->SetSourceLength(Eaccessor{}, 50.0);
+
+	const FFilledLightFragments Fragments(*Capsule);
+
+	TestTrue(TEXT("A capsule presents as a point light"), Fragments.LightFragment.LightType == EMassLightType::Point);
+	TestEqual(TEXT("SourceRadius"), Fragments.LightFragment.SourceRadius, 4.0f);
+	TestEqual(TEXT("SourceLength"), Fragments.LightFragment.SourceLength, 50.0f);
+	TestEqual(TEXT("Intensity"), Fragments.RadianceFragment.Intensity, 250.0f);
+	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 400.0f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentFillFragmentsRectTest, UE_LIGHT_TEST_ROOT ".FillLightFragments.Rect", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentFillFragmentsRectTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	verse::rect_light_component* Rect = NewTransientObject<verse::rect_light_component>();
+	Rect->SetIntensity(Eaccessor{}, 300.0);
+	Rect->SetAttenuationRadius(Eaccessor{}, TOptional<double>(450.0));
+	Rect->SetSourceWidth(Eaccessor{}, 48.0);
+	Rect->SetSourceHeight(Eaccessor{}, 32.0);
+	Rect->SetBarnDoorAngleDegrees(Eaccessor{}, 45.0);
+	Rect->SetBarnDoorLength(Eaccessor{}, 35.0);
+
+	const FFilledLightFragments Fragments(*Rect);
+
+	TestTrue(TEXT("LightType"), Fragments.LightFragment.LightType == EMassLightType::Rect);
+	TestEqual(TEXT("SourceWidth"), Fragments.LightFragment.SourceWidth, 48.0f);
+	TestEqual(TEXT("SourceHeight"), Fragments.LightFragment.SourceHeight, 32.0f);
+	TestEqual(TEXT("BarnDoorAngle"), Fragments.LightFragment.BarnDoorAngle, 45.0f);
+	TestEqual(TEXT("BarnDoorLength"), Fragments.LightFragment.BarnDoorLength, 35.0f);
+	TestEqual(TEXT("Intensity"), Fragments.RadianceFragment.Intensity, 300.0f);
+	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 450.0f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentSpotConeConstraintTest, UE_LIGHT_TEST_ROOT ".SpotConeConstraint", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentSpotConeConstraintTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	verse::spot_light_component* Spot = NewTransientObject<verse::spot_light_component>();
+
+	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 30.0);
+	Spot->SetInnerConeAngleDegrees(Eaccessor{}, 45.0);
+	TestEqual(TEXT("Outer follows inner"), Spot->GetOuterConeAngleDegrees(Eaccessor{}), 45.0);
+
+	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 10.0);
+	TestEqual(TEXT("Inner follows outer"), Spot->GetInnerConeAngleDegrees(Eaccessor{}), 10.0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentLightTypesTest, UE_LIGHT_TEST_ROOT ".LightTypes", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentLightTypesTest::RunTest(const FString& Parameters)
+{
+	using namespace LightEntityComponentTests;
+
+	TestTrue(TEXT("Directional"), NewTransientObject<verse::directional_light_component>()->GetLightType() == ESceneGraphLightType::Directional);
+	TestTrue(TEXT("Sphere"), NewTransientObject<verse::sphere_light_component>()->GetLightType() == ESceneGraphLightType::Sphere);
+	TestTrue(TEXT("Capsule"), NewTransientObject<verse::capsule_light_component>()->GetLightType() == ESceneGraphLightType::Capsule);
+	TestTrue(TEXT("Spot"), NewTransientObject<verse::spot_light_component>()->GetLightType() == ESceneGraphLightType::Spot);
+	TestTrue(TEXT("Rect"), NewTransientObject<verse::rect_light_component>()->GetLightType() == ESceneGraphLightType::Rect);
+
+	for (uint8 LightTypeIndex = 0; LightTypeIndex < static_cast<uint8>(ESceneGraphLightType::Num); ++LightTypeIndex)
+	{
+		TestNotNull(TEXT("Every light type has a proxy actor class"), ALightProxyActor::GetProxyActorClass(static_cast<ESceneGraphLightType>(LightTypeIndex)).Get());
+	}
+	TestTrue(TEXT("Sphere and capsule share the point light proxy"),
+		ALightProxyActor::GetProxyActorClass(ESceneGraphLightType::Sphere) == APointLightProxyActor::StaticClass()
+		&& ALightProxyActor::GetProxyActorClass(ESceneGraphLightType::Capsule) == APointLightProxyActor::StaticClass());
+	TestTrue(TEXT("Spot proxy"), ALightProxyActor::GetProxyActorClass(ESceneGraphLightType::Spot) == ASpotLightProxyActor::StaticClass());
+	TestTrue(TEXT("Rect proxy"), ALightProxyActor::GetProxyActorClass(ESceneGraphLightType::Rect) == ARectLightProxyActor::StaticClass());
+	TestTrue(TEXT("Directional proxy"), ALightProxyActor::GetProxyActorClass(ESceneGraphLightType::Directional) == ADirectionalLightProxyActor::StaticClass());
+
+	return true;
+}
+
+#undef UE_LIGHT_TEST_ROOT
+
+#endif // WITH_DEV_AUTOMATION_TESTS

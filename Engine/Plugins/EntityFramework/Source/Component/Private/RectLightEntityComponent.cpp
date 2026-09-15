@@ -1,35 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RectLightEntityComponent.h"
+
 #include "Components/RectLightComponent.h"
-#include "LightEntityComponent_Internal.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Misc/NotNull.h"
 #include "TransformEntityComponent.h"
-#include "Engine/Scene.h"
 
 #include "SceneGraph.rect_light_component.gen.ipp"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RectLightEntityComponent)
 
 namespace verse
 {
 	RECT_LIGHT_COMPONENT_IMPL();
 
-	ALightProxyActor* rect_light_component::CreateProxyLightActor()
+	void rect_light_component::PushValuesToLightComponent()
 	{
-		return LightEntityComponentInternal::SpawnDerivedLightProxyActor<ARectLightProxyActor>(GetWorldChecked());
-	}
-
-	void rect_light_component::OnAddedToSceneInternal()
-	{
-		Super::OnAddedToSceneInternal();
-
+		Super::PushValuesToLightComponent();
 		UpdateIntensity();
 		UpdateAttenuationRadius();
 		UpdateSourceWidth();
 		UpdateSourceHeight();
 		UpdateBarnDoorAngleDegrees();
 		UpdateBarnDoorLength();
-		//UpdateSourceTexture();
+	}
+
+	void rect_light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const
+	{
+		Super::FillLightFragments(OutLight, OutRadiance, OutInfluence, OutAssets);
+
+		OutLight.LightType = EMassLightType::Rect;
+		OutLight.SourceWidth = static_cast<float>(_SourceWidth.Get());
+		OutLight.SourceHeight = static_cast<float>(_SourceHeight.Get());
+		OutLight.BarnDoorAngle = static_cast<float>(_BarnDoorAngleDegrees.Get());
+		OutLight.BarnDoorLength = static_cast<float>(_BarnDoorLength.Get());
+		OutRadiance.Intensity = static_cast<float>(_Intensity.Get());
+		OutInfluence.AttenuationRadius = static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 	}
 
 	// Intensity
@@ -52,10 +58,10 @@ namespace verse
 
 	void rect_light_component::UpdateIntensity()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetIntensity(_Intensity.Get());
-		}
+			RectLight->SetIntensity(static_cast<float>(_Intensity.Get()));
+		});
 	}
 
 	// AttenuationRadius
@@ -68,6 +74,7 @@ namespace verse
 	void rect_light_component::SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius)
 	{
 		_AttenuationRadius.Set(InAttenuationRadius, this);
+		UpdateAttenuationRadius();
 	}
 
 	void rect_light_component::OnRep__AttenuationRadius()
@@ -77,10 +84,10 @@ namespace verse
 
 	void rect_light_component::UpdateAttenuationRadius()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetAttenuationRadius(_AttenuationRadius.Get().Get(10000.0f));
-		}
+			RectLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
+		});
 	}
 
 	// Source Width
@@ -103,13 +110,13 @@ namespace verse
 
 	void rect_light_component::UpdateSourceWidth()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetSourceWidth(_SourceWidth.Get());
-		}
+			RectLight->SetSourceWidth(static_cast<float>(_SourceWidth.Get()));
+		});
 	}
 
-	// Source Width
+	// Source Height
 
 	double rect_light_component::GetSourceHeight(Eaccessor)
 	{
@@ -129,10 +136,10 @@ namespace verse
 
 	void rect_light_component::UpdateSourceHeight()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetSourceHeight(_SourceHeight.Get());
-		}
+			RectLight->SetSourceHeight(static_cast<float>(_SourceHeight.Get()));
+		});
 	}
 
 	// Barndoor Angle
@@ -155,10 +162,10 @@ namespace verse
 
 	void rect_light_component::UpdateBarnDoorAngleDegrees()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetBarnDoorAngle(_BarnDoorAngleDegrees.Get());
-		}
+			RectLight->SetBarnDoorAngle(static_cast<float>(_BarnDoorAngleDegrees.Get()));
+		});
 	}
 
 	// Barndoor Length
@@ -181,10 +188,10 @@ namespace verse
 
 	void rect_light_component::UpdateBarnDoorLength()
 	{
-		if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
 		{
-			RectLightComponent->SetBarnDoorLength(_BarnDoorLength.Get());
-		}
+			RectLight->SetBarnDoorLength(static_cast<float>(_BarnDoorLength.Get()));
+		});
 	}
 
 	// SourceTexture
@@ -203,25 +210,6 @@ namespace verse
 	//void rect_light_component::OnRep__SourceTexture()
 	//{
 	//	UpdateSourceTexture();
-	//}
-	//
-	//void rect_light_component::UpdateSourceTexture()
-	//{
-	//	if (URectLightComponent* RectLightComponent = Cast<URectLightComponent>(GetProxyLightComponent_Mutable()))
-	//	{
-	//		if (_SourceTexture.Get().IsSet())
-	//		{
-	//			const FSoftObjectPath& SoftObjectPath = _SourceTexture.Get().GetValue()->GetSoftObjectPtr().ToSoftObjectPath();
-	//			TSoftObjectPtr<UTexture2D> SoftTexturePtr = TSoftObjectPtr<UTexture2D>(SoftObjectPath);
-	//
-	//			RectLightComponent->SetSourceTexture(SoftTexturePtr.Get());
-	//		}
-	//		else
-	//		{
-	//			RectLightComponent->SetSourceTexture(nullptr);
-	//		}
-	//		
-	//	}
 	//}
 
 	void rect_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
@@ -248,16 +236,5 @@ namespace verse
 		{
 			OutBoundedBox = FBoundedBox();
 		}
-	}
-}
-
-// Proxy actor
-ARectLightProxyActor::ARectLightProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass(LightComponentName, URectLightComponent::StaticClass()))
-{
-	// Set defaults on the proxy components
-	if (URectLightComponent* LightComp = Cast<URectLightComponent>(GetLightComponent_Mutable()))
-	{
-		LightComp->SetIntensityUnits(ELightUnits::Candelas);
 	}
 }

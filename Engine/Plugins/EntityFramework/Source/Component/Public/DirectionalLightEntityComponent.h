@@ -2,49 +2,54 @@
 
 #pragma once
 
+#include "Colors/VerseColor.h"
 #include "LightEntityComponent.h"
 #include "Math/Color.h"
-#include "Colors/VerseColor.h"
 
 #include "SceneGraph.directional_light_component.gen.h"
 
-#include "DirectionalLightEntityComponent.generated.h"
-
 #define UE_API COMPONENT_API
-
-class UDirectionalLightComponent;
 
 namespace verse
 {
+	/** Directional lights always present through a proxy actor: MassEngine has no directional light type. */
 	class directional_light_component : public light_component
 	{
 		DIRECTIONAL_LIGHT_COMPONENT_DEF();
 
 	public:
 
-		/** Notification called then the component owner entity was added to a world */
-		COMPONENT_API virtual void OnAddedToSceneInternal() override;
+		//~Begin component interface
+		UE_API virtual void OnAddedToSceneInternal() override;
+		//~End component interface
 
-		COMPONENT_API double GetIlluminance(Eaccessor);
-		COMPONENT_API void SetIlluminance(Eaccessor, double InIlluminance);
+		//~Begin light_component interface
+		virtual ESceneGraphLightType GetLightType() const override
+		{
+			return ESceneGraphLightType::Directional;
+		}
+		//~End light_component interface
 
-		COMPONENT_API double GetSourceAngleDegrees(Eaccessor);
-		COMPONENT_API void SetSourceAngleDegrees(Eaccessor, double InSourceAngleDegrees);
+		UE_API double GetIlluminance(Eaccessor);
+		UE_API void SetIlluminance(Eaccessor, double InIlluminance);
+
+		UE_API double GetSourceAngleDegrees(Eaccessor);
+		UE_API void SetSourceAngleDegrees(Eaccessor, double InSourceAngleDegrees);
 
 		/////////////////////////////////////////////////////////////////////////////////
 		// FN1 Internal Extensions BEGIN
 
 #if WITH_EDITOR
-		COMPONENT_API void SetDynamicShadowDistance(double InDynamicShadowDistance);
-		COMPONENT_API void SetNumDynamicShadowCascades(int64 InNumDynamicShadowCascades);
-		COMPONENT_API void SetCascadeDistributionExponent(double InCascadeDistributionExponent);
-		COMPONENT_API void SetCascadeTransitionFraction(double InCascadeTransitionFraction);
-		COMPONENT_API void SetCascadeDistanceFadeoutFraction(double InCascadeDistanceFadeoutFraction);
-		COMPONENT_API void SetFarShadowCascadeCount(int64 InFarShadowCascadeCount);
-		COMPONENT_API void SetFarShadowDistance(double InFarShadowDistance);
-		COMPONENT_API void SetEnableLightShaftOcclusion(bool bEnableLightShaftOcclusion);
-		COMPONENT_API void SetOcclusionMaskDarkness(double InOcclusionMaskDarkness);
-		COMPONENT_API void SetOcclusionDepthRange(double InOcclusionDepthRange);
+		UE_API void SetDynamicShadowDistance(double InDynamicShadowDistance);
+		UE_API void SetNumDynamicShadowCascades(int64 InNumDynamicShadowCascades);
+		UE_API void SetCascadeDistributionExponent(double InCascadeDistributionExponent);
+		UE_API void SetCascadeTransitionFraction(double InCascadeTransitionFraction);
+		UE_API void SetCascadeDistanceFadeoutFraction(double InCascadeDistanceFadeoutFraction);
+		UE_API void SetFarShadowCascadeCount(int64 InFarShadowCascadeCount);
+		UE_API void SetFarShadowDistance(double InFarShadowDistance);
+		UE_API void SetEnableLightShaftOcclusion(bool bEnableLightShaftOcclusion);
+		UE_API void SetOcclusionMaskDarkness(double InOcclusionMaskDarkness);
+		UE_API void SetOcclusionDepthRange(double InOcclusionDepthRange);
 #endif // WITH_EDITOR
 
 		// FN1 Internal Extensions END
@@ -52,14 +57,13 @@ namespace verse
 
 	private:
 
-		COMPONENT_API virtual ALightProxyActor* CreateProxyLightActor() override;
-		UDirectionalLightComponent* GetDirectionalLightComponent_Mutable();
-
 		UE_API void OnRep__Illuminance();
-		void UpdateIlluminance();
-
 		UE_API void OnRep__SourceAngleDegrees();
+
+		/** Push property modifications to the proxy */
+		void UpdateIlluminance();
 		void UpdateSourceAngleDegrees();
+		void UpdateShadowAndOcclusionSettings();
 
 		verse::TPtr<double> _Illuminance;
 		verse::TPtr<double> _SourceAngleDegrees;
@@ -82,15 +86,5 @@ namespace verse
 		/////////////////////////////////////////////////////////////////////////////////
 	};
 }
-
-/** Overriden light proxy actor for directional light */
-UCLASS(MinimalAPI, Transient)
-class ADirectionalLightProxyActor : public ALightProxyActor
-{
-	GENERATED_BODY()
-
-public:
-	UE_API ADirectionalLightProxyActor(const FObjectInitializer& ObjectInitializer);
-};
 
 #undef UE_API

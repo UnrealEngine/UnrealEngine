@@ -6,8 +6,6 @@
 
 #include "SceneGraph.capsule_light_component.gen.h"
 
-#include "CapsuleLightEntityComponent.generated.h"
-
 #define UE_API COMPONENT_API
 
 namespace verse {
@@ -18,35 +16,42 @@ class capsule_light_component : public light_component
 
 public:
 
-	/// component interface
-	COMPONENT_API virtual void OnAddedToSceneInternal() override;
+	//~Begin light_component interface
+	virtual void PushValuesToLightComponent() override;
+	virtual ESceneGraphLightType GetLightType() const override
+	{
+		return ESceneGraphLightType::Capsule;
+	}
+	//~End light_component interface
 
-	COMPONENT_API double GetIntensity(Eaccessor);
-	COMPONENT_API void SetIntensity(Eaccessor, double InIntensity);
-	
-	COMPONENT_API TOptional<double> GetAttenuationRadius(Eaccessor);
-	COMPONENT_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
+	UE_API virtual void FillLightFragments(FMassLightFragment& OutLight,
+		FMassLightRadianceFragment& OutRadiance,
+		FMassLightInfluenceFragment& OutInfluence,
+		FMassLightAssetsFragment& OutAssets) const override;
 
-	COMPONENT_API double GetSourceRadius(Eaccessor);
-	COMPONENT_API void SetSourceRadius(Eaccessor, double InSourceRadius);
+	UE_API double GetIntensity(Eaccessor);
+	UE_API void SetIntensity(Eaccessor, double InIntensity);
 
-	COMPONENT_API double GetSourceLength(Eaccessor);
-	COMPONENT_API void SetSourceLength(Eaccessor, double InSourceLength);
+	UE_API TOptional<double> GetAttenuationRadius(Eaccessor);
+	UE_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
+
+	UE_API double GetSourceRadius(Eaccessor);
+	UE_API void SetSourceRadius(Eaccessor, double InSourceRadius);
+
+	UE_API double GetSourceLength(Eaccessor);
+	UE_API void SetSourceLength(Eaccessor, double InSourceLength);
 
 private:
 
-	COMPONENT_API virtual ALightProxyActor* CreateProxyLightActor() override;
-
 	UE_API void OnRep__Intensity();
-	void UpdateIntensity();
-
 	UE_API void OnRep__AttenuationRadius();
-	void UpdateAttenuationRadius();
-
 	UE_API void OnRep__SourceRadius();
-	void UpdateSourceRadius();
-
 	UE_API void OnRep__SourceLength();
+
+	/** Push property modifications to the presentation */
+	void UpdateIntensity();
+	void UpdateAttenuationRadius();
+	void UpdateSourceRadius();
 	void UpdateSourceLength();
 
 	verse::TPtr<double> _Intensity;
@@ -56,15 +61,5 @@ private:
 };
 
 }
-
-/** Overriden light proxy actor for point light */
-UCLASS(MinimalAPI, Transient)
-class APointLightProxyActor : public ALightProxyActor
-{
-	GENERATED_BODY()
-
-public:
-	UE_API APointLightProxyActor(const FObjectInitializer& ObjectInitializer);
-};
 
 #undef UE_API

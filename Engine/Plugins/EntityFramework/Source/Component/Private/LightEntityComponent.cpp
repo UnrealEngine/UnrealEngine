@@ -4,28 +4,85 @@
 
 #include "Assets/AssetTypes.h"
 #include "Colors/VerseColor.h"
+#include "Components/LightComponent.h"
+#include "Engine/Level.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureLightProfile.h"
+#include "Engine/World.h"
 #include "Entity.h"
-#include "EntityTypedElementSupport.h"
+#include "EntityMassHelper.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
+#include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "Light/MassEngineLightFragments.h"
+#include "LightProxyActor.h"
 #include "Logging/MessageLog.h"
+#include "MassEngineTypes.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/NotNull.h"
+#include "SceneGraphMassCVarNames.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "TransformEntityComponent.h"
+#include "UObject/Class.h"
+#include "UObject/PropertyPortFlags.h"
 #include "VerseVM/VVMNames.h"
 
 #include "SceneGraph.light_component.gen.ipp"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(LightEntityComponent)
 
 #define LOCTEXT_NAMESPACE "light_component"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLightEntity, Log, All);
 
-namespace verse 
+namespace UE::SceneGraphConfig
+{
+	static bool bMassLightsRenderingEnabled = false;
+
+	static FAutoConsoleVariableRef CVarMassLightsRenderingEnabled(
+		MassLightsRenderingEnabledCVarName, bMassLightsRenderingEnabled,
+		TEXT("Present SceneGraph local lights (sphere, capsule, spot, rect) through Mass light entities instead of proxy actors. ")
+		TEXT("Applies to lights initialized after the change, in game worlds only."));
+} // UE::SceneGraphConfig
+
+namespace verse
 {
 	LIGHT_COMPONENT_IMPL();
+
+	/** The fragments and the const shared assets as last handed to Mass. */
+	struct light_component::FPublishedLightFragments
+	{
+		FMassLightFragment Light;
+		FMassLightRadianceFragment Radiance;
+		FMassLightInfluenceFragment Influence;
+		FMassLightAssetsFragment Assets;
+	};
+
+	light_component::light_component() = default;
+	light_component::~light_component() = default;
+
+	bool light_component::ShouldPresentThroughMass() const
+	{
+		// EMassLightType has no directional entry: a directional light is a single-instance scene feature, not a per-entity one.
+		if (!UE::SceneGraphConfig::bMassLightsRenderingEnabled || GetLightType() == ESceneGraphLightType::Directional || !UE::SceneGraphAPI::Mass::IsMassEnabled())
+		{
+			return false;
+		}
+
+		// A level-loaded entity initializes before AddedToScene assigns its world, so fall back to its level.
+		// OwningWorld, not the outer: a streamed sublevel is outered to its own package world, which has no net driver.
+		const UWorld* World = GetWorld();
+		if (!World)
+		{
+			if (const ULevel* Level = GetTypedOuter<ULevel>())
+			{
+				World = Level->OwningWorld ? Level->OwningWorld.Get() : Level->GetTypedOuter<UWorld>();
+			}
+		}
+
+		// Editor worlds keep selection and the light sprite on the proxy actor, and a dedicated server has no scene to light.
+		return World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
+	}
 
 	void light_component::OnInitializedInternal()
 	{
@@ -33,10 +90,25 @@ namespace verse
 
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This light component is expecting a transform component"));
+
+		bPresentsThroughMass = ShouldPresentThroughMass();
+		if (bPresentsThroughMass)
+		{
+			// Publishing before the entity is built folds the fragments into its creation instead of a later archetype move.
+			// The assets are resolved now, ahead of scene entry, so this first publish already carries them.
+			LoadPresentationAssets();
+			PublishedLightFragments = MakeUnique<FPublishedLightFragments>();
+			FPublishedLightFragments& Fragments = *PublishedLightFragments;
+			FillLightFragments(Fragments.Light, Fragments.Radiance, Fragments.Influence, Fragments.Assets);
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Light, Fragments.Radiance, Fragments.Influence);
+			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+		}
 	}
 
 	void light_component::OnUninitializingInternal()
 	{
+		PublishedLightFragments.Reset();
+		bPresentsThroughMass = false;
 		TransformComponent.Reset();
 
 		Super::OnUninitializingInternal();
@@ -46,56 +118,24 @@ namespace verse
 	{
 		Super::OnAddedToSceneInternal();
 
-		// Consumes the finalized entity transform right after the TransformComputation graph
+		if (bPresentsThroughMass)
+		{
+			// The fragments were published at initialization, and the SceneGraph transform flush writes FTransformFragment.
+			// Disabling SceneGraph.CreateMassEntity in between leaves the light with neither fragments nor a proxy actor.
+			ensureMsgf(UE::SceneGraphAPI::Mass::IsMassEnabled()
+				, TEXT("SceneGraph.CreateMassEntity was disabled after light '%s' chose its Mass presentation")
+				, *GetPathName());
+			return;
+		}
+
+		// Consumes the finalized entity transform right after the TransformComputation graph.
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
 		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 
-		LightProxy = CreateProxyLightActor();
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
-		{
-			LightComponent->SetCastShadows(_CastShadows.Get());
-			LightComponent->SetLightColor(verse::Colors::ToFColor(_ColorFilter.Get()));
-			LightComponent->SetSpecularScale(_SpecularScale.Get());
-			LightComponent->SetDiffuseScale(_DiffuseScale.Get());
-			LightComponent->SetVisibility(Enabled.Get());
-
-			/////////////////////////////////////////////////////////////////////////////////
-			// FN1 Internal Extensions BEGIN
-
-			LightComponent->SetLightingChannels(EnableLightingChannel0.Get(), EnableLightingChannel1.Get(), EnableLightingChannel2.Get());
-			LightComponent->SetAffectGlobalIllumination(AffectGlobalIllumination.Get());
-			LightComponent->SetIndirectLightingIntensity(IndirectLightingIntensity.Get());
-			LightComponent->SetVolumetricScatteringIntensity(VolumetricScatteringIntensity.Get());
-			LightComponent->SetCastVolumetricShadow(CastVolumetricShadow.Get());
-			LightComponent->SetEnableLightShaftBloom(EnableLightShaftBloom.Get());
-			LightComponent->SetBloomScale(BloomScale.Get());
-			LightComponent->SetBloomThreshold(BloomThreshold.Get());
-			LightComponent->SetBloomMaxBrightness(BloomMaxBrightness.Get());
-			LightComponent->SetBloomTint(Colors::ToFColor(BloomTint.Get()));
-
-			UpdateLightFunctionMaterial();
-			LightComponent->SetLightFunctionScale(VerseSpatialMath::ToScalarFVector(LightFunctionScale.Get()));
-			LightComponent->SetLightFunctionFadeDistance(LightFunctionFadeDistance.Get());
-			LightComponent->SetLightFunctionDisabledBrightness(LightFunctionDisabledBrightness.Get());
-
-			UpdateIESProfileTexture();
-			LightComponent->SetUseIESBrightness(UseIESIntensity.Get());
-			LightComponent->SetIESBrightnessScale(IESIntensityScale.Get());
-
-			// FN1 Internal Extensions END
-			/////////////////////////////////////////////////////////////////////////////////
-
-			LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
-#if WITH_EDITOR
-			LightProxy->SelectionEntity = Entity;
-#endif // WITH_EDITOR
-		}
-		else
-		{
-			UE_LOGF(LogLightEntity, Error, "LightProxyActor for LightEntityComponent %ls failed to be created!", *GetFName().ToString());
-		}
+		LoadPresentationAssets();
+		SpawnLightProxy();
+		PushValuesToLightComponent();
 	}
 
 	void light_component::OnRemovingFromSceneInternal()
@@ -105,11 +145,23 @@ namespace verse
 			FExecutionManager::Get().Unregister(UpdateTransformConnector);
 		}
 
-		if (LightProxy)
+		if (bPresentsThroughMass)
 		{
-			GetWorldChecked()->DestroyActor(LightProxy.Get());
-			LightProxy = nullptr;
+			// Serves the component-only removal, where the entity stays: stripping the authored fragments dispatches the light destroy observers, which release the proxy.
+			// When the whole entity leaves, entity::RemovingFromScene has already marked its Mass entity pending destroy, so this call is a no-op.
+			// DestroyMassEntity then releases the proxy.
+			if (entity* OwningEntity = GetEntity())
+			{
+				UE::SceneGraphAPI::Mass::RemoveElements<FMassLightFragment, FMassLightRadianceFragment, FMassLightInfluenceFragment, FMassLightAssetsFragment>(OwningEntity);
+			}
+			// A setter arriving before the entity leaves the scene must not republish onto the stripped entity.
+			PublishedLightFragments.Reset();
 		}
+		else if (IsValid(LightProxy))
+		{
+			GetWorldChecked()->DestroyActor(LightProxy);
+		}
+		LightProxy = nullptr;
 
 #if WITH_EDITOR
 		if (SelectedCorrespondingActor && SelectedCorrespondingActor->IsUnreachable())
@@ -119,6 +171,177 @@ namespace verse
 #endif	// WITH_EDITOR
 
 		Super::OnRemovingFromSceneInternal();
+	}
+
+	void light_component::SpawnLightProxy()
+	{
+		check(!LightProxy);
+
+		FActorSpawnParameters SpawnParameters;
+		// Keeps the proxy out of undo/redo.
+		SpawnParameters.ObjectFlags = RF_Transient;
+#if WITH_EDITOR
+		SpawnParameters.bHideFromSceneOutliner = true;
+		SpawnParameters.bTemporaryEditorActor = true;
+#endif // WITH_EDITOR
+
+		LightProxy = GetWorldChecked()->SpawnActor<ALightProxyActor>(ALightProxyActor::GetProxyActorClass(GetLightType()), SpawnParameters);
+		ULightComponent* ProxyLightComponent = GetProxyLightComponent_Mutable();
+		if (!ProxyLightComponent)
+		{
+			UE_LOGF(LogLightEntity, Error, "Light proxy actor for %ls failed to spawn", *GetFName().ToString());
+			return;
+		}
+
+		ProxyLightComponent->SetCastShadows(_CastShadows.Get());
+		ProxyLightComponent->SetLightColor(Colors::ToFColor(_ColorFilter.Get()));
+		ProxyLightComponent->SetSpecularScale(static_cast<float>(_SpecularScale.Get()));
+		ProxyLightComponent->SetDiffuseScale(static_cast<float>(_DiffuseScale.Get()));
+		ProxyLightComponent->SetVisibility(Enabled.Get());
+
+		ProxyLightComponent->SetLightingChannels(EnableLightingChannel0.Get(), EnableLightingChannel1.Get(), EnableLightingChannel2.Get());
+		ProxyLightComponent->SetAffectGlobalIllumination(AffectGlobalIllumination.Get());
+		ProxyLightComponent->SetIndirectLightingIntensity(static_cast<float>(IndirectLightingIntensity.Get()));
+		ProxyLightComponent->SetVolumetricScatteringIntensity(static_cast<float>(VolumetricScatteringIntensity.Get()));
+		ProxyLightComponent->SetCastVolumetricShadow(CastVolumetricShadow.Get());
+		ProxyLightComponent->SetEnableLightShaftBloom(EnableLightShaftBloom.Get());
+		ProxyLightComponent->SetBloomScale(static_cast<float>(BloomScale.Get()));
+		ProxyLightComponent->SetBloomThreshold(static_cast<float>(BloomThreshold.Get()));
+		ProxyLightComponent->SetBloomMaxBrightness(static_cast<float>(BloomMaxBrightness.Get()));
+		ProxyLightComponent->SetBloomTint(Colors::ToFColor(BloomTint.Get()));
+
+		ProxyLightComponent->SetLightFunctionMaterial(GetLoadedLightFunctionMaterial());
+		ProxyLightComponent->SetLightFunctionScale(VerseSpatialMath::ToScalarFVector(LightFunctionScale.Get()));
+		ProxyLightComponent->SetLightFunctionFadeDistance(static_cast<float>(LightFunctionFadeDistance.Get()));
+		ProxyLightComponent->SetLightFunctionDisabledBrightness(static_cast<float>(LightFunctionDisabledBrightness.Get()));
+
+		ProxyLightComponent->SetIESTexture(GetLoadedIESProfileTexture());
+		ProxyLightComponent->SetUseIESBrightness(UseIESIntensity.Get());
+		ProxyLightComponent->SetIESBrightnessScale(static_cast<float>(IESIntensityScale.Get()));
+
+		LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
+#if WITH_EDITOR
+		LightProxy->SetSelectionEntity(GetEntity());
+#endif // WITH_EDITOR
+	}
+
+	void light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const
+	{
+		// Enabled folds into bAffectsWorld: a disabled light keeps its fragments and never reaches the scene.
+		OutLight.bAffectsWorld = Enabled.Get();
+		OutLight.bCastDynamicShadow = _CastShadows.Get();
+		OutLight.bCastVolumetricShadow = CastVolumetricShadow.Get();
+		OutLight.bAffectGlobalIllumination = AffectGlobalIllumination.Get();
+		OutLight.LightingChannels.bChannel0 = EnableLightingChannel0.Get();
+		OutLight.LightingChannels.bChannel1 = EnableLightingChannel1.Get();
+		OutLight.LightingChannels.bChannel2 = EnableLightingChannel2.Get();
+		OutLight.bUseIESBrightness = UseIESIntensity.Get();
+		OutLight.IESBrightnessScale = static_cast<float>(IESIntensityScale.Get());
+		OutLight.LightFunctionScale = VerseSpatialMath::ToScalarFVector(LightFunctionScale.Get());
+		OutLight.LightFunctionFadeDistance = static_cast<float>(LightFunctionFadeDistance.Get());
+		OutLight.LightFunctionDisabledBrightness = static_cast<float>(LightFunctionDisabledBrightness.Get());
+		OutLight.bEnableLightShaftBloom = EnableLightShaftBloom.Get();
+		OutLight.BloomScale = static_cast<float>(BloomScale.Get());
+		OutLight.BloomThreshold = static_cast<float>(BloomThreshold.Get());
+		OutLight.BloomMaxBrightness = static_cast<float>(BloomMaxBrightness.Get());
+		OutLight.BloomTint = Colors::ToFColor(BloomTint.Get());
+
+		// The same sRGB to linear conversion ULightComponent::SetLightColor applies on the actor path.
+		OutRadiance.LightColor = FLinearColor(Colors::ToFColor(_ColorFilter.Get()));
+		OutRadiance.IntensityUnits = LocalLightIntensityUnits;
+		OutRadiance.IndirectLightingScale = static_cast<float>(IndirectLightingIntensity.Get());
+		OutRadiance.VolumetricScatteringIntensity = static_cast<float>(VolumetricScatteringIntensity.Get());
+		OutRadiance.SpecularScale = static_cast<float>(_SpecularScale.Get());
+		OutRadiance.DiffuseScale = static_cast<float>(_DiffuseScale.Get());
+
+		OutAssets.IESTexture = GetLoadedIESProfileTexture();
+		OutAssets.LightFunctionMaterial = GetLoadedLightFunctionMaterial();
+	}
+
+	void light_component::PublishLightFragments()
+	{
+		if (!PublishedLightFragments)
+		{
+			return;
+		}
+
+		FPublishedLightFragments Fragments;
+		FillLightFragments(Fragments.Light, Fragments.Radiance, Fragments.Influence, Fragments.Assets);
+
+		// Unchanged values stop here, as ULightComponent's setters stop them on the actor path.
+		// The cold fragment is compared through reflection (FLightingChannels has no equality); the three the flicker path touches compare memberwise.
+		const bool bLightChanged = !FMassLightFragment::StaticStruct()->CompareScriptStruct(&PublishedLightFragments->Light, &Fragments.Light, PPF_None);
+		const bool bRadianceChanged = PublishedLightFragments->Radiance != Fragments.Radiance;
+		const bool bInfluenceChanged = PublishedLightFragments->Influence != Fragments.Influence;
+		const bool bAssetsChanged = PublishedLightFragments->Assets != Fragments.Assets;
+		// Anything but a radiance-only change rebuilds the scene proxy.
+		const bool bNonRadianceChanged = bLightChanged || bInfluenceChanged || bAssetsChanged;
+		if (!bRadianceChanged && !bNonRadianceChanged)
+		{
+			return;
+		}
+
+		// Only the fragments that changed travel: a flickering light rewrites its radiance every frame and must not drag the cold fragments along.
+		TArray<FConstStructView, TInlineAllocator<3>> ChangedFragments;
+		if (bLightChanged)
+		{
+			ChangedFragments.Add(FConstStructView::Make(Fragments.Light));
+		}
+		if (bRadianceChanged)
+		{
+			ChangedFragments.Add(FConstStructView::Make(Fragments.Radiance));
+		}
+		if (bInfluenceChanged)
+		{
+			ChangedFragments.Add(FConstStructView::Make(Fragments.Influence));
+		}
+		if (!ChangedFragments.IsEmpty())
+		{
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), ChangedFragments);
+		}
+		if (bAssetsChanged)
+		{
+			// A const shared fragment is swapped for the interned value of the new set rather than written in place.
+			UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+		}
+		*PublishedLightFragments = MoveTemp(Fragments);
+
+		// A radiance-only change updates the live scene proxy in place, like ULightComponent::SetIntensity does; anything else rebuilds it.
+		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
+		if (IsInScene().IsSet())
+		{
+			const FName Signal = bNonRadianceChanged ? UE::Mass::Signals::LightRenderStateInvalidated : UE::Mass::Signals::LightDynamicPropertyChanged;
+			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), Signal);
+		}
+	}
+
+	void light_component::LoadPresentationAssets() const
+	{
+		if (const TOptional<TNonNullPtr<verse::material>>& LightFunctionMaterialValue = LightFunctionMaterial.Get(); LightFunctionMaterialValue.IsSet())
+		{
+			LightFunctionMaterialValue.GetValue().Get()->Get(/*bLoadIfNotFound*/ true);
+		}
+		if (const TOptional<TNonNullPtr<verse::texture>>& IESProfileTextureValue = IESProfileTexture.Get(); IESProfileTextureValue.IsSet())
+		{
+			IESProfileTextureValue.GetValue().Get()->Get(/*bLoadIfNotFound*/ true);
+		}
+	}
+
+	UMaterialInterface* light_component::GetLoadedLightFunctionMaterial() const
+	{
+		const TOptional<TNonNullPtr<verse::material>>& LightFunctionMaterialValue = LightFunctionMaterial.Get();
+		if (LightFunctionMaterialValue.IsSet() && LightFunctionMaterialValue.GetValue().Get()->Get(/*bLoadIfNotFound*/ false) != nullptr)
+		{
+			return LightFunctionMaterialValue.GetValue().Get()->GetMaterialInterface();
+		}
+		return nullptr;
+	}
+
+	UTextureLightProfile* light_component::GetLoadedIESProfileTexture() const
+	{
+		const TOptional<TNonNullPtr<verse::texture>>& IESProfileTextureValue = IESProfileTexture.Get();
+		return IESProfileTextureValue.IsSet() ? Cast<UTextureLightProfile>(IESProfileTextureValue.GetValue().Get()->Get(/*bLoadIfNotFound*/ false)) : nullptr;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -141,10 +364,10 @@ namespace verse
 
 	void light_component::UpdateCastShadows()
 	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetCastShadows(_CastShadows.Get());
-		}
+			ProxyLight->SetCastShadows(_CastShadows.Get());
+		});
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -167,10 +390,10 @@ namespace verse
 
 	void light_component::UpdateSpecularScale()
 	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetSpecularScale(_SpecularScale.Get());
-		}
+			ProxyLight->SetSpecularScale(static_cast<float>(_SpecularScale.Get()));
+		});
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -193,10 +416,10 @@ namespace verse
 
 	void light_component::UpdateDiffuseScale()
 	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetDiffuseScale(_DiffuseScale.Get());
-		}
+			ProxyLight->SetDiffuseScale(static_cast<float>(_DiffuseScale.Get()));
+		});
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -219,12 +442,14 @@ namespace verse
 
 	void light_component::UpdateColorFilter()
 	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetLightColor(verse::Colors::ToFColor(_ColorFilter.Get()));
-		}
+			ProxyLight->SetLightColor(Colors::ToFColor(_ColorFilter.Get()));
+		});
 	}
 
+	//------------------------------------------------------------------------------------------------
+	// Enabled
 	void light_component::Enable()
 	{
 		Enabled = true;
@@ -242,37 +467,27 @@ namespace verse
 		return (Enabled.Get() && IsInScene()) ? TOptional<EVerseTrue>{EVerseTrue::Value} : TOptional<EVerseTrue>{};
 	}
 
-	void light_component::UpdateEnabled()
-	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
-		{
-			LightComponent->SetVisibility(Enabled.Get());
-		}
-	}
-
 	void light_component::OnRep_Enabled()
 	{
 		UpdateEnabled();
 	}
 
-	const ULightComponent* light_component::GetProxyLightComponent() const
+	void light_component::UpdateEnabled()
 	{
-		if (LightProxy)
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
 		{
-			return LightProxy->GetLightComponent();
-		}
-
-		return nullptr;
+			ProxyLight->SetVisibility(Enabled.Get());
+		});
 	}
 
-	ULightComponent* light_component::GetProxyLightComponent_Mutable()
+	const ULightComponent* light_component::GetProxyLightComponent() const
 	{
-		if (LightProxy)
-		{
-			return LightProxy->GetLightComponent_Mutable();
-		}
+		return GetProxyLightComponent_Mutable();
+	}
 
-		return nullptr;
+	ULightComponent* light_component::GetProxyLightComponent_Mutable() const
+	{
+		return LightProxy ? LightProxy->GetLightComponent() : nullptr;
 	}
 
 #if WITH_EDITOR
@@ -299,7 +514,13 @@ namespace verse
 					IESProfileTexture.Init(NullTexture, this);
 				}
 			}
+			LoadPresentationAssets();
 			UpdateIESProfileTexture();
+		}
+		else if (PropertyName == GET_MEMBER_NAME_STRING_VIEW_CHECKED(light_component, LightFunctionMaterial))
+		{
+			LoadPresentationAssets();
+			UpdateLightFunctionMaterial();
 		}
 	}
 
@@ -315,9 +536,7 @@ namespace verse
 	{
 		if (LightProxy)
 		{
-			LightProxy->bRenderSelected = bInSelected;
-			LightProxy->PushSelectionToProxies();
-			LightProxy->MarkComponentsRenderStateDirty();
+			LightProxy->SetRenderSelected(bInSelected);
 		}
 	}
 
@@ -342,6 +561,30 @@ namespace verse
 		{
 			LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
 		}
+	}
+
+	void light_component::UpdateLightingChannels()
+	{
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		{
+			ProxyLight->SetLightingChannels(EnableLightingChannel0.Get(), EnableLightingChannel1.Get(), EnableLightingChannel2.Get());
+		});
+	}
+
+	void light_component::UpdateLightFunctionMaterial()
+	{
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		{
+			ProxyLight->SetLightFunctionMaterial(GetLoadedLightFunctionMaterial());
+		});
+	}
+
+	void light_component::UpdateIESProfileTexture()
+	{
+		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		{
+			ProxyLight->SetIESTexture(GetLoadedIESProfileTexture());
+		});
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////
@@ -395,112 +638,100 @@ namespace verse
 	void light_component::SetEnableLightingChannel0(const bool bInEnableLightingChannel0)
 	{
 		EnableLightingChannel0.Init(bInEnableLightingChannel0, this);
-
 		UpdateLightingChannels();
 	}
 
 	void light_component::SetEnableLightingChannel1(const bool bInEnableLightingChannel1)
 	{
 		EnableLightingChannel1.Init(bInEnableLightingChannel1, this);
-
 		UpdateLightingChannels();
 	}
 
 	void light_component::SetEnableLightingChannel2(const bool bInEnableLightingChannel2)
 	{
 		EnableLightingChannel2.Init(bInEnableLightingChannel2, this);
-
 		UpdateLightingChannels();
 	}
 
 	void light_component::SetAffectGlobalIllumination(const bool bInAffectGlobalIllumination)
 	{
 		AffectGlobalIllumination.Init(bInAffectGlobalIllumination, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([bInAffectGlobalIllumination](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetAffectGlobalIllumination(bInAffectGlobalIllumination);
-		}
+			ProxyLight->SetAffectGlobalIllumination(bInAffectGlobalIllumination);
+		});
 	}
 
 	void light_component::SetIndirectLightingIntensity(const double InIndirectLightingIntensity)
 	{
 		IndirectLightingIntensity.Init(InIndirectLightingIntensity, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InIndirectLightingIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetIndirectLightingIntensity(InIndirectLightingIntensity);
-		}
+			ProxyLight->SetIndirectLightingIntensity(static_cast<float>(InIndirectLightingIntensity));
+		});
 	}
 
 	void light_component::SetVolumetricScatteringIntensity(const double InVolumetricScatteringIntensity)
 	{
 		VolumetricScatteringIntensity.Init(InVolumetricScatteringIntensity, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InVolumetricScatteringIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetVolumetricScatteringIntensity(InVolumetricScatteringIntensity);
-		}
+			ProxyLight->SetVolumetricScatteringIntensity(static_cast<float>(InVolumetricScatteringIntensity));
+		});
 	}
 
-	void light_component::SetCastVolumetricShadow(bool bInCastVolumetricShadow)
+	void light_component::SetCastVolumetricShadow(const bool bInCastVolumetricShadow)
 	{
 		CastVolumetricShadow.Init(bInCastVolumetricShadow, this);
-		
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([bInCastVolumetricShadow](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetCastVolumetricShadow(bInCastVolumetricShadow);
-		}
+			ProxyLight->SetCastVolumetricShadow(bInCastVolumetricShadow);
+		});
 	}
 
 	void light_component::SetEnableLightShaftBloom(const bool bInEnableLightShaftBloom)
 	{
 		EnableLightShaftBloom.Init(bInEnableLightShaftBloom, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([bInEnableLightShaftBloom](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetEnableLightShaftBloom(bInEnableLightShaftBloom);
-		}
+			ProxyLight->SetEnableLightShaftBloom(bInEnableLightShaftBloom);
+		});
 	}
 
 	void light_component::SetBloomScale(const double InBloomScale)
 	{
 		BloomScale.Init(InBloomScale, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InBloomScale](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetBloomScale(InBloomScale);
-		}
+			ProxyLight->SetBloomScale(static_cast<float>(InBloomScale));
+		});
 	}
 
 	void light_component::SetBloomThreshold(const double InBloomThreshold)
 	{
 		BloomThreshold.Init(InBloomThreshold, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InBloomThreshold](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetBloomThreshold(InBloomThreshold);
-		}
+			ProxyLight->SetBloomThreshold(static_cast<float>(InBloomThreshold));
+		});
 	}
 
 	void light_component::SetBloomMaxBrightness(const double InBloomMaxBrightness)
 	{
 		BloomMaxBrightness.Init(InBloomMaxBrightness, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InBloomMaxBrightness](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetBloomMaxBrightness(InBloomMaxBrightness);
-		}
+			ProxyLight->SetBloomMaxBrightness(static_cast<float>(InBloomMaxBrightness));
+		});
 	}
 
 	void light_component::SetBloomTintFromFColor(const FColor InBloomTint)
 	{
 		BloomTint.Init(verse::Colors::ToColor(InBloomTint), this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InBloomTint](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetBloomTint(InBloomTint);
-		}
+			ProxyLight->SetBloomTint(InBloomTint);
+		});
 	}
 
 	void light_component::SetLightFunctionMaterialFromMaterialInterface(const UMaterialInterface* InLightFunctionMaterial)
@@ -518,37 +749,35 @@ namespace verse
 			LightFunctionMaterial.Init(EmptyMaterial, this);
 		}
 
+		LoadPresentationAssets();
 		UpdateLightFunctionMaterial();
 	}
 
 	void light_component::SetLightFunctionScaleFromFVector(const FVector& InLightFunctionScale)
 	{
 		LightFunctionScale.Init(VerseSpatialMath::FromFVector(InLightFunctionScale), this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InLightFunctionScale](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetLightFunctionScale(InLightFunctionScale);
-		}
+			ProxyLight->SetLightFunctionScale(InLightFunctionScale);
+		});
 	}
 
 	void light_component::SetLightFunctionFadeDistance(const double InLightFunctionFadeDistance)
 	{
 		LightFunctionFadeDistance.Init(InLightFunctionFadeDistance, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InLightFunctionFadeDistance](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetLightFunctionFadeDistance(InLightFunctionFadeDistance);
-		}
+			ProxyLight->SetLightFunctionFadeDistance(static_cast<float>(InLightFunctionFadeDistance));
+		});
 	}
 
 	void light_component::SetLightFunctionDisabledBrightness(const double InLightFunctionDisabledBrightness)
 	{
 		LightFunctionDisabledBrightness.Init(InLightFunctionDisabledBrightness, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InLightFunctionDisabledBrightness](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetLightFunctionDisabledBrightness(InLightFunctionDisabledBrightness);
-		}
+			ProxyLight->SetLightFunctionDisabledBrightness(static_cast<float>(InLightFunctionDisabledBrightness));
+		});
 	}
 
 	void light_component::SetIESProfileTextureFromProfileTexture(const UTextureLightProfile* InIESProfileTexture)
@@ -566,105 +795,32 @@ namespace verse
 			IESProfileTexture.Init(EmptyTexture, this);
 		}
 
+		LoadPresentationAssets();
 		UpdateIESProfileTexture();
 	}
 
 	void light_component::SetUseIESIntensity(const bool bInUseIESIntensity)
 	{
 		UseIESIntensity.Init(bInUseIESIntensity, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([bInUseIESIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetUseIESBrightness(UseIESIntensity.Get());
-		}
+			ProxyLight->SetUseIESBrightness(bInUseIESIntensity);
+		});
 	}
 
 	void light_component::SetIESIntensityScale(const double InIESIntensityScale)
 	{
 		IESIntensityScale.Init(InIESIntensityScale, this);
-
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
+		PushLightChange([InIESIntensityScale](TNotNull<ULightComponent*> ProxyLight)
 		{
-			LightComponent->SetIESBrightnessScale(InIESIntensityScale);
-		}
+			ProxyLight->SetIESBrightnessScale(static_cast<float>(InIESIntensityScale));
+		});
 	}
 
 #endif // WITH_EDITOR
-
-	void light_component::UpdateLightingChannels()
-	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
-		{
-			LightComponent->SetLightingChannels(EnableLightingChannel0.Get(), EnableLightingChannel1.Get(), EnableLightingChannel2.Get());
-		}
-	}
-
-	void light_component::UpdateLightFunctionMaterial()
-	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
-		{
-			UMaterialInterface* LightFunctionMaterialInterface = nullptr;
-			if (LightFunctionMaterial.Get().IsSet())
-			{
-				LightFunctionMaterialInterface = LightFunctionMaterial.Get().GetValue().Get()->GetMaterialInterface();
-			}
-
-			LightComponent->SetLightFunctionMaterial(LightFunctionMaterialInterface);
-		}
-	}
-
-	void light_component::UpdateIESProfileTexture()
-	{
-		if (ULightComponent* LightComponent = GetProxyLightComponent_Mutable())
-		{
-			UTextureLightProfile* UnrealProfileTexture = nullptr;
-			if (IESProfileTexture.Get().IsSet())
-			{
-				UnrealProfileTexture = IESProfileTexture.Get().GetValue().Get()->Get<UTextureLightProfile>();
-			}
-
-			LightComponent->SetIESTexture(UnrealProfileTexture);
-		}
-	}
 
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 } // namespace verse
-
-
-
-const FName ALightProxyActor::LightComponentName(TEXT("LightComponent"));
-
-ALightProxyActor::ALightProxyActor(const FObjectInitializer& ObjectInitializer)
-{
-	LightComponent = ObjectInitializer.CreateDefaultSubobject<ULightComponent, UPointLightComponent>(this, LightComponentName);
-	bReplicates = false;
-
-	SetRootComponent(LightComponent);
-}
-
-const ULightComponent* ALightProxyActor::GetLightComponent() const
-{
-	return LightComponent;
-}
-
-ULightComponent* ALightProxyActor::GetLightComponent_Mutable() const
-{
-	return LightComponent;
-}
-
-#if WITH_EDITOR
-
-bool ALightProxyActor::IsSelectedInEditor() const
-{
-	return bRenderSelected;
-}
-
-FTypedElementHandle ALightProxyActor::GetSelectionElement(FTypedElementListConstPtr InCurrentSelection, const ETypedElementSelectionMethod InSelectionMethod) const
-{
-	return UE::EntityTypedElementSupport::GetEntitySelectionElement(SelectionEntity.Get());
-}
-
-#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

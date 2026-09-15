@@ -2,16 +2,13 @@
 
 #pragma once
 
-#include "LightEntityComponent.h"
 #include "Assets/AssetTypes.h"
 #include "Bounded.h"
+#include "LightEntityComponent.h"
 
 #include "SceneGraph.rect_light_component.gen.h"
-#include "RectLightEntityComponent.generated.h"
 
 #define UE_API COMPONENT_API
-
-class URectLightComponent;
 
 namespace verse
 {
@@ -22,58 +19,61 @@ namespace verse
 
 	public:
 
-		// component interface
-		COMPONENT_API virtual void OnAddedToSceneInternal() override;
+		//~Begin light_component interface
+		virtual void PushValuesToLightComponent() override;
+		virtual ESceneGraphLightType GetLightType() const override
+		{
+			return ESceneGraphLightType::Rect;
+		}
+		//~End light_component interface
 
-		COMPONENT_API double GetIntensity(Eaccessor);
-		COMPONENT_API void SetIntensity(Eaccessor, double InIntensity);
-	
-		COMPONENT_API TOptional<double> GetAttenuationRadius(Eaccessor);
-		COMPONENT_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
+		UE_API virtual void FillLightFragments(FMassLightFragment& OutLight,
+			FMassLightRadianceFragment& OutRadiance,
+			FMassLightInfluenceFragment& OutInfluence,
+			FMassLightAssetsFragment& OutAssets) const override;
 
-		COMPONENT_API double GetSourceWidth(Eaccessor);
-		COMPONENT_API void SetSourceWidth(Eaccessor, double InSourceWidth);
+		UE_API double GetIntensity(Eaccessor);
+		UE_API void SetIntensity(Eaccessor, double InIntensity);
 
-		COMPONENT_API double GetSourceHeight(Eaccessor);
-		COMPONENT_API void SetSourceHeight(Eaccessor, double InSourceHeight);
+		UE_API TOptional<double> GetAttenuationRadius(Eaccessor);
+		UE_API void SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius);
 
-		COMPONENT_API double GetBarnDoorAngleDegrees(Eaccessor);
-		COMPONENT_API void SetBarnDoorAngleDegrees(Eaccessor, double InBarnDoorAngleDegrees);
+		UE_API double GetSourceWidth(Eaccessor);
+		UE_API void SetSourceWidth(Eaccessor, double InSourceWidth);
 
-		COMPONENT_API double GetBarnDoorLength(Eaccessor);
-		COMPONENT_API void SetBarnDoorLength(Eaccessor, double InBarnDoorLength);
+		UE_API double GetSourceHeight(Eaccessor);
+		UE_API void SetSourceHeight(Eaccessor, double InSourceHeight);
 
-		//COMPONENT_API TOptional<TNonNullPtr<verse::texture>> GetSourceTexture(Eaccessor);
-		//COMPONENT_API void SetSourceTexture(Eaccessor, TOptional<TNonNullPtr<verse::texture>> const& InSourceTexture);
+		UE_API double GetBarnDoorAngleDegrees(Eaccessor);
+		UE_API void SetBarnDoorAngleDegrees(Eaccessor, double InBarnDoorAngleDegrees);
 
-		COMPONENT_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
-		COMPONENT_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
+		UE_API double GetBarnDoorLength(Eaccessor);
+		UE_API void SetBarnDoorLength(Eaccessor, double InBarnDoorLength);
+
+		//UE_API TOptional<TNonNullPtr<verse::texture>> GetSourceTexture(Eaccessor);
+		//UE_API void SetSourceTexture(Eaccessor, TOptional<TNonNullPtr<verse::texture>> const& InSourceTexture);
+
+		UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
+		UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 
 	private:
-		
-		COMPONENT_API virtual ALightProxyActor* CreateProxyLightActor() override;
 
 		UE_API void OnRep__Intensity();
-		void UpdateIntensity();
-
 		UE_API void OnRep__AttenuationRadius();
-		void UpdateAttenuationRadius();
-
 		UE_API void OnRep__SourceWidth();
-		void UpdateSourceWidth();
-
 		UE_API void OnRep__SourceHeight();
-		void UpdateSourceHeight();
-
 		UE_API void OnRep__BarnDoorAngleDegrees();
-		void UpdateBarnDoorAngleDegrees();
-
 		UE_API void OnRep__BarnDoorLength();
+
+		//UE_API void OnRep__SourceTexture();
+
+		/** Push property modifications to the presentation */
+		void UpdateIntensity();
+		void UpdateAttenuationRadius();
+		void UpdateSourceWidth();
+		void UpdateSourceHeight();
+		void UpdateBarnDoorAngleDegrees();
 		void UpdateBarnDoorLength();
-
-
-		//COMPONENT_API void OnRep__SourceTexture();
-		//COMPONENT_API void UpdateSourceTexture();
 
 		verse::TPtr<double> _Intensity;
 		verse::TPtr<TOptional<double>> _AttenuationRadius;
@@ -84,15 +84,5 @@ namespace verse
 		//verse::TPtr<TOptional<TNonNullPtr<verse::texture>>> _SourceTexture;
 	};
 }
-
-/** Overriden light proxy actor for rect light */
-UCLASS(MinimalAPI, Transient)
-class ARectLightProxyActor : public ALightProxyActor
-{
-	GENERATED_BODY()
-
-public:
-	UE_API ARectLightProxyActor(const FObjectInitializer& ObjectInitializer);
-};
 
 #undef UE_API

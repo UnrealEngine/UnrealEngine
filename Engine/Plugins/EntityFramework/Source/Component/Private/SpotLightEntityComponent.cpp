@@ -3,16 +3,14 @@
 #include "SpotLightEntityComponent.h"
 
 #include "Components/SpotLightComponent.h"
-#include "LightEntityComponent_Internal.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Misc/NotNull.h"
 #include "TransformEntityComponent.h"
 #include "VerseVM/VVMNames.h"
-#include "Engine/Scene.h"
 
 #include "SceneGraph.spot_light_component.gen.ipp"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SpotLightEntityComponent)
-
-namespace verse 
+namespace verse
 {
 	SPOT_LIGHT_COMPONENT_IMPL();
 
@@ -27,17 +25,17 @@ namespace verse
 			{
 				_OuterConeAngleDegrees.Set(FMath::Max(_InnerConeAngleDegrees.Get(), _OuterConeAngleDegrees.Get()), this);
 
-				// This will do nothing in an ordinary editor context, but we need to do this to ensure changes get pushed to the proxy in PIE
-				UpdateProxyInnerConeAngleDegrees();
-				UpdateProxyOuterConeAngleDegrees();
+				// This will do nothing in an ordinary editor context, but we need to do this to ensure changes get pushed to the presentation in PIE
+				UpdateInnerConeAngleDegrees();
+				UpdateOuterConeAngleDegrees();
 			}
 			else if (VerseName == TEXT("_OuterConeAngleDegrees"))
 			{
 				_InnerConeAngleDegrees.Set(FMath::Min(_InnerConeAngleDegrees.Get(), _OuterConeAngleDegrees.Get()), this);
 
-				// This will do nothing in an ordinary editor context, but we need to do this to ensure changes get pushed to the proxy in PIE
-				UpdateProxyInnerConeAngleDegrees();
-				UpdateProxyOuterConeAngleDegrees();
+				// This will do nothing in an ordinary editor context, but we need to do this to ensure changes get pushed to the presentation in PIE
+				UpdateInnerConeAngleDegrees();
+				UpdateOuterConeAngleDegrees();
 			}
 		}
 
@@ -46,37 +44,38 @@ namespace verse
 
 #endif
 
-	ALightProxyActor* spot_light_component::CreateProxyLightActor()
+	void spot_light_component::OnInitializedInternal()
 	{
-		return LightEntityComponentInternal::SpawnDerivedLightProxyActor<ASpotLightProxyActor>(GetWorldChecked());
+		// The two angles are authored independently, so restore inner <= outer before either presentation reads them.
+		ConstrainOuterConeRadius();
+
+		Super::OnInitializedInternal();
 	}
 
-	USpotLightComponent* spot_light_component::GetSpotLightComponent_Mutable()
+	void spot_light_component::PushValuesToLightComponent()
 	{
-		return Cast<USpotLightComponent>(GetProxyLightComponent_Mutable());
-	}
-
-	void spot_light_component::OnAddedToSceneInternal()
-	{
-		Super::OnAddedToSceneInternal();
-
+		Super::PushValuesToLightComponent();
 		UpdateIntensity();
 		UpdateAttenuationRadius();
+		UpdateSourceRadius();
 		UpdateInnerConeAngleDegrees();
 		UpdateOuterConeAngleDegrees();
-		UpdateSourceRadius();
+		UpdateFalloff();
+	}
 
-		/////////////////////////////////////////////////////////////////////////////////
-		// FN1 Internal Extensions BEGIN
+	void spot_light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
+		, FMassLightAssetsFragment& OutAssets) const
+	{
+		Super::FillLightFragments(OutLight, OutRadiance, OutInfluence, OutAssets);
 
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
-		{
-			SpotLightComponent->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
-			SpotLightComponent->SetLightFalloffExponent(LightFalloffExponent.Get());
-		}
-
-		// FN1 Internal Extensions END
-		/////////////////////////////////////////////////////////////////////////////////
+		OutLight.LightType = EMassLightType::Spot;
+		OutLight.SourceRadius = static_cast<float>(_SourceRadius.Get());
+		OutLight.InnerConeAngle = static_cast<float>(_InnerConeAngleDegrees.Get());
+		OutLight.OuterConeAngle = static_cast<float>(_OuterConeAngleDegrees.Get());
+		OutLight.bUseInverseSquaredFalloff = UseInverseSquaredFalloff.Get();
+		OutLight.LightFalloffExponent = static_cast<float>(LightFalloffExponent.Get());
+		OutRadiance.Intensity = static_cast<float>(_Intensity.Get());
+		OutInfluence.AttenuationRadius = static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 	}
 
 	// Intensity
@@ -99,10 +98,10 @@ namespace verse
 
 	void spot_light_component::UpdateIntensity()
 	{
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
 		{
-			SpotLightComponent->SetIntensity(_Intensity.Get());
-		}
+			SpotLight->SetIntensity(static_cast<float>(_Intensity.Get()));
+		});
 	}
 
 	// AttenuationRadius
@@ -115,6 +114,7 @@ namespace verse
 	void spot_light_component::SetAttenuationRadius(Eaccessor, TOptional<double> const& InAttenuationRadius)
 	{
 		_AttenuationRadius.Set(InAttenuationRadius, this);
+		UpdateAttenuationRadius();
 	}
 
 	void spot_light_component::OnRep__AttenuationRadius()
@@ -124,10 +124,10 @@ namespace verse
 
 	void spot_light_component::UpdateAttenuationRadius()
 	{
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
 		{
-			SpotLightComponent->SetAttenuationRadius(_AttenuationRadius.Get().Get(10000.0f));
-		}
+			SpotLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
+		});
 	}
 
 	// Source Radius
@@ -140,6 +140,7 @@ namespace verse
 	void spot_light_component::SetSourceRadius(Eaccessor, double InSourceRadius)
 	{
 		_SourceRadius.Set(InSourceRadius, this);
+		UpdateSourceRadius();
 	}
 
 	void spot_light_component::OnRep__SourceRadius()
@@ -149,10 +150,10 @@ namespace verse
 
 	void spot_light_component::UpdateSourceRadius()
 	{
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
 		{
-			SpotLightComponent->SetSourceRadius(_SourceRadius.Get());
-		}
+			SpotLight->SetSourceRadius(static_cast<float>(_SourceRadius.Get()));
+		});
 	}
 
 	// Inner Cone Angle Degrees
@@ -165,25 +166,24 @@ namespace verse
 	void spot_light_component::SetInnerConeAngleDegrees(Eaccessor, double InInnerConeAngleDegrees)
 	{
 		_InnerConeAngleDegrees.Set(InInnerConeAngleDegrees, this);
+		ConstrainOuterConeRadius();
+		UpdateInnerConeAngleDegrees();
+		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::OnRep__InnerConeAngleDegrees()
 	{
+		ConstrainOuterConeRadius();
 		UpdateInnerConeAngleDegrees();
+		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::UpdateInnerConeAngleDegrees()
 	{
-		ConstrainOuterConeRadius();
-		UpdateProxyInnerConeAngleDegrees();
-	}
-
-	void spot_light_component::UpdateProxyInnerConeAngleDegrees()
-	{
-		if (USpotLightComponent* SpotLightComponent=Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
 		{
-			SpotLightComponent->SetInnerConeAngle(_InnerConeAngleDegrees.Get());
-		}
+			SpotLight->SetInnerConeAngle(static_cast<float>(_InnerConeAngleDegrees.Get()));
+		});
 	}
 
 	void spot_light_component::ConstrainInnerConeRadius()
@@ -194,7 +194,6 @@ namespace verse
 		if (InnerConeAngleDegreesCurrent > OuterConeAngleDegreesCurrent)
 		{
 			_InnerConeAngleDegrees.Set(OuterConeAngleDegreesCurrent, this);
-			UpdateProxyInnerConeAngleDegrees();
 		}
 	}
 
@@ -208,25 +207,24 @@ namespace verse
 	void spot_light_component::SetOuterConeAngleDegrees(Eaccessor, double InOuterConeAngleDegrees)
 	{
 		_OuterConeAngleDegrees.Set(InOuterConeAngleDegrees, this);
+		ConstrainInnerConeRadius();
+		UpdateInnerConeAngleDegrees();
+		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::OnRep__OuterConeAngleDegrees()
 	{
+		ConstrainInnerConeRadius();
+		UpdateInnerConeAngleDegrees();
 		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::UpdateOuterConeAngleDegrees()
 	{
-		ConstrainInnerConeRadius();
-		UpdateProxyOuterConeAngleDegrees();
-	}
-
-	void spot_light_component::UpdateProxyOuterConeAngleDegrees()
-	{
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(GetProxyLightComponent_Mutable()))
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
 		{
-			SpotLightComponent->SetOuterConeAngle(_OuterConeAngleDegrees.Get());
-		}
+			SpotLight->SetOuterConeAngle(static_cast<float>(_OuterConeAngleDegrees.Get()));
+		});
 	}
 
 	void spot_light_component::ConstrainOuterConeRadius()
@@ -237,8 +235,16 @@ namespace verse
 		if (OuterConeAngleDegreesCurrent < InnerConeAngleDegreesCurrent)
 		{
 			_OuterConeAngleDegrees.Set(InnerConeAngleDegreesCurrent, this);
-			UpdateProxyOuterConeAngleDegrees();
 		}
+	}
+
+	void spot_light_component::UpdateFalloff()
+	{
+		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		{
+			SpotLight->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
+			SpotLight->SetLightFalloffExponent(static_cast<float>(LightFalloffExponent.Get()));
+		});
 	}
 
 	void spot_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
@@ -278,35 +284,16 @@ namespace verse
 	void spot_light_component::SetUseInverseSquaredFalloff(const bool bUseInverseSquaredFalloff)
 	{
 		UseInverseSquaredFalloff.Init(bUseInverseSquaredFalloff, this);
-
-		if (USpotLightComponent* LightComponent = GetSpotLightComponent_Mutable())
-		{
-			LightComponent->SetUseInverseSquaredFalloff(bUseInverseSquaredFalloff);
-		}
+		UpdateFalloff();
 	}
 
 	void spot_light_component::SetLightFalloffExponent(const double InLightFalloffExponent)
 	{
 		LightFalloffExponent.Init(InLightFalloffExponent, this);
-
-		if (USpotLightComponent* LightComponent = GetSpotLightComponent_Mutable())
-		{
-			LightComponent->SetLightFalloffExponent(InLightFalloffExponent);
-		}
+		UpdateFalloff();
 	}
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
 } // namespace verse
-
-// Proxy actor
-ASpotLightProxyActor::ASpotLightProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass(LightComponentName, USpotLightComponent::StaticClass()))
-{
-	// Set defaults on the proxy components
-	if (USpotLightComponent* LightComp = Cast<USpotLightComponent>(GetLightComponent_Mutable()))
-	{
-		LightComp->SetIntensityUnits(ELightUnits::Candelas);
-	}
-}
