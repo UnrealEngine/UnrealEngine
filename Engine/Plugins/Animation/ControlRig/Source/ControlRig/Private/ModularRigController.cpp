@@ -1788,6 +1788,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 
 	// Before any changes, gather all the information we need from the OriginalModule, as the pointer might become invalid afterwards
 	const FRigElementKeyRedirector::FKeyMap OriginalConnectionMap = Model->Connections.GetModuleConnectionMap(InModuleName);
+	const FName OriginalModuleName = OriginalModule->Name;
 	const TMap<FName, FString> OriginalBindings = OriginalModule->Bindings;
 	const FControlRigAssetStrongReference OriginalSource = OriginalModule->ControlRigAssetReference.LoadStrongReference();
 	const FName OriginalParentName = OriginalModule->ParentModuleName;
@@ -1860,7 +1861,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		}
 
 		FString NewValueStr;
-		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(OverrideRootPath + Property->GetName(), OriginalModule->Name))
+		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(OverrideRootPath + Property->GetName(), OriginalModuleName))
 		{
 			if (bIsVector)
 			{
@@ -1909,7 +1910,12 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	{
 		if (!ConfigValueSet.Contains(OriginalOverride.GetPath()))
 		{
-			SetConfigValueInModule(NewModuleName, OriginalOverride, bSetupUndo);
+			// the container hashes the subject key into its lookup, so an override still keyed to the
+			// original module would be invisible to any Find/Contains against the new module's name
+			FControlRigOverrideValue NewOverride = OriginalOverride;
+			NewOverride.SubjectKey = NewModuleName;
+			NewOverride.UpdateHash();
+			SetConfigValueInModule(NewModuleName, NewOverride, bSetupUndo);
 		}
 	}
 	
