@@ -285,6 +285,8 @@ namespace uba
 		Atomic<u64> m_workerStallCount = 0; // times PopWorker had to wait for a free worker
 		Atomic<u32> m_workerStallDepth = 0; // messages currently waiting for a free worker; stays high if workers are hung
 		Atomic<u32> m_workerStallDepthPeak = 0;
+		Atomic<u64> m_workerStallTimeTotal = 0; // summed wait time across all stalls; divided by the count this gives the average wait
+		Atomic<u64> m_workerStallTimePeak = 0; // longest single wait. A wait long enough to hold a connection's receive window shut risks the peer's TCP_USER_TIMEOUT
 
 		#if UBA_STALL_DIAGNOSTICS
 		Atomic<u64> m_stallDiagnosticsDeadline = 0; // stall sampling active until this time; 0 = off (single relaxed load on the stall path)

@@ -1253,6 +1253,10 @@ namespace uba
 			logger.Info(TC("  DecryptTotal       %8u %9s"), m_decryptTimer.count.load(), TimeToText(m_decryptTimer.time).str);
 		}
 		logger.Info(TC("  WorkerCount                 %9s"), workers.data);
+		logger.Info(TC("  WorkerStalls                %9llu"), m_workerStallCount.load());
+		logger.Info(TC("  WorkerStallDepthPeak        %9u"), m_workerStallDepthPeak.load());
+		logger.Info(TC("  WorkerStallTimeTotal        %9s"), TimeToText(m_workerStallTimeTotal.load()).str);
+		logger.Info(TC("  WorkerStallTimePeak         %9s"), TimeToText(m_workerStallTimePeak.load()).str);
 		logger.Info(TC("  SendSize Set/Max  %9s %9s"), BytesToText(m_sendSize).str, BytesToText(SendMaxSize).str);
 		logger.Info(TC(""));
 	}
@@ -1792,6 +1796,7 @@ namespace uba
 			++m_workerStallCount; // all workers busy; message has to wait - server is cpu/network/io bound
 			u32 depth = ++m_workerStallDepth;
 			m_workerStallDepthPeak = Max(m_workerStallDepthPeak.load(), depth);
+			u64 stallStart = GetTime();
 
 			#if UBA_STALL_DIAGNOSTICS
 			if (m_stallDiagnosticsDeadline.load(std::memory_order_relaxed) > GetTime())
@@ -1813,6 +1818,10 @@ namespace uba
 
 				req.ev.IsSet();
 			}
+
+			u64 stallTime = GetTime() - stallStart;
+			m_workerStallTimeTotal += stallTime;
+			m_workerStallTimePeak = Max(m_workerStallTimePeak.load(), stallTime);
 
 			--m_workerStallDepth;
 
