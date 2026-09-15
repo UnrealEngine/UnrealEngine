@@ -3,7 +3,7 @@
 	"Version" : 1,
 	"VersionName" : "1.0",
 	"FriendlyName" : "Replication System Test Plugin",
-	"Description" : "Unit and functional tests for the network replication system.",
+	"Description" : "Unit and functional tests for the network replication system. Built and run through the ReplicationSystemLowLevelTests target. The module references private engine symbols that resolve only in that target's monolithic link, so enabling it in an editor or game target compiles but does not link.",
 	"Category" : "Networking",
 	"CreatedBy" : "Epic Games, Inc.",
 	"CreatedByURL" : "https://epicgames.com",
