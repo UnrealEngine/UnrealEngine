@@ -229,6 +229,8 @@ namespace SlateIM
 			}
 			else
 			{
+				// A reused scroll box can come from a call site with a different orientation 
+				ContainerWidget->SetOrientation(Params.Orientation);
 				bUserScrolled = Scope.IsActivatedThisFrame();
 			}
 		}
