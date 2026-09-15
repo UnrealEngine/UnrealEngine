@@ -15227,9 +15227,13 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Handle invoking a type as a function to cast to it: <type>[<expr>]
-        STypeTypes CalleeTypes = MaybeFunctionTypes(*Invocation->GetCallee());
+        STypeTypes CalleeTypes = MaybeFunctionTypes(DecayedCalleeType);
         if (CalleeTypes._Tag == ETypeTypeTag::Type)
         {
+            if (TSPtr<CExpressionBase> DecayedCallee = DecayReference(Invocation->GetCallee()))
+            {
+                Invocation->SetCallee(Move(DecayedCallee));
+            }
             return AnalyzeInvokeType(*Invocation, CalleeTypes._NegativeType, CalleeTypes._PositiveType, ExprCtx);
         }
 

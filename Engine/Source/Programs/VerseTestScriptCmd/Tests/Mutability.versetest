@@ -615,7 +615,7 @@ assert_semantic_error(3515, 3515, 3552):
 }
 
 verse_vm_only {
-assert_semantic_error(3515, 3515, 3518):
+assert_semantic_error(3515, 3515, 3552):
     # This shouldn't crash
     c0 := class:
         var M : [int]int = map{ 2=>2 }

@@ -1,0 +1,8 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+class1 := class {}
+class2 := class<castable>(class1) {}
+
+assert:
+    var X:castable_subtype(class1) = class2
+    X[class2{}]
