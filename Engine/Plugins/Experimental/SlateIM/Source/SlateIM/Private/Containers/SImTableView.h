@@ -294,6 +294,9 @@ private:
 	void CaptureScrollAnchor();
 	void RestoreScrollAnchor();
 
+	// Whether the row widgets were last generated for a tree; a change means every row needs its expander column added or removed
+	bool bRowWidgetsBuiltAsTree = false;
+
 	mutable int32 CachedNumLiveWidgets = 0;
 
 	enum

@@ -158,19 +158,32 @@ void FSlateIMTableRow::RemoveUnusedChildren(int32 LastUsedChildIndex)
 	const int32 NumChildren = FMath::Min(Children.Num(), LastUsedChildIndex + 1);
 	if (Children.Num() != NumChildren)
 	{
+		// The row widget captured its cell widgets when it was generated, so losing a cell needs a rebuild. Losing child rows only needs the tree relinearized.
+		bool bRemovedCell = false;
+		for (int32 Index = NumChildren; Index < Children.Num(); ++Index)
+		{
+			bRemovedCell |= !Children[Index].GetChild<FSlateIMTableRow>().IsValid();
+		}
 		Children.SetNum(NumChildren);
 
-		// Modifying the child count requires a rebuild to handle the case where we need to create/destroy the expander arrow and child widgets
 		if (OwningTable)
 		{
-			OwningTable->RequestRebuild();
+			if (bRemovedCell)
+			{
+				OwningTable->RequestRebuild();
+			}
+			else
+			{
+				OwningTable->RequestRefresh();
+			}
 		}
 	}
 }
 
 void FSlateIMTableRow::UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData)
 {
-	if (TSharedPtr<FSlateIMTableRow> ChildRow = Child.GetChild<FSlateIMTableRow>())
+	TSharedPtr<FSlateIMTableRow> ChildRow = Child.GetChild<FSlateIMTableRow>();
+	if (ChildRow)
 	{
 		ChildRow->UpdateColumnCount(ColumnCount);
 		ChildRow->SetOwningTable(OwningTable);
@@ -184,10 +197,17 @@ void FSlateIMTableRow::UpdateChild(FSlateIMChild Child, int32 Index, const FSlat
 	{
 		Children.Add(Child);
 
-		// Modifying the child count requires a rebuild to handle the case where we need to create/destroy the expander arrow and child widgets
+		// A new cell must be picked up by regenerating the row widget; a new child row is handled by the tree refresh, and the expander arrow shows itself once the row has children
 		if (OwningTable)
 		{
-			OwningTable->RequestRebuild();
+			if (ChildRow)
+			{
+				OwningTable->RequestRefresh();
+			}
+			else
+			{
+				OwningTable->RequestRebuild();
+			}
 		}
 	}
 }
@@ -408,10 +428,9 @@ void FSlateIMTableBody::RemoveUnusedChildren(int32 LastUsedChildIndex)
 	{
 		Children.SetNum(NumChildren);
 
-		// Modifying the child count requires a rebuild to handle the new column title widgets
 		if (OwningTable)
 		{
-			OwningTable->RequestRebuild();
+			OwningTable->RequestRefresh();
 		}
 	}
 }
@@ -440,10 +459,9 @@ void FSlateIMTableBody::UpdateChild(FSlateIMChild Child, int32 Index, const FSla
 	{
 		Children.Add(ChildRow.ToSharedRef());
 
-		// Modifying the child count requires a rebuild to handle the case where we need to create/destroy the expander arrow and child widgets
 		if (OwningTable)
 		{
-			OwningTable->RequestRebuild();
+			OwningTable->RequestRefresh();
 		}
 	}
 }
@@ -758,6 +776,14 @@ void SImTableView::EndTableUpdates()
 	bIsBuildingTable = false;
 	RestoreScrollAnchor();
 
+	// Row widgets are generated with or without an expander column depending on whether the table is a tree, so a flip regenerates them all
+	const bool bIsTreeNow = IsTree();
+	if (bIsTreeNow != bRowWidgetsBuiltAsTree)
+	{
+		DirtyState = NeedsRebuild;
+		bRowWidgetsBuiltAsTree = bIsTreeNow;
+	}
+
 	if (DirtyState == NeedsRefresh)
 	{
 		DirtyState = Clean;
@@ -813,7 +839,10 @@ bool SImTableView::IsTree() const
 
 void SImTableView::RequestRefresh()
 {
-	DirtyState = NeedsRefresh;
+	if (DirtyState == Clean)
+	{
+		DirtyState = NeedsRefresh;
+	}
 }
 
 void SImTableView::RequestRebuild()
