@@ -2722,6 +2722,28 @@ FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesFromFrameRangesIn
 	return Out;
 }
 
+FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::SampleRandomFramesFromRanges(const FAnimDatabaseFrameRanges& FrameRanges, int32& State, const int32 FrameNum)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "SampleRandomFramesFromRanges: Invalid FrameRanges.");
+		return FAnimDatabaseFrames();
+	}
+
+	if (FrameNum < 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "SampleRandomFramesFromRanges: Invalid FrameNum, got {FrameNum}, must be >=0.", FrameNum);
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
+	uint32 RandomState = State;
+	UE::Learning::FrameRangeSet::MakeFrameSetFromRandomFrames(*Out.FrameSet, *FrameRanges.FrameRangeSet, FrameNum, RandomState);
+	State = RandomState;
+	Out.FrameSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesNone()
 {
 	return MakeEmptyFrameRanges();

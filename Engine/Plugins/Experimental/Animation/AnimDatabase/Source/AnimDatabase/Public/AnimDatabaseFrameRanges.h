@@ -820,6 +820,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrames MakeFramesFromFrameRangesInterval(const FAnimDatabaseFrameRanges& FrameRanges, const int32 IntervalFrames = 10);
 
+	/**
+	 * Make a set of Frames by sampling the given number of frames uniformly at random from all of the frames in the given FrameRanges set. Frames are
+	 * sampled without replacement so no frame will appear in the output more than once, and because of this the number of frames sampled is clamped
+	 * to the total number of frames in the given FrameRanges set.
+	 *
+	 * @param FrameRanges			Frame ranges to sample frames from
+	 * @param State					Random state, which is updated by the sampling
+	 * @param FrameNum				Number of frames to sample
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames SampleRandomFramesFromRanges(const FAnimDatabaseFrameRanges& FrameRanges, UPARAM(ref) int32& State, const int32 FrameNum = 100);
+
 	/** Make a set of single frame FrameRanges from the given anim notify */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
