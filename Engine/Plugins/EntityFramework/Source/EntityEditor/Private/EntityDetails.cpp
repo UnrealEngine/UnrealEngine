@@ -1017,12 +1017,19 @@ namespace UE::EntityDetails
 
 					FOnGetContent RestoreMenuContent = FOnGetContent::CreateLambda([SubobjectEditorWeak, DeletedComponentRow]()
 						{
+							static const IConsoleVariable* RemovedItemRestoreCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Entity.EnableRemovedItemRestore"));
+							const bool bRestoreEnabled = RemovedItemRestoreCVar && RemovedItemRestoreCVar->GetBool();
+
 							FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, nullptr);
 							MenuBuilder.AddMenuEntry(
 								LOCTEXT("RestoreDeletedComponent_Label", "Restore Deleted Component"),
-								LOCTEXT("RestoreDeletedComponent_Tooltip", "Re-add this component to the prefab instance, restoring it from the prefab class."),
+								bRestoreEnabled
+									? LOCTEXT("RestoreDeletedComponent_Tooltip", "Re-add this component to the prefab instance, restoring it from the prefab class.")
+									: LOCTEXT("RestoreDeletedComponent_NotSupportedTooltip", "Restore (clearing the remove override) is not yet supported. The component can be manually re-added."),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateStatic(&RestoreRemovedPrefabComponent, SubobjectEditorWeak, DeletedComponentRow))
+								FUIAction(
+									FExecuteAction::CreateStatic(&RestoreRemovedPrefabComponent, SubobjectEditorWeak, DeletedComponentRow),
+									FCanExecuteAction::CreateLambda([bRestoreEnabled]() { return bRestoreEnabled; }))
 							);
 							return MenuBuilder.MakeWidget();
 						});

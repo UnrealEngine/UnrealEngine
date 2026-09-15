@@ -65,6 +65,13 @@ static FAutoConsoleVariableRef CVarEnableReplacePrefabFeature(
 	ECVF_Default
 );
 
+static bool bEnableRemovedItemRestore = false;
+static FAutoConsoleVariableRef CVarEnableRemovedItemRestore(
+	TEXT("Entity.EnableRemovedItemRestore"), bEnableRemovedItemRestore,
+	TEXT("Enables the control to restore a removed component/entity ghost row."),
+	ECVF_Default
+);
+
 namespace UE::SceneGraphEditorUIUtilLocals
 {
 	bool NYIMenuEntry_CanExecuteAction()
