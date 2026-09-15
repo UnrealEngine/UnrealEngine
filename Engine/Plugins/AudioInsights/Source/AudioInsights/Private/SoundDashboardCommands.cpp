@@ -24,7 +24,8 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		UI_COMMAND(ShowAndFocusInWorld, "Show and Focus in World", "Shows the selected sound in the world and focuses the active level viewport on it. In PIE, eject from the player camera first (F8) to see the focused view.", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control));
 #else
-		UI_COMMAND(ShowAndFocusInWorld, "Show and Focus in World", "Shows the selected sound in the world and moves the game's debug camera to frame it. Requires the debug camera: enable ToggleDebugCamera in the game command console first.", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control));
+		// Distinct loc key: the localization gather parses both preprocessor branches, so this tooltip must not share ShowAndFocusInWorld_ToolTip with the editor variant above.
+		UI_COMMAND_EXT(this, ShowAndFocusInWorld, "ShowAndFocusInWorldGame", "Show and Focus in World", "Shows the selected sound in the world and moves the game's debug camera to frame it. Requires the debug camera: enable ToggleDebugCamera in the game command console first.", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control));
 #endif // WITH_EDITOR
 
 		UI_COMMAND(ViewFullTree, "Tree View", "Organize sounds into categories.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::F1, EModifierKey::Control));
