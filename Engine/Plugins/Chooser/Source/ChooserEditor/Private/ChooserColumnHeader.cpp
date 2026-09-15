@@ -18,21 +18,101 @@
 
 namespace UE::ChooserEditor
 {
-	TSharedRef<SWidget> GetPropertyMenu(UChooserTable* Chooser, FChooserColumnBase* Column)
+	TSharedRef<SWidget> MakeParameterBindingWidget(const FParameterBindingWidgetArgs& InArgs)
 	{
-		FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
+		UObject* TransactionObject = InArgs.TransactionObject;
+		const UStruct* ParameterBaseType = InArgs.ParameterBaseType;
+		FInstancedStruct* Parameter = InArgs.Parameter;
+		TFunction<const IHasContextClass*()> GetContextOwner = InArgs.GetContextOwner;
+		TFunction<void()> BindingChanged = InArgs.BindingChanged;
 
-		if (UStruct* ColumnInputType = Column->GetInputBaseType())
+		// Resolved on demand, since the parameter instance can change during the header widget lifetime
+		auto GetParameter = [Parameter]() -> FChooserParameterBase*
+			{
+				return Parameter ? Parameter->GetMutablePtr<FChooserParameterBase>() : nullptr;
+			};
+
+		return SNew(SComboButton)
+		.ButtonContent()
+		[
+			SNew(SHorizontalBox)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SImage)
+					.Image_Lambda([GetParameter]()
+					{
+						static FName PropertyIcon(TEXT("Kismet.Tabs.Variables"));
+
+						FName IconName = PropertyIcon;
+
+						if (FChooserParameterBase* InputValue = GetParameter())
+						{
+							IconName = InputValue->GetIconName();
+						}
+
+						return FAppStyle::GetBrush(IconName);
+					})
+					.ColorAndOpacity_Lambda([GetParameter]()
+					{
+						if (FChooserParameterBase* InputValue = GetParameter())
+						{
+							return InputValue->GetIconColor();
+						}
+						return FLinearColor::Gray;
+					})
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4, 0, 0, 0)
+			[
+				SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text_Lambda([GetParameter]()
+					{
+						if (FChooserParameterBase* InputValue = GetParameter())
+						{
+							FText DisplayName;
+							InputValue->GetDisplayName(DisplayName);
+							return DisplayName;
+						}
+						return LOCTEXT("Bind Input Value", "[None]");
+					})
+			]
+		]
+		.ToolTipText_Lambda([GetParameter]()
 		{
-			FObjectChooserWidgetFactories::CreateParametersMenu(ColumnInputType,Chooser, Chooser->GetContextOwner(), Column->GetInputValuePtr(), MenuBuilder,
-				[Column](){
-					Column->InputValueChanged();
-				});
-		}
+			bool bHasErrors = false;
+			FText ErrorMessage;
 
-		return MenuBuilder.MakeWidget();
+			if (FChooserParameterBase* InputValue = GetParameter())
+			{
+				bHasErrors = InputValue->HasCompileErrors(ErrorMessage);
+			}
+
+			return bHasErrors ?  ErrorMessage : LOCTEXT("Select value to Bind", "Select value to Bind");
+		})
+		.OnGetMenuContent_Lambda([TransactionObject, ParameterBaseType, Parameter, GetContextOwner, BindingChanged]()
+			{
+				FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
+
+				if (ParameterBaseType)
+				{
+					const IHasContextClass* ContextOwner = GetContextOwner ? GetContextOwner() : nullptr;
+					FObjectChooserWidgetFactories::CreateParametersMenu(ParameterBaseType, TransactionObject, ContextOwner, Parameter, MenuBuilder, BindingChanged);
+				}
+
+				return MenuBuilder.MakeWidget();
+			});
 	}
-	
+
 
 	TSharedRef<SWidget> MakeColumnHeaderWidget(UChooserTable* Chooser, FChooserColumnBase* Column, const FText& ColumnName,const FText& ColumnTooltip, const FSlateBrush* ColumnIcon, TSharedPtr<SWidget> DebugWidget, FChooserWidgetValueChanged ValueChanged)
 	{
@@ -51,77 +131,14 @@ namespace UE::ChooserEditor
 
 		if (Column->HasPrimaryInput())
 		{
-			InputValueWidget = SNew(SComboButton)
-			.ButtonContent()
-			[
-				SNew(SHorizontalBox)
-				.Clipping(EWidgetClipping::ClipToBounds)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SBox)
-					.HeightOverride(16.0f)
-					[
-						SNew(SImage)
-						.Image_Lambda([Column]()
-						{
-							static FName PropertyIcon(TEXT("Kismet.Tabs.Variables"));
-							
-							FName IconName = PropertyIcon;
-								
-							if (FChooserParameterBase* InputValue = Column->GetInputValue())
-							{
-								IconName = InputValue->GetIconName();						
-							}
-								
-							return FAppStyle::GetBrush(IconName);
-						})
-						.ColorAndOpacity_Lambda([Column]()
-						{
-							if (FChooserParameterBase* InputValue = Column->GetInputValue())
-							{
-								return InputValue->GetIconColor();
-						 	}
-							return FLinearColor::Gray;
-						})
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4, 0, 0, 0)
-				[
-					SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.Text_Lambda([Column]()
-						{
-							if (FChooserParameterBase* InputValue = Column->GetInputValue())
-							{
-								FText DisplayName;
-								InputValue->GetDisplayName(DisplayName);
-								return DisplayName;
-							}
-							return LOCTEXT("Bind Input Value", "[None]");
-						})
-				]
-			]
-			.ToolTipText_Lambda([Column]()
-			{
-				bool bHasErrors = false;
-				FText ErrorMessage;
-					
-				if (FChooserParameterBase* InputValue = Column->GetInputValue())
-				{
-					bHasErrors = InputValue->HasCompileErrors(ErrorMessage);
-				}
-					
-				return bHasErrors ?  ErrorMessage : LOCTEXT("Select value to Bind", "Select value to Bind");
-			})
-			.OnGetMenuContent_Lambda([Chooser, Column]()
-				{
-					return GetPropertyMenu(Chooser, Column);
-				});
+			FParameterBindingWidgetArgs BindingArgs;
+			BindingArgs.TransactionObject = Chooser;
+			BindingArgs.ParameterBaseType = Column->GetInputBaseType();
+			BindingArgs.Parameter = Column->GetInputValuePtr();
+			BindingArgs.GetContextOwner = [Chooser]() -> const IHasContextClass* { return Chooser->GetContextOwner(); };
+			BindingArgs.BindingChanged = [Column]() { Column->InputValueChanged(); };
+
+			InputValueWidget = MakeParameterBindingWidget(BindingArgs);
 		}
 	
 		TSharedRef<SVerticalBox> ColumnHeaderWidget =

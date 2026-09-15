@@ -8,6 +8,8 @@
 #include "ChooserParameterName.h"
 #include "IChooserParameterRandomize.h"
 #include "IChooserParameterObject.h"
+#include "IChooserParameterProxyTable.h"
+#include "IChooserParameterStruct.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "ChooserParameters.generated.h"
@@ -31,6 +33,7 @@ public:
 
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
@@ -54,6 +57,7 @@ public:
 
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 
 #if WITH_EDITOR
 	virtual UClass* GetAllowedClass() const;
@@ -92,6 +96,7 @@ public:
 
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
@@ -131,6 +136,7 @@ public:
 
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
@@ -185,6 +191,7 @@ public:
 	
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 };
 
 
@@ -202,4 +209,44 @@ public:
 
 	virtual void GetDisplayName(FText& OutName) const override;
 	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
+};
+
+USTRUCT(DisplayName = "Struct Anim Param")
+struct FStructAnimProperty : public FChooserParameterStructBase
+{
+	GENERATED_BODY()
+public:
+
+	// Deliberately unfiltered: any struct type is bindable, and the bound variable's type is
+	// what gives the owning column its row value type via GetStructType.
+	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable")
+	FAnimNextVariableReference Variable;
+
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FInstancedStruct& InValue) const override;
+
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
+	virtual bool HasCompileErrors(FText& OutMessage) const override;
+
+#if WITH_EDITOR
+	virtual UScriptStruct* GetStructType() const override;
+#endif
+};
+
+USTRUCT(DisplayName = "Proxy Table Anim Param")
+struct FProxyTableAnimProperty : public FChooserParameterProxyTableBase
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable", meta = (AllowedType = "UProxyTable*"))
+	FAnimNextVariableReference Variable;
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, const UProxyTable*& OutResult) const override;
+
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
 };

@@ -21,6 +21,9 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IContentBrowserSingleton.h"
 #include "IDetailCustomization.h"
+#include "Chooser.h"
+#include "ChooserColumnHeader.h"
+#include "IChooserParameterProxyTable.h"
 #include "IDetailsView.h"
 #include "IObjectChooser.h"
 #include "IPropertyAccessEditor.h"
@@ -2428,13 +2431,43 @@ TSharedRef<SWidget> CreateProxyTablePropertyWidget(bool bReadOnly, UObject* Tran
 	.OnValueChanged(ValueChanged);
 }
 
-TSharedRef<SWidget> CreateLookupProxyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, ::UE::ChooserEditor::FChooserWidgetValueChanged ValueChanged)
+void CreateProxyTablePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+{
+	CreatePropertyAccessMenus<FProxyTableContextProperty>("UProxyTable*", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
+}
+
+TSharedRef<SWidget> CreateLookupProxyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, ChooserEditor::FChooserWidgetValueChanged ValueChanged)
 {
 	FLookupProxy* LookupProxy = static_cast<FLookupProxy*>(Value);
 
-	TSharedPtr<SWidget> ProxyTableWidget = ::UE::ChooserEditor::FObjectChooserWidgetFactories::CreateWidget(false, TransactionObject, LookupProxy->ProxyTable.GetMutableMemory(),LookupProxy->ProxyTable.GetScriptStruct(), ResultBaseClass);
+	::UE::ChooserEditor::FParameterBindingWidgetArgs BindingArgs;
+	BindingArgs.TransactionObject = TransactionObject;
+	BindingArgs.ParameterBaseType = FChooserParameterProxyTableBase::StaticStruct();
+	BindingArgs.Parameter = &LookupProxy->ProxyTable;
+	BindingArgs.BindingChanged = [ValueChanged]() { ValueChanged.ExecuteIfBound(); };
 
-	
+	// Resolved when the menu is opened: a Lookup Proxy in a chooser table takes its context from the owning chooser,
+	// while in the proxy table editor the transaction object is the proxy table, which has no context of its own
+	//   - the proxy asset the user picks does they may not have picked it yet when this widget is built.
+	BindingArgs.GetContextOwner = [TransactionObject, LookupProxy]() -> const IHasContextClass*
+		{
+			if (const UChooserTable* Chooser = Cast<UChooserTable>(TransactionObject))
+			{
+				return Chooser->GetContextOwner();
+			}
+			if (const IHasContextClass* HasContextClass = Cast<IHasContextClass>(TransactionObject))
+			{
+				return HasContextClass;
+			}
+			return LookupProxy->Proxy.Get();
+		};
+
+	TSharedRef<SWidget> ProxyTableWidget = ::UE::ChooserEditor::MakeParameterBindingWidget(BindingArgs);
+
+	// Rows inherited from a parent table are shown but must not be edited from here.
+	ProxyTableWidget->SetEnabled(!bReadOnly);
+
+
 	TSharedRef<SWidget> ProxyAssetWidget =SNew(SObjectPropertyEntryBox)
     		.IsEnabled(!bReadOnly)
     		.AllowedClass(UProxyAsset::StaticClass())
@@ -2468,7 +2501,7 @@ TSharedRef<SWidget> CreateLookupProxyWidget(bool bReadOnly, UObject* Transaction
 	return SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		[
-			ProxyTableWidget ? ProxyTableWidget.ToSharedRef() : SNullWidget::NullWidget
+			ProxyTableWidget
 		]
 		+SHorizontalBox::Slot()
 		[
@@ -2480,6 +2513,7 @@ void FProxyTableEditor::RegisterWidgets()
 {
 	::UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterWidgetCreator(FLookupProxy::StaticStruct(), CreateLookupProxyWidget);
 	::UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterWidgetCreator(FProxyTableContextProperty::StaticStruct(), CreateProxyTablePropertyWidget);
+	::UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterProxyTableBase::StaticStruct(), CreateProxyTablePropertyMenus);
 	
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout("ProxyRowDetails", FOnGetDetailCustomizationInstance::CreateStatic(&FProxyRowDetails::MakeInstance));	

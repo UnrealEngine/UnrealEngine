@@ -55,7 +55,7 @@ private:
 	bool bAllowFunctions;
 };
 
-void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBinding, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder);
+UE_API void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBinding, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder);
 
 }
 

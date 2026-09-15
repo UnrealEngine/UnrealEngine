@@ -5,6 +5,9 @@
 #include "ChooserPlayerTraitData.h"
 #include "DetailCategoryBuilder.h"
 #include "IChooserParameterFloat.h"
+#include "IChooserParameterGameplayTag.h"
+#include "IChooserParameterProxyTable.h"
+#include "IChooserParameterStruct.h"
 #include "IObjectChooser.h"
 #include "IPropertyAccessEditor.h"
 #include "PropertyCustomizationHelpers.h"
@@ -41,8 +44,10 @@ namespace UE::UAF::ChooserEditor
 		}
 	}
 	
+	// bRequireWritableScope filters out Input scope variables, for write only parameters.  UAF
+	// can not write Input scope storage, so such a binding would never resolve at runtime.
 	template <typename PropertyType>
-	void CreateUAFVariableMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+	void CreateUAFVariableMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, bool bRequireWritableScope = false)
 	{
 		if (ContextClassOwner)
 		{
@@ -91,7 +96,7 @@ namespace UE::UAF::ChooserEditor
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
 						SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, Parameter, ContextClassOwner, SharedVariables](FMenuBuilder& MenuBuilder)
+						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
 							{
 								// Make first chain element representing the index in the context array.
 								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
@@ -104,7 +109,7 @@ namespace UE::UAF::ChooserEditor
 								Args.bAllowUObjectFunctions = true;
 								Args.bAllowOnlyThreadSafeFunctions = true;
 
-								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject, SharedVariables](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
+								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject, SharedVariables, bRequireWritableScope](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
 									{
 										if (InBindingChain.Num() > 2)
 										{
@@ -121,7 +126,13 @@ namespace UE::UAF::ChooserEditor
 											{
 												if (const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(Property->GetFName())))
 												{
-													if (VariableInterface->GetVariableScope() == EUAFVariableScope::Local)
+													const EUAFVariableScope Scope = VariableInterface->GetVariableScope();
+													if (Scope == EUAFVariableScope::Local)
+													{
+														return false;
+													}
+
+													if (bRequireWritableScope && Scope == EUAFVariableScope::Input)
 													{
 														return false;
 													}
@@ -235,7 +246,7 @@ namespace UE::UAF::ChooserEditor
 
 
 								Args.OnAddBinding = FOnAddBinding::CreateLambda(
-									[Parameter, TransactionObject, ContextClassOwner, SharedVariables](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
+									[Parameter, TransactionObject, ContextClassOwner, SharedVariables, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
 									{
 										if (Parameter)
 										{
@@ -251,6 +262,13 @@ namespace UE::UAF::ChooserEditor
 
 											Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
 											TransactionObject->PostEditChange();
+
+											// Columns whose row values are typed from the binding, such as the
+											// Output Struct column, re-type them from here.
+											if (BindingChanged)
+											{
+												BindingChanged();
+											}
 										}
 									});
 
@@ -280,29 +298,39 @@ namespace UE::UAF::ChooserEditor
 	
 	void CreateUAFFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 	{
-		CreateUAFVariableMenus<FFloatAnimProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+		CreateUAFVariableMenus<FFloatAnimProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
 	}
-		
+
 	void CreateUAFNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 	{
-		CreateUAFVariableMenus<FNameAnimProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+		CreateUAFVariableMenus<FNameAnimProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
 	}
-	
+
 	void CreateUAFBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 	{
-		CreateUAFVariableMenus<FBoolAnimProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+		CreateUAFVariableMenus<FBoolAnimProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
 	}
-    	
+
 	void CreateUAFEnumPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 	{
-		CreateUAFVariableMenus<FEnumAnimProperty>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+		CreateUAFVariableMenus<FEnumAnimProperty>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
 	}
-	
+
 	void CreateUAFObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 	{
-		CreateUAFVariableMenus<FObjectAnimProperty>("Object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+		CreateUAFVariableMenus<FObjectAnimProperty>("Object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
 	}
-	
+
+	void CreateUAFStructPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	{
+		CreateUAFVariableMenus<FStructAnimProperty>("struct", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+	}
+
+	void CreateUAFProxyTablePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	{
+		CreateUAFVariableMenus<FProxyTableAnimProperty>("UProxyTable*", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+	}
+
 	void RegisterVariableMenus()
 	{
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterFloatBase::StaticStruct(), CreateUAFFloatPropertyMenus);
@@ -310,6 +338,8 @@ namespace UE::UAF::ChooserEditor
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterBoolBase::StaticStruct(), CreateUAFBoolPropertyMenus);
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterEnumBase::StaticStruct(), CreateUAFEnumPropertyMenus);
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterObjectBase::StaticStruct(), CreateUAFObjectPropertyMenus);
+		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterStructBase::StaticStruct(), CreateUAFStructPropertyMenus);
+		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterProxyTableBase::StaticStruct(), CreateUAFProxyTablePropertyMenus);
 	}
 }
 
