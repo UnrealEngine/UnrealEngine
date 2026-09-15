@@ -42,7 +42,7 @@ public:
 protected:
 
 	UPROPERTY(transient)
-	TArray<FName> ShapeNames;
+	mutable TArray<FName> ShapeNames;
 
 	UPROPERTY()
 	mutable TObjectPtr<UControlRigShapeLibrary> ShapeLibraryCached;

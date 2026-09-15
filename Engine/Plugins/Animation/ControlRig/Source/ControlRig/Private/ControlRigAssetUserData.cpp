@@ -28,11 +28,12 @@ const UNameSpacedUserData::FUserData* UControlRigShapeLibraryLink::GetUserData(c
 		return ResultFromSuper;
 	}
 
-	if(ShapeLibrary)
+	UpdateShapeLibraryCache();
+
+	if(ShapeLibraryCached)
 	{
 		if(InPath.Equals(GET_MEMBER_NAME_STRING_CHECKED(UControlRigShapeLibraryLink, ShapeLibrary), ESearchCase::CaseSensitive))
 		{
-			UpdateShapeLibraryCache();
 			static const FProperty* ShapeLibraryProperty = FindPropertyByName(StaticClass(), GET_MEMBER_NAME_CHECKED(UControlRigShapeLibraryLink, ShapeLibraryCached));
 			const FUserData UserData(InPath, ShapeLibraryProperty, static_cast<const uint8*>(ShapeLibraryCached));
 			return StoreCacheForUserData(UserData);
@@ -40,7 +41,7 @@ const UNameSpacedUserData::FUserData* UControlRigShapeLibraryLink::GetUserData(c
 		if(InPath.Equals(DefaultShapePath, ESearchCase::CaseSensitive))
 		{
 			static const FProperty* DefaultShapeProperty = FindPropertyByName(FControlRigShapeDefinition::StaticStruct(), GET_MEMBER_NAME_CHECKED(FControlRigShapeDefinition, ShapeName));
-			return StoreCacheForUserData({InPath, DefaultShapeProperty, reinterpret_cast<const uint8*>(&ShapeLibrary->DefaultShape.ShapeName)});
+			return StoreCacheForUserData({InPath, DefaultShapeProperty, reinterpret_cast<const uint8*>(&ShapeLibraryCached->DefaultShape.ShapeName)});
 		}
 		if(InPath.Equals(ShapeNamesPath, ESearchCase::CaseSensitive))
 		{
@@ -69,9 +70,11 @@ const TArray<const UNameSpacedUserData::FUserData*>& UControlRigShapeLibraryLink
 		return ResultFromSuper;
 	}
 
-	if(ShapeLibrary)
+	UpdateShapeLibraryCache();
+
+	if(ShapeLibraryCached)
 	{
-		// UControlRigShapeLibraryLink doesn't offer any arrays other than the top level 
+		// UControlRigShapeLibraryLink doesn't offer any arrays other than the top level
 		if(InParentPath.IsEmpty())
 		{
 			const FUserData* ShapeLibraryUserData = GetUserData(GET_MEMBER_NAME_STRING_CHECKED(UControlRigShapeLibraryLink, ShapeLibrary), OutErrorMessage);
@@ -138,7 +141,7 @@ void UControlRigShapeLibraryLink::PostEditChangeProperty(FPropertyChangedEvent& 
 void UControlRigShapeLibraryLink::UpdateShapeLibraryCache() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if(ShapeLibraryCached != ShapeLibrary && !ShapeLibrary.IsNull())
+	if(ShapeLibraryCached != ShapeLibrary && !ShapeLibrary.IsNull() && IsInGameThread())
 	{
 		// We need to check if the mount point exists - since the shape library link may
 		// refer to an editor-only asset in a runtime game.
@@ -153,4 +156,13 @@ void UControlRigShapeLibraryLink::UpdateShapeLibraryCache() const
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if(ShapeLibraryCached && ShapeNames.Num() != ShapeLibraryCached->Shapes.Num())
+	{
+		ShapeNames.Reset();
+		for(const FControlRigShapeDefinition& Shape : ShapeLibraryCached->Shapes)
+		{
+			ShapeNames.Add(Shape.ShapeName);
+		}
+	}
 }
