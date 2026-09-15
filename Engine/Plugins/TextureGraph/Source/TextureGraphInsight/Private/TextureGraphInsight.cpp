@@ -12,7 +12,7 @@ DEFINE_LOG_CATEGORY(LogTextureGraphInsight);
 
 void FTextureGraphInsightModule::StartupModule()
 {
-	FDefaultGameModuleImpl::StartupModule();
+	FDefaultModuleImpl::StartupModule();
 }
 
 //////////////////////////////////////////////////////////////////////////

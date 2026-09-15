@@ -34,7 +34,7 @@ static TAutoConsoleVariable<bool> CVarAllowTextureGraphInCommandlets(
 
 void FTextureGraphEngineModule::StartupModule()
 {
-	FDefaultGameModuleImpl::StartupModule();
+	FDefaultModuleImpl::StartupModule();
 
 	MapShaders();
 }

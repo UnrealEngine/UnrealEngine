@@ -43,7 +43,7 @@ namespace TextureGraphEditor
 }
 
 //////////////////////////////////////////////////////////////////////////
-class FTextureGraphEngineModule : public FDefaultGameModuleImpl
+class FTextureGraphEngineModule : public FDefaultModuleImpl
 {
 private:
 	FString												_libPath;

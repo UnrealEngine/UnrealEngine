@@ -13,7 +13,7 @@ class TextureGraphInsightSchedulerObserver;
 class TextureGraphInsightSession;
 using TextureGraphInsightSessionPtr = std::shared_ptr<TextureGraphInsightSession>;
 
-class FTextureGraphInsightModule : public FDefaultGameModuleImpl
+class FTextureGraphInsightModule : public FDefaultModuleImpl
 {
 public:
 	virtual void StartupModule() override;
