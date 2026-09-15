@@ -2,9 +2,32 @@
 
 #pragma once
 
+#include "Math/UnrealMathUtility.h"
+
 #include "Nodes/PVBaseSettings.h"
 
 #include "PVManualEditSettings.generated.h"
+
+namespace PV::ManualEdit
+{
+	/** Lower bound a manual scale edit will leave a point's pscale at. */
+	constexpr float MinEditedPointScale = 0.01f;
+
+	/**
+	 * Applies a manual pscale multiplier. A multiplier of exactly 1 returns InPointScale untouched, so points the user
+	 * never scaled keep their authored value bit-for-bit. A point already at zero stays there, since no multiplier can
+	 * grow it.
+	 */
+	inline float ApplyRelativeScale(const float InPointScale, const float InRelativeScale)
+	{
+		if (InRelativeScale == 1.0f || InPointScale <= 0.0f)
+		{
+			return InPointScale;
+		}
+
+		return FMath::Max(InPointScale * InRelativeScale, MinEditedPointScale);
+	}
+}
 
 UENUM()
 enum class EPointSelectionSmoothnessMethod: uint8
@@ -27,6 +50,14 @@ enum class ESkeletonSelectionMode: uint8
 };
 
 UENUM()
+enum class ESkeletonSelectionGrowMode: uint8
+{
+	Ascendants,
+	Descendants,
+	Both,
+};
+
+UENUM()
 enum class EBranchRemovalMode: uint8
 {
 	RemoveBranch,
@@ -40,6 +71,14 @@ enum class EManualEditMode: uint8
 	BranchRemoval,
 };
 
+UENUM()
+enum class ETransformEditMode: uint8
+{
+	Translate,
+	Rotate,
+	Scale,
+};
+
 USTRUCT()
 struct FPVSkeletonSelectionParams
 {
@@ -50,6 +89,14 @@ struct FPVSkeletonSelectionParams
 
 	UPROPERTY(EditAnywhere, Category = "Selection", meta=(Tooltip="How to measure distance for selection: tree-distance, neighbours, or 3D distance.\n\nSelectByTreeDistance: walks along branch graph from the picked point. SelectByNeighbours: N hops along skeleton connections. SelectByEuclideanDistance: standard radial selection."))
 	ESkeletonSelectionMode SkeletonSelectionMode = ESkeletonSelectionMode::SelectByNeighbours;
+
+	UPROPERTY(EditAnywhere, Category = "Selection",
+		meta = (EditCondition="SkeletonSelectionMode != ESkeletonSelectionMode::SelectByEuclideanDistance", EditConditionHides, Tooltip="Which way the selection grows along the skeleton hierarchy.\n\nAscendants: only toward the root, following parent branches. Descendants: only toward the tips, following child branches. Both: grows in both directions. Not used by SelectByEuclideanDistance, which is purely radial."))
+	ESkeletonSelectionGrowMode SkeletonSelectionGrowMode = ESkeletonSelectionGrowMode::Both;
+
+	UPROPERTY(EditAnywhere, Category = "Selection",
+		meta = (Tooltip="Keep the selection on the picked point's own branch.\n\nBlocks the selection from crossing into the parent branch or into any child branch, so it stops at the branch's own two ends. Applies to every selection mode."))
+	bool bRestrictToPrimaryBranch = false;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
 		meta = (UIMin=0, ClampMin=0, EditCondition="SkeletonSelectionMode == ESkeletonSelectionMode::SelectByNeighbours", EditConditionHides, Tooltip="Number of neighbouring points to include in the selection.\n\nWalks this many connections from the picked point. 0 = only the picked point itself. Higher = larger soft-selection."))
@@ -74,19 +121,28 @@ struct FPVManualEditParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Tool", meta=(Tooltip="Active editing mode: TRS (transform) or Branch Removal.\n\nTRS: shows a translate/rotate gizmo on the selected points. BranchRemoval: click branches to remove or trim them."))
+	UPROPERTY(EditAnywhere, Transient, Category = "Tool", meta=(Tooltip="Active editing mode: TRS (transform) or Branch Removal.\n\nTRS: shows a translate/rotate/uniform-scale gizmo on the selected points. BranchRemoval: click branches to remove or trim them."))
 	EManualEditMode ManualEditMode = EManualEditMode::TRS;
 
-	UPROPERTY(EditAnywhere, Category = "Selection",
+	UPROPERTY(EditAnywhere, Transient, Category = "Tool",
+		meta=(EditCondition="ManualEditMode == EManualEditMode::TRS", EditConditionHides, Tooltip="Which transform the gizmo exposes: Translate (W), Rotate (E), Scale (R).\n\nRotate bends a point's descendants away from the root and overrides Skeleton Selection Grow Mode to Descendants to do so. SelectByEuclideanDistance is radial and ignores that override, so it can select points that rotation leaves untouched."))
+	ETransformEditMode TransformEditMode = ETransformEditMode::Translate;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Selection",
 		meta=(ShowOnlyInnerProperties, EditCondition="ManualEditMode == EManualEditMode::TRS", EditConditionHides))
 	FPVSkeletonSelectionParams SkeletonSelectionParams;
 
-	UPROPERTY(EditAnywhere, Category = "Selection",
+	UPROPERTY(EditAnywhere, Transient, Category = "Selection",
 		meta=(ShowOnlyInnerProperties, EditCondition="ManualEditMode == EManualEditMode::BranchRemoval", EditConditionHides))
 	FPVBranchRemovalParams BranchRemovalParams;
 
+	// The edits themselves, unlike everything above, which is tool state the element never reads. Kept serialized so a
+	// saved plant keeps the work that produced it.
 	UPROPERTY()
 	TArray<FVector3f> RelativeOffsets;
+
+	UPROPERTY()
+	TArray<float> RelativeScales;
 
 	UPROPERTY()
 	TArray<bool> RemovedPoints;

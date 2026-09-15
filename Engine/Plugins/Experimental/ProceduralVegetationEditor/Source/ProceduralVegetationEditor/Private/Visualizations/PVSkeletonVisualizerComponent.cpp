@@ -148,16 +148,21 @@ void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 				const int32 IndexA = BranchPoints[BranchPointIndex];
 				const int32 PointBudNumber = PointFacade.GetBudNumber(IndexA);
 				FVector PositionA = FVector(PointsPositions[IndexA]);
+				const float SourcePointScaleA = PointScales[IndexA];
+				float EditedPointScaleA = SourcePointScaleA;
 				if (OnDrawPoint.IsBound() && PointBudNumber != INDEX_NONE)
 				{
-					if (!OnDrawPoint.Execute(PointBudNumber, PositionA))
+					if (!OnDrawPoint.Execute(PointBudNumber, PositionA, EditedPointScaleA))
 					{
 						break;
 					}
 				}
 
 				BBox += PositionA;
-				const FVector PointScaleA = FVector(FMath::Max(PointScales[IndexA], PV::EditorCommon::PointMinScale));
+				// An edited point shows its true radius; the rest keep the floor so thin tips stay visible and clickable
+				const FVector PointScaleA = FVector(EditedPointScaleA != SourcePointScaleA
+					? EditedPointScaleA
+					: FMath::Max(EditedPointScaleA, PV::EditorCommon::PointMinScale));
 				const FLinearColor ColorA = bHasVisualizationMode ? PointColors[IndexA] : DefaultColor;
 				FTransform TransformA(FQuat::Identity, PositionA, PointScaleA);
 

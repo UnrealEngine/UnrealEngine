@@ -28,6 +28,12 @@ struct FSkeletonPointsSelection
 
 		int32 NeighbourIndex = INDEX_NONE;
 
+		/**
+		 * The falloff ramped the other way: 0 at the anchor, 1 at the furthest selected point. Rotation pivots on the
+		 * anchor, so its influence has to grow with distance instead of decaying like Weight.
+		 */
+		float RotationStrength = 0.0f;
+
 		bool operator==(const FSelectedPoint& Other) const
 		{
 			return BranchIndex == Other.BranchIndex && BranchPointIndex == Other.BranchPointIndex;
@@ -38,18 +44,9 @@ struct FSkeletonPointsSelection
 
 	void SelectPoint(int32 InBranchIndex, int32 InBranchPointIndex);
 
-	void ExtendSelection(
-		ESkeletonSelectionMode SelectionMode,
-		float ExtensionLimit,
-		const TArray<FVector3f>& Offsets,
-		EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear
-	);
-
-	void ApplySelectionWeights(
-		ESkeletonSelectionMode SelectionMode,
-		float ExtensionLimit,
-		EPointSelectionSmoothnessMethod SmoothnessMethod
-	);
+	// Offsets are the tool's per-bud manual translations, so distance-based modes measure the skeleton
+	// as the user currently sees it.
+	void ExtendSelection(const FPVSkeletonSelectionParams& SelectionParams, const TArray<FVector3f>& Offsets);
 
 	void ClearSelection();
 
@@ -65,21 +62,28 @@ struct FSkeletonPointsSelection
 	int32 NumSelectedPoints() const { return SelectedPoints.Num(); }
 
 private:
+	void ApplySelectionWeights(ESkeletonSelectionMode SelectionMode, EPointSelectionSmoothnessMethod SmoothnessMethod);
+
 	// Mode-specific extension helpers, dispatched from ExtendSelection.
 	void ExtendSelectionByNeighbours(
 		const PV::Facades::FPointFacade& PointFacade,
 		const PV::Facades::FBranchFacade& BranchFacade,
+		ESkeletonSelectionGrowMode GrowMode,
+		bool bRestrictToPrimaryBranch,
 		float ExtensionLimit);
 
 	void ExtendSelectionByTreeDistance(
 		const PV::Facades::FPointFacade& PointFacade,
 		const PV::Facades::FBranchFacade& BranchFacade,
+		ESkeletonSelectionGrowMode GrowMode,
+		bool bRestrictToPrimaryBranch,
 		const TArray<FVector3f>& Offsets,
 		float ExtensionLimit);
 
 	void ExtendSelectionByEuclideanDistance(
 		const PV::Facades::FPointFacade& PointFacade,
 		const PV::Facades::FBranchFacade& BranchFacade,
+		bool bRestrictToPrimaryBranch,
 		const TArray<FVector3f>& Offsets,
 		float ExtensionLimit);
 
