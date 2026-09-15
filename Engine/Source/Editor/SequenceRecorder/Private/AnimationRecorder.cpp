@@ -470,8 +470,14 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 		AnimationObject->Interpolation = Interpolation;
 
 		// can't use TimePassed. That is just total time that has been passed, not necessarily match with frame count
-		Controller.SetFrameRate(RecordingRate, bTransactRecording);
-		Controller.SetNumberOfFrames( FMath::Max(LastFrame.Value,1), bTransactRecording);
+		{
+			// When overwriting an existing sequence the model is already populated, which makes the controller
+			// reject any frame rate that is not a multiple or factor of the current one (for example 24 -> 30).
+			// Keep the scope to these two calls, the writes below still expect a populated model.
+			IAnimationDataModel::FReimportScope ReimportScope(AnimationObject->GetDataModel());
+			Controller.SetFrameRate(RecordingRate, bTransactRecording);
+			Controller.SetNumberOfFrames( FMath::Max(LastFrame.Value,1), bTransactRecording);
+		}
 
 		ProcessNotifies();
 
