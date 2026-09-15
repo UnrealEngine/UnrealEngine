@@ -4,7 +4,7 @@
 	"VersionName": "0.1",
 	"FriendlyName": "Mutable Extension Example",
 	"Description": "Example plugin which adds new external operations to Mutable.",
-	"Category": "Animation",
+	"Category": "Mutable",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
