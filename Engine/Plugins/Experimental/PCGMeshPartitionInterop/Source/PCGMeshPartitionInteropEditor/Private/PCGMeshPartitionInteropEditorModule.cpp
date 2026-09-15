@@ -6,10 +6,14 @@
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Visualizations/PCGMeshTerrainSectionDataVisualization.h"
 
+#include "PCGDataVisualizationRegistry.h"
+#include "PCGEditorModule.h"
 #include "PCGModule.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
-#include "PCGDataVisualizationRegistry.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 
+#include "MeshTerrainMode.h"
+#include "ModelingToolsEditorMode.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FPCGMegaMeshInteropEditorModule, PCGMeshPartitionInteropEditor);
@@ -20,10 +24,12 @@ void FPCGMegaMeshInteropEditorModule::StartupModule()
 {
 	RegisterPinColors();
 	RegisterDataVisualizations();
+	RegisterEditorToolTracking();
 }
 
 void FPCGMegaMeshInteropEditorModule::ShutdownModule()
 {
+	UnregisterEditorToolTracking();
 	UnregisterDataVisualizations();
 	UnregisterPinColors();
 }
@@ -60,4 +66,20 @@ void FPCGMegaMeshInteropEditorModule::UnregisterDataVisualizations()
 		FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
 		DataVisRegistry.UnregisterPCGDataVisualization(UE::MeshPartition::UPCGMeshTerrainSectionData::StaticClass());
 	}
+}
+
+void FPCGMegaMeshInteropEditorModule::RegisterEditorToolTracking()
+{
+	FPCGEditorToolTracker& ToolTracker = FPCGEditorModule::GetMutableEditorToolTracker();
+
+	ToolTracker.RegisterMode(UE::MeshTerrain::UMeshTerrainMode::EM_MeshTerrainEditorModeId);
+	ToolTracker.RegisterMode(UModelingToolsEditorMode::EM_ModelingToolsEditorModeId);
+}
+
+void FPCGMegaMeshInteropEditorModule::UnregisterEditorToolTracking()
+{
+	FPCGEditorToolTracker& ToolTracker = FPCGEditorModule::GetMutableEditorToolTracker();
+
+	ToolTracker.UnregisterMode(UE::MeshTerrain::UMeshTerrainMode::EM_MeshTerrainEditorModeId);
+	ToolTracker.UnregisterMode(UModelingToolsEditorMode::EM_ModelingToolsEditorModeId);
 }

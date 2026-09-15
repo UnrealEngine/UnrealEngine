@@ -5,6 +5,7 @@
 #include "Editor/IPCGEditorModule.h"
 
 #include "PCGGraphExecutionStateInterface.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
 #include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
 
@@ -55,6 +56,9 @@ public:
 	static FPCGDeltaVisualizationRegistry& GetMutableDeltaVisualizationRegistry();
 	static const FPCGDeltaViewportExtensionRegistry& GetConstDeltaViewportExtensionRegistry();
 	static FPCGDeltaViewportExtensionRegistry& GetMutableDeltaViewportExtensionRegistry();
+
+	PCGEDITOR_API static const FPCGEditorToolTracker& GetConstEditorToolTracker();
+	PCGEDITOR_API static FPCGEditorToolTracker& GetMutableEditorToolTracker();
 
 	DECLARE_DERIVED_EVENT(FPCGEditorModule, IPCGEditorModule::FPermissionModeChanged, FPermissionModeChanged);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() override { return PermissionModeChangedEvent; }
@@ -138,6 +142,8 @@ protected:
 	FPermissionModeChanged PermissionModeChangedEvent;
 
 	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
+
+	FPCGEditorToolTracker EditorToolTracker;
 
 	TArray<FName> VisualizersToUnregisterOnShutdown;
 

@@ -13,7 +13,7 @@
 #include "Styling/StyleColors.h"
 #include "IDetailsView.h"
 #include "MeshTerrainModeStyle.h"
-#include "MeshTerrainModeUtil.h"
+#include "Widgets/MeshTerrainModeUtil.h"
 
 SModelingQuickSettingsWidget::SModelingQuickSettingsWidget()
 {

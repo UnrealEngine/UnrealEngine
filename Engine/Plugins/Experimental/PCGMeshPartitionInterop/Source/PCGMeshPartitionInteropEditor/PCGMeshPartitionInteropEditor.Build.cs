@@ -27,8 +27,13 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"MeshConversion",
 					"MeshConversionEngineTypes",
+					"MeshTerrainMode",
+					"ModelingToolsEditorMode",
+					"PCGEditor",
 					"PCGMeshPartitionInterop",
 					"PCGGeometryScriptInterop",
+					"Slate",
+					"SlateCore",
 					"UnrealEd", // GEditor
 				}
 			);
