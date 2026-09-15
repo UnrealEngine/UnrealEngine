@@ -39,7 +39,7 @@ void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationIn
 		for (TPair<FName, TObjectPtr<UClothingInteractor>>& ClothingInteractor : ClothingInteractors)
 		{
 			UChaosClothAssetSKMClothingInteractor* const SKMClothingInteractor = Cast<UChaosClothAssetSKMClothingInteractor>(ClothingInteractor.Value);
-			const UChaosClothAssetSKMClothingAsset* const ClothingAsset = SKMClothingInteractor ? SKMClothingInteractor->ClothingAsset : nullptr;
+			const UChaosClothAssetSKMClothingAsset* const ClothingAsset = SKMClothingInteractor ? SKMClothingInteractor->ClothingAsset.Get() : nullptr;
 			if (!ClothingAsset)
 			{
 				continue;
