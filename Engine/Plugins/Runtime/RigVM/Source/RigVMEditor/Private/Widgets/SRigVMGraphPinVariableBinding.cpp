@@ -60,7 +60,15 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 	{
 		TArray<FBindingContextStruct> BindingContexts;
 		const UStruct* Struct = Blueprint->GetVariablesStruct();
-		BindingContexts.Add(const_cast<UStruct*>(Struct));
+
+		FText DisplayText;
+		if (const UObject* AssetObject = Blueprint.GetObject())
+		{
+			const UObject* OutermostAsset = AssetObject->GetOutermostObject();
+			DisplayText = FText::FromString(FName::NameToDisplayString(OutermostAsset->GetName(), false));
+		}
+
+		BindingContexts.Emplace(const_cast<UStruct*>(Struct), nullptr, DisplayText);
 		this->ChildSlot
 		[
 			PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)

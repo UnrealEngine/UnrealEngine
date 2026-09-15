@@ -6,6 +6,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "RigVMPythonLogDetails.h"
+#include "StructUtils/PropertyBag.h"
 #include "Editor/RigVMEditor.h"
 #include "Editor/SRigVMDetailsInspector.h"
 
@@ -112,16 +113,21 @@ void FRigVMClassSettingsDetailCustomization::CustomizeDefaults(IDetailLayoutBuil
 	if (FRigVMPropertyBag* InstancedPropertyBag = Asset->GetVariablesPropertyBag())
 	{
 		FStructView StructView = InstancedPropertyBag->GetMutableValue();
-		if (StructView.IsValid())
+		const UPropertyBag* BagStruct = InstancedPropertyBag->GetPropertyBagStruct();
+		if (StructView.IsValid() && BagStruct)
 		{
 			TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
 				StructView.GetScriptStruct(),
 				StructView.GetMemory()
 				);
-			FAddPropertyParams Params;
-			Params.HideRootObjectNode(true);
-			Params.CreateCategoryNodes(true);
-			VariablesCategory.AddExternalStructureProperty(StructOnScope, NAME_None, EPropertyLocation::Default, Params);
+
+			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			{
+				FAddPropertyParams Params;
+				Params.HideRootObjectNode(true);
+				Params.ForceShowProperty();
+				VariablesCategory.AddExternalStructureProperty(StructOnScope, Desc.Name, EPropertyLocation::Default, Params);
+			}
 		}
 	}
 }
