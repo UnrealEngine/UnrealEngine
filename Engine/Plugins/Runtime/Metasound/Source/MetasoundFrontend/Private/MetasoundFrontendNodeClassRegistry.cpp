@@ -38,6 +38,8 @@
 #define UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS (0)
 #endif
 
+LLM_DEFINE_TAG(Audio_MetaSound_Registry_NodeClass);
+
 namespace Metasound::Frontend
 {
 	namespace ConsoleVariables
@@ -843,6 +845,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		using namespace RegistryPrivate;
 
 		METASOUND_LLM_SCOPE;
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_NodeClass);
 
 		if (!InEntry.IsValid())
 		{
@@ -1100,6 +1103,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool FNodeClassRegistry::UnregisterNodeInternal(const FNodeClassRegistryKey& InKey)
 	{
 		METASOUND_LLM_SCOPE;
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_NodeClass);
 
 		if (InKey.IsValid())
 		{

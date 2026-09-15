@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "MetasoundEnum.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
@@ -14,6 +15,10 @@
 #include "UObject/NameTypes.h"
 
 #define UE_API METASOUNDFRONTEND_API
+
+// Declared here rather than in the registration macro header because both the macros and the
+// registry itself open this scope, and they must agree on one declaration.
+LLM_DECLARE_TAG_API(Audio_MetaSound_Registry_DataType, UE_API);
 
 namespace Metasound
 {

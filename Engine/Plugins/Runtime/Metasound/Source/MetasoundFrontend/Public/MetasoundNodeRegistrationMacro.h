@@ -140,6 +140,11 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 	template<typename TNodeType, typename ConfigurationType=void>
 	bool RegisterNode(const FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
 	{
+		// The entry, and the FNodeClassMetadata copy it holds, are allocated while evaluating the
+		// argument to RegisterNodeInternal. A scope inside the registry would be entered too late
+		// to see any of it.
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_NodeClass);
+
 		using namespace NodeRegistrationPrivate;
 		if constexpr (std::is_void_v<ConfigurationType>)
 		{

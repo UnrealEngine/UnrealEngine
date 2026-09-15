@@ -388,6 +388,11 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 		template<typename TDataType, ELiteralType PreferredArgType = ELiteralType::None, typename UClassToUse = void>
 		bool RegisterDataTypeWithFrontendInternal(const FModuleInfo& InModuleInfo)
 		{
+			// The entry is constructed as the argument to RegisterDataType, and its constructor is
+			// what copies the seven-to-nine per-type FNodeClassMetadata. A scope inside the registry
+			// would be entered after all of that has already been allocated.
+			LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_DataType);
+
 			static constexpr bool bIsParsable = TLiteralTraits<TDataType>::bIsParsableFromAnyLiteralType;
 			static constexpr bool bIsConstructorType = TIsConstructorVertexSupported<TDataType>::Value;
 

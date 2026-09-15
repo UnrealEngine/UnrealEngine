@@ -8,6 +8,8 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/App.h"
 
+LLM_DEFINE_TAG(Audio_MetaSound_Registry_DataType);
+
 namespace Metasound
 {
 	namespace Frontend
@@ -669,6 +671,7 @@ namespace Metasound
 			bool FDataTypeRegistry::RegisterDataType(TUniquePtr<IDataTypeRegistryEntry>&& InEntry)
 			{
 				METASOUND_LLM_SCOPE;
+				LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_DataType);
 
 				if (InEntry.IsValid())
 				{
@@ -736,6 +739,7 @@ namespace Metasound
 			bool FDataTypeRegistry::UnregisterDataType(const FName& InDataTypeName)
 			{
 				METASOUND_LLM_SCOPE;
+				LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_DataType);
 
 				bool bSuccess = false;
 				if (const IDataTypeRegistryEntry* Entry = FindDataTypeRegistryEntry(InDataTypeName))

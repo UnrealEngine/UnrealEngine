@@ -7,9 +7,14 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeConstructorParams.h"
 #include "MetasoundVertex.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Templates/Function.h"
 
 #define UE_API METASOUNDFRONTEND_API
+
+// Declared here rather than in the registration macro header because both the macros and the
+// registry itself open this scope, and they must agree on one declaration.
+LLM_DECLARE_TAG_API(Audio_MetaSound_Registry_NodeClass, UE_API);
 
 #ifndef UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
 #define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION (0)
