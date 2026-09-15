@@ -337,7 +337,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Modifier|Visualization")
 	EMegaMeshBooleanModifierPreviewVisOptions DrawSolidMesh = EMegaMeshBooleanModifierPreviewVisOptions::WhenTemporarilyDisabled;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UDynamicMeshComponent> ToolPreviewComponent = nullptr;
 };
 } // namespace UE::MeshPartition
