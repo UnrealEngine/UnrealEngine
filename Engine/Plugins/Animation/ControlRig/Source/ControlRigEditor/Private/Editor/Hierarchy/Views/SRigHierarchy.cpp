@@ -1631,11 +1631,15 @@ void SRigHierarchy::CreateContextMenu()
 											{
 												if(URigVMNode* Node = Cast<URigVMNode>(ControlRig->VM->GetByteCode().GetSubjectForInstruction(InstructionIndex)))
 												{
-													if(URigVMController* Controller = CurrentControlRigBlueprint->GetRigVMAssetInterface()->GetController(Node->GetGraph()))
+													if(IRigVMEditorAssetInterface* NodeAsset = Node->GetImplementingOuter<IRigVMEditorAssetInterface>())
 													{
-														Controller->SelectNode(Node);
-														(void)Controller->RequestJumpToHyperlinkDelegate.ExecuteIfBound(Node);
+														if(URigVMController* Controller = NodeAsset->GetOrCreateController(Node->GetGraph()))
+														{
+															Controller->SelectNode(Node);
+														}
 													}
+
+													(void)CurrentControlRigBlueprint->GetRigVMAssetInterface()->OnRequestJumpToHyperlink().ExecuteIfBound(Node);
 												}
 											}
 										}
