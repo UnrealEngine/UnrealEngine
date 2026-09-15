@@ -6,6 +6,8 @@
 #include <type_traits>
 #include "Experimental/ConcurrentLinearAllocator.h"
 
+class UScriptStruct;
+
 // A thread-safe memory allocator that uses linear allocation. This provides a fast and lightweight way to allocate temporary memory 
 // for intermediate values that will live at best until the end of the frame.
 namespace UE::Editor::DataStorage
@@ -26,50 +28,68 @@ namespace UE::Editor::DataStorage
 		using MemoryAllocator = TConcurrentLinearBulkObjectAllocator<FAllocationTag>;
 	
 	public:
-		/** Whether or not functions that do not handle destruction of typed objects allow classes with non-trivial destructor. */
-		enum class ERequiresTrivialDestructor : bool
-		{
-			Yes,
-			No
-		};
-
 		FScratchBuffer();
-	
+
+		/**
+		 * Allocate, Reserve and Emplace differ in who owns destruction. Allocate hands out raw memory and never destroys
+		 * it. Reserve does the same but registers destruction, so the caller has to construct into the returned memory.
+		 * Emplace returns a ready to use instance and destroys it.
+		 */
+
 		/** Allocate uninitialized memory. */
 		void* AllocateUninitialized(SIZE_T Size, uint32 Alignment);
 
-		/** 
-		 * Allocates memory for a single object but does not initialize the memory. Memory is only reserved and the destructor 
-		 * will not be called.
+		/**
+		 * Allocates memory for a single object but does not initialize the memory. The destructor will not be called.
 		 */
-		template<typename T, ERequiresTrivialDestructor RequiresTrivialDestructors = ERequiresTrivialDestructor::Yes>
+		template<typename T>
 		T* AllocateUninitialized();
 		
-		/** 
-		 * Allocates memory for an array of object but does not initialize the memory. Memory is only reserved and the 
-		 * destructor will not be called.
+		/**
+		 * Allocates memory for an array of object but does not initialize the memory. The destructor will not be called.
 		 */
-		template<typename T, ERequiresTrivialDestructor RequiresTrivialDestructors = ERequiresTrivialDestructor::Yes>
+		template<typename T>
 		TArrayView<T> AllocateUninitializedArray(int32 Count);
 
 		/** Allocate memory and sets it to zero. */
 		void* AllocateZeroInitialized(SIZE_T Size, uint32 Alignment);
 
-		/** 
-		 * Allocates memory for a single object and sets the memory to zero. This is not the same as calling a constructor, which can be 
-		 * done using Emplace. Memory is only reserved and the destructor will not be called.
+		/**
+		 * Allocates memory for a single object and sets the memory to zero. This is not the same as calling a constructor, which can be
+		 * done using Emplace. The destructor will not be called.
 		 */
-		template<typename T, ERequiresTrivialDestructor RequiresTrivialDestructors = ERequiresTrivialDestructor::Yes>
+		template<typename T>
 		T* AllocateZeroInitialized();
 
-		/** 
-		 * Allocates memory for an array of object and sets the memory to zero. This is not the same as calling a constructor, which can be 
-		 * done using Emplace. Memory is only reserved and the destructor will not be called.
+		/**
+		 * Allocates memory for an array of object and sets the memory to zero. This is not the same as calling a constructor, which can be
+		 * done using Emplace. The destructor will not be called.
 		 */
-		template<typename T, ERequiresTrivialDestructor RequiresTrivialDestructors = ERequiresTrivialDestructor::Yes>
+		template<typename T>
 		TArrayView<T> AllocateZeroInitializedArray(int32 Count);
 
-		/** 
+		/**
+		 * Reserves correctly sized and aligned memory for a single instance of the provided struct without initializing
+		 * it. The caller has to construct an instance into the returned memory, as the struct's destructor is called
+		 * when the buffer recycles for structs that require destruction.
+		 */
+		void* ReserveStruct(const UScriptStruct& Type);
+
+		/**
+		 * Creates a single instance of the provided struct in correctly sized and aligned memory by zeroing it, which
+		 * Mass treats as an initialized struct rather than calling a constructor. The struct's destructor is called
+		 * when the buffer recycles for structs that require destruction.
+		 */
+		void* EmplaceStructZeroed(const UScriptStruct& Type);
+
+		/**
+		 * Creates a single instance of the provided struct in correctly sized and aligned memory by default
+		 * constructing it. The struct's destructor is called when the buffer recycles for structs that require
+		 * destruction, so construction and destruction are always paired.
+		 */
+		void* EmplaceStruct(const UScriptStruct& Type);
+
+		/**
 		 * Allocate memory for one object and construct it with the provided arguments. The object created by this call will
 		 * has its constructor and destructor called.
 		 */
@@ -102,48 +122,36 @@ namespace UE::Editor::DataStorage
 		MemoryAllocator* LeastRecentAllocator;
 	};
 	
-	template<typename T, FScratchBuffer::ERequiresTrivialDestructor RequiresTrivialDestructors>
+	template<typename T>
 	T* FScratchBuffer::AllocateUninitialized()
 	{
-		if constexpr (RequiresTrivialDestructors == ERequiresTrivialDestructor::Yes)
-		{
-			static_assert(std::is_trivially_destructible_v<T>, 
-				"Scratch buffer allocator requires a trivially destructible class type or to be explicitly told it's safe to construct.");
-		}
+		static_assert(std::is_trivially_destructible_v<T>,
+			"Allocate never destroys what it hands out, so it requires a trivially destructible type. Use Emplace instead.");
 		return CurrentAllocator.load()->Malloc<T>();
 	}
 
-	template<typename T, FScratchBuffer::ERequiresTrivialDestructor RequiresTrivialDestructors>
+	template<typename T>
 	TArrayView<T> FScratchBuffer::AllocateUninitializedArray(int32 Count)
 	{
-		if constexpr (RequiresTrivialDestructors == ERequiresTrivialDestructor::Yes)
-		{
-			static_assert(std::is_trivially_destructible_v<T>,
-				"Scratch buffer allocator requires a trivially destructible class type or to be explicitly told it's safe to construct.");
-		}
+		static_assert(std::is_trivially_destructible_v<T>,
+			"Allocate never destroys what it hands out, so it requires a trivially destructible type. Use EmplaceArray instead.");
 		T* Result = CurrentAllocator.load()->MallocArray<T>(Count);
 		return TArrayView<T>(Result, Result ? Count : 0);
 	}
 
-	template<typename T, FScratchBuffer::ERequiresTrivialDestructor RequiresTrivialDestructors>
+	template<typename T>
 	T* FScratchBuffer::AllocateZeroInitialized()
 	{
-		if constexpr (RequiresTrivialDestructors == ERequiresTrivialDestructor::Yes)
-		{
-			static_assert(std::is_trivially_destructible_v<T>,
-				"Scratch buffer allocator requires a trivially destructible class type or to be explicitly told it's safe to construct.");
-		}
+		static_assert(std::is_trivially_destructible_v<T>,
+			"Allocate never destroys what it hands out, so it requires a trivially destructible type. Use Emplace instead.");
 		return CurrentAllocator.load()->MallocAndMemset<T>(0);
 	}
 
-	template<typename T, FScratchBuffer::ERequiresTrivialDestructor RequiresTrivialDestructors>
+	template<typename T>
 	TArrayView<T> FScratchBuffer::AllocateZeroInitializedArray(int32 Count)
 	{
-		if constexpr (RequiresTrivialDestructors == ERequiresTrivialDestructor::Yes)
-		{
-			static_assert(std::is_trivially_destructible_v<T>,
-				"Scratch buffer allocator requires a trivially destructible class type or to be explicitly told it's safe to construct.");
-		}
+		static_assert(std::is_trivially_destructible_v<T>,
+			"Allocate never destroys what it hands out, so it requires a trivially destructible type. Use EmplaceArray instead.");
 		T* Result = CurrentAllocator.load()->MallocAndMemsetArray<T>(Count, 0);
 		return TArrayView<T>(Result, Result ? Count : 0);
 	}

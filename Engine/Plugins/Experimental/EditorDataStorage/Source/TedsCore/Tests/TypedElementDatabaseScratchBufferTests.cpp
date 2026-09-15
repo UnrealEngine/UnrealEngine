@@ -5,8 +5,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <thread>
-#include "TypedElementDatabaseScratchBuffer.h"
+#include "Debug/TypedElementDatabaseDebugTypes.h"
+#include "Elements/Framework/TypedElementTestColumns.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "TypedElementDatabaseScratchBuffer.h"
+#include "UObject/Class.h"
 
 // Tries to shutdown all threads within the maximum wait time. If it takes longer than the maximum wait time the test will fail.
 template<int ThreadCount, class Rep, class Period>
@@ -226,6 +229,156 @@ TEST_CASE_NAMED(Editor_DataStorage_ScratchBuffer_Tests, "Editor::DataStorage::Sc
 			// The objects are expected to be deleted in the reverse order they are declared.
 		}
 		REQUIRE(Counter == -1);
+	}
+
+	SECTION("Struct allocation is sized and aligned.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestColumnString::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		void* Storage = Buffer.ReserveStruct(*Type);
+		REQUIRE(Storage != nullptr);
+		CHECK((reinterpret_cast<uintptr_t>(Storage) % Type->GetMinAlignment()) == 0);
+
+		new(Storage) FTestColumnString();
+	}
+
+	SECTION("Struct is destroyed on recycle.")
+	{
+		constexpr int32 AllocationCount = 16;
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestDestructionCounter::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		int32 DestructionCount = 0;
+		for (int32 Index = 0; Index < AllocationCount; ++Index)
+		{
+			void* Storage = Buffer.ReserveStruct(*Type);
+			REQUIRE(Storage != nullptr);
+			FTestDestructionCounter* Counter = new(Storage) FTestDestructionCounter();
+			Counter->DestructionCount = &DestructionCount;
+		}
+		CHECK(DestructionCount == 0);
+
+		// Two rotations to move the allocations into the least recently used allocator and release them.
+		Buffer.BatchDelete();
+		Buffer.BatchDelete();
+
+		CHECK(DestructionCount == AllocationCount);
+	}
+
+	SECTION("Struct survives a rotation before being destroyed.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestDestructionCounter::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		int32 DestructionCount = 0;
+		void* Storage = Buffer.ReserveStruct(*Type);
+		REQUIRE(Storage != nullptr);
+		FTestDestructionCounter* Counter = new(Storage) FTestDestructionCounter();
+		Counter->DestructionCount = &DestructionCount;
+
+		// Triple buffering holds an allocation across one rotation, so the allocator holding it only becomes
+		// the least recent one, and is released, on the second rotation.
+		Buffer.BatchDelete();
+		CHECK(DestructionCount == 0);
+		Buffer.BatchDelete();
+		CHECK(DestructionCount == 1);
+	}
+
+	SECTION("Zero initialized struct allocation is aligned and zeroed.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestColumnString::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		void* Storage = Buffer.EmplaceStructZeroed(*Type);
+		REQUIRE(Storage != nullptr);
+		CHECK((reinterpret_cast<uintptr_t>(Storage) % Type->GetMinAlignment()) == 0);
+
+		const uint8* Bytes = static_cast<const uint8*>(Storage);
+		bool bAllBytesZero = true;
+		for (int32 Index = 0; Index < Type->GetStructureSize(); ++Index)
+		{
+			bAllBytesZero = bAllBytesZero && Bytes[Index] == 0;
+		}
+		CHECK(bAllBytesZero);
+	}
+
+	SECTION("Zero initialized struct survives recycling without being constructed.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestColumnString::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		// Mirrors the deferred command path, which zeroes a column to replicate Mass's default and leaves it
+		// unconstructed. The destructor still runs over it on recycle and has to cope with the zeroed state.
+		for (int32 Index = 0; Index < 16; ++Index)
+		{
+			void* Storage = Buffer.EmplaceStructZeroed(*Type);
+			REQUIRE(Storage != nullptr);
+		}
+
+		Buffer.BatchDelete();
+		Buffer.BatchDelete();
+	}
+
+	SECTION("Emplaced struct is default constructed and destroyed on recycle.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestDestructionCounter::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		int32 DestructionCount = 0;
+		void* Storage = Buffer.EmplaceStruct(*Type);
+		REQUIRE(Storage != nullptr);
+
+		FTestDestructionCounter* Counter = static_cast<FTestDestructionCounter*>(Storage);
+		CHECK(Counter->Marker == FTestDestructionCounter::ConstructedMarker);
+		CHECK(Counter->DestructionCount == nullptr);
+		Counter->DestructionCount = &DestructionCount;
+
+		Buffer.BatchDelete();
+		Buffer.BatchDelete();
+
+		CHECK(DestructionCount == 1);
+	}
+
+	SECTION("Zero initialized struct is not constructed.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestDestructionCounter::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		void* Storage = Buffer.EmplaceStructZeroed(*Type);
+		REQUIRE(Storage != nullptr);
+		CHECK(static_cast<const FTestDestructionCounter*>(Storage)->Marker == 0);
+
+		Buffer.BatchDelete();
+		Buffer.BatchDelete();
+	}
+
+	SECTION("Tag without instance data is allocated by both variants.")
+	{
+		FScratchBuffer Buffer;
+
+		const UScriptStruct* Type = FTestDynamicTag::StaticStruct();
+		REQUIRE(Type != nullptr);
+
+		CHECK(Buffer.ReserveStruct(*Type) != nullptr);
+		CHECK(Buffer.EmplaceStructZeroed(*Type) != nullptr);
+
+		Buffer.BatchDelete();
+		Buffer.BatchDelete();
 	}
 }
 #endif // WITH_TESTS
