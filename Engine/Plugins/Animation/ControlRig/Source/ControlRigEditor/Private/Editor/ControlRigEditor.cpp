@@ -1561,16 +1561,20 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						}
 						else
 						{
-							if(ModuleReference->ConfigOverrides.Contains(PropertyPath, ModuleReference->Name))
+							// The details panel addresses the variables directly; an override path carries
+							// the root prefix that reaches them from the asset.
+							const FString OverridePath = InModuleRig->GetOverrideRootPath() + PropertyPath;
+
+							if(ModuleReference->ConfigOverrides.Contains(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedHere;
 							}
 
-							if(ModuleReference->ConfigOverrides.ContainsChildPathOf(PropertyPath, ModuleReference->Name))
+							if(ModuleReference->ConfigOverrides.ContainsChildPathOf(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedInside;
 							}
-							if(ModuleReference->ConfigOverrides.ContainsParentPathOf(PropertyPath, ModuleReference->Name))
+							if(ModuleReference->ConfigOverrides.ContainsParentPathOf(OverridePath, ModuleReference->Name))
 							{
 								return EOverrideWidgetStatus::ChangedOutside;
 							}
@@ -1590,9 +1594,28 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 				InSubject.ForEach<UControlRig>(
 					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
+						const FRigModuleReference* ModuleReference = RigBlueprint->GetModularRigModel().FindModule(InModuleRig->GetFName());
+						if(ModuleReference == nullptr)
+						{
+							return;
+						}
+
+						UControlRig* ModuleRig = const_cast<UControlRig*>(InModuleRig.GetObject());
+						const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+
+						// Root the override on the asset, since that is what the model stores, but read the
+						// value off the live module rig - SetFromSubject re-resolves the path there.
+						auto MakeOverride = [&AssetReference, ModuleRig](const FString& InPropertyPath)
+						{
+							FControlRigOverrideValue Value(AssetReference.GetOverrideRootPath() + InPropertyPath,
+								AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
+							(void)Value.SetFromSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct());
+							return Value;
+						};
+
 						if(InSubject.HasPropertyPath())
 						{
-							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+							const FControlRigOverrideValue Value = MakeOverride(InSubject.GetPropertyPathString());
 							if(Value.IsValid())
 							{
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
@@ -1603,8 +1626,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 							const TArray<FRigVMExternalVariable> Variables = InModuleRig->GetPublicVariables();
 							for(const FRigVMExternalVariable& Variable : Variables)
 							{
-								const FString PropertyPath = Variable.GetName().ToString();
-								const FControlRigOverrideValue Value(PropertyPath, InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+								const FControlRigOverrideValue Value = MakeOverride(Variable.GetName().ToString());
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
 							}
 						}
@@ -1626,7 +1648,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						if(InSubject.HasPropertyPath())
 						{
 							RigBlueprint->GetModularRigController()->ResetConfigValueInModule(
-								InModuleRig->GetFName(), InSubject.GetPropertyPathString(), true);
+								InModuleRig->GetFName(), InModuleRig->GetOverrideRootPath() + InSubject.GetPropertyPathString(), true);
 						}
 						else
 						{
@@ -1664,7 +1686,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						if(InSubject.HasPropertyPath())
 						{
 							RigBlueprint->GetModularRigController()->ResetConfigValueInModule(
-								InModuleRig->GetFName(), InSubject.GetPropertyPathString(), false);
+								InModuleRig->GetFName(), InModuleRig->GetOverrideRootPath() + InSubject.GetPropertyPathString(), false);
 						}
 						else
 						{
@@ -1715,16 +1737,19 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 								}
 							}
 
-							FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
-							uint8* CDO = AssetReference.GetVariablesMemory();
+							// An override is rooted on the asset, so both the path and the memory it is
+							// compared against have to come from the asset too.
+							const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+							uint8* AssetDefaults = AssetReference.GetOverrideSubjectMemory();
+							const FString& OverrideRootPath = AssetReference.GetOverrideRootPath();
 							
 							for(const TSharedPtr<const FPropertyPath>& PropertyPath : PropertyPathsToCheck)
 							{
-								const FString PropertyPathString = PropertyPath->ToString();
+								const FString PropertyPathString = OverrideRootPath + PropertyPath->ToString();
 								const FString PropertyPathPrefix = PropertyPathString + TEXT("->");
 								for(const FControlRigOverrideValue& Override : ModuleReference->ConfigOverrides)
 								{
-									if(!Override.IdenticalValueInSubject(CDO))
+									if(!Override.IdenticalValueInSubject(AssetDefaults))
 									{
 										const FString& ValuePathString = Override.GetPath();
 										if(ValuePathString == PropertyPathString || ValuePathString.StartsWith(PropertyPathPrefix))

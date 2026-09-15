@@ -6,7 +6,9 @@
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigRuntimeAsset.h"
 #include "ModularRig.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/PropertyTag.h"
+#include "UObject/UnrealType.h"
 #include "UObject/SoftObjectPtr.h"
 
 
@@ -313,6 +315,92 @@ UStruct* FControlRigAssetStrongReference::GetVariablesStruct() const
 	}
 	
 	return nullptr;
+}
+
+const UStruct* FControlRigAssetStrongReference::GetOverrideOwnerStruct() const
+{
+	if (BlueprintRigClass)
+	{
+		return BlueprintRigClass.Get();
+	}
+	if (ControlRigAsset)
+	{
+		return ControlRigAsset->GetClass();
+	}
+
+	return nullptr;
+}
+
+uint8* FControlRigAssetStrongReference::GetOverrideSubjectMemory() const
+{
+	if (BlueprintRigClass)
+	{
+		return reinterpret_cast<uint8*>(BlueprintRigClass->GetDefaultObject<UControlRig>());
+	}
+	if (ControlRigAsset)
+	{
+		return reinterpret_cast<uint8*>(ControlRigAsset.Get());
+	}
+
+	return nullptr;
+}
+
+const FString& FControlRigAssetStrongReference::GetOverrideRootPath() const
+{
+	return ControlRigAsset ? RigVMVariableOverrides::BagRootPath : RigVMVariableOverrides::NoRootPath;
+}
+
+FString FControlRigAssetStrongReference::ConvertOverridePath(const FString& InPath) const
+{
+	if (!IsValid())
+	{
+		return FString();
+	}
+
+	FString VariableName = InPath;
+	VariableName.RemoveFromStart(RigVMVariableOverrides::BagRootPath);
+
+	FString LeadingName;
+	FString SubPath;
+	if (VariableName.Split(TEXT("->"), &LeadingName, &SubPath))
+	{
+		VariableName = LeadingName;
+		SubPath = TEXT("->") + SubPath;
+	}
+
+	// A subscript belongs to the path, not to the property name: 'Values[3]' is the property 'Values'
+	// indexed. Detach it before the lookup and re-attach it after - left on, no name can ever match and
+	// the override is dropped the next time the module is rebound.
+	FString ArrayIndexSuffix;
+	int32 SubscriptStart = INDEX_NONE;
+	if (VariableName.EndsWith(TEXT("]")) && VariableName.FindLastChar(TEXT('['), SubscriptStart))
+	{
+		ArrayIndexSuffix = VariableName.RightChop(SubscriptStart);
+		VariableName.LeftInline(SubscriptStart);
+	}
+
+	const FProperty* Property = FindVariablePropertyByName(FName(*VariableName));
+	if (Property == nullptr)
+	{
+		// Sanitization only runs one way, so a name that already came out of a bag never matches a
+		// blueprint's property. Compare the sanitized forms, which both representations agree on.
+		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(VariableName);
+		for (TFieldIterator<FProperty> PropertyIt(GetVariablesStruct()); PropertyIt; ++PropertyIt)
+		{
+			if (FInstancedPropertyBag::SanitizePropertyName(PropertyIt->GetFName()) == SanitizedName)
+			{
+				Property = *PropertyIt;
+				break;
+			}
+		}
+	}
+
+	if (Property == nullptr)
+	{
+		return FString();
+	}
+
+	return GetOverrideRootPath() + Property->GetName() + ArrayIndexSuffix + SubPath;
 }
 
 uint8* FControlRigAssetStrongReference::GetVariablesMemory() const

@@ -133,6 +133,16 @@ public:
 		return Name.ToString();
 	}
 
+	/**
+	 * The model this module belongs to, or null before FModularRigModel::PatchModelsOnLoad has set it -
+	 * which is the case while the module's own properties are still being serialized. Read-only: the
+	 * back pointer stays private so only FModularRigModel maintains it.
+	 */
+	const FModularRigModel* GetModel() const
+	{
+		return Model;
+	}
+
 	FName GetElementPrefixFName() const
 	{
 		return *GetElementPrefix();
@@ -161,6 +171,9 @@ public:
 	UE_API void PatchModelsOnLoad();
 
 private:
+
+	// Re-roots overrides recorded against this module's property bag onto the asset itself.
+	UE_API void ConvertOverridesRootedOnPropertyBag();
 	const FModularRigModel* Model = nullptr;
 
 	friend class UModularRigController;

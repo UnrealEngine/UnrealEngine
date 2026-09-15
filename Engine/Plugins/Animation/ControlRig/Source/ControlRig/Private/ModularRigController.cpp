@@ -904,7 +904,9 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	const FControlRigOverrideValue OverrideValue(InVariableName.ToString(), Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct(), InValue, Module->Name);
+	const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigOverrideValue OverrideValue(AssetReference.GetOverrideRootPath() + InVariableName.ToString(),
+		AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(), InValue, Module->Name);
 	return SetConfigValueInModule(InModuleName, OverrideValue, bSetupUndo);
 }
 
@@ -939,7 +941,17 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	if(InValue.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct())
+	// Does the override's first path segment exist on the asset? IsChildOf rather than equality because
+	// the declaring struct need not be the asset's own class - 'Variables' is declared on
+	// URigVMRuntimeAsset, and a blueprint variable can be inherited from a parent blueprint. A record
+	// still rooted on the module's property bag is accepted too: it is legacy data on its way to being
+	// re-rooted by FRigModuleReference::PatchModelsOnLoad, and dropping it here would lose it first.
+	const FControlRigAssetStrongReference ModuleAsset = Module->ControlRigAssetReference.LoadStrongReference();
+	const UStruct* OverrideOwnerStruct = ModuleAsset.GetOverrideOwnerStruct();
+	const UStruct* RootOwnerStruct = InValue.GetRootProperty()->GetOwnerStruct();
+	const bool bIsRootedOnAsset = OverrideOwnerStruct && RootOwnerStruct && OverrideOwnerStruct->IsChildOf(RootOwnerStruct);
+	const bool bIsRootedOnVariables = RootOwnerStruct && RootOwnerStruct == ModuleAsset.GetVariablesStruct();
+	if(!bIsRootedOnAsset && !bIsRootedOnVariables)
 	{
 		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->ControlRigAssetReference.GetPathName());
 		return false;
@@ -1010,7 +1022,7 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 	}
 
 	const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
-	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetVariablesStruct(), AssetReference.GetVariablesMemory());
+	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 	if(!DefaultValue.IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *InPath, *AssetReference.GetPathName());
@@ -1812,6 +1824,8 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 
 	TSet<FString> ConfigValueSet;
 #if WITH_EDITOR
+	// Iterated on the struct that declares them, but addressed by override path - hence the prefix.
+	const FString& OverrideRootPath = OriginalSource.GetOverrideRootPath();
 	for (TFieldIterator<FProperty> PropertyIt(OriginalSource.GetVariablesStruct()); PropertyIt; ++PropertyIt)
 	{
 		const FProperty* Property = *PropertyIt;
@@ -1846,7 +1860,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		}
 
 		FString NewValueStr;
-		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(Property->GetName(), OriginalModule->Name))
+		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(OverrideRootPath + Property->GetName(), OriginalModule->Name))
 		{
 			if (bIsVector)
 			{
@@ -1882,9 +1896,10 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 			}
 		}
 
-		ConfigValueSet.Add(Property->GetName());
+		ConfigValueSet.Add(OverrideRootPath + Property->GetName());
 
-		const FControlRigOverrideValue NewValue(Property->GetName(), OriginalSource.GetVariablesStruct(), NewValueStr, NewModuleName);
+		const FControlRigOverrideValue NewValue(OverrideRootPath + Property->GetName(),
+			OriginalSource.GetOverrideOwnerStruct(), OriginalSource.GetOverrideSubjectMemory(), NewValueStr, NewModuleName);
 		SetConfigValueInModule(NewModuleName, NewValue, bSetupUndo);
 	}
 #endif
@@ -1931,6 +1946,16 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 	{
 		// Nothing to do here
 		return true;
+	}
+
+	// RefreshModuleVariables below needs the new source to supply the struct the overrides are rooted
+	// on. Check before committing: past here connectors are already gone, and the state a failure would
+	// leave - module on one source, overrides on another - is what makes an owner unresolvable on load.
+	if (InNewSource.GetOverrideOwnerStruct() == nullptr)
+	{
+		UE_LOGF(LogControlRig, Error, "Cannot swap module %ls to %ls: the new source provides no variables struct to re-bind its overrides to.",
+			*InModuleName.ToString(), *InNewSource.GetPathName());
+		return false;
 	}
 
 #if WITH_EDITOR
@@ -1982,7 +2007,15 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 		}
 	}
 
-	// Remove config values and bindings that are not supported anymore
+	// Remove config values and bindings that are not supported anymore. This module goes first and
+	// alone, so a failed re-bind is reported against the swap rather than lost in a pass over all of them.
+	if (!RefreshModuleVariables(Module))
+	{
+		UE_LOGF(LogControlRig, Error, "Module %ls was repointed to %ls but its overrides could not be re-bound; they still reference the previous source and will not resolve when this asset is loaded again.",
+			*InModuleName.ToString(), *InNewSource.GetPathName());
+	}
+
+	// Other modules can hold bindings that named this one.
 	RefreshModuleVariables();
 
 	Notify(EModularRigNotification::ModuleClassChanged, Module);
@@ -2113,18 +2146,22 @@ void UModularRigController::RefreshModuleVariables(bool bSetupUndo)
 	});
 }
 
-void UModularRigController::RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo)
+bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo)
 {
 	if (!InModule)
 	{
-		return;
+		return false;
 	}
-	
+
 	// avoid dead class pointers
 	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
 	if(!ModuleSource.IsValid())
 	{
-		return;
+		// Not silent: the caller has usually just repointed the module, so returning quietly leaves the
+		// overrides bound to the old source - invisible until a load drops them.
+		UE_LOGF(LogControlRig, Error, "Cannot refresh variables for module %ls: its source %ls could not be loaded, so its overrides are still bound to whatever they referenced before.",
+			*InModule->Name.ToString(), *InModule->ControlRigAssetReference.GetPathName());
+		return false;
 	}
 
 	// Make sure the provided module belongs to our ModularRigModel
@@ -2132,7 +2169,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	FRigModuleReference* Module = FindModule(ModuleName);
 	if (Module != InModule)
 	{
-		return;
+		return false;
 	}
 
 #if WITH_EDITOR
@@ -2144,6 +2181,8 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	}
 #endif
 
+	// Iterated on the struct that declares them, but addressed by override path - hence the prefix.
+	const FString& OverrideRootPath = ModuleSource.GetOverrideRootPath();
 	for (TFieldIterator<FProperty> PropertyIt(ModuleSource.GetVariablesStruct()); PropertyIt; ++PropertyIt)
 	{
 		const FProperty* Property = *PropertyIt;
@@ -2154,7 +2193,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 		const bool bIsInstanceEditable = !Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance);
 		if (bIsAdvanced || !bIsPublic || !bIsInstanceEditable)
 		{
-			FString PropertyName = Property->GetName();
+			FString PropertyName = OverrideRootPath + Property->GetName();
 			FString PropertyPrefix = PropertyName + TEXT("->");
 
 			TArray<FString> ConfigValuesToRemove;
@@ -2194,35 +2233,32 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	Module->Bindings.Reset();
 	for (const FControlRigOverrideValue& Override : ConfigOverrides)
 	{
-		// Make sure the Override properties belong to the module class
-		FControlRigOverrideValue CorrectedOverride = Override;
-		if (CorrectedOverride.GetRootProperty() == nullptr)
+		// A swap can cross representations, and then the path itself has to change: the root prefix differs
+		// and a blueprint variable's name is sanitized once it lives in a property bag. Rebinding the owner
+		// alone would leave every override still addressing the module it came from. Conversion also
+		// re-roots a record left on the module's property bag, which PatchModelsOnLoad would otherwise own.
+		const FString ConvertedPath = ModuleSource.ConvertOverridePath(Override.GetPath());
+		const FControlRigOverrideValue CorrectedOverride(ConvertedPath, ModuleSource.GetOverrideOwnerStruct(),
+			ModuleSource.GetOverrideSubjectMemory(), Override.ToString(), Override.GetSubjectKey());
+		if (CorrectedOverride.IsValid())
 		{
-			UE_LOGF(LogControlRig, Display, "Cannot determine root property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
-			continue;
+			SetConfigValueInModule(ModuleName, CorrectedOverride, false);
 		}
-		if (CorrectedOverride.GetLeafProperty() == nullptr)
+		else
 		{
-			UE_LOGF(LogControlRig, Display, "Cannot determine leaf property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
-			continue;
-		}
-		if(Override.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.Get())
-		{
-			for (int32 i=0; i<Override.Properties.Num(); i++)
+			// Warning where someone can act on it, Display in a cook where nobody can. At Display
+			// everywhere - as this was - a swap could shed values without anything reading as a problem.
+			const FString Message = FString::Printf(TEXT("Dropping override '%ls' on module '%ls' of rig '%ls': it does not resolve against the module's current source %ls."),
+				*Override.GetPath(), *ModuleName.ToString(), *GetPathNameSafe(GetOuter()), *Module->ControlRigAssetReference.GetPathName());
+			if (IsRunningCookCommandlet())
 			{
-				const FControlRigOverrideValue::FPropertyInfo& Property = Override.Properties[i];
-				if (const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(Property.Property->GetFName()))
-				{
-					CorrectedOverride.Properties[i].Property = const_cast<FProperty*>(TargetProperty);
-				}
-				else
-				{
-					UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
-					continue;
-				}
+				UE_LOGF(LogControlRig, Display, "%ls", *Message);
+			}
+			else
+			{
+				UE_LOGF(LogControlRig, Warning, "%ls", *Message);
 			}
 		}
-		SetConfigValueInModule(ModuleName, CorrectedOverride, false);
 	}
 	for (const TPair<FName, FString>& Pair : Bindings)
 	{
@@ -2274,6 +2310,8 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 #endif
+
+	return true;
 }
 
 FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModuleNames) const
@@ -2288,7 +2326,8 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 				continue;
 			}
 			
-			const UStruct* ControlRigClass = Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct();
+			const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+			const UStruct* ControlRigClass = AssetReference.GetVariablesStruct();
 			if(!ControlRigClass)
 			{
 				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
@@ -2317,10 +2356,11 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 					continue;
 				}
 
-				const FString PropertyPath = Property->GetName();
+				// Iterated on the struct that declares them, but stored by override path.
+				const FString PropertyPath = AssetReference.GetOverrideRootPath() + Property->GetName();
 
 				// store the default
-				const FControlRigOverrideValue Default(PropertyPath, ControlRigClass, Module->ControlRigAssetReference.LoadStrongReference().GetVariablesMemory());
+				const FControlRigOverrideValue Default(PropertyPath, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 				if(Default.IsValid())
 				{
 					Settings.Defaults.Add(Default.GetPath(), Default.ToString());
@@ -2441,14 +2481,14 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 
-				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
+				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Pair.Value, Module->Name, ReportFunction);
 				if(!CopiedDefault.IsValid())
 				{
 					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);
 					continue;
 				}
 				
-				const FControlRigOverrideValue DefaultOverride(CopiedDefault.GetPath(), ControlRigClass.GetVariablesStruct(), ControlRigClass.GetVariablesMemory(), Module->Name);
+				const FControlRigOverrideValue DefaultOverride(CopiedDefault.GetPath(), ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Module->Name);
 				if(DefaultOverride.Identical(CopiedDefault))
 				{
 					continue;
@@ -2456,7 +2496,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 				
 				// copy the original default to the temporary rig
 				//CopiedDefault.CopyToUObject(TemporaryRig);
-				(void) CopiedDefault.CopyToSubject(TemporaryRig->GetVariablesMemory(), TemporaryRig->GetVariablesStruct());
+				(void) CopiedDefault.CopyToSubject(TemporaryRig->GetOverrideSubjectMemory(), TemporaryRig->GetOverrideOwnerStruct());
 
 				// copy all other overrides that potentially sit under there
 				for(const TPair<FString,FString>& OverridePair : Settings.Overrides)
@@ -2465,18 +2505,18 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					{
 						continue;
 					}
-					const FControlRigOverrideValue ChildOverride(OverridePair.Key, ControlRigClass.GetVariablesStruct(), OverridePair.Value, Module->Name, ReportFunction);
+					const FControlRigOverrideValue ChildOverride(OverridePair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), OverridePair.Value, Module->Name, ReportFunction);
 					if(!ChildOverride.IsValid())
 					{
 						continue;
 					}
 
 					// ChildOverride.CopyToUObject(TemporaryRig);
-					(void) ChildOverride.CopyToSubject(TemporaryRig->GetVariablesMemory(), TemporaryRig->GetVariablesStruct());
+					(void) ChildOverride.CopyToSubject(TemporaryRig->GetOverrideSubjectMemory(), TemporaryRig->GetOverrideOwnerStruct());
 				}
 
 				// construct the new override from the temporary rig, combining the copied default and any additional child override
-				const FControlRigOverrideValue CombinedOverride(CopiedDefault.GetPath(), ControlRigClass.GetVariablesStruct(), TemporaryRig, Module->Name);
+				const FControlRigOverrideValue CombinedOverride(CopiedDefault.GetPath(), TemporaryRig->GetOverrideOwnerStruct(), TemporaryRig->GetOverrideSubjectMemory(), Module->Name);
 				if(!CombinedOverride.IsValid())
 				{
 					continue;
@@ -2494,7 +2534,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 				
-				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
+				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass.GetOverrideOwnerStruct(), ControlRigClass.GetOverrideSubjectMemory(), Pair.Value, Module->Name, ReportFunction);
 				if(!UserProvidedOverride.IsValid())
 				{
 					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);
