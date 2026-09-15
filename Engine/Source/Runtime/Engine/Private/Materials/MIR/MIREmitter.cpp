@@ -330,6 +330,14 @@ static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressio
 	return InputIndex != INDEX_NONE ? Expression->GetInputName(InputIndex) : FName{};
 }
 
+// Material properties whose output is evaluated ahead of all the others.
+// The material template performs side effects between the two evaluation slots (the Parameters.WorldNormal write and
+// the Substrate tree reset) that later attributes read back through externs such as PixelNormalWS. 
+static bool IsMaterialPropertyEvaluatedFirst(EMaterialProperty Property)
+{
+	return Property == MP_Normal;
+}
+
 /*------------------------------------- FValueRef --------------------------------------*/
 
 // A missing required argument returns null. Poison-typed values are propagated before type handling,
@@ -1955,9 +1963,9 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
 	Instr->Arg                = Arg;
 
 	// Set the instruction priority according to this output property.
-	Instr->Priority = Property == MP_Normal ? 0 		// Normal goes first
-                    : Property == MP_CustomOutput ? 2 	// Custom outputs go last
-                    : 1; 								// All other attributes (BaseColor, Emissive, etc)
+	Instr->Priority = IsMaterialPropertyEvaluatedFirst(Property) ? 0 	// Normal goes first
+                    : Property == MP_CustomOutput ? 2 				// Custom outputs go last
+                    : 1; 							// All other attributes (BaseColor, Emissive, etc)
 
 	// Push the instruction to the appropriate stage outputs in the module.
 	Module->GetEntryPoint(Stage).Outputs.Push(Instr);
@@ -4075,72 +4083,101 @@ static FValueRef EmitBranchRaw(FEmitter& Em, FValueRef Condition, FValueRef True
 	return EmitPrototype(Em, Proto);
 }
 
-// When both branches are composites and share some identical components (pointer-equal due
-// to deduplication), extract those directly and only branch on the components that actually
-// differ. Since branch instruction emission is deferred, it is skipped entirely when all
-// components are identical.
+// Decomposes an aggregate into a temporary composite holding one subscript per attribute.
+static FComposite const* DecomposeAggregateValue(FEmitter& Em, FValueRef Value, int32 NumComponents)
+{
+	FComposite* Composite = MakeCompositePrototype(Em, Value->Type, NumComponents);
+	TArrayView<FValue*> Components = Composite->GetMutableComponents();
+	for (int32 i = 0; i < NumComponents; ++i)
+	{
+		Components[i] = Em.Subscript(Value, i);
+	}
+	return Composite;
+}
+
+// Branches over aggregates are emitted per component rather than over the whole struct.
+// Components that are identical across arms (pointer-equal due to deduplication) are extracted directly and skip the branch entirely.
+// Components of an evaluated first material propertyget a branch of their own.
+// Everything else is fused into a single branch so the arms keep sharing their blocks. 
+// Since branch instruction emission is deferred, it is skipped when nothing differs.
 static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
 {
 	const FType Type = True->Type;
+	const UMaterialAggregate* Aggregate = Type.AsAggregate();
 
 	// Only aggregates have per-attribute components worth collapsing across arms.
-	if (!Type.AsAggregate())
+	if (!Aggregate)
 	{
 		return {};
 	}
 
-	// Both arms must be Composites for the per-component comparison to apply.
+	const bool bIsMaterialAttributes = Aggregate == MaterialAttributesAggregate::Get();
+	const int32 NumComponents = Aggregate->Attributes.Num();
+
+	// The per-component comparison needs both arms as composites. MaterialAttributes arms that are not (e.g. an
+	// aggregate-typed extern) are decomposed anyway, since the evaluated-first peel must apply to every such branch.
 	const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
 	const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
 	if (!TrueAsComposite || !FalseAsComposite)
 	{
-		return {};
+		if (!bIsMaterialAttributes)
+		{
+			return {};
+		}
+		TrueAsComposite = TrueAsComposite ? TrueAsComposite : DecomposeAggregateValue(Em, True, NumComponents);
+		FalseAsComposite = FalseAsComposite ? FalseAsComposite : DecomposeAggregateValue(Em, False, NumComponents);
 	}
 
 	TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
 	TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
-	const int32 NumComponents = TrueComponents.Num();
+	check(TrueComponents.Num() == NumComponents && FalseComponents.Num() == NumComponents);
 
 	// Unlike built-in attributes, custom output attributes (those registered via AddCustomAttribute) are deliberately left null when unassigned.
 	// Generate an error if one branch writes a slot while the other leaves it null, to prevent uninitialized data from being read.
-	if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+	if (bIsMaterialAttributes)
 	{
-		if (Aggregate == MaterialAttributesAggregate::Get())
+		for (int32 i = 0; i < NumComponents; ++i)
 		{
-			for (int32 i = 0; i < NumComponents; ++i)
+			const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+			if (bIsCustomOutputSlot && ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr)))
 			{
-				const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
-				if (bIsCustomOutputSlot && ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr)))
-				{
-					return Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
-				}
+				return Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
 			}
 		}
 	}
 
-	// First pass: check if any component can be collapsed.
+	// First pass: classify each component. Nothing to do unless some component collapses or gets peeled.
 	bool bHasCollapsed = false;
+	bool bHasPeeled = false;
+	bool bHasFused = false;
 	for (int32 i = 0; i < NumComponents; ++i)
 	{
 		if (TrueComponents[i] == FalseComponents[i])
 		{
 			bHasCollapsed = true;
-			break;
+		}
+		else if (bIsMaterialAttributes && IsMaterialPropertyEvaluatedFirst(MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i)))
+		{
+			bHasPeeled = true;
+		}
+		else
+		{
+			bHasFused = true;
 		}
 	}
-	if (!bHasCollapsed)
+	if (!bHasCollapsed && !bHasPeeled)
 	{
 		return {};
 	}
-		
-	// Stripped composites for TrueArg/FalseArg: null out identical components so the
-	// translator skips them, emitting only what differs.
+
+	// Stripped composites for TrueArg/FalseArg: null out collapsed and peeled components so the
+	// translator skips them, emitting only what is fused.
 	FComposite* StrippedTrue = MakeCompositePrototype(Em, Type, NumComponents);
 	FComposite* StrippedFalse = MakeCompositePrototype(Em, Type, NumComponents);
 	TArrayView<FValue*> StrippedTrueComponents = StrippedTrue->GetMutableComponents();
 	TArrayView<FValue*> StrippedFalseComponents = StrippedFalse->GetMutableComponents();
 
-	// Result composite, populated with shared components now and differing components
+	// Result composite, populated with shared and peeled components now and fused components
 	// (subscripted from the branch result) after the branch is emitted.
 	FComposite* Result = MakeCompositePrototype(Em, Type, NumComponents);
 	TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
@@ -4151,6 +4188,10 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		{
 			ResultComponents[i] = TrueComponents[i];
 		}
+		else if (bIsMaterialAttributes && IsMaterialPropertyEvaluatedFirst(MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i)))
+		{
+			ResultComponents[i] = Em.Branch(Condition, TrueComponents[i], FalseComponents[i]);
+		}
 		else
 		{
 			StrippedTrueComponents[i] = TrueComponents[i];
@@ -4158,14 +4199,17 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		}
 	}
 
-	FValueRef StrippedTrueRef  = EmitPrototype(Em, *StrippedTrue);
-	FValueRef StrippedFalseRef = EmitPrototype(Em, *StrippedFalse);
-	FValue*   BranchResult     = EmitBranchRaw(Em, Condition, StrippedTrueRef, StrippedFalseRef);
-	for (int32 i = 0; i < NumComponents; ++i)
+	if (bHasFused)
 	{
-		if (TrueComponents[i] != FalseComponents[i])
+		FValueRef StrippedTrueRef  = EmitPrototype(Em, *StrippedTrue);
+		FValueRef StrippedFalseRef = EmitPrototype(Em, *StrippedFalse);
+		FValue*   BranchResult     = EmitBranchRaw(Em, Condition, StrippedTrueRef, StrippedFalseRef);
+		for (int32 i = 0; i < NumComponents; ++i)
 		{
-			ResultComponents[i] = Em.Subscript(BranchResult, i);
+			if (StrippedTrueComponents[i] != nullptr || StrippedFalseComponents[i] != nullptr)
+			{
+				ResultComponents[i] = Em.Subscript(BranchResult, i);
+			}
 		}
 	}
 
