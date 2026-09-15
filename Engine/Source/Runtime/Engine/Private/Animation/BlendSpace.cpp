@@ -707,7 +707,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 					if (LeaderSample.Animation)
 					{
 						// Update leader delta.
-						float NewDelta = Instance.DeltaTimeRecord->Delta * LeaderSample.RateScale * LeaderSample.Animation->RateScale;
+						float NewDelta = Instance.DeltaTimeRecord->Delta * LeaderSample.GetEffectiveRateScale() * LeaderSample.Animation->RateScale;
 						Context.SetLeaderDelta(NewDelta);
 
 						// Get mirror table.
@@ -784,7 +784,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						}
 
 						// Only tick samples if leader sample has any delta time to consume.
-						const float NewDeltaTime = Instance.DeltaTimeRecord->Delta * LeaderSample.RateScale * LeaderSample.Animation->RateScale;
+						const float NewDeltaTime = Instance.DeltaTimeRecord->Delta * LeaderSample.GetEffectiveRateScale() * LeaderSample.Animation->RateScale;
 						Context.SetLeaderDelta(NewDeltaTime);
 
 						if (!FMath::IsNearlyZero(NewDeltaTime))
@@ -914,7 +914,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						float PrevSampleDataTime;
 						float& CurrentSampleDataTime = SampleEntry.Time;
 
-						const float MultipliedSampleRateScale = Sample.Animation->RateScale * Sample.RateScale;
+						const float MultipliedSampleRateScale = Sample.Animation->RateScale * Sample.GetEffectiveRateScale();
 
 						if (!bCanDoMarkerSync || Sample.Animation->AuthoredSyncMarkers.Num() == 0) //Have already updated time if we are doing marker sync
 						{
@@ -1462,7 +1462,7 @@ bool UBlendSpace::GetSamplesFromBlendInput(
 				BlendSampleData.SampleDataIndex = SampleIndex;
 				BlendSampleData.TotalWeight = SampleWeight;
 				BlendSampleData.Animation = SampleData[SampleIndex].Animation;
-				BlendSampleData.SamplePlayRate = SampleData[SampleIndex].RateScale;
+				BlendSampleData.SamplePlayRate = SampleData[SampleIndex].GetEffectiveRateScale();
 				OutSampleDataList.Push(BlendSampleData);
 			}
 		}
@@ -1493,7 +1493,7 @@ bool UBlendSpace::GetSamplesFromBlendInput(
 
 					NewSampleData.AddWeight(GridElement.Weights[Ind] * GridWeight);
 					NewSampleData.Animation = SampleData[SampleDataIndex].Animation;
-					NewSampleData.SamplePlayRate = SampleData[SampleDataIndex].RateScale;
+					NewSampleData.SamplePlayRate = SampleData[SampleDataIndex].GetEffectiveRateScale();
 				}
 			}
 		}
@@ -2155,30 +2155,35 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 	if (bUseLegacySamplePointAnimationLengthCalculations)
 	{
 		float BlendAnimLength = 0.f;
+		float AnimatingWeight = 0.f;
 		for (int32 I = 0; I < SampleDataList.Num(); ++I)
 		{
 			const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
 			if (SampleData.IsValidIndex(SampleDataIndex))
 			{
 				const FBlendSample& Sample = SampleData[SampleDataIndex];
-				if (Sample.Animation)
+				if (Sample.Animation && !Sample.bUseSingleFrameForBlending)
 				{
 					//Use the SamplePlayRate from the SampleDataList, not the RateScale from SampleData as SamplePlayRate might contain
 					//Multiple samples contribution which we would otherwise lose
 					const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
 					// apply rate scale to get actual playback time
 					BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
+					AnimatingWeight += SampleDataList[I].GetClampedWeight();
 
 					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
 				}
 			}
 		}
 
-		return BlendAnimLength;
+		// Renormalize against the samples that actually animate. Static samples were skipped above, so without this the blended length would be
+		// scaled down by their weight and the animating samples would play back too fast whenever a static sample carries part of the blend.
+		return (AnimatingWeight > 0.f) ? (BlendAnimLength / AnimatingWeight) : 0.f;
 	}
 	else
 	{
 		float BlendedNormalizedSpeed = 0.0f;
+		float AnimatingWeight = 0.0f;
 
 		for (int32 I = 0; I < SampleDataList.Num(); ++I)
 		{
@@ -2186,7 +2191,7 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 			if (SampleData.IsValidIndex(SampleDataIndex))
 			{
 				const FBlendSample& Sample = SampleData[SampleDataIndex];
-				if (Sample.Animation)
+				if (Sample.Animation && !Sample.bUseSingleFrameForBlending)
 				{
 					const float SamplePlayRate = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
 					const float SampleAnimLength = Sample.GetSamplePlayLength();
@@ -2194,19 +2199,22 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 
 					const float SampleNormalizedSpeed = (SampleAnimLength != 0.0f) ? (SamplePlayRate / SampleAnimLength) : 0.0f;
 					BlendedNormalizedSpeed += SampleNormalizedSpeed * SampleWeight;
+					AnimatingWeight += SampleWeight;
 
 					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
 				}
 			}
 		}
 
-		if (BlendedNormalizedSpeed == 0.0f)
+		if (BlendedNormalizedSpeed == 0.0f || AnimatingWeight <= 0.0f)
 		{
 			return 0.0f;
 		}
 		else
 		{
-			const float BlendedAnimLength = 1.0f / BlendedNormalizedSpeed;
+			// Renormalize against the samples that actually animate, so a static sample holding part of the blend leaves the remaining samples
+			// playing at their authored rate rather than being sped up by the weight that was skipped.
+			const float BlendedAnimLength = AnimatingWeight / BlendedNormalizedSpeed;
 			return BlendedAnimLength;
 		}
 	}

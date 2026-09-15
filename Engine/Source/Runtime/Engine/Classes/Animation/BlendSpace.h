@@ -176,7 +176,8 @@ struct FBlendSample
 	UPROPERTY(EditAnywhere, Category=BlendSample)
 	FVector SampleValue;
 	
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
+	// Ignored when bUseSingleFrameForBlending is set: a single frame sample holds a static pose and has no playback rate of its own.
+	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(EditCondition="!bUseSingleFrameForBlending", UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = BlendSample)
@@ -233,6 +234,9 @@ struct FBlendSample
 	}
 
 	ENGINE_API float GetSamplePlayLength() const;
+
+	// The rate this sample actually contributes to the blend. A single frame sample holds a static pose, so its authored RateScale is ignored.
+	float GetEffectiveRateScale() const { return bUseSingleFrameForBlending ? 1.0f : RateScale; }
 };
 
 /**
