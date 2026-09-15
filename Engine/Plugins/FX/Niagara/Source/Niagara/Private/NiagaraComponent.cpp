@@ -2901,8 +2901,9 @@ void UNiagaraComponent::SetNiagaraVariableVec4(const FString& InVariableName, co
 
 void UNiagaraComponent::SetVariableVec3(FName InVariableName, FVector InValue)
 {
-	// If the user parameter is of position type we use the position function instead, so it gets converted correctly 
-	if (OverrideParameters.GetPositionParameterValue(InVariableName)) 
+	// Only redirect to Position when there's no Vec3 parameter to hit; if neither exists we fall through and set a Vec3
+	const FNiagaraVariable VariableDesc(FNiagaraTypeDefinition::GetVec3Def(), InVariableName);
+	if (OverrideParameters.IndexOf(VariableDesc) == INDEX_NONE && OverrideParameters.GetPositionParameterValue(InVariableName))
 	{
 		SetVariablePosition(InVariableName, InValue);
 		return;
@@ -2915,7 +2916,6 @@ void UNiagaraComponent::SetVariableVec3(FName InVariableName, FVector InValue)
 	}
 #endif
 	FVector3f AsFloat(InValue);
-	const FNiagaraVariable VariableDesc(FNiagaraTypeDefinition::GetVec3Def(), InVariableName);
 	if (SystemInstanceController.IsValid())
 	{
 		SystemInstanceController->SetVariable_Deferred(InVariableName, AsFloat);
@@ -2936,11 +2936,15 @@ void UNiagaraComponent::SetNiagaraVariableVec3(const FString& InVariableName, FV
 
 void UNiagaraComponent::SetVariablePosition(FName InVariableName, FVector InValue)
 {
-	// If the user parameter is not of position type we try to set it as vector instead, as users might confuse the two 
-	if (!OverrideParameters.GetPositionParameterValue(InVariableName)) 
+	// Only redirect to Vec3 when there's no Position parameter but a Vec3 to hit; if neither exists we fall through and set a Position
+	if (!OverrideParameters.GetPositionParameterValue(InVariableName))
 	{
-		SetVariableVec3(InVariableName, InValue);
-		return;
+		const FNiagaraVariableBase AltVariableDesc(FNiagaraTypeDefinition::GetVec3Def(), InVariableName);
+		if (OverrideParameters.IndexOf(AltVariableDesc) != INDEX_NONE)
+		{
+			SetVariableVec3(InVariableName, InValue);
+			return;
+		}
 	}
 	
 	const FNiagaraVariable VariableDesc(FNiagaraTypeDefinition::GetPositionDef(), InVariableName);
