@@ -2,7 +2,7 @@
 
 // Console commands that spawn a side-by-side grid of SceneGraph mesh entities (legacy render impl vs Mass impl)
 // bound to a custom-primitive-data material, so the CPD bridge can be compared visually in PIE or a cooked client.
-// Cooked builds cannot author the debug material, so they load one from the cook instead (pass a path, or set the TestGridMaterialPath cvar in the project config);
+// Cooked builds cannot author the debug material, so they load one from the cook instead (pass a path, or set the GridMaterialPath cvar in the project config);
 // color steps only show when that material reads custom primitive data slots 0-3, but the grid still exercises the full spawn/write/flush path.
 // See SceneGraph.Mass.Test.CustomPrimitiveData.RunSequence.
 
@@ -61,7 +61,7 @@ static FCustomPrimitiveDataTestGrid GTestGrid;
 // The engine ships no custom-primitive-data-reading material asset, so the cooked-build default comes from the project's config.
 static FString GTestGridMaterialPath;
 static FAutoConsoleVariableRef CVarTestGridMaterialPath(
-	UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName,
+	UE::SceneGraphConfig::MassTestCustomPrimitiveDataGridMaterialPathCVarName,
 	GTestGridMaterialPath,
 	TEXT("Project-configured default material for the CPD test grid when the command gets no material path argument.")
 );
@@ -132,7 +132,7 @@ UMaterial* BuildCustomPrimitiveDataDebugMaterial()
 }
 #endif // WITH_EDITOR
 
-// Resolves the grid material: an explicit path wins, then the project-configured TestGridMaterialPath cvar;
+// Resolves the grid material: an explicit path wins, then the project-configured GridMaterialPath cvar;
 // with neither, editor builds author the transient CPD debug material and cooked builds report how to provide one.
 static UMaterialInterface* ResolveTestGridMaterial(const FString& MaterialPath, FOutputDevice& OutputDevice)
 {
@@ -143,7 +143,7 @@ static UMaterialInterface* ResolveTestGridMaterial(const FString& MaterialPath, 
 		return BuildCustomPrimitiveDataDebugMaterial();
 #else
 		OutputDevice.Log(TEXT("No grid material: pass a custom-primitive-data-reading material path,")
-			TEXT(" or set SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath in the project config."));
+			TEXT(" or set SceneGraph.Mass.Test.CustomPrimitiveData.GridMaterialPath in the project config."));
 		return nullptr;
 #endif // WITH_EDITOR
 	}
@@ -406,7 +406,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdRunCustomPrimitiveData
 	TEXT(" and cycles its color on a timer until SceneGraph.Mass.Test.CustomPrimitiveData.StopSequence is called. ")
 	TEXT("Both rows must always show the same color. ")
 	TEXT("Args: entities per row (default 8), seconds per color step (default 1.5), use ISM path 0/1 (default 0), material asset path ")
-	TEXT("(default: the project-configured SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath cvar, else a transient CPD debug material in editor builds; ")
+	TEXT("(default: the project-configured SceneGraph.Mass.Test.CustomPrimitiveData.GridMaterialPath cvar, else a transient CPD debug material in editor builds; ")
 	TEXT("colors only show if the material reads custom primitive data slots 0-3)."),
 	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World, FOutputDevice& OutputDevice)
 	{

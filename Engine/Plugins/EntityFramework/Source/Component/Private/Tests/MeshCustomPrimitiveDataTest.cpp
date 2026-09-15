@@ -18,7 +18,7 @@
  *
  * The grid only proves that authored custom primitive data reaches the draw when its material reads the slot the
  * grid writes. Editor builds author that material in code; cooked builds load the project asset named by
- * SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath. Both are held to ValidateTestGridMaterialContract here,
+ * SceneGraph.Mass.Test.CustomPrimitiveData.GridMaterialPath. Both are held to ValidateTestGridMaterialContract here,
  * since either can drift on its own.
  */
 namespace MeshCustomPrimitiveDataTestGridTests
@@ -62,13 +62,13 @@ bool FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest::RunTest(const FStri
 	using namespace MeshCustomPrimitiveDataTestGridTests;
 
 	// The engine cannot name a project asset, so this half only has something to check where a project configured one.
-	const IConsoleVariable* MaterialPathVariable = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName);
+	const IConsoleVariable* MaterialPathVariable = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassTestCustomPrimitiveDataGridMaterialPathCVarName);
 	UTEST_NOT_NULL(TEXT("The test grid material path console variable exists"), MaterialPathVariable);
 	const FString MaterialPath = MaterialPathVariable->GetString();
 	if (MaterialPath.IsEmpty())
 	{
 		AddInfo(FString::Printf(TEXT("%s is not set: this project configures no grid material, nothing to validate"),
-			UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName));
+			UE::SceneGraphConfig::MassTestCustomPrimitiveDataGridMaterialPathCVarName));
 		return true;
 	}
 
