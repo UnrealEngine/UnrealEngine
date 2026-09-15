@@ -364,6 +364,9 @@ IMPLEMENT_AI_INSTANT_TEST(FBatchDestroyUnderLockIsDeliveredBeforeTheMove, "Syste
  */
 struct FFlushKeepsTheLockThroughRemovals : FDeliveryTestBase
 {
+	// the observer lambda outlives InstantTest, so what it records lives on the fixture
+	bool bRemoveObservedUnderLock = false;
+
 	virtual bool InstantTest() override
 	{
 		FScopedDeliverRemovalsUnderLock DeliverRemovals;
@@ -377,14 +380,13 @@ struct FFlushKeepsTheLockThroughRemovals : FDeliveryTestBase
 		};
 
 		const FMassEntityHandle Entity = CreateFloatEntity(7.f);
-		bool bRemoveObservedUnderLock = false;
-		RemoveObserver->ForEachEntityChunkExecutionFunction = [ObservationsPtr = &Observations, &bRemoveObservedUnderLock](FMassExecutionContext& Context)
+		RemoveObserver->ForEachEntityChunkExecutionFunction = [this](FMassExecutionContext& Context)
 			{
 				bRemoveObservedUnderLock = Context.GetEntityManagerChecked().GetObserverManager().IsLocked();
 				const TConstArrayView<FTestFragment_Float> Floats = Context.GetFragmentView<FTestFragment_Float>();
 				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					ObservationsPtr->Add({EMassObservedOperationFlags::Remove, Context.GetEntity(EntityIt), Floats[EntityIt].Value});
+					Observations.Add({EMassObservedOperationFlags::Remove, Context.GetEntity(EntityIt), Floats[EntityIt].Value});
 				}
 			};
 
@@ -406,13 +408,15 @@ IMPLEMENT_AI_INSTANT_TEST(FFlushKeepsTheLockThroughRemovals, "System.Mass.Observ
 /** An observer registered for AddElement alone is not part of a Create replay, so the created entity's buffered Add still reaches it. */
 struct FAddElementOnlyObserverHearsACreatedEntitysAdd : FDeliveryTestBase
 {
+	// the observer lambda outlives InstantTest, so what it records lives on the fixture
+	TArray<FMassEntityHandle> AddElementObservations;
+
 	virtual bool InstantTest() override
 	{
 		FScopedDeliverRemovalsUnderLock DeliverRemovals;
-		TArray<FMassEntityHandle> AddElementObservations;
 		UMassTestProcessorBase* AddElementObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		AddElementObserver->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
-		AddElementObserver->ForEachEntityChunkExecutionFunction = [&AddElementObservations](FMassExecutionContext& Context)
+		AddElementObserver->ForEachEntityChunkExecutionFunction = [this](FMassExecutionContext& Context)
 			{
 				AddElementObservations.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
 			};
@@ -442,22 +446,32 @@ IMPLEMENT_AI_INSTANT_TEST(FAddElementOnlyObserverHearsACreatedEntitysAdd, "Syste
  */
 struct FDrainedObserverReleasingTheLastHolderDefersTheRelease : FDeliveryTestBase
 {
+	// the observer lambda outlives InstantTest, so the lock it releases and what it records live on the fixture
+	TSharedPtr<FMassObserverManager::FObserverLock> Holder;
+	bool bLockedDuringAdd = false;
+
+	virtual void TearDown() override
+	{
+		// a failed assertion above would otherwise tear the entity manager down under a live lock
+		Holder.Reset();
+		FDeliveryTestBase::TearDown();
+	}
+
 	virtual bool InstantTest() override
 	{
 		FScopedDeliverRemovalsUnderLock DeliverRemovals;
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(IntsArchetype);
 		Observations.Reset();
 
-		TSharedPtr<FMassObserverManager::FObserverLock> Holder = EntityManager->GetOrMakeObserversLock().ToSharedPtr();
-		bool bLockedDuringAdd = false;
-		AddObserver->ForEachEntityChunkExecutionFunction = [ObservationsPtr = &Observations, &Holder, &bLockedDuringAdd](FMassExecutionContext& Context)
+		Holder = EntityManager->GetOrMakeObserversLock().ToSharedPtr();
+		AddObserver->ForEachEntityChunkExecutionFunction = [this](FMassExecutionContext& Context)
 			{
 				bLockedDuringAdd = Context.GetEntityManagerChecked().GetObserverManager().IsLocked();
 				// the observer drops the last external holder while the drain runs it
 				Holder.Reset();
 				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					ObservationsPtr->Add({EMassObservedOperationFlags::Add, Context.GetEntity(EntityIt), 0.f});
+					Observations.Add({EMassObservedOperationFlags::Add, Context.GetEntity(EntityIt), 0.f});
 				}
 			};
 
@@ -674,14 +688,16 @@ IMPLEMENT_AI_INSTANT_TEST(FRemovalOnAPendingCreateIsSkippedInTheBufferedRegime, 
 /** In the buffered regime a batch removal is narrowed to the entities not being created before it is buffered, like the immediate regime narrows before delivering. */
 struct FBufferedBatchRemovalLeavesOutEntitiesBeingCreated : FDeliveryTestBase
 {
+	// the observer lambda outlives InstantTest, so what it records lives on the fixture
+	TArray<FMassEntityHandle> LateRemoveObservations;
+
 	virtual bool InstantTest() override
 	{
 		FScopedDeliverRemovalsUnderLock DeliverRemovals(/*bEnable=*/false);
 		// a Remove observer whose query does not require the removed fragment, so it still matches after the buffered removal replays
-		TArray<FMassEntityHandle> LateRemoveObservations;
 		UMassTestProcessorBase* LateRemoveObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		LateRemoveObserver->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
-		LateRemoveObserver->ForEachEntityChunkExecutionFunction = [&LateRemoveObservations](FMassExecutionContext& Context)
+		LateRemoveObserver->ForEachEntityChunkExecutionFunction = [this](FMassExecutionContext& Context)
 			{
 				LateRemoveObservations.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
 			};
