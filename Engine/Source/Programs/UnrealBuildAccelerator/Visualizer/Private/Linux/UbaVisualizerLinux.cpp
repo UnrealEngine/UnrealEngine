@@ -253,6 +253,7 @@ namespace uba
 				view->m_config.width=u32(normalWidth);
 				view->m_config.height=u32(normalHeight);
 				view->m_config.placementInPixels=false;
+				view->m_config.maximized=maximized;
 				bool ok=view->SaveConfig();
 				settingsSaveAt=0; // On failure retry on the next edit/explicit save, not in a busy loop.
 				if(ok){settingsDirty=false;++settingsSaveCount;}
@@ -570,6 +571,11 @@ namespace uba
 				if(useX11){SendX11RootMessage(xaNetWmState,XNetWmStateToggle,long(xaMaxVert),long(xaMaxHorz),1,0);XFlush(xDisplay);return;}
 				if(toplevel)xdg_toplevel_set_maximized(toplevel);
 			}
+			void RequestMaximized()
+			{
+				if(useX11){SendX11RootMessage(xaNetWmState,XNetWmStateAdd,long(xaMaxVert),long(xaMaxHorz),1,0);XFlush(xDisplay);return;}
+				if(toplevel)xdg_toplevel_set_maximized(toplevel);
+			}
 			void BeginWindowMove(u32 eventSerial)
 			{
 				if(useX11){BeginX11MoveResize(XMoveResizeMove);return;}
@@ -790,8 +796,10 @@ namespace uba
 					}
 				}
 				if(data)XFree(data);
+				bool wasMaximized=maximized;
 				maximized=vertical&&horizontal;
 				if(!maximized){normalWidth=width;normalHeight=height;}
+				if(maximized!=wasMaximized)QueueSettingsSave();
 			}
 			void SetX11Clipboard(const TString& text)
 			{
@@ -897,6 +905,8 @@ namespace uba
 					int logicalWidth=ToLogical(configure.width),logicalHeight=ToLogical(configure.height);
 					if(logicalWidth!=width||logicalHeight!=height)
 					{
+						// EWMH does not order _NET_WM_STATE against this event, so the state is read now rather than trusting the last PropertyNotify
+						RefreshX11MaximizedState();
 						width=logicalWidth;height=logicalHeight;
 						if(!maximized){normalWidth=width;normalHeight=height;}
 						Resize();
@@ -1200,6 +1210,7 @@ namespace uba
 					[](void* d,xdg_toplevel*,int32_t w,int32_t h,wl_array* states)
 					{
 						auto& host=*static_cast<LinuxHost*>(d);
+						bool wasMaximized=host.maximized;
 						host.maximized=false;
 						if(states&&states->data)
 							for(size_t i=0;i<states->size/sizeof(u32);++i)
@@ -1209,6 +1220,7 @@ namespace uba
 							}
 						if(w>0)host.width=w;if(h>0)host.height=h;
 						if(!host.maximized){host.normalWidth=host.width;host.normalHeight=host.height;}
+						if(host.maximized!=wasMaximized)host.QueueSettingsSave();
 					},
 					[](void* d,xdg_toplevel*){static_cast<LinuxHost*>(d)->running=false;}};
 				xdg_toplevel_add_listener(toplevel,&topListener,this);
@@ -1251,6 +1263,7 @@ namespace uba
 				std::string runtimeError;
 				if(!libraries.Load(runtimeError,displayServer)){Error(runtimeError.c_str());return false;}
 				if(!(useX11?InitializeX11():InitializeWayland()))return false;
+				if(settings.maximized)RequestMaximized();
 				logger.Info(TC("Linux window system: %s; renderer: %s; OpenGL %s"),VisualizerLinuxDisplayName(displayServer),
 					reinterpret_cast<const char*>(glGetString(GL_RENDERER)),reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 				backend=std::make_unique<VisualizerBackendGL>();

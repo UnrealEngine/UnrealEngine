@@ -55,6 +55,7 @@ namespace uba
 		u32 width = 1500; // DIPs
 		u32 height = 1000; // DIPs
 		bool placementInPixels = false; // false = saved by the DPI-unaware build, x/y are virtualized
+		bool maximized = false; // x/y/width/height stay the restored placement while this is set
 		u32 fontSize = 13;
 		u32 tooltipFontSize = 13;
 		u32 menuFontSize = 13;

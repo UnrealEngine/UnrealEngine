@@ -33,6 +33,7 @@ namespace uba
 		config.GetValueAsU32(width, TC("Width"));
 		config.GetValueAsU32(height, TC("Height"));
 		config.GetValueAsBool(placementInPixels, TC("PlacementInPixels"));
+		config.GetValueAsBool(maximized, TC("Maximized"));
 		config.GetValueAsU32(fontSize, TC("FontSize"));
 		config.GetValueAsU32(tooltipFontSize, TC("TooltipFontSize"));
 		config.GetValueAsU32(menuFontSize, TC("MenuFontSize"));
@@ -86,6 +87,7 @@ namespace uba
 		config.AddValue(TC("Width"), width);
 		config.AddValue(TC("Height"), height);
 		config.AddValue(TC("PlacementInPixels"), placementInPixels);
+		config.AddValue(TC("Maximized"), maximized);
 		config.AddValue(TC("FontSize"), fontSize);
 		config.AddValue(TC("TooltipFontSize"), tooltipFontSize);
 		config.AddValue(TC("MenuFontSize"), menuFontSize);

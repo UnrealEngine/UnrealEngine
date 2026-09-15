@@ -281,7 +281,7 @@ namespace uba
 	inline constexpr long XMoveResizeSizeTopLeft=0, XMoveResizeSizeTop=1, XMoveResizeSizeTopRight=2;
 	inline constexpr long XMoveResizeSizeRight=3, XMoveResizeSizeBottomRight=4, XMoveResizeSizeBottom=5;
 	inline constexpr long XMoveResizeSizeBottomLeft=6, XMoveResizeSizeLeft=7, XMoveResizeMove=8;
-	inline constexpr long XNetWmStateToggle=2;
+	inline constexpr long XNetWmStateAdd=1, XNetWmStateToggle=2;
 	struct XVisualInfo { XVisual* visual; XVisualID visualid; int screen,depth,visualClass;
 		unsigned long red_mask,green_mask,blue_mask; int colormap_size,bits_per_rgb; };
 	struct XSetWindowAttributes { XPixmap background_pixmap; unsigned long background_pixel; XPixmap border_pixmap;

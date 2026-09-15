@@ -405,6 +405,7 @@ namespace uba
 		HWND hwnd = CreateWindowEx(exStyle, windowClassName, title.data, windowStyle, winPosX, winPosY, winWidth, winHeight, NULL, NULL, hInstance, this);
 		m_hwnd = hwnd;
 		UpdateDpi(GetDpiForWindow(hwnd));
+		CaptureWindowedPlacement();
 
 		if (hwnd)
 			ImmAssociateContextEx(hwnd, NULL, IACE_CHILDREN);
@@ -428,10 +429,10 @@ namespace uba
 			UpdateTheme();
 
 		// Initialize OLE for Drag and Drop support.
-		HRESULT dragDropRes = ::OleInitialize(NULL);
-		UBA_ASSERT(SUCCEEDED(dragDropRes));
-		dragDropRes = ::RegisterDragDrop(hwnd, this);
-		UBA_ASSERT(SUCCEEDED(dragDropRes));
+		if (HRESULT res = ::OleInitialize(NULL); FAILED(res))
+			m_logger.Warning(TC("OleInitialize failed (0x%08x). Drag and drop disabled"), res);
+		else if (HRESULT res2 = ::RegisterDragDrop(hwnd, this); FAILED(res2))
+			m_logger.Warning(TC("RegisterDragDrop failed (0x%08x). Drag and drop disabled"), res2);
 
 		UpdateClientSize();
 
@@ -481,7 +482,7 @@ namespace uba
 		}
 		else
 		{
-			ShowWindow(hwnd, SW_SHOW);
+			ShowWindow(hwnd, m_config.maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
 			UpdateWindow(m_hwnd);
 			UpdateScrollbars(true);
 			exitCloak.Execute();
@@ -566,16 +567,36 @@ namespace uba
 			Redraw(false);
 	}
 
-	void VisualizerWin::SaveSettings()
+	void VisualizerWin::CaptureWindowedPlacement()
 	{
+		if (!m_hwnd || IsZoomed(m_hwnd) || IsIconic(m_hwnd))
+		{
+			return;
+		}
 		RECT rect;
 		GetWindowRect(m_hwnd, &rect);
+		m_windowedX = rect.left;
+		m_windowedY = rect.top;
+		m_windowedWidth = u32(float(rect.right - rect.left) / m_dpiScale + 0.5f);
+		m_windowedHeight = u32(float(rect.bottom - rect.top) / m_dpiScale + 0.5f);
+	}
 
-		m_config.x = rect.left;
-		m_config.y = rect.top;
-		m_config.width = u32(float(rect.right - rect.left) / m_dpiScale + 0.5f);
-		m_config.height = u32(float(rect.bottom - rect.top) / m_dpiScale + 0.5f);
+	void VisualizerWin::SaveSettings()
+	{
+		if (!m_windowedWidth || !m_windowedHeight)
+		{
+			CaptureWindowedPlacement();
+		}
+
+		if (m_windowedWidth && m_windowedHeight)
+		{
+			m_config.x = m_windowedX;
+			m_config.y = m_windowedY;
+			m_config.width = m_windowedWidth;
+			m_config.height = m_windowedHeight;
+		}
 		m_config.placementInPixels = true;
+		m_config.maximized = IsZoomed(m_hwnd) != 0;
 		SaveConfig();
 		m_settingsDirty = false;
 	}
@@ -1016,6 +1037,11 @@ namespace uba
 			// DefWindowProc would validate again and erase that continuation,
 			// leaving a finished trace stuck on "Preparing diagnostics...".
 			return 0;
+		}
+		case WM_WINDOWPOSCHANGED:
+		{
+			CaptureWindowedPlacement();
+			break;
 		}
 		case WM_SIZE:
 		{

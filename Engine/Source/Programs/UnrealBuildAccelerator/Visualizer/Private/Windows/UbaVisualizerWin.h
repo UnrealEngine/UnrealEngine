@@ -41,6 +41,7 @@ namespace uba
 		void StartDragToScroll(const POINT& anchor);
 		void StopDragToScroll();
 		void SaveSettings();
+		void CaptureWindowedPlacement();
 		void ShowLayersMenu();
 		bool OpenSourceFile(const SourceLocation& source) override;
 
@@ -92,6 +93,12 @@ namespace uba
 		bool m_presentFailed = false; // Set by the backend when a painted frame was not presented.
 		u32 m_panelTimerInterval = 0;
 		bool m_settingsDirty = false;
+		// Placement while restored, so maximizing does not overwrite what gets saved. Size is converted with the scale in
+		// effect when it was captured, since the window's dpi can change while maximized and the capture is skipped there
+		int m_windowedX = 0;
+		int m_windowedY = 0;
+		u32 m_windowedWidth = 0; // DIPs, zero until captured
+		u32 m_windowedHeight = 0;
 
 		POINT m_mouseAnchor = {};
 		float m_scrollAtAnchorX = 0;
