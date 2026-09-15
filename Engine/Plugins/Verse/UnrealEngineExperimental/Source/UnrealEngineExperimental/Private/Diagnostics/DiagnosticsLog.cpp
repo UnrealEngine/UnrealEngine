@@ -17,11 +17,11 @@
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "Templates/NonNullPointer.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseContentScope.h"
 #include "VerseDiagnostic.h"
 #include "VersePredicts.h"
 #include "VerseStm.h"
-#include "VerseVM/VVMRuntimeError.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include "Verse.h"
@@ -87,6 +87,7 @@ namespace verse
 
 			FStringView FormatLogEntry(FStringBuilderBase& Builder, FStringView ChannelName, FStringView Message)
 			{
+				FStringView Results;
 				if (ChannelName.Len() > 0)
 				{
 					Builder.Append(ChannelName).Append(TEXT(": ")).Append(Message);
@@ -97,6 +98,28 @@ namespace verse
 					return TruncateView(Message);
 				}
 			}
+
+			FStringView FormatScriptCallstack(FStringBuilderBase& Builder, FStringView ChannelName)
+			{
+				TArray<FSolMethodDiagnosticLocus> Diagnostics;
+				ISolarisModule::Get().GetDebugCallstack(Diagnostics, ::Verse::EDebugCallstackOptions::TruncateStack);
+				if (Diagnostics.Num() == 0)
+				{
+					return {};
+				}
+
+				Builder.Append(ChannelName).Appendf(TEXT(":\n\nScript Stack (%d frames):\n"), Diagnostics.Num());
+				for (FSolMethodDiagnosticLocus MethodLocus : Diagnostics)
+				{
+					Builder.Append(MethodLocus.FunctionName).AppendChar('\n');
+					// TODO: Pass the locus information to the editor for formatting and display of file links.
+					// MethodLocus.Location.FilePath;
+					// MethodLocus.Location.RowSpan;
+					// MethodLocus.Location.ColSpan;
+				}
+				return TruncateView(Builder);
+			}
+
 
 			EScriptDiagnosticMessageType::Type GetMessageType(Elog_level vLogLevel)
 			{
@@ -383,11 +406,11 @@ namespace verse
 					
 					FScriptDiagnosticSourceLocation SourceLocation = ComputeSourceLocation();
 
+					constexpr int MaxMessageLength = 1024 * 16; // A large-but-sane size. Must be small enough to eventually fit through the configured networking parameters.
+					constexpr TCHAR const* TruncatedSuffix = TEXT("...(truncated)");
+
 					auto BroadcastLogMessageFn = [MessageType, ChannelName = FString(ChannelName), Message = FString(Message), SourceLocation](bool bRollbackPrefix)
 					{
-						constexpr int MaxMessageLength = 1024 * 16; // A large-but-sane size. Must be small enough to eventually fit through the configured networking parameters.
-						constexpr TCHAR const* TruncatedSuffix = TEXT("...(truncated)");
-
 						SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogTime_CommitDiagnostic);
 						FString FinishedMessage = bRollbackPrefix ? RolledBackPrefix + Message : Message;
 						FScriptDiagnosticMessage LogMessage(
@@ -404,20 +427,11 @@ namespace verse
 
 			void LogCallstack(Elog_level vLogLevel, FStringView ChannelName)
 			{
-				using ECallstackResult = ISolarisModule::ERetrieveVerseRuntimeCallstackResult;
-				using ECallstackOptions = ::Verse::EDebugCallstackOptions;
-				constexpr ECallstackOptions CallstackOptions =
-					ECallstackOptions::TruncateStack | ECallstackOptions::UseRelativeSourcePaths;
-
-				static const FString PrependToCallstack = LogVerse.GetCategoryName().ToString() + ':';
-
-				FText DiagnosticText;
-				const ECallstackResult Result = ISolarisModule::Get().GetVerseRuntimeCallstackAsText(
-					PrependToCallstack, CallstackOptions, DiagnosticText);
-
-				if (Result == ECallstackResult::Success)
+				FLogLineBuilder Builder;
+				FStringView MessageView = Utils::FormatScriptCallstack(Builder, ChannelName);
+				if (MessageView.Len())
 				{
-					Log(vLogLevel, ChannelName, CreateRollbackFlag(), DiagnosticText.ToString(), /*WorldContext*/nullptr);
+					Log(vLogLevel, ChannelName, CreateRollbackFlag(), MessageView, /*WorldContext*/nullptr); // TODO - Channel name is getting embedded in the message twice
 				}
 			}
 

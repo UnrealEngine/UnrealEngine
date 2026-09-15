@@ -362,16 +362,6 @@ public:
 	 */
 	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const = 0;
 
-	/**
-	 * Retrieves the current Verse callstack and generates a report suitable for end-users.
-	 *
-	 * @param PrependToCallstack	What to prepend to each callstack line.
-	 * @param Options				Controls how the debug information should be generated.
-	 *
-	 * @return						Whether or not the callstack was retrieved successfully.
-	 */
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const FString& PrependToCallstack, const Verse::EDebugCallstackOptions Options, FText& OutText) const = 0;
-
 	/// These options control the behaviour of how Verse runtime errors are reported to the content service/Crash Reporter.
 	enum class EReportVerseRuntimeErrors : uint8_t
 	{
