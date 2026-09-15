@@ -22,6 +22,7 @@
 #include "Assets.parameterized_property_interface_base.gen.ipp"
 #include "Assets.parameterized_property_interface.gen.ipp"
 #include "Replication/VersePerPlayerDataReplicationSubsystem.h"
+#include "Replication/VersePropertyInterfaceClientRegistrySubsystem.h"
 #include "TimerManager.h"
 #include "UObject/PropertyOptional.h"
 #include "VerseAssetsModule.h"
@@ -747,6 +748,28 @@ bool parameterized_property_interface::HasCompletedLoading() const
 	return LocalClientInstance != nullptr;
 }
 
+bool parameterized_property_interface::HasAnyReplicationCopies() const
+{
+	return !AuthorityEntries.IsEmpty();
+}
+
+FPropertyInterfaceKey parameterized_property_interface::GetOrCreateAuthoritativeKey()
+{
+	// A client-minted key would come from this process's counter and could collide with a
+	// genuine server key in the client registry.
+	if (!ensureMsgf(!IsClientReplicationCopy(), TEXT("GetOrCreateAuthoritativeKey is server-only; returning the replicated key unchanged")))
+	{
+		return AuthoritativeKey;
+	}
+
+	if (!AuthoritativeKey.IsValid())
+	{
+		AuthoritativeKey = FPropertyInterfaceKey::MakeKey();
+		MARK_PROPERTY_DIRTY_FROM_NAME(parameterized_property_interface, AuthoritativeKey, this);
+	}
+	return AuthoritativeKey;
+}
+
 void parameterized_property_interface::OnPropertyChangedFromVerse(verse::string const& PropertyName)
 {
 	if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
@@ -1164,6 +1187,17 @@ void parameterized_property_interface::BeginDestroy()
 {
 	Super::BeginDestroy();
 
+	if (bPostNetReceived && AuthoritativeKey.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UVersePropertyInterfaceClientRegistrySubsystem* Registry = World->GetSubsystem<UVersePropertyInterfaceClientRegistrySubsystem>())
+			{
+				Registry->UnregisterReplicationCopy(AuthoritativeKey, this);
+			}
+		}
+	}
+
 	MessageReplicatorArray.Items.Empty();
 
 	if (CleanUpHandle.IsValid())
@@ -1291,6 +1325,20 @@ void parameterized_property_interface::PostNetReceive()
 	if (!bPostNetReceived)
 	{
 		bPostNetReceived = true;
+
+		// Index this copy by AuthoritativeKey so other systems can find it (see
+		// UVersePropertyInterfaceClientRegistrySubsystem::FindReplicationCopy). The key is
+		// part of the initial replication payload, so it is set before this point.
+		if (AuthoritativeKey.IsValid())
+		{
+			if (UWorld* World = GetWorld())
+			{
+				if (UVersePropertyInterfaceClientRegistrySubsystem* Registry = World->GetSubsystem<UVersePropertyInterfaceClientRegistrySubsystem>())
+				{
+					Registry->RegisterReplicationCopy(AuthoritativeKey, this);
+				}
+			}
+		}
 
 		OnPropertyInterfaceJustReplicated();
 	}
@@ -1831,11 +1879,7 @@ bool parameterized_property_interface::CleanUpUnreferencedClientEntries()
 parameterized_property_interface::FClientEntry& parameterized_property_interface::AddClientEntry(APlayerController* Client, TFunctionRef<void(FClientEntry&)> EntryInitializer)
 {
 	// This technically isn't the "correct" place to put this, but it guarantees this PI has an AuthoritativeKey setup before it's duplicated for replication
-	if (!AuthoritativeKey.IsValid())
-	{
-		AuthoritativeKey = FPropertyInterfaceKey::MakeKey();
-		MARK_PROPERTY_DIRTY_FROM_NAME(parameterized_property_interface, AuthoritativeKey, this);
-	}
+	GetOrCreateAuthoritativeKey();
 	
 	AVersePerPlayerDataReplication* ReplicationOwner = UVersePerPlayerDataReplicationSubsystem::GetOrCreateReplicationActorForPlayer(Client);
 	check(ReplicationOwner);

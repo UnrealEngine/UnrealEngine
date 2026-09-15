@@ -3,8 +3,18 @@
 #include "VerseAssetsModule.h"
 #include "Assets/VerseAssetsReflection.h"
 #include "Assets/AssetTypes.h"
+#include "Engine/World.h"
+#include "PropertyInterface/VerseParameterizedPropertyInterface.h"
+#include "Replication/VersePropertyInterfaceClientRegistrySubsystem.h"
 
 #include "IVersePredictsModule.h"
+
+FArchive& operator<<(FArchive& Ar, FPropertyInterfaceKey& Key)
+{
+	auto& [id] = Key; // compile time checking that id is the only member
+	Ar << id;
+	return Ar;
+}
 
 void FVerseAssetsModule::StartupModule()
 {
@@ -36,6 +46,83 @@ void FVerseAssetsModule::StartupModule()
 				FString AssetID;
 				Info.ManagedID << AssetID;
 				AssetPtr->SetAssetPath(AssetID);
+			};
+		});
+
+	// Without this handler, the client predicts runtime represents a replicated property
+	// interface as a new unbound shell object, and predicted writes do not reach the UI. The
+	// handler resolves the server object to this client's replication copy instead.
+	VersePredicts().WithManagedObjectHandler(
+		TEXT("VerseAssets:parameterized_property_interface"),
+		[](FVersePredictsManagedObjectHandler& Handler)
+		{
+			// Claim authoritative property interfaces only. On a listen server, authoritative
+			// objects and client copies can share one process.
+			Handler.ServerClaimObject = [](UObject* Obj)
+			{
+				auto* PropertyInterface = Cast<verse::parameterized_property_interface>(Obj);
+				return PropertyInterface && !PropertyInterface->IsClientReplicationCopy();
+			};
+
+			Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info)
+			{
+				auto* PropertyInterface = CastChecked<verse::parameterized_property_interface>(Obj);
+				FPropertyInterfaceKey AuthoritativeKey = PropertyInterface->GetOrCreateAuthoritativeKey();
+				Info.ManagedID << AuthoritativeKey;
+			};
+
+			Handler.ServerGetIrisRelevancyInfo = [](UObject* Obj) -> FIrisRelevancyInfo
+			{
+				auto* PropertyInterface = CastChecked<verse::parameterized_property_interface>(Obj);
+				return { PropertyInterface->HasAnyReplicationCopies()
+					? FIrisRelevancyInfo::EStatus::AlwaysRelevant
+					: FIrisRelevancyInfo::EStatus::Pending };
+			};
+
+			Handler.ClientFindObjectWithID = [](FVersePredictsManagedObjectClient& Info) -> UObject*
+			{
+				FPropertyInterfaceKey AuthoritativeKey;
+				Info.ManagedID << AuthoritativeKey;
+				if (!AuthoritativeKey.IsValid() || !Info.WorldContext)
+				{
+					return nullptr;
+				}
+				UWorld* World = Info.WorldContext->GetWorld();
+				if (World == nullptr)
+				{
+					return nullptr;
+				}
+				if (UVersePropertyInterfaceClientRegistrySubsystem* Registry = World->GetSubsystem<UVersePropertyInterfaceClientRegistrySubsystem>())
+				{
+					// Null is expected until the property interface replicates to this client;
+					// the predicts stream retries on the next tick. Caution: a property interface
+					// that never replicates to this client blocks the client predicts stream
+					// forever (head-of-line wait).
+					return Registry->FindReplicationCopy(AuthoritativeKey);
+				}
+				return nullptr;
+			};
+
+			Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient& Info)
+			{
+				FPropertyInterfaceKey AuthoritativeKey;
+				Info.ManagedID << AuthoritativeKey;
+				if (!AuthoritativeKey.IsValid() || !Info.WorldContext)
+				{
+					return false;
+				}
+				UWorld* World = Info.WorldContext->GetWorld();
+				if (World == nullptr)
+				{
+					return false;
+				}
+				// If the registry has rebound this key to a newer replication
+				// copy (or dropped it), this binding is stale even while the old object is still alive.
+				if (UVersePropertyInterfaceClientRegistrySubsystem* Registry = World->GetSubsystem<UVersePropertyInterfaceClientRegistrySubsystem>())
+				{
+					return Registry->FindReplicationCopy(AuthoritativeKey) == Obj;
+				}
+				return false;
 			};
 		});
 

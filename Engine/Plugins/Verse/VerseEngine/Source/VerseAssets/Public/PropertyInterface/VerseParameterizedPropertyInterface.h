@@ -243,6 +243,8 @@ public:
 		return LexToString(Id);
 	}
 
+	VERSEASSETS_API friend FArchive& operator<<(FArchive& Ar, FPropertyInterfaceKey& Key);
+
 private:
 	UPROPERTY()
 	int64 Id = 0;
@@ -305,6 +307,22 @@ public:
 	VERSEASSETS_API parameterized_property_interface* GetReplicationCopy(FPropertyInterfaceKey Key) const;
 
 	VERSEASSETS_API bool HasCompletedLoading() const;
+
+	/**
+	 * Server only (ensured). Returns the key that identifies this property interface and all of
+	 * its replication copies across machines. Creates the key on the first call. Use this key when
+	 * another system (for example, the predicts runtime) must name this object over the network.
+	 */
+	VERSEASSETS_API FPropertyInterfaceKey GetOrCreateAuthoritativeKey();
+
+	/** Returns true on a client-side replication copy of a server property interface. */
+	bool IsClientReplicationCopy() const
+	{
+		return bPostNetReceived;
+	}
+
+	/** Server only. Returns true if any player currently has a replication copy of this property interface. */
+	VERSEASSETS_API bool HasAnyReplicationCopies() const;
 
 	template<class T>
 	void AuthorityValueChanged(const FName& FieldId, T NewValue)
@@ -391,6 +409,7 @@ private:
 	
 	void OnPropertyChanged(const FProperty* Property);
 	void OnLocalClientPropertyChanged(UObject* Source, UE::FieldNotification::FFieldId FieldId);
+
 	void OnPropertyInterfaceJustReplicated();
 	
 	void CreateChild(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FProperty* Property);
