@@ -295,7 +295,7 @@ namespace uba
 			{
 				u64 used = total - Min(avail, total);
 				u32 percent = total ? u32(100ull * used / total) : 0;
-				pair(label, value.Clear().Appendf(TC("%u%% (%s / %s)"), percent, BytesToText(used).str, BytesToText(total).str), marker);
+				pair(label, value.Clear().Appendf(TC("%u%% (%s / %s)"), percent, BytesToText(used, true).str, BytesToText(total, true).str), marker);
 			};
 		if (m_stats.memPhysicalTotal)
 			memPair(TCV("Physical Mem"), m_stats.memPhysicalAvail, m_stats.memPhysicalTotal, m_memPhysicalColor);
@@ -303,7 +303,7 @@ namespace uba
 		if (m_stats.memPageFileTotal && m_stats.memPageFileInUse)
 		{
 			u64 inUse = Min(m_stats.memPageFileInUse, m_stats.memPageFileTotal);
-			pair(TCV("Page file"), value.Clear().Appendf(TC("%u%% (%s / %s)"), u32(100ull * inUse / m_stats.memPageFileTotal), BytesToText(inUse).str, BytesToText(m_stats.memPageFileTotal).str), m_memPageFileColor);
+			pair(TCV("Page file"), value.Clear().Appendf(TC("%u%% (%s / %s)"), u32(100ull * inUse / m_stats.memPageFileTotal), BytesToText(inUse, true).str, BytesToText(m_stats.memPageFileTotal, true).str), m_memPageFileColor);
 		}
 		if (m_stats.recvBytes || m_stats.sendBytes)
 		{

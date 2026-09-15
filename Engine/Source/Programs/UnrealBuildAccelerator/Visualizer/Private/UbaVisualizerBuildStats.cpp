@@ -149,15 +149,15 @@ namespace uba
 			bool committedSampled = peakUsed(host.memAvail, host.memTotal, committedUsed);
 			bool physicalSampled = peakUsed(host.memPhysicalAvail, host.memPhysicalTotal, physicalUsed);
 			if (committedSampled)
-				pair(TCV("Peak local machine committed (sampled)"), ToView(BytesToText(committedUsed).str));
+				pair(TCV("Peak local machine committed (sampled)"), ToView(BytesToText(committedUsed, true).str));
 			if (physicalSampled)
-				pair(TCV("Peak local machine physical (sampled)"), ToView(BytesToText(physicalUsed).str));
+				pair(TCV("Peak local machine physical (sampled)"), ToView(BytesToText(physicalUsed, true).str));
 			if (host.memPageFileTotal)
 			{
 				u64 pageFileUsed = 0;
 				for (u64 inUse : host.memPageFileInUse)
 					pageFileUsed = Max(pageFileUsed, inUse);
-				pair(TCV("Peak local machine page file (sampled)"), ToView(BytesToText(pageFileUsed).str));
+				pair(TCV("Peak local machine page file (sampled)"), ToView(BytesToText(pageFileUsed, true).str));
 			}
 			if (committedSampled || physicalSampled || host.memPageFileTotal)
 				report.Add(TooltipReport::Note, TCV("Machine memory includes other applications, not just this build."));
