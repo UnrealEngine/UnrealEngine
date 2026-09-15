@@ -176,7 +176,7 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 							bool bShouldRenderBackFaces = bReverseCulling != bAdjustedTransformDeterminantIsNegative;
 
 							// Updated value for bUseReversedIndices
-							UMaterialInterface* MaterialInterface = Section.Material;
+							IMaterial* MaterialInterface = Section.Material;
 							const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
 							const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 							const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);

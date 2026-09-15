@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Templates/SharedPointer.h"
+
+class FMaterialRenderProxy;
+class UMaterialInterface;
+class UObject;
+struct FMaterialCachedTexturesSamplingInfo;
+
+/**
+ * What a scene proxy needs from a material at runtime, independent of the object providing it.
+ * UMaterialInterface implements this; the point of separating it out is that an implementation which
+ * isn't a UMaterialInterface can still be rendered.
+ *
+ * GetRenderProxy() is the only member the render thread may call, and it has to be re-queried per draw
+ * instead of cached: cached draw data holds the IMaterial, not the proxy.
+ *
+ * Pointers are non-owning. Implementers are UObjects (GetUObject()), and a storing site keeps the object
+ * alive the same way it would a UMaterialInterface*.
+ *
+ * Only state that a runtime material can actually own belongs here, which in practice means the render
+ * proxy and things derived from parameter values. Anything that would need a different shader if it
+ * changed (blend mode, shading model, usage flags, whether WPO is used) is fixed by the asset, so it is
+ * queried on GetSourceAsset() instead and is the same for every runtime material sharing that asset.
+ */
+class IMaterial
+{
+public:
+	virtual ~IMaterial() = default;
+
+	/** The object implementing this material. */
+	virtual UObject* GetUObject() = 0;
+	virtual const UObject* GetUObject() const = 0;
+
+	/**
+	 * The asset this renders with, and the place to ask anything the asset decides. A UMaterialInterface
+	 * returns itself, so it is never null; an implementation whose asset has not resolved returns null,
+	 * which is why scene proxy sections substitute the default material at construction.
+	 */
+	virtual UMaterialInterface* GetSourceAsset() const = 0;
+
+	/** Render-thread callable, re-queried per draw. */
+	virtual FMaterialRenderProxy* GetRenderProxy() const = 0;
+
+	/** Textures this material samples and at what density; depends on its texture parameter values. */
+	virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const = 0;
+};

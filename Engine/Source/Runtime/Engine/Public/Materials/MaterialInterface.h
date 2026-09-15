@@ -34,6 +34,7 @@
 #include "MeshUVChannelInfo.h"
 #include "RHIFeatureLevel.h"
 #include "PSOPrecache.h"
+#include "Materials/IMaterial.h"
 #include "StaticParameterSet.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 
@@ -377,7 +378,7 @@ struct FDefaultToonProfileEntry
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBaseMaterialIsSet, UMaterialInterface*);
 
 UCLASS(abstract, BlueprintType, MinimalAPI, HideCategories = (Thumbnail))
-class UMaterialInterface : public UObject, public IBlendableInterface, public IInterface_AssetUserData
+class UMaterialInterface : public UObject, public IBlendableInterface, public IInterface_AssetUserData, public IMaterial
 {
 	GENERATED_UCLASS_BODY()
 
@@ -397,7 +398,12 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 public:
-	ENGINE_API TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const;
+	// IMaterial: A UMaterialInterface is its own runtime material and its own source asset.
+	virtual UObject* GetUObject() final override { return this; }
+	virtual const UObject* GetUObject() const final override { return this; }
+	virtual UMaterialInterface* GetSourceAsset() const final override { return const_cast<UMaterialInterface*>(this); }
+
+	ENGINE_API virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const override;
 	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
 
 	UE_DEPRECATED(5.8, "CalculateTexturesSamplingInfo is now const, returns bool, and takes an FTextureSamplingInfo out-parameter. Override the new signature instead.")
@@ -754,7 +760,7 @@ public:
 	*						@note: only valid in the editor!
 	* @return	The resource to use for rendering this material instance.
 	*/
-	virtual class FMaterialRenderProxy* GetRenderProxy() const PURE_VIRTUAL(UMaterialInterface::GetRenderProxy,return NULL;);
+	virtual class FMaterialRenderProxy* GetRenderProxy() const override PURE_VIRTUAL(UMaterialInterface::GetRenderProxy,return NULL;);
 
 	/**
 	* Return a pointer to the physical material used by this material instance.

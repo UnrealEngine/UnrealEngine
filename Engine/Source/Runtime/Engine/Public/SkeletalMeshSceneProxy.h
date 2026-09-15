@@ -19,6 +19,7 @@ FSkeletalMeshSceneProxy
 -----------------------------------------------------------------------------*/
 
 class FSkeletalMeshObject;
+class IMaterial;
 
 struct FSkinnedMeshSceneProxyDesc;
 struct FSkelMeshRenderSection;
@@ -139,7 +140,7 @@ public:
 	*
 	* @param bNeedsMorphUsage - true if the materials used by this skeletal mesh need morph target usage
 	*/
-	ENGINE_API void UpdateMorphMaterialUsage_GameThread(TArray<UMaterialInterface*>& MaterialUsingMorphTarget);
+	ENGINE_API void UpdateMorphMaterialUsage_GameThread(TArray<IMaterial*>& MaterialUsingMorphTarget);
 
 
 #if WITH_EDITORONLY_DATA
@@ -193,7 +194,7 @@ protected:
 	class UPhysicsAsset* PhysicsAssetForDebug = nullptr;
 #endif
 
-	UMaterialInterface* OverlayMaterial;
+	IMaterial* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
 	float WPODisableDistance = 0.f;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
@@ -234,7 +235,7 @@ protected:
 	/** info for section element in an LOD */
 	struct FSectionElementInfo
 	{
-		FSectionElementInfo(UMaterialInterface* InMaterial, bool bInEnableShadowCasting, int32 InUseMaterialIndex, UMaterialInterface* InPerSectionOverlayMaterial)
+		FSectionElementInfo(IMaterial* InMaterial, bool bInEnableShadowCasting, int32 InUseMaterialIndex, IMaterial* InPerSectionOverlayMaterial)
 		: Material( InMaterial )
 		, bEnableShadowCasting( bInEnableShadowCasting )
 		, UseMaterialIndex( InUseMaterialIndex )
@@ -244,7 +245,7 @@ protected:
 		, PerSectionOverlayMaterial(InPerSectionOverlayMaterial)
 		{}
 		
-		UMaterialInterface* Material;
+		IMaterial* Material;
 		
 		/** Whether shadow casting is enabled for this section. */
 		bool bEnableShadowCasting;
@@ -257,7 +258,7 @@ protected:
 		HHitProxy* HitProxy;
 #endif
 
-		UMaterialInterface* PerSectionOverlayMaterial;
+		IMaterial* PerSectionOverlayMaterial;
 	};
 
 	/** Section elements for a particular LOD */
@@ -277,7 +278,7 @@ protected:
 	TArray<uint16> ShadowCapsuleBoneIndices;
 
 	/** Set of materials used by this scene proxy, safe to access from the game thread. */
-	TSet<UMaterialInterface*> MaterialsInUse_GameThread;
+	TSet<IMaterial*> MaterialsInUse_GameThread;
 	
 	/** The primitive's pre-skinned local space bounds. */
 	FBoxSphereBounds PreSkinnedLocalBounds;
@@ -322,7 +323,7 @@ private:
 
 	ENGINE_API bool GetStaticShadowMeshBatch(int32 LODIndex, FMeshBatch& BaseMeshBatch, FMeshBatch& OutMeshBatch) const;
 
-	ENGINE_API void GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const;
+	ENGINE_API void GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, IMaterial* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const;
 
 public:
 #if WITH_EDITORONLY_DATA

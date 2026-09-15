@@ -328,7 +328,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 				MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(ShaderPlatform);
 			}
 
-			MaxWPOExtent = FMath::Max(MaxWPOExtent, SectionInfo.Material->GetMaxWorldPositionOffsetDisplacement());
+			MaxWPOExtent = FMath::Max(MaxWPOExtent, SectionInfo.Material->GetSourceAsset()->GetMaxWorldPositionOffsetDisplacement());
 		}
 	}
 
@@ -499,7 +499,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 	{
 		for (const FLODInfo::FSectionInfo Section : LOD.Sections)
 		{
-			if (const UMaterialInterface* ShadingMaterial = Section.Material)
+			if (const IMaterial* ShadingMaterial = Section.Material)
 			{
 				const static FMeshUVChannelInfo Fallback(1.0f);
 				// If no material assigned to mesh it will return null - lets use fallback in those cases
@@ -515,7 +515,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 				{
 					// Unexpected - Cache unavailable
 					// Skip this material, the streamer won't see this material's textures.
-					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetName());
+					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetUObject()->GetName());
 				}
 			}
 		}
@@ -704,7 +704,7 @@ bool FStaticMeshSceneProxy::GetMeshElement(
 
 	const FLODInfo& ProxyLODInfo = LODs[LODIndex];
 
-	UMaterialInterface* MaterialInterface = ProxyLODInfo.Sections[SectionIndex].Material;
+	IMaterial* MaterialInterface = ProxyLODInfo.Sections[SectionIndex].Material;
 	const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
 	const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 
@@ -810,7 +810,7 @@ bool FStaticMeshSceneProxy::GetRayTracingMeshElement(int32 LODIndex, int32 Batch
 
 	const FRayTracingLODInfo& LODInfo = RayTracingLODInfos[LODIndex];
 
-	UMaterialInterface* MaterialInterface = LODInfo.Sections[SectionIndex].Material;
+	IMaterial* MaterialInterface = LODInfo.Sections[SectionIndex].Material;
 	const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
 	const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 
@@ -1096,7 +1096,8 @@ bool FStaticMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 Secti
 {
 	if (LODs.IsValidIndex(LODIndex) && LODs[LODIndex].Sections.IsValidIndex(SectionIndex))
 	{
-		const UMaterialInterface* Material = LODs[LODIndex].Sections[SectionIndex].Material;
+		const IMaterial* SectionMaterial = LODs[LODIndex].Sections[SectionIndex].Material;
+		const UMaterialInterface* Material = SectionMaterial ? SectionMaterial->GetSourceAsset() : nullptr;
 		if (Material)
 		{
 			// This is thread safe because material texture data is only updated while the renderthread is idle.
@@ -1335,8 +1336,8 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 				}
 			#endif
 
-				UMaterialInterface* SpecifiedOverlayMaterial = OverlayMaterial;
-				if (UMaterialInterface* SectionOverlayMaterial = Section.OverlayMaterial)
+				IMaterial* SpecifiedOverlayMaterial = OverlayMaterial;
+				if (IMaterial* SectionOverlayMaterial = Section.OverlayMaterial)
 				{
 					SpecifiedOverlayMaterial = SectionOverlayMaterial;
 				}
@@ -1470,8 +1471,8 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 					}
 #endif // WITH_EDITOR
 
-					UMaterialInterface* SpecifiedOverlayMaterial = OverlayMaterial;
-					if (UMaterialInterface* SectionOverlayMaterial = Section.OverlayMaterial)
+					IMaterial* SpecifiedOverlayMaterial = OverlayMaterial;
+					if (IMaterial* SectionOverlayMaterial = Section.OverlayMaterial)
 					{
 						SpecifiedOverlayMaterial = SectionOverlayMaterial;
 					}
@@ -1717,7 +1718,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 
 											const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 											
-											if (UMaterialInterface* SectionMaterial = Section.Material)
+											if (UMaterialInterface* SectionMaterial = Section.Material ? Section.Material->GetSourceAsset() : nullptr)
 											{
 												if (UPhysicalMaterialMask* PhysicalMaterialMask = SectionMaterial->GetPhysicalMaterialMask())
 												{
@@ -2562,12 +2563,16 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
 		SectionInfo.OverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(ProxyMaterialSlotsOverlayMaterial, Section.MaterialIndex);
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
-		
-		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material));
+
+		// Blend mode and usage flags are decided by the asset.
+		const UMaterialInterface* SectionAsset = SectionInfo.Material ? SectionInfo.Material->GetSourceAsset() : nullptr;
+
+		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionAsset && !IsTranslucentBlendMode(*SectionAsset));
 		if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
 		{
-			UMaterial* FallbackMaterial = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();			
+			UMaterial* FallbackMaterial = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
 			SectionInfo.Material = FallbackMaterial;
+			SectionAsset = FallbackMaterial;
 			if (SectionInfo.OverlayMaterial)
 			{
 				SectionInfo.OverlayMaterial = FallbackMaterial;
@@ -2575,11 +2580,12 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		}
 
 		// If there isn't an applied material, or if the material doesn't have static mesh usage or if we need static lighting and the material doesn't support it, then fall back to the default material.
-		if (!SectionInfo.Material || 
-			!SectionInfo.Material->CheckMaterialUsage_Concurrent(MATUSAGE_StaticMesh) ||
-			(bHasSurfaceStaticLighting && !SectionInfo.Material->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting)))
+		if (!SectionAsset ||
+			!SectionAsset->CheckMaterialUsage_Concurrent(MATUSAGE_StaticMesh) ||
+			(bHasSurfaceStaticLighting && !SectionAsset->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting)))
 		{
 			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+			SectionAsset = UMaterial::GetDefaultMaterial(MD_Surface);
 			if (SectionInfo.OverlayMaterial)
 			{
 				SectionInfo.OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -2605,7 +2611,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		Sections.Add(SectionInfo);
 
 		// Flag the entire LOD if any material modifies its mesh
-		FMaterialResource const* MaterialResource = const_cast<UMaterialInterface const*>(SectionInfo.Material)->GetMaterial_Concurrent()->GetMaterialResource(ShaderPlatform);
+		FMaterialResource const* MaterialResource = SectionAsset->GetMaterial_Concurrent()->GetMaterialResource(ShaderPlatform);
 		if(MaterialResource)
 		{
 			if (IsInAnyRenderingThread())
@@ -2660,8 +2666,11 @@ FStaticMeshSceneProxy::FRayTracingLODInfo::FRayTracingLODInfo(const FStaticMeshS
 
 		// Determine the material applied to this element of the LOD.
 		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
-		
-		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material));
+
+		// Blend mode is decided by the asset.
+		const UMaterialInterface* SectionAsset = SectionInfo.Material ? SectionInfo.Material->GetSourceAsset() : nullptr;
+
+		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionAsset && !IsTranslucentBlendMode(*SectionAsset));
 		if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
 		{
 			SectionInfo.Material = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();

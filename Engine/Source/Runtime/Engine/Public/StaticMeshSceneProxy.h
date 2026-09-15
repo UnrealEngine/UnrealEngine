@@ -15,6 +15,7 @@
 
 class FLocalVertexFactoryUniformShaderParameters;
 class FRawStaticIndexBuffer;
+class IMaterial;
 struct FAdditionalStaticMeshIndexBuffers;
 struct FStaticMeshSection;
 struct FStaticMeshVertexFactories;
@@ -224,7 +225,7 @@ protected:
 		struct FSectionInfo
 		{
 			/** The material with which to render this section. */
-			UMaterialInterface* Material = nullptr;
+			IMaterial* Material = nullptr;
 
 		#if WITH_EDITOR
 			/** True if this section should be rendered as selected (editor only). */
@@ -238,7 +239,7 @@ protected:
 			int32 MaterialIndex = 0;
 			
 			/** The overlay material with which to render a second time this section. */
-			UMaterialInterface* OverlayMaterial = nullptr;
+			IMaterial* OverlayMaterial = nullptr;
 		};
 
 		/** Per-section information. */
@@ -271,7 +272,7 @@ protected:
 
 		struct FSectionInfo
 		{
-			UMaterialInterface* Material = nullptr;
+			IMaterial* Material = nullptr;
 		};
 
 		TArray<FSectionInfo, TInlineAllocator<1>> Sections;
@@ -289,7 +290,7 @@ protected:
 	const FDistanceFieldVolumeData* DistanceFieldData;	
 	const FCardRepresentationData* CardRepresentationData;	
 
-	UMaterialInterface* OverlayMaterial;
+	IMaterial* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 

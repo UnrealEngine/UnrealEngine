@@ -593,7 +593,7 @@ void USkinnedMeshComponent::UpdateMorphMaterialUsageOnProxy()
 	{
 		return;
 	}
-	TArray<UMaterialInterface*> MaterialUsingMorphTarget;
+	TArray<IMaterial*> MaterialUsingMorphTarget;
 
 	// Collect all sections on the underlying mesh that are going to be modified by morph targets, 
 	if (!ActiveMorphTargets.IsEmpty())

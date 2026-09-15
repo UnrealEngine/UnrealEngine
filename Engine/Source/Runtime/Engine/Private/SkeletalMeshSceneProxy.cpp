@@ -227,12 +227,18 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			const bool bSectionHidden = MeshObject->IsMaterialHidden(LODIdx,UseMaterialIndex);
 
 			// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-			UMaterialInterface* Material = InMeshDesc.GetMaterial(UseMaterialIndex);
-			bool bUseDefaultMaterial = (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material));
+			IMaterial* Material = InMeshDesc.GetMaterial(UseMaterialIndex);
+
+			// Blend mode, usage flags and relevance are decided by the asset.
+			const UMaterialInterface* MaterialAsset = Material ? Material->GetSourceAsset() : nullptr;
+
+			bool bUseDefaultMaterial = (GForceDefaultMaterial && MaterialAsset && !IsTranslucentBlendMode(*MaterialAsset));
 			if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
 			{
-				Material = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
-				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
+				UMaterial* FallbackMaterial = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
+				Material = FallbackMaterial;
+				MaterialAsset = FallbackMaterial;
+				MaterialRelevance |= FallbackMaterial->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
 			// validate usage based on technique
@@ -240,30 +246,32 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			const EMaterialUsage RequiredUsage = bUsesMeshDeformer ? MATUSAGE_MeshDeformer : MATUSAGE_SkeletalMesh;
 			bAnySectionHasMeshDeformerUsage |= RequiredUsage == MATUSAGE_MeshDeformer;
 			bAnySectionHasSkelMeshUsage |= RequiredUsage == MATUSAGE_SkeletalMesh;
-			bool bValidUsage = Material && Material->CheckMaterialUsage_Concurrent(RequiredUsage);
+			bool bValidUsage = MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(RequiredUsage);
 
 			// Instanced skinned meshes use inline GPU skinning and need their own usage flag
 			// to ensure shader permutations are compiled even when r.SkinCache.CompileShaders=2.
 			if (bInstancedSkinnedMesh)
 			{
-				bValidUsage &= Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedSkinnedMesh);
+				bValidUsage &= MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedSkinnedMesh);
 			}
 
 			// if this is a clothing section, then enabled and will be drawn but the corresponding original section should be disabled
 			const bool bClothSection = Section.HasClothingData();
 			if (bClothSection)
 			{
-				bValidUsage &= Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_Clothing);
+				bValidUsage &= MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_Clothing);
 			}
 
-			if(!Material || !bValidUsage)
+			if(!MaterialAsset || !bValidUsage)
 			{
-				UE_CLOGF(Material && !bValidUsage, LogSkeletalMesh, Warning,
+				UE_CLOGF(MaterialAsset && !bValidUsage, LogSkeletalMesh, Warning,
 					"Material with missing usage flag was applied to skeletal mesh %ls",
 					*InMeshDesc.GetSkinnedAsset()->GetPathName());
 
-				Material = UMaterial::GetDefaultMaterial(MD_Surface);
-				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
+				UMaterial* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+				Material = DefaultMaterial;
+				MaterialAsset = DefaultMaterial;
+				MaterialRelevance |= DefaultMaterial->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
 			const bool bSectionCastsShadow = !bSectionHidden && bCastShadow &&
@@ -305,13 +313,17 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 	if (OverlayMaterial != nullptr)
 	{
-		bool bInvalidUsage = false;
-		if (bAnySectionHasSkelMeshUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
+		// Usage flags are decided by the asset. The overlay comes straight from the desc, so this check
+		// is also where an unresolved asset gets dropped.
+		const UMaterialInterface* OverlayAsset = OverlayMaterial->GetSourceAsset();
+
+		bool bInvalidUsage = (OverlayAsset == nullptr);
+		if (bAnySectionHasSkelMeshUsage && OverlayAsset && !OverlayAsset->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 		{
 			bInvalidUsage = true;
 			UE_LOGF(LogSkeletalMesh, Warning, "Overlay material with missing skel mesh usage flag was applied to skeletal mesh %ls", *InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
-		if (bAnySectionHasMeshDeformerUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_MeshDeformer))
+		if (bAnySectionHasMeshDeformerUsage && OverlayAsset && !OverlayAsset->CheckMaterialUsage_Concurrent(MATUSAGE_MeshDeformer))
 		{
 			bInvalidUsage = true;
 			UE_LOGF(LogSkeletalMesh, Warning, "Overlay material with missing mesh deformer usage flag was applied to skeletal mesh %ls", *InMeshDesc.GetSkinnedAsset()->GetPathName());
@@ -405,7 +417,7 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 	{
 		for (const FSectionElementInfo& Section : LOD.SectionElements)
 		{
-			if (const UMaterialInterface* ShadingMaterial = Section.Material)
+			if (const IMaterial* ShadingMaterial = Section.Material)
 			{
 				const static FMeshUVChannelInfo Fallback(1.0f);
 				const FMeshUVChannelInfo* UVChannelData = SkinnedAsset->GetUVChannelData(Section.UseMaterialIndex);
@@ -419,7 +431,7 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 				{
 					// Unexpected - Cache unavailable
 					// Skip this material, the streamer won't see this material's textures.
-					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetName());
+					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetUObject()->GetName());
 				}
 			}
 		}
@@ -651,7 +663,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 
 					PDI->DrawMesh(MeshElement, ScreenSize);
 
-					UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
+					IMaterial* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
 					if (SectionOverlayMaterial != nullptr)
 					{
 						FMeshBatch OverlayMeshBatch;
@@ -959,7 +971,7 @@ bool FSkeletalMeshSceneProxy::GetStaticShadowMeshBatch(int32 LODIndex, FMeshBatc
 	return true;
 }
 
-void FSkeletalMeshSceneProxy::GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const
+void FSkeletalMeshSceneProxy::GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, IMaterial* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const
 {
 	OutOverlayMeshBatch = FMeshBatch(MeshBatch);
 	OutOverlayMeshBatch.bOverlayMaterial = true;
@@ -1145,7 +1157,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			INC_DWORD_STAT_BY(STAT_SkelMeshTriangles,Mesh.GetNumPrimitives());
 			INC_DWORD_STAT(STAT_SkelMeshDrawCalls);
 
-			UMaterialInterface* ActiveOverlayMaterial = SectionElementInfo.PerSectionOverlayMaterial ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
+			IMaterial* ActiveOverlayMaterial = SectionElementInfo.PerSectionOverlayMaterial ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
 			// negative cull distance disables overlay rendering
 			if (ActiveOverlayMaterial != nullptr && OverlayMaterialMaxDrawDistance >= 0.f)
 			{
@@ -1296,7 +1308,7 @@ void FSkeletalMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInst
 
 				RayTracingMaterials.Add(MeshElement);
 
-				UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
+				IMaterial* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
 				if (SectionOverlayMaterial != nullptr)
 				{
 					FMeshBatch OverlayMeshBatch;
@@ -1770,7 +1782,7 @@ void FSkeletalMeshSceneProxy::DebugDrawStaticShadowIndicators(int32 ViewIndex, F
 *
 * @param bNeedsMorphUsage - true if the materials used by this skeletal mesh need morph target usage
 */
-void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<UMaterialInterface*>& MaterialUsingMorphTarget)
+void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<IMaterial*>& MaterialUsingMorphTarget)
 {
 	bool bNeedsMorphUsage = MaterialUsingMorphTarget.Num() > 0;
 	if( bNeedsMorphUsage != bMaterialsNeedMorphUsage_GameThread )
@@ -1778,20 +1790,24 @@ void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<UMateri
 		// keep track of current morph material usage for the proxy
 		bMaterialsNeedMorphUsage_GameThread = bNeedsMorphUsage;
 
-		TSet<UMaterialInterface*> MaterialsToSwap;
+		TSet<IMaterial*> MaterialsToSwap;
 		for (auto It = MaterialsInUse_GameThread.CreateConstIterator(); It; ++It)
 		{
-			UMaterialInterface* Material = *It;
+			IMaterial* Material = *It;
 			if (Material)
 			{
-				const bool bCheckSkelUsage = Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
+				// Usage flags are decided by the asset. A material whose asset no longer resolves gets
+				// swapped to the default, same as one missing the usage flag.
+				const UMaterialInterface* MaterialAsset = Material->GetSourceAsset();
+
+				const bool bCheckSkelUsage = MaterialAsset && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 				if (!bCheckSkelUsage)
 				{
 					MaterialsToSwap.Add(Material);
 				}
 				else if(MaterialUsingMorphTarget.Contains(Material))
 				{
-					const bool bCheckMorphUsage = !bMaterialsNeedMorphUsage_GameThread || (bMaterialsNeedMorphUsage_GameThread && Material->CheckMaterialUsage_Concurrent(MATUSAGE_MorphTargets));
+					const bool bCheckMorphUsage = !bMaterialsNeedMorphUsage_GameThread || (bMaterialsNeedMorphUsage_GameThread && MaterialAsset->CheckMaterialUsage_Concurrent(MATUSAGE_MorphTargets));
 					// make sure morph material usage and default skeletal usage are both valid
 					if (!bCheckMorphUsage)
 					{
@@ -1804,7 +1820,7 @@ void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(TArray<UMateri
 		// update the new LODSections on the render thread proxy
 		if (MaterialsToSwap.Num())
 		{
-			TSet<UMaterialInterface*> InMaterialsToSwap = MaterialsToSwap;
+			TSet<IMaterial*> InMaterialsToSwap = MaterialsToSwap;
 			UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 			FSkeletalMeshSceneProxy* SkelMeshSceneProxy = this;
 			FMaterialRelevance DefaultRelevance = DefaultMaterial->GetRelevance(GetScene().GetShaderPlatform());
@@ -1871,7 +1887,8 @@ bool FSkeletalMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 Sec
 {
 	if (LODSections.IsValidIndex(LODIndex) && LODSections[LODIndex].SectionElements.IsValidIndex(SectionIndex))
 	{
-		const UMaterialInterface* Material = LODSections[LODIndex].SectionElements[SectionIndex].Material;
+		const IMaterial* SectionMaterial = LODSections[LODIndex].SectionElements[SectionIndex].Material;
+		const UMaterialInterface* Material = SectionMaterial ? SectionMaterial->GetSourceAsset() : nullptr;
 		if (Material)
 		{
 			// This is thread safe because material texture data is only updated while the renderthread is idle.

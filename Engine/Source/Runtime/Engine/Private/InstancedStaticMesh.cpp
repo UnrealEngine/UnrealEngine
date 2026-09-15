@@ -1174,11 +1174,17 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 		for (int32 SectionIndex = 0; SectionIndex < LODInfo.Sections.Num(); SectionIndex++)
 		{
 			FStaticMeshSceneProxy::FLODInfo::FSectionInfo& Section = LODInfo.Sections[SectionIndex];
-			if (!Section.Material->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedStaticMeshes))
+
+			// Usage flags and world position offset are decided by the asset. Sections are constructed
+			// with a resolved asset (FLODInfo substitutes the default material otherwise).
+			const UMaterialInterface* SectionAsset = Section.Material->GetSourceAsset();
+			if (!SectionAsset->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedStaticMeshes))
 			{
-				Section.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+				UMaterial* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+				Section.Material = DefaultMaterial;
+				SectionAsset = DefaultMaterial;
 			}
-			bAnySegmentUsesWorldPositionOffset |= Section.Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
+			bAnySegmentUsesWorldPositionOffset |= SectionAsset->IsUsingWorldPositionOffset_Concurrent(GMaxRHIShaderPlatform);
 		}
 	}
 
@@ -1213,7 +1219,10 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 
 	if (OverlayMaterial != nullptr)
 	{
-		if (!OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedStaticMeshes))
+		// Usage flags are decided by the asset. The overlay comes straight from the desc, so this check
+		// is also where an unresolved asset gets substituted.
+		const UMaterialInterface* OverlayAsset = OverlayMaterial->GetSourceAsset();
+		if (!OverlayAsset || !OverlayAsset->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedStaticMeshes))
 		{
 			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 			UE_LOGF(LogStaticMesh, Error, "Overlay material with missing usage flag was applied to instanced static mesh %ls", *InProxyDesc.GetStaticMesh()->GetPathName());

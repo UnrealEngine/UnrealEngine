@@ -146,7 +146,9 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	{
 		for (FStaticMeshSceneProxy::FLODInfo::FSectionInfo& Section : LODInfo.Sections)
 		{
-			if (!Section.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SplineMesh))
+			// Usage flags are decided by the asset. Sections are constructed with a resolved asset
+			// (FLODInfo substitutes the default material otherwise).
+			if (!Section.Material->GetSourceAsset()->CheckMaterialUsage_Concurrent(MATUSAGE_SplineMesh))
 			{
 				Section.Material = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
