@@ -367,14 +367,7 @@ namespace AutomationTool
 				}
 
 				BgGraphBuilder builder = (BgGraphBuilder)Activator.CreateInstance(builderType)!;
-
-				if (builder is not IBgGraphDefBuilder graphDefBuilder)
-				{
-					Logger.LogError("Graph type '{GraphType}' must implement IBgGraphDefBuilder.", builderType.Name);
-					return ExitCode.Error_Unknown;
-				}
-
-				graph = graphDefBuilder.CreateGraphDef();
+				graph = builder.CreateGraph();
 			}
 			else
 			{
@@ -663,7 +656,7 @@ namespace AutomationTool
 
 				foreach (Type type in types)
 				{
-					if (type.IsSubclassOf(typeof(BgGraphBuilder)))
+					if (!type.IsAbstract && type.IsSubclassOf(typeof(BgGraphBuilder)))
 					{
 						nameToType.Add(type.Name, type);
 					}
